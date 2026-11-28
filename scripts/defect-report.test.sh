@@ -42,6 +42,30 @@ cpu_cs() {
   cpu_now=$(awk 'NR == 2 { for (i = 1; i <= 2; i++) { split($i, a, "m"); sub("s", "", a[2]); t += a[1] * 60 + a[2] } printf "%d", t * 100 }' "$T/cpu.times")
 }
 
+# Self-test of the meter: it returns a non-negative integer, and a child that does a known amount of work reads strictly above a child that does none, so a meter that always prints 0 or nothing fails the suite.
+meter_ok=1
+meter_bad=''
+cpu_cs
+meter_a=$cpu_now
+awk 'BEGIN { }'
+cpu_cs
+meter_b=$cpu_now
+awk 'BEGIN { for (i = 0; i < 4000000; i++) x += i }'
+cpu_cs
+meter_c=$cpu_now
+for meter_v in "$meter_a" "$meter_b" "$meter_c"; do
+  [[ $meter_v =~ ^[0-9]+$ ]] || { meter_ok=0; meter_bad="$meter_bad [$meter_v]"; }
+done
+if [[ $meter_ok -eq 1 ]]; then
+  meter_noop=$((meter_b - meter_a))
+  meter_busy=$((meter_c - meter_b))
+else
+  meter_noop=0
+  meter_busy=0
+fi
+check 1 "$meter_ok" "the CPU meter returns a non-negative integer (bad reads:${meter_bad:- none})"
+check 1 "$(if [[ $meter_ok -eq 1 && $meter_busy -gt $meter_noop ]]; then echo 1; else echo 0; fi)" "the CPU meter reads a busy child (${meter_busy} cs) strictly above a no-op child (${meter_noop} cs)"
+
 # run <dir> [args]: sets OUT and EC from running the report with the CI markers cleared.
 run() {
   local d=$1
