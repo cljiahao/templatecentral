@@ -65,8 +65,32 @@ norm() {
       while (index(p, "./") == 1) p = substr(p, 3)
       return p
     }
+    function boundary(o, s, i,   c) {
+      c = i > 1 ? substr(s, i - 1, 1) : substr(o, length(o), 1)
+      return c == "" || c ~ /[[:space:]'"'"'"`(\[=]/
+    }
+    function strip_roots(s,   i, r, out, rest, p) {
+      for (i = 1; i <= nr; i++) {
+        if (R[i] == "") continue
+        r = R[i] "/"; out = ""; rest = s
+        while ((p = index(rest, r)) > 0) {
+          if (boundary(out, rest, p)) { out = out substr(rest, 1, p - 1); rest = substr(rest, p + length(r)) }
+          else { out = out substr(rest, 1, p + length(r) - 1); rest = substr(rest, p + length(r)) }
+        }
+        s = out rest
+      }
+      return s
+    }
+    function strip_store(s,   out, rest) {
+      out = ""; rest = s
+      while (match(rest, /\/[^[:space:]'"'"'"`()]*node_modules\/\.pnpm\//)) {
+        if (boundary(out, rest, RSTART)) { out = out substr(rest, 1, RSTART - 1) "node_modules/.pnpm/"; rest = substr(rest, RSTART + RLENGTH) }
+        else { out = out substr(rest, 1, RSTART); rest = substr(rest, RSTART + 1) }
+      }
+      return out rest
+    }
     function flush() {
-      if (have) { printf "%s\t%s\t%s\n", collapse(relpath(pf)), collapse(pm), po }
+      if (have) { printf "%s\t%s\t%s\n", collapse(relpath(pf)), collapse(strip_store(strip_roots(pm))), po }
       have = 0
     }
     function is_summary(l) {
@@ -393,6 +417,25 @@ gate_node_ok() {
 py_bin() {
   if [ -x "$ROOT/.venv/bin/$1" ]; then echo "$ROOT/.venv/bin/$1"; else command -v "$1" 2>/dev/null || true; fi
 }
+# eslint_lines <json file>: eslint -f json output as "path:line:col: message [Severity/rule]" lines; exits 3 with a message when the JSON cannot be read.
+eslint_lines() {
+  node -e '
+    var fs = require("fs"), d, o = [], i, j, f, m;
+    function bad() { console.log("gate-baseline: eslint -f json output cannot be parsed"); process.exit(3); }
+    try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { bad(); }
+    if (!Array.isArray(d)) bad();
+    for (i = 0; i < d.length; i++) {
+      f = d[i];
+      if (!f || typeof f.filePath !== "string" || !Array.isArray(f.messages)) bad();
+      for (j = 0; j < f.messages.length; j++) {
+        m = f.messages[j];
+        if (!m || typeof m.message !== "string") bad();
+        o.push(f.filePath + ":" + (m.line || 0) + ":" + (m.column || 0) + ": " + m.message.replace(/[\r\n]+/g, " ") + " [" + (m.severity === 2 ? "Error" : "Warning") + (m.ruleId ? "/" + m.ruleId : "") + "]");
+      }
+    }
+    if (o.length) console.log(o.join("\n"));
+  ' "$1"
+}
 # gate_run <gate>: runs the gate's tool in the project, output in $W/out.txt, exit code in RCV, adapter in ADAPTER, tool name in TOOL.
 # Returns 1 with SKIP set when it cannot run: SKIPKIND is na when the gate does not apply to the project (decided from the files on disk), cannot when the project has it but the tool is unavailable.
 gate_run() {
@@ -404,7 +447,8 @@ gate_run() {
     lint)
       if ls "$ROOT"/eslint.config.* >/dev/null 2>&1; then
         gate_node_ok || return 1
-        ADAPTER="colon"; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f unix) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+        ADAPTER="colon"; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f json) >"$W/eslint.json" 2>"$W/err.txt"; RCV=$?
+        eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt" || RCV=2
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL=ruff; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;

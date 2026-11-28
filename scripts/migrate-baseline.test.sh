@@ -163,10 +163,23 @@ printf 'src/my file.ts:7:2: Bad name [Error/n]\nsrc/other file.ts:1:1: Bad name 
 R=$(newproj runproj)
 mkdir -p "$R/node_modules" "$R/scripts" "$T/stubbin"
 printf '{}\n' >"$R/package.json"; printf 'export default []\n' >"$R/eslint.config.mjs"; printf '{}\n' >"$R/tsconfig.json"
+# The stub eslint behaves like ESLint 9: no unix formatter, -f json output built from the unix-style lines in $STUB_LINT; lines that are not findings stay off stdout.
+cat >"$T/stubbin/unix2json.js" <<'JS'
+var fs = require("fs"), by = {}, order = [], re = /^(.*?):([0-9]+):([0-9]+): (.*?)(?: \[(Error|Warning)(?:\/(.+))?\])?$/;
+fs.readFileSync(process.argv[2], "utf8").split("\n").forEach(function (l) {
+  var m = re.exec(l);
+  if (!m) return;
+  if (!by[m[1]]) { by[m[1]] = []; order.push(m[1]); }
+  by[m[1]].push({ ruleId: m[6] || null, severity: m[5] === "Warning" ? 1 : 2, message: m[4], line: +m[2], column: +m[3] });
+});
+console.log(JSON.stringify(order.map(function (f) { return { filePath: f, messages: by[f] }; })));
+JS
+ln -sf "$(command -v node)" "$T/stubbin/node"
 cat >"$T/stubbin/pnpm" <<'STUB'
 #!/usr/bin/env bash
 case "$2" in
-  eslint) cat "$STUB_LINT"; if [ -n "${STUB_ERR:-}" ]; then cat "$STUB_ERR" >&2; fi; if [ -n "${STUB_LINT_RC:-}" ]; then exit "$STUB_LINT_RC"; fi; [ -s "$STUB_LINT" ] && exit 1; exit 0 ;;
+  eslint) case " $* " in *" unix "*) echo "Error: Could not find formatter 'unix'" >&2; exit 2 ;; esac
+    node "$(dirname "$0")/unix2json.js" "$STUB_LINT"; if [ -n "${STUB_ERR:-}" ]; then cat "$STUB_ERR" >&2; fi; if [ -n "${STUB_LINT_RC:-}" ]; then exit "$STUB_LINT_RC"; fi; [ -s "$STUB_LINT" ] && exit 1; exit 0 ;;
   tsc) cat "$STUB_TSC"; [ -s "$STUB_TSC" ] && exit 2; exit 0 ;;
 esac
 exit 3
@@ -617,6 +630,63 @@ out=$(STUB_LINT="$T/empty2.txt" STUB_LINT_RC=2 STUB_TSC="$T/empty.txt" PATH="$T/
 contains "run dry refuses a failed run with no output" "would NOT be recorded" "$out"
 out=$(STUB_LINT="$T/empty2.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$RD" run dry 2>&1)
 contains "control: run dry on a clean run records zero" "lint would record 0 finding(s)" "$out"
+
+# D17: eslint 9 has no unix formatter; the gate reads -f json and fails closed on output it cannot parse
+RJ=$(newproj eslintjson)
+mkdir -p "$RJ/node_modules" "$RJ/.claude"
+printf '{}\n' >"$RJ/package.json"; printf 'export default []\n' >"$RJ/eslint.config.mjs"
+printf 'src/a.ts:3:1: Unexpected any [Error/no-any]\nsrc/a.ts:5:2: Unused [Warning/no-unused]\nsrc/b.ts:1:1: Bare message\n' >"$T/lint9.txt"
+runj() { STUB_LINT="$T/lint9.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$RJ" run "$@" 2>&1; }
+out=$(runj record); check "eslint 9: run record works without the unix formatter" 0 $?
+contains "eslint 9: record counts every finding" "lint recorded 3 finding(s)" "$out"
+contains "eslint 9: the entry keeps message and rule" "lint${tab}src/a.ts${tab}1${tab}Unexpected any [Error/no-any]" "$(cat "$RJ/$BL")"
+contains "eslint 9: a warning keeps its severity" "Unused [Warning/no-unused]" "$(cat "$RJ/$BL")"
+out=$(runj check); check "eslint 9: run check passes on the recorded state" 0 $?
+printf '%s\nsrc/c.ts:1:1: New [Error/n]\n' "$(cat "$T/lint9.txt")" >"$T/lint9.txt"
+out=$(runj check); check "eslint 9: a new finding fails" 1 $?
+contains "eslint 9: the new finding is named" "NEW lint: src/c.ts" "$out"
+mkdir -p "$T/badjson"
+ln -sf "$(command -v node)" "$T/badjson/node"
+for kind in text object empty; do
+  case $kind in
+    text) body='not json at all' ;;
+    object) body='{"results":[]}' ;;
+    empty) body='' ;;
+  esac
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" '"'"'%s'"'"'\nexit 0\n' "$body" >"$T/badjson/pnpm"; chmod +x "$T/badjson/pnpm"
+  out=$(PATH="$T/badjson:/usr/bin:/bin" bash "$G" -C "$RJ" run check 2>&1); check "eslint 9: $kind output at exit 0 fails closed" 1 $?
+  contains "eslint 9: $kind output is named" "cannot be parsed" "$out"
+  out=$(PATH="$T/badjson:/usr/bin:/bin" bash "$G" -C "$RJ" run dry 2>&1)
+  contains "eslint 9: run dry refuses $kind output" "would NOT be recorded" "$out"
+done
+printf '#!/usr/bin/env bash\necho "[]"\nexit 0\n' >"$T/badjson/pnpm"
+out=$(PATH="$T/badjson:/usr/bin:/bin" bash "$G" -C "$RJ" run dry 2>&1)
+contains "eslint 9: control, an empty JSON array is a clean run" "lint would record 0 finding(s)" "$out"
+mkdir -p "$T/nonode"
+printf '#!/usr/bin/env bash\necho "[]"\nexit 0\n' >"$T/nonode/pnpm"; chmod +x "$T/nonode/pnpm"
+if ! PATH="$T/nonode:/usr/bin:/bin" command -v node >/dev/null 2>&1; then
+  out=$(PATH="$T/nonode:/usr/bin:/bin" bash "$G" -C "$RJ" run check 2>&1); check "eslint 9: no node to read the JSON fails closed" 1 $?
+fi
+
+# D18: a message that holds an absolute path matches on another machine; nothing else about the entry is relaxed
+PA=$(newproj machineA); PB=$(newproj machineB)
+PAP=$(cd "$PA" && pwd -P); PBP=$(cd "$PB" && pwd -P)
+STORE='node_modules/.pnpm/vite@6.0.11/node_modules/vite/dist/x.js'
+printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\nsrc/a.ts:4:1: See %s/src/other.ts [Error/ref]\n' "$PAP" "$STORE" "$PAP" | gb "$PA" record lint colon >/dev/null; check "paths in messages: record exits 0" 0 $?
+absent "paths in messages: the project root is not recorded" "$PAP" "$(cat "$PA/$BL")"
+contains "paths in messages: the store path stays with its package and version" "Cannot resolve $STORE here" "$(cat "$PA/$BL")"
+mkdir -p "$PB/.claude"; cp "$PA/$BL" "$PB/$BL"
+printf 'src/a.ts:30:1: Cannot resolve %s/%s here [Error/no-resolve]\nsrc/a.ts:40:1: See %s/src/other.ts [Error/ref]\n' "$PBP" "$STORE" "$PBP" | gb "$PB" check lint colon >/dev/null; check "paths in messages: another machine's root still matches" 0 $?
+printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "node_modules/.pnpm/vite@5.4.0/node_modules/vite/dist/x.js" | gb "$PB" check lint colon >/dev/null; check "paths in messages: another package version is a new finding" 1 $?
+printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "node_modules/.pnpm/vite@6.0.11/node_modules/vite/dist/y.js" | gb "$PB" check lint colon >/dev/null; check "paths in messages: another file under the package is a new finding" 1 $?
+printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\nsrc/a.ts:9:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "$STORE" "$PBP" "$STORE" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a second copy is still growth" 1 $?
+printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "/elsewhere" "vite/dist/x.js" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a non-store path outside the project is not made equal to a project path" 1 $?
+printf 'src/a.ts:4:1: See %s/src/another.ts [Error/ref]\n' "$PBP" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a different project file is a new finding" 1 $?
+printf 'src/a.ts:4:1: See x%s/src/other.ts [Error/ref]\n' "$PBP" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a root glued to other text is left alone" 1 $?
+printf 'src/z.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "$STORE" | gb "$PB" check lint colon >/dev/null; check "paths in messages: the same message in another file is a new finding" 1 $?
+printf 'a.ts:1:1: Elsewhere /other/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" record lint2 colon >/dev/null
+printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: an outside store prefix is dropped, package and version kept" 0 $?
+printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@2.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: control, another version of the outside package fails" 1 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"

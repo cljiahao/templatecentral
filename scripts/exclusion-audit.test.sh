@@ -214,6 +214,33 @@ d=$(stage nextjs-ok no-ts)
 OUT=$(bash "$root/$REPORT" "$d" 2>&1)
 if printf '%s\n' "$OUT" | grep -q 'cannot be read: typescript is not installed'; then ok "missing typescript is reported as unreadable"; else nok "missing typescript should be reported" "$OUT"; fi
 
+# A Python project reads its .jscpd.json without typescript; a JS config without typescript is still unreadable.
+d=$(stage fastapi-clean no-ts)
+cp "$root/skills/scaffold/shared/template-py/.jscpd.json" "$d/.jscpd.json"
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep -q 'jscpd.json.*typescript is not installed'; then nok "d15: a .jscpd.json must not need typescript" "$OUT"; else ok "d15: a .jscpd.json is read with no typescript"; fi
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:5 cpd-ignore'; then ok "d15: the jscpd ignore entry is still audited without typescript"; else nok "d15: the ignore entry should be listed" "$OUT"; fi
+printf '{\n  "ignore": [\n    "src/**"\n  ]\n}\n' > "$d/.jscpd.json"
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:3 cpd-ignore .src/\*\*.: .*hides hand-written source\|^.jscpd.json:3 cpd-ignore .src/\*\*.: no reason'; then ok "d15: a no-reason entry in a plain .jscpd.json is still flagged"; else nok "d15: the no-reason entry should be flagged" "$OUT"; fi
+printf '{ "ignore": [ \n' > "$d/.jscpd.json"
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: config has a syntax error'; then ok "d15: a broken .jscpd.json is still reported unreadable"; else nok "d15: the syntax error should be reported" "$OUT"; fi
+d=$(stage nextjs-ok no-ts)
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep -q '^vitest.config.ts:1 cannot be read: typescript is not installed'; then ok "d15 control: a TS config with no typescript is still unreadable"; else nok "d15 control: a TS config needs typescript"; fi
+
+# A freshly seeded .jscpd.json is not an older template pattern; an old no-reason exclude still is.
+for tpl in template-ts template-py; do
+  d=$(stage fastapi-clean)
+  cp "$root/skills/scaffold/shared/$tpl/.jscpd.json" "$d/.jscpd.json"
+  OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+  if printf '%s\n' "$OUT" | grep '^.jscpd.json' | grep -q 'matches an older template pattern'; then nok "d7: seeded $tpl .jscpd.json is flagged as old" "$OUT"; else ok "d7: seeded $tpl .jscpd.json is not flagged as an older pattern"; fi
+done
+printf '{\n  "ignore": [\n    "src/**"\n  ]\n}\n' > "$d/.jscpd.json"
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep '^.jscpd.json:3' | grep -q 'matches an older template pattern'; then ok "d7 control: a hand-written no-reason exclude is still flagged"; else nok "d7 control: the real finding must stay flagged" "$OUT"; fi
+
 # The audit lists; it does not fail the run. Exit 0 for the whole fixture set.
 if [ "$RC" -eq 0 ]; then ok "exit status is 0 (level check)"; else nok "non-zero exit $RC" "$ALL"; fi
 

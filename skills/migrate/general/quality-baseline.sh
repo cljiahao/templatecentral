@@ -116,7 +116,7 @@ compare_main() {
     function has(v) { return v ~ /^[0-9]+(\.[0-9]+)?( |%|$)/ }
     function num(v) { match(v, /^[0-9]+(\.[0-9]+)?/); return substr(v, RSTART, RLENGTH) + 0 }
     function na(v) { return v ~ /^n\/a( |$)/ }
-    function absent(v) { return v ~ /^n\/a \((no pnpm|dependencies not installed: no node_modules|no eslint\.config\.\*|no tsconfig\.json|no vitest or jest in package\.json|ruff not installed|no configured type checker on PATH or in \.venv|no python|pytest not installed|pytest-cov not installed|no src, app or lib directory|no pnpm or npx|no package\.json, pyproject\.toml or requirements file)\)$/ }
+    function absent(v) { return v ~ /^n\/a \((no pnpm|dependencies not installed: no node_modules|no eslint\.config\.\*|no tsconfig\.json|no vitest or jest in package\.json|ruff not installed|no configured type checker on PATH or in \.venv|no python|pytest not installed|pytest-cov not installed|no vitest coverage provider installed|no src, app or lib directory|no pnpm or npx|no package\.json, pyproject\.toml or requirements file)\)$/ }
     function total(v) { return match(v, / of [0-9]+$/) ? substr(v, RSTART + 4) + 0 : -1 }
     function key(k) { return k ~ /^complexity over/ ? "complexity" : k }
     $0 == "---" { seen = 1; next }
@@ -383,6 +383,16 @@ LINT=$NA_NOSTACK TYPES=$NA_NOSTACK TESTS=$NA_NOSTACK TESTRC=$NA_NOSTACK SECS=$NA
 TOOLS=
 
 # ---------------------------------------------------------------- TypeScript
+# vitest_provider: true when a vitest coverage provider package is installed; sets NOPROVIDER=1 when it is not.
+vitest_provider() {
+  NOPROVIDER=0
+  local d
+  for d in "$P"/node_modules/@vitest/coverage-*; do
+    if [ -d "$d" ]; then return 0; fi
+  done
+  NOPROVIDER=1
+  return 1
+}
 measure_typescript() {
   local nm="n/a (no pnpm)"
   have pnpm || { LINT=$nm; TYPES=$nm; TESTS=$nm; TESTRC=$nm; SECS=$nm; COV=$nm; return; }
@@ -414,7 +424,9 @@ measure_typescript() {
   local t0 t1
   t0=$(date +%s)
   if grep -q '"vitest"' "$P/package.json"; then
-    limited "$S/test.log" pnpm exec vitest run --cache=false --coverage --coverage.reporter=cobertura --coverage.reportsDirectory="$S/cov" --reporter=json --outputFile="$S/vitest.json"
+    local covflags=(--coverage --coverage.reporter=cobertura --coverage.reportsDirectory="$S/cov")
+    if ! vitest_provider; then covflags=(); fi
+    limited "$S/test.log" pnpm exec vitest run --cache=false ${covflags[@]+"${covflags[@]}"} --reporter=json --outputFile="$S/vitest.json"
     t1=$(date +%s)
     local r; r=$(jval vitest "$S/vitest.json")
     if [ -n "$r" ]; then TESTS="${r% *} failed of ${r#* }"; else TESTS="n/a (failed: no test report, exit $RC)"; fi
@@ -429,6 +441,7 @@ measure_typescript() {
   fi
   if [ "$RC" -eq 124 ]; then TESTRC="timeout"; else TESTRC=$RC; fi
   SECS=$((t1 - t0))
+  if [ "${NOPROVIDER:-0}" -eq 1 ]; then COV="n/a (no vitest coverage provider installed)"; return; fi
   local c; c=$(jval cobertura "$S/cov/cobertura-coverage.xml")
   if [ -n "$c" ]; then COV="$c%"; else COV="n/a (failed: no coverage report; is a coverage provider installed?)"; fi
 }

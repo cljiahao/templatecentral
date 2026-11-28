@@ -11,6 +11,7 @@
 # A candidate that is skipped (symlink, over 1 MB, a line over 100000 characters, newline in the path) is counted on stderr and in the summary
 # line. When a skipped file holds the check's content text and nothing else was scanned, the run exits 2, because that file may be the match.
 # Output per match: file:line  <id>  <level>  matches an older template pattern: <description>. Fix: <fix>. Current template: <path>
+# A check may set info_re, an extended regex; a line it matches (after file:line) is printed as "listed for the record, not an older template pattern" and is not counted as a match.
 # A check function prints one file:line per match and exits 0; any other exit status from it is an error and ends the run with exit 2.
 # Exit 0 when nothing matched or only "check" level matched, 1 when a "high" level check matched, 2 when it cannot run.
 # Never writes inside the project, never edits source. No login, key, token or network.
@@ -258,7 +259,7 @@ for def in "$DEFECTS"/*.sh; do
   # shellcheck source=/dev/null
   loaded=$( . "$def" >/dev/null 2>&1 </dev/null; echo loaded )
   [ "$loaded" = loaded ] || die "check file $def exits or fails while loading"
-  id='' level='' names='' content='' under='' template='' desc='' fix=''
+  id='' level='' names='' content='' under='' template='' desc='' fix='' info_re=''
   unset -f check
   # shellcheck source=/dev/null
   . "$def" || die "cannot read $def"
@@ -340,6 +341,10 @@ EOF
     [ -n "$out" ] || continue
     while IFS= read -r m; do
       [ -n "$m" ] || continue
+      if [ -n "$info_re" ] && printf '%s\n' "${m#* }" | grep -Eq -- "$info_re"; then
+        printf '%s  %s  %s  listed for the record, not an older template pattern: this entry is allowed\n' "${m#"$P"/}" "$id" "$level"
+        continue
+      fi
       hits=$((hits + 1))
       printf '%s  %s  %s  matches an older template pattern: %s. Fix: %s. Current template: %s\n' \
         "${m#"$P"/}" "$id" "$level" "$desc" "$fix" "$template"
