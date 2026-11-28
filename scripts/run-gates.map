@@ -217,6 +217,7 @@ scripts/exclusion-audit.test.sh	bash scripts/exclusion-audit.test.sh
 tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh
 tests/fixtures/seeded-duplicate-tests/*	bash scripts/seeded-duplicate-tests.test.sh
 tests/fixtures/exclusions/*	bash scripts/seeded-exclude-reasons.test.sh
+tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.sh
 tests/fixtures/exclusions/*	bash scripts/exclusion-audit.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh

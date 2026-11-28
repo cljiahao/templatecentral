@@ -1,6 +1,6 @@
 """Characterisation corpus for the four seeded Python helpers.
 
-Usage: characterise.py record|check <helper-dir> <expected.json>
+Usage: characterise.py [--subprocess] record|check <helper-dir> <expected.json>
 
 record runs every case against the helpers in <helper-dir> and writes the
 outputs (stdout, stderr, exit code) to <expected.json>. check runs the same
@@ -15,18 +15,37 @@ scanner, the order of lines (a set is iterated there). The one deliberate
 wording change, the hint on the duplicate-test parse error, is mapped to the
 old text. The TOML reader is forced absent or replaced by a stub so results do
 not depend on the interpreter.
+
+By default every case runs in this process: the helper is executed with
+runpy.run_path in a fresh namespace, with argv, stdin, stdout, stderr, the
+environment, the working directory and the import state set per case and
+restored after it. That keeps the run to a few seconds of CPU. --subprocess
+runs every case in its own python3 -I process instead, the way the gates run
+the helpers; both modes must report the same result against the stored file.
+SUBPROCESS_CASES names the cases that always take the subprocess path, with
+the reason; it is empty because every case is faithful in this process.
 """
+import contextlib
 import glob
+import importlib.metadata
+import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
+import types
 from concurrent.futures import ThreadPoolExecutor
 
-MODE, HELPERS, EXPECTED = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+SUBPROCESS = "--subprocess" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--subprocess"]
+MODE, HELPERS, EXPECTED = ARGS[0], os.path.abspath(ARGS[1]), os.path.abspath(ARGS[2])
+# Case keys that always run as a subprocess, each with the reason. None needs it today.
+SUBPROCESS_CASES = {}
 W = tempfile.mkdtemp(prefix="py-helpers-char-")
 ROOT = os.geteuid() == 0
 RESULTS = {}
@@ -86,13 +105,100 @@ def clean(raw, script, sort):
     return text
 
 
-def run(helper, args, stdin, toml):
+class Boom(Exception):
+    pass
+
+
+def fake_dists():
+    class Meta(dict):
+        def get_all(self, key):
+            return self.get(key)
+
+    class Dist:
+        def __init__(self, version, **meta):
+            self.version = version
+            self.metadata = Meta(meta)
+
+    return [
+        Dist("1.0", Name="alpha", **{"License-Expression": "MIT"}),
+        Dist("2.1", Name="Beta_Pkg", License="BSD-3-Clause"),
+        Dist("0.5", Name="gamma", Classifier=["License :: OSI Approved", "License :: OSI Approved :: Apache Software License"]),
+        Dist("3", Name="delta", License="UNKNOWN"),
+    ]
+
+
+def toml_module(mode):
+    if mode == "block":
+        return None
+    stub = types.ModuleType("tomllib")
+    stub.TOMLDecodeError = Boom
+
+    def loads(text):
+        if mode == "stuberr":
+            raise Boom("boom at line 1")
+        if mode == "stubcov":
+            return {"tool": {"coverage": {"run": {"omit": ["gen/*"]}}, "mutmut": {"do_not_mutate": ["gen/*"]}}}
+        return {}
+
+    stub.loads = loads
+    return stub
+
+
+def run_here(script, args, stdin, toml):
+    """Runs one helper in this process and returns its stdout bytes, stderr bytes and exit code."""
+    saved = (sys.argv, sys.stdin, list(sys.path), dict(os.environ), os.getcwd(), importlib.metadata.distributions)
+    modules = {k: sys.modules.get(k, 0) for k in ("tomllib", "tomli")}
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="surrogateescape", write_through=True)
+    err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="backslashreplace", write_through=True)
+    code = 0
+    try:
+        os.chdir(W)
+        sys.argv = [script] + args
+        sys.stdin = io.TextIOWrapper(io.BytesIO(stdin if stdin is not None else b""), encoding="utf-8", errors="surrogateescape")
+        sys.modules["tomllib"] = toml_module(toml)
+        if toml == "block":
+            sys.modules["tomli"] = None
+        dists = fake_dists()
+        importlib.metadata.distributions = lambda: iter(dists)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                runpy.run_path(script, run_name="__main__")
+            except SystemExit as e:
+                if e.code is None:
+                    code = 0
+                elif isinstance(e.code, int):
+                    code = e.code
+                else:
+                    err.write(str(e.code) + "\n")
+                    code = 1
+            except BaseException:
+                traceback.print_exc(file=err)
+                code = 1
+    finally:
+        argv, stdin_before, path, environ, cwd, distributions = saved
+        sys.argv, sys.stdin, importlib.metadata.distributions = argv, stdin_before, distributions
+        sys.path[:] = path
+        os.environ.clear()
+        os.environ.update(environ)
+        os.chdir(cwd)
+        for k, v in modules.items():
+            if v == 0:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    return out.buffer.getvalue(), err.buffer.getvalue(), code
+
+
+def run(helper, args, stdin, toml, key=""):
     script = os.path.join(HELPERS, helper)
+    sort = helper == "check-exclude-reasons.py"
+    if not SUBPROCESS and key not in SUBPROCESS_CASES:
+        o, e, c = run_here(script, args, stdin, toml)
+        return {"out": clean(o, script, sort), "err": clean(e, script, sort), "code": c}
     try:
         p = subprocess.run([sys.executable, "-I", "-c", LAUNCH, toml, script] + args, input=stdin if stdin is not None else b"", capture_output=True, cwd=W, timeout=30)
     except subprocess.TimeoutExpired:
         return {"out": "", "err": "TIMEOUT", "code": -1}
-    sort = helper == "check-exclude-reasons.py"
     return {"out": clean(p.stdout, script, sort), "err": clean(p.stderr, script, sort), "code": p.returncode}
 
 
@@ -105,7 +211,7 @@ def cmp(helper, label, args, stdin=None, post=None, toml="block"):
 
 def execute(job):
     key, helper, args, stdin, post, toml = job
-    got = run(helper, args, stdin, toml)
+    got = run(helper, args, stdin, toml, key)
     if post:
         got["file"] = post()
     return key, got
@@ -491,8 +597,11 @@ for k, v in scope.items():
     dt("scope-" + k, f"dt2/{k}", [f"test_{k}.py"])
 dt("scope-all", "dt2", [f"{k}/test_{k}.py" for k in scope])
 
-with ThreadPoolExecutor(max_workers=8) as pool:
-    RESULTS.update(dict(pool.map(execute, JOBS)))
+if SUBPROCESS:
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        RESULTS.update(dict(pool.map(execute, JOBS)))
+else:
+    RESULTS.update(dict(execute(job) for job in JOBS))
 for p in glob.glob(W + "/**/*", recursive=True):
     try:
         os.chmod(p, 0o644 if os.path.isfile(p) else 0o755)

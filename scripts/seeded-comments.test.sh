@@ -1053,5 +1053,18 @@ for stack in nextjs nestjs vite-react fastapi; do
   lacks "comments/parse" "$OUT" "scaffold[$stack]: no parse failure"
 done
 
+# characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
+CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
+CHAR_CASES=1590
+if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
+  OUT=$(python3 -I "$CHAR/characterise.py" check "$SHARED/template/scripts" "$CHAR/expected.json" 2>&1 < /dev/null)
+  EC=$?
+  [[ "$EC" -eq 0 ]] || printf '%s\n' "$OUT"
+  check 0 "$EC" "characterisation: the driver exits clean"
+  check "$CHAR_CASES cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every stored case matches the current helpers"
+else
+  check present missing "characterisation: driver and stored corpus exist in $CHAR"
+fi
+
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
