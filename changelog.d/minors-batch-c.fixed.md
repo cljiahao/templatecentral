@@ -1,0 +1,4 @@
+- The `block-no-verify.sh` test now reads the wrapper names (`sudo`, `doas`, `env`, `xargs`, `uv run` and the rest) from each hook file and checks that every one is blocked when it hides a blind shell, so deleting a name from the list fails the suite; an empty or short read fails too.
+- The seeded `pipefail` reader check no longer fails open on a carriage return. A lone CR is a word character to bash, not a line break, so it can no longer turn a following `#` into a comment that hides `| grep -q`; a CRLF file is judged exactly like the same file with LF endings.
+- The CPU figures in the `block-no-verify.sh` header comment now read under 1.5 CPU seconds at 17 KB and under 2 at 70 KB (and under 1.5 for the worst 3.8 KB wrapper); the earlier figures understated what was measured.
+- `scripts/defect-report.test.sh` now tests its CPU meter first: it must return a non-negative integer and read a busy child strictly above a no-op child.
