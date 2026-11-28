@@ -116,6 +116,20 @@ export default tseslint.config(
     },
   },
   {
+    // The layer rules and lint scripts are written for TypeScript, so a plain script under src or test would sit outside them.
+    files: ['src/**/*.{mjs,cjs,js}', 'test/**/*.{mjs,cjs,js}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Program',
+          message:
+            'Write source and tests in TypeScript: plain .mjs, .cjs and .js files under src and test are outside the layer rules.',
+        },
+      ],
+    },
+  },
+  {
     // Plain ES-module files such as layers.config.mjs sit outside tsconfig, so they are linted without type information.
     files: ['**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,

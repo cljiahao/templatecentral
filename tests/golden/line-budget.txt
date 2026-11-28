@@ -1,4 +1,4 @@
-# path	max_lines	max_prose (- for non-leaf). Rows only shrink and none is added after the initial capture: a new file fits its class cap and takes no row. See check_file_line_budget in scripts/lint-skills.sh.
+# path	max_lines	max_prose (- for non-leaf). Rows only shrink and none is ever added: a new file fits its class cap and takes no row. See check_file_line_budget in scripts/lint-skills.sh.
 add/auth/fastapi.md	408	69
 add/auth/nestjs.md	282	71
 add/auth/nextjs.md	363	79
@@ -13,7 +13,7 @@ add/database/typescript/nestjs-mongoose.md	180	36
 add/database/typescript/nextjs-drizzle.md	174	50
 add/database/typescript/nextjs-kysely.md	194	47
 add/endpoint/fastapi.md	158	35
-add/endpoint/nestjs.md	298	55
+add/endpoint/nestjs.md	291	55
 add/endpoint/nextjs.md	167	39
 add/error-handling/fastapi.md	186	15
 add/error-handling/nextjs.md	200	18

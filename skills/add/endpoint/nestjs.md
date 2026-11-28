@@ -199,9 +199,7 @@ export class TaskController {
 
 The controller above is **fully public**: anyone can create, update and delete records.
 
-- **If `src/modules/auth/` exists**, put `@UseGuards(JwtAuthGuard)` + `@ApiBearerAuth()` on
-  the controller class, and remove the guard from read routes only where public access is
-  deliberate.
+- **If `src/modules/auth/` exists**, put `@UseGuards(JwtAuthGuard)` + `@ApiBearerAuth()` on the controller class (without `@ApiBearerAuth()` Swagger shows the routes as unauthenticated and "try it out" fails with a 401), and remove the guard from read routes only where public access is deliberate.
 
   ```typescript
   import { Controller, UseGuards } from '@nestjs/common';
@@ -215,11 +213,7 @@ The controller above is **fully public**: anyone can create, update and delete r
   export class TaskController {
   ```
 
-  Without `@ApiBearerAuth()` Swagger shows the routes as unauthenticated and "try it out" fails with a 401.
-
-- **No auth yet**: ask whether unauthenticated POST/PATCH/DELETE on `/tasks` is intended;
-  if not, run `templatecentral:add` (auth) first. Ownership is separate from authentication:
-  the service must also check that the caller owns a row before updating or deleting it.
+- **No auth yet**: ask whether unauthenticated POST/PATCH/DELETE on `/tasks` is intended; if not, run `templatecentral:add` (auth) first. Ownership is separate from authentication: the service must also check that the caller owns a row before updating or deleting it.
 
 ### 7. Create Module
 
@@ -294,5 +288,4 @@ describe('TaskController', () => {
 
 ### 10. Validate
 
-1. Run `pnpm start:dev` and open Swagger at `/docs`: no import or DI errors, and the new endpoints sit under the correct tag
-2. Run `pnpm test` and test one endpoint via Swagger or `curl`: the new unit test passes and the full flow works
+Run `pnpm start:dev` and open Swagger at `/docs` (no import or DI errors, new endpoints under the correct tag), then run `pnpm test` and call one endpoint via Swagger or `curl` (the new unit test passes and the full flow works).

@@ -9,6 +9,8 @@
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
+# Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options per lintable file. A rule that was an error and no longer is with the same options, or a file that was linted and is now ignored, is a finding; a helper failure, missing node or missing node_modules fails closed. It runs only when a tracked script, config or JSON file outside src and test changed, and is skipped when the merge base has no helper.
+# Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
 
 die() {
@@ -577,6 +579,7 @@ function code_scan(   toks, nt, i, S, pos, rest, fs, before, after, pre, kw, seg
   toks[++nt] = "import[ \t\n]*[.][ \t\n]*meta[ \t\n]*[.][ \t\n]*resolve"
   toks[++nt] = "process[ \t\n]*[.][ \t\n]*binding"
   toks[++nt] = "module[ \t\n]*[.][ \t\n]*constructor"
+  for (i = 1; i <= nt; i++) if (match(T, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call hidden behind a comment; fail closed)")
   for (i = 1; i <= nt; i++) if (match(T0, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T0, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call; fail closed)")
   S = strmask(T); pos = 1
   while (pos <= length(S)) {
@@ -1494,6 +1497,97 @@ local_imports_closure() {
   return 0
 }
 
+# Effective-config verdict, the second one beside the text facts: the merge-base copy of scripts/eslint-effective.mjs reads the eslint rules that apply to every tracked lintable file, once from the merge-base tree and once from the HEAD tree, and a rule that is an error at the base must still be an error with the same options at HEAD, and no file may become ignored. It sees any edit to the config, to a file it loads or to its ignores, however written. Both trees are checked out into a temporary folder with the project's node_modules linked in, so plugins resolve the same way. It runs only when a tracked config, manifest or helper file changed (top-level src/ and test/ cannot change a config).
+# Documented limits: a config that behaves differently when it detects the ratchet (environment or argument sniffing), and a change inside node_modules, are not seen.
+eff_keep() {
+  awk 'FNR == NR { dirs[++nd] = $0; next }
+    $0 !~ /[.](mjs|cjs|js|json|ts|mts|cts)$/ { next }
+    $0 ~ /(^|\/)node_modules\// { next }
+    { for (i = 1; i <= nd; i++) if (index($0, dirs[i] "src/") == 1 || index($0, dirs[i] "test/") == 1) next; print }' "$1" "$2"
+}
+
+# eff_run <ref> <paths-file> <dest> <config-dir> <list-file> <out-file>: checks the files that can shape the config out into <dest> and prints the effective rules into <out-file>; returns 1 with the reason in $eff_msg.
+eff_run() {
+  local ref=$1 paths=$2 dest=$3 d=$4 list=$5 out=$6 idx="$wd/eff.idx"
+  eff_msg=""
+  eff_keep "$wd/eff.dirs" "$paths" > "$wd/eff.keep" || { eff_msg="cannot list the config files"; return 1; }
+  mkdir -p "$dest" || { eff_msg="cannot create $dest"; return 1; }
+  rm -f "$idx"
+  GIT_INDEX_FILE=$idx git read-tree "$ref" > /dev/null 2> "$wd/eff.err" || { eff_msg="cannot read the tree of $ref"; return 1; }
+  GIT_INDEX_FILE=$idx git checkout-index --prefix="$dest/" --stdin < "$wd/eff.keep" > /dev/null 2> "$wd/eff.err" || { eff_msg="cannot check out the config files of $ref"; return 1; }
+  if [ -d "$PWD/node_modules" ]; then ln -s "$PWD/node_modules" "$dest/node_modules" || { eff_msg="cannot link node_modules"; return 1; }; fi
+  if [ -n "$d" ] && [ -d "$PWD/${d}node_modules" ]; then ln -s "$PWD/${d}node_modules" "$dest/${d}node_modules" || { eff_msg="cannot link node_modules"; return 1; }; fi
+  if ! node "$wd/eslint-effective.mjs" "$dest/$d" < "$list" > "$out" 2> "$wd/eff.err"; then
+    eff_msg=$(sed -n '1p' "$wd/eff.err")
+    [ -n "$eff_msg" ] || eff_msg="the helper failed without a message"
+    return 1
+  fi
+  return 0
+}
+
+# Prints WEAKENED lines for one config ($1 is its path) from the base and HEAD effective rules ($2, $3) and fails when there are any.
+eff_compare() {
+  awk -v C="$1" '
+    function show(v) { return length(v) > 90 ? substr(v, 1, 90) "..." : v }
+    function rep(f, r, bv, hv) { bad++; if (bad <= 10) printf "WEAKENED %s: eslint rule %s is an error for %s at the merge base (%s) and is now %s\n", C, r, f, show(bv), show(hv) }
+    BEGIN { FS = "\t" }
+    FNR == NR { n++; order[n] = $1; b[$1] = $0; next }
+    { h[$1] = $0 }
+    END {
+      for (i = 1; i <= n; i++) {
+        f = order[i]
+        nb = split(b[f], B, "\t")
+        if (B[2] == "IGNORED") continue
+        if (!(f in h)) { rep(f, "(every rule)", "linted", "missing from the HEAD list"); continue }
+        nh = split(h[f], H, "\t")
+        if (H[2] == "IGNORED") { rep(f, "(every rule)", "linted", "ignored"); continue }
+        split("", hr)
+        for (j = 2; j <= nh; j++) { k = index(H[j], "="); hr[substr(H[j], 1, k - 1)] = substr(H[j], k + 1) }
+        for (j = 2; j <= nb; j++) {
+          k = index(B[j], "="); r = substr(B[j], 1, k - 1); v = substr(B[j], k + 1)
+          if (!(r in hr)) rep(f, r, v, "not an error")
+          else if (hr[r] != v) rep(f, r, v, hr[r])
+        }
+      }
+      if (bad > 10) printf "WEAKENED %s: ... %d more, %d in all (rule, file and option changes against the merge base)\n", C, bad - 10, bad
+      exit bad ? 1 : 0
+    }' "$2" "$3"
+}
+
+eff_main() {
+  local d base_cfg head_cfg c
+  git show "$mb:scripts/eslint-effective.mjs" > "$wd/eslint-effective.mjs" 2> /dev/null || return 0
+  gs_grep -E '(^|/)eslint[.]config[.](mjs|js|cjs)$' "$wd/paths.lst" > "$wd/eff.cfgs" || die "cannot list the eslint configs"
+  [ -s "$wd/eff.cfgs" ] || return 0
+  awk '{ sub(/eslint[.]config[.](mjs|js|cjs)$/, ""); print }' "$wd/eff.cfgs" | sort -u > "$wd/eff.dirs" || die "cannot list the eslint config folders"
+  git diff --no-renames --name-only "$mb" HEAD > "$wd/eff.changed" || die "cannot list the files changed since the merge base $mb"
+  eff_keep "$wd/eff.dirs" "$wd/eff.changed" > "$wd/eff.hit" || die "cannot filter the changed files"
+  [ -s "$wd/eff.hit" ] || return 0
+  while IFS= read -r d; do
+    base_cfg=""; head_cfg=""
+    for c in mjs js cjs; do
+      if base_has "${d}eslint.config.$c"; then base_cfg=${d}eslint.config.$c; fi
+      if head_has "${d}eslint.config.$c"; then head_cfg=${d}eslint.config.$c; fi
+    done
+    if [ -z "$base_cfg" ] || [ -z "$head_cfg" ]; then continue; fi
+    command -v node > /dev/null 2>&1 || { printf 'UNREADABLE %s: node is not installed, so the effective eslint rules cannot be read (fail closed). Fix: install Node.js and the project dependencies (for example pnpm install), then rerun.\n' "$head_cfg"; unreadable=1; return 0; }
+    awk -v d="$d" 'index($0, d) == 1 && $0 ~ /[.](ts|tsx|mts|cts|js|jsx|mjs|cjs)$/ && $0 !~ /(^|\/)node_modules\// { print substr($0, length(d) + 1) }' "$wd/head.paths" > "$wd/eff.list" || die "cannot list the lintable files"
+    if ! eff_run "$mb" "$wd/base.paths" "$wd/eff-base" "$d" "$wd/eff.list" "$wd/eff.base.out"; then
+      printf 'UNREADABLE %s: the effective eslint rules cannot be read at the merge base: %s (fail closed). Fix: install the project dependencies (for example pnpm install), then rerun.\n' "$head_cfg" "$eff_msg"
+      unreadable=1
+      continue
+    fi
+    if ! eff_run HEAD "$wd/head.paths" "$wd/eff-head" "$d" "$wd/eff.list" "$wd/eff.head.out"; then
+      printf 'UNREADABLE %s: the effective eslint rules cannot be read at HEAD: %s (fail closed). Fix: make the config load again (restore it from the merge base), then rerun.\n' "$head_cfg" "$eff_msg"
+      unreadable=1
+      continue
+    fi
+    if ! eff_compare "$head_cfg" "$wd/eff.base.out" "$wd/eff.head.out"; then weakened=1; fi
+    rm -rf "$wd/eff-base" "$wd/eff-head"
+  done < "$wd/eff.dirs"
+  return 0
+}
+
 if [ -n "$list_mode" ]; then
   guard_scan "$list_ref" || die "--list-guarded: cannot list or read the tracked files of $list_ref"
   [ -s "$wd/tracked.lst" ] || die "--list-guarded: cannot list the tracked files of $list_ref"
@@ -1590,6 +1684,8 @@ while IFS=$'\t' read -r kind path _; do
   fi
   if [ "$file_bad" -eq 1 ]; then weakened=1; fi
 done < "$wd/kinds.tsv"
+
+if [ "$weakened" -eq 0 ] && [ "$unreadable" -eq 0 ]; then eff_main; fi
 
 added=$(git diff --no-renames --name-only --diff-filter=A "$mb" HEAD) || die "cannot list the files added since the merge base $mb"
 while IFS= read -r path; do

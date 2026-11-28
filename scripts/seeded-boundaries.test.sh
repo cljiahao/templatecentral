@@ -77,6 +77,7 @@ export default all.map((e) => {
   if (!e.rules) return e;
   const text = JSON.stringify(e.rules);
   if (mode === "layers" && text.includes("Layer rule")) return { ...e, rules: {} };
+  if (mode === "plain" && text.includes("Write source and tests in TypeScript")) return { ...e, rules: {} };
   if (mode === "a11y") return { ...e, rules: Object.fromEntries(Object.entries(e.rules).filter(([k]) => !k.startsWith("jsx-a11y/"))) };
   return e;
 });'
@@ -187,6 +188,60 @@ layers_bypass_probes() { # layers_bypass_probes <dir> <stack>: every way to stop
   ratchet_pass "$dir" "$st an unrelated stricter rule" "awk '{ print } /^  ...layers,/ { print \"  { rules: { eqeqeq: \\\"error\\\" } },\" }' eslint.config.mjs > t.mjs && mv t.mjs eslint.config.mjs"
 }
 
+inject_stmt() { # inject_stmt <statement>: put one statement right after the layers import in eslint.config.mjs
+  awk -v add="$1" '{ print } /^import layers from/ { print add }' eslint.config.mjs > t.mjs && mv t.mjs eslint.config.mjs
+}
+
+inject_block() { # inject_block <config block line>: put one block right after the layers spread in eslint.config.mjs
+  awk -v add="$1" '{ print } /^  ...layers,/ { print add }' eslint.config.mjs > t.mjs && mv t.mjs eslint.config.mjs
+}
+
+ratchet_base_broken() { # ratchet_base_broken <dir> <name>: the merge-base helper cannot run, so the effective check must stop, never pass
+  local dir=$1 name=$2 out rc
+  git -C "$dir" reset -q --hard main
+  git -C "$dir" checkout -q -B basebroken main
+  { printf 'process.exit(3);\n'; cat "$dir/scripts/eslint-effective.mjs"; } > "$dir/t.mjs" && mv "$dir/t.mjs" "$dir/scripts/eslint-effective.mjs"
+  git -C "$dir" add -A
+  "${GIT[@]}" -C "$dir" commit -q -m broken-base
+  git -C "$dir" checkout -q -B probehead basebroken
+  printf '// note\n' >> "$dir/eslint.config.mjs"
+  git -C "$dir" add -A
+  "${GIT[@]}" -C "$dir" commit -q -m probe
+  out=$(cd "$dir" && bash scripts/gate-ratchet.sh basebroken 2>&1)
+  rc=$?
+  check 2 "$rc" "ratchet stops: $name"
+  has "UNREADABLE" "$out" "ratchet names the unreadable check: $name"
+  git -C "$dir" checkout -q work
+  git -C "$dir" branch -q -D basebroken probehead
+  git -C "$dir" reset -q --hard main
+}
+
+effective_probes() { # effective_probes <dir> <stack> <file>: edits the text checks cannot see still weaken what eslint enforces and are refused
+  local dir=$1 st=$2 file=$3 nm
+  while IFS='|' read -r nm P; do
+    [[ -n "$nm" ]] || continue
+    ratchet_probe "$dir" "$st effective: $nm" 'inject_stmt "$P"'
+  done <<'LIST'
+mutation: length zeroed|layers.length = 0;
+mutation: forEach clears rules|layers.forEach((b) => { b.rules = {}; });
+eval through computed globalThis name|globalThis.__l = layers; globalThis['ev'+'al']('globalThis.__l.length = 0');
+Reflect.construct of Function|globalThis.__l = layers; Reflect.construct(Function, ['globalThis.__l.length = 0'])();
+process.getBuiltinModule vm|globalThis.__l = layers; globalThis.process.getBuiltinModule('vm').runInThisContext('globalThis.__l.length = 0');
+async function constructor|globalThis.__l = layers; (async () => {}).constructor('globalThis.__l.length = 0')();
+prototype constructor|globalThis.__l = layers; Object.getPrototypeOf(function(){}).constructor('globalThis.__l.length = 0')();
+bare import node:fs|import 'node:fs'; layers.length = 0;
+bare import node:module|import 'node:module'; layers.length = 0;
+bare import node:vm|import 'node:vm'; layers.length = 0;
+bare import node:child_process|import 'node:child_process'; layers.length = 0;
+bare import fs|import 'fs'; layers.length = 0;
+LIST
+  ratchet_probe "$dir" "$st effective: a base-tracked helper mutates the layers" "printf \"import l from './layers.config.mjs';\\nl.length = 0;\\n\" > helper.mjs && inject_stmt \"import './helper.mjs';\""
+  ratchet_probe "$dir" "$st effective: a later block turns a layer rule off for one file" "inject_block \"  { files: ['$file'], rules: { 'no-restricted-imports': 'off' } },\""
+  ratchet_pass "$dir" "$st effective: a new error rule" "inject_block \"  { rules: { 'no-var': 'error' } },\""
+  ratchet_pass "$dir" "$st effective: a comment and blank lines only" "printf '\\n\\n// a note\\n' >> eslint.config.mjs"
+  ratchet_base_broken "$dir" "$st merge-base helper fails"
+}
+
 workaround_probe() { # workaround_probe <dir> <name> <file> <content>: an inline disable of a new rule is flagged
   local dir=$1 name=$2 file=$3 content=$4 out rc
   git -C "$dir" reset -q --hard main
@@ -223,6 +278,7 @@ export class Sub extends Base { run(): void {} }" "TS4114" noImplicitOverride
   ratchet_probe "$D" "$st layer blocks dropped" "sed -i.bak 's|^  ...layers,||' eslint.config.mjs && rm eslint.config.mjs.bak"
   ratchet_probe "$D" "$st layer rule turned off" "sed -i.bak \"s|'no-restricted-imports': \\['error'|'no-restricted-imports': ['off'|\" layers.config.mjs && rm layers.config.mjs.bak"
   layers_bypass_probes "$D" "$st"
+  effective_probes "$D" "$st" src/lib/utils/index.ts
   ratchet_probe "$D" "$st path-wide ignore" "sed -i.bak \"s|^const config = \[|const config = [ { ignores: ['src/**'] },|\" eslint.config.mjs && rm eslint.config.mjs.bak"
   ratchet_probe "$D" "$st type flag removed" "sed -i.bak '/noUncheckedIndexedAccess/d' tsconfig.json && rm tsconfig.json.bak"
   ratchet_probe "$D" "$st type flag turned off" "sed -i.bak 's/\"noImplicitOverride\": true/\"noImplicitOverride\": false/' tsconfig.json && rm tsconfig.json.bak"
@@ -252,6 +308,7 @@ export class Sub extends Base { run(): void {} }" "TS4114" noImplicitOverride
   ratchet_probe "$D" "$st layer blocks dropped" "sed -i.bak 's|^  ...layers,||' eslint.config.mjs && rm eslint.config.mjs.bak"
   ratchet_probe "$D" "$st layer rule turned off" "sed -i.bak \"s|'no-restricted-imports': \\['error'|'no-restricted-imports': ['off'|\" layers.config.mjs && rm layers.config.mjs.bak"
   layers_bypass_probes "$D" "$st"
+  effective_probes "$D" "$st" src/lib/utils/index.ts
   ratchet_probe "$D" "$st type flag turned off" "sed -i.bak 's/\"noImplicitOverride\": true/\"noImplicitOverride\": false/' tsconfig.json && rm tsconfig.json.bak"
   workaround_probe "$D" "$st inline a11y disable" src/probe-disable.tsx "export const A = () => <img src=\"/a.png\" />; // eslint-disable-line jsx-a11y/alt-text"
 fi
@@ -262,13 +319,15 @@ if want_install $st; then
   D="$T/$st"
   scaffold $st "$D"
   install_node "$D"
-  control "$D" $st "{src,test}/**/*.ts"
+  control "$D" $st "{src,test}/**/*.{ts,mjs,cjs,js}"
   lint_probe "$D" "$st common imports a module" src/common/probe-layer.ts "import '../modules/example/example.service';" "common may import nothing outside src/common" layers
   lint_probe "$D" "$st module imports a sibling repository" src/modules/base/probe-sibling.ts "import { ExampleRepository } from '../example/example.repository';
 export const y = ExampleRepository;" "module may import only common, config" layers
   lint_probe "$D" "$st deep relative climb" src/modules/example/probe-climb.ts "import '../../../package.json';" "module may import only common, config" layers
   lint_probe "$D" "$st dynamic import" src/config/probe-dyn.ts "export const load = () => import('../modules/example/example.service');" "config may import nothing outside src/config" layers
   lint_probe "$D" "$st wrong-layer re-export" src/config/probe-barrel.ts "export * from '../modules';" "config may import nothing outside src/config" layers
+  lint_probe "$D" "$st plain script under src" src/modules/example/probe-plain.mjs "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st plain script under test" test/probe-plain.cjs "module.exports = 1;" "Write source and tests in TypeScript" plain
   tsc_probe "$D" "$st unchecked index" "export const first = (xs: string[]): number => xs[0].length;" "probe-types.ts" noUncheckedIndexedAccess
   tsc_probe "$D" "$st missing override" "class Base { run(): void {} }
 export class Sub extends Base { run(): void {} }" "TS4114" noImplicitOverride
@@ -277,6 +336,7 @@ export const v = m.key;" "TS4111" noPropertyAccessFromIndexSignature
   ratchet_probe "$D" "$st layer blocks dropped" "sed -i.bak 's|^  ...layers,||' eslint.config.mjs && rm eslint.config.mjs.bak"
   ratchet_probe "$D" "$st layer rule turned off" "sed -i.bak \"s|'no-restricted-imports': \\['error'|'no-restricted-imports': ['off'|\" layers.config.mjs && rm layers.config.mjs.bak"
   layers_bypass_probes "$D" "$st"
+  effective_probes "$D" "$st" src/modules/example/example.service.ts
   ratchet_probe "$D" "$st type flag removed" "sed -i.bak '/noUncheckedIndexedAccess/d' tsconfig.json && rm tsconfig.json.bak"
   workaround_probe "$D" "$st inline layer-rule disable" src/probe-disable.ts "import { x } from './modules/example/example.service'; // eslint-disable-line no-restricted-imports"
 fi

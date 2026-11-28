@@ -282,6 +282,38 @@ inject nestjs "  { files: ['**/*.ts'], ...tseslint.configs.disableTypeChecked },
 run "$T/control.tsv"
 check 1 "$EC" "disableTypeChecked on source files fails closed"
 
+fresh_root disable_types_bare
+inject nestjs "  tseslint.configs.disableTypeChecked,"
+run "$T/control.tsv"
+check 1 "$EC" "a bare disableTypeChecked array element fails closed"
+has "not a known config preset" "$OUT" "bare disableTypeChecked message"
+
+fresh_root disable_types_extends
+inject nestjs "  { files: ['**/*.ts'], extends: [tseslint.configs.disableTypeChecked] },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked through extends fails closed"
+
+fresh_root disable_types_extends_mjs
+inject nestjs "  { files: ['**/*.cjs'], extends: [tseslint.configs.disableTypeChecked] },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked through extends fails closed even for a non-source extension"
+
+fresh_root disable_types_var_files
+inject nestjs "  { files: someGlobs, ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked with variable files fails closed"
+
+fresh_root disable_types_brace
+inject nestjs "  { files: ['**/*.{mjs,ts}'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked on a brace set that includes ts fails closed"
+has "must be limited to files outside the source extensions" "$OUT" "brace set message"
+
+fresh_root disable_types_later_spread
+inject nestjs "  { files: ['**/*.ts'], ...tseslint.configs.disableTypeChecked, ...eslint.configs.recommended },"
+run "$T/control.tsv"
+check 1 "$EC" "a later spread does not reset the disableTypeChecked scope check"
+
 fresh_root known_const_spread
 prepend nextjs "const extra = { 'no-debugger': 'error' };"
 inject nextjs "  { rules: { ...extra } },"

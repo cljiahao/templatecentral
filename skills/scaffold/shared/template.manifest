@@ -49,6 +49,7 @@ template-ts/.claude/hooks/user-prompt-guard.cjs 644 - -
 template-ts/.claude/review-checklist-stack.txt 644 - -
 template-ts/.jscpd.json 644 - -
 template-ts/lefthook.yml 644 - -
+template-ts/scripts/eslint-effective.mjs 644 - -
 template/.claude/agents/code-reviewer.md 644 - -
 template/.claude/ci-gates.sh 755 - -
 template/.claude/comment-hygiene-patterns.txt 644 - -

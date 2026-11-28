@@ -31,7 +31,6 @@ PRESETS = {
     ("eslint-plugin-sonarjs", "configs.recommended.rules"): ("sonarjs-recommended", ()),
     ("typescript-eslint", "configs.recommended"): ("typescript-eslint-recommended", ()),
     ("typescript-eslint", "configs.recommendedTypeChecked"): ("typescript-eslint-recommended-type-checked", ()),
-    ("typescript-eslint", "configs.disableTypeChecked"): (None, ()),
     ("@eslint/js", "configs.recommended"): ("eslint-recommended", ()),
     ("eslint-config-next/typescript", ""): ("next-typescript", ()),
     ("eslint-config-next/core-web-vitals", ""): ("next-core-web-vitals", ()),
@@ -429,8 +428,10 @@ class Eval:
         # Object-literal order: a spread or a 'rules' key replaces everything gathered so far, as in JavaScript.
         for key, val in node[1]:
             if key == "spread":
-                rules = self.known(val, "a block-level spread")
-                turns_off_types = (dotted(self.deref(val)) or [""])[-1] == "disableTypeChecked"
+                if self.is_disable_types(val):
+                    turns_off_types = True
+                else:
+                    rules = self.known(val, "a block-level spread")
             elif key == "files":
                 files = self.str_list(val, "files")
             elif key == "ignores":
@@ -459,6 +460,12 @@ class Eval:
             if key == "extends":
                 self.blocks(val, out, sub_files, sub_ignores)
         out.append(Block(rules, sub_files, sub_ignores, ta))
+
+    def is_disable_types(self, node):
+        """True for typescript-eslint's disableTypeChecked preset. It is read only as a spread inside an object block whose literal
+        files stay off the source extensions; any other use (array element, extends) is not a known preset and fails closed."""
+        path = dotted(self.deref(node))
+        return bool(path) and self.p.imports.get(path[0]) == "typescript-eslint" and ".".join(path[1:]) == "configs.disableTypeChecked"
 
     @staticmethod
     def describe(node):
