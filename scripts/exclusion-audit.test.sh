@@ -594,13 +594,19 @@ sync_loop() {
   done
 }
 SYNC_OUT=$(sync_loop "$AUDITDIR" "$GATEDIR")
-SYNC_WANT=$(printf '%s\n' "$SYNC_PAIRS" | tr ' ' '\n' | grep -c .)
-if [ "$(printf '%s\n' "$SYNC_OUT" | grep -c '^n\{0,1\}ok ')" -eq "$SYNC_WANT" ]; then ok "the sync loop reported on all $SYNC_WANT scanners"; else nok "the sync loop did not report on exactly $SYNC_WANT scanners"; fi
+# Succeeds when the pair list is not empty and the loop reported on every pair in it.
+sync_counted() {
+  want=$(printf '%s\n' "$SYNC_PAIRS" | tr ' ' '\n' | grep -c . || true)
+  got=$(sync_loop "$AUDITDIR" "$GATEDIR" | grep -c '^n\{0,1\}ok ' || true)
+  [ "$want" -gt 0 ] && [ "$got" -eq "$want" ]
+}
+if [ "$(printf '%s\n' "$SYNC_PAIRS" | tr ' ' '\n' | grep -c .)" -gt 0 ]; then ok "the scanner pair list is not empty"; else nok "the scanner pair list is empty"; fi
+if sync_counted; then ok "the sync loop reported on every scanner in the list"; else nok "the sync loop did not report on every scanner in the list"; fi
 while read -r verdict a; do
   if [ "$verdict" = ok ]; then ok "$a is a byte copy of its seeded gate file"; else nok "$a differs from its seeded gate file"; fi
 done <<< "$SYNC_OUT"
-# An emptied pair list reports on nothing, and the count check must fail it.
-if [ "$(SYNC_PAIRS="" sync_loop "$AUDITDIR" "$GATEDIR" | grep -c '^n\{0,1\}ok ')" -ne "$SYNC_WANT" ]; then ok "an emptied scanner list is caught by the count"; else nok "an emptied scanner list passed the count"; fi
+# An emptied pair list must fail the same check, not pass it with zero scanners.
+if (SYNC_PAIRS=""; sync_counted); then nok "an emptied scanner list passed the sync check"; else ok "an emptied scanner list fails the sync check"; fi
 # The real sync loop catches drift: it runs on a scratch copy of the audit dir with one planted character in scan.py, and must name scan.py.
 mkdir -p "$WORK/drift"
 cp "$AUDITDIR"/scan.* "$AUDITDIR"/rules.sh "$WORK/drift/"

@@ -7851,21 +7851,21 @@
   "out": ""
  },
  "py-env.py|block|('sbom', 'empty')": {
-  "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
-  "file": null,
+  "code": 0,
+  "err": "",
+  "file": "{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"serialNumber\": \"X\",\n  \"version\": 1,\n  \"metadata\": {\n    \"timestamp\": \"X\",\n    \"tools\": {\n      \"components\": [\n        {\n          \"type\": \"application\",\n          \"name\": \"generate-sbom.sh\"\n        }\n      ]\n    }\n  },\n  \"components\": [\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/alpha@1.0\",\n      \"name\": \"alpha\",\n      \"version\": \"1.0\",\n      \"purl\": \"pkg:pypi/alpha@1.0\",\n      \"licenses\": [\n        {\n          \"expression\": \"MIT\"\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"name\": \"Beta_Pkg\",\n      \"version\": \"2.1\",\n      \"purl\": \"pkg:pypi/beta-pkg@2.1\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"BSD-3-Clause\"\n          }\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/delta@3\",\n      \"name\": \"delta\",\n      \"version\": \"3\",\n      \"purl\": \"pkg:pypi/delta@3\"\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/gamma@0.5\",\n      \"name\": \"gamma\",\n      \"version\": \"0.5\",\n      \"purl\": \"pkg:pypi/gamma@0.5\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"Apache Software License\"\n          }\n        }\n      ]\n    }\n  ],\n  \"dependencies\": [\n    {\n      \"ref\": \"pkg:pypi/alpha@1.0\",\n      \"dependsOn\": [\n        \"pkg:pypi/beta-pkg@2.1\",\n        \"pkg:pypi/delta@3\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"dependsOn\": [\n        \"pkg:pypi/gamma@0.5\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/delta@3\",\n      \"dependsOn\": []\n    },\n    {\n      \"ref\": \"pkg:pypi/gamma@0.5\",\n      \"dependsOn\": []\n    }\n  ]\n}\n",
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed')": {
-  "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
-  "file": null,
+  "code": 0,
+  "err": "",
+  "file": "{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"serialNumber\": \"X\",\n  \"version\": 1,\n  \"metadata\": {\n    \"timestamp\": \"X\",\n    \"tools\": {\n      \"components\": [\n        {\n          \"type\": \"application\",\n          \"name\": \"generate-sbom.sh\"\n        }\n      ]\n    }\n  },\n  \"components\": [\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/alpha@1.0\",\n      \"name\": \"alpha\",\n      \"version\": \"1.0\",\n      \"purl\": \"pkg:pypi/alpha@1.0\",\n      \"licenses\": [\n        {\n          \"expression\": \"MIT\"\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"name\": \"Beta_Pkg\",\n      \"version\": \"2.1\",\n      \"purl\": \"pkg:pypi/beta-pkg@2.1\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"BSD-3-Clause\"\n          }\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/delta@3\",\n      \"name\": \"delta\",\n      \"version\": \"3\",\n      \"purl\": \"pkg:pypi/delta@3\"\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/gamma@0.5\",\n      \"name\": \"gamma\",\n      \"version\": \"0.5\",\n      \"purl\": \"pkg:pypi/gamma@0.5\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"Apache Software License\"\n          }\n        }\n      ]\n    }\n  ],\n  \"dependencies\": [\n    {\n      \"ref\": \"pkg:pypi/alpha@1.0\",\n      \"dependsOn\": [\n        \"pkg:pypi/beta-pkg@2.1\",\n        \"pkg:pypi/delta@3\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"dependsOn\": [\n        \"pkg:pypi/gamma@0.5\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/delta@3\",\n      \"dependsOn\": []\n    },\n    {\n      \"ref\": \"pkg:pypi/gamma@0.5\",\n      \"dependsOn\": []\n    }\n  ]\n}\n",
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed_marker')": {
-  "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
-  "file": null,
+  "code": 0,
+  "err": "",
+  "file": "{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"serialNumber\": \"X\",\n  \"version\": 1,\n  \"metadata\": {\n    \"timestamp\": \"X\",\n    \"tools\": {\n      \"components\": [\n        {\n          \"type\": \"application\",\n          \"name\": \"generate-sbom.sh\"\n        }\n      ]\n    }\n  },\n  \"components\": [\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/alpha@1.0\",\n      \"name\": \"alpha\",\n      \"version\": \"1.0\",\n      \"purl\": \"pkg:pypi/alpha@1.0\",\n      \"licenses\": [\n        {\n          \"expression\": \"MIT\"\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"name\": \"Beta_Pkg\",\n      \"version\": \"2.1\",\n      \"purl\": \"pkg:pypi/beta-pkg@2.1\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"BSD-3-Clause\"\n          }\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/delta@3\",\n      \"name\": \"delta\",\n      \"version\": \"3\",\n      \"purl\": \"pkg:pypi/delta@3\"\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/gamma@0.5\",\n      \"name\": \"gamma\",\n      \"version\": \"0.5\",\n      \"purl\": \"pkg:pypi/gamma@0.5\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"Apache Software License\"\n          }\n        }\n      ]\n    }\n  ],\n  \"dependencies\": [\n    {\n      \"ref\": \"pkg:pypi/alpha@1.0\",\n      \"dependsOn\": [\n        \"pkg:pypi/beta-pkg@2.1\",\n        \"pkg:pypi/delta@3\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"dependsOn\": [\n        \"pkg:pypi/gamma@0.5\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/delta@3\",\n      \"dependsOn\": []\n    },\n    {\n      \"ref\": \"pkg:pypi/gamma@0.5\",\n      \"dependsOn\": []\n    }\n  ]\n}\n",
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed_missing')": {
@@ -7875,15 +7875,15 @@
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed_subset')": {
-  "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
-  "file": null,
+  "code": 0,
+  "err": "",
+  "file": "{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"serialNumber\": \"X\",\n  \"version\": 1,\n  \"metadata\": {\n    \"timestamp\": \"X\",\n    \"tools\": {\n      \"components\": [\n        {\n          \"type\": \"application\",\n          \"name\": \"generate-sbom.sh\"\n        }\n      ]\n    }\n  },\n  \"components\": [\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/alpha@1.0\",\n      \"name\": \"alpha\",\n      \"version\": \"1.0\",\n      \"purl\": \"pkg:pypi/alpha@1.0\",\n      \"licenses\": [\n        {\n          \"expression\": \"MIT\"\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"name\": \"Beta_Pkg\",\n      \"version\": \"2.1\",\n      \"purl\": \"pkg:pypi/beta-pkg@2.1\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"BSD-3-Clause\"\n          }\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/delta@3\",\n      \"name\": \"delta\",\n      \"version\": \"3\",\n      \"purl\": \"pkg:pypi/delta@3\"\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/gamma@0.5\",\n      \"name\": \"gamma\",\n      \"version\": \"0.5\",\n      \"purl\": \"pkg:pypi/gamma@0.5\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"Apache Software License\"\n          }\n        }\n      ]\n    }\n  ],\n  \"dependencies\": [\n    {\n      \"ref\": \"pkg:pypi/alpha@1.0\",\n      \"dependsOn\": [\n        \"pkg:pypi/beta-pkg@2.1\",\n        \"pkg:pypi/delta@3\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"dependsOn\": [\n        \"pkg:pypi/gamma@0.5\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/delta@3\",\n      \"dependsOn\": []\n    },\n    {\n      \"ref\": \"pkg:pypi/gamma@0.5\",\n      \"dependsOn\": []\n    }\n  ]\n}\n",
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed_wrongver')": {
-  "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
-  "file": null,
+  "code": 0,
+  "err": "",
+  "file": "{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"serialNumber\": \"X\",\n  \"version\": 1,\n  \"metadata\": {\n    \"timestamp\": \"X\",\n    \"tools\": {\n      \"components\": [\n        {\n          \"type\": \"application\",\n          \"name\": \"generate-sbom.sh\"\n        }\n      ]\n    }\n  },\n  \"components\": [\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/alpha@1.0\",\n      \"name\": \"alpha\",\n      \"version\": \"1.0\",\n      \"purl\": \"pkg:pypi/alpha@1.0\",\n      \"licenses\": [\n        {\n          \"expression\": \"MIT\"\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"name\": \"Beta_Pkg\",\n      \"version\": \"2.1\",\n      \"purl\": \"pkg:pypi/beta-pkg@2.1\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"BSD-3-Clause\"\n          }\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/delta@3\",\n      \"name\": \"delta\",\n      \"version\": \"3\",\n      \"purl\": \"pkg:pypi/delta@3\"\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/gamma@0.5\",\n      \"name\": \"gamma\",\n      \"version\": \"0.5\",\n      \"purl\": \"pkg:pypi/gamma@0.5\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"Apache Software License\"\n          }\n        }\n      ]\n    }\n  ],\n  \"dependencies\": [\n    {\n      \"ref\": \"pkg:pypi/alpha@1.0\",\n      \"dependsOn\": [\n        \"pkg:pypi/beta-pkg@2.1\",\n        \"pkg:pypi/delta@3\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"dependsOn\": [\n        \"pkg:pypi/gamma@0.5\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/delta@3\",\n      \"dependsOn\": []\n    },\n    {\n      \"ref\": \"pkg:pypi/gamma@0.5\",\n      \"dependsOn\": []\n    }\n  ]\n}\n",
   "out": ""
  },
  "py-env.py|block|('sbom', 'nohash')": {
@@ -7893,9 +7893,9 @@
   "out": ""
  },
  "py-env.py|block|('sbom', 'noreq')": {
-  "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
-  "file": null,
+  "code": 0,
+  "err": "",
+  "file": "{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.6\",\n  \"serialNumber\": \"X\",\n  \"version\": 1,\n  \"metadata\": {\n    \"timestamp\": \"X\",\n    \"tools\": {\n      \"components\": [\n        {\n          \"type\": \"application\",\n          \"name\": \"generate-sbom.sh\"\n        }\n      ]\n    }\n  },\n  \"components\": [\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/alpha@1.0\",\n      \"name\": \"alpha\",\n      \"version\": \"1.0\",\n      \"purl\": \"pkg:pypi/alpha@1.0\",\n      \"licenses\": [\n        {\n          \"expression\": \"MIT\"\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"name\": \"Beta_Pkg\",\n      \"version\": \"2.1\",\n      \"purl\": \"pkg:pypi/beta-pkg@2.1\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"BSD-3-Clause\"\n          }\n        }\n      ]\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/delta@3\",\n      \"name\": \"delta\",\n      \"version\": \"3\",\n      \"purl\": \"pkg:pypi/delta@3\"\n    },\n    {\n      \"type\": \"library\",\n      \"bom-ref\": \"pkg:pypi/gamma@0.5\",\n      \"name\": \"gamma\",\n      \"version\": \"0.5\",\n      \"purl\": \"pkg:pypi/gamma@0.5\",\n      \"licenses\": [\n        {\n          \"license\": {\n            \"name\": \"Apache Software License\"\n          }\n        }\n      ]\n    }\n  ],\n  \"dependencies\": [\n    {\n      \"ref\": \"pkg:pypi/alpha@1.0\",\n      \"dependsOn\": [\n        \"pkg:pypi/beta-pkg@2.1\",\n        \"pkg:pypi/delta@3\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/beta-pkg@2.1\",\n      \"dependsOn\": [\n        \"pkg:pypi/gamma@0.5\"\n      ]\n    },\n    {\n      \"ref\": \"pkg:pypi/delta@3\",\n      \"dependsOn\": []\n    },\n    {\n      \"ref\": \"pkg:pypi/gamma@0.5\",\n      \"dependsOn\": []\n    }\n  ]\n}\n",
   "out": ""
  },
  "py-env.py|block|('sbom', 'ok')": {
@@ -7906,7 +7906,7 @@
  },
  "py-env.py|block|('sbom', 'unwritable')": {
   "code": 1,
-  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nFileNotFoundError: [Errno 2] No such file or directory: 'nodir/x/out.json'\n",
   "file": null,
   "out": ""
  },

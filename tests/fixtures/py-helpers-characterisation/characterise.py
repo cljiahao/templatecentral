@@ -1,6 +1,6 @@
 """Characterisation corpus for the four seeded Python helpers.
 
-Usage: characterise.py [--subprocess] record|check <helper-dir> <expected.json>
+Usage: characterise.py [--subprocess] [--only <case key>]... record|check <helper-dir> <expected.json>
 
 record runs every case against the helpers in <helper-dir> and writes the
 outputs (stdout, stderr, exit code) to <expected.json>. check runs the same
@@ -29,8 +29,10 @@ the reason; it is empty because every case is faithful in this process.
 Each case is bounded by CHAR_CASE_SECONDS (default 30); a case that overruns
 it is recorded as TIMEOUT, so it differs and is named. Under root the cases
 named "unread" cannot run (root reads any file): check prints how many cases
-ran and which were skipped, and the caller asserts the total. The scratch
-folder is removed on every exit path.
+ran and which were skipped, and the caller asserts the total. A case that
+swallows the timeout stops the whole run with a TIMEOUT line and exit 3. The
+scratch folder is removed on every exit path and any running child is killed.
+--only restricts check to the named case keys, for tests of the driver itself.
 """
 import atexit
 import contextlib
@@ -52,7 +54,8 @@ import types
 from concurrent.futures import ThreadPoolExecutor
 
 SUBPROCESS = "--subprocess" in sys.argv
-ARGS = [a for a in sys.argv[1:] if a != "--subprocess"]
+ONLY = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--only"]
+ARGS = [a for i, a in enumerate(sys.argv[1:], 1) if a != "--subprocess" and a != "--only" and sys.argv[i - 1] != "--only"]
 MODE, HELPERS, EXPECTED = ARGS[0], os.path.abspath(ARGS[1]), os.path.abspath(ARGS[2])
 # Case keys that always run as a subprocess, each with the reason. None needs it today.
 SUBPROCESS_CASES = {}
@@ -63,6 +66,11 @@ RESULTS = {}
 JOBS = []
 SKIPPED = []
 COUNTER = [0]
+CHILDREN = set()
+CURRENT = [""]
+ARMED = [False]
+FIRED = [0]
+STOP_AFTER = 5
 
 
 def cleanup():
@@ -75,13 +83,18 @@ def cleanup():
 
 
 def terminate(*_):
-    """Removes the scratch folder and ends at once, which a helper cannot catch."""
+    """Kills any running child, removes the scratch folder and ends at once, which a helper cannot catch."""
+    for p in list(CHILDREN):
+        with contextlib.suppress(OSError):
+            p.kill()
     cleanup()
     os._exit(143)
 
 
 atexit.register(cleanup)
 signal.signal(signal.SIGTERM, terminate)
+
+
 def collapse_frames(text):
     """Drops the frame lines between each Traceback header and its exception line."""
     keep, inside = [], False
@@ -117,13 +130,14 @@ def fake_dists():
             return self.get(key)
 
     class Dist:
-        def __init__(self, version, **meta):
+        def __init__(self, version, requires=None, **meta):
             self.version = version
+            self.requires = requires
             self.metadata = Meta(meta)
 
     return [
-        Dist("1.0", Name="alpha", **{"License-Expression": "MIT"}),
-        Dist("2.1", Name="Beta_Pkg", License="BSD-3-Clause"),
+        Dist("1.0", ["beta-pkg>=2", "gamma ; extra == 'x'", "zzz-absent", "delta"], Name="alpha", **{"License-Expression": "MIT"}),
+        Dist("2.1", ["gamma"], Name="Beta_Pkg", License="BSD-3-Clause"),
         Dist("0.5", Name="gamma", Classifier=["License :: OSI Approved", "License :: OSI Approved :: Apache Software License"]),
         Dist("3", Name="delta", License="UNKNOWN"),
     ]
@@ -164,6 +178,14 @@ class CaseTimeout(BaseException):
 
 
 def overrun(*_):
+    """Ends the running case; a case that keeps swallowing it stops the whole run."""
+    if not ARMED[0]:
+        return
+    FIRED[0] += 1
+    if FIRED[0] > STOP_AFTER:
+        os.write(2, ("TIMEOUT %s\n" % CURRENT[0]).encode())
+        cleanup()
+        os._exit(3)
     raise CaseTimeout()
 
 
@@ -174,6 +196,7 @@ def run_here(script, args, stdin, toml):
     out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="surrogateescape", write_through=True)
     err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="backslashreplace", write_through=True)
     code = 0
+    alarm_before = signal.getsignal(signal.SIGALRM)
     try:
         os.chdir(W)
         sys.argv = [script] + args
@@ -185,25 +208,32 @@ def run_here(script, args, stdin, toml):
         importlib.metadata.distributions = lambda: iter(dists)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             signal.signal(signal.SIGALRM, overrun)
+            FIRED[0] = 0
+            ARMED[0] = True
             signal.setitimer(signal.ITIMER_REAL, CASE_SECONDS, 0.05)
             try:
-                runpy.run_path(script, run_name="__main__")
-            except CaseTimeout:
-                signal.setitimer(signal.ITIMER_REAL, 0)
-                return b"", b"TIMEOUT", -1
-            except SystemExit as e:
-                if e.code is None:
-                    code = 0
-                elif isinstance(e.code, int):
-                    code = e.code
-                else:
-                    err.write(str(e.code) + "\n")
+                try:
+                    runpy.run_path(script, run_name="__main__")
+                except CaseTimeout:
+                    raise
+                except SystemExit as e:
+                    if e.code is None:
+                        code = 0
+                    elif isinstance(e.code, int):
+                        code = e.code
+                    else:
+                        err.write(str(e.code) + "\n")
+                        code = 1
+                except BaseException:
+                    traceback.print_exc(file=err)
                     code = 1
-            except BaseException:
-                traceback.print_exc(file=err)
-                code = 1
+            except CaseTimeout:
+                ARMED[0] = False
+                return b"", b"TIMEOUT", -1
     finally:
+        ARMED[0] = False
         signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, alarm_before)
         argv, stdin_before, path, environ, cwd, distributions = saved
         sys.argv, sys.stdin, importlib.metadata.distributions = argv, stdin_before, distributions
         sys.path[:] = path
@@ -224,15 +254,23 @@ def run(helper, args, stdin, toml, key=""):
     if not SUBPROCESS and key not in SUBPROCESS_CASES:
         o, e, c = run_here(script, args, stdin, toml)
         return {"out": clean(o, script, sort), "err": clean(e, script, sort, True), "code": c}
+    p = subprocess.Popen([sys.executable, "-I", "-c", LAUNCH, toml, script] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=W)
+    CHILDREN.add(p)
     try:
-        p = subprocess.run([sys.executable, "-I", "-c", LAUNCH, toml, script] + args, input=stdin if stdin is not None else b"", capture_output=True, cwd=W, timeout=CASE_SECONDS)
+        so, se = p.communicate(stdin if stdin is not None else b"", timeout=CASE_SECONDS)
     except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
         return {"out": "", "err": "TIMEOUT", "code": -1}
-    return {"out": clean(p.stdout, script, sort), "err": clean(p.stderr, script, sort, True), "code": p.returncode}
+    finally:
+        CHILDREN.discard(p)
+    return {"out": clean(so, script, sort), "err": clean(se, script, sort, True), "code": p.returncode}
 
 
 def cmp(helper, label, args, stdin=None, post=None, toml="block"):
     key = "%s|%s|%s" % (helper, toml, label)
+    if ONLY and key not in ONLY:
+        return
     if ROOT and "unread" in key:
         SKIPPED.append(key)
         return
@@ -241,6 +279,7 @@ def cmp(helper, label, args, stdin=None, post=None, toml="block"):
 
 def execute(job):
     key, helper, args, stdin, post, toml = job
+    CURRENT[0] = key
     got = run(helper, args, stdin, toml, key)
     if post:
         got["file"] = post()
@@ -629,7 +668,11 @@ dt("scope-all", "dt2", [f"{k}/test_{k}.py" for k in scope])
 
 if MODE == "record" and ROOT:
     sys.exit("record needs a non-root user: the unread cases cannot run as root")
+if MODE == "record" and ONLY:
+    sys.exit("record needs every case: do not pass --only")
 want = json.load(open(EXPECTED, encoding="utf-8")) if MODE == "check" else {}
+if ONLY:
+    want = {k: v for k, v in want.items() if k in ONLY}
 if SUBPROCESS:
     with ThreadPoolExecutor(max_workers=8) as pool:
         RESULTS.update(dict(pool.map(execute, JOBS)))

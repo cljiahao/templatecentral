@@ -1058,8 +1058,8 @@ CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
 CHAR_CASES=1590
 CHAR_TMP=$T/char-tmp
 mkdir -p "$CHAR_TMP"
-char_run() { # char_run <helper dir> <expected file> <seconds per case>; sets OUT and EC
-  OUT=$(CHAR_CASE_SECONDS=$3 TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" check "$1" "$2" 2>&1 < /dev/null)
+char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
+  OUT=$(CHAR_CASE_SECONDS=$3 TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" "${@:4}" check "$1" "$2" 2>&1 < /dev/null)
   EC=$?
 }
 char_left() { # prints how many entries the driver left in its scratch location
@@ -1092,15 +1092,46 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   char_run "$T/char-out" "$CHAR/expected.json" 30
   check 1 "$EC" "characterisation: extra stdout before a crash fails the driver"
   has "DIFF py-env.py|block|('sbom'" "$OUT" "characterisation: the stdout mutant is named"
+  # the cases below run one named case, so they do not depend on how fast the other cases run
+  ONE="duplicate_tests_py.py|block|plain"
+  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the duplicate-test helper replaced
+    mkdir -p "$T/$1"
+    cp "$SHARED/template/scripts"/* "$T/$1/"
+    printf '%b' "$2" > "$T/$1/duplicate_tests_py.py"
+  }
   # a helper that never returns fails within the per-case bound
-  mkdir -p "$T/char-loop"
-  cp "$SHARED/template/scripts"/* "$T/char-loop/"
-  printf 'while True:\n    pass\n' > "$T/char-loop/duplicate_tests_py.py"
-  char_run "$T/char-loop" "$CHAR/expected.json" 0.05
+  mutant char-loop 'while True:\n    pass\n'
+  char_run "$T/char-loop" "$CHAR/expected.json" 0.05 --only "$ONE"
   check 1 "$EC" "characterisation: a looping helper fails the driver instead of hanging it"
   has "'err': 'TIMEOUT'" "$OUT" "characterisation: a timed-out case is reported as TIMEOUT"
-  has "DIFF duplicate_tests_py.py|" "$OUT" "characterisation: the timed-out case is named"
+  has "DIFF $ONE" "$OUT" "characterisation: the timed-out case is named"
+  check "1 cases, 1 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: only the named case ran"
   check 0 "$(char_left)" "characterisation: a timed-out run leaves no scratch folder behind"
+  # a helper that swallows the timeout in a loop stops the whole run with a named TIMEOUT line
+  mutant char-swallow 'while True:\n    try:\n        while True:\n            pass\n    except BaseException:\n        pass\n'
+  char_run "$T/char-swallow" "$CHAR/expected.json" 0.05 --only "$ONE"
+  check 3 "$EC" "characterisation: a helper that swallows the timeout stops the driver with exit 3"
+  has "TIMEOUT $ONE" "$OUT" "characterisation: the swallowing case is named"
+  check 0 "$(char_left)" "characterisation: a swallowed-timeout run leaves no scratch folder behind"
+  # a timeout that fires while the driver formats a helper's exit is still a TIMEOUT, not a crash
+  mutant char-exit 'class S:\n    def __str__(self):\n        while True:\n            pass\n\n\nraise SystemExit(S())\n'
+  char_run "$T/char-exit" "$CHAR/expected.json" 0.05 --only "$ONE"
+  check 1 "$EC" "characterisation: a timeout inside the exit handling fails the driver cleanly"
+  has "'err': 'TIMEOUT'" "$OUT" "characterisation: a timeout inside the exit handling is reported as TIMEOUT"
+  check "1 cases, 1 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: a timeout inside the exit handling ends the one case"
+  # SIGTERM in subprocess mode kills the running child as well as removing the scratch folder
+  mutant char-term "import os\nopen(os.environ['CHAR_MARK'], 'w').close()\nwhile True:\n    pass\n"
+  rm -f "$T/char-mark"
+  CHAR_MARK=$T/char-mark CHAR_CASE_SECONDS=120 TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" --subprocess --only "$ONE" check "$T/char-term" "$CHAR/expected.json" > /dev/null 2>&1 < /dev/null &
+  TERM_PID=$!
+  TERM_TRIES=0
+  while [[ ! -e "$T/char-mark" && "$TERM_TRIES" -lt 150 ]]; do sleep 0.2; TERM_TRIES=$((TERM_TRIES + 1)); done
+  check present "$([[ -e "$T/char-mark" ]] && echo present || echo missing)" "characterisation: the subprocess-mode child started"
+  kill -TERM "$TERM_PID"
+  wait "$TERM_PID"
+  check 143 "$?" "characterisation: SIGTERM ends the subprocess-mode driver with exit 143"
+  check 0 "$(pgrep -f "$T/char-term/duplicate_tests_py.py" | grep -c . || true)" "characterisation: SIGTERM leaves no child process running"
+  check 0 "$(char_left)" "characterisation: a terminated run leaves no scratch folder behind"
   # the scratch folder, which holds unreadable files, is removed when the run crashes
   printf '{bad\n' > "$T/char-bad.json"
   char_run "$SHARED/template/scripts" "$T/char-bad.json" 30
