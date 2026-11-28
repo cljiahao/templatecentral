@@ -1112,6 +1112,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   char_run "$T/char-swallow" "$CHAR/expected.json" 0.05 --only "$ONE"
   check 3 "$EC" "characterisation: a helper that swallows the timeout stops the driver with exit 3"
   has "TIMEOUT $ONE" "$OUT" "characterisation: the swallowing case is named"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c '^TIMEOUT ')" "characterisation: the swallowing case is reported once"
   check 0 "$(char_left)" "characterisation: a swallowed-timeout run leaves no scratch folder behind"
   # a timeout that fires while the driver formats a helper's exit is still a TIMEOUT, not a crash
   mutant char-exit 'class S:\n    def __str__(self):\n        while True:\n            pass\n\n\nraise SystemExit(S())\n'
@@ -1120,18 +1121,58 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   has "'err': 'TIMEOUT'" "$OUT" "characterisation: a timeout inside the exit handling is reported as TIMEOUT"
   check "1 cases, 1 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: a timeout inside the exit handling ends the one case"
   # SIGTERM in subprocess mode kills the running child as well as removing the scratch folder
-  mutant char-term "import os\nopen(os.environ['CHAR_MARK'], 'w').close()\nwhile True:\n    pass\n"
+  mutant char-term "import os\nwith open(os.environ['CHAR_MARK'], 'w') as f:\n    f.write(str(os.getpid()))\nwhile True:\n    pass\n"
   rm -f "$T/char-mark"
   CHAR_MARK=$T/char-mark CHAR_CASE_SECONDS=120 TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" --subprocess --only "$ONE" check "$T/char-term" "$CHAR/expected.json" > /dev/null 2>&1 < /dev/null &
   TERM_PID=$!
   TERM_TRIES=0
-  while [[ ! -e "$T/char-mark" && "$TERM_TRIES" -lt 150 ]]; do sleep 0.2; TERM_TRIES=$((TERM_TRIES + 1)); done
-  check present "$([[ -e "$T/char-mark" ]] && echo present || echo missing)" "characterisation: the subprocess-mode child started"
+  while [[ ! -s "$T/char-mark" && "$TERM_TRIES" -lt 150 ]]; do sleep 0.2; TERM_TRIES=$((TERM_TRIES + 1)); done
+  CHILD_PID=$(cat "$T/char-mark" 2> /dev/null || true)
   kill -TERM "$TERM_PID"
   wait "$TERM_PID"
   check 143 "$?" "characterisation: SIGTERM ends the subprocess-mode driver with exit 143"
-  check 0 "$(pgrep -f "$T/char-term/duplicate_tests_py.py" | grep -c . || true)" "characterisation: SIGTERM leaves no child process running"
+  CHILD_STATE=missing
+  if [[ "$CHILD_PID" =~ ^[0-9]+$ ]]; then
+    CHILD_STATE=alive
+    TERM_TRIES=0
+    while [[ "$CHILD_STATE" == alive && "$TERM_TRIES" -lt 25 ]]; do
+      if kill -0 "$CHILD_PID" 2> /dev/null; then sleep 0.2; else CHILD_STATE=gone; fi
+      TERM_TRIES=$((TERM_TRIES + 1))
+    done
+    if [[ "$CHILD_STATE" == alive ]]; then kill -9 "$CHILD_PID" 2> /dev/null || true; fi
+  fi
+  check gone "$CHILD_STATE" "characterisation: SIGTERM leaves the subprocess-mode child process gone"
   check 0 "$(char_left)" "characterisation: a terminated run leaves no scratch folder behind"
+  # the driver refuses a dangling or unknown --only instead of running nothing and passing
+  OUT=$(TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" check "$SHARED/template/scripts" "$CHAR/expected.json" --only 2>&1 < /dev/null)
+  EC=$?
+  check 1 "$EC" "characterisation: --only without a key exits non-zero"
+  has "--only needs a case key" "$OUT" "characterisation: --only without a key says so"
+  char_run "$SHARED/template/scripts" "$CHAR/expected.json" 30 --only "no such helper|block|nothing"
+  check 1 "$EC" "characterisation: --only naming no case exits non-zero"
+  has "--only names no case: no such helper|block|nothing" "$OUT" "characterisation: --only naming no case names the key"
+  # the alarm handler present before a case is the one present after it
+  cat > "$T/alarm-probe.py" << 'PROBE'
+import runpy
+import signal
+import sys
+
+
+def sentinel(*_):
+    pass
+
+
+signal.signal(signal.SIGALRM, sentinel)
+driver, key, helpers, stored = sys.argv[1:5]
+sys.argv = [driver, "--only", key, "check", helpers, stored]
+try:
+    runpy.run_path(driver, run_name="__main__")
+except SystemExit:
+    pass
+print("restored" if signal.getsignal(signal.SIGALRM) is sentinel else "changed")
+PROBE
+  PROBE_OUT=$(TMPDIR=$CHAR_TMP python3 -I "$T/alarm-probe.py" "$CHAR/characterise.py" "$ONE" "$SHARED/template/scripts" "$CHAR/expected.json" 2>&1 < /dev/null | tail -n 1)
+  check restored "$PROBE_OUT" "characterisation: the alarm handler after a case is the one from before it"
   # the scratch folder, which holds unreadable files, is removed when the run crashes
   printf '{bad\n' > "$T/char-bad.json"
   char_run "$SHARED/template/scripts" "$T/char-bad.json" 30

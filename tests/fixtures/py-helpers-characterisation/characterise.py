@@ -54,8 +54,19 @@ import types
 from concurrent.futures import ThreadPoolExecutor
 
 SUBPROCESS = "--subprocess" in sys.argv
-ONLY = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--only"]
-ARGS = [a for i, a in enumerate(sys.argv[1:], 1) if a != "--subprocess" and a != "--only" and sys.argv[i - 1] != "--only"]
+ONLY, ARGS = [], []
+_args = iter(sys.argv[1:])
+for _a in _args:
+    if _a == "--only":
+        _key = next(_args, None)
+        if _key is None:
+            sys.exit("--only needs a case key")
+        ONLY.append(_key)
+    else:
+        ARGS.append(_a)
+if len(ARGS) != 3 + SUBPROCESS:
+    sys.exit("usage: characterise.py [--subprocess] [--only <case key>]... record|check <helper-dir> <expected.json>")
+ARGS = [a for a in ARGS if a != "--subprocess"]
 MODE, HELPERS, EXPECTED = ARGS[0], os.path.abspath(ARGS[1]), os.path.abspath(ARGS[2])
 # Case keys that always run as a subprocess, each with the reason. None needs it today.
 SUBPROCESS_CASES = {}
@@ -183,6 +194,8 @@ def overrun(*_):
         return
     FIRED[0] += 1
     if FIRED[0] > STOP_AFTER:
+        ARMED[0] = False
+        signal.setitimer(signal.ITIMER_REAL, 0)
         os.write(2, ("TIMEOUT %s\n" % CURRENT[0]).encode())
         cleanup()
         os._exit(3)
@@ -666,6 +679,9 @@ for k, v in scope.items():
     dt("scope-" + k, f"dt2/{k}", [f"test_{k}.py"])
 dt("scope-all", "dt2", [f"{k}/test_{k}.py" for k in scope])
 
+_missing = [k for k in ONLY if k not in {job[0] for job in JOBS} | set(SKIPPED)]
+if _missing:
+    sys.exit("--only names no case: " + ", ".join(_missing))
 if MODE == "record" and ROOT:
     sys.exit("record needs a non-root user: the unread cases cannot run as root")
 if MODE == "record" and ONLY:
