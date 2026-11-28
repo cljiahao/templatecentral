@@ -4396,7 +4396,7 @@
  },
  "check-comments.py|block|badrange": {
   "code": 1,
-  "err": "ValueError: invalid literal for int() with base 10: 'x'\n",
+  "err": "Traceback (most recent call last):\nValueError: invalid literal for int() with base 10: 'x'\n",
   "out": ""
  },
  "check-comments.py|block|empty stdin": {
@@ -7852,19 +7852,19 @@
  },
  "py-env.py|block|('sbom', 'empty')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed_marker')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },
@@ -7876,13 +7876,13 @@
  },
  "py-env.py|block|('sbom', 'installed_subset')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },
  "py-env.py|block|('sbom', 'installed_wrongver')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },
@@ -7894,7 +7894,7 @@
  },
  "py-env.py|block|('sbom', 'noreq')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },
@@ -7906,7 +7906,7 @@
  },
  "py-env.py|block|('sbom', 'unwritable')": {
   "code": 1,
-  "err": "AttributeError: 'Dist' object has no attribute 'requires'\n",
+  "err": "Traceback (most recent call last):\nAttributeError: 'Dist' object has no attribute 'requires'\n",
   "file": null,
   "out": ""
  },

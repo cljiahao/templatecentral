@@ -584,17 +584,23 @@ ALLAUD=$SAVED_AUD
 if [ "$(printf '%s\n' "$ALL" | grep -c 'the audit exit code stays 0 by design, so the findings are in these lines')" -gt 0 ]; then ok "the audit output says the findings are in the lines, not the exit code"; else nok "the audit output does not say the exit code stays 0 by design"; fi
 
 # Self-contained: the audit's scanners are byte copies of the seeded gate's, and the default list matches the gate's.
+SYNC_PAIRS="scan.awk:check-exclude-reasons.awk scan.py:check-exclude-reasons.py scan.mjs:check-exclude-reasons.mjs rules.sh:check-exclude-rules.sh"
 # Prints "ok <audit file>" or "nok <audit file>" for each scanner of the audit dir ($1) against the gate dir ($2).
 sync_loop() {
-  for pair in "scan.awk:check-exclude-reasons.awk" "scan.py:check-exclude-reasons.py" "scan.mjs:check-exclude-reasons.mjs" "rules.sh:check-exclude-rules.sh"; do
+  for pair in $SYNC_PAIRS; do
     a=${pair%%:*}
     g=${pair##*:}
     if cmp -s "$1/$a" "$2/$g"; then printf 'ok %s\n' "$a"; else printf 'nok %s\n' "$a"; fi
   done
 }
+SYNC_OUT=$(sync_loop "$AUDITDIR" "$GATEDIR")
+SYNC_WANT=$(printf '%s\n' "$SYNC_PAIRS" | tr ' ' '\n' | grep -c .)
+if [ "$(printf '%s\n' "$SYNC_OUT" | grep -c '^n\{0,1\}ok ')" -eq "$SYNC_WANT" ]; then ok "the sync loop reported on all $SYNC_WANT scanners"; else nok "the sync loop did not report on exactly $SYNC_WANT scanners"; fi
 while read -r verdict a; do
   if [ "$verdict" = ok ]; then ok "$a is a byte copy of its seeded gate file"; else nok "$a differs from its seeded gate file"; fi
-done <<< "$(sync_loop "$AUDITDIR" "$GATEDIR")"
+done <<< "$SYNC_OUT"
+# An emptied pair list reports on nothing, and the count check must fail it.
+if [ "$(SYNC_PAIRS="" sync_loop "$AUDITDIR" "$GATEDIR" | grep -c '^n\{0,1\}ok ')" -ne "$SYNC_WANT" ]; then ok "an emptied scanner list is caught by the count"; else nok "an emptied scanner list passed the count"; fi
 # The real sync loop catches drift: it runs on a scratch copy of the audit dir with one planted character in scan.py, and must name scan.py.
 mkdir -p "$WORK/drift"
 cp "$AUDITDIR"/scan.* "$AUDITDIR"/rules.sh "$WORK/drift/"
