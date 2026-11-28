@@ -362,7 +362,7 @@ def load_toml_module():
 
 
 def read_reference(file, text):
-    """Returns (readable, reference): reference is None when no TOML module exists, readable is False after a syntax error is reported."""
+    """Returns a readable flag and the parsed reference, which is None when no TOML module exists."""
     tomllib = load_toml_module()
     if tomllib is None:
         return True, None

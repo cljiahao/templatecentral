@@ -584,18 +584,23 @@ ALLAUD=$SAVED_AUD
 if [ "$(printf '%s\n' "$ALL" | grep -c 'the audit exit code stays 0 by design, so the findings are in these lines')" -gt 0 ]; then ok "the audit output says the findings are in the lines, not the exit code"; else nok "the audit output does not say the exit code stays 0 by design"; fi
 
 # Self-contained: the audit's scanners are byte copies of the seeded gate's, and the default list matches the gate's.
-for pair in "scan.awk:check-exclude-reasons.awk" "scan.py:check-exclude-reasons.py" "scan.mjs:check-exclude-reasons.mjs" "rules.sh:check-exclude-rules.sh"; do
-  a=${pair%%:*}
-  g=${pair##*:}
-  if cmp -s "$AUDITDIR/$a" "$GATEDIR/$g"; then ok "$a is a byte copy of $g"; else nok "$a differs from $g"; fi
-done
-# The byte comparison catches drift: a planted one-character change in a copy of scan.py is refused, and an untouched copy passes.
+# Prints "ok <audit file>" or "nok <audit file>" for each scanner of the audit dir ($1) against the gate dir ($2).
+sync_loop() {
+  for pair in "scan.awk:check-exclude-reasons.awk" "scan.py:check-exclude-reasons.py" "scan.mjs:check-exclude-reasons.mjs" "rules.sh:check-exclude-rules.sh"; do
+    a=${pair%%:*}
+    g=${pair##*:}
+    if cmp -s "$1/$a" "$2/$g"; then printf 'ok %s\n' "$a"; else printf 'nok %s\n' "$a"; fi
+  done
+}
+while read -r verdict a; do
+  if [ "$verdict" = ok ]; then ok "$a is a byte copy of its seeded gate file"; else nok "$a differs from its seeded gate file"; fi
+done <<< "$(sync_loop "$AUDITDIR" "$GATEDIR")"
+# The real sync loop catches drift: it runs on a scratch copy of the audit dir with one planted character in scan.py, and must name scan.py.
 mkdir -p "$WORK/drift"
-cp "$AUDITDIR/scan.py" "$WORK/drift/clean.py"
-cp "$AUDITDIR/scan.py" "$WORK/drift/planted.py"
-printf '#\n' >> "$WORK/drift/planted.py"
-if cmp -s "$WORK/drift/clean.py" "$GATEDIR/check-exclude-reasons.py"; then ok "drift control: an untouched copy of scan.py matches the seeded gate"; else nok "drift control: an untouched copy of scan.py differs from the seeded gate"; fi
-if cmp -s "$WORK/drift/planted.py" "$GATEDIR/check-exclude-reasons.py"; then nok "planted drift in scan.py went unnoticed"; else ok "planted drift in scan.py is caught by the byte comparison"; fi
+cp "$AUDITDIR"/scan.* "$AUDITDIR"/rules.sh "$WORK/drift/"
+if [ "$(sync_loop "$WORK/drift" "$GATEDIR" | grep -c '^nok')" -eq 0 ]; then ok "drift control: an untouched scratch copy of the scanners passes the sync loop"; else nok "drift control: an untouched scratch copy fails the sync loop"; fi
+printf '#\n' >> "$WORK/drift/scan.py"
+if [ "$(sync_loop "$WORK/drift" "$GATEDIR" | grep -c '^nok scan.py$')" -eq 1 ] && [ "$(sync_loop "$WORK/drift" "$GATEDIR" | grep -c '^nok')" -eq 1 ]; then ok "planted drift in scan.py fails the sync loop for scan.py only"; else nok "planted drift in scan.py was not caught by the sync loop"; fi
 sed -n "s/^dflt '\([^']*\)'.*/\1/p" "$GATEDIR/check-exclude-reasons.sh" > "$WORK/gate-defaults.txt"
 if cmp -s "$WORK/gate-defaults.txt" "$AUDITDIR/defaults.txt" && [ -s "$AUDITDIR/defaults.txt" ]; then ok "defaults.txt equals the gate's default entries"; else nok "defaults.txt differs from the gate's default entries"; fi
 awk "/^PLACEHOLDERS='/ { f = 1; sub(/^PLACEHOLDERS='/, \"\") } f { if (\$0 ~ /'\$/) { sub(/'\$/, \"\"); print; exit } print }" "$GATEDIR/check-exclude-reasons.sh" > "$WORK/gate-words.txt"
