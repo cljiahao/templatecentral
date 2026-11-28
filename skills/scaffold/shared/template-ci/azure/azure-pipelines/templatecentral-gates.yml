@@ -60,7 +60,7 @@ steps:
       if [ -f nest-cli.json ]; then pnpm run build; fi
     displayName: Build for the contract gate (NestJS only; it reads dist/)
   - bash: bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-    displayName: API contract (the code's OpenAPI document equals the committed openapi.json)
+    displayName: API contract (the OpenAPI document made from the code equals the committed openapi.json)
   - bash: bash .claude/ci-gates.sh bundle
     displayName: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
   # Prints the gate-time note for the gates this job ran. Exits 0 when over budget and 2 when the budget file, gate list or timing record is broken. Skipped when an earlier step fails.

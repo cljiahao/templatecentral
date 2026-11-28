@@ -130,8 +130,8 @@ export default tseslint.config(
     },
   },
   {
-    // Plain ES-module files such as layers.config.mjs sit outside tsconfig, so they are linted without type information.
-    files: ['**/*.mjs'],
+    // Plain script files such as layers.config.mjs sit outside tsconfig, so they are linted without type information.
+    files: ['**/*.{mjs,cjs,js}'],
     ...tseslint.configs.disableTypeChecked,
   },
 );

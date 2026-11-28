@@ -105,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f nest-cli.json ]; then pnpm run build; fi
-      - name: API contract (the code's OpenAPI document equals the committed openapi.json)
+      - name: API contract (the OpenAPI document made from the code equals the committed openapi.json)
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh contract "$BASE_REF"
