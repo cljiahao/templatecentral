@@ -1,0 +1,1 @@
+- `scripts/defect-report.test.sh` records a non-numeric CPU meter read as a failure and still prints its summary and exits 1, and its EXIT trap turns a zero exit without a finished run into 1, because bash 3.2 exits 0 when an arithmetic abort stops the script.
