@@ -11,7 +11,7 @@
 # A candidate that is skipped (symlink, over 1 MB, a line over 100000 characters, newline in the path) is counted on stderr and in the summary
 # line. When a skipped file holds the check's content text and nothing else was scanned, the run exits 2, because that file may be the match.
 # Output per match: file:line  <id>  <level>  matches an older template pattern: <description>. Fix: <fix>. Current template: <path>
-# A check may set info_re, an extended regex; a line it matches (after file:line) is printed as "listed for the record, not an older template pattern" and is not counted as a match.
+# A check may set info_re, a regex for lines to list but not count.
 # A check function prints one file:line per match and exits 0; any other exit status from it is an error and ends the run with exit 2.
 # Exit 0 when nothing matched or only "check" level matched, 1 when a "high" level check matched, 2 when it cannot run.
 # Never writes inside the project, never edits source. No login, key, token or network.

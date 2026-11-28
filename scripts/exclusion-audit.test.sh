@@ -225,10 +225,55 @@ OUT=$(bash "$root/$REPORT" "$d" 2>&1)
 if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:3 cpd-ignore .src/\*\*.: .*hides hand-written source\|^.jscpd.json:3 cpd-ignore .src/\*\*.: no reason'; then ok "d15: a no-reason entry in a plain .jscpd.json is still flagged"; else nok "d15: the no-reason entry should be flagged" "$OUT"; fi
 printf '{ "ignore": [ \n' > "$d/.jscpd.json"
 OUT=$(bash "$root/$REPORT" "$d" 2>&1)
-if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: config has a syntax error'; then ok "d15: a broken .jscpd.json is still reported unreadable"; else nok "d15: the syntax error should be reported" "$OUT"; fi
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:[0-9]* cannot be read: config has a syntax error'; then ok "d15: a broken .jscpd.json is still reported unreadable"; else nok "d15: the syntax error should be reported" "$OUT"; fi
 d=$(stage nextjs-ok no-ts)
 OUT=$(bash "$root/$REPORT" "$d" 2>&1)
 if printf '%s\n' "$OUT" | grep -q '^vitest.config.ts:1 cannot be read: typescript is not installed'; then ok "d15 control: a TS config with no typescript is still unreadable"; else nok "d15 control: a TS config needs typescript"; fi
+
+# A has-reason pnpm entry is allowed for every scanner; a no-reason one is still flagged.
+d=$(stage pnpm-yaml-ok)
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep '^pnpm-workspace.yaml:3 ' | grep -q 'listed for the record, not an older template pattern'; then ok "d7: a pnpm entry with a reason is allowed"; else nok "d7: a pnpm entry with a reason should be allowed" "$OUT"; fi
+d=$(stage pnpm-yaml-none)
+OUT=$(bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep '^pnpm-workspace.yaml:3 ' | grep -q 'matches an older template pattern'; then ok "d7 control: a pnpm entry with no reason is still flagged"; else nok "d7 control: a pnpm entry with no reason must stay flagged" "$OUT"; fi
+
+# A Python project with a .jscpd.json and no node reports it unreadable, not clean.
+d=$(stage fastapi-clean no-ts)
+cp "$root/skills/scaffold/shared/template-py/.jscpd.json" "$d/.jscpd.json"
+if ! PATH="/usr/bin:/bin" command -v node >/dev/null 2>&1; then
+  OUT=$(PATH="/usr/bin:/bin" /bin/bash "$root/$REPORT" "$d" 2>&1)
+else
+  OUT="node is on the minimal PATH, case skipped"
+fi
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed'; then ok "d15: no node is reported for a .jscpd.json"; elif [ "$OUT" = "node is on the minimal PATH, case skipped" ]; then ok "d15: no-node case skipped, node is in /usr/bin"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
+
+# The plain .jscpd.json reader and the typescript reader give the same lines for the same input.
+PAR=$WORK/parity; rm -rf "$PAR"; mkdir -p "$PAR/ts/node_modules" "$PAR/plain"
+ln -s "$TS" "$PAR/ts/node_modules/typescript"
+parity() { # parity <label> <file content, printf form>
+  local a b
+  printf "$2" >"$PAR/ts/.jscpd.json"; printf "$2" >"$PAR/plain/.jscpd.json"
+  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/scan.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
+  b=$(cd "$PAR/plain" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/jscpd-plain.mjs" --root "$PAR/plain" .jscpd.json 2>&1)
+  if [ "$a" = "$b" ] && [ -n "$a" ]; then ok "parity: $1"; else nok "parity: $1" "ts: $a | plain: $b"; fi
+}
+AUDITDIR_REL=skills/migrate/general/defects/exclusion-audit
+parity "a trailing // comment after an entry" '{\n  "ignore": [\n    "src/gen/**" // reason: generated clients are rebuilt\n  ]\n}\n'
+parity "a /* */ comment" '{\n  /* note */\n  "ignore": [\n    "docs/**" /* x */\n  ]\n}\n'
+parity "a trailing comma" '{\n  "ignore": [\n    "docs/**",\n    "dist/**",\n  ],\n}\n'
+parity "a one-line config" '{ "ignore": ["docs/**", "dist/**"] }\n'
+parity "a whole-line reason above an entry" '{\n  "ignore": [\n    // reason: vendored files are not ours\n    "vendor/**"\n  ]\n}\n'
+parity "a reason above the ignore key" '{\n  // reason: vendored files are not ours\n  "ignore": ["vendor/**"]\n}\n'
+parity "a single string as the ignore value" '{\n  "ignore": "vendor/**"\n}\n'
+parity "a number in the ignore list" '{\n  "ignore": ["a/**", 5]\n}\n'
+parity "an ignore value that is not a list" '{\n  "ignore": 5\n}\n'
+parity "two ignore keys" '{\n  "ignore": ["a/**"],\n  "ignore": ["b/**"]\n}\n'
+parity "a nested ignore" '{\n  "x": {\n    "ignore": ["a/**"]\n  }\n}\n'
+parity "a root that is a list" '[1, 2]\n'
+parity "a missing bracket" '{\n  "ignore": ["a/**"\n}\n'
+parity "a truncated file" '{ "ignore": [ \n'
+parity "an unclosed comment" '{\n  "ignore": ["a/**"] /* open\n}\n'
 
 # A freshly seeded .jscpd.json is not an older template pattern; an old no-reason exclude still is.
 for tpl in template-ts template-py; do

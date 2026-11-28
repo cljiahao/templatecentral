@@ -9,7 +9,7 @@
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
 #   run <record|dry|check|prune>       Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
-# Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f unix, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
+# Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
 # At rc 0 a line that is neither is tool noise and is ignored; at a non-zero rc it fails. A script gate (workflows, dockerfile) needs a finding or a summary line even at rc 0.
@@ -55,10 +55,22 @@ trap 'exit 143' TERM
 valid_gate() { case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac; return 0; }
 valid_adapter() { case "$1" in colon|tsc|pyright) return 0 ;; esac; return 1; }
 
+# abs_roots: the absolute project roots to strip from a message, one per line; a relative or root-only path is never one.
+abs_roots() {
+  local r out=
+  for r in "$ROOT" "$ROOT_LOGICAL"; do
+    while [ "${r%/}" != "$r" ]; do r=${r%/}; done
+    case "$r" in
+      /?*) case "$NL$out$NL" in *"$NL$r$NL"*) ;; *) out="$out$r$NL" ;; esac ;;
+    esac
+  done
+  printf '%s' "${out%"$NL"}"
+}
+
 # norm <adapter>: stdin to "file TAB fingerprint TAB original line"; a line it cannot read becomes "! TAB TAB line", a summary line "= TAB TAB line".
 # A line is tried as a finding first; it is a summary only when it is not a finding and matches one full-line pattern.
 norm() {
-  LC_ALL=C GB_ROOTS="$ROOT$NL$ROOT_LOGICAL" awk -v ad="$1" '
+  LC_ALL=C GB_ROOTS="$ROOT$NL$ROOT_LOGICAL" GB_ABS="$(abs_roots)" awk -v ad="$1" '
     function collapse(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
     function relpath(p,   i, r) {
       for (i = 1; i <= nr; i++) { r = R[i] "/"; if (R[i] != "" && index(p, r) == 1) { p = substr(p, length(r) + 1); break } }
@@ -70,9 +82,8 @@ norm() {
       return c == "" || c ~ /[[:space:]'"'"'"`(\[=]/
     }
     function strip_roots(s,   i, r, out, rest, p) {
-      for (i = 1; i <= nr; i++) {
-        if (R[i] == "") continue
-        r = R[i] "/"; out = ""; rest = s
+      for (i = 1; i <= na; i++) {
+        r = A[i] "/"; out = ""; rest = s
         while ((p = index(rest, r)) > 0) {
           if (boundary(out, rest, p)) { out = out substr(rest, 1, p - 1); rest = substr(rest, p + length(r)) }
           else { out = out substr(rest, 1, p + length(r) - 1); rest = substr(rest, p + length(r)) }
@@ -106,7 +117,7 @@ norm() {
       if (ad == "pyright" && (l ~ /^[0-9]+ errors?, [0-9]+ warnings?, [0-9]+ informations?[ ]*$/ || l ~ /^([\/]|[A-Za-z]:[\\\/]).*$/)) return 1
       return 0
     }
-    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n"); esc = sprintf("%c", 27); bel = sprintf("%c", 7) }
+    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n"); na = ENVIRON["GB_ABS"] == "" ? 0 : split(ENVIRON["GB_ABS"], A, "\n"); esc = sprintf("%c", 27); bel = sprintf("%c", 7) }
     {
       line = $0
       gsub(esc "\\\\", bel, line)
@@ -417,7 +428,7 @@ gate_node_ok() {
 py_bin() {
   if [ -x "$ROOT/.venv/bin/$1" ]; then echo "$ROOT/.venv/bin/$1"; else command -v "$1" 2>/dev/null || true; fi
 }
-# eslint_lines <json file>: eslint -f json output as "path:line:col: message [Severity/rule]" lines; exits 3 with a message when the JSON cannot be read.
+# eslint_lines <json file>: eslint -f json output, with newlines and a colon before a digit in a path made harmless, as "path:line:col: message [Severity/rule]" lines; exits 3 with a message when the JSON cannot be read.
 eslint_lines() {
   node -e '
     var fs = require("fs"), d, o = [], i, j, f, m;
@@ -430,7 +441,7 @@ eslint_lines() {
       for (j = 0; j < f.messages.length; j++) {
         m = f.messages[j];
         if (!m || typeof m.message !== "string") bad();
-        o.push(f.filePath + ":" + (m.line || 0) + ":" + (m.column || 0) + ": " + m.message.replace(/[\r\n]+/g, " ") + " [" + (m.severity === 2 ? "Error" : "Warning") + (m.ruleId ? "/" + m.ruleId : "") + "]");
+        o.push(f.filePath.replace(/[\r\n]+/g, " ").replace(/:(?=[0-9])/g, "%3A") + ":" + (m.line || 0) + ":" + (m.column || 0) + ": " + m.message.replace(/[\r\n]+/g, " ") + " [" + (m.severity === 2 ? "Error" : "Warning") + (m.ruleId ? "/" + m.ruleId : "") + "]");
       }
     }
     if (o.length) console.log(o.join("\n"));

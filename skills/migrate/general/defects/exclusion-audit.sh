@@ -13,8 +13,9 @@
 # an exclude on a command line (package.json scripts, CI files, lefthook, Makefile), a --config, --cov-config or --rcfile that points at a
 # file the audit does not read, a folder with source files and no coverage config, a coverage threshold below 80, and a config it cannot
 # read (a spread, variable or call in a list, a syntax error, a karma, codecov or nyc.config file that sets an exclude, a Sonar file with
-# a NUL byte, typescript not installed; a .jscpd.json is read without typescript).
-# The line text after file:line is the finding; the runner prefixes its own wording, and "older template pattern" does not mean a defect here; a framework default or has-reason entry is listed as allowed.
+# a NUL byte, typescript not installed).
+# The line text after file:line is the finding; the runner prefixes its own wording, and "older template pattern" does not mean a defect here.
+# A framework default or has-reason entry is listed as allowed.
 # Self-contained: the scanners sit in exclusion-audit/ next to this file and nothing from the adopted project is run or needed, except
 # the project's own typescript, loaded by node to parse a JS or TS config as text (the config is never executed).
 # Files come from one list shared by config discovery and the marker scan (rules_files in exclusion-audit/rules.sh): inside a git work tree
@@ -36,7 +37,7 @@ export level=check
 export names="vitest*.config.* vitest.workspace.* vite.config.* jest*.config.* stryker*.conf* .stryker*.conf* karma*.conf* nyc.config.* codecov.yml .codecov.yml .nycrc* .c8rc* .jscpd.json package.json pyproject.toml .coveragerc setup.cfg tox.ini sonar-project*.properties pnpm-workspace.yaml .npmrc Makefile Jenkinsfile *.yml *.yaml"
 export template=skills/scaffold/shared/template/scripts/check-exclude-reasons.sh
 export desc="an exclude audit entry, listed per file in this order: no reason, hides hand-written source or covers hand-written code, has reason, framework default; the audit exit code stays 0 by design, so the findings are in these lines; a line marked no reason, hides source, covers hand-written code, allow-list, below 80 or cannot be read needs a decision"
-export info_re="' *: (seeded exclude \\(.*\\), )?(framework default|has reason)$"
+export info_re=": (seeded exclude \\(.*\\), )?(framework default|has reason)$"
 export fix="give each exclude a one-line comment above it that starts with reason: and has at least 3 words, remove excludes that hide hand-written code, move command-line excludes into the config file, and keep coverage at 80 or above"
 
 # The rules that decide which entries hide source: a byte copy of the seeded gate's check-exclude-rules.sh.

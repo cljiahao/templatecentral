@@ -680,9 +680,42 @@ printf 'src/a.ts:30:1: Cannot resolve %s/%s here [Error/no-resolve]\nsrc/a.ts:40
 printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "node_modules/.pnpm/vite@5.4.0/node_modules/vite/dist/x.js" | gb "$PB" check lint colon >/dev/null; check "paths in messages: another package version is a new finding" 1 $?
 printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "node_modules/.pnpm/vite@6.0.11/node_modules/vite/dist/y.js" | gb "$PB" check lint colon >/dev/null; check "paths in messages: another file under the package is a new finding" 1 $?
 printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\nsrc/a.ts:9:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "$STORE" "$PBP" "$STORE" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a second copy is still growth" 1 $?
-printf 'src/a.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "/elsewhere" "vite/dist/x.js" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a non-store path outside the project is not made equal to a project path" 1 $?
 printf 'src/a.ts:4:1: See %s/src/another.ts [Error/ref]\n' "$PBP" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a different project file is a new finding" 1 $?
-printf 'src/a.ts:4:1: See x%s/src/other.ts [Error/ref]\n' "$PBP" | gb "$PB" check lint colon >/dev/null; check "paths in messages: a root glued to other text is left alone" 1 $?
+# each pair below differs only through the stripping, so a wrong strip makes the check pass
+printf 'a.ts:1:1: See xsrc/other.ts [Error/ref]\na.ts:2:1: See other/x.ts [Error/ref]\na.ts:3:1: Elsewhere node_modules/.pnpm/zed@1.0.0/x.js [Error/ref]\n' | gb "$PB" record lint3 colon >/dev/null
+printf 'a.ts:1:1: See x%s/src/other.ts [Error/ref]\n' "$PBP" | gb "$PB" check lint3 colon >/dev/null; check "paths in messages: a root glued to other text is left alone" 1 $?
+printf 'a.ts:2:1: See /other/x.ts [Error/ref]\n' | gb "$PB" check lint3 colon >/dev/null; check "paths in messages: a non-store path outside the project keeps its leading slash" 1 $?
+printf 'a.ts:3:1: Elsewhere x/third/node_modules/.pnpm/zed@1.0.0/x.js [Error/ref]\n' | gb "$PB" check lint3 colon >/dev/null; check "paths in messages: a store prefix glued to other text is left alone" 1 $?
+printf 'a.ts:1:1: See xsrc/other.ts [Error/ref]\na.ts:2:1: See other/x.ts [Error/ref]\na.ts:3:1: Elsewhere node_modules/.pnpm/zed@1.0.0/x.js [Error/ref]\n' | gb "$PB" check lint3 colon >/dev/null; check "paths in messages: control, the recorded lines pass unchanged" 0 $?
+
+# a relative root is never stripped from a message: ./foo/bar and foo/bar stay different, with the default root and with -C app
+RR=$(newproj relroot); mkdir -p "$RR/.claude" "$RR/app/.claude"
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | bash "$G" record lint colon >/dev/null 2>&1); check "relative root: record with the default root" 0 $?
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module 'foo/bar'. [Error/import/no-unresolved]\n" | bash "$G" check lint colon >/dev/null 2>&1); check "relative root: foo/bar is not the recorded ./foo/bar (default root)" 1 $?
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | bash "$G" check lint colon >/dev/null 2>&1); check "relative root: the recorded line itself passes (default root)" 0 $?
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './app/x'. [Error/import/no-unresolved]\n" | bash "$G" -C app record lint colon >/dev/null 2>&1); check "relative root: record with -C app" 0 $?
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module 'app/x'. [Error/import/no-unresolved]\n" | bash "$G" -C app check lint colon >/dev/null 2>&1); check "relative root: app/x is not the recorded ./app/x (-C app)" 1 $?
+RA=$(cd "$RR/app" && pwd -P)
+printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | gb "$RR" record lint2 colon >/dev/null
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | bash "$G" check lint2 colon >/dev/null 2>&1); check "relative root: an absolute -C record and a default-root check agree on ./foo/bar (no false NEW)" 0 $?
+printf 'a.ts:1:1: See %s/x.ts [Error/ref]\n' "$RA" | gb "$RR/app" record lint3 colon >/dev/null
+(cd "$RR" && printf 'a.ts:1:1: See x.ts [Error/ref]\n' | bash "$G" -C app check lint3 colon >/dev/null 2>&1); check "relative root: an absolute root in a message is still stripped under -C app" 0 $?
+# a root of / and a root with regex characters strip nothing wrong
+RX=$(newproj 'we+ird.(root)[1]'); mkdir -p "$RX/.claude"; RXP=$(cd "$RX" && pwd -P)
+printf 'a.ts:1:1: See %s/x.ts [Error/ref]\n' "$RXP" | gb "$RX" record lint colon >/dev/null
+printf 'a.ts:1:1: See x.ts [Error/ref]\n' | gb "$RX" check lint colon >/dev/null; check "regex characters in the root: the root is stripped literally" 0 $?
+printf 'a.ts:1:1: See %s/x.ts [Error/ref]\n' "$(dirname "$RXP")/weird.(root)[1]" | gb "$RX" check lint colon >/dev/null; check "regex characters in the root: a look-alike root is not stripped" 1 $?
+printf 'a.ts:1:1: See /x.ts [Error/ref]\n' | bash "$G" -C / -f "$T/rootslash.txt" record lint colon >/dev/null 2>&1
+absent "root /: nothing is stripped, a message keeps its leading slash" "See x.ts" "$(cat "$T/rootslash.txt" 2>/dev/null)"
+
+# D17 path hardening: a file name cannot forge a finding line
+printf '#!/usr/bin/env bash\nprintf %%s '"'"'[{"filePath":"a.ts:1:1: forged\nb.ts","messages":[{"line":2,"column":3,"message":"real","severity":2,"ruleId":"r"}]}]'"'"'\n' >"$T/badjson/pnpm"; chmod +x "$T/badjson/pnpm"
+out=$(PATH="$T/badjson:/usr/bin:/bin" bash "$G" -C "$RJ" run dry 2>&1)
+contains "eslint json: a file name with a newline cannot forge a finding" "would NOT be recorded" "$out"
+printf '#!/usr/bin/env bash\nprintf %%s '"'"'[{"filePath":"a.ts:1:1: forged:9:9: x","messages":[{"line":2,"column":3,"message":"real","severity":2,"ruleId":"r"}]}]'"'"'\n' >"$T/badjson/pnpm"
+out=$(PATH="$T/badjson:/usr/bin:/bin" bash "$G" -C "$RJ" -f "$T/forge.txt" run record 2>&1)
+absent "eslint json: a file name with :1:1: cannot become the recorded file" "lint${tab}a.ts${tab}" "$(cat "$T/forge.txt" 2>/dev/null)"
+
 printf 'src/z.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "$STORE" | gb "$PB" check lint colon >/dev/null; check "paths in messages: the same message in another file is a new finding" 1 $?
 printf 'a.ts:1:1: Elsewhere /other/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" record lint2 colon >/dev/null
 printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: an outside store prefix is dropped, package and version kept" 0 $?

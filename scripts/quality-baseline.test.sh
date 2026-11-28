@@ -219,6 +219,29 @@ outf=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label after)
 check "no provider: a failing test still reads as failed" "2 failed of 3" "$(value 'tests failed' "$outf")"
 printf '%s\n' "$outf" >"$T/nov-fail.md"
 QB_REPO="$T/p" bash "$SCRIPT" --compare "$T/nov-before.md" "$T/nov-fail.md" >/dev/null 2>&1; check "no provider: more failing tests still exit 1" 1 $?
+# provider detection: found the way node resolves it, and a doubtful case still asks for coverage
+asks_cov() { # asks_cov <label> <expected yes|no> <project dir>
+  : >"$T/pnpm2.log"
+  PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$3" --full --label after >/dev/null 2>&1
+  case "$(grep 'exec vitest' "$T/pnpm2.log")" in *--coverage*) got=yes ;; *) got=no ;; esac
+  check "provider detection: $1" "$2" "$got"
+}
+mkproj() { rm -rf "$T/$1"; mkdir -p "$T/$1"; cp -R "$T/p/." "$T/$1/"; rm -rf "$T/$1/node_modules"; mkdir -p "$T/$1/node_modules"; }
+mkproj pv1; mkdir -p "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest"
+ln -s "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest/coverage-v8"
+asks_cov "a symlinked provider as pnpm creates it is present" yes "$T/pv1"
+mkproj pv2; mkdir -p "$T/pv2/node_modules/@vitest"; ln -s "$T/pv2/gone" "$T/pv2/node_modules/@vitest/coverage-v8"
+asks_cov "a broken provider symlink still asks for coverage" yes "$T/pv2"
+mkproj pv3; mkdir -p "$T/pv3/node_modules/@vitest/coverage-istanbul"
+asks_cov "an empty provider folder still asks for coverage" yes "$T/pv3"
+rm -rf "$T/pv4"; mkdir -p "$T/pv4/node_modules/@vitest/coverage-v8" "$T/pv4/packages/app"
+cp -R "$T/p/." "$T/pv4/packages/app/"; rm -rf "$T/pv4/packages/app/node_modules"; mkdir -p "$T/pv4/packages/app/node_modules"
+asks_cov "a provider hoisted to a workspace root is present" yes "$T/pv4/packages/app"
+mkproj pv5; printf 'export default { test: { coverage: { provider: "custom", customProviderModule: "./my.ts" } } };\n' >"$T/pv5/vitest.config.ts"
+asks_cov "a provider named in the vitest config counts as present" yes "$T/pv5"
+mkproj pv6
+asks_cov "control: no provider anywhere runs without --coverage" no "$T/pv6"
+
 mkdir -p "$T/p/node_modules/@vitest/coverage-v8"
 
 # --keep-coverage validation
