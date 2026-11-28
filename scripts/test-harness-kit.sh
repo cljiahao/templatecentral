@@ -945,6 +945,41 @@ expect_bash_cwd 2 "$MAIN" "cd $FEAT && x=1 git commit -m x" "$MAIN"
 expect_bash_cwd 2 "$MAIN" "cd $FEAT && git commit -m x${NL}git commit -m y" "$MAIN"
 expect_bash_cwd 2 "$MAIN" "cd nosuch && git commit -m x" "$MAIN"
 
+# nv_wrapper_probe <ts|py>: every wrapper name read from that hook file hides a blind shell and is blocked, and an unlisted name does not.
+nv_wrapper_probe() {
+  local v=$1 hook="$KIT/block-no-verify.$1.sh" names name n=0 miss='' json
+  names=$(awk '
+    /^wnames=\047/ { s = $0; sub(/^wnames=\047/, "", s); sub(/\047$/, "", s)
+      while (match(s, /\([^)]*\)\[\[:space:\]\]\+[a-z]+/)) {
+        g = substr(s, RSTART, RLENGTH); s = substr(s, 1, RSTART - 1) "|" substr(s, RSTART + RLENGTH)
+        inner = g; sub(/^\(/, "", inner); suf = inner; sub(/\).*/, "", inner); sub(/^.*\)\[\[:space:\]\]\+/, "", suf)
+        k = split(inner, a, "|"); for (i = 1; i <= k; i++) print a[i] " " suf }
+      k = split(s, b, "|"); for (i = 1; i <= k; i++) if (b[i] != "") print b[i] }
+    /^wrap=/ && index($0, "|xargs)") { print "xargs" }' "$hook")
+  if [[ $v == ts ]]; then NV_NAMES_TS=$names; else NV_NAMES_PY=$names; fi
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    n=$((n + 1))
+    json=$(tool_json Bash command "$name sh < run.sh")
+    run_hook "$hook" "$FEAT" "$json"
+    [[ $EC -eq 2 ]] || miss="$miss [$name]"
+  done <<EOF
+$names
+EOF
+  check "1 yes" "$(if [[ $n -ge 18 ]]; then echo 1; else echo 0; fi) $(ok_if test -z "$miss")" "block-no-verify.$v wrapper names read from the file (${n}, at least 18) all hide a blind shell and are blocked${miss:+ — not blocked:$miss}"
+  json=$(tool_json Bash command "unlistedwrapper sh < run.sh")
+  run_hook "$hook" "$FEAT" "$json"
+  check 0 "$EC" "block-no-verify.$v an unlisted wrapper name does not hide a blind shell (control for the wrapper-name probe)"
+}
+nv_wrapper_probe ts
+nv_wrapper_probe py
+# The two hook copies must list the same wrapper names; a name in one copy only is named in the failure.
+nv_ts_sorted=$(printf '%s\n' "$NV_NAMES_TS" | LC_ALL=C sort)
+nv_py_sorted=$(printf '%s\n' "$NV_NAMES_PY" | LC_ALL=C sort)
+nv_only_ts=$(comm -23 <(printf '%s\n' "$nv_ts_sorted") <(printf '%s\n' "$nv_py_sorted") | tr '\n' ' ')
+nv_only_py=$(comm -13 <(printf '%s\n' "$nv_ts_sorted") <(printf '%s\n' "$nv_py_sorted") | tr '\n' ' ')
+check "yes" "$(if [[ -n $nv_ts_sorted && $nv_ts_sorted == "$nv_py_sorted" ]]; then echo yes; else echo no; fi)" "block-no-verify ts and py list the same wrapper names${nv_only_ts:+ — only in ts: $nv_only_ts}${nv_only_py:+ — only in py: $nv_only_py}"
+
 # ── user-prompt-guard ─────────────────────────────────────────────────────────
 
 AWS_KEY="AKIA$(printf 'A%.0s' {1..16})"

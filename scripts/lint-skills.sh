@@ -2312,8 +2312,8 @@ class Parser:
 
 
 def sets_pipefail(text):
-    for row in text.splitlines():
-        if "pipefail" in row and not row.lstrip().startswith("#"):
+    for row in text.split("\n"):
+        if "pipefail" in row and not row.lstrip(" \t").startswith("#"):
             return True
     return False
 
@@ -2448,8 +2448,9 @@ def yaml_blocks(text):
 
 
 def scan(path):
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
+    # newline="" keeps a lone CR as a word character; only CR LF becomes LF, so a CRLF file is judged like its LF twin.
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+        text = fh.read().replace("\r\n", "\n")
     if not sets_pipefail(text):
         return [], [], False
     yaml_problems = []
