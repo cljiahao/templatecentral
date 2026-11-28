@@ -1494,6 +1494,7 @@ pf_yaml_crlf_clean() { printf 'steps:\r\n  - run: |\r\n      set -o pipefail\r\n
 # CR handling: a CR is a word character to bash, never a line end and never a blank, so it must not turn a following # into a comment.
 pf_cr_lone() { printf '#!/usr/bin/env bash\nset -uo pipefail\nprintf x \r# | grep -q x\n' > "$S/$PF_FIXTURE"; }
 pf_cr_crlf_file() { printf '#!/usr/bin/env bash\r\nset -uo pipefail\r\nprintf x \r# | grep -q x\r\n' > "$S/$PF_FIXTURE"; }
+pf_cr_crlf_comment_and_reader() { printf '#!/usr/bin/env bash\r\nset -uo pipefail\r\n# printf x | grep -q x\r\nprintf x \r# | grep -q x\r\n' > "$S/$PF_FIXTURE"; }
 pf_cr_crlf_plain() { printf '#!/usr/bin/env bash\r\nset -uo pipefail\r\nprintf x | grep -q x\r\n' > "$S/$PF_FIXTURE"; }
 pf_cr_continuation() { printf '#!/usr/bin/env bash\nset -uo pipefail\nprintf x \\\r# | grep -q x\n' > "$S/$PF_FIXTURE"; }
 pf_cr_clean() { printf '#!/usr/bin/env bash\r\nset -uo pipefail\r\nprintf x | grep x >/dev/null\r\necho a \r# note\r\n# printf x | grep -q x\r\n' > "$S/$PF_FIXTURE"; }
@@ -1602,6 +1603,7 @@ pfd pipefail_reader_yaml_crlf_block pf_yaml_crlf "4: pipe into grep"
 pfd pipefail_reader_yaml_crlf_block_clean pf_yaml_crlf_clean clean
 pfd pipefail_reader_lone_cr_does_not_start_a_comment pf_cr_lone "3: pipe into grep"
 pfd pipefail_reader_crlf_file_with_lone_cr_does_not_start_a_comment pf_cr_crlf_file "3: pipe into grep"
+pfd pipefail_reader_crlf_comment_line_stays_clean_and_crlf_reader_after_lone_cr_hits pf_cr_crlf_comment_and_reader "4: pipe into grep"
 pfd pipefail_reader_crlf_file_is_judged_like_lf pf_cr_crlf_plain "3: pipe into grep"
 pfd pipefail_reader_cr_after_continuation_backslash_does_not_start_a_comment pf_cr_continuation "3: pipe into grep"
 pfd pipefail_reader_cr_clean_control pf_cr_clean clean

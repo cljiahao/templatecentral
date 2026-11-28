@@ -2446,9 +2446,7 @@ def yaml_blocks(text):
 
 
 def scan(path):
-    # newline="" keeps every CR: text mode would turn a lone CR into a line break, and a line such as
-    # `printf x <CR># | grep -q x` would then read as a comment while bash runs it (CR is a word character).
-    # Only CR LF becomes LF, so a CRLF file is judged exactly like the same file with LF endings.
+    # newline="" keeps a lone CR as a word character; only CR LF becomes LF, so a CRLF file is judged like its LF twin.
     with open(path, encoding="utf-8", errors="replace", newline="") as fh:
         text = fh.read().replace("\r\n", "\n")
     if not sets_pipefail(text):

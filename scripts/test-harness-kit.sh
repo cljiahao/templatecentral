@@ -945,9 +945,7 @@ expect_bash_cwd 2 "$MAIN" "cd $FEAT && x=1 git commit -m x" "$MAIN"
 expect_bash_cwd 2 "$MAIN" "cd $FEAT && git commit -m x${NL}git commit -m y" "$MAIN"
 expect_bash_cwd 2 "$MAIN" "cd nosuch && git commit -m x" "$MAIN"
 
-# nv_wrapper_probe <ts|py>: reads the wrapper names from the hook file itself (the wnames list plus xargs from the wrap line) and checks that every
-# one hides a shell fed from a file (a blind shell, the form the wrapper list exists for) and is blocked, that an unlisted name is not (control), and
-# that the list read is not empty and has at least 18 names (13 plain, 4 'uv run' style, xargs), so deleting a name or an empty read fails.
+# nv_wrapper_probe <ts|py>: every wrapper name read from that hook file hides a blind shell and is blocked, and an unlisted name does not.
 nv_wrapper_probe() {
   local v=$1 hook="$KIT/block-no-verify.$1.sh" names name n=0 miss='' json
   names=$(awk '
@@ -958,6 +956,7 @@ nv_wrapper_probe() {
         k = split(inner, a, "|"); for (i = 1; i <= k; i++) print a[i] " " suf }
       k = split(s, b, "|"); for (i = 1; i <= k; i++) if (b[i] != "") print b[i] }
     /^wrap=/ && index($0, "|xargs)") { print "xargs" }' "$hook")
+  if [[ $v == ts ]]; then NV_NAMES_TS=$names; else NV_NAMES_PY=$names; fi
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
     n=$((n + 1))
@@ -974,6 +973,12 @@ EOF
 }
 nv_wrapper_probe ts
 nv_wrapper_probe py
+# The two hook copies must list the same wrapper names; a name in one copy only is named in the failure.
+nv_ts_sorted=$(printf '%s\n' "$NV_NAMES_TS" | LC_ALL=C sort)
+nv_py_sorted=$(printf '%s\n' "$NV_NAMES_PY" | LC_ALL=C sort)
+nv_only_ts=$(comm -23 <(printf '%s\n' "$nv_ts_sorted") <(printf '%s\n' "$nv_py_sorted") | tr '\n' ' ')
+nv_only_py=$(comm -13 <(printf '%s\n' "$nv_ts_sorted") <(printf '%s\n' "$nv_py_sorted") | tr '\n' ' ')
+check "yes" "$(if [[ -n $nv_ts_sorted && $nv_ts_sorted == "$nv_py_sorted" ]]; then echo yes; else echo no; fi)" "block-no-verify ts and py list the same wrapper names${nv_only_ts:+ — only in ts: $nv_only_ts}${nv_only_py:+ — only in py: $nv_only_py}"
 
 # ── user-prompt-guard ─────────────────────────────────────────────────────────
 
