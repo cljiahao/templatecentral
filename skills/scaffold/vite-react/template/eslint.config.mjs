@@ -17,7 +17,7 @@ export default tseslint.config(
       'dist',
       'coverage/**',
       '.claude/**',
-      'scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts}.mjs',
+      'scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective}.mjs',
     ],
   },
   {
