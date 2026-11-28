@@ -29,6 +29,7 @@ unflagged() { lacks "mongoose-client-promise-retry  " "$OUT" "$1: not flagged"; 
 T=$(mktemp -d "${TMPDIR:-/tmp}/dr.XXXXXX") || exit 2
 # bash 3.2 exits 0 when an arithmetic expansion aborts the run under set -u, so the trap cannot trust a zero status: only finish sets suite_done, and a zero exit without it becomes 1.
 suite_done=0
+exit_rc=0
 trap 'exit_rc=$?; rm -rf "$T"; if [[ $exit_rc -eq 0 && $suite_done -ne 1 ]]; then exit_rc=1; fi; exit "$exit_rc"' EXIT
 
 # truth <command...>: print 1 when the command succeeds, 0 when it fails.
@@ -102,13 +103,30 @@ mkdir -p "$T/shim"
 printf '#!/bin/sh\nprintf abc\n' > "$T/shim/awk"
 chmod +x "$T/shim/awk"
 sed -n '/^cpu_cs() {/,/^}/p' "${BASH_SOURCE[0]}" > "$T/cpu_cs.fn"
-badread=$(PATH="$T/shim:$PATH" T="$T" bash -c 'set -u; cpu_bad_n=0; . "$T/cpu_cs.fn"; cpu_cs; echo "took=$((cpu_now - 5)) bad=$cpu_bad_n"' 2>&1)
+cat > "$T/badread.sh" <<'EOF'
+set -u
+cpu_bad_n=0
+. "$T/cpu_cs.fn"
+cpu_cs
+echo "took=$((cpu_now - 5)) bad=$cpu_bad_n"
+EOF
+badread=$(env PATH="$T/shim:$PATH" T="$T" bash "$T/badread.sh" 2>&1)
 check "took=-5 bad=1" "$badread" "cpu_cs keeps arithmetic on cpu_now working after a non-numeric read and counts the bad read"
 # An aborted script must not exit 0 (bash 3.2 reports 0 for an arithmetic abort): the trap line of this script, followed by an arithmetic error under set -u.
 grep '^trap .* EXIT$' "${BASH_SOURCE[0]}" > "$T/trap.line"
-{ echo 'set -u'; echo 'suite_done=0'; cat "$T/trap.line"; echo 'x=$((abc + 1))'; } > "$T/aborts.sh"
+{
+  cat <<'EOF'
+set -u
+suite_done=0
+T=${1:?}
+EOF
+  cat "$T/trap.line"
+  cat <<'EOF'
+x=$((abc + 1))
+EOF
+} > "$T/aborts.sh"
 mkdir -p "$T/abort-scratch"
-T="$T/abort-scratch" bash "$T/aborts.sh" >/dev/null 2>&1
+bash "$T/aborts.sh" "$T/abort-scratch" >/dev/null 2>&1
 aborted_ec=$?
 check 1 "$(if [[ $aborted_ec -ne 0 ]]; then echo 1; else echo 0; fi)" "an aborted script exits non-zero through the EXIT trap (status $aborted_ec)"
 
