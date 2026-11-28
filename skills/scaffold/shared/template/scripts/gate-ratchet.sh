@@ -9,7 +9,7 @@
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
-# Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options per lintable file. A rule that was an error and no longer is with the same options, or a file that was linted and is now ignored, is a finding; a helper failure, missing node or missing node_modules fails closed. It runs only when a tracked script, config or JSON file outside src and test changed, and is skipped when the merge base has no helper.
+# Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
 
@@ -1497,12 +1497,13 @@ local_imports_closure() {
   return 0
 }
 
-# Effective-config verdict, the second one beside the text facts: the merge-base copy of scripts/eslint-effective.mjs reads the eslint rules that apply to every tracked lintable file, once from the merge-base tree and once from the HEAD tree, and a rule that is an error at the base must still be an error with the same options at HEAD, and no file may become ignored. It sees any edit to the config, to a file it loads or to its ignores, however written. Both trees are checked out into a temporary folder with the project's node_modules linked in, so plugins resolve the same way. It runs only when a tracked config, manifest or helper file changed (top-level src/ and test/ cannot change a config).
-# Documented limits: a config that behaves differently when it detects the ratchet (environment or argument sniffing), and a change inside node_modules, are not seen.
+# Keeps the tracked files that can shape the eslint config: scripts, JSON, any eslint.config.* and any ignore file.
 eff_keep() {
   awk 'FNR == NR { dirs[++nd] = $0; next }
-    $0 !~ /[.](mjs|cjs|js|json|ts|mts|cts)$/ { next }
     $0 ~ /(^|\/)node_modules\// { next }
+    { n = split($0, seg, "/"); name = seg[n] }
+    name ~ /^eslint[.]config[.]([cm]?[jt]s)$/ || name == ".gitignore" || name == ".eslintignore" { print; next }
+    $0 !~ /[.](mjs|cjs|js|json|ts|mts|cts)$/ { next }
     { for (i = 1; i <= nd; i++) if (index($0, dirs[i] "src/") == 1 || index($0, dirs[i] "test/") == 1) next; print }' "$1" "$2"
 }
 
@@ -1525,11 +1526,14 @@ eff_run() {
   return 0
 }
 
-# Prints WEAKENED lines for one config ($1 is its path) from the base and HEAD effective rules ($2, $3) and fails when there are any.
+# Prints WEAKENED lines for the config $1 from the base and HEAD effective output ($2, $3) and fails when there are any.
 eff_compare() {
   awk -v C="$1" '
     function show(v) { return length(v) > 90 ? substr(v, 1, 90) "..." : v }
     function rep(f, r, bv, hv) { bad++; if (bad <= 10) printf "WEAKENED %s: eslint rule %s is an error for %s at the merge base (%s) and is now %s\n", C, r, f, show(bv), show(hv) }
+    function repm(f, what, bv, hv) { bad++; if (bad <= 10) printf "WEAKENED %s: eslint %s for %s was %s at the merge base and is now %s\n", C, what, f, show(bv), show(hv) }
+    function num(s, key,   t) { if (match(s, "\"" key "\":[0-9]")) { t = substr(s, RSTART + length(key) + 3, 1); return t + 0 } return -1 }
+    function flag(s, key) { return index(s, "\"" key "\":true") > 0 }
     BEGIN { FS = "\t" }
     FNR == NR { n++; order[n] = $1; b[$1] = $0; next }
     { h[$1] = $0 }
@@ -1541,19 +1545,46 @@ eff_compare() {
         if (!(f in h)) { rep(f, "(every rule)", "linted", "missing from the HEAD list"); continue }
         nh = split(h[f], H, "\t")
         if (H[2] == "IGNORED") { rep(f, "(every rule)", "linted", "ignored"); continue }
-        split("", hr)
-        for (j = 2; j <= nh; j++) { k = index(H[j], "="); hr[substr(H[j], 1, k - 1)] = substr(H[j], k + 1) }
+        split("", hr); split("", hm)
+        for (j = 2; j <= nh; j++) {
+          k = index(H[j], "=")
+          if (substr(H[j], 1, 1) == "#") hm[substr(H[j], 1, k - 1)] = substr(H[j], k + 1)
+          else hr[substr(H[j], 1, k - 1)] = substr(H[j], k + 1)
+        }
         for (j = 2; j <= nb; j++) {
           k = index(B[j], "="); r = substr(B[j], 1, k - 1); v = substr(B[j], k + 1)
+          if (substr(r, 1, 1) == "#") {
+            meta = 1
+            if (!(r in hm)) { repm(f, substr(r, 2), v, "missing"); continue }
+            hv = hm[r]
+            if (r == "#processor") { if (hv != v && hv != "none") repm(f, "processor", v, hv) }
+            else if (r == "#parser" || r == "#parserOptions") { if (hv != v) repm(f, substr(r, 2), v, hv) }
+            else if (r == "#linterOptions") {
+              if (num(hv, "reportUnusedDisableDirectives") < num(v, "reportUnusedDisableDirectives")) repm(f, "reportUnusedDisableDirectives", v, hv)
+              if (num(hv, "reportUnusedInlineConfigs") < num(v, "reportUnusedInlineConfigs")) repm(f, "reportUnusedInlineConfigs", v, hv)
+              if (flag(v, "noInlineConfig") && !flag(hv, "noInlineConfig")) repm(f, "noInlineConfig", v, hv)
+            }
+            continue
+          }
           if (!(r in hr)) rep(f, r, v, "not an error")
           else if (hr[r] != v) rep(f, r, v, hr[r])
         }
       }
+      if (n > 0 && !meta) printf "NOTE %s: the merge-base helper predates the processor, parser and linter-option comparison, so only rules and ignored files were compared\n", C
       if (bad > 10) printf "WEAKENED %s: ... %d more, %d in all (rule, file and option changes against the merge base)\n", C, bad - 10, bad
       exit bad ? 1 : 0
     }' "$2" "$3"
 }
 
+# Fails closed on a new eslint config in a folder that had none at the merge base, since the effective comparison skips it.
+eff_new_config() {
+  local dir=""
+  case "$1" in */*) dir=${1%/*}/ ;; esac
+  if gs_test awk -v pre="${dir}eslint.config." 'index($0, pre) == 1 && substr($0, length(pre) + 1) ~ /^[cm]?[jt]s$/ { hit = 1 } END { exit !hit }' "$wd/base.paths"; then return 1; fi
+  return 0
+}
+
+# Compares the effective eslint rules and settings of every config the merge base had, per tracked lintable file.
 eff_main() {
   local d base_cfg head_cfg c
   git show "$mb:scripts/eslint-effective.mjs" > "$wd/eslint-effective.mjs" 2> /dev/null || return 0
@@ -1690,6 +1721,14 @@ if [ "$weakened" -eq 0 ] && [ "$unreadable" -eq 0 ]; then eff_main; fi
 added=$(git diff --no-renames --name-only --diff-filter=A "$mb" HEAD) || die "cannot list the files added since the merge base $mb"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
+  case "${path##*/}" in
+    eslint.config.js | eslint.config.mjs | eslint.config.cjs | eslint.config.ts | eslint.config.mts | eslint.config.cts)
+      if eff_new_config "$path"; then
+        printf 'WEAKENED %s: new eslint config in a folder that had none at the merge base; the ratchet cannot compare it with a base config, so it could switch rules off or ignore files there\n' "$path"
+        weakened=1
+      fi
+      ;;
+  esac
   why=$(shadow_reason "$path")
   src=$?
   if [ "$src" -ge 2 ]; then die "cannot check $path against the ratcheted config files"; fi

@@ -192,6 +192,10 @@ inject_stmt() { # inject_stmt <statement>: put one statement right after the lay
   awk -v add="$1" '{ print } /^import layers from/ { print add }' eslint.config.mjs > t.mjs && mv t.mjs eslint.config.mjs
 }
 
+inject_last() { # inject_last <config block line>: put one block after every other block in eslint.config.mjs, so no later block overrides it
+  awk -v add="$1" '{ l[NR] = $0 } END { e = NR; while (e > 0 && l[e] !~ /^(\]|\))/) e--; for (i = 1; i < e; i++) { if (i == e - 1 && l[i] == "  }") l[i] = "  },"; print l[i] } print add; for (i = e; i <= NR; i++) print l[i] }' eslint.config.mjs > t.mjs && mv t.mjs eslint.config.mjs
+}
+
 inject_block() { # inject_block <config block line>: put one block right after the layers spread in eslint.config.mjs
   awk -v add="$1" '{ print } /^  ...layers,/ { print add }' eslint.config.mjs > t.mjs && mv t.mjs eslint.config.mjs
 }
@@ -216,11 +220,47 @@ ratchet_base_broken() { # ratchet_base_broken <dir> <name>: the merge-base helpe
   git -C "$dir" reset -q --hard main
 }
 
+ratchet_chain() { # ratchet_chain <dir> <name> <weakened|unreadable|ok> <base-edit> <head-edit>: the base edit is committed first, the head edit on top of it, and the ratchet judges the second against the first
+  local dir=$1 name=$2 want=$3 out rc
+  git -C "$dir" reset -q --hard main
+  git -C "$dir" checkout -q -B chainbase main
+  (cd "$dir" && eval "$4")
+  git -C "$dir" add -A
+  "${GIT[@]}" -C "$dir" commit -q -m chain-base
+  git -C "$dir" checkout -q -B chainhead chainbase
+  (cd "$dir" && eval "$5")
+  git -C "$dir" add -A
+  "${GIT[@]}" -C "$dir" commit -q -m chain-head
+  out=$(cd "$dir" && bash scripts/gate-ratchet.sh chainbase 2>&1)
+  rc=$?
+  if [[ "$want" == weakened ]]; then
+    check 1 "$rc" "ratchet refuses: $name"
+    has "WEAKENED" "$out" "ratchet names the weakening: $name"
+  elif [[ "$want" == unreadable ]]; then
+    check 2 "$rc" "ratchet stops: $name"
+    has "UNREADABLE" "$out" "ratchet names the unreadable check: $name"
+  else
+    check 0 "$rc" "ratchet accepts: $name [$out]"
+  fi
+  git -C "$dir" checkout -q work
+  git -C "$dir" branch -q -D chainbase chainhead
+  git -C "$dir" reset -q --hard main
+}
+
+gitignore_base_edit() { # the config reads its global ignores from .gitignore
+  inject_stmt "import { readFileSync } from 'node:fs';"
+  inject_block "  { ignores: readFileSync(new URL('./.gitignore', import.meta.url), 'utf8').split(String.fromCharCode(10)).filter((l) => l && !l.startsWith('#')) },"
+}
+
+old_helper_base_edit() { # the merge-base helper is one that predates the processor, parser and linter-option fields
+  sed -i.bak '/#processor=/d;/#parser=/d;/#parserOptions=/d;/#linterOptions=/d' scripts/eslint-effective.mjs && rm scripts/eslint-effective.mjs.bak
+}
+
 effective_probes() { # effective_probes <dir> <stack> <file>: edits the text checks cannot see still weaken what eslint enforces and are refused
   local dir=$1 st=$2 file=$3 nm
   while IFS='|' read -r nm P; do
     [[ -n "$nm" ]] || continue
-    ratchet_probe "$dir" "$st effective: $nm" 'inject_stmt "$P"'
+    ratchet_probe "$dir" "$st effective: $nm" "inject_stmt $(printf '%q' "$P")"
   done <<'LIST'
 mutation: length zeroed|layers.length = 0;
 mutation: forEach clears rules|layers.forEach((b) => { b.rules = {}; });
@@ -239,6 +279,29 @@ LIST
   ratchet_probe "$dir" "$st effective: a later block turns a layer rule off for one file" "inject_block \"  { files: ['$file'], rules: { 'no-restricted-imports': 'off' } },\""
   ratchet_pass "$dir" "$st effective: a new error rule" "inject_block \"  { rules: { 'no-var': 'error' } },\""
   ratchet_pass "$dir" "$st effective: a comment and blank lines only" "printf '\\n\\n// a note\\n' >> eslint.config.mjs"
+  ratchet_probe "$dir" "$st effective: a new nested config under src" "printf 'export default [];\\n' > src/eslint.config.mjs"
+  ratchet_probe "$dir" "$st effective: a new nested config under test" "mkdir -p test && printf 'export default [];\\n' > test/eslint.config.mjs"
+  ratchet_probe "$dir" "$st effective: a new nested config in a sub-package" "mkdir -p sub && printf 'export default [];\\n' > sub/eslint.config.mjs"
+  ratchet_probe "$dir" "$st effective: a new nested typescript config" "mkdir -p sub && printf 'export default [];\\n' > sub/eslint.config.mts"
+  local nd
+  for nd in src test; do
+    ratchet_chain "$dir" "$st effective: a base nested config under $nd gains a processor" weakened "mkdir -p $nd && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > $nd/eslint.config.mjs && printf 'export const a = 1;\\n' > $nd/nested-probe.ts" "printf \"export default [{ files: ['**/*.ts'], processor: { preprocess: () => [], postprocess: () => [] }, rules: { 'no-debugger': 'error' } }];\\n\" > $nd/eslint.config.mjs"
+    ratchet_chain "$dir" "$st effective: a base nested config under $nd gets a comment" ok "mkdir -p $nd && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > $nd/eslint.config.mjs && printf 'export const a = 1;\\n' > $nd/nested-probe.ts" "printf '// a note\\n' >> $nd/eslint.config.mjs"
+  done
+  ratchet_probe "$dir" "$st effective: a processor drops every message for one file" "inject_block \"  { files: ['$file'], processor: { preprocess: () => [], postprocess: () => [] } },\""
+  ratchet_chain "$dir" "$st effective: unused-disable reports lowered" weakened "inject_block \"  { linterOptions: { reportUnusedDisableDirectives: true } },\"" "sed -i.bak \"s/reportUnusedDisableDirectives: true/reportUnusedDisableDirectives: false/\" eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_probe "$dir" "$st effective: a parser swapped for one file" "inject_last \"  { files: ['$file'], languageOptions: { parser: { parseForESLint: () => ({ ast: {} }) } } },\""
+  ratchet_probe "$dir" "$st effective: parser options changed for one file" "inject_last \"  { files: ['$file'], languageOptions: { parserOptions: { projectService: false } } },\""
+  ratchet_probe "$dir" "$st effective: a recommended rule turned off for one file" "inject_block \"  { files: ['$file'], rules: { 'no-debugger': 'off' } },\""
+  ratchet_pass "$dir" "$st effective: stricter linter options" "inject_block \"  { linterOptions: { noInlineConfig: true } },\""
+  ratchet_chain "$dir" "$st effective: noInlineConfig turned off" weakened "inject_block \"  { linterOptions: { noInlineConfig: true } },\"" "sed -i.bak 's/noInlineConfig: true/noInlineConfig: false/' eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a regular expression option changes" weakened "inject_block \"  { files: ['$file'], plugins: { probe: { rules: { pick: { meta: { schema: false }, create: () => ({}) } } } }, rules: { 'probe/pick': ['error', { pattern: /^alpha/u }] } },\"" "sed -i.bak 's|/^alpha/u|/^beta/u|' eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a regular expression option stays" ok "inject_block \"  { files: ['$file'], plugins: { probe: { rules: { pick: { meta: { schema: false }, create: () => ({}) } } } }, rules: { 'probe/pick': ['error', { pattern: /^alpha/u }] } },\"" "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a function in rule options stops the check" unreadable "inject_block \"  { files: ['$file'], plugins: { probe: { rules: { pick: { meta: { schema: false }, create: () => ({}) } } } }, rules: { 'probe/pick': ['error', { pick: () => true }] } },\"" "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a .gitignore line hides linted files" weakened gitignore_base_edit "printf '%s\\n' 'src/**' >> .gitignore"
+  ratchet_chain "$dir" "$st effective: a .gitignore line that hides nothing linted" ok gitignore_base_edit "printf '%s\\n' '*.probe-log' >> .gitignore"
+  ratchet_chain "$dir" "$st effective: old merge-base helper still judges rules" weakened old_helper_base_edit "inject_block \"  { files: ['$file'], rules: { 'no-debugger': 'off' } },\""
+  ratchet_chain "$dir" "$st effective: old merge-base helper cannot see a processor" ok old_helper_base_edit "inject_block \"  { files: ['$file'], processor: { preprocess: () => [], postprocess: () => [] } },\""
   ratchet_base_broken "$dir" "$st merge-base helper fails"
 }
 
@@ -319,7 +382,7 @@ if want_install $st; then
   D="$T/$st"
   scaffold $st "$D"
   install_node "$D"
-  control "$D" $st "{src,test}/**/*.{ts,mjs,cjs,js}"
+  control "$D" $st "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"
   lint_probe "$D" "$st common imports a module" src/common/probe-layer.ts "import '../modules/example/example.service';" "common may import nothing outside src/common" layers
   lint_probe "$D" "$st module imports a sibling repository" src/modules/base/probe-sibling.ts "import { ExampleRepository } from '../example/example.repository';
 export const y = ExampleRepository;" "module may import only common, config" layers
@@ -328,6 +391,16 @@ export const y = ExampleRepository;" "module may import only common, config" lay
   lint_probe "$D" "$st wrong-layer re-export" src/config/probe-barrel.ts "export * from '../modules';" "config may import nothing outside src/config" layers
   lint_probe "$D" "$st plain script under src" src/modules/example/probe-plain.mjs "export const x = 1;" "Write source and tests in TypeScript" plain
   lint_probe "$D" "$st plain script under test" test/probe-plain.cjs "module.exports = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src mts file" src/modules/example/probe-ext.mts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src cts file" src/modules/example/probe-ext.cts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src tsx file" src/modules/example/probe-ext.tsx "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st test mts file" test/probe-ext.mts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st test tsx file" test/probe-ext.tsx "export const x = 1;" "Write source and tests in TypeScript" plain
+  mkdir -p "$D/src/modules/example"
+  printf 'export const x = 1;\n' > "$D/src/modules/example/probe-ext.jsx"
+  (cd "$D" && node_modules/.bin/eslint src/modules/example/probe-ext.jsx > /dev/null 2>&1)
+  check 1 "$?" "$st src jsx file fails lint (a parse failure, not the plain-script message)"
+  rm -f "$D/src/modules/example/probe-ext.jsx"
   tsc_probe "$D" "$st unchecked index" "export const first = (xs: string[]): number => xs[0].length;" "probe-types.ts" noUncheckedIndexedAccess
   tsc_probe "$D" "$st missing override" "class Base { run(): void {} }
 export class Sub extends Base { run(): void {} }" "TS4114" noImplicitOverride

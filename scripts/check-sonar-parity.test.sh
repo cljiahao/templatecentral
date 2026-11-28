@@ -282,6 +282,24 @@ inject nestjs "  { files: ['**/*.ts'], ...tseslint.configs.disableTypeChecked },
 run "$T/control.tsv"
 check 1 "$EC" "disableTypeChecked on source files fails closed"
 
+fresh_root disable_types_mts
+inject nestjs "  { files: ['**/*.mts'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked on nestjs .mts files fails closed"
+has "must be limited to files outside the source extensions" "$OUT" "nestjs .mts message"
+
+fresh_root disable_types_cts
+inject nestjs "  { files: ['**/*.cts'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked on nestjs .cts files fails closed"
+has "must be limited to files outside the source extensions" "$OUT" "nestjs .cts message"
+
+fresh_root disable_types_tsx
+inject nestjs "  { files: ['**/*.tsx'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked on nestjs .tsx files fails closed"
+has "must be limited to files outside the source extensions" "$OUT" "nestjs .tsx message"
+
 fresh_root disable_types_bare
 inject nestjs "  tseslint.configs.disableTypeChecked,"
 run "$T/control.tsv"

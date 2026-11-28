@@ -18,6 +18,8 @@ COLS = 7
 NO_PIN = ("sonar-rules",)
 REGEN = "python3 -I scripts/regen-sonar-parity-presets.py --help"
 SOURCE_EXTS = {"nextjs": ("ts", "tsx"), "vite-react": ("ts", "tsx"), "nestjs": ("ts",)}
+# Extensions typescript-eslint parses with type information, so a disableTypeChecked block may not cover them; nestjs lints every one of them under src and test.
+TYPED_EXTS = {**SOURCE_EXTS, "nestjs": ("ts", "mts", "cts", "tsx")}
 TOOLING_ANYWHERE = ("node_modules", ".next", ".turbo", ".git", ".venv", "venv", "__pycache__")
 TOOLING_DIRS = ("node_modules", "dist", "build", "out", "coverage", ".next", ".claude", ".turbo", ".git", ".venv", "venv",
                 "__pycache__")
@@ -446,7 +448,7 @@ class Eval:
         if turns_off_types:
             pats = [q for f in (files or ["**/*"]) for q in expand_braces(f)]
             exts = all_form_exts(pats)
-            if exts is None or "*" in exts or any(e in exts for e in SOURCE_EXTS[self.stack]):
+            if exts is None or "*" in exts or any(e in exts for e in TYPED_EXTS[self.stack]):
                 raise Unresolved("a block that spreads disableTypeChecked must be limited to files outside the source extensions, not %s" % (files or "all files"))
         if ignores is not None and files is None and rules == {} and all(k in ("ignores", "name") for k, _ in node[1]):
             for pat in ignores:

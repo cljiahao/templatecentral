@@ -116,15 +116,15 @@ export default tseslint.config(
     },
   },
   {
-    // The layer rules and lint scripts are written for TypeScript, so a plain script under src or test would sit outside them.
-    files: ['src/**/*.{mjs,cjs,js}', 'test/**/*.{mjs,cjs,js}'],
+    // The layer rules and lint scripts are written for .ts files, so any other source extension under src or test would sit outside them.
+    files: ['src/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}', 'test/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}'],
     rules: {
       'no-restricted-syntax': [
         'error',
         {
           selector: 'Program',
           message:
-            'Write source and tests in TypeScript: plain .mjs, .cjs and .js files under src and test are outside the layer rules.',
+            'Write source and tests in TypeScript with the .ts extension: .mts, .cts, .tsx, .jsx, .mjs, .cjs and .js files under src and test are outside the layer rules. Rename the file to .ts.',
         },
       ],
     },
