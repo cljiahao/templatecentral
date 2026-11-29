@@ -8,6 +8,8 @@
 # "FINDINGS: none" when there are no finding lines, and as the last non-empty line "VERDICT: pass" or "VERDICT: fail".
 # A pass needs no blocker or major line, and either a finding line or "FINDINGS: none". The diff the reviewer read
 # (.claude/review/current.diff) must equal the diff of HEAD now.
+# --prepare on a branch with nothing beyond its base prints that, removes any old current.diff and exits 0: no review is owed.
+# No record can follow, because recording refuses an empty diff, and the push gate also fails on one.
 set -uo pipefail
 
 dir=.claude/review
@@ -29,8 +31,14 @@ fi
 
 emit=$(bash "$gate" --emit "${TC_REVIEW_BASE:-}")
 ec=$?
+if [ "$ec" -eq 3 ] && [ "${1:-}" = "--prepare" ]; then
+  rm -f "$dir/current.diff" || die "cannot remove the old $dir/current.diff"
+  printf 'record-review: nothing to review: this branch has no change beyond its base, so no review is needed and no record is written.\n'
+  exit 0
+fi
 if [ "$ec" -ne 0 ]; then
   printf 'record-review: cannot compute the diff hash (see the message above).\n' >&2
+  [ "$ec" -ne 3 ] || ec=1
   exit "$ec"
 fi
 base=$(printf '%s\n' "$emit" | sed -n 1p)

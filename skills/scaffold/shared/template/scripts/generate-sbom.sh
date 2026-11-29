@@ -100,7 +100,11 @@ sbom_python() {
   fi
   refuse_tracked_env
   require_real_venv "$env"
-  if [ -f requirements.txt ]; then req=requirements.txt; fi
+  if [ -f requirements.txt ]; then
+    req=requirements.txt
+  elif [ -f requirements.in ] || [ -f requirements-dev.txt ]; then
+    die "requirements.txt is missing although this project keeps requirements.in or requirements-dev.txt, so the hashed lock the SBOM is checked against is gone. Restore it: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt"
+  fi
   "$py" -I "$helper" sbom "$req" "$1" 2> "$tmp/err.txt"
   rc=$?
   if [ "$rc" -eq 3 ]; then
