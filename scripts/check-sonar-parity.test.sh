@@ -294,6 +294,23 @@ run "$T/control.tsv"
 check 1 "$EC" "disableTypeChecked on nestjs .cts files fails closed"
 has "must be limited to files outside the source extensions" "$OUT" "nestjs .cts message"
 
+fresh_root disable_types_vite_cjs
+inject vite-react "  { files: ['**/*.cjs'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 0 "$EC" "disableTypeChecked limited to a non-source extension is accepted for vite-react ($OUT)"
+
+fresh_root disable_types_vite_mts
+inject vite-react "  { files: ['**/*.mts'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked on vite-react .mts files fails closed"
+has "must be limited to files outside the source extensions" "$OUT" "vite-react .mts message"
+
+fresh_root disable_types_vite_cts
+inject vite-react "  { files: ['**/*.cts'], ...tseslint.configs.disableTypeChecked },"
+run "$T/control.tsv"
+check 1 "$EC" "disableTypeChecked on vite-react .cts files fails closed"
+has "must be limited to files outside the source extensions" "$OUT" "vite-react .cts message"
+
 fresh_root disable_types_tsx
 inject nestjs "  { files: ['**/*.tsx'], ...tseslint.configs.disableTypeChecked },"
 run "$T/control.tsv"

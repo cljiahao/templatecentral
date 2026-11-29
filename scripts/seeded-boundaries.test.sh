@@ -280,6 +280,12 @@ copied_meta_parser_base_edit() { # the parser claims a name and a version
   inject_last "  { files: ['tools/**/*.js'], languageOptions: { parser: { meta: { name: 'probe-parser', version: '1.0.0' }, parse: (code, options) => espree.parse(code, options) } }, rules: { 'no-debugger': 'error' } },"
 }
 
+parser_value_base_edit() { # a tracked js file is parsed by a parser whose behaviour depends on a plain value it holds
+  mkdir -p tools && printf 'debugger;\n' > tools/b.js
+  inject_stmt "import * as espree from 'espree';"
+  inject_last "  { files: ['tools/**/*.js'], languageOptions: { parser: { opt: 'A', parse(code, options) { return espree.parse(this.opt === 'A' ? code : '', options); } } }, rules: { 'no-debugger': 'error' } },"
+}
+
 forged_base_edit() { # two tracked js files under an error rule, and a data file with the merge-base output line of one of them that the config already imports
   mkdir -p tools && printf 'debugger;\n' > tools/a.js && printf 'debugger;\n' > tools/b.js
   inject_last "  { files: ['tools/**/*.js'], rules: { 'no-debugger': 'error' } },"
@@ -366,6 +372,10 @@ LIST
   ratchet_chain "$dir" "$st effective: a base nested config renamed to another extension with the same rules" refused "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "git mv sub/eslint.config.mjs sub/eslint.config.cjs && printf \"module.exports = [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.cjs"
   ratchet_chain "$dir" "$st effective: a base nested config replaced by a symlink to a weaker one" refused "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], rules: { 'no-var': 'error' } }];\\n\" > sub/weaker.mjs && rm sub/eslint.config.mjs && ln -s weaker.mjs sub/eslint.config.mjs"
   ratchet_chain "$dir" "$st effective: a base nested config loses its rules" weakened "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], rules: { 'no-var': 'error' } }];\\n\" > sub/eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a base nested config with a lower case name gains a processor" weakened "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], processor: { preprocess: () => [], postprocess: () => [] }, rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a base nested config with a mixed-case name gains a processor" unreadable "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/Eslint.Config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], processor: { preprocess: () => [], postprocess: () => [] }, rules: { 'no-debugger': 'error' } }];\\n\" > sub/Eslint.Config.mjs"
+  ratchet_chain "$dir" "$st effective: a parser option value flips" weakened parser_value_base_edit "sed -i.bak \"s/opt: 'A'/opt: 'B'/\" eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a parser option value stays" ok parser_value_base_edit "printf '// a note\\n' >> eslint.config.mjs"
   ratchet_base_broken "$dir" "$st merge-base helper fails"
 }
 

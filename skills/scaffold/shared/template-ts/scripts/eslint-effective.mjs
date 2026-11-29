@@ -43,13 +43,40 @@ const plain = (value, where) => {
 };
 const stable = (value, where) => JSON.stringify(plain(value, where));
 
+const esc = (text) =>
+  text.replace(/[\u0000-\u001f\u007f%=#,]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+
 const identity = (value) => {
   if (value === undefined || value === null) return 'none';
-  if (typeof value === 'string') return `name:${value}`;
+  if (typeof value === 'string') return `name:${esc(value)}`;
   const meta = value.meta ?? {};
-  if (meta.name || meta.version) return `meta:${meta.name ?? ''}@${meta.version ?? ''}`;
-  if (value.name || value.version) return `own:${value.name ?? ''}@${value.version ?? ''}`;
+  if (meta.name || meta.version) return `meta:${esc(String(meta.name ?? ''))}@${esc(String(meta.version ?? ''))}`;
+  if (value.name || value.version) return `own:${esc(String(value.name ?? ''))}@${esc(String(value.version ?? ''))}`;
   return 'anonymous-object';
+};
+
+// Turns a parser or processor member into stable text; a function counts by its source, and a cycle or an unreadable value stops the check.
+const serial = (value, seen, what) => {
+  if (value === undefined) return 'undefined';
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'function') {
+    const source = Function.prototype.toString.call(value);
+    return source.includes('[native code]') ? 'native-function' : source;
+  }
+  if (typeof value === 'bigint' || typeof value === 'symbol') return String(value);
+  if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
+  if (typeof value !== 'object') fail(`${what} cannot be read`);
+  if (seen.has(value)) fail(`${what} refers to itself, so its value cannot be read`);
+  seen.add(value);
+  const result = Array.isArray(value)
+    ? value.map((v) => serial(v, seen, what))
+    : Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((k) => [k, serial(value[k], seen, what)])
+      );
+  seen.delete(value);
+  return result;
 };
 
 const FUNCTIONS = ['parse', 'parseForESLint', 'preprocess', 'postprocess'];
@@ -67,7 +94,9 @@ const digest = (value, what) => {
     sources[name] = source;
   }
   const keys = Object.keys(value).sort();
-  return createHash('sha256').update(JSON.stringify({ keys, sources })).digest('hex').slice(0, 24);
+  const values = {};
+  for (const key of keys) values[key] = serial(value[key], new Set(), `${what} key ${key}`);
+  return createHash('sha256').update(JSON.stringify({ keys, sources, values })).digest('hex').slice(0, 24);
 };
 
 const languageId = (value, what) => {
@@ -82,9 +111,6 @@ const languageId = (value, what) => {
   }
   return createHash('sha256').update(text).digest('hex').slice(0, 24);
 };
-
-const esc = (text) =>
-  text.replace(/[\u0000-\u001f\u007f%=#,]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
 
 const pieces = (globals) =>
   Object.keys(globals ?? {})

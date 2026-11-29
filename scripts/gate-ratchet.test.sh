@@ -1470,18 +1470,39 @@ git_ commit -q -am "drop the hook"
 rm -f "$R/.git/objects/${BLOB:0:2}/${BLOB:2}"
 expect 2 "unreadable tracked file at the merge base" "cannot derive the guarded set"
 
+# A NUL byte cuts a line short in awk, so a source with one could hide a mention and resync on the next blob; the scan fails closed on it.
+seed ts
+printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+printf 'ab scripts/hidden.sh\n' > "$R/scripts/a1.sh"
+printf 'q blob 0\n' > "$R/scripts/a2.sh"
+git_ add -A
+git_ commit -q -m "mention without a NUL byte"
+git_ checkout -q -B work main
+check "scripts/hidden.sh" "$(listed scripts/hidden.sh | cut -f2)" "a mentioned script is guarded when no source holds a NUL byte"
+expect 0 "sources without a NUL byte"
+seed ts
+printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+printf 'ab\0 scripts/hidden.sh\n' > "$R/scripts/a1.sh"
+printf 'q blob 0\n' > "$R/scripts/a2.sh"
+git_ add -A
+git_ commit -q -m "mention behind a NUL byte"
+git_ checkout -q -B work main
+expect 2 "a source with a NUL byte" "cannot derive the guarded set"
+
 # Round 5: classification runs in one pass, with a CPU bound that scales with the runner.
 KOF=$(cat "$RATCHET")
 check 0 "$(printf '%s\n' "$KOF" | grep -c 'list_kinds\|kind_full')" "no per-path helper survives in the ratchet"
-check 0 "$(printf '%s\n' "$KOF" | awk '/^classify\(\)/,/^}/' | grep -c '[$][(]')" "classify has no command substitution per path"
+CLASSIFY_BODY=$(printf '%s\n' "$KOF" | awk '/^classify\(\)/,/^}/')
+check 1 "$(if [[ -n "$CLASSIFY_BODY" ]]; then echo 1; else echo 0; fi)" "classify is found in the ratchet, so the per-path check below reads real code"
+check 0 "$(printf '%s\n' "$CLASSIFY_BODY" | grep -c '[$][(]')" "classify has no command substitution per path"
 
 # cpu_cs: CPU time in centiseconds that one --list-guarded run of the current repo costs, user plus system.
 cpu_cs() {
   (cd "$R" && python3 - <<'PY'
 import resource, subprocess
-subprocess.run(["bash", "scripts/gate-ratchet.sh", "--list-guarded", "HEAD"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+p = subprocess.run(["bash", "scripts/gate-ratchet.sh", "--list-guarded", "HEAD"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 r = resource.getrusage(resource.RUSAGE_CHILDREN)
-print(int((r.ru_utime + r.ru_stime) * 100))
+print(int((r.ru_utime + r.ru_stime) * 100) if p.returncode == 0 else -1)
 PY
   )
 }
@@ -1507,7 +1528,14 @@ git_ commit -q -m "3000 files"
 CPU=$(cpu_cs)
 CPU_LIMIT=$((CPU_SMALL * 4))
 if [[ "$CPU_LIMIT" -lt 300 ]]; then CPU_LIMIT=300; fi
-if [[ "$CPU" -le "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: list-guarded on 3000 files used ${CPU} centiseconds of CPU, limit ${CPU_LIMIT} (300 files used ${CPU_SMALL})"; fi
+CPU_RAN=0
+if [[ "$CPU" -ge 0 && "$CPU_SMALL" -ge 0 ]]; then CPU_RAN=1; fi
+check 1 "$CPU_RAN" "list-guarded exits 0 on 300 and on 3000 files, so the CPU numbers measure a real run"
+if [[ "$CPU" -le "$CPU_LIMIT" && "$CPU_RAN" -eq 1 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: list-guarded on 3000 files used ${CPU} centiseconds of CPU, limit ${CPU_LIMIT} (300 files used ${CPU_SMALL})"; fi
+{ sed -n '1,14p' "$RATCHET"; printf '%s\n' "while IFS= read -r _p; do awk 'BEGIN { for (i = 0; i < 20000; i++) x += i }'; done < <(git ls-files)"; sed -n '15,$p' "$RATCHET"; } > "$R/scripts/gate-ratchet.sh"
+CPU_SLOW=$(cpu_cs)
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
 echo "list-guarded CPU: 300 files ${CPU_SMALL} cs, 3000 files ${CPU} cs, limit ${CPU_LIMIT} cs"
 
 # Round 6: a base package.json that cannot be parsed fails the scan, it never shrinks the guarded set.

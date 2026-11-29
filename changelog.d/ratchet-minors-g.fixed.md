@@ -1,0 +1,3 @@
+- The seeded gate ratchet picks the base and head eslint config of a folder without regard to case, and a changed config whose name has upper case letters now fails closed instead of being skipped on a case-insensitive file system.
+- The effective eslint check now also compares the values of a parser or processor object's own keys, so flipping a plain option that the parse function reads is caught; a value that refers to itself or cannot be read stops the check, and the names and versions in the printed identity are escaped.
+- The guard scan fails closed on a tracked source that holds a NUL byte, so a shortened read cannot hide a guarded path, and the gate ratchet CPU budget tests now fail when the scan is made slow.
