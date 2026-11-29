@@ -1489,30 +1489,26 @@ git_ commit -q -m "mention behind a NUL byte"
 git_ checkout -q -B work main
 expect 2 "a source with a NUL byte" "cannot derive the guarded set"
 
-# The package.json and protect-files.sh reads get the same NUL check as the batched read.
-seed ts
-printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
-mkdir -p "$R/tools"
-printf '{"scripts":{"test":"bash scripts/hidden.sh"}}\n' > "$R/tools/package.json"
-printf '# note\n' >> "$R/.claude/hooks/protect-files.sh"
-git_ add -A
-git_ commit -q -m "package.json and protect-files without a NUL byte"
-git_ checkout -q -B work main
+# The package.json and protect-files.sh reads get the same NUL check as the batched read; a NUL cuts only its own line short, so each file keeps a valid shape and the guarded set would shrink without a word.
+nul_seed() { # nul_seed <separator in package.json> <separator in protect-files.sh>: a script and a protect-files row that only exist after the separator, the row in a blob that a short truncated line leaves unaccounted for
+  seed ts
+  printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+  mkdir -p "$R/tools"
+  printf '{\n"scripts": {\n"test": "bash scripts/ok.sh",%b"lint": "bash scripts/hidden.sh",\n"build": "true"\n}\n}\n' "$1" > "$R/tools/package.json"
+  printf 'x\n' > "$R/e.cfg"
+  printf 'ab%b  e.cfg) reason="gate x" ;;\n' "$2" >> "$R/.claude/hooks/protect-files.sh"
+  printf 'q blob 0\n' > "$R/.claude/hooks/q-next.sh"
+  git_ add -A
+  git_ commit -q -m "nul probe"
+  git_ checkout -q -B work main
+}
+nul_seed ' ' '\n'
 check "scripts/hidden.sh" "$(listed scripts/hidden.sh | cut -f2)" "a script named by a package.json script is guarded when the file holds no NUL byte"
+check "e.cfg" "$(listed e.cfg | cut -f2)" "a path named by a protect-files row is guarded when the file holds no NUL byte"
 expect 0 "package.json and protect-files.sh without a NUL byte"
-seed ts
-printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
-mkdir -p "$R/tools"
-printf '{"scripts":{"te\0st":"bash scripts/hidden.sh"}}\n' > "$R/tools/package.json"
-git_ add -A
-git_ commit -q -m "package.json with a NUL byte"
-git_ checkout -q -B work main
+nul_seed '\0' '\n'
 expect 2 "a package.json with a NUL byte" "cannot derive the guarded set"
-seed ts
-printf '\0' >> "$R/.claude/hooks/protect-files.sh"
-git_ add -A
-git_ commit -q -m "protect-files with a NUL byte"
-git_ checkout -q -B work main
+nul_seed ' ' '\0'
 expect 2 "a protect-files.sh with a NUL byte" "cannot derive the guarded set"
 
 # eff_pick matches the folder exactly and the file name without regard to case.
