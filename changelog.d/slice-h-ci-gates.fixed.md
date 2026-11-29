@@ -6,3 +6,4 @@
 - The seeded SBOM generator fails when a Python project keeps `requirements.in` or `requirements-dev.txt` but `requirements.txt` is missing, instead of listing every installed package.
 - `record-review.sh --prepare` on a branch with nothing beyond its base prints that no review is needed, removes any old `current.diff` and exits 0; recording on an empty diff and the push gate still fail.
 - The `block-no-verify.sh` size-gate comment gives the same 1.5 CPU second bound as the file header in both seeded copies.
+- `seeded-dockerfiles.test.sh` gets hadolint by running the seeded `ci-gates.sh dockerfile` fetch (pinned, checksum verified, per platform) instead of a second copy of the pins, so it lints the Dockerfiles in CI; a failed fetch or checksum mismatch still fails the test in CI and skips loudly on a local run.
