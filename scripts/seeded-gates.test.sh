@@ -319,18 +319,155 @@ printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt
 dc
 check 0 "$RC" "diffcover ignores a change that only touches tests"
 
+dcci() { OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
+
 dc_repo dc-missing src/more.ts
 dc
-check 1 "$RC" "diffcover fails when the diff-cover output is missing"
+check 0 "$RC" "diffcover skips locally when the diff-cover output is missing and this is no CI run ($OUT)"
+has "not a CI run" "$OUT" "diffcover local skip says why"
+has "pipx run diff-cover coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover local skip names the command that writes the output"
+dcci
+check 1 "$RC" "diffcover fails in CI when the diff-cover output is missing"
 has "must run first" "$OUT" "diffcover missing-output message says how to fix"
 has "pipx run diff-cover coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the command that writes it"
 FIRST=$OUT
-dc
+dcci
 check 1 "$RC" "diffcover fails the same way on the second run"
 check "$FIRST" "$OUT" "diffcover prints the same single message on every run"
 printf '[project]\nname = "x"\n' > "$R/pyproject.toml"
-dc
+dcci
 has "pipx run diff-cover coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the Python report"
+for ci_var in GITHUB_ACTIONS TF_BUILD; do
+  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$ci_var=true" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
+  check 1 "$?" "diffcover fails when only $ci_var marks the CI run"
+done
+
+# A read error in any grep stage fails the gate instead of reading as no match.
+mkdir -p "$T/grep-stub"
+cat > "$T/grep-stub/grep" << 'EOS'
+#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    *"$GREP_FAIL_ON"*) echo "grep: simulated read error" >&2; exit 2 ;;
+  esac
+done
+exec "$REAL_GREP" "$@"
+EOS
+chmod +x "$T/grep-stub/grep"
+dcgrep() { # dcgrep <pattern-fragment>
+  OUT=$(cd "$R" && clean env PATH="$T/grep-stub:$PATH" REAL_GREP="$(command -v grep)" GREP_FAIL_ON="$1" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
+  RC=$?
+}
+dc_repo dc-grep src/more.ts
+printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
+dcgrep 'zzz-never'
+check 1 "$RC" "grep stub control: a clean grep still reaches the empty-report failure"
+has "Do not exclude the files." "$OUT" "grep stub control fails for the empty report"
+dcgrep '^src/.*[.](py'
+check 1 "$RC" "a read error listing the changed source files fails the gate"
+has "grep failed while listing the changed source files" "$OUT" "list-stage message"
+dcgrep '(^|/)(test|tests|__tests__)/'
+check 1 "$RC" "a read error dropping the test files fails the gate"
+has "grep failed while dropping the test files" "$OUT" "drop-stage message"
+dcgrep 'No lines with coverage information'
+check 1 "$RC" "a read error on the coverage output fails the gate"
+has "cannot read diff-cover.txt (grep exit 2)" "$OUT" "output-read message"
+chmod 000 "$R/diff-cover.txt"
+dc
+chmod 644 "$R/diff-cover.txt"
+check 1 "$RC" "an unreadable coverage output fails the gate"
+
+# ---- ci-gates.sh dockerfile: hadolint is fetched per platform, checked against a pinned SHA-256 and never run on a mismatch.
+HLB="$T/hl-bin"
+mkdir -p "$HLB"
+for tool in bash git grep sed awk mktemp rm chmod dirname cat tr cut sort head tail env mkdir sleep find cp mv ls basename date wc xargs uniq shasum sha256sum; do
+  tp=$(command -v "$tool" 2> /dev/null) || continue
+  case "$tp" in /*) ln -sf "$tp" "$HLB/$tool" ;; esac
+done
+STUBS="$T/hl-stubs"
+mkdir -p "$STUBS"
+cat > "$STUBS/uname" << 'EOS'
+#!/bin/bash
+case "$1" in -s) echo "$STUB_OS" ;; -m) echo "$STUB_ARCH" ;; esac
+EOS
+cat > "$STUBS/curl" << 'EOS'
+#!/bin/bash
+out=""
+url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out=$2; shift ;; -*) ;; *) url=$1 ;; esac
+  shift
+done
+echo "$url" >> "$STUB_LOG"
+[ -z "${STUB_CURL_FAIL:-}" ] || exit 22
+printf '#!/bin/sh\necho ran > "%s"\n' "$STUB_RAN" > "$out"
+EOS
+chmod +x "$STUBS/uname" "$STUBS/curl"
+HL_BODY="$T/hl-body"
+printf '#!/bin/sh\necho ran > "%s"\n' "$T/hl-ran" > "$HL_BODY"
+HL_SHA=$(shasum -a 256 "$HL_BODY" | awk '{ print $1 }')
+
+# hl_repo <name>: a repo whose Dockerfile check calls hadolint, so a fetched binary shows up as a run marker.
+hl_repo() {
+  newrepo "$1"
+  printf '#!/usr/bin/env bash\nhadolint\n' > "$R/scripts/check-dockerfile.sh"
+  : > "$T/hl-log"
+  rm -f "$T/hl-ran"
+}
+# hl_run <os> <arch> <gate-file>: runs the dockerfile gate with the stubbed uname and curl and no hadolint on PATH.
+hl_run() {
+  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$STUBS:$HLB" STUB_OS="$1" STUB_ARCH="$2" STUB_LOG="$T/hl-log" STUB_RAN="$T/hl-ran" TMPDIR="$T" /bin/bash "$3" dockerfile 2>&1)
+  RC=$?
+}
+hl_ran() { if [ -e "$T/hl-ran" ]; then echo yes; else echo no; fi; }
+for row in "Linux x86_64 hadolint-linux-x86_64" "Linux aarch64 hadolint-linux-arm64" "Linux arm64 hadolint-linux-arm64" "Darwin x86_64 hadolint-macos-x86_64" "Darwin arm64 hadolint-macos-arm64"; do
+  hl_os=${row%% *}
+  hl_rest=${row#* }
+  hl_arch=${hl_rest%% *}
+  hl_asset=${hl_rest#* }
+  hl_repo "hl-$hl_os-$hl_arch"
+  hl_want=$(awk -v a="$hl_asset" 'index($0, "hl_asset=" a ";") { match($0, /hl_sha=[0-9a-f]+/); print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$R/.claude/ci-gates.sh")
+  check 64 "${#hl_want}" "$hl_os $hl_arch: the pinned SHA-256 for $hl_asset is 64 hex digits"
+  hl_run "$hl_os" "$hl_arch" .claude/ci-gates.sh
+  check 1 "$RC" "$hl_os $hl_arch: a download that does not match the pinned SHA-256 fails"
+  has "hadolint checksum mismatch for $hl_asset" "$OUT" "$hl_os $hl_arch: the mismatch message names the asset"
+  check no "$(hl_ran)" "$hl_os $hl_arch: a mismatching download is never run"
+  check "https://github.com/hadolint/hadolint/releases/download/v2.15.1/$hl_asset" "$(cat "$T/hl-log")" "$hl_os $hl_arch: the pinned asset is fetched from the pinned version"
+  # Control: the same gate with that platform's pinned value set to the stub's SHA-256 downloads, verifies and runs it.
+  sed "s#$hl_want#$HL_SHA#" "$R/.claude/ci-gates.sh" > "$R/.claude/ci-gates-patched.sh"
+  : > "$T/hl-log"
+  hl_run "$hl_os" "$hl_arch" .claude/ci-gates-patched.sh
+  check 0 "$RC" "$hl_os $hl_arch: a download that matches the pinned SHA-256 passes ($OUT)"
+  check yes "$(hl_ran)" "$hl_os $hl_arch: a verified download is run by the Dockerfile check"
+  check "https://github.com/hadolint/hadolint/releases/download/v2.15.1/$hl_asset" "$(cat "$T/hl-log")" "$hl_os $hl_arch: the verified run fetched the same asset"
+done
+
+for row in "FreeBSD amd64" "Linux riscv64" "Darwin i386"; do
+  hl_os=${row%% *}
+  hl_arch=${row#* }
+  hl_repo "hl-unknown-$hl_os-$hl_arch"
+  hl_run "$hl_os" "$hl_arch" .claude/ci-gates.sh
+  check 1 "$RC" "$hl_os $hl_arch: an unknown platform fails closed"
+  has "no pinned download exists for $hl_os $hl_arch" "$OUT" "$hl_os $hl_arch: the message names the platform"
+  check "" "$(cat "$T/hl-log")" "$hl_os $hl_arch: nothing is downloaded for an unknown platform"
+  check no "$(hl_ran)" "$hl_os $hl_arch: nothing is run for an unknown platform"
+done
+
+hl_repo hl-curl-fails
+STUB_CURL_FAIL=1 hl_run Linux x86_64 .claude/ci-gates.sh
+check 1 "$RC" "a failed download fails the gate"
+has "hadolint download failed" "$OUT" "the failed-download message"
+check no "$(hl_ran)" "a failed download is never run"
+
+# Control: a hadolint already on PATH is used and nothing is downloaded.
+hl_repo hl-installed
+mkdir -p "$T/hl-installed-bin"
+printf '#!/bin/sh\necho ran > "%s"\n' "$T/hl-ran" > "$T/hl-installed-bin/hadolint"
+chmod +x "$T/hl-installed-bin/hadolint"
+OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$STUBS:$T/hl-installed-bin:$HLB" STUB_OS=Linux STUB_ARCH=x86_64 STUB_LOG="$T/hl-log" STUB_RAN="$T/hl-ran" /bin/bash .claude/ci-gates.sh dockerfile 2>&1)
+check 0 "$?" "an installed hadolint passes without a download ($OUT)"
+check "" "$(cat "$T/hl-log")" "an installed hadolint is not downloaded again"
+check yes "$(hl_ran)" "the installed hadolint is the one that runs"
 
 # A change with no measured line is skipped; the same report for measured code still fails.
 VCFG="export default defineConfig({ test: { coverage: { provider: 'v8', exclude: ['**/*.{test,spec}.{ts,tsx}', '**/*.d.ts', 'src/components/ui/**'], thresholds: { lines: 80 } } } });"

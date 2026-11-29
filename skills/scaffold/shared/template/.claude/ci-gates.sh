@@ -425,9 +425,16 @@ JS
     # The CI step runs diff-cover --fail-under=80 and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
     pr_only
     changed=$(git diff --name-only --diff-filter=d "$base"...HEAD) || fail "cannot diff against $base"
-    if src=$(printf '%s\n' "$changed" | grep -E '^src/.*[.](py|ts|tsx|js|jsx|mjs|cjs)$' | grep -vE '(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|(^|/)test_[^/]*[.]py$|_test[.]py$|[.]d[.]ts$'); then :; else
+    if srcall=$(printf '%s\n' "$changed" | grep -E '^src/.*[.](py|ts|tsx|js|jsx|mjs|cjs)$'); then :; else
       [ "$?" -le 1 ] || fail "grep failed while listing the changed source files"
-      src=""
+      srcall=""
+    fi
+    src=""
+    if [ -n "$srcall" ]; then
+      if src=$(printf '%s\n' "$srcall" | grep -vE '(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|(^|/)test_[^/]*[.]py$|_test[.]py$|[.]d[.]ts$'); then :; else
+        [ "$?" -le 1 ] || fail "grep failed while dropping the test files from the changed source files"
+        src=""
+      fi
     fi
     excl=$(coverage_excludes)
     if [ -n "$excl" ] && [ -n "$src" ]; then
@@ -461,9 +468,16 @@ JS
     if [ ! -f "$out" ]; then
       report=coverage/cobertura-coverage.xml
       if [ -f pyproject.toml ]; then report=coverage.xml; fi
+      if [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
+        echo "diffcover: $out is not here and this is not a CI run, so only the CI step can feed this gate; run pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out to check it locally — skipped"
+        exit 0
+      fi
       fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out"
     fi
-    if grep -q "No lines with coverage information" "$out"; then
+    dc_rc=0
+    grep -q "No lines with coverage information" "$out" || dc_rc=$?
+    [ "$dc_rc" -le 1 ] || fail "cannot read $out (grep exit $dc_rc)"
+    if [ "$dc_rc" -eq 0 ]; then
       fail "source changed but the coverage report has no lines for it ($(printf '%s' "$src" | tr '\n' ' ')). The tests did not run with coverage, or the report is stale; regenerate it. Do not exclude the files."
     fi
     echo "diffcover: the coverage report covers the changed source lines"
@@ -481,18 +495,27 @@ JS
     bash scripts/check-env-example.sh || fail ".env.example drifted from the variables the code reads (output above)."
     ;;
   dockerfile)
-    # Bump version and SHA256 together, from the release's checksums.sha256 (hadolint-linux-x86_64)
+    # Bump the version and every SHA256 together, from the release's checksums.sha256.
     HADOLINT_VERSION="2.15.1"
-    HADOLINT_SHA256="c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507"
     gate_script scripts/check-dockerfile.sh
     if ! command -v hadolint >/dev/null 2>&1; then
-      if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
-        fail "hadolint is not installed and this runner is $(uname -s) $(uname -m); the pinned download is Linux x86_64 only. Install hadolint ${HADOLINT_VERSION} on the runner and run again."
-      fi
-      command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing on this runner, so the hadolint download cannot be verified. Install coreutils, or install hadolint ${HADOLINT_VERSION} on the runner."
+      case "$(uname -s)/$(uname -m)" in
+        Linux/x86_64) hl_asset=hadolint-linux-x86_64; hl_sha=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 ;;
+        Linux/aarch64 | Linux/arm64) hl_asset=hadolint-linux-arm64; hl_sha=f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d ;;
+        Darwin/x86_64) hl_asset=hadolint-macos-x86_64; hl_sha=ffe9bb18b23d5ed1eae50237aecdbb523d016e96da0bd4e7aa432040acfc3fde ;;
+        Darwin/arm64) hl_asset=hadolint-macos-arm64; hl_sha=5c09f3213f8e40406abe048233d985eebef336d4a6a20021be47fadb6cf480a2 ;;
+        *) fail "hadolint is not installed and no pinned download exists for $(uname -s) $(uname -m) (Linux and macOS, x86_64 and arm64, only). Install hadolint ${HADOLINT_VERSION} on the runner and run again." ;;
+      esac
       tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/hadolint.XXXXXX")
-      curl -fsSL -o "$tmp/hadolint" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64" || fail "hadolint download failed"
-      echo "${HADOLINT_SHA256}  $tmp/hadolint" | sha256sum -c - || fail "hadolint checksum mismatch"
+      curl -fsSL -o "$tmp/hadolint" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || fail "hadolint download failed"
+      if command -v sha256sum >/dev/null 2>&1; then
+        hl_got=$(sha256sum "$tmp/hadolint" | awk '{ print $1 }')
+      elif command -v shasum >/dev/null 2>&1; then
+        hl_got=$(shasum -a 256 "$tmp/hadolint" | awk '{ print $1 }')
+      else
+        fail "neither sha256sum nor shasum is on this runner, so the hadolint download cannot be verified. Install one, or install hadolint ${HADOLINT_VERSION} on the runner."
+      fi
+      [ "$hl_got" = "$hl_sha" ] || fail "hadolint checksum mismatch for ${hl_asset}: expected ${hl_sha}, got ${hl_got:-nothing}. The download was not run."
       chmod +x "$tmp/hadolint"
       PATH="$tmp:$PATH"
     fi

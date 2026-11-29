@@ -82,7 +82,7 @@ jobs:
         run: bash .claude/ci-gates.sh bundle
       - name: Duplication (production source <= 3%, per .jscpd.json)
         # Pinned by JSCPD_VERSION; bump it deliberately.
-        run: npx --yes jscpd@${JSCPD_VERSION}
+        run: npx --yes "jscpd@${JSCPD_VERSION}"
       # Dev tools install after every gate that does not need them; only the budget note, which reports last, runs after the tests.
       - name: Install dev tools and check their licences (after the licence and SBOM gates)
         run: |
