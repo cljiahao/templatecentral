@@ -162,6 +162,13 @@ for f in "${files[@]}"; do
     bad "check-workflows: $f is not a regular file. Pass the path of a workflow or pipeline file, or run with no arguments to check them all."
     continue
   fi
+  hit_rc=0
+  hits=$(grep -n 'TC_LOCAL_RUN' "$f") || hit_rc=$?
+  if [ "$hit_rc" -gt 1 ]; then
+    bad "check-workflows: cannot read $f (grep exit $hit_rc)."
+  elif [ "$hit_rc" -eq 0 ]; then
+    bad "$f:${hits%%:*}: TC_LOCAL_RUN makes the diffcover gate skip a missing coverage report and is for local runs only. Remove it from the pipeline; ci-gates.sh ignores it in CI."
+  fi
   if is_github "$f"; then
     github_pins "$f"
     out=$(github_structure "$f") || true

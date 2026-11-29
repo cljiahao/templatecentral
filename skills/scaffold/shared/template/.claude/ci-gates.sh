@@ -472,6 +472,9 @@ JS
     if [ ! -f "$out" ]; then
       report=coverage/cobertura-coverage.xml
       if [ -f pyproject.toml ]; then report=coverage.xml; fi
+      if [ -n "${TC_LOCAL_RUN:-}" ] && [ -n "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
+        fail "TC_LOCAL_RUN is set in a CI run (CI, GITHUB_ACTIONS or TF_BUILD is set); the marker is ignored in CI. Remove it from the pipeline and run the diff-cover step before this gate."
+      fi
       if [ "${TC_LOCAL_RUN:-}" = 1 ]; then
         echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out to check it locally — skipped"
         exit 0

@@ -28,9 +28,14 @@ obtain_hadolint() {
   cat > "$fr/scripts/check-dockerfile.sh" << 'EOS'
 #!/usr/bin/env bash
 cp "$(command -v hadolint)" "$HL_KEEP"
+command -v hadolint > "$HL_KEEP.src"
 EOS
   HL_FETCH_OUT=$(cd "$fr" && env HL_KEEP="$T/hl/hadolint" bash .claude/ci-gates.sh dockerfile 2>&1) || return 1
   [ -x "$T/hl/hadolint" ] || { HL_FETCH_OUT="the gate passed but kept no hadolint binary"; return 1; }
+  if ! cmp -s "$T/hl/hadolint" "$(cat "$T/hl/hadolint.src")"; then
+    HL_FETCH_OUT="the kept hadolint differs from the one the gate verified"
+    return 1
+  fi
   PATH="$T/hl:$PATH"
 }
 

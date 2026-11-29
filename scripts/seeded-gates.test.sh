@@ -337,6 +337,13 @@ for marker in 0 true yes ""; do
   dclocal "$marker"
   check 1 "$RC" "diffcover does not skip for TC_LOCAL_RUN=[$marker]; only 1 marks a local run"
 done
+for ci_var in CI GITHUB_ACTIONS TF_BUILD; do
+  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$ci_var=true" TC_LOCAL_RUN=1 /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
+  RC=$?
+  check 1 "$RC" "diffcover fails when $ci_var=true and TC_LOCAL_RUN=1 are both set"
+  has "marker is ignored in CI" "$OUT" "diffcover says the marker is ignored in CI for $ci_var"
+  hasnt "marks a local run" "$OUT" "diffcover does not skip for $ci_var with the marker"
+done
 dcci
 check 1 "$RC" "diffcover fails in CI when the diff-cover output is missing"
 has "must run first" "$OUT" "diffcover missing-output message says how to fix"
