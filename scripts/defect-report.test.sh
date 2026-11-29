@@ -27,7 +27,10 @@ flagged() { has "mongoose-client-promise-retry  high" "$OUT" "$1: flagged"; }
 unflagged() { lacks "mongoose-client-promise-retry  " "$OUT" "$1: not flagged"; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/dr.XXXXXX") || exit 2
-trap 'rm -rf "$T"' EXIT
+# bash 3.2 exits 0 on an arithmetic abort, so a zero exit before finish has run becomes 1.
+suite_done=0
+exit_rc=0
+trap 'exit_rc=$?; rm -rf "$T"; if [[ $exit_rc -eq 0 && $suite_done -ne 1 ]]; then exit_rc=1; fi; exit "$exit_rc"' EXIT
 
 # truth <command...>: print 1 when the command succeeds, 0 when it fails.
 truth() {
@@ -37,22 +40,29 @@ truth() {
 # cpu_cs: user plus system CPU time of every child this shell has waited for so far, in hundredths of a second.
 # Time bounds below use CPU time, not wall time: a busy machine stretches wall time but not the work a run does.
 # Call it in the current shell, never inside $( ): a command substitution forks a subshell that reports 0 for children, so a before/after pair would read 0 0.
+# A bad read leaves cpu_now at 0 and counts in cpu_bad_n, which fails the suite.
+cpu_bad_n=0
 cpu_cs() {
   times > "$T/cpu.times"
-  cpu_now=$(awk 'NR == 2 { for (i = 1; i <= 2; i++) { split($i, a, "m"); sub("s", "", a[2]); t += a[1] * 60 + a[2] } printf "%d", t * 100 }' "$T/cpu.times")
+  cpu_raw=$(awk 'NR == 2 { for (i = 1; i <= 2; i++) { split($i, a, "m"); sub("s", "", a[2]); t += a[1] * 60 + a[2] } printf "%d", t * 100 }' "$T/cpu.times")
+  cpu_now=$cpu_raw
+  if [[ ! $cpu_raw =~ ^[0-9]+$ ]]; then
+    cpu_now=0
+    cpu_bad_n=$((cpu_bad_n + 1))
+  fi
 }
 
 # Self-test of the meter: it returns a non-negative integer, and a child that does a known amount of work reads strictly above a child that does none, so a meter that always prints 0 or nothing fails the suite.
 meter_ok=1
 meter_bad=''
 cpu_cs
-meter_a=$cpu_now
+meter_a=$cpu_raw
 awk 'BEGIN { }'
 cpu_cs
-meter_b=$cpu_now
+meter_b=$cpu_raw
 awk 'BEGIN { for (i = 0; i < 4000000; i++) x += i }'
 cpu_cs
-meter_c=$cpu_now
+meter_c=$cpu_raw
 for meter_v in "$meter_a" "$meter_b" "$meter_c"; do
   [[ $meter_v =~ ^[0-9]+$ ]] || { meter_ok=0; meter_bad="$meter_bad [$meter_v]"; }
 done
@@ -65,6 +75,58 @@ else
 fi
 check 1 "$meter_ok" "the CPU meter returns a non-negative integer (bad reads:${meter_bad:- none})"
 check 1 "$(if [[ $meter_ok -eq 1 && $meter_busy -gt $meter_noop ]]; then echo 1; else echo 0; fi)" "the CPU meter reads a busy child (${meter_busy} cs) strictly above a no-op child (${meter_noop} cs)"
+
+# finish: prints the summary and returns the suite status.
+finish() {
+  local rc
+  check 0 "$cpu_bad_n" "every CPU meter read is a non-negative integer"
+  echo "defect-report.test: $PASS passed, $FAIL failed"
+  [[ "$FAIL" -eq 0 ]]
+  rc=$?
+  suite_done=1
+  return "$rc"
+}
+
+# A meter read that is not a number is a recorded failure, never an abort: the scratch copy prints "abc" as the CPU time, must still reach its summary and exit 1.
+mkdir -p "$T/cp/scripts"
+sed 's/printf "%d", t \* 100/printf "abc"/' "${BASH_SOURCE[0]}" | awk '/^# A meter read that is not a number/ { print "finish"; print "exit" } { print }' > "$T/cp/scripts/defect-report.test.sh"
+badmeter=$("$BASH" "$T/cp/scripts/defect-report.test.sh" 2>&1)
+badmeter_ec=$?
+has "FAIL: the CPU meter returns a non-negative integer" "$badmeter" "a non-numeric meter read is reported as a failure"
+has "defect-report.test: " "$badmeter" "a non-numeric meter read still reaches the summary"
+check 1 "$badmeter_ec" "a non-numeric meter read exits 1"
+lacks "unbound variable" "$badmeter" "a non-numeric meter read does not abort on arithmetic"
+# The same read after the self-test: the guarded read leaves arithmetic on cpu_now working.
+mkdir -p "$T/shim"
+printf '#!/bin/sh\nprintf abc\n' > "$T/shim/awk"
+chmod +x "$T/shim/awk"
+sed -n '/^cpu_cs() {/,/^}/p' "${BASH_SOURCE[0]}" > "$T/cpu_cs.fn"
+cat > "$T/badread.sh" <<'EOF'
+set -u
+cpu_bad_n=0
+. "$T/cpu_cs.fn"
+cpu_cs
+echo "took=$((cpu_now - 5)) bad=$cpu_bad_n"
+EOF
+badread=$(env PATH="$T/shim:$PATH" T="$T" "$BASH" "$T/badread.sh" 2>&1)
+check "took=-5 bad=1" "$badread" "cpu_cs keeps arithmetic on cpu_now working after a non-numeric read and counts the bad read"
+# An aborted script must not exit 0: the trap line of this script, followed by an arithmetic error under set -u.
+grep '^trap .* EXIT$' "${BASH_SOURCE[0]}" > "$T/trap.line"
+{
+  cat <<'EOF'
+set -u
+suite_done=0
+T=${1:?}
+EOF
+  cat "$T/trap.line"
+  cat <<'EOF'
+x=$((abc + 1))
+EOF
+} > "$T/aborts.sh"
+mkdir -p "$T/abort-scratch"
+"$BASH" "$T/aborts.sh" "$T/abort-scratch" >/dev/null 2>&1
+aborted_ec=$?
+check 1 "$(if [[ $aborted_ec -ne 0 ]]; then echo 1; else echo 0; fi)" "an aborted script exits non-zero through the EXIT trap (status $aborted_ec)"
 
 # run <dir> [args]: sets OUT and EC from running the report with the CI markers cleared.
 run() {
@@ -743,5 +805,4 @@ for word in vulnerab critical exploit; do
   lacks "$word" "$(printf '%s' "$all" | tr '[:upper:]' '[:lower:]')" "wording stays neutral: no '$word'"
 done
 
-echo "defect-report.test: $PASS passed, $FAIL failed"
-[[ "$FAIL" -eq 0 ]]
+finish
