@@ -55,7 +55,7 @@ case $cmd in
 esac
 evre="(^|[;&|(\`{${nl}]|(then|do|else)[[:space:]])[[:space:]]*(((/[^[:space:]]*)?/)?(sudo|doas|command|exec|nohup|time|nice|ionice|setsid|builtin|env|timeout|stdbuf|xargs)([[:space:]]+(-[^[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|[0-9][0-9.]*[smhd]?))*[[:space:]]+)*[\\\\'\"]*eval([^A-Za-z0-9_.+/-]|\$)"
 case $cmd in *eval*) [[ $cmd =~ $evre ]] && wrapper=1 ;; esac
-# Size gate: only a wrapper command is refused for length. Its second scan costs about as much as the first, so the bound keeps the worst case under one CPU second on bash 3.2.
+# Size gate: only a wrapper command is refused for length. Its second scan costs about as much as the first, so the bound keeps the worst case under 1.5 CPU seconds on bash 3.2.
 if [ "$wrapper" -eq 1 ] && [ "${#cmd}" -gt 4000 ]; then
   echo "BLOCKED: a shell or eval wrapper in a command over 4000 bytes is too long for this guard to judge. Split it or run the commands directly." >&2; exit 2
 fi

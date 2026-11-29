@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/seeded-dockerfiles.test.sh — every seeded stack Dockerfile passes its own seeded `dockerfile` gate with real hadolint.
-# hadolint comes from PATH, or from the pinned download in the seeded ci-gates.sh (Linux x86_64 only, checksum verified).
+# hadolint comes from PATH, or from the pinned per-platform download inside the seeded ci-gates.sh dockerfile gate (checksum verified there; this test holds no pins of its own).
 # Without hadolint the test prints a loud SKIP and exits 0 on a laptop, and fails when CI is set: CI must run it for real.
 # Usage: bash scripts/seeded-dockerfiles.test.sh
 set -uo pipefail
@@ -18,17 +18,25 @@ check() { # check <want> <got> <description>
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-df.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
+# obtain_hadolint: PATH first, else the seeded ci-gates.sh dockerfile gate fetches and verifies it and a shim keeps a copy; sets HL_FETCH_OUT on failure.
 obtain_hadolint() {
   command -v hadolint > /dev/null 2>&1 && return 0
-  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && command -v sha256sum > /dev/null 2>&1 || return 1
-  local ver sha
-  ver=$(sed -n 's/^ *HADOLINT_VERSION="\(.*\)"$/\1/p' "$SH/template/.claude/ci-gates.sh" | head -1)
-  sha=$(sed -n 's/^ *HADOLINT_SHA256="\(.*\)"$/\1/p' "$SH/template/.claude/ci-gates.sh" | head -1)
-  [ -n "$ver" ] && [ -n "$sha" ] || return 1
-  curl -fsSL -m 60 -o "$T/hadolint" "https://github.com/hadolint/hadolint/releases/download/v${ver}/hadolint-linux-x86_64" || return 1
-  echo "${sha}  $T/hadolint" | sha256sum -c - > /dev/null 2>&1 || { echo "seeded-dockerfiles.test: hadolint checksum mismatch" >&2; return 1; }
-  chmod +x "$T/hadolint"
-  PATH="$T:$PATH"
+  local fr="$T/fetch-repo"
+  mkdir -p "$fr/.claude" "$fr/scripts" "$T/hl"
+  git -C "$fr" init -q -b main > /dev/null 2>&1
+  cp "$SH/template/.claude/ci-gates.sh" "$SH/template/.claude/gates.txt" "$SH/template/.claude/gate-budget.sh" "$SH/template/.claude/gate-budget.conf" "$fr/.claude/"
+  cat > "$fr/scripts/check-dockerfile.sh" << 'EOS'
+#!/usr/bin/env bash
+cp "$(command -v hadolint)" "$HL_KEEP"
+command -v hadolint > "$HL_KEEP.src"
+EOS
+  HL_FETCH_OUT=$(cd "$fr" && env HL_KEEP="$T/hl/hadolint" bash .claude/ci-gates.sh dockerfile 2>&1) || return 1
+  [ -x "$T/hl/hadolint" ] || { HL_FETCH_OUT="the gate passed but kept no hadolint binary"; return 1; }
+  if ! cmp -s "$T/hl/hadolint" "$(cat "$T/hl/hadolint.src")"; then
+    HL_FETCH_OUT="the kept hadolint differs from the one the gate verified"
+    return 1
+  fi
+  PATH="$T/hl:$PATH"
 }
 
 in_ci=0
@@ -38,9 +46,10 @@ done
 
 if ! obtain_hadolint; then
   if [ "$in_ci" -eq 1 ]; then
-    echo "seeded-dockerfiles.test: FAIL hadolint is not available in CI. The seeded Dockerfiles were not linted." >&2
+    echo "seeded-dockerfiles.test: FAIL hadolint is not available in CI. The seeded Dockerfiles were not linted. ${HL_FETCH_OUT:-}" >&2
     exit 1
   fi
+  [ -z "${HL_FETCH_OUT:-}" ] || echo "seeded-dockerfiles.test: the pinned fetch said: $HL_FETCH_OUT" >&2
   echo "SKIPPED: hadolint is not installed and could not be downloaded here, so the seeded Dockerfiles were NOT linted and the gate was NOT proven. Install hadolint and run again; CI runs this for real."
   exit 0
 fi
