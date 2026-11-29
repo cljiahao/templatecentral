@@ -5,9 +5,12 @@
 # Guarded set, derived from the tracked tree, never listed by hand: each file under .claude/hooks/, each .claude/*.sh, .claude/settings.json, every scripts/ or .claude/ path named in a hook, .claude/*.sh, gates.txt, scripts/, lefthook, a Node hook-manager folder, CI file, Makefile or package.json gate script, and every protect-files.sh pattern except instruction, invariant, agent, MCP, image and merge-snapshot entries. Skill, agent, rule and markdown files are never read. Parsed configs keep their parsed comparison; the rest are compared by content.
 # Test scripts: every package.json script whose name has a test, coverage, lint, typecheck, build, check, verify, ci, format or audit word keeps its word list. Any change is a finding except these known-safe words: --reporter, --coverage.reporter, --outputFile (with or without a value), --coverage.reportsDirectory=, --silent, --color, --no-color. A script that is gone is a finding; a new script is covered by the flag checks and the CI and lefthook comparison.
 # pytest: any change to a [tool.pytest.ini_options] key or a new key is a finding, except raising --cov-fail-under and the markers, pythonpath and asyncio_default_fixture_loop_scope keys.
+# import-linter: every key of [tool.importlinter] and its contracts must stay as it was (layers, root_packages, ignore_imports); a new .importlinter or setup.cfg competes with it.
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
+# Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
+# Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
 
 die() {
@@ -60,7 +63,7 @@ fi
 kind_of() {
   case "$1" in
     .jscpd.json | */.jscpd.json) KIND=jscpd ;;
-    eslint.config.* | */eslint.config.*) KIND=eslint ;;
+    eslint.config.* | */eslint.config.* | layers.config.mjs | */layers.config.mjs) KIND=eslint ;;
     vitest.config.* | vite.config.* | vitest.workspace.* | */vitest.config.* | */vite.config.* | */vitest.workspace.*) KIND=vitest ;;
     sonar-project.properties | */sonar-project.properties) KIND=sonar ;;
     package.json | */package.json) KIND=pkgjson ;;
@@ -191,14 +194,14 @@ base_has() { gs_test grep -Fxq -- "$1" "$wd/base.paths"; }
 # True when HEAD tracks this exact path.
 head_has() { gs_test grep -Fxq -- "$1" "$wd/head.paths"; }
 
-# True when any pyproject.toml the merge base tracked, at any depth, sets pytest or coverage options.
+# True when any pyproject.toml the merge base tracked, at any depth, sets pytest, coverage or import-linter options.
 py_settings() {
   local f
   gs_grep -E '(^|/)pyproject[.]toml$' "$wd/base.paths" > "$wd/pyproject.lst" || die "cannot list the pyproject.toml files of the merge base"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     git show "$mb:$f" > "$wd/py.txt" || die "cannot read $f at the merge base $mb"
-    if gs_test grep -Eq '^[[:space:]]*[[]tool[.](pytest|coverage)' "$wd/py.txt"; then return 0; fi
+    if gs_test grep -Eq '^[[:space:]]*[[]tool[.](pytest|coverage|importlinter)' "$wd/py.txt"; then return 0; fi
   done < "$wd/pyproject.lst"
   return 1
 }
@@ -211,7 +214,7 @@ shadow_reason() {
   case "$1" in */*) dir=${1%/*}/ ;; esac
   case "$name" in
     ruff.toml | .ruff.toml) if base_has "${dir}pyproject.toml"; then echo "ruff reads it instead of pyproject.toml"; return 0; fi ;;
-    .coveragerc | pytest.ini | tox.ini | setup.cfg) if py_settings; then echo "pytest and coverage may read it instead of the pyproject.toml settings"; return 0; fi ;;
+    .coveragerc | .importlinter | pytest.ini | tox.ini | setup.cfg) if py_settings; then echo "pytest, coverage and import-linter may read it instead of the pyproject.toml settings"; return 0; fi ;;
     .gitleaksignore) if base_has "${dir}.gitleaks.toml"; then echo "gitleaks reads it besides .gitleaks.toml"; return 0; fi ;;
     .eslintignore) if gs_test grep -Eq "^${dir}eslint[.]config[.][^/]*$" "$wd/base.paths"; then echo "it adds ignores besides eslint.config"; return 0; fi ;;
     jscpd.json | .jscpdrc | .jscpdrc.json | .jscpd.yml | .jscpd.yaml | .jscpd.js) if base_has "${dir}.jscpd.json"; then echo "jscpd may read it instead of .jscpd.json"; return 0; fi ;;
@@ -534,7 +537,83 @@ function eslint_entries(   p, id, v, nobj) {
   emit("min", "eslint-config-objects", nobj)
 }
 
+# Copy of T with the inside of every string and template literal replaced by "_", so a word inside a string is not read as code. T is already comment-free and its strings are known to end.
+function oneline(x) { gsub(/[ \t\n]+/, " ", x); return x }
+
+function strmask(s,   i, n, c, j, ch, out, k) {
+  n = length(s); out = ""; i = 1
+  while (i <= n) {
+    c = substr(s, i, 1)
+    if (c == "\"" || c == "'" || c == "`") {
+      j = i + 1
+      while (j <= n) { ch = substr(s, j, 1); if (ch == "\\") { j += 2; continue } if (ch == c) break; j++ }
+      out = out c
+      for (k = i + 1; k < j; k++) out = out "_"
+      out = out c; i = j + 1; continue
+    }
+    out = out c; i++
+  }
+  return out
+}
+
+# Start of the last import or export keyword in pre, or 0.
+function last_stmt_kw(pre,   off, best, r, st) {
+  off = 0; best = 0; r = pre
+  while (match(r, /(^|[^A-Za-z0-9_$.])(import|export)([^A-Za-z0-9_$]|$)/)) {
+    st = RSTART; if (substr(r, st, 1) !~ /[a-z]/) st++
+    best = off + st
+    off += RSTART + RLENGTH - 1; r = substr(pre, off + 1)
+  }
+  return best
+}
+
+# A config that can load code the ratchet never reads fails closed (head only: BASEREAD skips the merge base, which only supplies the facts to compare with): any token that loads or builds code at run time, anywhere in the raw text (comments too), and any import or export whose source is not one plain quoted string.
+function code_scan(   toks, nt, i, S, pos, rest, fs, before, after, pre, kw, seg, b, a) {
+  if (BASEREAD) return
+  nt = 0
+  toks[++nt] = "import[ \t\n]*[(]"
+  toks[++nt] = "require[ \t\n]*[(]"
+  toks[++nt] = "createRequire"
+  toks[++nt] = "(^|[^A-Za-z0-9_$])eval([^A-Za-z0-9_$]|$)"
+  toks[++nt] = "(^|[^A-Za-z0-9_$])Function[ \t\n]*[(]"
+  toks[++nt] = "import[ \t\n]*[.][ \t\n]*meta[ \t\n]*[.][ \t\n]*resolve"
+  toks[++nt] = "process[ \t\n]*[.][ \t\n]*binding"
+  toks[++nt] = "module[ \t\n]*[.][ \t\n]*constructor"
+  for (i = 1; i <= nt; i++) if (match(T, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call hidden behind a comment; fail closed)")
+  for (i = 1; i <= nt; i++) if (match(T0, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T0, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call; fail closed)")
+  S = strmask(T); pos = 1
+  while (pos <= length(S)) {
+    rest = substr(S, pos)
+    if (!match(rest, /(^|[^A-Za-z0-9_$.])from([^A-Za-z0-9_$]|$)/)) break
+    fs = pos + RSTART - 1
+    if (substr(S, fs, 4) != "from") fs++
+    pos = fs + 4
+    pre = substr(S, 1, fs - 1)
+    b = pre; sub(/[ \t\n]+$/, "", b); before = substr(b, length(b), 1)
+    if (before !~ /[A-Za-z0-9_$}*]/) continue
+    a = substr(S, fs + 4); sub(/^[ \t\n]+/, "", a); after = substr(a, 1, 1)
+    if (after ~ /[:=,;()}.]/ || after == "") continue
+    kw = last_stmt_kw(pre)
+    if (kw == 0) continue
+    seg = substr(pre, kw)
+    if (index(seg, ";")) continue
+    if (a ~ /^'_*'/ || a ~ /^"_*"/) continue
+    fail("an import or export source is not one plain quoted string: '" oneline(substr(a, 1, 30)) "' (fail closed)")
+  }
+}
+
+# A file the eslint config imports is read only for code that loads other code and for its own local imports; the ratchet judges rules in the config itself.
+function do_eslint_import(   from, m) {
+  code_scan(); from = 1
+  while (find("(from|import|require)[ \t\n]*[(]?[ \t\n]*['\"][.][.]?/[^'\"]*['\"]", from)) {
+    m = substr(T, MS, ML); from = MS + ML
+    sub(/^[^'"]*['"]/, "", m); sub(/['"]$/, "", m)
+    emit("req", "local-import", m)
+  }
+}
+
 function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
+  code_scan()
   seen = 0; from = 1
   brace_map()
   while (find("['\"]?[@A-Za-z0-9/_.-]+['\"]?[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
@@ -552,6 +631,12 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
   }
   from = 1
   while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
+  from = 1
+  while (find("(from|import|require)[ \t\n]*[(]?[ \t\n]*['\"][.][.]?/[^'\"]*['\"]", from)) {
+    m = substr(T, MS, ML); from = MS + ML
+    sub(/^[^'"]*['"]/, "", m); sub(/['"]$/, "", m)
+    emit("req", "local-import", m); emit("set", "local-import", m)
+  }
   from = 1
   while (find("globalIgnores[(][ \t\n]*[[]", from)) { scan_array(MS + ML - 1, "set", "ignore"); from = ARR_END + 1 }
   arrays_named("ignores", "set")
@@ -743,7 +828,7 @@ function toml_lines(   i, line, raw, rest, p, sect, csect, pos, kind, s2, k2, n,
       if (s2 ~ /^tool[.]pytest/) vtxt = mask_cov(vtxt)
       if (!cov_only(vtxt)) emit("cfg", csect "|" raw, vtxt)
     }
-    else if (!known && ((s2 == "" && k2 == "tool") || (s2 == "tool" && k2 ~ /^(ruff|coverage|pytest|pyright|mypy)$/))) emit("cfg", csect "|" raw, vtxt)
+    else if (!known && ((s2 == "" && k2 == "tool") || (s2 == "tool" && k2 ~ /^(ruff|coverage|pytest|pyright|mypy|importlinter)$/))) emit("cfg", csect "|" raw, vtxt)
     if (k2 == "useDefault" && rest ~ /true/) emit("req", "extend", "useDefault")
   }
 }
@@ -765,7 +850,7 @@ function cov_only(v) {
 # Tables whose every key must be known: all of .gitleaks.toml, and the ruff, coverage, pytest, pyright and mypy tables of pyproject.toml.
 function cfg_scope(s) {
   if (MODE == "gitleaks") return 1
-  return (s ~ /^tool[.](ruff|coverage|pytest|pyright|mypy)([.]|$)/)
+  return (s ~ /^tool[.](ruff|coverage|pytest|pyright|mypy|importlinter)([.]|$)/)
 }
 # Keys that change nothing about what a gate catches.
 function cfg_neutral(s, k) {
@@ -1268,6 +1353,7 @@ END {
   MODE = K; TOML = (K == "pyproject" || K == "gitleaks"); T0 = T
   if (K == "jscpd") { T = clean(T, "plain"); do_jscpd() }
   else if (K == "eslint") { T = clean(T, "js"); do_eslint() }
+  else if (K == "eslintimport") { T = clean(T, "js"); do_eslint_import() }
   else if (K == "vitest") { T = clean(T, "js"); do_vitest() }
   else if (K == "pyproject") { T = clean(T, "toml"); do_pyproject() }
   else if (K == "gitleaks") { T = clean(T, "toml"); do_gitleaks() }
@@ -1345,7 +1431,7 @@ END {
     else if (p[1] == "sev" && (n in bsevmax) && hagg[k] + 0 < bsevmax[n] + 0) { printf "WEAKENED %s: lint rule %s is %s in a new block, below %s at the merge base\n", F, p[2], label("sev", hagg[k]), label("sev", bsevmax[n]); bad = 1 }
     else if (p[1] == "max" && p[2] ~ /[.]limit/ && (n in blim) && hagg[k] + 0 > blim[n] + 0) { printf "WEAKENED %s: limit %s is %s in a new block, above %s at the merge base\n", F, p[2], hagg[k], blim[n]; bad = 1 }
   }
-  if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "conftest-hook") printf "WEAKENED %s: new or edited collection hook, plugin list, collect_ignore, autouse, skip or exit block, which can hide tests: '%s'\n", F, substr(p[3], 1, 120); else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
+  if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "local-import") printf "WEAKENED %s: new local import '%s' (rules it carries are not read here; only a file the merge base already had is judged)\n", F, p[3]; else if (p[2] == "conftest-hook") printf "WEAKENED %s: new or edited collection hook, plugin list, collect_ignore, autouse, skip or exit block, which can hide tests: '%s'\n", F, substr(p[3], 1, 120); else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
   for (k in hwl) if (!(k in bwl) && k ~ /^(prepare|prepublish|prepack|install|preinstall|postinstall)$/) { printf "WEAKENED %s: new install-time script %s (it runs on every install and can skip the gates; a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k; bad = 1 }
   for (k in bwl) {
     if (!(k in hwl)) { printf "WEAKENED %s: script %s was '%s', now removed (a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k, bwl[k]; bad = 1 }
@@ -1366,6 +1452,193 @@ END {
   exit bad
 }
 AWK
+
+# Fails with the first local import source of config $1 (facts file $2) that names no file tracked at HEAD, so a config cannot pull its rules from a place the ratchet cannot see.
+local_imports_resolve() {
+  local dir src target
+  dir=""
+  case "$1" in */*) dir=${1%/*}/ ;; esac
+  while IFS=$'\t' read -r _ _ src; do
+    target=$(awk -v p="$dir$src" 'BEGIN { m = split(p, a, "/"); n = 0; for (i = 1; i <= m; i++) { if (a[i] == "." || a[i] == "") continue; if (a[i] == "..") { if (n == 0) { print "outside-the-repository"; exit } n-- } else { n++; q[n] = a[i] } } out = q[1]; for (i = 2; i <= n; i++) out = out "/" q[i]; print out }') || { echo "cannot resolve the local import '$src'"; return 1; }
+    if ! head_has "$target"; then
+      echo "the local import '$src' names no file tracked at HEAD, so the rules it brings cannot be judged"
+      return 1
+    fi
+  done < <(awk -F'\t' '$1 == "req" && $2 == "local-import"' "$2")
+  return 0
+}
+
+# Fails when a file the eslint config $1 imports, directly or through other local files (facts file $2 holds the config's own imports), can load code the ratchet does not read.
+local_imports_closure() {
+  local dir target todo seen cur msg
+  todo="$wd/closure.todo"; seen="$wd/closure.seen"
+  : > "$seen"
+  dir=""
+  case "$1" in */*) dir=${1%/*}/ ;; esac
+  awk -F'\t' -v d="$dir" '$1 == "req" && $2 == "local-import" { print d $3 }' "$2" > "$todo"
+  while [ -s "$todo" ]; do
+    cur=$(sed -n '1p' "$todo")
+    sed '1d' "$todo" > "$todo.n" && mv "$todo.n" "$todo"
+    target=$(awk -v p="$cur" 'BEGIN { m = split(p, a, "/"); n = 0; for (i = 1; i <= m; i++) { if (a[i] == "." || a[i] == "") continue; if (a[i] == "..") { if (n == 0) { print "outside-the-repository"; exit } n-- } else { n++; q[n] = a[i] } } out = q[1]; for (i = 2; i <= n; i++) out = out "/" q[i]; print out }') || { echo "cannot resolve the local import '$cur'"; return 1; }
+    if grep -Fxq -- "$target" "$seen"; then continue; fi
+    printf '%s\n' "$target" >> "$seen"
+    case "$target" in
+      *.mjs | *.js | *.cjs | *.ts | *.mts | *.cts) ;;
+      *) continue ;;
+    esac
+    git show "HEAD:$target" > "$wd/closure.file" 2> /dev/null || { echo "cannot read the local import '$target' at HEAD"; return 1; }
+    if ! msg=$(awk -v K=eslintimport -v B=1 -f "$wd/facts.awk" "$wd/closure.file" 2>&1 > "$wd/closure.f"); then
+      echo "$target: $msg"
+      return 1
+    fi
+    case "$target" in */*) dir=${target%/*}/ ;; *) dir="" ;; esac
+    awk -F'\t' -v d="$dir" '$1 == "req" && $2 == "local-import" { print d $3 }' "$wd/closure.f" >> "$todo"
+  done
+  return 0
+}
+
+# Keeps the tracked files that can shape the eslint config: scripts, JSON, any eslint.config.* and any ignore file.
+eff_keep() {
+  awk 'FNR == NR { dirs[++nd] = $0; next }
+    $0 ~ /(^|\/)node_modules\// { next }
+    { n = split($0, seg, "/"); name = tolower(seg[n]) }
+    name ~ /^eslint[.]config[.]([cm]?[jt]s)$/ || name == ".gitignore" || name == ".eslintignore" { print; next }
+    $0 !~ /[.](mjs|cjs|js|json|ts|mts|cts)$/ { next }
+    { for (i = 1; i <= nd; i++) if (index($0, dirs[i] "src/") == 1 || index($0, dirs[i] "test/") == 1) next; print }' "$1" "$2"
+}
+
+# eff_run <ref> <paths-file> <dest> <config-dir> <list-file> <out-file>: checks the files that can shape the config out into <dest> and prints the effective rules into <out-file>; returns 1 with the reason in $eff_msg.
+eff_run() {
+  local ref=$1 paths=$2 dest=$3 d=$4 list=$5 out=$6 idx="$wd/eff.idx"
+  eff_msg=""
+  eff_keep "$wd/eff.dirs" "$paths" > "$wd/eff.keep" || { eff_msg="cannot list the config files"; return 1; }
+  mkdir -p "$dest" || { eff_msg="cannot create $dest"; return 1; }
+  rm -f "$idx"
+  GIT_INDEX_FILE=$idx git read-tree "$ref" > /dev/null 2> "$wd/eff.err" || { eff_msg="cannot read the tree of $ref"; return 1; }
+  GIT_INDEX_FILE=$idx git checkout-index --prefix="$dest/" --stdin < "$wd/eff.keep" > /dev/null 2> "$wd/eff.err" || { eff_msg="cannot check out the config files of $ref"; return 1; }
+  if [ -d "$PWD/node_modules" ]; then ln -s "$PWD/node_modules" "$dest/node_modules" || { eff_msg="cannot link node_modules"; return 1; }; fi
+  if [ -n "$d" ] && [ -d "$PWD/${d}node_modules" ]; then ln -s "$PWD/${d}node_modules" "$dest/${d}node_modules" || { eff_msg="cannot link node_modules"; return 1; }; fi
+  if ! node "$wd/eslint-effective.mjs" "$dest/$d" < "$list" > "$out" 2> "$wd/eff.err"; then
+    eff_msg=$(sed -n '1p' "$wd/eff.err")
+    [ -n "$eff_msg" ] || eff_msg="the helper failed without a message"
+    return 1
+  fi
+  return 0
+}
+
+# Prints WEAKENED lines for the config $1 from the base and HEAD effective output ($2, $3); returns 1 when weakened and 2 when the output cannot be trusted.
+eff_compare() {
+  awk -v C="$1" '
+    function show(v) { return length(v) > 90 ? substr(v, 1, 90) "..." : v }
+    function rep(f, r, bv, hv) { bad++; if (bad <= 10) printf "WEAKENED %s: eslint rule %s is an error for %s at the merge base (%s) and is now %s\n", C, r, f, show(bv), show(hv) }
+    function repm(f, what, bv, hv) { bad++; if (bad <= 10) printf "WEAKENED %s: eslint %s for %s was %s at the merge base and is now %s\n", C, what, f, show(bv), show(hv) }
+    function num(s, key,   t) { if (match(s, "\"" key "\":[0-9]")) { t = substr(s, RSTART + length(key) + 3, 1); return t + 0 } return -1 }
+    function flag(s, key) { return index(s, "\"" key "\":true") > 0 }
+    function dup(side, f) { printf "UNREADABLE %s: the effective eslint output lists %s twice at %s (fail closed)\n", C, f, side; broken = 1; exit 2 }
+    BEGIN { FS = "\t" }
+    FNR == NR { if ($1 in b) dup("the merge base", $1); n++; order[n] = $1; b[$1] = $0; next }
+    { if ($1 in h) dup("HEAD", $1); h[$1] = $0 }
+    END {
+      if (broken) exit 2
+      for (i = 1; i <= n; i++) {
+        f = order[i]
+        nb = split(b[f], B, "\t")
+        if (B[2] == "IGNORED") continue
+        if (!(f in h)) { rep(f, "(every rule)", "linted", "missing from the HEAD list"); continue }
+        nh = split(h[f], H, "\t")
+        if (H[2] == "IGNORED") { rep(f, "(every rule)", "linted", "ignored"); continue }
+        split("", hr); split("", hm)
+        for (j = 2; j <= nh; j++) {
+          k = index(H[j], "=")
+          if (substr(H[j], 1, 1) == "#") hm[substr(H[j], 1, k - 1)] = substr(H[j], k + 1)
+          else hr[substr(H[j], 1, k - 1)] = substr(H[j], k + 1)
+        }
+        for (j = 2; j <= nb; j++) {
+          k = index(B[j], "="); r = substr(B[j], 1, k - 1); v = substr(B[j], k + 1)
+          if (substr(r, 1, 1) == "#") {
+            meta = 1
+            seen[r] = 1
+            if (!(r in hm)) { repm(f, substr(r, 2), v, "missing"); continue }
+            hv = hm[r]
+            if (r == "#processor" || r == "#processorFn") { if (hv != v && hv != "none") repm(f, substr(r, 2), v, hv) }
+            else if (r == "#globals") {
+              split(v, bg, ","); split("", have)
+              for (g in bg) have[bg[g]] = 1
+              nhg = split(hv, hg, ",")
+              for (g = 1; g <= nhg; g++) if (hg[g] != "" && !(hg[g] in have)) repm(f, "global", "not defined that way", hg[g])
+            }
+            else if (r == "#linterOptions") {
+              if (num(hv, "reportUnusedDisableDirectives") < num(v, "reportUnusedDisableDirectives")) repm(f, "reportUnusedDisableDirectives", v, hv)
+              if (num(hv, "reportUnusedInlineConfigs") < num(v, "reportUnusedInlineConfigs")) repm(f, "reportUnusedInlineConfigs", v, hv)
+              if (flag(v, "noInlineConfig") && !flag(hv, "noInlineConfig")) repm(f, "noInlineConfig", v, hv)
+            }
+            else if (hv != v) repm(f, substr(r, 2), v, hv)
+            continue
+          }
+          if (!(r in hr)) rep(f, r, v, "not an error")
+          else if (hr[r] != v) rep(f, r, v, hr[r])
+        }
+      }
+      if (n > 0 && !meta) printf "NOTE %s: the merge-base helper predates the processor, parser and linter-option comparison, so only rules and ignored files were compared\n", C
+      else if (n > 0 && !("#parserFn" in seen)) printf "NOTE %s: the merge-base helper predates the function-source, settings and globals comparison, so those were not compared\n", C
+      if (bad > 10) printf "WEAKENED %s: ... %d more, %d in all (rule, file and option changes against the merge base)\n", C, bad - 10, bad
+      exit bad ? 1 : 0
+    }' "$2" "$3"
+}
+
+# Fails closed on a new eslint config in a folder that had none at the merge base, since the effective comparison skips it.
+eff_new_config() {
+  local dir=""
+  case "$1" in */*) dir=${1%/*}/ ;; esac
+  if gs_test awk -v pre="${dir}eslint.config." 'BEGIN { pre = tolower(pre) } { l = tolower($0) } index(l, pre) == 1 && substr(l, length(pre) + 1) ~ /^[cm]?[jt]s$/ { hit = 1 } END { exit !hit }' "$wd/base.paths"; then return 1; fi
+  return 0
+}
+
+# Compares the effective eslint rules and settings of every config the merge base had, per tracked lintable file.
+eff_main() {
+  local d base_cfg head_cfg c
+  git show "$mb:scripts/eslint-effective.mjs" > "$wd/eslint-effective.mjs" 2> /dev/null || return 0
+  git diff --no-renames --name-only "$mb" HEAD > "$wd/eff.changed" || die "cannot list the files changed since the merge base $mb"
+  awk '{ n = split($0, seg, "/"); if (tolower(seg[n]) ~ /^eslint[.]config[.][cm]?ts$/) print }' "$wd/eff.changed" > "$wd/eff.tsc" || die "cannot filter the changed files"
+  if [ -s "$wd/eff.tsc" ]; then
+    printf 'UNREADABLE %s: a TypeScript eslint config changed and eslint cannot load it here without extra tooling, so its effective rules cannot be compared (fail closed). Fix: use an eslint.config.mjs instead of a TypeScript config.\n' "$(sed -n '1p' "$wd/eff.tsc")"
+    unreadable=1
+    return 0
+  fi
+  awk '{ n = split($0, seg, "/"); if (tolower(seg[n]) ~ /^eslint[.]config[.](mjs|js|cjs)$/) print }' "$wd/paths.lst" > "$wd/eff.cfgs" || die "cannot list the eslint configs"
+  [ -s "$wd/eff.cfgs" ] || return 0
+  awk '{ sub(/[^\/]*$/, ""); print }' "$wd/eff.cfgs" | sort -u > "$wd/eff.dirs" || die "cannot list the eslint config folders"
+  eff_keep "$wd/eff.dirs" "$wd/eff.changed" > "$wd/eff.hit" || die "cannot filter the changed files"
+  [ -s "$wd/eff.hit" ] || return 0
+  while IFS= read -r d; do
+    base_cfg=""; head_cfg=""
+    for c in mjs js cjs; do
+      if base_has "${d}eslint.config.$c"; then base_cfg=${d}eslint.config.$c; fi
+      if head_has "${d}eslint.config.$c"; then head_cfg=${d}eslint.config.$c; fi
+    done
+    if [ -z "$base_cfg" ] || [ -z "$head_cfg" ]; then continue; fi
+    command -v node > /dev/null 2>&1 || { printf 'UNREADABLE %s: node is not installed, so the effective eslint rules cannot be read (fail closed). Fix: install Node.js and the project dependencies (for example pnpm install), then rerun.\n' "$head_cfg"; unreadable=1; return 0; }
+    awk -v d="$d" 'index($0, d) == 1 && $0 ~ /[.](ts|tsx|mts|cts|js|jsx|mjs|cjs)$/ && $0 !~ /(^|\/)node_modules\// { print substr($0, length(d) + 1) }' "$wd/head.paths" > "$wd/eff.list" || die "cannot list the lintable files"
+    if ! eff_run "$mb" "$wd/base.paths" "$wd/eff-base" "$d" "$wd/eff.list" "$wd/eff.base.out"; then
+      printf 'UNREADABLE %s: the effective eslint rules cannot be read at the merge base: %s (fail closed). Fix: install the project dependencies (for example pnpm install), then rerun.\n' "$head_cfg" "$eff_msg"
+      unreadable=1
+      continue
+    fi
+    if ! eff_run HEAD "$wd/head.paths" "$wd/eff-head" "$d" "$wd/eff.list" "$wd/eff.head.out"; then
+      printf 'UNREADABLE %s: the effective eslint rules cannot be read at HEAD: %s (fail closed). Fix: make the config load again (restore it from the merge base), then rerun.\n' "$head_cfg" "$eff_msg"
+      unreadable=1
+      continue
+    fi
+    eff_compare "$head_cfg" "$wd/eff.base.out" "$wd/eff.head.out"
+    case $? in
+      0) ;;
+      1) weakened=1 ;;
+      *) unreadable=1 ;;
+    esac
+    rm -rf "$wd/eff-base" "$wd/eff-head"
+  done < "$wd/eff.dirs"
+  return 0
+}
 
 if [ -n "$list_mode" ]; then
   guard_scan "$list_ref" || die "--list-guarded: cannot list or read the tracked files of $list_ref"
@@ -1424,9 +1697,19 @@ while IFS=$'\t' read -r kind path _; do
       unreadable=1
       continue
     fi
+    if [ "$kind" = eslint ] && ! msg=$(local_imports_resolve "$path" "$wd/head.f"); then
+      printf 'UNREADABLE %s: %s (fail closed)\n' "$path" "$msg"
+      unreadable=1
+      continue
+    fi
+    if [ "$kind" = eslint ] && ! msg=$(local_imports_closure "$path" "$wd/head.f"); then
+      printf 'UNREADABLE %s: %s (fail closed)\n' "$path" "$msg"
+      unreadable=1
+      continue
+    fi
     if [ "$have_base" -eq 0 ]; then
       case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; conftest) : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
-    elif ! msg=$(awk -v K="$kind" -v B="$have_base" -f "$wd/facts.awk" "$wd/base" 2>&1 > "$wd/base.f"); then
+    elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base" 2>&1 > "$wd/base.f"); then
       printf 'NOTE %s: unreadable at the merge base (%s); compared with an empty baseline\n' "$path" "$msg"
       : > "$wd/base.f"
     fi
@@ -1454,9 +1737,19 @@ while IFS=$'\t' read -r kind path _; do
   if [ "$file_bad" -eq 1 ]; then weakened=1; fi
 done < "$wd/kinds.tsv"
 
+if [ "$weakened" -eq 0 ] && [ "$unreadable" -eq 0 ]; then eff_main; fi
+
 added=$(git diff --no-renames --name-only --diff-filter=A "$mb" HEAD) || die "cannot list the files added since the merge base $mb"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
+  case "$(printf '%s' "${path##*/}" | tr 'A-Z' 'a-z')" in
+    eslint.config.js | eslint.config.mjs | eslint.config.cjs | eslint.config.ts | eslint.config.mts | eslint.config.cts)
+      if eff_new_config "$path"; then
+        printf 'WEAKENED %s: new eslint config in a folder that had none at the merge base; the ratchet cannot compare it with a base config, so it could switch rules off or ignore files there\n' "$path"
+        weakened=1
+      fi
+      ;;
+  esac
   why=$(shadow_reason "$path")
   src=$?
   if [ "$src" -ge 2 ]; then die "cannot check $path against the ratcheted config files"; fi

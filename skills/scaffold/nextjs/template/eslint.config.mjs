@@ -1,8 +1,10 @@
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import coreWebVitals from 'eslint-config-next/core-web-vitals';
 import typescript from 'eslint-config-next/typescript';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 import noUnsanitized from 'eslint-plugin-no-unsanitized';
 import sonarjs from 'eslint-plugin-sonarjs';
+import layers from './layers.config.mjs';
 
 const sonarjsPlugin = sonarjs.configs.recommended.plugins.sonarjs;
 
@@ -16,6 +18,9 @@ const config = [
     },
   },
   eslintComments.recommended,
+  // The full jsx-a11y recommended set at error level; eslint-config-next registers the plugin and warns on a subset.
+  { files: ['**/*.{jsx,tsx}'], rules: { ...jsxA11y.flatConfigs.recommended.rules } },
+  ...layers,
   // innerHTML, outerHTML, insertAdjacentHTML and document.write take only DOMPurify or Trusted Types sanitized input.
   noUnsanitized.configs.recommended,
   {
@@ -46,10 +51,7 @@ const config = [
         'error',
         { ignore: ['eslint-enable'] },
       ],
-      '@eslint-community/eslint-comments/disable-enable-pair': [
-        'error',
-        { allowWholeFile: true },
-      ],
+      '@eslint-community/eslint-comments/disable-enable-pair': ['error', { allowWholeFile: true }],
     },
   },
   {
@@ -93,8 +95,22 @@ const config = [
     ignores: [
       'coverage/**',
       '.claude/**',
-      'scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts}.mjs',
+      'scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective}.mjs',
     ],
+  },
+  {
+    // The layer rules are written for .ts and .tsx files, so any other source extension under src or test would sit outside them.
+    files: ['src/**/*.{mts,cts,jsx,mjs,cjs,js}', 'test/**/*.{mts,cts,jsx,mjs,cjs,js}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Program',
+          message:
+            'Write source and tests in TypeScript with the .ts or .tsx extension: .mts, .cts, .jsx, .mjs, .cjs and .js files under src and test are outside the layer rules. Rename the file to .ts or .tsx.',
+        },
+      ],
+    },
   },
 ];
 

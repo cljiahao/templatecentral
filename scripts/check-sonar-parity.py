@@ -18,11 +18,13 @@ COLS = 7
 NO_PIN = ("sonar-rules",)
 REGEN = "python3 -I scripts/regen-sonar-parity-presets.py --help"
 SOURCE_EXTS = {"nextjs": ("ts", "tsx"), "vite-react": ("ts", "tsx"), "nestjs": ("ts",)}
+# Extensions typescript-eslint parses with type information, so a disableTypeChecked block may not cover them; every stack lints all of them under src and test.
+TYPED_EXTS = {name: ("ts", "mts", "cts", "tsx") for name in SOURCE_EXTS}
 TOOLING_ANYWHERE = ("node_modules", ".next", ".turbo", ".git", ".venv", "venv", "__pycache__")
 TOOLING_DIRS = ("node_modules", "dist", "build", "out", "coverage", ".next", ".claude", ".turbo", ".git", ".venv", "venv",
                 "__pycache__")
 SEEDED_PY_HELPERS = ("scripts/check-comments.py", "scripts/check-exclude-reasons.py", "scripts/duplicate_tests_py.py", "scripts/py-env.py")
-SEEDED_HELPERS = ("scripts/check-comments.mjs", "scripts/check-exclude-reasons.mjs", "scripts/duplicate-tests-ts.mjs")
+SEEDED_HELPERS = ("scripts/check-comments.mjs", "scripts/check-exclude-reasons.mjs", "scripts/duplicate-tests-ts.mjs", "scripts/eslint-effective.mjs", "scripts/export-openapi.mjs")
 # Config references the seeded files use today: (import source, dotted tail) -> (snapshot or None, rule prefixes it may touch).
 # A None snapshot means the reference only adds rules under those prefixes (a plugin's own namespace); a mapped rule with one
 # of those prefixes fails because the reference is not read.
@@ -39,6 +41,8 @@ PRESETS = {
         (None, ("@eslint-community/eslint-comments/",)),
     ("eslint-plugin-no-unsanitized", "configs.recommended"): (None, ("no-unsanitized/",)),
     ("eslint-plugin-react-hooks", "configs.recommended.rules"): (None, ("react-hooks/",)),
+    ("eslint-plugin-jsx-a11y", "flatConfigs.recommended.rules"): ("jsx-a11y-recommended", ()),
+    ("./layers.config.mjs", ""): (None, ("no-restricted-imports", "no-restricted-syntax")),
 }
 
 
@@ -357,7 +361,8 @@ class Block:
 
 
 class Eval:
-    def __init__(self, parser, presets):
+    def __init__(self, parser, presets, stack):
+        self.stack = stack
         self.p = parser
         self.presets = presets
         self.cache = {}
@@ -421,10 +426,14 @@ class Eval:
     def object_block(self, node, out, inherited_files, inherited_ignores):
         rules = {}
         files, ignores, ta = None, None, None
+        turns_off_types = False
         # Object-literal order: a spread or a 'rules' key replaces everything gathered so far, as in JavaScript.
         for key, val in node[1]:
             if key == "spread":
-                rules = self.known(val, "a block-level spread")
+                if self.is_disable_types(val):
+                    turns_off_types = True
+                else:
+                    rules = self.known(val, "a block-level spread")
             elif key == "files":
                 files = self.str_list(val, "files")
             elif key == "ignores":
@@ -436,6 +445,11 @@ class Eval:
                     ta = self.parser_type_aware(val)
                 except Unresolved as exc:
                     raise Unresolved("%s, in %s" % (exc, self.describe(node)))
+        if turns_off_types:
+            pats = [q for f in (files or ["**/*"]) for q in expand_braces(f)]
+            exts = all_form_exts(pats)
+            if exts is None or "*" in exts or any(e in exts for e in TYPED_EXTS[self.stack]):
+                raise Unresolved("a block that spreads disableTypeChecked must be limited to files outside the source extensions, not %s" % (files or "all files"))
         if ignores is not None and files is None and rules == {} and all(k in ("ignores", "name") for k, _ in node[1]):
             for pat in ignores:
                 if not tooling_path(pat):
@@ -448,6 +462,12 @@ class Eval:
             if key == "extends":
                 self.blocks(val, out, sub_files, sub_ignores)
         out.append(Block(rules, sub_files, sub_ignores, ta))
+
+    def is_disable_types(self, node):
+        """True for typescript-eslint's disableTypeChecked preset. It is read only as a spread inside an object block whose literal
+        files stay off the source extensions; any other use (array element, extends) is not a known preset and fails closed."""
+        path = dotted(self.deref(node))
+        return bool(path) and self.p.imports.get(path[0]) == "typescript-eslint" and ".".join(path[1:]) == "configs.disableTypeChecked"
 
     @staticmethod
     def describe(node):
@@ -584,7 +604,7 @@ def eslint_stack(name, path, rel, presets):
         toks, lines = tokenize(fh.read(), rel)
     parser = Parser(toks, lines, rel)
     parser.program()
-    ev = Eval(parser, presets)
+    ev = Eval(parser, presets, name)
     out = []
     ev.blocks(parser.default, out)
     stack = Stack(name, out, ev.touches)
