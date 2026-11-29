@@ -123,6 +123,10 @@ out=$(cd "$V" && clean bash .claude/verify-harness.sh 2>&1; echo "rc=$?")
 has "MODIFIED: .claude/hooks/protect-files.sh" "$out" "a tampered uncommitted hook is still caught through the snapshot"
 git_ "$V" checkout -q -- .claude/hooks/protect-files.sh
 check "" "$(git -C "$V" status --porcelain)" "verify-harness leaves the index and tree as they were"
+rm -f "$V/.claude/hooks/protect-files.sh"
+out=$(cd "$V" && clean bash .claude/verify-harness.sh 2>&1; echo "rc=$?")
+has "MISSING:  .claude/hooks/protect-files.sh" "$out" "a seeded hook deleted from the working tree is still reported missing"
+git_ "$V" checkout -q -- .claude/hooks/protect-files.sh
 V2="$T/verify-old"
 scaffold vite-react "$V2"
 git -C "$V2" init -q -b main

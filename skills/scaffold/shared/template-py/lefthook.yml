@@ -4,7 +4,7 @@ pre-commit:
   commands:
     format-lint:
       glob: "*.py"
-      # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure; seeded harness files (by manifest hash) stay out, project files are always linted.
+      # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
       exclude:
         - .claude/.harness-base/**
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}'

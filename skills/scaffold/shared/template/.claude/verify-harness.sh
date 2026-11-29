@@ -11,6 +11,7 @@ manifest=".claude/harness.json"
 # Enforcement layer: the files gate-ratchet.sh --list-guarded marks enforced; no list is kept here.
 # The list is read from a snapshot of the working tree, not from HEAD: before the adoption commit HEAD holds none of the seeded files, so HEAD would give an empty or a short list.
 # The snapshot is a commit built with a temporary index and a temporary object folder, so the project's index, refs and objects are not touched.
+nl_=$'\n'
 snap_ref=HEAD
 snap_dir=""
 if [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null)" ]; then
@@ -38,8 +39,12 @@ if [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null)" ]; then
   fi
 fi
 listing=$(bash scripts/gate-ratchet.sh --list-guarded "$snap_ref" 2>/dev/null) || listing=""
-# A working-tree file the ratchet cannot read (a NUL byte, say) fails the snapshot listing: fall back to the HEAD listing, as before, so the blank-file check below still fires.
-if [ -z "$listing" ] && [ "$snap_ref" != HEAD ]; then listing=$(bash scripts/gate-ratchet.sh --list-guarded HEAD 2>/dev/null) || listing=""; fi
+# A working-tree file the ratchet cannot read (a NUL byte, say) fails the snapshot listing: the HEAD listing below then stands alone, as before, so the blank-file check still fires.
+# The HEAD list is always added: a seeded file deleted from the working tree is not in the snapshot, and must still be guarded so the check reports it MISSING.
+if [ "$snap_ref" != HEAD ] || [ -z "$listing" ]; then
+  head_listing=$(bash scripts/gate-ratchet.sh --list-guarded HEAD 2>/dev/null) || head_listing=""
+  if [ -n "$head_listing" ]; then listing="$listing${listing:+$nl_}$head_listing"; fi
+fi
 if [ -z "$listing" ]; then
   echo "verify-harness: cannot derive the enforcement layer (scripts/gate-ratchet.sh --list-guarded failed); run it in a git project that has scripts/gate-ratchet.sh" >&2
   exit 2
