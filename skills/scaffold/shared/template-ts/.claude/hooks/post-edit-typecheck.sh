@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse(Edit|Write): fast type feedback, never blocks; errors reach Claude via additionalContext.
 # A typecheck that cannot run (no pnpm, tsc missing or broken, a crash with no output) is reported the same way, never passed silently.
+# This hook is only fast feedback: the pre-commit and CI type checks are the gate, and they fail when tsc cannot run.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 input=$(cat)
 file=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const ti=(JSON.parse(b||'{}').tool_input)||{};process.stdout.write(ti.file_path||ti.path||'')}catch(e){process.stdout.write('')}})" 2>/dev/null)

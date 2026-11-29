@@ -30,6 +30,7 @@ if [ "$PART" = tail ]; then WHAT="append the tail"; fi
 NL='
 '
 TAB=$(printf '\t')
+CR=$(printf '\r')
 stop() { printf 'Refusing to %s: %s\nSTOP: do not rm or overwrite anything; report this to the user.\n' "$WHAT" "$1"; exit 1; }
 # tmpnew <file>: creates a new empty file; fails when the name already exists, even as a dangling symlink, so a planted link is never written through.
 tmpnew() { [ ! -e "$1" ] && [ ! -L "$1" ] && ( set -C; : > "$1" ) 2>/dev/null; }
@@ -232,6 +233,24 @@ if [ "$PART" = manifest ]; then
       scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
+  # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
+  sp=.claude/seeded-paths.txt
+  if [ -e "$TGT/$sp" ] || [ -L "$TGT/$sp" ]; then stop "$TGT/$sp already exists"; fi
+  shipped_one() {
+    case "$1" in
+      scripts/*/*) return 0 ;;
+      scripts/* | .lefthook/* | .claude/*) ;;
+      *) return 0 ;;
+    esac
+    if [ -f "$TGT/$1" ] && [ ! -L "$TGT/$1" ]; then printf '%s\n' "$1"; fi
+  }
+  shipped=$(printf '%s\n' "$list" | while IFS= read -r p; do shipped_one "$p"; done | LC_ALL=C sort -u) || stop "cannot build the shipped-path list"
+  [ -n "$shipped" ] || stop "no shipped script found in $TGT"
+  tmps="$TGT/$sp.tmp.$$"
+  tmpnew "$tmps" || stop "cannot create $tmps: the name is taken or the folder is not writable"
+  printf '%s\n' "$shipped" > "$tmps" || { rm -f -- "$tmps"; stop "writing $TGT/$sp failed"; }
+  mv -- "$tmps" "$TGT/$sp" || { rm -f -- "$tmps"; stop "writing $TGT/$sp failed"; }
+  list="$list$NL$sp"
   body=""
   while IFS= read -r p; do
     [ -n "$p" ] || continue
@@ -263,20 +282,25 @@ if [ "$PART" = adopt ]; then
   [ -f "$SK/template/.gitignore" ] || stop "$SK/template/.gitignore is missing"
   # append_missing <project file> <source file> <pattern...>: appends each pattern that the source lists and the project file lacks as a whole line.
   append_missing() {
-    local dest=$1 src=$2 pat added=""
+    local dest=$1 src=$2 pat added="" cr="" eol
     shift 2
     if [ -L "$dest" ]; then stop "$dest is a symlink"; fi
     [ -e "$dest" ] || : > "$dest" || stop "cannot create $dest"
     [ -f "$dest" ] || stop "$dest is not a regular file"
+    # A file with CRLF line endings keeps them: lines compare without the trailing CR and new lines end in CRLF.
+    if [ -s "$dest" ] && grep -q "$CR\$" "$dest"; then cr=$CR; fi
+    tr -d '\r' < "$dest" > "$dest.tc-lf.$$" || { rm -f -- "$dest.tc-lf.$$"; stop "cannot read $dest"; }
     for pat in "$@"; do
       [ -n "$pat" ] || continue
       grep -qxF -- "$pat" "$src" || continue
-      if grep -qxF -- "$pat" "$dest"; then continue; fi
+      if grep -qxF -- "$pat" "$dest.tc-lf.$$"; then continue; fi
       added="$added$pat$NL"
     done
+    rm -f -- "$dest.tc-lf.$$"
     [ -n "$added" ] || return 0
-    if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then printf '\n' >> "$dest" || stop "cannot write $dest"; fi
-    { printf '# Added by templateCentral: files the harness gates write\n'; printf '%s' "$added"; } >> "$dest" || stop "cannot write $dest"
+    eol="$cr$NL"
+    if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then printf '%s' "$eol" >> "$dest" || stop "cannot write $dest"; fi
+    { printf '# Added by templateCentral: files the harness gates write%s' "$eol"; printf '%s' "$added" | while IFS= read -r l; do printf '%s%s' "$l" "$eol"; done; } >> "$dest" || stop "cannot write $dest"
     printf 'Appended to %s:\n%s' "$dest" "$added"
   }
   gi_common=".agents${NL}.claude/skill-usage.log${NL}.claude/gate-times.tsv${NL}.claude/gate-budget.seen${NL}.claude/gate-times.??????${NL}.claude/gate-budget.??????${NL}.claude/review/${NL}diff-cover.txt${NL}sbom.json"

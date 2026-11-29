@@ -1777,5 +1777,90 @@ edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${
 expect 0 "baseline revert proof: growth passes with the check skipped"
 RATCHET=$RATCHET_REAL
 
+# Seeded-file manifest: the change author controls .claude/harness.json and .claude/seeded-paths.txt, so a new entry, a changed hash or a new shipped path is a weaker gate.
+sm_hash() { shasum -a 256 "$R/$1" | cut -d' ' -f1; }
+# sm_manifest <path...>: writes .claude/harness.json with a correct hash for each path.
+sm_manifest() {
+  local p body="" first=1
+  for p in "$@"; do
+    if [[ "$first" -eq 0 ]]; then body="$body,"$'\n'; fi
+    first=0
+    body="$body    \"$p\": { \"origin_hash\": \"$(sm_hash "$p")\", \"path\": \"$p\" }"
+  done
+  printf '{\n  "templatecentral_version": "1.0.0",\n  "seeded_files": {\n%s\n  }\n}\n' "$body" > "$R/.claude/harness.json"
+}
+sm_seed() {
+  seed ts
+  cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
+  printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+  sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+  git_ add -A
+  git_ commit -q -m "seed the manifest"
+  git_ checkout -q -B work main
+}
+sm_seed
+ratchet
+check 0 "$EC" "seeded manifest: clean control passes ($OUT)"
+sm_seed
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts
+git_ add -A; git_ commit -q -m "self-hashed entry"
+ratchet
+check 1 "$EC" "seeded manifest: an author-added entry with a correct hash is weakened ($OUT)"
+has "new seeded-file entry scripts/evil.ts" "$OUT" "seeded manifest: names the new entry"
+sm_seed
+printf '# project code\n' > "$R/scripts/check-docs.sh"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "shipped name replaced, hash updated"
+ratchet
+check 1 "$EC" "seeded manifest: a shipped file replaced with its hash updated is weakened ($OUT)"
+has "origin_hash of scripts/check-docs.sh changed" "$OUT" "seeded manifest: names the changed hash"
+sm_seed
+printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts > "$R/.claude/seeded-paths.txt"
+git_ add -A; git_ commit -q -m "list gains a path"
+ratchet
+check 1 "$EC" "seeded manifest: a path added to the shipped list is weakened ($OUT)"
+has "shipped-path list gained a path (scripts/evil.ts)" "$OUT" "seeded manifest: names the added path"
+sm_seed
+sm_manifest scripts/seeded-files.sh
+printf '%s\n' scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+git_ add -A; git_ commit -q -m "entry removed"
+ratchet
+check 0 "$EC" "seeded manifest: removing an entry and its list line passes ($OUT)"
+sm_seed
+python3 - "$R/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+line = [l for l in s.splitlines() if '"scripts/check-docs.sh": {' in l][0]
+open(p, "w").write(s.replace(line, line + "\n" + line, 1))
+PY
+git_ add -A; git_ commit -q -m "duplicate path"
+ratchet
+check 2 "$EC" "seeded manifest: a duplicate path exits 2 ($OUT)"
+has "lists the same path twice" "$OUT" "seeded manifest: names the duplicate"
+sm_seed
+printf '{ "seeded_files": { "scripts/check-docs.sh": {"origin_hash": "00", "path": "scripts/check-docs.sh"} } }\n' > "$R/.claude/harness.json"
+git_ add -A; git_ commit -q -m "odd shape"
+ratchet
+check 2 "$EC" "seeded manifest: an entry outside the one-line shape exits 2 ($OUT)"
+# Revert proof: without the block a self-hashed entry passes.
+python3 - "$RATCHET" "$T/ratchet-nosm.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+assert "seeded_manifest_check compare\n" in s
+open(sys.argv[2], "w").write(s.replace("seeded_manifest_check compare\n", "", 1))
+PY
+RATCHET_REAL=$RATCHET
+RATCHET="$T/ratchet-nosm.sh"
+sm_seed
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts
+git_ add -A; git_ commit -q -m "self-hashed entry"
+ratchet
+if [[ "$OUT" == *"new seeded-file entry"* ]]; then check no yes "seeded manifest revert proof: the message must vanish without the block"; fi
+RATCHET=$RATCHET_REAL
+seed ts
+
 echo "gate-ratchet.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

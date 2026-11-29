@@ -56,6 +56,7 @@ ln -s a.mjs "$U/scripts/link.mjs"
   printf '    "../escape.py": { "origin_hash": "%s", "path": "../escape.py" }\n' "$(sha "$U/app.py")"
   printf '  }\n}\n'
 } > "$U/.claude/harness.json"
+printf '%s\n' scripts/a.mjs scripts/b.py scripts/link.mjs scripts/sub/c.py .lefthook/commit-msg.sh app.py > "$U/.claude/seeded-paths.txt"
 SF="$TPL/seeded-files.sh"
 out=$(cd "$U" && bash "$SF" list . | LC_ALL=C sort | tr '\n' ' ')
 check ".lefthook/commit-msg.sh scripts/a.mjs scripts/b.py " "$out" "list names only unchanged seeded files under the seeded locations"
@@ -78,6 +79,65 @@ has "rc=2" "$out" "an unreadable manifest exits 2"
 out=$(cd "$T/badmf" && bash "$SF" run echo -- scripts/a.mjs 2>&1; echo "rc=$?")
 has "rc=2" "$out" "run fails closed on an unreadable manifest"
 
+# An entry the project author adds is not exempt, even with a correct hash: only the paths in the shipped list are.
+printf 'evil\n' > "$U/scripts/evil.ts"
+python3 -I - "$U/.claude/harness.json" "$(sha "$U/scripts/evil.ts")" <<'PY'
+import sys
+p, h = sys.argv[1:3]
+s = open(p).read()
+s = s.replace('  "seeded_files": {\n', '  "seeded_files": {\n    "scripts/evil.ts": { "origin_hash": "%s", "path": "scripts/evil.ts" },\n' % h, 1)
+open(p, "w").write(s)
+PY
+out=$(cd "$U" && bash "$SF" filter scripts/evil.ts scripts/b.py | tr '\n' ' ')
+check "scripts/evil.ts " "$out" "an author-added entry with a correct hash is not exempt"
+sed "s/^    case \"\\\$allow\" in .*\$/    :/" "$SF" > "$T/seeded-files-nolist.sh"
+cmp -s "$SF" "$T/seeded-files-nolist.sh" && check 0 1 "revert probe for the list check: the mutation applied"
+out=$(cd "$U" && bash "$T/seeded-files-nolist.sh" filter scripts/evil.ts scripts/b.py | tr '\n' ' ')
+check "" "$out" "revert probe: without the shipped-list check the self-hashed entry is exempt"
+mkdir -p "$T/nolist" && cp -R "$U/.claude" "$T/nolist/" && rm "$T/nolist/.claude/seeded-paths.txt" && cp -R "$U/scripts" "$T/nolist/"
+out=$(cd "$T/nolist" && bash "$SF" filter scripts/a.mjs 2>&1)
+check "scripts/a.mjs" "$out" "a manifest without the shipped list exempts nothing"
+mkdir -p "$T/dup" && cp -R "$U/.claude" "$U/scripts" "$T/dup/"
+python3 -I - "$T/dup/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+line = [l for l in s.splitlines() if '"scripts/a.mjs": {' in l][0]
+open(p, "w").write(s.replace(line, line + "\n" + line, 1))
+PY
+out=$(cd "$T/dup" && bash "$SF" filter scripts/a.mjs 2>&1; echo "rc=$?")
+has "rc=2" "$out" "a duplicate manifest path exits 2"
+has "twice" "$out" "a duplicate manifest path is named"
+python3 -I - "$U/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, "w").write("".join(l + "\n" for l in s.splitlines() if "evil.ts" not in l))
+PY
+
+# ---- the shipped-path list matches the templates ----
+# .claude/seeded-paths.txt is the only set seeded-files.sh may exempt, so it must name every in-scope manifest path and nothing the plugin does not ship.
+for st in vite-react fastapi nestjs nextjs; do
+  SP="$T/sp-$st"
+  scaffold "$st" "$SP"
+  want=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$SP/.claude/harness.json" | grep -E '^(scripts/[^/]+|\.lefthook/.*|\.claude/.*)$' | grep -vx '.claude/seeded-paths.txt' | LC_ALL=C sort)
+  have=$(cat "$SP/.claude/seeded-paths.txt")
+  [[ -n "$have" ]] || check set empty "$st: seeded-paths.txt is not empty"
+  check "$want" "$have" "$st: the shipped-path list names every in-scope manifest path and no other"
+  check "yes" "$(grep -q '"path": ".claude/seeded-paths.txt"' "$SP/.claude/harness.json" && echo yes || echo no)" "$st: the list is itself in the manifest, so verify-harness and the ratchet hold its bytes"
+  missing=""
+  while IFS= read -r lp; do
+    [[ -n "$lp" ]] || continue
+    case "$lp" in .claude/skills/*) continue ;; esac
+    found=no
+    for tdir in "$SHARED"/template* "$SHARED/../$st"/template*; do
+      if [[ -f "$tdir/$lp" ]]; then found=yes; break; fi
+    done
+    [[ "$found" == yes ]] || missing="$missing $lp"
+  done <<< "$have"
+  check "" "$missing" "$st: every listed path outside .claude/skills exists in the plugin templates"
+done
+
 # ---- test budget: seeded helpers are not source ----
 S="$T/legacy"
 scaffold fastapi "$S"
@@ -91,6 +151,24 @@ cp -R "$S" "$T/legacy-old"
 rm -f "$T/legacy-old/scripts/seeded-files.sh"
 out=$(cd "$T/legacy-old" && clean bash scripts/test-budget.sh 2>&1)
 lacks "source LOC 2:" "$out" "revert probe: without the seeded list the seeded scripts count as source again"
+# An author-added entry with a correct hash stays source for the budget.
+printf 'def g():\n    return 2\n' > "$S/scripts/evil.py"
+python3 -I - "$S/.claude/harness.json" "$(sha "$S/scripts/evil.py")" <<'PY'
+import sys
+p, h = sys.argv[1:3]
+s = open(p).read()
+s = s.replace('  "seeded_files": {\n', '  "seeded_files": {\n    "scripts/evil.py": { "origin_hash": "%s", "path": "scripts/evil.py" },\n' % h, 1)
+open(p, "w").write(s)
+PY
+out=$(cd "$S" && clean bash scripts/test-budget.sh 2>&1)
+lacks "source LOC 2:" "$out" "a self-hashed author entry counts as source for the test budget"
+rm -f "$S/scripts/evil.py"
+python3 -I - "$S/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, "w").write("".join(l + "\n" for l in s.splitlines() if "evil.py" not in l))
+PY
 printf '\n# edited\n' >> "$S/scripts/py-env.py"
 out=$(cd "$S" && clean bash scripts/test-budget.sh 2>&1)
 lacks "source LOC 2:" "$out" "an edited seeded script counts as source again"
@@ -99,7 +177,7 @@ lacks "source LOC 2:" "$out" "an edited seeded script counts as source again"
 M="$T/hooks"
 scaffold vite-react "$M"
 check "no" "$(grep -q 'my-hook.sh' "$M/.claude/harness.json" && echo yes || echo no)" "control: the manifest has no user hook before one exists"
-rm -f "$M/.claude/harness.json"
+rm -f "$M/.claude/harness.json" "$M/.claude/seeded-paths.txt"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$M/.claude/hooks/my-hook.sh"
 TC_STACK=vite-react TC_PART=manifest bash "$SHARED/tc-copy.sh" "$M" > /dev/null 2>&1
 check "no" "$(grep -q 'my-hook.sh' "$M/.claude/harness.json" && echo yes || echo no)" "a user hook in .claude/hooks is not recorded as seeded"
@@ -131,7 +209,7 @@ V2="$T/verify-old"
 scaffold vite-react "$V2"
 git -C "$V2" init -q -b main
 git_ "$V2" commit -q --allow-empty -m "chore: root"
-sed -i.bak 's/--list-guarded "\$snap_ref"/--list-guarded HEAD/' "$V2/.claude/verify-harness.sh"
+sed -i.bak "s/--list-guarded \"\\\$snap_ref\"/--list-guarded HEAD/" "$V2/.claude/verify-harness.sh"
 out=$(cd "$V2" && clean bash .claude/verify-harness.sh 2>&1; echo "rc=$?")
 lacks "rc=0" "$out" "revert probe: reading the list from HEAD fails before the adoption commit"
 
@@ -149,6 +227,17 @@ check "1" "$(grep -cxF -- '*.tsbuildinfo' "$A/.gitignore")" "adopt does not repe
 before=$(cat "$A/.gitignore")
 TC_STACK=vite-react TC_PART=adopt bash "$SHARED/tc-copy.sh" "$A" > /dev/null 2>&1
 check "$before" "$(cat "$A/.gitignore")" "a second adopt changes nothing"
+# A CRLF .gitignore: lines it already has are not added again, and the file keeps CRLF.
+AC="$T/adopt-crlf"
+mkdir -p "$AC"
+printf 'node_modules\r\n*.tsbuildinfo\r\n.agents\r\n' > "$AC/.gitignore"
+TC_STACK=vite-react TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AC" > /dev/null 2>&1
+check "1" "$(tr -d '\r' < "$AC/.gitignore" | grep -cxF -- .agents)" "adopt does not repeat a line a CRLF .gitignore has"
+check "1" "$(tr -d '\r' < "$AC/.gitignore" | grep -cxF -- sbom.json)" "adopt adds a missing line to a CRLF .gitignore"
+check "0" "$(tr -d '\r' < "$AC/.gitignore" | grep -c . > /dev/null; awk '!/\r$/' "$AC/.gitignore" | wc -l | tr -d ' ')" "every line of the CRLF .gitignore still ends in CRLF"
+before=$(cat "$AC/.gitignore")
+TC_STACK=vite-react TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AC" > /dev/null 2>&1
+check "$before" "$(cat "$AC/.gitignore")" "a second adopt leaves a CRLF .gitignore unchanged"
 A2="$T/adopt-py"
 mkdir -p "$A2"
 printf 'fastapi\npytest>=8\n' > "$A2/requirements-dev.txt"
@@ -162,6 +251,19 @@ for pat in .coverage coverage.xml htmlcov/; do check "1" "$(grep -cxF -- "$pat" 
 before=$(cat "$A2/requirements-dev.txt")
 TC_STACK=fastapi TC_PART=adopt bash "$SHARED/tc-copy.sh" "$A2" > /dev/null 2>&1
 check "$before" "$(cat "$A2/requirements-dev.txt")" "a second adopt leaves requirements-dev.txt as it was"
+
+# ---- pre-commit type check fails closed ----
+# The post-edit hook only gives feedback; the lefthook typecheck command is the gate, so it must exit non-zero when tsc or pyright cannot run.
+for st in ts py; do
+  tcmd=$(awk '/^    typecheck:/ { f = 1; next } f && /^ +run: / { sub(/^ +run: /, ""); print; exit }' "$SHARED/template-$st/lefthook.yml")
+  tcmd=${tcmd#\'}; tcmd=${tcmd%\'}
+  [[ -n "$tcmd" ]] || { check set empty "the $st lefthook typecheck command was found"; continue; }
+  mkdir -p "$T/tc-$st/emptybin"
+  out=$(cd "$T/tc-$st" && env PATH="$T/tc-$st/emptybin:/usr/bin:/bin" bash -c "$tcmd" > /dev/null 2>&1; echo "rc=$?")
+  check "no" "$([[ "$out" == "rc=0" ]] && echo yes || echo no)" "the $st pre-commit type check fails when the checker cannot run"
+  out=$(cd "$T/tc-$st" && env PATH="$T/tc-$st/emptybin:/usr/bin:/bin" bash -c "$tcmd || true" > /dev/null 2>&1; echo "rc=$?")
+  check "rc=0" "$out" "revert probe: a swallowed failure ($st) would pass, so the check above can tell"
+done
 
 # ---- typecheck hooks report what they cannot run ----
 HK="$T/hookproj"
