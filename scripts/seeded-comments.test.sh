@@ -772,6 +772,30 @@ has "only source files are symlinks" "$OUT" "symlink only: names the symlink cas
 has "link.ts" "$OUT" "symlink only: names the link"
 lacks "check-comments: ok" "$OUT" "deleted and binary files: no green ok line"
 
+# UTF-8 locale: awk must not fail on a byte that is not valid UTF-8 (a latin-1 line, a binary file in the diff)
+# or on a multibyte comment, in either seeded gate. The control runs the same repo under the C locale.
+d=$T/utf8loc
+repo "$d"
+cp "$SHARED/template/scripts/check-workarounds.sh" "$d/scripts/"
+mkdir -p "$d/src"
+printf 'export const a = 1;\n' > "$d/src/a.ts"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" checkout -q -b topic)
+printf '// caf\xc3\xa9 \xe2\x80\x94 d\xc3\xa9j\xc3\xa0 vu\nexport const b = 2;\nexport const c = "\xff\xfe latin-1";\n' > "$d/src/a.ts"
+printf '\x89PNG\r\n\x1a\n\0\0\0' > "$d/logo.png"
+commit_all "$d" "multibyte and invalid utf-8"
+for loc in C en_US.UTF-8; do
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-comments.sh main 2>&1)
+  LEC=$?
+  check 0 "$LEC" "$loc locale, check-comments: no awk multibyte failure ($LOUT)"
+  lacks "towc" "$LOUT" "$loc locale, check-comments: no towc error"
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh main 2>&1)
+  LEC=$?
+  check 0 "$LEC" "$loc locale, check-workarounds: no awk multibyte failure ($LOUT)"
+  has "no suppression markers added" "$LOUT" "$loc locale, check-workarounds: reads the diff to the end"
+done
+
 # round 5: the symlink note on the ok path, and no doubled period in the message
 has "given paths (.)" "$OUT" "symlink only: the path list closes cleanly"
 lacks "paths: .." "$OUT" "symlink only: no doubled period"

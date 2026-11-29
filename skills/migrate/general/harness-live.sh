@@ -320,6 +320,16 @@ if [ -f "$P/lefthook.yml" ]; then
   else fail "git hooks" "not a git repository" "run git init, then install lefthook and run lefthook install"; fi
 else fail "lefthook.yml" "missing" "run harness-refresh.sh <project> --apply to add it, or copy it from the stack template"; fi
 
+# 1b. stack tools the seeded hooks call. A TS project whose lefthook.yml runs prettier needs it installed; a FastAPI project needs a hashed requirements.txt for the licences, sbom and supplychain gates.
+if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ] && grep -v '^[[:space:]]*#' "$P/lefthook.yml" | grep -q 'prettier'; then
+  pt=$(resolve prettier)
+  if [ -n "$pt" ]; then pass "prettier binary ($pt)"; else fail "prettier binary" "lefthook.yml runs prettier but it is not in node_modules/.bin or PATH, so the format step fails with command not found" "pnpm add -D prettier (the seeded format check calls pnpm exec prettier)"; fi
+fi
+if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then
+  if grep -q -- '--hash=sha256:' "$P/requirements.txt"; then pass "requirements.txt carries hashes"
+  else fail "requirements.txt hashes" "no --hash=sha256 entries, and the licences, sbom and supplychain gates need a hashed lock" "list the direct dependencies in requirements.in, then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt"; fi
+fi
+
 # 2. gitleaks and its config
 gl=$(resolve gitleaks)
 if [ -n "$gl" ]; then pass "gitleaks binary ($gl)"; else fail "gitleaks binary" "not resolvable" "install gitleaks (a package manager or a release binary) or put it on PATH"; fi

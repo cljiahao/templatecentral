@@ -542,10 +542,27 @@ seed "$T/sc2"; cp "$T/sc2/.claude/hooks/subagent-stop.sh" "$T/sc2/.claude/hooks/
 out=$(run "$T/sc2"); check "control, real hook plus a sidecar: exits 0" 0 $?
 contains "control: the real hook is the one registered" "PASS hook subagent-stop executable and registered" "$out"
 
+# D3: a TS project whose lefthook.yml runs prettier fails with the install command when prettier is absent.
+seed "$T/pt1"; printf '{"name":"x"}\n' >"$T/pt1/package.json"
+out=$(run "$T/pt1"); check "prettier absent: exits 1" 1 $?
+contains "prettier absent: names the exact command" "FAIL prettier binary: lefthook.yml runs prettier but it is not in node_modules/.bin or PATH, so the format step fails with command not found. Fix: pnpm add -D prettier" "$out"
+seed "$T/pt2"; printf '{"name":"x"}\n' >"$T/pt2/package.json"; mkdir -p "$T/pt2/node_modules/.bin"
+printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"
+out=$(run "$T/pt2"); check "control, prettier installed: exits 0" 0 $?
+contains "control, prettier installed: passes" "PASS prettier binary" "$out"
+
+# D14: a FastAPI project with an unhashed requirements.txt fails with the exact compile command.
+seed "$T/ph1"; printf 'fastapi==0.115.0\n' >"$T/ph1/requirements.txt"
+out=$(run "$T/ph1"); check "unhashed requirements.txt: exits 1" 1 $?
+contains "unhashed requirements.txt: names the exact command" "uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$out"
+seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"
+out=$(run "$T/ph2"); check "control, hashed requirements.txt: exits 0" 0 $?
+contains "control, hashed requirements.txt: passes" "PASS requirements.txt carries hashes" "$out"
+
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.
 nofix=0
 all=""
-for d in "$T/bare" "$T/m1" "$T/m2" "$T/m3" "$T/m4" "$T/m5" "$T/sc1"; do all="$all$(run "$d")"$'\n'; done
+for d in "$T/bare" "$T/m1" "$T/m2" "$T/m3" "$T/m4" "$T/m5" "$T/sc1" "$T/pt1" "$T/ph1"; do all="$all$(run "$d")"$'\n'; done
 all="$all$(PATH="$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/ok" 2>&1)"$'\n'
 while IFS= read -r l; do
   case "$l" in "FAIL "*) case "$l" in *". Fix: "*) ;; *) nofix=$((nofix + 1)); echo "no fix: $l" ;; esac ;; esac

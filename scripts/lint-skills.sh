@@ -1935,6 +1935,46 @@ check_agents_marker_not_drifted_to_semver() {
     "All AGENTS.md schema markers <= @$HARNESS_SCHEMA_VERSION"
 }
 
+check_migrate_marker_literals_current() {
+  # Migrate docs name the AGENTS.md schema marker by deriving it from the scaffold template, so a literal
+  # <stack>@X.Y.Z in them is the one way to go stale: after a deliberate HARNESS_SCHEMA_VERSION bump, a
+  # leftover literal would write projects an old marker and report every one of them as needing migration.
+  # Rule: every <stack>@X.Y.Z literal under migrate/ outside the template trees equals HARNESS_SCHEMA_VERSION.
+  header "Migrate docs: schema marker literals equal HARNESS_SCHEMA_VERSION ($HARNESS_SCHEMA_VERSION)"
+  report "$(find "$SKILLS_DIR/migrate" -name '*.md' ! -path '*/template/*' ! -path '*/template-*/*' -print0 2>/dev/null \
+    | xargs -0 grep -noE '(<stack>|nextjs|nestjs|fastapi|vite-react)@[0-9]+\.[0-9]+\.[0-9]+' 2>/dev/null \
+    | grep -vE "@$(printf '%s' "$HARNESS_SCHEMA_VERSION" | sed 's/\./\\./g')\$" || true)" \
+    "Stale schema marker literal in a migrate doc — derive it from the scaffold template-agents marker, or set it to $HARNESS_SCHEMA_VERSION" \
+    "Migrate docs carry no schema marker literal other than @$HARNESS_SCHEMA_VERSION"
+}
+
+check_seeded_agents_paths_exist() {
+  # A seeded AGENTS.md is read by the agent on day one, so a path it names that the scaffold never writes sends
+  # the agent looking for a file that is not there. Rule: every backticked token with a slash in a stack's
+  # template-agents/AGENTS.md exists under that stack's or the shared scaffold trees (template, template-*, minus
+  # template-tail); a token with <, {, *, a space or a leading slash is an example or a command, not a path.
+  header "Seeded AGENTS.md: every path it names is seeded"
+  local out="" st f tok t hit
+  local tick; tick=$(printf '\140')
+  for st in nextjs nestjs vite-react fastapi; do
+    f="$SKILLS_DIR/scaffold/$st/template-agents/AGENTS.md"
+    [[ -f "$f" ]] || continue
+    while IFS= read -r tok; do
+      case "$tok" in */* ) ;; *) continue ;; esac
+      case "$tok" in /* | *"<"* | *"{"* | *"*"* | *" "* ) continue ;; esac
+      hit=""
+      for t in "$SKILLS_DIR/scaffold/$st"/template "$SKILLS_DIR/scaffold/$st"/template-* "$SKILLS_DIR/scaffold/shared"/template "$SKILLS_DIR/scaffold/shared"/template-*; do
+        case "$t" in */template-tail | */template-agents) continue ;; esac
+        if [[ -e "$t/${tok%/}" ]]; then hit=1; break; fi
+      done
+      [[ -n "$hit" ]] || out="$out$st: $tok"$'\n'
+    done < <(grep -o "${tick}[^${tick}]*${tick}" "$f" | tr -d "$tick")
+  done
+  report "$out" \
+    "Seeded AGENTS.md names a path the scaffold does not seed — fix the name in template-agents/AGENTS.md, or seed the file" \
+    "Every path in the four seeded AGENTS.md files exists in the seeded tree"
+}
+
 check_seeded_pipefail_readers() {
   # A seeded script that sets pipefail must not pipe into a reader that can quit before the writer
   # finishes: grep -q (any flag spelling, also -m, -l, -L), head, sed with q, awk with an exit outside
@@ -2658,6 +2698,8 @@ check_security_seeds_present
 check_template_security_defaults
 check_harness_version_matches_plugin
 check_agents_marker_not_drifted_to_semver
+check_migrate_marker_literals_current
+check_seeded_agents_paths_exist
 echo ""
 
 if [[ $FAILED -ne 0 ]]; then

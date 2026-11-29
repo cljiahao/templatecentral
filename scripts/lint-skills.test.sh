@@ -1995,6 +1995,25 @@ lb_slash_agrees() {
 lb_slash_agrees
 fails line_budget_is_wired_into_the_lint "file line budget" lb_over_other_full "zz/y.md: 151 lines, limit 150"
 
+# Migrate docs: a stale <stack>@X.Y.Z schema marker literal must fail; the unchanged tree is the clean control.
+migrate_stale_marker_literal() { strip_token '<stack>@6.0.0 -->' '<stack>@5.0.0 -->' "$S/migrate/general/phase-4-upgrade.md"; }
+migrate_marker_untouched() { :; }
+fails migrate_marker_literal_stale_fails "Migrate docs: schema marker literals" migrate_stale_marker_literal "Stale schema marker literal"
+passes migrate_marker_literal_current_passes "Migrate docs: schema marker literals" migrate_marker_untouched
+
+# Seeded AGENTS.md: a path it names that the scaffold does not seed must fail, in every stack; the unchanged tree is the clean control.
+agents_path_gone() { strip_token ".claude/rules/$1.md" ".claude/rules/zz-gone.md" "$S/scaffold/$1/template-agents/AGENTS.md"; }
+agents_path_gone_nextjs() { agents_path_gone nextjs; }
+agents_path_gone_nestjs() { agents_path_gone nestjs; }
+agents_path_gone_vite_react() { agents_path_gone vite-react; }
+agents_path_gone_fastapi() { agents_path_gone fastapi; }
+agents_path_untouched() { :; }
+fails seeded_agents_path_missing_nextjs "Seeded AGENTS.md: every path" agents_path_gone_nextjs "nextjs: .claude/rules/zz-gone.md"
+fails seeded_agents_path_missing_nestjs "Seeded AGENTS.md: every path" agents_path_gone_nestjs "nestjs: .claude/rules/zz-gone.md"
+fails seeded_agents_path_missing_vite_react "Seeded AGENTS.md: every path" agents_path_gone_vite_react "vite-react: .claude/rules/zz-gone.md"
+fails seeded_agents_path_missing_fastapi "Seeded AGENTS.md: every path" agents_path_gone_fastapi "fastapi: .claude/rules/zz-gone.md"
+passes seeded_agents_paths_clean_control "Seeded AGENTS.md: every path" agents_path_untouched
+
 run_pfd
 run_hsd
 collect

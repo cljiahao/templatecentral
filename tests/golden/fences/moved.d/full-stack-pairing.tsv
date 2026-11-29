@@ -1,0 +1,10 @@
+# file	heading	index	template-path
+skills/standards/full-stack-pairing/implementation.md	Vite + React (`vite.config.ts`)	0	skills/standards/full-stack-pairing/template/vite-react/vite.config.ts
+skills/standards/full-stack-pairing/implementation.md	Next.js (`next.config.ts`)	0	skills/standards/full-stack-pairing/template/nextjs/next.config.ts
+skills/standards/full-stack-pairing/implementation.md	Next.js (`next.config.ts`)	1	skills/standards/full-stack-pairing/template/nextjs/src/lib/constants/routes.ts
+skills/standards/full-stack-pairing/implementation.md	Frontend `.env`	0	skills/standards/full-stack-pairing/template/frontend-env.txt
+skills/standards/full-stack-pairing/implementation.md	Vite + React	0	skills/standards/full-stack-pairing/template/vite-react/src/lib/clients/api-client.ts
+skills/standards/full-stack-pairing/implementation.md	Next.js	0	skills/standards/full-stack-pairing/template/nextjs/src/integrations/clients/backend-client.ts
+skills/standards/full-stack-pairing/implementation.md	Next.js	1	skills/standards/full-stack-pairing/template/nextjs/src/lib/session.ts
+skills/standards/full-stack-pairing/implementation.md	Next.js	2	skills/standards/full-stack-pairing/template/nextjs/src/lib/clients/backend-browser.ts
+skills/standards/full-stack-pairing/implementation.md	Vite + React — `nginx.conf.template`	0	skills/standards/full-stack-pairing/template/vite-react/nginx-api-location.conf

@@ -207,6 +207,7 @@ echo old > "$D/dist/sbom/bom.cdx.json"
 run "$D"
 check 1 "$EC" "a requirement that is not installed fails"
 has "requirements.txt lists ghost, which is not installed" "$OUT" "message names the missing package"
+hasnt "Fix: uv pip compile" "$OUT" "control: a missing package gets no compile hint"
 check 1 "$(gone "$D/dist/sbom/bom.cdx.json")" "a failed Python run leaves no stale SBOM"
 
 raw_env_fixture py-formfeed $'alpha==1.0 \\\n    --hash=sha256:aa\n# c\x0cghost==2.0 --hash=sha256:aa\n'
@@ -214,6 +215,7 @@ dist alpha 1.0 'License-Expression: MIT'
 run "$D"
 check 1 "$EC" "a form feed in a lock comment is refused, not read as a line break"
 has "requirements.txt line 3: byte 0x0c is not allowed" "$OUT" "message names the line and the byte"
+has "Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "a refused lock names the exact compile command"
 raw_env_fixture py-coding $'# coding: utf-7 +AAo-ghost==2.0\nalpha==1.0 \\\n    --hash=sha256:aa\n'
 dist alpha 1.0 'License-Expression: MIT'
 run "$D"

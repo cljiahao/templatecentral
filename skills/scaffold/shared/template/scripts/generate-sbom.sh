@@ -13,12 +13,14 @@ set -uo pipefail
 out=${SBOM_OUT:-dist/sbom/bom.cdx.json}
 helper=$(dirname "${BASH_SOURCE[0]}")/py-env.py
 
+# lock_fix <message>: the exact command that repairs a refused hashed lock; empty for any other message.
+lock_fix() { case "$1" in *"hashed lock"*) printf ' Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt (list the direct dependencies in requirements.in first).' ;; esac; }
 die() {
-  printf 'generate-sbom: %s\n' "$1" >&2
+  printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2
 }
 fail() {
-  printf 'generate-sbom: %s\n' "$1" >&2
+  printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 1
 }
 
