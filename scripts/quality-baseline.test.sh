@@ -186,7 +186,7 @@ fi
 exit 0
 SH
 chmod +x "$T/bin2/pnpm"
-mkdir -p "$T/keep"
+mkdir -p "$T/keep" "$T/p/node_modules/@vitest/coverage-v8"
 outs=$(FAKE_ENV_MARK=passed PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --keep-coverage "$T/keep/cov"); check "ts success run exits 0" 0 $?
 check "ts lint findings" 0 "$(value 'lint findings' "$outs")"
 check "ts type errors" 0 "$(value 'type errors' "$outs")"
@@ -199,6 +199,50 @@ contains "composite tsconfig points build info into scratch" "--tsBuildInfoFile"
 contains "environment reaches the tool" "ENV=passed" "$(grep 'exec eslint' "$T/pnpm2.log" | head -1)"
 check "kept coverage xml exists" yes "$(if [ -f "$T/keep/cov/cobertura.xml" ]; then echo yes; else echo no; fi)"
 check "kept coverage row" "$(cd "$T/keep" && pwd -P)/cov/cobertura.xml" "$(value 'coverage xml kept' "$outs")"
+
+# vitest with no coverage provider installed: tests are still measured, coverage is an absent tool
+rm -rf "$T/p/node_modules/@vitest"
+: >"$T/pnpm2.log"
+outv=$(PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before); check "no coverage provider run exits 0" 0 $?
+check "no provider: tests are still measured" "0 failed of 3" "$(value 'tests failed' "$outv")"
+check "no provider: coverage is an absent tool" "n/a (no vitest coverage provider installed)" "$(value 'line coverage' "$outv")"
+case "$(grep 'exec vitest' "$T/pnpm2.log")" in *--coverage*) echo "FAIL no provider: vitest was asked for coverage"; fail=1 ;; *) echo "ok   no provider: vitest runs without --coverage" ;; esac
+printf '%s\n' "$outv" >"$T/nov-before.md"
+outv2=$(PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label after)
+printf '%s\n' "$outv2" >"$T/nov-after.md"
+QB_REPO="$T/p" bash "$SCRIPT" --compare "$T/nov-before.md" "$T/nov-after.md" >/dev/null 2>&1; rcv=$?
+check "no provider: --compare completes under the absent-tool rule" 0 "$rcv"
+# a real test failure with no provider still reads as failed
+mkdir -p "$T/bin3"
+sed 's/"numFailedTests":0/"numFailedTests":2/' "$T/bin2/pnpm" >"$T/bin3/pnpm"; chmod +x "$T/bin3/pnpm"
+outf=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label after)
+check "no provider: a failing test still reads as failed" "2 failed of 3" "$(value 'tests failed' "$outf")"
+printf '%s\n' "$outf" >"$T/nov-fail.md"
+QB_REPO="$T/p" bash "$SCRIPT" --compare "$T/nov-before.md" "$T/nov-fail.md" >/dev/null 2>&1; check "no provider: more failing tests still exit 1" 1 $?
+# provider detection: found the way node resolves it, and a doubtful case still asks for coverage
+asks_cov() { # asks_cov <label> <expected yes|no> <project dir>
+  : >"$T/pnpm2.log"
+  PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$3" --full --label after >/dev/null 2>&1
+  case "$(grep 'exec vitest' "$T/pnpm2.log")" in *--coverage*) got=yes ;; *) got=no ;; esac
+  check "provider detection: $1" "$2" "$got"
+}
+mkproj() { rm -rf "${T:?}/$1"; mkdir -p "$T/$1"; cp -R "$T/p/." "$T/$1/"; rm -rf "${T:?}/$1/node_modules"; mkdir -p "$T/$1/node_modules"; }
+mkproj pv1; mkdir -p "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest"
+ln -s "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest/coverage-v8"
+asks_cov "control, also true on old code: a symlinked provider as pnpm creates it is present" yes "$T/pv1"
+mkproj pv2; mkdir -p "$T/pv2/node_modules/@vitest"; ln -s "$T/pv2/gone" "$T/pv2/node_modules/@vitest/coverage-v8"
+asks_cov "a broken provider symlink still asks for coverage" yes "$T/pv2"
+mkproj pv3; mkdir -p "$T/pv3/node_modules/@vitest/coverage-istanbul"
+asks_cov "control, also true on old code: an empty provider folder still asks for coverage" yes "$T/pv3"
+rm -rf "$T/pv4"; mkdir -p "$T/pv4/node_modules/@vitest/coverage-v8" "$T/pv4/packages/app"
+cp -R "$T/p/." "$T/pv4/packages/app/"; rm -rf "$T/pv4/packages/app/node_modules" "$T/pv4/packages/app/.git"; mkdir -p "$T/pv4/packages/app/node_modules" "$T/pv4/.git"
+asks_cov "a provider hoisted to a workspace root is present" yes "$T/pv4/packages/app"
+mkproj pv5; printf 'export default { test: { coverage: { provider: "custom", customProviderModule: "./my.ts" } } };\n' >"$T/pv5/vitest.config.ts"
+asks_cov "a provider named in the vitest config counts as present" yes "$T/pv5"
+mkproj pv6; mkdir -p "$T/pv6/.git"
+asks_cov "control: no provider anywhere runs without --coverage" no "$T/pv6"
+
+mkdir -p "$T/p/node_modules/@vitest/coverage-v8"
 
 # --keep-coverage validation
 bash "$SCRIPT" "$T/p" --full --keep-coverage "$T/p/cov" >/dev/null 2>&1; check "keep dir inside project exits 2" 2 $?
@@ -262,7 +306,7 @@ for failed in "n/a (failed: eslint failed, exit 2)" "n/a (eslint failed, exit 2)
   tbl before 4 2 "$failed" 3 1.5% 2 1 >"$T/failed.md"
   bash "$SCRIPT" --compare "$T/failed.md" "$T/better.md" >/dev/null 2>&1; check "a failure string before is not an absent tool: $failed" 2 $?
 done
-for absent in "n/a (no pnpm)" "n/a (dependencies not installed: no node_modules)" "n/a (no eslint.config.*)" "n/a (no tsconfig.json)" "n/a (no vitest or jest in package.json)" "n/a (ruff not installed)" "n/a (no configured type checker on PATH or in .venv)" "n/a (no python)" "n/a (pytest not installed)" "n/a (pytest-cov not installed)" "n/a (no src, app or lib directory)" "n/a (no pnpm or npx)" "n/a (no package.json, pyproject.toml or requirements file)"; do
+for absent in "n/a (no pnpm)" "n/a (dependencies not installed: no node_modules)" "n/a (no eslint.config.*)" "n/a (no tsconfig.json)" "n/a (no vitest or jest in package.json)" "n/a (ruff not installed)" "n/a (no configured type checker on PATH or in .venv)" "n/a (no python)" "n/a (pytest not installed)" "n/a (pytest-cov not installed)" "n/a (no vitest coverage provider installed)" "n/a (no src, app or lib directory)" "n/a (no pnpm or npx)" "n/a (no package.json, pyproject.toml or requirements file)"; do
   tbl before 4 2 "$absent" 3 1.5% 2 1 >"$T/absent.md"
   bash "$SCRIPT" --compare "$T/absent.md" "$T/better.md" >/dev/null 2>&1; check "an absent tool before is accepted: $absent" 0 $?
 done

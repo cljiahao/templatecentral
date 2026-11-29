@@ -9,7 +9,7 @@
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
 #   run <record|dry|check|prune>       Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
-# Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f unix, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
+# Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
 # At rc 0 a line that is neither is tool noise and is ignored; at a non-zero rc it fails. A script gate (workflows, dockerfile) needs a finding or a summary line even at rc 0.
@@ -55,18 +55,53 @@ trap 'exit 143' TERM
 valid_gate() { case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac; return 0; }
 valid_adapter() { case "$1" in colon|tsc|pyright) return 0 ;; esac; return 1; }
 
+# abs_roots: the absolute project roots to strip from a message, one per line; a relative or root-only path is never one.
+abs_roots() {
+  local r out=
+  for r in "$ROOT" "$ROOT_LOGICAL"; do
+    while [ "${r%/}" != "$r" ]; do r=${r%/}; done
+    case "$r" in
+      /?*) case "$NL$out$NL" in *"$NL$r$NL"*) ;; *) out="$out$r$NL" ;; esac ;;
+    esac
+  done
+  printf '%s' "${out%"$NL"}"
+}
+
 # norm <adapter>: stdin to "file TAB fingerprint TAB original line"; a line it cannot read becomes "! TAB TAB line", a summary line "= TAB TAB line".
 # A line is tried as a finding first; it is a summary only when it is not a finding and matches one full-line pattern.
 norm() {
-  LC_ALL=C GB_ROOTS="$ROOT$NL$ROOT_LOGICAL" awk -v ad="$1" '
+  LC_ALL=C GB_ROOTS="$ROOT$NL$ROOT_LOGICAL" GB_ABS="$(abs_roots)" awk -v ad="$1" '
     function collapse(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
     function relpath(p,   i, r) {
       for (i = 1; i <= nr; i++) { r = R[i] "/"; if (R[i] != "" && index(p, r) == 1) { p = substr(p, length(r) + 1); break } }
       while (index(p, "./") == 1) p = substr(p, 3)
       return p
     }
+    function boundary(o, s, i,   c) {
+      c = i > 1 ? substr(s, i - 1, 1) : substr(o, length(o), 1)
+      return c == "" || c ~ /[[:space:]'"'"'"`(\[=]/
+    }
+    function strip_roots(s,   i, r, out, rest, p) {
+      for (i = 1; i <= na; i++) {
+        r = A[i] "/"; out = ""; rest = s
+        while ((p = index(rest, r)) > 0) {
+          if (boundary(out, rest, p)) { out = out substr(rest, 1, p - 1); rest = substr(rest, p + length(r)) }
+          else { out = out substr(rest, 1, p + length(r) - 1); rest = substr(rest, p + length(r)) }
+        }
+        s = out rest
+      }
+      return s
+    }
+    function strip_store(s,   out, rest) {
+      out = ""; rest = s
+      while (match(rest, /\/[^[:space:]'"'"'"`()]*node_modules\/\.pnpm\//)) {
+        if (boundary(out, rest, RSTART)) { out = out substr(rest, 1, RSTART - 1) "node_modules/.pnpm/"; rest = substr(rest, RSTART + RLENGTH) }
+        else { out = out substr(rest, 1, RSTART); rest = substr(rest, RSTART + 1) }
+      }
+      return out rest
+    }
     function flush() {
-      if (have) { printf "%s\t%s\t%s\n", collapse(relpath(pf)), collapse(pm), po }
+      if (have) { printf "%s\t%s\t%s\n", collapse(relpath(pf)), collapse(strip_store(strip_roots(pm))), po }
       have = 0
     }
     function is_summary(l) {
@@ -82,7 +117,7 @@ norm() {
       if (ad == "pyright" && (l ~ /^[0-9]+ errors?, [0-9]+ warnings?, [0-9]+ informations?[ ]*$/ || l ~ /^([\/]|[A-Za-z]:[\\\/]).*$/)) return 1
       return 0
     }
-    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n"); esc = sprintf("%c", 27); bel = sprintf("%c", 7) }
+    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n"); na = ENVIRON["GB_ABS"] == "" ? 0 : split(ENVIRON["GB_ABS"], A, "\n"); esc = sprintf("%c", 27); bel = sprintf("%c", 7) }
     {
       line = $0
       gsub(esc "\\\\", bel, line)
@@ -393,6 +428,25 @@ gate_node_ok() {
 py_bin() {
   if [ -x "$ROOT/.venv/bin/$1" ]; then echo "$ROOT/.venv/bin/$1"; else command -v "$1" 2>/dev/null || true; fi
 }
+# eslint_lines <json file>: eslint -f json as "path:line:col: message [Severity/rule]" lines, exit 3 on bad JSON.
+eslint_lines() {
+  node -e '
+    var fs = require("fs"), d, o = [], i, j, f, m;
+    function bad() { console.log("gate-baseline: eslint -f json output cannot be parsed"); process.exit(3); }
+    try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { bad(); }
+    if (!Array.isArray(d)) bad();
+    for (i = 0; i < d.length; i++) {
+      f = d[i];
+      if (!f || typeof f.filePath !== "string" || !Array.isArray(f.messages)) bad();
+      for (j = 0; j < f.messages.length; j++) {
+        m = f.messages[j];
+        if (!m || typeof m.message !== "string") bad();
+        o.push(f.filePath.replace(/[\r\n]+/g, " ").replace(/:(?=[0-9])/g, "%3A") + ":" + (m.line || 0) + ":" + (m.column || 0) + ": " + m.message.replace(/[\r\n]+/g, " ") + " [" + (m.severity === 2 ? "Error" : "Warning") + (m.ruleId ? "/" + m.ruleId : "") + "]");
+      }
+    }
+    if (o.length) console.log(o.join("\n"));
+  ' "$1"
+}
 # gate_run <gate>: runs the gate's tool in the project, output in $W/out.txt, exit code in RCV, adapter in ADAPTER, tool name in TOOL.
 # Returns 1 with SKIP set when it cannot run: SKIPKIND is na when the gate does not apply to the project (decided from the files on disk), cannot when the project has it but the tool is unavailable.
 gate_run() {
@@ -404,7 +458,8 @@ gate_run() {
     lint)
       if ls "$ROOT"/eslint.config.* >/dev/null 2>&1; then
         gate_node_ok || return 1
-        ADAPTER="colon"; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f unix) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+        ADAPTER="colon"; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f json) >"$W/eslint.json" 2>"$W/err.txt"; RCV=$?
+        eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt" || RCV=2
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL=ruff; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
