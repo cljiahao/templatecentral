@@ -218,6 +218,14 @@ jobs:
 wf wf-good "$GOOD"
 run "$D" check-workflows.sh
 check 0 "$EC" "workflows passes a hardened workflow ($OUT)"
+wf wf-lr "${GOOD//echo hi/TC_LOCAL_RUN=1 pipx run diff-cover}"
+run "$D" check-workflows.sh
+check 1 "$EC" "workflows blocks a pipeline that sets TC_LOCAL_RUN"
+has "TC_LOCAL_RUN" "$OUT" "workflows names TC_LOCAL_RUN in the failure"
+wf wf-lr-comment "$GOOD
+# TC_LOCAL_RUN=1"
+run "$D" check-workflows.sh
+check 1 "$EC" "workflows blocks TC_LOCAL_RUN even in a comment"
 wf wf-tag "${GOOD//@$SHA # v1/@v4}"
 run "$D" check-workflows.sh
 check 1 "$EC" "workflows blocks an action pinned to a tag"

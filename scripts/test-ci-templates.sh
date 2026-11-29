@@ -11,7 +11,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CI_DIR="$REPO_ROOT/skills/scaffold/shared/template-ci"
-T=$(mktemp -d) || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/ct.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 python3 -c 'import yaml' 2>/dev/null || { echo "test-ci-templates: PyYAML is required: pip install pyyaml==6.0.3" >&2; exit 1; }
 fail=0
@@ -520,7 +520,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('lint and format', 'quality', 'run', 'ruff check src/ test/ && ruff format --check src/ test/'),
                          ('typecheck', 'quality', 'run', 'python -I -m pyright src/'),
                          ('import layers', 'quality', 'run', 'bash .claude/ci-gates.sh importlinter'),
-                         ('jscpd', 'quality', 'run', 'npx --yes jscpd@${JSCPD_VERSION}'),
+                         ('jscpd', 'quality', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
                          ('tests', 'quality', 'run', 'python -m pytest test/ --cov=src --cov-report=xml -q'),
                          ('diff-cover at 80',
                           'quality',
@@ -607,7 +607,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
               'gates': [('lint and format', 'quality', 'bash', 'ruff check src/ test/ && ruff format --check src/ test/'),
                         ('typecheck', 'quality', 'bash', 'python -I -m pyright src/'),
                         ('import layers', 'quality', 'bash', 'bash .claude/ci-gates.sh importlinter'),
-                        ('jscpd', 'quality', 'bash', 'npx --yes jscpd@$(JSCPD_VERSION)'),
+                        ('jscpd', 'quality', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
                         ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
                         ('tests', 'quality', 'bash', 'python -m pytest test/ --cov=src --cov-report=xml -q'),
                         ('diff-cover at 80',
@@ -914,7 +914,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
                                      {'run': 'bash .claude/ci-gates.sh bundle'},
-                                     {'run': 'npx --yes jscpd@${JSCPD_VERSION}'},
+                                     {'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
                                      {'run': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
                                      {'run': 'ruff check src/ test/ && ruff format --check src/ test/'},
                                      {'run': 'python -I -m pyright src/'},
@@ -965,7 +965,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                              '# the deps gate exports uv.lock with uv\n'
                                              'if [ -f uv.lock ]; then .venv/bin/python -I -m pip install --only-binary=:all: uv==0.13.7; fi\n'},
                                     {'template': 'azure-pipelines/templatecentral-gates.yml'},
-                                    {'bash': 'npx --yes jscpd@$(JSCPD_VERSION)'},
+                                    {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"'},
                                     {'bash': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
                                     {'bash': 'ruff check src/ test/ && ruff format --check src/ test/'},
                                     {'bash': 'python -I -m pyright src/'},
@@ -1155,6 +1155,19 @@ if gate_doc is not None:
     if set(gate_doc) != {"steps"}:
         errors.append(f"{gates}: the gates include must hold only a steps list (a parameters block can switch a gate off), found keys {sorted(map(str, gate_doc))}")
     manifest_errors(gates, gate_doc, MANIFEST["azure-gates"], None, True)
+import os
+for dirpath, _dirs, names in os.walk(root):
+    for name in names:
+        path = os.path.join(dirpath, name)
+        try:
+            text = open(path).read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, l in enumerate(text.split("\n")):
+            if "TC_LOCAL_RUN" in l:
+                errors.append(f"{os.path.relpath(path, root)}:{i + 1}: a CI template must never set TC_LOCAL_RUN, which makes the diffcover gate skip: {l.strip()}")
+            if re.search(r"npx --yes\s+jscpd@", l):
+                errors.append(f"{os.path.relpath(path, root)}:{i + 1}: the jscpd version must be quoted, as in npx --yes \"jscpd@VERSION\" (shellcheck SC2086): {l.strip()}")
 print("\n".join(errors))
 sys.exit(1 if errors else 0)
 PY
@@ -1380,9 +1393,13 @@ mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-
 mutate "if-no-files-found: ignore on the shard upload (github-ts)" github-ts/.github/workflows/ci.yml 'if-no-files-found: error' 'if-no-files-found: ignore' static
 mutate "if-no-files-found removed from the shard upload (github-ts)" github-ts/.github/workflows/ci.yml '          if-no-files-found: error\n' '' static
 mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: echo skipped' static
-mutate "jscpd step replaced (github-py)" github-py/.github/workflows/ci.yml 'npx --yes jscpd@' 'echo skipped #' static
+mutate "jscpd version unquoted, the SC2086 finding (github-py)" github-py/.github/workflows/ci.yml "npx --yes \"jscpd@\${JSCPD_VERSION}\"" "npx --yes jscpd@\${JSCPD_VERSION}" static "must be quoted"
+mutate "jscpd version unquoted, the SC2086 finding (azure-py)" azure-py/azure-pipelines.yml "npx --yes \"jscpd@\$(JSCPD_VERSION)\"" "npx --yes jscpd@\$(JSCPD_VERSION)" static "must be quoted"
+mutate "TC_LOCAL_RUN set on the diffcover step (github-py)" github-py/.github/workflows/ci.yml "run: bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" "run: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" static "never set TC_LOCAL_RUN"
+mutate "TC_LOCAL_RUN set on the diffcover step (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash .claude/ci-gates.sh diffcover' '- bash: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover' static "never set TC_LOCAL_RUN"
+mutate "jscpd step replaced (github-py)" github-py/.github/workflows/ci.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: pnpm exec jscpd' '- bash: echo skipped' static
-mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes jscpd@' 'echo skipped #' static
+mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "unpinned diff-cover (github-ts)" github-ts/.github/workflows/ci.yml "pipx run \"diff-cover==\${DIFF_COVER_VERSION}\"" 'pipx run diff-cover' static
 mutate "unpinned diff-cover (azure-py)" azure-py/azure-pipelines.yml "pipx run \"diff-cover==\$(DIFF_COVER_VERSION)\"" 'pipx run diff-cover' static
 mutate "diff-cover version range instead of exact (github-py)" github-py/.github/workflows/ci.yml 'DIFF_COVER_VERSION: "11.0.3"' 'DIFF_COVER_VERSION: ">=11"' static
@@ -1619,6 +1636,59 @@ for st in ts py; do
     done
   done
 done
+
+# 5. actionlint (runs shellcheck on every run block) on the GitHub templates; shellcheck on the Azure bash blocks with each macro stubbed as a variable.
+azure_blocks() { # azure_blocks <azure-pipelines.yml> <outdir>: writes each bash step as a script, $(MACRO) turned into $AZMACRO
+  python3 - "$1" "$2" << 'AZPY'
+import os, re, sys
+src, out = sys.argv[1], sys.argv[2]
+os.makedirs(out, exist_ok=True)
+lines = open(src).read().split("\n")
+n = 0
+for i, line in enumerate(lines):
+    m = re.match(r"^(\s*)(- )?bash:\s*(\|?)\s*(.*)$", line)
+    if not m:
+        continue
+    indent = len(m.group(1)) + (2 if m.group(2) else 0)
+    if m.group(3):
+        body = []
+        for l in lines[i + 1:]:
+            if l.strip() and len(l) - len(l.lstrip()) <= indent:
+                break
+            body.append(l[indent + 2:] if l.strip() else "")
+        text = "\n".join(body)
+    else:
+        text = m.group(4)
+    text = re.sub(r"\$\(([A-Za-z_][A-Za-z0-9_.]*)\)", "$AZMACRO", text)
+    n += 1
+    open(os.path.join(out, "block-%d.sh" % n), "w").write("#!/usr/bin/env bash\n" + text + "\n")
+AZPY
+}
+if command -v actionlint > /dev/null 2>&1 && command -v shellcheck > /dev/null 2>&1; then
+  while IFS= read -r f; do
+    if out=$(actionlint "$f" 2>&1); then ok "actionlint: ${f#"$REPO_ROOT"/}"; else bad "actionlint: $out"; fi
+  done < <(find "$CI_DIR" -type f -path '*/.github/workflows/*.yml' | sort)
+  while IFS= read -r f; do
+    rm -rf "$T/azb"
+    azure_blocks "$f" "$T/azb"
+    [[ -n "$(ls "$T/azb" 2> /dev/null)" ]] || { bad "azure blocks: none found in ${f#"$REPO_ROOT"/}"; continue; }
+    if out=$(shellcheck -s bash "$T"/azb/block-*.sh 2>&1); then ok "shellcheck azure blocks: ${f#"$REPO_ROOT"/}"; else bad "shellcheck azure blocks: $out"; fi
+  done < <(find "$CI_DIR" -type f -name azure-pipelines.yml | sort)
+  # Mutation proof: the old unquoted jscpd lines are flagged by both checks.
+  mkdir -p "$T/lint-mut/.github/workflows"
+  quoted_gh="\"jscpd@\${JSCPD_VERSION}\""
+  bare_gh="jscpd@\${JSCPD_VERSION}"
+  quoted_az="\"jscpd@\$(JSCPD_VERSION)\""
+  bare_az="jscpd@\$(JSCPD_VERSION)"
+  sed "s#$quoted_gh#$bare_gh#" "$CI_DIR/github-py/.github/workflows/ci.yml" > "$T/lint-mut/.github/workflows/ci.yml"
+  if actionlint "$T/lint-mut/.github/workflows/ci.yml" > /dev/null 2>&1; then bad "mutation not caught: actionlint passes an unquoted jscpd version"; else ok "mutation caught: actionlint flags an unquoted jscpd version"; fi
+  sed "s#$quoted_az#$bare_az#" "$CI_DIR/azure-py/azure-pipelines.yml" > "$T/lint-mut/azure-pipelines.yml"
+  rm -rf "$T/azb"
+  azure_blocks "$T/lint-mut/azure-pipelines.yml" "$T/azb"
+  if shellcheck -s bash "$T"/azb/block-*.sh > /dev/null 2>&1; then bad "mutation not caught: shellcheck passes an unquoted Azure jscpd version"; else ok "mutation caught: shellcheck flags an unquoted Azure jscpd version"; fi
+else
+  echo "SKIPPED: actionlint or shellcheck is not installed, so the SC2086 guard on the CI templates did not run here; the quoted jscpd version is still pinned by the static guard and its mutation proofs in section 6"
+fi
 
 if [[ $fail -eq 0 ]]; then
   echo "test-ci-templates: all passed"

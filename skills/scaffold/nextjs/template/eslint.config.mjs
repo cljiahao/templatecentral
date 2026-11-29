@@ -45,6 +45,7 @@ const config = [
       // Task tags with context are allowed; keep them visible without failing lint.
       'sonarjs/todo-tag': 'warn',
       'no-empty': 'error',
+      'no-debugger': 'error',
       '@typescript-eslint/no-unused-expressions': 'error',
       'sonarjs/fixme-tag': 'warn',
       '@eslint-community/eslint-comments/require-description': [
