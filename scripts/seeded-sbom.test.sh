@@ -258,6 +258,19 @@ run "$D"
 check 0 "$EC" "a pyproject-only project lists everything installed ($OUT)"
 has '"purl": "pkg:pypi/alpha@1.0"' "$(cat "$D/dist/sbom/bom.cdx.json")" "the pyproject-only SBOM lists the installed package"
 
+for lockfile in requirements.in requirements-dev.txt; do
+  env_fixture "py-lockless-$lockfile" 'alpha==1.0
+'
+  echo '[project]' > "$D/pyproject.toml"
+  echo 'alpha' > "$D/$lockfile"
+  dist alpha 1.0 'License-Expression: MIT'
+  rm "$D/requirements.txt"
+  run "$D"
+  check 2 "$EC" "a project with $lockfile but no requirements.txt fails closed ($OUT)"
+  has "requirements.txt is missing" "$OUT" "the missing-lock message for $lockfile"
+  check no "$([ -e "$D/dist/sbom/bom.cdx.json" ] && echo yes || echo no)" "no SBOM is written without the lock for $lockfile"
+done
+
 env_fixture py-badjson 'alpha==1.0
 '
 dist alpha 1.0

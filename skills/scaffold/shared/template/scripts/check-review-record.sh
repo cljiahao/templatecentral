@@ -2,6 +2,7 @@
 # Review gate: passes only when .claude/review/<HEAD sha>.record holds a pass verdict for this exact diff.
 # Offline: reads git and one local file, calls no model and no network. Exit 0 pass, 1 gate failure, 2 environment error.
 # Fails closed: no merge base, empty diff, base equal to HEAD, dirty tree, or any bad record is a failure.
+# --emit and --print-diff exit 3 when there is nothing to review, so record-review.sh --prepare can say so; the gate itself still exits 1.
 # Skips only on GITHUB_ACTIONS=true or TF_BUILD=True, because records are local and gitignored and CI cannot hold one.
 # A bare CI=1 or GITHUB_ACTIONS=false does not skip. Anyone can set these by hand: the skip is not a security boundary.
 # Limit: only the record for HEAD is checked, so a push of another branch or ref is not covered (a pre-push hook gets the pushed refs on stdin).
@@ -21,6 +22,14 @@ fail() {
 die() {
   printf 'check-review-record: %s\n' "$1" >&2
   exit 2
+}
+
+nothing_rc=1
+
+# Reports that there is nothing to review: exit 1 for the gate, exit 3 for the helper modes.
+nothing() {
+  printf 'check-review-record: %s\n' "$1" >&2
+  exit "$nothing_rc"
 }
 
 # Prints the SHA-256 of a file.
@@ -66,16 +75,16 @@ write_diff() {
   local bsha hsha mb gerr
   hsha=$(git rev-parse HEAD 2> /dev/null) || fail "no commit yet: commit first, then review."
   bsha=$(git rev-parse --verify --quiet "$1^{commit}" 2> /dev/null) || fail "base ref '$1' does not exist here."
-  [ "$bsha" != "$hsha" ] || fail "base ref '$1' is HEAD itself: there is nothing to review."
+  [ "$bsha" != "$hsha" ] || nothing "base ref '$1' is HEAD itself: there is nothing to review."
   mb=$(git merge-base "$1" HEAD 2> /dev/null) || fail "no merge base between '$1' and HEAD (shallow clone or unrelated history): fetch more history, for example git fetch --unshallow, or set TC_REVIEW_BASE."
-  [ "$mb" != "$hsha" ] || fail "HEAD has no commit beyond '$1': there is nothing to review."
+  [ "$mb" != "$hsha" ] || nothing "HEAD has no commit beyond '$1': there is nothing to review."
   mb_out=$mb
   if ! gerr=$(git -c core.quotepath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false diff \
     --no-ext-diff --no-textconv --text --no-color --no-renames --full-index \
     --src-prefix=a/ --dst-prefix=b/ -U3 --diff-algorithm=myers "$mb" HEAD -- . 2>&1 > "$2"); then
     fail "git diff failed against '$1': ${gerr%%$'\n'*}"
   fi
-  [ -s "$2" ] || fail "the diff against '$1' is empty: there is nothing to review."
+  [ -s "$2" ] || nothing "the diff against '$1' is empty: there is nothing to review."
 }
 
 require_clean() {
@@ -93,6 +102,7 @@ trap 'rm -f "$tmpf"' EXIT
 mode=${1:-}
 case "$mode" in
   --emit)
+    nothing_rc=3
     require_clean
     base=$(resolve_base "${2:-${TC_REVIEW_BASE:-}}") || exit 1
     write_diff "$base" "$tmpf"
@@ -103,6 +113,7 @@ case "$mode" in
     exit 0
     ;;
   --print-diff)
+    nothing_rc=3
     safe_ref "${2:-}" || die "usage: --print-diff <base-ref>"
     write_diff "$2" "$tmpf"
     cat "$tmpf"

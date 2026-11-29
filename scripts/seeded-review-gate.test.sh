@@ -201,8 +201,16 @@ suite() {
   fixture empty
   (cd "$D" && git checkout -q main && git checkout -q -b same)
   prep
-  check 1 "$EC" "empty diff is refused by prepare"
+  mkdir -p "$D/.claude/review" && echo stale > "$D/.claude/review/current.diff"
+  prep
+  check 0 "$EC" "prepare on a branch with nothing beyond base exits 0 ($OUT)"
   has "nothing to review" "$OUT" "empty-diff message"
+  check no "$([ -e "$D/.claude/review/current.diff" ] && echo yes || echo no)" "prepare removes the stale current.diff"
+  echo '+x' > "$D/.claude/review/current.diff"
+  printf 'FINDINGS: none\nVERDICT: pass\n' > "$T/empty.reply"
+  run record-review.sh "$T/empty.reply"
+  check 1 "$EC" "recording on an empty diff is refused, not exit 3 ($OUT)"
+  check 0 "$(find "$D/.claude/review" -name '*.record' | wc -l | tr -d ' ')" "no record written for an empty diff"
   manual_record "$(cd "$D" && git rev-parse HEAD)" origin/main "$zeros" pass
   gate_fail "record for a branch with no commits beyond base"
   local_has "nothing to review" "gate empty-diff message"
@@ -210,8 +218,8 @@ suite() {
   fixture headbase
   EXTRA=(TC_REVIEW_BASE=HEAD)
   prep
-  check 1 "$EC" "base equal to HEAD is refused"
-  has "HEAD itself" "$OUT" "base-is-HEAD message"
+  check 0 "$EC" "base equal to HEAD owes no review ($OUT)"
+  has "nothing to review" "$OUT" "base-is-HEAD message"
   EXTRA=(TC_NOOP=1)
 
   fixture detached
