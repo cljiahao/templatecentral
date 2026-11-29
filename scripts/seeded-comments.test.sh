@@ -1056,12 +1056,128 @@ done
 # characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
 CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
 CHAR_CASES=1590
-if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
-  OUT=$(python3 -I "$CHAR/characterise.py" check "$SHARED/template/scripts" "$CHAR/expected.json" 2>&1 < /dev/null)
+CHAR_TMP=$T/char-tmp
+mkdir -p "$CHAR_TMP"
+char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
+  OUT=$(CHAR_CASE_SECONDS=$3 TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" "${@:4}" check "$1" "$2" 2>&1 < /dev/null)
   EC=$?
+}
+char_left() { # prints how many entries the driver left in its scratch location
+  find "$CHAR_TMP" -mindepth 1 -maxdepth 1 | grep -c . || true
+}
+if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
+  char_run "$SHARED/template/scripts" "$CHAR/expected.json" 30
   [[ "$EC" -eq 0 ]] || printf '%s\n' "$OUT"
   check 0 "$EC" "characterisation: the driver exits clean"
-  check "$CHAR_CASES cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every stored case matches the current helpers"
+  RAN=$(printf '%s\n' "$OUT" | sed -n 's/^ran \([0-9]*\), skipped [0-9]* for root$/\1/p')
+  SKIP=$(printf '%s\n' "$OUT" | sed -n 's/^ran [0-9]*, skipped \([0-9]*\) for root$/\1/p')
+  check "$CHAR_CASES" "$((${RAN:-0} + ${SKIP:-0}))" "characterisation: cases run plus cases skipped is the stored total"
+  check "${RAN:-0} cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every case that ran matches the stored one"
+  UNREAD=$(sed -n 's/^ "\(.*unread.*\)": {$/\1/p' "$CHAR/expected.json" | sort)
+  check 10 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names ten unread cases"
+  GOT_SKIPPED=$(printf '%s\n' "$OUT" | sed -n 's/^skipped //p' | sort)
+  if [[ "$(id -u)" -eq 0 ]]; then
+    check "$UNREAD" "$GOT_SKIPPED" "characterisation: as root only the unread cases are skipped"
+  else
+    check "" "$GOT_SKIPPED" "characterisation: as a normal user no case is skipped"
+  fi
+  check 0 "$(char_left)" "characterisation: the driver leaves no scratch folder behind"
+  has "repair the syntax error, " "$(cat "$SHARED/template/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, first half"
+  has "or put a newer python3 first on the path" "$(cat "$SHARED/template/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, second half"
+  # a helper that prints before the same crash must now differ, since stdout is compared whole
+  mkdir -p "$T/char-out"
+  cp "$SHARED/template/scripts"/* "$T/char-out/"
+  awk '{ print } /^def cmd_sbom\(req, out\):$/ { print "    print(\"extra\")" }' "$SHARED/template/scripts/py-env.py" > "$T/char-out/py-env.py"
+  has 'print("extra")' "$(cat "$T/char-out/py-env.py")" "characterisation: the stdout mutant is planted"
+  char_run "$T/char-out" "$CHAR/expected.json" 30
+  check 1 "$EC" "characterisation: extra stdout before a crash fails the driver"
+  has "DIFF py-env.py|block|('sbom'" "$OUT" "characterisation: the stdout mutant is named"
+  # the cases below run one named case, so they do not depend on how fast the other cases run
+  ONE="duplicate_tests_py.py|block|plain"
+  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the duplicate-test helper replaced
+    mkdir -p "$T/$1"
+    cp "$SHARED/template/scripts"/* "$T/$1/"
+    printf '%b' "$2" > "$T/$1/duplicate_tests_py.py"
+  }
+  # a helper that never returns fails within the per-case bound
+  mutant char-loop 'while True:\n    pass\n'
+  char_run "$T/char-loop" "$CHAR/expected.json" 0.05 --only "$ONE"
+  check 1 "$EC" "characterisation: a looping helper fails the driver instead of hanging it"
+  has "'err': 'TIMEOUT'" "$OUT" "characterisation: a timed-out case is reported as TIMEOUT"
+  has "DIFF $ONE" "$OUT" "characterisation: the timed-out case is named"
+  check "1 cases, 1 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: only the named case ran"
+  check 0 "$(char_left)" "characterisation: a timed-out run leaves no scratch folder behind"
+  # a helper that swallows the timeout in a loop stops the whole run with a named TIMEOUT line
+  mutant char-swallow 'while True:\n    try:\n        while True:\n            pass\n    except BaseException:\n        pass\n'
+  char_run "$T/char-swallow" "$CHAR/expected.json" 0.05 --only "$ONE"
+  check 3 "$EC" "characterisation: a helper that swallows the timeout stops the driver with exit 3"
+  has "TIMEOUT $ONE" "$OUT" "characterisation: the swallowing case is named"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c '^TIMEOUT ')" "characterisation: the swallowing case is reported once"
+  check 0 "$(char_left)" "characterisation: a swallowed-timeout run leaves no scratch folder behind"
+  # a timeout that fires while the driver formats a helper's exit is still a TIMEOUT, not a crash
+  mutant char-exit 'class S:\n    def __str__(self):\n        while True:\n            pass\n\n\nraise SystemExit(S())\n'
+  char_run "$T/char-exit" "$CHAR/expected.json" 0.05 --only "$ONE"
+  check 1 "$EC" "characterisation: a timeout inside the exit handling fails the driver cleanly"
+  has "'err': 'TIMEOUT'" "$OUT" "characterisation: a timeout inside the exit handling is reported as TIMEOUT"
+  check "1 cases, 1 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: a timeout inside the exit handling ends the one case"
+  # SIGTERM in subprocess mode kills the running child as well as removing the scratch folder
+  mutant char-term "import os\nwith open(os.environ['CHAR_MARK'], 'w') as f:\n    f.write(str(os.getpid()))\nwhile True:\n    pass\n"
+  rm -f "$T/char-mark"
+  CHAR_MARK=$T/char-mark CHAR_CASE_SECONDS=120 TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" --subprocess --only "$ONE" check "$T/char-term" "$CHAR/expected.json" > /dev/null 2>&1 < /dev/null &
+  TERM_PID=$!
+  TERM_TRIES=0
+  while [[ ! -s "$T/char-mark" && "$TERM_TRIES" -lt 150 ]]; do sleep 0.2; TERM_TRIES=$((TERM_TRIES + 1)); done
+  CHILD_PID=$(cat "$T/char-mark" 2> /dev/null || true)
+  kill -TERM "$TERM_PID"
+  wait "$TERM_PID"
+  check 143 "$?" "characterisation: SIGTERM ends the subprocess-mode driver with exit 143"
+  CHILD_STATE=missing
+  if [[ "$CHILD_PID" =~ ^[0-9]+$ ]]; then
+    CHILD_STATE=alive
+    TERM_TRIES=0
+    while [[ "$CHILD_STATE" == alive && "$TERM_TRIES" -lt 25 ]]; do
+      if kill -0 "$CHILD_PID" 2> /dev/null; then sleep 0.2; else CHILD_STATE=gone; fi
+      TERM_TRIES=$((TERM_TRIES + 1))
+    done
+    if [[ "$CHILD_STATE" == alive ]]; then kill -9 "$CHILD_PID" 2> /dev/null || true; fi
+  fi
+  check gone "$CHILD_STATE" "characterisation: SIGTERM leaves the subprocess-mode child process gone"
+  check 0 "$(char_left)" "characterisation: a terminated run leaves no scratch folder behind"
+  # the driver refuses a dangling or unknown --only instead of running nothing and passing
+  OUT=$(TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" check "$SHARED/template/scripts" "$CHAR/expected.json" --only 2>&1 < /dev/null)
+  EC=$?
+  check 1 "$EC" "characterisation: --only without a key exits non-zero"
+  has "--only needs a case key" "$OUT" "characterisation: --only without a key says so"
+  char_run "$SHARED/template/scripts" "$CHAR/expected.json" 30 --only "no such helper|block|nothing"
+  check 1 "$EC" "characterisation: --only naming no case exits non-zero"
+  has "--only names no case: no such helper|block|nothing" "$OUT" "characterisation: --only naming no case names the key"
+  # the alarm handler present before a case is the one present after it
+  cat > "$T/alarm-probe.py" << 'PROBE'
+import runpy
+import signal
+import sys
+
+
+def sentinel(*_):
+    pass
+
+
+signal.signal(signal.SIGALRM, sentinel)
+driver, key, helpers, stored = sys.argv[1:5]
+sys.argv = [driver, "--only", key, "check", helpers, stored]
+try:
+    runpy.run_path(driver, run_name="__main__")
+except SystemExit:
+    pass
+print("restored" if signal.getsignal(signal.SIGALRM) is sentinel else "changed")
+PROBE
+  PROBE_OUT=$(TMPDIR=$CHAR_TMP python3 -I "$T/alarm-probe.py" "$CHAR/characterise.py" "$ONE" "$SHARED/template/scripts" "$CHAR/expected.json" 2>&1 < /dev/null | tail -n 1)
+  check restored "$PROBE_OUT" "characterisation: the alarm handler after a case is the one from before it"
+  # the scratch folder, which holds unreadable files, is removed when the run crashes
+  printf '{bad\n' > "$T/char-bad.json"
+  char_run "$SHARED/template/scripts" "$T/char-bad.json" 30
+  check 1 "$EC" "characterisation: an unreadable stored file fails the driver"
+  check 0 "$(char_left)" "characterisation: a crashed run leaves no scratch folder behind"
 else
   check present missing "characterisation: driver and stored corpus exist in $CHAR"
 fi

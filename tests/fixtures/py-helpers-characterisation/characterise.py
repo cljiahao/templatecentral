@@ -1,6 +1,6 @@
 """Characterisation corpus for the four seeded Python helpers.
 
-Usage: characterise.py [--subprocess] record|check <helper-dir> <expected.json>
+Usage: characterise.py [--subprocess] [--only <case key>]... record|check <helper-dir> <expected.json>
 
 record runs every case against the helpers in <helper-dir> and writes the
 outputs (stdout, stderr, exit code) to <expected.json>. check runs the same
@@ -10,8 +10,9 @@ helpers as they stood before the cognitive-complexity refactor (commit
 
 Outputs are normalised so they do not depend on the machine: the script path,
 UUIDs and timestamps, the Python version, the text of a SyntaxError, the
-frames of a traceback (only its last line is kept) and, for the exclusion
-scanner, the order of lines (a set is iterated there). The one deliberate
+frames of a traceback on stderr (the header and the final exception line are
+kept; stdout is compared whole) and, for the exclusion scanner, the order of
+lines (a set is iterated there). The one deliberate
 wording change, the hint on the duplicate-test parse error, is mapped to the
 old text. The TOML reader is forced absent or replaced by a stub so results do
 not depend on the interpreter.
@@ -24,16 +25,27 @@ runs every case in its own python3 -I process instead, the way the gates run
 the helpers; both modes must report the same result against the stored file.
 SUBPROCESS_CASES names the cases that always take the subprocess path, with
 the reason; it is empty because every case is faithful in this process.
+
+Each case is bounded by CHAR_CASE_SECONDS (default 30); a case that overruns
+it is recorded as TIMEOUT, so it differs and is named. Under root the cases
+named "unread" cannot run (root reads any file): check prints how many cases
+ran and which were skipped, and the caller asserts the total. A case that
+swallows the timeout stops the whole run with a TIMEOUT line and exit 3. The
+scratch folder is removed on every exit path and any running child is killed.
+--only restricts check to the named case keys, for tests of the driver itself.
 """
+import atexit
 import contextlib
 import glob
 import importlib.metadata
+import inspect
 import io
 import json
 import os
 import re
 import runpy
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -42,64 +54,78 @@ import types
 from concurrent.futures import ThreadPoolExecutor
 
 SUBPROCESS = "--subprocess" in sys.argv
-ARGS = [a for a in sys.argv[1:] if a != "--subprocess"]
+ONLY, ARGS = [], []
+_args = iter(sys.argv[1:])
+for _a in _args:
+    if _a == "--only":
+        _key = next(_args, None)
+        if _key is None:
+            sys.exit("--only needs a case key")
+        ONLY.append(_key)
+    else:
+        ARGS.append(_a)
+if len(ARGS) != 3 + SUBPROCESS:
+    sys.exit("usage: characterise.py [--subprocess] [--only <case key>]... record|check <helper-dir> <expected.json>")
+ARGS = [a for a in ARGS if a != "--subprocess"]
 MODE, HELPERS, EXPECTED = ARGS[0], os.path.abspath(ARGS[1]), os.path.abspath(ARGS[2])
 # Case keys that always run as a subprocess, each with the reason. None needs it today.
 SUBPROCESS_CASES = {}
+CASE_SECONDS = float(os.environ.get("CHAR_CASE_SECONDS", "30"))
 W = tempfile.mkdtemp(prefix="py-helpers-char-")
 ROOT = os.geteuid() == 0
 RESULTS = {}
 JOBS = []
+SKIPPED = []
 COUNTER = [0]
-# Runs a helper under the same isolated interpreter the gates use, with the TOML module forced absent or stubbed.
-LAUNCH = r"""
-import runpy, sys, types
-mode, script = sys.argv[1], sys.argv[2]
-sys.argv = [script] + sys.argv[3:]
-class Boom(Exception):
-    pass
-if mode == "block":
-    sys.modules["tomllib"] = None
-    sys.modules["tomli"] = None
-else:
-    stub = types.ModuleType("tomllib")
-    stub.TOMLDecodeError = Boom
-    def loads(text):
-        if mode == "stuberr":
-            raise Boom("boom at line 1")
-        if mode == "stubcov":
-            return {"tool": {"coverage": {"run": {"omit": ["gen/*"]}}, "mutmut": {"do_not_mutate": ["gen/*"]}}}
-        return {}
-    stub.loads = loads
-    sys.modules["tomllib"] = stub
-import importlib.metadata as md
-class Meta(dict):
-    def get_all(self, key):
-        return self.get(key)
-class Dist:
-    def __init__(self, version, **meta):
-        self.version = version
-        self.metadata = Meta(meta)
-FAKE = [
-    Dist("1.0", Name="alpha", **{"License-Expression": "MIT"}),
-    Dist("2.1", Name="Beta_Pkg", License="BSD-3-Clause"),
-    Dist("0.5", Name="gamma", Classifier=["License :: OSI Approved", "License :: OSI Approved :: Apache Software License"]),
-    Dist("3", Name="delta", License="UNKNOWN"),
-]
-md.distributions = lambda: iter(FAKE)
-runpy.run_path(script, run_name="__main__")
-"""
+CHILDREN = set()
+CURRENT = [""]
+ARMED = [False]
+FIRED = [0]
+STOP_AFTER = 5
 
 
-def clean(raw, script, sort):
+def cleanup():
+    """Restores the modes inside the scratch folder and removes it."""
+    for here, dirs, files in os.walk(W):
+        for name in dirs + files:
+            with contextlib.suppress(OSError):
+                os.chmod(os.path.join(here, name), 0o700)
+    shutil.rmtree(W, ignore_errors=True)
+
+
+def terminate(*_):
+    """Kills any running child, removes the scratch folder and ends at once, which a helper cannot catch."""
+    for p in list(CHILDREN):
+        with contextlib.suppress(OSError):
+            p.kill()
+    cleanup()
+    os._exit(143)
+
+
+atexit.register(cleanup)
+signal.signal(signal.SIGTERM, terminate)
+
+
+def collapse_frames(text):
+    """Drops the frame lines between each Traceback header and its exception line."""
+    keep, inside = [], False
+    for line in text.splitlines(True):
+        if inside and line[:1] in (" ", "\t"):
+            continue
+        inside = line.startswith("Traceback (most recent call last)")
+        keep.append(line)
+    return "".join(keep)
+
+
+def clean(raw, script, sort, stderr=False):
     text = raw.decode("utf-8", "backslashreplace").replace(script, "SCRIPT").replace(os.path.realpath(W), "WORK").replace(W, "WORK")
     text = re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}", "UUID", text)
     text = re.sub(r"\d{4}-\d\d-\d\dT[\d:]+Z", "TS", text)
     text = re.sub(r"Python \d+\.\d+(\.\d+)?", "Python X", text)
     text = re.sub(r"this Python is \d+\.\d+", "this Python is X.Y", text)
     text = re.sub(r"\(([^()]*)\); (use the project interpreter \(\.venv/bin/python3\) or install a newer Python|repair the syntax error, or put a newer python3 first on the path)", "(MSG); HINT", text)
-    if "Traceback (most recent call last)" in text:
-        text = [x for x in text.splitlines() if x.strip()][-1] + "\n"
+    if stderr:
+        text = collapse_frames(text)
     if sort:
         text = "".join(sorted(text.splitlines(True)))
     return text
@@ -115,13 +141,14 @@ def fake_dists():
             return self.get(key)
 
     class Dist:
-        def __init__(self, version, **meta):
+        def __init__(self, version, requires=None, **meta):
             self.version = version
+            self.requires = requires
             self.metadata = Meta(meta)
 
     return [
-        Dist("1.0", Name="alpha", **{"License-Expression": "MIT"}),
-        Dist("2.1", Name="Beta_Pkg", License="BSD-3-Clause"),
+        Dist("1.0", ["beta-pkg>=2", "gamma ; extra == 'x'", "zzz-absent", "delta"], Name="alpha", **{"License-Expression": "MIT"}),
+        Dist("2.1", ["gamma"], Name="Beta_Pkg", License="BSD-3-Clause"),
         Dist("0.5", Name="gamma", Classifier=["License :: OSI Approved", "License :: OSI Approved :: Apache Software License"]),
         Dist("3", Name="delta", License="UNKNOWN"),
     ]
@@ -144,6 +171,37 @@ def toml_module(mode):
     return stub
 
 
+# Runs a helper under the same isolated interpreter the gates use, with the stubs above rebuilt from their own source.
+LAUNCH = "import importlib.metadata as md, runpy, sys, types\n" + "".join(inspect.getsource(f) + "\n\n" for f in (Boom, fake_dists, toml_module)) + """
+mode, script = sys.argv[1], sys.argv[2]
+sys.argv = [script] + sys.argv[3:]
+sys.modules["tomllib"] = toml_module(mode)
+if mode == "block":
+    sys.modules["tomli"] = None
+dists = fake_dists()
+md.distributions = lambda: iter(dists)
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+class CaseTimeout(BaseException):
+    pass
+
+
+def overrun(*_):
+    """Ends the running case; a case that keeps swallowing it stops the whole run."""
+    if not ARMED[0]:
+        return
+    FIRED[0] += 1
+    if FIRED[0] > STOP_AFTER:
+        ARMED[0] = False
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        os.write(2, ("TIMEOUT %s\n" % CURRENT[0]).encode())
+        cleanup()
+        os._exit(3)
+    raise CaseTimeout()
+
+
 def run_here(script, args, stdin, toml):
     """Runs one helper in this process and returns its stdout bytes, stderr bytes and exit code."""
     saved = (sys.argv, sys.stdin, list(sys.path), dict(os.environ), os.getcwd(), importlib.metadata.distributions)
@@ -151,6 +209,7 @@ def run_here(script, args, stdin, toml):
     out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="surrogateescape", write_through=True)
     err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="backslashreplace", write_through=True)
     code = 0
+    alarm_before = signal.getsignal(signal.SIGALRM)
     try:
         os.chdir(W)
         sys.argv = [script] + args
@@ -161,20 +220,33 @@ def run_here(script, args, stdin, toml):
         dists = fake_dists()
         importlib.metadata.distributions = lambda: iter(dists)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            signal.signal(signal.SIGALRM, overrun)
+            FIRED[0] = 0
+            ARMED[0] = True
+            signal.setitimer(signal.ITIMER_REAL, CASE_SECONDS, 0.05)
             try:
-                runpy.run_path(script, run_name="__main__")
-            except SystemExit as e:
-                if e.code is None:
-                    code = 0
-                elif isinstance(e.code, int):
-                    code = e.code
-                else:
-                    err.write(str(e.code) + "\n")
+                try:
+                    runpy.run_path(script, run_name="__main__")
+                except CaseTimeout:
+                    raise
+                except SystemExit as e:
+                    if e.code is None:
+                        code = 0
+                    elif isinstance(e.code, int):
+                        code = e.code
+                    else:
+                        err.write(str(e.code) + "\n")
+                        code = 1
+                except BaseException:
+                    traceback.print_exc(file=err)
                     code = 1
-            except BaseException:
-                traceback.print_exc(file=err)
-                code = 1
+            except CaseTimeout:
+                ARMED[0] = False
+                return b"", b"TIMEOUT", -1
     finally:
+        ARMED[0] = False
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, alarm_before)
         argv, stdin_before, path, environ, cwd, distributions = saved
         sys.argv, sys.stdin, importlib.metadata.distributions = argv, stdin_before, distributions
         sys.path[:] = path
@@ -194,23 +266,33 @@ def run(helper, args, stdin, toml, key=""):
     sort = helper == "check-exclude-reasons.py"
     if not SUBPROCESS and key not in SUBPROCESS_CASES:
         o, e, c = run_here(script, args, stdin, toml)
-        return {"out": clean(o, script, sort), "err": clean(e, script, sort), "code": c}
+        return {"out": clean(o, script, sort), "err": clean(e, script, sort, True), "code": c}
+    p = subprocess.Popen([sys.executable, "-I", "-c", LAUNCH, toml, script] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=W)
+    CHILDREN.add(p)
     try:
-        p = subprocess.run([sys.executable, "-I", "-c", LAUNCH, toml, script] + args, input=stdin if stdin is not None else b"", capture_output=True, cwd=W, timeout=30)
+        so, se = p.communicate(stdin if stdin is not None else b"", timeout=CASE_SECONDS)
     except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
         return {"out": "", "err": "TIMEOUT", "code": -1}
-    return {"out": clean(p.stdout, script, sort), "err": clean(p.stderr, script, sort), "code": p.returncode}
+    finally:
+        CHILDREN.discard(p)
+    return {"out": clean(so, script, sort), "err": clean(se, script, sort, True), "code": p.returncode}
 
 
 def cmp(helper, label, args, stdin=None, post=None, toml="block"):
     key = "%s|%s|%s" % (helper, toml, label)
+    if ONLY and key not in ONLY:
+        return
     if ROOT and "unread" in key:
+        SKIPPED.append(key)
         return
     JOBS.append((key, helper, args, stdin, post, toml))
 
 
 def execute(job):
     key, helper, args, stdin, post, toml = job
+    CURRENT[0] = key
     got = run(helper, args, stdin, toml, key)
     if post:
         got["file"] = post()
@@ -236,7 +318,7 @@ srcs = {
  "longline": "# " + "word " * 60 + "\nx = 1\n", "manyblock": "# a\n# b\n# c\n# d\n# e\n# f\nx=1\n",
  "inline": "x = 1  # set x\ny = 2  # because the API demands a two here\n", "trailing": "x = 1 # \n# \n#\n",
  "tabs": "def f():\n\t# tab comment here for why\n\treturn 1\n", "crlf": "# why this\r\nx = 1\r\n", "unicode": "# caf\u00e9 r\u00e9sum\u00e9 why\nx = '\u00e9'\n",
- "lambda": "f = lambda: 1\n# trailing note\n", "match": "x = 1\nmatch x:\n    case 1:\n        # one\n        pass\n" if False else "x = 1\n",
+ "lambda": "f = lambda: 1\n# trailing note\n", "match": "x = 1\n",
  "fstring": "x = f'{1}'  # fine reason here ok\n", "multiline": "x = '''\n# not a comment\n'''\n# real comment explaining why\n",
  "todo": "# TODO: fix\n# FIXME\n# XXX hack\n# TODO(me): tidy this later when the API lands\n", "adr": "# ADR-0001 chosen because simple\n# adr: 12\nx=1\n",
  "ruff": "x = 1  # ruff: noqa: E501 -- legacy file\n# pylint: disable=foo -- because\n# pylint: disable=foo\n# nosec\n# mypy: ignore-errors\n# fmt: off\n# isort: skip\n",
@@ -597,28 +679,33 @@ for k, v in scope.items():
     dt("scope-" + k, f"dt2/{k}", [f"test_{k}.py"])
 dt("scope-all", "dt2", [f"{k}/test_{k}.py" for k in scope])
 
+_missing = [k for k in ONLY if k not in {job[0] for job in JOBS} | set(SKIPPED)]
+if _missing:
+    sys.exit("--only names no case: " + ", ".join(_missing))
+if MODE == "record" and ROOT:
+    sys.exit("record needs a non-root user: the unread cases cannot run as root")
+if MODE == "record" and ONLY:
+    sys.exit("record needs every case: do not pass --only")
+want = json.load(open(EXPECTED, encoding="utf-8")) if MODE == "check" else {}
+if ONLY:
+    want = {k: v for k, v in want.items() if k in ONLY}
 if SUBPROCESS:
     with ThreadPoolExecutor(max_workers=8) as pool:
         RESULTS.update(dict(pool.map(execute, JOBS)))
 else:
     RESULTS.update(dict(execute(job) for job in JOBS))
-for p in glob.glob(W + "/**/*", recursive=True):
-    try:
-        os.chmod(p, 0o644 if os.path.isfile(p) else 0o755)
-    except OSError:
-        pass
-shutil.rmtree(W, ignore_errors=True)
 if MODE == "record":
     with open(EXPECTED, "w", encoding="utf-8") as f:
         json.dump(RESULTS, f, indent=1, sort_keys=True, ensure_ascii=True)
         f.write("\n")
     print("recorded %d cases" % len(RESULTS))
     sys.exit(0)
-want = json.load(open(EXPECTED, encoding="utf-8"))
-if ROOT:
-    want = {k: v for k, v in want.items() if "unread" not in k}
+want = {k: v for k, v in want.items() if k not in SKIPPED}
 bad = [k for k in sorted(set(want) | set(RESULTS)) if want.get(k) != RESULTS.get(k)]
 for k in bad[:20]:
     print("DIFF %s\n  want %r\n  got  %r" % (k, want.get(k), RESULTS.get(k)))
+print("ran %d, skipped %d for root" % (len(RESULTS), len(SKIPPED)))
+for k in SKIPPED:
+    print("skipped %s" % k)
 print("%d cases, %d differ" % (len(RESULTS), len(bad)))
 sys.exit(1 if bad else 0)
