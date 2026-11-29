@@ -1,0 +1,7 @@
+- `quality-baseline.sh` now measures the tests of a vitest project that has no coverage provider installed, records coverage as `n/a`, and lets `--compare` finish under the absent-tool rule. A real test failure still reads as failed.
+- `gate-baseline.sh` reads ESLint through `-f json` and converts it to the stable one-line form, so it works on ESLint 8 and 9 and later. Output that cannot be parsed fails closed.
+- `gate-baseline.sh` records messages with the project root and the absolute `node_modules/.pnpm` store prefix removed, so a baseline recorded on one machine matches on another and on CI. Entries are still keyed by file, rule, message, package version and count.
+- `defect-report.sh` no longer calls a freshly seeded `.jscpd.json` an older template pattern. Framework-default and has-reason exclude lines are listed as allowed, and a real old pattern is still flagged.
+- `defect-report.sh` reads `.jscpd.json` in a project without `typescript`, so a Python project no longer gets a "typescript is not installed" line for a JSON file.
+- `gate-baseline.sh` strips only an absolute project root from a message, so a relative `-C` path keeps its text and a file name with a newline or a colon before a digit cannot forge a recorded finding.
+- `quality-baseline.sh` finds the vitest coverage provider the way node resolves it, including a link, a hoisted package and a provider named in the config, so a doubtful case still asks for coverage.
