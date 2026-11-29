@@ -19,13 +19,17 @@ if [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null)" ]; then
   real_objs=$(git rev-parse --git-path objects) || { echo "verify-harness: not a git repository" >&2; exit 2; }
   real_objs=$(cd "$real_objs" && pwd)
   mkdir "$snap_dir/objects" || exit 2
-  if ! snap_ref=$(
-    export GIT_INDEX_FILE="$snap_dir/index" GIT_OBJECT_DIRECTORY="$snap_dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$real_objs"
-    export GIT_AUTHOR_NAME=snapshot GIT_AUTHOR_EMAIL=snapshot@localhost GIT_COMMITTER_NAME=snapshot GIT_COMMITTER_EMAIL=snapshot@localhost
-    parent=()
-    if git rev-parse --verify -q HEAD >/dev/null 2>&1; then git read-tree HEAD && parent=(-p "$(git rev-parse HEAD)"); else git read-tree --empty; fi
-    git add -A >/dev/null && tree=$(git write-tree) && git commit-tree "$tree" ${parent[@]+"${parent[@]}"} -m snapshot </dev/null
-  ) || [ -z "$snap_ref" ]; then
+  snap_git() {
+    env GIT_INDEX_FILE="$snap_dir/index" GIT_OBJECT_DIRECTORY="$snap_dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$real_objs" \
+      GIT_AUTHOR_NAME=snapshot GIT_AUTHOR_EMAIL=snapshot@localhost GIT_COMMITTER_NAME=snapshot GIT_COMMITTER_EMAIL=snapshot@localhost git "$@"
+  }
+  snap_parent=()
+  if git rev-parse --verify -q HEAD >/dev/null 2>&1; then snap_parent=(-p "$(git rev-parse HEAD)"); snap_git read-tree HEAD || snap_parent=(fail); else snap_git read-tree --empty || snap_parent=(fail); fi
+  snap_tree=""
+  if [ "${snap_parent[0]:-}" != fail ] && snap_git add -A >/dev/null; then snap_tree=$(snap_git write-tree) || snap_tree=""; fi
+  snap_ref=""
+  [ -z "$snap_tree" ] || snap_ref=$(snap_git commit-tree "$snap_tree" ${snap_parent[@]+"${snap_parent[@]}"} -m snapshot </dev/null) || snap_ref=""
+  if [ -z "$snap_ref" ]; then
     echo "verify-harness: cannot snapshot the working tree to read the enforcement layer" >&2
     exit 2
   fi
