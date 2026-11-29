@@ -253,7 +253,7 @@ PAR=$WORK/parity; rm -rf "$PAR"; mkdir -p "$PAR/ts/node_modules" "$PAR/plain"
 ln -s "$TS" "$PAR/ts/node_modules/typescript"
 parity() { # parity <label> <file content, printf form>
   local a b
-  printf "$2" >"$PAR/ts/.jscpd.json"; printf "$2" >"$PAR/plain/.jscpd.json"
+  printf '%b' "$2" >"$PAR/ts/.jscpd.json"; printf '%b' "$2" >"$PAR/plain/.jscpd.json"
   a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/scan.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
   b=$(cd "$PAR/plain" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/jscpd-plain.mjs" --root "$PAR/plain" .jscpd.json 2>&1)
   if [ "$a" = "$b" ] && [ -n "$a" ]; then ok "parity: $1"; else nok "parity: $1" "ts: $a | plain: $b"; fi

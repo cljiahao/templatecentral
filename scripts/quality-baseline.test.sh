@@ -226,7 +226,7 @@ asks_cov() { # asks_cov <label> <expected yes|no> <project dir>
   case "$(grep 'exec vitest' "$T/pnpm2.log")" in *--coverage*) got=yes ;; *) got=no ;; esac
   check "provider detection: $1" "$2" "$got"
 }
-mkproj() { rm -rf "$T/$1"; mkdir -p "$T/$1"; cp -R "$T/p/." "$T/$1/"; rm -rf "$T/$1/node_modules"; mkdir -p "$T/$1/node_modules"; }
+mkproj() { rm -rf "${T:?}/$1"; mkdir -p "$T/$1"; cp -R "$T/p/." "$T/$1/"; rm -rf "${T:?}/$1/node_modules"; mkdir -p "$T/$1/node_modules"; }
 mkproj pv1; mkdir -p "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest"
 ln -s "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest/coverage-v8"
 asks_cov "a symlinked provider as pnpm creates it is present" yes "$T/pv1"
