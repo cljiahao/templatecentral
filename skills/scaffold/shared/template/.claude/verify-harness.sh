@@ -30,12 +30,17 @@ if [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null)" ]; then
   snap_ref=""
   [ -z "$snap_tree" ] || snap_ref=$(snap_git commit-tree "$snap_tree" ${snap_parent[@]+"${snap_parent[@]}"} -m snapshot </dev/null) || snap_ref=""
   if [ -z "$snap_ref" ]; then
-    echo "verify-harness: cannot snapshot the working tree to read the enforcement layer" >&2
-    exit 2
+    # An unreadable working-tree file stops the snapshot: read the list from HEAD instead; the per-file checks below still name that file, and an empty HEAD list still exits 2.
+    echo "verify-harness: cannot snapshot the working tree; reading the enforcement layer from HEAD" >&2
+    snap_ref=HEAD
+  else
+    export GIT_OBJECT_DIRECTORY="$snap_dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$real_objs"
   fi
-  export GIT_OBJECT_DIRECTORY="$snap_dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$real_objs"
 fi
-if ! listing=$(bash scripts/gate-ratchet.sh --list-guarded "$snap_ref" 2>/dev/null) || [ -z "$listing" ]; then
+listing=$(bash scripts/gate-ratchet.sh --list-guarded "$snap_ref" 2>/dev/null) || listing=""
+# A working-tree file the ratchet cannot read (a NUL byte, say) fails the snapshot listing: fall back to the HEAD listing, as before, so the blank-file check below still fires.
+if [ -z "$listing" ] && [ "$snap_ref" != HEAD ]; then listing=$(bash scripts/gate-ratchet.sh --list-guarded HEAD 2>/dev/null) || listing=""; fi
+if [ -z "$listing" ]; then
   echo "verify-harness: cannot derive the enforcement layer (scripts/gate-ratchet.sh --list-guarded failed); run it in a git project that has scripts/gate-ratchet.sh" >&2
   exit 2
 fi
@@ -63,7 +68,7 @@ in_list() { case "$1" in *"$nl$2$nl"*) return 0 ;; esac; return 1; }
 hash_paths=(); hash_origins=()
 # A seeded hook or hook-manager file must be in the guarded list: a list that came out short would otherwise leave it unchecked.
 while IFS= read -r mp; do
-  case "$mp" in .claude/hooks/*|lefthook.yml|.claude/settings.json) ;; *) continue ;; esac
+  case "$mp" in */hooks/*|lefthook.yml|*/settings.json) ;; *) continue ;; esac
   [ -f "$mp" ] || continue
   in_list "$guarded_nl" "$mp" || { echo "GUARD LIST SHORT: $mp is a seeded enforcement file but gate-ratchet.sh --list-guarded does not list it; the list is out of step with the harness" >&2; drift=1; }
 done < <(printf '%s\n' "$entries" | awk -F'\t' '{ print $1 }')
