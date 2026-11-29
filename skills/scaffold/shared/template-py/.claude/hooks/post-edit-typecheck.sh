@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # PostToolUse(Edit|Write): fast type feedback, never blocks; errors reach Claude via additionalContext.
+# A typecheck that cannot run (pyright missing or broken, a crash with no output) is reported the same way, never passed silently.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 input=$(cat)
 file=$(printf '%s' "$input" | python3 -I -c "import json,sys
@@ -35,6 +36,11 @@ run() {
   OUTPUT=$(cat "$OUT" 2>/dev/null)
   return 0
 }
+# notice <text>: tell the agent the typecheck gave no result and why, then exit without blocking.
+notice() {
+  python3 -I -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":("The type check did not run for this edit, so its result is unknown: "+sys.argv[1])[:2000]}}))' "$1" 2>/dev/null
+  exit 0
+}
 # timed_out: tell the agent the typecheck produced no result, then exit without blocking.
 timed_out() {
   python3 -I -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"pyright timed out after "+sys.argv[1]+"s: no type result for this edit; run it manually."}}))' "$LIMIT" 2>/dev/null
@@ -42,15 +48,16 @@ timed_out() {
 }
 run python -I -m pyright --version
 [ "$EC" -eq 124 ] && timed_out
-[ "$EC" -eq 0 ] || exit 0
+[ "$EC" -eq 0 ] || notice "python -m pyright --version failed (exit $EC): $(printf '%s' "$OUTPUT" | head -n 1 | cut -c1-200). Install pyright in the project's environment (pip install -r requirements-dev.txt)."
 run python -I -m pyright src/
 [ "$EC" -eq 124 ] && timed_out
 [ "$EC" -eq 0 ] && exit 0
 out=$OUTPUT
+[ -n "$out" ] || notice "pyright src/ exited $EC with no output; run it manually."
 # cap <bytes>: keep leading lines (each cut to 200 bytes on a UTF-8 boundary) within the budget, then count the dropped ones.
 cap() { LC_ALL=C awk -v cap="$1" 'function ucut(s, n) { if (length(s) <= n) return s; s = substr(s, 1, n); sub(/[\300-\337]$/, "", s); sub(/[\340-\357][\200-\277]?$/, "", s); sub(/[\360-\367]([\200-\277]([\200-\277])?)?$/, "", s); return s } { l = ucut($0, 200); if (len + length(l) + 1 > cap) { drop++; next } print l; len += length(l) + 1 } END { if (drop) printf "... %d more lines not shown\n", drop }'; }
 errs=$(printf '%s\n' "$out" | grep -E ' - error' | cap 1700)
 [ -n "$errs" ] || errs=$(printf '%s\n' "$out" | cap 1700)
-[ -n "$errs" ] || exit 0
+[ -n "$errs" ] || notice "pyright src/ exited $EC with no readable output; run it manually."
 python3 -I -c 'import json,sys,os; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":("pyright reports type errors after this edit — fix them before moving on:\n"+os.fsencode(sys.argv[1]).decode("utf-8","replace"))[:2000]}}))' "$errs" 2>/dev/null
 exit 0

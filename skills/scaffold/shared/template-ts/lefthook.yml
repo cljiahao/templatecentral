@@ -5,11 +5,10 @@ pre-commit:
   commands:
     format-lint:
       glob: "*.{ts,tsx,js,mjs,cjs}"
-      # eslint --fix first, prettier last, so a removed disable comment leaves no prettier failure; hashed hooks stay excluded.
+      # eslint --fix first, prettier last, so a removed disable comment leaves no prettier failure; seeded harness files (by manifest hash) stay out, project files are always linted.
       exclude:
-        - .claude/hooks/*
         - .claude/.harness-base/**
-      run: pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored {staged_files} && pnpm exec prettier --write {staged_files}
+      run: bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}
       stage_fixed: true
     typecheck:
       run: pnpm exec tsc --noEmit --incremental

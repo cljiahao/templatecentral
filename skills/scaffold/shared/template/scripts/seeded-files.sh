@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Lists the seeded harness files that the project's own lint and the test budget skip; a file counts only while its bytes match the hash in .claude/harness.json.
+# Usage: seeded-files.sh list [dir] | filter [file...] | run <command...> -- [file...]
+# list prints one path per line; filter prints the arguments that are not seeded; run starts the command on the files that are not seeded and does nothing when none are left.
+# A path outside scripts/<name>, .lefthook/ and .claude/ is never exempt, whatever the manifest says. A missing manifest exempts nothing; an unreadable one exits 2.
+set -euo pipefail
+export LC_ALL=C
+NL='
+'
+
+die() {
+  printf 'seeded-files: %s\n' "$1" >&2
+  exit 2
+}
+
+# Prints the exempt paths of the manifest in the folder $1, one per line.
+seeded_list() {
+  local dir=$1 mf entries h p i=0 n hashes line
+  local paths=() wants=()
+  mf="$dir/.claude/harness.json"
+  if [ ! -e "$mf" ] && [ ! -L "$mf" ]; then return 0; fi
+  if [ ! -f "$mf" ] || [ -L "$mf" ]; then die "$mf is not a regular file"; fi
+  entries=$(sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p' "$mf") || die "cannot read $mf"
+  [ -n "$entries" ] || die "$mf lists no seeded file in the one-line entry shape"
+  while IFS=' ' read -r h p; do
+    case "$p" in
+      /* | *..* | *"$NL"*) continue ;;
+      scripts/*/*) continue ;;
+      scripts/* | .lefthook/* | .claude/*) ;;
+      *) continue ;;
+    esac
+    if [ ! -f "$dir/$p" ] || [ -L "$dir/$p" ]; then continue; fi
+    paths+=("$p")
+    wants+=("$h")
+  done <<SEEDED_LIST
+$entries
+SEEDED_LIST
+  n=${#paths[@]}
+  if [ "$n" -eq 0 ]; then return 0; fi
+  if command -v shasum > /dev/null 2>&1; then
+    hashes=$(cd "$dir" && shasum -a 256 -- "${paths[@]}") || die "cannot hash the seeded files in $dir"
+  else
+    hashes=$(cd "$dir" && sha256sum -- "${paths[@]}") || die "cannot hash the seeded files in $dir"
+  fi
+  while IFS= read -r line; do
+    h=${line%% *}
+    h=${h#\\}
+    if [ "$i" -lt "$n" ] && [ "$h" = "${wants[$i]}" ]; then printf '%s\n' "${paths[$i]}"; fi
+    i=$((i + 1))
+  done <<SEEDED_HASHES
+$hashes
+SEEDED_HASHES
+  [ "$i" -eq "$n" ] || die "the hasher returned $i lines for $n files"
+}
+
+# Prints the arguments that are not seeded files, one per line, comparing without a leading ./.
+unseeded() {
+  local list seeded a b
+  list=$(seeded_list .) || exit 2
+  seeded="$NL$list$NL"
+  for a in "$@"; do
+    b=${a#./}
+    case "$seeded" in *"$NL$b$NL"*) continue ;; esac
+    printf '%s\n' "$a"
+  done
+}
+
+cmd=${1:-}
+[ $# -eq 0 ] || shift
+case "$cmd" in
+  list) seeded_list "${1:-.}" ;;
+  filter) unseeded "$@" ;;
+  run)
+    cmdv=()
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+      cmdv+=("$1")
+      shift
+    done
+    [ $# -gt 0 ] || die "run wants a -- between the command and the files"
+    shift
+    [ "${#cmdv[@]}" -gt 0 ] || die "run wants a command before --"
+    left=()
+    list=$(seeded_list .) || exit 2
+    seeded="$NL$list$NL"
+    for a in "$@"; do
+      b=${a#./}
+      case "$seeded" in *"$NL$b$NL"*) continue ;; esac
+      left+=("$a")
+    done
+    [ "${#left[@]}" -gt 0 ] || exit 0
+    exec "${cmdv[@]}" "${left[@]}"
+    ;;
+  *) die "usage: seeded-files.sh list [dir] | filter [file...] | run <command...> -- [file...]" ;;
+esac

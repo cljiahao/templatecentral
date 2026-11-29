@@ -9,8 +9,30 @@ manifest=".claude/harness.json"
 
 # Enforcement layer only — AGENTS.md / CLAUDE.md / *-verify skills legitimately evolve.
 # Enforcement layer: the files gate-ratchet.sh --list-guarded marks enforced; no list is kept here.
-if ! listing=$(bash scripts/gate-ratchet.sh --list-guarded HEAD 2>/dev/null) || [ -z "$listing" ]; then
-  echo "verify-harness: cannot derive the enforcement layer (scripts/gate-ratchet.sh --list-guarded HEAD failed); run it in a committed project" >&2
+# The list is read from a snapshot of the working tree, not from HEAD: before the adoption commit HEAD holds none of the seeded files, so HEAD would give an empty or a short list.
+# The snapshot is a commit built with a temporary index and a temporary object folder, so the project's index, refs and objects are not touched.
+snap_ref=HEAD
+snap_dir=""
+if [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null)" ]; then
+  snap_dir=$(mktemp -d "${TMPDIR:-/tmp}/verify-harness.XXXXXX") || { echo "verify-harness: cannot create a temporary folder" >&2; exit 2; }
+  trap 'rm -rf "$snap_dir"' EXIT
+  real_objs=$(git rev-parse --git-path objects) || { echo "verify-harness: not a git repository" >&2; exit 2; }
+  real_objs=$(cd "$real_objs" && pwd)
+  mkdir "$snap_dir/objects" || exit 2
+  if ! snap_ref=$(
+    export GIT_INDEX_FILE="$snap_dir/index" GIT_OBJECT_DIRECTORY="$snap_dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$real_objs"
+    export GIT_AUTHOR_NAME=snapshot GIT_AUTHOR_EMAIL=snapshot@localhost GIT_COMMITTER_NAME=snapshot GIT_COMMITTER_EMAIL=snapshot@localhost
+    parent=()
+    if git rev-parse --verify -q HEAD >/dev/null 2>&1; then git read-tree HEAD && parent=(-p "$(git rev-parse HEAD)"); else git read-tree --empty; fi
+    git add -A >/dev/null && tree=$(git write-tree) && git commit-tree "$tree" ${parent[@]+"${parent[@]}"} -m snapshot </dev/null
+  ) || [ -z "$snap_ref" ]; then
+    echo "verify-harness: cannot snapshot the working tree to read the enforcement layer" >&2
+    exit 2
+  fi
+  export GIT_OBJECT_DIRECTORY="$snap_dir/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$real_objs"
+fi
+if ! listing=$(bash scripts/gate-ratchet.sh --list-guarded "$snap_ref" 2>/dev/null) || [ -z "$listing" ]; then
+  echo "verify-harness: cannot derive the enforcement layer (scripts/gate-ratchet.sh --list-guarded failed); run it in a git project that has scripts/gate-ratchet.sh" >&2
   exit 2
 fi
 guarded=$(printf '%s\n' "$listing" | awk -F'\t' '$3 == 1 { print $2 }')
@@ -35,6 +57,12 @@ guarded_nl="$nl$guarded$nl"
 entries_paths_nl="$nl$(printf '%s\n' "$entries" | awk -F'\t' '{ print $1 }')$nl" || { echo "verify-harness: awk failed listing the manifest paths" >&2; exit 2; }
 in_list() { case "$1" in *"$nl$2$nl"*) return 0 ;; esac; return 1; }
 hash_paths=(); hash_origins=()
+# A seeded hook or hook-manager file must be in the guarded list: a list that came out short would otherwise leave it unchecked.
+while IFS= read -r mp; do
+  case "$mp" in .claude/hooks/*|lefthook.yml|.claude/settings.json) ;; *) continue ;; esac
+  [ -f "$mp" ] || continue
+  in_list "$guarded_nl" "$mp" || { echo "GUARD LIST SHORT: $mp is a seeded enforcement file but gate-ratchet.sh --list-guarded does not list it; the list is out of step with the harness" >&2; drift=1; }
+done < <(printf '%s\n' "$entries" | awk -F'\t' '{ print $1 }')
 while IFS=$'\t' read -r path origin; do
   [ -n "$path" ] || continue
   case "$origin" in ""|null|undefined|None|"<"*) echo "UNFILLED: $path (origin_hash is a placeholder)" >&2; unfilled=1; continue ;; esac

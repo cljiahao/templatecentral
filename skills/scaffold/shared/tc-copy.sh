@@ -4,9 +4,11 @@
 # Usage: TC_STACK=<stack> TC_PART=<part> [TC_CI=<host>] bash tc-copy.sh <target>
 #        TC_PART=leaf TC_LEAF=<add|migrate>/<path/to/leaf-stem> [TC_TREE=<tree>] bash tc-copy.sh <target>
 #   TC_STACK  nestjs | nextjs | vite-react | fastapi (not used by TC_PART=leaf)
-#   TC_PART   base | settings | ci | late | stack | agents | tail | manifest | finish | leaf   (see skills/scaffold/shared/harness-kit.md, Step 0)
+#   TC_PART   base | settings | ci | late | stack | agents | tail | manifest | adopt | finish | leaf   (see skills/scaffold/shared/harness-kit.md, Step 0)
 #             manifest writes .claude/harness.json (kit Step E); TC_ADO_WIKI (true|false, default false)
 #             sets its adoWiki field
+#             adopt (adopting an existing project) appends the gate-output lines the project's .gitignore lacks
+#             and, for fastapi, the pyright, pytest-cov and lefthook lines requirements-dev.txt lacks; it never rewrites a line
 #             finish ends the seeding (kit Step G): refuses while a placeholder is left, re-hashes every
 #             seeded_files entry, mirrors each file into .claude/.harness-base/, runs verify-harness once committed
 #   TC_CI     github | azure | none; required for TC_PART=ci, empty for every other part
@@ -116,6 +118,10 @@ case "$PART" in
   manifest | finish)
     [ -z "$CI" ] || stop "TC_CI must stay empty for TC_PART=$PART"
     SEL= ;;
+  adopt)
+    [ -z "$CI" ] || stop "TC_CI must stay empty for TC_PART=adopt"
+    SK=${SH%/shared}/$STACK
+    SEL= ;;
   stack | agents)
     [ -z "$CI" ] || stop "TC_CI must stay empty for TC_PART=$PART"
     SK=${SH%/shared}/$STACK
@@ -214,11 +220,16 @@ if [ "$PART" = manifest ]; then
     printf '%s\n' AGENTS.md CLAUDE.md .claude/settings.json
     for s in $skills; do printf '.claude/skills/%s/SKILL.md\n' "$s"; done
     printf '%s\n' .claude/skills/skill-audit/SKILL.md
-    (cd "$TGT" && find .claude/hooks -type f 2>/dev/null | LC_ALL=C sort)
+    # Only hooks the plugin ships: a user's own hook in .claude/hooks is never recorded as seeded.
+    (cd "$TGT" && find .claude/hooks -type f 2>/dev/null | LC_ALL=C sort) | while IFS= read -r hk; do
+      for ht in "$SH"/template* "${SH%/shared}/$STACK"/template*; do
+        if [ -f "$ht/$hk" ]; then printf '%s\n' "$hk"; break; fi
+      done
+    done
     printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt .claude/gate-budget.sh .claude/gate-budget.conf \
       .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
-      scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt \
+      scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
   body=""
@@ -243,6 +254,66 @@ TC_LIST
   } > "$tmp" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmp" "$TGT/$mf" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, templatecentral_version $ver)."
+  exit 0
+fi
+if [ "$PART" = adopt ]; then
+  # Adopt: add what a project built without templateCentral lacks, one missing line at a time, never touching a line it has.
+  WHAT="adopt the harness"
+  [ -d "$TGT" ] || stop "$TGT is not a directory"
+  [ -f "$SK/template/.gitignore" ] || stop "$SK/template/.gitignore is missing"
+  # append_missing <project file> <source file> <pattern...>: appends each pattern that the source lists and the project file lacks as a whole line.
+  append_missing() {
+    local dest=$1 src=$2 pat added=""
+    shift 2
+    if [ -L "$dest" ]; then stop "$dest is a symlink"; fi
+    [ -e "$dest" ] || : > "$dest" || stop "cannot create $dest"
+    [ -f "$dest" ] || stop "$dest is not a regular file"
+    for pat in "$@"; do
+      [ -n "$pat" ] || continue
+      grep -qxF -- "$pat" "$src" || continue
+      if grep -qxF -- "$pat" "$dest"; then continue; fi
+      added="$added$pat$NL"
+    done
+    [ -n "$added" ] || return 0
+    if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then printf '\n' >> "$dest" || stop "cannot write $dest"; fi
+    { printf '# Added by templateCentral: files the harness gates write\n'; printf '%s' "$added"; } >> "$dest" || stop "cannot write $dest"
+    printf 'Appended to %s:\n%s' "$dest" "$added"
+  }
+  gi_common=".agents${NL}.claude/skill-usage.log${NL}.claude/gate-times.tsv${NL}.claude/gate-budget.seen${NL}.claude/gate-times.??????${NL}.claude/gate-budget.??????${NL}.claude/review/${NL}diff-cover.txt${NL}sbom.json"
+  case "$V" in
+    ts) gi_stack="/coverage${NL}*.tsbuildinfo${NL}/dist${NL}/dist/" ;;
+    py) gi_stack=".coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
+  esac
+  gi_pats=()
+  while IFS= read -r l; do [ -z "$l" ] || gi_pats+=("$l"); done <<TC_PATS
+$gi_common
+$gi_stack
+TC_PATS
+  # Patterns not in the stack's own .gitignore (sbom.json) come from this script, so source them from a temp list that holds both.
+  srcl="$TGT/.gitignore.tc-src.$$"
+  tmpnew "$srcl" || stop "cannot create $srcl"
+  { cat "$SK/template/.gitignore"; printf 'sbom.json\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
+  append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
+  rm -f -- "$srcl"
+  if [ "$V" = py ]; then
+    rd="$TGT/requirements-dev.txt"
+    if [ -f "$rd" ] && [ ! -L "$rd" ]; then
+      add=""
+      for pkg in pyright pytest-cov lefthook; do
+        if grep -qiE "^[[:space:]]*$pkg([[:space:]]*[<>=!~;\[]|[[:space:]]*\$|[[:space:]]*#)" "$rd"; then continue; fi
+        line=$(grep -iE "^$pkg([<>=!~]|\$)" "$SK/template/requirements-dev.txt" | head -n 1)
+        [ -n "$line" ] || stop "$SK/template/requirements-dev.txt has no $pkg line"
+        add="$add$line$NL"
+      done
+      if [ -n "$add" ]; then
+        if [ -s "$rd" ] && [ "$(tail -c 1 "$rd" | wc -l)" -eq 0 ]; then printf '\n' >> "$rd" || stop "cannot write $rd"; fi
+        printf '%s' "$add" >> "$rd" || stop "cannot write $rd"
+        printf 'Appended to %s:\n%s' "$rd" "$add"
+      fi
+    else
+      echo "No requirements-dev.txt in $TGT: add pyright, pytest-cov and lefthook to the project's dev dependencies yourself (post-edit-typecheck and the lefthook hooks need them)."
+    fi
+  fi
   exit 0
 fi
 if [ "$PART" = finish ]; then
