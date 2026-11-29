@@ -241,12 +241,18 @@ if printf '%s\n' "$OUT" | grep '^pnpm-workspace.yaml:3 ' | grep -q 'matches an o
 # A Python project with a .jscpd.json and no node reports it unreadable, not clean.
 d=$(stage fastapi-clean no-ts)
 cp "$root/skills/scaffold/shared/template-py/.jscpd.json" "$d/.jscpd.json"
-if ! PATH="/usr/bin:/bin" command -v node >/dev/null 2>&1; then
-  OUT=$(PATH="/usr/bin:/bin" /bin/bash "$root/$REPORT" "$d" 2>&1)
-else
-  OUT="node is on the minimal PATH, case skipped"
-fi
-if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed'; then ok "d15: no node is reported for a .jscpd.json"; elif [ "$OUT" = "node is on the minimal PATH, case skipped" ]; then ok "d15: no-node case skipped, node is in /usr/bin"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
+NB=$WORK/nonode-bin; rm -rf "$NB"; mkdir -p "$NB"
+for t in awk basename cat chmod cmp cp cut date dirname env find grep head ln ls mkdir mktemp mv od readlink rm sed sh sort stat tail tr uname wc xargs; do
+  tp=$(command -v "$t" 2>/dev/null || true)
+  if [ -n "$tp" ] && [ -x "$tp" ]; then ln -s "$tp" "$NB/$t"; fi
+done
+OUT=$(PATH="$NB" /bin/bash "$root/$REPORT" "$d" 2>&1)
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed'; then ok "d15: no node is reported for a .jscpd.json"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
+
+# helpers.mjs is a copy of the helper lines in scan.mjs, which cannot import it because the gate copy is byte-synced.
+hsrc=$(awk '/^\/\/ Reduce an entry/ { on = 1 } on { print } /^const emit = / { exit }' "$root/skills/migrate/general/defects/exclusion-audit/scan.mjs")
+hcpy=$(sed '1d; s/^export //' "$root/skills/migrate/general/defects/exclusion-audit/helpers.mjs")
+if [ -n "$hsrc" ] && [ "$hsrc" = "$hcpy" ]; then ok "helpers.mjs matches the helper lines of scan.mjs"; else nok "helpers.mjs drifted from scan.mjs" "$(diff <(printf '%s\n' "$hsrc") <(printf '%s\n' "$hcpy") | head -8)"; fi
 
 # The plain .jscpd.json reader and the typescript reader give the same lines for the same input.
 PAR=$WORK/parity; rm -rf "$PAR"; mkdir -p "$PAR/ts/node_modules" "$PAR/plain"
@@ -254,7 +260,7 @@ ln -s "$TS" "$PAR/ts/node_modules/typescript"
 parity() { # parity <label> <file content, printf form>
   local a b
   printf '%b' "$2" >"$PAR/ts/.jscpd.json"; printf '%b' "$2" >"$PAR/plain/.jscpd.json"
-  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/scan.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
+  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/skills/migrate/general/defects/exclusion-audit/scan.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
   b=$(cd "$PAR/plain" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/jscpd-plain.mjs" --root "$PAR/plain" .jscpd.json 2>&1)
   if [ "$a" = "$b" ] && [ -n "$a" ]; then ok "parity: $1"; else nok "parity: $1" "ts: $a | plain: $b"; fi
 }
@@ -682,7 +688,7 @@ report nextjs-none
 if [ ! -e "$STAGE/nextjs-none/scripts" ] && printf '%s\n' "$AUD" | grep -q 'no reason$'; then ok "audit needs no seeded file in the project"; else nok "audit depended on a seeded file" "$OUT"; fi
 
 # Secrets: no code line in the audit or its scanners names a dotenv file.
-hits=$(for f in "$AUDIT" "$AUDITDIR"/scan.awk "$AUDITDIR"/scan.py "$AUDITDIR"/scan.mjs "$AUDITDIR"/scan-pnpm.awk; do
+hits=$(for f in "$AUDIT" "$AUDITDIR"/scan.awk "$AUDITDIR"/scan.py "$AUDITDIR"/scan.mjs "$AUDITDIR"/scan-pnpm.awk "$AUDITDIR"/helpers.mjs "$AUDITDIR"/jscpd-plain.mjs; do
   grep -v '^[[:space:]]*\(#\|//\)' "$f" | grep -nE '(^|[^A-Za-z0-9_.])\.env' | sed "s|^|$f:|"
 done)
 if [ -z "$hits" ]; then ok "no code line names a dotenv file"; else nok "a code line names a dotenv file" "$hits"; fi

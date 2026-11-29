@@ -229,17 +229,17 @@ asks_cov() { # asks_cov <label> <expected yes|no> <project dir>
 mkproj() { rm -rf "${T:?}/$1"; mkdir -p "$T/$1"; cp -R "$T/p/." "$T/$1/"; rm -rf "${T:?}/$1/node_modules"; mkdir -p "$T/$1/node_modules"; }
 mkproj pv1; mkdir -p "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest"
 ln -s "$T/pv1/node_modules/.pnpm/@vitest+coverage-v8@2/node_modules/@vitest/coverage-v8" "$T/pv1/node_modules/@vitest/coverage-v8"
-asks_cov "a symlinked provider as pnpm creates it is present" yes "$T/pv1"
+asks_cov "control, also true on old code: a symlinked provider as pnpm creates it is present" yes "$T/pv1"
 mkproj pv2; mkdir -p "$T/pv2/node_modules/@vitest"; ln -s "$T/pv2/gone" "$T/pv2/node_modules/@vitest/coverage-v8"
 asks_cov "a broken provider symlink still asks for coverage" yes "$T/pv2"
 mkproj pv3; mkdir -p "$T/pv3/node_modules/@vitest/coverage-istanbul"
-asks_cov "an empty provider folder still asks for coverage" yes "$T/pv3"
+asks_cov "control, also true on old code: an empty provider folder still asks for coverage" yes "$T/pv3"
 rm -rf "$T/pv4"; mkdir -p "$T/pv4/node_modules/@vitest/coverage-v8" "$T/pv4/packages/app"
-cp -R "$T/p/." "$T/pv4/packages/app/"; rm -rf "$T/pv4/packages/app/node_modules"; mkdir -p "$T/pv4/packages/app/node_modules"
+cp -R "$T/p/." "$T/pv4/packages/app/"; rm -rf "$T/pv4/packages/app/node_modules" "$T/pv4/packages/app/.git"; mkdir -p "$T/pv4/packages/app/node_modules" "$T/pv4/.git"
 asks_cov "a provider hoisted to a workspace root is present" yes "$T/pv4/packages/app"
 mkproj pv5; printf 'export default { test: { coverage: { provider: "custom", customProviderModule: "./my.ts" } } };\n' >"$T/pv5/vitest.config.ts"
 asks_cov "a provider named in the vitest config counts as present" yes "$T/pv5"
-mkproj pv6
+mkproj pv6; mkdir -p "$T/pv6/.git"
 asks_cov "control: no provider anywhere runs without --coverage" no "$T/pv6"
 
 mkdir -p "$T/p/node_modules/@vitest/coverage-v8"

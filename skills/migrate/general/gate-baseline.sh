@@ -428,7 +428,7 @@ gate_node_ok() {
 py_bin() {
   if [ -x "$ROOT/.venv/bin/$1" ]; then echo "$ROOT/.venv/bin/$1"; else command -v "$1" 2>/dev/null || true; fi
 }
-# eslint_lines <json file>: eslint -f json output, with newlines and a colon before a digit in a path made harmless, as "path:line:col: message [Severity/rule]" lines; exits 3 with a message when the JSON cannot be read.
+# eslint_lines <json file>: eslint -f json as "path:line:col: message [Severity/rule]" lines, exit 3 on bad JSON.
 eslint_lines() {
   node -e '
     var fs = require("fs"), d, o = [], i, j, f, m;

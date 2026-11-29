@@ -695,6 +695,9 @@ RR=$(newproj relroot); mkdir -p "$RR/.claude" "$RR/app/.claude"
 (cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | bash "$G" check lint colon >/dev/null 2>&1); check "relative root: the recorded line itself passes (default root)" 0 $?
 (cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './app/x'. [Error/import/no-unresolved]\n" | bash "$G" -C app record lint colon >/dev/null 2>&1); check "relative root: record with -C app" 0 $?
 (cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module 'app/x'. [Error/import/no-unresolved]\n" | bash "$G" -C app check lint colon >/dev/null 2>&1); check "relative root: app/x is not the recorded ./app/x (-C app)" 1 $?
+# revert detector: a relative root named app must not make app/x look like x
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module 'y'. [Error/import/no-unresolved]\n" | bash "$G" -C app record lint4 colon >/dev/null 2>&1); check "relative root: record y with -C app" 0 $?
+(cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module 'app/y'. [Error/import/no-unresolved]\n" | bash "$G" -C app check lint4 colon >/dev/null 2>&1); check "relative root: app/y is not the recorded y (-C app)" 1 $?
 RA=$(cd "$RR/app" && pwd -P)
 printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | gb "$RR" record lint2 colon >/dev/null
 (cd "$RR" && printf "a.ts:1:1: Unable to resolve path to module './foo/bar'. [Error/import/no-unresolved]\n" | bash "$G" check lint2 colon >/dev/null 2>&1); check "relative root: an absolute -C record and a default-root check agree on ./foo/bar (no false NEW)" 0 $?

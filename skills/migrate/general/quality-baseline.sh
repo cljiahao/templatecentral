@@ -383,8 +383,7 @@ LINT=$NA_NOSTACK TYPES=$NA_NOSTACK TESTS=$NA_NOSTACK TESTRC=$NA_NOSTACK SECS=$NA
 TOOLS=
 
 # ---------------------------------------------------------------- TypeScript
-# vitest_provider: true when a vitest coverage provider may be present; sets NOPROVIDER=1 only when none is installed or named.
-# It looks up the directory tree the way node resolves a package, counts a broken link or an empty folder as present, and treats a provider named in a config as present, so a doubtful case still asks for coverage and fails closed.
+# vitest_provider: true when a coverage provider may be present up to the repository root, else sets NOPROVIDER=1.
 vitest_provider() {
   NOPROVIDER=0
   local d=$P f
@@ -392,7 +391,8 @@ vitest_provider() {
     for f in "$d"/node_modules/@vitest/coverage-*; do
       if [ -e "$f" ] || [ -L "$f" ]; then return 0; fi
     done
-    [ "$d" != "/" ] && [ -n "$d" ] || break
+    if [ -e "$d/.git" ]; then break; fi
+    if [ "$d" = "/" ] || [ -z "$d" ]; then break; fi
     d=${d%/*}
     [ -n "$d" ] || d=/
   done

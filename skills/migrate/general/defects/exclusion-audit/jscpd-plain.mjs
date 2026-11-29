@@ -3,18 +3,7 @@
 // Only a whole-line // comment above an entry counts as a reason.
 import fs from 'node:fs';
 import path from 'node:path';
-
-// The pattern and reason helpers are read from scan.mjs, so there is one copy of them.
-const here = path.dirname(new URL(import.meta.url).pathname);
-const src = fs.readFileSync(path.join(here, 'scan.mjs'), 'utf8');
-const from = src.indexOf('// Reduce an entry');
-const to = src.indexOf('\n', src.indexOf('const emit = '));
-if (from < 0 || to < 0) {
-  console.log('X\t.jscpd.json\t1\tthe JS config scanner failed');
-  process.exit(0);
-}
-const helpers = `import fs from 'node:fs';\n${src.slice(from, to)}\nexport { normPat, defaults, validReason, emit };\n`;
-const { normPat, defaults, validReason, emit } = await import(`data:text/javascript;base64,${Buffer.from(helpers).toString('base64')}`);
+import { defaults, emit, normPat, validReason } from './helpers.mjs';
 
 const DYNAMIC = 'is built dynamically (spread, variable or call); write it as a literal array of strings so each entry can carry a reason';
 const TRACKED = new Set(['exclude', 'include', 'coveragePathIgnorePatterns', 'collectCoverageFrom', 'mutate', 'ignorePatterns', 'excludedMutations', 'ignore', 'coverage', 'test', 'thresholds', 'mutator']);
