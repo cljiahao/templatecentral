@@ -21,7 +21,7 @@ contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not i
 absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in output"; fail=1 ;; *) echo "ok   $1" ;; esac; }
 
 mkdir -p "$T/bin"
-for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
+for b in lefthook gitleaks prettier; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
 mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
 RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
 

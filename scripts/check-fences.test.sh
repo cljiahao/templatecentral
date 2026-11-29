@@ -643,8 +643,14 @@ for f in "$REPO_ROOT"/tests/golden/fences/deleted.d/*.tsv; do
   [[ -f "$f" ]] || continue
   ndel=$((ndel + $(grep -vc '^#' "$f")))
 done
-live=$((nrows - ndel))
-if [[ "$live" -gt 100 && "$live" -le $((nfences / 2)) ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: snapshot row count looks wrong: $live live rows ($nrows snapshot rows, $ndel deleted) against $nfences fence lines"; fi
+# A fence moved into a template file is mapped in moved.d/ and no longer sits in the markdown either.
+nmoved=0
+for f in "$REPO_ROOT"/tests/golden/fences/moved.d/*.tsv; do
+  [[ -f "$f" ]] || continue
+  nmoved=$((nmoved + $(grep -vc '^#' "$f")))
+done
+live=$((nrows - ndel - nmoved))
+if [[ "$live" -gt 100 && "$live" -le $((nfences / 2)) ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: snapshot row count looks wrong: $live live rows ($nrows snapshot rows, $ndel deleted, $nmoved moved) against $nfences fence lines"; fi
 
 echo "check-fences.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
