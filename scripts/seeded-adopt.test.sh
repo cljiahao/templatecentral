@@ -108,7 +108,7 @@ check "yes" "$(grep -q 'hooks/protect-files.sh' "$M/.claude/harness.json" && ech
 # ---- verify-harness before the adoption commit ----
 V="$T/verify"
 scaffold vite-react "$V"
-printf '# p\n' > "$V/README.md"
+printf '# p\n' > "$V/notes.txt"
 git -C "$V" init -q -b main
 out=$(cd "$V" && clean bash .claude/verify-harness.sh 2>&1; echo "rc=$?")
 has "rc=0" "$out" "verify-harness passes on an uncommitted seeded project"
@@ -183,7 +183,7 @@ has "exited 2 with no output" "$out" "ts hook reports a tsc run that fails with 
 printf '#!/bin/sh\nexit 0\n' > "$HK/bin/pnpm"
 out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" src/a.ts)
 check "0 " "$out" "control: a clean tsc run stays silent"
-out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" README.md)
+out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" notes.txt)
 check "0 " "$out" "control: a non-TypeScript file is ignored"
 
 echo "seeded-adopt: $PASS passed, $FAIL failed"
