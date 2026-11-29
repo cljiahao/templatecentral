@@ -1514,11 +1514,12 @@ expect 2 "a protect-files.sh with a NUL byte" "cannot derive the guarded set"
 # eff_pick matches the folder exactly and the file name without regard to case.
 eval "$(awk '/^eff_pick\(\)/,/^}/' "$RATCHET")"
 check 1 "$(if declare -F eff_pick > /dev/null; then echo 1; else echo 0; fi)" "eff_pick is found in the ratchet, so the picks below read real code"
-printf 'Foo/eslint.config.mjs\nfoo/sub/eslint.config.mjs\nbar/ESLINT.Config.JS\nbar/eslint.config.mjs.bak\n' > "$T/pick.paths"
+printf 'Foo/eslint.config.mjs\nfoo/sub/eslint.config.mjs\nbar/ESLINT.Config.JS\nbar/eslint.config.mjs.bak\nbaz/eslint.config.mjs.bak\n' > "$T/pick.paths"
 check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder foo/ does not pick the config of Foo/"
 check "Foo/eslint.config.mjs" "$(eff_pick Foo/ "$T/pick.paths")" "a folder Foo/ picks its own config"
 check "bar/ESLINT.Config.JS" "$(eff_pick bar/ "$T/pick.paths")" "a folder picks a config whose file name differs only in case"
 check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder does not pick the config of a deeper folder"
+check "" "$(eff_pick baz/ "$T/pick.paths")" "a folder holding only eslint.config.mjs.bak picks nothing"
 
 # Round 5: classification runs in one pass, with a CPU bound that scales with the runner.
 KOF=$(cat "$RATCHET")

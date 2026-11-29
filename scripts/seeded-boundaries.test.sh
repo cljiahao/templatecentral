@@ -26,6 +26,18 @@ trap 'rm -rf "$T"' EXIT
 CACHE=${TMPDIR:-/tmp}
 GIT=(git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false)
 SKIPPED=()
+T0=$SECONDS
+section() { # section <name>: names the case about to run, with the seconds so far, so a stall names itself in the log
+  echo "[sb +$((SECONDS - T0))s] $*"
+}
+bounded() { # bounded <cpu seconds> <command...>: runs the command under a CPU limit that holds on Linux and macOS; stdin is the caller's to set
+  ( ulimit -t "$1" 2> /dev/null; shift; exec "$@" )
+}
+ratchet_run() { # ratchet_run <dir> <base> <name>: runs the gate ratchet with no stdin and a CPU limit, and sets R_OUT and R_RC; a limit hit is a named failure
+  R_OUT=$(cd "$1" && bounded 120 bash scripts/gate-ratchet.sh "$2" 2>&1 < /dev/null)
+  R_RC=$?
+  if [[ "$R_RC" == 152 ]]; then FAIL=$((FAIL + 1)); echo "FAIL: $3 — the gate ratchet hit the 120 second CPU limit"; fi
+}
 
 scaffold() { # scaffold <stack> <dir>: the same parts day-one.test.sh copies, committed on a base branch
   local st=$1 dir=$2 part
@@ -84,14 +96,15 @@ export default all.map((e) => {
 
 lint_probe() { # lint_probe <dir> <name> <file> <content> <want> <revert>: fails with <want>, passes with <revert> applied
   local dir=$1 name=$2 file=$3 content=$4 want=$5 revert=$6 out rc
+  section "lint_probe: $name"
   mkdir -p "$(dirname "$dir/$file")"
   printf '%s\n' "$content" > "$dir/$file"
-  out=$(cd "$dir" && node_modules/.bin/eslint "$file" 2>&1)
+  out=$(cd "$dir" && bounded 300 node_modules/.bin/eslint "$file" < /dev/null 2>&1)
   rc=$?
   check 1 "$rc" "$name fails lint"
   has "$want" "$out" "$name message"
   printf '%s\n' "$ESLINT_REVERT" > "$dir/eslint.revert.mjs"
-  out=$(cd "$dir" && REVERT=$revert node_modules/.bin/eslint -c eslint.revert.mjs "$file" 2>&1)
+  out=$(cd "$dir" && REVERT=$revert bounded 300 node_modules/.bin/eslint -c eslint.revert.mjs "$file" 2>&1 < /dev/null)
   rc=$?
   check 0 "$rc" "$name passes once the rule is reverted [$out]"
   rm -f "$dir/$file" "$dir/eslint.revert.mjs"
@@ -99,6 +112,7 @@ lint_probe() { # lint_probe <dir> <name> <file> <content> <want> <revert>: fails
 
 tsc_probe() { # tsc_probe <dir> <name> <content> <want-code> <flag>: fails with <want-code> in the probe file, passes with --<flag> false
   local dir=$1 name=$2 content=$3 want=$4 flag=$5 out all rc
+  section "tsc_probe: $name"
   printf '%s\n' "$content" > "$dir/src/probe-types.ts"
   all=$(tsc_in "$dir")
   rc=$?
@@ -124,12 +138,12 @@ tsc_in() { # tsc_in <dir> [tsc flags]: the project typecheck output, stderr incl
   local dir=$1
   shift
   cd "$dir" || return 1
-  node_modules/.bin/tsc --noEmit -p tsconfig.json "$@" 2>&1
+  bounded 600 node_modules/.bin/tsc --noEmit -p tsconfig.json "$@" 2>&1 < /dev/null
 }
 
 control() { # control <dir> <name>: lint of the whole project and typecheck, apart from files shadcn generates, pass
   local dir=$1 name=$2 out rc
-  out=$(cd "$dir" && node_modules/.bin/eslint "${3:-.}" 2>&1)
+  out=$(cd "$dir" && bounded 300 node_modules/.bin/eslint "${3:-.}" 2>&1 < /dev/null)
   check 0 "$?" "$name clean control passes lint [$(echo "$out" | tail -n 3)]"
   out=$(tsc_in "$dir")
   rc=$?
@@ -140,12 +154,14 @@ control() { # control <dir> <name>: lint of the whole project and typecheck, apa
 
 ratchet_probe() { # ratchet_probe <dir> <name> <edit-command>: the edit is committed and the ratchet must report WEAKENED
   local dir=$1 name=$2 out rc
+  section "ratchet_probe: $name"
   git -C "$dir" reset -q --hard main
   (cd "$dir" && eval "$3")
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
-  out=$(cd "$dir" && bash scripts/gate-ratchet.sh main 2>&1)
-  rc=$?
+  ratchet_run "$dir" main "$name"
+  out=$R_OUT
+  rc=$R_RC
   check 1 "$rc" "ratchet refuses: $name"
   has "WEAKENED" "$out" "ratchet names the weakening: $name"
   git -C "$dir" reset -q --hard main
@@ -153,12 +169,14 @@ ratchet_probe() { # ratchet_probe <dir> <name> <edit-command>: the edit is commi
 
 ratchet_error() { # ratchet_error <dir> <name> <edit-command>: the edit is committed and the ratchet must stop with a config it cannot read, never report ok
   local dir=$1 name=$2 out rc
+  section "ratchet_error: $name"
   git -C "$dir" reset -q --hard main
   (cd "$dir" && eval "$3")
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
-  out=$(cd "$dir" && bash scripts/gate-ratchet.sh main 2>&1)
-  rc=$?
+  ratchet_run "$dir" main "$name"
+  out=$R_OUT
+  rc=$R_RC
   check 2 "$rc" "ratchet stops: $name"
   has "UNREADABLE" "$out" "ratchet names the unreadable config: $name"
   git -C "$dir" reset -q --hard main
@@ -166,12 +184,14 @@ ratchet_error() { # ratchet_error <dir> <name> <edit-command>: the edit is commi
 
 ratchet_pass() { # ratchet_pass <dir> <name> <edit-command>: the edit is committed and the ratchet must report no weakening
   local dir=$1 name=$2 out rc
+  section "ratchet_pass: $name"
   git -C "$dir" reset -q --hard main
   (cd "$dir" && eval "$3")
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
-  out=$(cd "$dir" && bash scripts/gate-ratchet.sh main 2>&1)
-  rc=$?
+  ratchet_run "$dir" main "$name"
+  out=$R_OUT
+  rc=$R_RC
   check 0 "$rc" "ratchet accepts: $name [$out]"
   git -C "$dir" reset -q --hard main
 }
@@ -202,6 +222,7 @@ inject_block() { # inject_block <config block line>: put one block right after t
 
 ratchet_base_broken() { # ratchet_base_broken <dir> <name>: the merge-base helper cannot run, so the effective check must stop, never pass
   local dir=$1 name=$2 out rc
+  section "ratchet_base_broken: $name"
   git -C "$dir" reset -q --hard main
   git -C "$dir" checkout -q -B basebroken main
   { printf 'process.exit(3);\n'; cat "$dir/scripts/eslint-effective.mjs"; } > "$dir/t.mjs" && mv "$dir/t.mjs" "$dir/scripts/eslint-effective.mjs"
@@ -211,8 +232,9 @@ ratchet_base_broken() { # ratchet_base_broken <dir> <name>: the merge-base helpe
   printf '// note\n' >> "$dir/eslint.config.mjs"
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
-  out=$(cd "$dir" && bash scripts/gate-ratchet.sh basebroken 2>&1)
-  rc=$?
+  ratchet_run "$dir" basebroken "$name"
+  out=$R_OUT
+  rc=$R_RC
   check 2 "$rc" "ratchet stops: $name"
   has "UNREADABLE" "$out" "ratchet names the unreadable check: $name"
   git -C "$dir" checkout -q work
@@ -222,6 +244,7 @@ ratchet_base_broken() { # ratchet_base_broken <dir> <name>: the merge-base helpe
 
 ratchet_chain() { # ratchet_chain <dir> <name> <weakened|unreadable|refused|ok> <base-edit> <head-edit>: the base edit is committed first, the head edit on top of it, and the ratchet judges the second against the first
   local dir=$1 name=$2 want=$3 out rc
+  section "ratchet_chain: $2"
   git -C "$dir" reset -q --hard main
   git -C "$dir" checkout -q -B chainbase main
   (cd "$dir" && eval "$4")
@@ -231,8 +254,9 @@ ratchet_chain() { # ratchet_chain <dir> <name> <weakened|unreadable|refused|ok> 
   (cd "$dir" && eval "$5")
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m chain-head
-  out=$(cd "$dir" && bash scripts/gate-ratchet.sh chainbase 2>&1)
-  rc=$?
+  ratchet_run "$dir" chainbase "$name"
+  out=$R_OUT
+  rc=$R_RC
   if [[ "$want" == weakened ]]; then
     check 1 "$rc" "ratchet refuses: $name"
     has "WEAKENED" "$out" "ratchet names the weakening: $name"
@@ -297,19 +321,26 @@ pv_chain() { # pv_chain <dir> <name> <weakened|ok> <base expression> <head expre
   ratchet_chain "$1" "$2" "$3" "PEXPR=\"$4\" parser_expr_base_edit" "sed -i.bak \"s|^const pv = .*|const pv = $5;|\" eslint.config.mjs && rm eslint.config.mjs.bak"
 }
 
-helper_run() { # helper_run <dir> <config text>: runs the helper on tools/a.js under that config and sets H_OUT, H_ERR, H_RC and H_CPU in centiseconds
-  local dir=$1 res
+helper_run() { # helper_run <dir> <name> <config text>: runs the helper on tools/a.js under that config and sets H_OUT, H_ERR, H_RC and H_CPU in centiseconds; the CPU limit and a wall-clock backstop turn a hang into a named failure
+  local dir=$1 name=$2 res f
+  section "helper_run: $name"
   git -C "$dir" reset -q --hard main
-  mkdir -p "$dir/tools" && printf 'debugger;\n' > "$dir/tools/a.js"
-  printf '%s\n' "$2" > "$dir/eslint.config.mjs"
+  mkdir -p "$dir/tools"
+  for f in ${H_FILES:-tools/a.js}; do printf 'debugger;\n' > "$dir/$f"; done
+  printf '%s\n' "$3" > "$dir/eslint.config.mjs"
   res=$(cd "$dir" && python3 - <<'PY'
-import resource, subprocess
+import os, resource, subprocess
+files = os.environ.get("H_FILES", "tools/a.js").split()
 cap = lambda: resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
-p = subprocess.run(["node", "scripts/eslint-effective.mjs", "."], input=b"tools/a.js\n", capture_output=True, preexec_fn=cap)
-open("helper.out", "wb").write(p.stdout)
-open("helper.err", "wb").write(p.stderr)
+try:
+    p = subprocess.run(["node", "scripts/eslint-effective.mjs", "."], input=("\n".join(files) + "\n").encode(), capture_output=True, preexec_fn=cap, timeout=300)
+    out, err, rc = p.stdout, p.stderr, p.returncode
+except subprocess.TimeoutExpired as e:
+    out, err, rc = b"", b"wall-clock backstop of 300 seconds hit", 124
+open("helper.out", "wb").write(out)
+open("helper.err", "wb").write(err)
 r = resource.getrusage(resource.RUSAGE_CHILDREN)
-print(int((r.ru_utime + r.ru_stime) * 100), p.returncode)
+print(int((r.ru_utime + r.ru_stime) * 100), rc)
 PY
   )
   H_RC=${res#* }
@@ -317,36 +348,99 @@ PY
   H_OUT=$(cat "$dir/helper.out")
   H_ERR=$(cat "$dir/helper.err")
   rm -f "$dir/helper.out" "$dir/helper.err"
+  if [[ "$H_RC" == -24 || "$H_RC" == -9 ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: $name hit the 30 second CPU limit (signal $((-H_RC)))"; fi
+  if [[ "$H_RC" == 124 ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: $name hit the 300 second wall-clock backstop"; fi
   git -C "$dir" reset -q --hard main
   git -C "$dir" clean -fdq -- tools
 }
 
+digest_pairs() { # digest_pairs <dir>: each pair of parser values runs through the helper in two configs at once; a pair that differs must print another parser digest, a pair that is the same must print the same one
+  local dir=$1 head='import * as espree from "espree";' nm want a b i=0 cfgA cfgB files="" outA outB la lb tab=$'\t'
+  local -a names=() wants=()
+  cfgA="$head"$'\nexport default ['
+  cfgB=$cfgA
+  while IFS='|' read -r nm want a b; do
+    [[ -n "$nm" ]] || continue
+    i=$((i + 1))
+    names+=("$nm")
+    wants+=("$want")
+    files+="tools/p$i.js "
+    cfgA+=$'\n'"{ files: ['tools/p$i.js'], languageOptions: { parser: { opt: $a, parse: (c, o) => espree.parse(c, o) } } },"
+    cfgB+=$'\n'"{ files: ['tools/p$i.js'], languageOptions: { parser: { opt: $b, parse: (c, o) => espree.parse(c, o) } } },"
+  done <<'LIST'
+a Set value changes|differ|new Set([1])|new Set([2])
+a Date value changes|differ|new Date(0)|new Date(1000)
+a typed array value changes|differ|new Uint8Array([1])|new Uint8Array([2])
+undefined becomes a string|differ|undefined|'undefined'
+a bigint becomes a number|differ|5n|5
+a Set keeps its values in another order|same|new Set([1, 2])|new Set([2, 1])
+a URL value changes|differ|new URL('http://a.example/')|new URL('http://b.example/')
+a boxed number changes|differ|new Number(1)|new Number(2)
+a boxed number becomes a number|differ|new Number(1)|1
+an Error message changes|differ|new Error('a')|new Error('b')
+a SharedArrayBuffer changes size|differ|new SharedArrayBuffer(1)|new SharedArrayBuffer(2)
+a class instance becomes a plain object with the same keys|differ|new (class Probe { constructor() { this.a = 1; } })()|({ a: 1 })
+a sparse array hole becomes null|differ|[1, , 3]|[1, null, 3]
+a registered symbol becomes a plain symbol|differ|Symbol.for('a')|Symbol('a')
+a sibling folder name does not collapse to the config folder|differ|'<root>2'|new URL('.', import.meta.url).pathname.slice(0, -1) + '2'
+an equal URL and Error|same|[new URL('http://a.example/'), new Error('a')]|[new URL('http://a.example/'), new Error('a')]
+LIST
+  H_FILES="$files" helper_run "$dir" "all value pairs, first side" "$cfgA"$'\n];'
+  check 0 "$H_RC" "helper: the first side of every value pair reads [$H_ERR]"
+  outA=$H_OUT
+  H_FILES="$files" helper_run "$dir" "all value pairs, second side" "$cfgB"$'\n];'
+  check 0 "$H_RC" "helper: the second side of every value pair reads [$H_ERR]"
+  outB=$H_OUT
+  for ((i = 1; i <= ${#names[@]}; i++)); do
+    la=$(printf '%s\n' "$outA" | grep "^tools/p$i.js$tab" | tr '\t' '\n' | grep '^#parserFn=' || true)
+    lb=$(printf '%s\n' "$outB" | grep "^tools/p$i.js$tab" | tr '\t' '\n' | grep '^#parserFn=' || true)
+    if [[ -z "$la" || -z "$lb" ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: ${names[i - 1]} printed no parser digest"; continue; fi
+    if [[ "${wants[i - 1]}" == differ ]]; then
+      if [[ "$la" != "$lb" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: helper: ${names[i - 1]} must change the digest, both sides gave [$la]"; fi
+    else
+      check "$la" "$lb" "helper: ${names[i - 1]} must keep the digest"
+    fi
+  done
+}
+
 helper_probes() { # helper_probes <dir>: direct runs of the helper for parser values, cycles, shared references and escaping
   local dir=$1 head='import * as espree from "espree";' lim
-  helper_run "$dir" "$head
+  helper_run "$dir" "a shallow shared reference" "$head
 let n = { x: 1 };
 for (let i = 0; i < 2; i++) n = { a: n, b: n };
 export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: n, parse: (c, o) => espree.parse(c, o) } } }];"
   check 0 "$H_RC" "helper: a shallow shared reference reads fine [$H_ERR]"
   lim=$((H_CPU * 4))
   if [[ "$lim" -lt 300 ]]; then lim=300; fi
-  helper_run "$dir" "$head
+  helper_run "$dir" "a 40 level diamond" "$head
 let n = { x: 1 };
 for (let i = 0; i < 40; i++) n = { a: n, b: n };
 export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: n, parse: (c, o) => espree.parse(c, o) } } }];"
   check 0 "$H_RC" "helper: a 40 level diamond finishes [$H_ERR]"
   if [[ "$H_CPU" -le "$lim" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: helper: a 40 level diamond used ${H_CPU} centiseconds of CPU, limit ${lim}"; fi
-  helper_run "$dir" "$head
+  local expr="{ u: new URL('http://a.example/'), e: new Error('x'), n: new Number(3), d: new Date(0), s: new Set([1]), p: new URL('.', import.meta.url).pathname }" first second
+  helper_run "$dir" "the default parser with class instances in folder one" "$head
+export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { ...espree, opt: $expr } } }];"
+  check 0 "$H_RC" "helper: a parser holding class instances reads [$H_ERR]"
+  first=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#parserFn=')
+  rm -rf "$dir.two" && cp -RP "$dir" "$dir.two"
+  helper_run "$dir.two" "the same parser in folder two" "$head
+export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { ...espree, opt: $expr } } }];"
+  second=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#parserFn=')
+  rm -rf "$dir.two"
+  check "$first" "$second" "helper: the same parser in two folders gives the same digest"
+  if [[ -z "$first" ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: no parser digest was printed"; fi
+  helper_run "$dir" "a cyclic parser value" "$head
 const c = { x: 1 };
 c.self = c;
 export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: c, parse: (c, o) => espree.parse(c, o) } } }];"
   check 2 "$H_RC" "helper: a cyclic parser value stops the check"
   has "refers to itself" "$H_ERR" "helper: a cyclic parser value is named"
-  helper_run "$dir" "$head
+  helper_run "$dir" "an unreadable parser value" "$head
 export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: new Proxy({}, { ownKeys() { throw new Error('boom'); } }), parse: (c, o) => espree.parse(c, o) } } }];"
   check 2 "$H_RC" "helper: an unreadable parser value stops the check"
   has "cannot be read" "$H_ERR" "helper: an unreadable parser value is named"
-  helper_run "$dir" "$head
+  helper_run "$dir" "control characters in a name" "$head
 export default [{ files: ['tools/**/*.js'], processor: { meta: { name: 'a\tb\n#parser=x', version: '1' }, preprocess: (t) => [t], postprocess: (m) => m.flat() }, languageOptions: { parser: { name: 'p\tq', parse: (c, o) => espree.parse(c, o) } } }];"
   check 0 "$H_RC" "helper: control characters in a name still read [$H_ERR]"
   check 1 "$(printf '%s\n' "$H_OUT" | wc -l | tr -d ' ')" "helper: a name with a newline cannot add an output line"
@@ -358,8 +452,8 @@ forged_base_edit() { # two tracked js files under an error rule, and a data file
   mkdir -p tools && printf 'debugger;\n' > tools/a.js && printf 'debugger;\n' > tools/b.js
   inject_last "  { files: ['tools/**/*.js'], rules: { 'no-debugger': 'error' } },"
   local line
-  line=$(printf 'tools/a.js\n' | node scripts/eslint-effective.mjs .) || return 1
-  node -e 'process.stdout.write("export default " + JSON.stringify({ key: "zz/\n" + process.argv[1] + "\nzz" }).replace(/(?<!\\)[einu]/g, (c) => "\\u00" + c.charCodeAt(0).toString(16)) + ";\n")' "$line" > forged.mjs
+  line=$(printf 'tools/a.js\n' | bounded 120 node scripts/eslint-effective.mjs .) || return 1
+  bounded 60 node -e 'process.stdout.write("export default " + JSON.stringify({ key: "zz/\n" + process.argv[1] + "\nzz" }).replace(/(?<!\\)[einu]/g, (c) => "\\u00" + c.charCodeAt(0).toString(16)) + ";\n")' "$line" > forged.mjs < /dev/null
   inject_stmt "import forged from './forged.mjs';"
   inject_last "  { files: ['tools/b.js'], plugins: { zz: { rules: { [forged.key.slice(3)]: { create: () => ({}) } } } } },"
 }
@@ -448,20 +542,19 @@ LIST
   ratchet_chain "$dir" "$st effective: a lower case config in a mixed-case folder stays" ok "mkdir -p Sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > Sub/eslint.config.mjs && printf 'export const a = 1;\\n' > Sub/p.ts" "printf '// a note\\n' >> Sub/eslint.config.mjs"
   ratchet_chain "$dir" "$st effective: a mixed-case config name in a mixed-case folder" unreadable "mkdir -p Sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > Sub/Eslint.Config.mjs && printf 'export const a = 1;\\n' > Sub/p.ts" "printf '// a note\\n' >> Sub/Eslint.Config.mjs"
   pv_chain "$dir" "$st effective: a Map value changes" weakened "new Map([[1, 2]])" "new Map([[1, 3]])"
-  pv_chain "$dir" "$st effective: a Set value changes" weakened "new Set([1])" "new Set([2])"
-  pv_chain "$dir" "$st effective: a Date value changes" weakened "new Date(0)" "new Date(1000)"
-  pv_chain "$dir" "$st effective: a typed array value changes" weakened "new Uint8Array([1])" "new Uint8Array([2])"
-  pv_chain "$dir" "$st effective: undefined becomes a string" weakened "undefined" "'undefined'"
-  pv_chain "$dir" "$st effective: a bigint becomes a number" weakened "5n" "5"
-  pv_chain "$dir" "$st effective: a Set keeps its values in another order" ok "new Set([1, 2])" "new Set([2, 1])"
   ratchet_chain "$dir" "$st effective: a Map value stays" ok "PEXPR=\"new Map([[1, 2]])\" parser_expr_base_edit" "printf '// a note\\n' >> eslint.config.mjs"
   ratchet_chain "$dir" "$st effective: a path under the config folder in a parser value stays" ok "PEXPR=\"new URL('.', import.meta.url).pathname\" parser_expr_base_edit" "printf '// a note\\n' >> eslint.config.mjs"
-  helper_probes "$dir"
+  if [[ -z "${HELPER_DONE:-}" ]]; then
+    HELPER_DONE=1
+    helper_probes "$dir"
+    digest_pairs "$dir"
+  fi
   ratchet_base_broken "$dir" "$st merge-base helper fails"
 }
 
 workaround_probe() { # workaround_probe <dir> <name> <file> <content>: an inline disable of a new rule is flagged
   local dir=$1 name=$2 file=$3 content=$4 out rc
+  section "workaround_probe: $name"
   git -C "$dir" reset -q --hard main
   printf '%s\n' "$content" > "$dir/$file"
   git -C "$dir" add -A

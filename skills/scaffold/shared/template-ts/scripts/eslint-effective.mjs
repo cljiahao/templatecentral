@@ -28,7 +28,13 @@ try {
   );
 }
 
-const rootify = (text) => roots.reduce((s, r) => s.split(r).join('<root>'), text);
+const NAME = 'A-Za-z0-9_.@~+-';
+const rootPattern = new RegExp(
+  `(?<![${NAME}])(?:${[...new Set(roots)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${NAME}])`,
+  'g'
+);
+// Replaces the config folder only where it is a whole path, so a sibling such as <root>2 keeps its own name.
+const rootify = (text) => text.replace(rootPattern, '<root>');
 const memo = new WeakMap();
 
 const plain = (value, where) => {
@@ -65,7 +71,10 @@ const serial = (value, seen, what) => {
   if (typeof value === 'string') return ['string', rootify(value)];
   if (typeof value === 'number') return ['number', Object.is(value, -0) ? '-0' : String(value)];
   if (typeof value === 'bigint') return ['bigint', String(value)];
-  if (typeof value === 'symbol') return ['symbol', rootify(String(value))];
+  if (typeof value === 'symbol') {
+    const registered = Symbol.keyFor(value);
+    return registered === undefined ? ['symbol', rootify(String(value))] : ['symbol-for', rootify(registered)];
+  }
   if (typeof value === 'function') {
     const source = Function.prototype.toString.call(value);
     return ['function', source.includes('[native code]') ? 'native-function' : source];
@@ -76,23 +85,31 @@ const serial = (value, seen, what) => {
   if (seen.has(value)) fail(`${what} refers to itself, so its value cannot be read`);
   seen.add(value);
   const sorted = (list) => list.map((v) => JSON.stringify(v)).sort();
+  const tag = Object.prototype.toString.call(value);
+  const proto = Object.getPrototypeOf(value);
+  const kind = [tag, proto === null ? 'null' : String(proto.constructor && proto.constructor.name)];
+  const own = () =>
+    Object.keys(value)
+      .sort()
+      .map((k) => [rootify(k), serial(value[k], seen, what)]);
   let body;
-  if (Array.isArray(value)) body = ['array', value.map((v) => serial(v, seen, what))];
+  if (Array.isArray(value))
+    body = ['array', kind, Array.from({ length: value.length }, (_, i) => (i in value ? serial(value[i], seen, what) : ['hole']))];
   else if (value instanceof Map)
-    body = ['map', sorted([...value].map(([k, v]) => [serial(k, seen, what), serial(v, seen, what)]))];
-  else if (value instanceof Set) body = ['set', sorted([...value].map((v) => serial(v, seen, what)))];
+    body = ['map', kind, sorted([...value].map(([k, v]) => [serial(k, seen, what), serial(v, seen, what)]))];
+  else if (value instanceof Set) body = ['set', kind, sorted([...value].map((v) => serial(v, seen, what)))];
   else if (value instanceof Date)
-    body = ['date', Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString()];
+    body = ['date', kind, Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString()];
   else if (ArrayBuffer.isView(value))
-    body = ['view', value.constructor.name, [...new Uint8Array(value.buffer, value.byteOffset, value.byteLength)]];
-  else if (value instanceof ArrayBuffer) body = ['buffer', [...new Uint8Array(value)]];
-  else
-    body = [
-      'object',
-      Object.keys(value)
-        .sort()
-        .map((k) => [rootify(k), serial(value[k], seen, what)]),
-    ];
+    body = ['view', kind, [...new Uint8Array(value.buffer, value.byteOffset, value.byteLength)]];
+  else if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer))
+    body = ['buffer', kind, [...new Uint8Array(value)]];
+  else if (typeof URL === 'function' && value instanceof URL) body = ['url', kind, rootify(value.href), own()];
+  else if (value instanceof Error)
+    body = ['error', kind, rootify(String(value.name)), rootify(String(value.message)), own()];
+  else if (['[object Number]', '[object String]', '[object Boolean]', '[object BigInt]', '[object Symbol]'].includes(tag))
+    body = ['boxed', kind, serial(value.valueOf(), seen, what), own()];
+  else body = ['object', kind, own()];
   seen.delete(value);
   const result = ['hash', createHash('sha256').update(JSON.stringify(body)).digest('hex')];
   memo.set(value, result);
