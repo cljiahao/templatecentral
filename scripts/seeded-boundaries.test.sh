@@ -220,7 +220,7 @@ ratchet_base_broken() { # ratchet_base_broken <dir> <name>: the merge-base helpe
   git -C "$dir" reset -q --hard main
 }
 
-ratchet_chain() { # ratchet_chain <dir> <name> <weakened|unreadable|ok> <base-edit> <head-edit>: the base edit is committed first, the head edit on top of it, and the ratchet judges the second against the first
+ratchet_chain() { # ratchet_chain <dir> <name> <weakened|unreadable|refused|ok> <base-edit> <head-edit>: the base edit is committed first, the head edit on top of it, and the ratchet judges the second against the first
   local dir=$1 name=$2 want=$3 out rc
   git -C "$dir" reset -q --hard main
   git -C "$dir" checkout -q -B chainbase main
@@ -239,6 +239,9 @@ ratchet_chain() { # ratchet_chain <dir> <name> <weakened|unreadable|ok> <base-ed
   elif [[ "$want" == unreadable ]]; then
     check 2 "$rc" "ratchet stops: $name"
     has "UNREADABLE" "$out" "ratchet names the unreadable check: $name"
+  elif [[ "$want" == refused ]]; then
+    if [[ "$rc" == 1 || "$rc" == 2 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: ratchet refuses or stops: $name — got [$rc]"; fi
+    if [[ "$out" == *WEAKENED* || "$out" == *UNREADABLE* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: ratchet names a finding: $name — [$out]"; fi
   else
     check 0 "$rc" "ratchet accepts: $name [$out]"
   fi
@@ -253,7 +256,47 @@ gitignore_base_edit() { # the config reads its global ignores from .gitignore
 }
 
 old_helper_base_edit() { # the merge-base helper is one that predates the processor, parser and linter-option fields
-  sed -i.bak '/#processor=/d;/#parser=/d;/#parserOptions=/d;/#linterOptions=/d' scripts/eslint-effective.mjs && rm scripts/eslint-effective.mjs.bak
+  sed -i.bak '/#processor/d;/#parser/d;/#linterOptions=/d;/#settings=/d;/#language=/d;/#sourceType=/d;/#ecmaVersion=/d;/#globals=/d' scripts/eslint-effective.mjs && rm scripts/eslint-effective.mjs.bak
+}
+
+mid_helper_base_edit() { # the merge-base helper predates only the function-source, settings and globals fields
+  sed -i.bak '/#processorFn=/d;/#parserFn=/d;/#settings=/d;/#language=/d;/#sourceType=/d;/#ecmaVersion=/d;/#globals=/d' scripts/eslint-effective.mjs && rm scripts/eslint-effective.mjs.bak
+}
+
+meta_less_parser_base_edit() { # a tracked js file is parsed by a parser object that has no meta
+  mkdir -p tools && printf 'debugger;\n' > tools/b.js
+  inject_stmt "import * as espree from 'espree';"
+  inject_last "  { files: ['tools/**/*.js'], languageOptions: { parser: { parse: (code, options) => espree.parse(code, options) } }, rules: { 'no-debugger': 'error' } },"
+}
+
+meta_less_processor_base_edit() { # a tracked js file runs through a processor object that has no meta
+  mkdir -p tools && printf 'debugger;\n' > tools/b.js
+  inject_last "  { files: ['tools/**/*.js'], processor: { preprocess: (text) => [text], postprocess: (messages) => messages.flat() }, rules: { 'no-debugger': 'error' } },"
+}
+
+copied_meta_parser_base_edit() { # the parser claims a name and a version
+  mkdir -p tools && printf 'debugger;\n' > tools/b.js
+  inject_stmt "import * as espree from 'espree';"
+  inject_last "  { files: ['tools/**/*.js'], languageOptions: { parser: { meta: { name: 'probe-parser', version: '1.0.0' }, parse: (code, options) => espree.parse(code, options) } }, rules: { 'no-debugger': 'error' } },"
+}
+
+forged_base_edit() { # two tracked js files under an error rule, and a data file with the merge-base output line of one of them that the config already imports
+  mkdir -p tools && printf 'debugger;\n' > tools/a.js && printf 'debugger;\n' > tools/b.js
+  inject_last "  { files: ['tools/**/*.js'], rules: { 'no-debugger': 'error' } },"
+  local line
+  line=$(printf 'tools/a.js\n' | node scripts/eslint-effective.mjs .) || return 1
+  node -e 'process.stdout.write("export default " + JSON.stringify({ key: "zz/\n" + process.argv[1] + "\nzz" }).replace(/(?<!\\)[einu]/g, (c) => "\\u00" + c.charCodeAt(0).toString(16)) + ";\n")' "$line" > forged.mjs
+  inject_stmt "import forged from './forged.mjs';"
+  inject_last "  { files: ['tools/b.js'], plugins: { zz: { rules: { [forged.key.slice(3)]: { create: () => ({}) } } } } },"
+}
+
+forged_head_edit() { # a rule key that holds a newline carries the merge-base output line of tools/a.js while the same change swaps the parser for it
+  inject_last "  { files: ['tools/b.js'], rules: { [forged.key]: 'error' } },"
+  inject_last "  { files: ['tools/a.js'], languageOptions: { parser: { parseForESLint: () => ({ ast: {} }) } } },"
+}
+
+nested_ts_base_edit() { # a nested typescript config that eslint cannot load here without extra tooling
+  mkdir -p sub && printf "export default [{ rules: { 'no-var': 'error' } }];\n" > sub/eslint.config.mts
 }
 
 effective_probes() { # effective_probes <dir> <stack> <file>: edits the text checks cannot see still weaken what eslint enforces and are refused
@@ -302,6 +345,27 @@ LIST
   ratchet_chain "$dir" "$st effective: a .gitignore line that hides nothing linted" ok gitignore_base_edit "printf '%s\\n' '*.probe-log' >> .gitignore"
   ratchet_chain "$dir" "$st effective: old merge-base helper still judges rules" weakened old_helper_base_edit "inject_block \"  { files: ['$file'], rules: { 'no-debugger': 'off' } },\""
   ratchet_chain "$dir" "$st effective: old merge-base helper cannot see a processor" ok old_helper_base_edit "inject_block \"  { files: ['$file'], processor: { preprocess: () => [], postprocess: () => [] } },\""
+  ratchet_chain "$dir" "$st effective: a meta-less parser swapped for another one" weakened meta_less_parser_base_edit "sed -i.bak \"s/espree.parse(code, options)/espree.parse('', options)/\" eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a meta-less parser stays while the file changes" ok meta_less_parser_base_edit "printf '// a note\\n' >> eslint.config.mjs && printf 'debugger;\\n// a note\\n' > tools/b.js"
+  ratchet_chain "$dir" "$st effective: a meta-less processor swapped for another one" weakened meta_less_processor_base_edit "sed -i.bak 's/(text) => \\[text\\]/(text) => []/' eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a meta-less processor stays while the file changes" ok meta_less_processor_base_edit "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a parser that copies the name and version of another" weakened copied_meta_parser_base_edit "sed -i.bak \"s/espree.parse(code, options)/espree.parse('', options)/\" eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a parser with a name and a version stays" ok copied_meta_parser_base_edit "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a meta-less parser against a base helper without function digests" ok "meta_less_parser_base_edit && mid_helper_base_edit" "sed -i.bak \"s/espree.parse(code, options)/espree.parse('', options)/\" eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: a rule key with a newline forges the output of another file" weakened forged_base_edit forged_head_edit
+  ratchet_chain "$dir" "$st effective: a global is added" weakened "mkdir -p tools && printf 'console.log(foo);\\n' > tools/b.js && inject_last \"  { files: ['tools/**/*.js'], rules: { 'no-undef': 'error' } },\"" "inject_last \"  { files: ['tools/**/*.js'], languageOptions: { globals: { foo: 'readonly' } } },\""
+  ratchet_chain "$dir" "$st effective: a global stays while the config changes" ok "mkdir -p tools && printf 'console.log(foo);\\n' > tools/b.js && inject_last \"  { files: ['tools/**/*.js'], languageOptions: { globals: { foo: 'readonly' } }, rules: { 'no-undef': 'error' } },\"" "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: settings change" weakened "mkdir -p tools && printf 'debugger;\\n' > tools/b.js && inject_last \"  { files: ['tools/**/*.js'], settings: { probe: 1 } },\"" "sed -i.bak 's/probe: 1/probe: 2/' eslint.config.mjs && rm eslint.config.mjs.bak"
+  ratchet_chain "$dir" "$st effective: settings stay while the config changes" ok "mkdir -p tools && printf 'debugger;\\n' > tools/b.js && inject_last \"  { files: ['tools/**/*.js'], settings: { probe: 1 } },\"" "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a base helper without function digests keeps judging rules" weakened mid_helper_base_edit "inject_block \"  { files: ['$file'], rules: { 'no-debugger': 'off' } },\""
+  ratchet_chain "$dir" "$st effective: a changed nested typescript config cannot be read" unreadable nested_ts_base_edit "printf '// a note\\n' >> sub/eslint.config.mts"
+  ratchet_chain "$dir" "$st effective: an unchanged nested typescript config is no obstacle" ok nested_ts_base_edit "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_probe "$dir" "$st effective: a new nested config with a mixed-case name" "mkdir -p sub && printf 'export default [];\\n' > sub/Eslint.Config.mjs"
+  ratchet_probe "$dir" "$st effective: a new nested config with rules" "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-var': 'error' } }];\\n\" > sub/eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a base nested config renamed and emptied" weakened "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "git mv sub/eslint.config.mjs sub/eslint.config.cjs && printf \"module.exports = [{ files: ['**/*.ts'], rules: {} }];\\n\" > sub/eslint.config.cjs"
+  ratchet_chain "$dir" "$st effective: a base nested config renamed to another extension with the same rules" refused "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "git mv sub/eslint.config.mjs sub/eslint.config.cjs && printf \"module.exports = [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.cjs"
+  ratchet_chain "$dir" "$st effective: a base nested config replaced by a symlink to a weaker one" refused "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], rules: { 'no-var': 'error' } }];\\n\" > sub/weaker.mjs && rm sub/eslint.config.mjs && ln -s weaker.mjs sub/eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a base nested config loses its rules" weakened "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/eslint.config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], rules: { 'no-var': 'error' } }];\\n\" > sub/eslint.config.mjs"
   ratchet_base_broken "$dir" "$st merge-base helper fails"
 }
 
@@ -325,6 +389,14 @@ if want_install $st; then
   scaffold $st "$D"
   install_node "$D"
   control "$D" $st .
+  lint_probe "$D" "$st src mts file" src/lib/probe-ext.mts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src cts file" src/lib/probe-ext.cts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src jsx file" src/lib/probe-ext.jsx "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src mjs file" src/lib/probe-ext.mjs "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src cjs file" src/lib/probe-ext.cjs "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src js file" src/lib/probe-ext.js "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st test js file" test/probe-ext.js "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st test mts file" test/probe-ext.mts "export const x = 1;" "Write source and tests in TypeScript" plain
   lint_probe "$D" "$st lib imports a component" src/lib/probe-layer.ts "import { x } from '@/components/ui/button';
 export const y = x;" "lib may import only @/lib" layers
   lint_probe "$D" "$st deep relative climb" src/components/layout/probe-climb.tsx "import { y } from '../../lib/utils';
@@ -355,6 +427,14 @@ if want_install $st; then
   scaffold $st "$D"
   install_node "$D"
   control "$D" $st .
+  lint_probe "$D" "$st src mts file" src/lib/probe-ext.mts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src cts file" src/lib/probe-ext.cts "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src jsx file" src/lib/probe-ext.jsx "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src mjs file" src/lib/probe-ext.mjs "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src cjs file" src/lib/probe-ext.cjs "const x = 1; void x;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st src js file" src/lib/probe-ext.js "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st test js file" test/probe-ext.js "export const x = 1;" "Write source and tests in TypeScript" plain
+  lint_probe "$D" "$st test mts file" test/probe-ext.mts "export const x = 1;" "Write source and tests in TypeScript" plain
   lint_probe "$D" "$st lib imports a feature" src/lib/probe-layer.ts "import { x } from '@/features/auth';
 export const y = x;" "lib may import only @/lib" layers
   lint_probe "$D" "$st deep relative climb" src/features/auth/probe-climb.ts "import { y } from '../../pages/home';

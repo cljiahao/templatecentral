@@ -18,8 +18,8 @@ COLS = 7
 NO_PIN = ("sonar-rules",)
 REGEN = "python3 -I scripts/regen-sonar-parity-presets.py --help"
 SOURCE_EXTS = {"nextjs": ("ts", "tsx"), "vite-react": ("ts", "tsx"), "nestjs": ("ts",)}
-# Extensions typescript-eslint parses with type information, so a disableTypeChecked block may not cover them; nestjs lints every one of them under src and test.
-TYPED_EXTS = {**SOURCE_EXTS, "nestjs": ("ts", "mts", "cts", "tsx")}
+# Extensions typescript-eslint parses with type information, so a disableTypeChecked block may not cover them; every stack lints all of them under src and test.
+TYPED_EXTS = {name: ("ts", "mts", "cts", "tsx") for name in SOURCE_EXTS}
 TOOLING_ANYWHERE = ("node_modules", ".next", ".turbo", ".git", ".venv", "venv", "__pycache__")
 TOOLING_DIRS = ("node_modules", "dist", "build", "out", "coverage", ".next", ".claude", ".turbo", ".git", ".venv", "venv",
                 "__pycache__")

@@ -98,6 +98,20 @@ const config = [
       'scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective}.mjs',
     ],
   },
+  {
+    // The layer rules are written for .ts and .tsx files, so any other source extension under src or test would sit outside them.
+    files: ['src/**/*.{mts,cts,jsx,mjs,cjs,js}', 'test/**/*.{mts,cts,jsx,mjs,cjs,js}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Program',
+          message:
+            'Write source and tests in TypeScript with the .ts or .tsx extension: .mts, .cts, .jsx, .mjs, .cjs and .js files under src and test are outside the layer rules. Rename the file to .ts or .tsx.',
+        },
+      ],
+    },
+  },
 ];
 
 export default config;

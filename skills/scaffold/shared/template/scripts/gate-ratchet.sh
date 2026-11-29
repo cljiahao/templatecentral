@@ -1501,7 +1501,7 @@ local_imports_closure() {
 eff_keep() {
   awk 'FNR == NR { dirs[++nd] = $0; next }
     $0 ~ /(^|\/)node_modules\// { next }
-    { n = split($0, seg, "/"); name = seg[n] }
+    { n = split($0, seg, "/"); name = tolower(seg[n]) }
     name ~ /^eslint[.]config[.]([cm]?[jt]s)$/ || name == ".gitignore" || name == ".eslintignore" { print; next }
     $0 !~ /[.](mjs|cjs|js|json|ts|mts|cts)$/ { next }
     { for (i = 1; i <= nd; i++) if (index($0, dirs[i] "src/") == 1 || index($0, dirs[i] "test/") == 1) next; print }' "$1" "$2"
@@ -1526,7 +1526,7 @@ eff_run() {
   return 0
 }
 
-# Prints WEAKENED lines for the config $1 from the base and HEAD effective output ($2, $3) and fails when there are any.
+# Prints WEAKENED lines for the config $1 from the base and HEAD effective output ($2, $3); returns 1 when weakened and 2 when the output cannot be trusted.
 eff_compare() {
   awk -v C="$1" '
     function show(v) { return length(v) > 90 ? substr(v, 1, 90) "..." : v }
@@ -1534,10 +1534,12 @@ eff_compare() {
     function repm(f, what, bv, hv) { bad++; if (bad <= 10) printf "WEAKENED %s: eslint %s for %s was %s at the merge base and is now %s\n", C, what, f, show(bv), show(hv) }
     function num(s, key,   t) { if (match(s, "\"" key "\":[0-9]")) { t = substr(s, RSTART + length(key) + 3, 1); return t + 0 } return -1 }
     function flag(s, key) { return index(s, "\"" key "\":true") > 0 }
+    function dup(side, f) { printf "UNREADABLE %s: the effective eslint output lists %s twice at %s (fail closed)\n", C, f, side; broken = 1; exit 2 }
     BEGIN { FS = "\t" }
-    FNR == NR { n++; order[n] = $1; b[$1] = $0; next }
-    { h[$1] = $0 }
+    FNR == NR { if ($1 in b) dup("the merge base", $1); n++; order[n] = $1; b[$1] = $0; next }
+    { if ($1 in h) dup("HEAD", $1); h[$1] = $0 }
     END {
+      if (broken) exit 2
       for (i = 1; i <= n; i++) {
         f = order[i]
         nb = split(b[f], B, "\t")
@@ -1555,15 +1557,22 @@ eff_compare() {
           k = index(B[j], "="); r = substr(B[j], 1, k - 1); v = substr(B[j], k + 1)
           if (substr(r, 1, 1) == "#") {
             meta = 1
+            seen[r] = 1
             if (!(r in hm)) { repm(f, substr(r, 2), v, "missing"); continue }
             hv = hm[r]
-            if (r == "#processor") { if (hv != v && hv != "none") repm(f, "processor", v, hv) }
-            else if (r == "#parser" || r == "#parserOptions") { if (hv != v) repm(f, substr(r, 2), v, hv) }
+            if (r == "#processor" || r == "#processorFn") { if (hv != v && hv != "none") repm(f, substr(r, 2), v, hv) }
+            else if (r == "#globals") {
+              split(v, bg, ","); split("", have)
+              for (g in bg) have[bg[g]] = 1
+              nhg = split(hv, hg, ",")
+              for (g = 1; g <= nhg; g++) if (hg[g] != "" && !(hg[g] in have)) repm(f, "global", "not defined that way", hg[g])
+            }
             else if (r == "#linterOptions") {
               if (num(hv, "reportUnusedDisableDirectives") < num(v, "reportUnusedDisableDirectives")) repm(f, "reportUnusedDisableDirectives", v, hv)
               if (num(hv, "reportUnusedInlineConfigs") < num(v, "reportUnusedInlineConfigs")) repm(f, "reportUnusedInlineConfigs", v, hv)
               if (flag(v, "noInlineConfig") && !flag(hv, "noInlineConfig")) repm(f, "noInlineConfig", v, hv)
             }
+            else if (hv != v) repm(f, substr(r, 2), v, hv)
             continue
           }
           if (!(r in hr)) rep(f, r, v, "not an error")
@@ -1571,6 +1580,7 @@ eff_compare() {
         }
       }
       if (n > 0 && !meta) printf "NOTE %s: the merge-base helper predates the processor, parser and linter-option comparison, so only rules and ignored files were compared\n", C
+      else if (n > 0 && !("#parserFn" in seen)) printf "NOTE %s: the merge-base helper predates the function-source, settings and globals comparison, so those were not compared\n", C
       if (bad > 10) printf "WEAKENED %s: ... %d more, %d in all (rule, file and option changes against the merge base)\n", C, bad - 10, bad
       exit bad ? 1 : 0
     }' "$2" "$3"
@@ -1580,7 +1590,7 @@ eff_compare() {
 eff_new_config() {
   local dir=""
   case "$1" in */*) dir=${1%/*}/ ;; esac
-  if gs_test awk -v pre="${dir}eslint.config." 'index($0, pre) == 1 && substr($0, length(pre) + 1) ~ /^[cm]?[jt]s$/ { hit = 1 } END { exit !hit }' "$wd/base.paths"; then return 1; fi
+  if gs_test awk -v pre="${dir}eslint.config." 'BEGIN { pre = tolower(pre) } { l = tolower($0) } index(l, pre) == 1 && substr(l, length(pre) + 1) ~ /^[cm]?[jt]s$/ { hit = 1 } END { exit !hit }' "$wd/base.paths"; then return 1; fi
   return 0
 }
 
@@ -1588,10 +1598,16 @@ eff_new_config() {
 eff_main() {
   local d base_cfg head_cfg c
   git show "$mb:scripts/eslint-effective.mjs" > "$wd/eslint-effective.mjs" 2> /dev/null || return 0
-  gs_grep -E '(^|/)eslint[.]config[.](mjs|js|cjs)$' "$wd/paths.lst" > "$wd/eff.cfgs" || die "cannot list the eslint configs"
-  [ -s "$wd/eff.cfgs" ] || return 0
-  awk '{ sub(/eslint[.]config[.](mjs|js|cjs)$/, ""); print }' "$wd/eff.cfgs" | sort -u > "$wd/eff.dirs" || die "cannot list the eslint config folders"
   git diff --no-renames --name-only "$mb" HEAD > "$wd/eff.changed" || die "cannot list the files changed since the merge base $mb"
+  awk '{ n = split($0, seg, "/"); if (tolower(seg[n]) ~ /^eslint[.]config[.][cm]?ts$/) print }' "$wd/eff.changed" > "$wd/eff.tsc" || die "cannot filter the changed files"
+  if [ -s "$wd/eff.tsc" ]; then
+    printf 'UNREADABLE %s: a TypeScript eslint config changed and eslint cannot load it here without extra tooling, so its effective rules cannot be compared (fail closed). Fix: use an eslint.config.mjs instead of a TypeScript config.\n' "$(sed -n '1p' "$wd/eff.tsc")"
+    unreadable=1
+    return 0
+  fi
+  awk '{ n = split($0, seg, "/"); if (tolower(seg[n]) ~ /^eslint[.]config[.](mjs|js|cjs)$/) print }' "$wd/paths.lst" > "$wd/eff.cfgs" || die "cannot list the eslint configs"
+  [ -s "$wd/eff.cfgs" ] || return 0
+  awk '{ sub(/[^\/]*$/, ""); print }' "$wd/eff.cfgs" | sort -u > "$wd/eff.dirs" || die "cannot list the eslint config folders"
   eff_keep "$wd/eff.dirs" "$wd/eff.changed" > "$wd/eff.hit" || die "cannot filter the changed files"
   [ -s "$wd/eff.hit" ] || return 0
   while IFS= read -r d; do
@@ -1613,7 +1629,12 @@ eff_main() {
       unreadable=1
       continue
     fi
-    if ! eff_compare "$head_cfg" "$wd/eff.base.out" "$wd/eff.head.out"; then weakened=1; fi
+    eff_compare "$head_cfg" "$wd/eff.base.out" "$wd/eff.head.out"
+    case $? in
+      0) ;;
+      1) weakened=1 ;;
+      *) unreadable=1 ;;
+    esac
     rm -rf "$wd/eff-base" "$wd/eff-head"
   done < "$wd/eff.dirs"
   return 0
@@ -1721,7 +1742,7 @@ if [ "$weakened" -eq 0 ] && [ "$unreadable" -eq 0 ]; then eff_main; fi
 added=$(git diff --no-renames --name-only --diff-filter=A "$mb" HEAD) || die "cannot list the files added since the merge base $mb"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
-  case "${path##*/}" in
+  case "$(printf '%s' "${path##*/}" | tr 'A-Z' 'a-z')" in
     eslint.config.js | eslint.config.mjs | eslint.config.cjs | eslint.config.ts | eslint.config.mts | eslint.config.cts)
       if eff_new_config "$path"; then
         printf 'WEAKENED %s: new eslint config in a folder that had none at the merge base; the ratchet cannot compare it with a base config, so it could switch rules off or ignore files there\n' "$path"
