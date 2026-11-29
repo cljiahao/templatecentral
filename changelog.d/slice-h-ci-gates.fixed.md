@@ -1,5 +1,6 @@
 - The seeded Dockerfile gate downloads hadolint 2.15.1 from a pinned asset per platform (Linux and macOS, x86_64 and arm64), checks it against a pinned SHA-256 before it runs, and fails on a mismatch, a failed download or an unknown platform instead of running an unverified binary.
-- The seeded `diffcover` gate skips with a message on a local run that has no `diff-cover.txt`, and still fails in CI (`CI`, `GITHUB_ACTIONS` or `TF_BUILD` set) when the output is missing; a grep read error in any stage of the gate now fails it instead of reading as no match.
+- The seeded `diffcover` gate fails when the `diff-cover.txt` output is missing, whatever runs it, so an unknown CI cannot skip it; a local run sets `TC_LOCAL_RUN=1` to skip that one check, and no CI template sets it (a CI-template test enforces that). A grep read error in any stage, or a git failure reading a file diff, now fails the gate instead of reading as no match or no code lines.
+- The seeded hadolint step fails when its temp dir cannot be made, instead of putting the current directory on `PATH`.
 - The nextjs `eslint.config.mjs` sets `no-debugger` to `error`.
 - The jscpd step in the github-py and azure-py CI templates quotes the version it installs (shellcheck SC2086), and the CI-template test runs actionlint on the GitHub templates and shellcheck on the Azure bash steps when both tools are installed.
 - The seeded SBOM generator fails when a Python project keeps `requirements.in` or `requirements-dev.txt` but `requirements.txt` is missing, instead of listing every installed package.

@@ -1155,6 +1155,19 @@ if gate_doc is not None:
     if set(gate_doc) != {"steps"}:
         errors.append(f"{gates}: the gates include must hold only a steps list (a parameters block can switch a gate off), found keys {sorted(map(str, gate_doc))}")
     manifest_errors(gates, gate_doc, MANIFEST["azure-gates"], None, True)
+import os
+for dirpath, _dirs, names in os.walk(root):
+    for name in names:
+        path = os.path.join(dirpath, name)
+        try:
+            text = open(path).read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, l in enumerate(text.split("\n")):
+            if "TC_LOCAL_RUN" in l:
+                errors.append(f"{os.path.relpath(path, root)}:{i + 1}: a CI template must never set TC_LOCAL_RUN, which makes the diffcover gate skip: {l.strip()}")
+            if re.search(r"npx --yes\s+jscpd@", l):
+                errors.append(f"{os.path.relpath(path, root)}:{i + 1}: the jscpd version must be quoted, as in npx --yes \"jscpd@VERSION\" (shellcheck SC2086): {l.strip()}")
 print("\n".join(errors))
 sys.exit(1 if errors else 0)
 PY
@@ -1380,6 +1393,10 @@ mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-
 mutate "if-no-files-found: ignore on the shard upload (github-ts)" github-ts/.github/workflows/ci.yml 'if-no-files-found: error' 'if-no-files-found: ignore' static
 mutate "if-no-files-found removed from the shard upload (github-ts)" github-ts/.github/workflows/ci.yml '          if-no-files-found: error\n' '' static
 mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: echo skipped' static
+mutate "jscpd version unquoted, the SC2086 finding (github-py)" github-py/.github/workflows/ci.yml "npx --yes \"jscpd@\${JSCPD_VERSION}\"" "npx --yes jscpd@\${JSCPD_VERSION}" static "must be quoted"
+mutate "jscpd version unquoted, the SC2086 finding (azure-py)" azure-py/azure-pipelines.yml "npx --yes \"jscpd@\$(JSCPD_VERSION)\"" "npx --yes jscpd@\$(JSCPD_VERSION)" static "must be quoted"
+mutate "TC_LOCAL_RUN set on the diffcover step (github-py)" github-py/.github/workflows/ci.yml "run: bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" "run: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" static "never set TC_LOCAL_RUN"
+mutate "TC_LOCAL_RUN set on the diffcover step (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash .claude/ci-gates.sh diffcover' '- bash: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover' static "never set TC_LOCAL_RUN"
 mutate "jscpd step replaced (github-py)" github-py/.github/workflows/ci.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: pnpm exec jscpd' '- bash: echo skipped' static
 mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes "jscpd@' 'echo skipped #' static
@@ -1670,7 +1687,7 @@ if command -v actionlint > /dev/null 2>&1 && command -v shellcheck > /dev/null 2
   azure_blocks "$T/lint-mut/azure-pipelines.yml" "$T/azb"
   if shellcheck -s bash "$T"/azb/block-*.sh > /dev/null 2>&1; then bad "mutation not caught: shellcheck passes an unquoted Azure jscpd version"; else ok "mutation caught: shellcheck flags an unquoted Azure jscpd version"; fi
 else
-  echo "skip actionlint and shellcheck on the CI templates: actionlint or shellcheck is not installed"
+  echo "SKIPPED: actionlint or shellcheck is not installed, so the SC2086 guard on the CI templates did not run here; the quoted jscpd version is still pinned by the static guard and its mutation proofs in section 6"
 fi
 
 if [[ $fail -eq 0 ]]; then

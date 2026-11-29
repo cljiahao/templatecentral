@@ -448,7 +448,9 @@ JS
       [ -n "$f" ] || continue
       is_py=0
       case "$f" in *.py) is_py=1 ;; esac
-      if git --literal-pathspecs diff -U0 --no-color --no-ext-diff --no-textconv --text "$base"...HEAD -- "$f" | awk -v py="$is_py" '
+      dtext=$(git --literal-pathspecs diff -U0 --no-color --no-ext-diff --no-textconv --text "$base"...HEAD -- "$f") || fail "cannot read the diff of $f against $base"
+      awk_rc=0
+      printf '%s\n' "$dtext" | awk -v py="$is_py" '
         /^@@/ { inbody = 1; next }
         inbody && /^[+]/ {
           t = substr($0, 2); sub(/^[ \t]+/, "", t)
@@ -457,7 +459,9 @@ JS
           else if (t ~ /^(\/\/|\/\*|\*\/|\*( |$))/) next
           code = 1
         }
-        END { exit code ? 0 : 1 }'; then
+        END { exit code ? 0 : 1 }' || awk_rc=$?
+      [ "$awk_rc" -le 1 ] || fail "cannot scan the diff of $f (awk exit $awk_rc)"
+      if [ "$awk_rc" -eq 0 ]; then
         code="$code$f
 "
       fi
@@ -468,11 +472,11 @@ JS
     if [ ! -f "$out" ]; then
       report=coverage/cobertura-coverage.xml
       if [ -f pyproject.toml ]; then report=coverage.xml; fi
-      if [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
-        echo "diffcover: $out is not here and this is not a CI run, so only the CI step can feed this gate; run pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out to check it locally — skipped"
+      if [ "${TC_LOCAL_RUN:-}" = 1 ]; then
+        echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out to check it locally — skipped"
         exit 0
       fi
-      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out"
+      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run diff-cover $report --compare-branch=$base --fail-under=80 | tee $out. For a local run set TC_LOCAL_RUN=1 to skip this check; CI never sets it."
     fi
     dc_rc=0
     grep -q "No lines with coverage information" "$out" || dc_rc=$?
@@ -506,7 +510,8 @@ JS
         Darwin/arm64) hl_asset=hadolint-macos-arm64; hl_sha=5c09f3213f8e40406abe048233d985eebef336d4a6a20021be47fadb6cf480a2 ;;
         *) fail "hadolint is not installed and no pinned download exists for $(uname -s) $(uname -m) (Linux and macOS, x86_64 and arm64, only). Install hadolint ${HADOLINT_VERSION} on the runner and run again." ;;
       esac
-      tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/hadolint.XXXXXX")
+      tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/hadolint.XXXXXX") || fail "cannot create a temp dir for hadolint"
+      if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then fail "cannot create a temp dir for hadolint"; fi
       curl -fsSL -o "$tmp/hadolint" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || fail "hadolint download failed"
       if command -v sha256sum >/dev/null 2>&1; then
         hl_got=$(sha256sum "$tmp/hadolint" | awk '{ print $1 }')

@@ -9,6 +9,7 @@ SH="$REPO_ROOT/skills/scaffold/shared/template"
 
 PASS=0
 FAIL=0
+SKIPPED=0
 ok() { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 check() { if [[ "$1" == "$2" ]]; then ok; else bad "$3: expected [$1], got [$2]"; fi; }
@@ -18,7 +19,7 @@ hasnt() { if [[ "$2" != *"$1"* ]]; then ok; else bad "$3: [$1] found in output";
 T=$(mktemp -d "${TMPDIR:-/tmp}/sg.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
-clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$@"; }
+clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN "$@"; }
 g() { git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 
 # newrepo <name>: a repo on main holding the seeded scripts and one source file with its test.
@@ -319,13 +320,23 @@ printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt
 dc
 check 0 "$RC" "diffcover ignores a change that only touches tests"
 
-dcci() { OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
+dcci() { OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
+
+dclocal() { OUT=$(cd "$R" && clean env TC_LOCAL_RUN="$1" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
 
 dc_repo dc-missing src/more.ts
 dc
-check 0 "$RC" "diffcover skips locally when the diff-cover output is missing and this is no CI run ($OUT)"
-has "not a CI run" "$OUT" "diffcover local skip says why"
+check 1 "$RC" "diffcover fails closed when the diff-cover output is missing and no CI variable is set"
+has "must run first" "$OUT" "diffcover unknown-CI failure says how to fix"
+has "TC_LOCAL_RUN=1" "$OUT" "diffcover unknown-CI failure names the local marker"
+dclocal 1
+check 0 "$RC" "diffcover skips when TC_LOCAL_RUN=1 marks a local run and the output is missing ($OUT)"
+has "TC_LOCAL_RUN=1 marks a local run" "$OUT" "diffcover local skip says why"
 has "pipx run diff-cover coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover local skip names the command that writes the output"
+for marker in 0 true yes ""; do
+  dclocal "$marker"
+  check 1 "$RC" "diffcover does not skip for TC_LOCAL_RUN=[$marker]; only 1 marks a local run"
+done
 dcci
 check 1 "$RC" "diffcover fails in CI when the diff-cover output is missing"
 has "must run first" "$OUT" "diffcover missing-output message says how to fix"
@@ -372,10 +383,42 @@ has "grep failed while dropping the test files" "$OUT" "drop-stage message"
 dcgrep 'No lines with coverage information'
 check 1 "$RC" "a read error on the coverage output fails the gate"
 has "cannot read diff-cover.txt (grep exit 2)" "$OUT" "output-read message"
-chmod 000 "$R/diff-cover.txt"
-dc
-chmod 644 "$R/diff-cover.txt"
-check 1 "$RC" "an unreadable coverage output fails the gate"
+if [ "$(id -u)" -eq 0 ]; then
+  SKIPPED=$((SKIPPED + 1))
+  echo "SKIPPED: running as root, so chmod 000 does not make diff-cover.txt unreadable; the read-error path is covered by the grep stub case above"
+else
+  chmod 000 "$R/diff-cover.txt"
+  dc
+  chmod 644 "$R/diff-cover.txt"
+  check 1 "$RC" "an unreadable coverage output fails the gate"
+  has "cannot read diff-cover.txt" "$OUT" "unreadable-output message"
+fi
+
+# A git failure while reading a file's diff fails the gate instead of reading as no code lines.
+mkdir -p "$T/git-stub"
+cat > "$T/git-stub/git" << 'EOS'
+#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    *"$GIT_FAIL_ON"*) echo "fatal: simulated git failure" >&2; exit 128 ;;
+  esac
+done
+exec "$REAL_GIT" "$@"
+EOS
+chmod +x "$T/git-stub/git"
+dcgit() { # dcgit <arg-fragment>
+  OUT=$(cd "$R" && clean env PATH="$T/git-stub:$PATH" REAL_GIT="$(command -v git)" GIT_FAIL_ON="$1" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
+  RC=$?
+}
+dc_repo dc-git src/more.ts
+printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/diff-cover.txt"
+dcgit 'zzz-never'
+check 0 "$RC" "git stub control: a working git reaches the passing report ($OUT)"
+has "covers the changed source lines" "$OUT" "git stub control passes for the report"
+dcgit '-U0'
+check 1 "$RC" "a git failure reading a file diff fails the gate"
+has "cannot read the diff of src/more.ts" "$OUT" "git-failure message names the file"
+hasnt "no source file changed" "$OUT" "a git failure is not read as no code lines"
 
 # ---- ci-gates.sh dockerfile: hadolint is fetched per platform, checked against a pinned SHA-256 and never run on a mismatch.
 HLB="$T/hl-bin"
@@ -416,7 +459,7 @@ hl_repo() {
 }
 # hl_run <os> <arch> <gate-file>: runs the dockerfile gate with the stubbed uname and curl and no hadolint on PATH.
 hl_run() {
-  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$STUBS:$HLB" STUB_OS="$1" STUB_ARCH="$2" STUB_LOG="$T/hl-log" STUB_RAN="$T/hl-ran" TMPDIR="$T" /bin/bash "$3" dockerfile 2>&1)
+  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="${HL_EXTRA:-}$STUBS:${HL_BIN:-$HLB}" STUB_OS="$1" STUB_ARCH="$2" STUB_LOG="$T/hl-log" STUB_RAN="$T/hl-ran" TMPDIR="$T" /bin/bash "$3" dockerfile 2>&1)
   RC=$?
 }
 hl_ran() { if [ -e "$T/hl-ran" ]; then echo yes; else echo no; fi; }
@@ -468,6 +511,51 @@ OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$STUBS:$T/hl-inst
 check 0 "$?" "an installed hadolint passes without a download ($OUT)"
 check "" "$(cat "$T/hl-log")" "an installed hadolint is not downloaded again"
 check yes "$(hl_ran)" "the installed hadolint is the one that runs"
+
+# A temp dir that cannot be made fails the gate; an empty path would put the current directory on PATH.
+mkdir -p "$T/mk-fail" "$T/mk-empty"
+cat > "$T/mk-fail/mktemp" << 'EOS'
+#!/bin/bash
+case "$*" in *hadolint*) echo "mktemp: simulated failure" >&2; exit 1 ;; esac
+exec "$REAL_MKTEMP" "$@"
+EOS
+cat > "$T/mk-empty/mktemp" << 'EOS'
+#!/bin/bash
+case "$*" in *hadolint*) exit 0 ;; esac
+exec "$REAL_MKTEMP" "$@"
+EOS
+chmod +x "$T/mk-fail/mktemp" "$T/mk-empty/mktemp"
+export REAL_MKTEMP
+REAL_MKTEMP=$(command -v mktemp)
+for mk in mk-fail mk-empty; do
+  hl_repo "hl-$mk"
+  HL_EXTRA="$T/$mk:" hl_run Linux x86_64 .claude/ci-gates.sh
+  check 1 "$RC" "$mk: a temp dir that cannot be made fails the gate"
+  has "cannot create a temp dir for hadolint" "$OUT" "$mk: the temp-dir message"
+  check "" "$(cat "$T/hl-log")" "$mk: nothing is downloaded without a temp dir"
+  check no "$(hl_ran)" "$mk: nothing is run without a temp dir"
+done
+hl_repo hl-mk-control
+HL_EXTRA="$T/mk-fail:" hl_run Linux x86_64 .claude/ci-gates.sh
+check 1 "$RC" "mktemp stub control: the failing stub is what stops the gate, not the platform"
+HL_EXTRA="" hl_run Linux x86_64 .claude/ci-gates.sh
+has "hadolint checksum mismatch" "$OUT" "mktemp stub control: without the stub the gate reaches the checksum"
+
+# Without sha256sum and shasum the download cannot be verified: the gate fails and never runs it.
+HLB_NOSHA="$T/hl-bin-nosha"
+mkdir -p "$HLB_NOSHA"
+for f in "$HLB"/*; do
+  case "$(basename "$f")" in shasum | sha256sum) ;; *) ln -sf "$(readlink "$f")" "$HLB_NOSHA/$(basename "$f")" ;; esac
+done
+hl_repo hl-nosha
+HL_BIN="$HLB_NOSHA" hl_run Linux x86_64 .claude/ci-gates.sh
+check 1 "$RC" "no sha256sum or shasum: the gate fails"
+has "neither sha256sum nor shasum" "$OUT" "no sha tool: the message says what is missing"
+check no "$(hl_ran)" "no sha tool: the unverified download is never run"
+has "hadolint-linux-x86_64" "$(cat "$T/hl-log")" "no sha tool: the download was reached, so the failure is the verification step"
+hl_repo hl-nosha-control
+HL_BIN="" hl_run Linux x86_64 .claude/ci-gates.sh
+has "hadolint checksum mismatch" "$OUT" "no sha tool control: with the tools on PATH the gate reaches the checksum"
 
 # A change with no measured line is skipped; the same report for measured code still fails.
 VCFG="export default defineConfig({ test: { coverage: { provider: 'v8', exclude: ['**/*.{test,spec}.{ts,tsx}', '**/*.d.ts', 'src/components/ui/**'], thresholds: { lines: 80 } } } });"
@@ -995,5 +1083,5 @@ done < <(seeded_shell)
 check "" "$offenders" "no seeded shell script opens a case inside \$( ... ) (bash 3.2 cannot parse it)"
 check "1" "$(case_in_subst "$T/plant-main.sh")" "case-in-substitution guard flags the construct the broken origin/main ci-gates.sh held (a case inside a command substitution in an awk -v argument)"
 
-echo "seeded-gates: $PASS passed, $FAIL failed"
+echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]
