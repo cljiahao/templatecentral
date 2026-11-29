@@ -286,6 +286,74 @@ parser_value_base_edit() { # a tracked js file is parsed by a parser whose behav
   inject_last "  { files: ['tools/**/*.js'], languageOptions: { parser: { opt: 'A', parse(code, options) { return espree.parse(this.opt === 'A' ? code : '', options); } } }, rules: { 'no-debugger': 'error' } },"
 }
 
+parser_expr_base_edit() { # a tracked js file is parsed by a parser that holds the value of the expression in PEXPR
+  mkdir -p tools && printf 'debugger;\n' > tools/b.js
+  inject_stmt "import * as espree from 'espree';"
+  inject_stmt "const pv = $PEXPR;"
+  inject_last "  { files: ['tools/**/*.js'], languageOptions: { parser: { opt: pv, parse(code, options) { return espree.parse(code, options); } } }, rules: { 'no-debugger': 'error' } },"
+}
+
+pv_chain() { # pv_chain <dir> <name> <weakened|ok> <base expression> <head expression>: the parser holds the base value, then the head value
+  ratchet_chain "$1" "$2" "$3" "PEXPR=\"$4\" parser_expr_base_edit" "sed -i.bak \"s|^const pv = .*|const pv = $5;|\" eslint.config.mjs && rm eslint.config.mjs.bak"
+}
+
+helper_run() { # helper_run <dir> <config text>: runs the helper on tools/a.js under that config and sets H_OUT, H_ERR, H_RC and H_CPU in centiseconds
+  local dir=$1 res
+  git -C "$dir" reset -q --hard main
+  mkdir -p "$dir/tools" && printf 'debugger;\n' > "$dir/tools/a.js"
+  printf '%s\n' "$2" > "$dir/eslint.config.mjs"
+  res=$(cd "$dir" && python3 - <<'PY'
+import resource, subprocess
+cap = lambda: resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
+p = subprocess.run(["node", "scripts/eslint-effective.mjs", "."], input=b"tools/a.js\n", capture_output=True, preexec_fn=cap)
+open("helper.out", "wb").write(p.stdout)
+open("helper.err", "wb").write(p.stderr)
+r = resource.getrusage(resource.RUSAGE_CHILDREN)
+print(int((r.ru_utime + r.ru_stime) * 100), p.returncode)
+PY
+  )
+  H_RC=${res#* }
+  H_CPU=${res% *}
+  H_OUT=$(cat "$dir/helper.out")
+  H_ERR=$(cat "$dir/helper.err")
+  rm -f "$dir/helper.out" "$dir/helper.err"
+  git -C "$dir" reset -q --hard main
+  git -C "$dir" clean -fdq -- tools
+}
+
+helper_probes() { # helper_probes <dir>: direct runs of the helper for parser values, cycles, shared references and escaping
+  local dir=$1 head='import * as espree from "espree";' lim
+  helper_run "$dir" "$head
+let n = { x: 1 };
+for (let i = 0; i < 2; i++) n = { a: n, b: n };
+export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: n, parse: (c, o) => espree.parse(c, o) } } }];"
+  check 0 "$H_RC" "helper: a shallow shared reference reads fine [$H_ERR]"
+  lim=$((H_CPU * 4))
+  if [[ "$lim" -lt 300 ]]; then lim=300; fi
+  helper_run "$dir" "$head
+let n = { x: 1 };
+for (let i = 0; i < 40; i++) n = { a: n, b: n };
+export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: n, parse: (c, o) => espree.parse(c, o) } } }];"
+  check 0 "$H_RC" "helper: a 40 level diamond finishes [$H_ERR]"
+  if [[ "$H_CPU" -le "$lim" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: helper: a 40 level diamond used ${H_CPU} centiseconds of CPU, limit ${lim}"; fi
+  helper_run "$dir" "$head
+const c = { x: 1 };
+c.self = c;
+export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: c, parse: (c, o) => espree.parse(c, o) } } }];"
+  check 2 "$H_RC" "helper: a cyclic parser value stops the check"
+  has "refers to itself" "$H_ERR" "helper: a cyclic parser value is named"
+  helper_run "$dir" "$head
+export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: new Proxy({}, { ownKeys() { throw new Error('boom'); } }), parse: (c, o) => espree.parse(c, o) } } }];"
+  check 2 "$H_RC" "helper: an unreadable parser value stops the check"
+  has "cannot be read" "$H_ERR" "helper: an unreadable parser value is named"
+  helper_run "$dir" "$head
+export default [{ files: ['tools/**/*.js'], processor: { meta: { name: 'a\tb\n#parser=x', version: '1' }, preprocess: (t) => [t], postprocess: (m) => m.flat() }, languageOptions: { parser: { name: 'p\tq', parse: (c, o) => espree.parse(c, o) } } }];"
+  check 0 "$H_RC" "helper: control characters in a name still read [$H_ERR]"
+  check 1 "$(printf '%s\n' "$H_OUT" | wc -l | tr -d ' ')" "helper: a name with a newline cannot add an output line"
+  has "#processor=meta:a%09b%0a%23parser%3dx@1" "$H_OUT" "helper: a processor name is escaped"
+  has "#parser=own:p%09q@" "$H_OUT" "helper: a parser name is escaped"
+}
+
 forged_base_edit() { # two tracked js files under an error rule, and a data file with the merge-base output line of one of them that the config already imports
   mkdir -p tools && printf 'debugger;\n' > tools/a.js && printf 'debugger;\n' > tools/b.js
   inject_last "  { files: ['tools/**/*.js'], rules: { 'no-debugger': 'error' } },"
@@ -376,6 +444,19 @@ LIST
   ratchet_chain "$dir" "$st effective: a base nested config with a mixed-case name gains a processor" unreadable "mkdir -p sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > sub/Eslint.Config.mjs && printf 'export const a = 1;\\n' > sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], processor: { preprocess: () => [], postprocess: () => [] }, rules: { 'no-debugger': 'error' } }];\\n\" > sub/Eslint.Config.mjs"
   ratchet_chain "$dir" "$st effective: a parser option value flips" weakened parser_value_base_edit "sed -i.bak \"s/opt: 'A'/opt: 'B'/\" eslint.config.mjs && rm eslint.config.mjs.bak"
   ratchet_chain "$dir" "$st effective: a parser option value stays" ok parser_value_base_edit "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a lower case config in a mixed-case folder gains a processor" weakened "mkdir -p Sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > Sub/eslint.config.mjs && printf 'export const a = 1;\\n' > Sub/p.ts" "printf \"export default [{ files: ['**/*.ts'], processor: { preprocess: () => [], postprocess: () => [] }, rules: { 'no-debugger': 'error' } }];\\n\" > Sub/eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a lower case config in a mixed-case folder stays" ok "mkdir -p Sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > Sub/eslint.config.mjs && printf 'export const a = 1;\\n' > Sub/p.ts" "printf '// a note\\n' >> Sub/eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a mixed-case config name in a mixed-case folder" unreadable "mkdir -p Sub && printf \"export default [{ files: ['**/*.ts'], rules: { 'no-debugger': 'error' } }];\\n\" > Sub/Eslint.Config.mjs && printf 'export const a = 1;\\n' > Sub/p.ts" "printf '// a note\\n' >> Sub/Eslint.Config.mjs"
+  pv_chain "$dir" "$st effective: a Map value changes" weakened "new Map([[1, 2]])" "new Map([[1, 3]])"
+  pv_chain "$dir" "$st effective: a Set value changes" weakened "new Set([1])" "new Set([2])"
+  pv_chain "$dir" "$st effective: a Date value changes" weakened "new Date(0)" "new Date(1000)"
+  pv_chain "$dir" "$st effective: a typed array value changes" weakened "new Uint8Array([1])" "new Uint8Array([2])"
+  pv_chain "$dir" "$st effective: undefined becomes a string" weakened "undefined" "'undefined'"
+  pv_chain "$dir" "$st effective: a bigint becomes a number" weakened "5n" "5"
+  pv_chain "$dir" "$st effective: a Set keeps its values in another order" ok "new Set([1, 2])" "new Set([2, 1])"
+  ratchet_chain "$dir" "$st effective: a Map value stays" ok "PEXPR=\"new Map([[1, 2]])\" parser_expr_base_edit" "printf '// a note\\n' >> eslint.config.mjs"
+  ratchet_chain "$dir" "$st effective: a path under the config folder in a parser value stays" ok "PEXPR=\"new URL('.', import.meta.url).pathname\" parser_expr_base_edit" "printf '// a note\\n' >> eslint.config.mjs"
+  helper_probes "$dir"
   ratchet_base_broken "$dir" "$st merge-base helper fails"
 }
 

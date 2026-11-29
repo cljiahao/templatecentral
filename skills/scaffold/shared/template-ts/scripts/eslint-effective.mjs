@@ -28,9 +28,12 @@ try {
   );
 }
 
+const rootify = (text) => roots.reduce((s, r) => s.split(r).join('<root>'), text);
+const memo = new WeakMap();
+
 const plain = (value, where) => {
   if (typeof value === 'function') fail(`a function value in ${where} cannot be compared`);
-  if (typeof value === 'string') return roots.reduce((s, r) => s.split(r).join('<root>'), value);
+  if (typeof value === 'string') return rootify(value);
   if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
   if (Array.isArray(value)) return value.map((v) => plain(v, where));
   if (value && typeof value === 'object')
@@ -55,27 +58,44 @@ const identity = (value) => {
   return 'anonymous-object';
 };
 
-// Turns a parser or processor member into stable text; a function counts by its source, and a cycle or an unreadable value stops the check.
+// Turns a parser or processor member into stable text; an object counts by a hash of its tagged contents, and a cycle or an unreadable value stops the check.
 const serial = (value, seen, what) => {
-  if (value === undefined) return 'undefined';
-  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (value === undefined) return ['undefined'];
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'string') return ['string', rootify(value)];
+  if (typeof value === 'number') return ['number', Object.is(value, -0) ? '-0' : String(value)];
+  if (typeof value === 'bigint') return ['bigint', String(value)];
+  if (typeof value === 'symbol') return ['symbol', rootify(String(value))];
   if (typeof value === 'function') {
     const source = Function.prototype.toString.call(value);
-    return source.includes('[native code]') ? 'native-function' : source;
+    return ['function', source.includes('[native code]') ? 'native-function' : source];
   }
-  if (typeof value === 'bigint' || typeof value === 'symbol') return String(value);
-  if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
+  if (value instanceof RegExp) return ['regexp', `/${value.source}/${value.flags}`];
   if (typeof value !== 'object') fail(`${what} cannot be read`);
+  if (memo.has(value)) return memo.get(value);
   if (seen.has(value)) fail(`${what} refers to itself, so its value cannot be read`);
   seen.add(value);
-  const result = Array.isArray(value)
-    ? value.map((v) => serial(v, seen, what))
-    : Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((k) => [k, serial(value[k], seen, what)])
-      );
+  const sorted = (list) => list.map((v) => JSON.stringify(v)).sort();
+  let body;
+  if (Array.isArray(value)) body = ['array', value.map((v) => serial(v, seen, what))];
+  else if (value instanceof Map)
+    body = ['map', sorted([...value].map(([k, v]) => [serial(k, seen, what), serial(v, seen, what)]))];
+  else if (value instanceof Set) body = ['set', sorted([...value].map((v) => serial(v, seen, what)))];
+  else if (value instanceof Date)
+    body = ['date', Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString()];
+  else if (ArrayBuffer.isView(value))
+    body = ['view', value.constructor.name, [...new Uint8Array(value.buffer, value.byteOffset, value.byteLength)]];
+  else if (value instanceof ArrayBuffer) body = ['buffer', [...new Uint8Array(value)]];
+  else
+    body = [
+      'object',
+      Object.keys(value)
+        .sort()
+        .map((k) => [rootify(k), serial(value[k], seen, what)]),
+    ];
   seen.delete(value);
+  const result = ['hash', createHash('sha256').update(JSON.stringify(body)).digest('hex')];
+  memo.set(value, result);
   return result;
 };
 
@@ -93,9 +113,14 @@ const digest = (value, what) => {
       fail(`${what} has a native or bound ${name}, so its source cannot be read`);
     sources[name] = source;
   }
-  const keys = Object.keys(value).sort();
+  let keys;
   const values = {};
-  for (const key of keys) values[key] = serial(value[key], new Set(), `${what} key ${key}`);
+  try {
+    keys = Object.keys(value).sort();
+    for (const key of keys) values[key] = serial(value[key], new Set(), `${what} key ${key}`);
+  } catch {
+    fail(`${what} cannot be read`);
+  }
   return createHash('sha256').update(JSON.stringify({ keys, sources, values })).digest('hex').slice(0, 24);
 };
 

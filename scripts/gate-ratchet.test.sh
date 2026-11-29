@@ -1489,6 +1489,41 @@ git_ commit -q -m "mention behind a NUL byte"
 git_ checkout -q -B work main
 expect 2 "a source with a NUL byte" "cannot derive the guarded set"
 
+# The package.json and protect-files.sh reads get the same NUL check as the batched read.
+seed ts
+printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+mkdir -p "$R/tools"
+printf '{"scripts":{"test":"bash scripts/hidden.sh"}}\n' > "$R/tools/package.json"
+printf '# note\n' >> "$R/.claude/hooks/protect-files.sh"
+git_ add -A
+git_ commit -q -m "package.json and protect-files without a NUL byte"
+git_ checkout -q -B work main
+check "scripts/hidden.sh" "$(listed scripts/hidden.sh | cut -f2)" "a script named by a package.json script is guarded when the file holds no NUL byte"
+expect 0 "package.json and protect-files.sh without a NUL byte"
+seed ts
+printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+mkdir -p "$R/tools"
+printf '{"scripts":{"te\0st":"bash scripts/hidden.sh"}}\n' > "$R/tools/package.json"
+git_ add -A
+git_ commit -q -m "package.json with a NUL byte"
+git_ checkout -q -B work main
+expect 2 "a package.json with a NUL byte" "cannot derive the guarded set"
+seed ts
+printf '\0' >> "$R/.claude/hooks/protect-files.sh"
+git_ add -A
+git_ commit -q -m "protect-files with a NUL byte"
+git_ checkout -q -B work main
+expect 2 "a protect-files.sh with a NUL byte" "cannot derive the guarded set"
+
+# eff_pick matches the folder exactly and the file name without regard to case.
+eval "$(awk '/^eff_pick\(\)/,/^}/' "$RATCHET")"
+check 1 "$(if declare -F eff_pick > /dev/null; then echo 1; else echo 0; fi)" "eff_pick is found in the ratchet, so the picks below read real code"
+printf 'Foo/eslint.config.mjs\nfoo/sub/eslint.config.mjs\nbar/ESLINT.Config.JS\nbar/eslint.config.mjs.bak\n' > "$T/pick.paths"
+check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder foo/ does not pick the config of Foo/"
+check "Foo/eslint.config.mjs" "$(eff_pick Foo/ "$T/pick.paths")" "a folder Foo/ picks its own config"
+check "bar/ESLINT.Config.JS" "$(eff_pick bar/ "$T/pick.paths")" "a folder picks a config whose file name differs only in case"
+check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder does not pick the config of a deeper folder"
+
 # Round 5: classification runs in one pass, with a CPU bound that scales with the runner.
 KOF=$(cat "$RATCHET")
 check 0 "$(printf '%s\n' "$KOF" | grep -c 'list_kinds\|kind_full')" "no per-path helper survives in the ratchet"
