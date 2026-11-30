@@ -586,6 +586,10 @@ seed "$T/ph6"; printf '# lock\n--index-url https://pypi.org/simple\nfastapi==0.1
 out=$(run "$T/ph6"); check "control, full sha256 lock: exits 0" 0 $?
 contains "control, full sha256 lock: passes" "PASS requirements.txt carries hashes" "$out"
 
+seed "$T/ph7"; printf 'fastapi==0.115.0 # --hash=sha256:%s\n' "$H64" >"$T/ph7/requirements.txt"
+out=$(run "$T/ph7"); check "hash only in a trailing comment: exits 1" 1 $?
+contains "hash only in a trailing comment: reported" "FAIL requirements.txt hashes" "$out"
+
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.
 nofix=0
 all=""

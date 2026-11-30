@@ -21,7 +21,7 @@ contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not i
 absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in output"; fail=1 ;; *) echo "ok   $1" ;; esac; }
 
 mkdir -p "$T/bin"
-for b in lefthook gitleaks prettier; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
+for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
 mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
 RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
 
@@ -54,6 +54,7 @@ seed() {
   (cd "$d" && python3 -c "import json;[print(v['path']) for v in json.load(open('.claude/harness.json'))['seeded_files'].values()]" | while IFS= read -r p; do
     mkdir -p ".claude/.harness-base/$(dirname "$p")"; cp "$p" ".claude/.harness-base/$p"; done
     git init -q -b main \
+    && { [ ! -f package.json ] || { mkdir -p node_modules/.bin && printf '#!/bin/sh\nexit 0\n' >node_modules/.bin/prettier && chmod +x node_modules/.bin/prettier && echo node_modules >>.git/info/exclude; }; } \
     && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit && printf '#!/bin/sh\nlefthook run commit-msg\n' >.git/hooks/commit-msg \
     && printf '#!/bin/sh\nlefthook run pre-push\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push \
     && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm seed)

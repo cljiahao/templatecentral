@@ -326,11 +326,11 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ] && grep -v '^[[:space:]]
   if [ -x "$P/node_modules/.bin/prettier" ]; then pass "prettier binary ($P/node_modules/.bin/prettier)"; else fail "prettier binary" "lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found" "pnpm add -D prettier (the seeded format check calls pnpm exec prettier)"; fi
 fi
 if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then
-  # Every requirement (continuation lines joined; comments, blank lines and option lines skipped) must carry a --hash=<alg>:<hex>, any algorithm.
+  # Every requirement (continuation lines joined; comments, trailing comments, blank lines and option lines skipped) must carry a --hash=<alg>:<hex>, any algorithm.
   hs=$(awk '
     function chk(b,  t) { t = b; sub(/^[ \t]+/, "", t); if (t ~ /^-/) return; n++; if (b !~ /--hash=[a-z0-9]+:[0-9a-fA-F]+/) bad++ }
     /^[ \t]*(#|$)/ { next }
-    { l = $0; sub(/\r$/, "", l); buf = buf " " l; if (l ~ /\\[ \t]*$/) next; chk(buf); buf = "" }
+    { l = $0; sub(/\r$/, "", l); sub(/[ \t]#.*$/, "", l); buf = buf " " l; if (l ~ /\\[ \t]*$/) next; chk(buf); buf = "" }
     END { if (buf != "") chk(buf); print (n > 0 && bad == 0) ? "ok" : "bad" }' "$P/requirements.txt")
   if [ "$hs" = ok ]; then pass "requirements.txt carries hashes"
   else fail "requirements.txt hashes" "a requirement has no --hash=<alg>:<hex> entry (or the file lists none), and the licences, sbom and supplychain gates need a fully hashed lock" "list the direct dependencies in requirements.in, then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt"; fi

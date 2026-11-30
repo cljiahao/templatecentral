@@ -1967,6 +1967,7 @@ check_seeded_agents_paths_exist() {
       case "$tok" in */* ) ;; *) continue ;; esac
       case "$tok" in /* | *"<"* | *"{"* | *"*"* ) continue ;; esac
       whole=""; case "${tok%% *}" in */*) whole=1 ;; esac
+      set -f  # split on spaces without letting ? [ or * expand against the current directory
       for w in ${whole:+"$tok"} $tok; do
         case "$w" in */* ) ;; *) continue ;; esac
         case "$w" in /* | -* | *"="* ) continue ;; esac
@@ -1977,6 +1978,7 @@ check_seeded_agents_paths_exist() {
         done
         [[ -n "$hit" ]] || out="$out$st: $w"$'\n'
       done
+      set +f
     done < <(grep -o "${tick}[^${tick}]*${tick}" "$f" | tr -d "$tick")
   done
   report "$out" \
@@ -1988,7 +1990,7 @@ check_template_fragments_say_merge() {
   # A template file that is a fragment of a file the scaffold already ships (same relative path under
   # scaffold/<stack>/template, different content) must be merged, not copied: a step that says only "Copy"
   # overwrites the scaffold file and drops what the fragment lacks (security headers, coverage floor, plugins).
-  # Rule: a doc line that names such a fragment as <skill-dir>/<path>/template/<stack>/<rel> says Merge or
+  # Rule: a doc line that names such a fragment as <skill-dir>/<path>/template/<stack>/<rel> (any of the four stacks) says Merge or
   # Insert and names the destination <rel> in backticks.
   header "Fragment templates: the step says Merge and names the destination"
   local out="" md line ref tpl st rel seeded
@@ -2011,8 +2013,8 @@ check_template_fragments_say_merge() {
           *"${tick}${rel}${tick}"* ) ;;
           * ) out="$out$md: ${ref#<skill-dir>/} is a fragment, the step must name the destination ${tick}${rel}${tick}"$'\n' ;;
         esac
-      done < <(printf '%s\n' "$line" | grep -oE '<skill-dir>/[A-Za-z0-9_./-]+/template/(nextjs|vite-react)/[A-Za-z0-9_./-]+')
-    done < <(grep -E '/template/(nextjs|vite-react)/' "$md" 2>/dev/null)
+      done < <(printf '%s\n' "$line" | grep -oE '<skill-dir>/[A-Za-z0-9_./-]+/template/(nextjs|nestjs|vite-react|fastapi)/[A-Za-z0-9_./-]+')
+    done < <(grep -E '/template/(nextjs|nestjs|vite-react|fastapi)/' "$md" 2>/dev/null)
   done < <(find "$SKILLS_DIR" -name '*.md' ! -path '*/template/*' ! -path '*/template-*/*' -print0 2>/dev/null)
   report "$out" \
     "A step points at a fragment template without Merge and a destination — say Merge the <part> into the project's existing <file>" \
