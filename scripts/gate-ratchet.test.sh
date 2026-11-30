@@ -1105,8 +1105,18 @@ seed ts
 git_ checkout -q -B work main
 OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash scripts/gate-ratchet.sh auto 2>&1)
 EC=$?
-check 0 "$EC" "auto base without upstream exits 0 outside CI ($OUT)"
-has "DID NOT RUN" "$OUT" "auto base without upstream says it did not run"
+check 1 "$EC" "auto base without upstream: a harness with no manifest is judged, not skipped ($OUT)"
+has "WEAKENED" "$OUT" "auto base without upstream names the harness it could not prove"
+AD="$T/adopt"
+mkdir -p "$AD"
+printf 'x = 1\n' > "$AD/app.py"
+git -C "$AD" init -q -b main
+git -C "$AD" add -A
+git -C "$AD" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m first
+OUT=$(cd "$AD" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$RATCHET" auto 2>&1)
+EC=$?
+check 0 "$EC" "auto base without upstream: a project with no harness at all is a note ($OUT)"
+has "no harness files at HEAD" "$OUT" "auto base without upstream: the adoption note"
 OUT=$(cd "$R" && env -u TF_BUILD -u GITHUB_ACTIONS CI=true bash scripts/gate-ratchet.sh auto 2>&1)
 EC=$?
 check 2 "$EC" "auto base without upstream fails closed in CI ($OUT)"

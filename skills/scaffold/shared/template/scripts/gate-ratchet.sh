@@ -1982,7 +1982,11 @@ fp_root() {
   if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
   if [ "$fp_multi" -eq 1 ]; then
     if ! git cat-file -e "$fp_root_commit:$mpath" 2> /dev/null; then
-      printf 'WEAKENED %s: the first commit has no manifest, so a later change to the harness has nothing to be compared with\n' "$mpath"; weakened=1; return 0
+      git ls-tree -r --name-only -z "$fp_root_commit" | tr '\0' '\n' > "$wd/fp.roottree" || die "cannot list the first commit"
+      if gs_test grep -Eq "$fp_harness_re" "$wd/fp.roottree"; then
+        printf 'WEAKENED %s: the first commit holds harness files but no manifest, so a later change to the harness has nothing to be compared with\n' "$mpath"; weakened=1
+      fi
+      return 0
     fi
     if ! sm_read "$fp_root_commit" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_root_commit" "$lpath" "$wd/fp.rootlist"; then
       printf 'UNREADABLE %s: cannot read the manifest of the first commit (fail closed)\n' "$mpath"; unreadable=1; return 0
