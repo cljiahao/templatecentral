@@ -8,10 +8,10 @@ pre-commit:
       # eslint --fix first, prettier last, so a removed disable comment leaves no prettier failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
       exclude:
         - .claude/.harness-base/**
-      run: bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}
+      run: bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}
       stage_fixed: true
     typecheck:
-      run: pnpm exec tsc --noEmit --incremental
+      run: bash scripts/gate-baselined.sh types -- pnpm exec tsc --noEmit --incremental
     lockfile:
       glob: "package.json"
       run: pnpm install --frozen-lockfile
@@ -32,10 +32,10 @@ pre-commit:
       run: bash scripts/check-env-example.sh
     workflow-lint:
       glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
-      run: bash scripts/check-workflows.sh
+      run: bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh
     dockerfile-lint:
       glob: "{Dockerfile,Dockerfile.*}"
-      run: bash scripts/check-dockerfile.sh
+      run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
     supply-chain:
       glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt}"
       run: bash scripts/check-supply-chain.sh

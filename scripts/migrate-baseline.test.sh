@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Behavioural test for skills/migrate/general/gate-baseline.sh and the bare --baseline of harness-refresh.sh.
+# Behavioural test for skills/scaffold/shared/template/scripts/gate-baseline.sh and the bare --baseline of harness-refresh.sh.
 # Each behaviour has a clean control and a case that fails when the behaviour is reverted. No network; the tools are stubs.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-G="$ROOT/skills/migrate/general/gate-baseline.sh"
+G="$ROOT/skills/scaffold/shared/template/scripts/gate-baseline.sh"
 REFRESH="$ROOT/skills/migrate/general/harness-refresh.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/gbtest.XXXXXX") || exit 1
 trap '[ -d "$T" ] && rm -rf "${T:?}"' EXIT
@@ -567,6 +567,13 @@ printf 'a.ts:1:1: Old\n' >"$T/lint6.txt"
 out=$(STUB_LINT="$T/lint6.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$REFRESH" "$V4" --apply --gate-baseline 2>&1)
 check "harness-refresh replaces a v1 file" "$HEADER_LINE" "$(head -n 1 "$V4/$BL")"
 check "the replacement keeps the finding" 1 "$(nent "$V4/$BL")"
+# fix round 1: the refresh route copies the wrapper next to the reader, and the copied wrapper fails closed
+check "refresh copies the reader" yes "$([ -x "$V4/scripts/gate-baseline.sh" ] && echo yes || echo no)"
+check "refresh copies the wrapper" yes "$([ -x "$V4/scripts/gate-baselined.sh" ] && echo yes || echo no)"
+check "the copied wrapper is the template" 0 "$(cmp -s "$V4/scripts/gate-baselined.sh" "$ROOT/skills/scaffold/shared/template/scripts/gate-baselined.sh"; echo $?)"
+printf '#!/usr/bin/env bash\nexit 3\n' >"$V4/scripts/check-workflows.sh"
+(cd "$V4" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh) >/dev/null 2>&1; check "refresh route: an unrecorded gate returns the command's own rc" 3 $?
+bash "$V4/scripts/gate-baselined.sh" lint -- sh -c 'echo not json; exit 1' >/dev/null 2>&1; check "refresh route: a failing recorded lint gate never passes unread" 2 $?
 
 # round 3: stderr noise does not fail a run; a crash with only stderr does
 RE=$(newproj stderr)
@@ -586,18 +593,18 @@ contains "stderr: the crash text is shown" "eslint crashed" "$out"
 ERRF=; LRC=2
 out=$(rune check); check "stderr: a non-zero exit with no output fails" 1 $?
 ERRF=; LRC=
-# wiring round 3: exit 2 or more is a crash, so its stderr counts even when stdout holds only baselined findings
+# wiring round 3: eslint exiting 2 is a crash by exit code, whatever stderr says; stderr is shown, not judged
 printf '%s\n' "$OLD" >"$T/lint7.txt"; printf 'Error: Cannot read config file: eslint.config.mjs\n' >"$T/err9.txt"; ERRF="$T/err9.txt"; LRC=1
 out=$(rune check); check "stderr: control, baselined stdout and stderr text at exit 1 pass" 0 $?
 LRC=2
 out=$(rune check); check "stderr: baselined stdout and crash text at exit 2 fail" 1 $?
 contains "stderr: the exit 2 crash text is shown" "Cannot read config file" "$out"
 ERRF=; LRC=2
-out=$(rune check); check "stderr: baselined stdout at exit 2 with no stderr text passes" 0 $?
-# wiring round 3: a finding that only stderr carries at exit 1 is read when stdout holds none
+out=$(rune check); check "stderr: eslint at exit 2 with baselined stdout and no stderr text fails" 1 $?
+# wiring round 3: a finding that only stderr carries is not judged, so exit 1 with no finding on stdout fails
 : >"$T/lint7.txt"; printf 'a.ts:1:1: New [Error/n]\n' >"$T/err10.txt"; ERRF="$T/err10.txt"; LRC=1
 out=$(rune check); check "stderr: a finding on stderr only, at exit 1, fails" 1 $?
-contains "stderr: the stderr finding is named" "NEW lint" "$out"
+contains "stderr: a finding on stderr only is not read, and stderr is shown" "a.ts:1:1: New" "$out"
 ERRF=; LRC=
 # wiring round 3: a pyright version notice is not a finding, whatever the exit code
 PYN='  app/m.py:3:1 - error: Old type problem (reportGeneralTypeIssues)
@@ -723,6 +730,456 @@ printf 'src/z.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "$S
 printf 'a.ts:1:1: Elsewhere /other/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" record lint2 colon >/dev/null
 printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: an outside store prefix is dropped, package and version kept" 0 $?
 printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@2.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: control, another version of the outside package fails" 1 $?
+
+# The seeded wrapper scripts/gate-baselined.sh: the entry point every seeded gate calls.
+WRAP="$ROOT/skills/scaffold/shared/template/scripts/gate-baselined.sh"
+# mkwp <name>: a project with a workflows gate that prints two findings, a reader, a wrapper and no baseline yet.
+mkwp() {
+  local d; d=$(newproj "$1")
+  mkdir -p "$d/scripts" "$d/.claude" "$d/.github/workflows"
+  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"
+  : >"$d/.github/workflows/ci.yml"
+  printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$d/scripts/check-workflows.sh"
+  echo "$d"
+}
+wr() { (cd "$WP" && bash scripts/gate-baselined.sh "$@" 2>&1); }
+WP=$(mkwp wrap)
+WQ=$(mkwp wrapq)
+printf '#!/usr/bin/env bash\necho passthrough\nexit 7\n' >"$WQ/scripts/check-workflows.sh"
+out=$(cd "$WQ" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "wrapper, no baseline file: the command runs unchanged, exit code kept" 7 $?
+contains "wrapper, no baseline file: its output is kept" "passthrough" "$out"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$WQ/scripts/check-workflows.sh"
+out=$(cd "$WQ" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "wrapper, no baseline file: a passing command passes" 0 $?
+bash "$WP/scripts/gate-baseline.sh" -C "$WP" run record >/dev/null 2>&1; check "wrapper fixture: baseline recorded" 0 $?
+check "wrapper fixture: two entries" 2 "$(nent "$WP/$BL")"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "wrapper, recorded findings only: control passes" 0 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\necho ".github/workflows/ci.yml:12: Do not echo secrets" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "wrapper: a new finding fails" 1 $?
+contains "wrapper: the new finding is named" "Do not echo secrets" "$out"
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "attack g: a second copy of a recorded finding fails (count N+1)" 1 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/other.yml:9: Add a permissions block" >&2\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "attack f: a recorded message in another file is a new finding" 1 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:30: Add a permissions block" >&2\necho ".github/workflows/ci.yml:31: Pin the action to a SHA" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "control for f: the same findings on other lines of the same file pass" 0 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+# attack c: loosened keys forgive nothing extra, or are refused
+WC=$(mkwp wild)
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t5\t*\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack c: a wildcard fingerprint does not forgive findings" 1 $?
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t1\t\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack c: an empty fingerprint is unreadable (exit 2)" 2 $?
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t1\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack c: a path-only entry is unreadable (exit 2)" 2 $?
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t1\tPin the action to a SHA\nworkflows\t.github/workflows/ci.yml\t1\tPin the action to a SHA\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack g: a duplicated entry is unreadable (exit 2)" 2 $?
+# attack d: the baseline cannot be made to skip the gate
+WD=$(mkwp bad)
+bash "$WD/scripts/gate-baseline.sh" -C "$WD" run record >/dev/null 2>&1
+good=$(cat "$WD/$BL")
+# bad_bl <label> <command run in the project that damages the baseline>
+bad_bl() {
+  (cd "$WD" && eval "$2")
+  out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack d: $1 gives exit 2" 2 $?
+  chmod 644 "${WD:?}/$BL" 2>/dev/null
+  rm -rf "${WD:?}/${BL:?}"
+  printf '%s\n' "$good" >"$WD/$BL"
+}
+bad_bl "an empty file" ': >.claude/gate-baseline.txt'
+bad_bl "garbage" "printf 'hello\n' >.claude/gate-baseline.txt"
+bad_bl "an old version header" "printf '# templatecentral gate baseline v1\n' >.claude/gate-baseline.txt"
+bad_bl "a carriage return" "printf '%s\r\n' '$HEADER_LINE' >.claude/gate-baseline.txt"
+bad_bl "unsorted entries" "printf '%s\n# gate\tworkflows\tscript\nworkflows\tb\t1\tx\nworkflows\ta\t1\tx\n' '$HEADER_LINE' >.claude/gate-baseline.txt"
+bad_bl "a symlink" "rm -f .claude/gate-baseline.txt; ln -s ../scripts/check-workflows.sh .claude/gate-baseline.txt"
+bad_bl "a dangling symlink" "rm -f .claude/gate-baseline.txt; ln -s /nonexistent/x .claude/gate-baseline.txt"
+bad_bl "a directory" "rm -f .claude/gate-baseline.txt; mkdir .claude/gate-baseline.txt"
+if [ "$(id -u)" != 0 ]; then bad_bl "an unreadable file (mode 000)" 'chmod 000 .claude/gate-baseline.txt'; fi
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "attack d control: the restored baseline passes" 0 $?
+# attack e: the reader cannot be removed or swapped while a baseline exists
+mv "$WD/scripts/gate-baseline.sh" "$T/reader.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e: no reader script while a baseline exists is exit 2" 2 $?
+ln -s "$T/reader.sh" "$WD/scripts/gate-baseline.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e: a linked reader script is exit 2" 2 $?
+rm -f "${WD:?}/scripts/gate-baseline.sh"; : >"$WD/scripts/gate-baseline.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e: an empty reader script is exit 2" 2 $?
+rm -f "${WD:?}/scripts/gate-baseline.sh"; cp "$G" "$WD/scripts/gate-baseline.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e control: the restored reader passes" 0 $?
+out=$(wr nonsense -- bash scripts/check-workflows.sh); check "wrapper: an unknown gate is exit 2" 2 $?
+out=$(wr workflows); check "wrapper: a missing command is exit 2" 2 $?
+WN=$(mkwp noreader); rm -f "${WN:?}/scripts/gate-baseline.sh"
+printf '#!/usr/bin/env bash\nexit 5\n' >"$WN/scripts/check-workflows.sh"
+out=$(cd "$WN" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "no baseline and no reader: the command runs unchanged" 5 $?
+# Revert proof: a wrapper that does not call the reader lets a new finding through, so the cases above depend on the reader call.
+printf '#!/usr/bin/env bash\nshift 2\nexec true\n' >"$WP/scripts/gate-baselined.sh"
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Brand new" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(cd "$WP" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "wrapper revert proof: a no-op wrapper lets a new finding pass" 0 $?
+cp "$WRAP" "$WP/scripts/gate-baselined.sh"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "wrapper revert proof: the real wrapper fails it" 1 $?
+
+# D18: a baseline recorded in folder A matches in folder B
+DA=$(cd "$(newproj foldA)" && pwd); DB=$(cd "$(newproj foldB)" && pwd)
+for d in "$DA" "$DB"; do
+  mkdir -p "$d/node_modules" "$d/scripts" "$d/src" "$d/.claude"; printf '{}\n' >"$d/package.json"; printf 'export default []\n' >"$d/eslint.config.mjs"
+done
+printf '%s/src/a.ts:3:1: Cannot find %s/src/b.ts [Error/r]\n' "$DA" "$DA" >"$T/lintA.txt"; : >"$T/tscA.txt"
+printf '%s/src/a.ts:8:1: Cannot find %s/src/b.ts [Error/r]\n' "$DB" "$DB" >"$T/lintB.txt"
+out=$(STUB_LINT="$T/lintA.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DA" run record 2>&1); check "folder A: record exits 0" 0 $?
+absent "folder A: the file holds no machine path" "$DA" "$(cat "$DA/$BL")"
+cp "$DA/$BL" "$DB/$BL"
+out=$(STUB_LINT="$T/lintB.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DB" run check 2>&1); check "folder B: the baseline recorded in A matches" 0 $?
+printf '%s/src/a.ts:8:1: Cannot find %s/src/c.ts [Error/r]\n' "$DB" "$DB" >"$T/lintB.txt"
+out=$(STUB_LINT="$T/lintB.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DB" run check 2>&1); check "folder B control: a different finding fails" 1 $?
+# D17: the lint gate also runs for an ESLint 8 project (.eslintrc*) and fails closed on output it cannot read
+DE=$(newproj eslint8); mkdir -p "$DE/node_modules" "$DE/scripts"; printf '{}\n' >"$DE/package.json"; printf '{}\n' >"$DE/.eslintrc.json"
+printf '%s\n' "$OLD" >"$T/lint8.txt"
+out=$(STUB_LINT="$T/lint8.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DE" run dry 2>&1); check "eslint 8 project (.eslintrc): the lint gate runs" 0 $?
+contains "eslint 8 project: lint is read" "lint would record 3 finding(s)" "$out"
+mkdir -p "$T/notjson"; printf '#!/usr/bin/env bash\necho "not json at all"\nexit 1\n' >"$T/notjson/pnpm"; chmod +x "$T/notjson/pnpm"; ln -sf "$(command -v node)" "$T/notjson/node"
+out=$(PATH="$T/notjson:/usr/bin:/bin" bash "$G" -C "$DE" run record 2>&1); check "eslint output it cannot parse: record fails closed" 1 $?
+# run <mode> <gate>: only the named gate runs
+out=$(STUB_LINT="$T/lint8.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DE" run dry lint 2>&1); check "run dry lint exits 0" 0 $?
+contains "run dry lint: lint ran" "lint would record" "$out"
+absent "run dry lint: types did not run" "types would record" "$out"
+out=$(bash "$G" -C "$DE" run dry nonsense 2>&1); check "run: an unknown gate is exit 2" 2 $?
+
+# Slice K round 1: the command after -- is the command that runs; the reader only reads its output.
+# mkgp <name>: a project with the reader, the wrapper, stub tools in bin/ and no baseline.
+mkgp() {
+  local d; d=$(cd "$(newproj "$1")" && pwd)
+  mkdir -p "$d/scripts" "$d/.claude" "$d/bin"
+  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$d/scripts/seeded-files.sh"
+  cat >"$d/bin/stub" <<'STUB'
+#!/bin/sh
+echo "$RUFF_OUTPUT_FORMAT|$*" >>"$STUBLOG"
+if [ -n "$STUBERR" ]; then echo "$STUBERR" >&2; fi
+if [ -f "$STUBOUT" ]; then cat "$STUBOUT"; fi
+exit "${STUBRC:-1}"
+STUB
+  chmod +x "$d/bin/stub"
+  for n in eslint ruff tsc pyright python; do cp "$d/bin/stub" "$d/bin/$n"; done
+  printf '#!/bin/sh\nshift\nexec "$@"\n' >"$d/bin/pnpm"; chmod +x "$d/bin/pnpm"
+  printf '#!/bin/sh\nshift\nexec "$@"\n' >"$d/bin/uv"; printf '#!/bin/sh\nexec "$@"\n' >"$d/bin/npx"; chmod +x "$d/bin/uv" "$d/bin/npx"
+  echo "$d"
+}
+# tw <dir> <gate> <tool rc> <stdout file> <command...>: runs the wrapper with stub tools; the output is in $OUT, the arguments the tool saw in $dir/argv.log.
+tw() {
+  local d=$1 g=$2 trc=$3 sf=$4
+  shift 4
+  : >"$d/argv.log"
+  OUT=$(cd "$d" && PATH="$d/bin:$PATH" STUBLOG="$d/argv.log" STUBOUT="$sf" STUBRC="$trc" STUBERR="${STUBERR:-}" bash scripts/gate-baselined.sh "$g" -- "$@" 2>&1)
+  local rc=$?
+  export OUT
+  return "$rc"
+}
+# rec <dir> <gate> <adapter> <tool> <line...>: record the gate with these finding lines.
+rec() { local d=$1 g=$2 a=$3 t=$4; shift 4; printf '%s\n' "$@" | gb "$d" record "$g" "$a" --tool "$t" --rc 1 >/dev/null; }
+KG=$(mkgp kprobe)
+rec "$KG" types pyright pyright 'a.py:3:5 - error: old (rule)'
+tw "$KG" lint 1 /nonexistent ruff check src/; check "probe: a baseline with only a types gate, lint command exits 1: exit 1, not skipped" 1 $?
+tw "$KG" lint 0 /nonexistent ruff check src/; check "probe control: the same lint command exiting 0 passes" 0 $?
+printf '#!/usr/bin/env bash\nexit 3\n' >"$KG/scripts/check-workflows.sh"
+tw "$KG" workflows 3 /nonexistent bash scripts/check-workflows.sh; check "probe: an unrecorded gate returns the command exit code" 3 $?
+# Revert proof: the old design (the reader picks its own tool) skips to 0 here.
+out=$(bash "$KG/scripts/gate-baseline.sh" -C "$KG" run check lint 2>&1); check "probe revert proof: the old run-check path exits 0 for the same project" 0 $?
+contains "probe revert proof: it says the gate does not apply" "does not apply" "$out"
+# recorded gate, command whose tool cannot be told: exit 2, never 0 for a failed command
+tw "$KG" types 1 /nonexistent sh -c 'exit 1'; check "recorded gate, unknown tool, command fails: exit 2" 2 $?
+tw "$KG" types 0 /nonexistent sh -c 'exit 0'; check "recorded gate, unknown tool, command passes: refused, exit 2" 2 $?
+# per tool: the wrapped command keeps its own scope and flags
+printf '%s/a.py:3:5 - error: old (rule)\n' "$KG" >"$T/k-pyr.txt"
+tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "py wiring: pyright with its own scope, a recorded finding passes" 0 $?
+contains "py wiring: the tool got its own arguments" "-I -m pyright src/" "$(cat "$KG/argv.log")"
+printf '%s/a.py:3:5 - error: old (rule)\n%s/a.py:9:5 - error: new (rule)\n' "$KG" "$KG" >"$T/k-pyr2.txt"
+tw "$KG" types 1 "$T/k-pyr2.txt" python -I -m pyright src/; check "py wiring: a new pyright finding fails" 1 $?
+printf '' >"$T/k-empty.txt"
+STUBERR='Traceback: boom' tw "$KG" types 2 "$T/k-empty.txt" python -I -m pyright src/; check "crash case: pyright crash with zero findings fails" 1 $?
+KR=$(mkgp kruff)
+rec "$KR" lint colon ruff 'src/a.py:1:1: F401 [*] os imported but unused'
+printf 'src/a.py:1:1: F401 [*] os imported but unused\n' >"$T/k-ruff.txt"
+tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "py wiring: ruff check src/ test/, a recorded finding passes" 0 $?
+contains "py wiring: ruff got its scope and the concise format" "concise|check src/ test/" "$(cat "$KR/argv.log")"
+printf 'src/a.py:1:1: F401 [*] os imported but unused\nsrc/b.py:2:1: E501 line too long\n' >"$T/k-ruff2.txt"
+tw "$KR" lint 1 "$T/k-ruff2.txt" bash scripts/seeded-files.sh run ruff check --fix -- src/a.py; check "py lefthook wiring: ruff --fix {staged_files}, a new finding fails" 1 $?
+contains "py lefthook wiring: --fix reaches ruff" "check --fix src/a.py" "$(cat "$KR/argv.log")"
+STUBERR='ruff: error: boom' tw "$KR" lint 2 "$T/k-empty.txt" ruff check src/ test/; check "crash case: ruff crash with zero findings fails" 1 $?
+KE=$(mkgp keslint)
+rec "$KE" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
+printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1}]}]\n' "$KE" >"$T/k-es.json"
+tw "$KE" lint 1 "$T/k-es.json" eslint '{src,test}/**/*.{ts,tsx}'; check "nest wiring: eslint with its glob, a recorded finding passes" 0 $?
+contains "nest wiring: the glob and the json format reach eslint" "--format json {src,test}/**/*.{ts,tsx}" "$(cat "$KE/argv.log")"
+tw "$KE" lint 1 "$T/k-es.json" eslint .; check "next and vite wiring: eslint ., a recorded finding passes" 0 $?
+printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1},{"ruleId":"semi","severity":1,"message":"Missing semicolon.","line":4,"column":1}]}]\n' "$KE" >"$T/k-es2.json"
+tw "$KE" lint 1 "$T/k-es2.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- src/a.ts; check "ts lefthook wiring: eslint --fix {staged_files}, a new finding fails" 1 $?
+contains "ts lefthook wiring: --fix and the other flags reach eslint" "--format json --fix --max-warnings=0 --no-warn-ignored src/a.ts" "$(cat "$KE/argv.log")"
+printf 'not json\n' >"$T/k-nj.txt"
+tw "$KE" lint 1 "$T/k-nj.txt" eslint .; check "eslint output that is not json, gate recorded: exit 2" 2 $?
+STUBERR='eslint: boom' tw "$KE" lint 2 "$T/k-empty.txt" eslint .; check "crash case: eslint crash with zero findings fails" 2 $?
+printf '[]\n' >"$T/k-es-clean.json"
+tw "$KE" lint 0 "$T/k-es-clean.json" eslint .; check "eslint clean run passes" 0 $?
+tw "$KE" lint 0 "$T/k-empty.txt" eslint .; check "eslint at exit 0 with no json at all cannot be read: exit 2" 2 $?
+KT=$(mkgp ktsc)
+rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\n' >"$T/k-tsc.txt"
+tw "$KT" types 2 "$T/k-tsc.txt" tsc --noEmit; check "ts wiring: tsc --noEmit, a recorded finding passes" 0 $?
+contains "ts wiring: tsc got --noEmit and the plain format" "--pretty false --noEmit" "$(cat "$KT/argv.log")"
+printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(8,1): error TS1005: new.\n' >"$T/k-tsc2.txt"
+tw "$KT" types 2 "$T/k-tsc2.txt" tsc --noEmit; check "ts wiring: a new tsc finding fails" 1 $?
+STUBERR='tsc: boom' tw "$KT" types 1 "$T/k-empty.txt" tsc --noEmit; check "crash case: tsc failure with zero findings fails" 1 $?
+# round 2: a run cut short (signal, 126, 127, 255) never passes on baselined output; stderr is not judged but reaches the caller; stdout is judged strictly
+for badrc in 3 64 126 127 130 137 139 143 255; do
+  tw "$KT" types "$badrc" "$T/k-tsc.txt" tsc --noEmit; check "round 2: tsc killed or failed to start (exit $badrc) with only baselined findings fails" 1 $?
+  tw "$KG" types "$badrc" "$T/k-pyr.txt" python -I -m pyright src/; check "round 2: pyright at exit $badrc with only baselined findings fails" 1 $?
+  tw "$KR" lint "$badrc" "$T/k-ruff.txt" ruff check src/ test/; check "round 2: ruff at exit $badrc with only baselined findings fails" 1 $?
+  tw "$KE" lint "$badrc" "$T/k-es.json" eslint .; check "round 2: eslint at exit $badrc with valid json fails" 1 $?
+done
+tw "$KT" types 137 "$T/k-tsc.txt" tsc --noEmit
+contains "round 2: the message names the exit code" "exited 137" "$OUT"
+tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "round 2 control: tsc at exit 1 with only baselined findings passes" 0 $?
+tw "$KT" types 0 "$T/k-empty.txt" tsc --noEmit; check "round 2 control: tsc at exit 0 passes" 0 $?
+tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "round 2 control: ruff at exit 1 with only baselined findings passes" 0 $?
+tw "$KE" lint 1 "$T/k-es.json" eslint .; check "round 2 control: eslint at exit 1 with only baselined json passes" 0 $?
+tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "round 2 control: pyright at exit 1 with only baselined findings passes" 0 $?
+# stderr is not judged at a finding exit code, and it reaches the caller unchanged
+STUBERR='warning: benign stderr note' tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "stderr: tsc at exit 1 with benign stderr and baselined stdout passes" 0 $?
+contains "stderr: tsc stderr reaches the caller" "warning: benign stderr note" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KT" types 2 "$T/k-tsc.txt" tsc --noEmit; check "stderr: tsc at exit 2 with benign stderr and baselined stdout passes" 0 $?
+STUBERR='warning: benign stderr note' tw "$KE" lint 1 "$T/k-es.json" eslint .; check "stderr: eslint with benign stderr and baselined json passes" 0 $?
+contains "stderr: eslint stderr reaches the caller" "warning: benign stderr note" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "stderr: ruff with benign stderr and baselined stdout passes" 0 $?
+contains "stderr: ruff stderr reaches the caller" "warning: benign stderr note" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "stderr: pyright with benign stderr and baselined stdout passes" 0 $?
+contains "stderr: pyright stderr reaches the caller" "warning: benign stderr note" "$OUT"
+# stdout is strict: a diagnostic line that is not a finding fails, including a tsc config error with no file position
+printf '%s\nerror TS5083: Cannot read file tsconfig.json.\n' "$(cat "$T/k-tsc.txt")" >"$T/k-tsc-cfg.txt"
+tw "$KT" types 1 "$T/k-tsc-cfg.txt" tsc --noEmit; check "stdout: tsc config error line at exit 1 fails" 1 $?
+tw "$KT" types 2 "$T/k-tsc-cfg.txt" tsc --noEmit; check "stdout: tsc config error line at exit 2 fails" 1 $?
+printf '%s\nerror: cannot read the configuration\n' "$(cat "$T/k-pyr.txt")" >"$T/k-pyr-bad.txt"
+tw "$KG" types 1 "$T/k-pyr-bad.txt" python -I -m pyright src/; check "stdout: pyright diagnostic line fails" 1 $?
+printf '%s\nerror: failed to parse ruff.toml\n' "$(cat "$T/k-ruff.txt")" >"$T/k-ruff-bad.txt"
+tw "$KR" lint 1 "$T/k-ruff-bad.txt" ruff check src/ test/; check "stdout: ruff diagnostic line fails" 1 $?
+printf '%s\nerror: config problem\n' "$(cat "$T/k-es.json")" >"$T/k-es-bad.txt"
+tw "$KE" lint 1 "$T/k-es-bad.txt" eslint .; check "stdout: eslint output with a diagnostic line cannot be read: exit 2" 2 $?
+# run record and apply judge the same output the same way, stderr noise included
+KRR=$(newproj runapply)
+mkdir -p "$KRR/node_modules" "$KRR/scripts"
+printf '{}\n' >"$KRR/package.json"; printf '{}\n' >"$KRR/tsconfig.json"
+cp "$G" "$KRR/scripts/gate-baseline.sh"; cp "$WRAP" "$KRR/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$KRR/scripts/"
+cat >"$T/stubbin/pnpm" <<'STUB'
+#!/usr/bin/env bash
+case "$2" in
+  tsc) echo "warning: benign stderr note" >&2; cat "$STUB_TSC"; [ -s "$STUB_TSC" ] && exit 2; exit 0 ;;
+esac
+exit 3
+STUB
+out=$(STUB_TSC="$T/k-tsc.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$KRR" run record types 2>&1); check "run record with stderr noise at exit 2 records" 0 $?
+mkdir -p "$KRR/bin"; cp "$KT/bin/tsc" "$KRR/bin/tsc"
+OUT=$(cd "$KRR" && PATH="$KRR/bin:$PATH" STUBLOG="$KRR/argv.log" STUBOUT="$T/k-tsc.txt" STUBRC=2 STUBERR='warning: benign stderr note' bash scripts/gate-baselined.sh types -- tsc --noEmit 2>&1); check "apply on the output that run record recorded passes" 0 $?
+out=$(STUB_TSC="$T/k-tsc.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$KRR" run check types 2>&1); check "run check on the same output passes" 0 $?
+rec "$KT" types tsc eslint 'x:1:1: y' 2>/dev/null
+tw "$KT" types 2 "$T/k-tsc.txt" pnpm exec eslint .; check "a command for another gate's tool is exit 2 when recorded (cannot tell the adapter)" 2 $?
+# the wired strings in the templates are the ones tested above
+TPL="$ROOT/skills/scaffold"
+for wired in \
+  "$TPL/nextjs/template/package.json|gate-baselined.sh lint -- eslint ." \
+  "$TPL/nextjs/template/package.json|gate-baselined.sh types -- tsc --noEmit" \
+  "$TPL/vite-react/template/package.json|gate-baselined.sh lint -- eslint ." \
+  "$TPL/nestjs/template/package.json|gate-baselined.sh lint -- eslint" \
+  "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files}" \
+  "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh types -- python -I -m pyright src/" \
+  "$TPL/shared/template-ts/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files}" \
+  "$TPL/shared/template-ci/github-py/.github/workflows/ci.yml|gate-baselined.sh lint -- ruff check src/ test/" ; do
+  if grep -qF -- "${wired#*|}" "${wired%%|*}"; then echo "ok   wired command present: ${wired#*|}"; else echo "FAIL wired command missing: ${wired#*|} in ${wired%%|*}"; fail=1; fi
+done
+# route: first adoption. record picks whole-project scope, so a baseline recorded for the project passes the wired command that covers less
+KA=$(mkgp kadopt)
+printf 'src/a.py:1:1: F401 os imported\nlegacy/z.py:4:1: E501 long\n' >"$T/k-ruffall.txt"
+printf '%s\n' 'src/a.py:1:1: F401 os imported' 'legacy/z.py:4:1: E501 long' | gb "$KA" record lint colon --tool ruff --rc 1 >/dev/null
+tw "$KA" lint 1 "$T/k-ruffall.txt" ruff check src/ test/; check "first adoption: a baseline recorded for the whole project passes the narrower wired command" 0 $?
+# the wired gate still fails closed on a new finding after adoption
+printf 'src/a.py:1:1: F401 os imported\nsrc/n.py:2:1: E999 new\n' >"$T/k-ruffall2.txt"
+tw "$KA" lint 1 "$T/k-ruffall2.txt" ruff check src/ test/; check "first adoption: a new finding after adoption fails" 1 $?
+
+# round 4: one verdict for run, dry and apply; a new finding fails at any exit code
+KV=$(mkgp kverdict)
+rec "$KV" lint colon ruff 'src/a.py:1:1: F401 os imported'
+printf 'src/a.py:1:1: F401 os imported\n' >"$T/v-old.txt"
+printf 'src/a.py:1:1: F401 os imported\nsrc/n.py:2:1: E999 new\n' >"$T/v-new.txt"
+tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "verdict control: apply, rc 1, only baselined findings passes" 0 $?
+tw "$KV" lint 1 "$T/v-new.txt" ruff check src/; check "verdict control: apply, rc 1, a new finding fails" 1 $?
+tw "$KV" lint 0 "$T/v-new.txt" ruff check src/; check "verdict: apply, rc 0, a new stdout finding fails" 1 $?
+contains "verdict: the rc 0 new finding is named" "NEW lint: src/n.py" "$OUT"
+tw "$KV" lint 0 "$T/v-old.txt" ruff check src/; check "verdict: apply, rc 0, only baselined findings passes" 0 $?
+tw "$KV" lint 0 "$T/k-empty.txt" ruff check src/; check "verdict: apply, rc 0, no output passes" 0 $?
+# run gives the same verdict as apply for the same two inputs, and dry reads the same output the same way
+RV=$(newproj verdictrun)
+mkdir -p "$RV/.claude"
+printf 'src/a.py:1:1: F401 os imported\n' >"$T/ruff-v.txt"
+runv() { local o=$1 rcv=$2; shift 2; STUB_RUFF="$o" STUB_RUFF_RC="$rcv" PATH="$T/ruffbin:/usr/bin:/bin" bash "$G" -C "$RV" run "$@" 2>&1; }
+out=$(runv "$T/v-old.txt" 1 record); check "verdict run fixture: recorded" 0 $?
+out=$(runv "$T/v-old.txt" 0 check); check "verdict: run check, rc 0, only baselined findings passes" 0 $?
+out=$(runv "$T/v-new.txt" 0 check); check "verdict: run check, rc 0, a new stdout finding fails" 1 $?
+out=$(runv "$T/v-old.txt" 0 dry); check "verdict: run dry, rc 0, baselined output reads" 0 $?
+contains "verdict: run dry, rc 0, says it would record" "would record" "$out"
+out=$(runv "$T/v-old.txt" 3 dry); contains "verdict: run dry, odd rc, would not record" "would NOT be recorded" "$out"
+# a script adapter: a harmless stderr line next to baselined findings passes at a finding exit code
+WS=$(mkwp scriptnoise)
+bash "$WS/scripts/gate-baseline.sh" -C "$WS" run record >/dev/null 2>&1
+sw() { printf '#!/usr/bin/env bash\n%s\nexit %s\n' "$1" "$2" >"$WS/scripts/check-workflows.sh"; out=$(cd "$WS" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); }
+F1='echo ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2'
+F2='echo ".github/workflows/ci.yml:9: Add a permissions block" >&2'
+NOISE='echo "warning: this option is deprecated" >&2'
+sw "$F1; $F2" 1; check "script: control, baselined findings at rc 1 pass" 0 $?
+sw "$F1; $NOISE; $F2" 1; check "script: baselined findings plus a harmless stderr line at rc 1 pass" 0 $?
+sw "$F1; $NOISE; $F2; echo '.github/workflows/ci.yml:12: Do not echo secrets' >&2" 1; check "script: control, a new finding next to a harmless line fails" 1 $?
+sw ":" 1; check "script: empty output at rc 1 fails" 1 $?
+sw "$NOISE" 1; check "script: only a harmless line and no finding or summary at rc 1 fails" 1 $?
+sw "$F1; $NOISE; $F2" 2; check "script: baselined findings at an odd rc fail" 1 $?
+sw "$F1; $F2" 0; check "script: apply, rc 0, only baselined findings passes" 0 $?
+sw "$F1; $F2; echo '.github/workflows/ci.yml:12: Do not echo secrets' >&2" 0; check "script: apply, rc 0, a new finding fails" 1 $?
+# stderr: a new finding printed on stderr fails even when stdout holds only baselined findings
+STUBERR='src/n.py:2:1: E999 new' tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "stderr: a new finding on stderr with baselined stdout fails" 1 $?
+contains "stderr: it fails as a new finding, not as empty output" "NEW lint: src/n.py" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "stderr: control, a benign stderr line with baselined stdout passes" 0 $?
+KV2=$(mkgp kverdict2)
+rec "$KV2" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\n' >"$T/v-tsc.txt"
+tw "$KV2" types 2 "$T/v-tsc.txt" tsc --noEmit; check "verdict control: tsc at rc 2 with baselined stdout passes" 0 $?
+STUBERR='error TS5083: Cannot read file tsconfig.json.' tw "$KV2" types 2 "$T/v-tsc.txt" tsc --noEmit; check "stderr: an error TSnnnn line on stderr with baselined stdout fails" 1 $?
+STUBERR='src/a.ts(8,1): error TS1005: new.' tw "$KV2" types 2 "$T/v-tsc.txt" tsc --noEmit; check "stderr: a new tsc finding on stderr with baselined stdout fails" 1 $?
+printf '%s\nerror TS5083: Cannot read file tsconfig.json.\n' "$(cat "$T/v-tsc.txt")" >"$T/v-tsc-cfg.txt"
+tw "$KV2" types 2 "$T/v-tsc-cfg.txt" tsc --noEmit; check "verdict: a tsc config error on stdout fails" 1 $?
+tw "$KV2" types 3 "$T/v-tsc.txt" tsc --noEmit; check "verdict: an odd rc fails" 1 $?
+
+# round 5: the wrapper is a closed command list; refused commands exit 2 and run nothing, with or without a baseline
+KN=$(mkgp knobaseline)
+KC=$(mkgp kclosed)
+rec "$KC" lint colon ruff 'src/a.py:1:1: F401 os imported'
+printf 'src/a.py:1:1: F401 os imported\n' >"$T/c-old.txt"
+# refused <label> <gate> <command...>: exit 2 and the tool never ran, in a project with a baseline and in one without.
+refused() {
+  local lbl=$1 g=$2
+  shift 2
+  tw "$KC" "$g" 0 "$T/c-old.txt" "$@"; check "closed list: $lbl: recorded, exit 2" 2 $?
+  check "closed list: $lbl: recorded, nothing ran" "" "$(cat "$KC/argv.log")"
+  contains "closed list: $lbl: the header list is named" "closed command list" "$OUT"
+  tw "$KN" "$g" 0 "$T/c-old.txt" "$@"; check "closed list: $lbl: no baseline, exit 2" 2 $?
+  check "closed list: $lbl: no baseline, nothing ran" "" "$(cat "$KN/argv.log")"
+}
+refused "P1 ruff --exit-zero" lint ruff check --exit-zero src/
+refused "P1 ruff --exit-zero with a format flag" lint ruff check --exit-zero --output-format json src/
+refused "P1 ruff -q" lint ruff check -q src/
+refused "P1 ruff --quiet" lint ruff check --quiet src/
+refused "P1 eslint --exit-on-fatal-error" lint eslint --exit-on-fatal-error .
+refused "P1 eslint --format" lint eslint --format json .
+refused "P1 eslint -o output file" lint eslint -o out.json .
+refused "P2 sh -c chained true" lint sh -c 'eslint . ; true'
+refused "P2 bash -c" lint bash -c 'ruff check src/'
+refused "P2 env prefix" lint env X=1 ruff check src/
+refused "P2 semicolon argument" lint eslint . ';' true
+refused "P2 pipe argument" lint eslint . '|' cat
+refused "P2 double and argument" lint eslint . '&&' true
+refused "P3 eslint --quiet" lint eslint --quiet .
+refused "P3 eslint --max-warnings 5" lint eslint --max-warnings=5 .
+refused "P3 eslint --max-warnings 0 as two words" lint eslint --max-warnings 0 .
+refused "unknown binary" lint foo src/
+refused "unknown tool on types" types sh -c 'exit 0'
+refused "a lint tool on the types gate" types eslint .
+refused "a types tool on the lint gate" lint tsc --noEmit
+refused "eslint --rule" lint eslint --rule 'no-console: off' .
+refused "eslint --no-eslintrc" lint eslint --no-eslintrc .
+refused "eslint --config" lint eslint --config other.js .
+refused "eslint a double dash outside seeded-files" lint eslint -- .
+refused "ruff --select" lint ruff check --select E src/
+refused "ruff --config" lint ruff check --config x.toml src/
+refused "ruff without check" lint ruff src/
+refused "ruff format" lint ruff format src/
+refused "tsc --skipLibCheck" types tsc --noEmit --skipLibCheck
+refused "tsc --pretty" types tsc --noEmit --pretty
+refused "tsc a path" types tsc --noEmit src/a.ts
+refused "pyright --outputjson" types pyright --outputjson src/
+refused "pyright via python -c" types python -c 'print(1)'
+refused "pyright python -m other module" types python -m pytest
+refused "a path with a flag look" lint eslint -
+refused "a path holding a backtick" lint eslint 'a`b.ts'
+refused "a path holding a dollar sign" lint eslint "a\$b.ts"
+refused "seeded-files without paths separator" lint bash scripts/seeded-files.sh run ruff check --fix src/a.py
+refused "seeded-files, a flag after the separator" lint bash scripts/seeded-files.sh run ruff check --fix -- --exit-zero
+refused "seeded-files running an unknown tool" lint bash scripts/seeded-files.sh run sh -c true --
+refused "seeded-files on the types gate" types bash scripts/seeded-files.sh run tsc --noEmit --
+refused "workflows with an argument" workflows bash scripts/check-workflows.sh --quiet
+refused "workflows with another script" workflows bash scripts/other.sh
+refused "workflows with sh" workflows sh scripts/check-workflows.sh
+refused "dockerfile with an argument" dockerfile bash scripts/check-dockerfile.sh extra
+refused "dockerfile with the workflows script" dockerfile bash scripts/check-workflows.sh
+# controls: the same project accepts the plain listed forms
+tw "$KC" lint 1 "$T/c-old.txt" ruff check src/; check "closed list control: ruff check src/ passes" 0 $?
+tw "$KC" lint 1 "$T/c-old.txt" ruff check --fix src/; check "closed list control: ruff check --fix passes" 0 $?
+tw "$KC" lint 1 "$T/c-old.txt" uv run ruff check src/; check "closed list control: uv run ruff passes" 0 $?
+tw "$KC" lint 1 "$T/c-old.txt" ruff check --fix src/ other/; check "closed list control: ruff with two paths passes" 0 $?
+# eslint, tsc, pyright: a listed form passes, the wrapper pins the format, and a new finding still fails
+KEL=$(mkgp keslintclosed)
+printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1}]}]\n' "$KEL" >"$T/e-old.json"
+printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1},{"ruleId":"semi","severity":1,"message":"Missing semicolon.","line":4,"column":1}]}]\n' "$KEL" >"$T/e-new.json"
+rec "$KEL" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
+tw "$KEL" lint 1 "$T/e-old.json" eslint --fix --max-warnings=0 --no-warn-ignored src/; check "eslint listed flags and a path: baselined finding passes" 0 $?
+contains "eslint listed flags: the wrapper pinned the json format" "--format json" "$(cat "$KEL/argv.log")"
+tw "$KEL" lint 1 "$T/e-new.json" eslint --fix --max-warnings=0 --no-warn-ignored src/; check "eslint listed flags and a path: a new finding fails" 1 $?
+tw "$KEL" lint 1 "$T/e-old.json" pnpm exec eslint src/; check "eslint via pnpm exec passes" 0 $?
+tw "$KEL" lint 1 "$T/e-old.json" npx eslint src/; check "eslint via npx passes" 0 $?
+tw "$KEL" lint 1 "$T/e-old.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- "$KEL/src/a.ts"; check "eslint through seeded-files: baselined finding passes" 0 $?
+tw "$KEL" lint 1 "$T/e-new.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- "$KEL/src/a.ts"; check "eslint through seeded-files: a new finding fails" 1 $?
+KT=$(mkgp ktsc)
+rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+tw "$KT" types 2 "$T/v-tsc.txt" tsc --noEmit --incremental; check "tsc listed flags: baselined finding passes" 0 $?
+contains "tsc listed flags: the wrapper pinned the pretty flag" "--pretty false" "$(cat "$KT/argv.log")"
+tw "$KT" types 2 "$T/v-tsc.txt" pnpm exec tsc --noEmit --incremental; check "tsc via pnpm exec passes" 0 $?
+tw "$KT" types 2 "$T/v-tsc.txt" npx tsc --noEmit; check "tsc via npx passes" 0 $?
+printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(9,5): error TS1005: new.\n' >"$T/v-tsc-new.txt"
+tw "$KT" types 2 "$T/v-tsc-new.txt" tsc --noEmit --incremental; check "tsc listed flags: a new finding fails" 1 $?
+KP=$(mkgp kpyright)
+rec "$KP" types pyright pyright "a.py:3:5 - error: old (rule)"
+printf '%s/a.py:3:5 - error: old (rule)\n' "$KP" >"$T/p-old.txt"
+printf '%s/a.py:3:5 - error: old (rule)\n%s/a.py:9:5 - error: new (rule)\n' "$KP" "$KP" >"$T/p-new.txt"
+tw "$KP" types 1 "$T/p-old.txt" python -I -m pyright src/; check "pyright via python -I -m: baselined finding passes" 0 $?
+tw "$KP" types 1 "$T/p-new.txt" python -I -m pyright src/; check "pyright via python -I -m: a new finding fails" 1 $?
+tw "$KP" types 1 "$T/p-old.txt" python -m pyright; check "pyright via python -m passes" 0 $?
+tw "$KP" types 1 "$T/p-old.txt" uv run pyright src/; check "pyright via uv run passes" 0 $?
+# the whole wired command inventory, verbatim, is accepted in a project without a baseline
+KI=$(mkgp kinventory)
+mkdir -p "$KI/src"; : >"$KI/src/a.ts"; : >"$KI/src/a.py"
+printf '#!/usr/bin/env bash\necho ok\n' >"$KI/scripts/check-workflows.sh"; printf '#!/usr/bin/env bash\necho ok\n' >"$KI/scripts/check-dockerfile.sh"
+inv() {
+  local g=$1
+  shift
+  tw "$KI" "$g" 0 "$T/k-empty.txt" "$@"; check "inventory: $g $*" 0 $?
+}
+inv lint eslint '{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}'
+inv lint eslint .
+inv types tsc --noEmit
+inv lint ruff check src/ test/
+inv types python -I -m pyright src/
+inv lint bash scripts/seeded-files.sh run ruff check --fix -- src/a.py
+inv lint bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- src/a.ts
+inv types pnpm exec tsc --noEmit --incremental
+inv workflows bash scripts/check-workflows.sh
+inv dockerfile bash scripts/check-dockerfile.sh
+# known tool, rc 0: output of only unreadable lines fails, output with a finding next to noise still reads
+KU=$(mkgp kunreadable)
+rec "$KU" lint colon ruff 'src/a.py:1:1: F401 os imported'
+printf 'this is not a finding\nneither is this\n' >"$T/u-junk.txt"
+printf 'src/a.py:1:1: F401 os imported\nnote: some noise\n' >"$T/u-noise.txt"
+tw "$KU" lint 0 "$T/u-junk.txt" ruff check src/; check "rc 0, ruff, only unreadable lines: fails" 1 $?
+tw "$KU" lint 0 "$T/u-noise.txt" ruff check src/; check "rc 0, ruff, a baselined finding next to noise: passes" 0 $?
+KU2=$(mkgp kunreadable2)
+rec "$KU2" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+tw "$KU2" types 0 "$T/u-junk.txt" tsc --noEmit; check "rc 0, tsc, only unreadable lines: fails" 1 $?
+KU3=$(mkgp kunreadable3)
+rec "$KU3" types pyright pyright 'a.py:3:5 - error: old (rule)'
+tw "$KU3" types 0 "$T/u-junk.txt" pyright src/; check "rc 0, pyright, only unreadable lines: fails" 1 $?
+# the reader never judges a tool it does not know, recorded gate or not
+printf '' >"$T/u-empty.txt"
+bash "$KU/scripts/gate-baseline.sh" -C "$KU" apply lint --tool nothing --rc 0 --out "$T/u-empty.txt" --err "$T/u-empty.txt" >/dev/null 2>&1; check "apply: an unknown tool at rc 0 on a recorded gate is exit 2" 2 $?
+bash "$KU/scripts/gate-baseline.sh" -C "$KU" apply types --tool nothing --rc 0 --out "$T/u-empty.txt" --err "$T/u-empty.txt" >/dev/null 2>&1; check "apply: an unknown tool at rc 0 on an unrecorded gate is exit 2" 2 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"
