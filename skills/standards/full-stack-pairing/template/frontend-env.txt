@@ -1,0 +1,5 @@
+# Vite + React
+VITE_API_BASE_URL=/api
+
+# Next.js — server-side only, never exposed to the browser. Also needed at build time (rewrites).
+BACKEND_URL=http://localhost:8000
