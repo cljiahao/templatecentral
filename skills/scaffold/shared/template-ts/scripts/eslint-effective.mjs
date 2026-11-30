@@ -28,12 +28,13 @@ try {
   );
 }
 
-const NAME = 'A-Za-z0-9_.@~+-';
+const WORD = 'A-Za-z0-9_@~+-';
+const NAME = `${WORD}.`;
 const rootPattern = new RegExp(
-  `(?<![${NAME}])(?:${[...new Set(roots)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${NAME}])`,
+  `(?<![${NAME}])(?:${[...new Set(roots)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${WORD}]|\\.[${NAME}])`,
   'g'
 );
-// Replaces the config folder only where it is a whole path, so a sibling such as <root>2 keeps its own name.
+// Replaces the config folder only where it is a whole path, so a sibling such as <root>2 or <root>.bak keeps its own name; one closing full stop after the path still counts as the path.
 const rootify = (text) => text.replace(rootPattern, '<root>');
 const memo = new WeakMap();
 
@@ -88,25 +89,26 @@ const serial = (value, seen, what) => {
   const tag = Object.prototype.toString.call(value);
   const proto = Object.getPrototypeOf(value);
   const kind = [tag, proto === null ? 'null' : String(proto.constructor && proto.constructor.name)];
-  const own = () =>
+  const own = (skipIndexes) =>
     Object.keys(value)
+      .filter((k) => !(skipIndexes && /^(0|[1-9][0-9]*)$/.test(k)))
       .sort()
       .map((k) => [rootify(k), serial(value[k], seen, what)]);
   let body;
   if (Array.isArray(value))
-    body = ['array', kind, Array.from({ length: value.length }, (_, i) => (i in value ? serial(value[i], seen, what) : ['hole']))];
+    body = ['array', kind, Array.from({ length: value.length }, (_, i) => (i in value ? serial(value[i], seen, what) : ['hole'])), own(true)];
   else if (value instanceof Map)
-    body = ['map', kind, sorted([...value].map(([k, v]) => [serial(k, seen, what), serial(v, seen, what)]))];
-  else if (value instanceof Set) body = ['set', kind, sorted([...value].map((v) => serial(v, seen, what)))];
+    body = ['map', kind, sorted([...value].map(([k, v]) => [serial(k, seen, what), serial(v, seen, what)])), own()];
+  else if (value instanceof Set) body = ['set', kind, sorted([...value].map((v) => serial(v, seen, what))), own()];
   else if (value instanceof Date)
-    body = ['date', kind, Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString()];
+    body = ['date', kind, Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString(), own()];
   else if (ArrayBuffer.isView(value))
     body = ['view', kind, [...new Uint8Array(value.buffer, value.byteOffset, value.byteLength)]];
   else if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer))
     body = ['buffer', kind, [...new Uint8Array(value)]];
   else if (typeof URL === 'function' && value instanceof URL) body = ['url', kind, rootify(value.href), own()];
   else if (value instanceof Error)
-    body = ['error', kind, rootify(String(value.name)), rootify(String(value.message)), own()];
+    body = ['error', kind, rootify(String(value.name)), rootify(String(value.message)), 'cause' in value ? serial(value.cause, seen, what) : ['no-cause'], own()];
   else if (['[object Number]', '[object String]', '[object Boolean]', '[object BigInt]', '[object Symbol]'].includes(tag))
     body = ['boxed', kind, serial(value.valueOf(), seen, what), own()];
   else body = ['object', kind, own()];
