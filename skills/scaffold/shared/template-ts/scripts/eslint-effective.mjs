@@ -31,23 +31,58 @@ try {
 const WORD = 'A-Za-z0-9_@~+-';
 const NAME = `${WORD}.`;
 const rootPattern = new RegExp(
-  `(?<![${NAME}])(?:${[...new Set(roots)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${WORD}]|\\.[${NAME}])`,
+  `(?:(?<![${NAME}])(?:${[...new Set(roots)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${WORD}]|\\.[${NAME}]))|<root>|\\\\`,
   'g'
 );
-// Replaces the config folder only where it is a whole path, so a sibling such as <root>2 or <root>.bak keeps its own name; one closing full stop after the path still counts as the path.
-const rootify = (text) => text.replace(rootPattern, '<root>');
+// Replaces the config folder only where it is a whole path, so a sibling such as <root>2 or <root>.bak keeps its own name; one closing full stop after the path still counts as the path. A literal <root> or backslash in the text gets a backslash in front, so no string can forge the marker.
+const rootify = (text) => text.replace(rootPattern, (m) => (m === '<root>' || m === '\\' ? `\\${m}` : '<root>'));
 const memo = new WeakMap();
+
+const INDEX = /^(0|[1-9][0-9]*)$/;
+const keyName = (k) => {
+  if (typeof k === 'string') return `string:${k}`;
+  const registered = Symbol.keyFor(k);
+  return registered === undefined ? `symbol:${String(k)}` : `symbol-for:${registered}`;
+};
+const byName = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
+const sourceOf = (fn) => {
+  if (typeof fn !== 'function') return 'none';
+  const source = Function.prototype.toString.call(fn);
+  return source.includes('[native code]') ? 'native-function' : source;
+};
+
+// Every own key that the main reading of a rule option value leaves out (symbols, non-enumerable keys, extra keys on an array or a regular expression); a getter is recorded, not called.
+const rest = (value, where, skip) => {
+  const entries = Reflect.ownKeys(value)
+    .filter((k) => !skip(k))
+    .map((k) => [rootify(keyName(k)), k])
+    .sort(byName)
+    .map(([name, k]) => {
+      const d = Object.getOwnPropertyDescriptor(value, k);
+      return 'value' in d ? [name, d.enumerable, 'value', plain(d.value, where)] : [name, d.enumerable, 'accessor', sourceOf(d.get), sourceOf(d.set)];
+    });
+  return entries;
+};
+const withRest = (main, entries) => (entries.length ? { $value: main, $rest: entries } : main);
 
 const plain = (value, where) => {
   if (typeof value === 'function') fail(`a function value in ${where} cannot be compared`);
   if (typeof value === 'string') return rootify(value);
-  if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
-  if (Array.isArray(value)) return value.map((v) => plain(v, where));
+  if (value instanceof RegExp)
+    return withRest({ $regexp: `/${value.source}/${value.flags}` }, rest(value, where, (k) => k === 'lastIndex'));
+  if (Array.isArray(value))
+    return withRest(
+      value.map((v) => plain(v, where)),
+      rest(value, where, (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k)))
+    );
   if (value && typeof value === 'object')
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((k) => [k, plain(value[k], where)])
+    return withRest(
+      Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((k) => [k, plain(value[k], where)])
+      ),
+      rest(value, where, (k) => typeof k === 'string' && Object.prototype.propertyIsEnumerable.call(value, k))
     );
   return value === undefined ? null : value;
 };
@@ -65,7 +100,24 @@ const identity = (value) => {
   return 'anonymous-object';
 };
 
-// Turns a parser or processor member into stable text; an object counts by a hash of its tagged contents, and a cycle or an unreadable value stops the check.
+const protoCache = new WeakMap();
+// A hash of the methods a prototype chain carries (names and source text, getters not called), so two classes with one name and other methods differ.
+const protoSignature = (proto) => {
+  if (proto === null || proto === Object.prototype) return 'end';
+  if (protoCache.has(proto)) return protoCache.get(proto);
+  const members = Reflect.ownKeys(proto)
+    .map((k) => [keyName(k), k])
+    .sort(byName)
+    .map(([name, k]) => {
+      const d = Object.getOwnPropertyDescriptor(proto, k);
+      return 'value' in d ? [name, typeof d.value === 'function' ? sourceOf(d.value) : typeof d.value] : [name, 'accessor', sourceOf(d.get), sourceOf(d.set)];
+    });
+  const signature = createHash('sha256').update(JSON.stringify([members, protoSignature(Object.getPrototypeOf(proto))])).digest('hex').slice(0, 16);
+  protoCache.set(proto, signature);
+  return signature;
+};
+
+// Turns a parser or processor member into stable text; an object or function counts by a hash of its tagged contents and every own key (symbols and non-enumerable keys too, a getter recorded and not called), and a cycle or an unreadable value stops the check.
 const serial = (value, seen, what) => {
   if (value === undefined) return ['undefined'];
   if (value === null || typeof value === 'boolean') return value;
@@ -76,41 +128,46 @@ const serial = (value, seen, what) => {
     const registered = Symbol.keyFor(value);
     return registered === undefined ? ['symbol', rootify(String(value))] : ['symbol-for', rootify(registered)];
   }
-  if (typeof value === 'function') {
-    const source = Function.prototype.toString.call(value);
-    return ['function', source.includes('[native code]') ? 'native-function' : source];
-  }
-  if (value instanceof RegExp) return ['regexp', `/${value.source}/${value.flags}`];
-  if (typeof value !== 'object') fail(`${what} cannot be read`);
+  if (typeof value !== 'object' && typeof value !== 'function') fail(`${what} cannot be read`);
   if (memo.has(value)) return memo.get(value);
   if (seen.has(value)) fail(`${what} refers to itself, so its value cannot be read`);
   seen.add(value);
   const sorted = (list) => list.map((v) => JSON.stringify(v)).sort();
   const tag = Object.prototype.toString.call(value);
   const proto = Object.getPrototypeOf(value);
-  const kind = [tag, proto === null ? 'null' : String(proto.constructor && proto.constructor.name)];
-  const own = (skipIndexes) =>
-    Object.keys(value)
-      .filter((k) => !(skipIndexes && /^(0|[1-9][0-9]*)$/.test(k)))
-      .sort()
-      .map((k) => [rootify(k), serial(value[k], seen, what)]);
+  const kind = [tag, proto === null ? 'null' : String(proto.constructor && proto.constructor.name), protoSignature(proto)];
+  const isIndex = (k) => typeof k === 'string' && INDEX.test(k);
+  const own = (ignore = () => false) =>
+    Reflect.ownKeys(value)
+      .filter((k) => !ignore(k))
+      .map((k) => [rootify(keyName(k)), k])
+      .sort(byName)
+      .map(([name, k]) => {
+        const d = Object.getOwnPropertyDescriptor(value, k);
+        return 'value' in d
+          ? [name, d.enumerable, 'value', serial(d.value, seen, what)]
+          : [name, d.enumerable, 'accessor', sourceOf(d.get), sourceOf(d.set)];
+      });
   let body;
-  if (Array.isArray(value))
-    body = ['array', kind, Array.from({ length: value.length }, (_, i) => (i in value ? serial(value[i], seen, what) : ['hole'])), own(true)];
+  if (typeof value === 'function')
+    body = ['function', kind, sourceOf(value), own((k) => ['length', 'name', 'prototype', 'arguments', 'caller'].includes(k))];
+  else if (value instanceof RegExp) body = ['regexp', kind, `/${value.source}/${value.flags}`, own((k) => k === 'lastIndex')];
+  else if (Array.isArray(value))
+    body = ['array', kind, Array.from({ length: value.length }, (_, i) => (i in value ? serial(value[i], seen, what) : ['hole'])), own((k) => k === 'length' || isIndex(k))];
   else if (value instanceof Map)
     body = ['map', kind, sorted([...value].map(([k, v]) => [serial(k, seen, what), serial(v, seen, what)])), own()];
   else if (value instanceof Set) body = ['set', kind, sorted([...value].map((v) => serial(v, seen, what))), own()];
   else if (value instanceof Date)
     body = ['date', kind, Number.isNaN(value.getTime()) ? 'invalid' : value.toISOString(), own()];
   else if (ArrayBuffer.isView(value))
-    body = ['view', kind, [...new Uint8Array(value.buffer, value.byteOffset, value.byteLength)]];
+    body = ['view', kind, [...new Uint8Array(value.buffer, value.byteOffset, value.byteLength)], own(isIndex)];
   else if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer))
-    body = ['buffer', kind, [...new Uint8Array(value)]];
+    body = ['buffer', kind, [...new Uint8Array(value)], own()];
   else if (typeof URL === 'function' && value instanceof URL) body = ['url', kind, rootify(value.href), own()];
   else if (value instanceof Error)
-    body = ['error', kind, rootify(String(value.name)), rootify(String(value.message)), 'cause' in value ? serial(value.cause, seen, what) : ['no-cause'], own()];
+    body = ['error', kind, rootify(String(value.name)), rootify(String(value.message)), 'cause' in value ? serial(value.cause, seen, what) : ['no-cause'], own((k) => ['stack', 'message', 'cause'].includes(k))];
   else if (['[object Number]', '[object String]', '[object Boolean]', '[object BigInt]', '[object Symbol]'].includes(tag))
-    body = ['boxed', kind, serial(value.valueOf(), seen, what), own()];
+    body = ['boxed', kind, serial(value.valueOf(), seen, what), own((k) => k === 'length' || isIndex(k))];
   else body = ['object', kind, own()];
   seen.delete(value);
   const result = ['hash', createHash('sha256').update(JSON.stringify(body)).digest('hex')];
@@ -133,10 +190,10 @@ const digest = (value, what) => {
     sources[name] = source;
   }
   let keys;
-  const values = {};
+  let values;
   try {
     keys = Object.keys(value).sort();
-    for (const key of keys) values[key] = serial(value[key], new Set(), `${what} key ${key}`);
+    values = serial(value, new Set(), what);
   } catch {
     fail(`${what} cannot be read`);
   }

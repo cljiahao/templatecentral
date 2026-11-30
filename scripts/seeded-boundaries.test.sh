@@ -22,7 +22,20 @@ has_not() { # has_not <needle> <haystack> <description>
 }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/sb.XXXXXX") || exit 2
-trap 'rm -rf "$T"' EXIT
+CHILD_PIDS=""
+kill_tree() { # kill_tree <pid>: stops a process and everything below it
+  local c
+  for c in $(pgrep -P "$1" 2> /dev/null); do kill_tree "$c"; done
+  if kill -0 "$1" 2> /dev/null; then kill "$1" 2> /dev/null; fi
+}
+cleanup() { # runs on exit, INT and TERM: the stack subshells must not outlive the scratch folder they write to
+  local c
+  for c in $CHILD_PIDS; do kill_tree "$c"; done
+  rm -rf "$T"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 CACHE=${TMPDIR:-/tmp}
 GIT=(git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false)
 T0=$SECONDS
@@ -33,12 +46,22 @@ section() { # section <name>: names the case about to run, with the seconds so f
 bounded() { # bounded <cpu seconds> <command...>: runs the command under a CPU limit that holds on Linux and macOS; stdin is the caller's to set
   ( ulimit -t "$1" 2> /dev/null; shift; exec "$@" )
 }
-ratchet_exec() { # ratchet_exec <dir> <base>: runs the gate ratchet with no stdin under a CPU limit (RATCHET_CPU, default 120 seconds) and sets R_OUT, R_RC and R_LIMIT; the CPU is spent in node children whose death by the limit the ratchet reports as an unreadable config, so R_LIMIT is 1 when the children together used the limit or more
-  local cpu=${RATCHET_CPU:-120} tf="$T/rx.${STACK:-main}"
-  R_OUT=$(cd "$1" && ( ulimit -t "$cpu" 2> /dev/null; bash scripts/gate-ratchet.sh "$2" 2>&1 < /dev/null; r=$?; times > "$tf"; exit "$r" ))
+ratchet_exec() { # ratchet_exec <dir> <base>: runs the gate ratchet with no stdin under a CPU limit (RATCHET_CPU, default 120 seconds) and sets R_OUT, R_RC and R_LIMIT; the CPU is spent in node children whose death by the limit the ratchet reports as an unreadable config, so a node shim on PATH records a child that ended by signal 24 (SIGXCPU, soft limit, macOS) or signal 9 (SIGKILL, hard limit, which Linux sends when soft and hard are equal), and R_LIMIT is 1 when the shim recorded one or the ratchet itself ended by either signal; the process status decides, not the CPU time read back, which is rounded differently on each platform
+  local cpu=${RATCHET_CPU:-120} sd="$T/nodeshim.${STACK:-main}" real
+  real=$(command -v node) || real=
+  rm -rf "$sd" && mkdir -p "$sd" || return 1
+  cat > "$sd/node" <<SHIM
+#!/bin/sh
+"$real" "\$@"
+rc=\$?
+case \$rc in 137|152) echo "\$rc" >> "$sd/flag" ;; esac
+exit \$rc
+SHIM
+  chmod +x "$sd/node"
+  R_OUT=$(cd "$1" && ( ulimit -t "$cpu" 2> /dev/null; PATH="$sd:$PATH" bash scripts/gate-ratchet.sh "$2" 2>&1 < /dev/null ))
   R_RC=$?
-  R_LIMIT=$(sed -n '2p' "$tf" 2> /dev/null | awk -F'[ms ]+' -v cpu="$cpu" 'NF >= 4 { print ($1 * 60 + $2 + $3 * 60 + $4 >= cpu) ? 1 : 0; found = 1 } END { if (!found) print 0 }')
-  if [[ "$R_RC" == 152 ]]; then R_LIMIT=1; fi
+  R_LIMIT=0
+  if [[ -s "$sd/flag" || "$R_RC" == 152 || "$R_RC" == 137 ]]; then R_LIMIT=1; fi
 }
 ratchet_run() { # ratchet_run <dir> <base> <name>: ratchet_exec, and a hit limit is a named failure whatever the ratchet printed
   ratchet_exec "$1" "$2"
@@ -327,7 +350,7 @@ pv_chain() { # pv_chain <dir> <name> <weakened|ok> <base expression> <head expre
   ratchet_chain "$1" "$2" "$3" "PEXPR=\"$4\" parser_expr_base_edit" "sed -i.bak \"s|^const pv = .*|const pv = $5;|\" eslint.config.mjs && rm eslint.config.mjs.bak"
 }
 
-helper_run() { # helper_run <dir> <name> <config text>: runs the helper on tools/a.js under that config and sets H_OUT, H_ERR, H_RC and H_CPU in centiseconds; the CPU limit and a wall-clock backstop turn a hang into a named failure
+helper_run() { # helper_run <dir> <name> <config text>: runs the helper on tools/a.js under that config and sets H_OUT, H_ERR, H_RC and H_CPU in centiseconds; the CPU limit turns a hang into a named failure (no wall-clock backstop: four stacks share the runner, so wall time says nothing about the helper, and a helper that waits without using CPU has nothing to wait for because its input is a closed pipe)
   local dir=$1 name=$2 res f
   section "helper_run: $name"
   git -C "$dir" reset -q --hard main
@@ -338,11 +361,8 @@ helper_run() { # helper_run <dir> <name> <config text>: runs the helper on tools
 import os, resource, subprocess
 files = os.environ.get("H_FILES", "tools/a.js").split()
 cap = lambda: resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
-try:
-    p = subprocess.run(["node", "scripts/eslint-effective.mjs", "."], input=("\n".join(files) + "\n").encode(), capture_output=True, preexec_fn=cap, timeout=300)
-    out, err, rc = p.stdout, p.stderr, p.returncode
-except subprocess.TimeoutExpired as e:
-    out, err, rc = b"", b"wall-clock backstop of 300 seconds hit", 124
+p = subprocess.run(["node", "scripts/eslint-effective.mjs", "."], input=("\n".join(files) + "\n").encode(), capture_output=True, preexec_fn=cap)
+out, err, rc = p.stdout, p.stderr, p.returncode
 open("helper.out", "wb").write(out)
 open("helper.err", "wb").write(err)
 r = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -355,7 +375,6 @@ PY
   H_ERR=$(cat "$dir/helper.err")
   rm -f "$dir/helper.out" "$dir/helper.err"
   if [[ "$H_RC" == -24 || "$H_RC" == -9 ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: $name hit the 30 second CPU limit (signal $((-H_RC)))"; fi
-  if [[ "$H_RC" == 124 ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: $name hit the 300 second wall-clock backstop"; fi
   git -C "$dir" reset -q --hard main
   git -C "$dir" clean -fdq -- tools
 }
@@ -389,7 +408,9 @@ a class instance becomes a plain object with the same keys|differ|new (class Pro
 a sparse array hole becomes null|differ|[1, , 3]|[1, null, 3]
 a registered symbol becomes a plain symbol|differ|Symbol.for('a')|Symbol('a')
 a sibling folder name does not collapse to the config folder|differ|'<root>2'|new URL('.', import.meta.url).pathname.slice(0, -1) + '2'
-a root followed by a full stop is still the root|same|'<root>.'|new URL('.', import.meta.url).pathname.slice(0, -1) + '.'
+a literal marker is not the config folder|differ|'<root>'|new URL('.', import.meta.url).pathname.slice(0, -1)
+a literal marker in a key is not the config folder|differ|({ '<root>': 1 })|({ [new URL('.', import.meta.url).pathname.slice(0, -1)]: 1 })
+a backslash before the marker is not its escape|differ|'<root>'|'\\<root>'
 a root followed by a dotted name is not the root|differ|'<root>.bak'|new URL('.', import.meta.url).pathname.slice(0, -1) + '.bak'
 an extra property on an array|differ|[1]|Object.assign([1], { x: 1 })
 an extra property on a Map|differ|new Map([[1, 2]])|Object.assign(new Map([[1, 2]]), { x: 1 })
@@ -398,6 +419,23 @@ an extra property on a Date|differ|new Date(0)|Object.assign(new Date(0), { x: 1
 an Error cause changes|differ|new Error('a', { cause: 1 })|new Error('a', { cause: 2 })
 an Error gains a cause|differ|new Error('a')|new Error('a', { cause: 1 })
 an equal extra property and cause|same|[Object.assign([1], { x: 1 }), Object.assign(new Map(), { y: 2 }), new Error('a', { cause: 1 })]|[Object.assign([1], { x: 1 }), Object.assign(new Map(), { y: 2 }), new Error('a', { cause: 1 })]
+an extra property on a typed array|differ|new Uint8Array([1])|Object.assign(new Uint8Array([1]), { mode: 'x' })
+an extra property on an ArrayBuffer|differ|new ArrayBuffer(1)|Object.assign(new ArrayBuffer(1), { x: 1 })
+an extra property on a SharedArrayBuffer|differ|new SharedArrayBuffer(1)|Object.assign(new SharedArrayBuffer(1), { x: 1 })
+an extra property on a regular expression|differ|/a/g|Object.assign(/a/g, { x: 1 })
+an extra property on a function|differ|function f() {}|Object.assign(function f() {}, { x: 1 })
+an extra property on a boxed number|differ|new Number(1)|Object.assign(new Number(1), { x: 1 })
+an extra property on a URL|differ|new URL('http://a.example/')|Object.assign(new URL('http://a.example/'), { x: 1 })
+a symbol key is added|differ|({ a: 1 })|({ a: 1, [Symbol('k')]: 2 })
+a symbol key value changes|differ|({ [Symbol.for('k')]: 1 })|({ [Symbol.for('k')]: 2 })
+a non-enumerable key is added|differ|({ a: 1 })|Object.defineProperty({ a: 1 }, 'h', { value: 2, enumerable: false })
+an AggregateError errors list changes|differ|new AggregateError([new Error('a')], 'm')|new AggregateError([new Error('b')], 'm')
+a getter changes|differ|Object.defineProperty({}, 'g', { get() { return 1; }, enumerable: true })|Object.defineProperty({}, 'g', { get() { return 2; }, enumerable: true })
+a getter that throws is recorded and not called|same|Object.defineProperty({}, 'g', { get() { throw new Error('boom'); } })|Object.defineProperty({}, 'g', { get() { throw new Error('boom'); } })
+two classes with one name and other methods|differ|new (class P { m() { return 1; } })()|new (class P { m() { return 2; } })()
+two classes with one name and the same methods|same|new (class P { m() { return 1; } })()|new (class P { m() { return 1; } })()
+a method set on a function prototype changes|differ|(() => { function F() {} F.prototype.m = () => 1; return new F(); })()|(() => { function F() {} F.prototype.m = () => 2; return new F(); })()
+an equal symbol key, non-enumerable key and extras|same|[{ [Symbol.for('k')]: 1 }, Object.defineProperty({}, 'h', { value: 2 }), Object.assign(new Uint8Array([1]), { m: 'x' }), Object.assign(/a/g, { x: 1 })]|[{ [Symbol.for('k')]: 1 }, Object.defineProperty({}, 'h', { value: 2 }), Object.assign(new Uint8Array([1]), { m: 'x' }), Object.assign(/a/g, { x: 1 })]
 an equal URL and Error|same|[new URL('http://a.example/'), new Error('a')]|[new URL('http://a.example/'), new Error('a')]
 LIST
   H_FILES="$files" helper_run "$dir" "all value pairs, first side" "$cfgA"$'\n];'
@@ -418,6 +456,31 @@ LIST
   done
 }
 
+settings_pairs() { # settings_pairs <dir>: the settings values go through the plain reader, which keeps every own key of an array, a regular expression and an object too; each pair runs through the helper on two sides and the settings field must differ or stay the same as named
+  local dir=$1 nm want a b la lb
+  while IFS='|' read -r nm want a b; do
+    [[ -n "$nm" ]] || continue
+    helper_run "$dir" "settings pair: $nm, first side" "export default [{ files: ['tools/**/*.js'], settings: { v: $a } }];"
+    la=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#settings=')
+    helper_run "$dir" "settings pair: $nm, second side" "export default [{ files: ['tools/**/*.js'], settings: { v: $b } }];"
+    lb=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#settings=')
+    if [[ -z "$la" || -z "$lb" ]]; then FAIL=$((FAIL + 1)); echo "FAIL: settings: $nm printed no settings field [$H_ERR]"; continue; fi
+    if [[ "$want" == differ ]]; then
+      if [[ "$la" != "$lb" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: settings: $nm must change the settings field"; fi
+    else
+      check "$la" "$lb" "settings: $nm must keep the settings field"
+    fi
+  done <<'LIST'
+a regular expression becomes a string|differ|/a/g|'/a/g'
+an extra property on a regular expression|differ|/a/g|Object.assign(/a/g, { x: 1 })
+an extra property on an array|differ|[1]|Object.assign([1], { x: 1 })
+a symbol key on an object|differ|({ a: 1 })|({ a: 1, [Symbol('k')]: 2 })
+a non-enumerable key on an object|differ|({ a: 1 })|Object.defineProperty({ a: 1 }, 'h', { value: 2 })
+a literal marker is not the config folder|differ|'<root>'|new URL('.', import.meta.url).pathname.slice(0, -1)
+an equal array with an extra property and a regular expression|same|[Object.assign([1], { x: 1 }), /a/g]|[Object.assign([1], { x: 1 }), /a/g]
+LIST
+}
+
 helper_probes() { # helper_probes <dir>: direct runs of the helper for parser values, cycles, shared references and escaping; every stack runs it and digest_pairs, because each stack pins its own eslint and espree versions
   local dir=$1 head='import * as espree from "espree";' lim
   helper_run "$dir" "a shallow shared reference" "$head
@@ -433,7 +496,7 @@ for (let i = 0; i < 40; i++) n = { a: n, b: n };
 export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { opt: n, parse: (c, o) => espree.parse(c, o) } } }];"
   check 0 "$H_RC" "helper: a 40 level diamond finishes [$H_ERR]"
   if [[ "$H_CPU" -le "$lim" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: helper: a 40 level diamond used ${H_CPU} centiseconds of CPU, limit ${lim}"; fi
-  local expr="{ u: new URL('http://a.example/'), e: new Error('x'), n: new Number(3), d: new Date(0), s: new Set([1]), p: new URL('.', import.meta.url).pathname }" first second
+  local expr="{ u: new URL('http://a.example/'), e: new Error('x'), n: new Number(3), d: new Date(0), s: new Set([1]), p: new URL('.', import.meta.url).pathname, q: new URL('.', import.meta.url).pathname.slice(0, -1) + '.', r: [new URL('.', import.meta.url).pathname.slice(0, -1)], s2: { [new URL('.', import.meta.url).pathname.slice(0, -1)]: 1 } }" first second
   helper_run "$dir" "the default parser with class instances in folder one" "$head
 export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { ...espree, opt: $expr } } }];"
   check 0 "$H_RC" "helper: a parser holding class instances reads [$H_ERR]"
@@ -482,24 +545,35 @@ nested_ts_base_edit() { # a nested typescript config that eslint cannot load her
   mkdir -p sub && printf "export default [{ rules: { 'no-var': 'error' } }];\n" > sub/eslint.config.mts
 }
 
-ratchet_limit_probe() { # ratchet_limit_probe <dir> <stack>: a merge-base helper that never ends is killed by the CPU limit inside a node child; the ratchet calls that an unreadable config, so the limit hit has to show on its own
+ratchet_limit_probe() { # ratchet_limit_probe <dir> <stack>: a merge-base helper that never ends (its code goes after the shebang line, which must stay first) is killed by the CPU limit inside a node child; the ratchet calls that an unreadable config, so the limit hit has to show on its own
   local dir=$1 st=$2
   section "ratchet_limit_probe: $st"
   git -C "$dir" reset -q --hard main
   git -C "$dir" checkout -q -B basebusy main
-  { printf 'for (;;) {}\n'; cat "$dir/scripts/eslint-effective.mjs"; } > "$dir/t.mjs" && mv "$dir/t.mjs" "$dir/scripts/eslint-effective.mjs"
+  { head -n 1 "$dir/scripts/eslint-effective.mjs"; printf 'for (;;) {}\n'; tail -n +2 "$dir/scripts/eslint-effective.mjs"; } > "$dir/t.mjs" && mv "$dir/t.mjs" "$dir/scripts/eslint-effective.mjs"
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m busy-base
   git -C "$dir" checkout -q -B busyhead basebusy
   printf '// note\n' >> "$dir/eslint.config.mjs"
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
-  RATCHET_CPU=2 ratchet_exec "$dir" basebusy
+  RATCHET_CPU=6 ratchet_exec "$dir" basebusy
   check 1 "$R_LIMIT" "$st: a helper that spins is reported as a CPU limit hit [rc $R_RC]"
   check 2 "$R_RC" "$st: the ratchet itself calls a killed helper unreadable, which is why the limit hit needs its own report"
   has "UNREADABLE" "$R_OUT" "$st: the ratchet names the killed helper unreadable"
+  git -C "$dir" checkout -q -B basecalm main
+  { head -n 1 "$dir/scripts/eslint-effective.mjs"; printf '// calm\n'; tail -n +2 "$dir/scripts/eslint-effective.mjs"; } > "$dir/t.mjs" && mv "$dir/t.mjs" "$dir/scripts/eslint-effective.mjs"
+  git -C "$dir" add -A
+  "${GIT[@]}" -C "$dir" commit -q -m calm-base
+  git -C "$dir" checkout -q -B calmhead basecalm
+  printf '// note\n' >> "$dir/eslint.config.mjs"
+  git -C "$dir" add -A
+  "${GIT[@]}" -C "$dir" commit -q -m probe
+  RATCHET_CPU=6 ratchet_exec "$dir" basecalm
+  check 0 "$R_LIMIT" "$st: the same run with a harmless merge-base helper stays under the CPU limit, so the limit hit above comes from the spin and not from start-up cost [rc $R_RC]"
+  has_not "UNREADABLE" "$R_OUT" "$st: a harmless merge-base helper is not called unreadable"
   git -C "$dir" checkout -q work
-  git -C "$dir" branch -q -D basebusy busyhead
+  git -C "$dir" branch -q -D basebusy busyhead basecalm calmhead
   git -C "$dir" reset -q --hard main
 }
 
@@ -582,6 +656,7 @@ LIST
   ratchet_chain "$dir" "$st effective: a path under the config folder in a parser value stays" ok "PEXPR=\"new URL('.', import.meta.url).pathname\" parser_expr_base_edit" "printf '// a note\\n' >> eslint.config.mjs"
   helper_probes "$dir"
   digest_pairs "$dir"
+  settings_pairs "$dir"
   ratchet_limit_probe "$dir" "$st"
   ratchet_base_broken "$dir" "$st merge-base helper fails"
 }
@@ -784,16 +859,26 @@ stack_fastapi() {
   fi
 }
 
-fork_one() { # fork_one <name> <function> <dir>: the body of one background subshell: its own counters, output file and count file
+fork_one() { # fork_one <name> <function> <dir>: the body of one background subshell: its own counters, output file and count file; a non-zero exit status or no passed case (unless the stack was skipped) counts as a failure
+  local rc
   STACK=$1
   PASS=0
   FAIL=0
   "$2" < /dev/null > "$3/$1.out" 2>&1
+  rc=$?
+  if [[ "$rc" != 0 ]]; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: the $1 stack ended with exit status $rc, so a missing function or an early return hid cases" >> "$3/$1.out"
+  fi
+  if [[ "$PASS" == 0 ]] && ! grep -qx "$1" "$T/skipped.list" 2> /dev/null; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: the $1 stack passed no case and was not skipped" >> "$3/$1.out"
+  fi
   echo "$PASS $FAIL" > "$3/$1.count"
 }
 
 fork_group() { # fork_group <function prefix> <name...>: runs <prefix><name> for each name in its own background subshell, each with its own output and count file, then prints each output in the order given and sets G_PASS and G_FAIL; a subshell that dies before it writes its count counts as a failure
-  local prefix=$1 name fn gd i rc p f r
+  local prefix=$1 name fn gd i rc p f x
   local -a names=() pids=()
   shift
   G_PASS=0
@@ -804,32 +889,56 @@ fork_group() { # fork_group <function prefix> <name...>: runs <prefix><name> for
     fork_one "$name" "$fn" "$gd" &
     names+=("$name")
     pids+=($!)
+    CHILD_PIDS+=" $!"
   done
   for ((i = 0; i < ${#names[@]}; i++)); do
     name=${names[i]}
     wait "${pids[i]}"
     rc=$?
     cat "$gd/$name.out"
-    if [[ -f "$gd/$name.count" ]] && read -r p f < "$gd/$name.count"; then
+    p=""
+    f=""
+    x=""
+    if [[ ! -f "$gd/$name.count" ]]; then
+      G_FAIL=$((G_FAIL + 1))
+      echo "FAIL: the $name subshell died (exit $rc) before it finished, so its cases did not all run"
+    elif read -r p f x < "$gd/$name.count" && [[ "$p" =~ ^[0-9]+$ && "$f" =~ ^[0-9]+$ && -z "$x" ]]; then
       G_PASS=$((G_PASS + p))
       G_FAIL=$((G_FAIL + f))
     else
       G_FAIL=$((G_FAIL + 1))
-      echo "FAIL: the $name subshell died (exit $rc) before it finished, so its cases did not all run"
+      echo "FAIL: the $name subshell wrote a count that is not two numbers (exit $rc)"
     fi
   done
 }
 
 stack_selftest_ok() { check 1 1 "selftest control"; }
-stack_selftest_fail() { check 1 2 "selftest deliberate failure"; }
+stack_selftest_fail() { check 1 1 "selftest passing case"; check 1 2 "selftest deliberate failure"; }
 stack_selftest_die() { check 1 1 "selftest before dying"; exit 2; }
 fork_group stack_ selftest_ok > "$T/join1.out"
 check "0 1" "$G_FAIL $G_PASS" "join: a clean stack adds its count and no failure"
+stack_selftest_exit0() { check 1 1 "selftest before a silent exit"; exit 0; }
+stack_selftest_signal() { check 1 1 "selftest before a signal"; sh -c 'kill -9 $PPID'; }
+stack_selftest_rc() { check 1 1 "selftest before a bad return"; return 3; }
+stack_selftest_nopass() { :; }
+stack_selftest_skipped() { echo selftest_skipped >> "$T/skipped.list"; }
 fork_group stack_ selftest_fail selftest_die selftest_ok > "$T/join2.out"
-check "2 1" "$G_FAIL $G_PASS" "join: a failing stack and a stack that dies each fail the run, a clean one still counts"
+check "2 2" "$G_FAIL $G_PASS" "join: a failing stack and a stack that dies each fail the run, a clean one still counts"
 has "FAIL: selftest deliberate failure" "$(cat "$T/join2.out")" "join: a failing stack prints its own failure"
 has "the selftest_die subshell died (exit 2)" "$(cat "$T/join2.out")" "join: a dead stack is named with its exit status"
 if [[ "$(grep -n 'selftest deliberate' "$T/join2.out" | cut -d: -f1)" -lt "$(grep -n 'selftest_die subshell' "$T/join2.out" | cut -d: -f1)" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: join: outputs are not printed in the order given"; fi
+fork_group stack_ selftest_exit0 selftest_signal selftest_rc selftest_nopass selftest_missing selftest_skipped selftest_ok > "$T/join3.out"
+check "6 2" "$G_FAIL $G_PASS" "join: a silent exit, a signal, a bad return, no passed case and a missing function each fail the run, a skipped stack and a clean one do not"
+has "the selftest_exit0 subshell died (exit 0)" "$(cat "$T/join3.out")" "join: a subshell that exits 0 without a count is a failure"
+has "the selftest_signal subshell died (exit 137)" "$(cat "$T/join3.out")" "join: a killed subshell is named with the signal status"
+has "ended with exit status 3" "$(cat "$T/join3.out")" "join: a stack function that returns non-zero fails"
+has "ended with exit status 127" "$(cat "$T/join3.out")" "join: a missing stack function fails"
+has "the selftest_nopass stack passed no case" "$(cat "$T/join3.out")" "join: a stack with no passed case fails"
+stack_selftest_badcount() { check 1 1 "selftest before a count that is not a number"; PASS=x; }
+stack_selftest_longcount() { check 1 1 "selftest before a count with three fields"; FAIL="0 7"; }
+fork_group stack_ selftest_badcount selftest_longcount selftest_ok > "$T/join4.out"
+check "2 1" "$G_FAIL $G_PASS" "join: a count that is not two whole numbers fails the run, a clean stack still counts"
+has "wrote a count that is not two numbers" "$(cat "$T/join4.out")" "join: a bad count is named"
 
 fork_group stack_ nextjs vite-react nestjs fastapi
 PASS=$((PASS + G_PASS))
