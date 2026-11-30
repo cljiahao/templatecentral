@@ -51,7 +51,7 @@ const sourceOf = (fn) => {
   return source.includes('[native code]') ? 'native-function' : source;
 };
 
-// Every own key that the main reading of a rule option value leaves out (symbols, non-enumerable keys, extra keys on an array or a regular expression); a getter is recorded, not called.
+// Reads the own keys that the main reading of an option value leaves out, and never calls a getter.
 const rest = (value, where, skip) => {
   const entries = Reflect.ownKeys(value)
     .filter((k) => !skip(k))
@@ -79,8 +79,12 @@ const plain = (value, where) => {
     return withRest(
       Object.fromEntries(
         Object.keys(value)
-          .sort()
-          .map((k) => [k, plain(value[k], where)])
+          .map((k) => [rootify(k), k])
+          .sort(byName)
+          .map(([name, k]) => {
+            const d = Object.getOwnPropertyDescriptor(value, k);
+            return [name, 'value' in d ? plain(d.value, where) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] }];
+          })
       ),
       rest(value, where, (k) => typeof k === 'string' && Object.prototype.propertyIsEnumerable.call(value, k))
     );
@@ -101,7 +105,7 @@ const identity = (value) => {
 };
 
 const protoCache = new WeakMap();
-// A hash of the methods a prototype chain carries (names and source text, getters not called), so two classes with one name and other methods differ.
+// Hashes the methods of a prototype chain so two classes with one name and other methods differ.
 const protoSignature = (proto) => {
   if (proto === null || proto === Object.prototype) return 'end';
   if (protoCache.has(proto)) return protoCache.get(proto);
@@ -117,7 +121,7 @@ const protoSignature = (proto) => {
   return signature;
 };
 
-// Turns a parser or processor member into stable text; an object or function counts by a hash of its tagged contents and every own key (symbols and non-enumerable keys too, a getter recorded and not called), and a cycle or an unreadable value stops the check.
+// Turns a parser or processor member into stable text, and stops on a cycle or an unreadable value.
 const serial = (value, seen, what) => {
   if (value === undefined) return ['undefined'];
   if (value === null || typeof value === 'boolean') return value;

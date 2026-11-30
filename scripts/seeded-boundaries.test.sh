@@ -49,7 +49,8 @@ bounded() { # bounded <cpu seconds> <command...>: runs the command under a CPU l
 ratchet_exec() { # ratchet_exec <dir> <base>: runs the gate ratchet with no stdin under a CPU limit (RATCHET_CPU, default 120 seconds) and sets R_OUT, R_RC and R_LIMIT; the CPU is spent in node children whose death by the limit the ratchet reports as an unreadable config, so a node shim on PATH records a child that ended by signal 24 (SIGXCPU, soft limit, macOS) or signal 9 (SIGKILL, hard limit, which Linux sends when soft and hard are equal), and R_LIMIT is 1 when the shim recorded one or the ratchet itself ended by either signal; the process status decides, not the CPU time read back, which is rounded differently on each platform
   local cpu=${RATCHET_CPU:-120} sd="$T/nodeshim.${STACK:-main}" real
   real=$(command -v node) || real=
-  rm -rf "$sd" && mkdir -p "$sd" || return 1
+  rm -rf "$sd"
+  mkdir -p "$sd" || return 1
   cat > "$sd/node" <<SHIM
 #!/bin/sh
 "$real" "\$@"
@@ -477,6 +478,9 @@ an extra property on an array|differ|[1]|Object.assign([1], { x: 1 })
 a symbol key on an object|differ|({ a: 1 })|({ a: 1, [Symbol('k')]: 2 })
 a non-enumerable key on an object|differ|({ a: 1 })|Object.defineProperty({ a: 1 }, 'h', { value: 2 })
 a literal marker is not the config folder|differ|'<root>'|new URL('.', import.meta.url).pathname.slice(0, -1)
+a getter source change on an object|differ|({ get x() { return 1 } })|({ get x() { return 2 } })
+a getter that throws is recorded and never called|same|({ get x() { throw new Error('called') } })|({ get x() { throw new Error('called') } })
+a key with the config folder in it|differ|({ [new URL('.', import.meta.url).pathname.slice(0, -1) + '/a']: 1 })|({ [new URL('.', import.meta.url).pathname.slice(0, -1) + '/b']: 1 })
 an equal array with an extra property and a regular expression|same|[Object.assign([1], { x: 1 }), /a/g]|[Object.assign([1], { x: 1 }), /a/g]
 LIST
 }
@@ -507,6 +511,14 @@ export default [{ files: ['tools/**/*.js'], languageOptions: { parser: { ...espr
   second=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#parserFn=')
   rm -rf "$dir.two"
   check "$first" "$second" "helper: the same parser in two folders gives the same digest"
+  local sx="{ [new URL('.', import.meta.url).pathname.slice(0, -1) + '/k']: 1, v: [new URL('.', import.meta.url).pathname.slice(0, -1)] }"
+  helper_run "$dir" "the settings with the config folder in a key, folder one" "export default [{ files: ['tools/**/*.js'], settings: $sx }];"
+  first=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#settings=')
+  rm -rf "$dir.two" && cp -RP "$dir" "$dir.two"
+  helper_run "$dir.two" "the same settings in folder two" "export default [{ files: ['tools/**/*.js'], settings: $sx }];"
+  second=$(printf '%s\n' "$H_OUT" | tr '\t' '\n' | grep '^#settings=')
+  rm -rf "$dir.two"
+  check "$first" "$second" "helper: settings holding the config folder in a key give the same digest in two folders"
   if [[ -z "$first" ]]; then FAIL=$((FAIL + 1)); echo "FAIL: helper: no parser digest was printed"; fi
   helper_run "$dir" "a cyclic parser value" "$head
 const c = { x: 1 };
