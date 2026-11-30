@@ -2241,7 +2241,7 @@ function formok(j,   c, pre, rest) {
   pre = substr(c, 1, index(c, N) - 1)
   if (pre !~ /^bash [^ ]*$/) return 0
   rest = substr(c, index(c, N) + length(N))
-  if (rest != "" && rest != " {staged_files}" && rest != " auto" && rest != " --build" && rest != " \"$BASE_REF\"") return 0
+  if (rest != "" && rest != " {staged_files}" && rest != " auto" && rest != " --build" && rest != " \"$BASE_REF\"" && rest != " \"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"") return 0
   return c !~ /([|;&<>`]|[$][(])/
 }
 function badkey(j,   Km, s, e, i, key, v, p) {

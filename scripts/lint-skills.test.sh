@@ -1996,7 +1996,7 @@ lb_slash_agrees
 fails line_budget_is_wired_into_the_lint "file line budget" lb_over_other_full "zz/y.md: 151 lines, limit 150"
 
 # Migrate docs: a stale <stack>@X.Y.Z schema marker literal must fail; the unchanged tree is the clean control.
-migrate_stale_marker_literal() { printf '\nSet line 1 to `<!-- templateCentral: <stack>@5.0.0 -->`.\n' >> "$S/migrate/general/phase-4-upgrade.md"; }
+migrate_stale_marker_literal() { printf '\nSet line 1 to %s<!-- templateCentral: <stack>@5.0.0 -->%s.\n' "$(printf '\140')" "$(printf '\140')" >> "$S/migrate/general/phase-4-upgrade.md"; }
 migrate_marker_untouched() { :; }
 fails migrate_marker_literal_stale_fails "Migrate docs: schema marker literals" migrate_stale_marker_literal "Stale schema marker literal"
 passes migrate_marker_literal_current_passes "Migrate docs: schema marker literals" migrate_marker_untouched

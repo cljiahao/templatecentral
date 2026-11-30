@@ -562,11 +562,11 @@ fpm ms2 nextjs 1 "nextjs: lefthook ratchet command turned into an echo fails" le
 fpm ms3 fastapi 1 "fastapi: skip: true under the lefthook ratchet command fails" lefthook.yml $'    gate-ratchet:\n' $'    gate-ratchet:\n      skip: true\n'
 fpm ms4 nextjs 1 "nextjs: skip: [push] under pre-push fails" lefthook.yml $'pre-push:\n' $'pre-push:\n  skip: [push]\n'
 fpm ms5 fastapi 1 "fastapi: lefthook gitleaks command with || true fails" lefthook.yml 'then gitleaks git --pre-commit --staged --redact --no-banner -v; fi' 'then gitleaks git --pre-commit --staged --redact --no-banner -v; fi || true'
-fpm ms6 fastapi 1 "fastapi: CI ratchet command with || true fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'bash .claude/ci-gates.sh ratchet "$BASE_REF" || true'
-fpm ms7 nextjs 1 "nextjs: CI ratchet command turned into an echo fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'echo bash .claude/ci-gates.sh ratchet "$BASE_REF"'
+fpm ms6 fastapi 1 "fastapi: CI ratchet command with || true fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\" || true"
+fpm ms7 nextjs 1 "nextjs: CI ratchet command turned into an echo fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "echo bash .claude/ci-gates.sh ratchet \"\$BASE_REF\""
 fpm ms8 nextjs 1 "nextjs: continue-on-error on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'
 fpm ms9 fastapi 1 "fastapi: if: false on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n    if: github.event_name == \'pull_request\'\n' $'  gate-ratchet:\n    if: false\n'
-fpm ms10 vite-react 1 "vite-react: piped CI ratchet command fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'bash .claude/ci-gates.sh ratchet "$BASE_REF" | cat'
+fpm ms10 vite-react 1 "vite-react: piped CI ratchet command fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\" | cat"
 fps ms11 fastapi github; printf '\n    extra-hook:\n      skip: true\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    if: false\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; nb_commit "$d"; fpe "$d" 0 "fastapi: skip, if and continue-on-error on extra hooks and jobs pass"
 
 # PR 160 round 3: the seeded facts table in gate-ratchet.sh must match the stack templates, and a stale table is caught.
@@ -743,7 +743,7 @@ pbx v17 vite-react 0 "vite-react adds a branches threshold of 0, which gates not
 pbx v18 vite-react 1 "vite-react passWithNoTests" mre vite.config.ts "globals: true," "globals: true, passWithNoTests: true,"
 # Gate commands: the seeded line stays as it is.
 pbx g1 fastapi 1 "lefthook env-example gate command with || true" mre lefthook.yml 'run: bash scripts/check-env-example.sh' 'run: bash scripts/check-env-example.sh || true'
-pbx g2 nestjs 1 "lefthook docs gate command with || true" mre lefthook.yml 'run: bash scripts/check-docs.sh \{staged_files\}' 'run: bash scripts/check-docs.sh {staged_files} || true'
+pbx g2 nestjs 1 "lefthook duplicate-tests gate command with || true" mre lefthook.yml 'run: bash scripts/check-duplicate-tests.sh\n' 'run: bash scripts/check-duplicate-tests.sh || true\n'
 pbx g3 nextjs 1 "lefthook gate-ratchet command with || true" mre lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: bash scripts/gate-ratchet.sh auto || true'
 pbx g4 vite-react 1 "CI gate step continue-on-error" mre .github/workflows/ci.yml $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'
 pbx g5 fastapi 1 "CI gate step if false" mre .github/workflows/ci.yml $'  gate-ratchet:\n' $'  gate-ratchet:\n    if: false\n'
