@@ -1,9 +1,12 @@
 import mongoose from 'mongoose';
 
-// Reads a non-negative integer setting from the environment.
-function readInt(name: string, fallback: number): number {
-  const value = Number(process.env[name] ?? fallback);
-  return Number.isInteger(value) && value >= 0 ? value : fallback;
+// Reads an integer setting. Unset or blank uses the default, a bad value throws.
+function readInt(name: string, fallback: number, min: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min) throw new Error(`${name} must be an integer >= ${min}`);
+  return value;
 }
 
 function readMongoUrl(): string {
@@ -35,10 +38,10 @@ export async function connectDB(): Promise<typeof mongoose> {
       // Fail fast instead of holding a serverless invocation for the 30s default.
       serverSelectionTimeoutMS: 5_000,
       // A small pool avoids exhausting the cluster connection limit as instances scale out.
-      maxPoolSize: readInt('MONGODB_MAX_POOL_SIZE', 10),
-      minPoolSize: readInt('MONGODB_MIN_POOL_SIZE', 0),
-      maxIdleTimeMS: readInt('MONGODB_MAX_IDLE_TIME_MS', 60000),
-      waitQueueTimeoutMS: readInt('MONGODB_WAIT_QUEUE_TIMEOUT_MS', 10000),
+      maxPoolSize: readInt('MONGODB_MAX_POOL_SIZE', 10, 1),
+      minPoolSize: readInt('MONGODB_MIN_POOL_SIZE', 0, 0),
+      maxIdleTimeMS: readInt('MONGODB_MAX_IDLE_TIME_MS', 60000, 0),
+      waitQueueTimeoutMS: readInt('MONGODB_WAIT_QUEUE_TIMEOUT_MS', 10000, 1),
     });
   }
 

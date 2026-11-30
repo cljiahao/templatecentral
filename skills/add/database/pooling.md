@@ -3,14 +3,14 @@
      prereq: A SQL or MongoDB database guide ran and copied its template. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
 # Database Connection Pooling
 
-Run after the chosen database guide. The copied client or engine reads the settings below; add the block for your layer, and the build or import fails until it exists. Every value comes from the environment with a safe default and none is a secret.
+Run after the chosen database guide. The copied client or engine reads the settings below; add the block for your layer. FastAPI and NestJS fail at import or boot until the fields exist. Next.js reads `process.env` directly: an unset or blank variable uses the default, and a set value that is not an integer, or is below its minimum, throws at module load naming the variable. Pool max and timeouts must be at least 1; only idle and minimum settings may be 0. Every value has a safe default and none is a secret.
 
 **Rules for every layer**
 
 - One engine, pool or client per process, shared by all requests. Never create one per request.
 - Next.js dev hot reload re-runs the module: the templates keep the client on `globalThis`, so keep that pattern.
 - Sizing: instances × workers × pool size (plus overflow) must stay under the database connection limit. Each worker process has its own pool.
-- Many instances or serverless: every instance holds its own pool, so keep it small and put an external pooler in front (PgBouncer, RDS Proxy, a provider pooler). Not a seeded dependency.
+- Many instances or serverless: every instance holds its own pool, so keep it small and put an external connection pooler in front. Not a seeded dependency.
 - IAM variants: their code keeps the library defaults or a fixed `max` or `maxPoolSize`; pass the same options from the standard template to the IAM `create_engine`, `Pool` or connect call.
 
 ## SQLAlchemy (FastAPI, `sqlalchemy.md` and `sqlalchemy-iam.md`)
@@ -45,7 +45,7 @@ Document in `src/.env.default`: `MONGODB_MAX_POOL_SIZE=20`, `MONGODB_MIN_POOL_SI
 
 ## Drizzle with postgres.js (NestJS and Next.js)
 
-postgres.js options: `max` 10, `idle_timeout` 0 (never closes), `connect_timeout` 30, `max_lifetime` random 30 to 60 minutes; all in seconds except `max`. It has no health-check option: a dropped connection fails one query and is replaced. Behind PgBouncer in transaction mode also pass `prepare: false`.
+postgres.js 4.x, the release an unpinned install resolves, defaults: `max` 10, `idle_timeout` 0 (never closes), `connect_timeout` 30, `max_lifetime` a random 30 to 60 minutes; all in seconds except `max`. The templates only accept `max_lifetime` of 1 or more. It has no health-check option: a dropped connection fails one query and is replaced. Behind a transaction-mode pooler also check the pooler's prepared-statement support, which postgres.js uses by default.
 
 NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
 
@@ -74,8 +74,8 @@ NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
 ```typescript
   DB_POOL_MAX: z.coerce.number().int().positive().default(10),
   DB_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(10000),
-  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(0).default(10000),
-  DB_MAX_LIFETIME_SECONDS: z.coerce.number().int().min(0).default(1800),
+  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+  DB_MAX_LIFETIME_SECONDS: z.coerce.number().int().positive().default(1800),
 ```
 
 ```typescript
