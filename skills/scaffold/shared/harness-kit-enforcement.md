@@ -83,7 +83,7 @@ The template needs `refs/remotes/origin/<target>` (Azure PR builds fetch every b
 
 A SHA-256 **tamper/drift sensor** over the `origin_hash` values in `harness.json` for the **enforcement layer** (hooks, `settings.json`, lefthook, gitleaks, CI). It does **not** verify living docs (`AGENTS.md`, `CLAUDE.md`, the verify skills). To bless an intentional enforcement change, a **human** runs the regen script — never an agent, which would mask the drift this catches.
 
-`.claude/verify-harness.sh` and `.claude/regen-harness.sh` (human-run only; re-blesses the baseline) are copied in Step 0. `gates.txt` lists where CI and `lefthook.yml` must call `verify-harness.sh`, and `protect-files.sh` asks before an agent edits `.claude/harness.json` or either script. If a copy lacks one of these, stop and report it.
+`.claude/verify-harness.sh` and `.claude/regen-harness.sh` (human-run only; re-blesses the baseline) are copied in Step 0. `gates.txt` lists where CI and `lefthook.yml` must call `verify-harness.sh`, and `protect-files.sh` asks before an agent edits `.claude/harness.json` or either script. If a copy lacks one of these, stop and report it. A re-bless, a plugin upgrade and a harness refresh change `origin_hash` values or add entries in `harness.json`, so the gate-ratchet prints a WEAKENED line for the manifest; a maintainer reviews the diff and applies the `allow-gate-change` label, which waives it (an UNREADABLE manifest is never waived, and all three routes keep the one-line entry shape).
 
 ---
 
