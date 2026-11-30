@@ -1957,7 +1957,7 @@ if [ "$weakened" -eq 0 ] && [ "$unreadable" -eq 0 ]; then eff_main; fi
 added=$(git diff --no-renames --name-only --diff-filter=A "$mb" HEAD) || die "cannot list the files added since the merge base $mb"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
-  case "$(printf '%s' "${path##*/}" | tr 'A-Z' 'a-z')" in
+  case "$(printf '%s' "${path##*/}" | tr '[:upper:]' '[:lower:]')" in
     eslint.config.js | eslint.config.mjs | eslint.config.cjs | eslint.config.ts | eslint.config.mts | eslint.config.cts)
       if eff_new_config "$path"; then
         printf 'WEAKENED %s: new eslint config in a folder that had none at the merge base; the ratchet cannot compare it with a base config, so it could switch rules off or ignore files there\n' "$path"
