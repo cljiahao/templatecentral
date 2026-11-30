@@ -291,7 +291,8 @@ fi
 if [ "$GB" -eq 1 ]; then
   unsafe_path .claude/gate-baseline.txt && die "refusing: .claude/gate-baseline.txt resolves outside the project or is a symlink"
   unsafe_path scripts/gate-baseline.sh && die "refusing: scripts/gate-baseline.sh resolves outside the project or is a symlink"
-  [ -f "$GBS" ] || die "gate-baseline.sh not found in the shared template"
+  unsafe_path scripts/gate-baselined.sh && die "refusing: scripts/gate-baselined.sh resolves outside the project or is a symlink"
+  [ -f "$GBS" ] && [ -f "$SHARED/template/scripts/gate-baselined.sh" ] || die "gate-baseline.sh or gate-baselined.sh not found in the shared template"
   if [ "$PRUNE" -eq 1 ] && [ ! -f "$P/.claude/gate-baseline.txt" ]; then die "--prune needs an existing .claude/gate-baseline.txt"; fi
 fi
 if [ -n "$BASEDIR" ]; then
@@ -433,11 +434,13 @@ LIVE=$?
 GBRC=0
 if [ "$GB" -eq 1 ]; then
   # The helper that the gates call is copied into the project; an existing different copy is kept and gets a sidecar.
-  if [ ! -e "$P/scripts/gate-baseline.sh" ]; then
-    if write_file "$GBS" "$P/scripts/gate-baseline.sh" 755; then echo "wrote    scripts/gate-baseline.sh"; else echo "FAILED   scripts/gate-baseline.sh"; FAILED=1; NWLIST="$NWLIST scripts/gate-baseline.sh"; fi
-  elif ! cmp -s -- "$GBS" "$P/scripts/gate-baseline.sh"; then
-    write_sidecar scripts/gate-baseline.sh "$GBS"; GBRC=1
-  fi
+  for gbf in gate-baseline.sh gate-baselined.sh; do
+    if [ ! -e "$P/scripts/$gbf" ]; then
+      if write_file "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf" 755; then echo "wrote    scripts/$gbf"; else echo "FAILED   scripts/$gbf"; FAILED=1; NWLIST="$NWLIST scripts/$gbf"; fi
+    elif ! cmp -s -- "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf"; then
+      write_sidecar "scripts/$gbf" "$SHARED/template/scripts/$gbf"; GBRC=1
+    fi
+  done
   if [ "$PRUNE" -eq 1 ]; then GBMODE=prune; else GBMODE=record; fi
   echo "gate baseline ($GBMODE): the project's own lint and type tools run now"
   bash "$GBS" -C "$P" run "$GBMODE" || GBRC=1

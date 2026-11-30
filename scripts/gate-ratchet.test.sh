@@ -1819,6 +1819,18 @@ edit lefthook.yml "bash scripts/gate-baselined.sh types -- " ""
 expect 1 "attack e: the wrapped call unwired in lefthook.yml" "lefthook.yml"
 edit package.json "bash scripts/gate-baselined.sh lint -- " ""
 expect 1 "attack e: the wrapped call unwired in package.json" "package.json"
+# revert proof (e): with the guard-file content check off, the edited wrapper and the unwired entry point pass
+sed 's|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|' "$RATCHET" > "$T/ratchet-nocontent.sh"
+if cmp -s "$RATCHET" "$T/ratchet-nocontent.sh"; then check 0 1 "attack e revert proof: the mutation applied"; fi
+RATCHET_REAL=$RATCHET
+RATCHET="$T/ratchet-nocontent.sh"
+gb_seed 1 1
+edit scripts/gate-baselined.sh "exec \"\$@\"" "exit 0"
+expect 0 "attack e revert proof: the edited wrapper passes when the content check is off"
+gb_seed 1 1
+edit .claude/ci-gates.sh "bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh" "bash scripts/check-workflows.sh"
+expect 0 "attack e revert proof: the unwired ci-gates.sh passes when the content check is off"
+RATCHET=$RATCHET_REAL
 # attack h: regenerating the baseline with the documented command inside a normal PR is growth
 gb_seed 1 1
 git_ checkout -q -B work main
@@ -1828,6 +1840,11 @@ printf 'src/a.ts:1:1: msg one\nsrc/b.ts:4:4: msg two\nsrc/b.ts:5:4: msg two\nsrc
 git_ commit -q -am regenerate
 ci_gate ""
 check 1 "$EC" "attack h: a regenerated baseline with extra findings fails in CI ($OUT)"
+# revert proof (h): with the growth check skipped, the same regenerated baseline passes the ratchet
+RATCHET_REAL=$RATCHET
+RATCHET="$T/ratchet-nogrowth.sh"
+expect 0 "attack h revert proof: the regenerated baseline passes when the growth check is off"
+RATCHET=$RATCHET_REAL
 # shrinking after a fix is free; the file deleted is free
 edit .claude/gate-baseline.txt "src/b.ts${TAB}2${TAB}msg two" "src/b.ts${TAB}1${TAB}msg two"
 ci_gate ""

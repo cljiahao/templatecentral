@@ -9,6 +9,7 @@
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
 #   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
+#   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a gate the file does not record returns the command exit code.
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
@@ -500,7 +501,7 @@ merge_stderr() {
 }
 
 cmd_run() {
-  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: gate-baseline.sh run <record|dry|check|prune> [gate]"
+  if [ $# -lt 1 ] || [ $# -gt 2 ]; then die "usage: gate-baseline.sh run <record|dry|check|prune> [gate]"; fi
   local mode=$1 g worst=0 rec only=${2:-}
   case "$mode" in record|dry|check|prune) ;; *) die "unknown run mode '$mode'" ;; esac
   if [ -n "$only" ]; then
@@ -534,6 +535,52 @@ cmd_run() {
   exit "$worst"
 }
 
+# cmd_apply <gate> ...: judge a wired command's captured output; rc 0 passes, else only recorded findings pass, and a recorded gate that cannot be read is exit 2.
+cmd_apply() {
+  [ $# -ge 1 ] || die "usage: gate-baseline.sh apply <gate> --tool NAME --rc N --out FILE --err FILE"
+  local g=$1 t=unknown rc="" of="" ef="" rtool ad rc2
+  shift
+  valid_gate "$g" || die "bad gate name '$g'"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --tool) shift; [ $# -gt 0 ] || die "--tool needs a name"; t=$1 ;;
+      --rc) shift; [ $# -gt 0 ] || die "--rc needs a number"; rc=$1 ;;
+      --out) shift; [ $# -gt 0 ] || die "--out needs a file"; of=$1 ;;
+      --err) shift; [ $# -gt 0 ] || die "--err needs a file"; ef=$1 ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  case "$rc" in ''|*[!0-9]*) die "--rc needs a number" ;; esac
+  if [ ! -f "$of" ] || [ ! -f "$ef" ]; then die "--out and --err need files"; fi
+  validate_file "$BPATH" "$BREL" || exit 2
+  rtool=$(gate_tool "$g")
+  if [ -z "$rtool" ]; then exit "$rc"; fi
+  if [ "$rc" -eq 0 ]; then exit 0; fi
+  case "$t" in
+    eslint|ruff) ad="colon" ;;
+    tsc) ad=tsc ;;
+    pyright) ad=pyright ;;
+    script) ad="colon" ;;
+    *) echo "gate-baseline: $g: cannot tell which adapter applies to this command, so it is not skipped (recorded tool: $rtool)." >&2; exit 2 ;;
+  esac
+  if [ "$t" != "$rtool" ]; then
+    echo "gate-baseline: $g was recorded with the tool '$rtool' but ran with '$t'. A change may have switched the gate off." >&2
+    exit 1
+  fi
+  if [ "$t" = eslint ]; then
+    if ! eslint_lines "$of" >"$W/out.txt" 2>"$W/lines.err"; then echo "gate-baseline: $g: the eslint output cannot be read, so the gate cannot be judged." >&2; exit 2; fi
+  else
+    cp "$of" "$W/out.txt"
+  fi
+  cp "$ef" "$W/err.txt"
+  RCV=$rc; ADAPTER=$ad
+  merge_stderr
+  if bash "$0" -C "$ROOT_LOGICAL" -f "$BREL" check "$g" "$ad" --tool "$t" --rc "$rc" <"$W/out.txt"; then exit 0; else rc2=$?; fi
+  if [ "$rc2" -ge 2 ]; then exit 2; fi
+  exit 1
+}
+
 case "$CMD" in
   validate) cmd_validate ;;
   record) cmd_record "$@" ;;
@@ -541,5 +588,6 @@ case "$CMD" in
   prune) cmd_prune "$@" ;;
   growth) cmd_growth "$@" ;;
   run) cmd_run "$@" ;;
+  apply) cmd_apply "$@" ;;
   *) die "unknown command '$CMD'" ;;
 esac
