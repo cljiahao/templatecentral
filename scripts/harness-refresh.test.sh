@@ -626,10 +626,11 @@ rm -f "$T/rg/.claude/harness.json"
 out=$(cd "$T/rg" && bash "$REGEN" 2>&1); rc=$?
 check "regen: a missing manifest exits 3" 3 $rc
 # append_missing keeps a bare-CR file whole: no line is lost or merged.
-seed "$T/cr" nestjs
-printf 'node_modules\r.env\r' >"$T/cr/.gitignore"
-TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/cr" >/dev/null 2>&1; rc=$?
+# tc-copy refuses a populated seeded tree (STOP: do not overwrite), so the copy runs into a tree holding only the CR file.
+mkdir -p "$T/bcr"
+printf 'node_modules\r.env\r' >"$T/bcr/.gitignore"
+TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/bcr" >/dev/null 2>&1; rc=$?
 check "bare-CR .gitignore: the copy step succeeds" 0 $rc
-contains "bare-CR .gitignore: the existing entries survive" "node_modules" "$(tr '\r' '\n' <"$T/cr/.gitignore")"
+contains "bare-CR .gitignore: the existing entries survive" "node_modules" "$(tr '\r' '\n' <"$T/bcr/.gitignore")"
 
 exit $fail

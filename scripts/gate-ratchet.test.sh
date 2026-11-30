@@ -1107,7 +1107,7 @@ OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash scripts/gate-ratch
 EC=$?
 check 1 "$EC" "auto base without upstream: a harness with no manifest is judged, not skipped ($OUT)"
 has "WEAKENED" "$OUT" "auto base without upstream names the harness it could not prove"
-AD="$T/adopt"
+AD="$T/noharness"
 mkdir -p "$AD"
 printf 'x = 1\n' > "$AD/app.py"
 git -C "$AD" init -q -b main
@@ -1926,7 +1926,7 @@ git_ add -A; git_ commit -q -m "key differs from path"
 ratchet
 check 2 "$EC" "seeded manifest: a key that differs from its path exits 2 ($OUT)"
 has "key differs from its path" "$OUT" "seeded manifest: names the key mismatch"
-# The merge base has the gate files but no manifest: the entries are not compared, one NOTE counts the exempt files.
+# The merge base has the gate files but no manifest: a manifest added in the change is not compared with anything, so it is WEAKENED and only the human allow-gate-change step passes it.
 seed ts
 git_ checkout -q -B work main
 cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
@@ -1934,8 +1934,8 @@ printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded
 sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
 git_ add -A; git_ commit -q -m "manifest added"
 ratchet
-check 0 "$EC" "seeded manifest: a base without a manifest passes ($OUT)"
-has "the merge base has no manifest; 2 files are exempt" "$OUT" "seeded manifest: the base-without-manifest note counts the exempt files"
+check 1 "$EC" "seeded manifest: a manifest added to a base that has gates but no manifest is WEAKENED, never compared with nothing ($OUT)"
+has "the merge base has .claude/gates.txt but no manifest" "$OUT" "seeded manifest: the base-without-manifest finding names the cause"
 # First adoption (no gates.txt at the base): the same note, with the adoption wording.
 R="$T/adopt-sm"
 rm -rf "$R"

@@ -418,7 +418,7 @@ check 2 "$EC" "first push attack d: an empty manifest is unreadable ($OUT)"
 d="$NB/d2"; nb_scaffold fastapi github "$d"; printf '{ not json\n' > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
 check 2 "$EC" "first push attack d: a malformed manifest is unreadable ($OUT)"
 d="$NB/d3"; nb_scaffold fastapi github "$d"; sed -i.bak 's/$/\r/' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
-check 0 "$((EC > 0 ? 1 : 0))" "first push attack d: a CRLF manifest does not match the seeded hashes quietly ($OUT)"
+check 0 "$EC" "first push attack d: a CRLF manifest is read with its carriage returns stripped and the untouched harness passes ($OUT)"
 # Attack e: fake no-base states.
 d="$NB/e1"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/origin/main HEAD; nb_run "$d"
 check 0 "$EC" "first push attack e: a ref naming HEAD itself is the base and shows no change ($OUT)"
@@ -467,10 +467,11 @@ fpw() { # fpw <name> <stack> <file> <sed expr> <description>
   fps "$1" "$2" github; sed -i.bak "$4" "$d/$3"; rm -f "$d/$3.bak"; nb_commit "$d"; fpe "$d" 1 "$5"
 }
 fpw w1 fastapi pyproject.toml 's/fail_under = [0-9]*/fail_under = 0/' "fail_under = 0 fails"
-fpw w2 fastapi pyproject.toml 's/--cov-fail-under=[0-9]*/--cov-fail-under=1/' "a lowered pytest cov floor fails"
+fpw w2 fastapi pyproject.toml 's/max-args = [0-9]*/max-args = 99/' "a raised ruff max-args limit fails"
 fpw w3 fastapi pyproject.toml 's/max-complexity = [0-9]*/max-complexity = 99/' "a raised ruff complexity limit fails"
+pyn=0
 for pyf in "ruff.toml:line-length = 200" "pytest.ini:[pytest]" ".coveragerc:[run]" "tox.ini:[tox]" "setup.cfg:[tool:pytest]"; do
-  fps "w4" fastapi github; printf '%s\n' "${pyf#*:}" > "$d/${pyf%%:*}"; nb_commit "$d"; fpe "$d" 1 "a new ${pyf%%:*} that a Python tool reads instead of pyproject.toml fails"
+  pyn=$((pyn + 1)); fps "w4$pyn" fastapi github; printf '%s\n' "${pyf#*:}" > "$d/${pyf%%:*}"; nb_commit "$d"; fpe "$d" 1 "a new ${pyf%%:*} that a Python tool reads instead of pyproject.toml fails"
 done
 if [ -f "$NB/k1fastapi/pyrightconfig.json" ]; then :; fi
 d="$NB/w5"; nb_scaffold fastapi github "$d"; pyr=$(cd "$d" && grep -l 'typeCheckingMode' pyrightconfig.json pyproject.toml 2>/dev/null | head -1)
@@ -489,7 +490,7 @@ has "no harness files at HEAD" "$OUT" "first push round 1: that adoption is a no
 fps n4 fastapi github; printf 'x\n' > "$d/.claude/hooks/évil.sh"; nb_commit "$d"; fpe "$d" 1 "a non-ASCII hook path under .claude/ is an extra file"
 fps n4b fastapi github; printf 'x\n' > "$d/.claude/hooks/a"$'\t'"b.sh"; nb_commit "$d"; fpe "$d" 2 "a tracked path that needs C-quoting is refused"
 # Minor 5: settings.local.json and agents/*.md outside the manifest.
-fps n5 fastapi github; printf '{}\n' > "$d/.claude/settings.local.json"; nb_commit "$d"; fpe "$d" 1 "a tracked .claude/settings.local.json fails"
+fps n5 fastapi github; printf '{}\n' > "$d/.claude/settings.local.json"; git -C "$d" init -q -b main; git_ "$d" add -A; git_ "$d" add -f .claude/settings.local.json; git_ "$d" commit -q -m first; fpe "$d" 1 "a tracked .claude/settings.local.json fails"
 fps n5b fastapi github; printf '# a\n' > "$d/.claude/agents/extra.md"; nb_commit "$d"; fpe "$d" 1 "a tracked .claude/agents/extra.md fails"
 # Minor 6: CI with no base is refused, not passed.
 fps n6 fastapi github; nb_commit "$d"; OUT=$(cd "$d" && env -u TF_BUILD -u CI GITHUB_ACTIONS=true bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
