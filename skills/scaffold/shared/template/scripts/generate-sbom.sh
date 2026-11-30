@@ -13,12 +13,15 @@ set -uo pipefail
 out=${SBOM_OUT:-dist/sbom/bom.cdx.json}
 helper=$(dirname "${BASH_SOURCE[0]}")/py-env.py
 
+# lock_fix <message>: the exact command that repairs a refused hashed lock. Empty for any other message, for one that
+# already names the command or a Fix, and for a file that cannot be opened (py-env says it must be a readable requirements.txt), where recompiling would not help.
+lock_fix() { case "$1" in *"--universal --generate-hashes"* | *"Fix:"* | *"must be a readable requirements.txt"*) return 0 ;; *"hashed lock"*) printf ' Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt (list the direct dependencies in requirements.in first).' ;; esac; }
 die() {
-  printf 'generate-sbom: %s\n' "$1" >&2
+  printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2
 }
 fail() {
-  printf 'generate-sbom: %s\n' "$1" >&2
+  printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 1
 }
 

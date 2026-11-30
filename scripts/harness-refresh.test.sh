@@ -62,6 +62,7 @@ seed() {
   (cd "$d" && python3 -c "import json;[print(v['path']) for v in json.load(open('.claude/harness.json'))['seeded_files'].values()]" | while IFS= read -r p; do
     mkdir -p ".claude/.harness-base/$(dirname "$p")"; cp "$p" ".claude/.harness-base/$p"; done
     git init -q -b main \
+    && { [ ! -f package.json ] || { mkdir -p node_modules/.bin && printf '#!/bin/sh\nexit 0\n' >node_modules/.bin/prettier && chmod +x node_modules/.bin/prettier && echo node_modules >>.git/info/exclude; }; } \
     && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit && printf '#!/bin/sh\nlefthook run commit-msg\n' >.git/hooks/commit-msg \
     && printf '#!/bin/sh\nlefthook run pre-push\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push \
     && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm seed)

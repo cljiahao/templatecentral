@@ -29,50 +29,19 @@ Every pairing is **same-origin**: the browser calls its own origin (`/api` or `/
 
 #### Vite + React (`vite.config.ts`)
 
-```typescript
-export default defineConfig({
-  server: {
-    proxy: {
-      '/api': {
-        // FastAPI :8000; for NestJS use whatever PORT you moved it to, see Port alignment
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
-      },
-    },
-  },
-});
-```
+Merge the `server.proxy` block from `<skill-dir>/full-stack-pairing/template/vite-react/vite.config.ts` into the `defineConfig` of the project's existing `vite.config.ts`; never replace the file (it keeps the react plugin, the `@` alias and the test config).
 
 > Backend scaffolds serve routes at root; if you add a global `/api` prefix to the backend, drop the rewrite. Cookies the backend sets through the proxy carry no `Domain`, so the browser stores them for the SPA's own origin (`localhost:3000`) — where `csrfHeader()` can read `XSRF-TOKEN`.
 
 #### Next.js (`next.config.ts`)
 
-```typescript
-const nextConfig: NextConfig = {
-  async rewrites() {
-    return [
-      {
-        source: '/api/external/:path*',
-        // Read at build time because rewrites are baked into the build output: set BACKEND_URL in the build environment, not only at runtime.
-        destination: `${process.env.BACKEND_URL ?? 'http://localhost:8000'}/:path*`,
-      },
-    ];
-  },
-};
-```
+Merge the `rewrites()` method from `<skill-dir>/full-stack-pairing/template/nextjs/next.config.ts` into `nextConfig` in the project's existing `next.config.ts`; never replace the file (it keeps `headers()` and `output`).
 
 > Backend scaffolds serve routes at root; if you add a global `/api` prefix to the backend, append `/api` before `/:path*` in the destination.
 
 Add the browser path to `src/lib/constants/routes.ts` — a fixed same-origin path, so it is a constant, not a `NEXT_PUBLIC_*` variable:
 
-```typescript
-export const API_ROUTES = {
-  HEALTH: '/api/health',
-  // Rewritten to ${BACKEND_URL} by next.config.ts
-  BACKEND: '/api/external',
-} as const;
-```
+Merge the `BACKEND` entry from `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/constants/routes.ts` into `API_ROUTES` in the project's existing `src/lib/constants/routes.ts`; never replace the file (it keeps `PAGE_ROUTES`).
 
 What the rewrite does:
 
@@ -84,17 +53,11 @@ What the rewrite does:
 
 ### 3. Environment Variables
 
-Ask the user to set these in the `.env` files (agent edits are hook-blocked); document placeholders in `.env.example`/`.env.default`.
+Show the user the contents to paste into the `.env` files; the agent does not write `.env` (agent edits are hook-blocked). Document placeholders in `.env.example`/`.env.default`.
 
 #### Frontend `.env`
 
-```env
-# Vite + React
-VITE_API_BASE_URL=/api
-
-# Next.js — server-side only, never exposed to the browser. Also needed at build time (rewrites).
-BACKEND_URL=http://localhost:8000
-```
+Show `<skill-dir>/full-stack-pairing/template/frontend-env.txt` to the user to paste into the frontend `.env`.
 
 > **Security**: Next.js has **no** `NEXT_PUBLIC_*` backend variable. The browser uses the fixed same-origin path `API_ROUTES.BACKEND` (`/api/external`). The real backend address goes only in `BACKEND_URL`, which the rewrite and server code read and the client bundle never contains.
 
@@ -108,92 +71,21 @@ Both templates ship an abstract `FetchClient` whose `request()` is `protected` �
 
 `ApiClient` is the **one** backend client class in the SPA — this is its only definition. Feature services extend it (`templatecentral:add (feature)`); `templatecentral:add (auth)` adds cookie `credentials` + `X-CSRF-Token` on non-GET, so every subclass inherits browser auth.
 
-```typescript
-// src/lib/clients/api-client.ts
-import { FetchClient } from './fetch-client';
-import { getApiBaseUrl } from '@/lib/constants/env';
-
-export class ApiClient extends FetchClient {
-  constructor() {
-    // getApiBaseUrl() throws if VITE_API_BASE_URL is missing: construct clients lazily, never at module scope, or the throw blanks the page.
-    super(getApiBaseUrl(), {});
-  }
-
-  getHealth(): Promise<{ status: string }> {
-    return this.request('health');
-  }
-}
-```
+Copy `<skill-dir>/full-stack-pairing/template/vite-react/src/lib/clients/api-client.ts` to `src/lib/clients/api-client.ts`.
 
 #### Next.js
 
 Server-side only (route handlers, server components). Reach for `createAxiosClient` only for mTLS / pinning / interceptor chains, per `src/integrations/factories.ts`.
 
-```typescript
-// src/integrations/clients/backend-client.ts
-import { FetchClient } from './base/fetch-client';
-
-class BackendClient extends FetchClient {
-  getHealth(): Promise<{ status: string }> {
-    return this.request('health');
-  }
-}
-
-let client: BackendClient | undefined;
-
-// Resolved on first use: next build evaluates route modules, so a module-scope throw fails builds where BACKEND_URL is only set at runtime; fail loudly, as a relative fallback has no origin server-side.
-export function getBackendClient(): BackendClient {
-  const backendUrl = process.env.BACKEND_URL;
-  if (!backendUrl) {
-    throw new Error('BACKEND_URL is not set — required for server-side backend calls');
-  }
-  client ??= new BackendClient(backendUrl, {});
-  return client;
-}
-```
+Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/integrations/clients/backend-client.ts` to `src/integrations/clients/backend-client.ts`.
 
 **Server calls on behalf of the signed-in user** forward the browser's cookies, and echo the `XSRF-TOKEN` cookie as `X-CSRF-Token` on a non-GET:
 
-```typescript
-// src/lib/session.ts — server-only: server components, layouts, route handlers
-import 'server-only';
-import { cookies } from 'next/headers';
-
-export async function getCurrentUser(): Promise<{ id: string | number; email: string } | null> {
-  const backendUrl = process.env.BACKEND_URL;
-  if (!backendUrl) throw new Error('BACKEND_URL is not set — required for server-side backend calls');
-  const res = await fetch(`${backendUrl}/auth/me`, {
-    headers: { cookie: (await cookies()).toString() },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(10_000),
-  });
-  return res.ok ? res.json() : null;
-}
-```
+Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/session.ts` to `src/lib/session.ts`.
 
 **Client components** call the same-origin path with this helper (`FetchClient` is server-only); `fetch`'s default `credentials: 'same-origin'` sends the session cookie:
 
-```typescript
-// src/lib/clients/backend-browser.ts — 'use client' callers only
-import { API_ROUTES } from '@/lib/constants/routes';
-
-function csrfHeader(): Record<string, string> {
-  const token = document.cookie
-    .split('; ')
-    .find((c) => c.startsWith('XSRF-TOKEN='))
-    ?.slice('XSRF-TOKEN='.length);
-  return token ? { 'X-CSRF-Token': decodeURIComponent(token) } : {};
-}
-
-export function backendFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const method = (init.method ?? 'GET').toUpperCase();
-  const headers = new Headers(init.headers);
-  if (method !== 'GET' && method !== 'HEAD') {
-    for (const [k, v] of Object.entries(csrfHeader())) headers.set(k, v);
-  }
-  return fetch(`${API_ROUTES.BACKEND}/${path}`, { ...init, method, headers });
-}
-```
+Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/clients/backend-browser.ts` to `src/lib/clients/backend-browser.ts`.
 
 ### 5. Browser Auth: Enable Backend Cookie Mode
 
@@ -217,21 +109,7 @@ Route `/api` to the backend from the frontend's own origin.
 
 Add inside the `server` block, next to `location /` (the scaffold marks the spot). Set `BACKEND_URL` (e.g. `http://api:8000`, no trailing slash) on the frontend container; nginx refuses to start without it:
 
-```nginx
-    # Same-origin API (required by cookie auth): /api/x → ${BACKEND_URL}/x.
-    # No add_header here — a location-level add_header drops the server's security headers.
-    location /api/ {
-        proxy_pass ${BACKEND_URL}/;
-        proxy_http_version 1.1;
-        # $http_host, not $host: $host drops the port, so on a published port (localhost:3000)
-        # backend-built absolute URLs (FastAPI's trailing-slash 307 Location) would lose it.
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Forwarded-Host $http_host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        # Behind a TLS-terminating load balancer, forward its value instead: $http_x_forwarded_proto
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-```
+Insert `<skill-dir>/full-stack-pairing/template/vite-react/nginx-api-location.conf` into the `server` block of the project's `nginx.conf.template`, next to `location /`; never replace the file.
 
 Add nginx's IP/CIDR to the backend's `TRUST_PROXY`, or rate limits and logs see nginx's address for every client.
 

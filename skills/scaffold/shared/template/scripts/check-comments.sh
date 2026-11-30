@@ -92,7 +92,7 @@ src_seen=0
 
 # Joins the lines of a file with commas, at most 20 of them.
 list_lines() {
-  awk 'NR <= 20 { printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 20) printf ", and %d more", NR - 20 }' "$1"
+  LC_ALL=C awk 'NR <= 20 { printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 20) printf ", and %d more", NR - 20 }' "$1"
 }
 
 has_source_ext() {
@@ -180,7 +180,7 @@ else
   mb=$(git merge-base "$ref" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
   head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
   git -c core.quotePath=false diff --relative --src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff --no-textconv --text -U0 -M --diff-filter=AMR "$mb" -- . > "$wd/diff" 2> "$wd/diff.err" || die "git diff failed: $(head -n 1 "$wd/diff.err")"
-  awk '
+  LC_ALL=C awk '
     /^diff --git / { hdr = 1; f = ""; next }
     hdr && /^\+\+\+ / {
       f = substr($0, 5)
@@ -278,7 +278,7 @@ if [ "$total" -gt 0 ]; then
   if [ "$full" = 1 ]; then
     sort -t: -k1,1 -k2,2n "$wd/out"
   else
-    sort -t: -k1,1 -k2,2n "$wd/out" | awk -v n="$MAX_REPORT_LINES" 'NR <= n'
+    sort -t: -k1,1 -k2,2n "$wd/out" | LC_ALL=C awk -v n="$MAX_REPORT_LINES" 'NR <= n'
     [ "$total" -le "$MAX_REPORT_LINES" ] || printf '... and %d more (run with --full to list all)\n' $((total - MAX_REPORT_LINES))
   fi
   printf 'check-comments: FAIL (%d finding(s) in %d file(s) checked)\n' "$total" "$nfiles"
