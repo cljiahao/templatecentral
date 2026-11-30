@@ -545,7 +545,7 @@ contains "control: the real hook is the one registered" "PASS hook subagent-stop
 # D3: a TS project whose lefthook.yml runs prettier fails with the install command when prettier is absent.
 seed "$T/pt1"; printf '{"name":"x"}\n' >"$T/pt1/package.json"
 out=$(run "$T/pt1"); check "prettier absent: exits 1" 1 $?
-contains "prettier absent: names the exact command" "FAIL prettier binary: lefthook.yml runs prettier but it is not in node_modules/.bin or PATH, so the format step fails with command not found. Fix: pnpm add -D prettier" "$out"
+contains "prettier absent: names the exact command" "FAIL prettier binary: lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found. Fix: pnpm add -D prettier" "$out"
 seed "$T/pt2"; printf '{"name":"x"}\n' >"$T/pt2/package.json"; mkdir -p "$T/pt2/node_modules/.bin"
 printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"
 out=$(run "$T/pt2"); check "control, prettier installed: exits 0" 0 $?
@@ -558,6 +558,33 @@ contains "unhashed requirements.txt: names the exact command" "uv pip compile re
 seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"
 out=$(run "$T/ph2"); check "control, hashed requirements.txt: exits 0" 0 $?
 contains "control, hashed requirements.txt: passes" "PASS requirements.txt carries hashes" "$out"
+
+# prettier found only on PATH is not what pnpm exec runs: fails. A trailing comment that names prettier is not a use: passes.
+mkdir -p "$T/ppath"; printf '#!/bin/sh\nexit 0\n' >"$T/ppath/prettier"; chmod +x "$T/ppath/prettier"
+seed "$T/pt3"; printf '{"name":"x"}\n' >"$T/pt3/package.json"
+out=$(PATH="$T/ppath:$LIVEPATH" bash "$SCRIPT" "$T/pt3" 2>&1); check "prettier only on PATH: exits 1" 1 $?
+contains "prettier only on PATH: reported absent" "FAIL prettier binary" "$out"
+seed "$T/pt4"; printf '{"name":"x"}\n' >"$T/pt4/package.json"
+sed -e 's/prettier/pretty/g' -e 's/^\(  *run: .*\)$/\1 # not prettier/' "$T/pt4/lefthook.yml" >"$T/pt4/lefthook.new"; mv "$T/pt4/lefthook.new" "$T/pt4/lefthook.yml"
+check "trailing-comment fixture names prettier only in comments" 0 "$(grep -v '^[[:space:]]*#' "$T/pt4/lefthook.yml" | sed 's/[[:space:]]#.*$//' | grep -c prettier)"
+check "trailing-comment fixture has the comment on a command line" 1 "$([ "$(grep -c '# not prettier' "$T/pt4/lefthook.yml")" -ge 1 ] && echo 1 || echo 0)"
+out=$(run "$T/pt4")
+case "$out" in *"prettier binary"*) echo "FAIL control, prettier only in a trailing comment: the prettier check ran"; fail=1 ;; *) echo "ok   control, prettier only in a trailing comment: the prettier check does not run" ;; esac
+
+# Hash rules: one hashed line among unhashed fails; a hash in a comment fails; a sha512 lock passes; a full multi-package lock passes.
+H64=$(printf 'a%.0s' $(seq 64)); H128=$(printf 'b%.0s' $(seq 128))
+seed "$T/ph3"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\nuvicorn==0.30.0\n' "$H64" >"$T/ph3/requirements.txt"
+out=$(run "$T/ph3"); check "one hashed line among unhashed: exits 1" 1 $?
+contains "one hashed line among unhashed: reported" "FAIL requirements.txt hashes" "$out"
+seed "$T/ph4"; printf '# --hash=sha256:%s\nfastapi==0.115.0\n' "$H64" >"$T/ph4/requirements.txt"
+out=$(run "$T/ph4"); check "hash only in a comment: exits 1" 1 $?
+contains "hash only in a comment: reported" "FAIL requirements.txt hashes" "$out"
+seed "$T/ph5"; printf 'fastapi==0.115.0 \\\n    --hash=sha512:%s\n' "$H128" >"$T/ph5/requirements.txt"
+out=$(run "$T/ph5"); check "control, sha512 lock: exits 0" 0 $?
+contains "control, sha512 lock: passes" "PASS requirements.txt carries hashes" "$out"
+seed "$T/ph6"; printf '# lock\n--index-url https://pypi.org/simple\nfastapi==0.115.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%s\nuvicorn==0.30.0 \\\n    --hash=sha256:%s\n' "$H64" "$H64" "$H64" >"$T/ph6/requirements.txt"
+out=$(run "$T/ph6"); check "control, full sha256 lock: exits 0" 0 $?
+contains "control, full sha256 lock: passes" "PASS requirements.txt carries hashes" "$out"
 
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.
 nofix=0

@@ -216,6 +216,17 @@ run "$D"
 check 1 "$EC" "a form feed in a lock comment is refused, not read as a line break"
 has "requirements.txt line 3: byte 0x0c is not allowed" "$OUT" "message names the line and the byte"
 has "Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "a refused lock names the exact compile command"
+# The compile hint prints once when the message already names the command, and never for an unreadable file.
+if [ "$(id -u)" != 0 ]; then
+  raw_env_fixture py-unreadable $'alpha==1.0 \\\n    --hash=sha256:aa\n'
+  dist alpha 1.0 'License-Expression: MIT'
+  chmod 000 "$D/requirements.txt"
+  run "$D"
+  chmod 644 "$D/requirements.txt"
+  check 1 "$EC" "an unreadable lock is refused"
+  has "cannot read" "$OUT" "the unreadable-lock message says so"
+  hasnt "Fix: uv pip compile" "$OUT" "control: an unreadable lock gets no compile hint"
+fi
 raw_env_fixture py-coding $'# coding: utf-7 +AAo-ghost==2.0\nalpha==1.0 \\\n    --hash=sha256:aa\n'
 dist alpha 1.0 'License-Expression: MIT'
 run "$D"
@@ -268,6 +279,7 @@ for lockfile in requirements.in requirements-dev.txt; do
   run "$D"
   check 2 "$EC" "a project with $lockfile but no requirements.txt fails closed ($OUT)"
   has "requirements.txt is missing" "$OUT" "the missing-lock message for $lockfile"
+  check 1 "$(printf '%s' "$OUT" | grep -o 'generate-hashes -o requirements.txt' | wc -l | tr -d ' ')" "the compile command prints once, not twice, for $lockfile"
   check no "$([ -e "$D/dist/sbom/bom.cdx.json" ] && echo yes || echo no)" "no SBOM is written without the lock for $lockfile"
 done
 

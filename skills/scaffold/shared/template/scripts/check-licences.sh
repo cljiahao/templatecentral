@@ -16,8 +16,9 @@ exc=${LICENCE_EXCEPTIONS_FILE:-.claude/licence-exceptions.txt}
 scope=${LICENCES_SCOPE:-prod}
 helper=$(dirname "${BASH_SOURCE[0]}")/py-env.py
 
-# lock_fix <message>: the exact command that repairs a refused hashed lock; empty for any other message.
-lock_fix() { case "$1" in *"hashed lock"*) printf ' Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt (list the direct dependencies in requirements.in first).' ;; esac; }
+# lock_fix <message>: the exact command that repairs a refused hashed lock. Empty for any other message, for one that
+# already names the command or a Fix, and for an unreadable file, where recompiling would not help.
+lock_fix() { case "$1" in *"--universal --generate-hashes"* | *"Fix:"* | *"cannot read"*) return 0 ;; *"hashed lock"*) printf ' Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt (list the direct dependencies in requirements.in first).' ;; esac; }
 die() {
   printf 'check-licences: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2

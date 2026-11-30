@@ -29,19 +29,19 @@ Every pairing is **same-origin**: the browser calls its own origin (`/api` or `/
 
 #### Vite + React (`vite.config.ts`)
 
-Copy `<skill-dir>/full-stack-pairing/template/vite-react/vite.config.ts`.
+Merge the `server.proxy` block from `<skill-dir>/full-stack-pairing/template/vite-react/vite.config.ts` into the `defineConfig` of the project's existing `vite.config.ts`; never replace the file (it keeps the react plugin, the `@` alias and the test config).
 
 > Backend scaffolds serve routes at root; if you add a global `/api` prefix to the backend, drop the rewrite. Cookies the backend sets through the proxy carry no `Domain`, so the browser stores them for the SPA's own origin (`localhost:3000`) — where `csrfHeader()` can read `XSRF-TOKEN`.
 
 #### Next.js (`next.config.ts`)
 
-Copy `<skill-dir>/full-stack-pairing/template/nextjs/next.config.ts`.
+Merge the `rewrites()` method from `<skill-dir>/full-stack-pairing/template/nextjs/next.config.ts` into `nextConfig` in the project's existing `next.config.ts`; never replace the file (it keeps `headers()` and `output`).
 
 > Backend scaffolds serve routes at root; if you add a global `/api` prefix to the backend, append `/api` before `/:path*` in the destination.
 
 Add the browser path to `src/lib/constants/routes.ts` — a fixed same-origin path, so it is a constant, not a `NEXT_PUBLIC_*` variable:
 
-Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/constants/routes.ts`.
+Merge the `BACKEND` entry from `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/constants/routes.ts` into `API_ROUTES` in the project's existing `src/lib/constants/routes.ts`; never replace the file (it keeps `PAGE_ROUTES`).
 
 What the rewrite does:
 
@@ -53,11 +53,11 @@ What the rewrite does:
 
 ### 3. Environment Variables
 
-Ask the user to set these in the `.env` files (agent edits are hook-blocked); document placeholders in `.env.example`/`.env.default`.
+Show the user the contents to paste into the `.env` files; the agent does not write `.env` (agent edits are hook-blocked). Document placeholders in `.env.example`/`.env.default`.
 
 #### Frontend `.env`
 
-Copy `<skill-dir>/full-stack-pairing/template/frontend-env.txt`.
+Show `<skill-dir>/full-stack-pairing/template/frontend-env.txt` to the user to paste into the frontend `.env`.
 
 > **Security**: Next.js has **no** `NEXT_PUBLIC_*` backend variable. The browser uses the fixed same-origin path `API_ROUTES.BACKEND` (`/api/external`). The real backend address goes only in `BACKEND_URL`, which the rewrite and server code read and the client bundle never contains.
 
@@ -71,21 +71,21 @@ Both templates ship an abstract `FetchClient` whose `request()` is `protected` �
 
 `ApiClient` is the **one** backend client class in the SPA — this is its only definition. Feature services extend it (`templatecentral:add (feature)`); `templatecentral:add (auth)` adds cookie `credentials` + `X-CSRF-Token` on non-GET, so every subclass inherits browser auth.
 
-Copy `<skill-dir>/full-stack-pairing/template/vite-react/src/lib/clients/api-client.ts`.
+Copy `<skill-dir>/full-stack-pairing/template/vite-react/src/lib/clients/api-client.ts` to `src/lib/clients/api-client.ts`.
 
 #### Next.js
 
 Server-side only (route handlers, server components). Reach for `createAxiosClient` only for mTLS / pinning / interceptor chains, per `src/integrations/factories.ts`.
 
-Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/integrations/clients/backend-client.ts`.
+Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/integrations/clients/backend-client.ts` to `src/integrations/clients/backend-client.ts`.
 
 **Server calls on behalf of the signed-in user** forward the browser's cookies, and echo the `XSRF-TOKEN` cookie as `X-CSRF-Token` on a non-GET:
 
-Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/session.ts`.
+Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/session.ts` to `src/lib/session.ts`.
 
 **Client components** call the same-origin path with this helper (`FetchClient` is server-only); `fetch`'s default `credentials: 'same-origin'` sends the session cookie:
 
-Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/clients/backend-browser.ts`.
+Copy `<skill-dir>/full-stack-pairing/template/nextjs/src/lib/clients/backend-browser.ts` to `src/lib/clients/backend-browser.ts`.
 
 ### 5. Browser Auth: Enable Backend Cookie Mode
 
@@ -109,7 +109,7 @@ Route `/api` to the backend from the frontend's own origin.
 
 Add inside the `server` block, next to `location /` (the scaffold marks the spot). Set `BACKEND_URL` (e.g. `http://api:8000`, no trailing slash) on the frontend container; nginx refuses to start without it:
 
-Copy `<skill-dir>/full-stack-pairing/template/vite-react/nginx-api-location.conf`.
+Insert `<skill-dir>/full-stack-pairing/template/vite-react/nginx-api-location.conf` into the `server` block of the project's `nginx.conf.template`, next to `location /`; never replace the file.
 
 Add nginx's IP/CIDR to the backend's `TRUST_PROXY`, or rate limits and logs see nginx's address for every client.
 

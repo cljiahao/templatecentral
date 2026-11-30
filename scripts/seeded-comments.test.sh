@@ -796,6 +796,32 @@ for loc in C en_US.UTF-8; do
   has "no suppression markers added" "$LOUT" "$loc locale, check-workarounds: reads the diff to the end"
 done
 
+# Suppression markers beside multibyte text are still found in both locales, and a long line is cut on a character boundary.
+d=$T/utf8hit
+repo "$d"
+cp "$SHARED/template/scripts/check-workarounds.sh" "$d/scripts/"
+mkdir -p "$d/src"
+printf 'export const a = 1;\n' > "$d/src/b.ts"
+printf 'a = 1\n' > "$d/src/b.py"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" checkout -q -b topic)
+LONG=$(python3 -c 'print("export const t = \"" + "\u65e5" * 40 + "\" as any;")')
+printf '// \xc3\xa9t\xc3\xa9 @ts-ignore\nexport const j = "\xe6\x97\xa5\xe6\x9c\xac" as any;\n%s\n' "$LONG" > "$d/src/b.ts"
+printf '# \xc3\xa9t\xc3\xa9 noqa\nb = "\xe6\x97\xa5\xe6\x9c\xac"  # type: ignore\n' > "$d/src/b.py"
+commit_all "$d" "markers beside multibyte text"
+for loc in C en_US.UTF-8; do
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh main 2>&1)
+  LEC=$?
+  check 1 "$LEC" "$loc locale: markers beside multibyte text are found ($LOUT)"
+  has "src/b.ts:1:" "$LOUT" "$loc locale: the @ts-ignore after multibyte text is reported"
+  has "src/b.ts:2:" "$LOUT" "$loc locale: the as any after multibyte text is reported"
+  has "src/b.py:1:" "$LOUT" "$loc locale: the noqa after multibyte text is reported"
+  has "src/b.py:2:" "$LOUT" "$loc locale: the type: ignore after multibyte text is reported"
+  lacks "towc" "$LOUT" "$loc locale: no towc error"
+  check 0 "$(printf '%s' "$LOUT" | python3 -c 'import sys; sys.stdin.buffer.read().decode("utf-8")' 2>/dev/null; echo $?)" "$loc locale: the report is valid UTF-8, no character cut in half"
+done
+
 # round 5: the symlink note on the ok path, and no doubled period in the message
 has "given paths (.)" "$OUT" "symlink only: the path list closes cleanly"
 lacks "paths: .." "$OUT" "symlink only: no doubled period"

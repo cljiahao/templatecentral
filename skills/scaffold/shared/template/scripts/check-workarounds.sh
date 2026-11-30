@@ -64,7 +64,13 @@ function blank(k,   s) { s = ""; while (k-- > 0) s = s " "; return s }
 function rep(m,   t) {
   t = $0
   sub(/^[ \t]+/, "", t)
-  if (length(t) > 100) t = substr(t, 1, 100) "..."
+  if (length(t) > 100) {
+    # LC_ALL=C counts bytes, so cut where the next byte starts a character, never inside a multibyte one (display only).
+    if (!cinit) { for (k = 128; k < 192; k++) cont[sprintf("%c", k)] = 1; cinit = 1 }
+    n = 100
+    while (n > 0 && (substr(t, n + 1, 1) in cont)) n--
+    t = substr(t, 1, n) "..."
+  }
   printf "%s:%d: %s: %s\n", file, NR, m, t
   found = 1
 }
