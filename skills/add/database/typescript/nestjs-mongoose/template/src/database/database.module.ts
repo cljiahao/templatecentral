@@ -5,7 +5,14 @@ import { serviceConfig } from '../config/env.config';
 
 @Global()
 @Module({
-  imports: [MongooseModule.forRoot(serviceConfig.MONGODB_URL)],
+  imports: [
+    MongooseModule.forRoot(serviceConfig.MONGODB_URL, {
+      maxPoolSize: serviceConfig.MONGODB_MAX_POOL_SIZE,
+      minPoolSize: serviceConfig.MONGODB_MIN_POOL_SIZE,
+      maxIdleTimeMS: serviceConfig.MONGODB_MAX_IDLE_TIME_MS,
+      waitQueueTimeoutMS: serviceConfig.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
+    }),
+  ],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(@InjectConnection() private readonly connection: Connection) {}

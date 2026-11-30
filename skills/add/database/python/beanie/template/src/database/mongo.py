@@ -13,6 +13,10 @@ async def init_mongo() -> None:
         # Outside dev TLS is required: a non-TLS server fails the boot instead of seeing plaintext credentials.
         tls=common_settings.ENVIRONMENT != "dev",
         serverSelectionTimeoutMS=5000,
+        maxPoolSize=api_settings.MONGODB_MAX_POOL_SIZE,
+        minPoolSize=api_settings.MONGODB_MIN_POOL_SIZE,
+        maxIdleTimeMS=api_settings.MONGODB_MAX_IDLE_TIME_MS,
+        waitQueueTimeoutMS=api_settings.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
         tz_aware=True,
     )
     db = mongo_client[api_settings.MONGODB_DB_NAME]

@@ -16,6 +16,10 @@ export class DrizzleService implements OnModuleInit, OnModuleDestroy {
     this.client = postgres(serviceConfig.DATABASE_URL, {
       // postgres.js defaults to plaintext; only dev skips TLS, verify-full checks chain and host.
       ssl: appConfig.ENVIRONMENT === 'dev' ? false : 'verify-full',
+      max: serviceConfig.DB_POOL_MAX,
+      idle_timeout: serviceConfig.DB_IDLE_TIMEOUT,
+      connect_timeout: serviceConfig.DB_CONNECT_TIMEOUT,
+      max_lifetime: serviceConfig.DB_MAX_LIFETIME,
     });
     this.db = drizzle({ client: this.client });
   }
