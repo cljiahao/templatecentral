@@ -17,6 +17,10 @@ async def init_mongo() -> None:
         tls=common_settings.ENVIRONMENT != "dev",
         # Surface an unreachable server in seconds, not the 30 s default per request.
         serverSelectionTimeoutMS=5000,
+        maxPoolSize=api_settings.MONGODB_MAX_POOL_SIZE,
+        minPoolSize=api_settings.MONGODB_MIN_POOL_SIZE,
+        maxIdleTimeMS=api_settings.MONGODB_MAX_IDLE_TIME_MS,
+        waitQueueTimeoutMS=api_settings.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
         tz_aware=True,
     )
     # The client connects lazily; ping so a bad URL fails the boot, not the first request.

@@ -27,4 +27,4 @@ MongoDB defaults to PyMongo async (stays on Python 3.14). Load Beanie only when 
 
 Settings fields: declare required fields as `Field(default=..., ...)`: they stay required at runtime and `APISettings()` type-checks under pyright with no suppression. Applies to every guide above.
 
-Run the chosen `cat`(s); follow the guide(s) exactly.
+Run the chosen `cat`(s); follow the guide(s) exactly, then `cat "<skill-dir>/database/pooling.md"` and add the pool settings the copied template reads.

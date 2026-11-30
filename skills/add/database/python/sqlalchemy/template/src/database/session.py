@@ -17,7 +17,18 @@ if url.get_backend_name() == "postgresql" and common_settings.ENVIRONMENT != "de
         "sslrootcert": url.query.get("sslrootcert", "system"),
     }
 
-engine = create_engine(url, echo=False, connect_args=connect_args)
+# In-memory SQLite uses a pool class that rejects QueuePool arguments, so size only server databases.
+pool_args: dict[str, Any] = {}
+if url.get_backend_name() != "sqlite":
+    pool_args = {
+        "pool_size": api_settings.DB_POOL_SIZE,
+        "max_overflow": api_settings.DB_MAX_OVERFLOW,
+        "pool_timeout": api_settings.DB_POOL_TIMEOUT,
+        "pool_recycle": api_settings.DB_POOL_RECYCLE,
+        "pool_pre_ping": True,
+    }
+
+engine = create_engine(url, echo=False, connect_args=connect_args, **pool_args)
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
