@@ -12,10 +12,16 @@ export class KyselyService extends Kysely<Database> implements OnModuleInit, OnM
   constructor() {
     const pool = new Pool({
       connectionString: serviceConfig.DATABASE_URL,
-      max: 10,
+      max: serviceConfig.DB_POOL_MAX,
+      idleTimeoutMillis: serviceConfig.DB_IDLE_TIMEOUT_MS,
+      connectionTimeoutMillis: serviceConfig.DB_CONNECT_TIMEOUT_MS,
+      maxLifetimeSeconds: serviceConfig.DB_MAX_LIFETIME_SECONDS,
       // node-postgres does not negotiate TLS itself; disabled in dev only, never for remote databases.
       ssl: appConfig.ENVIRONMENT === 'dev' ? false : { rejectUnauthorized: true },
     });
+
+    // An idle client failing emits on the pool; unhandled it would crash the process.
+    pool.on('error', (error) => new Logger(KyselyService.name).error('Idle database client failed', error));
 
     super({ dialect: new PostgresDialect({ pool }) });
   }

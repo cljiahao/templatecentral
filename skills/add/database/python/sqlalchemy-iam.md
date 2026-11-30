@@ -61,6 +61,10 @@ class APISettings(BaseSettings):
         default=...,
         description="Path to the AWS global RDS CA bundle used for sslmode=verify-full"
     )
+    DB_POOL_SIZE: int = Field(default=5, ge=1, description="Connections kept per process")
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0, description="Extra connections allowed under burst")
+    DB_POOL_TIMEOUT: int = Field(default=30, ge=1, description="Seconds to wait for a free connection")
+    DB_POOL_RECYCLE: int = Field(default=1800, ge=-1, description="Seconds before a connection is replaced")
 ```
 
 Add to `src/.env` (never commit) and document in `src/.env.default`:
@@ -74,7 +78,14 @@ AWS_REGION=us-east-1
 # AWS global RDS CA bundle — download from
 # https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 RDS_CA_BUNDLE_PATH=/path/to/global-bundle.pem
+# Pool per process: instances x workers x (DB_POOL_SIZE + DB_MAX_OVERFLOW) must stay under the database connection limit.
+DB_POOL_SIZE=5
+DB_MAX_OVERFLOW=10
+DB_POOL_TIMEOUT=30
+DB_POOL_RECYCLE=1800
 ```
+
+> **Connection pooling**: `session.py` builds one engine per process with `QueuePool` limits from the `DB_POOL_*` fields and `pool_pre_ping=True`. Size it so instances × workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) stays under the RDS `max_connections`; for many workers or serverless use RDS Proxy or PgBouncer.
 
 CI has no `src/.env` and `session.py` builds the engine at import, so seed placeholders in **`test/conftest.py`** next to the other `os.environ.setdefault` lines (conftest shape: add (auth) Step 11). Tests override `get_db`, so nothing connects:
 

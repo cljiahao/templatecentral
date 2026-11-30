@@ -81,6 +81,10 @@ Add `DATABASE_URL` to `envSchema` in `src/config/env.config.ts` — validated at
 const envSchema = z.object({
   // ... existing fields ...
   DATABASE_URL: z.string().min(1),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(10),
+  DB_IDLE_TIMEOUT: z.coerce.number().int().min(0).default(20),
+  DB_CONNECT_TIMEOUT: z.coerce.number().int().positive().default(10),
+  DB_MAX_LIFETIME: z.coerce.number().int().positive().default(1800),
 });
 ```
 
@@ -88,6 +92,10 @@ const envSchema = z.object({
 export const serviceConfig = {
   // ... existing fields ...
   DATABASE_URL: env.DATABASE_URL,
+  DB_POOL_MAX: env.DB_POOL_MAX,
+  DB_IDLE_TIMEOUT: env.DB_IDLE_TIMEOUT,
+  DB_CONNECT_TIMEOUT: env.DB_CONNECT_TIMEOUT,
+  DB_MAX_LIFETIME: env.DB_MAX_LIFETIME,
 };
 ```
 
@@ -95,7 +103,14 @@ Add to `.env` and `.env.example`:
 
 ```env
 DATABASE_URL="postgresql://DBUSER:DBPASSWORD@localhost:5432/DBNAME"
+# Pool per process, timeouts in seconds: instances x DB_POOL_MAX must stay under the database connection limit.
+DB_POOL_MAX=10
+DB_IDLE_TIMEOUT=20
+DB_CONNECT_TIMEOUT=10
+DB_MAX_LIFETIME=1800
 ```
+
+> **Connection pooling**: `DrizzleService` creates one postgres.js client per process and Nest injects it everywhere, so never build a client per request. postgres.js `max` caps connections (default 10), `idle_timeout` closes idle ones (default 0, never), `connect_timeout` bounds a new connection (default 30 s) and `max_lifetime` replaces old ones (default a random 30 to 60 minutes); all four are seconds except `max`. postgres.js has no health-check option: a dropped connection fails one query and is replaced. Sizing: instances × `DB_POOL_MAX` must stay under the database `max_connections`; behind PgBouncer in transaction mode also pass `prepare: false`, and on serverless prefer a pooler over a larger `max`.
 
 #### A9. Generate & Run Migrations
 

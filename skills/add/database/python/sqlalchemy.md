@@ -34,11 +34,20 @@ class APISettings(BaseSettings):
         default=...,
         description="Database connection URL — must be set in environment"
     )
+    DB_POOL_SIZE: int = Field(default=5, ge=1, description="Connections kept per process")
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0, description="Extra connections allowed under burst")
+    DB_POOL_TIMEOUT: int = Field(default=30, ge=1, description="Seconds to wait for a free connection")
+    DB_POOL_RECYCLE: int = Field(default=1800, ge=-1, description="Seconds before a connection is replaced")
 ```
 
 Add to `src/.env` (never commit) and document in `src/.env.default`:
 ```
 DATABASE_URL=postgresql+psycopg://your-user:your-password@localhost:5432/your-db
+# Pool per process: instances x workers x (DB_POOL_SIZE + DB_MAX_OVERFLOW) must stay under the database connection limit.
+DB_POOL_SIZE=5
+DB_MAX_OVERFLOW=10
+DB_POOL_TIMEOUT=30
+DB_POOL_RECYCLE=1800
 ```
 
 CI has no `src/.env` and `session.py` builds the engine at import, so seed a placeholder in **`test/conftest.py`** next to the other `os.environ.setdefault` lines (add `import os` and move `from app import app` into the fixture if they are not there yet — see `templatecentral:add` (auth) Step 11). Tests override `get_db`, so this URL is never queried:
@@ -50,6 +59,10 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")
 ### A4. Create Database Session
 
 **`src/database/session.py`**
+
+> **Connection pooling**: `session.py` builds one engine per process, never one per request. SQLAlchemy's `QueuePool` holds `DB_POOL_SIZE` connections plus `DB_MAX_OVERFLOW` burst connections, waits `DB_POOL_TIMEOUT` seconds for a free one, replaces connections older than `DB_POOL_RECYCLE` seconds, and `pool_pre_ping=True` tests each connection on checkout so a restarted database does not fail a request. In-memory SQLite uses a different pool class, so the template skips the pool arguments for SQLite.
+>
+> **Sizing**: instances × workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) must stay under the database `max_connections`. Many workers or serverless runtimes exhaust it quickly: put an external pooler such as PgBouncer in front, or lower the pool size. Each Uvicorn worker is its own process with its own pool.
 
 ### A5. Initialize Alembic
 

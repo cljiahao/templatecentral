@@ -100,6 +100,10 @@ Add `DATABASE_URL` to `envSchema` in `src/config/env.config.ts` — validated at
 const envSchema = z.object({
   // ... existing fields ...
   DATABASE_URL: z.string().min(1),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(10),
+  DB_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(10000),
+  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(0).default(10000),
+  DB_MAX_LIFETIME_SECONDS: z.coerce.number().int().min(0).default(1800),
 });
 ```
 
@@ -107,6 +111,10 @@ const envSchema = z.object({
 export const serviceConfig = {
   // ... existing fields ...
   DATABASE_URL: env.DATABASE_URL,
+  DB_POOL_MAX: env.DB_POOL_MAX,
+  DB_IDLE_TIMEOUT_MS: env.DB_IDLE_TIMEOUT_MS,
+  DB_CONNECT_TIMEOUT_MS: env.DB_CONNECT_TIMEOUT_MS,
+  DB_MAX_LIFETIME_SECONDS: env.DB_MAX_LIFETIME_SECONDS,
 };
 ```
 
@@ -114,7 +122,15 @@ Add to `.env` and `.env.example`:
 
 ```env
 DATABASE_URL="postgresql://DBUSER:DBPASSWORD@localhost:5432/DBNAME"
+
+# Pool per process: instances x DB_POOL_MAX must stay under the database connection limit.
+DB_POOL_MAX=10
+DB_IDLE_TIMEOUT_MS=10000
+DB_CONNECT_TIMEOUT_MS=10000
+DB_MAX_LIFETIME_SECONDS=1800
 ```
+
+> **Connection pooling**: the service builds one `pg` `Pool` per process and Kysely shares it, so never create a pool per request. `max` caps connections (default 10), `idleTimeoutMillis` closes idle ones (default 10000), `connectionTimeoutMillis` bounds waiting for a connection (default 0, no timeout) and `maxLifetimeSeconds` replaces old ones (default off). The pool has no ping option: attach `pool.on('error', ...)` so an idle client failing does not crash the process. Sizing: instances × `DB_POOL_MAX` must stay under the database `max_connections`; on serverless or many instances put PgBouncer in front.
 
 #### B8. Usage
 

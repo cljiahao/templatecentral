@@ -27,6 +27,12 @@ engine = create_engine(
         "sslmode": "verify-full",
         "sslrootcert": api_settings.RDS_CA_BUNDLE_PATH,
     },
+    pool_size=api_settings.DB_POOL_SIZE,
+    max_overflow=api_settings.DB_MAX_OVERFLOW,
+    pool_timeout=api_settings.DB_POOL_TIMEOUT,
+    # Replace old connections regularly so each reconnect signs a fresh token.
+    pool_recycle=api_settings.DB_POOL_RECYCLE,
+    pool_pre_ping=True,
 )
 
 

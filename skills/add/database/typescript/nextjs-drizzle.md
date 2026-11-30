@@ -77,7 +77,15 @@ Add to `.env.local` and `.env.example`:
 
 ```env
 DATABASE_URL="postgresql://DBUSER:DBPASSWORD@localhost:5432/DBNAME"
+
+# Pool per process, timeouts in seconds: instances x DB_POOL_MAX must stay under the database connection limit.
+DB_POOL_MAX=10
+DB_IDLE_TIMEOUT=20
+DB_CONNECT_TIMEOUT=10
+DB_MAX_LIFETIME=1800
 ```
+
+> **Connection pooling**: `db-client.ts` keeps one postgres.js client per process and, in dev, reuses it across hot reloads through `globalThis`, so reloads do not leak connections; never create a client per request. postgres.js `max` caps connections (default 10), `idle_timeout` closes idle ones (default 0, never), `connect_timeout` bounds a new connection (default 30 s) and `max_lifetime` replaces old ones (default a random 30 to 60 minutes); all four are seconds except `max`. postgres.js has no health-check option: a dropped connection fails one query and is replaced. Sizing: instances × `DB_POOL_MAX` must stay under the database `max_connections`; every serverless instance holds its own pool, so put PgBouncer or a provider pooler in front and keep `DB_POOL_MAX` small. Behind PgBouncer in transaction mode also pass `prepare: false`.
 
 #### A9. Generate & Run Migrations
 
