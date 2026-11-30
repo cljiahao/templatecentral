@@ -843,7 +843,13 @@ mkgp() {
   local d; d=$(cd "$(newproj "$1")" && pwd)
   mkdir -p "$d/scripts" "$d/.claude" "$d/bin"
   cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$d/scripts/seeded-files.sh"
-  printf '#!/bin/sh\necho "$RUFF_OUTPUT_FORMAT|$*" >>"$STUBLOG"\nif [ -n "$STUBERR" ]; then echo "$STUBERR" >&2; fi\nif [ -f "$STUBOUT" ]; then cat "$STUBOUT"; fi\nexit "${STUBRC:-1}"\n' >"$d/bin/stub"
+  cat >"$d/bin/stub" <<'STUB'
+#!/bin/sh
+echo "$RUFF_OUTPUT_FORMAT|$*" >>"$STUBLOG"
+if [ -n "$STUBERR" ]; then echo "$STUBERR" >&2; fi
+if [ -f "$STUBOUT" ]; then cat "$STUBOUT"; fi
+exit "${STUBRC:-1}"
+STUB
   chmod +x "$d/bin/stub"
   for n in eslint ruff tsc pyright python; do cp "$d/bin/stub" "$d/bin/$n"; done
   printf '#!/bin/sh\nshift\nexec "$@"\n' >"$d/bin/pnpm"; chmod +x "$d/bin/pnpm"

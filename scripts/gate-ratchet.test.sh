@@ -1820,7 +1820,10 @@ expect 1 "attack e: the wrapped call unwired in lefthook.yml" "lefthook.yml"
 edit package.json "bash scripts/gate-baselined.sh lint -- " ""
 expect 1 "attack e: the wrapped call unwired in package.json" "package.json"
 # revert proof (e): with the guard-file content check off, the edited wrapper and the unwired entry point pass
-sed 's|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|' "$RATCHET" > "$T/ratchet-nocontent.sh"
+cat > "$T/nocontent.sed" <<'SED'
+s|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|
+SED
+sed -f "$T/nocontent.sed" "$RATCHET" > "$T/ratchet-nocontent.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nocontent.sh"; then check 0 1 "attack e revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nocontent.sh"
@@ -1843,7 +1846,8 @@ check 1 "$EC" "attack h: a regenerated baseline with extra findings fails in CI 
 # revert proof (h): with the growth check skipped, the same regenerated baseline passes the ratchet
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nogrowth.sh"
-expect 0 "attack h revert proof: the regenerated baseline passes when the growth check is off"
+# the ratchet re-runs the merge-base copy of itself, so the mutant must run as itself or the real growth check still judges the branch
+GATE_RATCHET_REEXEC=1 expect 0 "attack h revert proof: the regenerated baseline passes when the growth check is off"
 RATCHET=$RATCHET_REAL
 # shrinking after a fix is free; the file deleted is free
 edit .claude/gate-baseline.txt "src/b.ts${TAB}2${TAB}msg two" "src/b.ts${TAB}1${TAB}msg two"
