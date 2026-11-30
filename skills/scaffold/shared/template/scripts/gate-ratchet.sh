@@ -77,7 +77,7 @@ kind_of() {
     .claude/comment-hygiene-patterns.txt | */.claude/comment-hygiene-patterns.txt) KIND=patterns ;;
     .claude/gate-budget.conf | */.claude/gate-budget.conf) KIND=gatetime ;;
     .claude/gate-baseline.txt | */.claude/gate-baseline.txt) KIND=baseline ;;
-    scripts/gate-baseline.sh | */scripts/gate-baseline.sh) KIND=guard ;;
+    scripts/gate-baseline.sh | */scripts/gate-baseline.sh | scripts/gate-baselined.sh | */scripts/gate-baselined.sh) KIND=guard ;;
     .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
     .claude/bundle-budget.txt | */.claude/bundle-budget.txt) KIND=bundle ;;
     tsconfig.json | tsconfig.*.json | */tsconfig.json | */tsconfig.*.json) KIND=tsconfig ;;
@@ -294,12 +294,16 @@ content_ok() {
       local pre
       pre=${path%.claude/gate-baseline.txt}
       baseline_msg=""
+      baseline_unreadable=0
       if ! base_has "${pre}scripts/gate-baseline.sh"; then
         baseline_msg="the merge base has no ${pre}scripts/gate-baseline.sh to judge growth with (fail closed)"
         return 1
       fi
       git show "$mb:${pre}scripts/gate-baseline.sh" > "$wd/gb.sh" 2>/dev/null || die "cannot read ${pre}scripts/gate-baseline.sh at the merge base $mb"
-      if ! (cd "${pre:-.}" && bash "$wd/gb.sh" -C . growth "$mb" HEAD > "$wd/gb.out" 2>&1); then
+      local grc=0
+      (cd "${pre:-.}" && bash "$wd/gb.sh" -C . growth "$mb" HEAD > "$wd/gb.out" 2>&1) || grc=$?
+      if [ "$grc" -ne 0 ]; then
+        if [ "$grc" -ge 2 ]; then baseline_unreadable=1; fi
         baseline_msg="the baseline grew or cannot be read: $(tr '\n' ' ' < "$wd/gb.out" | cut -c1-300)"
         return 1
       fi
@@ -1836,7 +1840,9 @@ while IFS=$'\t' read -r kind path _; do
   if [ "$file_bad" -eq 0 ] && ! content_ok "$kind"; then
     case "$kind" in
       allow) printf 'WEAKENED %s: the advisory allow-list gained a line the merge base did not have\n' "$path" ;;
-      baseline) printf 'WEAKENED %s: %s\n' "$path" "$baseline_msg" ;;
+      baseline)
+        if [ "$baseline_unreadable" -eq 1 ]; then printf 'UNREADABLE %s: %s (fail closed)\n' "$path" "$baseline_msg"; unreadable=1; continue; fi
+        printf 'WEAKENED %s: %s\n' "$path" "$baseline_msg" ;;
       patterns) printf 'WEAKENED %s: comment-hygiene patterns were removed, edited or reordered (lines may only be added at the end)\n' "$path" ;;
       *) printf 'WEAKENED %s: gate script, runner or manifest changed (content differs from the merge base)\n' "$path" ;;
     esac

@@ -44,9 +44,9 @@ jobs:
             LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
         displayName: Install dev tools and check their licences (after the licence and SBOM gates)
-      - bash: ruff check src/ test/ && ruff format --check src/ test/
+      - bash: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/
         displayName: Lint and format check
-      - bash: python -I -m pyright src/
+      - bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
         displayName: Typecheck
       - bash: bash .claude/ci-gates.sh importlinter
         displayName: Import layers (import-linter enforces docs/architecture.md)

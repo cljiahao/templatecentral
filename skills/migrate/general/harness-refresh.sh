@@ -69,6 +69,7 @@ done
 if ! GEN=$(cd -- "$(dirname -- "$src")" 2>/dev/null && pwd -P); then die "cannot locate the script directory"; fi
 SHARED=$GEN/../../scaffold/shared
 MANIFEST=$SHARED/template.manifest
+GBS=$SHARED/template/scripts/gate-baseline.sh
 [ -s "$MANIFEST" ] || die "template.manifest not found at $MANIFEST"
 if ! P=$(cd -P -- "$PROJ" 2>/dev/null && pwd -P); then die "cannot enter $PROJ"; fi
 case "$P$GEN" in *"$NL"*) die "a path contains a newline" ;; esac
@@ -260,7 +261,7 @@ if [ "$APPLY" -eq 0 ]; then
   [ "$TREE" = clean ] || echo "note: the tree is $TREE; --apply refuses it unless --allow-dirty is given."
   if [ "$GB" -eq 1 ]; then
     echo "gate baseline (dry run): the project's own lint and type tools run now; only the baseline file is not written (the tools may write their own caches)"
-    bash "$GEN/gate-baseline.sh" -C "$P" run dry || echo "gate baseline: the dry run could not finish"
+    bash "$GBS" -C "$P" run dry || echo "gate baseline: the dry run could not finish"
   fi
   if [ "$N_MOD" -gt 0 ]; then
     echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."
@@ -290,7 +291,8 @@ fi
 if [ "$GB" -eq 1 ]; then
   unsafe_path .claude/gate-baseline.txt && die "refusing: .claude/gate-baseline.txt resolves outside the project or is a symlink"
   unsafe_path scripts/gate-baseline.sh && die "refusing: scripts/gate-baseline.sh resolves outside the project or is a symlink"
-  [ -f "$GEN/gate-baseline.sh" ] || die "gate-baseline.sh not found next to this script"
+  unsafe_path scripts/gate-baselined.sh && die "refusing: scripts/gate-baselined.sh resolves outside the project or is a symlink"
+  if [ ! -f "$GBS" ] || [ ! -f "$SHARED/template/scripts/gate-baselined.sh" ]; then die "gate-baseline.sh or gate-baselined.sh not found in the shared template"; fi
   if [ "$PRUNE" -eq 1 ] && [ ! -f "$P/.claude/gate-baseline.txt" ]; then die "--prune needs an existing .claude/gate-baseline.txt"; fi
 fi
 if [ -n "$BASEDIR" ]; then
@@ -450,14 +452,16 @@ LIVE=$?
 GBRC=0
 if [ "$GB" -eq 1 ]; then
   # The helper that the gates call is copied into the project; an existing different copy is kept and gets a sidecar.
-  if [ ! -e "$P/scripts/gate-baseline.sh" ]; then
-    if write_file "$GEN/gate-baseline.sh" "$P/scripts/gate-baseline.sh" 755; then echo "wrote    scripts/gate-baseline.sh"; else echo "FAILED   scripts/gate-baseline.sh"; FAILED=1; NWLIST="$NWLIST scripts/gate-baseline.sh"; fi
-  elif ! cmp -s -- "$GEN/gate-baseline.sh" "$P/scripts/gate-baseline.sh"; then
-    write_sidecar scripts/gate-baseline.sh "$GEN/gate-baseline.sh"; GBRC=1
-  fi
+  for gbf in gate-baseline.sh gate-baselined.sh; do
+    if [ ! -e "$P/scripts/$gbf" ]; then
+      if write_file "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf" 755; then echo "wrote    scripts/$gbf"; else echo "FAILED   scripts/$gbf"; FAILED=1; NWLIST="$NWLIST scripts/$gbf"; fi
+    elif ! cmp -s -- "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf"; then
+      write_sidecar "scripts/$gbf" "$SHARED/template/scripts/$gbf"; GBRC=1
+    fi
+  done
   if [ "$PRUNE" -eq 1 ]; then GBMODE=prune; else GBMODE=record; fi
   echo "gate baseline ($GBMODE): the project's own lint and type tools run now"
-  bash "$GEN/gate-baseline.sh" -C "$P" run "$GBMODE" || GBRC=1
+  bash "$GBS" -C "$P" run "$GBMODE" || GBRC=1
   echo "Put .claude/gate-baseline.txt under review: it may only shrink after this change (the gate ratchet refuses growth once the merge base carries scripts/gate-baseline.sh; see harness-refresh.md)."
 fi
 

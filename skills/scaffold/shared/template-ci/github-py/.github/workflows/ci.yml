@@ -91,8 +91,8 @@ jobs:
             .venv/bin/python -I -m pip install -r requirements-dev.txt
             LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
-      - run: ruff check src/ test/ && ruff format --check src/ test/
-      - run: python -I -m pyright src/
+      - run: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/
+      - run: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
       - name: Import layers (import-linter enforces docs/architecture.md)
         run: bash .claude/ci-gates.sh importlinter
       # Serial on purpose: xdist measured slower at this suite size.
