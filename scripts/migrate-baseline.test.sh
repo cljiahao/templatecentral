@@ -842,7 +842,7 @@ out=$(bash "$G" -C "$DE" run dry nonsense 2>&1); check "run: an unknown gate is 
 mkgp() {
   local d; d=$(cd "$(newproj "$1")" && pwd)
   mkdir -p "$d/scripts" "$d/.claude" "$d/bin"
-  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"
+  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$d/scripts/seeded-files.sh"
   printf '#!/bin/sh\necho "$RUFF_OUTPUT_FORMAT|$*" >>"$STUBLOG"\nif [ -n "$STUBERR" ]; then echo "$STUBERR" >&2; fi\nif [ -f "$STUBOUT" ]; then cat "$STUBOUT"; fi\nexit "${STUBRC:-1}"\n' >"$d/bin/stub"
   chmod +x "$d/bin/stub"
   for n in eslint ruff tsc pyright python; do cp "$d/bin/stub" "$d/bin/$n"; done
@@ -886,18 +886,18 @@ printf 'src/a.py:1:1: F401 [*] os imported but unused\n' >"$T/k-ruff.txt"
 tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "py wiring: ruff check src/ test/, a recorded finding passes" 0 $?
 contains "py wiring: ruff got its scope and the concise format" "concise|check src/ test/" "$(cat "$KR/argv.log")"
 printf 'src/a.py:1:1: F401 [*] os imported but unused\nsrc/b.py:2:1: E501 line too long\n' >"$T/k-ruff2.txt"
-tw "$KR" lint 1 "$T/k-ruff2.txt" ruff check --fix src/a.py; check "py lefthook wiring: ruff --fix {staged_files}, a new finding fails" 1 $?
+tw "$KR" lint 1 "$T/k-ruff2.txt" bash scripts/seeded-files.sh run ruff check --fix -- src/a.py; check "py lefthook wiring: ruff --fix {staged_files}, a new finding fails" 1 $?
 contains "py lefthook wiring: --fix reaches ruff" "check --fix src/a.py" "$(cat "$KR/argv.log")"
 STUBERR='ruff: error: boom' tw "$KR" lint 2 "$T/k-empty.txt" ruff check src/ test/; check "crash case: ruff crash with zero findings fails" 1 $?
 KE=$(mkgp keslint)
 rec "$KE" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
 printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1}]}]\n' "$KE" >"$T/k-es.json"
 tw "$KE" lint 1 "$T/k-es.json" eslint '{src,test}/**/*.{ts,tsx}'; check "nest wiring: eslint with its glob, a recorded finding passes" 0 $?
-contains "nest wiring: the glob and the json format reach eslint" "{src,test}/**/*.{ts,tsx} --format json" "$(cat "$KE/argv.log")"
+contains "nest wiring: the glob and the json format reach eslint" "--format json {src,test}/**/*.{ts,tsx}" "$(cat "$KE/argv.log")"
 tw "$KE" lint 1 "$T/k-es.json" eslint .; check "next and vite wiring: eslint ., a recorded finding passes" 0 $?
 printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1},{"ruleId":"semi","severity":1,"message":"Missing semicolon.","line":4,"column":1}]}]\n' "$KE" >"$T/k-es2.json"
-tw "$KE" lint 1 "$T/k-es2.json" pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored src/a.ts; check "ts lefthook wiring: eslint --fix {staged_files}, a new finding fails" 1 $?
-contains "ts lefthook wiring: --fix and the other flags reach eslint" "--fix --max-warnings=0 --no-warn-ignored src/a.ts --format json" "$(cat "$KE/argv.log")"
+tw "$KE" lint 1 "$T/k-es2.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- src/a.ts; check "ts lefthook wiring: eslint --fix {staged_files}, a new finding fails" 1 $?
+contains "ts lefthook wiring: --fix and the other flags reach eslint" "--format json --fix --max-warnings=0 --no-warn-ignored src/a.ts" "$(cat "$KE/argv.log")"
 printf 'not json\n' >"$T/k-nj.txt"
 tw "$KE" lint 1 "$T/k-nj.txt" eslint .; check "eslint output that is not json, gate recorded: exit 2" 2 $?
 STUBERR='eslint: boom' tw "$KE" lint 2 "$T/k-empty.txt" eslint .; check "crash case: eslint crash with zero findings fails" 2 $?
@@ -906,7 +906,7 @@ KT=$(mkgp ktsc)
 rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
 printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\n' >"$T/k-tsc.txt"
 tw "$KT" types 2 "$T/k-tsc.txt" tsc --noEmit; check "ts wiring: tsc --noEmit, a recorded finding passes" 0 $?
-contains "ts wiring: tsc got --noEmit and the plain format" "--noEmit --pretty false" "$(cat "$KT/argv.log")"
+contains "ts wiring: tsc got --noEmit and the plain format" "--pretty false --noEmit" "$(cat "$KT/argv.log")"
 printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(8,1): error TS1005: new.\n' >"$T/k-tsc2.txt"
 tw "$KT" types 2 "$T/k-tsc2.txt" tsc --noEmit; check "ts wiring: a new tsc finding fails" 1 $?
 STUBERR='tsc: boom' tw "$KT" types 1 "$T/k-empty.txt" tsc --noEmit; check "crash case: tsc failure with zero findings fails" 1 $?
@@ -919,9 +919,9 @@ for wired in \
   "$TPL/nextjs/template/package.json|gate-baselined.sh types -- tsc --noEmit" \
   "$TPL/vite-react/template/package.json|gate-baselined.sh lint -- eslint ." \
   "$TPL/nestjs/template/package.json|gate-baselined.sh lint -- eslint" \
-  "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh lint -- ruff check --fix {staged_files}" \
+  "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files}" \
   "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh types -- python -I -m pyright src/" \
-  "$TPL/shared/template-ts/lefthook.yml|gate-baselined.sh lint -- pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored {staged_files}" \
+  "$TPL/shared/template-ts/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files}" \
   "$TPL/shared/template-ci/github-py/.github/workflows/ci.yml|gate-baselined.sh lint -- ruff check src/ test/" ; do
   if grep -qF -- "${wired#*|}" "${wired%%|*}"; then echo "ok   wired command present: ${wired#*|}"; else echo "FAIL wired command missing: ${wired#*|} in ${wired%%|*}"; fail=1; fi
 done

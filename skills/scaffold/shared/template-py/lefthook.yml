@@ -4,11 +4,10 @@ pre-commit:
   commands:
     format-lint:
       glob: "*.py"
-      # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure; hashed hooks stay excluded.
+      # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
       exclude:
-        - .claude/hooks/*
         - .claude/.harness-base/**
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check --fix {staged_files} && ruff format {staged_files}'
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}'
       stage_fixed: true
     typecheck:
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh types -- python -I -m pyright src/'

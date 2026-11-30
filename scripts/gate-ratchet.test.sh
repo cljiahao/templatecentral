@@ -1865,6 +1865,173 @@ edit .claude/gate-baseline.txt "msg one" "msg one
 garbage without tabs"
 expect 1 "unreadable revert proof: a malformed baseline is only WEAKENED when the branch is off" "WEAKENED .claude/gate-baseline.txt"
 RATCHET=$RATCHET_REAL
+# Seeded-file manifest: the change author controls .claude/harness.json and .claude/seeded-paths.txt, so a new entry, a changed hash or a new shipped path is a weaker gate.
+sm_hash() { shasum -a 256 "$R/$1" | cut -d' ' -f1; }
+# sm_manifest <path...>: writes .claude/harness.json with a correct hash for each path.
+sm_manifest() {
+  local p body="" first=1
+  for p in "$@"; do
+    if [[ "$first" -eq 0 ]]; then body="$body,"$'\n'; fi
+    first=0
+    body="$body    \"$p\": { \"origin_hash\": \"$(sm_hash "$p")\", \"path\": \"$p\" }"
+  done
+  printf '{\n  "templatecentral_version": "1.0.0",\n  "seeded_files": {\n%s\n  }\n}\n' "$body" > "$R/.claude/harness.json"
+}
+sm_seed() {
+  seed ts
+  cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
+  printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+  sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+  git_ add -A
+  git_ commit -q -m "seed the manifest"
+  git_ checkout -q -B work main
+}
+sm_seed
+ratchet
+check 0 "$EC" "seeded manifest: clean control passes ($OUT)"
+sm_seed
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts
+git_ add -A; git_ commit -q -m "self-hashed entry"
+ratchet
+check 1 "$EC" "seeded manifest: an author-added entry with a correct hash is weakened ($OUT)"
+has "new seeded-file entry scripts/evil.ts" "$OUT" "seeded manifest: names the new entry"
+sm_seed
+printf '# project code\n' > "$R/scripts/check-docs.sh"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "shipped name replaced, hash updated"
+ratchet
+check 1 "$EC" "seeded manifest: a shipped file replaced with its hash updated is weakened ($OUT)"
+has "origin_hash of scripts/check-docs.sh changed" "$OUT" "seeded manifest: names the changed hash"
+sm_seed
+printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts > "$R/.claude/seeded-paths.txt"
+git_ add -A; git_ commit -q -m "list gains a path"
+ratchet
+check 1 "$EC" "seeded manifest: a path added to the shipped list is weakened ($OUT)"
+has "shipped-path list gained a path (scripts/evil.ts)" "$OUT" "seeded manifest: names the added path"
+sm_seed
+sm_manifest scripts/seeded-files.sh
+printf '%s\n' scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+git_ add -A; git_ commit -q -m "entry removed"
+ratchet
+check 0 "$EC" "seeded manifest: removing an entry and its list line passes ($OUT)"
+sm_seed
+python3 - "$R/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+line = [l for l in s.splitlines() if '"scripts/check-docs.sh": {' in l][0]
+open(p, "w").write(s.replace(line, line + "\n" + line, 1))
+PY
+git_ add -A; git_ commit -q -m "duplicate path"
+ratchet
+check 2 "$EC" "seeded manifest: a duplicate path exits 2 ($OUT)"
+has "lists the same path twice" "$OUT" "seeded manifest: names the duplicate"
+sm_seed
+printf '{ "seeded_files": { "scripts/check-docs.sh": {"origin_hash": "00", "path": "scripts/check-docs.sh"} } }\n' > "$R/.claude/harness.json"
+git_ add -A; git_ commit -q -m "odd shape"
+ratchet
+check 2 "$EC" "seeded manifest: an entry outside the one-line shape exits 2 ($OUT)"
+# A key that differs from its path hides an entry from a reader keyed by path.
+sm_seed
+python3 - "$R/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, "w").write(s.replace('"scripts/check-docs.sh": {', '"scripts/other.sh": {', 1))
+PY
+git_ add -A; git_ commit -q -m "key differs from path"
+ratchet
+check 2 "$EC" "seeded manifest: a key that differs from its path exits 2 ($OUT)"
+has "key differs from its path" "$OUT" "seeded manifest: names the key mismatch"
+# The merge base has the gate files but no manifest: the entries are not compared, one NOTE counts the exempt files.
+seed ts
+git_ checkout -q -B work main
+cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
+printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "manifest added"
+ratchet
+check 0 "$EC" "seeded manifest: a base without a manifest passes ($OUT)"
+has "the merge base has no manifest; 2 files are exempt" "$OUT" "seeded manifest: the base-without-manifest note counts the exempt files"
+# First adoption (no gates.txt at the base): the same note, with the adoption wording.
+R="$T/adopt-sm"
+rm -rf "$R"
+mkdir -p "$R/src"
+echo 'export const a = 1;' > "$R/src/a.ts"
+git -C "$R" init -q -b main
+git_ add -A
+git_ commit -q -m "plain project"
+git_ checkout -q -b work
+mkdir -p "$R/.claude" "$R/scripts"
+cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
+cp "$SH/template/scripts/seeded-files.sh" "$SH/template/scripts/check-docs.sh" "$R/scripts/"
+printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "adopt the harness"
+ratchet
+check 0 "$EC" "seeded manifest: adoption passes ($OUT)"
+has "adoption, no merge-base manifest to compare; 2 files are exempt" "$OUT" "seeded manifest: the adoption note counts the exempt files"
+R="$T/repo"
+# A manifest committed with CRLF line endings reads the same as an LF one.
+sm_seed
+python3 - "$R/.claude/harness.json" "$R/.claude/seeded-paths.txt" <<'PY'
+import sys
+for p in sys.argv[1:]:
+    b = open(p, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    open(p, "wb").write(b)
+PY
+git_ add -A; git_ commit -q -m "CRLF manifest and list"
+ratchet
+check 0 "$EC" "seeded manifest: a CRLF manifest and list read like LF ones ($OUT)"
+# Only the list changes: a line dropped tightens, a line gained is weaker.
+sm_seed
+printf '%s\n' scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+git_ add -A; git_ commit -q -m "list loses a line"
+ratchet
+check 0 "$EC" "seeded manifest: a list that only loses a line passes ($OUT)"
+# The manifest is dropped while the base has one.
+sm_seed
+git_ rm -q -f .claude/harness.json
+git_ commit -q -m "manifest dropped"
+ratchet
+check 1 "$EC" "seeded manifest: a dropped manifest is weakened ($OUT)"
+has ".claude/harness.json: file was present at the merge base, now removed" "$OUT" "seeded manifest: names the dropped manifest"
+# seedmf is not enforced, so the human-applied label can waive a WEAKENED manifest change; guarded kinds stay enforced.
+sm_seed
+LISTED=$(cd "$R" && bash scripts/gate-ratchet.sh --list-guarded HEAD)
+has "seedmf"$'\t'".claude/harness.json"$'\t'"0" "$LISTED" "seeded manifest: harness.json is listed as not enforced, so the label can waive it"
+has "seedmf"$'\t'".claude/seeded-paths.txt"$'\t'"0" "$LISTED" "seeded manifest: seeded-paths.txt is listed as not enforced"
+has "guard"$'\t'"scripts/check-docs.sh"$'\t'"1" "$LISTED" "seeded manifest: a shipped guard script stays enforced"
+# No node and no python3: the JSON check cannot run, so the manifest is unreadable, never silently accepted.
+sm_seed
+printf 'echo x\n' > "$R/scripts/note.ts"
+git_ add -A; git_ commit -q -m "unrelated change"
+NOJSON="$T/nojson-bin"
+rm -rf "$NOJSON"; mkdir -p "$NOJSON"
+for t in bash git sed awk grep tr sort uniq cut wc comm cat mktemp rm date dirname basename head tail env mkdir cp mv ls find xargs expr printf sh diff cmp tee od uname; do
+  tp=$(command -v "$t" 2>/dev/null) && ln -sf "$tp" "$NOJSON/$t"
+done
+OUT=$(cd "$R" && PATH="$NOJSON" bash "$RATCHET" main 2>&1); EC=$?
+check 2 "$EC" "seeded manifest: no node and no python3 leaves the manifest unreadable ($OUT)"
+has "neither node nor python3 is installed" "$OUT" "seeded manifest: names the missing JSON tool"
+# Revert proof: without the block a self-hashed entry passes.
+python3 - "$RATCHET" "$T/ratchet-nosm.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+assert "seeded_manifest_check compare\n" in s
+open(sys.argv[2], "w").write(s.replace("seeded_manifest_check compare\n", "", 1))
+PY
+RATCHET_REAL=$RATCHET
+RATCHET="$T/ratchet-nosm.sh"
+sm_seed
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts
+git_ add -A; git_ commit -q -m "self-hashed entry"
+ratchet
+if [[ "$OUT" == *"new seeded-file entry"* ]]; then check no yes "seeded manifest revert proof: the message must vanish without the block"; fi
+RATCHET=$RATCHET_REAL
+seed ts
 
 echo "gate-ratchet.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

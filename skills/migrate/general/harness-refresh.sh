@@ -19,7 +19,7 @@
 # .claude/gate-baseline.txt with gate-baseline.sh, so the gates that call it fail only on new ones; --prune then drops entries that no longer match.
 # A dry run with it prints what would be recorded and writes nothing. It runs the project's own lint and type tools; see harness-refresh.md.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
-# Needs bash 3.2+, cmp, awk; git for the dirty-tree check; python3 or node to update .claude/harness.json.
+# Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
 
 NEWSUF=.templatecentral-new
@@ -370,6 +370,64 @@ done <"$RES"
 
 if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $N_MOD file(s) wait for merge (templatecentral_version in .claude/harness.json stays as it is)"; fi
 
+# shipped_scope <path>: prints the path when it is one the seeded-files exemption can cover (scripts/<name>, .lefthook/ or .claude/).
+shipped_scope() {
+  case "$1" in
+    scripts/*/*) return 0 ;;
+    scripts/* | .lefthook/* | .claude/*) printf '%s\n' "$1" ;;
+  esac
+}
+# refresh_records <file listing the written paths> <version or empty>: run inside the project. Replaces the origin_hash of each written path in .claude/harness.json in place, inserts one line for a path with no entry, appends a written shipped path to .claude/seeded-paths.txt (when that file exists, and re-hashes it), and sets the version. The one-line entry shape stays, because seeded-files.sh and gate-ratchet.sh read nothing else.
+refresh_records() {
+  local wrote=$1 ver=$2 hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news
+  paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$hj") || return 1
+  [ -n "$paths" ] || return 1
+  want=$(grep -o '"path":' "$hj" | wc -l) || true
+  have_n=$(printf '%s\n' "$paths" | wc -l)
+  [ "$((want))" -eq "$((have_n))" ] || return 1
+  if [ -f "$sp" ] && [ ! -L "$sp" ]; then
+    news=$(while IFS= read -r p; do shipped_scope "$p"; done <"$wrote")
+    if [ -n "$news" ]; then
+      tmp=$(mktemp "$sp.tmp.XXXXXX") || return 1
+      if ! { cat "$sp"; printf '%s\n' "$news"; } | LC_ALL=C sort -u >"$tmp"; then rm -f -- "$tmp"; return 1; fi
+      mv -- "$tmp" "$sp" || { rm -f -- "$tmp"; return 1; }
+    fi
+  fi
+  mapf=$(mktemp "$hj.map.XXXXXX") || return 1
+  tmp=$(mktemp "$hj.tmp.XXXXXX") || { rm -f -- "$mapf"; return 1; }
+  { cat "$wrote"; [ -f "$sp" ] && [ ! -L "$sp" ] && printf '%s\n' "$sp"; true; } | LC_ALL=C sort -u | while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in *[\"\\]* | *"$TAB"* | /* | *..*) exit 1 ;; esac
+    [ -f "$p" ] && [ ! -L "$p" ] || continue
+    printf '%s\t%s\n' "$p" "$(sha "$p")"
+  done >"$mapf" || { rm -f -- "$mapf" "$tmp"; return 1; }
+  cp -p -- "$hj" "$tmp" || { rm -f -- "$mapf" "$tmp"; return 1; }
+  awk -F'\t' -v ver="$ver" '
+    FILENAME == ARGV[1] { h[$1] = $2; ord[++n] = $1; next }
+    { L[++m] = $0 }
+    END {
+      for (i = 1; i <= m; i++) {
+        line = L[i]
+        if (ver != "" && line ~ /"templatecentral_version": "/) { sub(/"templatecentral_version": "[^"]*"/, "\"templatecentral_version\": \"" ver "\"", line); L[i] = line }
+        if (line ~ /"seeded_files": [{]/) inf = 1
+        else if (inf && !c && line ~ /^  [}]/) c = i
+        if (inf && match(line, /"origin_hash": "[0-9a-f]*", "path": "/)) {
+          rest = substr(line, RSTART + RLENGTH); p = substr(rest, 1, index(rest, "\"") - 1)
+          seen[p] = 1
+          if (p in h) L[i] = substr(line, 1, RSTART - 1) "\"origin_hash\": \"" h[p] "\", \"path\": \"" p substr(rest, length(p) + 1)
+        }
+      }
+      if (!c) exit 2
+      for (k = 1; k <= n; k++) if (!(ord[k] in seen)) add++
+      for (i = 1; i < c; i++) { line = L[i]; if (i == c - 1 && add > 0 && line !~ /,$/) line = line ","; print line }
+      for (k = 1; k <= n; k++) if (!(ord[k] in seen)) { j++; printf "    \"%s\": { \"origin_hash\": \"%s\", \"path\": \"%s\" }%s\n", ord[k], h[ord[k]], ord[k], (j < add ? "," : "") }
+      for (i = c; i <= m; i++) print L[i]
+    }' "$mapf" "$hj" >"$tmp" || { rm -f -- "$mapf" "$tmp"; return 1; }
+  rm -f -- "$mapf"
+  [ -s "$tmp" ] || { rm -f -- "$tmp"; return 1; }
+  mv -- "$tmp" "$hj" || { rm -f -- "$tmp"; return 1; }
+}
+
 # Refresh the records of the files written, so verify-harness.sh and the next run see them as seeded.
 if [ -s "$WROTE" ] && [ -f "$HJ" ]; then
   VER=
@@ -379,49 +437,9 @@ if [ -s "$WROTE" ] && [ -f "$HJ" ]; then
   while IFS= read -r p; do
     if ! write_file "$P/$p" "$P/$BASE/$p" 644; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; fi
   done <"$WROTE"
-  if have python3; then
-    (cd "$P" && python3 - "$WROTE" "$VER" <<'PY'
-import hashlib, json, os, sys
-f = ".claude/harness.json"
-j = json.load(open(f))
-for p in open(sys.argv[1]).read().split("\n"):
-    if p:
-        j["seeded_files"][p] = {"origin_hash": hashlib.sha256(open(p, "rb").read()).hexdigest(), "path": p}
-if sys.argv[2]:
-    j["templatecentral_version"] = sys.argv[2]
-tmp = f + ".tc-refresh.%d" % os.getpid()
-try:
-    with open(tmp, "w") as o:
-        o.write(json.dumps(j, indent=2) + "\n")
-    os.chmod(tmp, os.stat(f).st_mode & 0o777)
-    os.replace(tmp, f)
-except BaseException:
-    if os.path.exists(tmp):
-        os.remove(tmp)
-    raise
-PY
-    ) || { echo "could not update .claude/harness.json"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"; }
-  elif have node; then
-    (cd "$P" && node - "$WROTE" "$VER" <<'JS'
-const fs = require("fs"), cr = require("crypto");
-const f = ".claude/harness.json", j = JSON.parse(fs.readFileSync(f, "utf8"));
-for (const p of fs.readFileSync(process.argv[2], "utf8").split("\n"))
-  if (p) j.seeded_files[p] = { origin_hash: cr.createHash("sha256").update(fs.readFileSync(p)).digest("hex"), path: p };
-if (process.argv[3]) j.templatecentral_version = process.argv[3];
-const tmp = f + ".tc-refresh." + process.pid;
-try {
-  fs.writeFileSync(tmp, JSON.stringify(j, null, 2) + "\n");
-  fs.chmodSync(tmp, fs.statSync(f).mode & 0o777);
-  fs.renameSync(tmp, f);
-} catch (e) {
-  try { fs.unlinkSync(tmp); } catch (_) { /* nothing to remove */ }
-  throw e;
-}
-JS
-    ) || { echo "could not update .claude/harness.json"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"; }
-  else
-    echo "neither python3 nor node found: .claude/harness.json not updated; verify-harness.sh will flag the written files."
-    FAILED=1; NWLIST="$NWLIST .claude/harness.json"
+  # The records keep the one-line entry shape tc-copy.sh writes and the seeded-files and gate-ratchet readers require: each hash is replaced in place and a new entry is one inserted line.
+  if ! (cd "$P" && refresh_records "$WROTE" "$VER"); then
+    echo "could not update .claude/harness.json (it must hold one entry per line, the shape tc-copy.sh writes; rebuild it with the manifest step of phase-4-upgrade.md)"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"
   fi
 elif [ -s "$WROTE" ]; then
   echo "no .claude/harness.json: files written, no records updated (kit Step E writes it)."
