@@ -16,7 +16,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "lint": "eslint \"{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}\" --fix",
     "typecheck": "tsc --noEmit --incremental",
-    "check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" && eslint \"{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}\" && tsc --noEmit",
+    "check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" && bash scripts/gate-baselined.sh lint -- eslint \"{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}\" && bash scripts/gate-baselined.sh types -- tsc --noEmit",
     "test": "vitest --run",
     "test:watch": "vitest",
     "test:cov": "vitest --run --coverage",

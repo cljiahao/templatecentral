@@ -18,7 +18,7 @@
     "lint": "eslint . --cache",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "prettier --check . && eslint . && tsc --noEmit",
+    "check": "prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit",
     "prepare": "lefthook install || true"
   },
   "dependencies": {

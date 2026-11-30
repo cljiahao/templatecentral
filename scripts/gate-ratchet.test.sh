@@ -1716,15 +1716,16 @@ expect 0 "a gitlink in the tree: passes"
 weakens eslint.config.mjs "['error', 15]" "['error', 25]" "a gitlink in the tree: a weakened gate is still caught" "was 15" "now 25"
 
 # The adopted-project baseline: growth is refused with the merge-base copy of gate-baseline.sh, shrinking passes, the helper is content-frozen.
-GBS="$SH/../../migrate/general/gate-baseline.sh"
+GBS="$SH/template/scripts/gate-baseline.sh"
+GBW="$SH/template/scripts/gate-baselined.sh"
 gb_seed() { # gb_seed <with-script: 1|0> <with-file: 1|0>
   seed ts
-  if [[ "$1" == 1 ]]; then cp "$GBS" "$R/scripts/gate-baseline.sh"; fi
+  if [[ "$1" == 1 ]]; then cp "$GBS" "$R/scripts/gate-baseline.sh"; cp "$GBW" "$R/scripts/gate-baselined.sh"; fi
   if [[ "$2" == 1 ]]; then
     printf '# templatecentral gate baseline v2\n# gate\tlint\tcolon\n# gate\ttypes\ttsc\nlint\tsrc/a.ts\t1\tmsg one\nlint\tsrc/b.ts\t2\tmsg two\n' > "$R/.claude/gate-baseline.txt"
   fi
   git_ add -A
-  git_ commit -q -m baseline
+  if ! git_ diff --cached --quiet; then git_ commit -q -m baseline; fi
 }
 gb_seed 1 1
 expect 0 "baseline: unchanged control"
@@ -1775,6 +1776,77 @@ RATCHET="$T/ratchet-nogrowth.sh"
 gb_seed 1 1
 edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${TAB}msg one"
 expect 0 "baseline revert proof: growth passes with the check skipped"
+RATCHET=$RATCHET_REAL
+
+# Slice K: the seeded gates read the baseline; the ratchet judges the baseline file and its wrapper.
+# attack a: growth fails in the entry point, and only the human allow-gate-change label waives it.
+gb_seed 1 1
+edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${TAB}msg one"
+ci_gate ""
+check 1 "$EC" "attack a: a widened entry fails in CI without the label ($OUT)"
+has "the baseline grew" "$OUT" "attack a: names the growth"
+ci_gate "allow-gate-change"
+check 0 "$EC" "route refresh: the same growth passes with the human label ($OUT)"
+# attack b: a baseline created after adoption, or in a scaffolded project, is WEAKENED
+gb_seed 1 0
+add_file .claude/gate-baseline.txt "$(printf '# templatecentral gate baseline v2\n# gate\tlint\tcolon\nlint\tsrc/a.ts\t1\tmsg one')"
+ci_gate ""
+check 1 "$EC" "attack b: a new baseline file fails in CI ($OUT)"
+ci_gate "allow-gate-change"
+check 0 "$EC" "route adoption: a new baseline file passes with the human label ($OUT)"
+# attack d: an unreadable or malformed baseline is exit 2 and the label does not waive it
+gb_seed 1 1
+edit .claude/gate-baseline.txt "msg one" "msg one
+garbage without tabs"
+expect 2 "attack d: a malformed baseline is unreadable" "UNREADABLE .claude/gate-baseline.txt"
+ci_gate "allow-gate-change"
+if [[ "$EC" -ne 0 ]]; then check 1 1 "attack d: the label does not waive an unreadable baseline"; else check 1 0 "attack d: the label does not waive an unreadable baseline ($OUT)"; fi
+edit .claude/gate-baseline.txt "msg one" "msg one
+lint${TAB}src/z.ts${TAB}1"
+expect 2 "attack c: a path-only entry is unreadable" "UNREADABLE .claude/gate-baseline.txt"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1${TAB}msg one" "lint${TAB}src/a.ts${TAB}1${TAB}msg one
+lint${TAB}src/a.ts${TAB}1${TAB}msg one"
+expect 2 "attack g: a duplicated entry is unreadable" "UNREADABLE .claude/gate-baseline.txt"
+# attack e: the wrapper and its call sites are content-frozen
+gb_seed 1 1
+edit scripts/gate-baselined.sh "exec \"\$@\"" "exit 0"
+expect 1 "attack e: the wrapper edited" "scripts/gate-baselined.sh" "content differs"
+drop scripts/gate-baselined.sh
+expect 1 "attack e: the wrapper deleted" "scripts/gate-baselined.sh" "now removed"
+edit .claude/ci-gates.sh "bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh" "bash scripts/check-workflows.sh"
+expect 1 "attack e: the wrapped call unwired in ci-gates.sh" ".claude/ci-gates.sh"
+edit lefthook.yml "bash scripts/gate-baselined.sh types -- " ""
+expect 1 "attack e: the wrapped call unwired in lefthook.yml" "lefthook.yml"
+edit package.json "bash scripts/gate-baselined.sh lint -- " ""
+expect 1 "attack e: the wrapped call unwired in package.json" "package.json"
+# attack h: regenerating the baseline with the documented command inside a normal PR is growth
+gb_seed 1 1
+git_ checkout -q -B work main
+rm -f "${R:?}/.claude/gate-baseline.txt"
+printf 'src/a.ts:1:1: msg one\nsrc/b.ts:4:4: msg two\nsrc/b.ts:5:4: msg two\nsrc/n.ts:1:1: msg fresh\n' | bash "$GBS" -C "$R" record lint colon >/dev/null
+: | bash "$GBS" -C "$R" record types tsc --rc 0 >/dev/null
+git_ commit -q -am regenerate
+ci_gate ""
+check 1 "$EC" "attack h: a regenerated baseline with extra findings fails in CI ($OUT)"
+# shrinking after a fix is free; the file deleted is free
+edit .claude/gate-baseline.txt "src/b.ts${TAB}2${TAB}msg two" "src/b.ts${TAB}1${TAB}msg two"
+ci_gate ""
+check 0 "$EC" "route shrink: a count lowered passes in CI with no label ($OUT)"
+# route upgrade: a changed reader with the same baseline is a guard-file change and fails; the human label cannot waive it
+gb_seed 1 1
+edit scripts/gate-baseline.sh "set -u" "set -u
+# upgraded reader"
+ci_gate "allow-gate-change"
+check 1 "$EC" "route upgrade: a changed reader is not label-waivable, it needs the owner review ($OUT)"
+# revert proof: with the UNREADABLE branch off, a malformed baseline is a waivable WEAKENED (exit 1) instead of exit 2
+sed 's|baseline_unreadable=1; fi|baseline_unreadable=0; fi|' "$RATCHET" > "$T/ratchet-nounread.sh"
+if cmp -s "$RATCHET" "$T/ratchet-nounread.sh"; then check 0 1 "unreadable revert proof: the mutation applied"; fi
+RATCHET_REAL=$RATCHET
+RATCHET="$T/ratchet-nounread.sh"
+gb_seed 1 1
+edit .claude/gate-baseline.txt "msg one" "msg one
+garbage without tabs"
+expect 1 "unreadable revert proof: a malformed baseline is only WEAKENED when the branch is off" "WEAKENED .claude/gate-baseline.txt"
 RATCHET=$RATCHET_REAL
 
 echo "gate-ratchet.test: $PASS passed, $FAIL failed"

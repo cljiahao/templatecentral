@@ -28,6 +28,7 @@ newrepo() {
   mkdir -p "$R/scripts" "$R/.claude" "$R/src" "$R/test"
   git -C "$R" init -q -b main
   cp "$SH/scripts/check-workarounds.sh" "$SH/scripts/scan-secrets.sh" "$R/scripts/"
+  cp "$SH/scripts/gate-baselined.sh" "$SH/scripts/gate-baseline.sh" "$R/scripts/"
   cp "$SH/.claude/ci-gates.sh" "$SH/.claude/gates.txt" "$R/.claude/"
   printf 'export const add = (a: number, b: number): number => a + b;\n' > "$R/src/add.ts"
   printf 'import { add } from "../src/add";\nit("adds", () => add(1, 2));\n' > "$R/test/add.test.ts"
@@ -1089,6 +1090,36 @@ while IFS= read -r f; do
 done < <(seeded_shell)
 check "" "$offenders" "no seeded shell script opens a case inside \$( ... ) (bash 3.2 cannot parse it)"
 check "1" "$(case_in_subst "$T/plant-main.sh")" "case-in-substitution guard flags the construct the broken origin/main ci-gates.sh held (a case inside a command substitution in an awk -v argument)"
+
+# ---- the baseline: ci-gates.sh workflows and dockerfile read .claude/gate-baseline.txt through scripts/gate-baselined.sh.
+# bl_repo <name> <gate>: a repo whose check script prints two findings; sets R.
+bl_repo() {
+  newrepo "$1"
+  mkdir -p "$R/.github/workflows"
+  : > "$R/.github/workflows/ci.yml"
+  printf 'FROM scratch\n' > "$R/Dockerfile"
+  printf '#!/usr/bin/env bash\necho "%s:3: Pin the base image" >&2\necho "%s:9: Add a USER" >&2\nexit 1\n' "$2" "$2" > "$R/scripts/check-$3.sh"
+}
+bl_gate() { OUT=$(cd "$R" && clean bash .claude/ci-gates.sh "$1" 2>&1); RC=$?; }
+for bg in workflows dockerfile; do
+  bl_repo "bl-$bg" "x/$bg.yml" "$bg"
+  bl_gate "$bg"
+  check 1 "$RC" "$bg: no baseline file, the findings fail as before ($OUT)"
+  bash "$R/scripts/gate-baseline.sh" -C "$R" run record "$bg" > /dev/null 2>&1
+  check 2 "$(grep -vc '^#' "$R/.claude/gate-baseline.txt")" "$bg: the baseline holds the two findings"
+  bl_gate "$bg"
+  check 0 "$RC" "$bg: recorded findings pass through ci-gates.sh ($OUT)"
+  printf '#!/usr/bin/env bash\necho "x/%s.yml:3: Pin the base image" >&2\necho "x/%s.yml:9: Add a USER" >&2\necho "x/%s.yml:12: A new problem" >&2\nexit 1\n' "$bg" "$bg" "$bg" > "$R/scripts/check-$bg.sh"
+  bl_gate "$bg"
+  check 1 "$RC" "$bg: a new finding still fails with a baseline ($OUT)"
+  has "A new problem" "$OUT" "$bg: the new finding is named"
+  printf 'garbage\n' > "$R/.claude/gate-baseline.txt"
+  bl_gate "$bg"
+  check 1 "$RC" "$bg: an unreadable baseline fails the gate ($OUT)"
+  rm -f "${R:?}/scripts/gate-baseline.sh"
+  bl_gate "$bg"
+  check 1 "$RC" "$bg: a baseline without its reader fails the gate ($OUT)"
+done
 
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]

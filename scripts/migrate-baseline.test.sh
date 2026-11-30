@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Behavioural test for skills/migrate/general/gate-baseline.sh and the bare --baseline of harness-refresh.sh.
+# Behavioural test for skills/scaffold/shared/template/scripts/gate-baseline.sh and the bare --baseline of harness-refresh.sh.
 # Each behaviour has a clean control and a case that fails when the behaviour is reverted. No network; the tools are stubs.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-G="$ROOT/skills/migrate/general/gate-baseline.sh"
+G="$ROOT/skills/scaffold/shared/template/scripts/gate-baseline.sh"
 REFRESH="$ROOT/skills/migrate/general/harness-refresh.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/gbtest.XXXXXX") || exit 1
 trap '[ -d "$T" ] && rm -rf "${T:?}"' EXIT
@@ -723,6 +723,113 @@ printf 'src/z.ts:3:1: Cannot resolve %s/%s here [Error/no-resolve]\n' "$PBP" "$S
 printf 'a.ts:1:1: Elsewhere /other/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" record lint2 colon >/dev/null
 printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@1.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: an outside store prefix is dropped, package and version kept" 0 $?
 printf 'a.ts:1:1: Elsewhere /third/place/node_modules/.pnpm/zed@2.0.0/node_modules/zed/i.js [Error/e]\n' | gb "$PB" check lint2 colon >/dev/null; check "paths in messages: control, another version of the outside package fails" 1 $?
+
+# The seeded wrapper scripts/gate-baselined.sh: the entry point every seeded gate calls.
+WRAP="$ROOT/skills/scaffold/shared/template/scripts/gate-baselined.sh"
+# mkwp <name>: a project with a workflows gate that prints two findings, a reader, a wrapper and no baseline yet.
+mkwp() {
+  local d; d=$(newproj "$1")
+  mkdir -p "$d/scripts" "$d/.claude" "$d/.github/workflows"
+  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"
+  : >"$d/.github/workflows/ci.yml"
+  printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$d/scripts/check-workflows.sh"
+  echo "$d"
+}
+wr() { (cd "$WP" && bash scripts/gate-baselined.sh "$@" 2>&1); }
+WP=$(mkwp wrap)
+out=$(wr workflows -- bash -c 'echo passthrough; exit 7'); check "wrapper, no baseline file: the command runs unchanged, exit code kept" 7 $?
+contains "wrapper, no baseline file: its output is kept" "passthrough" "$out"
+out=$(wr workflows -- true); check "wrapper, no baseline file: a passing command passes" 0 $?
+bash "$WP/scripts/gate-baseline.sh" -C "$WP" run record >/dev/null 2>&1; check "wrapper fixture: baseline recorded" 0 $?
+check "wrapper fixture: two entries" 2 "$(nent "$WP/$BL")"
+out=$(wr workflows -- true); check "wrapper, recorded findings only: control passes" 0 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\necho ".github/workflows/ci.yml:12: Do not echo secrets" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- true); check "wrapper: a new finding fails (the command is not trusted)" 1 $?
+contains "wrapper: the new finding is named" "Do not echo secrets" "$out"
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- true); check "attack g: a second copy of a recorded finding fails (count N+1)" 1 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/other.yml:9: Add a permissions block" >&2\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- true); check "attack f: a recorded message in another file is a new finding" 1 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:30: Add a permissions block" >&2\necho ".github/workflows/ci.yml:31: Pin the action to a SHA" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(wr workflows -- true); check "control for f: the same findings on other lines of the same file pass" 0 $?
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+# attack c: loosened keys forgive nothing extra, or are refused
+WC=$(mkwp wild)
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t5\t*\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack c: a wildcard fingerprint does not forgive findings" 1 $?
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t1\t\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack c: an empty fingerprint is unreadable (exit 2)" 2 $?
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t1\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack c: a path-only entry is unreadable (exit 2)" 2 $?
+printf '%s\n# gate\tworkflows\tscript\nworkflows\t.github/workflows/ci.yml\t1\tPin the action to a SHA\nworkflows\t.github/workflows/ci.yml\t1\tPin the action to a SHA\n' "$HEADER_LINE" >"$WC/$BL"
+out=$(cd "$WC" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack g: a duplicated entry is unreadable (exit 2)" 2 $?
+# attack d: the baseline cannot be made to skip the gate
+WD=$(mkwp bad)
+bash "$WD/scripts/gate-baseline.sh" -C "$WD" run record >/dev/null 2>&1
+good=$(cat "$WD/$BL")
+# bad_bl <label> <command run in the project that damages the baseline>
+bad_bl() {
+  (cd "$WD" && eval "$2")
+  out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack d: $1 gives exit 2" 2 $?
+  chmod 644 "${WD:?}/$BL" 2>/dev/null
+  rm -rf "${WD:?}/${BL:?}"
+  printf '%s\n' "$good" >"$WD/$BL"
+}
+bad_bl "an empty file" ': >.claude/gate-baseline.txt'
+bad_bl "garbage" "printf 'hello\n' >.claude/gate-baseline.txt"
+bad_bl "an old version header" "printf '# templatecentral gate baseline v1\n' >.claude/gate-baseline.txt"
+bad_bl "a carriage return" "printf '%s\r\n' '$HEADER_LINE' >.claude/gate-baseline.txt"
+bad_bl "unsorted entries" "printf '%s\n# gate\tworkflows\tscript\nworkflows\tb\t1\tx\nworkflows\ta\t1\tx\n' '$HEADER_LINE' >.claude/gate-baseline.txt"
+bad_bl "a symlink" "rm -f .claude/gate-baseline.txt; ln -s ../scripts/check-workflows.sh .claude/gate-baseline.txt"
+bad_bl "a dangling symlink" "rm -f .claude/gate-baseline.txt; ln -s /nonexistent/x .claude/gate-baseline.txt"
+bad_bl "a directory" "rm -f .claude/gate-baseline.txt; mkdir .claude/gate-baseline.txt"
+if [ "$(id -u)" != 0 ]; then bad_bl "an unreadable file (mode 000)" 'chmod 000 .claude/gate-baseline.txt'; fi
+out=$(wr workflows -- true); check "attack d control: the restored baseline passes" 0 $?
+# attack e: the reader cannot be removed or swapped while a baseline exists
+mv "$WD/scripts/gate-baseline.sh" "$T/reader.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack e: no reader script while a baseline exists is exit 2" 2 $?
+ln -s "$T/reader.sh" "$WD/scripts/gate-baseline.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack e: a linked reader script is exit 2" 2 $?
+rm -f "${WD:?}/scripts/gate-baseline.sh"; : >"$WD/scripts/gate-baseline.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack e: an empty reader script is exit 2" 2 $?
+rm -f "${WD:?}/scripts/gate-baseline.sh"; cp "$G" "$WD/scripts/gate-baseline.sh"
+out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- true 2>&1); check "attack e control: the restored reader passes" 0 $?
+out=$(wr nonsense -- true); check "wrapper: an unknown gate is exit 2" 2 $?
+out=$(wr workflows); check "wrapper: a missing command is exit 2" 2 $?
+WN=$(mkwp noreader); rm -f "${WN:?}/scripts/gate-baseline.sh"
+out=$(cd "$WN" && bash scripts/gate-baselined.sh workflows -- bash -c 'exit 5' 2>&1); check "no baseline and no reader: the command runs unchanged" 5 $?
+# Revert proof: a wrapper that does not call the reader lets a new finding through, so the cases above depend on the reader call.
+printf '#!/usr/bin/env bash\nshift 2\nexec true\n' >"$WP/scripts/gate-baselined.sh"
+printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Brand new" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
+out=$(cd "$WP" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "wrapper revert proof: a no-op wrapper lets a new finding pass" 0 $?
+cp "$WRAP" "$WP/scripts/gate-baselined.sh"
+out=$(wr workflows -- bash scripts/check-workflows.sh); check "wrapper revert proof: the real wrapper fails it" 1 $?
+
+# D18: a baseline recorded in folder A matches in folder B
+DA=$(cd "$(newproj foldA)" && pwd); DB=$(cd "$(newproj foldB)" && pwd)
+for d in "$DA" "$DB"; do
+  mkdir -p "$d/node_modules" "$d/scripts" "$d/src" "$d/.claude"; printf '{}\n' >"$d/package.json"; printf 'export default []\n' >"$d/eslint.config.mjs"
+done
+printf '%s/src/a.ts:3:1: Cannot find %s/src/b.ts [Error/r]\n' "$DA" "$DA" >"$T/lintA.txt"; : >"$T/tscA.txt"
+printf '%s/src/a.ts:8:1: Cannot find %s/src/b.ts [Error/r]\n' "$DB" "$DB" >"$T/lintB.txt"
+out=$(STUB_LINT="$T/lintA.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DA" run record 2>&1); check "folder A: record exits 0" 0 $?
+absent "folder A: the file holds no machine path" "$DA" "$(cat "$DA/$BL")"
+cp "$DA/$BL" "$DB/$BL"
+out=$(STUB_LINT="$T/lintB.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DB" run check 2>&1); check "folder B: the baseline recorded in A matches" 0 $?
+printf '%s/src/a.ts:8:1: Cannot find %s/src/c.ts [Error/r]\n' "$DB" "$DB" >"$T/lintB.txt"
+out=$(STUB_LINT="$T/lintB.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DB" run check 2>&1); check "folder B control: a different finding fails" 1 $?
+# D17: the lint gate also runs for an ESLint 8 project (.eslintrc*) and fails closed on output it cannot read
+DE=$(newproj eslint8); mkdir -p "$DE/node_modules" "$DE/scripts"; printf '{}\n' >"$DE/package.json"; printf '{}\n' >"$DE/.eslintrc.json"
+printf '%s\n' "$OLD" >"$T/lint8.txt"
+out=$(STUB_LINT="$T/lint8.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DE" run dry 2>&1); check "eslint 8 project (.eslintrc): the lint gate runs" 0 $?
+contains "eslint 8 project: lint is read" "lint would record 3 finding(s)" "$out"
+mkdir -p "$T/notjson"; printf '#!/usr/bin/env bash\necho "not json at all"\nexit 1\n' >"$T/notjson/pnpm"; chmod +x "$T/notjson/pnpm"; ln -sf "$(command -v node)" "$T/notjson/node"
+out=$(PATH="$T/notjson:/usr/bin:/bin" bash "$G" -C "$DE" run record 2>&1); check "eslint output it cannot parse: record fails closed" 1 $?
+# run <mode> <gate>: only the named gate runs
+out=$(STUB_LINT="$T/lint8.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DE" run dry lint 2>&1); check "run dry lint exits 0" 0 $?
+contains "run dry lint: lint ran" "lint would record" "$out"
+absent "run dry lint: types did not run" "types would record" "$out"
+out=$(bash "$G" -C "$DE" run dry nonsense 2>&1); check "run: an unknown gate is exit 2" 2 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"

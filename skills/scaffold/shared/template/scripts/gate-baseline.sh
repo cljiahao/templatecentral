@@ -7,7 +7,7 @@
 #   prune  <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Removes entries that match nothing and lowers counts; never adds.
 #   validate                           Format only: exit 1 when the file is missing, an older version, unsorted, duplicated, has a carriage return or is unparsable. It does not compare with an earlier version; growth does that.
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
-#   run <record|dry|check|prune>       Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
+#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
@@ -456,7 +456,7 @@ gate_run() {
   : >"$W/err.txt"
   case "$g" in
     lint)
-      if ls "$ROOT"/eslint.config.* >/dev/null 2>&1; then
+      if ls "$ROOT"/eslint.config.* >/dev/null 2>&1 || ls "$ROOT"/.eslintrc* >/dev/null 2>&1; then
         gate_node_ok || return 1
         ADAPTER="colon"; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f json) >"$W/eslint.json" 2>"$W/err.txt"; RCV=$?
         eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt" || RCV=2
@@ -500,11 +500,15 @@ merge_stderr() {
 }
 
 cmd_run() {
-  [ $# -eq 1 ] || die "usage: gate-baseline.sh run <record|dry|check|prune>"
-  local mode=$1 g worst=0 rec
+  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: gate-baseline.sh run <record|dry|check|prune> [gate]"
+  local mode=$1 g worst=0 rec only=${2:-}
   case "$mode" in record|dry|check|prune) ;; *) die "unknown run mode '$mode'" ;; esac
+  if [ -n "$only" ]; then
+    case " $GATES " in *" $only "*) ;; *) die "unknown gate '$only'" ;; esac
+  fi
   if [ "$mode" = check ] || [ "$mode" = prune ]; then validate_file "$BPATH" "$BREL" || exit 2; fi
   for g in $GATES; do
+    if [ -n "$only" ] && [ "$g" != "$only" ]; then continue; fi
     rec=0
     if gate_recorded "$g"; then rec=1; fi
     if [ "$mode" = prune ] && [ "$rec" -eq 0 ]; then echo "gate-baseline: $g is not recorded; nothing to prune"; continue; fi
@@ -523,7 +527,7 @@ cmd_run() {
       echo "gate-baseline: $g would record $(awk -F'\t' '{ n += $3 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') entr(ies)"
       continue
     fi
-    if bash "$0" -C "$ROOT" -f "$BREL" "$mode" "$g" "$ADAPTER" --tool "$TOOL" --rc "$RCV" <"$W/out.txt"; then :; else
+    if bash "$0" -C "$ROOT_LOGICAL" -f "$BREL" "$mode" "$g" "$ADAPTER" --tool "$TOOL" --rc "$RCV" <"$W/out.txt"; then :; else
       worst=1
     fi
   done

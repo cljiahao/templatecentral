@@ -495,7 +495,7 @@ JS
     ;;
   workflows)
     gate_script scripts/check-workflows.sh
-    bash scripts/check-workflows.sh || fail "workflow hardening check failed (output above)."
+    bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh || fail "workflow hardening check failed (output above)."
     ;;
   envexample)
     gate_script scripts/check-env-example.sh
@@ -527,7 +527,7 @@ JS
       chmod +x "$tmp/hadolint"
       PATH="$tmp:$PATH"
     fi
-    bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above)."
+    bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above)."
     ;;
   licences)
     gate_script scripts/check-licences.sh
