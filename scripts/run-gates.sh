@@ -4,6 +4,7 @@
 #        bash scripts/run-gates.sh --all                    every gate
 #        bash scripts/run-gates.sh --list [--changed [<base-ref>]]   print the gates, run nothing
 #        bash scripts/run-gates.sh --check                  check the map against the workflows and the gate sources, run nothing
+#        add --jobs N to --changed or --all to run up to N gates at a time; the default is one at a time
 # Default base ref: origin/main. Exit: 0 all passed (or no changes), 1 a gate failed, 2 cannot run.
 #
 # LOCAL CONVENIENCE ONLY. CI runs the full set on every pull request and is the authority. A pass here
@@ -44,6 +45,10 @@
 # SIGTERM or SIGHUP stops the running gate and removes the scratch dir. Every GIT_* repository variable
 # is unset at the start, so a gate and the diff read this repo, never the caller's.
 #
+# --jobs N (opt in, N a whole number above 0; 1 is the serial run). The same gates run once each, with the
+# same pass or fail verdict. N workers claim gate rows from the plan, each row's output is kept and printed in
+# plan order after all workers end, and a row with no recorded result counts as a failure. The gates share
+# one working tree, so use it only for gates that do not write into the repo; the serial run stays the default.
 # An empty diff prints "no changes" and exits 0; no git diff, a bad base ref, no common ancestor or an
 # unreadable map exits 2. The paths checked = files committed since the merge base, staged, unstaged and
 # untracked (not git-ignored; this script's own scratch dir is left out), read NUL-separated, so a path
@@ -78,6 +83,9 @@ WORK=""
 KEEP=0
 GATE_PID=""
 WD_PID=""
+WORKERS=()
+PGATES=()
+JOBS=1
 MAP_GLOB=()
 MAP_GATE=()
 MAP_REST=()
@@ -549,6 +557,76 @@ run_gate() {
   return "$status"
 }
 
+# Worker $1 of the parallel run, a subshell: claims plan rows with mkdir, runs each one in its own scratch
+# dir and leaves out-N (the output), skip-N (a pass with skips) and rc-N (the status, written last).
+parallel_worker() {
+  local slot=$1 shared=$WORK i=0 g before status
+  trap - EXIT
+  trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; exit 143' INT TERM HUP
+  WORK="$shared/w$slot"
+  mkdir "$WORK" || exit 1
+  FAILN=0
+  for g in "${PGATES[@]}"; do
+    if mkdir "$shared/claim-$i" 2>/dev/null; then
+      before=$SKIPN
+      run_gate "$g" "$BASE" >"$shared/out-$i" 2>&1
+      status=$?
+      if [ "$SKIPN" -gt "$before" ]; then : >"$shared/skip-$i"; fi
+      printf '%s\n' "$status" >"$shared/rc-$i.tmp" && mv "$shared/rc-$i.tmp" "$shared/rc-$i"
+    fi
+    i=$((i + 1))
+  done
+  exit 0
+}
+
+# Run the plan on up to JOBS workers, then print each row's output in plan order and fill the totals; a row
+# without a recorded result is a failure, so a lost row never reads as a pass.
+run_parallel() {
+  local g i n s status p
+  PGATES=()
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    PGATES+=("$g")
+  done <<<"$PLAN"
+  n=${#PGATES[@]}
+  [ "$JOBS" -le "$n" ] || JOBS=$n
+  s=0
+  while [ "$s" -lt "$JOBS" ]; do
+    parallel_worker "$s" &
+    WORKERS+=("$!")
+    s=$((s + 1))
+  done
+  for p in "${WORKERS[@]}"; do
+    wait "$p" 2>/dev/null
+  done
+  WORKERS=()
+  i=0
+  for g in "${PGATES[@]}"; do
+    TOTAL=$((TOTAL + 1))
+    status=""
+    [ ! -f "$WORK/rc-$i" ] || read -r status <"$WORK/rc-$i"
+    case "$status" in
+      '') status=missing ;;
+      *[!0-9]*) status=missing ;;
+    esac
+    [ ! -f "$WORK/out-$i" ] || cat "$WORK/out-$i"
+    if [ "$status" = missing ]; then
+      printf 'FAIL  %-60s (no result was recorded for this gate; a worker stopped early)\n' "$g"
+      FAILED="$FAILED  $g"$'\n'
+      FAILN=$((FAILN + 1))
+      KEEP=1
+    elif [ "$status" -ne 0 ]; then
+      FAILED="$FAILED  $g"$'\n'
+      FAILN=$((FAILN + 1))
+      KEEP=1
+    elif [ -e "$WORK/skip-$i" ]; then
+      SKIPPED="$SKIPPED  $g"$'\n'
+      SKIPN=$((SKIPN + 1))
+    fi
+    i=$((i + 1))
+  done
+}
+
 MODE=""
 LIST=0
 CHANGED=0
@@ -559,6 +637,11 @@ while [ $# -gt 0 ]; do
     --all) MODE=all ;;
     --check) MODE=check ;;
     --list) LIST=1 ;;
+    --jobs)
+      [ $# -gt 1 ] || die "--jobs needs a number"
+      JOBS=$2
+      shift
+      ;;
     --changed)
       CHANGED=1
       if [ $# -gt 1 ]; then
@@ -578,6 +661,9 @@ if [ "$CHANGED" -eq 1 ] && [ "$MODE" = "check" ]; then die "--check takes no oth
 if [ "$CHANGED" -eq 1 ]; then MODE=changed; fi
 if [ -z "$MODE" ] && [ "$LIST" -eq 1 ]; then MODE=all; fi
 [ -n "$MODE" ] || die "give --changed [<base-ref>], --all, --list or --check"
+case "$JOBS" in
+  '' | *[!0-9]* | 0 | 0[0-9]*) die "--jobs must be a whole number above 0, not: $JOBS" ;;
+esac
 case "$LIMIT" in
   '' | *[!0-9]* | 0) die "RUN_GATES_TIMEOUT must be a whole number of seconds above 0, not: $LIMIT" ;;
 esac
@@ -588,9 +674,9 @@ exec 4>&2 # the signal handlers report here; the wait on a gate runs with stderr
 # Remove the scratch dir unless a gate failed.
 trap 'if [ "$KEEP" -eq 0 ]; then rm -rf "$WORK"; fi' EXIT
 # A SIGINT, SIGTERM or SIGHUP kills the running gate's group and the watchdog's, then exits 128 + the signal.
-trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; echo "run-gates: interrupted by INT; the running gate was stopped" >&4; exit 130' INT
-trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; echo "run-gates: interrupted by TERM; the running gate was stopped" >&4; exit 143' TERM
-trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; echo "run-gates: interrupted by HUP; the running gate was stopped" >&4; exit 129' HUP
+trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; if [ "${#WORKERS[@]}" -gt 0 ]; then kill -TERM "${WORKERS[@]}" 2>/dev/null; wait "${WORKERS[@]}" 2>/dev/null; fi; echo "run-gates: interrupted by INT; the running gate was stopped" >&4; exit 130' INT
+trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; if [ "${#WORKERS[@]}" -gt 0 ]; then kill -TERM "${WORKERS[@]}" 2>/dev/null; wait "${WORKERS[@]}" 2>/dev/null; fi; echo "run-gates: interrupted by TERM; the running gate was stopped" >&4; exit 143' TERM
+trap 'trap - INT TERM HUP; kill -KILL -- "-$GATE_PID" 2>/dev/null; kill -KILL -- "-$WD_PID" 2>/dev/null; if [ "${#WORKERS[@]}" -gt 0 ]; then kill -TERM "${WORKERS[@]}" 2>/dev/null; wait "${WORKERS[@]}" 2>/dev/null; fi; echo "run-gates: interrupted by HUP; the running gate was stopped" >&4; exit 129' HUP
 
 load_map
 load_gates
@@ -625,11 +711,15 @@ FAILN=0
 SKIPPED=""
 SKIPN=0
 TOTAL=0
-while IFS= read -r g; do
-  [ -n "$g" ] || continue
-  TOTAL=$((TOTAL + 1))
-  run_gate "$g" "$BASE"
-done <<<"$PLAN"
+if [ "$JOBS" -gt 1 ]; then
+  run_parallel
+else
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    TOTAL=$((TOTAL + 1))
+    run_gate "$g" "$BASE"
+  done <<<"$PLAN"
+fi
 
 summary="summary: $TOTAL gates run, $((TOTAL - FAILN)) passed, $FAILN failed"
 if [ "$SKIPN" -gt 0 ]; then summary="$summary, $SKIPN passed with skips"; fi
