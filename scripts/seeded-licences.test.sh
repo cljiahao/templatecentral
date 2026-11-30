@@ -461,6 +461,7 @@ dist ok 1.0 'License-Expression: MIT'
 run "$D"
 check 2 "$EC" "a line without a marker that is not installed fails closed"
 has "requirements.txt lists uvloop, which is not installed" "$OUT" "message names the missing package"
+hasnt "Fix: uv pip compile" "$OUT" "control: a missing package gets no compile hint"
 
 # The lock must be exactly what uv pip compile --generate-hashes writes: anything else is refused with the line named.
 # refused <label> <lock text> <line number> <line text>
@@ -472,6 +473,7 @@ refused() {
   check 2 "$EC" "$1 is refused"
   has "requirements.txt line $3 '$4'" "$OUT" "message names line $3 for $1"
   has "name==version with hashes" "$OUT" "message says the lock must list every package as name==version with hashes for $1"
+  has "Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "message names the exact compile command for $1"
   hasnt "Create the environment and install first" "$OUT" "no install hint for $1"
 }
 H=$'    --hash=sha256:aa\n'

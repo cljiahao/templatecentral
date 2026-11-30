@@ -1995,6 +1995,64 @@ lb_slash_agrees() {
 lb_slash_agrees
 fails line_budget_is_wired_into_the_lint "file line budget" lb_over_other_full "zz/y.md: 151 lines, limit 150"
 
+# Migrate docs: a stale <stack>@X.Y.Z schema marker literal must fail; the unchanged tree is the clean control.
+migrate_stale_marker_literal() { strip_token '<stack>@6.0.0 -->' '<stack>@5.0.0 -->' "$S/migrate/general/phase-4-upgrade.md"; }
+migrate_marker_untouched() { :; }
+fails migrate_marker_literal_stale_fails "Migrate docs: schema marker literals" migrate_stale_marker_literal "Stale schema marker literal"
+passes migrate_marker_literal_current_passes "Migrate docs: schema marker literals" migrate_marker_untouched
+
+# Seeded AGENTS.md: a path it names that the scaffold does not seed must fail, in every stack; the unchanged tree is the clean control.
+agents_path_gone() { strip_token ".claude/rules/$1.md" ".claude/rules/zz-gone.md" "$S/scaffold/$1/template-agents/AGENTS.md"; }
+agents_path_gone_nextjs() { agents_path_gone nextjs; }
+agents_path_gone_nestjs() { agents_path_gone nestjs; }
+agents_path_gone_vite_react() { agents_path_gone vite-react; }
+agents_path_gone_fastapi() { agents_path_gone fastapi; }
+agents_path_untouched() { :; }
+fails seeded_agents_path_missing_nextjs "Seeded AGENTS.md: every path" agents_path_gone_nextjs "nextjs: .claude/rules/zz-gone.md"
+fails seeded_agents_path_missing_nestjs "Seeded AGENTS.md: every path" agents_path_gone_nestjs "nestjs: .claude/rules/zz-gone.md"
+fails seeded_agents_path_missing_vite_react "Seeded AGENTS.md: every path" agents_path_gone_vite_react "vite-react: .claude/rules/zz-gone.md"
+fails seeded_agents_path_missing_fastapi "Seeded AGENTS.md: every path" agents_path_gone_fastapi "fastapi: .claude/rules/zz-gone.md"
+passes seeded_agents_paths_clean_control "Seeded AGENTS.md: every path" agents_path_untouched
+
+# Migrate docs: the {stack}@ and $stack@ forms of a stale marker fail too.
+migrate_stale_brace_literal() { printf 'Write {stack}@5.0.0 as the marker.\n' >> "$S/migrate/general/implementation.md"; }
+migrate_stale_dollar_literal() { printf "Write \$stack@5.0.0 as the marker.\n" >> "$S/migrate/general/implementation.md"; }
+fails migrate_marker_literal_brace_form_fails "Migrate docs: schema marker literals" migrate_stale_brace_literal "Stale schema marker literal"
+fails migrate_marker_literal_dollar_form_fails "Migrate docs: schema marker literals" migrate_stale_dollar_literal "Stale schema marker literal"
+
+# Seeded AGENTS.md: a missing file fails, a path only another language's shared tree seeds fails, a path word inside a command is checked.
+agents_file_missing() { rm -f "$S/scaffold/nextjs/template-agents/AGENTS.md"; }
+agents_path_other_language() { strip_token "ruff check src/" "ruff check scripts/eslint-effective.mjs" "$S/scaffold/fastapi/template-agents/AGENTS.md"; }
+agents_path_in_command() { strip_token "ruff check src/" "ruff check zz-gone/" "$S/scaffold/fastapi/template-agents/AGENTS.md"; }
+fails seeded_agents_file_missing_fails "Seeded AGENTS.md: every path" agents_file_missing "nextjs: template-agents/AGENTS.md is missing"
+fails seeded_agents_path_from_other_language_tree_fails "Seeded AGENTS.md: every path" agents_path_other_language "fastapi: scripts/eslint-effective.mjs"
+fails seeded_agents_path_word_in_command_fails "Seeded AGENTS.md: every path" agents_path_in_command "fastapi: zz-gone/"
+
+# Fragment templates: a step that copies a fragment, or names no destination, must fail; the unchanged tree is the clean control.
+fragment_says_copy() { strip_token "Merge the \`rewrites()\` method" "Copy the \`rewrites()\` method" "$S/standards/full-stack-pairing/implementation.md"; }
+fragment_no_destination() { strip_token "existing \`next.config.ts\`" "existing config file" "$S/standards/full-stack-pairing/implementation.md"; }
+fragment_untouched() { :; }
+FRAG_REF="<skill-dir>/full-stack-pairing/template/nestjs/nest-cli.json"
+fragment_other_stack_copy() {
+  local bt; bt=$(printf '\140')
+  mkdir -p "$S/standards/full-stack-pairing/template/nestjs"
+  printf '{ "zz": 1 }\n' > "$S/standards/full-stack-pairing/template/nestjs/nest-cli.json"
+  printf 'Copy %s%s%s to %snest-cli.json%s.\n' "$bt" "$FRAG_REF" "$bt" "$bt" "$bt" >> "$S/standards/full-stack-pairing/implementation.md"
+}
+fragment_other_stack_merge() {
+  local bt; bt=$(printf '\140')
+  mkdir -p "$S/standards/full-stack-pairing/template/nestjs"
+  printf '{ "zz": 1 }\n' > "$S/standards/full-stack-pairing/template/nestjs/nest-cli.json"
+  printf 'Merge %s%s%s into the existing %snest-cli.json%s.\n' "$bt" "$FRAG_REF" "$bt" "$bt" "$bt" >> "$S/standards/full-stack-pairing/implementation.md"
+}
+fails fragment_template_other_stack_copy_fails "Fragment templates: the step says Merge" fragment_other_stack_copy "nestjs/nest-cli.json is a fragment of a seeded file"
+passes fragment_template_other_stack_merge_passes "Fragment templates: the step says Merge" fragment_other_stack_merge
+agents_path_glob_chars() { strip_token "ruff check src/" "ruff check scr?pts/" "$S/scaffold/fastapi/template-agents/AGENTS.md"; }
+fails seeded_agents_path_glob_characters_stay_literal "Seeded AGENTS.md: every path" agents_path_glob_chars "fastapi: scr?pts/"
+fails fragment_template_copy_fails "Fragment templates: the step says Merge" fragment_says_copy "the step must say Merge"
+fails fragment_template_no_destination_fails "Fragment templates: the step says Merge" fragment_no_destination "must name the destination"
+passes fragment_template_clean_control "Fragment templates: the step says Merge" fragment_untouched
+
 run_pfd
 run_hsd
 collect
