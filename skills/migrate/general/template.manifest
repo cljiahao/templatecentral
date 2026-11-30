@@ -1,0 +1,2 @@
+# Files the migrate skill copies to the user when it prints a summary. One line per file: path mode placeholders seams
+template/adopted-summary.txt 644 - -

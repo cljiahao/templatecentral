@@ -1935,6 +1935,92 @@ check_agents_marker_not_drifted_to_semver() {
     "All AGENTS.md schema markers <= @$HARNESS_SCHEMA_VERSION"
 }
 
+check_migrate_marker_literals_current() {
+  # Migrate docs name the AGENTS.md schema marker by deriving it from the scaffold template, so a literal
+  # <stack>@X.Y.Z in them is the one way to go stale: after a deliberate HARNESS_SCHEMA_VERSION bump, a
+  # leftover literal would write projects an old marker and report every one of them as needing migration.
+  # Rule: every <stack>@X.Y.Z literal under migrate/ outside the template trees equals HARNESS_SCHEMA_VERSION.
+  header "Migrate docs: schema marker literals equal HARNESS_SCHEMA_VERSION ($HARNESS_SCHEMA_VERSION)"
+  report "$(find "$SKILLS_DIR/migrate" -name '*.md' ! -path '*/template/*' ! -path '*/template-*/*' -print0 2>/dev/null \
+    | xargs -0 grep -noE '(<stack>|[{]stack[}]|[$]stack|[$][{]stack[}]|nextjs|nestjs|fastapi|vite-react)@[0-9]+\.[0-9]+\.[0-9]+' 2>/dev/null \
+    | grep -vE "@$(printf '%s' "$HARNESS_SCHEMA_VERSION" | sed 's/\./\\./g')\$" || true)" \
+    "Stale schema marker literal in a migrate doc — derive it from the scaffold template-agents marker, or set it to $HARNESS_SCHEMA_VERSION" \
+    "Migrate docs carry no schema marker literal other than @$HARNESS_SCHEMA_VERSION"
+}
+
+check_seeded_agents_paths_exist() {
+  # A seeded AGENTS.md is read by the agent on day one, so a path it names that the scaffold never writes sends
+  # the agent looking for a file that is not there. Rule: every backticked token with a slash in a stack's
+  # template-agents/AGENTS.md exists under that stack's own template tree or the shared trees that stack
+  # receives (template, template-ci, template-late, plus template-ts and template-settings-ts for the three
+  # TypeScript stacks, template-py and template-settings-py for fastapi). A token with <, {, * or a leading
+  # slash is an example, not a path. A token with a space is a command or a path with a space: each word with a
+  # slash is checked, and the whole token too when its first word is a path. A stack whose template-agents/AGENTS.md is missing fails.
+  header "Seeded AGENTS.md: every path it names is seeded"
+  local out="" st f tok w t hit lang whole
+  local tick; tick=$(printf '\140')
+  for st in nextjs nestjs vite-react fastapi; do
+    f="$SKILLS_DIR/scaffold/$st/template-agents/AGENTS.md"
+    if [[ ! -f "$f" ]]; then out="$out$st: template-agents/AGENTS.md is missing"$'\n'; continue; fi
+    lang=ts; [[ "$st" == fastapi ]] && lang=py
+    while IFS= read -r tok; do
+      case "$tok" in */* ) ;; *) continue ;; esac
+      case "$tok" in /* | *"<"* | *"{"* | *"*"* ) continue ;; esac
+      whole=""; case "${tok%% *}" in */*) whole=1 ;; esac
+      set -f  # split on spaces without letting ? [ or * expand against the current directory
+      for w in ${whole:+"$tok"} $tok; do
+        case "$w" in */* ) ;; *) continue ;; esac
+        case "$w" in /* | -* | *"="* ) continue ;; esac
+        hit=""
+        for t in "$SKILLS_DIR/scaffold/$st/template" "$SKILLS_DIR/scaffold/shared/template" "$SKILLS_DIR/scaffold/shared/template-ci" \
+                 "$SKILLS_DIR/scaffold/shared/template-late" "$SKILLS_DIR/scaffold/shared/template-$lang" "$SKILLS_DIR/scaffold/shared/template-settings-$lang"; do
+          if [[ -e "$t/${w%/}" ]]; then hit=1; break; fi
+        done
+        [[ -n "$hit" ]] || out="$out$st: $w"$'\n'
+      done
+      set +f
+    done < <(grep -o "${tick}[^${tick}]*${tick}" "$f" | tr -d "$tick")
+  done
+  report "$out" \
+    "Seeded AGENTS.md names a path the scaffold does not seed — fix the name in template-agents/AGENTS.md, or seed the file" \
+    "Every path in the four seeded AGENTS.md files exists in the seeded tree"
+}
+
+check_template_fragments_say_merge() {
+  # A template file that is a fragment of a file the scaffold already ships (same relative path under
+  # scaffold/<stack>/template, different content) must be merged, not copied: a step that says only "Copy"
+  # overwrites the scaffold file and drops what the fragment lacks (security headers, coverage floor, plugins).
+  # Rule: a doc line that names such a fragment as <skill-dir>/<path>/template/<stack>/<rel> (any of the four stacks) says Merge or
+  # Insert and names the destination <rel> in backticks.
+  header "Fragment templates: the step says Merge and names the destination"
+  local out="" md line ref tpl st rel seeded
+  local tick; tick=$(printf '\140')
+  while IFS= read -r -d '' md; do
+    while IFS= read -r line; do
+      while IFS= read -r ref; do
+        [[ -n "$ref" ]] || continue
+        tpl="${ref#<skill-dir>/}"
+        st="${tpl#*/template/}"; rel="${st#*/}"; st="${st%%/*}"
+        seeded="$SKILLS_DIR/scaffold/$st/template/$rel"
+        [[ -f "$seeded" ]] || continue
+        tpl=$(find "$SKILLS_DIR" -path "*/${tpl}" -type f 2>/dev/null | head -n 1)
+        [[ -n "$tpl" ]] && cmp -s "$seeded" "$tpl" && continue
+        case "$line" in
+          *Merge* | *Insert* ) ;;
+          * ) out="$out$md: ${ref#<skill-dir>/} is a fragment of a seeded file, the step must say Merge"$'\n'; continue ;;
+        esac
+        case "$line" in
+          *"${tick}${rel}${tick}"* ) ;;
+          * ) out="$out$md: ${ref#<skill-dir>/} is a fragment, the step must name the destination ${tick}${rel}${tick}"$'\n' ;;
+        esac
+      done < <(printf '%s\n' "$line" | grep -oE '<skill-dir>/[A-Za-z0-9_./-]+/template/(nextjs|nestjs|vite-react|fastapi)/[A-Za-z0-9_./-]+')
+    done < <(grep -E '/template/(nextjs|nestjs|vite-react|fastapi)/' "$md" 2>/dev/null)
+  done < <(find "$SKILLS_DIR" -name '*.md' ! -path '*/template/*' ! -path '*/template-*/*' -print0 2>/dev/null)
+  report "$out" \
+    "A step points at a fragment template without Merge and a destination — say Merge the <part> into the project's existing <file>" \
+    "Every step that points at a fragment template says Merge and names the destination"
+}
+
 check_seeded_pipefail_readers() {
   # A seeded script that sets pipefail must not pipe into a reader that can quit before the writer
   # finishes: grep -q (any flag spelling, also -m, -l, -L), head, sed with q, awk with an exit outside
@@ -2658,6 +2744,9 @@ check_security_seeds_present
 check_template_security_defaults
 check_harness_version_matches_plugin
 check_agents_marker_not_drifted_to_semver
+check_migrate_marker_literals_current
+check_seeded_agents_paths_exist
+check_template_fragments_say_merge
 echo ""
 
 if [[ $FAILED -ne 0 ]]; then
