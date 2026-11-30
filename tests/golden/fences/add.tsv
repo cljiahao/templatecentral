@@ -228,13 +228,13 @@ ff5b1b5388fd8322c187f717072f10602471acdb64f9a90da982118251963082	skills/add/data
 2525895e40b7de3ffacdeabf0a7e6658ce754a0c618036df44a70421fc3ce005	skills/add/database/typescript/nextjs-drizzle.md	A2. Add Database Scripts	0	json
 eb5ea937bf7576feab974b585ca39c840abc88b1a35268f9caa05ba6db9b1c69	skills/add/database/typescript/nextjs-drizzle.md	A3. Create Drizzle Config	0	ts
 8ff1fae2a6365ab2121f4b171b65f3ed91a6f7dae170fdc2ecb8b921918aaca9	skills/add/database/typescript/nextjs-drizzle.md	A4. Define Schema	0	ts
-b541f8268eaf022834742e10cf37e15936fa2c1deb70a956eabec0ba77e10795	skills/add/database/typescript/nextjs-drizzle.md	A5. Create Database Client	0	ts
+e9dc22f0a2b324aa5e9cb6c7fc9ff5acbec07f51b4b0c282a19abfcb4c1c7f54	skills/add/database/typescript/nextjs-drizzle.md	A5. Create Database Client	0	ts
 3ee070ff42ed087a87689250cb1e0bf39ce698a842f0178f90a4600f6a023f6a	skills/add/database/typescript/nextjs-drizzle.md	A6. Create Barrel Export	0	ts
 5b965be5839cac1cdbdc369bc0719aa2e362efc85cc6df946f3845ff02121743	skills/add/database/typescript/nextjs-drizzle.md	A7. Add Factory Function	0	ts
 249a11e90ecb76bfd97dc2378866954bd7aa561b6d305519cd2239ecabcb6a16	skills/add/database/typescript/nextjs-drizzle.md	A8. Configure Environment	0	env
 8c22b939664b3a13a32ecaeeb2c98ddac4a60f09acb42895f5f14dd28cfe0ae2	skills/add/database/typescript/nextjs-drizzle.md	A9b. Persist better-auth sessions (only if `src/lib/auth.ts` exists)	0	ts
 7fb270df4cdc112bca7c98904bcac28b8580c9c97c72d4cf05937e8021644b4b	skills/add/database/typescript/nextjs-kysely.md	B1. Install Dependencies	0	json
-d14f9c4c378dc4c447f5059daaf027b68a8062c80610fe837fd7e215820f334c	skills/add/database/typescript/nextjs-kysely.md	B2. Create Database Client	0	ts
+346c7d417071523032c12464681c28b134d8c5b5084b4dc10a97b8f7ac3a20a0	skills/add/database/typescript/nextjs-kysely.md	B2. Create Database Client	0	ts
 2a37c223bb9e63aaeff3133b723c3bb53b1794277628a0224582544a3d8c5610	skills/add/database/typescript/nextjs-kysely.md	B3. Define Database Types	0	ts
 964536177d74a84a2d944d6277a36dcd444554b2ec21bb15cb122e45759036d1	skills/add/database/typescript/nextjs-kysely.md	B4. Create Barrel Export	0	ts
 a0300d6f7a0d9046533da5e52a005b917b318c72da9bed62c906f71060dbae6b	skills/add/database/typescript/nextjs-kysely.md	B5. Create First Migration	0	ts
@@ -244,7 +244,7 @@ be19ef88e3534dcf060ebdcf64811658045355a42266ef7264b68175bd18e7c9	skills/add/data
 67c21db1005889b47a299d265919c0a0fd0afb9bd8526ceff9b8bbb50cca9d80	skills/add/database/typescript/nextjs-kysely.md	B7. Usage	1	tsx
 47b5aba5ec99df56e4a9c0f193e42201d22e34fc030e33847f61a1639ca6584f	skills/add/database/typescript/nextjs-kysely.md	IAM Auth Variant	0	ts
 cec00312925f6ed240d399d174514955f8f93f92416764378a73cba90b3c742a	skills/add/database/typescript/nextjs-kysely.md	IAM Auth Variant	1	env
-6bbdc174c30ad102f371f8f305fad72050fea83afd95bfe30b33a334afc9d584	skills/add/database/typescript/nextjs-mongoose.md	C2. Create Mongoose Client Singleton	0	ts
+56756b52dd77794aa21a31ec876172e64fe6b4fac1227ac425169b792fefc4ff	skills/add/database/typescript/nextjs-mongoose.md	C2. Create Mongoose Client Singleton	0	ts
 1228256e2bc59f6b706b0e25207d668caffa3cd0798ef4c8d35515e19d447373	skills/add/database/typescript/nextjs-mongoose.md	C3. Create a Schema	0	ts
 68b077e1cae2374a0d83d486342962761a80e3a5c591ec8d61b7024b57ea9bd0	skills/add/database/typescript/nextjs-mongoose.md	C4. Create Barrel Export	0	ts
 b8db92049e3709c14557187e6deeb559888455006134d4aeb54eeb52d1138945	skills/add/database/typescript/nextjs-mongoose.md	C5. Configure Environment	0	env

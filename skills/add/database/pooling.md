@@ -3,7 +3,7 @@
      prereq: A SQL or MongoDB database guide ran and copied its template. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
 # Database Connection Pooling
 
-Run after the chosen database guide. The copied client or engine reads the settings below; add the block for your layer. FastAPI and NestJS fail at import or boot until the fields exist. Next.js reads `process.env` directly: an unset or blank variable uses the default, and a set value that is not an integer, or is below its minimum, throws at module load naming the variable. Pool max and timeouts must be at least 1; only idle and minimum settings may be 0. Every value has a safe default and none is a secret.
+Run after the chosen database guide. The copied client or engine reads the settings below; add the block for your layer. Each template sets every value explicitly, and every value is a safe default, not a secret. FastAPI: a missing field is an `AttributeError` at import. NestJS: a missing `serviceConfig` key is a typecheck error. Next.js reads `process.env` at module load: an unset or blank variable uses the seeded value, and anything but a whole number, or a value below its minimum, throws naming the variable. Pool max and the timeouts must be at least 1; only the idle and minimum settings may be 0.
 
 **Rules for every layer**
 
@@ -15,7 +15,7 @@ Run after the chosen database guide. The copied client or engine reads the setti
 
 ## SQLAlchemy (FastAPI, `sqlalchemy.md` and `sqlalchemy-iam.md`)
 
-SQLAlchemy 2.0 `QueuePool`: `pool_size` 5, `max_overflow` 10, `pool_timeout` 30 s, `pool_recycle` -1 (off), `pool_pre_ping` False by default. The template sets recycle and turns pre-ping on, which tests a connection on checkout so a restarted database does not fail a request. In-memory SQLite uses another pool class, so the standard template skips the arguments for SQLite. The IAM `create_engine` takes the same four arguments plus `pool_pre_ping=True`; recycling makes each reconnect sign a fresh token.
+The standard template sets `pool_size` 5, `max_overflow` 10, `pool_timeout` 30 s, `pool_recycle` 1800 s and `pool_pre_ping` on. Pre-ping tests a connection on checkout, so a restarted database does not fail a request. In-memory SQLite uses another pool class, so the template skips these arguments for SQLite. The IAM `create_engine` takes the same four arguments plus `pool_pre_ping=True`; recycling makes each reconnect sign a fresh token.
 
 Add to `APISettings` in `src/core/config.py`:
 
@@ -30,7 +30,7 @@ Document in `src/.env.default`: `DB_POOL_SIZE=5`, `DB_MAX_OVERFLOW=10`, `DB_POOL
 
 ## PyMongo async and Beanie (FastAPI)
 
-`AsyncMongoClient` pools per server: `maxPoolSize` 100, `minPoolSize` 0, `maxIdleTimeMS` none, `waitQueueTimeoutMS` none by default. The template sets a smaller cap, an idle limit and a wait timeout. Sizing: instances × workers × `MONGODB_MAX_POOL_SIZE` × servers.
+The template sets `maxPoolSize` 20, `minPoolSize` 0, `maxIdleTimeMS` 60000 and `waitQueueTimeoutMS` 10000. Sizing: instances × workers × `MONGODB_MAX_POOL_SIZE` × servers.
 
 Add to `APISettings`:
 
@@ -45,7 +45,7 @@ Document in `src/.env.default`: `MONGODB_MAX_POOL_SIZE=20`, `MONGODB_MIN_POOL_SI
 
 ## Drizzle with postgres.js (NestJS and Next.js)
 
-postgres.js 4.x, the release an unpinned install resolves, defaults: `max` 10, `idle_timeout` 0 (never closes), `connect_timeout` 30, `max_lifetime` a random 30 to 60 minutes; all in seconds except `max`. The templates only accept `max_lifetime` of 1 or more. It has no health-check option: a dropped connection fails one query and is replaced. Behind a transaction-mode pooler also check the pooler's prepared-statement support, which postgres.js uses by default.
+The templates set `max` 10, `idle_timeout` 20 s, `connect_timeout` 10 s and `max_lifetime` 1800 s, and reject a `max_lifetime` below 1. Behind a transaction-mode pooler, check the pooler's prepared-statement support.
 
 NestJS: add to `envSchema` in `src/config/env.config.ts`, then add each key to `serviceConfig` as `KEY: env.KEY`:
 
@@ -60,7 +60,7 @@ Next.js reads `process.env` in `db-client.ts`, so only the env file changes. Bot
 
 ## Kysely with node-postgres (NestJS and Next.js)
 
-`pg` `Pool`: `max` 10, `idleTimeoutMillis` 10000, `connectionTimeoutMillis` 0 (no timeout), `maxLifetimeSeconds` off by default. The pool has no ping option; the NestJS service attaches `pool.on('error')` so a failing idle client does not crash the process.
+The templates set `max` 10, `idleTimeoutMillis` 10000, `connectionTimeoutMillis` 10000 and `maxLifetimeSeconds` 1800. The NestJS service attaches `pool.on('error')` so a failing idle client does not crash the process.
 
 NestJS: add to `envSchema` in `src/config/env.config.ts`, then add each key to `serviceConfig` as `KEY: env.KEY`:
 
@@ -75,7 +75,7 @@ Next.js reads `process.env` in `kysely-client.ts`. Both: add to `.env.example`: 
 
 ## Mongoose (NestJS and Next.js)
 
-Driver options passed through `mongoose.connect` and `MongooseModule.forRoot`: `maxPoolSize` (Mongoose default 100), `minPoolSize`, `maxIdleTimeMS` (0, never), `waitQueueTimeoutMS`. Each extra Mongoose connection has its own pool. Sizing: instances × `MONGODB_MAX_POOL_SIZE` × servers. On serverless keep `serverSelectionTimeoutMS` low, as the Next.js template does.
+The templates set `maxPoolSize` 10, `minPoolSize` 0, `maxIdleTimeMS` 60000 and `waitQueueTimeoutMS` 10000, passed through `mongoose.connect` and `MongooseModule.forRoot`. Each extra Mongoose connection has its own pool. Sizing: instances × `MONGODB_MAX_POOL_SIZE` × servers. On serverless keep `serverSelectionTimeoutMS` low, as the Next.js template does.
 
 NestJS: add to `envSchema` in `src/config/env.config.ts`, then add each key to `serviceConfig` as `KEY: env.KEY`:
 

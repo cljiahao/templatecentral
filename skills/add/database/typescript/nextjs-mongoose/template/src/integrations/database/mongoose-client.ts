@@ -1,11 +1,11 @@
 import mongoose from 'mongoose';
 
-// Reads an integer setting. Unset or blank uses the default, a bad value throws.
+// Reads an integer setting. Unset or blank uses the default, anything but a whole number throws.
 function readInt(name: string, fallback: number, min: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < min) throw new Error(`${name} must be an integer >= ${min}`);
+  const raw = process.env[name]?.trim();
+  if (raw === undefined || raw === '') return fallback;
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(value) || value < min) throw new Error(`${name} must be a whole number >= ${min}`);
   return value;
 }
 
@@ -16,6 +16,10 @@ function readMongoUrl(): string {
 }
 
 const MONGODB_URL = readMongoUrl();
+const MAX_POOL_SIZE = readInt('MONGODB_MAX_POOL_SIZE', 10, 1);
+const MIN_POOL_SIZE = readInt('MONGODB_MIN_POOL_SIZE', 0, 0);
+const MAX_IDLE_TIME_MS = readInt('MONGODB_MAX_IDLE_TIME_MS', 60000, 0);
+const WAIT_QUEUE_TIMEOUT_MS = readInt('MONGODB_WAIT_QUEUE_TIMEOUT_MS', 10000, 1);
 
 interface MongooseCache {
   conn: typeof mongoose | null;
@@ -38,10 +42,10 @@ export async function connectDB(): Promise<typeof mongoose> {
       // Fail fast instead of holding a serverless invocation for the 30s default.
       serverSelectionTimeoutMS: 5_000,
       // A small pool avoids exhausting the cluster connection limit as instances scale out.
-      maxPoolSize: readInt('MONGODB_MAX_POOL_SIZE', 10, 1),
-      minPoolSize: readInt('MONGODB_MIN_POOL_SIZE', 0, 0),
-      maxIdleTimeMS: readInt('MONGODB_MAX_IDLE_TIME_MS', 60000, 0),
-      waitQueueTimeoutMS: readInt('MONGODB_WAIT_QUEUE_TIMEOUT_MS', 10000, 1),
+      maxPoolSize: MAX_POOL_SIZE,
+      minPoolSize: MIN_POOL_SIZE,
+      maxIdleTimeMS: MAX_IDLE_TIME_MS,
+      waitQueueTimeoutMS: WAIT_QUEUE_TIMEOUT_MS,
     });
   }
 
