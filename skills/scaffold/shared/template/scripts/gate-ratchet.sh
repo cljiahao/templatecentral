@@ -2230,6 +2230,317 @@ SEEDED_FACTS
       ;;
   esac
 }
+# fp_pinned <stack> <host>: the lines of the seeded lefthook.yml (lh), CI file (gh) or Azure files (az) a first push must still hold, the run, script and bash steps and the hook names, in the stack order of the files.
+fp_pinned() {
+  case "$1/$2" in
+    fastapi/lh)
+      cat <<'SEEDED_PINS'
+pre-commit:
+commands:
+format-lint:
+run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}'
+typecheck:
+run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh types -- python -I -m pyright src/'
+secret-scan:
+run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; fi
+scanner-present:
+run: bash scripts/check-secret-scanner.sh
+docs-check:
+run: bash scripts/check-docs.sh {staged_files}
+env-example:
+run: bash scripts/check-env-example.sh
+workflow-lint:
+run: bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh
+dockerfile-lint:
+run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
+supply-chain:
+run: bash scripts/check-supply-chain.sh
+comment-hygiene:
+run: |\npatterns=".claude/comment-hygiene-patterns.txt"\n[ -f "$patterns" ] || exit 0\nnl=$(printf '\nx'); nl=${nl%x}\nflagged=""\nstaged=$(mktemp)\ngit diff --cached --name-only -z | tr '\0' '\n' > "$staged"\nwhile IFS= read -r f <&3; do\ncase "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac\n[ -f "$f" ] || continue\nblock_len=0\nprev_lineno=0\ncandidates=$(mktemp)\ngrep -nE '^[[:space:]]*(#|//|\*|"""|/\*\*?)' "$f" > "$candidates" || true\nwhile IFS= read -r cline; do\nlineno="${cline%%:*}"\ncontent="${cline#*:}"\nif [ "$prev_lineno" -ne 0 ] && [ "$lineno" -ne $((prev_lineno + 1)) ]; then\n[ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"\nblock_len=0\nfi\nstripped=$(printf '%s' "$content" | sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@')\nif [ -n "$stripped" ] && printf '%s' "$stripped" | grep -qEf "$patterns"; then\nflagged="$flagged$nl  - $f: $stripped"\nfi\nif printf '%s' "$content" | grep -qE '^[[:space:]]*(#|//)'; then\nblock_len=$((block_len + 1))\nelse\n[ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"\nblock_len=0\nfi\nprev_lineno="$lineno"\ndone < "$candidates"\nrm -f "$candidates"\n[ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines, end of file)"\ndone 3< "$staged"\nrm -f "$staged"\nif [ -n "$flagged" ]; then\necho "⚠ comment hygiene (commit still proceeds):"\nprintf '%s\n' "$flagged"\nfi\nexit 0
+commit-msg:
+commands:
+conventional:
+run: bash .lefthook/commit-msg.sh {1}
+pre-push:
+commands:
+harness-integrity:
+run: bash .claude/verify-harness.sh
+docs-check:
+run: bash scripts/check-docs.sh
+test-budget:
+run: bash scripts/test-budget.sh
+gate-ratchet:
+run: bash scripts/gate-ratchet.sh auto
+workarounds:
+run: bash scripts/check-workarounds.sh
+review-record:
+run: bash scripts/check-review-record.sh
+licences:
+run: bash scripts/check-licences.sh
+sbom:
+run: bash scripts/generate-sbom.sh
+duplicate-tests:
+run: bash scripts/check-duplicate-tests.sh
+exclude-reasons:
+run: bash scripts/check-exclude-reasons.sh
+comment-shape:
+run: bash scripts/check-comments.sh
+mutation:
+run: bash scripts/check-mutation-diff.sh
+importlinter:
+run: bash scripts/check-import-layers.sh
+contract:
+run: bash scripts/check-contract.sh
+change-size:
+run: bash scripts/check-change-size.sh
+bundle-size:
+run: bash scripts/check-bundle-size.sh
+verify:
+run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'
+SEEDED_PINS
+      ;;
+    nestjs/lh | nextjs/lh | vite-react/lh)
+      cat <<'SEEDED_PINS'
+pre-commit:
+commands:
+format-lint:
+run: bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}
+typecheck:
+run: bash scripts/gate-baselined.sh types -- pnpm exec tsc --noEmit --incremental
+lockfile:
+run: pnpm install --frozen-lockfile
+secret-scan:
+run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; fi
+scanner-present:
+run: bash scripts/check-secret-scanner.sh
+docs-check:
+run: bash scripts/check-docs.sh {staged_files}
+env-example:
+run: bash scripts/check-env-example.sh
+workflow-lint:
+run: bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh
+dockerfile-lint:
+run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
+supply-chain:
+run: bash scripts/check-supply-chain.sh
+comment-hygiene:
+run: |\npatterns=".claude/comment-hygiene-patterns.txt"\n[ -f "$patterns" ] || exit 0\nnl=$(printf '\nx'); nl=${nl%x}\nflagged=""\nstaged=$(mktemp)\ngit diff --cached --name-only -z | tr '\0' '\n' > "$staged"\nwhile IFS= read -r f <&3; do\ncase "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac\n[ -f "$f" ] || continue\nblock_len=0\nprev_lineno=0\ncandidates=$(mktemp)\ngrep -nE '^[[:space:]]*(#|//|\*|"""|/\*\*?)' "$f" > "$candidates" || true\nwhile IFS= read -r cline; do\nlineno="${cline%%:*}"\ncontent="${cline#*:}"\nif [ "$prev_lineno" -ne 0 ] && [ "$lineno" -ne $((prev_lineno + 1)) ]; then\n[ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"\nblock_len=0\nfi\nstripped=$(printf '%s' "$content" | sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@')\nif [ -n "$stripped" ] && printf '%s' "$stripped" | grep -qEf "$patterns"; then\nflagged="$flagged$nl  - $f: $stripped"\nfi\nif printf '%s' "$content" | grep -qE '^[[:space:]]*(#|//)'; then\nblock_len=$((block_len + 1))\nelse\n[ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"\nblock_len=0\nfi\nprev_lineno="$lineno"\ndone < "$candidates"\nrm -f "$candidates"\n[ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines, end of file)"\ndone 3< "$staged"\nrm -f "$staged"\nif [ -n "$flagged" ]; then\necho "⚠ comment hygiene (commit still proceeds):"\nprintf '%s\n' "$flagged"\nfi\nexit 0
+commit-msg:
+commands:
+conventional:
+run: bash .lefthook/commit-msg.sh {1}
+pre-push:
+commands:
+harness-integrity:
+run: bash .claude/verify-harness.sh
+docs-check:
+run: bash scripts/check-docs.sh
+test-budget:
+run: bash scripts/test-budget.sh
+gate-ratchet:
+run: bash scripts/gate-ratchet.sh auto
+workarounds:
+run: bash scripts/check-workarounds.sh
+review-record:
+run: bash scripts/check-review-record.sh
+licences:
+run: bash scripts/check-licences.sh
+sbom:
+run: bash scripts/generate-sbom.sh
+duplicate-tests:
+run: bash scripts/check-duplicate-tests.sh
+exclude-reasons:
+run: bash scripts/check-exclude-reasons.sh
+comment-shape:
+run: bash scripts/check-comments.sh
+mutation:
+run: bash scripts/check-mutation-diff.sh
+importlinter:
+run: bash scripts/check-import-layers.sh
+contract:
+run: bash scripts/check-contract.sh
+change-size:
+run: bash scripts/check-change-size.sh
+bundle-size:
+run: bash scripts/check-bundle-size.sh --build
+verify:
+run: pnpm run check && pnpm run test:ci
+SEEDED_PINS
+      ;;
+    fastapi/gh)
+      cat <<'SEEDED_PINS'
+run: |\nset -euo pipefail\nif [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\npython -I -m venv --clear .venv\necho "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n.venv/bin/python -I -m pip install --require-hashes -r requirements.txt
+run: bash .claude/ci-gates.sh deps
+run: bash .claude/verify-harness.sh
+run: bash scripts/check-docs.sh
+run: bash .claude/ci-gates.sh testbudget
+run: bash .claude/ci-gates.sh nosonar
+run: bash .claude/ci-gates.sh supplychain
+run: bash .claude/ci-gates.sh workflows
+run: bash .claude/ci-gates.sh envexample
+run: bash .claude/ci-gates.sh dockerfile
+run: bash .claude/ci-gates.sh licences
+run: bash .claude/ci-gates.sh sbom
+run: bash .claude/ci-gates.sh secrets "$BASE_REF"
+run: bash .claude/ci-gates.sh changesize "$BASE_REF"
+run: bash .claude/ci-gates.sh duptests
+run: bash .claude/ci-gates.sh exclusions
+run: bash .claude/ci-gates.sh commentshape "$BASE_REF"
+run: bash .claude/ci-gates.sh contract "$BASE_REF"
+run: bash .claude/ci-gates.sh bundle
+run: npx --yes "jscpd@${JSCPD_VERSION}"
+run: |\nset -euo pipefail\nif [ -f requirements-dev.txt ]; then\n.venv/bin/python -I -m pip install -r requirements-dev.txt\nLICENCES_SCOPE=all bash scripts/check-licences.sh\nfi
+run: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/
+run: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
+run: bash .claude/ci-gates.sh importlinter
+run: python -m pytest test/ --cov=src --cov-report=xml -q
+run: |\nset -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt
+run: bash .claude/ci-gates.sh diffcover "$BASE_REF"
+run: bash .claude/ci-gates.sh mutation "$BASE_REF"
+run: bash .claude/gate-budget.sh check
+run: bash .claude/ci-gates.sh changelog "$BASE_REF"
+run: bash .claude/ci-gates.sh comments "$BASE_REF"
+run: bash .claude/ci-gates.sh workarounds "$BASE_REF"
+run: |\nset -euo pipefail\nif ! base_sha=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\nif ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\ntmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\ntrap 'rm -f "$tmp"' EXIT\nif git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\nbash .claude/ci-gates.sh ratchet "$BASE_REF"
+SEEDED_PINS
+      ;;
+    nestjs/gh | nextjs/gh | vite-react/gh)
+      cat <<'SEEDED_PINS'
+run: pnpm install --frozen-lockfile
+run: |\nset -euo pipefail\npnpm exec vitest list --filesOnly --json | node -e '\nconst fs = require("node:fs");\nconst files = JSON.parse(fs.readFileSync(0, "utf8")).length;\nif (files < 1) {\nconsole.error("vitest resolved no test files");\nprocess.exit(1);\n}\nconst count = Math.min(Number(process.env.SHARD_MAX), files);\nconst list = Array.from({ length: count }, (_, i) => i + 1);\nfs.appendFileSync(process.env.GITHUB_OUTPUT, "count=" + count + "\nlist=" + JSON.stringify(list) + "\n");\nconsole.log(files + " test files, " + count + " shards");\n'
+run: pnpm install --frozen-lockfile
+run: bash .claude/ci-gates.sh deps
+run: bash .claude/verify-harness.sh
+run: bash scripts/check-docs.sh
+run: bash .claude/ci-gates.sh testbudget
+run: bash .claude/ci-gates.sh nosonar
+run: bash .claude/ci-gates.sh supplychain
+run: bash .claude/ci-gates.sh workflows
+run: bash .claude/ci-gates.sh envexample
+run: bash .claude/ci-gates.sh dockerfile
+run: bash .claude/ci-gates.sh licences
+run: bash .claude/ci-gates.sh sbom
+run: pnpm run check
+run: pnpm exec jscpd
+run: bash .claude/ci-gates.sh secrets "$BASE_REF"
+run: bash .claude/ci-gates.sh changesize "$BASE_REF"
+run: bash .claude/ci-gates.sh duptests
+run: bash .claude/ci-gates.sh exclusions
+run: bash .claude/ci-gates.sh commentshape "$BASE_REF"
+run: |\nset -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi
+run: bash .claude/ci-gates.sh contract "$BASE_REF"
+run: bash .claude/ci-gates.sh importlinter
+run: bash .claude/ci-gates.sh mutation "$BASE_REF"
+run: bash .claude/ci-gates.sh bundle
+run: bash .claude/gate-budget.sh check
+run: pnpm install --frozen-lockfile
+run: |\nset -euo pipefail\ncase "$SHARD_COUNT" in\n''|*[!0-9]*|0*|??????????*)\necho "invalid shard count: '$SHARD_COUNT'" >&2\nexit 1\n;;\nesac
+run: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --outputFile.blob="blob/shard-${{ matrix.shard }}.json" --shard="${{ matrix.shard }}/${{ needs.plan.outputs.count }}"
+run: pnpm install --frozen-lockfile
+run: |\nset -euo pipefail\ncase "$SHARD_COUNT" in\n''|*[!0-9]*|0*|??????????*)\necho "invalid shard count: '$SHARD_COUNT'" >&2\nexit 1\n;;\nesac\nfound=$(find blob -name "*.json" | wc -l | tr -d ' ')\nif [ "$found" != "$SHARD_COUNT" ]; then\necho "expected $SHARD_COUNT shard reports, found $found" >&2\nexit 1\nfi
+run: pnpm exec vitest run --merge-reports=blob --coverage
+run: pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json
+run: pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json
+run: |\nset -euo pipefail\nnode -e '\nconst fs = require("node:fs");\nconst read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));\nconst merged = read("report/merged.json");\nconst collected = read("report/collected.json");\nconsole.log("merged " + merged.numTotalTests + ", unsharded " + collected.numTotalTests + ", failed " + merged.numFailedTests);\nconst ok = merged.numTotalTests === collected.numTotalTests && merged.numTotalTests > 0 && merged.numFailedTests === 0 && merged.success === true;\nprocess.exit(ok ? 0 : 1);\n'
+run: |\nset -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage/cobertura-coverage.xml --compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt
+run: bash .claude/ci-gates.sh diffcover "$BASE_REF"
+run: bash .claude/ci-gates.sh changelog "$BASE_REF"
+run: bash .claude/ci-gates.sh comments "$BASE_REF"
+run: bash .claude/ci-gates.sh workarounds "$BASE_REF"
+run: |\nset -euo pipefail\nif ! base_sha=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\nif ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\ntmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\ntrap 'rm -f "$tmp"' EXIT\nif git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\nbash .claude/ci-gates.sh ratchet "$BASE_REF"
+SEEDED_PINS
+      ;;
+    fastapi/az)
+      cat <<'SEEDED_PINS'
+bash: |\nset -euo pipefail\nif [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\npython -I -m venv --clear .venv\necho "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\necho "##vso[task.prependpath]$PWD/.venv/bin"\n.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\nif [ -f uv.lock ]; then .venv/bin/python -I -m pip install --only-binary=:all: uv==0.13.7; fi
+bash: npx --yes "jscpd@$(JSCPD_VERSION)"
+bash: |\nset -euo pipefail\nif [ -f requirements-dev.txt ]; then\n.venv/bin/python -I -m pip install -r requirements-dev.txt\nLICENCES_SCOPE=all bash scripts/check-licences.sh\nfi
+bash: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/
+bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
+bash: bash .claude/ci-gates.sh importlinter
+bash: python -m pytest test/ --cov=src --cov-report=xml -q
+bash: |\nset -euo pipefail\ntarget=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\npipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt
+bash: bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/verify-harness.sh
+bash: bash scripts/check-docs.sh
+bash: bash .claude/ci-gates.sh testbudget
+bash: bash .claude/ci-gates.sh secrets "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh deps
+bash: bash .claude/ci-gates.sh nosonar
+bash: bash .claude/ci-gates.sh supplychain
+bash: bash .claude/ci-gates.sh workflows
+bash: bash .claude/ci-gates.sh envexample
+bash: bash .claude/ci-gates.sh dockerfile
+bash: bash .claude/ci-gates.sh licences
+bash: bash .claude/ci-gates.sh sbom
+bash: bash .claude/ci-gates.sh workarounds "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh changelog "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh comments "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: |\nset -euo pipefail\nbranch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\nbranch="${branch#refs/heads/}"\nif [ -n "$branch" ]; then\nif ! base_sha=$(git rev-parse --verify --quiet "origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\nif ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\ntmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\ntrap 'rm -f "$tmp"' EXIT\nif git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\nfi\nbash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh duptests
+bash: bash .claude/ci-gates.sh exclusions
+bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: |\nset -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi
+bash: bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh bundle
+bash: bash .claude/gate-budget.sh check
+SEEDED_PINS
+      ;;
+    nestjs/az | nextjs/az | vite-react/az)
+      cat <<'SEEDED_PINS'
+bash: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+bash: pnpm install --frozen-lockfile
+bash: pnpm run check
+bash: bash .claude/ci-gates.sh importlinter
+bash: bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: pnpm exec jscpd
+bash: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+bash: pnpm install --frozen-lockfile
+bash: |\nset -euo pipefail\npnpm exec vitest list --filesOnly --json | SHARD_MAX="$(shardMax)" node -e '\nconst fs = require("node:fs");\nconst files = JSON.parse(fs.readFileSync(0, "utf8")).length;\nif (files < 1) {\nconsole.error("vitest resolved no test files");\nprocess.exit(1);\n}\nconst count = Math.min(Number(process.env.SHARD_MAX), files);\nconst matrix = {};\nfor (let i = 1; i <= count; i++) matrix["shard" + i] = { shard: String(i) };\nconsole.log(files + " test files, " + count + " shards");\nconsole.log("##vso[task.setvariable variable=count;isOutput=true]" + count);\nconsole.log("##vso[task.setvariable variable=matrix;isOutput=true]" + JSON.stringify(matrix));\n'
+bash: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+bash: pnpm install --frozen-lockfile
+bash: |\nset -euo pipefail\ncase "$(shardCount)" in\n''|*[!0-9]*|0*|??????????*)\necho "invalid shard count: '$(shardCount)'" >&2\nexit 1\n;;\nesac
+bash: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --outputFile.blob="blob/shard-$(shard).json" --shard="$(shard)/$(shardCount)"
+bash: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+bash: pnpm install --frozen-lockfile
+bash: |\nset -euo pipefail\nmkdir -p blob\ncp "$(Pipeline.Workspace)"/blobs/*/*.json blob/
+bash: |\nset -euo pipefail\ncase "$(shardCount)" in\n''|*[!0-9]*|0*|??????????*)\necho "invalid shard count: '$(shardCount)'" >&2\nexit 1\n;;\nesac\ncount=$(find blob -name '*.json' | wc -l | tr -d ' ')\nif [ "$count" != "$(shardCount)" ]; then\necho "expected $(shardCount) shard reports, found $count" >&2\nexit 1\nfi
+bash: |\nset -euo pipefail\npnpm exec vitest run --merge-reports=blob --coverage
+bash: pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json
+bash: pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json
+bash: |\nset -euo pipefail\nnode -e '\nconst fs = require("node:fs");\nconst read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));\nconst merged = read("report/merged.json");\nconst collected = read("report/collected.json");\nconsole.log("merged " + merged.numTotalTests + ", unsharded " + collected.numTotalTests + ", failed " + merged.numFailedTests);\nconst ok = merged.numTotalTests === collected.numTotalTests && merged.numTotalTests > 0 && merged.numFailedTests === 0 && merged.success === true;\nprocess.exit(ok ? 0 : 1);\n'
+bash: |\nset -euo pipefail\ntarget=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\npipx run "diff-cover==$(diffCoverVersion)" coverage/cobertura-coverage.xml --compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt
+bash: bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/verify-harness.sh
+bash: bash scripts/check-docs.sh
+bash: bash .claude/ci-gates.sh testbudget
+bash: bash .claude/ci-gates.sh secrets "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh deps
+bash: bash .claude/ci-gates.sh nosonar
+bash: bash .claude/ci-gates.sh supplychain
+bash: bash .claude/ci-gates.sh workflows
+bash: bash .claude/ci-gates.sh envexample
+bash: bash .claude/ci-gates.sh dockerfile
+bash: bash .claude/ci-gates.sh licences
+bash: bash .claude/ci-gates.sh sbom
+bash: bash .claude/ci-gates.sh workarounds "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh changelog "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh comments "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: |\nset -euo pipefail\nbranch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\nbranch="${branch#refs/heads/}"\nif [ -n "$branch" ]; then\nif ! base_sha=$(git rev-parse --verify --quiet "origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\nif ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\ntmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\ntrap 'rm -f "$tmp"' EXIT\nif git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\nfi\nbash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh duptests
+bash: bash .claude/ci-gates.sh exclusions
+bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: |\nset -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi
+bash: bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+bash: bash .claude/ci-gates.sh bundle
+bash: bash .claude/gate-budget.sh check
+SEEDED_PINS
+      ;;
+  esac
+}
 # END seeded-facts
 
 # fp_judge <label> <kind> <blob file> <base facts file> <seeded flag> <newfile flag> <b flag>: reads one file with facts.awk and compares it with the given facts the way a merge-base file is compared.
@@ -2295,11 +2606,37 @@ function badkey(j,   Km, s, e, i, key, v, p) {
 {
   t = $0; sub(/^ +/, "", t)
   if (t == "") next
-  n++; I[n] = length($0) - length(t); D[n] = (t ~ /^- /); u = t
+  n++; I[n] = length($0) - length(t); D[n] = (t ~ /^- /); u = t; R[n] = t; sub(/ +$/, "", R[n])
   if (D[n]) { sub(/^- +/, "", u); K[n] = length($0) - length(u) } else K[n] = I[n]
   U[n] = u
 }
+# Fills PT and PA with every pinned item: a run, script or bash line with its continuation lines, and in lefthook (LH set) each key line whose block holds a run line; PA is the line whose mapping is checked for off switches.
+function collect(   j, m, a, t) {
+  for (j = 1; j <= n; j++) {
+    if (U[j] ~ /^(run|script|bash|pwsh|powershell): /) {
+      t = U[j]
+      for (m = j + 1; m <= n && I[m] > K[j]; m++) t = t "\\n" R[m]
+      np++; PT[np] = t; PA[np] = j
+      j = m - 1
+    } else if (LH && U[j] ~ /^[A-Za-z0-9_.-]+:$/) {
+      a = 0
+      for (m = j + 1; m <= n && I[m] > I[j]; m++) if (U[m] ~ /^run: /) { a = m; break }
+      if (a) { np++; PT[np] = U[j]; PA[np] = a }
+    }
+  }
+}
 END {
+  if (EMIT != "") { collect(); for (j = 1; j <= np; j++) print PT[j]; exit }
+  if (PINS != "") {
+    collect()
+    while ((getline l < PINS) > 0) need[l]++
+    for (j = 1; j <= np; j++) {
+      k = badkey(PA[j])
+      if (k == "") have[PT[j]]++; else if (!(PT[j] in bad)) bad[PT[j]] = k
+    }
+    for (l in need) if (have[l] + 0 < need[l]) { if (l in bad) printf "KEY\t%s\t%s\n", bad[l], l; else printf "MISS\t-\t%s\n", l }
+    exit
+  }
   form = 0; key = ""
   for (j = 1; j <= n; j++) {
     if (!index(U[j], N) || !formok(j)) continue
@@ -2312,9 +2649,25 @@ END {
 AWK
 }
 
+# fp_pin_report <prefix> <file label> <stack> <host> <comment-free file> <lefthook flag>: prints a WEAKENED line for each seeded run, script or bash line (and each lefthook hook name) that the file no longer holds as many times as the seeded one, or holds only under a key that can switch it off.
+fp_pin_report() {
+  local kind line key tab
+  tab=$(printf '\t')
+  fp_pinned "$3" "$4" > "$wd/fp.pins" || die "cannot read the pinned lines of $3"
+  awk -v PINS="$wd/fp.pins" -v LH="$6" -f "$wd/gate.awk" "$5" > "$wd/fp.pinout" || die "cannot read the $2 of HEAD"
+  while IFS="$tab" read -r kind key line || [ -n "$kind" ]; do
+    line=$(printf '%s' "$line" | cut -c1-110)
+    case "$kind" in
+      KEY) printf 'WEAKENED %s%s: the seeded line "%s" sits under a "%s" key that can switch it off or make it optional; remove the key\n' "$1" "$2" "$line" "$key" ;;
+      *) printf 'WEAKENED %s%s: the seeded line "%s" is missing, changed or renamed (every seeded command and hook name must stay as seeded on a first push; extra hooks, jobs and steps are fine)\n' "$1" "$2" "$line" ;;
+    esac
+    weakened=1
+  done < "$wd/fp.pinout"
+}
+
 # Every gate .claude/gates.txt lists must still be run by the tracked lefthook.yml and by each tracked CI host file (comment lines do not count, as verify-harness.sh reads them), in the seeded form and not switched off or made optional (fp_gate_awk). Extra jobs and hooks are allowed.
 fp_struct() {
-  local pre=$1 f tgt gid lh ci n_ci=0 n_hk=0 n_gh=0 n_az=0
+  local pre=$1 f tgt gid lh ci stack n_ci=0 n_hk=0 n_gh=0 n_az=0
   fp_gate_awk
   : > "$wd/fp.hk"; : > "$wd/fp.gh"; : > "$wd/fp.az"
   while IFS= read -r f; do
@@ -2342,6 +2695,14 @@ fp_struct() {
       if [ "$n_az" -eq 1 ]; then fp_gate_report "$pre" "azure-pipelines.yml" "$gid" "$ci" "$wd/fp.az" "extra jobs are fine, a gate left out is not"; fi
     fi
   done < "$wd/fp.gates"
+  stack=$(git show "HEAD:${pre}.claude/harness.json" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || die "cannot read ${pre}.claude/harness.json at HEAD"
+  case "$stack" in
+    fastapi | nestjs | nextjs | vite-react) ;;
+    *) return 0 ;;
+  esac
+  if [ "$n_hk" -eq 1 ]; then fp_pin_report "$pre" "lefthook.yml" "$stack" lh "$wd/fp.hk" 1; fi
+  if [ "$n_gh" -eq 1 ]; then fp_pin_report "$pre" ".github/workflows/ci.yml" "$stack" gh "$wd/fp.gh" ""; fi
+  if [ "$n_az" -eq 1 ]; then fp_pin_report "$pre" "azure-pipelines.yml" "$stack" az "$wd/fp.az" ""; fi
 }
 
 # The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
@@ -2553,7 +2914,7 @@ FP_ROOTS
   if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
   if [ "$weakened" -eq 1 ]; then
     echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
-    echo "Fix: restore each WEAKENED file above from the plugin, or have a maintainer review this push and apply the allow-gate-change step."
+    echo "Fix: restore each WEAKENED file above from the plugin, or commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step to that push."
     echo "A pinned file you changed on purpose: commit the scaffold first, then change it in a later commit (the normal path judges it against that base), or run bash .claude/regen-harness.sh after a reviewed edit. A narrower or weaker setting that cannot be told from a weakening (for example a new pyright include) goes in a later commit, where a maintainer applies the allow-gate-change step to that push."
     exit 1
   fi

@@ -2,3 +2,4 @@
 - The ratchet strips carriage returns before it reads a config on a later push, as it already did on the first push, and reads `onlyBuiltDependencies` and `minimumReleaseAgeExclude` entries as weakening.
 - The seeded manifest records `scripts/gate-baseline.sh` and `scripts/gate-baselined.sh`, and the first-push gate check accepts the baseline wrapper and the CI base-ref argument in the seeded gate lines.
 - The first-push failure message names how a pinned file is changed on purpose.
+- The first-push ratchet pins every seeded lefthook hook, command and run line and every seeded CI run, script or bash step line, so a replaced, renamed or switched-off step fails; extra hooks, jobs and steps stay allowed, and the pinned lines are generated into the ratchet by `scripts/seeded-facts.sh`.

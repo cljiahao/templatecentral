@@ -21,6 +21,20 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-facts.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 awk '/^cat > "\$wd\/facts.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$RATCHET" > "$T/facts.awk"
 [ -s "$T/facts.awk" ] || { echo "seeded-facts: cannot find the embedded facts.awk in $RATCHET" >&2; exit 2; }
+awk '/^  cat > "\$wd\/gate.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$RATCHET" > "$T/gate.awk"
+[ -s "$T/gate.awk" ] || { echo "seeded-facts: cannot find the embedded gate.awk in $RATCHET" >&2; exit 2; }
+# pins_of <stack> <host>: the pinned lines of the seeded lefthook.yml (lh), GitHub CI file (gh) or Azure files (az) of one stack, read with the embedded gate.awk after the same comment and CR strip the ratchet applies.
+pins_of() {
+  local st=$1 host=$2 v=ts f
+  [ "$st" = fastapi ] && v=py
+  case "$host" in
+    lh) set -- "$R/shared/template-$v/lefthook.yml" ;;
+    gh) set -- "$R/shared/template-ci/github-$v/.github/workflows/ci.yml" ;;
+    az) set -- "$R/shared/template-ci/azure-$v/azure-pipelines.yml" "$R/shared/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ;;
+  esac
+  for f in "$@"; do [ -f "$f" ] || return 1; done
+  cat "$@" | tr -d '\r' | grep -vE '^[[:space:]]*#' | awk -v EMIT=1 -v LH="$([ "$host" = lh ] && echo 1)" -f "$T/gate.awk"
+}
 kind_of_file() {
   case "$1" in
     .jscpd.json) echo jscpd ;;
@@ -57,6 +71,28 @@ facts_of() {
     cat "$T/$st.facts"
     printf 'SEEDED_FACTS\n      ;;\n'
   done
+  printf '  esac\n}\n'
+  printf '# fp_pinned <stack> <host>: the lines of the seeded lefthook.yml (lh), CI file (gh) or Azure files (az) a first push must still hold, the run, script and bash steps and the hook names, in the stack order of the files.\n'
+  printf 'fp_pinned() {\n  case "%s1/%s2" in\n' '$' '$'
+  for host in lh gh az; do
+    for st in fastapi nestjs nextjs vite-react; do
+      pins_of "$st" "$host" > "$T/$st.$host.pins" || { echo "seeded-facts: reading the $st $host templates failed" >&2; exit 2; }
+      [ -s "$T/$st.$host.pins" ] || { echo "seeded-facts: the $st $host templates yield no pinned lines" >&2; exit 2; }
+      if grep -q '^SEEDED_PINS$' "$T/$st.$host.pins"; then echo "seeded-facts: a pinned line equals the here-document delimiter" >&2; exit 2; fi
+    done
+    done_st=" "
+    for st in fastapi nestjs nextjs vite-react; do
+      case "$done_st" in *" $st "*) continue ;; esac
+      pat="$st/$host"; done_st="$done_st$st "
+      for o in fastapi nestjs nextjs vite-react; do
+        case "$done_st" in *" $o "*) continue ;; esac
+        if cmp -s "$T/$st.$host.pins" "$T/$o.$host.pins"; then pat="$pat | $o/$host"; done_st="$done_st$o "; fi
+      done
+      printf '    %s)\n      cat <<'"'"'SEEDED_PINS'"'"'\n' "$pat"
+      cat "$T/$st.$host.pins"
+      printf 'SEEDED_PINS\n      ;;\n'
+    done
+  done
   printf '  esac\n}\n# END seeded-facts\n'
 } > "$T/block"
 [ -s "$T/block" ] || exit 2
@@ -72,4 +108,4 @@ if [ "$cur" != "$(cat "$T/block")" ]; then
   echo "seeded-facts: the table in gate-ratchet.sh is out of date with the stack templates: run bash scripts/seeded-facts.sh --write" >&2
   exit 1
 fi
-echo "seeded-facts: ok ($(grep -c "$TAB" "$T/block") fact lines)"
+echo "seeded-facts: ok ($(grep -c "$TAB" "$T/block") fact lines, $(awk '/^SEEDED_PINS$/ { f = 0 } f { c++ } /cat <<.SEEDED_PINS.$/ { f = 1 } END { print c + 0 }' "$T/block") pinned lines)"
