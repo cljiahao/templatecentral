@@ -426,7 +426,7 @@ d="$NB/e2"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-
 check 2 "$EC" "first push attack e: a remote-tracking ref under another name is refused, not skipped ($OUT)"
 d="$NB/e3"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; touch "$d/.git/shallow"; nb_run "$d"
 check 2 "$EC" "first push attack e: a shallow clone is refused ($OUT)"
-d="$NB/e4"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; (cd "$d" && TC_BASE=none GITHUB_BASE_REF=none bash "$TPL/gate-ratchet.sh" auto > "$T/e4.out" 2>&1); EC=$?
+d="$NB/e4"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; (cd "$d" && clean env TC_BASE=none GITHUB_BASE_REF=none bash "$TPL/gate-ratchet.sh" auto > "$T/e4.out" 2>&1); EC=$?
 check 1 "$EC" "first push attack e: an environment variable naming a base changes nothing ($(cat "$T/e4.out"))"
 d="$NB/e5"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" checkout -q --orphan orphan; git_ "$d" commit -q -m orphan; printf '# weakened\n' >> "$d/.claude/gates.txt"; git_ "$d" add -A; git_ "$d" commit -q -m weak; nb_run "$d"
 check 1 "$EC" "first push attack e: an orphan branch is judged against its root commit ($OUT)"
@@ -482,6 +482,93 @@ for st in nestjs nextjs vite-react; do
   fps "w8$st" "$st" github; printf 'export default {};\n' > "$d/vitest.workspace.ts"; nb_commit "$d"; fpe "$d" 1 "$st: a vitest workspace file fails"
   fps "w9$st" "$st" github; printf '{}\n' > "$d/jscpd.json"; nb_commit "$d"; fpe "$d" 1 "$st: a second jscpd config fails"
 done
+# PR 160 round 2, MAJOR: a first push judges each project-owned config against the full seeded facts of its stack, with the same fact reader and compare as the merge-base path.
+# ed <dir> <file> <old> <new>: replaces the first <old> in <file> with <new> (the test fails when <old> is absent). fpm <name> <stack> <want> <description> <file> <old> <new>: scaffold, edit, commit, run.
+ed() {
+  python3 - "$1/$2" "$3" "$4" <<'PY'
+import sys
+p, o, n = sys.argv[1:4]
+s = open(p).read()
+if o not in s:
+    sys.exit("edit target not found: " + o)
+open(p, "w").write(s.replace(o, n, 1))
+PY
+}
+fpm() {
+  local why
+  fps "$1" "$2" github
+  if ! why=$(ed "$d" "$5" "$6" "$7" 2>&1); then FAIL=$((FAIL + 1)); echo "FAIL: $4: $why"; return; fi
+  nb_commit "$d"; fpe "$d" "$3" "$4"
+}
+# Clean controls: an untouched scaffold and the edits a project legitimately makes pass on every stack.
+for st in fastapi nestjs nextjs vite-react; do
+  fps "mc$st" "$st" github; nb_commit "$d"; fpe "$d" 0 "$st: the untouched scaffold passes the seeded-facts compare"
+  fps "ml$st" "$st" github; printf '# Readme\n' > "$d/README.md"; printf 'node_modules\n' >> "$d/.gitignore"; mkdir -p "$d/src"; printf 'x\n' > "$d/src/new.txt"; printf '#!/usr/bin/env bash\necho hi\n' > "$d/scripts/check-extra.sh"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "$st: readme, .gitignore, source, an extra scripts/check-*.sh, hook and CI job pass"
+done
+fpm ml1 fastapi 0 "fastapi: an extra pyproject table passes" pyproject.toml $'[tool.ruff]\n' $'[tool.mypy]\nstrict = true\n\n[tool.ruff]\n'
+for st in nestjs nextjs vite-react; do
+  fps "ml3$st" "$st" github; python3 - "$d/package.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+j = json.load(open(p))
+j.setdefault("dependencies", {})["left-pad"] = "1.3.0"
+j["scripts"]["docs"] = "echo docs"
+open(p, "w").write(json.dumps(j, indent=2) + "\n")
+PY
+  nb_commit "$d"; fpe "$d" 0 "$st: json-rewritten package.json with a dependency and a docs script passes"
+done
+# Failing probes, fastapi: each weakens one thing the seeded config sets.
+fpm mf1 fastapi 1 "fastapi: ruff select narrowed to E fails" pyproject.toml $'select = [\n' $'select = ["E"]\nxselect = [\n'
+fpm mf2 fastapi 1 "fastapi: ruff ignore = ALL fails" pyproject.toml $'[tool.ruff.lint]\n' $'[tool.ruff.lint]\nignore = ["ALL"]\n'
+fpm mf3 fastapi 1 "fastapi: coverage omit src/* fails" pyproject.toml $'[tool.coverage.report]\n' $'[tool.coverage.run]\nomit = ["src/*"]\n\n[tool.coverage.report]\n'
+fpm mf4 fastapi 1 "fastapi: coverage exclude_lines .* fails" pyproject.toml $'[tool.coverage.report]\n' $'[tool.coverage.report]\nexclude_lines = [".*"]\n'
+fpm mf5 fastapi 1 "fastapi: pytest addopts with -k and --ignore fails" pyproject.toml 'addopts = [' 'addopts = ["-k", "nothing", "--ignore=test", '
+fpm mf6 fastapi 1 "fastapi: pyrightconfig ignore src fails" pyrightconfig.json $'{\n' $'{\n  "ignore": ["src"],\n'
+fpm mf7 fastapi 1 "fastapi: pyrightconfig reportMissingImports none fails" pyrightconfig.json $'{\n' $'{\n  "reportMissingImports": "none",\n'
+# Failing probes, nextjs: the config set the review named.
+fpm mn1 nextjs 1 "nextjs: eslint rules switched off in a prepended block fail" eslint.config.mjs $'  {\n' $'  { rules: { "@typescript-eslint/no-explicit-any": "off", "sonarjs/no-commented-code": "off" } },\n  {\n'
+fpm mn2 nextjs 1 "nextjs: eslint ignores src/** fails" eslint.config.mjs $'  {\n' $'  { ignores: ["src/**"] },\n  {\n'
+fpm mn3 nextjs 1 "nextjs: tsconfig exclude src fails" tsconfig.json '"exclude": ["node_modules"]' '"exclude": ["src", "node_modules"]'
+fpm mn4 nextjs 1 "nextjs: vitest coverage exclude src/** fails" vitest.config.ts "'src/components/ui/**'," "'src/components/ui/**', 'src/**',"
+fpm mn5 nextjs 1 "nextjs: vitest thresholds branches 0 and skipFull fails" vitest.config.ts 'thresholds: { lines: 80 },' 'thresholds: { lines: 80, branches: 0 }, skipFull: true,'
+fpm mn6 nextjs 1 "nextjs: .jscpd.json ignore **/* fails" .jscpd.json '"dist/**"' '"**/*", "dist/**"'
+fpm mn7 nextjs 1 "nextjs: package.json test:ci that skips coverage fails" package.json '"test:ci": "vitest run --coverage"' '"test:ci": "echo skip --coverage"'
+fpm mn8 nextjs 1 "nextjs: package.json lint replaced by echo fails" package.json '"lint": "eslint . --cache"' '"lint": "echo ok"'
+fpm mn9 nextjs 1 "nextjs: pnpm-workspace allowBuilds gains evil fails" pnpm-workspace.yaml $'allowBuilds:\n' $'allowBuilds:\n  evil: true\n'
+# The same classes on the other TypeScript stacks, with that stack's own files.
+fpm mt1 nestjs 1 "nestjs: tsconfig exclude src fails" tsconfig.json $'{\n' $'{\n  "exclude": ["src"],\n'
+fpm mt2 nestjs 1 "nestjs: vitest coverage exclude src/** fails" vitest.config.mts "exclude: ['**/*.{test,spec}.ts', '**/*.d.ts']" "exclude: ['**/*.{test,spec}.ts', '**/*.d.ts', 'src/**']"
+fpm mt3 nestjs 1 "nestjs: vitest coverage threshold 0 fails" vitest.config.mts 'thresholds: { lines: 80 }' 'thresholds: { lines: 0 }'
+fpm mt4 nestjs 1 "nestjs: package.json test:ci without --coverage fails" package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run"'
+fpm mt5 nestjs 1 "nestjs: eslint ignores src/** fails" eslint.config.mjs $'  {\n' $'  { ignores: ["src/**"] },\n  {\n'
+fpm mt6 nestjs 1 "nestjs: pnpm-workspace allowBuilds gains evil fails" pnpm-workspace.yaml $'allowBuilds:\n' $'allowBuilds:\n  evil: true\n'
+fpm mt7 vite-react 1 "vite-react: tsconfig exclude src fails" tsconfig.json $'{\n' $'{\n  "exclude": ["src"],\n'
+fpm mt8 vite-react 1 "vite-react: vite.config coverage exclude src/** fails" vite.config.ts "'src/components/ui/**'," "'src/components/ui/**', 'src/**',"
+fpm mt9 vite-react 1 "vite-react: vite.config thresholds 0 fails" vite.config.ts 'thresholds: { lines: 80 }' 'thresholds: { lines: 0 }'
+fpm mt10 vite-react 1 "vite-react: package.json test:ci without --coverage fails" package.json '"test:ci": "vitest --run --coverage --reporter=dot"' '"test:ci": "vitest --run --reporter=dot"'
+fpm mt11 vite-react 1 "vite-react: package.json lint replaced by echo fails" package.json '"lint": "eslint . --cache"' '"lint": "echo ok"'
+fpm mt12 vite-react 1 "vite-react: .jscpd.json threshold raised fails" .jscpd.json '"threshold": 3' '"threshold": 90'
+fpm mt13 vite-react 1 "vite-react: eslint rule switched off in a prepended block fails" eslint.config.mjs $'  {\n' $'  { rules: { "no-debugger": "off" } },\n  {\n'
+fpm mt14 vite-react 1 "vite-react: pnpm-workspace minimumReleaseAge lowered fails" pnpm-workspace.yaml 'minimumReleaseAge: 10080' 'minimumReleaseAge: 0'
+# CRLF project-owned configs read like LF ones.
+for st in fastapi nextjs; do
+  fps "cr$st" "$st" github; f=pyproject.toml; [ "$st" = nextjs ] && f=package.json; sed -i.bak 's/$/\r/' "$d/$f"; rm -f "$d/$f.bak"; nb_commit "$d"; fpe "$d" 0 "$st: a CRLF $f passes"
+done
+fps cr3 fastapi github; sed -i.bak 's/$/\r/' "$d/pyproject.toml"; rm -f "$d/pyproject.toml.bak"; ed "$d" pyproject.toml 'fail_under = 80' 'fail_under = 0'; nb_commit "$d"; fpe "$d" 1 "fastapi: a CRLF pyproject.toml with fail_under 0 still fails"
+# PR 160 round 2, MINOR 3: a gate must stay in its seeded form (a bash command, nothing chained, piped or echoed) and no key around it may switch it off.
+GH='.github/workflows/ci.yml'
+fpm ms1 fastapi 1 "fastapi: lefthook ratchet command with || true fails" lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: bash scripts/gate-ratchet.sh auto || true'
+fpm ms2 nextjs 1 "nextjs: lefthook ratchet command turned into an echo fails" lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: echo bash scripts/gate-ratchet.sh auto'
+fpm ms3 fastapi 1 "fastapi: skip: true under the lefthook ratchet command fails" lefthook.yml $'    gate-ratchet:\n' $'    gate-ratchet:\n      skip: true\n'
+fpm ms4 nextjs 1 "nextjs: skip: [push] under pre-push fails" lefthook.yml $'pre-push:\n' $'pre-push:\n  skip: [push]\n'
+fpm ms5 fastapi 1 "fastapi: lefthook gitleaks command with || true fails" lefthook.yml 'then gitleaks git --pre-commit --staged --redact --no-banner -v; fi' 'then gitleaks git --pre-commit --staged --redact --no-banner -v; fi || true'
+fpm ms6 fastapi 1 "fastapi: CI ratchet command with || true fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'bash .claude/ci-gates.sh ratchet "$BASE_REF" || true'
+fpm ms7 nextjs 1 "nextjs: CI ratchet command turned into an echo fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'echo bash .claude/ci-gates.sh ratchet "$BASE_REF"'
+fpm ms8 nextjs 1 "nextjs: continue-on-error on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'
+fpm ms9 fastapi 1 "fastapi: if: false on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n    if: github.event_name == \'pull_request\'\n' $'  gate-ratchet:\n    if: false\n'
+fpm ms10 vite-react 1 "vite-react: piped CI ratchet command fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'bash .claude/ci-gates.sh ratchet "$BASE_REF" | cat'
+fps ms11 fastapi github; printf '\n    extra-hook:\n      skip: true\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    if: false\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; nb_commit "$d"; fpe "$d" 0 "fastapi: skip, if and continue-on-error on extra hooks and jobs pass"
+
 # MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
 fps m3 fastapi github; (cd "$d" && rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
 d="$NB/m3b"; mkdir -p "$d/.github/workflows"; printf 'x = 1\n' > "$d/app.py"; printf 'pre-commit:\n  commands:\n    t:\n      run: echo\n' > "$d/lefthook.yml"; printf 'name: ci\non: push\njobs: {}\n' > "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "adoption with the project's own lefthook.yml and CI is a note"
