@@ -124,10 +124,45 @@ differ "an object shaped like an undefined tag and undefined" "{ \$undefined: tr
 differ "an object shaped like a set tag and a set" "{ \$set: [] }" "new Set()"
 differ "a key with a leading dollar sign and the same key with a backslash" "{ \$a: 1 }" "{ '\\\\\$a': 1 }"
 differ "two regexps with other flags" "/a/g" "/a/i"
+differ "objects whose prototypes hold other data" "Object.create({ a: 1 })" "Object.create({ a: 2 })"
+differ "objects whose prototypes hold other data further up the chain" "Object.create(Object.create({ a: 1 }))" "Object.create(Object.create({ a: 2 }))"
+differ "instances of one class whose prototype data is error and off" "(() => { class K {} K.prototype.l = 'error'; return new K(); })()" "(() => { class K {} K.prototype.l = 'off'; return new K(); })()"
+differ "two array buffers with other bytes" "new Uint8Array([1, 2]).buffer" "new Uint8Array([1, 3]).buffer"
+differ "two array buffers of other sizes" "new ArrayBuffer(2)" "new ArrayBuffer(3)"
+differ "two shared array buffers of other sizes" "new SharedArrayBuffer(1)" "new SharedArrayBuffer(2)"
+differ "two typed arrays with other elements" "new Uint8Array([1, 2])" "new Uint8Array([1, 3])"
+differ "two typed arrays of other kinds" "new Uint8Array([1])" "new Int8Array([1])"
+differ "a typed array and an empty object" "new Uint8Array([1])" "{}"
+differ "two data views over other bytes" "new DataView(new Uint8Array([1, 2]).buffer)" "new DataView(new Uint8Array([1, 3]).buffer)"
+differ "two urls" "new URL('http://a.test/x')" "new URL('http://a.test/y')"
+differ "a url and an empty object" "new URL('http://a.test/x')" "{}"
+differ "two url search params" "new URLSearchParams('a=1')" "new URLSearchParams('a=2')"
+differ "two errors with other messages" "new Error('a')" "new Error('b')"
+differ "two errors with other names" "Object.assign(new Error('a'), { name: 'X' })" "Object.assign(new Error('a'), { name: 'Y' })"
+differ "two errors with other causes" "new Error('a', { cause: 1 })" "new Error('a', { cause: 2 })"
+same "control: two equal prototype data" "Object.create({ a: 1 })" "Object.create({ a: 1 })"
+same "control: two equal typed arrays" "new Uint8Array([1, 2])" "new Uint8Array([1, 2])"
+same "control: two equal array buffers" "new ArrayBuffer(2)" "new ArrayBuffer(2)"
+same "control: two equal urls" "new URL('http://a.test/x')" "new URL('http://a.test/x')"
+same "control: two equal errors" "new Error('a')" "new Error('a')"
 
 # A BigInt must read and no raw error may leak.
 run_helper "$P" "10n"
 check 0 "$H_RC" "a bigint option reads [$H_ERR]"
+
+# An object the reader has no branch for fails closed instead of reading as an empty object.
+closed() { # closed <name> <expression>
+  run_helper "$P" "$2"
+  check 2 "$H_RC" "$1 fails closed"
+  has "cannot be compared" "$H_ERR" "$1 is named"
+}
+closed "a promise" "Promise.resolve(1)"
+closed "a weak map" "new WeakMap()"
+closed "a weak set" "new WeakSet()"
+closed "a generator object" "(function* () {})()"
+closed "an object with another string tag" "{ [Symbol.toStringTag]: 'Other' }"
+run_helper "$P" "{ a: 1 }"
+check 0 "$H_RC" "control: a plain object still reads [$H_ERR]"
 
 # A cycle ends with a named failure.
 run_helper "$P" "(() => { const a = {}; a.a = a; return a; })()"
@@ -179,6 +214,35 @@ run_helper "$P" "1"
 check 0 "$H_RC" "control: the same bound lets a quick config through [$H_ERR]"
 unset TC_ESLINT_EFFECTIVE_WALL_MS
 
+# The bound the helper sets, read through a stand-in for the second run: the variable may only lower it, and a caller-set marker does not skip it.
+cat > "$T/spy.cjs" <<'SPY'
+const cp = require('child_process');
+const fs = require('fs');
+cp.spawnSync = (cmd, args, o) => {
+  fs.writeFileSync(process.env.SPY_OUT, JSON.stringify({ timeout: o.timeout, first: args[1] }));
+  return { status: 0, stdout: Buffer.alloc(0), signal: null };
+};
+SPY
+spied() { # spied <field> <env assignment...>: the field the helper passed to its second run, empty when it started none
+  rm -f "$T/spy.out"
+  (cd "$P" && env "${@:2}" SPY_OUT="$T/spy.out" NODE_OPTIONS="--require $T/spy.cjs" node scripts/eslint-effective.mjs . < /dev/null > /dev/null 2>&1)
+  if [[ -f "$T/spy.out" ]]; then SPY_FIELD="$1" python3 -I -c 'import json, os; print(json.load(open(os.environ["SPY_OUT_FILE"]))[os.environ["SPY_FIELD"]])' 2> /dev/null; fi
+}
+export SPY_OUT_FILE="$T/spy.out"
+check 120000 "$(spied timeout X=1)" "no variable keeps the 120 second bound"
+check 1500 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=1500)" "a lower value is taken"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=120000)" "the ceiling itself is taken"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=120001)" "a value above the ceiling is clamped"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=99999999999999)" "a huge value is clamped"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=0)" "zero does not disable the bound"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=-5)" "a negative value does not disable the bound"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=abc)" "a non-number does not disable the bound"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=1.5)" "a fraction keeps the ceiling"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=Infinity)" "Infinity keeps the ceiling"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_WALL_MS=)" "an empty value keeps the ceiling"
+check 120000 "$(spied timeout TC_ESLINT_EFFECTIVE_CHILD=1)" "a caller-set TC_ESLINT_EFFECTIVE_CHILD=1 does not skip the watcher"
+check "--tc-child" "$(spied first X=1)" "the second run is marked by an argument"
+
 # The tests must fail when the fix is reverted: each mutation of a copy of the helper has to turn one of the cases above.
 M="$T/m"
 project "$M" "$HELPER"
@@ -191,6 +255,36 @@ check "$SET_A" "$SET_B" "revert check: with the set members dropped two differen
 sed -i.bak 's/^const MAX_NODES = [0-9]*;/const MAX_NODES = 1e15;/' "$M/scripts/eslint-effective.mjs" && rm "$M/scripts/eslint-effective.mjs.bak"
 run_helper "$M" "$DIAMOND" 4
 check 1 "$(if [[ "$H_RC" != 2 ]]; then echo 1; else echo 0; fi)" "revert check: without the size limit the diamond is not refused (rc $H_RC)"
+
+# The same for the other fixes: each mutation must turn a case.
+mutate() { # mutate <sed expression>: a fresh copy of the helper with one fix undone
+  cp "$HELPER" "$M/scripts/eslint-effective.mjs"
+  sed -i.bak "$1" "$M/scripts/eslint-effective.mjs" && rm "$M/scripts/eslint-effective.mjs.bak"
+}
+mutate 's/name\.startsWith([^)]*)/false/'
+run_helper "$M" "{ \$regexp: '/a/g' }"
+KEY_A=$(options_of "$H_OUT")
+run_helper "$M" "/a/g"
+KEY_B=$(options_of "$H_OUT")
+check 1 "$(if [[ -n "$KEY_A" && -n "$KEY_B" && "$KEY_A" != "$KEY_B" ]]; then echo 0; else echo 1; fi)" "revert check: without the key escape a regexp-shaped key reads like a regexp, so the escape cases can fail"
+mutate 's/if (open\.has(value))/if (false)/'
+run_helper "$M" "(() => { const a = {}; a.a = a; return a; })()" 20
+check 0 "$(if [[ "$H_ERR" == *"refers to itself"* ]]; then echo 1; else echo 0; fi)" "revert check: without the cycle check the cycle is not named"
+mutate 's/else if (tag !== .\[object Object\].)/else if (false)/'
+run_helper "$M" "new WeakMap()"
+check 1 "$(if [[ "$H_RC" == 0 ]]; then echo 1; else echo 0; fi)" "revert check: without the tag allow-list a weak map reads as an empty object (rc $H_RC)"
+mutate 's/: walk(d\.value, [^[]*\[0\]/: typeof d.value/'
+run_helper "$M" "Object.create({ a: 1 })"
+PROTO_A=$(options_of "$H_OUT")
+run_helper "$M" "Object.create({ a: 2 })"
+PROTO_B=$(options_of "$H_OUT")
+check "$PROTO_A" "$PROTO_B" "revert check: with prototype data dropped two other values read alike, so the prototype cases can fail"
+mutate 's/Math\.min(asked, CEILING)/asked/'
+check 1 "$(if [[ "$(cd "$P" && env TC_ESLINT_EFFECTIVE_WALL_MS=99999999 SPY_OUT="$T/spy.out" NODE_OPTIONS="--require $T/spy.cjs" node "$M/scripts/eslint-effective.mjs" "$P" < /dev/null > /dev/null 2>&1; python3 -I -c 'import json, os; print(json.load(open(os.environ["SPY_OUT_FILE"]))["timeout"])')" != 120000 ]]; then echo 1; else echo 0; fi)" "revert check: without the clamp a huge value raises the bound"
+mutate 's/^if (!isChild) {/if (false) {/'
+rm -f "$T/spy.out"
+(cd "$P" && SPY_OUT="$T/spy.out" NODE_OPTIONS="--require $T/spy.cjs" node "$M/scripts/eslint-effective.mjs" "$P" < /dev/null > /dev/null 2>&1)
+check 1 "$(if [[ ! -f "$T/spy.out" ]]; then echo 1; else echo 0; fi)" "revert check: without the watcher branch no second run starts"
 
 echo "eslint-effective.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

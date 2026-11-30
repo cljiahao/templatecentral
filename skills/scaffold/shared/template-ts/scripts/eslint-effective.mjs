@@ -12,16 +12,20 @@ const fail = (message) => {
   process.exit(2);
 };
 
-const dir = process.argv[2];
+// The second run is marked by an argument, not by the environment, so a variable set by the caller cannot skip the watcher.
+const isChild = process.argv[2] === '--tc-child';
+const args = process.argv.slice(isChild ? 3 : 2);
+const dir = args[0];
 if (!dir) fail('usage: eslint-effective.mjs <config-dir> < file-list');
 
 // A wall-clock bound the config cannot lift: the first run only watches a second run of this file, so a config that sleeps or waits is killed and the check fails closed.
-if (process.env.TC_ESLINT_EFFECTIVE_CHILD !== '1') {
+if (!isChild) {
+  // The variable can only shorten the bound: zero, a negative, a fraction, a non-number or a larger value keeps the ceiling.
+  const CEILING = 120000;
   const asked = Number(process.env.TC_ESLINT_EFFECTIVE_WALL_MS);
-  const wallMs = Number.isInteger(asked) && asked > 0 ? asked : 120000;
-  const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+  const wallMs = Number.isInteger(asked) && asked > 0 ? Math.min(asked, CEILING) : CEILING;
+  const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--tc-child', ...args], {
     input: readFileSync(0),
-    env: { ...process.env, TC_ESLINT_EFFECTIVE_CHILD: '1' },
     stdio: ['pipe', 'pipe', 'inherit'],
     timeout: wallMs,
     killSignal: 'SIGKILL',
@@ -93,6 +97,8 @@ const keyOut = (k) => {
   return name.startsWith('$') ? `\\${name}` : name;
 };
 const protoTag = (proto) => (proto === null ? 'null' : [rootify(String(proto.constructor && proto.constructor.name)), protoSignature(proto)]);
+const bytesOf = (view) => Buffer.from(view.buffer, view.byteOffset, view.byteLength).toString('hex');
+const viewName = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
 const BOXED = {
   '[object Number]': Number,
   '[object String]': String,
@@ -174,6 +180,35 @@ const walk = (value, where) => {
   } else if (BOXED[tag]) {
     expected = BOXED[tag].prototype;
     result = withRest({ $boxed: tag, $of: child(BOXED[tag].prototype.valueOf.call(value)) }, (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k)));
+  } else if (value instanceof ArrayBuffer) {
+    expected = ArrayBuffer.prototype;
+    result = withRest({ $arrayBuffer: bytesOf(new Uint8Array(value)) }, none);
+  } else if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
+    expected = SharedArrayBuffer.prototype;
+    result = withRest({ $sharedArrayBuffer: bytesOf(new Uint8Array(value)) }, none);
+  } else if (value instanceof DataView) {
+    expected = DataView.prototype;
+    result = withRest({ $dataView: bytesOf(value) }, none);
+  } else if (ArrayBuffer.isView(value)) {
+    const kind = viewName.call(value);
+    expected = globalThis[kind].prototype;
+    result = withRest({ $typedArray: kind, $bytes: bytesOf(value) }, (k) => typeof k === 'string' && INDEX.test(k));
+  } else if (typeof URL === 'function' && value instanceof URL) {
+    expected = URL.prototype;
+    result = withRest({ $url: rootify(value.href) }, none);
+  } else if (typeof URLSearchParams === 'function' && value instanceof URLSearchParams) {
+    expected = URLSearchParams.prototype;
+    result = withRest({ $urlSearchParams: [...URLSearchParams.prototype.entries.call(value)].map(([k, v]) => [rootify(k), rootify(v)]) }, none);
+  } else if (value instanceof Error) {
+    expected = Error.prototype;
+    const field = (k) => {
+      const d = Object.getOwnPropertyDescriptor(value, k);
+      if (!d) return { $none: true };
+      return 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] };
+    };
+    result = withRest({ $error: [field('name'), field('message'), field('cause')] }, (k) => ['stack', 'name', 'message', 'cause'].includes(k));
+  } else if (tag !== '[object Object]') {
+    return fail(`${where} holds a ${tag} value, so it cannot be compared`);
   } else {
     result = withRest(
       Object.fromEntries(
@@ -209,18 +244,22 @@ const identity = (value) => {
 };
 
 const protoCache = new WeakMap();
-// Hashes the methods of a prototype chain so two classes with one name and other methods differ.
+const protoOpen = new Set();
+// Hashes the methods and the data of a prototype chain so two classes with one name and other methods or values differ.
 const protoSignature = (proto) => {
   if (proto === null || proto === Object.prototype) return 'end';
   if (protoCache.has(proto)) return protoCache.get(proto);
+  if (protoOpen.has(proto)) return fail('a prototype refers to itself, so its value cannot be compared');
+  protoOpen.add(proto);
   const members = Reflect.ownKeys(proto)
     .map((k) => [keyName(k), k])
     .sort(byName)
     .map(([name, k]) => {
       const d = Object.getOwnPropertyDescriptor(proto, k);
-      return 'value' in d ? [name, typeof d.value === 'function' ? sourceOf(d.value) : typeof d.value] : [name, 'accessor', sourceOf(d.get), sourceOf(d.set)];
+      return 'value' in d ? [name, typeof d.value === 'function' ? sourceOf(d.value) : walk(d.value, `the prototype member ${name}`)[0]] : [name, 'accessor', sourceOf(d.get), sourceOf(d.set)];
     });
   const signature = createHash('sha256').update(JSON.stringify([members, protoSignature(Object.getPrototypeOf(proto))])).digest('hex').slice(0, 16);
+  protoOpen.delete(proto);
   protoCache.set(proto, signature);
   return signature;
 };
