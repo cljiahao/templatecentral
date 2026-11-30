@@ -234,6 +234,7 @@ scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
 scripts/seeded-review-gate.test.sh	bash scripts/seeded-review-gate.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
