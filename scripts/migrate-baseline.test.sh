@@ -907,7 +907,9 @@ contains "ts lefthook wiring: --fix and the other flags reach eslint" "--format 
 printf 'not json\n' >"$T/k-nj.txt"
 tw "$KE" lint 1 "$T/k-nj.txt" eslint .; check "eslint output that is not json, gate recorded: exit 2" 2 $?
 STUBERR='eslint: boom' tw "$KE" lint 2 "$T/k-empty.txt" eslint .; check "crash case: eslint crash with zero findings fails" 2 $?
-tw "$KE" lint 0 "$T/k-empty.txt" eslint .; check "eslint clean run passes" 0 $?
+printf '[]\n' >"$T/k-es-clean.json"
+tw "$KE" lint 0 "$T/k-es-clean.json" eslint .; check "eslint clean run passes" 0 $?
+tw "$KE" lint 0 "$T/k-empty.txt" eslint .; check "eslint at exit 0 with no json at all cannot be read: exit 2" 2 $?
 KT=$(mkgp ktsc)
 rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
 printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\n' >"$T/k-tsc.txt"
@@ -989,6 +991,57 @@ tw "$KA" lint 1 "$T/k-ruffall.txt" ruff check src/ test/; check "first adoption:
 # the wired gate still fails closed on a new finding after adoption
 printf 'src/a.py:1:1: F401 os imported\nsrc/n.py:2:1: E999 new\n' >"$T/k-ruffall2.txt"
 tw "$KA" lint 1 "$T/k-ruffall2.txt" ruff check src/ test/; check "first adoption: a new finding after adoption fails" 1 $?
+
+# round 4: one verdict for run, dry and apply; a new finding fails at any exit code
+KV=$(mkgp kverdict)
+rec "$KV" lint colon ruff 'src/a.py:1:1: F401 os imported'
+printf 'src/a.py:1:1: F401 os imported\n' >"$T/v-old.txt"
+printf 'src/a.py:1:1: F401 os imported\nsrc/n.py:2:1: E999 new\n' >"$T/v-new.txt"
+tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "verdict control: apply, rc 1, only baselined findings passes" 0 $?
+tw "$KV" lint 1 "$T/v-new.txt" ruff check src/; check "verdict control: apply, rc 1, a new finding fails" 1 $?
+tw "$KV" lint 0 "$T/v-new.txt" ruff check --exit-zero src/; check "verdict: apply, rc 0, a new stdout finding fails" 1 $?
+contains "verdict: the rc 0 new finding is named" "NEW lint: src/n.py" "$OUT"
+tw "$KV" lint 0 "$T/v-old.txt" ruff check --exit-zero src/; check "verdict: apply, rc 0, only baselined findings passes" 0 $?
+tw "$KV" lint 0 "$T/k-empty.txt" ruff check src/; check "verdict: apply, rc 0, no output passes" 0 $?
+# run gives the same verdict as apply for the same two inputs, and dry reads the same output the same way
+RV=$(newproj verdictrun)
+mkdir -p "$RV/.claude"
+printf 'src/a.py:1:1: F401 os imported\n' >"$T/ruff-v.txt"
+runv() { local o=$1 rcv=$2; shift 2; STUB_RUFF="$o" STUB_RUFF_RC="$rcv" PATH="$T/ruffbin:/usr/bin:/bin" bash "$G" -C "$RV" run "$@" 2>&1; }
+out=$(runv "$T/v-old.txt" 1 record); check "verdict run fixture: recorded" 0 $?
+out=$(runv "$T/v-old.txt" 0 check); check "verdict: run check, rc 0, only baselined findings passes" 0 $?
+out=$(runv "$T/v-new.txt" 0 check); check "verdict: run check, rc 0, a new stdout finding fails" 1 $?
+out=$(runv "$T/v-old.txt" 0 dry); check "verdict: run dry, rc 0, baselined output reads" 0 $?
+contains "verdict: run dry, rc 0, says it would record" "would record" "$out"
+out=$(runv "$T/v-old.txt" 3 dry); contains "verdict: run dry, odd rc, would not record" "would NOT be recorded" "$out"
+# a script adapter: a harmless stderr line next to baselined findings passes at a finding exit code
+WS=$(mkwp scriptnoise)
+bash "$WS/scripts/gate-baseline.sh" -C "$WS" run record >/dev/null 2>&1
+sw() { printf '#!/usr/bin/env bash\n%s\nexit %s\n' "$1" "$2" >"$WS/scripts/check-workflows.sh"; out=$(cd "$WS" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); }
+F1='echo ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2'
+F2='echo ".github/workflows/ci.yml:9: Add a permissions block" >&2'
+NOISE='echo "warning: this option is deprecated" >&2'
+sw "$F1; $F2" 1; check "script: control, baselined findings at rc 1 pass" 0 $?
+sw "$F1; $NOISE; $F2" 1; check "script: baselined findings plus a harmless stderr line at rc 1 pass" 0 $?
+sw "$F1; $NOISE; $F2; echo '.github/workflows/ci.yml:12: Do not echo secrets' >&2" 1; check "script: control, a new finding next to a harmless line fails" 1 $?
+sw ":" 1; check "script: empty output at rc 1 fails" 1 $?
+sw "$NOISE" 1; check "script: only a harmless line and no finding or summary at rc 1 fails" 1 $?
+sw "$F1; $NOISE; $F2" 2; check "script: baselined findings at an odd rc fail" 1 $?
+sw "$F1; $F2" 0; check "script: apply, rc 0, only baselined findings passes" 0 $?
+sw "$F1; $F2; echo '.github/workflows/ci.yml:12: Do not echo secrets' >&2" 0; check "script: apply, rc 0, a new finding fails" 1 $?
+# stderr: a new finding printed on stderr fails even when stdout holds only baselined findings
+STUBERR='src/n.py:2:1: E999 new' tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "stderr: a new finding on stderr with baselined stdout fails" 1 $?
+contains "stderr: it fails as a new finding, not as empty output" "NEW lint: src/n.py" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "stderr: control, a benign stderr line with baselined stdout passes" 0 $?
+KV2=$(mkgp kverdict2)
+rec "$KV2" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\n' >"$T/v-tsc.txt"
+tw "$KV2" types 2 "$T/v-tsc.txt" tsc --noEmit; check "verdict control: tsc at rc 2 with baselined stdout passes" 0 $?
+STUBERR='error TS5083: Cannot read file tsconfig.json.' tw "$KV2" types 2 "$T/v-tsc.txt" tsc --noEmit; check "stderr: an error TSnnnn line on stderr with baselined stdout fails" 1 $?
+STUBERR='src/a.ts(8,1): error TS1005: new.' tw "$KV2" types 2 "$T/v-tsc.txt" tsc --noEmit; check "stderr: a new tsc finding on stderr with baselined stdout fails" 1 $?
+printf '%s\nerror TS5083: Cannot read file tsconfig.json.\n' "$(cat "$T/v-tsc.txt")" >"$T/v-tsc-cfg.txt"
+tw "$KV2" types 2 "$T/v-tsc-cfg.txt" tsc --noEmit; check "verdict: a tsc config error on stdout fails" 1 $?
+tw "$KV2" types 3 "$T/v-tsc.txt" tsc --noEmit; check "verdict: an odd rc fails" 1 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"
