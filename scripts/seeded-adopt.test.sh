@@ -177,11 +177,81 @@ lacks "source LOC 2:" "$out" "an edited seeded script counts as source again"
 M="$T/hooks"
 scaffold vite-react "$M"
 check "no" "$(grep -q 'my-hook.sh' "$M/.claude/harness.json" && echo yes || echo no)" "control: the manifest has no user hook before one exists"
-rm -f "$M/.claude/harness.json" "$M/.claude/seeded-paths.txt"
+rm -f "$M/.claude/harness.json"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$M/.claude/hooks/my-hook.sh"
 TC_STACK=vite-react TC_PART=manifest bash "$SHARED/tc-copy.sh" "$M" > /dev/null 2>&1
 check "no" "$(grep -q 'my-hook.sh' "$M/.claude/harness.json" && echo yes || echo no)" "a user hook in .claude/hooks is not recorded as seeded"
 check "yes" "$(grep -q 'hooks/protect-files.sh' "$M/.claude/harness.json" && echo yes || echo no)" "a hook the plugin ships is still recorded"
+
+# ---- the three legitimate routes keep the manifest readable and reach the ratchet as WEAKENED ----
+# a: re-bless after a deliberate local edit (regen-harness.sh); b: a plugin upgrade (the old manifest moved aside, tc-copy.sh manifest rerun with the list present).
+# Both change origin_hash values, so the ratchet prints WEAKENED for the manifest (waivable by the allow-gate-change label), never UNREADABLE (exit 2).
+route_repo() { # route_repo <stack> <dir>: a committed copy of the scaffolded project on main, then a work branch
+  rm -rf "$2"; cp -R "$T/sp-$1" "$2"
+  git -C "$2" init -q -b main
+  git_ "$2" add -A; git_ "$2" commit -q -m base
+  git_ "$2" checkout -q -b work
+}
+route_victim() { # route_victim <dir>: a seeded .claude file that no gate freezes, so only the manifest differs
+  local d=$1 listed p
+  listed=$(cd "$d" && bash scripts/gate-ratchet.sh --list-guarded HEAD | cut -f2)
+  while IFS= read -r p; do
+    case "$p" in .claude/*) ;; *) continue ;; esac
+    if printf '%s\n' "$listed" | grep -qxF -- "$p"; then continue; fi
+    printf '%s\n' "$p"; return 0
+  done < <(cd "$d" && bash scripts/seeded-files.sh list)
+  return 1
+}
+for st in vite-react fastapi nestjs nextjs; do
+  RA="$T/ra-$st"
+  route_repo "$st" "$RA"
+  v=$(route_victim "$RA")
+  [[ -n "$v" ]] || { check set empty "$st: found an unfrozen seeded script for the route tests"; continue; }
+  lines_before=$(wc -l < "$RA/.claude/harness.json" | tr -d ' ')
+  printf '\n# local edit\n' >> "$RA/$v"
+  out=$(cd "$RA" && bash scripts/seeded-files.sh list)
+  lacks "$v" "$out" "$st route a: an edited seeded script is no longer exempt before the bless"
+  out=$(cd "$RA" && bash .claude/regen-harness.sh 2>&1; echo "rc=$?")
+  has "rc=0" "$out" "$st route a: regen-harness.sh succeeds on the one-line manifest ($out)"
+  check "$lines_before" "$(wc -l < "$RA/.claude/harness.json" | tr -d ' ')" "$st route a: regen keeps the manifest line count"
+  out=$(cd "$RA" && bash scripts/seeded-files.sh list; echo "rc=$?")
+  has "$v" "$out" "$st route a: seeded-files.sh list reads the regenerated manifest and exempts the edited file"
+  has "rc=0" "$out" "$st route a: seeded-files.sh list exits 0 after regen"
+  git_ "$RA" add -A; git_ "$RA" commit -q -m "bless"
+  out=$(cd "$RA" && bash scripts/gate-ratchet.sh main 2>&1; echo "rc=$?")
+  has "WEAKENED .claude/harness.json: origin_hash of $v changed" "$out" "$st route a: the ratchet reads the regenerated manifest and prints WEAKENED"
+  has "rc=1" "$out" "$st route a: the ratchet exit is 1 (waivable), not 2 (unreadable)"
+  lacks "UNREADABLE" "$out" "$st route a: nothing is unreadable"
+  # route b: an upgrade rewrites a shipped file, moves the old manifest aside and reruns the manifest part with the list in place.
+  RB="$T/rb-$st"
+  route_repo "$st" "$RB"
+  printf '\n# new shipped text\n' >> "$RB/$v"
+  mv "$RB/.claude/harness.json" "$RB/.claude/harness.json.bak"
+  out=$(cd "$RB" && TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$RB" 2>&1; echo "rc=$?")
+  has "rc=0" "$out" "$st route b: the manifest part reruns with seeded-paths.txt already present ($out)"
+  rm -f "$RB/.claude/harness.json.bak"
+  out=$(cd "$RB" && bash scripts/seeded-files.sh list; echo "rc=$?")
+  has "$v" "$out" "$st route b: seeded-files.sh list reads the upgraded manifest"
+  has "rc=0" "$out" "$st route b: seeded-files.sh list exits 0 after the upgrade"
+  git_ "$RB" add -A; git_ "$RB" commit -q -m "upgrade"
+  out=$(cd "$RB" && bash scripts/gate-ratchet.sh main 2>&1; echo "rc=$?")
+  has "WEAKENED .claude/harness.json: origin_hash of $v changed" "$out" "$st route b: the ratchet prints WEAKENED for the upgraded manifest"
+  has "rc=1" "$out" "$st route b: the ratchet exit is 1 (waivable), not 2 (unreadable)"
+  lacks "UNREADABLE" "$out" "$st route b: nothing is unreadable"
+  check "0" "$(find "$RB/.claude" -maxdepth 1 -name '*.tmp.*' | wc -l | tr -d ' ')" "$st route b: the manifest part leaves no temporary file"
+done
+
+# TC_PART=manifest failing mid-run (a taken temp name for harness.json) leaves neither file written and no temp file, and a rerun then succeeds.
+MF="$T/mf-fail"
+rm -rf "$MF"; cp -R "$T/sp-fastapi" "$MF"
+rm -f "$MF/.claude/harness.json" "$MF/.claude/seeded-paths.txt"
+printf 'victim\n' > "$MF.victim"
+out=$(bash -c 'ln -s "$1" "$2/.claude/harness.json.tmp.$$"; exec env TC_STACK=fastapi TC_PART=manifest bash "$3/tc-copy.sh" "$2"' _ "$MF.victim" "$MF" "$SHARED" 2>&1); ec=$?
+check "yes" "$([[ $ec -ne 0 && "$out" == *"the name is taken"* ]] && echo yes || echo no)" "a manifest part that stops exits non-zero ($out)"
+check "no" "$([[ -e "$MF/.claude/harness.json" || -e "$MF/.claude/seeded-paths.txt" ]] && echo yes || echo no)" "a manifest part that stops writes neither harness.json nor seeded-paths.txt"
+check "0" "$(find "$MF/.claude" -name 'seeded-paths.txt.tmp.*' | wc -l | tr -d ' ')" "a manifest part that stops leaves no temporary list"
+TC_STACK=fastapi TC_PART=manifest bash "$SHARED/tc-copy.sh" "$MF" > /dev/null 2>&1
+check "yes" "$([[ -f "$MF/.claude/harness.json" && -f "$MF/.claude/seeded-paths.txt" ]] && echo yes || echo no)" "a rerun after the stop writes both files"
 
 # ---- verify-harness before the adoption commit ----
 V="$T/verify"

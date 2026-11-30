@@ -1844,6 +1844,89 @@ printf '{ "seeded_files": { "scripts/check-docs.sh": {"origin_hash": "00", "path
 git_ add -A; git_ commit -q -m "odd shape"
 ratchet
 check 2 "$EC" "seeded manifest: an entry outside the one-line shape exits 2 ($OUT)"
+# A key that differs from its path hides an entry from a reader keyed by path.
+sm_seed
+python3 - "$R/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, "w").write(s.replace('"scripts/check-docs.sh": {', '"scripts/other.sh": {', 1))
+PY
+git_ add -A; git_ commit -q -m "key differs from path"
+ratchet
+check 2 "$EC" "seeded manifest: a key that differs from its path exits 2 ($OUT)"
+has "key differs from its path" "$OUT" "seeded manifest: names the key mismatch"
+# The merge base has the gate files but no manifest: the entries are not compared, one NOTE counts the exempt files.
+seed ts
+git_ checkout -q -B work main
+cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
+printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "manifest added"
+ratchet
+check 0 "$EC" "seeded manifest: a base without a manifest passes ($OUT)"
+has "the merge base has no manifest; 2 files are exempt" "$OUT" "seeded manifest: the base-without-manifest note counts the exempt files"
+# First adoption (no gates.txt at the base): the same note, with the adoption wording.
+R="$T/adopt-sm"
+rm -rf "$R"
+mkdir -p "$R/src"
+echo 'export const a = 1;' > "$R/src/a.ts"
+git -C "$R" init -q -b main
+git_ add -A
+git_ commit -q -m "plain project"
+git_ checkout -q -b work
+mkdir -p "$R/.claude" "$R/scripts"
+cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
+cp "$SH/template/scripts/seeded-files.sh" "$SH/template/scripts/check-docs.sh" "$R/scripts/"
+printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "adopt the harness"
+ratchet
+check 0 "$EC" "seeded manifest: adoption passes ($OUT)"
+has "adoption, no merge-base manifest to compare; 2 files are exempt" "$OUT" "seeded manifest: the adoption note counts the exempt files"
+R="$T/repo"
+# A manifest committed with CRLF line endings reads the same as an LF one.
+sm_seed
+python3 - "$R/.claude/harness.json" "$R/.claude/seeded-paths.txt" <<'PY'
+import sys
+for p in sys.argv[1:]:
+    b = open(p, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    open(p, "wb").write(b)
+PY
+git_ add -A; git_ commit -q -m "CRLF manifest and list"
+ratchet
+check 0 "$EC" "seeded manifest: a CRLF manifest and list read like LF ones ($OUT)"
+# Only the list changes: a line dropped tightens, a line gained is weaker.
+sm_seed
+printf '%s\n' scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+git_ add -A; git_ commit -q -m "list loses a line"
+ratchet
+check 0 "$EC" "seeded manifest: a list that only loses a line passes ($OUT)"
+# The manifest is dropped while the base has one.
+sm_seed
+git_ rm -q -f .claude/harness.json
+git_ commit -q -m "manifest dropped"
+ratchet
+check 1 "$EC" "seeded manifest: a dropped manifest is weakened ($OUT)"
+has ".claude/harness.json: file was present at the merge base, now removed" "$OUT" "seeded manifest: names the dropped manifest"
+# seedmf is not enforced, so the human-applied label can waive a WEAKENED manifest change; guarded kinds stay enforced.
+sm_seed
+LISTED=$(cd "$R" && bash scripts/gate-ratchet.sh --list-guarded HEAD)
+has "seedmf"$'\t'".claude/harness.json"$'\t'"0" "$LISTED" "seeded manifest: harness.json is listed as not enforced, so the label can waive it"
+has "seedmf"$'\t'".claude/seeded-paths.txt"$'\t'"0" "$LISTED" "seeded manifest: seeded-paths.txt is listed as not enforced"
+has "guard"$'\t'"scripts/check-docs.sh"$'\t'"1" "$LISTED" "seeded manifest: a shipped guard script stays enforced"
+# No node and no python3: the JSON check cannot run, so the manifest is unreadable, never silently accepted.
+sm_seed
+printf 'echo x\n' > "$R/scripts/note.ts"
+git_ add -A; git_ commit -q -m "unrelated change"
+NOJSON="$T/nojson-bin"
+rm -rf "$NOJSON"; mkdir -p "$NOJSON"
+for t in bash git sed awk grep tr sort uniq cut wc comm cat mktemp rm date dirname basename head tail env mkdir cp mv ls find xargs expr printf sh diff cmp tee od uname; do
+  tp=$(command -v "$t" 2>/dev/null) && ln -sf "$tp" "$NOJSON/$t"
+done
+OUT=$(cd "$R" && PATH="$NOJSON" bash "$RATCHET" main 2>&1); EC=$?
+check 2 "$EC" "seeded manifest: no node and no python3 leaves the manifest unreadable ($OUT)"
+has "neither node nor python3 is installed" "$OUT" "seeded manifest: names the missing JSON tool"
 # Revert proof: without the block a self-hashed entry passes.
 python3 - "$RATCHET" "$T/ratchet-nosm.sh" <<'PY'
 import sys

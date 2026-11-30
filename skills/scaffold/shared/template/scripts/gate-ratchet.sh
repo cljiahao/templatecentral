@@ -9,7 +9,7 @@
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
-# Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. Without a merge-base manifest (adoption) one NOTE counts the exempt files.
+# Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. Without a merge-base manifest (adoption) one NOTE counts the exempt files.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
@@ -170,9 +170,9 @@ guard_scan() {
   sort -u -o "$wd/guard.lst" "$wd/guard.lst" || return 1
 }
 
-# The content-frozen kinds (guard, budget, ci, gates, hosts, lines, bundle, gitleaks, patterns, seedmf; seedmf is compared by seeded_manifest_check, not byte for byte), which the allow-gate-change label can never waive and verify-harness.sh hashes; ci-gates.sh and verify-harness.sh read this as the third column of --list-guarded.
+# The content-frozen kinds (guard, budget, ci, gates, hosts, lines, bundle, gitleaks, patterns), which the allow-gate-change label can never waive and verify-harness.sh hashes; ci-gates.sh and verify-harness.sh read this as the third column of --list-guarded.
 enforced_kind() {
-  case "$1" in guard | budget | ci | gates | hosts | lines | bundle | gitleaks | patterns | seedmf) return 0 ;; esac
+  case "$1" in guard | budget | ci | gates | hosts | lines | bundle | gitleaks | patterns) return 0 ;; esac
   return 1
 }
 
@@ -1643,26 +1643,39 @@ eff_main() {
   return 0
 }
 
-# Seeded-file exemptions: .claude/harness.json plus .claude/seeded-paths.txt decide which files scripts/seeded-files.sh exempts from lint and the test budget, and the change author controls both. When the merge base has the manifest, a new entry, a changed hash or a path added to the shipped list is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest on either side is UNREADABLE. When the merge base has none (adoption), one NOTE counts the files the manifest and list would exempt.
+# Seeded-file exemptions: .claude/harness.json plus .claude/seeded-paths.txt decide which files scripts/seeded-files.sh exempts from lint and the test budget, and the change author controls both. When the merge base has the manifest, a new entry, a changed hash, a path added to the shipped list or a dropped manifest is WEAKENED (the seedmf kind is not enforced, so the human-applied allow-gate-change label waives it), an entry or list line removed is fine, and an unreadable or duplicated manifest on either side is UNREADABLE. When the merge base has none (adoption), one NOTE counts the files the manifest and list would exempt.
 sm_tab=$(printf '\t')
 # sm_read <ref> <manifest path> <out file>: writes sorted "path<TAB>hash" lines; returns 1 and sets sm_err when the manifest cannot be read strictly.
 sm_read() {
-  local ref=$1 mpath=$2 out=$3 n_hash n_path n_ent
+  local ref=$1 mpath=$2 out=$3 n_hash n_path n_ent rc dups
+  local -a ps
   sm_err=""
-  git show "$ref:$mpath" > "$wd/sm.raw" 2> /dev/null || { sm_err="cannot read $mpath at $ref"; return 1; }
+  git show "$ref:$mpath" 2> /dev/null | tr -d '\r' > "$wd/sm.raw"
+  ps=("${PIPESTATUS[@]}")
+  if [ "${ps[0]}" -ne 0 ] || [ "${ps[1]}" -ne 0 ]; then sm_err="cannot read $mpath at $ref"; return 1; fi
+  # CRLF line endings (a checkout with autocrlf) are tolerated: the carriage returns are stripped before every check.
   if command -v node > /dev/null 2>&1; then
     node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$wd/sm.raw" > /dev/null 2>&1 || { sm_err="$mpath at $ref is not valid JSON"; return 1; }
   elif command -v python3 > /dev/null 2>&1; then
     python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$wd/sm.raw" > /dev/null 2>&1 || { sm_err="$mpath at $ref is not valid JSON"; return 1; }
+  else
+    sm_err="neither node nor python3 is installed, so $mpath at $ref cannot be checked as JSON (the one-line shape check alone does not decide validity)"; return 1
   fi
   sed -n "s/^ *\"\([^\"]*\)\": { \"origin_hash\": \"\([0-9a-f]*\)\", \"path\": \"\([^\"]*\)\" },\{0,1\}\$/\1${sm_tab}\2${sm_tab}\3/p" "$wd/sm.raw" > "$wd/sm.ent" || { sm_err="cannot parse $mpath at $ref"; return 1; }
   n_ent=$(wc -l < "$wd/sm.ent" | tr -d ' ')
-  n_hash=$(grep -c 'origin_hash' "$wd/sm.raw" || true)
-  n_path=$(grep -c '"path"' "$wd/sm.raw" || true)
+  n_hash=$(grep -c 'origin_hash' "$wd/sm.raw"); rc=$?
+  if [ "$rc" -gt 1 ] || [ -z "$n_hash" ]; then sm_err="cannot count the entries of $mpath at $ref"; return 1; fi
+  n_path=$(grep -c '"path"' "$wd/sm.raw"); rc=$?
+  if [ "$rc" -gt 1 ] || [ -z "$n_path" ] || [ -z "$n_ent" ]; then sm_err="cannot count the entries of $mpath at $ref"; return 1; fi
   if [ "$n_hash" -ne "$n_ent" ] || [ "$n_path" -ne "$n_ent" ]; then sm_err="$mpath at $ref holds a seeded_files entry outside the one-line shape"; return 1; fi
-  if awk -F'\t' '$1 != $3 { bad = 1 } END { exit bad ? 0 : 1 }' "$wd/sm.ent"; then sm_err="$mpath at $ref has an entry whose key differs from its path"; return 1; fi
-  if [ "$(cut -f3 "$wd/sm.ent" | sort | uniq -d | wc -l | tr -d ' ')" -ne 0 ]; then sm_err="$mpath at $ref lists the same path twice"; return 1; fi
-  awk -F'\t' '{ print $3 "\t" $2 }' "$wd/sm.ent" | LC_ALL=C sort > "$out" || { sm_err="cannot sort $mpath at $ref"; return 1; }
+  awk -F'\t' '$1 != $3 { bad = 1 } END { exit bad ? 0 : 1 }' "$wd/sm.ent"; rc=$?
+  if [ "$rc" -gt 1 ]; then sm_err="cannot compare the keys of $mpath at $ref with their paths (awk failed)"; return 1; fi
+  if [ "$rc" -eq 0 ]; then sm_err="$mpath at $ref has an entry whose key differs from its path"; return 1; fi
+  dups=$(cut -f3 "$wd/sm.ent" | LC_ALL=C sort | uniq -d) || { sm_err="cannot check $mpath at $ref for duplicate paths"; return 1; }
+  if [ -n "$dups" ]; then sm_err="$mpath at $ref lists the same path twice"; return 1; fi
+  awk -F'\t' '{ print $3 "\t" $2 }' "$wd/sm.ent" | LC_ALL=C sort > "$out"
+  ps=("${PIPESTATUS[@]}")
+  if [ "${ps[0]}" -ne 0 ] || [ "${ps[1]}" -ne 0 ]; then sm_err="cannot sort $mpath at $ref"; return 1; fi
   return 0
 }
 # sm_list <ref> <list path> <out file>: writes the sorted shipped-path list, empty when the file is absent.
@@ -1670,7 +1683,9 @@ sm_list() {
   local ref=$1 lpath=$2 out=$3
   : > "$out"
   if git cat-file -e "$ref:$lpath" 2> /dev/null; then
-    git show "$ref:$lpath" 2> /dev/null | LC_ALL=C sort -u > "$out" || return 1
+    git show "$ref:$lpath" 2> /dev/null | tr -d '\r' | LC_ALL=C sort -u > "$out"
+    local -a ps=("${PIPESTATUS[@]}")
+    [ "${ps[0]}" -eq 0 ] && [ "${ps[1]}" -eq 0 ] && [ "${ps[2]}" -eq 0 ] || return 1
   fi
   return 0
 }
@@ -1689,6 +1704,11 @@ seeded_manifest_check() {
     if [ "$mode" = adopt ]; then
       n=$(cut -f1 "$wd/sm.head" | LC_ALL=C sort | comm -12 - "$wd/sm.headlist" | wc -l | tr -d ' ')
       if [ "$n" -gt 0 ]; then printf 'NOTE %s: adoption, no merge-base manifest to compare; %s files are exempt from lint and the test budget while their hash matches\n' "$mpath" "$n"; fi
+      continue
+    fi
+    if base_has "$mpath" && ! head_has "$mpath"; then
+      printf 'WEAKENED %s: file was present at the merge base, now removed; the seeded-file exemptions it held are no longer recorded here\n' "$mpath"
+      weakened=1
       continue
     fi
     if ! base_has "$mpath"; then

@@ -1305,7 +1305,7 @@ tgt="$T/manifest-noskill"; mkdir -p "$tgt"
 for part in base agents settings late; do TC_STACK=nextjs TC_PART=$part bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1; done
 out=$(TC_STACK=nextjs TC_PART=manifest bash "$SHARED/tc-copy.sh" "$tgt" 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$out" == *"verify-skill step"* && ! -e "$tgt/.claude/harness.json" ]] && echo 1 || echo 0)" "part_manifest_refuses_without_verify_skill ($out)"
-rm -rf "$tgt/.claude/harness.json" "$tgt/.claude/seeded-paths.txt"; mkdir -p "$tgt/.claude/skills/next-verify" "$tgt/.claude/skills/next-migrate"; : > "$tgt/.claude/skills/next-verify/SKILL.md"; : > "$tgt/.claude/skills/next-migrate/SKILL.md"
+rm -rf "$tgt/.claude/harness.json"; mkdir -p "$tgt/.claude/skills/next-verify" "$tgt/.claude/skills/next-migrate"; : > "$tgt/.claude/skills/next-verify/SKILL.md"; : > "$tgt/.claude/skills/next-migrate/SKILL.md"
 out=$(TC_STACK=nextjs TC_PART=manifest TC_ADO_WIKI=yes bash "$SHARED/tc-copy.sh" "$tgt" 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$out" == *"takes true or false"* && ! -e "$tgt/.claude/harness.json" ]] && echo 1 || echo 0)" "part_manifest_refuses_a_bad_flag ($out)"
 out=$(TC_STACK=nextjs TC_PART=manifest TC_CI=github bash "$SHARED/tc-copy.sh" "$tgt" 2>&1); ec=$?
@@ -1407,11 +1407,11 @@ out=$(bash -c 'ln -s "$1" "$2/.claude/harness.json.map.0"; ln -s "$1" "$2/.claud
 check 0 "$ec" "part_finish_planted_symlink_control: links at other names do not matter ($out)"
 check 1 "$([ "$(cat "$T/fin-link-ctl.victim")" = victim ] && echo 1 || echo 0)" "part_finish_planted_symlink_control: the target is unchanged"
 # the manifest part refuses a taken temp name the same way
-fin_copy "$T/man-link"; rm -f "$T/man-link/.claude/harness.json" "$T/man-link/.claude/seeded-paths.txt"; printf 'victim\n' > "$T/man-link.victim"
+fin_copy "$T/man-link"; rm -f "$T/man-link/.claude/harness.json"; printf 'victim\n' > "$T/man-link.victim"
 out=$(bash -c 'ln -s "$1" "$2/.claude/harness.json.tmp.$$"; exec env TC_STACK=nextjs TC_PART=manifest bash "$3/tc-copy.sh" "$2"' _ "$T/man-link.victim" "$T/man-link" "$SHARED" 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$out" == *"the name is taken"* ]] && [ "$(cat "$T/man-link.victim")" = victim ] && [ ! -e "$T/man-link/.claude/harness.json" ] && echo 1 || echo 0)" "part_manifest_planted_symlink_stops_and_target_unchanged ($out)"
 # a user hook with a tab in its name is not a listed path (the manifest records only hooks the plugin ships), so the manifest part neither stops on it nor records it; the stop on a tab in a listed path is part_finish_tab_in_path_stops below
-fin_copy "$T/man-tab"; rm -f "$T/man-tab/.claude/harness.json" "$T/man-tab/.claude/seeded-paths.txt"; printf 'x\n' > "$T/man-tab/.claude/hooks/a	b"
+fin_copy "$T/man-tab"; rm -f "$T/man-tab/.claude/harness.json"; printf 'x\n' > "$T/man-tab/.claude/hooks/a	b"
 out=$(TC_STACK=nextjs TC_PART=manifest bash "$SHARED/tc-copy.sh" "$T/man-tab" 2>&1); ec=$?
 check 0 "$ec" "part_manifest_tab_user_hook_not_listed: a user hook with a tab writes the manifest ($out)"
 check 1 "$([ -f "$T/man-tab/.claude/harness.json" ] && ! grep -q 'a	b' "$T/man-tab/.claude/harness.json" && leftover "$T/man-tab" && echo 1 || echo 0)" "part_manifest_tab_user_hook_not_recorded"

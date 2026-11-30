@@ -235,7 +235,6 @@ if [ "$PART" = manifest ]; then
   )
   # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
   sp=.claude/seeded-paths.txt
-  if [ -e "$TGT/$sp" ] || [ -L "$TGT/$sp" ]; then stop "$TGT/$sp already exists"; fi
   shipped_one() {
     case "$1" in
       scripts/*/*) return 0 ;;
@@ -246,19 +245,23 @@ if [ "$PART" = manifest ]; then
   }
   shipped=$(printf '%s\n' "$list" | while IFS= read -r p; do shipped_one "$p"; done | LC_ALL=C sort -u) || stop "cannot build the shipped-path list"
   [ -n "$shipped" ] || stop "no shipped script found in $TGT"
+  if [ -L "$TGT/$sp" ] || { [ -e "$TGT/$sp" ] && [ ! -f "$TGT/$sp" ]; }; then stop "$TGT/$sp is a symlink or not a regular file"; fi
+  # Built under a temporary name and moved into place only after harness.json is written, so a stop leaves neither file and a rerun is safe; an upgrade that moved the old harness.json aside replaces the old list too.
   tmps="$TGT/$sp.tmp.$$"
   tmpnew "$tmps" || stop "cannot create $tmps: the name is taken or the folder is not writable"
-  printf '%s\n' "$shipped" > "$tmps" || { rm -f -- "$tmps"; stop "writing $TGT/$sp failed"; }
-  mv -- "$tmps" "$TGT/$sp" || { rm -f -- "$tmps"; stop "writing $TGT/$sp failed"; }
+  trap 'rm -f -- "$tmps" "$TGT/$mf.tmp.$$"' EXIT
+  printf '%s\n' "$shipped" > "$tmps" || stop "writing $TGT/$sp failed"
   list="$list$NL$sp"
   body=""
   while IFS= read -r p; do
     [ -n "$p" ] || continue
-    if [ -L "$TGT/$p" ]; then stop "$TGT/$p is a symlink"; fi
-    [ -f "$TGT/$p" ] || continue
+    src="$TGT/$p"
+    if [ "$p" = "$sp" ]; then src=$tmps; fi
+    if [ -L "$src" ]; then stop "$src is a symlink"; fi
+    [ -f "$src" ] || continue
     case "$p" in *[\"\\]*) stop "the path $p holds a quote or backslash" ;; esac
     case "$p" in *"$TAB"*) stop "the path $p holds a tab" ;; esac
-    h=$(sha "$TGT/$p") || stop "cannot hash $p"
+    h=$(sha "$src") || stop "cannot hash $p"
     body="$body,$NL    \"$p\": { \"origin_hash\": \"$h\", \"path\": \"$p\" }"
   done <<TC_LIST
 $list
@@ -272,6 +275,7 @@ TC_LIST
     printf '  "seeded_files": {%s\n  }\n}\n' "${body#,}"
   } > "$tmp" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmp" "$TGT/$mf" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
+  mv -- "$tmps" "$TGT/$sp" || stop "writing $TGT/$sp failed after $mf was written: remove $mf and rerun this part"
   echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, templatecentral_version $ver)."
   exit 0
 fi
@@ -282,24 +286,29 @@ if [ "$PART" = adopt ]; then
   [ -f "$SK/template/.gitignore" ] || stop "$SK/template/.gitignore is missing"
   # append_missing <project file> <source file> <pattern...>: appends each pattern that the source lists and the project file lacks as a whole line.
   append_missing() {
-    local dest=$1 src=$2 pat added="" cr="" eol
+    local dest=$1 src=$2 pat added="" cr="" eol lf
     shift 2
     if [ -L "$dest" ]; then stop "$dest is a symlink"; fi
     [ -e "$dest" ] || : > "$dest" || stop "cannot create $dest"
     [ -f "$dest" ] || stop "$dest is not a regular file"
     # A file with CRLF line endings keeps them: lines compare without the trailing CR and new lines end in CRLF.
     if [ -s "$dest" ] && grep -q "$CR\$" "$dest"; then cr=$CR; fi
-    tr -d '\r' < "$dest" > "$dest.tc-lf.$$" || { rm -f -- "$dest.tc-lf.$$"; stop "cannot read $dest"; }
+    lf="$dest.tc-lf.$$"
+    tmpnew "$lf" || stop "cannot create $lf: the name is taken or the folder is not writable"
+    tr -d '\r' < "$dest" > "$lf" || { rm -f -- "$lf"; stop "cannot read $dest"; }
     for pat in "$@"; do
       [ -n "$pat" ] || continue
       grep -qxF -- "$pat" "$src" || continue
-      if grep -qxF -- "$pat" "$dest.tc-lf.$$"; then continue; fi
+      if grep -qxF -- "$pat" "$lf"; then continue; fi
       added="$added$pat$NL"
     done
-    rm -f -- "$dest.tc-lf.$$"
+    rm -f -- "$lf"
     [ -n "$added" ] || return 0
     eol="$cr$NL"
-    if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then printf '%s' "$eol" >> "$dest" || stop "cannot write $dest"; fi
+    # A last line with no line feed is closed first; one that already ends in a bare CR only needs the LF, so it never becomes CR CR LF.
+    if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then
+      if [ "$(tail -c 1 "$dest" | tr -d '\r' | wc -c)" -eq 0 ]; then printf '%s' "$NL" >> "$dest" || stop "cannot write $dest"; else printf '%s' "$eol" >> "$dest" || stop "cannot write $dest"; fi
+    fi
     { printf '# Added by templateCentral: files the harness gates write%s' "$eol"; printf '%s' "$added" | while IFS= read -r l; do printf '%s%s' "$l" "$eol"; done; } >> "$dest" || stop "cannot write $dest"
     printf 'Appended to %s:\n%s' "$dest" "$added"
   }

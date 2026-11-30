@@ -22,13 +22,13 @@ seeded_list() {
   pl="$dir/.claude/seeded-paths.txt"
   if [ ! -e "$mf" ] && [ ! -L "$mf" ]; then return 0; fi
   if [ ! -f "$mf" ] || [ -L "$mf" ]; then die "$mf is not a regular file"; fi
-  entries=$(sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p' "$mf") || die "cannot read $mf"
+  entries=$(tr -d '\r' < "$mf" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p') || die "cannot read $mf"
   [ -n "$entries" ] || die "$mf lists no seeded file in the one-line entry shape"
   dups=$(printf '%s\n' "$entries" | cut -d' ' -f2- | sort | uniq -d) || die "cannot check $mf for duplicate paths"
   [ -z "$dups" ] || die "$mf lists ${dups%%"$NL"*} twice"
   if [ ! -e "$pl" ] && [ ! -L "$pl" ]; then return 0; fi
   if [ ! -f "$pl" ] || [ -L "$pl" ]; then die "$pl is not a regular file"; fi
-  allow=$(cat "$pl") || die "cannot read $pl"
+  allow=$(tr -d '\r' < "$pl") || die "cannot read $pl"
   allow="$NL$allow$NL"
   while IFS=' ' read -r h p; do
     case "$p" in
