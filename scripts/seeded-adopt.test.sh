@@ -22,17 +22,22 @@ lacks() { # lacks <needle> <haystack> <description>
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-adopt.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
+PB="$T/pb"
+mkdir -p "$PB"
+punit_wait() { while [ "$(jobs -rp | wc -l | tr -d ' ')" -ge 4 ]; do sleep 0.1; done; }
 clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$@"; }
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 git_() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "${@:2}"; }
 
 # scaffold <stack> <dir>: a seeded project with its manifest, as the scaffold writes it.
 scaffold() {
-  local st=$1 p=$2 part
+  local st=$1 p=$2 part c="$T/scaf-cache/plain-$1"
   mkdir -p "$p"
+  if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
   for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part $part"; done
   TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part ci"
   TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part manifest"
+  mkdir -p "$c" && cp -R "$p/." "$c"
 }
 
 # ---- seeded-files.sh ----
@@ -365,11 +370,13 @@ check "0 " "$out" "control: a non-TypeScript file is ignored"
 # ---- first push: no base branch (defect 10) ----
 # nb_scaffold <stack> <ci> <dir>: the scaffold with the given CI host, committed once on a repo that has no remote.
 nb_scaffold() {
-  local st=$1 ci=$2 p=$3 part
+  local st=$1 ci=$2 p=$3 part c="$T/scaf-cache/$1-$2"
   mkdir -p "$p"
+  if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
   for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
   TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part ci"
   TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part manifest"
+  mkdir -p "$c" && cp -R "$p/." "$c"
 }
 nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
   git -C "$1" init -q -b main
@@ -380,108 +387,15 @@ nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
 nb_run() { OUT=$(cd "$1" && clean bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?; }
 NB="$T/nb"
 mkdir -p "$NB"
-for st in fastapi nestjs nextjs vite-react; do
-  for ci in github azure; do
-    d="$NB/$st-$ci"
-    nb_scaffold "$st" "$ci" "$d"
-    nb_commit "$d"
-    nb_run "$d"
-    check 0 "$EC" "first push: untouched $st scaffold on $ci passes ($OUT)"
-    has "first push: no base branch" "$OUT" "first push: $st on $ci says it judged the first push"
-  done
-done
-# Fresh scaffold plus only application code.
-d="$NB/app"; nb_scaffold fastapi github "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/app.py"; nb_commit "$d"; nb_run "$d"
-check 0 "$EC" "first push: scaffold plus application code passes ($OUT)"
-# True adoption (no harness anywhere) stays a note.
-d="$NB/adopt"; mkdir -p "$d"; printf 'x = 1\n' > "$d/app.py"; nb_commit "$d"; nb_run "$d"
-check 0 "$EC" "first push: a project with no harness passes with a note ($OUT)"
-has "no harness files at HEAD" "$OUT" "first push: adoption is a note"
-# Attack a: a weakened gate file on the first push.
-d="$NB/a"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; nb_run "$d"
-check 1 "$EC" "first push attack a: a weakened gate file fails ($OUT)"
-has "WEAKENED" "$OUT" "first push attack a: reports WEAKENED"
-# Attack b: weakened file, then the manifest regenerated to match. Anchored to the root commit when there is history.
-d="$NB/b"; nb_scaffold fastapi github "$d"; nb_commit "$d"
-printf '# weakened\n' >> "$d/.claude/gates.txt"
-(cd "$d" && TC_STACK=fastapi TC_PART=finish bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1); (cd "$d" && bash .claude/regen-harness.sh > /dev/null 2>&1)
-git_ "$d" add -A; git_ "$d" commit -q -m "weaken and rehash"; nb_run "$d"
-check 1 "$EC" "first push attack b: weakened files with a matching manifest fail against the root commit ($OUT)"
-# Attack c: manifest or reader deleted.
-d="$NB/c1"; nb_scaffold fastapi github "$d"; rm -f "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
-check 1 "$EC" "first push attack c: a deleted manifest fails ($OUT)"
-d="$NB/c2"; nb_scaffold fastapi github "$d"; rm -f "$d/scripts/seeded-files.sh"; nb_commit "$d"; nb_run "$d"
-check 1 "$EC" "first push attack c: a deleted reader fails ($OUT)"
-# Attack d: malformed, CRLF, empty manifest is unreadable and not waivable.
-d="$NB/d1"; nb_scaffold fastapi github "$d"; : > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
-check 2 "$EC" "first push attack d: an empty manifest is unreadable ($OUT)"
-d="$NB/d2"; nb_scaffold fastapi github "$d"; printf '{ not json\n' > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
-check 2 "$EC" "first push attack d: a malformed manifest is unreadable ($OUT)"
-d="$NB/d3"; nb_scaffold fastapi github "$d"; sed -i.bak 's/$/\r/' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
-check 0 "$EC" "first push attack d: a CRLF manifest is read with its carriage returns stripped and the untouched harness passes ($OUT)"
-# Attack e: fake no-base states.
-d="$NB/e1"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/origin/main HEAD; nb_run "$d"
-check 0 "$EC" "first push attack e: a ref naming HEAD itself is the base and shows no change ($OUT)"
-d="$NB/e2"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/upstream/main HEAD; nb_run "$d"
-check 2 "$EC" "first push attack e: a remote-tracking ref under another name is refused, not skipped ($OUT)"
-d="$NB/e3"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; touch "$d/.git/shallow"; nb_run "$d"
-check 2 "$EC" "first push attack e: a shallow clone is refused ($OUT)"
-d="$NB/e4"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; (cd "$d" && clean env TC_BASE=none GITHUB_BASE_REF=none bash "$TPL/gate-ratchet.sh" auto > "$T/e4.out" 2>&1); EC=$?
-check 1 "$EC" "first push attack e: an environment variable naming a base changes nothing ($(cat "$T/e4.out"))"
-d="$NB/e5"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" checkout -q --orphan orphan; git_ "$d" commit -q -m orphan; printf '# weakened\n' >> "$d/.claude/gates.txt"; git_ "$d" add -A; git_ "$d" commit -q -m weak; nb_run "$d"
-check 1 "$EC" "first push attack e: an orphan branch is judged against its root commit ($OUT)"
-# Attack f: an extra file that changes gate behaviour.
-for f in .lefthook/extra.yml lefthook-local.yml .eslintrc.json; do
-  d="$NB/f"; rm -rf "$d"; nb_scaffold nestjs github "$d"; mkdir -p "$d/$(dirname "$f")"; printf 'x: 1\n' > "$d/$f"; nb_commit "$d"; nb_run "$d"
-  check 1 "$EC" "first push attack f: the extra file $f fails ($OUT)"
-done
-# Probes: symlinked manifest, a path with spaces, a manifest entry missing from the tree, a mode-only change.
-d="$NB/p1"; nb_scaffold fastapi github "$d"; mv "$d/.claude/harness.json" "$d/harness.real"; ln -s ../harness.real "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
-check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a symlinked manifest fails ($OUT)"
-d="$NB/p2"; nb_scaffold fastapi github "$d"; rm -f "$d/scripts/check-docs.sh"; nb_commit "$d"; nb_run "$d"
-check 1 "$EC" "first push probe: a file in the manifest but missing from the tree fails ($OUT)"
-d="$NB/p3"; nb_scaffold fastapi github "$d"; chmod -x "$d/scripts/seeded-files.sh"; nb_commit "$d"; nb_run "$d"
-check 1 "$EC" "first push probe: a mode-only change fails ($OUT)"
-d="$NB/p4"; nb_scaffold fastapi github "$d"; mkdir -p "$d/my dir"; printf 'x\n' > "$d/my dir/a b.py"; nb_commit "$d"; nb_run "$d"
-check 0 "$EC" "first push probe: a project path with spaces passes ($OUT)"
-d="$NB/p5"; nb_scaffold fastapi github "$d"; sed -i.bak 's#"path": "scripts/check-docs.sh"#"path": "../check-docs.sh"#' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
-check 1 "$((EC > 0 ? 1 : 0))" "first push probe: an entry path with .. fails ($OUT)"
-d="$NB/p6"; nb_scaffold fastapi github "$d"; l=$(grep -m1 '"path": "scripts/check-docs.sh"' "$d/.claude/harness.json"); printf '%s\n' "$l" >> "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
-check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a duplicated entry fails ($OUT)"
 # Round-1 review: legitimate project edits pass, bypasses fail. fpc <name> <stack> <ci>: a committed scaffold; fpe <dir> <want> <description>: run and check the exit code.
 fpe() { nb_run "$1"; check "$2" "$EC" "first push round 1: $3 ($OUT)"; }
 fps() { # fps <name> <stack> <ci>: scaffold dir $NB/<name>, not yet committed
   d="$NB/$1"; nb_scaffold "$2" "$3" "$d"
 }
-# Controls: a second app commit, an AGENTS.md note, an extra CI job and an extra lefthook command all pass.
-for st in fastapi nextjs; do
-  fps "k1$st" "$st" github; nb_commit "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/more.txt"; git_ "$d" add -A; git_ "$d" commit -q -m app2; fpe "$d" 0 "$st: scaffold plus a second app commit passes"
-  fps "k2$st" "$st" github; printf '\nProject note: we deploy on Fridays.\n' >> "$d/AGENTS.md"; nb_commit "$d"; fpe "$d" 0 "$st: a note in AGENTS.md passes"
-  fps "k2m$st" "$st" github; nb_commit "$d"; printf '\nProject note.\n' >> "$d/AGENTS.md"; git_ "$d" add -A; git_ "$d" commit -q -m note; fpe "$d" 0 "$st: a note in AGENTS.md after the first commit passes"
-  fps "k3$st" "$st" github; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra CI job passes"
-  fps "k4$st" "$st" github; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra lefthook command passes"
-done
-fps k5 fastapi azure; printf '\n  - job: extra\n    steps:\n      - script: echo extra\n' >> "$d/azure-pipelines.yml"; nb_commit "$d"; fpe "$d" 0 "azure: an extra job passes"
 # MAJOR 2: project-owned gate configs are held to the seeded floors.
 fpw() { # fpw <name> <stack> <file> <sed expr> <description>
   fps "$1" "$2" github; sed -i.bak "$4" "$d/$3"; rm -f "$d/$3.bak"; nb_commit "$d"; fpe "$d" 1 "$5"
 }
-fpw w1 fastapi pyproject.toml 's/fail_under = [0-9]*/fail_under = 0/' "fail_under = 0 fails"
-fpw w2 fastapi pyproject.toml 's/max-args = [0-9]*/max-args = 99/' "a raised ruff max-args limit fails"
-fpw w3 fastapi pyproject.toml 's/max-complexity = [0-9]*/max-complexity = 99/' "a raised ruff complexity limit fails"
-pyn=0
-for pyf in "ruff.toml:line-length = 200" "pytest.ini:[pytest]" ".coveragerc:[run]" "tox.ini:[tox]" "setup.cfg:[tool:pytest]"; do
-  pyn=$((pyn + 1)); fps "w4$pyn" fastapi github; printf '%s\n' "${pyf#*:}" > "$d/${pyf%%:*}"; nb_commit "$d"; fpe "$d" 1 "a new ${pyf%%:*} that a Python tool reads instead of pyproject.toml fails"
-done
-if [ -f "$NB/k1fastapi/pyrightconfig.json" ]; then :; fi
-d="$NB/w5"; nb_scaffold fastapi github "$d"; pyr=$(cd "$d" && grep -l 'typeCheckingMode' pyrightconfig.json pyproject.toml 2>/dev/null | head -1)
-sed -i.bak 's/typeCheckingMode"\{0,1\} *[:=] *"[a-z]*"/typeCheckingMode = "off"/; s/"typeCheckingMode": *"[a-z]*"/"typeCheckingMode": "off"/' "$d/$pyr"; rm -f "$d/$pyr.bak"; nb_commit "$d"; fpe "$d" 1 "pyright typeCheckingMode off fails"
-for st in nestjs nextjs vite-react; do
-  fps "w6$st" "$st" github; sed -i.bak 's/"strict": *true/"strict": false/' "$d/tsconfig.json"; rm -f "$d/tsconfig.json.bak"; nb_commit "$d"; fpe "$d" 1 "$st: tsconfig strict false fails"
-  fps "w7$st" "$st" github; printf '{ "root": true }\n' > "$d/.eslintrc.json"; nb_commit "$d"; fpe "$d" 1 "$st: a new .eslintrc.json fails"
-  fps "w8$st" "$st" github; printf 'export default {};\n' > "$d/vitest.workspace.ts"; nb_commit "$d"; fpe "$d" 1 "$st: a vitest workspace file fails"
-  fps "w9$st" "$st" github; printf '{}\n' > "$d/jscpd.json"; nb_commit "$d"; fpe "$d" 1 "$st: a second jscpd config fails"
-done
 # PR 160 round 2, MAJOR: a first push judges each project-owned config against the full seeded facts of its stack, with the same fact reader and compare as the merge-base path.
 # ed <dir> <file> <old> <new>: replaces the first <old> in <file> with <new> (the test fails when <old> is absent). fpm <name> <stack> <want> <description> <file> <old> <new>: scaffold, edit, commit, run.
 ed() {
@@ -500,6 +414,140 @@ fpm() {
   if ! why=$(ed "$d" "$5" "$6" "$7" 2>&1); then FAIL=$((FAIL + 1)); echo "FAIL: $4: $why"; return; fi
   nb_commit "$d"; fpe "$d" "$3" "$4"
 }
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+for st in fastapi nestjs nextjs vite-react; do
+  for ci in github azure; do
+    d="$NB/$st-$ci"
+    nb_scaffold "$st" "$ci" "$d"
+    nb_commit "$d"
+    nb_run "$d"
+    check 0 "$EC" "first push: untouched $st scaffold on $ci passes ($OUT)"
+    has "first push: no base branch" "$OUT" "first push: $st on $ci says it judged the first push"
+  done
+done
+# Fresh scaffold plus only application code.
+d="$NB/app"; nb_scaffold fastapi github "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/app.py"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push: scaffold plus application code passes ($OUT)"
+# True adoption (no harness anywhere) stays a note.
+d="$NB/adopt"; mkdir -p "$d"; printf 'x = 1\n' > "$d/app.py"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push: a project with no harness passes with a note ($OUT)"
+has "no harness files at HEAD" "$OUT" "first push: adoption is a note"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s00" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Attack a: a weakened gate file on the first push.
+d="$NB/a"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push attack a: a weakened gate file fails ($OUT)"
+has "WEAKENED" "$OUT" "first push attack a: reports WEAKENED"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s01" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Attack b: weakened file, then the manifest regenerated to match. Anchored to the root commit when there is history.
+d="$NB/b"; nb_scaffold fastapi github "$d"; nb_commit "$d"
+printf '# weakened\n' >> "$d/.claude/gates.txt"
+(cd "$d" && TC_STACK=fastapi TC_PART=finish bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1); (cd "$d" && bash .claude/regen-harness.sh > /dev/null 2>&1)
+git_ "$d" add -A; git_ "$d" commit -q -m "weaken and rehash"; nb_run "$d"
+check 1 "$EC" "first push attack b: weakened files with a matching manifest fail against the root commit ($OUT)"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s02" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Attack c: manifest or reader deleted.
+d="$NB/c1"; nb_scaffold fastapi github "$d"; rm -f "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push attack c: a deleted manifest fails ($OUT)"
+d="$NB/c2"; nb_scaffold fastapi github "$d"; rm -f "$d/scripts/seeded-files.sh"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push attack c: a deleted reader fails ($OUT)"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s03" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Attack d: malformed, CRLF, empty manifest is unreadable and not waivable.
+d="$NB/d1"; nb_scaffold fastapi github "$d"; : > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 2 "$EC" "first push attack d: an empty manifest is unreadable ($OUT)"
+d="$NB/d2"; nb_scaffold fastapi github "$d"; printf '{ not json\n' > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 2 "$EC" "first push attack d: a malformed manifest is unreadable ($OUT)"
+d="$NB/d3"; nb_scaffold fastapi github "$d"; sed -i.bak 's/$/\r/' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push attack d: a CRLF manifest is read with its carriage returns stripped and the untouched harness passes ($OUT)"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s04" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Attack e: fake no-base states.
+d="$NB/e1"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/origin/main HEAD; nb_run "$d"
+check 0 "$EC" "first push attack e: a ref naming HEAD itself is the base and shows no change ($OUT)"
+d="$NB/e2"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/upstream/main HEAD; nb_run "$d"
+check 2 "$EC" "first push attack e: a remote-tracking ref under another name is refused, not skipped ($OUT)"
+d="$NB/e3"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; touch "$d/.git/shallow"; nb_run "$d"
+check 2 "$EC" "first push attack e: a shallow clone is refused ($OUT)"
+d="$NB/e4"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; (cd "$d" && clean env TC_BASE=none GITHUB_BASE_REF=none bash "$TPL/gate-ratchet.sh" auto > "$T/e4.out" 2>&1); EC=$?
+check 1 "$EC" "first push attack e: an environment variable naming a base changes nothing ($(cat "$T/e4.out"))"
+d="$NB/e5"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" checkout -q --orphan orphan; git_ "$d" commit -q -m orphan; printf '# weakened\n' >> "$d/.claude/gates.txt"; git_ "$d" add -A; git_ "$d" commit -q -m weak; nb_run "$d"
+check 1 "$EC" "first push attack e: an orphan branch is judged against its root commit ($OUT)"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s05" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Attack f: an extra file that changes gate behaviour.
+for f in .lefthook/extra.yml lefthook-local.yml .eslintrc.json; do
+  d="$NB/f"; rm -rf "$d"; nb_scaffold nestjs github "$d"; mkdir -p "$d/$(dirname "$f")"; printf 'x: 1\n' > "$d/$f"; nb_commit "$d"; nb_run "$d"
+  check 1 "$EC" "first push attack f: the extra file $f fails ($OUT)"
+done
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s06" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Probes: symlinked manifest, a path with spaces, a manifest entry missing from the tree, a mode-only change.
+d="$NB/p1"; nb_scaffold fastapi github "$d"; mv "$d/.claude/harness.json" "$d/harness.real"; ln -s ../harness.real "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a symlinked manifest fails ($OUT)"
+d="$NB/p2"; nb_scaffold fastapi github "$d"; rm -f "$d/scripts/check-docs.sh"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push probe: a file in the manifest but missing from the tree fails ($OUT)"
+d="$NB/p3"; nb_scaffold fastapi github "$d"; chmod -x "$d/scripts/seeded-files.sh"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push probe: a mode-only change fails ($OUT)"
+d="$NB/p4"; nb_scaffold fastapi github "$d"; mkdir -p "$d/my dir"; printf 'x\n' > "$d/my dir/a b.py"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push probe: a project path with spaces passes ($OUT)"
+d="$NB/p5"; nb_scaffold fastapi github "$d"; sed -i.bak 's#"path": "scripts/check-docs.sh"#"path": "../check-docs.sh"#' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
+check 1 "$((EC > 0 ? 1 : 0))" "first push probe: an entry path with .. fails ($OUT)"
+d="$NB/p6"; nb_scaffold fastapi github "$d"; l=$(grep -m1 '"path": "scripts/check-docs.sh"' "$d/.claude/harness.json"); printf '%s\n' "$l" >> "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a duplicated entry fails ($OUT)"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s07" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# Controls: a second app commit, an AGENTS.md note, an extra CI job and an extra lefthook command all pass.
+for st in fastapi nextjs; do
+  fps "k1$st" "$st" github; nb_commit "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/more.txt"; git_ "$d" add -A; git_ "$d" commit -q -m app2; fpe "$d" 0 "$st: scaffold plus a second app commit passes"
+  fps "k2$st" "$st" github; printf '\nProject note: we deploy on Fridays.\n' >> "$d/AGENTS.md"; nb_commit "$d"; fpe "$d" 0 "$st: a note in AGENTS.md passes"
+  fps "k2m$st" "$st" github; nb_commit "$d"; printf '\nProject note.\n' >> "$d/AGENTS.md"; git_ "$d" add -A; git_ "$d" commit -q -m note; fpe "$d" 0 "$st: a note in AGENTS.md after the first commit passes"
+  fps "k3$st" "$st" github; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra CI job passes"
+  fps "k4$st" "$st" github; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra lefthook command passes"
+done
+fps k5 fastapi azure; printf '\n  - job: extra\n    steps:\n      - script: echo extra\n' >> "$d/azure-pipelines.yml"; nb_commit "$d"; fpe "$d" 0 "azure: an extra job passes"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s08" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+fpw w1 fastapi pyproject.toml 's/fail_under = [0-9]*/fail_under = 0/' "fail_under = 0 fails"
+fpw w2 fastapi pyproject.toml 's/max-args = [0-9]*/max-args = 99/' "a raised ruff max-args limit fails"
+fpw w3 fastapi pyproject.toml 's/max-complexity = [0-9]*/max-complexity = 99/' "a raised ruff complexity limit fails"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s09" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+pyn=0
+for pyf in "ruff.toml:line-length = 200" "pytest.ini:[pytest]" ".coveragerc:[run]" "tox.ini:[tox]" "setup.cfg:[tool:pytest]"; do
+  pyn=$((pyn + 1)); fps "w4$pyn" fastapi github; printf '%s\n' "${pyf#*:}" > "$d/${pyf%%:*}"; nb_commit "$d"; fpe "$d" 1 "a new ${pyf%%:*} that a Python tool reads instead of pyproject.toml fails"
+done
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s10" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+if [ -f "$NB/k1fastapi/pyrightconfig.json" ]; then :; fi
+d="$NB/w5"; nb_scaffold fastapi github "$d"; pyr=$(cd "$d" && grep -l 'typeCheckingMode' pyrightconfig.json pyproject.toml 2>/dev/null | head -1)
+sed -i.bak 's/typeCheckingMode"\{0,1\} *[:=] *"[a-z]*"/typeCheckingMode = "off"/; s/"typeCheckingMode": *"[a-z]*"/"typeCheckingMode": "off"/' "$d/$pyr"; rm -f "$d/$pyr.bak"; nb_commit "$d"; fpe "$d" 1 "pyright typeCheckingMode off fails"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s11" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+for st in nestjs nextjs vite-react; do
+  fps "w6$st" "$st" github; sed -i.bak 's/"strict": *true/"strict": false/' "$d/tsconfig.json"; rm -f "$d/tsconfig.json.bak"; nb_commit "$d"; fpe "$d" 1 "$st: tsconfig strict false fails"
+  fps "w7$st" "$st" github; printf '{ "root": true }\n' > "$d/.eslintrc.json"; nb_commit "$d"; fpe "$d" 1 "$st: a new .eslintrc.json fails"
+  fps "w8$st" "$st" github; printf 'export default {};\n' > "$d/vitest.workspace.ts"; nb_commit "$d"; fpe "$d" 1 "$st: a vitest workspace file fails"
+  fps "w9$st" "$st" github; printf '{}\n' > "$d/jscpd.json"; nb_commit "$d"; fpe "$d" 1 "$st: a second jscpd config fails"
+done
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s12" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
 # Clean controls: an untouched scaffold and the edits a project legitimately makes pass on every stack.
 for st in fastapi nestjs nextjs vite-react; do
   fps "mc$st" "$st" github; nb_commit "$d"; fpe "$d" 0 "$st: the untouched scaffold passes the seeded-facts compare"
@@ -517,6 +565,9 @@ open(p, "w").write(json.dumps(j, indent=2) + "\n")
 PY
   nb_commit "$d"; fpe "$d" 0 "$st: json-rewritten package.json with a dependency and a docs script passes"
 done
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s13" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
 # Failing probes, fastapi: each weakens one thing the seeded config sets.
 fpm mf1 fastapi 1 "fastapi: ruff select narrowed to E fails" pyproject.toml $'select = [\n' $'select = ["E"]\nxselect = [\n'
 fpm mf2 fastapi 1 "fastapi: ruff ignore = ALL fails" pyproject.toml $'[tool.ruff.lint]\n' $'[tool.ruff.lint]\nignore = ["ALL"]\n'
@@ -525,6 +576,9 @@ fpm mf4 fastapi 1 "fastapi: coverage exclude_lines .* fails" pyproject.toml $'[t
 fpm mf5 fastapi 1 "fastapi: pytest addopts with -k and --ignore fails" pyproject.toml 'addopts = [' 'addopts = ["-k", "nothing", "--ignore=test", '
 fpm mf6 fastapi 1 "fastapi: pyrightconfig ignore src fails" pyrightconfig.json $'{\n' $'{\n  "ignore": ["src"],\n'
 fpm mf7 fastapi 1 "fastapi: pyrightconfig reportMissingImports none fails" pyrightconfig.json $'{\n' $'{\n  "reportMissingImports": "none",\n'
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s14" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
 # Failing probes, nextjs: the config set the review named.
 fpm mn1 nextjs 1 "nextjs: eslint rules switched off in a prepended block fail" eslint.config.mjs $'  {\n' $'  { rules: { "@typescript-eslint/no-explicit-any": "off", "sonarjs/no-commented-code": "off" } },\n  {\n'
 fpm mn2 nextjs 1 "nextjs: eslint ignores src/** fails" eslint.config.mjs $'  {\n' $'  { ignores: ["src/**"] },\n  {\n'
@@ -535,6 +589,9 @@ fpm mn6 nextjs 1 "nextjs: .jscpd.json ignore **/* fails" .jscpd.json '"dist/**"'
 fpm mn7 nextjs 1 "nextjs: package.json test:ci that skips coverage fails" package.json '"test:ci": "vitest run --coverage"' '"test:ci": "echo skip --coverage"'
 fpm mn8 nextjs 1 "nextjs: package.json lint replaced by echo fails" package.json '"lint": "eslint . --cache"' '"lint": "echo ok"'
 fpm mn9 nextjs 1 "nextjs: pnpm-workspace allowBuilds gains evil fails" pnpm-workspace.yaml $'allowBuilds:\n' $'allowBuilds:\n  evil: true\n'
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s15" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
 # The same classes on the other TypeScript stacks, with that stack's own files.
 fpm mt1 nestjs 1 "nestjs: tsconfig exclude src fails" tsconfig.json $'{\n' $'{\n  "exclude": ["src"],\n'
 fpm mt2 nestjs 1 "nestjs: vitest coverage exclude src/** fails" vitest.config.mts "exclude: ['**/*.{test,spec}.ts', '**/*.d.ts']" "exclude: ['**/*.{test,spec}.ts', '**/*.d.ts', 'src/**']"
@@ -550,11 +607,17 @@ fpm mt11 vite-react 1 "vite-react: package.json lint replaced by echo fails" pac
 fpm mt12 vite-react 1 "vite-react: .jscpd.json threshold raised fails" .jscpd.json '"threshold": 3' '"threshold": 90'
 fpm mt13 vite-react 1 "vite-react: eslint rule switched off in a prepended block fails" eslint.config.mjs $'  {\n' $'  { rules: { "no-debugger": "off" } },\n  {\n'
 fpm mt14 vite-react 1 "vite-react: pnpm-workspace minimumReleaseAge lowered fails" pnpm-workspace.yaml 'minimumReleaseAge: 10080' 'minimumReleaseAge: 0'
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s16" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
 # CRLF project-owned configs read like LF ones.
 for st in fastapi nextjs; do
   fps "cr$st" "$st" github; f=pyproject.toml; [ "$st" = nextjs ] && f=package.json; sed -i.bak 's/$/\r/' "$d/$f"; rm -f "$d/$f.bak"; nb_commit "$d"; fpe "$d" 0 "$st: a CRLF $f passes"
 done
 fps cr3 fastapi github; sed -i.bak 's/$/\r/' "$d/pyproject.toml"; rm -f "$d/pyproject.toml.bak"; ed "$d" pyproject.toml 'fail_under = 80' 'fail_under = 0'; nb_commit "$d"; fpe "$d" 1 "fastapi: a CRLF pyproject.toml with fail_under 0 still fails"
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s17" 2>&1 &
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
 # PR 160 round 2, MINOR 3: a gate must stay in its seeded form (a bash command, nothing chained, piped or echoed) and no key around it may switch it off.
 GH='.github/workflows/ci.yml'
 fpm ms1 fastapi 1 "fastapi: lefthook ratchet command with || true fails" lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: bash scripts/gate-ratchet.sh auto || true'
@@ -569,6 +632,7 @@ fpm ms9 fastapi 1 "fastapi: if: false on the CI ratchet job fails" "$GH" $'  gat
 fpm ms10 vite-react 1 "vite-react: piped CI ratchet command fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\" | cat"
 fps ms11 fastapi github; printf '\n    extra-hook:\n      skip: true\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    if: false\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; nb_commit "$d"; fpe "$d" 0 "fastapi: skip, if and continue-on-error on extra hooks and jobs pass"
 
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s18" 2>&1 &
 # PR 160 round 3: the seeded facts table in gate-ratchet.sh must match the stack templates, and a stale table is caught.
 SF="$T/sf"; mkdir -p "$SF"
 SFR=$SHARED/template/scripts/gate-ratchet.sh
@@ -641,7 +705,7 @@ mhook() { # mhook <dir>: an extra lefthook command
   printf '\n    extra-hook:\n      run: echo extra\n' >> "$1/lefthook.yml"
 }
 mnone() { :; }
-pbx() {
+pbx_one() {
   local nm=$1 st=$2 want=$3 desc=$4 why
   shift 4
   d="$PB/fp-$nm"; rm -rf "$d"; cp -R "$PB/$st" "$d"; rm -rf "$d/.git"
@@ -656,6 +720,32 @@ pbx() {
   git_ "$d" checkout -q -b work; git_ "$d" add -A; git_ "$d" commit -q --allow-empty -m probe
   OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" main 2>&1); EC=$?
   check "${NPWANT:-$want}" "$EC" "merge-base path: $desc ($OUT)"
+}
+# pbx runs each probe in a background job, four at a time; pbx_wait folds each job's counts and messages back in.
+PBJ=0
+pbx() {
+  local nm=$1
+  while [ "$(jobs -rp | wc -l | tr -d ' ')" -ge 4 ]; do sleep 0.1; done
+  PBJ=$((PBJ + 1))
+  (
+    P0=$PASS; F0=$FAIL
+    pbx_one "$@"
+    echo "@@counts $((PASS - P0)) $((FAIL - F0))"
+  ) > "$PB/res-$PBJ-$nm" 2>&1 &
+}
+pbx_wait() {
+  local r l
+  wait
+  for r in "$PB"/res-*; do
+    [ -e "$r" ] || continue
+    while IFS= read -r l; do
+      case "$l" in
+        "@@counts "*) cn=${l#@@counts }; PASS=$((PASS + ${cn% *})); FAIL=$((FAIL + ${cn#* })) ;;
+        *) printf '%s\n' "$l" ;;
+      esac
+    done < "$r"
+  done
+  rm -f "$PB"/res-*
 }
 covfile() { case "$1" in vite-react) echo vite.config.ts ;; nestjs) echo vitest.config.mts ;; *) echo vitest.config.ts ;; esac; }
 # Controls: the untouched scaffold passes on both paths.
@@ -775,6 +865,7 @@ pbx l12 fastapi 0 "fastapi: app source and a note in AGENTS.md" mapp_py
 NPWANT=1 pbx l13 fastapi 0 "fastapi: requirements and an extra CI job" mreq_ci
 NPWANT=1 pbx l14 nextjs 0 "nextjs: an extra lefthook command" mhook
 
+pbx_wait
 # MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
 fps m3 fastapi github; (cd "$d" && rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
 d="$NB/m3b"; mkdir -p "$d/.github/workflows"; printf 'x = 1\n' > "$d/app.py"; printf 'pre-commit:\n  commands:\n    t:\n      run: echo\n' > "$d/lefthook.yml"; printf 'name: ci\non: push\njobs: {}\n' > "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "adoption with the project's own lefthook.yml and CI is a note"

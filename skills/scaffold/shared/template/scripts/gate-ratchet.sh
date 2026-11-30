@@ -530,6 +530,15 @@ function brace_map(   i, n, c, j, ch, sp) {
   }
 }
 
+# True when the innermost object around index p is the value of a rules key.
+function in_rules(p,   k, o, best, pre) {
+  best = 0
+  for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
+  if (!best) return 0
+  pre = substr(T, (best > 40) ? best - 40 : 1, (best > 40) ? 40 : best - 1)
+  return (pre ~ /rules['"]?[ \t\n]*:[ \t\n]*$/)
+}
+
 # The files: array of the config object holding the rules block that contains index p, or "global".
 function scope_of(p,   k, o, best, par, txt, s) {
   best = 0
@@ -658,6 +667,7 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
     key = (sc == "global") ? name : name "#" sc
     lim = (sc == "global") ? name ".limit" : name ".limit#" sc
     emit("sev", key, sev); seen = 1
+    if (sev < 2 && in_rules(MS)) emit("set", "rule-below-error", key)
     p = substr(T, from)
     if (match(p, /^[ \t\n]*,[ \t\n]*[0-9]+[ \t\n]*[],]/)) emit("max", lim, num_in(substr(p, 1, RLENGTH)))
     else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
@@ -858,8 +868,8 @@ function toml_lines(   i, line, raw, rest, p, sect, csect, pos, kind, s2, k2, n,
       emit("set", "ruff-extend", v); known = 1
     }
     if (!known && cfg_scope(s2) && !cfg_neutral(s2, k2)) {
-      if (s2 ~ /^tool[.]pytest/ && k2 == "addopts") vtxt = mask_cov(vtxt)
-      if (!(s2 ~ /^tool[.]pytest/ && k2 == "addopts" && cov_only(vtxt))) emit("cfg", csect "|" raw, vtxt)
+      if (s2 ~ /^tool[.]pytest/) vtxt = mask_cov(vtxt)
+      if (!cov_only(vtxt) || (s2 ~ /^tool[.]pytest/ && k2 == "testpaths")) emit("cfg", csect "|" raw, vtxt)
     }
     else if (!known && ((s2 == "" && k2 == "tool") || (s2 == "tool" && k2 ~ /^(ruff|coverage|pytest|pyright|mypy|importlinter)$/))) emit("cfg", csect "|" raw, vtxt)
     if (k2 == "useDefault" && rest ~ /true/) emit("req", "extend", "useDefault")
@@ -1464,7 +1474,6 @@ END {
     split(k, p, SUBSEP); n = nm(p[2])
     if (p[1] == "sev" && hagg[k] + 0 == 0) { printf "WEAKENED %s: lint rule %s is off in a block the merge base did not have\n", F, p[2]; bad = 1 }
     else if (p[1] == "sev" && (n in bsevmax) && hagg[k] + 0 < bsevmax[n] + 0) { printf "WEAKENED %s: lint rule %s is %s in a new block, below %s at the merge base\n", F, p[2], label("sev", hagg[k]), label("sev", bsevmax[n]); bad = 1 }
-    else if (p[1] == "sev" && hagg[k] + 0 < 2 && !NEWFILE) { printf "WEAKENED %s: lint rule %s is %s and the merge base did not set it: a rule below error cannot be told from a preset rule being lowered\n", F, p[2], label("sev", hagg[k]); bad = 1 }
     else if (p[1] == "max" && p[2] ~ /[.]limit/ && (n in blim) && hagg[k] + 0 > blim[n] + 0) { printf "WEAKENED %s: limit %s is %s in a new block, above %s at the merge base\n", F, p[2], hagg[k], blim[n]; bad = 1 }
   }
   if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "local-import") printf "WEAKENED %s: new local import '%s' (rules it carries are not read here; only a file the merge base already had is judged)\n", F, p[3]; else if (p[2] == "conftest-hook") printf "WEAKENED %s: new or edited collection hook, plugin list, collect_ignore, autouse, skip or exit block, which can hide tests: '%s'\n", F, substr(p[3], 1, 120); else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
@@ -1880,7 +1889,9 @@ eslint	sev	reportUnusedDisableDirectives	2
 eslint	sev	reportUnusedInlineConfigs	2
 eslint	sev	@typescript-eslint/no-explicit-any	2
 eslint	sev	@typescript-eslint/no-unsafe-argument	1
+eslint	set	rule-below-error	@typescript-eslint/no-unsafe-argument
 eslint	sev	@typescript-eslint/no-unsafe-call	0
+eslint	set	rule-below-error	@typescript-eslint/no-unsafe-call
 eslint	sev	@typescript-eslint/no-unused-vars	2
 eslint	sev	no-inline-comments	2
 eslint	sev	sonarjs/no-commented-code	2
@@ -1888,13 +1899,17 @@ eslint	sev	sonarjs/cognitive-complexity	2
 eslint	max	sonarjs/cognitive-complexity.limit	15
 eslint	sev	no-warning-comments	2
 eslint	sev	sonarjs/todo-tag	1
+eslint	set	rule-below-error	sonarjs/todo-tag
 eslint	sev	sonarjs/fixme-tag	1
+eslint	set	rule-below-error	sonarjs/fixme-tag
 eslint	sev	@eslint-community/eslint-comments/require-description	2
 eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
+eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
+eslint	set	rule-below-error	sonarjs/no-clear-text-protocols#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 eslint	sev	no-restricted-syntax#files:['src/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}','test/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}']	2
 eslint	req	preset	sonarjs.configs.recommended.plugins.sonarjs
 eslint	req	preset	eslint.configs.recommended
@@ -1999,17 +2014,22 @@ eslint	sev	sonarjs/cognitive-complexity	2
 eslint	max	sonarjs/cognitive-complexity.limit	15
 eslint	sev	no-warning-comments	2
 eslint	sev	sonarjs/todo-tag	1
+eslint	set	rule-below-error	sonarjs/todo-tag
 eslint	sev	no-empty	2
 eslint	sev	no-debugger	2
 eslint	sev	@typescript-eslint/no-unused-expressions	2
 eslint	sev	sonarjs/fixme-tag	1
+eslint	set	rule-below-error	sonarjs/fixme-tag
 eslint	sev	@eslint-community/eslint-comments/require-description	2
 eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,tsx}']	2
 eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-clear-text-protocols#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 eslint	sev	no-restricted-syntax#files:['src/**/*.{mts,cts,jsx,mjs,cjs,js}','test/**/*.{mts,cts,jsx,mjs,cjs,js}']	2
 eslint	req	preset	sonarjs.configs.recommended.plugins.sonarjs
 eslint	req	preset	eslintComments.recommended
@@ -2107,16 +2127,23 @@ eslint	sev	sonarjs/cognitive-complexity#files:['**/*.{ts,tsx}']	2
 eslint	max	sonarjs/cognitive-complexity.limit#files:['**/*.{ts,tsx}']	15
 eslint	sev	no-warning-comments#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/todo-tag#files:['**/*.{ts,tsx}']	1
+eslint	set	rule-below-error	sonarjs/todo-tag#files:['**/*.{ts,tsx}']
 eslint	sev	sonarjs/fixme-tag#files:['**/*.{ts,tsx}']	1
+eslint	set	rule-below-error	sonarjs/fixme-tag#files:['**/*.{ts,tsx}']
 eslint	sev	@eslint-community/eslint-comments/require-description#files:['**/*.{ts,tsx}']	2
 eslint	sev	@eslint-community/eslint-comments/disable-enable-pair#files:['**/*.{ts,tsx}']	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,tsx}']	2
 eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.tsx']	0
+eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.tsx']
 eslint	sev	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']	0
+eslint	set	rule-below-error	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']
 eslint	sev	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']	0
+eslint	set	rule-below-error	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['src/**/*.{test,spec}.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-clear-text-protocols#files:['src/**/*.{test,spec}.{ts,tsx}']
 eslint	sev	no-restricted-syntax#files:['src/**/*.{mts,cts,jsx,mjs,cjs,js}','test/**/*.{mts,cts,jsx,mjs,cjs,js}']	2
 eslint	req	preset	sonarjs.configs.recommended.plugins.sonarjs
 eslint	req	preset	eslintComments.recommended
@@ -2588,7 +2615,7 @@ while IFS=$'\t' read -r kind path _; do
   newfile=""
   seeded=0
   if [ "$kind" != guard ] && [ "$kind" != allow ] && [ "$kind" != patterns ] && [ "$kind" != baseline ] && [ "$kind" != seedmf ]; then
-    tr -d '\r' < "$wd/head" > "$wd/head.lf" || die "cannot read $path"
+    if [ "$kind" = bundle ]; then cp "$wd/head" "$wd/head.lf" || die "cannot read $path"; else tr -d '\r' < "$wd/head" > "$wd/head.lf" || die "cannot read $path"; fi
     if ! msg=$(awk -v K="$kind" -v B="$have_base" -f "$wd/facts.awk" "$wd/head.lf" 2>&1 > "$wd/head.f"); then
       printf 'UNREADABLE %s: %s (fail closed)\n' "$path" "$msg"
       unreadable=1
@@ -2604,7 +2631,7 @@ while IFS=$'\t' read -r kind path _; do
       unreadable=1
       continue
     fi
-    tr -d '\r' < "$wd/base" > "$wd/base.lf" || die "cannot read the merge-base copy of $path"
+    if [ "$kind" = bundle ]; then cp "$wd/base" "$wd/base.lf" || die "cannot read the merge-base copy of $path"; else tr -d '\r' < "$wd/base" > "$wd/base.lf" || die "cannot read the merge-base copy of $path"; fi
     if [ "$have_base" -eq 0 ]; then
       case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; conftest) : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
     elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base.lf" 2>&1 > "$wd/base.f"); then
