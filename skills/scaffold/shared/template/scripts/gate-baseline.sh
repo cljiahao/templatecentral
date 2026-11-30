@@ -9,11 +9,11 @@
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
 #   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
-#   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a gate the file does not record returns the command exit code.
+#   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
-# At rc 0 a line that is neither is tool noise and is ignored; at a non-zero rc it fails. A script gate (workflows, dockerfile) needs a finding or a summary line even at rc 0.
+# At rc 0 a line that is neither is tool noise and is ignored, unless the output holds no finding and no summary line, so output of only unreadable lines fails; at a non-zero rc it fails. Empty output at rc 0 is clean for ruff, tsc and pyright, and a parse failure for eslint, whose json is never empty. A script gate (workflows, dockerfile) needs a finding or a summary line even at rc 0.
 # run check, run dry and apply share one verdict function: only the tool's own finding exit code is judged (eslint, ruff, pyright, script 1; tsc 1 or 2), any other code fails, and output is judged at every exit code, rc 0 included, so a new finding fails whatever the command exited with.
 # stdout is judged strictly. stderr is judged only for a line in the adapter's finding shape or an "error TSnnnn" line; any other stderr line is passed through to the caller's stderr. A script gate prints findings on stderr, so it runs with 2>&1; at a finding exit code its lines that are neither finding nor summary are ignored when the output holds at least one finding or summary line, and empty output still fails.
 # run dry has no baseline to compare with, so it reports whether the same output could be recorded. record replaces a v1 file with a NOTE. Colour, cursor and hyperlink escape sequences and carriage returns are stripped first.
@@ -234,7 +234,7 @@ take_gate_args() {
     shift
   done
 }
-# load_findings: stdin through the adapter into $W/norm.tsv and $W/cur.tsv. At rc 0 a line that is not a finding is tool noise and is dropped.
+# load_findings: stdin through the adapter into $W/norm.tsv and $W/cur.tsv. At rc 0 a line that is not a finding is tool noise and is dropped, unless the output holds no finding and no summary line: then every line is kept and fails as unreadable.
 # A script gate (tool "script") always prints a finding or a summary line, so none of either means the script did not run: NOSIG is 1.
 # A script gate runs with 2>&1, so at a finding exit code a line that is neither is dropped too when the output holds a finding or a summary line.
 load_findings() {
@@ -243,6 +243,7 @@ load_findings() {
   nsum=$(awk -F'\t' '$1 == "=" { n++ } END { print n + 0 }' "$W/norm.raw")
   nfind=$(awk -F'\t' '$1 != "!" && $1 != "=" { n++ } END { print n + 0 }' "$W/norm.raw")
   if [ "$RC" -ne 0 ] && { [ "$TOOL" != script ] || [ $((nfind + nsum)) -eq 0 ]; }; then keep=1; fi
+  if [ "$RC" -eq 0 ] && [ $((nfind + nsum)) -eq 0 ]; then keep=1; fi
   if [ "$keep" -eq 0 ]; then awk -F'\t' '$1 != "!" && $1 != "="' "$W/norm.raw" >"$W/norm.tsv"; else awk -F'\t' '$1 != "="' "$W/norm.raw" >"$W/norm.tsv"; fi
   counts "$W/norm.tsv" >"$W/cur.tsv"
   NUNP=$(awk -F'\t' '$1 == "!" { n++ } END { print n + 0 }' "$W/norm.tsv")
@@ -596,7 +597,7 @@ adapter_for() {
 # cmd_apply <gate> ...: judge a wired command's captured output; rc 0 passes, else only recorded findings pass, and a recorded gate that cannot be read is exit 2.
 cmd_apply() {
   [ $# -ge 1 ] || die "usage: gate-baseline.sh apply <gate> --tool NAME --rc N --out FILE --err FILE"
-  local g=$1 t=unknown rc="" of="" ef="" rtool ad plain=0
+  local g=$1 t=unknown rc="" of="" ef="" rtool ad
   shift
   valid_gate "$g" || die "bad gate name '$g'"
   while [ $# -gt 0 ]; do
@@ -612,22 +613,15 @@ cmd_apply() {
   case "$rc" in ''|*[!0-9]*) die "--rc needs a number" ;; esac
   if [ ! -f "$of" ] || [ ! -f "$ef" ]; then die "--out and --err need files"; fi
   validate_file "$BPATH" "$BREL" || exit 2
+  ad=$(adapter_for "$t")
+  if [ -z "$ad" ]; then echo "gate-baseline: $g: the tool '$t' is not one this gate knows, so the command is not judged and fails." >&2; exit 2; fi
   rtool=$(gate_tool "$g")
   if [ -z "$rtool" ]; then exit "$rc"; fi
-  ad=$(adapter_for "$t")
-  if [ -z "$ad" ]; then
-    if [ "$rc" -ne 0 ]; then echo "gate-baseline: $g: cannot tell which adapter applies to this command, so it is not skipped (recorded tool: $rtool)." >&2; exit 2; fi
-    # A command that names no known tool and exited 0 is judged by the recorded tool's adapter; its output is plain lines.
-    ad=$(adapter_for "$rtool")
-    [ -n "$ad" ] || { echo "gate-baseline: $g: cannot tell which adapter applies to this command, so it is not skipped (recorded tool: $rtool)." >&2; exit 2; }
-    t=$rtool
-    plain=1
-  fi
   if [ "$t" != "$rtool" ]; then
     echo "gate-baseline: $g was recorded with the tool '$rtool' but ran with '$t'. A change may have switched the gate off." >&2
     exit 1
   fi
-  if [ "$t" = eslint ] && [ "$plain" -eq 0 ]; then
+  if [ "$t" = eslint ]; then
     if ! eslint_lines "$of" >"$W/out.txt" 2>"$W/lines.err"; then echo "gate-baseline: $g: the eslint output cannot be read, so the gate cannot be judged." >&2; exit 2; fi
   else
     cp "$of" "$W/out.txt"

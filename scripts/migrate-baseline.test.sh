@@ -571,7 +571,8 @@ check "the replacement keeps the finding" 1 "$(nent "$V4/$BL")"
 check "refresh copies the reader" yes "$([ -x "$V4/scripts/gate-baseline.sh" ] && echo yes || echo no)"
 check "refresh copies the wrapper" yes "$([ -x "$V4/scripts/gate-baselined.sh" ] && echo yes || echo no)"
 check "the copied wrapper is the template" 0 "$(cmp -s "$V4/scripts/gate-baselined.sh" "$ROOT/skills/scaffold/shared/template/scripts/gate-baselined.sh"; echo $?)"
-bash "$V4/scripts/gate-baselined.sh" workflows -- sh -c 'exit 3' >/dev/null 2>&1; check "refresh route: an unrecorded gate returns the command's own rc" 3 $?
+printf '#!/usr/bin/env bash\nexit 3\n' >"$V4/scripts/check-workflows.sh"
+(cd "$V4" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh) >/dev/null 2>&1; check "refresh route: an unrecorded gate returns the command's own rc" 3 $?
 bash "$V4/scripts/gate-baselined.sh" lint -- sh -c 'echo not json; exit 1' >/dev/null 2>&1; check "refresh route: a failing recorded lint gate never passes unread" 2 $?
 
 # round 3: stderr noise does not fail a run; a crash with only stderr does
@@ -743,9 +744,12 @@ mkwp() {
 }
 wr() { (cd "$WP" && bash scripts/gate-baselined.sh "$@" 2>&1); }
 WP=$(mkwp wrap)
-out=$(wr workflows -- bash -c 'echo passthrough; exit 7'); check "wrapper, no baseline file: the command runs unchanged, exit code kept" 7 $?
+WQ=$(mkwp wrapq)
+printf '#!/usr/bin/env bash\necho passthrough\nexit 7\n' >"$WQ/scripts/check-workflows.sh"
+out=$(cd "$WQ" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "wrapper, no baseline file: the command runs unchanged, exit code kept" 7 $?
 contains "wrapper, no baseline file: its output is kept" "passthrough" "$out"
-out=$(wr workflows -- true); check "wrapper, no baseline file: a passing command passes" 0 $?
+printf '#!/usr/bin/env bash\nexit 0\n' >"$WQ/scripts/check-workflows.sh"
+out=$(cd "$WQ" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "wrapper, no baseline file: a passing command passes" 0 $?
 bash "$WP/scripts/gate-baseline.sh" -C "$WP" run record >/dev/null 2>&1; check "wrapper fixture: baseline recorded" 0 $?
 check "wrapper fixture: two entries" 2 "$(nent "$WP/$BL")"
 out=$(wr workflows -- bash scripts/check-workflows.sh); check "wrapper, recorded findings only: control passes" 0 $?
@@ -803,7 +807,8 @@ out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check
 out=$(wr nonsense -- bash scripts/check-workflows.sh); check "wrapper: an unknown gate is exit 2" 2 $?
 out=$(wr workflows); check "wrapper: a missing command is exit 2" 2 $?
 WN=$(mkwp noreader); rm -f "${WN:?}/scripts/gate-baseline.sh"
-out=$(cd "$WN" && bash scripts/gate-baselined.sh workflows -- bash -c 'exit 5' 2>&1); check "no baseline and no reader: the command runs unchanged" 5 $?
+printf '#!/usr/bin/env bash\nexit 5\n' >"$WN/scripts/check-workflows.sh"
+out=$(cd "$WN" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "no baseline and no reader: the command runs unchanged" 5 $?
 # Revert proof: a wrapper that does not call the reader lets a new finding through, so the cases above depend on the reader call.
 printf '#!/usr/bin/env bash\nshift 2\nexec true\n' >"$WP/scripts/gate-baselined.sh"
 printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Brand new" >&2\nexit 1\n' >"$WP/scripts/check-workflows.sh"
@@ -853,6 +858,7 @@ STUB
   chmod +x "$d/bin/stub"
   for n in eslint ruff tsc pyright python; do cp "$d/bin/stub" "$d/bin/$n"; done
   printf '#!/bin/sh\nshift\nexec "$@"\n' >"$d/bin/pnpm"; chmod +x "$d/bin/pnpm"
+  printf '#!/bin/sh\nshift\nexec "$@"\n' >"$d/bin/uv"; printf '#!/bin/sh\nexec "$@"\n' >"$d/bin/npx"; chmod +x "$d/bin/uv" "$d/bin/npx"
   echo "$d"
 }
 # tw <dir> <gate> <tool rc> <stdout file> <command...>: runs the wrapper with stub tools; the output is in $OUT, the arguments the tool saw in $dir/argv.log.
@@ -869,15 +875,16 @@ tw() {
 rec() { local d=$1 g=$2 a=$3 t=$4; shift 4; printf '%s\n' "$@" | gb "$d" record "$g" "$a" --tool "$t" --rc 1 >/dev/null; }
 KG=$(mkgp kprobe)
 rec "$KG" types pyright pyright 'a.py:3:5 - error: old (rule)'
-tw "$KG" lint 1 /nonexistent sh -c 'exit 1'; check "probe: a baseline with only a types gate, lint command exits 1: exit 1, not skipped" 1 $?
-tw "$KG" lint 0 /nonexistent sh -c 'exit 0'; check "probe control: the same lint command exiting 0 passes" 0 $?
-tw "$KG" workflows 3 /nonexistent sh -c 'exit 3'; check "probe: an unrecorded gate returns the command exit code" 3 $?
+tw "$KG" lint 1 /nonexistent ruff check src/; check "probe: a baseline with only a types gate, lint command exits 1: exit 1, not skipped" 1 $?
+tw "$KG" lint 0 /nonexistent ruff check src/; check "probe control: the same lint command exiting 0 passes" 0 $?
+printf '#!/usr/bin/env bash\nexit 3\n' >"$KG/scripts/check-workflows.sh"
+tw "$KG" workflows 3 /nonexistent bash scripts/check-workflows.sh; check "probe: an unrecorded gate returns the command exit code" 3 $?
 # Revert proof: the old design (the reader picks its own tool) skips to 0 here.
 out=$(bash "$KG/scripts/gate-baseline.sh" -C "$KG" run check lint 2>&1); check "probe revert proof: the old run-check path exits 0 for the same project" 0 $?
 contains "probe revert proof: it says the gate does not apply" "does not apply" "$out"
 # recorded gate, command whose tool cannot be told: exit 2, never 0 for a failed command
 tw "$KG" types 1 /nonexistent sh -c 'exit 1'; check "recorded gate, unknown tool, command fails: exit 2" 2 $?
-tw "$KG" types 0 /nonexistent sh -c 'exit 0'; check "recorded gate, unknown tool, command passes: exit 0" 0 $?
+tw "$KG" types 0 /nonexistent sh -c 'exit 0'; check "recorded gate, unknown tool, command passes: refused, exit 2" 2 $?
 # per tool: the wrapped command keeps its own scope and flags
 printf '%s/a.py:3:5 - error: old (rule)\n' "$KG" >"$T/k-pyr.txt"
 tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "py wiring: pyright with its own scope, a recorded finding passes" 0 $?
@@ -999,9 +1006,9 @@ printf 'src/a.py:1:1: F401 os imported\n' >"$T/v-old.txt"
 printf 'src/a.py:1:1: F401 os imported\nsrc/n.py:2:1: E999 new\n' >"$T/v-new.txt"
 tw "$KV" lint 1 "$T/v-old.txt" ruff check src/; check "verdict control: apply, rc 1, only baselined findings passes" 0 $?
 tw "$KV" lint 1 "$T/v-new.txt" ruff check src/; check "verdict control: apply, rc 1, a new finding fails" 1 $?
-tw "$KV" lint 0 "$T/v-new.txt" ruff check --exit-zero src/; check "verdict: apply, rc 0, a new stdout finding fails" 1 $?
+tw "$KV" lint 0 "$T/v-new.txt" ruff check src/; check "verdict: apply, rc 0, a new stdout finding fails" 1 $?
 contains "verdict: the rc 0 new finding is named" "NEW lint: src/n.py" "$OUT"
-tw "$KV" lint 0 "$T/v-old.txt" ruff check --exit-zero src/; check "verdict: apply, rc 0, only baselined findings passes" 0 $?
+tw "$KV" lint 0 "$T/v-old.txt" ruff check src/; check "verdict: apply, rc 0, only baselined findings passes" 0 $?
 tw "$KV" lint 0 "$T/k-empty.txt" ruff check src/; check "verdict: apply, rc 0, no output passes" 0 $?
 # run gives the same verdict as apply for the same two inputs, and dry reads the same output the same way
 RV=$(newproj verdictrun)
@@ -1042,6 +1049,137 @@ STUBERR='src/a.ts(8,1): error TS1005: new.' tw "$KV2" types 2 "$T/v-tsc.txt" tsc
 printf '%s\nerror TS5083: Cannot read file tsconfig.json.\n' "$(cat "$T/v-tsc.txt")" >"$T/v-tsc-cfg.txt"
 tw "$KV2" types 2 "$T/v-tsc-cfg.txt" tsc --noEmit; check "verdict: a tsc config error on stdout fails" 1 $?
 tw "$KV2" types 3 "$T/v-tsc.txt" tsc --noEmit; check "verdict: an odd rc fails" 1 $?
+
+# round 5: the wrapper is a closed command list; refused commands exit 2 and run nothing, with or without a baseline
+KN=$(mkgp knobaseline)
+KC=$(mkgp kclosed)
+rec "$KC" lint colon ruff 'src/a.py:1:1: F401 os imported'
+printf 'src/a.py:1:1: F401 os imported\n' >"$T/c-old.txt"
+# refused <label> <gate> <command...>: exit 2 and the tool never ran, in a project with a baseline and in one without.
+refused() {
+  local lbl=$1 g=$2
+  shift 2
+  tw "$KC" "$g" 0 "$T/c-old.txt" "$@"; check "closed list: $lbl: recorded, exit 2" 2 $?
+  check "closed list: $lbl: recorded, nothing ran" "" "$(cat "$KC/argv.log")"
+  contains "closed list: $lbl: the header list is named" "closed command list" "$OUT"
+  tw "$KN" "$g" 0 "$T/c-old.txt" "$@"; check "closed list: $lbl: no baseline, exit 2" 2 $?
+  check "closed list: $lbl: no baseline, nothing ran" "" "$(cat "$KN/argv.log")"
+}
+refused "P1 ruff --exit-zero" lint ruff check --exit-zero src/
+refused "P1 ruff --exit-zero with a format flag" lint ruff check --exit-zero --output-format json src/
+refused "P1 ruff -q" lint ruff check -q src/
+refused "P1 ruff --quiet" lint ruff check --quiet src/
+refused "P1 eslint --exit-on-fatal-error" lint eslint --exit-on-fatal-error .
+refused "P1 eslint --format" lint eslint --format json .
+refused "P1 eslint -o output file" lint eslint -o out.json .
+refused "P2 sh -c chained true" lint sh -c 'eslint . ; true'
+refused "P2 bash -c" lint bash -c 'ruff check src/'
+refused "P2 env prefix" lint env X=1 ruff check src/
+refused "P2 semicolon argument" lint eslint . ';' true
+refused "P2 pipe argument" lint eslint . '|' cat
+refused "P2 double and argument" lint eslint . '&&' true
+refused "P3 eslint --quiet" lint eslint --quiet .
+refused "P3 eslint --max-warnings 5" lint eslint --max-warnings=5 .
+refused "P3 eslint --max-warnings 0 as two words" lint eslint --max-warnings 0 .
+refused "unknown binary" lint foo src/
+refused "unknown tool on types" types sh -c 'exit 0'
+refused "a lint tool on the types gate" types eslint .
+refused "a types tool on the lint gate" lint tsc --noEmit
+refused "eslint --rule" lint eslint --rule 'no-console: off' .
+refused "eslint --no-eslintrc" lint eslint --no-eslintrc .
+refused "eslint --config" lint eslint --config other.js .
+refused "eslint a double dash outside seeded-files" lint eslint -- .
+refused "ruff --select" lint ruff check --select E src/
+refused "ruff --config" lint ruff check --config x.toml src/
+refused "ruff without check" lint ruff src/
+refused "ruff format" lint ruff format src/
+refused "tsc --skipLibCheck" types tsc --noEmit --skipLibCheck
+refused "tsc --pretty" types tsc --noEmit --pretty
+refused "tsc a path" types tsc --noEmit src/a.ts
+refused "pyright --outputjson" types pyright --outputjson src/
+refused "pyright via python -c" types python -c 'print(1)'
+refused "pyright python -m other module" types python -m pytest
+refused "a path with a flag look" lint eslint -
+refused "a path holding a backtick" lint eslint 'a`b.ts'
+refused "a path holding a dollar sign" lint eslint "a\$b.ts"
+refused "seeded-files without paths separator" lint bash scripts/seeded-files.sh run ruff check --fix src/a.py
+refused "seeded-files, a flag after the separator" lint bash scripts/seeded-files.sh run ruff check --fix -- --exit-zero
+refused "seeded-files running an unknown tool" lint bash scripts/seeded-files.sh run sh -c true --
+refused "seeded-files on the types gate" types bash scripts/seeded-files.sh run tsc --noEmit --
+refused "workflows with an argument" workflows bash scripts/check-workflows.sh --quiet
+refused "workflows with another script" workflows bash scripts/other.sh
+refused "workflows with sh" workflows sh scripts/check-workflows.sh
+refused "dockerfile with an argument" dockerfile bash scripts/check-dockerfile.sh extra
+refused "dockerfile with the workflows script" dockerfile bash scripts/check-workflows.sh
+# controls: the same project accepts the plain listed forms
+tw "$KC" lint 1 "$T/c-old.txt" ruff check src/; check "closed list control: ruff check src/ passes" 0 $?
+tw "$KC" lint 1 "$T/c-old.txt" ruff check --fix src/; check "closed list control: ruff check --fix passes" 0 $?
+tw "$KC" lint 1 "$T/c-old.txt" uv run ruff check src/; check "closed list control: uv run ruff passes" 0 $?
+tw "$KC" lint 1 "$T/c-old.txt" ruff check --fix src/ other/; check "closed list control: ruff with two paths passes" 0 $?
+# eslint, tsc, pyright: a listed form passes, the wrapper pins the format, and a new finding still fails
+KEL=$(mkgp keslintclosed)
+printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1}]}]\n' "$KEL" >"$T/e-old.json"
+printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","severity":2,"message":"Unexpected any.","line":3,"column":1},{"ruleId":"semi","severity":1,"message":"Missing semicolon.","line":4,"column":1}]}]\n' "$KEL" >"$T/e-new.json"
+rec "$KEL" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
+tw "$KEL" lint 1 "$T/e-old.json" eslint --fix --max-warnings=0 --no-warn-ignored src/; check "eslint listed flags and a path: baselined finding passes" 0 $?
+contains "eslint listed flags: the wrapper pinned the json format" "--format json" "$(cat "$KEL/argv.log")"
+tw "$KEL" lint 1 "$T/e-new.json" eslint --fix --max-warnings=0 --no-warn-ignored src/; check "eslint listed flags and a path: a new finding fails" 1 $?
+tw "$KEL" lint 1 "$T/e-old.json" pnpm exec eslint src/; check "eslint via pnpm exec passes" 0 $?
+tw "$KEL" lint 1 "$T/e-old.json" npx eslint src/; check "eslint via npx passes" 0 $?
+tw "$KEL" lint 1 "$T/e-old.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- "$KEL/src/a.ts"; check "eslint through seeded-files: baselined finding passes" 0 $?
+tw "$KEL" lint 1 "$T/e-new.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- "$KEL/src/a.ts"; check "eslint through seeded-files: a new finding fails" 1 $?
+KT=$(mkgp ktsc)
+rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+tw "$KT" types 2 "$T/v-tsc.txt" tsc --noEmit --incremental; check "tsc listed flags: baselined finding passes" 0 $?
+contains "tsc listed flags: the wrapper pinned the pretty flag" "--pretty false" "$(cat "$KT/argv.log")"
+tw "$KT" types 2 "$T/v-tsc.txt" pnpm exec tsc --noEmit --incremental; check "tsc via pnpm exec passes" 0 $?
+tw "$KT" types 2 "$T/v-tsc.txt" npx tsc --noEmit; check "tsc via npx passes" 0 $?
+printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(9,5): error TS1005: new.\n' >"$T/v-tsc-new.txt"
+tw "$KT" types 2 "$T/v-tsc-new.txt" tsc --noEmit --incremental; check "tsc listed flags: a new finding fails" 1 $?
+KP=$(mkgp kpyright)
+rec "$KP" types pyright pyright "a.py:3:5 - error: old (rule)"
+printf '%s/a.py:3:5 - error: old (rule)\n' "$KP" >"$T/p-old.txt"
+printf '%s/a.py:3:5 - error: old (rule)\n%s/a.py:9:5 - error: new (rule)\n' "$KP" "$KP" >"$T/p-new.txt"
+tw "$KP" types 1 "$T/p-old.txt" python -I -m pyright src/; check "pyright via python -I -m: baselined finding passes" 0 $?
+tw "$KP" types 1 "$T/p-new.txt" python -I -m pyright src/; check "pyright via python -I -m: a new finding fails" 1 $?
+tw "$KP" types 1 "$T/p-old.txt" python -m pyright; check "pyright via python -m passes" 0 $?
+tw "$KP" types 1 "$T/p-old.txt" uv run pyright src/; check "pyright via uv run passes" 0 $?
+# the whole wired command inventory, verbatim, is accepted in a project without a baseline
+KI=$(mkgp kinventory)
+mkdir -p "$KI/src"; : >"$KI/src/a.ts"; : >"$KI/src/a.py"
+printf '#!/usr/bin/env bash\necho ok\n' >"$KI/scripts/check-workflows.sh"; printf '#!/usr/bin/env bash\necho ok\n' >"$KI/scripts/check-dockerfile.sh"
+inv() {
+  local g=$1
+  shift
+  tw "$KI" "$g" 0 "$T/k-empty.txt" "$@"; check "inventory: $g $*" 0 $?
+}
+inv lint eslint '{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}'
+inv lint eslint .
+inv types tsc --noEmit
+inv lint ruff check src/ test/
+inv types python -I -m pyright src/
+inv lint bash scripts/seeded-files.sh run ruff check --fix -- src/a.py
+inv lint bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- src/a.ts
+inv types pnpm exec tsc --noEmit --incremental
+inv workflows bash scripts/check-workflows.sh
+inv dockerfile bash scripts/check-dockerfile.sh
+# known tool, rc 0: output of only unreadable lines fails, output with a finding next to noise still reads
+KU=$(mkgp kunreadable)
+rec "$KU" lint colon ruff 'src/a.py:1:1: F401 os imported'
+printf 'this is not a finding\nneither is this\n' >"$T/u-junk.txt"
+printf 'src/a.py:1:1: F401 os imported\nnote: some noise\n' >"$T/u-noise.txt"
+tw "$KU" lint 0 "$T/u-junk.txt" ruff check src/; check "rc 0, ruff, only unreadable lines: fails" 1 $?
+tw "$KU" lint 0 "$T/u-noise.txt" ruff check src/; check "rc 0, ruff, a baselined finding next to noise: passes" 0 $?
+KU2=$(mkgp kunreadable2)
+rec "$KU2" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
+tw "$KU2" types 0 "$T/u-junk.txt" tsc --noEmit; check "rc 0, tsc, only unreadable lines: fails" 1 $?
+KU3=$(mkgp kunreadable3)
+rec "$KU3" types pyright pyright 'a.py:3:5 - error: old (rule)'
+tw "$KU3" types 0 "$T/u-junk.txt" pyright src/; check "rc 0, pyright, only unreadable lines: fails" 1 $?
+# the reader never judges a tool it does not know, recorded gate or not
+printf '' >"$T/u-empty.txt"
+bash "$KU/scripts/gate-baseline.sh" -C "$KU" apply lint --tool nothing --rc 0 --out "$T/u-empty.txt" --err "$T/u-empty.txt" >/dev/null 2>&1; check "apply: an unknown tool at rc 0 on a recorded gate is exit 2" 2 $?
+bash "$KU/scripts/gate-baseline.sh" -C "$KU" apply types --tool nothing --rc 0 --out "$T/u-empty.txt" --err "$T/u-empty.txt" >/dev/null 2>&1; check "apply: an unknown tool at rc 0 on an unrecorded gate is exit 2" 2 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"
