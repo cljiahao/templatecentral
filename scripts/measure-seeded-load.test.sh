@@ -113,6 +113,8 @@ done
 SH="$REPO_ROOT/skills/scaffold/shared"
 check 1 "$(grep -c 'Authenticate every route that reads or changes user data' "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the authenticate-before-logic line"
 check 1 "$(grep -c 'never install one that hardcodes secrets or makes outbound calls' "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the skills-security line"
+check 1 "$(grep -c "allow-list, fail closed, test every fix" "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the check-writing rules line"
+check 6 "$(grep -c "^check-" "$SH/template/.claude/review-checklist.txt")" "the review checklist keeps the six check-writing lines"
 check 4 "$(grep -l 'every security hotspot reviewed' "$REPO_ROOT"/skills/scaffold/*/template-agents/AGENTS.md | wc -l | tr -d ' ')" "every stack gate line keeps the security-hotspot review"
 check 1 "$(grep -c 'is read on demand and is not injected at session start' "$SH/template-late/docs/harness.md")" "harness.md says the constitution is read on demand"
 # Pending entries live in changelog.d/ fragments until a release folds them into CHANGELOG.md.
