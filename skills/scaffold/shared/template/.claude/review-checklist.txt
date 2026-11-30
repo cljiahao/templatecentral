@@ -12,3 +12,9 @@ naming|A name says something the code does not do, such as a getter that writes 
 comment-wrong|A comment or doc says something the code no longer does.
 scope|The diff changes behaviour, config or files the request did not ask for.
 cached-failure|A cached promise, singleton client or memoised connection is not cleared when it rejects, so a failed first attempt is served forever instead of retried.
+check-denylist|A new or changed check, guard or validator lists what is bad instead of what is allowed, so an input nobody listed gets through.
+check-bypass|A new or changed check has no written list of what it must stop and the inputs that would get past it, each with a test.
+check-wrapper|A wrapper that runs tools passes on commands or flags it was not given a closed list for.
+check-open|A check passes when it cannot run, cannot parse its input or gets no output.
+check-fix-test|A fix has no test that fails when the fix is reverted, or no clean control input that passes.
+check-overblock|A check blocks a legitimate action; treat it as a defect as serious as a bypass.

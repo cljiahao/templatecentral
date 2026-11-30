@@ -1,0 +1,1 @@
+- Seeded rule text for writing checks: `docs/CONSTITUTION.md` section 7 and one line in the `AGENTS.md` tail say to allow-list, fail closed, test every fix and treat an over-blocking check as a defect; `.claude/review-checklist.txt` gains six matching `check-*` review lines. Scaffold and migrate both deliver them.
