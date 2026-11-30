@@ -125,6 +125,14 @@ gs_grep() {
   [ "$rc" -le 1 ]
 }
 
+# Succeeds when file $1 holds no NUL byte, which awk and grep would silently cut short.
+nul_free() {
+  local a b
+  a=$(wc -c < "$1") || return 1
+  b=$(tr -d '\000' < "$1" | wc -c) || return 1
+  [ "$a" -eq "$b" ]
+}
+
 # Tracked files of <ref> into $wd/tracked.lst, then the derived guard set into $wd/guard.lst: each file under .claude/hooks/, each .claude/*.sh, .claude/settings.json, each Node hook-manager file, every scripts/ or .claude/ path named in a gate-bearing source, and the protect-files.sh gate patterns. Gate-bearing sources are hooks, .claude/*.sh, gates.txt, scripts/, lefthook, a Node hook-manager folder, CI files, the Makefile and the gate or install scripts of a package.json; skill, agent, rule and markdown files are never read. No stage hides a failure: every command writes to a file and its status is checked, so a source that cannot be listed, read or parsed returns 1.
 guard_scan() {
   local ref=$1 f pf mre
@@ -140,6 +148,7 @@ guard_scan() {
   # Every other source is read in one git process and scanned in one awk: a start per file is the cost.
   R="$ref" awk '{ print ENVIRON["R"] ":" $0 }' "$wd/sources.plain" > "$wd/sources.refs" || return 1
   git cat-file --batch < "$wd/sources.refs" > "$wd/sources.blobs" 2>/dev/null || return 1
+  nul_free "$wd/sources.blobs" || return 1
   LC_ALL=C awk -v re="$mre" '
     state == 1 {
       s = $0
@@ -159,6 +168,7 @@ guard_scan() {
   ' "$wd/sources.blobs" >> "$wd/mentions.lst" || return 1
   while IFS= read -r f; do
     git show "$ref:$f" > "$wd/src.txt" 2>/dev/null || return 1
+    nul_free "$wd/src.txt" || return 1
     awk -v K=pkgjson -v B=1 -v CMDS=1 -f "$wd/facts.awk" "$wd/src.txt" > "$wd/cmds.txt" 2>/dev/null || return 1
     gs_grep -aoE "$mre" "$wd/cmds.txt" >> "$wd/mentions.lst" || return 1
   done < "$wd/sources.pkg"
@@ -168,6 +178,7 @@ guard_scan() {
   pf=$(head -n 1 "$wd/pf.lst")
   if [ -n "$pf" ]; then
     git show "$ref:$pf" > "$wd/src.txt" 2>/dev/null || return 1
+    nul_free "$wd/src.txt" || return 1
     gs_grep -E '^  [^ #].*\) reason=' "$wd/src.txt" > "$wd/pf.rows" || return 1
     awk '
       {
@@ -1612,9 +1623,14 @@ eff_new_config() {
   return 0
 }
 
+# Prints the eslint config of folder $1 listed in path file $2; the folder matches exactly, the file name without regard to case, and the first one wins.
+eff_pick() {
+  D="$1" awk 'BEGIN { d = ENVIRON["D"] } index($0, d) == 1 && tolower(substr($0, length(d) + 1)) ~ /^eslint[.]config[.](mjs|js|cjs)$/ { print; exit }' "$2"
+}
+
 # Compares the effective eslint rules and settings of every config the merge base had, per tracked lintable file.
 eff_main() {
-  local d base_cfg head_cfg c
+  local d base_cfg head_cfg
   git show "$mb:scripts/eslint-effective.mjs" > "$wd/eslint-effective.mjs" 2> /dev/null || return 0
   git diff --no-renames --name-only "$mb" HEAD > "$wd/eff.changed" || die "cannot list the files changed since the merge base $mb"
   awk '{ n = split($0, seg, "/"); if (tolower(seg[n]) ~ /^eslint[.]config[.][cm]?ts$/) print }' "$wd/eff.changed" > "$wd/eff.tsc" || die "cannot filter the changed files"
@@ -1629,12 +1645,12 @@ eff_main() {
   eff_keep "$wd/eff.dirs" "$wd/eff.changed" > "$wd/eff.hit" || die "cannot filter the changed files"
   [ -s "$wd/eff.hit" ] || return 0
   while IFS= read -r d; do
-    base_cfg=""; head_cfg=""
-    for c in mjs js cjs; do
-      if base_has "${d}eslint.config.$c"; then base_cfg=${d}eslint.config.$c; fi
-      if head_has "${d}eslint.config.$c"; then head_cfg=${d}eslint.config.$c; fi
-    done
+    base_cfg=$(eff_pick "$d" "$wd/base.paths") || die "cannot pick the merge base eslint config"
+    head_cfg=$(eff_pick "$d" "$wd/head.paths") || die "cannot pick the HEAD eslint config"
     if [ -z "$base_cfg" ] || [ -z "$head_cfg" ]; then continue; fi
+    case "${base_cfg##*/}${head_cfg##*/}" in
+      *[A-Z]*) printf 'UNREADABLE %s: the eslint config name has upper case letters, so it loads on some file systems and not on others and its effective rules cannot be compared (fail closed). Fix: rename it to a lower case eslint.config.mjs.\n' "$head_cfg"; unreadable=1; continue ;;
+    esac
     command -v node > /dev/null 2>&1 || { printf 'UNREADABLE %s: node is not installed, so the effective eslint rules cannot be read (fail closed). Fix: install Node.js and the project dependencies (for example pnpm install), then rerun.\n' "$head_cfg"; unreadable=1; return 0; }
     awk -v d="$d" 'index($0, d) == 1 && $0 ~ /[.](ts|tsx|mts|cts|js|jsx|mjs|cjs)$/ && $0 !~ /(^|\/)node_modules\// { print substr($0, length(d) + 1) }' "$wd/head.paths" > "$wd/eff.list" || die "cannot list the lintable files"
     if ! eff_run "$mb" "$wd/base.paths" "$wd/eff-base" "$d" "$wd/eff.list" "$wd/eff.base.out"; then
