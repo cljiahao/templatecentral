@@ -71,10 +71,7 @@ function createPool() {
     // Called per new connection, so each one gets a fresh 15-minute IAM token.
     password: () => signer.getAuthToken(),
     ssl: { rejectUnauthorized: true, ca: readFileSync(process.env.RDS_CA_BUNDLE_PATH!, 'utf8') },
-    max: readInt('DB_POOL_MAX', 10),
-    idleTimeoutMillis: readInt('DB_IDLE_TIMEOUT_MS', 10000),
-    connectionTimeoutMillis: readInt('DB_CONNECT_TIMEOUT_MS', 10000),
-    maxLifetimeSeconds: readInt('DB_MAX_LIFETIME_SECONDS', 1800),
+    max: 10,
   });
 }
 
@@ -85,8 +82,6 @@ export const db =
 
 if (process.env.NODE_ENV !== 'production') globalForKysely.db = db;
 ```
-
-Keep the `readInt` helper from the standard `kysely-client.ts` above the pool code.
 
 IAM environment variables (add to `.env.local` and `.env.example`):
 
@@ -124,14 +119,7 @@ Add to `.env.local` and `.env.example`:
 
 ```env
 DATABASE_URL="postgresql://DBUSER:DBPASSWORD@localhost:5432/DBNAME"
-# Pool per process: instances x DB_POOL_MAX must stay under the database connection limit.
-DB_POOL_MAX=10
-DB_IDLE_TIMEOUT_MS=10000
-DB_CONNECT_TIMEOUT_MS=10000
-DB_MAX_LIFETIME_SECONDS=1800
 ```
-
-> **Connection pooling**: `kysely-client.ts` keeps one `pg` `Pool` per process and, in dev, reuses it across hot reloads through `globalThis`, so reloads do not leak connections; never create a pool per request. `max` caps connections (default 10), `idleTimeoutMillis` closes idle ones (default 10000), `connectionTimeoutMillis` bounds waiting for a connection (default 0, no timeout) and `maxLifetimeSeconds` replaces old ones (default off). Sizing: instances × `DB_POOL_MAX` must stay under the database `max_connections`; every serverless instance holds its own pool, so on Vercel-style hosting put PgBouncer or a provider pooler in front and keep `DB_POOL_MAX` small.
 
 #### B7. Usage
 

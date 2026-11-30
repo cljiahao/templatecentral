@@ -46,10 +46,7 @@ cached.promise = mongoose.connect(
   `mongodb://${MONGODB_HOST}:27017/${MONGODB_DB_NAME}?authSource=%24external&authMechanism=MONGODB-AWS&tls=true`,
   {
     serverSelectionTimeoutMS: 5_000,
-    maxPoolSize: readInt('MONGODB_MAX_POOL_SIZE', 10),
-    minPoolSize: readInt('MONGODB_MIN_POOL_SIZE', 0),
-    maxIdleTimeMS: readInt('MONGODB_MAX_IDLE_TIME_MS', 60000),
-    waitQueueTimeoutMS: readInt('MONGODB_WAIT_QUEUE_TIMEOUT_MS', 10000),
+    maxPoolSize: 10,
     authMechanismProperties: { AWS_CREDENTIAL_PROVIDER: fromNodeProviderChain() },
   },
 );
@@ -82,15 +79,7 @@ Add to `.env.local` (or `.env`) and `.env.example`:
 
 ```env
 MONGODB_URL="mongodb://localhost:27017/mydb"
-
-# Pool per process: instances x MONGODB_MAX_POOL_SIZE x servers must stay under the cluster connection limit.
-MONGODB_MAX_POOL_SIZE=10
-MONGODB_MIN_POOL_SIZE=0
-MONGODB_MAX_IDLE_TIME_MS=60000
-MONGODB_WAIT_QUEUE_TIMEOUT_MS=10000
 ```
-
-> **Connection pooling**: `connectDB()` caches one connection on `globalThis`, so dev hot reloads and repeat requests reuse it; never call `mongoose.connect` per request. `maxPoolSize` caps sockets (Mongoose default 100), `minPoolSize` keeps some warm, `maxIdleTimeMS` closes idle ones (default 0, never) and `waitQueueTimeoutMS` bounds the wait for a free socket; they are driver options that `mongoose.connect` passes through. Sizing: instances × `MONGODB_MAX_POOL_SIZE` × servers must stay under the cluster connection limit; on serverless keep the pool small and `serverSelectionTimeoutMS` low.
 
 #### C6. Usage
 

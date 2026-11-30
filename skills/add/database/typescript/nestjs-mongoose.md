@@ -23,10 +23,6 @@ Add `MONGODB_URL` to `envSchema` in `src/config/env.config.ts` — validated at 
 const envSchema = z.object({
   // ... existing fields ...
   MONGODB_URL: z.string().min(1),
-  MONGODB_MAX_POOL_SIZE: z.coerce.number().int().positive().default(10),
-  MONGODB_MIN_POOL_SIZE: z.coerce.number().int().min(0).default(0),
-  MONGODB_MAX_IDLE_TIME_MS: z.coerce.number().int().min(0).default(60000),
-  MONGODB_WAIT_QUEUE_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
 });
 ```
 
@@ -34,10 +30,6 @@ const envSchema = z.object({
 export const serviceConfig = {
   // ... existing fields ...
   MONGODB_URL: env.MONGODB_URL,
-  MONGODB_MAX_POOL_SIZE: env.MONGODB_MAX_POOL_SIZE,
-  MONGODB_MIN_POOL_SIZE: env.MONGODB_MIN_POOL_SIZE,
-  MONGODB_MAX_IDLE_TIME_MS: env.MONGODB_MAX_IDLE_TIME_MS,
-  MONGODB_WAIT_QUEUE_TIMEOUT_MS: env.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
 };
 ```
 
@@ -137,15 +129,7 @@ Add to `.env` and `.env.example`:
 
 ```env
 MONGODB_URL=mongodb://localhost:27017/mydb
-
-# Pool per process: instances x MONGODB_MAX_POOL_SIZE x servers must stay under the cluster connection limit.
-MONGODB_MAX_POOL_SIZE=10
-MONGODB_MIN_POOL_SIZE=0
-MONGODB_MAX_IDLE_TIME_MS=60000
-MONGODB_WAIT_QUEUE_TIMEOUT_MS=10000
 ```
-
-> **Connection pooling**: `MongooseModule.forRoot` opens one connection per process and Nest injects it, so never connect per request. `maxPoolSize` caps sockets (Mongoose default 100), `minPoolSize` keeps some warm, `maxIdleTimeMS` closes idle ones (default 0, never) and `waitQueueTimeoutMS` bounds the wait for a free socket; these are driver options that `forRoot` passes through. Sizing: instances × `MONGODB_MAX_POOL_SIZE` × servers must stay under the cluster connection limit; each extra Mongoose connection has its own pool.
 
 #### C8. Keep Tests Runnable Without a Database
 

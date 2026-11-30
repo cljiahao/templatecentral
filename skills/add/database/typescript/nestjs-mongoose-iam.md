@@ -26,10 +26,6 @@ import { serviceConfig } from '../config/env.config';
     MongooseModule.forRoot(
       `mongodb://${serviceConfig.MONGODB_HOST}:27017/${serviceConfig.MONGODB_DB_NAME}?authSource=%24external&authMechanism=MONGODB-AWS&tls=true`,
       {
-        maxPoolSize: serviceConfig.MONGODB_MAX_POOL_SIZE,
-        minPoolSize: serviceConfig.MONGODB_MIN_POOL_SIZE,
-        maxIdleTimeMS: serviceConfig.MONGODB_MAX_IDLE_TIME_MS,
-        waitQueueTimeoutMS: serviceConfig.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
         authMechanismProperties: {
           AWS_CREDENTIAL_PROVIDER: fromNodeProviderChain(),
         },
@@ -54,10 +50,6 @@ const envSchema = z.object({
   // ... existing fields ...
   MONGODB_HOST: z.string().min(1),
   MONGODB_DB_NAME: z.string().min(1),
-  MONGODB_MAX_POOL_SIZE: z.coerce.number().int().positive().default(10),
-  MONGODB_MIN_POOL_SIZE: z.coerce.number().int().min(0).default(0),
-  MONGODB_MAX_IDLE_TIME_MS: z.coerce.number().int().min(0).default(60000),
-  MONGODB_WAIT_QUEUE_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
 });
 ```
 
@@ -66,10 +58,6 @@ export const serviceConfig = {
   // ... existing fields ...
   MONGODB_HOST: env.MONGODB_HOST,
   MONGODB_DB_NAME: env.MONGODB_DB_NAME,
-  MONGODB_MAX_POOL_SIZE: env.MONGODB_MAX_POOL_SIZE,
-  MONGODB_MIN_POOL_SIZE: env.MONGODB_MIN_POOL_SIZE,
-  MONGODB_MAX_IDLE_TIME_MS: env.MONGODB_MAX_IDLE_TIME_MS,
-  MONGODB_WAIT_QUEUE_TIMEOUT_MS: env.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
 };
 ```
 
@@ -78,14 +66,6 @@ IAM environment variables (add to `.env` and `.env.example`):
 ```env
 MONGODB_HOST=your-cluster.region.docdb.amazonaws.com
 MONGODB_DB_NAME=mydb
-
-# Pool per process: instances x MONGODB_MAX_POOL_SIZE x servers must stay under the cluster connection limit.
-MONGODB_MAX_POOL_SIZE=10
-MONGODB_MIN_POOL_SIZE=0
-MONGODB_MAX_IDLE_TIME_MS=60000
-MONGODB_WAIT_QUEUE_TIMEOUT_MS=10000
 ```
-
-> Pool semantics and sizing: see the connection pooling note in `nestjs-mongoose.md`.
 
 > With `AWS_CREDENTIAL_PROVIDER` the driver resolves credentials (instance role, env vars or SSO profile via `@aws-sdk/credential-providers`) and rotates tokens on reconnect. For Atlas, use `mongodb+srv://` without the port and `&tls=true`.

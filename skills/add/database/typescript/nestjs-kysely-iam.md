@@ -49,10 +49,7 @@ export class KyselyService extends Kysely<Database> implements OnModuleInit, OnM
         rejectUnauthorized: true,
         ca: readFileSync(serviceConfig.RDS_CA_BUNDLE_PATH, 'utf8'),
       },
-      max: serviceConfig.DB_POOL_MAX,
-      idleTimeoutMillis: serviceConfig.DB_IDLE_TIMEOUT_MS,
-      connectionTimeoutMillis: serviceConfig.DB_CONNECT_TIMEOUT_MS,
-      maxLifetimeSeconds: serviceConfig.DB_MAX_LIFETIME_SECONDS,
+      max: 10,
     });
 
     super({ dialect: new PostgresDialect({ pool }) });
@@ -86,10 +83,6 @@ const envSchema = z.object({
   DATABASE_USER: z.string().min(1),
   DATABASE_NAME: z.string().min(1),
   RDS_CA_BUNDLE_PATH: z.string().min(1).default('certs/rds-global-bundle.pem'),
-  DB_POOL_MAX: z.coerce.number().int().positive().default(10),
-  DB_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(10000),
-  DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(0).default(10000),
-  DB_MAX_LIFETIME_SECONDS: z.coerce.number().int().min(0).default(1800),
 });
 ```
 
@@ -103,10 +96,6 @@ export const serviceConfig = {
   DATABASE_USER: env.DATABASE_USER,
   DATABASE_NAME: env.DATABASE_NAME,
   RDS_CA_BUNDLE_PATH: env.RDS_CA_BUNDLE_PATH,
-  DB_POOL_MAX: env.DB_POOL_MAX,
-  DB_IDLE_TIMEOUT_MS: env.DB_IDLE_TIMEOUT_MS,
-  DB_CONNECT_TIMEOUT_MS: env.DB_CONNECT_TIMEOUT_MS,
-  DB_MAX_LIFETIME_SECONDS: env.DB_MAX_LIFETIME_SECONDS,
 };
 ```
 
@@ -118,15 +107,7 @@ DATABASE_PORT=5432
 DATABASE_USER=iam_db_user
 DATABASE_NAME=mydb
 RDS_CA_BUNDLE_PATH=certs/rds-global-bundle.pem
-
-# Pool per process: instances x DB_POOL_MAX must stay under the RDS connection limit.
-DB_POOL_MAX=10
-DB_IDLE_TIMEOUT_MS=10000
-DB_CONNECT_TIMEOUT_MS=10000
-DB_MAX_LIFETIME_SECONDS=1800
 ```
-
-> Pool semantics and sizing: see the connection pooling note in `nestjs-kysely.md` B7. Many instances or serverless: RDS Proxy or PgBouncer.
 
 > **Tests:** in B9's `test.env`, replace the `DATABASE_URL` placeholder with `DATABASE_HOST: 'localhost'`, `DATABASE_USER: 'test'`, `DATABASE_NAME: 'test'` — the pool still connects lazily.
 

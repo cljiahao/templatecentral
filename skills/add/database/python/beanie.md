@@ -47,24 +47,13 @@ class APISettings(BaseSettings):
         description="MongoDB connection URL — must be set in environment"
     )
     MONGODB_DB_NAME: str = Field(default=..., description="MongoDB database name")
-    MONGODB_MAX_POOL_SIZE: int = Field(default=20, ge=1, description="Max connections per server, per process")
-    MONGODB_MIN_POOL_SIZE: int = Field(default=0, ge=0, description="Connections kept warm per server")
-    MONGODB_MAX_IDLE_TIME_MS: int = Field(default=60000, ge=0, description="Idle ms before a connection closes")
-    MONGODB_WAIT_QUEUE_TIMEOUT_MS: int = Field(default=10000, ge=1, description="Ms to wait for a free connection")
 ```
 
 Ask the user to add `MONGODB_URL` and `MONGODB_DB_NAME` to `src/.env` (agent `.env` edits are blocked); document the placeholders in `src/.env.default`:
 ```
 MONGODB_URL=mongodb://localhost:27017
 MONGODB_DB_NAME=mydb
-# Pool per process: instances x workers x MONGODB_MAX_POOL_SIZE x servers must stay under the cluster connection limit.
-MONGODB_MAX_POOL_SIZE=20
-MONGODB_MIN_POOL_SIZE=0
-MONGODB_MAX_IDLE_TIME_MS=60000
-MONGODB_WAIT_QUEUE_TIMEOUT_MS=10000
 ```
-
-> **Connection pooling**: one `AsyncMongoClient` per process, created in the lifespan and shared by every request; it pools connections itself, so never create a client per request. `maxPoolSize` caps connections per server, `waitQueueTimeoutMS` bounds the wait for a free one, and `maxIdleTimeMS` closes idle ones. PyMongo's own defaults are `maxPoolSize` 100, no idle limit and no wait timeout, so the template sets all three. Sizing: instances × workers × `MONGODB_MAX_POOL_SIZE` × servers must stay under the cluster connection limit.
 
 ### B4. Wire into FastAPI Lifespan
 
