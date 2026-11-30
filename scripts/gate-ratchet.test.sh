@@ -1470,18 +1470,71 @@ git_ commit -q -am "drop the hook"
 rm -f "$R/.git/objects/${BLOB:0:2}/${BLOB:2}"
 expect 2 "unreadable tracked file at the merge base" "cannot derive the guarded set"
 
+# A NUL byte cuts a line short in awk, so a source with one could hide a mention and resync on the next blob; the scan fails closed on it.
+seed ts
+printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+printf 'ab scripts/hidden.sh\n' > "$R/scripts/a1.sh"
+printf 'q blob 0\n' > "$R/scripts/a2.sh"
+git_ add -A
+git_ commit -q -m "mention without a NUL byte"
+git_ checkout -q -B work main
+check "scripts/hidden.sh" "$(listed scripts/hidden.sh | cut -f2)" "a mentioned script is guarded when no source holds a NUL byte"
+expect 0 "sources without a NUL byte"
+seed ts
+printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+printf 'ab\0 scripts/hidden.sh\n' > "$R/scripts/a1.sh"
+printf 'q blob 0\n' > "$R/scripts/a2.sh"
+git_ add -A
+git_ commit -q -m "mention behind a NUL byte"
+git_ checkout -q -B work main
+expect 2 "a source with a NUL byte" "cannot derive the guarded set"
+
+# The package.json and protect-files.sh reads get the same NUL check as the batched read; a NUL cuts only its own line short, so each file keeps a valid shape and the guarded set would shrink without a word.
+nul_seed() { # nul_seed <separator in package.json> <separator in protect-files.sh>: a script and a protect-files row that only exist after the separator, the row in a blob that a short truncated line leaves unaccounted for
+  seed ts
+  printf '#!/usr/bin/env bash\necho hidden\n' > "$R/scripts/hidden.sh"
+  mkdir -p "$R/tools"
+  printf '{\n"scripts": {\n"test": "bash scripts/ok.sh",%b"lint": "bash scripts/hidden.sh",\n"build": "true"\n}\n}\n' "$1" > "$R/tools/package.json"
+  printf 'x\n' > "$R/e.cfg"
+  printf 'ab%b  e.cfg) reason="gate x" ;;\n' "$2" >> "$R/.claude/hooks/protect-files.sh"
+  printf 'q blob 0\n' > "$R/.claude/hooks/q-next.sh"
+  git_ add -A
+  git_ commit -q -m "nul probe"
+  git_ checkout -q -B work main
+}
+nul_seed ' ' '\n'
+check "scripts/hidden.sh" "$(listed scripts/hidden.sh | cut -f2)" "a script named by a package.json script is guarded when the file holds no NUL byte"
+check "e.cfg" "$(listed e.cfg | cut -f2)" "a path named by a protect-files row is guarded when the file holds no NUL byte"
+expect 0 "package.json and protect-files.sh without a NUL byte"
+nul_seed '\0' '\n'
+expect 2 "a package.json with a NUL byte" "cannot derive the guarded set"
+nul_seed ' ' '\0'
+expect 2 "a protect-files.sh with a NUL byte" "cannot derive the guarded set"
+
+# eff_pick matches the folder exactly and the file name without regard to case.
+eval "$(awk '/^eff_pick\(\)/,/^}/' "$RATCHET")"
+check 1 "$(if declare -F eff_pick > /dev/null; then echo 1; else echo 0; fi)" "eff_pick is found in the ratchet, so the picks below read real code"
+printf 'Foo/eslint.config.mjs\nfoo/sub/eslint.config.mjs\nbar/ESLINT.Config.JS\nbar/eslint.config.mjs.bak\nbaz/eslint.config.mjs.bak\n' > "$T/pick.paths"
+check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder foo/ does not pick the config of Foo/"
+check "Foo/eslint.config.mjs" "$(eff_pick Foo/ "$T/pick.paths")" "a folder Foo/ picks its own config"
+check "bar/ESLINT.Config.JS" "$(eff_pick bar/ "$T/pick.paths")" "a folder picks a config whose file name differs only in case"
+check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder does not pick the config of a deeper folder"
+check "" "$(eff_pick baz/ "$T/pick.paths")" "a folder holding only eslint.config.mjs.bak picks nothing"
+
 # Round 5: classification runs in one pass, with a CPU bound that scales with the runner.
 KOF=$(cat "$RATCHET")
 check 0 "$(printf '%s\n' "$KOF" | grep -c 'list_kinds\|kind_full')" "no per-path helper survives in the ratchet"
-check 0 "$(printf '%s\n' "$KOF" | awk '/^classify\(\)/,/^}/' | grep -c '[$][(]')" "classify has no command substitution per path"
+CLASSIFY_BODY=$(printf '%s\n' "$KOF" | awk '/^classify\(\)/,/^}/')
+check 1 "$(if [[ -n "$CLASSIFY_BODY" ]]; then echo 1; else echo 0; fi)" "classify is found in the ratchet, so the per-path check below reads real code"
+check 0 "$(printf '%s\n' "$CLASSIFY_BODY" | grep -c '[$][(]')" "classify has no command substitution per path"
 
 # cpu_cs: CPU time in centiseconds that one --list-guarded run of the current repo costs, user plus system.
 cpu_cs() {
   (cd "$R" && python3 - <<'PY'
 import resource, subprocess
-subprocess.run(["bash", "scripts/gate-ratchet.sh", "--list-guarded", "HEAD"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+p = subprocess.run(["bash", "scripts/gate-ratchet.sh", "--list-guarded", "HEAD"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 r = resource.getrusage(resource.RUSAGE_CHILDREN)
-print(int((r.ru_utime + r.ru_stime) * 100))
+print(int((r.ru_utime + r.ru_stime) * 100) if p.returncode == 0 else -1)
 PY
   )
 }
@@ -1507,7 +1560,14 @@ git_ commit -q -m "3000 files"
 CPU=$(cpu_cs)
 CPU_LIMIT=$((CPU_SMALL * 4))
 if [[ "$CPU_LIMIT" -lt 300 ]]; then CPU_LIMIT=300; fi
-if [[ "$CPU" -le "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: list-guarded on 3000 files used ${CPU} centiseconds of CPU, limit ${CPU_LIMIT} (300 files used ${CPU_SMALL})"; fi
+CPU_RAN=0
+if [[ "$CPU" -ge 0 && "$CPU_SMALL" -ge 0 ]]; then CPU_RAN=1; fi
+check 1 "$CPU_RAN" "list-guarded exits 0 on 300 and on 3000 files, so the CPU numbers measure a real run"
+if [[ "$CPU" -le "$CPU_LIMIT" && "$CPU_RAN" -eq 1 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: list-guarded on 3000 files used ${CPU} centiseconds of CPU, limit ${CPU_LIMIT} (300 files used ${CPU_SMALL})"; fi
+{ sed -n '1,14p' "$RATCHET"; printf '%s\n' "while IFS= read -r _p; do awk 'BEGIN { for (i = 0; i < 20000; i++) x += i }'; done < <(git ls-files)"; sed -n '15,$p' "$RATCHET"; } > "$R/scripts/gate-ratchet.sh"
+CPU_SLOW=$(cpu_cs)
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
 echo "list-guarded CPU: 300 files ${CPU_SMALL} cs, 3000 files ${CPU} cs, limit ${CPU_LIMIT} cs"
 
 # Round 6: a base package.json that cannot be parsed fails the scan, it never shrinks the guarded set.

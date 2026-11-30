@@ -64,7 +64,13 @@ function blank(k,   s) { s = ""; while (k-- > 0) s = s " "; return s }
 function rep(m,   t) {
   t = $0
   sub(/^[ \t]+/, "", t)
-  if (length(t) > 100) t = substr(t, 1, 100) "..."
+  if (length(t) > 100) {
+    # LC_ALL=C counts bytes, so cut where the next byte starts a character, never inside a multibyte one (display only).
+    if (!cinit) { for (k = 128; k < 192; k++) cont[sprintf("%c", k)] = 1; cinit = 1 }
+    n = 100
+    while (n > 0 && (substr(t, n + 1, 1) in cont)) n--
+    t = substr(t, 1, n) "..."
+  }
   printf "%s:%d: %s: %s\n", file, NR, m, t
   found = 1
 }
@@ -222,7 +228,8 @@ END {
 }
 AWK
 
-if ! awk -f "$wd/ranges.awk" "$wd/added.diff" > "$wd/ranges.txt"; then
+# Every awk call below runs with LC_ALL=C: a UTF-8 locale makes awk fail on a byte that is not valid UTF-8 (a binary file in a diff), and the lexer only needs bytes.
+if ! LC_ALL=C awk -f "$wd/ranges.awk" "$wd/added.diff" > "$wd/ranges.txt"; then
   echo "check-workarounds: a changed file has a quoted path that cannot be read safely:" >&2
   grep '^BAD' "$wd/ranges.txt" >&2
   exit 1
@@ -235,7 +242,7 @@ while IFS=$'\t' read -r f r || [ -n "$f" ]; do
   git show "HEAD:$f" > "$wd/cur" 2> /dev/null || { echo "check-workarounds: cannot read $f at HEAD" >&2; exit 1; }
   py=0
   case "$f" in *.py | *.pyi) py=1 ;; esac
-  awk -v file="$f" -v ranges="$r" -v py="$py" -v mode=scan -f "$wd/lex.awk" "$wd/cur" >> "$wd/markers.txt" || status=1
+  LC_ALL=C awk -v file="$f" -v ranges="$r" -v py="$py" -v mode=scan -f "$wd/lex.awk" "$wd/cur" >> "$wd/markers.txt" || status=1
 done < "$wd/ranges.txt"
 if [ -s "$wd/markers.txt" ]; then
   cat "$wd/markers.txt"
@@ -278,7 +285,7 @@ test_stem() {
 covered_source() {
   local s
   test_stem "$1" || return 1
-  s=$(awk -v pat="$pat" -v excl='(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|/test_|_test[.]py$' '{ p = "/" $0 } !done && p ~ pat && p !~ excl { print p; done = 1 }' "$wd/tree.txt")
+  s=$(LC_ALL=C awk -v pat="$pat" -v excl='(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|/test_|_test[.]py$' '{ p = "/" $0 } !done && p ~ pat && p !~ excl { print p; done = 1 }' "$wd/tree.txt")
   [ -n "$s" ] || return 1
   printf '%s\n' "${s#/}"
 }
@@ -306,7 +313,7 @@ while IFS=$'\t' read -r st p1 p2 || [ -n "$st" ]; do
   git show "HEAD:$cur" > "$wd/cur" 2> /dev/null || continue
   py=0
   case "$cur" in *.py) py=1 ;; esac
-  n=$(awk -v file="$cur" -v ranges="" -v py="$py" -v mode=count -f "$wd/lex.awk" "$wd/cur") || n=0
+  n=$(LC_ALL=C awk -v file="$cur" -v ranges="" -v py="$py" -v mode=count -f "$wd/lex.awk" "$wd/cur") || n=0
   if [ "$n" -eq 0 ]; then printf '%s (no test call left in the file)\n' "$cur" >> "$wd/orphans.txt"; fi
 done < "$wd/changed.txt"
 if [ -s "$wd/orphans.txt" ]; then
