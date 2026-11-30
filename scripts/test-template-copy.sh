@@ -1410,13 +1410,11 @@ check 1 "$([ "$(cat "$T/fin-link-ctl.victim")" = victim ] && echo 1 || echo 0)" 
 fin_copy "$T/man-link"; rm -f "$T/man-link/.claude/harness.json"; printf 'victim\n' > "$T/man-link.victim"
 out=$(bash -c 'ln -s "$1" "$2/.claude/harness.json.tmp.$$"; exec env TC_STACK=nextjs TC_PART=manifest bash "$3/tc-copy.sh" "$2"' _ "$T/man-link.victim" "$T/man-link" "$SHARED" 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$out" == *"the name is taken"* ]] && [ "$(cat "$T/man-link.victim")" = victim ] && [ ! -e "$T/man-link/.claude/harness.json" ] && echo 1 || echo 0)" "part_manifest_planted_symlink_stops_and_target_unchanged ($out)"
-# the manifest part stops on a tab in a listed path, as finish does; a clean tree writes the manifest
+# a user hook with a tab in its name is not a listed path (the manifest records only hooks the plugin ships), so the manifest part neither stops on it nor records it; the stop on a tab in a listed path is part_finish_tab_in_path_stops below
 fin_copy "$T/man-tab"; rm -f "$T/man-tab/.claude/harness.json"; printf 'x\n' > "$T/man-tab/.claude/hooks/a	b"
 out=$(TC_STACK=nextjs TC_PART=manifest bash "$SHARED/tc-copy.sh" "$T/man-tab" 2>&1); ec=$?
-check 1 "$([[ $ec -ne 0 && "$out" == *"holds a tab"* && ! -e "$T/man-tab/.claude/harness.json" ]] && leftover "$T/man-tab" && echo 1 || echo 0)" "part_manifest_tab_in_path_stops ($out)"
-rm -f "$T/man-tab/.claude/hooks/a	b"
-out=$(TC_STACK=nextjs TC_PART=manifest bash "$SHARED/tc-copy.sh" "$T/man-tab" 2>&1); ec=$?
-check 0 "$ec" "part_manifest_tab_control: the same tree without the tab file writes the manifest ($out)"
+check 0 "$ec" "part_manifest_tab_user_hook_not_listed: a user hook with a tab writes the manifest ($out)"
+check 1 "$([ -f "$T/man-tab/.claude/harness.json" ] && ! grep -q 'a	b' "$T/man-tab/.claude/harness.json" && leftover "$T/man-tab" && echo 1 || echo 0)" "part_manifest_tab_user_hook_not_recorded"
 # a tab in a manifest path is a stop, not a silent skip
 fin_copy "$T/fin-tab"; cp "$T/fin-tab/.claude/harness.json" "$T/fin-tab.before"
 python3 -c 'import sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("\"path\": \"AGENTS.md\"", "\"path\": \"AGENTS.md\tx\"", 1))' "$T/fin-tab/.claude/harness.json"; cp "$T/fin-tab/.claude/harness.json" "$T/fin-tab.edited"

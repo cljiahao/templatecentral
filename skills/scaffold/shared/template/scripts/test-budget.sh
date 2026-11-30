@@ -53,6 +53,13 @@ wd=$(mktemp -d "${TMPDIR:-/tmp}/test-budget.XXXXXX") || die "cannot create a tem
 
 SKIP='node_modules .next dist build __pycache__ coverage .venv venv .git .turbo'
 
+# Seeded harness files (manifest path whose hash still matches) are not project source.
+case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
+: > "$wd/seeded"
+if [ -f "$here/seeded-files.sh" ]; then
+  bash "$here/seeded-files.sh" list "$root" > "$wd/seeded" || die "cannot read the seeded file list (seeded-files.sh failed)"
+fi
+
 # Prints "stack kind" for a folder holding a known stack and returns 0; returns 1 otherwise.
 detect() {
   local d=$1 f
@@ -126,8 +133,10 @@ while IFS="$TAB" read -r dir stack kind; do
     case "$other" in "$dir"/*) excl="$excl${other#"$dir"/}$TAB" ;; esac
   done < "$found"
   printf '%s\t%s\n' "$label" "$kind" >> "$apps"
-  listfiles "$dir" | sort | awk -v label="$label" -v kind="$kind" -v prefix="$prefix" -v excl="$excl" '
+  listfiles "$dir" | sort | awk -v label="$label" -v kind="$kind" -v prefix="$prefix" -v excl="$excl" -v seededf="$wd/seeded" '
     BEGIN {
+      while ((getline sl < seededf) > 0) SEEDED[sl] = 1
+      close(seededf)
       n = split("node_modules .next dist build __pycache__ coverage .venv venv .git .turbo", S, " ")
       for (i = 1; i <= n; i++) SK[S[i]] = 1
       if (kind == "py") EX[".py"] = 1
@@ -138,6 +147,7 @@ while IFS="$TAB" read -r dir stack kind; do
       n = split($0, P, "/")
       for (i = 1; i < n; i++) if (P[i] in SK) next
       if (n >= 2 && P[1] == ".claude" && (P[2] == ".harness-base" || P[2] == "hooks")) next
+      if ((prefix $0) in SEEDED) next
       name = P[n]
       dot = 0
       for (i = length(name); i > 1; i--) if (substr(name, i, 1) == ".") { dot = i; break }
