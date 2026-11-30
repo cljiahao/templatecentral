@@ -910,6 +910,21 @@ contains "ts wiring: tsc got --noEmit and the plain format" "--pretty false --no
 printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(8,1): error TS1005: new.\n' >"$T/k-tsc2.txt"
 tw "$KT" types 2 "$T/k-tsc2.txt" tsc --noEmit; check "ts wiring: a new tsc finding fails" 1 $?
 STUBERR='tsc: boom' tw "$KT" types 1 "$T/k-empty.txt" tsc --noEmit; check "crash case: tsc failure with zero findings fails" 1 $?
+# round 2: a run cut short (signal, 126, 127, 255) never passes on baselined output, and a stderr error line is judged
+for badrc in 126 127 137 139 255; do
+  tw "$KT" types "$badrc" "$T/k-tsc.txt" tsc --noEmit; check "round 2: tsc killed or failed to start (exit $badrc) with only baselined findings fails" 1 $?
+  tw "$KG" types "$badrc" "$T/k-pyr.txt" python -I -m pyright src/; check "round 2: pyright at exit $badrc with only baselined findings fails" 1 $?
+  tw "$KR" lint "$badrc" "$T/k-ruff.txt" ruff check src/ test/; check "round 2: ruff at exit $badrc with only baselined findings fails" 1 $?
+  tw "$KE" lint "$badrc" "$T/k-es.json" eslint .; check "round 2: eslint at exit $badrc with valid json fails" 1 $?
+done
+tw "$KT" types 137 "$T/k-tsc.txt" tsc --noEmit
+contains "round 2: the message names the exit code" "exited 137" "$OUT"
+tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "round 2 control: tsc at exit 1 with only baselined findings passes" 0 $?
+tw "$KT" types 0 "$T/k-empty.txt" tsc --noEmit; check "round 2 control: tsc at exit 0 passes" 0 $?
+tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "round 2 control: ruff at exit 1 with only baselined findings passes" 0 $?
+tw "$KE" lint 1 "$T/k-es.json" eslint .; check "round 2 control: eslint at exit 1 with only baselined json passes" 0 $?
+STUBERR='error TS5083: Cannot read file tsconfig.json' tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "round 2: a tool error line on stderr at exit 1 fails with baselined stdout" 1 $?
+STUBERR='error TS5083: Cannot read file tsconfig.json' tw "$KT" types 2 "$T/k-tsc.txt" tsc --noEmit; check "round 2: a tool error line on stderr at exit 2 fails with baselined stdout" 1 $?
 rec "$KT" types tsc eslint 'x:1:1: y' 2>/dev/null
 tw "$KT" types 2 "$T/k-tsc.txt" pnpm exec eslint .; check "a command for another gate's tool is exit 2 when recorded (cannot tell the adapter)" 2 $?
 # the wired strings in the templates are the ones tested above

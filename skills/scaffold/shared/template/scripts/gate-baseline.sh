@@ -573,9 +573,13 @@ cmd_apply() {
   else
     cp "$of" "$W/out.txt"
   fi
-  cp "$ef" "$W/err.txt"
-  RCV=$rc; ADAPTER=$ad
-  merge_stderr
+  # Only each tool's own finding exit codes can be judged; a signal, 126, 127 or any other code may have cut the run short, so it fails.
+  case "$t:$rc" in
+    eslint:1|ruff:1|pyright:1|script:1|tsc:1|tsc:2) ;;
+    *) echo "gate-baseline: $g: the $t command exited $rc, which is not an exit code for findings, so the run may be incomplete and the gate fails." >&2; exit 1 ;;
+  esac
+  # Every non-blank stderr line is judged with the findings, so a tool error line fails the gate.
+  awk 'NF' "$ef" >>"$W/out.txt" || die "cannot read the stderr file"
   if bash "$0" -C "$ROOT_LOGICAL" -f "$BREL" check "$g" "$ad" --tool "$t" --rc "$rc" <"$W/out.txt"; then exit 0; else rc2=$?; fi
   if [ "$rc2" -ge 2 ]; then exit 2; fi
   exit 1

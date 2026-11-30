@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a gate command; with .claude/gate-baseline.txt, only recorded findings are forgiven. Usage: gate-baselined.sh <lint|types|workflows|dockerfile> -- <command...>
+# Usage: gate-baselined.sh <gate> -- <command...>; with a baseline, only recorded findings are forgiven.
 set -u
 
 die() { echo "gate-baselined: $1" >&2; exit 2; }
