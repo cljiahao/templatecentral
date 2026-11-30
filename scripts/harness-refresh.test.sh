@@ -597,4 +597,40 @@ commit "$T/ci1" editedci
 out=$(run "$T/ci1")
 contains "edited ci.yml: MODIFIED" "MODIFIED  .github/workflows/ci.yml" "$out"
 
+# A manifest outside the one-line shape is refused before anything is written.
+seed "$T/ml" nestjs
+age "$T/ml" scripts/test-budget.sh
+python3 - "$T/ml/.claude/harness.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+json.dump(j, open(sys.argv[1], "w"), indent=2)
+PY
+commit "$T/ml" multiline
+before=$(cd "$T/ml" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum | shasum)
+out=$(run "$T/ml" --apply); rc=$?
+check "multi-line manifest: apply exits 2" 2 $rc
+contains "multi-line manifest: the reason" "must hold one entry per line" "$out"
+contains "multi-line manifest: nothing written" "Nothing was written." "$out"
+check "multi-line manifest: the tree is unchanged" "$before" "$(cd "$T/ml" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum | shasum)"
+# regen-harness.sh on odd inputs: a CRLF manifest exits 2 with a rewrite hint, an empty one and a missing one exit 3 and nothing changes.
+REGEN="$ROOT/skills/scaffold/shared/template/.claude/regen-harness.sh"
+seed "$T/rg" nestjs
+sed -i.bak 's/$/\r/' "$T/rg/.claude/harness.json"; rm -f "$T/rg/.claude/harness.json.bak"
+out=$(cd "$T/rg" && bash "$REGEN" 2>&1); rc=$?
+check "regen: a CRLF manifest exits 2" 2 $rc
+contains "regen: a CRLF manifest names the fix" "CRLF line endings" "$out"
+: >"$T/rg/.claude/harness.json"
+out=$(cd "$T/rg" && bash "$REGEN" 2>&1); rc=$?
+check "regen: an empty manifest exits 3" 3 $rc
+rm -f "$T/rg/.claude/harness.json"
+out=$(cd "$T/rg" && bash "$REGEN" 2>&1); rc=$?
+check "regen: a missing manifest exits 3" 3 $rc
+# append_missing keeps a bare-CR file whole: no line is lost or merged.
+# tc-copy refuses a populated seeded tree (STOP: do not overwrite), so the copy runs into a tree holding only the CR file.
+mkdir -p "$T/bcr"
+printf 'node_modules\r.env\r' >"$T/bcr/.gitignore"
+TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/bcr" >/dev/null 2>&1; rc=$?
+check "bare-CR .gitignore: the copy step succeeds" 0 $rc
+contains "bare-CR .gitignore: the existing entries survive" "node_modules" "$(tr '\r' '\n' <"$T/bcr/.gitignore")"
+
 exit $fail
