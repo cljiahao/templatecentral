@@ -13,6 +13,7 @@ const fail = (message) => {
 };
 
 // The second run is marked by an argument, not by the environment, so a variable set by the caller cannot skip the watcher.
+// The gate calls this script with fixed argv, so the marker is never caller data.
 const isChild = process.argv[2] === '--tc-child';
 const args = process.argv.slice(isChild ? 3 : 2);
 const dir = args[0];
@@ -158,70 +159,75 @@ const walk = (value, where) => {
   const none = () => false;
   let expected = Object.prototype;
   let result;
-  if (value instanceof RegExp) {
-    expected = RegExp.prototype;
-    result = withRest({ $regexp: rootifyRegexp(`/${value.source}/${value.flags}`) }, (k) => k === 'lastIndex');
-  } else if (Array.isArray(value)) {
-    expected = Array.prototype;
-    result = withRest(
-      Array.from({ length: value.length }, (_, i) => (i in value ? child(value[i]) : { $hole: true })),
-      (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k))
-    );
-  } else if (value instanceof Map) {
-    expected = Map.prototype;
-    result = withRest({ $map: [...value].map(([k, v]) => [child(k), child(v)]) }, none);
-  } else if (value instanceof Set) {
-    expected = Set.prototype;
-    result = withRest({ $set: [...value].map((v) => child(v)) }, none);
-  } else if (value instanceof Date) {
-    expected = Date.prototype;
-    const time = Date.prototype.getTime.call(value);
-    result = withRest({ $date: Number.isNaN(time) ? 'invalid' : new Date(time).toISOString() }, none);
-  } else if (BOXED[tag]) {
-    expected = BOXED[tag].prototype;
-    result = withRest({ $boxed: tag, $of: child(BOXED[tag].prototype.valueOf.call(value)) }, (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k)));
-  } else if (value instanceof ArrayBuffer) {
-    expected = ArrayBuffer.prototype;
-    result = withRest({ $arrayBuffer: bytesOf(new Uint8Array(value)) }, none);
-  } else if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
-    expected = SharedArrayBuffer.prototype;
-    result = withRest({ $sharedArrayBuffer: bytesOf(new Uint8Array(value)) }, none);
-  } else if (value instanceof DataView) {
-    expected = DataView.prototype;
-    result = withRest({ $dataView: bytesOf(value) }, none);
-  } else if (ArrayBuffer.isView(value)) {
-    const kind = viewName.call(value);
-    expected = globalThis[kind].prototype;
-    result = withRest({ $typedArray: kind, $bytes: bytesOf(value) }, (k) => typeof k === 'string' && INDEX.test(k));
-  } else if (typeof URL === 'function' && value instanceof URL) {
-    expected = URL.prototype;
-    result = withRest({ $url: rootify(value.href) }, none);
-  } else if (typeof URLSearchParams === 'function' && value instanceof URLSearchParams) {
-    expected = URLSearchParams.prototype;
-    result = withRest({ $urlSearchParams: [...URLSearchParams.prototype.entries.call(value)].map(([k, v]) => [rootify(k), rootify(v)]) }, none);
-  } else if (value instanceof Error) {
-    expected = Error.prototype;
-    const field = (k) => {
-      const d = Object.getOwnPropertyDescriptor(value, k);
-      if (!d) return { $none: true };
-      return 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] };
-    };
-    result = withRest({ $error: [field('name'), field('message'), field('cause')] }, (k) => ['stack', 'name', 'message', 'cause'].includes(k));
-  } else if (tag !== '[object Object]') {
-    return fail(`${where} holds a ${tag} value, so it cannot be compared`);
-  } else {
-    result = withRest(
-      Object.fromEntries(
-        Object.keys(value)
-          .map((k) => [keyOut(k), k])
-          .sort(byName)
-          .map(([name, k]) => {
-            const d = Object.getOwnPropertyDescriptor(value, k);
-            return [name, 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] }];
-          })
-      ),
-      (k) => typeof k === 'string' && Object.prototype.propertyIsEnumerable.call(value, k)
-    );
+  // A value that claims a built-in type by prototype alone fails the type's own reads, so it cannot be compared.
+  try {
+    if (value instanceof RegExp) {
+      expected = RegExp.prototype;
+      result = withRest({ $regexp: rootifyRegexp(`/${value.source}/${value.flags}`) }, (k) => k === 'lastIndex');
+    } else if (Array.isArray(value)) {
+      expected = Array.prototype;
+      result = withRest(
+        Array.from({ length: value.length }, (_, i) => (i in value ? child(value[i]) : { $hole: true })),
+        (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k))
+      );
+    } else if (value instanceof Map) {
+      expected = Map.prototype;
+      result = withRest({ $map: [...value].map(([k, v]) => [child(k), child(v)]) }, none);
+    } else if (value instanceof Set) {
+      expected = Set.prototype;
+      result = withRest({ $set: [...value].map((v) => child(v)) }, none);
+    } else if (value instanceof Date) {
+      expected = Date.prototype;
+      const time = Date.prototype.getTime.call(value);
+      result = withRest({ $date: Number.isNaN(time) ? 'invalid' : new Date(time).toISOString() }, none);
+    } else if (BOXED[tag]) {
+      expected = BOXED[tag].prototype;
+      result = withRest({ $boxed: tag, $of: child(BOXED[tag].prototype.valueOf.call(value)) }, (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k)));
+    } else if (value instanceof ArrayBuffer) {
+      expected = ArrayBuffer.prototype;
+      result = withRest({ $arrayBuffer: bytesOf(new Uint8Array(value)), $resizable: value.resizable, $maxByteLength: value.maxByteLength }, none);
+    } else if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
+      expected = SharedArrayBuffer.prototype;
+      result = withRest({ $sharedArrayBuffer: bytesOf(new Uint8Array(value)) }, none);
+    } else if (value instanceof DataView) {
+      expected = DataView.prototype;
+      result = withRest({ $dataView: bytesOf(value) }, none);
+    } else if (ArrayBuffer.isView(value)) {
+      const kind = viewName.call(value);
+      expected = globalThis[kind].prototype;
+      result = withRest({ $typedArray: kind, $bytes: bytesOf(value) }, (k) => typeof k === 'string' && INDEX.test(k));
+    } else if (typeof URL === 'function' && value instanceof URL) {
+      expected = URL.prototype;
+      result = withRest({ $url: rootify(value.href) }, none);
+    } else if (typeof URLSearchParams === 'function' && value instanceof URLSearchParams) {
+      expected = URLSearchParams.prototype;
+      result = withRest({ $urlSearchParams: [...URLSearchParams.prototype.entries.call(value)].map(([k, v]) => [rootify(k), rootify(v)]) }, none);
+    } else if (value instanceof Error) {
+      expected = Error.prototype;
+      const field = (k) => {
+        const d = Object.getOwnPropertyDescriptor(value, k);
+        if (!d) return { $none: true };
+        return 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] };
+      };
+      result = withRest({ $error: [field('name'), field('message'), field('cause')] }, (k) => ['stack', 'name', 'message', 'cause'].includes(k));
+    } else if (tag !== '[object Object]') {
+      return fail(`${where} holds a ${tag} value, so it cannot be compared`);
+    } else {
+      result = withRest(
+        Object.fromEntries(
+          Object.keys(value)
+            .map((k) => [keyOut(k), k])
+            .sort(byName)
+            .map(([name, k]) => {
+              const d = Object.getOwnPropertyDescriptor(value, k);
+              return [name, 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] }];
+            })
+        ),
+        (k) => typeof k === 'string' && Object.prototype.propertyIsEnumerable.call(value, k)
+      );
+    }
+  } catch {
+    return fail(`${where} holds a value that is not the built-in type it claims, so it cannot be compared`);
   }
   if (proto !== expected) result = { $proto: protoTag(proto), $value: result };
   open.delete(value);

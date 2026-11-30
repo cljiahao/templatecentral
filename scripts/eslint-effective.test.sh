@@ -142,6 +142,9 @@ differ "two errors with other names" "Object.assign(new Error('a'), { name: 'X' 
 differ "two errors with other causes" "new Error('a', { cause: 1 })" "new Error('a', { cause: 2 })"
 same "control: two equal prototype data" "Object.create({ a: 1 })" "Object.create({ a: 1 })"
 same "control: two equal typed arrays" "new Uint8Array([1, 2])" "new Uint8Array([1, 2])"
+differ "two resizable array buffers with other maximum lengths" "new ArrayBuffer(8, { maxByteLength: 16 })" "new ArrayBuffer(8, { maxByteLength: 32 })"
+differ "a resizable and a fixed array buffer of one length" "new ArrayBuffer(8, { maxByteLength: 8 })" "new ArrayBuffer(8)"
+same "control: two equal resizable array buffers" "new ArrayBuffer(8, { maxByteLength: 16 })" "new ArrayBuffer(8, { maxByteLength: 16 })"
 same "control: two equal array buffers" "new ArrayBuffer(2)" "new ArrayBuffer(2)"
 same "control: two equal urls" "new URL('http://a.test/x')" "new URL('http://a.test/x')"
 same "control: two equal errors" "new Error('a')" "new Error('a')"
@@ -161,6 +164,9 @@ closed "a weak map" "new WeakMap()"
 closed "a weak set" "new WeakSet()"
 closed "a generator object" "(function* () {})()"
 closed "an object with another string tag" "{ [Symbol.toStringTag]: 'Other' }"
+closed "an object that only has the date prototype" "Object.create(Date.prototype)"
+has "parserOptions" "$H_ERR" "the date-prototype object is named with its path"
+closed "an object that only has the map prototype" "Object.create(Map.prototype)"
 run_helper "$P" "{ a: 1 }"
 check 0 "$H_RC" "control: a plain object still reads [$H_ERR]"
 
@@ -279,6 +285,15 @@ PROTO_A=$(options_of "$H_OUT")
 run_helper "$M" "Object.create({ a: 2 })"
 PROTO_B=$(options_of "$H_OUT")
 check "$PROTO_A" "$PROTO_B" "revert check: with prototype data dropped two other values read alike, so the prototype cases can fail"
+mutate 's/, \$maxByteLength: value\.maxByteLength//'
+run_helper "$M" "new ArrayBuffer(8, { maxByteLength: 16 })"
+AB_A=$(options_of "$H_OUT")
+run_helper "$M" "new ArrayBuffer(8, { maxByteLength: 32 })"
+AB_B=$(options_of "$H_OUT")
+check "$AB_A" "$AB_B" "revert check: without the maximum length two resizable buffers read alike, so the buffer cases can fail"
+mutate 's/return fail(`${where} holds a value that is not the built-in[^;]*;/throw new Error("raw");/'
+run_helper "$M" "Object.create(Date.prototype)"
+check 1 "$(if [[ "$H_RC" != 2 || "$H_ERR" != *"cannot be compared"* ]]; then echo 1; else echo 0; fi)" "revert check: without the built-in guard the date-prototype object is not reported as uncomparable (rc $H_RC)"
 mutate 's/Math\.min(asked, CEILING)/asked/'
 check 1 "$(if [[ "$(cd "$P" && env TC_ESLINT_EFFECTIVE_WALL_MS=99999999 SPY_OUT="$T/spy.out" NODE_OPTIONS="--require $T/spy.cjs" node "$M/scripts/eslint-effective.mjs" "$P" < /dev/null > /dev/null 2>&1; python3 -I -c 'import json, os; print(json.load(open(os.environ["SPY_OUT_FILE"]))["timeout"])')" != 120000 ]]; then echo 1; else echo 0; fi)" "revert check: without the clamp a huge value raises the bound"
 mutate 's/^if (!isChild) {/if (false) {/'
