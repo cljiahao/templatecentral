@@ -10,7 +10,7 @@
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
 # Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
-# First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files structurally (every gate in gates.txt present, extra jobs fine); the project-owned test, coverage, lint, type and duplication configs against the seeded floors (fp_floors), with any new config file a tool would read instead of them WEAKENED. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
+# First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files structurally (every gate in gates.txt present in its seeded form, extra jobs and hooks fine); the project-owned test, coverage, lint, type, duplication, package and workspace configs by their facts (the same facts.awk and compare.awk as a merge-base file) against the facts of the seeded config, held in fp_seeded and generated in the plugin repository by scripts/seeded-facts.sh, with any new config file a tool would read instead of them WEAKENED. A weakened pinned file names how to change it legitimately: after the first push through the normal path, or with .claude/regen-harness.sh. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
@@ -858,8 +858,8 @@ function toml_lines(   i, line, raw, rest, p, sect, csect, pos, kind, s2, k2, n,
       emit("set", "ruff-extend", v); known = 1
     }
     if (!known && cfg_scope(s2) && !cfg_neutral(s2, k2)) {
-      if (s2 ~ /^tool[.]pytest/) vtxt = mask_cov(vtxt)
-      if (!cov_only(vtxt)) emit("cfg", csect "|" raw, vtxt)
+      if (s2 ~ /^tool[.]pytest/ && k2 == "addopts") vtxt = mask_cov(vtxt)
+      if (!(s2 ~ /^tool[.]pytest/ && k2 == "addopts" && cov_only(vtxt))) emit("cfg", csect "|" raw, vtxt)
     }
     else if (!known && ((s2 == "" && k2 == "tool") || (s2 == "tool" && k2 ~ /^(ruff|coverage|pytest|pyright|mypy|importlinter)$/))) emit("cfg", csect "|" raw, vtxt)
     if (k2 == "useDefault" && rest ~ /true/) emit("req", "extend", "useDefault")
@@ -1138,7 +1138,8 @@ function do_pyright(   p, n, j, key, v, m, sv, mode) {
       if (sv < 0) fail(key " is not a plain severity: " v)
       emit("sev", key, sv)
     } else if (key == "ignore" || key == "exclude") strict_array(p, "set", key)
-    else if (key == "include" || key == "strict") strict_array(p, "req", "pyright-" key)
+    else if (key == "include") { strict_array(p, "req", "pyright-include"); strict_array(p, "set", "pyright-include-added") }
+    else if (key == "strict") strict_array(p, "req", "pyright-strict")
     else if (key !~ /^(venvPath|venv|pythonVersion|pythonPlatform|extraPaths|stubPath|typeshedPath|verboseOutput)$/) emit("cfg", key, v)
     p = VEND
   }
@@ -1313,11 +1314,12 @@ function norm_yaml(line) {
   if (line ~ /^["'][A-Za-z]+["'][ \t]*:/) { sub(/^["']/, "", line); sub(/["'][ \t]*:/, ":", line) }
   return line
 }
-function do_pnpmws(   i, n, L, line, v, inbuilds) {
-  n = split(T, L, "\n"); inbuilds = 0
+function do_pnpmws(   i, n, L, line, v, inbuilds, inlist) {
+  n = split(T, L, "\n"); inbuilds = 0; inlist = ""
   for (i = 1; i <= n; i++) {
     line = norm_yaml(L[i])
-    if (line ~ /^[^ \t#]/) inbuilds = (line ~ /^allowBuilds:/)
+    if (line ~ /^[^ \t#-]/) { inbuilds = (line ~ /^allowBuilds:/); inlist = ""; if (line ~ /^(onlyBuiltDependencies|minimumReleaseAgeExclude|neverBuiltDependencies):/) { inlist = line; sub(/:.*$/, "", inlist) } }
+    if (inlist != "" && line ~ /^[ \t]*-[ \t]/) { v = line; sub(/^[ \t]*-[ \t]+/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); if (inlist != "neverBuiltDependencies") emit("set", inlist, v); continue }
     if (line ~ /^minimumReleaseAge:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (!plain_num(v)) fail("minimumReleaseAge is not a plain number"); emit("min", "minimumReleaseAge", v) }
     else if (line ~ /^minimumReleaseAgeExclude:/) emit("set", "minimumReleaseAgeExclude", "present")
     else if (line ~ /^dangerouslyAllowAllBuilds:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (yes(v)) emit("set", "dangerouslyAllowAllBuilds", "true") }
@@ -1462,6 +1464,7 @@ END {
     split(k, p, SUBSEP); n = nm(p[2])
     if (p[1] == "sev" && hagg[k] + 0 == 0) { printf "WEAKENED %s: lint rule %s is off in a block the merge base did not have\n", F, p[2]; bad = 1 }
     else if (p[1] == "sev" && (n in bsevmax) && hagg[k] + 0 < bsevmax[n] + 0) { printf "WEAKENED %s: lint rule %s is %s in a new block, below %s at the merge base\n", F, p[2], label("sev", hagg[k]), label("sev", bsevmax[n]); bad = 1 }
+    else if (p[1] == "sev" && hagg[k] + 0 < 2 && !NEWFILE) { printf "WEAKENED %s: lint rule %s is %s and the merge base did not set it: a rule below error cannot be told from a preset rule being lowered\n", F, p[2], label("sev", hagg[k]); bad = 1 }
     else if (p[1] == "max" && p[2] ~ /[.]limit/ && (n in blim) && hagg[k] + 0 > blim[n] + 0) { printf "WEAKENED %s: limit %s is %s in a new block, above %s at the merge base\n", F, p[2], hagg[k], blim[n]; bad = 1 }
   }
   if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "local-import") printf "WEAKENED %s: new local import '%s' (rules it carries are not read here; only a file the merge base already had is judged)\n", F, p[3]; else if (p[2] == "conftest-hook") printf "WEAKENED %s: new or edited collection hook, plugin list, collect_ignore, autouse, skip or exit block, which can hide tests: '%s'\n", F, substr(p[3], 1, 120); else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
@@ -1520,7 +1523,8 @@ local_imports_closure() {
       *) continue ;;
     esac
     git show "HEAD:$target" > "$wd/closure.file" 2> /dev/null || { echo "cannot read the local import '$target' at HEAD"; return 1; }
-    if ! msg=$(awk -v K=eslintimport -v B=1 -f "$wd/facts.awk" "$wd/closure.file" 2>&1 > "$wd/closure.f"); then
+    tr -d '\r' < "$wd/closure.file" > "$wd/closure.lf" || return 1
+    if ! msg=$(awk -v K=eslintimport -v B=1 -f "$wd/facts.awk" "$wd/closure.lf" 2>&1 > "$wd/closure.f"); then
       echo "$target: $msg"
       return 1
     fi
@@ -1932,7 +1936,7 @@ pkgjson	wl	lint	eslint {src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js} --fix
 pkgjson	scr	typecheck	
 pkgjson	wl	typecheck	tsc --noEmit --incremental
 pkgjson	scr	check	
-pkgjson	wl	check	prettier --check src/**/*.ts test/**/*.ts && eslint {src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js} && tsc --noEmit
+pkgjson	wl	check	prettier --check src/**/*.ts test/**/*.ts && bash scripts/gate-baselined.sh lint -- eslint {src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js} && bash scripts/gate-baselined.sh types -- tsc --noEmit
 pkgjson	scr	test	
 pkgjson	wl	test	vitest --run
 pkgjson	scr	test:watch	
@@ -2047,7 +2051,7 @@ pkgjson	wl	typecheck	tsc --noEmit --incremental
 pkgjson	scr	check:logging	
 pkgjson	wl	check:logging	node scripts/check-route-logging.mjs
 pkgjson	scr	check	
-pkgjson	wl	check	prettier --check . && eslint . && tsc --noEmit && node scripts/check-route-logging.mjs
+pkgjson	wl	check	prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs
 pkgjson	scr	test	
 pkgjson	wl	test	vitest run
 pkgjson	req	coverage-flag	test:ci
@@ -2160,7 +2164,7 @@ pkgjson	wl	format	prettier --write .
 pkgjson	scr	format:check	
 pkgjson	wl	format:check	prettier --check .
 pkgjson	scr	check	
-pkgjson	wl	check	prettier --check . && eslint . && tsc --noEmit
+pkgjson	wl	check	prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit
 pkgjson	scr	prepare	
 pkgjson	wl	prepare	lefthook install || true
 pnpmws	min	minimumReleaseAge	10080
@@ -2225,14 +2229,19 @@ fp_gate_report() {
 # Prints OK, FORM or KEY <name> for needle N in the comment-free YAML file given: OK when a line holds the gate in its seeded form (a "bash <path containing N>" command with no pipe, redirect, chain or substitution, or the seeded gitleaks line) and no mapping around it (its own step or hook, then every parent) has skip, only, if, continue-on-error, enabled, condition or continueOnError, except the two seeded if values; FORM when no line holds the gate in that form; KEY when only lines with such a key around them do.
 fp_gate_awk() {
   cat > "$wd/gate.awk" <<'AWK'
-function formok(j,   c, pre) {
+function formok(j,   c, pre, rest) {
   c = U[j]
-  if (N == "gitleaks" && c ~ /^if command -v gitleaks >\/dev\/null 2>&1; then gitleaks git [^;|&<>`$]*; fi$/) return 1
   sub(/^(run|bash|script): */, "", c)
+  if (c ~ /^'.*'$/) c = substr(c, 2, length(c) - 2)
+  if (N == "gitleaks" && c ~ /^if command -v gitleaks >\/dev\/null 2>&1; then gitleaks git [^;|&<>`$]*; fi$/) return 1
+  sub(/^\[ -f [.]venv\/bin\/activate \] && [.] [.]venv\/bin\/activate; /, "", c)
+  sub(/^bash scripts\/gate-baselined[.]sh [a-z]+ -- /, "", c)
   while (match(c, /^[A-Za-z_][A-Za-z0-9_]*=[^ ]* /)) c = substr(c, RLENGTH + 1)
   if (c !~ /^bash / || !index(c, N)) return 0
   pre = substr(c, 1, index(c, N) - 1)
   if (pre !~ /^bash [^ ]*$/) return 0
+  rest = substr(c, index(c, N) + length(N))
+  if (rest != "" && rest != " {staged_files}" && rest != " auto" && rest != " --build" && rest != " \"$BASE_REF\"") return 0
   return c !~ /([|;&<>`]|[$][(])/
 }
 function badkey(j,   Km, s, e, i, key, v, p) {
@@ -2518,6 +2527,7 @@ FP_ROOTS
   if [ "$weakened" -eq 1 ]; then
     echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
     echo "Fix: restore each WEAKENED file above from the plugin, or have a maintainer review this push and apply the allow-gate-change step."
+    echo "A pinned file you changed on purpose: commit the scaffold first, then change it in a later commit (the normal path judges it against that base), or run bash .claude/regen-harness.sh after a reviewed edit. A narrower or weaker setting that cannot be told from a weakening (for example a new pyright include) goes in a later commit, where a maintainer applies the allow-gate-change step to that push."
     exit 1
   fi
   if [ "$unreadable" -eq 1 ]; then
@@ -2578,7 +2588,8 @@ while IFS=$'\t' read -r kind path _; do
   newfile=""
   seeded=0
   if [ "$kind" != guard ] && [ "$kind" != allow ] && [ "$kind" != patterns ] && [ "$kind" != baseline ] && [ "$kind" != seedmf ]; then
-    if ! msg=$(awk -v K="$kind" -v B="$have_base" -f "$wd/facts.awk" "$wd/head" 2>&1 > "$wd/head.f"); then
+    tr -d '\r' < "$wd/head" > "$wd/head.lf" || die "cannot read $path"
+    if ! msg=$(awk -v K="$kind" -v B="$have_base" -f "$wd/facts.awk" "$wd/head.lf" 2>&1 > "$wd/head.f"); then
       printf 'UNREADABLE %s: %s (fail closed)\n' "$path" "$msg"
       unreadable=1
       continue
@@ -2593,9 +2604,10 @@ while IFS=$'\t' read -r kind path _; do
       unreadable=1
       continue
     fi
+    tr -d '\r' < "$wd/base" > "$wd/base.lf" || die "cannot read the merge-base copy of $path"
     if [ "$have_base" -eq 0 ]; then
       case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; conftest) : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
-    elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base" 2>&1 > "$wd/base.f"); then
+    elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base.lf" 2>&1 > "$wd/base.f"); then
       printf 'NOTE %s: unreadable at the merge base (%s); compared with an empty baseline\n' "$path" "$msg"
       : > "$wd/base.f"
     fi

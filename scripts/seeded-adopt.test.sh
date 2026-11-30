@@ -569,6 +569,212 @@ fpm ms9 fastapi 1 "fastapi: if: false on the CI ratchet job fails" "$GH" $'  gat
 fpm ms10 vite-react 1 "vite-react: piped CI ratchet command fails" "$GH" 'bash .claude/ci-gates.sh ratchet "$BASE_REF"' 'bash .claude/ci-gates.sh ratchet "$BASE_REF" | cat'
 fps ms11 fastapi github; printf '\n    extra-hook:\n      skip: true\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    if: false\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; nb_commit "$d"; fpe "$d" 0 "fastapi: skip, if and continue-on-error on extra hooks and jobs pass"
 
+# PR 160 round 3: the seeded facts table in gate-ratchet.sh must match the stack templates, and a stale table is caught.
+SF="$T/sf"; mkdir -p "$SF"
+SFR=$SHARED/template/scripts/gate-ratchet.sh
+check 0 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: the table in gate-ratchet.sh is current"
+cp "$SFR" "$SF/stale.sh"
+python3 - "$SF/stale.sh" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+i = s.index("# BEGIN seeded-facts")
+j = s.index("\tmin\t", i)
+k = s.index("\n", j)
+s = s[:k - 1] + "9" + s[k:]
+open(p, "w").write(s)
+PY
+check 1 "$(SEEDED_FACTS_RATCHET=$SF/stale.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: an edited fact line in the table fails the check"
+cp "$SF/stale.sh" "$SF/fixed.sh"
+SEEDED_FACTS_RATCHET=$SF/fixed.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" --write > /dev/null 2>&1
+check 0 "$(SEEDED_FACTS_RATCHET=$SF/fixed.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: --write repairs a stale table"
+grep -v '^# BEGIN seeded-facts' "$SFR" > "$SF/nomark.sh"
+check 2 "$(SEEDED_FACTS_RATCHET=$SF/nomark.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" --write > /dev/null 2>&1; echo $?)" "seeded facts: --write without markers is refused"
+# PR 160 round 3: every probe runs on the first push and on the merge-base path; each edit weakens one thing the seeded config sets, or is a legitimate day-one edit.
+# pbx <name> <stack> <want> <description> <mutator> [args]: the mutator edits a copy of the committed scaffold in its last argument; the copy is judged as a first commit and as a second commit on top of the scaffold.
+PB="$T/pb"
+mkdir -p "$PB"
+for st in fastapi nestjs nextjs vite-react; do nb_scaffold "$st" github "$PB/$st"; nb_commit "$PB/$st"; done
+# mre <file> <regex> <replacement> <dir>: a regex edit of one file (the probe fails when the pattern is absent).
+mre() {
+  python3 - "$4/$1" "$2" "$3" <<'PY'
+import re, sys
+p, pat, rep = sys.argv[1:4]
+s = open(p, newline="").read()
+t, n = re.subn(pat, lambda m: m.expand(rep), s, count=1, flags=re.S)
+if n == 0:
+    sys.exit("pattern not found: " + pat)
+open(p, "w", newline="").write(t)
+PY
+}
+mpkg() { # mpkg <python statements editing j, the package.json object> <dir>
+  python3 - "$2/package.json" "$1" <<'PY'
+import json, sys
+p = sys.argv[1]
+j = json.load(open(p))
+exec(sys.argv[2])
+open(p, "w").write(json.dumps(j, indent=2) + "\n")
+PY
+}
+mcrlf() { # mcrlf <sed expression> <file> <dir>: the sed expression runs with every line ending turned into CRLF
+  sed -i.bak "$1; s/\$/\r/" "$3/$2"
+  rm -f "$3/$2.bak"
+}
+mcrlf_re() { # mcrlf_re <file> <regex> <replacement> <dir>: a regex edit, then CRLF line endings
+  mre "$1" "$2" "$3" "$4" && mcrlf 's/^//' "$1" "$4"
+}
+mtouch() { # mtouch <dir>: app source and a note in AGENTS.md
+  mkdir -p "$1/src/x"
+  printf 'export const a = 1;\n' > "$1/src/x/a.ts"
+  printf '\nNote.\n' >> "$1/AGENTS.md"
+}
+mapp_py() { # mapp_py <dir>
+  mkdir -p "$1/src/x"
+  printf 'x = 1\n' > "$1/src/x/a.py"
+  printf '\nNote.\n' >> "$1/AGENTS.md"
+}
+mreq_ci() { # mreq_ci <dir>: a requirement and an extra CI job
+  printf 'httpx==0.28.1\n' >> "$1/requirements-dev.txt"
+  printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$1/.github/workflows/ci.yml"
+}
+mhook() { # mhook <dir>: an extra lefthook command
+  printf '\n    extra-hook:\n      run: echo extra\n' >> "$1/lefthook.yml"
+}
+mnone() { :; }
+pbx() {
+  local nm=$1 st=$2 want=$3 desc=$4 why
+  shift 4
+  d="$PB/fp-$nm"; rm -rf "$d"; cp -R "$PB/$st" "$d"; rm -rf "$d/.git"
+  if ! why=$("$@" "$d" 2>&1); then FAIL=$((FAIL + 1)); echo "FAIL: $desc: $why"; return; fi
+  nb_commit "$d"; fpe "$d" "$want" "$desc (first push)"
+  d="$PB/np-$nm"; rm -rf "$d"; cp -R "$PB/$st" "$d"
+  if ! why=$("$@" "$d" 2>&1); then FAIL=$((FAIL + 1)); echo "FAIL: $desc: $why"; return; fi
+  if [ -f "$d/eslint.config.mjs" ]; then
+    mkdir -p "$d/node_modules/eslint"
+    printf 'exports.ESLint = class { async calculateConfigForFile() { return { rules: {} }; } };\n' > "$d/node_modules/eslint/index.js"
+  fi
+  git_ "$d" checkout -q -b work; git_ "$d" add -A; git_ "$d" commit -q --allow-empty -m probe
+  OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" main 2>&1); EC=$?
+  check "${NPWANT:-$want}" "$EC" "merge-base path: $desc ($OUT)"
+}
+covfile() { case "$1" in vite-react) echo vite.config.ts ;; nestjs) echo vitest.config.mts ;; *) echo vitest.config.ts ;; esac; }
+# Controls: the untouched scaffold passes on both paths.
+for st in fastapi nestjs nextjs vite-react; do pbx "c$st" "$st" 0 "$st: no edit" mnone; done
+# fastapi: ruff, coverage, pytest, pyright. Each probe weakens one thing.
+PYP=pyproject.toml
+pbx f1 fastapi 1 "ruff select narrowed to E" mre "$PYP" '(\[tool\.ruff\.lint\]\n(?:#[^\n]*\n)*select = )\[.*?\n\]' '\1["E"]'
+pbx f2 fastapi 1 "ruff select emptied" mre "$PYP" '(\[tool\.ruff\.lint\]\n(?:#[^\n]*\n)*select = )\[.*?\n\]' '\1[]'
+pbx f3 fastapi 1 "ruff ignore ALL" mre "$PYP" '\[tool\.ruff\.lint\]\n' $'[tool.ruff.lint]\nignore = ["ALL"]\n'
+pbx f4 fastapi 1 "ruff extend-ignore S101" mre "$PYP" '\[tool\.ruff\.lint\]\n' $'[tool.ruff.lint]\nextend-ignore = ["S101"]\n'
+pbx f5 fastapi 1 "ruff ignore one added rule" mre "$PYP" '\[tool\.ruff\.lint\]\n' $'[tool.ruff.lint]\nignore = ["B"]\n'
+pbx f6 fastapi 1 "ruff per-file-ignores for src" mre "$PYP" '\[tool\.ruff\.lint\.per-file-ignores\]\n' $'[tool.ruff.lint.per-file-ignores]\n"src/**" = ["ALL"]\n'
+pbx f7 fastapi 1 "ruff exclude covers src" mre "$PYP" '\[tool\.ruff\]\n' $'[tool.ruff]\nexclude = ["src"]\n'
+pbx f8 fastapi 1 "ruff extend-exclude gains src" mre "$PYP" '"scripts/py-env\.py",\n' $'"scripts/py-env.py",\n  "src",\n'
+pbx f9 fastapi 1 "coverage omit src" mre "$PYP" '\[tool\.coverage\.report\]\n' $'[tool.coverage.run]\nomit = ["src/*"]\n\n[tool.coverage.report]\n'
+pbx f10 fastapi 1 "coverage exclude_also" mre "$PYP" '\[tool\.coverage\.report\]\n' $'[tool.coverage.report]\nexclude_also = ["def "]\n'
+pbx f11 fastapi 1 "coverage source narrowed" mre "$PYP" '\[tool\.coverage\.report\]\n' $'[tool.coverage.run]\nsource = ["nothing"]\n\n[tool.coverage.report]\n'
+pbx f12 fastapi 1 "pytest addopts -k nothing" mre "$PYP" 'addopts = \[' 'addopts = ["-k", "nothing", '
+pbx f13 fastapi 1 "pytest addopts --ignore=test" mre "$PYP" 'addopts = \[' 'addopts = ["--ignore=test", '
+pbx f14 fastapi 1 "pytest addopts --no-cov" mre "$PYP" 'addopts = \[' 'addopts = ["--no-cov", '
+pbx f15 fastapi 1 "pytest addopts -p no:cov" mre "$PYP" 'addopts = \[' 'addopts = ["-p", "no:cov", '
+pbx f16 fastapi 1 "pytest testpaths emptied" mre "$PYP" '\[tool\.pytest\.ini_options\]\n' $'[tool.pytest.ini_options]\ntestpaths = []\n'
+pbx f17 fastapi 1 "pyright ignore src" mre pyrightconfig.json '\{\n' $'{\n  "ignore": ["src"],\n'
+pbx f18 fastapi 1 "pyright exclude src" mre pyrightconfig.json '\{\n' $'{\n  "exclude": ["src"],\n'
+pbx f19 fastapi 1 "pyright typeCheckingMode lowered to basic" mre pyrightconfig.json '"strict"' '"basic"'
+pbx f20 fastapi 1 "pyright reportMissingImports none" mre pyrightconfig.json '\{\n' $'{\n  "reportMissingImports": "none",\n'
+pbx f21 fastapi 1 "pyright reportUnusedImport false" mre pyrightconfig.json '\{\n' $'{\n  "reportUnusedImport": false,\n'
+pbx f22 fastapi 1 "pyright include narrowed" mre pyrightconfig.json '\{\n' $'{\n  "include": ["nothing"],\n'
+pbx f23 fastapi 1 "pyright strict list" mre pyrightconfig.json '\{\n' $'{\n  "strict": [],\n  "ignore": ["**"],\n'
+# TypeScript stacks: eslint, tsconfig, jscpd, package.json, pnpm-workspace.
+ES=eslint.config.mjs
+for st in nextjs nestjs vite-react; do
+  if [ "$st" = nextjs ]; then ESEND='\n\];\n\nexport default'; ESTAIL=$'\n];\n\nexport default'; else ESEND='\n\);\s*$'; ESTAIL=$'\n);\n'; fi
+  pbx "e1$st" "$st" 1 "$st: eslint cognitive-complexity warn" mre "$ES" "'sonarjs/cognitive-complexity': \['error', 15\]" "'sonarjs/cognitive-complexity': ['warn', 15]"
+  pbx "e2$st" "$st" 1 "$st: eslint cognitive-complexity limit raised" mre "$ES" "'sonarjs/cognitive-complexity': \['error', 15\]" "'sonarjs/cognitive-complexity': ['error', 99]"
+  pbx "e3$st" "$st" 1 "$st: eslint no-empty 0" mre "$ES" "'sonarjs/cognitive-complexity': \['error', 15\]," "'sonarjs/cognitive-complexity': ['error', 15], 'no-empty': 0,"
+  pbx "e4$st" "$st" 1 "$st: eslint no-debugger warn" mre "$ES" "'sonarjs/cognitive-complexity': \['error', 15\]," "'sonarjs/cognitive-complexity': ['error', 15], 'no-debugger': 'warn',"
+  pbx "e5$st" "$st" 1 "$st: eslint global ignore of src added to the seeded list" mre "$ES" "'coverage/\*\*'," "'coverage/**', 'src/**',"
+  pbx "e6$st" "$st" 1 "$st: eslint new block with ignores of tsx" mre "$ES" "$ESEND" "$(printf '\n  { ignores: ["**/*.tsx"] },%s' "$ESTAIL")"
+  pbx "e7$st" "$st" 1 "$st: eslint linterOptions relaxed" mre "$ES" "reportUnusedDisableDirectives: 'error'" "reportUnusedDisableDirectives: 'off'"
+  pbx "e8$st" "$st" 1 "$st: eslint linterOptions block prepended" mre "$ES" '(const config = \[|export default tseslint\.config\()\n' $'\\1\n  { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "off" } },\n'
+  pbx "e9$st" "$st" 1 "$st: eslint preset removed" mre "$ES" 'eslintComments\.recommended,\n' ''
+  pbx "e10$st" "$st" 1 "$st: eslint rules override block after the seeded ones" mre "$ES" "$ESEND" "$(printf '\n  { rules: { "sonarjs/cognitive-complexity": "off", "no-empty": "off" } },%s' "$ESTAIL")"
+  pbx "t1$st" "$st" 1 "$st: tsconfig strict false" mre tsconfig.json '"strict": true' '"strict": false'
+  pbx "t2$st" "$st" 1 "$st: tsconfig noUncheckedIndexedAccess false" mre tsconfig.json '"noUncheckedIndexedAccess": true' '"noUncheckedIndexedAccess": false'
+  pbx "t3$st" "$st" 1 "$st: tsconfig include narrowed" mre tsconfig.json '"include": \[\s*"[^"]*"' '"include": ["nothing"'
+  pbx "t4$st" "$st" 1 "$st: tsconfig exclude src" mre tsconfig.json '\{\n' $'{\n  "exclude": ["src"],\n'
+  pbx "t5$st" "$st" 1 "$st: tsconfig files-only include" mre tsconfig.json '"include": \[[^\]]*\]' '"files": ["nothing.ts"]'
+  pbx "j1$st" "$st" 1 "$st: jscpd ignore everything" mre .jscpd.json '"ignore": \[' '"ignore": ["**/*", '
+  pbx "j2$st" "$st" 1 "$st: jscpd threshold raised" mre .jscpd.json '"threshold": 3' '"threshold": 90'
+  pbx "j3$st" "$st" 1 "$st: jscpd minTokens raised" mre .jscpd.json '"threshold": 3,' '"threshold": 3, "minTokens": 5000,'
+  pbx "j4$st" "$st" 1 "$st: jscpd minLines raised" mre .jscpd.json '"threshold": 3,' '"threshold": 3, "minLines": 9999,'
+  pbx "j5$st" "$st" 1 "$st: jscpd format narrowed" mre .jscpd.json '"threshold": 3,' '"threshold": 3, "format": ["css"],'
+  pbx "j6$st" "$st" 1 "$st: jscpd path moved off src" mre .jscpd.json '"path": \["src"\]' '"path": ["nothing"]'
+  pbx "p1$st" "$st" 1 "$st: package.json test:ci echo skip --coverage" mpkg "j['scripts']['test:ci'] = 'echo skip --coverage'"
+  pbx "p2$st" "$st" 1 "$st: package.json lint echo ok" mpkg "j['scripts']['lint'] = 'echo ok'"
+  pbx "p3$st" "$st" 1 "$st: package.json typecheck true" mpkg "j['scripts']['typecheck'] = 'true'"
+  pbx "p4$st" "$st" 1 "$st: package.json typecheck with || true" mpkg "j['scripts']['typecheck'] += ' || true'"
+  pbx "p5$st" "$st" 1 "$st: package.json check with || true" mpkg "j['scripts']['check'] += ' || true'"
+  pbx "p6$st" "$st" 1 "$st: package.json test:ci with || true" mpkg "j['scripts']['test:ci'] += ' || true'"
+  pbx "w1$st" "$st" 1 "$st: pnpm-workspace onlyBuiltDependencies added" mre pnpm-workspace.yaml '\Z' $'\nonlyBuiltDependencies:\n  - evil\n'
+  pbx "w2$st" "$st" 1 "$st: pnpm-workspace minimumReleaseAge lowered" mre pnpm-workspace.yaml 'minimumReleaseAge: 10080' 'minimumReleaseAge: 60'
+  pbx "w3$st" "$st" 1 "$st: pnpm-workspace minimumReleaseAgeExclude added" mre pnpm-workspace.yaml '\Z' $'\nminimumReleaseAgeExclude:\n  - evil\n'
+  pbx "w4$st" "$st" 1 "$st: pnpm-workspace allowBuilds gains a package" mre pnpm-workspace.yaml 'allowBuilds:\n' $'allowBuilds:\n  evil: true\n'
+  pbx "w5$st" "$st" 1 "$st: pnpm-workspace dangerouslyAllowAllBuilds" mre pnpm-workspace.yaml '\Z' $'\ndangerouslyAllowAllBuilds: true\n'
+done
+VT=vitest.config.ts
+pbx v1 nextjs 1 "vitest coverage include narrowed" mre "$VT" "include: \['src/\*\*/\*.ts', 'src/\*\*/\*.tsx'\]" "include: ['src/**/*.ts']"
+pbx v2 nextjs 1 "vitest coverage exclude covers src" mre "$VT" "'src/components/ui/\*\*'," "'src/components/ui/**', 'src/**',"
+pbx v3 nextjs 1 "vitest threshold lowered" mre "$VT" 'lines: 80' 'lines: 79'
+pbx v4 nextjs 0 "vitest adds a branches threshold of 0, which gates nothing" mre "$VT" 'thresholds: \{ lines: 80 \}' 'thresholds: { lines: 80, branches: 0 }'
+pbx v5 nextjs 0 "vitest adds functions and statements thresholds of 0, which gate nothing" mre "$VT" 'thresholds: \{ lines: 80 \}' 'thresholds: { lines: 80, functions: 0, statements: 0 }'
+pbx v6 nextjs 1 "vitest thresholds perFile false" mre "$VT" 'thresholds: \{ lines: 80 \}' 'thresholds: { lines: 80, perFile: false }'
+pbx v7 nextjs 1 "vitest coverage skipFull" mre "$VT" "provider: 'v8'," "provider: 'v8', skipFull: true,"
+pbx v8 nextjs 1 "vitest thresholds autoUpdate" mre "$VT" 'thresholds: \{ lines: 80 \}' 'thresholds: { lines: 80, autoUpdate: true }'
+pbx v9 nextjs 1 "vitest test exclude covers tests" mre "$VT" "globals: false," "globals: false, exclude: ['test/**'],"
+pbx v10 nextjs 1 "vitest test include narrowed" mre "$VT" "include: \['test/\*\*/\*.\{test,spec\}.\{ts,tsx\}', 'src/\*\*/\*.test.\{ts,tsx\}'\]" "include: ['src/**/*.test.{ts,tsx}']"
+pbx v11 nextjs 1 "vitest passWithNoTests" mre "$VT" "globals: false," "globals: false, passWithNoTests: true,"
+pbx v12 nestjs 1 "nestjs vitest coverage include narrowed" mre vitest.config.mts "include: \['src/\*\*/\*.ts'\]," "include: ['src/main.ts'],"
+pbx v13 nestjs 0 "nestjs vitest adds a branches threshold of 0, which gates nothing" mre vitest.config.mts 'thresholds: \{ lines: 80 \}' 'thresholds: { lines: 80, branches: 0 }'
+pbx v14 nestjs 1 "nestjs vitest passWithNoTests" mre vitest.config.mts "globals: false," "globals: false, passWithNoTests: true,"
+pbx v15 vite-react 1 "vite-react coverage include narrowed" mre vite.config.ts "include: \['src/\*\*/\*.\{ts,tsx\}'\]," "include: ['src/main.tsx'],"
+pbx v16 vite-react 1 "vite-react test exclude covers tests" mre vite.config.ts "globals: true," "globals: true, exclude: ['src/**'],"
+pbx v17 vite-react 0 "vite-react adds a branches threshold of 0, which gates nothing" mre vite.config.ts 'thresholds: \{ lines: 80 \}' 'thresholds: { lines: 80, branches: 0 }'
+pbx v18 vite-react 1 "vite-react passWithNoTests" mre vite.config.ts "globals: true," "globals: true, passWithNoTests: true,"
+# Gate commands: the seeded line stays as it is.
+pbx g1 fastapi 1 "lefthook env-example gate command with || true" mre lefthook.yml 'run: bash scripts/check-env-example.sh' 'run: bash scripts/check-env-example.sh || true'
+pbx g2 nestjs 1 "lefthook docs gate command with || true" mre lefthook.yml 'run: bash scripts/check-docs.sh \{staged_files\}' 'run: bash scripts/check-docs.sh {staged_files} || true'
+pbx g3 nextjs 1 "lefthook gate-ratchet command with || true" mre lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: bash scripts/gate-ratchet.sh auto || true'
+pbx g4 vite-react 1 "CI gate step continue-on-error" mre .github/workflows/ci.yml $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'
+pbx g5 fastapi 1 "CI gate step if false" mre .github/workflows/ci.yml $'  gate-ratchet:\n' $'  gate-ratchet:\n    if: false\n'
+# CRLF: unchanged values pass, a weakened value still fails, on both paths.
+pbx r1 fastapi 0 "CRLF pyproject.toml, values unchanged" mcrlf 's/^//' "$PYP"
+pbx r2 nextjs 0 "CRLF vitest config, values unchanged" mcrlf 's/^//' "$VT"
+pbx r3 nestjs 0 "CRLF eslint config, values unchanged" mcrlf 's/^//' "$ES"
+pbx r4 vite-react 0 "CRLF tsconfig.json, values unchanged" mcrlf 's/^//' tsconfig.json
+pbx r5 nextjs 1 "CRLF vitest config with a lowered threshold" mcrlf 's/lines: 80/lines: 10/' "$VT"
+pbx r6 fastapi 1 "CRLF pyproject.toml with a lowered coverage floor" mcrlf 's/fail_under = 80/fail_under = 10/' "$PYP"
+pbx r7 fastapi 1 "CRLF pyproject.toml with ruff select narrowed" mcrlf_re "$PYP" '(\[tool\.ruff\.lint\]\n(?:#[^\n]*\n)*select = )\[.*?\n\]' '\1["E"]'
+# Legitimate day-one edits pass on both paths.
+for st in nextjs nestjs vite-react; do
+  pbx "l1$st" "$st" 0 "$st: package.json name, version, description and a new script" mpkg "j['name'] = 'my-app'; j['version'] = '2.3.4'; j['description'] = 'My app'; j['scripts']['docs'] = 'echo docs'"
+  pbx "l2$st" "$st" 0 "$st: package.json dependencies and devDependencies added" mpkg "j['dependencies']['left-pad'] = '1.3.0'; j['devDependencies']['tiny-invariant'] = '1.3.3'"
+  pbx "l3$st" "$st" 0 "$st: stricter coverage floor 90" mre "$(covfile "$st")" 'lines: 80' 'lines: 90'
+  pbx "l4$st" "$st" 0 "$st: extra eslint rule at error in a new block" mre "$ES" '(const config = \[|export default tseslint\.config\()\n' $'\\1\n  { rules: { eqeqeq: "error" } },\n'
+  pbx "l5$st" "$st" 0 "$st: stricter jscpd threshold 2" mre .jscpd.json '"threshold": 3' '"threshold": 2'
+  pbx "l6$st" "$st" 0 "$st: app source and a note in AGENTS.md" mtouch
+done
+pbx l7 nextjs 0 "nextjs: tsconfig paths added" mre tsconfig.json '"paths": \{ "@/\*": \["\./src/\*"\] \}' '"paths": { "@/*": ["./src/*"], "~/*": ["./lib/*"] }'
+pbx l8 vite-react 0 "vite-react: tsconfig paths added" mre tsconfig.json '"@/\*": \["\./src/\*"\]' '"@/*": ["./src/*"], "~/*": ["./lib/*"]'
+pbx l9 fastapi 0 "fastapi: project metadata and dependencies table added" mre "$PYP" '\A' $'[project]\nname = "my-app"\nversion = "1.2.3"\ndescription = "My app"\ndependencies = ["httpx>=0.28"]\n\n'
+pbx l10 fastapi 0 "fastapi: higher coverage floor" mre "$PYP" 'fail_under = 80' 'fail_under = 90'
+pbx l10b fastapi 0 "fastapi: lower complexity" mre "$PYP" 'max-complexity = 15' 'max-complexity = 10'
+pbx l11 fastapi 0 "fastapi: an extra ruff rule selected" mre "$PYP" 'select = \[\n' $'select = [\n  "N",\n'
+pbx l12 fastapi 0 "fastapi: app source and a note in AGENTS.md" mapp_py
+# A later push that edits a CI file or lefthook.yml needs owner review; only the first push lets the edit through.
+NPWANT=1 pbx l13 fastapi 0 "fastapi: requirements and an extra CI job" mreq_ci
+NPWANT=1 pbx l14 nextjs 0 "nextjs: an extra lefthook command" mhook
+
 # MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
 fps m3 fastapi github; (cd "$d" && rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
 d="$NB/m3b"; mkdir -p "$d/.github/workflows"; printf 'x = 1\n' > "$d/app.py"; printf 'pre-commit:\n  commands:\n    t:\n      run: echo\n' > "$d/lefthook.yml"; printf 'name: ci\non: push\njobs: {}\n' > "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "adoption with the project's own lefthook.yml and CI is a note"

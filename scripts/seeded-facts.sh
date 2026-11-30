@@ -4,6 +4,7 @@
 # Usage: bash scripts/seeded-facts.sh [--write]
 #   Without --write it fails (exit 1) when the table in gate-ratchet.sh differs from what the stack templates yield.
 #   --write rewrites the table between the BEGIN and END seeded-facts markers.
+#   SEEDED_FACTS_RATCHET names another copy of gate-ratchet.sh to read or rewrite (the tests use it).
 #
 # Why: on a first push there is no base commit, so a project-owned config (pyproject.toml, eslint.config.mjs, vitest config,
 # tsconfig.json, package.json, ...) has no seeded copy to be compared with. The ratchet carries the facts the seeded config of
@@ -13,7 +14,7 @@
 set -uo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 R=$REPO/skills/scaffold
-RATCHET=$R/shared/template/scripts/gate-ratchet.sh
+RATCHET=${SEEDED_FACTS_RATCHET:-$R/shared/template/scripts/gate-ratchet.sh}
 TAB=$(printf '\t')
 [ -f "$RATCHET" ] || { echo "seeded-facts: $RATCHET is missing" >&2; exit 2; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-facts.XXXXXX") || exit 2

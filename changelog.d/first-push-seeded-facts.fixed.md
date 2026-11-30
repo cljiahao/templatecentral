@@ -1,0 +1,4 @@
+- The first-push ratchet (no base branch) judges every project-owned config by facts against the facts of the seeded config, read with the same `facts.awk` and `compare.awk` as a later push, so a weakened ruff, coverage, pytest, pyright, eslint, tsconfig, vitest, jscpd, package or workspace setting no longer passes; the seeded facts are generated in the plugin repository by `scripts/seeded-facts.sh`, and a test fails when they are stale.
+- The ratchet strips carriage returns before it reads a config on a later push, as it already did on the first push, and reads `onlyBuiltDependencies` and `minimumReleaseAgeExclude` entries as weakening.
+- The seeded manifest records `scripts/gate-baseline.sh` and `scripts/gate-baselined.sh`, and the first-push gate check accepts the baseline wrapper and the CI base-ref argument in the seeded gate lines.
+- The first-push failure message names how a pinned file is changed on purpose.
