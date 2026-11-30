@@ -15,6 +15,14 @@ cp -R "$ROOT/.claude-plugin" "$PLUG/.claude-plugin"
 SCRIPT="$PLUG/skills/migrate/general/harness-refresh.sh"
 PRIST="$PLUG/skills/migrate/general/pristine-hashes.txt"
 printf '%s\t7.0.0\tdocs/never-used.md\n' "$(printf 'x' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)" >"$PRIST"
+# oneline.py: writes harness.json in the one-line entry shape tc-copy.sh writes, which is the only shape the seeded readers accept.
+mkdir -p "$T/py"
+cat >"$T/py/oneline.py" <<'PYMOD'
+def dump(j, path):
+    ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
+    open(path, "w").write('{\n  "templatecentral_version": "%s",\n  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], ents))
+PYMOD
+export PYTHONPATH="$T/py"
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
 contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in output"; fail=1 ;; esac; }
@@ -66,9 +74,10 @@ age() {
   cp "$d/$p" "$d/.claude/.harness-base/$p"
   (cd "$d" && python3 - "$p" <<'PY'
 import hashlib, json, sys
+import oneline
 j = json.load(open(".claude/harness.json"))
 j["seeded_files"][sys.argv[1]]["origin_hash"] = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
-json.dump(j, open(".claude/harness.json", "w"), indent=2)
+oneline.dump(j, ".claude/harness.json")
 PY
   )
 }
@@ -115,10 +124,11 @@ rm "$T/p/.claude/hooks/subagent-stop.sh"
 printf '# old\n' >>"$T/p/.claude/comment-hygiene-patterns.txt"
 python3 - "$T/p" <<'PY'
 import json, sys
+import oneline
 f = sys.argv[1] + "/.claude/harness.json"
 j = json.load(open(f))
 j["seeded_files"][".claude/hooks/post-tool-failure.sh"] = {"origin_hash": "0" * 64, "path": ".claude/hooks/post-tool-failure.sh"}
-json.dump(j, open(f, "w"), indent=2)
+oneline.dump(j, f)
 PY
 printf 'extra\n' >"$T/p/.claude/hooks/post-tool-failure.sh"
 chmod -x "$T/p/.claude/hooks/block-no-verify.sh"
@@ -177,6 +187,17 @@ out=$(run "$T/c" --apply); rc=$?
 check "clean apply exits 0" 0 $rc
 contains "clean apply: live check passes" "OK: harness is live." "$out"
 check "clean apply: only harness paths changed" 0 "$(git -C "$T/c" status --porcelain -uall | grep -vc ' \.claude/')"
+# route c: a refresh keeps the one-line manifest shape, so the seeded readers and the ratchet still read it, and the ratchet reports the changed hash as WEAKENED (waivable), never UNREADABLE
+check "refresh keeps one entry per line" "$(grep -c '"path":' "$T/c/.claude/harness.json")" "$(grep -c '^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "[^"]*" },\{0,1\}$' "$T/c/.claude/harness.json")"
+out=$(cd "$T/c" && bash scripts/seeded-files.sh list >/dev/null 2>&1; echo "rc=$?")
+check "refresh: seeded-files.sh list reads the refreshed manifest" "rc=0" "$out"
+check "refresh: the shipped-path list has the added hook" 1 "$(grep -cxF .claude/hooks/subagent-stop.sh "$T/c/.claude/seeded-paths.txt")"
+check "refresh: the refreshed manifest is still valid JSON" 0 "$(python3 -c "import json;json.load(open('$T/c/.claude/harness.json'))" >/dev/null 2>&1; echo $?)"
+rm -rf "$T/cr"; cp -R "$T/c" "$T/cr"
+(cd "$T/cr" && git checkout -q -b work && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm refreshed)
+out=$(cd "$T/cr" && PATH="$RUNPATH" bash scripts/gate-ratchet.sh main 2>&1; echo "rc=$?")
+contains "refresh: the ratchet prints WEAKENED for the manifest" "WEAKENED .claude/harness.json:" "$out"
+absent "refresh: the ratchet finds nothing unreadable" "UNREADABLE" "$out"
 out=$(run "$T/c"); check "dry run after a clean apply exits 0" 0 $?
 contains "dry run after a clean apply: nothing to do" "0 to replace, 0 to add, 0 modified" "$out"
 
@@ -346,9 +367,10 @@ check "changed since the plan: new version beside it" "$(sha "$ROOT/skills/scaff
 rehash() {
   (cd "$1" && python3 - "$2" <<'PY'
 import hashlib, json, sys
+import oneline
 j = json.load(open(".claude/harness.json"))
 j["seeded_files"][sys.argv[1]]["origin_hash"] = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
-json.dump(j, open(".claude/harness.json", "w"), indent=2)
+oneline.dump(j, ".claude/harness.json")
 PY
   )
 }
@@ -383,11 +405,12 @@ seed "$T/ev" nestjs
 echo keep >"$T/evil"; echo keep >"$T/abs-file"
 python3 - "$T/ev" "$T/abs-file" <<'PY'
 import json, sys
+import oneline
 f = sys.argv[1] + "/.claude/harness.json"
 j = json.load(open(f))
 for p in ("../evil", sys.argv[2]):
     j["seeded_files"][p] = {"origin_hash": "0" * 64, "path": p}
-json.dump(j, open(f, "w"), indent=2)
+oneline.dump(j, f)
 PY
 age "$T/ev" .claude/hooks/stop-checks.sh
 commit "$T/ev" evilrecords
@@ -466,9 +489,10 @@ absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c
 PV=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$PLUG/.claude-plugin/plugin.json" | head -n 1)
 setver() { python3 - "$1/.claude/harness.json" <<'PY'
 import json, sys
+import oneline
 j = json.load(open(sys.argv[1]))
 j["templatecentral_version"] = "0.0.1"
-json.dump(j, open(sys.argv[1], "w"), indent=2)
+oneline.dump(j, sys.argv[1])
 PY
 }
 recver() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['templatecentral_version'])" "$1/.claude/harness.json"; }
