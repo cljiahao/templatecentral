@@ -575,6 +575,7 @@ ratchet_limit_probe() { # ratchet_limit_probe <dir> <stack>: a merge-base helper
   has "UNREADABLE" "$R_OUT" "$st: the ratchet names the killed helper unreadable"
   git -C "$dir" checkout -q -B basecalm main
   { head -n 1 "$dir/scripts/eslint-effective.mjs"; printf '// calm\n'; tail -n +2 "$dir/scripts/eslint-effective.mjs"; } > "$dir/t.mjs" && mv "$dir/t.mjs" "$dir/scripts/eslint-effective.mjs"
+  printf "export default [{ rules: { 'no-debugger': 'error' } }];\n" > "$dir/eslint.config.mjs"
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m calm-base
   git -C "$dir" checkout -q -B calmhead basecalm
@@ -582,7 +583,7 @@ ratchet_limit_probe() { # ratchet_limit_probe <dir> <stack>: a merge-base helper
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
   RATCHET_CPU=6 ratchet_exec "$dir" basecalm
-  check 0 "$R_LIMIT" "$st: the same run with a harmless merge-base helper stays under the CPU limit, so the limit hit above comes from the spin and not from start-up cost [rc $R_RC]"
+  check 0 "$R_LIMIT" "$st: the same run with a harmless merge-base helper stays under the CPU limit, so the limit hit above comes from the spin and not from start-up cost (the control reads a one-rule config, about a tenth of a CPU second, so a slow runner cannot trip it) [rc $R_RC]"
   has_not "UNREADABLE" "$R_OUT" "$st: a harmless merge-base helper is not called unreadable"
   git -C "$dir" checkout -q work
   git -C "$dir" branch -q -D basebusy busyhead basecalm calmhead

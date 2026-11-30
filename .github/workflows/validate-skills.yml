@@ -174,6 +174,26 @@ jobs:
       - name: Local changed-gates runner tests
         run: bash scripts/run-gates.test.sh
 
+  workflow-lint:
+    name: Workflow lint (actionlint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Run actionlint 1.7.12 over the workflows
+        run: |
+          set -euo pipefail
+          version=1.7.12
+          sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/actionlint.XXXXXX")
+          curl -fsSL -o "$tmp/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
+          got=$(sha256sum "$tmp/actionlint.tar.gz" | awk '{ print $1 }')
+          [ "$got" = "$sha" ] || { echo "actionlint checksum mismatch: expected ${sha}, got ${got}. The download was not run."; exit 1; }
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          "$tmp/actionlint" -color .github/workflows/*.yml
+
   seeded-gate-tests:
     name: Seeded gate tests
     runs-on: ubuntu-24.04
@@ -384,6 +404,8 @@ jobs:
           fetch-tags: true
       - name: Harness live check tests
         run: bash scripts/harness-live.test.sh
+      - name: Effective eslint helper tests
+        run: bash scripts/eslint-effective.test.sh
 
   harness-refresh-tests:
     name: Harness refresh tests
@@ -589,6 +611,7 @@ jobs:
       - lint-patterns
       - plugin-validate
       - shell-lint
+      - workflow-lint
       - seeded-gate-tests
       - seeded-gate-ci-tests
       - seeded-gate-helper-tests

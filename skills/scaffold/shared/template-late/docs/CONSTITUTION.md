@@ -57,3 +57,14 @@ a `## Protected File Changes` heading. Agents edit them only with that approval.
 - Run the quality gate ([Fill in: the stack's quality-gate command]) before declaring any task done.
 - Do not use `--no-verify` on commits; it bypasses the pre-commit hooks.
 - Work on a feature branch. Do not commit directly to `main`, `uat` or `develop`.
+
+## 7. Check Invariants
+
+Apply these whenever you write or change a check, guard, validator, hook or gate script.
+
+- Allow-list what is permitted. A deny-list of bad inputs can never be shown complete.
+- Before you write the check, write down what it must stop and the concrete inputs that would get past it. Turn each into a test.
+- A wrapper that runs tools accepts a closed list of commands and flags and refuses everything else.
+- Fail closed: a check that cannot run, cannot parse its input or gets no output has failed. It never passes.
+- Every fix comes with a test that fails when the fix is reverted, plus a clean control input that passes.
+- A check that blocks a legitimate action is a defect, as serious as a check that can be bypassed.

@@ -5,7 +5,7 @@ Hooks in `.claude/settings.json` block secret files, `--no-verify`, hook bypasse
 Vet a third-party `SKILL.md` like a package: never install one that hardcodes secrets or makes outbound calls; scope `allowed-tools:` minimally; never vendor. A workflow done twice becomes a committed project skill.
 
 ## Security
-No hook enforces these. Authenticate every route that reads or changes user data before its logic, and keep one unauthenticated-rejected test for it. Keep secrets out of code, logs and build output. Binding invariants live in `docs/CONSTITUTION.md`, read on demand, not injected at session start.
+No hook enforces these. Authenticate every route that reads or changes user data before its logic, and keep one unauthenticated-rejected test for it. Keep secrets out of code, logs and build output. Checks, guards, hooks: allow-list, fail closed, test every fix. See `docs/CONSTITUTION.md` §7.
 
 ## Git Workflow
 Branch from a fresh `main` (`git fetch -p`, `git pull --ff-only`).

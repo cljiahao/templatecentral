@@ -237,6 +237,7 @@ scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
 scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
+scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh

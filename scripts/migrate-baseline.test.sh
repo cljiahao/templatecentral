@@ -1106,6 +1106,10 @@ refused "seeded-files without paths separator" lint bash scripts/seeded-files.sh
 refused "seeded-files, a flag after the separator" lint bash scripts/seeded-files.sh run ruff check --fix -- --exit-zero
 refused "seeded-files running an unknown tool" lint bash scripts/seeded-files.sh run sh -c true --
 refused "seeded-files on the types gate" types bash scripts/seeded-files.sh run tsc --noEmit --
+# a bare word is also refused by the takes-no-path rule; only a seeded-files run with no tool word reaches the unknown-tool rule alone
+refused "bare word, no tool" lint foo
+refused "bare word, no tool, on types" types foo
+refused "seeded-files run with no tool word (only the unknown-tool rule refuses it)" lint bash scripts/seeded-files.sh run --
 refused "workflows with an argument" workflows bash scripts/check-workflows.sh --quiet
 refused "workflows with another script" workflows bash scripts/other.sh
 refused "workflows with sh" workflows sh scripts/check-workflows.sh
@@ -1128,6 +1132,27 @@ tw "$KEL" lint 1 "$T/e-old.json" pnpm exec eslint src/; check "eslint via pnpm e
 tw "$KEL" lint 1 "$T/e-old.json" npx eslint src/; check "eslint via npx passes" 0 $?
 tw "$KEL" lint 1 "$T/e-old.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- "$KEL/src/a.ts"; check "eslint through seeded-files: baselined finding passes" 0 $?
 tw "$KEL" lint 1 "$T/e-new.json" bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- "$KEL/src/a.ts"; check "eslint through seeded-files: a new finding fails" 1 $?
+# Zero paths after the double dash is refused, never a silent pass; a path list that is all seeded and hash-verified is the one documented pass.
+KZ=$(mkgp kzeropaths)
+KZN=$(mkgp kzeronobase)
+rec "$KZ" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
+ZRUN=(bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored --)
+tw "$KZ" lint 0 "$T/e-old.json" "${ZRUN[@]}"; check "seeded-files zero paths, baseline: refused with 2" 2 $?
+check "seeded-files zero paths, baseline: the tool never ran" "" "$(cat "$KZ/argv.log")"
+contains "seeded-files zero paths: the refusal says why" "at least one path" "$OUT"
+tw "$KZN" lint 0 "$T/e-old.json" "${ZRUN[@]}"; check "seeded-files zero paths, no baseline: refused with 2" 2 $?
+check "seeded-files zero paths, no baseline: the tool never ran" "" "$(cat "$KZN/argv.log")"
+tw "$KZN" lint 0 "$T/e-old.json" "${ZRUN[@]}" src/a.ts; check "seeded-files control: one plain path runs the tool and passes" 0 $?
+contains "seeded-files control: the tool saw the path" "src/a.ts" "$(cat "$KZN/argv.log")"
+# A seeded path counts only while its bytes match the manifest hash; a changed one is linted, an intact one is the documented pass.
+ZH=$(cd "$KZN" && shasum -a 256 scripts/seeded-files.sh | cut -d' ' -f1)
+printf '{\n  "files": {\n    "scripts/seeded-files.sh": { "origin_hash": "%s", "path": "scripts/seeded-files.sh" }\n  }\n}\n' "$ZH" >"$KZN/.claude/harness.json"
+printf 'scripts/seeded-files.sh\n' >"$KZN/.claude/seeded-paths.txt"
+tw "$KZN" lint 0 "$T/e-old.json" "${ZRUN[@]}" scripts/seeded-files.sh; check "seeded-files control: only intact seeded paths, documented pass" 0 $?
+check "seeded-files control: only intact seeded paths, the tool did not run" "" "$(cat "$KZN/argv.log")"
+printf '# edited\n' >>"$KZN/scripts/seeded-files.sh"
+tw "$KZN" lint 0 "$T/e-old.json" "${ZRUN[@]}" scripts/seeded-files.sh; check "seeded-files: an edited seeded path is not exempt, the tool runs" 0 $?
+contains "seeded-files: an edited seeded path reached the tool" "scripts/seeded-files.sh" "$(cat "$KZN/argv.log")"
 KT=$(mkgp ktsc)
 rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
 tw "$KT" types 2 "$T/v-tsc.txt" tsc --noEmit --incremental; check "tsc listed flags: baselined finding passes" 0 $?

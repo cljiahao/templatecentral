@@ -1,17 +1,45 @@
 #!/usr/bin/env node
 // Prints the effective eslint settings of each listed file for scripts/gate-ratchet.sh, failing closed; the config runs as code, so it can forge this output.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const fail = (message) => {
   process.stderr.write(`eslint-effective: ${message}\n`);
   process.exit(2);
 };
 
-const dir = process.argv[2];
+// The second run is marked by an argument, not by the environment, so a variable set by the caller cannot skip the watcher.
+const isChild = process.argv[2] === '--tc-child';
+const args = process.argv.slice(isChild ? 3 : 2);
+const dir = args[0];
 if (!dir) fail('usage: eslint-effective.mjs <config-dir> < file-list');
+
+// A wall-clock bound the config cannot lift: the first run only watches a second run of this file, so a config that sleeps or waits is killed and the check fails closed.
+if (!isChild) {
+  // The variable can only shorten the bound: zero, a negative, a fraction, a non-number or a larger value keeps the ceiling.
+  const CEILING = 120000;
+  const asked = Number(process.env.TC_ESLINT_EFFECTIVE_WALL_MS);
+  const wallMs = Number.isInteger(asked) && asked > 0 ? Math.min(asked, CEILING) : CEILING;
+  const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--tc-child', ...args], {
+    input: readFileSync(0),
+    stdio: ['pipe', 'pipe', 'inherit'],
+    timeout: wallMs,
+    killSignal: 'SIGKILL',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (run.error?.code === 'ETIMEDOUT') fail(`the config did not finish within ${wallMs / 1000} wall-clock seconds, so it was stopped`);
+  if (run.error) fail(`cannot run the helper: ${run.error.message}`);
+  if (run.signal) {
+    process.kill(process.pid, run.signal);
+    process.exit(2);
+  }
+  process.stdout.write(run.stdout, () => process.exit(run.status ?? 2));
+  await new Promise(() => {});
+}
 const root = path.resolve(dir);
 const roots = [root, realpathSync(root)];
 const config = ['eslint.config.mjs', 'eslint.config.js', 'eslint.config.cjs']
@@ -30,12 +58,20 @@ try {
 
 const WORD = 'A-Za-z0-9_@~+-';
 const NAME = `${WORD}.`;
-const rootPattern = new RegExp(
-  `(?:(?<![${NAME}])(?:${[...new Set(roots)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${WORD}]|\\.[${NAME}]))|<root>|\\\\`,
-  'g'
-);
+const patternFor = (list) =>
+  new RegExp(
+    `(?:(?<![${NAME}])(?:${[...new Set(list)].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![${WORD}]|\\.[${NAME}]))|<root>|\\\\`,
+    'g'
+  );
+// A regexp source spells a path with escaped slashes, and often with escaped dots too, so those spellings of the folder count as the folder in a regexp.
+const slashed = (r) => r.replace(/\//g, '\\/');
+const dotted = (r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const rootPattern = patternFor(roots);
+const regexpPattern = patternFor([...roots.map((r) => slashed(dotted(r))), ...roots.map(slashed), ...roots]);
+const mark = (m) => (m === '<root>' || m === '\\' ? `\\${m}` : '<root>');
 // Replaces the config folder only where it is a whole path, so a sibling such as <root>2 or <root>.bak keeps its own name; one closing full stop after the path still counts as the path. A literal <root> or backslash in the text gets a backslash in front, so no string can forge the marker.
-const rootify = (text) => text.replace(rootPattern, (m) => (m === '<root>' || m === '\\' ? `\\${m}` : '<root>'));
+const rootify = (text) => text.replace(rootPattern, mark);
+const rootifyRegexp = (text) => text.replace(regexpPattern, mark);
 const memo = new WeakMap();
 
 const INDEX = /^(0|[1-9][0-9]*)$/;
@@ -48,49 +84,157 @@ const byName = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
 const sourceOf = (fn) => {
   if (typeof fn !== 'function') return 'none';
   const source = Function.prototype.toString.call(fn);
-  return source.includes('[native code]') ? 'native-function' : source;
+  return source.includes('[native code]') ? 'native-function' : rootify(source);
 };
 
-// Reads the own keys that the main reading of an option value leaves out, and never calls a getter.
-const rest = (value, where, skip) => {
-  const entries = Reflect.ownKeys(value)
-    .filter((k) => !skip(k))
-    .map((k) => [rootify(keyName(k)), k])
-    .sort(byName)
-    .map(([name, k]) => {
-      const d = Object.getOwnPropertyDescriptor(value, k);
-      return 'value' in d ? [name, d.enumerable, 'value', plain(d.value, where)] : [name, d.enumerable, 'accessor', sourceOf(d.get), sourceOf(d.set)];
-    });
-  return entries;
+// Largest number of values one option may expand to, so a shared sub-object cannot grow into an output that never ends.
+const MAX_NODES = 250000;
+const walked = new WeakMap();
+const open = new Set();
+// A real key that starts with a dollar sign gets a backslash, so no key can pose as a tag.
+const keyOut = (k) => {
+  const name = rootify(k);
+  return name.startsWith('$') ? `\\${name}` : name;
 };
-const withRest = (main, entries) => (entries.length ? { $value: main, $rest: entries } : main);
+const protoTag = (proto) => (proto === null ? 'null' : [rootify(String(proto.constructor && proto.constructor.name)), protoSignature(proto)]);
+const bytesOf = (view) => Buffer.from(view.buffer, view.byteOffset, view.byteLength).toString('hex');
+const viewName = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
+const BOXED = {
+  '[object Number]': Number,
+  '[object String]': String,
+  '[object Boolean]': Boolean,
+  '[object BigInt]': BigInt,
+  '[object Symbol]': Symbol,
+};
 
-const plain = (value, where) => {
-  if (typeof value === 'function') fail(`a function value in ${where} cannot be compared`);
-  if (typeof value === 'string') return rootify(value);
-  if (value instanceof RegExp)
-    return withRest({ $regexp: `/${value.source}/${value.flags}` }, rest(value, where, (k) => k === 'lastIndex'));
-  if (Array.isArray(value))
-    return withRest(
-      value.map((v) => plain(v, where)),
-      rest(value, where, (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k)))
-    );
-  if (value && typeof value === 'object')
-    return withRest(
-      Object.fromEntries(
-        Object.keys(value)
-          .map((k) => [rootify(k), k])
-          .sort(byName)
-          .map(([name, k]) => {
-            const d = Object.getOwnPropertyDescriptor(value, k);
-            return [name, 'value' in d ? plain(d.value, where) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] }];
-          })
-      ),
-      rest(value, where, (k) => typeof k === 'string' && Object.prototype.propertyIsEnumerable.call(value, k))
-    );
-  return value === undefined ? null : value;
+// Turns a value into plain data in which two different values never read the same, and returns it with the number of values it expands to; a shared object is read once, a cycle or an oversize graph fails.
+const walk = (value, where) => {
+  switch (typeof value) {
+    case 'function':
+      return fail(`a function value in ${where} cannot be compared`);
+    case 'string':
+      return [rootify(value), 1];
+    case 'boolean':
+      return [value, 1];
+    case 'undefined':
+      return [{ $undefined: true }, 1];
+    case 'number':
+      return [Number.isFinite(value) && !Object.is(value, -0) ? value : { $number: Object.is(value, -0) ? '-0' : String(value) }, 1];
+    case 'bigint':
+      return [{ $bigint: String(value) }, 1];
+    case 'symbol': {
+      const registered = Symbol.keyFor(value);
+      return [registered === undefined ? { $symbol: rootify(String(value)) } : { $symbolFor: rootify(registered) }, 1];
+    }
+    default:
+  }
+  if (value === null) return [null, 1];
+  if (walked.has(value)) return walked.get(value);
+  if (open.has(value)) return fail(`${where} refers to itself, so its value cannot be compared`);
+  open.add(value);
+  let size = 1;
+  const child = (v) => {
+    const [r, n] = walk(v, where);
+    size += n;
+    if (size > MAX_NODES) fail(`${where} expands to more than ${MAX_NODES} values, so it cannot be compared`);
+    return r;
+  };
+  // Reads the own keys that the main reading of a value leaves out, and never calls a getter.
+  const rest = (skip) =>
+    Reflect.ownKeys(value)
+      .filter((k) => !skip(k))
+      .map((k) => [rootify(keyName(k)), k])
+      .sort(byName)
+      .map(([name, k]) => {
+        const d = Object.getOwnPropertyDescriptor(value, k);
+        return 'value' in d ? [name, d.enumerable, 'value', child(d.value)] : [name, d.enumerable, 'accessor', sourceOf(d.get), sourceOf(d.set)];
+      });
+  const withRest = (main, skip) => {
+    const entries = rest(skip);
+    return entries.length ? { $value: main, $rest: entries } : main;
+  };
+  const tag = Object.prototype.toString.call(value);
+  const proto = Object.getPrototypeOf(value);
+  const none = () => false;
+  let expected = Object.prototype;
+  let result;
+  // A value that claims a built-in type by prototype alone fails the type's own reads, so it cannot be compared.
+  try {
+    if (value instanceof RegExp) {
+      expected = RegExp.prototype;
+      result = withRest({ $regexp: rootifyRegexp(`/${value.source}/${value.flags}`) }, (k) => k === 'lastIndex');
+    } else if (Array.isArray(value)) {
+      expected = Array.prototype;
+      result = withRest(
+        Array.from({ length: value.length }, (_, i) => (i in value ? child(value[i]) : { $hole: true })),
+        (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k))
+      );
+    } else if (value instanceof Map) {
+      expected = Map.prototype;
+      result = withRest({ $map: [...value].map(([k, v]) => [child(k), child(v)]) }, none);
+    } else if (value instanceof Set) {
+      expected = Set.prototype;
+      result = withRest({ $set: [...value].map((v) => child(v)) }, none);
+    } else if (value instanceof Date) {
+      expected = Date.prototype;
+      const time = Date.prototype.getTime.call(value);
+      result = withRest({ $date: Number.isNaN(time) ? 'invalid' : new Date(time).toISOString() }, none);
+    } else if (BOXED[tag]) {
+      expected = BOXED[tag].prototype;
+      result = withRest({ $boxed: tag, $of: child(BOXED[tag].prototype.valueOf.call(value)) }, (k) => k === 'length' || (typeof k === 'string' && INDEX.test(k)));
+    } else if (value instanceof ArrayBuffer) {
+      expected = ArrayBuffer.prototype;
+      result = withRest({ $arrayBuffer: bytesOf(new Uint8Array(value)), $resizable: value.resizable, $maxByteLength: value.maxByteLength }, none);
+    } else if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
+      expected = SharedArrayBuffer.prototype;
+      result = withRest({ $sharedArrayBuffer: bytesOf(new Uint8Array(value)), $growable: value.growable, $maxByteLength: value.maxByteLength }, none);
+    } else if (value instanceof DataView) {
+      expected = DataView.prototype;
+      result = withRest({ $dataView: bytesOf(value) }, none);
+    } else if (ArrayBuffer.isView(value)) {
+      const kind = viewName.call(value);
+      expected = globalThis[kind].prototype;
+      result = withRest({ $typedArray: kind, $bytes: bytesOf(value) }, (k) => typeof k === 'string' && INDEX.test(k));
+    } else if (typeof URL === 'function' && value instanceof URL) {
+      expected = URL.prototype;
+      result = withRest({ $url: rootify(value.href) }, none);
+    } else if (typeof URLSearchParams === 'function' && value instanceof URLSearchParams) {
+      expected = URLSearchParams.prototype;
+      result = withRest({ $urlSearchParams: [...URLSearchParams.prototype.entries.call(value)].map(([k, v]) => [rootify(k), rootify(v)]) }, none);
+    } else if (value instanceof Error) {
+      expected = Error.prototype;
+      const field = (k) => {
+        const d = Object.getOwnPropertyDescriptor(value, k);
+        if (!d) return { $none: true };
+        return 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] };
+      };
+      result = withRest({ $error: [field('name'), field('message'), field('cause')] }, (k) => ['stack', 'name', 'message', 'cause'].includes(k));
+    } else if (tag !== '[object Object]') {
+      return fail(`${where} holds a ${tag} value, so it cannot be compared`);
+    } else {
+      result = withRest(
+        Object.fromEntries(
+          Object.keys(value)
+            .map((k) => [keyOut(k), k])
+            .sort(byName)
+            .map(([name, k]) => {
+              const d = Object.getOwnPropertyDescriptor(value, k);
+              return [name, 'value' in d ? child(d.value) : { $accessor: [sourceOf(d.get), sourceOf(d.set)] }];
+            })
+        ),
+        (k) => typeof k === 'string' && Object.prototype.propertyIsEnumerable.call(value, k)
+      );
+    }
+  } catch {
+    return fail(`${where} holds a value that is not the built-in type it claims, so it cannot be compared`);
+  }
+  if (proto !== expected) result = { $proto: protoTag(proto), $value: result };
+  open.delete(value);
+  const entry = [result, size];
+  walked.set(value, entry);
+  return entry;
 };
-const stable = (value, where) => JSON.stringify(plain(value, where));
+const stable = (value, where) => JSON.stringify(walk(value, where)[0]);
 
 const esc = (text) =>
   text.replace(/[\u0000-\u001f\u007f%=#,]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
@@ -105,18 +249,22 @@ const identity = (value) => {
 };
 
 const protoCache = new WeakMap();
-// Hashes the methods of a prototype chain so two classes with one name and other methods differ.
+const protoOpen = new Set();
+// Hashes the methods and the data of a prototype chain so two classes with one name and other methods or values differ.
 const protoSignature = (proto) => {
   if (proto === null || proto === Object.prototype) return 'end';
   if (protoCache.has(proto)) return protoCache.get(proto);
+  if (protoOpen.has(proto)) return fail('a prototype refers to itself, so its value cannot be compared');
+  protoOpen.add(proto);
   const members = Reflect.ownKeys(proto)
     .map((k) => [keyName(k), k])
     .sort(byName)
     .map(([name, k]) => {
       const d = Object.getOwnPropertyDescriptor(proto, k);
-      return 'value' in d ? [name, typeof d.value === 'function' ? sourceOf(d.value) : typeof d.value] : [name, 'accessor', sourceOf(d.get), sourceOf(d.set)];
+      return 'value' in d ? [name, typeof d.value === 'function' ? sourceOf(d.value) : walk(d.value, `the prototype member ${name}`)[0]] : [name, 'accessor', sourceOf(d.get), sourceOf(d.set)];
     });
   const signature = createHash('sha256').update(JSON.stringify([members, protoSignature(Object.getPrototypeOf(proto))])).digest('hex').slice(0, 16);
+  protoOpen.delete(proto);
   protoCache.set(proto, signature);
   return signature;
 };
@@ -155,7 +303,7 @@ const serial = (value, seen, what) => {
   let body;
   if (typeof value === 'function')
     body = ['function', kind, sourceOf(value), own((k) => ['length', 'name', 'prototype', 'arguments', 'caller'].includes(k))];
-  else if (value instanceof RegExp) body = ['regexp', kind, `/${value.source}/${value.flags}`, own((k) => k === 'lastIndex')];
+  else if (value instanceof RegExp) body = ['regexp', kind, rootifyRegexp(`/${value.source}/${value.flags}`), own((k) => k === 'lastIndex')];
   else if (Array.isArray(value))
     body = ['array', kind, Array.from({ length: value.length }, (_, i) => (i in value ? serial(value[i], seen, what) : ['hole'])), own((k) => k === 'length' || isIndex(k))];
   else if (value instanceof Map)
@@ -191,7 +339,7 @@ const digest = (value, what) => {
     const source = Function.prototype.toString.call(value[name]);
     if (source.includes('[native code]'))
       fail(`${what} has a native or bound ${name}, so its source cannot be read`);
-    sources[name] = source;
+    sources[name] = rootify(source);
   }
   let keys;
   let values;
@@ -207,7 +355,7 @@ const digest = (value, what) => {
 const languageId = (value, what) => {
   if (value === undefined || value === null) return 'none';
   if (typeof value === 'string') return `name:${value}`;
-  const source = (_key, member) => (typeof member === 'function' ? Function.prototype.toString.call(member) : member);
+  const source = (_key, member) => (typeof member === 'function' ? rootify(Function.prototype.toString.call(member)) : member);
   let text;
   try {
     text = JSON.stringify(value, source);

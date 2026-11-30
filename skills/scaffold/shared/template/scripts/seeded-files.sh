@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists the seeded harness files that the project's own lint and the test budget skip; a file counts only while its bytes match the hash in .claude/harness.json.
 # Usage: seeded-files.sh list [dir] | filter [file...] | run <command...> -- [file...]
-# list prints one path per line; filter prints the arguments that are not seeded; run starts the command on the files that are not seeded and does nothing when none are left.
+# list prints one path per line; filter prints the arguments that are not seeded; run starts the command on the files that are not seeded; it refuses with exit 2 when no path follows the double dash, and exits 0 only when every path given is a hash-verified seeded file.
 # A path is exempt only if the manifest hash matches AND it is in .claude/seeded-paths.txt, the exact paths the plugin ships, written at seed time and frozen by the ratchet: an entry the project author adds for any other path is never exempt.
 # A path outside scripts/<name>, .lefthook/ and .claude/ is never exempt either. A missing manifest or path list exempts nothing; an unreadable manifest, a duplicate manifest path or an unreadable list exits 2.
 set -euo pipefail
@@ -88,6 +88,7 @@ case "$cmd" in
     [ $# -gt 0 ] || die "run wants a -- between the command and the files"
     shift
     [ "${#cmdv[@]}" -gt 0 ] || die "run wants a command before --"
+    [ $# -gt 0 ] || die "run wants at least one path after --; no path would run nothing and pass the gate"
     left=()
     list=$(seeded_list .) || exit 2
     seeded="$NL$list$NL"
