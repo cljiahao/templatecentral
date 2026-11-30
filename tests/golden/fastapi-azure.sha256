@@ -11,7 +11,7 @@ b076e588c89faa43e5f0ce2ab63a68538b34c064a47159dc756f3d5bf8639f9b  .claude/ci-gat
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0  .claude/gate-budget.conf
 5f01d143115a3a5bc1d6e6d122709d9db50566dcc37f6bbdc4000d8445573548  .claude/gate-budget.sh
 a40852ef25d448f419e38aedb7ca58407077da76efe740312e20bd3f13836727  .claude/gates.txt
-9d34992dcb455fe70f54ceae6f1e53b36d1c8ef3c4a0ca01bcfab45590f4c0c3  .claude/hooks/block-no-verify.sh
+5393c43cd3fcb77100e7e8ee42ad0642ca85788f8615b30fe3357d3797edf41d  .claude/hooks/block-no-verify.sh
 087c4a81b2f96433a2316fcec8323eb7f695b5a4c0bd3dc8205e23429bab0203  .claude/hooks/post-edit-comment-check.sh
 efc0ec44f4292f24021d0980010e36896f01f9feb63ebd1b219ab317c547ea46  .claude/hooks/post-edit-typecheck.sh
 f17ce0c817e4b5d5b6b8db906b77b149eb9d167aea09bdea822da3568f5b31f8  .claude/hooks/protect-files.sh

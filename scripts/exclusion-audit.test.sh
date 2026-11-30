@@ -242,12 +242,13 @@ if printf '%s\n' "$OUT" | grep '^pnpm-workspace.yaml:3 ' | grep -q 'matches an o
 d=$(stage fastapi-clean no-ts)
 cp "$root/skills/scaffold/shared/template-py/.jscpd.json" "$d/.jscpd.json"
 NB=$WORK/nonode-bin; rm -rf "$NB"; mkdir -p "$NB"
-for t in awk basename cat chmod cmp cp cut date dirname env find grep head ln ls mkdir mktemp mv od readlink rm sed sh sort stat tail tr uname wc xargs; do
+for t in awk basename cat chmod cmp cp cut date dirname env find git grep head ln ls mkdir mktemp mv od readlink rm sed sh sort stat tail tr uname wc xargs; do
   tp=$(command -v "$t" 2>/dev/null || true)
   if [ -n "$tp" ] && [ -x "$tp" ]; then ln -s "$tp" "$NB/$t"; fi
 done
 OUT=$(PATH="$NB" /bin/bash "$root/$REPORT" "$d" 2>&1)
-if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed'; then ok "d15: no node is reported for a .jscpd.json"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
+# The scratch PATH holds git and every tool the report calls, so only node is missing: no "command not found" may appear.
+if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed' && ! printf '%s\n' "$OUT" | grep -qi 'command not found'; then ok "d15: no node is reported for a .jscpd.json"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
 
 # helpers.mjs is a copy of the helper lines in scan.mjs, which cannot import it because the gate copy is byte-synced.
 hsrc=$(awk '/^\/\/ Reduce an entry/ { on = 1 } on { print } /^const emit = / { exit }' "$root/skills/migrate/general/defects/exclusion-audit/scan.mjs")
