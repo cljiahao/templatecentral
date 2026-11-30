@@ -1106,8 +1106,10 @@ refused "seeded-files without paths separator" lint bash scripts/seeded-files.sh
 refused "seeded-files, a flag after the separator" lint bash scripts/seeded-files.sh run ruff check --fix -- --exit-zero
 refused "seeded-files running an unknown tool" lint bash scripts/seeded-files.sh run sh -c true --
 refused "seeded-files on the types gate" types bash scripts/seeded-files.sh run tsc --noEmit --
-refused "unknown bare binary" lint foo
-refused "unknown bare binary on types" types foo
+# a bare word is also refused by the takes-no-path rule; only a seeded-files run with no tool word reaches the unknown-tool rule alone
+refused "bare word, no tool" lint foo
+refused "bare word, no tool, on types" types foo
+refused "seeded-files run with no tool word (only the unknown-tool rule refuses it)" lint bash scripts/seeded-files.sh run --
 refused "workflows with an argument" workflows bash scripts/check-workflows.sh --quiet
 refused "workflows with another script" workflows bash scripts/other.sh
 refused "workflows with sh" workflows sh scripts/check-workflows.sh

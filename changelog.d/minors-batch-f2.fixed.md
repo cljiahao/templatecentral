@@ -2,3 +2,4 @@
 - The seeded `eslint-effective.mjs` reads the maximum length and the resizable flag of an `ArrayBuffer`, and reports a value that only carries a built-in prototype, such as `Object.create(Date.prototype)`, as one that cannot be compared instead of crashing.
 - The seeded `docs/harness.md` says that a staged file name holding `; | & < > $`, a backtick or a leading `-` fails the lint hook.
 - `scripts/run-gates.sh` takes an opt-in `--jobs N` that runs gate rows in parallel with the same verdict as the serial run; a row with no recorded result counts as a failure.
+- The seeded `eslint-effective.mjs` also reads the growable flag and maximum length of a `SharedArrayBuffer`.

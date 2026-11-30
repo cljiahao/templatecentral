@@ -129,6 +129,9 @@ differ "objects whose prototypes hold other data further up the chain" "Object.c
 differ "instances of one class whose prototype data is error and off" "(() => { class K {} K.prototype.l = 'error'; return new K(); })()" "(() => { class K {} K.prototype.l = 'off'; return new K(); })()"
 differ "two array buffers with other bytes" "new Uint8Array([1, 2]).buffer" "new Uint8Array([1, 3]).buffer"
 differ "two array buffers of other sizes" "new ArrayBuffer(2)" "new ArrayBuffer(3)"
+differ "two growable shared buffers with other maximum lengths" "new SharedArrayBuffer(4, { maxByteLength: 8 })" "new SharedArrayBuffer(4, { maxByteLength: 16 })"
+differ "a growable and a fixed shared buffer of one length" "new SharedArrayBuffer(4, { maxByteLength: 4 })" "new SharedArrayBuffer(4)"
+same "control: two equal growable shared buffers" "new SharedArrayBuffer(4, { maxByteLength: 8 })" "new SharedArrayBuffer(4, { maxByteLength: 8 })"
 differ "two shared array buffers of other sizes" "new SharedArrayBuffer(1)" "new SharedArrayBuffer(2)"
 differ "two typed arrays with other elements" "new Uint8Array([1, 2])" "new Uint8Array([1, 3])"
 differ "two typed arrays of other kinds" "new Uint8Array([1])" "new Int8Array([1])"
@@ -285,13 +288,19 @@ PROTO_A=$(options_of "$H_OUT")
 run_helper "$M" "Object.create({ a: 2 })"
 PROTO_B=$(options_of "$H_OUT")
 check "$PROTO_A" "$PROTO_B" "revert check: with prototype data dropped two other values read alike, so the prototype cases can fail"
-mutate 's/, \$maxByteLength: value\.maxByteLength//'
+mutate "s/, \\\$maxByteLength: value\\.maxByteLength//g"
 run_helper "$M" "new ArrayBuffer(8, { maxByteLength: 16 })"
 AB_A=$(options_of "$H_OUT")
 run_helper "$M" "new ArrayBuffer(8, { maxByteLength: 32 })"
 AB_B=$(options_of "$H_OUT")
 check "$AB_A" "$AB_B" "revert check: without the maximum length two resizable buffers read alike, so the buffer cases can fail"
-mutate 's/return fail(`${where} holds a value that is not the built-in[^;]*;/throw new Error("raw");/'
+mutate "s/, \\\$growable: value\\.growable, \\\$maxByteLength: value\\.maxByteLength//"
+run_helper "$M" "new SharedArrayBuffer(4, { maxByteLength: 8 })"
+SAB_A=$(options_of "$H_OUT")
+run_helper "$M" "new SharedArrayBuffer(4, { maxByteLength: 16 })"
+SAB_B=$(options_of "$H_OUT")
+check "$SAB_A" "$SAB_B" "revert check: without the maximum length two growable shared buffers read alike, so the shared buffer cases can fail"
+mutate "s/return fail([^;]*built-in[^;]*;/throw new Error('raw');/"
 run_helper "$M" "Object.create(Date.prototype)"
 check 1 "$(if [[ "$H_RC" != 2 || "$H_ERR" != *"cannot be compared"* ]]; then echo 1; else echo 0; fi)" "revert check: without the built-in guard the date-prototype object is not reported as uncomparable (rc $H_RC)"
 mutate 's/Math\.min(asked, CEILING)/asked/'

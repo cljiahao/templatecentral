@@ -13,7 +13,6 @@ const fail = (message) => {
 };
 
 // The second run is marked by an argument, not by the environment, so a variable set by the caller cannot skip the watcher.
-// The gate calls this script with fixed argv, so the marker is never caller data.
 const isChild = process.argv[2] === '--tc-child';
 const args = process.argv.slice(isChild ? 3 : 2);
 const dir = args[0];
@@ -188,7 +187,7 @@ const walk = (value, where) => {
       result = withRest({ $arrayBuffer: bytesOf(new Uint8Array(value)), $resizable: value.resizable, $maxByteLength: value.maxByteLength }, none);
     } else if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
       expected = SharedArrayBuffer.prototype;
-      result = withRest({ $sharedArrayBuffer: bytesOf(new Uint8Array(value)) }, none);
+      result = withRest({ $sharedArrayBuffer: bytesOf(new Uint8Array(value)), $growable: value.growable, $maxByteLength: value.maxByteLength }, none);
     } else if (value instanceof DataView) {
       expected = DataView.prototype;
       result = withRest({ $dataView: bytesOf(value) }, none);
