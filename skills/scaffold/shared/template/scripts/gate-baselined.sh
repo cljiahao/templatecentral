@@ -59,5 +59,5 @@ arc=$?
 if [ "$TOOL" != eslint ]; then
   if [ "$arc" -ne 0 ] || [ "$rc" -eq 0 ]; then cat "$W/out"; fi
 fi
-if [ "$arc" -ne 0 ] || [ "$rc" -eq 0 ]; then cat "$W/err" >&2; fi
+cat "$W/err" >&2
 exit "$arc"

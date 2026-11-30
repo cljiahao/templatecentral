@@ -14,7 +14,7 @@
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
 # At rc 0 a line that is neither is tool noise and is ignored; at a non-zero rc it fails. A script gate (workflows, dockerfile) needs a finding or a summary line even at rc 0.
-# run reads stdout for lint and types; their stderr counts when the tool exits 2 or more, or exits non-zero with no finding on stdout. A script gate's stderr is part of its output. record replaces a v1 file with a NOTE. Colour, cursor and hyperlink escape sequences and carriage returns are stripped first.
+# run and apply share one rule: only the tool's own finding exit code is judged (eslint, ruff, pyright, script 1; tsc 1 or 2), any other code fails, and stdout is judged strictly; stderr is never judged, it is passed through to the caller's stderr. A script gate prints findings on stderr, so it runs with 2>&1. record replaces a v1 file with a NOTE. Colour, cursor and hyperlink escape sequences and carriage returns are stripped first.
 # File format (version 2): line 1 is "# templatecentral gate baseline v2"; then one gate line per recorded gate, "# gate" TAB gate TAB tool, sorted by gate; then one line per entry: gate TAB file TAB count TAB fingerprint, sorted bytewise by gate, file, fingerprint.
 # The fingerprint is the message with spaces collapsed, never the line number, so moved code matches and a second copy (count + 1) is new. A renamed file is new. validate, check, prune and growth fail on a version 1 file; record replaces it.
 # Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. Nothing is read from .env files; no network. Needs bash 3.2+, POSIX awk, sort; git for growth.
@@ -460,7 +460,7 @@ gate_run() {
       if ls "$ROOT"/eslint.config.* >/dev/null 2>&1 || ls "$ROOT"/.eslintrc* >/dev/null 2>&1; then
         gate_node_ok || return 1
         ADAPTER="colon"; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f json) >"$W/eslint.json" 2>"$W/err.txt"; RCV=$?
-        eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt" || RCV=2
+        if ! eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; fi
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL=ruff; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
@@ -491,13 +491,13 @@ gate_run() {
 # gate_recorded <gate>: the baseline file has a gate line for the gate.
 gate_recorded() { [ -f "$BPATH" ] && [ -n "$(gate_tool "$1")" ]; }
 
-# merge_stderr: stderr is appended to the output when the tool exited 2 or more, which is a crash for eslint, ruff and pyright, or when it exited
-# non-zero and its stdout holds no finding line. Otherwise stderr is dropped.
-merge_stderr() {
-  [ "$RCV" -ne 0 ] || return 0
-  [ -s "$W/err.txt" ] || return 0
-  if [ "$RCV" -ge 2 ]; then cat "$W/err.txt" >>"$W/out.txt"; return 0; fi
-  if [ "$(norm "$ADAPTER" <"$W/out.txt" | awk -F'\t' '$1 != "!" && $1 != "=" { n++ } END { print n + 0 }')" -eq 0 ]; then cat "$W/err.txt" >>"$W/out.txt"; fi
+# judge_rc <gate> <tool> <rc>: only a tool's own finding exit codes can be judged; any other code may have cut the run short, so it fails (run and apply share this).
+judge_rc() {
+  case "$2:$3" in
+    eslint:1|ruff:1|pyright:1|script:1|tsc:1|tsc:2) return 0 ;;
+  esac
+  echo "gate-baseline: $1: the $2 command exited $3, which is not an exit code for findings, so the run may be incomplete and the gate fails." >&2
+  return 1
 }
 
 cmd_run() {
@@ -519,8 +519,9 @@ cmd_run() {
       else echo "gate-baseline: $g does not apply or was not run ($SKIP)"; fi
       continue
     fi
-    merge_stderr
+    if [ -s "$W/err.txt" ]; then cat "$W/err.txt" >&2; fi
     if [ "$mode" = dry ]; then
+      if [ "$RCV" -ne 0 ] && ! judge_rc "$g" "$TOOL" "$RCV" 2>/dev/null; then echo "gate-baseline: $g would NOT be recorded: the $TOOL command exited $RCV, which is not an exit code for findings"; continue; fi
       RC=$RCV; load_findings <"$W/out.txt"
       if [ "$NUNP" -gt 0 ]; then echo "gate-baseline: $g would NOT be recorded: its output has $NUNP line(s) the adapter cannot read"; continue; fi
       if [ "$NOSIG" -eq 1 ]; then echo "gate-baseline: $g would NOT be recorded: the script printed no finding and no summary line"; continue; fi
@@ -528,6 +529,7 @@ cmd_run() {
       echo "gate-baseline: $g would record $(awk -F'\t' '{ n += $3 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') entr(ies)"
       continue
     fi
+    if [ "$RCV" -ne 0 ] && ! judge_rc "$g" "$TOOL" "$RCV"; then worst=1; continue; fi
     if bash "$0" -C "$ROOT_LOGICAL" -f "$BREL" "$mode" "$g" "$ADAPTER" --tool "$TOOL" --rc "$RCV" <"$W/out.txt"; then :; else
       worst=1
     fi
@@ -573,13 +575,7 @@ cmd_apply() {
   else
     cp "$of" "$W/out.txt"
   fi
-  # Only each tool's own finding exit codes can be judged; a signal, 126, 127 or any other code may have cut the run short, so it fails.
-  case "$t:$rc" in
-    eslint:1|ruff:1|pyright:1|script:1|tsc:1|tsc:2) ;;
-    *) echo "gate-baseline: $g: the $t command exited $rc, which is not an exit code for findings, so the run may be incomplete and the gate fails." >&2; exit 1 ;;
-  esac
-  # Every non-blank stderr line is judged with the findings, so a tool error line fails the gate.
-  awk 'NF' "$ef" >>"$W/out.txt" || die "cannot read the stderr file"
+  judge_rc "$g" "$t" "$rc" || exit 1
   if bash "$0" -C "$ROOT_LOGICAL" -f "$BREL" check "$g" "$ad" --tool "$t" --rc "$rc" <"$W/out.txt"; then exit 0; else rc2=$?; fi
   if [ "$rc2" -ge 2 ]; then exit 2; fi
   exit 1

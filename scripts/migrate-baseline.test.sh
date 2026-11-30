@@ -592,18 +592,18 @@ contains "stderr: the crash text is shown" "eslint crashed" "$out"
 ERRF=; LRC=2
 out=$(rune check); check "stderr: a non-zero exit with no output fails" 1 $?
 ERRF=; LRC=
-# wiring round 3: exit 2 or more is a crash, so its stderr counts even when stdout holds only baselined findings
+# wiring round 3: eslint exiting 2 is a crash by exit code, whatever stderr says; stderr is shown, not judged
 printf '%s\n' "$OLD" >"$T/lint7.txt"; printf 'Error: Cannot read config file: eslint.config.mjs\n' >"$T/err9.txt"; ERRF="$T/err9.txt"; LRC=1
 out=$(rune check); check "stderr: control, baselined stdout and stderr text at exit 1 pass" 0 $?
 LRC=2
 out=$(rune check); check "stderr: baselined stdout and crash text at exit 2 fail" 1 $?
 contains "stderr: the exit 2 crash text is shown" "Cannot read config file" "$out"
 ERRF=; LRC=2
-out=$(rune check); check "stderr: baselined stdout at exit 2 with no stderr text passes" 0 $?
-# wiring round 3: a finding that only stderr carries at exit 1 is read when stdout holds none
+out=$(rune check); check "stderr: eslint at exit 2 with baselined stdout and no stderr text fails" 1 $?
+# wiring round 3: a finding that only stderr carries is not judged, so exit 1 with no finding on stdout fails
 : >"$T/lint7.txt"; printf 'a.ts:1:1: New [Error/n]\n' >"$T/err10.txt"; ERRF="$T/err10.txt"; LRC=1
 out=$(rune check); check "stderr: a finding on stderr only, at exit 1, fails" 1 $?
-contains "stderr: the stderr finding is named" "NEW lint" "$out"
+contains "stderr: a finding on stderr only is not read, and stderr is shown" "a.ts:1:1: New" "$out"
 ERRF=; LRC=
 # wiring round 3: a pyright version notice is not a finding, whatever the exit code
 PYN='  app/m.py:3:1 - error: Old type problem (reportGeneralTypeIssues)
@@ -916,8 +916,8 @@ contains "ts wiring: tsc got --noEmit and the plain format" "--pretty false --no
 printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(8,1): error TS1005: new.\n' >"$T/k-tsc2.txt"
 tw "$KT" types 2 "$T/k-tsc2.txt" tsc --noEmit; check "ts wiring: a new tsc finding fails" 1 $?
 STUBERR='tsc: boom' tw "$KT" types 1 "$T/k-empty.txt" tsc --noEmit; check "crash case: tsc failure with zero findings fails" 1 $?
-# round 2: a run cut short (signal, 126, 127, 255) never passes on baselined output, and a stderr error line is judged
-for badrc in 126 127 137 139 255; do
+# round 2: a run cut short (signal, 126, 127, 255) never passes on baselined output; stderr is not judged but reaches the caller; stdout is judged strictly
+for badrc in 3 64 126 127 130 137 139 143 255; do
   tw "$KT" types "$badrc" "$T/k-tsc.txt" tsc --noEmit; check "round 2: tsc killed or failed to start (exit $badrc) with only baselined findings fails" 1 $?
   tw "$KG" types "$badrc" "$T/k-pyr.txt" python -I -m pyright src/; check "round 2: pyright at exit $badrc with only baselined findings fails" 1 $?
   tw "$KR" lint "$badrc" "$T/k-ruff.txt" ruff check src/ test/; check "round 2: ruff at exit $badrc with only baselined findings fails" 1 $?
@@ -929,8 +929,43 @@ tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "round 2 control: tsc at exi
 tw "$KT" types 0 "$T/k-empty.txt" tsc --noEmit; check "round 2 control: tsc at exit 0 passes" 0 $?
 tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "round 2 control: ruff at exit 1 with only baselined findings passes" 0 $?
 tw "$KE" lint 1 "$T/k-es.json" eslint .; check "round 2 control: eslint at exit 1 with only baselined json passes" 0 $?
-STUBERR='error TS5083: Cannot read file tsconfig.json' tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "round 2: a tool error line on stderr at exit 1 fails with baselined stdout" 1 $?
-STUBERR='error TS5083: Cannot read file tsconfig.json' tw "$KT" types 2 "$T/k-tsc.txt" tsc --noEmit; check "round 2: a tool error line on stderr at exit 2 fails with baselined stdout" 1 $?
+tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "round 2 control: pyright at exit 1 with only baselined findings passes" 0 $?
+# stderr is not judged at a finding exit code, and it reaches the caller unchanged
+STUBERR='warning: benign stderr note' tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "stderr: tsc at exit 1 with benign stderr and baselined stdout passes" 0 $?
+contains "stderr: tsc stderr reaches the caller" "warning: benign stderr note" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KT" types 2 "$T/k-tsc.txt" tsc --noEmit; check "stderr: tsc at exit 2 with benign stderr and baselined stdout passes" 0 $?
+STUBERR='warning: benign stderr note' tw "$KE" lint 1 "$T/k-es.json" eslint .; check "stderr: eslint with benign stderr and baselined json passes" 0 $?
+contains "stderr: eslint stderr reaches the caller" "warning: benign stderr note" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "stderr: ruff with benign stderr and baselined stdout passes" 0 $?
+contains "stderr: ruff stderr reaches the caller" "warning: benign stderr note" "$OUT"
+STUBERR='warning: benign stderr note' tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "stderr: pyright with benign stderr and baselined stdout passes" 0 $?
+contains "stderr: pyright stderr reaches the caller" "warning: benign stderr note" "$OUT"
+# stdout is strict: a diagnostic line that is not a finding fails, including a tsc config error with no file position
+printf '%s\nerror TS5083: Cannot read file tsconfig.json.\n' "$(cat "$T/k-tsc.txt")" >"$T/k-tsc-cfg.txt"
+tw "$KT" types 1 "$T/k-tsc-cfg.txt" tsc --noEmit; check "stdout: tsc config error line at exit 1 fails" 1 $?
+tw "$KT" types 2 "$T/k-tsc-cfg.txt" tsc --noEmit; check "stdout: tsc config error line at exit 2 fails" 1 $?
+printf '%s\nerror: cannot read the configuration\n' "$(cat "$T/k-pyr.txt")" >"$T/k-pyr-bad.txt"
+tw "$KG" types 1 "$T/k-pyr-bad.txt" python -I -m pyright src/; check "stdout: pyright diagnostic line fails" 1 $?
+printf '%s\nerror: failed to parse ruff.toml\n' "$(cat "$T/k-ruff.txt")" >"$T/k-ruff-bad.txt"
+tw "$KR" lint 1 "$T/k-ruff-bad.txt" ruff check src/ test/; check "stdout: ruff diagnostic line fails" 1 $?
+printf '%s\nerror: config problem\n' "$(cat "$T/k-es.json")" >"$T/k-es-bad.txt"
+tw "$KE" lint 1 "$T/k-es-bad.txt" eslint .; check "stdout: eslint output with a diagnostic line cannot be read: exit 2" 2 $?
+# run record and apply judge the same output the same way, stderr noise included
+KRR=$(newproj runapply)
+mkdir -p "$KRR/node_modules" "$KRR/scripts"
+printf '{}\n' >"$KRR/package.json"; printf '{}\n' >"$KRR/tsconfig.json"
+cp "$G" "$KRR/scripts/gate-baseline.sh"; cp "$WRAP" "$KRR/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$KRR/scripts/"
+cat >"$T/stubbin/pnpm" <<'STUB'
+#!/usr/bin/env bash
+case "$2" in
+  tsc) echo "warning: benign stderr note" >&2; cat "$STUB_TSC"; [ -s "$STUB_TSC" ] && exit 2; exit 0 ;;
+esac
+exit 3
+STUB
+out=$(STUB_TSC="$T/k-tsc.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$KRR" run record types 2>&1); check "run record with stderr noise at exit 2 records" 0 $?
+mkdir -p "$KRR/bin"; cp "$KT/bin/tsc" "$KRR/bin/tsc"
+OUT=$(cd "$KRR" && PATH="$KRR/bin:$PATH" STUBLOG="$KRR/argv.log" STUBOUT="$T/k-tsc.txt" STUBRC=2 STUBERR='warning: benign stderr note' bash scripts/gate-baselined.sh types -- tsc --noEmit 2>&1); check "apply on the output that run record recorded passes" 0 $?
+out=$(STUB_TSC="$T/k-tsc.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$KRR" run check types 2>&1); check "run check on the same output passes" 0 $?
 rec "$KT" types tsc eslint 'x:1:1: y' 2>/dev/null
 tw "$KT" types 2 "$T/k-tsc.txt" pnpm exec eslint .; check "a command for another gate's tool is exit 2 when recorded (cannot tell the adapter)" 2 $?
 # the wired strings in the templates are the ones tested above
