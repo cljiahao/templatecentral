@@ -1,0 +1,1 @@
+- `templatecentral:add` `database`: connection pooling for every DB layer (SQLAlchemy, postgres.js with Drizzle, node-postgres with Kysely, PyMongo, Beanie, Mongoose). Templates read pool size, timeouts and lifetime from environment variables with safe defaults, and each guide has a sizing rule and a note on external poolers and serverless.
