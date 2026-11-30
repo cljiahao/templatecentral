@@ -2029,7 +2029,7 @@ first_push_check() {
   awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/fp.tree" > "$wd/fp.paths" || die "cannot read the tracked files of HEAD"
   roots=$(sed -n -E 's@^(.*/)?([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$@./\1@p' "$wd/fp.paths" | LC_ALL=C sort -u) || die "cannot find the harness folders of HEAD"
   if [ -z "$roots" ]; then
-    stray=$(gs_grep -E "$fp_harness_re" "$wd/fp.paths" | head -n 3 | tr '\n' ' ') || die "cannot scan the tracked files of HEAD"
+    stray=$(gs_grep -E "$fp_harness_re" "$wd/fp.paths" | awk 'NR <= 3' | tr '\n' ' ') || die "cannot scan the tracked files of HEAD"
     if [ -n "$stray" ]; then
       printf 'UNREADABLE %s: harness files are tracked but the manifest, the shipped-path list, gates.txt, the ratchet and seeded-files.sh are all gone, so nothing can judge them (fail closed)\n' "${stray% }"
       echo "gate-ratchet: FAIL, a harness without its anchor files (not waivable); restore them from the plugin"
