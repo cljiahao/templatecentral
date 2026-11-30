@@ -242,7 +242,7 @@ if printf '%s\n' "$OUT" | grep '^pnpm-workspace.yaml:3 ' | grep -q 'matches an o
 d=$(stage fastapi-clean no-ts)
 cp "$root/skills/scaffold/shared/template-py/.jscpd.json" "$d/.jscpd.json"
 NB=$WORK/nonode-bin; rm -rf "$NB"; mkdir -p "$NB"
-for t in awk basename cat chmod cmp cp cut date dirname env find git grep head ln ls mkdir mktemp mv od readlink rm sed sh sort stat tail tr uname wc xargs; do
+for t in awk basename cat chmod cmp cp cut date dirname env find git grep head ln ls mkdir mktemp mv od readlink rm sed sh sort stat tail tr uname uniq wc xargs; do
   tp=$(command -v "$t" 2>/dev/null || true)
   if [ -n "$tp" ] && [ -x "$tp" ]; then ln -s "$tp" "$NB/$t"; fi
 done
