@@ -102,8 +102,13 @@ ae8f0ca211107f65b87db1d310863151441a8fdc992cd8adf2741d7a2f0c7078	skills/add/auth
 cc352a2aca1a1e025f33871aa2bc35049ccc9fd249e3fbce8129ec245162403e	skills/add/auth/vite-react.md	6. Add Protected Routes	0	tsx
 c3f153618c00ae05d72efa1793bd46da3fa08da6d2ae2cf74fe4beca0475a92e	skills/add/auth/vite-react.md	7. Add a Sign-Out Button	0	tsx
 bee9c20345692fc39976421100763bea999f472fb9d93535db7e9a893ac6369e	skills/add/auth/vite-react.md	Architecture	0	-
+b3805719aaba8227c42db5d289012204bc0e06ba60c0ddb31032ce25d2183a81	skills/add/database/pooling.md	SQLAlchemy (FastAPI, `sqlalchemy.md` and `sqlalchemy-iam.md`)	0	python
+c86e81eb33e0881007b506b6c51ac3419c84b482d0f061c2a31e6b6535c93991	skills/add/database/pooling.md	PyMongo async and Beanie (FastAPI)	0	python
+8a81408b4d72637696bfd641f82c0285990bf4938ed9f9296c4421fbede1318f	skills/add/database/pooling.md	Drizzle with postgres.js (NestJS and Next.js)	0	typescript
+066dd8de8690303a8640b42dfed739970b37fa43e6d1f08801d35357ebc3601e	skills/add/database/pooling.md	Kysely with node-postgres (NestJS and Next.js)	0	typescript
+cc972bbaca5a6d467a9ec932f24ab9755f7a31f4cebc6c0c005e6d8b5585bc12	skills/add/database/pooling.md	Mongoose (NestJS and Next.js)	0	typescript
 a495fe63f5fecb0a997d4c2e20cc801ef5a324565882f65f67a2bafb8abb4ea0	skills/add/database/python/beanie.md	B1. Install Dependencies	0	-
-6de4715d6fbe182df32f564ff1b205c465fac38d58cee6c8d6696a6a89811f3f	skills/add/database/python/beanie.md	B2. Create MongoDB Connection	0	python
+28cb9368c8b5205bdd623410726b4aa45cf38fa739f26fca735072c754afeead	skills/add/database/python/beanie.md	B2. Create MongoDB Connection	0	python
 caacbc202cbe3778fc8a107ec77ff57166abc49bc5fe70935caff28199dad48b	skills/add/database/python/beanie.md	B3. Add Configuration	0	python
 686daa01c6b62d83ac3d40e6364941e72ea6b39496b4b4eaa30c97d0f665156c	skills/add/database/python/beanie.md	B3. Add Configuration	1	-
 2ed3194f5c8f9d59e95ea53873083fd86f3849ada80b7ec7219ac4f9cbe3890a	skills/add/database/python/beanie.md	B4. Wire into FastAPI Lifespan	0	python
@@ -125,7 +130,7 @@ fdf28d4d6bcdeda3a7c6829a24c3b5884f42a16c79de81575d7c5e7bf9187cd8	skills/add/data
 7024350112802addaae5980df893d78582206615ccdbd305aae502a67b07ea59	skills/add/database/python/pymongo-async.md	M1. Install Dependencies	0	-
 caacbc202cbe3778fc8a107ec77ff57166abc49bc5fe70935caff28199dad48b	skills/add/database/python/pymongo-async.md	M2. Add Configuration	0	python
 686daa01c6b62d83ac3d40e6364941e72ea6b39496b4b4eaa30c97d0f665156c	skills/add/database/python/pymongo-async.md	M2. Add Configuration	1	-
-b39d4e3dacb7307bb8d3603e90701bb49af97e025a1a8bb835cb8f1e20359532	skills/add/database/python/pymongo-async.md	M3. Create the Client	0	python
+a13ec26be9b1b519dd359ddafed16f894705eb5dc329ebbbf3c4222284739641	skills/add/database/python/pymongo-async.md	M3. Create the Client	0	python
 7e36c5521045879b2901fb2c0732a599cc4f286cbf00ffdbfa220fea2edcdd16	skills/add/database/python/pymongo-async.md	M4. Create a Model	0	python
 aeb4063104613a4169d3bd8817009affa305dab61ffe7ad3ae997cb08670cda7	skills/add/database/python/pymongo-async.md	M5. Create the Repositories	0	python
 433cc386ddd62da96e936ffb385405aa11efe2bedd2a0e75e42ead2664931bf2	skills/add/database/python/pymongo-async.md	M5. Create the Repositories	1	python
@@ -154,7 +159,7 @@ ea4e65cc01a59a1450085773a50a9df425cd39ab5108d3972c41ca6133499e02	skills/add/data
 e2ca5e76a7b9140afb6373abde52320f011b22cd5ada775344cae8339ccee396	skills/add/database/python/sqlalchemy.md	A3. Add Configuration	0	python
 2dc8128dee0b23a193480cf97a88e55fdf3e4d69c8fc062794f4aa13ba31027b	skills/add/database/python/sqlalchemy.md	A3. Add Configuration	1	-
 72b75afc8a629001a7c045ed023cbf64a28182149b204d817e9081591f5ec850	skills/add/database/python/sqlalchemy.md	A3. Add Configuration	2	python
-404ee9c51380f17af846d535156296473363c2c320a880472a36cfd3905ecb13	skills/add/database/python/sqlalchemy.md	A4. Create Database Session	0	python
+8b0c57f98ab0ab2847df6c21430f85e5f2463b8bb4afc6472a95508b9130d676	skills/add/database/python/sqlalchemy.md	A4. Create Database Session	0	python
 095cefe9576c86c272a3cccb53fc998e6002996619199cc24864c5145c610c7c	skills/add/database/python/sqlalchemy.md	A5. Initialize Alembic	0	ini
 3524354ff7301da4b51be5c5825292997bf1ada7e2108b38dc15a1d2bcd97f62	skills/add/database/python/sqlalchemy.md	A5. Initialize Alembic	1	python
 4f8dec438dca7602b89ea3c2018a1628684474a12c6fbee31821e7338638638d	skills/add/database/python/sqlalchemy.md	A6. Create a Model	0	python
@@ -170,7 +175,7 @@ b915fcd0408dfc28a91296ba20bc056e956a965150ee7eea67540065eb87108d	skills/add/data
 2525895e40b7de3ffacdeabf0a7e6658ce754a0c618036df44a70421fc3ce005	skills/add/database/typescript/nestjs-drizzle.md	A2. Add Database Scripts	0	json
 025b5aeaf1e5a907ea8ef8167540019c9122067c877855dabb7a06981b2d8f93	skills/add/database/typescript/nestjs-drizzle.md	A3. Create Drizzle Config	0	ts
 92019996759b28406a8b0d6452e27145bc4107d8bf8a500ae918783a583b59dc	skills/add/database/typescript/nestjs-drizzle.md	A4. Define Schema	0	typescript
-af96f6979986cd4178884ccf87856a4e83544f3108626fd1da4582bc68bc5477	skills/add/database/typescript/nestjs-drizzle.md	A5. Create DrizzleService	0	typescript
+546e7bd07924d99fbb78983deff8aa85d1fd9d00505fc566d10e7810be73387e	skills/add/database/typescript/nestjs-drizzle.md	A5. Create DrizzleService	0	typescript
 4a5be72e5d2a8ae35385abff1d0e53ef79f2b941bdc01508d0b513eb1cd7af24	skills/add/database/typescript/nestjs-drizzle.md	A6. Create DatabaseModule	0	typescript
 c8872afc67639c73447c5762eb45e9ad8e63c75a8a4e2cbcda441cee868d417c	skills/add/database/typescript/nestjs-drizzle.md	A7. Register in AppModule	0	typescript
 5f75207bbb84c14dc248fad9b79c97a14e57b40e9a5186adc2abacc5022726da	skills/add/database/typescript/nestjs-drizzle.md	A8. Configure Environment	0	typescript
@@ -187,7 +192,7 @@ df4d5aad55d5ef0f127edfc7828a34da218e7d451c27509264e150d71901d851	skills/add/data
 cec00312925f6ed240d399d174514955f8f93f92416764378a73cba90b3c742a	skills/add/database/typescript/nestjs-kysely-iam.md	NestJS + Kysely — IAM Auth Variant	3	env
 83ced1b020ea1c558bb7cb7fedf0ddfebfe3007c9f085f304548fc200fe6bdd5	skills/add/database/typescript/nestjs-kysely.md	B1. Install Dependencies	0	yaml
 dfafeb0249623849a5c16ec1c2bb19cf2b4850cddf74a9eda7314edb64e4578a	skills/add/database/typescript/nestjs-kysely.md	B1. Install Dependencies	1	json
-03ff76a99f27de451658924936425cd0d04637c0ac3f5be4d68d64c0561bd9b4	skills/add/database/typescript/nestjs-kysely.md	B2. Create KyselyService	0	typescript
+00e2a3827d5c08a7c44dc6ea9b38afdb9611889414bedc4224f18957b052edf6	skills/add/database/typescript/nestjs-kysely.md	B2. Create KyselyService	0	typescript
 2a37c223bb9e63aaeff3133b723c3bb53b1794277628a0224582544a3d8c5610	skills/add/database/typescript/nestjs-kysely.md	B3. Define Database Types	0	typescript
 3dc681630cc4be3743052ef3b98c50b45308722850cc27e757b345a5e81ffce3	skills/add/database/typescript/nestjs-kysely.md	B4. Create DatabaseModule	0	typescript
 c8872afc67639c73447c5762eb45e9ad8e63c75a8a4e2cbcda441cee868d417c	skills/add/database/typescript/nestjs-kysely.md	B5. Register in AppModule	0	typescript
@@ -206,7 +211,7 @@ e02a79798512cb88a57e93c2a8dd14bdcd683022f70cde2860bd3537d40e1cf6	skills/add/data
 11fbbfb8b6e79cf447605af57b562ba838b6d73f58f01df395461c5b5ab6687b	skills/add/database/typescript/nestjs-mongoose-iam.md	NestJS + Mongoose — IAM Auth Variant	1	typescript
 02f0c2704a0d83bea90db413800d854bfe0c90e629c1de5067b9e8e8bdbf853c	skills/add/database/typescript/nestjs-mongoose-iam.md	NestJS + Mongoose — IAM Auth Variant	2	typescript
 5c5c3450e407e120a51eadec256989533ec61dc947afc643b86ffeab00da9a55	skills/add/database/typescript/nestjs-mongoose-iam.md	NestJS + Mongoose — IAM Auth Variant	3	env
-0d591a9d69d68293fe93b84b01cdef3b37cc3394f9d72983a03e01c0acfc1346	skills/add/database/typescript/nestjs-mongoose.md	C2. Create DatabaseModule	0	typescript
+b8d92e2208708b0236a7958516a3b382bcefa7af741db630c37581291dade685	skills/add/database/typescript/nestjs-mongoose.md	C2. Create DatabaseModule	0	typescript
 e301ef106f476e2f8e43146fb95c834e877dabecefd568feecd5c66ee6862fce	skills/add/database/typescript/nestjs-mongoose.md	C2. Create DatabaseModule	1	typescript
 181e16ae2705f21cc7ca6da20cb65b0ba378d23c61307a9cbeb01ff8da216a48	skills/add/database/typescript/nestjs-mongoose.md	C2. Create DatabaseModule	2	typescript
 c8872afc67639c73447c5762eb45e9ad8e63c75a8a4e2cbcda441cee868d417c	skills/add/database/typescript/nestjs-mongoose.md	C3. Register in AppModule	0	typescript
@@ -223,13 +228,13 @@ ff5b1b5388fd8322c187f717072f10602471acdb64f9a90da982118251963082	skills/add/data
 2525895e40b7de3ffacdeabf0a7e6658ce754a0c618036df44a70421fc3ce005	skills/add/database/typescript/nextjs-drizzle.md	A2. Add Database Scripts	0	json
 eb5ea937bf7576feab974b585ca39c840abc88b1a35268f9caa05ba6db9b1c69	skills/add/database/typescript/nextjs-drizzle.md	A3. Create Drizzle Config	0	ts
 8ff1fae2a6365ab2121f4b171b65f3ed91a6f7dae170fdc2ecb8b921918aaca9	skills/add/database/typescript/nextjs-drizzle.md	A4. Define Schema	0	ts
-e549496cf91a9a42b5778898386426b81a74039034468d31899eb79df274f1e6	skills/add/database/typescript/nextjs-drizzle.md	A5. Create Database Client	0	ts
+b541f8268eaf022834742e10cf37e15936fa2c1deb70a956eabec0ba77e10795	skills/add/database/typescript/nextjs-drizzle.md	A5. Create Database Client	0	ts
 3ee070ff42ed087a87689250cb1e0bf39ce698a842f0178f90a4600f6a023f6a	skills/add/database/typescript/nextjs-drizzle.md	A6. Create Barrel Export	0	ts
 5b965be5839cac1cdbdc369bc0719aa2e362efc85cc6df946f3845ff02121743	skills/add/database/typescript/nextjs-drizzle.md	A7. Add Factory Function	0	ts
 249a11e90ecb76bfd97dc2378866954bd7aa561b6d305519cd2239ecabcb6a16	skills/add/database/typescript/nextjs-drizzle.md	A8. Configure Environment	0	env
 8c22b939664b3a13a32ecaeeb2c98ddac4a60f09acb42895f5f14dd28cfe0ae2	skills/add/database/typescript/nextjs-drizzle.md	A9b. Persist better-auth sessions (only if `src/lib/auth.ts` exists)	0	ts
 7fb270df4cdc112bca7c98904bcac28b8580c9c97c72d4cf05937e8021644b4b	skills/add/database/typescript/nextjs-kysely.md	B1. Install Dependencies	0	json
-5927da34491e2fe768041723e588c1cc0d3b1533c5b39e61065463536c7bb6e4	skills/add/database/typescript/nextjs-kysely.md	B2. Create Database Client	0	ts
+d14f9c4c378dc4c447f5059daaf027b68a8062c80610fe837fd7e215820f334c	skills/add/database/typescript/nextjs-kysely.md	B2. Create Database Client	0	ts
 2a37c223bb9e63aaeff3133b723c3bb53b1794277628a0224582544a3d8c5610	skills/add/database/typescript/nextjs-kysely.md	B3. Define Database Types	0	ts
 964536177d74a84a2d944d6277a36dcd444554b2ec21bb15cb122e45759036d1	skills/add/database/typescript/nextjs-kysely.md	B4. Create Barrel Export	0	ts
 a0300d6f7a0d9046533da5e52a005b917b318c72da9bed62c906f71060dbae6b	skills/add/database/typescript/nextjs-kysely.md	B5. Create First Migration	0	ts
@@ -239,7 +244,7 @@ be19ef88e3534dcf060ebdcf64811658045355a42266ef7264b68175bd18e7c9	skills/add/data
 67c21db1005889b47a299d265919c0a0fd0afb9bd8526ceff9b8bbb50cca9d80	skills/add/database/typescript/nextjs-kysely.md	B7. Usage	1	tsx
 47b5aba5ec99df56e4a9c0f193e42201d22e34fc030e33847f61a1639ca6584f	skills/add/database/typescript/nextjs-kysely.md	IAM Auth Variant	0	ts
 cec00312925f6ed240d399d174514955f8f93f92416764378a73cba90b3c742a	skills/add/database/typescript/nextjs-kysely.md	IAM Auth Variant	1	env
-0a1512e19634d4f04c9a088157c503eeb18f5b9f38d821dfa95a606211f8f43e	skills/add/database/typescript/nextjs-mongoose.md	C2. Create Mongoose Client Singleton	0	ts
+6bbdc174c30ad102f371f8f305fad72050fea83afd95bfe30b33a334afc9d584	skills/add/database/typescript/nextjs-mongoose.md	C2. Create Mongoose Client Singleton	0	ts
 1228256e2bc59f6b706b0e25207d668caffa3cd0798ef4c8d35515e19d447373	skills/add/database/typescript/nextjs-mongoose.md	C3. Create a Schema	0	ts
 68b077e1cae2374a0d83d486342962761a80e3a5c591ec8d61b7024b57ea9bd0	skills/add/database/typescript/nextjs-mongoose.md	C4. Create Barrel Export	0	ts
 b8db92049e3709c14557187e6deeb559888455006134d4aeb54eeb52d1138945	skills/add/database/typescript/nextjs-mongoose.md	C5. Configure Environment	0	env

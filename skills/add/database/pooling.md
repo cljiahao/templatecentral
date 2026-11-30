@@ -47,7 +47,7 @@ Document in `src/.env.default`: `MONGODB_MAX_POOL_SIZE=20`, `MONGODB_MIN_POOL_SI
 
 postgres.js 4.x, the release an unpinned install resolves, defaults: `max` 10, `idle_timeout` 0 (never closes), `connect_timeout` 30, `max_lifetime` a random 30 to 60 minutes; all in seconds except `max`. The templates only accept `max_lifetime` of 1 or more. It has no health-check option: a dropped connection fails one query and is replaced. Behind a transaction-mode pooler also check the pooler's prepared-statement support, which postgres.js uses by default.
 
-NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
+NestJS: add to `envSchema` in `src/config/env.config.ts`, then add each key to `serviceConfig` as `KEY: env.KEY`:
 
 ```typescript
   DB_POOL_MAX: z.coerce.number().int().positive().default(10),
@@ -56,20 +56,13 @@ NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
   DB_MAX_LIFETIME: z.coerce.number().int().positive().default(1800),
 ```
 
-```typescript
-  DB_POOL_MAX: env.DB_POOL_MAX,
-  DB_IDLE_TIMEOUT: env.DB_IDLE_TIMEOUT,
-  DB_CONNECT_TIMEOUT: env.DB_CONNECT_TIMEOUT,
-  DB_MAX_LIFETIME: env.DB_MAX_LIFETIME,
-```
-
 Next.js reads `process.env` in `db-client.ts`, so only the env file changes. Both: add to `.env.example`: `DB_POOL_MAX=10`, `DB_IDLE_TIMEOUT=20`, `DB_CONNECT_TIMEOUT=10`, `DB_MAX_LIFETIME=1800`. Sizing: instances × `DB_POOL_MAX`.
 
 ## Kysely with node-postgres (NestJS and Next.js)
 
 `pg` `Pool`: `max` 10, `idleTimeoutMillis` 10000, `connectionTimeoutMillis` 0 (no timeout), `maxLifetimeSeconds` off by default. The pool has no ping option; the NestJS service attaches `pool.on('error')` so a failing idle client does not crash the process.
 
-NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
+NestJS: add to `envSchema` in `src/config/env.config.ts`, then add each key to `serviceConfig` as `KEY: env.KEY`:
 
 ```typescript
   DB_POOL_MAX: z.coerce.number().int().positive().default(10),
@@ -78,33 +71,19 @@ NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
   DB_MAX_LIFETIME_SECONDS: z.coerce.number().int().positive().default(1800),
 ```
 
-```typescript
-  DB_POOL_MAX: env.DB_POOL_MAX,
-  DB_IDLE_TIMEOUT_MS: env.DB_IDLE_TIMEOUT_MS,
-  DB_CONNECT_TIMEOUT_MS: env.DB_CONNECT_TIMEOUT_MS,
-  DB_MAX_LIFETIME_SECONDS: env.DB_MAX_LIFETIME_SECONDS,
-```
-
 Next.js reads `process.env` in `kysely-client.ts`. Both: add to `.env.example`: `DB_POOL_MAX=10`, `DB_IDLE_TIMEOUT_MS=10000`, `DB_CONNECT_TIMEOUT_MS=10000`, `DB_MAX_LIFETIME_SECONDS=1800`. Sizing: instances × `DB_POOL_MAX`.
 
 ## Mongoose (NestJS and Next.js)
 
 Driver options passed through `mongoose.connect` and `MongooseModule.forRoot`: `maxPoolSize` (Mongoose default 100), `minPoolSize`, `maxIdleTimeMS` (0, never), `waitQueueTimeoutMS`. Each extra Mongoose connection has its own pool. Sizing: instances × `MONGODB_MAX_POOL_SIZE` × servers. On serverless keep `serverSelectionTimeoutMS` low, as the Next.js template does.
 
-NestJS: add to `envSchema` and `serviceConfig` in `src/config/env.config.ts`:
+NestJS: add to `envSchema` in `src/config/env.config.ts`, then add each key to `serviceConfig` as `KEY: env.KEY`:
 
 ```typescript
   MONGODB_MAX_POOL_SIZE: z.coerce.number().int().positive().default(10),
   MONGODB_MIN_POOL_SIZE: z.coerce.number().int().min(0).default(0),
   MONGODB_MAX_IDLE_TIME_MS: z.coerce.number().int().min(0).default(60000),
   MONGODB_WAIT_QUEUE_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
-```
-
-```typescript
-  MONGODB_MAX_POOL_SIZE: env.MONGODB_MAX_POOL_SIZE,
-  MONGODB_MIN_POOL_SIZE: env.MONGODB_MIN_POOL_SIZE,
-  MONGODB_MAX_IDLE_TIME_MS: env.MONGODB_MAX_IDLE_TIME_MS,
-  MONGODB_WAIT_QUEUE_TIMEOUT_MS: env.MONGODB_WAIT_QUEUE_TIMEOUT_MS,
 ```
 
 Next.js reads `process.env` in `mongoose-client.ts`. Both: add to `.env` or `.env.local` and `.env.example`: `MONGODB_MAX_POOL_SIZE=10`, `MONGODB_MIN_POOL_SIZE=0`, `MONGODB_MAX_IDLE_TIME_MS=60000`, `MONGODB_WAIT_QUEUE_TIMEOUT_MS=10000`.
