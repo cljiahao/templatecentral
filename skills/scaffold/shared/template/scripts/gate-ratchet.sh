@@ -10,7 +10,7 @@
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
 # Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
-# First push: with no base ref at all, the harness files at HEAD must equal the seeded manifest (hash, tracked, regular, mode), no harness file may sit outside it, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
+# First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files structurally (every gate in gates.txt present, extra jobs fine); the project-owned test, coverage, lint, type and duplication configs against the seeded floors (fp_floors), with any new config file a tool would read instead of them WEAKENED. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
@@ -44,6 +44,10 @@ if [ -z "$list_mode" ]; then
       cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
       if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" >/dev/null 2>&1; then
         die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref"
+      fi
+      # In CI the base branch is always meant to be there, so a missing one is a broken checkout, never a first push.
+      if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then
+        die "no base branch found (no upstream, origin/main or origin/master), so the ratchet cannot run in CI; fetch the base branch with full history"
       fi
       no_base=1
     fi
@@ -125,7 +129,7 @@ gs_grep() {
 guard_scan() {
   local ref=$1 f pf mre
   mre='(scripts|[.]claude)/[A-Za-z0-9_@./-]*[A-Za-z0-9_@-]'
-  git ls-tree -r "$ref" > "$wd/tree.raw" 2>/dev/null || return 1
+  git -c core.quotepath=false ls-tree -r "$ref" > "$wd/tree.raw" 2>/dev/null || return 1
   awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/tree.raw" > "$wd/tracked.lst" || return 1
   : > "$wd/mentions.lst"; : > "$wd/guard.lst"; : > "$wd/pats.lst"
   gs_grep -E '(^|/)[.]claude/hooks/|(^|/)[.]claude/[^/]*[.]sh$|(^|/)[.]claude/settings[.]json$|(^|/)lefthook[.]yml$|(^|/)[.]lefthook/|(^|/)[.]hus[k]y/' "$wd/tracked.lst" > "$wd/guard.lst" || return 1
@@ -1759,9 +1763,154 @@ fp_mode() { awk -F'\t' -v p="$1" '$2 == p { split($1, a, " "); print a[1]; exit 
 # Prints the sha256 of the file $1.
 fp_sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 
-# Checks one harness root of a repository with no base: every shipped file at HEAD matches its manifest hash, and the manifest equals the one in the first commit when the history has more than one commit.
+# Class of a seeded manifest entry at a first push, by its path inside the harness folder. This is the one table: a path that no row names is pinned to its manifest hash, so a new seeded file fails closed until it is classed here.
+#   text: project text the ratchet never reads; it must stay tracked and not blank.
+#   struct: lefthook.yml and the CI files; they may gain jobs and hooks but must still run every gate .claude/gates.txt lists.
+#   gatetime, dependabot: read by the same facts.awk reader as at a merge base and held to the seeded value.
+#   append: lines may only be added at the end; judged against the first commit.
+#   pinned: gate scripts, hooks, settings, scanner config, lists and every other file, equal to the manifest hash.
+fp_class() {
+  case "$1" in
+    AGENTS.md | CLAUDE.md | docs/* | .claude/skills/* | .claude/agents/* | .claude/review-checklist.txt | .claude/review-checklist-stack.txt) echo text ;;
+    lefthook.yml | .github/workflows/ci.yml | azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml) echo struct ;;
+    .claude/gate-budget.conf) echo gatetime ;;
+    .github/dependabot.yml) echo dependabot ;;
+    .claude/comment-hygiene-patterns.txt) echo append ;;
+    *) echo pinned ;;
+  esac
+}
+
+# The seeded floors of the project-owned config kinds, as the facts.awk lines a seeded file yields: one table, the same shape the gate-time defaults take in the merge-base comparison. A config below a floor, or without the value, is WEAKENED at a first push.
+fp_floors() {
+  case "$1" in
+    pyproject) printf 'min\tcoverage-fail_under\t80\nmin\tpytest-cov-fail-under\t80\nmax\truff-max-complexity\t15\nmax\truff-pylint-max-args\t7\n' ;;
+    pyright) printf 'min\tpyright-mode\t3\nflag\ttypeCheckingMode\t1\n' ;;
+    tsconfig) printf 'flag\tstrict\t1\nflag\tnoUncheckedIndexedAccess\t1\nflag\tnoImplicitOverride\t1\n' ;;
+    vitest) printf 'min\tcoverage-lines\t80\n' ;;
+    jscpd) printf 'max\tduplication-threshold\t3\nmax\tjscpd-minTokens\t50\nmax\tjscpd-minLines\t5\n' ;;
+    eslint) printf 'max\teslint-disable-comments\t0\nsev\treportUnusedDisableDirectives\t2\nsev\treportUnusedInlineConfigs\t2\n' ;;
+    pnpmws) printf 'min\tminimumReleaseAge\t10080\n' ;;
+  esac
+}
+
+# Settings that switch a gate off whenever they are set; the seeded configs set none of them (the one script flag is the seeded e2e config).
+fp_deny() {
+  awk -F'\t' -v F="$1" '$1 == "set" && ($2 ~ /^(pytest-flag|ruff-extend|dangerouslyAllowAllBuilds|ignoreScripts|strictDepBuilds|minimumReleaseAgeExclude|npmrc|npmrc-registry|sonar-inclusions)$/ || ($2 == "script-flag" && $3 != "test:e2e: --config vitest.config.e2e.mts")) { printf "WEAKENED %s: %s %s is set; the seeded config does not set it and it switches a gate off\n", F, $2, $3; bad = 1 } END { exit bad ? 3 : 0 }' "$wd/fp.head.f"
+}
+
+# fp_judge <label> <kind> <blob file> <base facts file> <seeded flag> <newfile flag> <b flag>: reads one file with facts.awk and compares it with the given facts the way a merge-base file is compared.
+fp_judge() {
+  local msg
+  if ! msg=$(awk -v K="$2" -v B="$7" -f "$wd/facts.awk" "$3" 2>&1 > "$wd/fp.head.f"); then
+    printf 'UNREADABLE %s: %s (fail closed)\n' "$1" "$msg"; unreadable=1; return 0
+  fi
+  awk -v F="$1" -v NEWFILE="$6" -v SEEDED="$5" -f "$wd/compare.awk" "$4" "$wd/fp.head.f" || weakened=1
+}
+
+# Every gate .claude/gates.txt lists must still be run by the tracked lefthook.yml and by each tracked CI host file (comment lines do not count, as verify-harness.sh reads them). Extra jobs and hooks are allowed.
+fp_struct() {
+  local pre=$1 f tgt gid lh ci n_ci=0 n_hk=0 n_gh=0 n_az=0
+  : > "$wd/fp.hk"; : > "$wd/fp.gh"; : > "$wd/fp.az"
+  while IFS= read -r f; do
+    case "${f#"$pre"}" in
+      lefthook.yml) tgt=fp.hk; n_hk=1 ;;
+      .github/workflows/ci.yml) tgt=fp.gh; n_gh=1; n_ci=$((n_ci + 1)) ;;
+      azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml) tgt=fp.az; n_az=1; n_ci=$((n_ci + 1)) ;;
+      *) continue ;;
+    esac
+    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
+    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
+    gs_grep -vE '^[[:space:]]*#' "$wd/fp.blob.lf" >> "$wd/$tgt" || die "cannot read $f"
+  done < "$wd/fp.paths"
+  if [ "$n_hk" -eq 0 ]; then printf 'WEAKENED %slefthook.yml: not recorded and tracked, so no gate runs before a commit\n' "$pre"; weakened=1; fi
+  if [ "$n_ci" -eq 0 ]; then printf 'WEAKENED %s.github/workflows/ci.yml: no CI file is recorded and tracked, so no gate runs in CI\n' "$pre"; weakened=1; fi
+  git show "HEAD:${pre}.claude/gates.txt" 2> /dev/null | tr -d '\r' > "$wd/fp.gates" || die "cannot read ${pre}.claude/gates.txt at HEAD"
+  while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
+    case "$gid" in "" | "#"*) continue ;; esac
+    if [ -z "$lh" ] || [ -z "$ci" ]; then printf 'UNREADABLE %s.claude/gates.txt: the line for %s needs three | separated fields (fail closed)\n' "$pre" "$gid"; unreadable=1; continue; fi
+    if [ "$n_hk" -eq 1 ] && [ "$lh" != "-" ] && ! gs_test grep -Fq -- "$lh" "$wd/fp.hk"; then
+      printf 'WEAKENED %slefthook.yml: gate %s is not run by it (expects %s); extra hooks are fine, a gate left out is not\n' "$pre" "$gid" "$lh"; weakened=1
+    fi
+    if [ "$ci" != "-" ]; then
+      if [ "$n_gh" -eq 1 ] && ! gs_test grep -Fq -- "$ci" "$wd/fp.gh"; then printf 'WEAKENED %s.github/workflows/ci.yml: gate %s is not run by it (expects %s); extra jobs are fine, a gate left out is not\n' "$pre" "$gid" "$ci"; weakened=1; fi
+      if [ "$n_az" -eq 1 ] && ! gs_test grep -Fq -- "$ci" "$wd/fp.az"; then printf 'WEAKENED %sazure-pipelines.yml: gate %s is not run by the Azure pipeline files (expects %s); extra jobs are fine, a gate left out is not\n' "$pre" "$gid" "$ci"; weakened=1; fi
+    fi
+  done < "$wd/fp.gates"
+}
+
+# The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
+fp_cfg() {
+  local pre=$1 f rel name kind k fam need why src dir
+  local py_fam ts_fam
+  py_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]py$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
+  ts_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]tsx?$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k.$k"; : > "$wd/fp.n.$k"; done
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
+    case "$rel" in */*) continue ;; esac
+    kind_of "$rel"; kind=$KIND
+    case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
+    case "$rel" in vitest.workspace.*) continue ;; esac
+    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
+    if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob" 2>&1 > "$wd/fp.head.f"); then
+      printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; continue
+    fi
+    fp_deny "$f" || weakened=1
+    cat "$wd/fp.head.f" >> "$wd/fp.k.$kind"
+    printf 'x' >> "$wd/fp.n.$kind"
+  done < "$wd/fp.paths"
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do
+    need=""
+    case "$k" in
+      pyproject | pyright) [ -z "$py_fam" ] || need=1 ;;
+      jscpd) [ -z "$py_fam$ts_fam" ] || need=1 ;;
+      tsconfig | vitest | eslint | pnpmws | pkgjson) [ -z "$ts_fam" ] || need=1 ;;
+    esac
+    if [ -s "$wd/fp.n.$k" ] || [ -n "$need" ]; then
+      if [ ! -s "$wd/fp.n.$k" ]; then printf 'WEAKENED %s: no %s config file is tracked, so the seeded floors it holds are not recorded anywhere\n' "$pre" "$k"; weakened=1; continue; fi
+      fp_floors "$k" > "$wd/fp.floor"
+      awk -F'\t' 'NR == FNR { c[$1 "\t" $2] = 1; next } ($1 "\t" $2) in c' "$wd/fp.floor" "$wd/fp.k.$k" > "$wd/fp.k.f" || die "cannot filter the facts of $k"
+      awk -v F="${pre}$k config" -v NEWFILE=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.floor" "$wd/fp.k.f" || weakened=1
+    fi
+  done
+  if [ -s "$wd/fp.n.pkgjson" ] && [ -n "$ts_fam" ] && ! awk -F'\t' '$1 == "req" && $2 == "coverage-flag" && $3 == "test:ci" { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.k.pkgjson"; then
+    printf 'WEAKENED %spackage.json: the test:ci script no longer runs with --coverage, so the coverage floor is not applied\n' "$pre"; weakened=1
+  fi
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) ;; *) continue ;; esac
+    name=${f##*/}
+    case "$name" in conftest.py) ;; *) continue ;; esac
+    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
+    : > "$wd/fp.empty"
+    fp_judge "$f" conftest "$wd/fp.blob" "$wd/fp.empty" 0 "" 0
+  done < "$wd/fp.paths"
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) ;; *) continue ;; esac
+    name=${f##*/}
+    case "$name" in eslint.config.* | vitest.config.* | vite.config.* | jest.config.* | sonar-project.properties | vitest.workspace.*) continue ;; esac
+    why=$(shadow_reason "$f"); src=$?
+    if [ "$src" -ge 2 ]; then die "cannot check $f against the ratcheted config files"; fi
+    if [ "$src" -eq 0 ]; then printf 'WEAKENED %s: a config file the seeded scaffold does not ship competes with a ratcheted one (%s)\n' "$f" "$why"; weakened=1; fi
+  done < "$wd/fp.paths"
+  awk -v p="$pre" '
+    index($0, p) == 1 {
+      n = split($0, a, "/"); name = a[n]; dir = substr($0, 1, length($0) - length(name))
+      if (name ~ /^(vite|vitest)[.]config[.]([cm]?[jt]s|json)$/) v[dir]++
+      if (name ~ /^eslint[.]config[.]([cm]?[jt]s|json)$/) e[dir]++
+      if (name ~ /^vitest[.]workspace[.]/) printf "WEAKENED %s: a vitest workspace file replaces the test projects of the seeded vitest config, so its coverage floor may not apply\n", $0
+      if (name ~ /^sonar-project[.]properties$/ || name ~ /^[.]sonarcloud[.]properties$/) s[dir]++
+    }
+    END {
+      for (d in v) if (v[d] > 1) printf "WEAKENED %s: more than one vite or vitest config; only one is read, so another can drop the coverage floor\n", d
+      for (d in e) if (e[d] > 1) printf "WEAKENED %s: more than one eslint config; only one is read, so another can switch rules off\n", d
+      for (d in s) if (s[d] > 1) printf "WEAKENED %s: more than one sonar config; sonar may read the one that skips files\n", d
+    }
+  ' "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the config files of HEAD"
+}
+
+# Checks one harness root of a repository with no base: every file the manifest records is judged by its class (fp_class), the manifest equals the one in the first commit when the history has more than one commit, and the project-owned configs are held to the seeded floors.
 fp_root() {
-  local pre=$1 mpath lpath need p h m full bad=0 core derived
+  local pre=$1 mpath lpath need p h m full bad=0 core derived cls n
   mpath=${pre}.claude/harness.json
   lpath=${pre}.claude/seeded-paths.txt
   for need in .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
@@ -1794,8 +1943,41 @@ fp_root() {
       *.sh) if [ "$m" != 100755 ]; then printf 'WEAKENED %s: is not executable (mode %s); a hook or gate script that cannot run is a gate switched off\n' "$full" "$m"; weakened=1; fi ;;
     esac
     git show "HEAD:$full" > "$wd/fp.blob" || die "cannot read $full at HEAD"
-    if [ "$(fp_sha "$wd/fp.blob")" != "$h" ]; then printf 'WEAKENED %s: differs from the hash the seeded manifest records\n' "$full"; weakened=1; fi
+    cls=$(fp_class "$p")
+    case "$cls" in
+      text)
+        n=$(LC_ALL=C tr -d '[:space:]\000' < "$wd/fp.blob" | wc -c) || die "cannot read $full"
+        if [ "$n" -eq 0 ]; then printf 'WEAKENED %s: is blank; the harness expects it to hold the text the scaffold wrote\n' "$full"; weakened=1; fi
+        ;;
+      struct) ;;
+      gatetime)
+        printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/fp.seed"
+        fp_judge "$full" gatetime "$wd/fp.blob" "$wd/fp.seed" 1 "" 1
+        ;;
+      dependabot)
+        printf 'min\tdependabot-cooldown\t7\n' > "$wd/fp.seed"
+        fp_judge "$full" dependabot "$wd/fp.blob" "$wd/fp.seed" 0 "" 1
+        ;;
+      append)
+        if [ "$fp_multi" -eq 1 ] && git cat-file -e "$fp_root_commit:$full" 2> /dev/null; then
+          git show "$fp_root_commit:$full" > "$wd/fp.rootblob" || die "cannot read $full at the first commit"
+          n=$(awk 'END { print NR }' "$wd/fp.rootblob")
+          if [ "$(fp_sha "$wd/fp.rootblob")" != "$h" ]; then
+            printf 'WEAKENED %s: the first commit'"'"'s copy differs from the hash the seeded manifest records\n' "$full"; weakened=1
+          elif ! head -n "$n" "$wd/fp.blob" | cmp -s - "$wd/fp.rootblob"; then
+            printf 'WEAKENED %s: lines were removed, edited or reordered since the first commit (they may only be added at the end)\n' "$full"; weakened=1
+          fi
+        elif [ "$(fp_sha "$wd/fp.blob")" != "$h" ]; then
+          printf 'WEAKENED %s: differs from the hash the seeded manifest records, and there is no earlier commit to show it only gained lines at the end\n' "$full"; weakened=1
+        fi
+        ;;
+      *)
+        if [ "$(fp_sha "$wd/fp.blob")" != "$h" ]; then printf 'WEAKENED %s: differs from the hash the seeded manifest records\n' "$full"; weakened=1; fi
+        ;;
+    esac
   done < "$wd/fp.man"
+  fp_struct "$pre"
+  fp_cfg "$pre"
   derived=$(cut -f1 "$wd/fp.man" | awk '$0 == ".claude/seeded-paths.txt" { next } /^scripts\/.*\/|^\// { next } /^(scripts|[.]lefthook|[.]claude)\// { print }' | LC_ALL=C sort -u) || die "cannot derive the shipped-path list"
   if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
   if [ "$fp_multi" -eq 1 ]; then
@@ -1811,16 +1993,29 @@ fp_root() {
   fi
 }
 
-# No base at all (a first push): passes only when every harness file at HEAD matches the seeded manifest and no file outside it can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
+# Paths only a templateCentral harness ships. With none of the anchor files (manifest, list, gates.txt, the ratchet, seeded-files.sh) but one of these tracked, the harness was stripped of what could judge it; a lefthook.yml or CI file alone is no sign, since a project may have its own before adoption.
+fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
+
+# No base at all (a first push): passes only when every harness file at HEAD is the seeded one or a project edit the class of the file allows, the project-owned configs hold the seeded floors, and no file outside the manifest can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
 first_push_check() {
-  local roots r n p
+  local roots r n stray
   export GIT_NO_REPLACE_OBJECTS=1
   weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""
-  git ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
+  git -c core.quotepath=false ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
+  if awk -F'\t' '$2 ~ /^"/ { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.tree"; then
+    echo "gate-ratchet: FAIL, a tracked path needs C-style quoting (a quote, backslash or control character in its name), so no rule can match it reliably; rename it"
+    exit 2
+  fi
   awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/fp.tree" > "$wd/fp.paths" || die "cannot read the tracked files of HEAD"
   roots=$(sed -n -E 's@^(.*/)?([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$@./\1@p' "$wd/fp.paths" | LC_ALL=C sort -u) || die "cannot find the harness folders of HEAD"
   if [ -z "$roots" ]; then
-    echo "gate-ratchet: first push: no harness files at HEAD, nothing to hold to a manifest"
+    stray=$(gs_grep -E "$fp_harness_re" "$wd/fp.paths" | head -n 3 | tr '\n' ' ') || die "cannot scan the tracked files of HEAD"
+    if [ -n "$stray" ]; then
+      printf 'UNREADABLE %s: harness files are tracked but the manifest, the shipped-path list, gates.txt, the ratchet and seeded-files.sh are all gone, so nothing can judge them (fail closed)\n' "${stray% }"
+      echo "gate-ratchet: FAIL, a harness without its anchor files (not waivable); restore them from the plugin"
+      exit 2
+    fi
+    echo "gate-ratchet: NOTE first push: no harness files at HEAD, nothing to hold to a manifest"
     exit 0
   fi
   git rev-list --max-parents=0 HEAD > "$wd/fp.roots" || die "cannot list the root commits"
@@ -1831,7 +2026,9 @@ first_push_check() {
     fp_root_commit=$(cat "$wd/fp.roots")
     if [ "$fp_root_commit" != "$(git rev-parse HEAD)" ]; then fp_multi=1; fi
   fi
-  : > "$wd/fp.covered"
+  : > "$wd/fp.covered"; : > "$wd/fp.extra"
+  cp "$wd/fp.paths" "$wd/base.paths"
+  mb=HEAD
   while IFS= read -r r; do
     fp_root "${r#./}"
   done <<FP_ROOTS
@@ -1839,9 +2036,9 @@ $roots
 FP_ROOTS
   guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
   classify < "$wd/tracked.lst" > "$wd/fp.rows"
-  # Project-owned config kinds a project edits freely; every other guarded file must be one the manifest records.
-  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow|baseline)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" > "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
-  awk 'NR == FNR { c[$0] = 1; next } !($0 in c) && ($0 ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || $0 ~ /(^|\/)[.]lefthook/ || $0 ~ /(^|\/)[.]eslintrc/ || ($0 ~ /(^|\/)[.]claude\// && $0 !~ /(^|\/)[.]claude\/(rules|skills|agents|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt|gate-baseline[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
+  # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  awk 'NR == FNR { c[$0] = 1; next } !($0 in c) && ($0 ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || $0 ~ /(^|\/)[.]lefthook/ || $0 ~ /(^|\/)[.]eslintrc/ || ($0 ~ /(^|\/)[.]claude\// && $0 !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
   if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
   if [ "$weakened" -eq 1 ]; then
     echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
@@ -1852,7 +2049,7 @@ FP_ROOTS
     echo "gate-ratchet: FAIL, a manifest or harness file is unreadable (not waivable)"
     exit 2
   fi
-  echo "gate-ratchet: first push: no base branch; $(wc -l < "$wd/fp.covered" | tr -d ' ') harness files match the seeded manifest"
+  echo "gate-ratchet: first push: no base branch; $(wc -l < "$wd/fp.covered" | tr -d ' ') harness files match the seeded manifest or a project edit its class allows"
   exit 0
 }
 

@@ -448,6 +448,53 @@ d="$NB/p5"; nb_scaffold fastapi github "$d"; sed -i.bak 's#"path": "scripts/chec
 check 1 "$((EC > 0 ? 1 : 0))" "first push probe: an entry path with .. fails ($OUT)"
 d="$NB/p6"; nb_scaffold fastapi github "$d"; l=$(grep -m1 '"path": "scripts/check-docs.sh"' "$d/.claude/harness.json"); printf '%s\n' "$l" >> "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
 check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a duplicated entry fails ($OUT)"
+# Round-1 review: legitimate project edits pass, bypasses fail. fpc <name> <stack> <ci>: a committed scaffold; fpe <dir> <want> <description>: run and check the exit code.
+fpe() { nb_run "$1"; check "$2" "$EC" "first push round 1: $3 ($OUT)"; }
+fps() { # fps <name> <stack> <ci>: scaffold dir $NB/<name>, not yet committed
+  d="$NB/$1"; nb_scaffold "$2" "$3" "$d"
+}
+# Controls: a second app commit, an AGENTS.md note, an extra CI job and an extra lefthook command all pass.
+for st in fastapi nextjs; do
+  fps "k1$st" "$st" github; nb_commit "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/more.txt"; git_ "$d" add -A; git_ "$d" commit -q -m app2; fpe "$d" 0 "$st: scaffold plus a second app commit passes"
+  fps "k2$st" "$st" github; printf '\nProject note: we deploy on Fridays.\n' >> "$d/AGENTS.md"; nb_commit "$d"; fpe "$d" 0 "$st: a note in AGENTS.md passes"
+  fps "k2m$st" "$st" github; nb_commit "$d"; printf '\nProject note.\n' >> "$d/AGENTS.md"; git_ "$d" add -A; git_ "$d" commit -q -m note; fpe "$d" 0 "$st: a note in AGENTS.md after the first commit passes"
+  fps "k3$st" "$st" github; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra CI job passes"
+  fps "k4$st" "$st" github; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra lefthook command passes"
+done
+fps k5 fastapi azure; printf '\n  - job: extra\n    steps:\n      - script: echo extra\n' >> "$d/azure-pipelines.yml"; nb_commit "$d"; fpe "$d" 0 "azure: an extra job passes"
+# MAJOR 2: project-owned gate configs are held to the seeded floors.
+fpw() { # fpw <name> <stack> <file> <sed expr> <description>
+  fps "$1" "$2" github; sed -i.bak "$4" "$d/$3"; rm -f "$d/$3.bak"; nb_commit "$d"; fpe "$d" 1 "$5"
+}
+fpw w1 fastapi pyproject.toml 's/fail_under = [0-9]*/fail_under = 0/' "fail_under = 0 fails"
+fpw w2 fastapi pyproject.toml 's/--cov-fail-under=[0-9]*/--cov-fail-under=1/' "a lowered pytest cov floor fails"
+fpw w3 fastapi pyproject.toml 's/max-complexity = [0-9]*/max-complexity = 99/' "a raised ruff complexity limit fails"
+for pyf in "ruff.toml:line-length = 200" "pytest.ini:[pytest]" ".coveragerc:[run]" "tox.ini:[tox]" "setup.cfg:[tool:pytest]"; do
+  fps "w4" fastapi github; printf '%s\n' "${pyf#*:}" > "$d/${pyf%%:*}"; nb_commit "$d"; fpe "$d" 1 "a new ${pyf%%:*} that a Python tool reads instead of pyproject.toml fails"
+done
+if [ -f "$NB/k1fastapi/pyrightconfig.json" ]; then :; fi
+d="$NB/w5"; nb_scaffold fastapi github "$d"; pyr=$(cd "$d" && grep -l 'typeCheckingMode' pyrightconfig.json pyproject.toml 2>/dev/null | head -1)
+sed -i.bak 's/typeCheckingMode"\{0,1\} *[:=] *"[a-z]*"/typeCheckingMode = "off"/; s/"typeCheckingMode": *"[a-z]*"/"typeCheckingMode": "off"/' "$d/$pyr"; rm -f "$d/$pyr.bak"; nb_commit "$d"; fpe "$d" 1 "pyright typeCheckingMode off fails"
+for st in nestjs nextjs vite-react; do
+  fps "w6$st" "$st" github; sed -i.bak 's/"strict": *true/"strict": false/' "$d/tsconfig.json"; rm -f "$d/tsconfig.json.bak"; nb_commit "$d"; fpe "$d" 1 "$st: tsconfig strict false fails"
+  fps "w7$st" "$st" github; printf '{ "root": true }\n' > "$d/.eslintrc.json"; nb_commit "$d"; fpe "$d" 1 "$st: a new .eslintrc.json fails"
+  fps "w8$st" "$st" github; printf 'export default {};\n' > "$d/vitest.workspace.ts"; nb_commit "$d"; fpe "$d" 1 "$st: a vitest workspace file fails"
+  fps "w9$st" "$st" github; printf '{}\n' > "$d/jscpd.json"; nb_commit "$d"; fpe "$d" 1 "$st: a second jscpd config fails"
+done
+# MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
+fps m3 fastapi github; (cd "$d" && rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
+d="$NB/m3b"; mkdir -p "$d/.github/workflows"; printf 'x = 1\n' > "$d/app.py"; printf 'pre-commit:\n  commands:\n    t:\n      run: echo\n' > "$d/lefthook.yml"; printf 'name: ci\non: push\njobs: {}\n' > "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "adoption with the project's own lefthook.yml and CI is a note"
+has "no harness files at HEAD" "$OUT" "first push round 1: that adoption is a note"
+# Minor 4: a non-ASCII path under .claude/ is judged; a path that still needs C-quoting is refused.
+fps n4 fastapi github; printf 'x\n' > "$d/.claude/hooks/évil.sh"; nb_commit "$d"; fpe "$d" 1 "a non-ASCII hook path under .claude/ is an extra file"
+fps n4b fastapi github; printf 'x\n' > "$d/.claude/hooks/a"$'\t'"b.sh"; nb_commit "$d"; fpe "$d" 2 "a tracked path that needs C-quoting is refused"
+# Minor 5: settings.local.json and agents/*.md outside the manifest.
+fps n5 fastapi github; printf '{}\n' > "$d/.claude/settings.local.json"; nb_commit "$d"; fpe "$d" 1 "a tracked .claude/settings.local.json fails"
+fps n5b fastapi github; printf '# a\n' > "$d/.claude/agents/extra.md"; nb_commit "$d"; fpe "$d" 1 "a tracked .claude/agents/extra.md fails"
+# Minor 6: CI with no base is refused, not passed.
+fps n6 fastapi github; nb_commit "$d"; OUT=$(cd "$d" && env -u TF_BUILD -u CI GITHUB_ACTIONS=true bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
+check 2 "$EC" "first push round 1: CI with no base branch is refused ($OUT)"
+
 # Revert proof: without the first-push check the weakened first push passes.
 python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nofp.sh" <<'PY'
 import sys
