@@ -304,6 +304,54 @@ mk
 check 0 "$(rg --all)" "all_exit"
 check "$ALL" "$(ran)" "all_runs_every_gate_env_and_base"
 
+# --- --jobs N: opt in, same gates once each, same verdict, a failing or lost row is never dropped ---
+ALLS=$(printf '%s\n' "a" "b" "c" "f" "frozen:origin/main" "env:1" | sort | tr '\n' ',')
+verdict() { grep -E '^(PASS|FAIL|PASS-WITH-SKIPS)  ' "$T/out" | sed -E 's/ +[0-9.]+s cpu.*$//'; } # the per-gate verdict lines without CPU seconds
+mk
+check 0 "$(rg --all)" "jobs_serial_control_exit"
+SERIAL_VERDICT=$(verdict)
+SERIAL_SUMMARY=$(grep '^summary:' "$T/out")
+check 0 "$(rg --all --jobs 3)" "jobs_pass_exit"
+check "$ALLS" "$(sort "$RAN_LOG" | tr '\n' ',')" "jobs_runs_each_gate_exactly_once"
+check "$SERIAL_VERDICT" "$(verdict)" "jobs_verdict_lines_match_serial_in_plan_order"
+check "$SERIAL_SUMMARY" "$(grep '^summary:' "$T/out")" "jobs_summary_matches_serial"
+check 0 "$(rg --all --jobs 99)" "jobs_more_than_gates_exit"
+check "$ALLS" "$(sort "$RAN_LOG" | tr '\n' ',')" "jobs_more_than_gates_runs_each_once"
+check 0 "$(rg --all --jobs 1)" "jobs_one_is_serial_exit"
+check "$ALL" "$(ran)" "jobs_one_keeps_the_serial_order"
+check "$SERIAL_VERDICT" "$(verdict)" "jobs_one_verdict_matches_serial"
+# a failing gate fails the run, is named once, and the other gates still run
+check 1 "$(rgv STUB_FAIL=1 --all)" "jobs_serial_fail_exit"
+SERIAL_FAIL_VERDICT=$(verdict)
+SERIAL_FAIL_SUMMARY=$(grep '^summary:' "$T/out")
+check 1 "$(rgv STUB_FAIL=1 --all --jobs 3)" "jobs_fail_exit"
+check "$SERIAL_FAIL_VERDICT" "$(verdict)" "jobs_fail_verdict_lines_match_serial"
+check "$SERIAL_FAIL_SUMMARY" "$(grep '^summary:' "$T/out")" "jobs_fail_summary_matches_serial"
+has "$(out)" "boom: stub failed" "jobs_fail_shows_the_gate_output_tail"
+has "$(out)" "failed:" "jobs_fail_lists_the_failed_gate"
+check "$ALLS" "$(sort "$RAN_LOG" | tr '\n' ',')" "jobs_fail_does_not_stop_the_other_gates"
+# a row whose worker dies before it records a result is a failure, not a pass
+mk
+stub f.sh <<'EOF'
+echo f >> "$RAN_LOG"; kill -KILL "$PPID"; sleep 5
+EOF
+check 1 "$(rg --all --jobs 2)" "jobs_lost_row_exit"
+has "$(out)" "no result was recorded for this gate" "jobs_lost_row_message"
+has "$(out)" "FAIL  bash scripts/f.sh" "jobs_lost_row_is_reported_fail"
+has "$(out)" "failed:" "jobs_lost_row_is_listed_failed"
+has "$(out)" "1 failed" "jobs_lost_row_is_counted"
+# --list with --jobs runs nothing
+mk
+check 0 "$(rg --list --all --jobs 2)" "jobs_with_list_exit"
+check "" "$(ran)" "jobs_with_list_runs_nothing"
+# bad values are refused before anything runs
+check 2 "$(rg --all --jobs 0)" "jobs_zero_exit"
+check 2 "$(rg --all --jobs abc)" "jobs_text_exit"
+check 2 "$(rg --all --jobs -2)" "jobs_negative_exit"
+check 2 "$(rg --all --jobs)" "jobs_missing_value_exit"
+has "$(out)" "--jobs needs a number" "jobs_missing_value_message"
+check "" "$(ran)" "jobs_bad_value_runs_nothing"
+
 # --- usage errors ---
 check 2 "$(rg)" "no_mode_exit"
 check 2 "$(rg --all --changed)" "all_and_changed_exit"
