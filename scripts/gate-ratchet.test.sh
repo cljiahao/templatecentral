@@ -1927,6 +1927,35 @@ done
 OUT=$(cd "$R" && PATH="$NOJSON" bash "$RATCHET" main 2>&1); EC=$?
 check 2 "$EC" "seeded manifest: no node and no python3 leaves the manifest unreadable ($OUT)"
 has "neither node nor python3 is installed" "$OUT" "seeded manifest: names the missing JSON tool"
+# Part 1b: a base that has .claude/gates.txt but no manifest must not let the change add a self-hashed one.
+sm_nomf() {
+  seed ts
+  cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
+  git_ add -A
+  git_ commit -q -m "base without a manifest"
+  git_ checkout -q -B work main
+}
+sm_nomf
+printf 'echo x\n' >> "$R/README.md"
+git_ add -A; git_ commit -q -m "app change"
+ratchet
+check 0 "$EC" "first manifest: control, no manifest anywhere, passes ($OUT)"
+sm_nomf
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+printf '%s\n' scripts/evil.ts > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/evil.ts
+git_ add -A; git_ commit -q -m "add a self-hashed manifest"
+ratchet
+check 1 "$EC" "first manifest: a manifest added where the base has gates.txt is weakened ($OUT)"
+has "has .claude/gates.txt but no manifest" "$OUT" "first manifest: names the cause"
+sm_nomf
+printf '%s\n' scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "upgrade route, first manifest"
+ratchet
+check 1 "$EC" "first manifest: the upgrade route needs the human waiver ($OUT)"
+ci_gate "allow-gate-change"
+check 0 "$EC" "first manifest: the human allow-gate-change waiver lets the upgrade through ($OUT)"
 # Revert proof: without the block a self-hashed entry passes.
 python3 - "$RATCHET" "$T/ratchet-nosm.sh" <<'PY'
 import sys
@@ -1942,6 +1971,22 @@ sm_manifest scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts
 git_ add -A; git_ commit -q -m "self-hashed entry"
 ratchet
 if [[ "$OUT" == *"new seeded-file entry"* ]]; then check no yes "seeded manifest revert proof: the message must vanish without the block"; fi
+RATCHET=$RATCHET_REAL
+python3 - "$RATCHET" "$T/ratchet-no1b.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+a = 'if base_has "${dir}gates.txt"; then'
+assert a in s
+open(sys.argv[2], "w").write(s.replace(a, 'if false; then', 1))
+PY
+RATCHET="$T/ratchet-no1b.sh"
+sm_nomf
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+printf '%s\n' scripts/evil.ts > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/evil.ts
+git_ add -A; git_ commit -q -m "add a self-hashed manifest"
+ratchet
+check 0 "$EC" "first manifest revert proof: without the 1b branch the self-hashed manifest passes ($OUT)"
 RATCHET=$RATCHET_REAL
 seed ts
 

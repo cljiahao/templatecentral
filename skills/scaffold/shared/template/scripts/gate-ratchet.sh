@@ -9,7 +9,8 @@
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
-# Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. Without a merge-base manifest (adoption) one NOTE counts the exempt files.
+# Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
+# First push: with no base ref at all, the harness files at HEAD must equal the seeded manifest (hash, tracked, regular, mode), no harness file may sit outside it, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
@@ -20,6 +21,7 @@ die() {
 }
 
 list_mode=""
+no_base=""
 if [ "${1:-}" = --list-guarded ]; then list_mode=1; list_ref=${2:-HEAD}; fi
 wd=$(mktemp -d "${TMPDIR:-/tmp}/gate-ratchet.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$wd"' EXIT
@@ -32,27 +34,36 @@ if [ -z "$list_mode" ]; then
       if git rev-parse --verify -q "$cand^{commit}" >/dev/null 2>&1; then base_ref=$cand; break; fi
     done
     if [ -z "$base_ref" ]; then
-      if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then
-        die "no base branch found (no upstream, origin/main or origin/master), so the ratchet cannot run in CI; fetch the base branch with full history"
+      # No candidate ref: this is a first push only when nothing hints at a base; a remote-tracking ref, a configured upstream or a shallow clone means a base may exist but is not here.
+      git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
+      git rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1 || die "no commit to check yet"
+      remotes=$(git for-each-ref --count=1 --format='%(refname)' refs/remotes) || die "cannot list the remote-tracking refs"
+      [ -z "$remotes" ] || die "remote-tracking refs exist but none is the upstream, origin/HEAD, origin/main or origin/master; pass the base ref (for example gate-ratchet.sh origin/main)"
+      shallow_file=$(git rev-parse --git-path shallow) || die "cannot locate the shallow file"
+      [ ! -e "$shallow_file" ] || die "this is a shallow clone, so a base may exist but is not here; fetch full history"
+      cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
+      if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" >/dev/null 2>&1; then
+        die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref"
       fi
-      echo "gate-ratchet: DID NOT RUN: no upstream, origin/main or origin/master to compare against, so no gate was checked. Fetch a base branch or pass a ref; CI runs this gate on the pull request."
-      exit 0
+      no_base=1
     fi
   fi
-  [ -n "$base_ref" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks the upstream or origin/main)"
-  git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
-  mb=$(git merge-base "$base_ref" HEAD 2>/dev/null) || die "no merge base between $base_ref and HEAD (check out with full history)"
+  [ -n "$base_ref" ] || [ -n "$no_base" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks the upstream or origin/main)"
+  if [ -z "$no_base" ]; then
+    git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
+    mb=$(git merge-base "$base_ref" HEAD 2>/dev/null) || die "no merge base between $base_ref and HEAD (check out with full history)"
 
-  # A PR must not rewrite the checker that judges it: run the merge-base copy when the base has one.
-  if [ -z "${GATE_RATCHET_REEXEC:-}" ]; then
-    base_ratchet=$(git ls-tree --name-only "$mb" -- scripts/gate-ratchet.sh) || die "cannot list the merge base $mb"
-    if [ -n "$base_ratchet" ]; then
-      git show "$mb:scripts/gate-ratchet.sh" > "$wd/base-ratchet.sh" || die "cannot read scripts/gate-ratchet.sh at the merge base $mb"
-      GATE_RATCHET_REEXEC=1 bash "$wd/base-ratchet.sh" "$base_ref"
-      exit $?
-    fi
-    if git cat-file -e "$mb:.claude/gates.txt" 2>/dev/null; then
-      die "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"
+    # A PR must not rewrite the checker that judges it: run the merge-base copy when the base has one.
+    if [ -z "${GATE_RATCHET_REEXEC:-}" ]; then
+      base_ratchet=$(git ls-tree --name-only "$mb" -- scripts/gate-ratchet.sh) || die "cannot list the merge base $mb"
+      if [ -n "$base_ratchet" ]; then
+        git show "$mb:scripts/gate-ratchet.sh" > "$wd/base-ratchet.sh" || die "cannot read scripts/gate-ratchet.sh at the merge base $mb"
+        GATE_RATCHET_REEXEC=1 bash "$wd/base-ratchet.sh" "$base_ref"
+        exit $?
+      fi
+      if git cat-file -e "$mb:.claude/gates.txt" 2>/dev/null; then
+        die "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"
+      fi
     fi
   fi
 else
@@ -1712,6 +1723,12 @@ seeded_manifest_check() {
       continue
     fi
     if ! base_has "$mpath"; then
+      # A merge base that already has the harness but no manifest cannot vouch for one added now: the author could list their own files and exempt them from lint and the test budget unseen.
+      if base_has "${dir}gates.txt"; then
+        printf 'WEAKENED %s: the merge base has %sgates.txt but no manifest; a manifest added in this change is not compared with anything. A project upgrading to its first manifest needs the human allow-gate-change step\n' "$mpath" "$dir"
+        weakened=1
+        continue
+      fi
       if [ -s "$wd/sm.head" ]; then
         n=$(cut -f1 "$wd/sm.head" | LC_ALL=C sort | comm -12 - "$wd/sm.headlist" | wc -l | tr -d ' ')
         if [ "$n" -gt 0 ]; then printf 'NOTE %s: the merge base has no manifest; %s files are exempt from lint and the test budget while their hash matches\n' "$mpath" "$n"; fi
@@ -1735,6 +1752,111 @@ if [ -n "$list_mode" ]; then
   classify < "$wd/tracked.lst"
   exit 0
 fi
+
+# Prints the mode of a tracked path at HEAD, empty when the path is not tracked there.
+fp_mode() { awk -F'\t' -v p="$1" '$2 == p { split($1, a, " "); print a[1]; exit }' "$wd/fp.tree"; }
+
+# Prints the sha256 of the file $1.
+fp_sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+
+# Checks one harness root of a repository with no base: every shipped file at HEAD matches its manifest hash, and the manifest equals the one in the first commit when the history has more than one commit.
+fp_root() {
+  local pre=$1 mpath lpath need p h m full bad=0 core derived
+  mpath=${pre}.claude/harness.json
+  lpath=${pre}.claude/seeded-paths.txt
+  for need in .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
+    p=$pre$need
+    m=$(fp_mode "$p") || die "cannot read the tree of HEAD"
+    if [ -z "$m" ]; then
+      printf 'WEAKENED %s: not tracked at HEAD, so the harness cannot be proved to be the seeded one\n' "$p"; weakened=1; bad=1; continue
+    fi
+    case "$m" in
+      100644 | 100755) ;;
+      *) printf 'UNREADABLE %s: is not a regular file (mode %s) (fail closed)\n' "$p" "$m"; unreadable=1; bad=1 ;;
+    esac
+  done
+  [ "$bad" -eq 0 ] || return 0
+  if ! sm_read HEAD "$mpath" "$wd/fp.man"; then printf 'UNREADABLE %s: %s (fail closed)\n' "$mpath" "$sm_err"; unreadable=1; return 0; fi
+  sm_list HEAD "$lpath" "$wd/fp.list" || { printf 'UNREADABLE %s: cannot read it at HEAD (fail closed)\n' "$lpath"; unreadable=1; return 0; }
+  if awk -F'\t' 'NF != 2 || length($2) != 64 || $2 ~ /[^0-9a-f]/ || $1 == "" || ("/" $1 "/") ~ /^\/\// || ("/" $1 "/") ~ /\/[.][.]\// || ("/" $1 "/") ~ /\/[.]\// { bad = 1 } END { exit bad ? 0 : 1 }' "$wd/fp.man"; then
+    printf 'UNREADABLE %s: an entry has a path that is absolute or holds a . or .. segment, or a hash that is not 64 hex digits (fail closed)\n' "$mpath"; unreadable=1; return 0
+  fi
+  for core in .claude/gates.txt .claude/seeded-paths.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
+    if ! awk -F'\t' -v c="$core" '$1 == c { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.man"; then printf 'WEAKENED %s: records no entry for %s, so that file is not held to the seeded one\n' "$mpath" "$core"; weakened=1; fi
+  done
+  while IFS="$sm_tab" read -r p h; do
+    full=$pre$p
+    printf '%s\n' "$full" >> "$wd/fp.covered"
+    m=$(fp_mode "$full") || die "cannot read the tree of HEAD"
+    if [ -z "$m" ]; then printf 'WEAKENED %s: listed in %s but not tracked at HEAD\n' "$full" "$mpath"; weakened=1; continue; fi
+    case "$m" in 100644 | 100755) ;; *) printf 'WEAKENED %s: is not a regular file (mode %s)\n' "$full" "$m"; weakened=1; continue ;; esac
+    case "$p" in
+      *.sh) if [ "$m" != 100755 ]; then printf 'WEAKENED %s: is not executable (mode %s); a hook or gate script that cannot run is a gate switched off\n' "$full" "$m"; weakened=1; fi ;;
+    esac
+    git show "HEAD:$full" > "$wd/fp.blob" || die "cannot read $full at HEAD"
+    if [ "$(fp_sha "$wd/fp.blob")" != "$h" ]; then printf 'WEAKENED %s: differs from the hash the seeded manifest records\n' "$full"; weakened=1; fi
+  done < "$wd/fp.man"
+  derived=$(cut -f1 "$wd/fp.man" | awk '$0 == ".claude/seeded-paths.txt" { next } /^scripts\/.*\/|^\// { next } /^(scripts|[.]lefthook|[.]claude)\// { print }' | LC_ALL=C sort -u) || die "cannot derive the shipped-path list"
+  if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
+  if [ "$fp_multi" -eq 1 ]; then
+    if ! git cat-file -e "$fp_root_commit:$mpath" 2> /dev/null; then
+      printf 'WEAKENED %s: the first commit has no manifest, so a later change to the harness has nothing to be compared with\n' "$mpath"; weakened=1; return 0
+    fi
+    if ! sm_read "$fp_root_commit" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_root_commit" "$lpath" "$wd/fp.rootlist"; then
+      printf 'UNREADABLE %s: cannot read the manifest of the first commit (fail closed)\n' "$mpath"; unreadable=1; return 0
+    fi
+    if ! cmp -s "$wd/fp.man" "$wd/fp.rootman" || ! cmp -s "$wd/fp.list" "$wd/fp.rootlist"; then
+      printf 'WEAKENED %s: the manifest or the shipped-path list differs from the first commit'"'"'s; with no base branch nothing else vouches for the change\n' "$mpath"; weakened=1
+    fi
+  fi
+}
+
+# No base at all (a first push): passes only when every harness file at HEAD matches the seeded manifest and no file outside it can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
+first_push_check() {
+  local roots r n p
+  export GIT_NO_REPLACE_OBJECTS=1
+  weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""
+  git ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
+  awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/fp.tree" > "$wd/fp.paths" || die "cannot read the tracked files of HEAD"
+  roots=$(sed -n -E 's@^(.*/)?([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$@./\1@p' "$wd/fp.paths" | LC_ALL=C sort -u) || die "cannot find the harness folders of HEAD"
+  if [ -z "$roots" ]; then
+    echo "gate-ratchet: first push: no harness files at HEAD, nothing to hold to a manifest"
+    exit 0
+  fi
+  git rev-list --max-parents=0 HEAD > "$wd/fp.roots" || die "cannot list the root commits"
+  n=$(wc -l < "$wd/fp.roots" | tr -d ' ')
+  if [ "$n" -ne 1 ]; then
+    printf 'WEAKENED history: %s root commits; the first commit cannot anchor the harness manifest\n' "$n"; weakened=1
+  else
+    fp_root_commit=$(cat "$wd/fp.roots")
+    if [ "$fp_root_commit" != "$(git rev-parse HEAD)" ]; then fp_multi=1; fi
+  fi
+  : > "$wd/fp.covered"
+  while IFS= read -r r; do
+    fp_root "${r#./}"
+  done <<FP_ROOTS
+$roots
+FP_ROOTS
+  guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
+  classify < "$wd/tracked.lst" > "$wd/fp.rows"
+  # Project-owned config kinds a project edits freely; every other guarded file must be one the manifest records.
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow|baseline)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" > "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  awk 'NR == FNR { c[$0] = 1; next } !($0 in c) && ($0 ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || $0 ~ /(^|\/)[.]lefthook/ || $0 ~ /(^|\/)[.]eslintrc/ || ($0 ~ /(^|\/)[.]claude\// && $0 !~ /(^|\/)[.]claude\/(rules|skills|agents|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt|gate-baseline[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
+  if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
+  if [ "$weakened" -eq 1 ]; then
+    echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
+    echo "Fix: restore each WEAKENED file above from the plugin, or have a maintainer review this push and apply the allow-gate-change step."
+    exit 1
+  fi
+  if [ "$unreadable" -eq 1 ]; then
+    echo "gate-ratchet: FAIL, a manifest or harness file is unreadable (not waivable)"
+    exit 2
+  fi
+  echo "gate-ratchet: first push: no base branch; $(wc -l < "$wd/fp.covered" | tr -d ' ') harness files match the seeded manifest"
+  exit 0
+}
+
+if [ -n "$no_base" ]; then first_push_check; fi
 
 # A gitlink (mode 160000, a submodule) is listed here but is no blob: `git show` cannot read it, so leave it out as guard_scan does.
 git ls-tree -r "$mb" > "$wd/base.tree" || die "cannot list the tracked files of the merge base $mb"

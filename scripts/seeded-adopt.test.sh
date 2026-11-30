@@ -362,5 +362,102 @@ check "0 " "$out" "control: a clean tsc run stays silent"
 out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" notes.txt)
 check "0 " "$out" "control: a non-TypeScript file is ignored"
 
+# ---- first push: no base branch (defect 10) ----
+# nb_scaffold <stack> <ci> <dir>: the scaffold with the given CI host, committed once on a repo that has no remote.
+nb_scaffold() {
+  local st=$1 ci=$2 p=$3 part
+  mkdir -p "$p"
+  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
+  TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part ci"
+  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part manifest"
+}
+nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
+  git -C "$1" init -q -b main
+  git_ "$1" add -A
+  git_ "$1" commit -q -m "${2:-first}"
+}
+# nb_run <dir>: sets OUT and EC from the auto ratchet in a repository without a base.
+nb_run() { OUT=$(cd "$1" && clean bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?; }
+NB="$T/nb"
+mkdir -p "$NB"
+for st in fastapi nestjs nextjs vite-react; do
+  for ci in github azure; do
+    d="$NB/$st-$ci"
+    nb_scaffold "$st" "$ci" "$d"
+    nb_commit "$d"
+    nb_run "$d"
+    check 0 "$EC" "first push: untouched $st scaffold on $ci passes ($OUT)"
+    has "first push: no base branch" "$OUT" "first push: $st on $ci says it judged the first push"
+  done
+done
+# Fresh scaffold plus only application code.
+d="$NB/app"; nb_scaffold fastapi github "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/app.py"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push: scaffold plus application code passes ($OUT)"
+# True adoption (no harness anywhere) stays a note.
+d="$NB/adopt"; mkdir -p "$d"; printf 'x = 1\n' > "$d/app.py"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push: a project with no harness passes with a note ($OUT)"
+has "no harness files at HEAD" "$OUT" "first push: adoption is a note"
+# Attack a: a weakened gate file on the first push.
+d="$NB/a"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push attack a: a weakened gate file fails ($OUT)"
+has "WEAKENED" "$OUT" "first push attack a: reports WEAKENED"
+# Attack b: weakened file, then the manifest regenerated to match. Anchored to the root commit when there is history.
+d="$NB/b"; nb_scaffold fastapi github "$d"; nb_commit "$d"
+printf '# weakened\n' >> "$d/.claude/gates.txt"
+(cd "$d" && TC_STACK=fastapi TC_PART=finish bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1); (cd "$d" && bash .claude/regen-harness.sh > /dev/null 2>&1)
+git_ "$d" add -A; git_ "$d" commit -q -m "weaken and rehash"; nb_run "$d"
+check 1 "$EC" "first push attack b: weakened files with a matching manifest fail against the root commit ($OUT)"
+# Attack c: manifest or reader deleted.
+d="$NB/c1"; nb_scaffold fastapi github "$d"; rm -f "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push attack c: a deleted manifest fails ($OUT)"
+d="$NB/c2"; nb_scaffold fastapi github "$d"; rm -f "$d/scripts/seeded-files.sh"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push attack c: a deleted reader fails ($OUT)"
+# Attack d: malformed, CRLF, empty manifest is unreadable and not waivable.
+d="$NB/d1"; nb_scaffold fastapi github "$d"; : > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 2 "$EC" "first push attack d: an empty manifest is unreadable ($OUT)"
+d="$NB/d2"; nb_scaffold fastapi github "$d"; printf '{ not json\n' > "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 2 "$EC" "first push attack d: a malformed manifest is unreadable ($OUT)"
+d="$NB/d3"; nb_scaffold fastapi github "$d"; sed -i.bak 's/$/\r/' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
+check 0 "$((EC > 0 ? 1 : 0))" "first push attack d: a CRLF manifest does not match the seeded hashes quietly ($OUT)"
+# Attack e: fake no-base states.
+d="$NB/e1"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/origin/main HEAD; nb_run "$d"
+check 0 "$EC" "first push attack e: a ref naming HEAD itself is the base and shows no change ($OUT)"
+d="$NB/e2"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" update-ref refs/remotes/upstream/main HEAD; nb_run "$d"
+check 2 "$EC" "first push attack e: a remote-tracking ref under another name is refused, not skipped ($OUT)"
+d="$NB/e3"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; touch "$d/.git/shallow"; nb_run "$d"
+check 2 "$EC" "first push attack e: a shallow clone is refused ($OUT)"
+d="$NB/e4"; nb_scaffold fastapi github "$d"; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"; (cd "$d" && TC_BASE=none GITHUB_BASE_REF=none bash "$TPL/gate-ratchet.sh" auto > "$T/e4.out" 2>&1); EC=$?
+check 1 "$EC" "first push attack e: an environment variable naming a base changes nothing ($(cat "$T/e4.out"))"
+d="$NB/e5"; nb_scaffold fastapi github "$d"; nb_commit "$d"; git -C "$d" checkout -q --orphan orphan; git_ "$d" commit -q -m orphan; printf '# weakened\n' >> "$d/.claude/gates.txt"; git_ "$d" add -A; git_ "$d" commit -q -m weak; nb_run "$d"
+check 1 "$EC" "first push attack e: an orphan branch is judged against its root commit ($OUT)"
+# Attack f: an extra file that changes gate behaviour.
+for f in .lefthook/extra.yml lefthook-local.yml .eslintrc.json; do
+  d="$NB/f"; rm -rf "$d"; nb_scaffold nestjs github "$d"; mkdir -p "$d/$(dirname "$f")"; printf 'x: 1\n' > "$d/$f"; nb_commit "$d"; nb_run "$d"
+  check 1 "$EC" "first push attack f: the extra file $f fails ($OUT)"
+done
+# Probes: symlinked manifest, a path with spaces, a manifest entry missing from the tree, a mode-only change.
+d="$NB/p1"; nb_scaffold fastapi github "$d"; mv "$d/.claude/harness.json" "$d/harness.real"; ln -s ../harness.real "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a symlinked manifest fails ($OUT)"
+d="$NB/p2"; nb_scaffold fastapi github "$d"; rm -f "$d/scripts/check-docs.sh"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push probe: a file in the manifest but missing from the tree fails ($OUT)"
+d="$NB/p3"; nb_scaffold fastapi github "$d"; chmod -x "$d/scripts/seeded-files.sh"; nb_commit "$d"; nb_run "$d"
+check 1 "$EC" "first push probe: a mode-only change fails ($OUT)"
+d="$NB/p4"; nb_scaffold fastapi github "$d"; mkdir -p "$d/my dir"; printf 'x\n' > "$d/my dir/a b.py"; nb_commit "$d"; nb_run "$d"
+check 0 "$EC" "first push probe: a project path with spaces passes ($OUT)"
+d="$NB/p5"; nb_scaffold fastapi github "$d"; sed -i.bak 's#"path": "scripts/check-docs.sh"#"path": "../check-docs.sh"#' "$d/.claude/harness.json"; rm -f "$d/.claude/harness.json.bak"; nb_commit "$d"; nb_run "$d"
+check 1 "$((EC > 0 ? 1 : 0))" "first push probe: an entry path with .. fails ($OUT)"
+d="$NB/p6"; nb_scaffold fastapi github "$d"; l=$(grep -m1 '"path": "scripts/check-docs.sh"' "$d/.claude/harness.json"); printf '%s\n' "$l" >> "$d/.claude/harness.json"; nb_commit "$d"; nb_run "$d"
+check 1 "$((EC > 0 ? 1 : 0))" "first push probe: a duplicated entry fails ($OUT)"
+# Revert proof: without the first-push check the weakened first push passes.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nofp.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+a = "if [ -n \"$no_base\" ]; then first_push_check; fi"
+assert a in s
+open(sys.argv[2], "w").write(s.replace(a, "exit 0", 1))
+PY
+d="$NB/a"; (cd "$d" && clean bash "$T/ratchet-nofp.sh" auto > "$T/nofp.out" 2>&1); EC=$?
+check 0 "$EC" "first push revert proof: without the check a weakened first push passes ($(head -c 200 "$T/nofp.out"))"
+
 echo "seeded-adopt: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
