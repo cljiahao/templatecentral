@@ -215,6 +215,14 @@ if [ "$PART" = manifest ]; then
   esac
   for s in $skills; do [ -f "$TGT/.claude/skills/$s/SKILL.md" ] || stop "$TGT/.claude/skills/$s/SKILL.md is missing: the stack's verify-skill step comes before Step E"; done
   case "${TC_ADO_WIKI:-false}" in true | false) ;; *) stop "TC_ADO_WIKI takes true or false (got '${TC_ADO_WIKI}')" ;; esac
+  # Recovery of a project that already had a manifest (moved to .bak): this run only re-hashes the files on disk, so it cannot prove the project is at the current plugin version. Keep the version the old manifest recorded (0.0.0 when unreadable) and mark the record partial; the next harness-refresh.sh run that brings every file to the templates stamps the current version and clears the mark.
+  partial=""
+  bak="$TGT/$mf.bak"
+  if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+    oldver=$(tr -d '\r\n' < "$bak" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
+    [ -n "$oldver" ] || oldver=0.0.0
+    if [ "$oldver" != "$ver" ]; then ver=$oldver; partial=1; fi
+  fi
   sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
   # Core seeded files, then every hook, in fixed order; absent files are left out.
   list=$(
@@ -272,11 +280,13 @@ TC_LIST
   {
     printf '{\n  "templatecentral_version": "%s",\n  "stack": "%s",\n  "seeded_at": "%s",\n' "$ver" "$STACK" "$(date -u +%Y-%m-%d)"
     printf '  "adoWiki": %s,\n' "${TC_ADO_WIKI:-false}"
+    if [ -n "$partial" ]; then printf '  "refresh": "partial",\n'; fi
     printf '  "seeded_files": {%s\n  }\n}\n' "${body#,}"
   } > "$tmp" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmp" "$TGT/$mf" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmps" "$TGT/$sp" || stop "writing $TGT/$sp failed after $mf was written: remove $mf and rerun this part"
   echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, templatecentral_version $ver)."
+  if [ -n "$partial" ]; then echo "Recorded the old version and \"refresh\": \"partial\": run harness-refresh.sh on the project to bring it to the current templates."; fi
   exit 0
 fi
 if [ "$PART" = adopt ]; then

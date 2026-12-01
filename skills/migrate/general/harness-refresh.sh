@@ -234,6 +234,31 @@ echo "stack $STACK, ci $CI, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
 
+# The version stamp in the records is a claim; this run proves it. A stamp that names the current plugin version while files still differ is reported, never trusted.
+PLUGVER=
+pj=$GEN/../../../.claude-plugin/plugin.json
+[ -f "$pj" ] && PLUGVER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$pj" | head -n 1)
+RECVER=
+HJ_PARTIAL=0
+if [ -f "$HJ" ] && [ ! -L "$HJ" ]; then
+  hj_flat=$(tr -d '\r\n' <"$HJ") || die "cannot read .claude/harness.json"
+  RECVER=$(printf '%s' "$hj_flat" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
+  case "$hj_flat" in *'"refresh"'*:*'"partial"'*) HJ_PARTIAL=1 ;; esac
+fi
+N_OPEN=$((N_REP + N_ADD + N_MOD))
+if [ "$N_OPEN" -gt 0 ] && [ -f "$HJ" ]; then
+  if [ -n "$PLUGVER" ] && [ "$RECVER" = "$PLUGVER" ]; then
+    echo "state: partial: .claude/harness.json records the current version ($RECVER) but $N_OPEN file(s) are not at its templates (to replace $N_REP, to add $N_ADD, modified $N_MOD); the stamp is wrong and the harness is not current."
+  elif [ "$HJ_PARTIAL" -eq 1 ]; then
+    echo "state: partial: .claude/harness.json records a partial refresh and $N_OPEN file(s) are still not at the current templates (to replace $N_REP, to add $N_ADD, modified $N_MOD); the version it records (${RECVER:-none}) is the last complete one."
+  else
+    echo "state: behind: $N_OPEN file(s) are not at the current templates (to replace $N_REP, to add $N_ADD, modified $N_MOD); .claude/harness.json records ${RECVER:-no version}."
+  fi
+  awk -F "$TAB" '$1 == "ADD" || $1 == "REPLACE" || $1 == "MODIFIED" { printf "  open     %s %s\n", $1, $2 }' "$RES"
+elif [ -f "$HJ" ] && [ "$HJ_PARTIAL" -eq 1 ]; then
+  echo "state: every file is at the current templates; .claude/harness.json still records a partial refresh, and --apply clears it."
+fi
+
 # Plan notes: seeded files that land next to the project's own CI or git-hook manager, for the owner to review.
 OWNCI=
 for f in "$P"/.github/workflows/* "$P"/azure-pipelines*; do
@@ -278,14 +303,135 @@ fi
 # Every path the run will write is checked here, before the first write, so a refusal leaves the tree untouched.
 if [ -L "$HJ" ] || { [ -e "$HJ" ] && [ ! -f "$HJ" ]; }; then die "refusing: .claude/harness.json is a symlink or not a regular file"; fi
 unsafe_path .claude/harness.json && die "refusing: .claude/harness.json resolves outside the project"
-# The records are updated after the files are written; a manifest outside the one-line shape cannot take them, so it is refused here with nothing written.
-if [ "$N_REP$N_ADD" != 00 ] && [ -f "$HJ" ]; then
-  hj_paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$HJ") || die "cannot read .claude/harness.json"
-  hj_want=$(grep -o '"path":' "$HJ" | wc -l) || true
-  hj_have=$(printf '%s\n' "$hj_paths" | wc -l)
-  if [ -z "$hj_paths" ] || [ "$((hj_want))" -ne "$((hj_have))" ]; then
-    die "refusing: .claude/harness.json must hold one entry per line, the shape tc-copy.sh writes; rebuild it with the manifest step of phase-4-upgrade.md. Nothing was written."
+SPF=.claude/seeded-paths.txt
+# hj_oneline: the manifest holds one entry per line, the shape tc-copy.sh writes and the seeded readers (seeded-files.sh, gate-ratchet.sh, regen-harness.sh) require.
+hj_oneline() {
+  local paths want have_n
+  paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$HJ") || return 1
+  [ -n "$paths" ] || return 1
+  want=$(grep -o '"path":' "$HJ" | wc -l) || true
+  have_n=$(printf '%s\n' "$paths" | wc -l)
+  [ "$((want))" -eq "$((have_n))" ]
+}
+# manifest_prepare <out>: reads .claude/harness.json in any valid JSON layout (node, else python3) and writes the same content in the one-line shape to <out>, a temp file outside the project.
+# Allow-list: top-level string or boolean keys with plain names and plain values, and a seeded_files object whose entries are exactly {origin_hash, path} with key equal to path, a 64-hex hash and a plain relative path.
+# Anything else (invalid JSON, another type, an extra field, a duplicate path) is refused with the reason; nothing is written to the project.
+manifest_prepare() {
+  local out=$1 tsv tool t a b c n_ent=0 n_key=0 n_path first=1 bad=
+  tsv=$(mktemp "${TMPDIR:-/tmp}/hrefresh-mf.XXXXXX") || die "cannot create a temp file"
+  if have node; then tool=node
+  elif have python3; then tool=python3
+  else
+    rm -f -- "$tsv"
+    # A one-line manifest is the shape the seeded readers write and check; without a JSON tool it is left as it is.
+    if hj_oneline; then return 0; fi
+    die "refusing: .claude/harness.json is not in the one-line shape and neither node nor python3 is here to read it. Nothing was written."
   fi
+  if [ "$tool" = node ]; then
+    node -e '
+const fs = require("fs"); let m;
+const no = (r) => { console.error(r); process.exit(3); };
+try { m = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { no("not valid JSON (" + e.message + ")"); }
+if (m === null || typeof m !== "object" || Array.isArray(m)) no("the top level is not an object");
+if (!("seeded_files" in m)) no("there is no seeded_files object");
+const out = [];
+for (const [k, v] of Object.entries(m)) {
+  if (k === "seeded_files") {
+    if (v === null || typeof v !== "object" || Array.isArray(v)) no("seeded_files is not an object");
+    for (const [p, e] of Object.entries(v)) {
+      if (e === null || typeof e !== "object" || Array.isArray(e) || Object.keys(e).sort().join() !== "origin_hash,path" || typeof e.origin_hash !== "string" || typeof e.path !== "string") no("the entry for " + p + " is not exactly {origin_hash, path}");
+      out.push(["E", p, e.origin_hash, e.path].join("\t"));
+    }
+  } else if (typeof v === "string" || typeof v === "boolean") out.push(["K", k, typeof v, String(v)].join("\t"));
+  else no("the key " + k + " is neither a string nor a boolean");
+}
+process.stdout.write(out.join("\n") + "\n");' "$HJ" >"$tsv" 2>"$tsv.err" || { bad=$(head -n 1 "$tsv.err"); rm -f -- "$tsv" "$tsv.err"; die "refusing: .claude/harness.json is malformed: ${bad:-it cannot be read}. Nothing was written."; }
+  else
+    python3 -I -c '
+import json, sys
+def no(r):
+    sys.stderr.write(r + "\n"); sys.exit(3)
+def pairs(p):
+    d = {}
+    for k, v in p:
+        if k in d: no("the key " + k + " appears twice")
+        d[k] = v
+    return d
+try:
+    m = json.load(open(sys.argv[1], encoding="utf-8"), object_pairs_hook=pairs)
+except Exception as e:
+    no("not valid JSON (" + str(e) + ")")
+if not isinstance(m, dict): no("the top level is not an object")
+if "seeded_files" not in m: no("there is no seeded_files object")
+for k, v in m.items():
+    if k == "seeded_files":
+        if not isinstance(v, dict): no("seeded_files is not an object")
+        for p, e in v.items():
+            if not isinstance(e, dict) or sorted(e) != ["origin_hash", "path"] or not isinstance(e["origin_hash"], str) or not isinstance(e["path"], str): no("the entry for " + p + " is not exactly {origin_hash, path}")
+            print("E\t%s\t%s\t%s" % (p, e["origin_hash"], e["path"]))
+    elif isinstance(v, bool): print("K\t%s\tboolean\t%s" % (k, "true" if v else "false"))
+    elif isinstance(v, str): print("K\t%s\tstring\t%s" % (k, v))
+    else: no("the key " + k + " is neither a string nor a boolean")' "$HJ" >"$tsv" 2>"$tsv.err" || { bad=$(head -n 1 "$tsv.err"); rm -f -- "$tsv" "$tsv.err"; die "refusing: .claude/harness.json is malformed: ${bad:-it cannot be read}. Nothing was written."; }
+  fi
+  rm -f -- "$tsv.err"
+  { printf '{\n'; } >"$out" || { rm -f -- "$tsv"; die "cannot write a temp file"; }
+  while IFS="$TAB" read -r t a b c; do
+    case "$t" in
+      K)
+        case "$a" in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) bad="the key name '$a'" ;; esac
+        case "$c" in *[!A-Za-z0-9._+:-]*) bad="the value of $a" ;; esac
+        case "$b" in
+          string) [ -n "$c" ] || bad="the empty value of $a"; printf '  "%s": "%s",\n' "$a" "$c" >>"$out" ;;
+          boolean) printf '  "%s": %s,\n' "$a" "$c" >>"$out" ;;
+          *) bad="the type of $a" ;;
+        esac
+        n_key=$((n_key + 1)) ;;
+      E)
+        [ "$a" = "$c" ] || bad="the entry key $a differs from its path $c"
+        case "$b" in '' | *[!0-9a-f]*) bad="the hash of $c" ;; esac
+        [ "${#b}" -eq 64 ] || bad="the hash of $c is not 64 hex digits"
+        case "$c" in '' | *[\"\\]* | *"$TAB"* | /* | *..*) bad="the path '$c'" ;; esac
+        n_ent=$((n_ent + 1)) ;;
+      *) bad="an unreadable line" ;;
+    esac
+    if [ -n "$bad" ]; then break; fi
+  done <"$tsv"
+  if [ -n "$bad" ]; then rm -f -- "$tsv" "$out"; die "refusing: .claude/harness.json is malformed: $bad. Nothing was written."; fi
+  [ "$n_ent" -gt 0 ] || { rm -f -- "$tsv" "$out"; die "refusing: .claude/harness.json lists no seeded file. Nothing was written."; }
+  n_path=$(tr -d '\r\n' <"$HJ" | grep -o '"path"[[:space:]]*:' | wc -l) || true
+  if [ "$((n_path))" -ne "$n_ent" ]; then rm -f -- "$tsv" "$out"; die "refusing: .claude/harness.json has $((n_path)) path keys but $n_ent distinct entries (a duplicate or a stray key). Nothing was written."; fi
+  printf '  "seeded_files": {\n' >>"$out" || { rm -f -- "$tsv" "$out"; die "cannot write a temp file"; }
+  while IFS="$TAB" read -r t a b c; do
+    [ "$t" = E ] || continue
+    if [ "$first" -eq 0 ]; then printf ',\n' >>"$out"; fi
+    first=0
+    printf '    "%s": { "origin_hash": "%s", "path": "%s" }' "$a" "$b" "$c" >>"$out"
+  done <"$tsv"
+  printf '\n  }\n}\n' >>"$out"
+  rm -f -- "$tsv"
+}
+# The records are written after the files; the version stamp, the shipped-path list, the partial marker and the layout are all decided here, before anything is written.
+NEED=0
+NEWHJ=
+if [ -f "$HJ" ]; then
+  if [ "$N_REP$N_ADD" != 00 ]; then NEED=1; fi
+  if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then NEED=1; fi
+  if ! hj_oneline; then NEED=1; fi
+  if [ "$N_MOD" -gt 0 ] && [ "$HJ_PARTIAL" -eq 0 ]; then NEED=1; fi
+  if [ "$N_MOD" -eq 0 ] && [ "$HJ_PARTIAL" -eq 1 ]; then NEED=1; fi
+fi
+if [ "$NEED" -eq 1 ]; then
+  unsafe_path "$SPF" && die "refusing: $SPF is a symlink or resolves outside the project"
+  if [ -e "$P/$SPF" ] && [ ! -f "$P/$SPF" ]; then die "refusing: $SPF is not a regular file"; fi
+  # The manifest is validated whenever the refresh will write records, whatever its layout; only a layout that is not one-line is rewritten.
+  NEWHJ=$(mktemp "${TMPDIR:-/tmp}/hrefresh-hj.XXXXXX") || die "cannot create a temp file"
+  trap 'rm -f "$RES" "$NEWHJ"' EXIT
+  manifest_prepare "$NEWHJ"
+  if hj_oneline; then rm -f -- "$NEWHJ"; NEWHJ=; fi
+fi
+if [ "$V" = ts ]; then
+  unsafe_path .prettierignore && die "refusing: .prettierignore is a symlink or resolves outside the project"
+  if [ -e "$P/.prettierignore" ] && [ ! -f "$P/.prettierignore" ]; then die "refusing: .prettierignore is not a regular file"; fi
 fi
 if [ "$N_REP$N_ADD" != 00 ]; then
   unsafe_path "$BASE/x" && die "refusing: $BASE is a symlink or resolves outside the project"
@@ -316,7 +462,7 @@ if [ -n "$BASEDIR" ]; then
 fi
 
 TMPF=
-trap 'rm -f "$RES" "$TMPF"' EXIT
+trap 'rm -f "$RES" "$TMPF" "$NEWHJ"' EXIT
 write_file() {
   local srcf=$1 out=$2 mode=$3 d
   d=$(dirname -- "$out")
@@ -328,11 +474,16 @@ write_file() {
 }
 
 WROTE=$(mktemp "${TMPDIR:-/tmp}/hrefresh-wrote.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$RES" "$TMPF" "$WROTE"' EXIT
+trap 'rm -f "$RES" "$TMPF" "$WROTE" "$NEWHJ"' EXIT
 NEWFILES=
 FAILED=0
 WLIST=
 NWLIST=
+# A manifest in another JSON layout is rewritten first, as the one-line shape and with the same content; a failure here stops before any project file is written.
+if [ -n "$NEWHJ" ]; then
+  if write_file "$NEWHJ" "$HJ" 644 && hj_oneline; then echo "rewrote  .claude/harness.json (same content, one entry per line)"
+  else die "could not rewrite .claude/harness.json in the one-line shape; nothing else was written"; fi
+fi
 # still_proven <path> <note>: the REPLACE proof holds right now, re-checked just before the write.
 still_proven() {
   local path=$1 note=$2
@@ -386,15 +537,27 @@ shipped_scope() {
     scripts/* | .lefthook/* | .claude/*) printf '%s\n' "$1" ;;
   esac
 }
-# refresh_records <file listing the written paths> <version or empty>: run inside the project. Replaces the origin_hash of each written path in .claude/harness.json in place, inserts one line for a path with no entry, appends a written shipped path to .claude/seeded-paths.txt (when that file exists, and re-hashes it), and sets the version. The one-line entry shape stays, because seeded-files.sh and gate-ratchet.sh read nothing else.
+# shipped_on_disk <path>: prints the path when it is a shipped-scope regular file that is on disk, run inside the project.
+shipped_on_disk() {
+  case "$1" in '' | /* | *..*) return 0 ;; esac
+  if [ -f "$1" ] && [ ! -L "$1" ]; then shipped_scope "$1"; fi
+  return 0
+}
+# refresh_records <file listing the written paths> <version or empty> <complete|partial>: run inside the project. Replaces the origin_hash of each written path in .claude/harness.json in place, inserts one line for a path with no entry, writes .claude/seeded-paths.txt when it is absent (every shipped path the records name that is on disk, as a fresh scaffold does) or appends the written shipped paths to it, re-hashes it, sets the version when one is given, and records or clears the partial marker. The one-line entry shape stays, because seeded-files.sh and gate-ratchet.sh read nothing else.
 refresh_records() {
-  local wrote=$1 ver=$2 hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news
+  local wrote=$1 ver=$2 state=$3 hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news
   paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$hj") || return 1
   [ -n "$paths" ] || return 1
   want=$(grep -o '"path":' "$hj" | wc -l) || true
   have_n=$(printf '%s\n' "$paths" | wc -l)
   [ "$((want))" -eq "$((have_n))" ] || return 1
-  if [ -f "$sp" ] && [ ! -L "$sp" ]; then
+  if [ ! -e "$sp" ] && [ ! -L "$sp" ]; then
+    news=$({ printf '%s\n' "$paths"; cat "$wrote"; } | while IFS= read -r p; do shipped_on_disk "$p"; done | LC_ALL=C sort -u) || return 1
+    [ -n "$news" ] || return 1
+    tmp=$(mktemp "$sp.tmp.XXXXXX") || return 1
+    if ! printf '%s\n' "$news" >"$tmp"; then rm -f -- "$tmp"; return 1; fi
+    mv -- "$tmp" "$sp" || { rm -f -- "$tmp"; return 1; }
+  elif [ -f "$sp" ] && [ ! -L "$sp" ]; then
     news=$(while IFS= read -r p; do shipped_scope "$p"; done <"$wrote")
     if [ -n "$news" ]; then
       tmp=$(mktemp "$sp.tmp.XXXXXX") || return 1
@@ -411,7 +574,7 @@ refresh_records() {
     printf '%s\t%s\n' "$p" "$(sha "$p")"
   done >"$mapf" || { rm -f -- "$mapf" "$tmp"; return 1; }
   cp -p -- "$hj" "$tmp" || { rm -f -- "$mapf" "$tmp"; return 1; }
-  awk -F'\t' -v ver="$ver" '
+  awk -F'\t' -v ver="$ver" -v state="$state" '
     FILENAME == ARGV[1] { h[$1] = $2; ord[++n] = $1; next }
     { L[++m] = $0 }
     END {
@@ -428,7 +591,13 @@ refresh_records() {
       }
       if (!c) exit 2
       for (k = 1; k <= n; k++) if (!(ord[k] in seen)) add++
-      for (i = 1; i < c; i++) { line = L[i]; if (i == c - 1 && add > 0 && line !~ /,$/) line = line ","; print line }
+      for (i = 1; i < c; i++) {
+        line = L[i]
+        if (!inf_seen && line ~ /^  "refresh": /) continue
+        if (line ~ /"seeded_files": [{]/) { inf_seen = 1; if (state == "partial") print "  \"refresh\": \"partial\"," }
+        if (i == c - 1 && add > 0 && line !~ /,$/) line = line ","
+        print line
+      }
       for (k = 1; k <= n; k++) if (!(ord[k] in seen)) { j++; printf "    \"%s\": { \"origin_hash\": \"%s\", \"path\": \"%s\" }%s\n", ord[k], h[ord[k]], ord[k], (j < add ? "," : "") }
       for (i = c; i <= m; i++) print L[i]
     }' "$mapf" "$hj" >"$tmp" || { rm -f -- "$mapf" "$tmp"; return 1; }
@@ -437,23 +606,64 @@ refresh_records() {
   mv -- "$tmp" "$hj" || { rm -f -- "$tmp"; return 1; }
 }
 
-# Refresh the records of the files written, so verify-harness.sh and the next run see them as seeded.
-if [ -s "$WROTE" ] && [ -f "$HJ" ]; then
+# wire_prettierignore: TypeScript stacks only. A fresh scaffold keeps Prettier off the hash-guarded seeded files through the stack's .prettierignore; a project without one gets the stack file, and a project with one gets each missing seeded line appended (a whole line, never a rewrite).
+# Allow-list of lines taken from the stack file: .claude, lefthook.yml, .github/, .gitleaks.toml and scripts/<name>.mjs.
+wire_prettierignore() {
+  local tpl=$SHARED/../$STACK/template/.prettierignore pi=$P/.prettierignore line add="" cr="" have_lines
+  if [ ! -f "$tpl" ]; then echo "FAILED   .prettierignore (the stack template $tpl is missing)"; FAILED=1; NWLIST="$NWLIST .prettierignore"; return; fi
+  if [ ! -e "$pi" ]; then
+    if write_file "$tpl" "$pi" 644; then echo "wrote    .prettierignore (the stack's, so Prettier leaves the seeded files alone)"; WLIST="$WLIST .prettierignore"
+    else echo "FAILED   .prettierignore"; FAILED=1; NWLIST="$NWLIST .prettierignore"; fi
+    return
+  fi
+  have_lines=$(tr -d '\r' <"$pi") || { echo "FAILED   .prettierignore (cannot read it)"; FAILED=1; NWLIST="$NWLIST .prettierignore"; return; }
+  have_lines="$NL$have_lines$NL"
+  while IFS= read -r line; do
+    case "$line" in
+      .claude | lefthook.yml | .github/ | .gitleaks.toml) ;;
+      scripts/*/* | scripts/*[!A-Za-z0-9._-]*) continue ;;
+      scripts/*.mjs) ;;
+      *) continue ;;
+    esac
+    case "$have_lines" in *"$NL$line$NL"*) continue ;; esac
+    add="$add$line$NL"
+  done <"$tpl"
+  [ -n "$add" ] || return 0
+  if grep -q "$(printf '\r')" "$pi"; then cr=$(printf '\r'); fi
+  if [ -s "$pi" ] && [ "$(tail -c 1 "$pi" | wc -l)" -eq 0 ]; then
+    if ! printf '%s\n' "$cr" | tr -d '\r' >>"$pi"; then echo "FAILED   .prettierignore"; FAILED=1; NWLIST="$NWLIST .prettierignore"; return; fi
+  fi
+  if printf '%s' "$add" | while IFS= read -r line; do printf '%s%s\n' "$line" "$cr"; done >>"$pi"; then
+    echo "wrote    .prettierignore (appended:$(printf '%s' "$add" | tr '\n' ' '))"; WLIST="$WLIST .prettierignore"
+  else echo "FAILED   .prettierignore"; FAILED=1; NWLIST="$NWLIST .prettierignore"; fi
+}
+
+if [ "$V" = ts ]; then wire_prettierignore; fi
+
+# Refresh the records, so verify-harness.sh and the next run see the written files as seeded. The version is stamped only when every file is at the current templates; any other end state is recorded as partial.
+STATE=complete
+if [ "$N_MOD" -gt 0 ] || [ "$FAILED" -ne 0 ]; then STATE=partial; fi
+SP_NEW=0
+if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then SP_NEW=1; fi
+if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
   VER=
-  pj=$GEN/../../../.claude-plugin/plugin.json
-  [ -f "$pj" ] && VER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$pj" | head -n 1)
-  [ "$N_MOD" -eq 0 ] || VER=
+  if [ "$STATE" = complete ]; then VER=$PLUGVER; fi
   while IFS= read -r p; do
-    if ! write_file "$P/$p" "$P/$BASE/$p" 644; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; fi
+    if ! write_file "$P/$p" "$P/$BASE/$p" 644; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; STATE=partial; VER=; fi
   done <"$WROTE"
   # The records keep the one-line entry shape tc-copy.sh writes and the seeded-files and gate-ratchet readers require: each hash is replaced in place and a new entry is one inserted line.
-  if ! (cd "$P" && refresh_records "$WROTE" "$VER"); then
-    echo "could not update .claude/harness.json (it must hold one entry per line, the shape tc-copy.sh writes; rebuild it with the manifest step of phase-4-upgrade.md)"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"
+  if ! (cd "$P" && refresh_records "$WROTE" "$VER" "$STATE"); then
+    echo "could not update .claude/harness.json (the manifest or $SPF could not be written; nothing claims a newer version)"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"
+  else
+    if [ "$SP_NEW" -eq 1 ] && [ -f "$P/$SPF" ]; then
+      echo "wrote    $SPF (the shipped paths seeded-files.sh may exempt, as a fresh scaffold writes it)"
+      echo "note: $SPF is a new file: the gate ratchet reads it as a gate change, so a human adds the allow-gate-change label to that commit; an agent never does."
+    fi
+    if [ "$STATE" = partial ]; then echo "recorded .claude/harness.json as a partial refresh (\"refresh\": \"partial\"); the version stamp stays at ${RECVER:-its old value}"; fi
   fi
 elif [ -s "$WROTE" ]; then
   echo "no .claude/harness.json: files written, no records updated (kit Step E writes it)."
 fi
-
 echo "live check:"
 bash "$GEN/harness-live.sh" "$P"
 LIVE=$?
@@ -498,9 +708,15 @@ if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } EN
 fi
 [ "$N_GONE" -eq 0 ] || echo "Report only: $N_GONE recorded file(s) are no longer seeded; nothing was deleted."
 if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh as one change."; fi
+if [ "$STATE" = partial ]; then
+  echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
+  echo "Merge or fix those, then run this refresh again: the run that finds nothing open stamps the version and clears the partial record."
+elif [ -f "$HJ" ] && [ -n "$PLUGVER" ]; then
+  echo "state: current: every seeded file is at the templates of $PLUGVER."
+fi
+if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $N_MOD file(s) wait for a merge; the refresh itself did not fail."; fi
 if [ "$FAILED" -ne 0 ]; then
   echo "PARTIAL: the tree is partly applied. written:${WLIST:- none}. not written:${NWLIST:- none}."
 fi
-if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $N_MOD file(s) wait for a merge; the refresh itself did not fail."; fi
 if [ "$N_MOD" -gt 0 ] || [ "$FAILED" -ne 0 ] || [ "$LIVE" -ne 0 ] || [ "$CMP" -ne 0 ] || [ "$GBRC" -ne 0 ]; then exit 1; fi
 exit 0

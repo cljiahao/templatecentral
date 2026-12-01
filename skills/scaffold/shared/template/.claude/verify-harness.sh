@@ -64,6 +64,12 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
+# harness-refresh.sh records "refresh": "partial" when files still wait or were not written: the version stamp then proves nothing, so say so (report only: a file the project keeps edited holds the record open until it is merged).
+flat=$(tr -d '\r\n' < "$manifest")
+if [[ $flat =~ \"refresh\"[[:space:]]*:[[:space:]]*\"partial\" ]]; then
+  echo "verify-harness: WARNING: the harness is only partly updated: $manifest records \"refresh\": \"partial\", so its version stamp does not mean every gate is present. Run the refresh dry run (harness-refresh.sh <project>) to list the files that are missing or wait for a merge." >&2
+fi
+
 drift=0; checked=0; unfilled=0
 # Exact line match over a newline-delimited list, in the shell: no fork, no here-string, no pipe.
 nl=$'\n'

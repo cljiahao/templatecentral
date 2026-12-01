@@ -1,0 +1,3 @@
+- `harness-refresh.sh --apply` accepts a pretty-printed or CRLF `.claude/harness.json`, rewrites it one entry per line and refuses a malformed one with nothing written, so `regen-harness.sh` reads the result.
+- `harness-refresh.sh --apply` writes `.claude/seeded-paths.txt` and the `.prettierignore` lines a fresh scaffold has, so a formatter no longer rewrites seeded scripts.
+- A refresh stamps `templatecentral_version` only when no file waits or failed; otherwise it keeps the old version, records `"refresh": "partial"` and reports `state: PARTIAL` with the open files. `TC_PART=manifest` recovery keeps the old version the same way and `verify-harness.sh` warns while the marker stays.

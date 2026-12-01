@@ -87,7 +87,7 @@ Create the stack's verify skill if absent: copy each `SKILL.md.tmpl` under `<ski
 
 **Step 4f: Create `.claude/harness.json`**
 
-Execute kit **Step E** with the copy script at `<skill-dir>/../scaffold/shared/tc-copy.sh`: it hashes every seeded file present and writes the manifest, with `templatecentral_version` from the plugin's `plugin.json`. If the project already has a `.claude/harness.json`, the script refuses; move the old file to `.claude/harness.json.bak`, run it, then delete the backup once `verify-harness.sh` passes. A project that already has a ratchet reads a changed `harness.json` or `seeded-paths.txt` as a gate change: the human adds the `allow-gate-change` waiver to that commit; an agent never does.
+Execute kit **Step E** with the copy script at `<skill-dir>/../scaffold/shared/tc-copy.sh`: it hashes every seeded file present and writes the manifest, with `templatecentral_version` from the plugin's `plugin.json`. If the project already has a `.claude/harness.json`, the script refuses; move the old file to `.claude/harness.json.bak`, run it, then delete the backup once `verify-harness.sh` passes. When the backup records an older version than the plugin, the new file keeps that version and records `"refresh": "partial"`: the script only re-hashes files on disk, so run `harness-refresh.sh` to bring them to the current templates; that run stamps the current version. A project that already has a ratchet reads a changed `harness.json` or `seeded-paths.txt` as a gate change: the human adds the `allow-gate-change` waiver to that commit; an agent never does.
 
 **Step 4f-1b: Seed the base snapshot**
 
