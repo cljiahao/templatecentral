@@ -43,7 +43,7 @@ echo "diff-cover $*" >> "${FAKE_LOG:-/dev/null}"
 report=$1
 floor=""
 for a in "$@"; do case "$a" in --fail-under=*) floor=${a#--fail-under=} ;; esac; done
-pct=$(sed -n 's/.*pct=\([0-9]*\).*/\1/p' "$report" | head -n 1)
+pct=$(sed -n '/pct=/{s/.*pct=\([0-9]*\).*/\1/;p;q;}' "$report")
 if [ -z "$pct" ]; then echo "No lines with coverage information in this diff."; exit 0; fi
 echo "Total: 10 lines"
 echo "Coverage: $pct%"
@@ -78,6 +78,11 @@ STUB
   cat > "$b/npx" <<'STUB'
 #!/usr/bin/env bash
 echo "npx $*" >> "${FAKE_LOG:-/dev/null}"
+# Models npm: without --offline npx asks the registry (logged as registry-request); with it, only the cache answers.
+offline=""
+for a in "$@"; do [ "$a" = --offline ] && offline=1; done
+if [ -z "$offline" ]; then echo "registry-request" >> "${FAKE_LOG:-/dev/null}"; fi
+if [ -n "$offline" ] && [ "${FAKE_NPX_CACHED:-1}" != 1 ]; then echo "npm error code ENOTCACHED"; exit 1; fi
 exit "${FAKE_JSCPD_RC:-0}"
 STUB
   chmod +x "$b"/*
@@ -94,7 +99,8 @@ env:
 jobs:
   x:
     steps:
-      - run: pipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt
+      - run: |
+          pipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt
 YML
 )
 
@@ -128,7 +134,7 @@ repo() {
 }
 src_file() { if [ -f "$D/package.json" ]; then echo "$D/src/app.ts"; else echo "$D/src/app.py"; fi; }
 # pipx_calls: how many times the fixture's pipx stub ran (the gate must never run it).
-pipx_calls() { cat "$D/.fake.log" 2>/dev/null | grep -c '^pipx' || true; }
+pipx_calls() { [ -f "$D/.fake.log" ] || { echo 0; return 0; }; grep -c '^pipx' "$D/.fake.log" || true; }
 commit_all() { (cd "$D" && git add -A && git commit -q -m change); }
 # change_src: commits a source change; touches nothing else.
 change_src() { printf 'three\nfour\n' >> "$(src_file)"; commit_all; }
@@ -229,7 +235,8 @@ for st in ts py; do
 variables:
   DIFF_COVER_VERSION: "11.0.3"
 steps:
-  - bash: pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/x" --fail-under=75 | tee diff-cover.txt
+  - bash: |
+      pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/x" --fail-under=75 | tee diff-cover.txt
 YML
   change_src
   report 76
@@ -271,6 +278,7 @@ YML
   run "$D" coverage FAKE_DC_VERSION=10.0.0
   check 1 "$EC" "$st coverage: a PATH diff-cover of another version fails closed ($OUT)"
   has "pipx install --force diff-cover==11.0.3" "$OUT" "$st coverage: the message gives the reinstall line"
+  has "found at $T/stubs/diff-cover" "$OUT" "$st coverage: the message names where the wrong diff-cover was found"
   check 0 "$(pipx_calls)" "$st coverage: pipx is not run for a wrong version either"
   repo "cv-nopin-$st" "$st"
   sed -i.bak '/DIFF_COVER_VERSION: "11.0.3"/d' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
@@ -300,7 +308,7 @@ for ci in github-ts github-py azure-ts azure-py; do
   src="$SH/template-ci/$ci"
   case "$ci" in github-*) file="$src/.github/workflows/ci.yml" ;; *) file="$src/azure-pipelines.yml" ;; esac
   pin=$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$file")
-  fl=$(sed -n 's/.*diff-cover.*--fail-under=\([0-9][0-9]*\).*/\1/p' "$file")
+  fl=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$file")
   check "11.0.3" "$pin" "$ci: the real CI file declares the diff-cover pin this test expects"
   repo "real-$ci" "$st"
   rm -rf "$D/.github" "$D/azure-pipelines.yml"
@@ -319,6 +327,42 @@ for ci in github-ts github-py azure-ts azure-py; do
     has "jscpd@$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$(cat "$D/.fake.log")" "$ci: the jscpd pin reaches npx"
   fi
 done
+# ---- pin and floor readers: exactly one declaration, comments ignored (the real-file loop above is the control) ----
+prepend() { # prepend <file> <line>
+  { printf '%s\n' "$2"; cat "$1"; } > "$1.new" && mv "$1.new" "$1"
+}
+repo rd-dup-pin ts
+prepend "$D/.github/workflows/ci.yml" '  DIFF_COVER_VERSION: "0.0.1"'
+change_src
+report 100
+run "$D" coverage
+check 1 "$EC" "a second DIFF_COVER_VERSION line is refused, not read as the pin ($OUT)"
+has "declared 2 times" "$OUT" "the duplicate-pin message names the count"
+repo rd-comment-pin ts
+prepend "$D/.github/workflows/ci.yml" '# DIFF_COVER_VERSION: "0.0.1"'
+change_src
+report 100
+run "$D" coverage
+check 0 "$EC" "a commented pin line is ignored: the real pin is read ($OUT)"
+repo rd-dup-floor ts
+cat >> "$D/.github/workflows/ci.yml" <<'YML'
+          pipx run "diff-cover==11.0.3" coverage/cobertura-coverage.xml --compare-branch=origin/main --fail-under=1 | tee x.txt
+YML
+change_src
+report 100
+run "$D" coverage
+check 1 "$EC" "a second diff-cover --fail-under command line is refused ($OUT)"
+repo rd-comment-floor ts
+prepend "$D/.github/workflows/ci.yml" '# diff-cover --fail-under=1'
+change_src
+report 50
+run "$D" coverage
+check 1 "$EC" "a commented --fail-under=1 is not read as the floor: 50% still fails 80 ($OUT)"
+has "--fail-under=80" "$(cat "$D/.fake.log")" "the real floor, not the comment, reaches diff-cover"
+repo rd-dup-jscpd py
+prepend "$D/.github/workflows/ci.yml" '  JSCPD_VERSION: "0.0.1"'
+run "$D" duplication
+check 1 "$EC" "a second JSCPD_VERSION line is refused ($OUT)"
 repo real-odd-spelling ts
 sed -i.bak 's/DIFF_COVER_VERSION/diff_cover_version/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
 change_src
@@ -363,10 +407,15 @@ check 1 "$EC" "ts duplication: a missing .jscpd.json fails closed ($OUT)"
 repo dup-py py
 run "$D" duplication
 check 0 "$EC" "py duplication: a clean tree passes (clean control) ($OUT)"
-has "npx --no-install jscpd@5.4.3" "$(cat "$D/.fake.log")" "py duplication: the CI pin reaches npx"
+has "npx --offline jscpd@5.4.3" "$(cat "$D/.fake.log")" "py duplication: the CI pin reaches npx"
 run "$D" duplication FAKE_JSCPD_RC=1
 check 1 "$EC" "py duplication: a jscpd failure is refused ($OUT)"
 has "npx --yes jscpd@5.4.3 --version" "$OUT" "py duplication: the message names the one-time online fix"
+case "$(cat "$D/.fake.log")" in *registry-request*) check 0 1 "py duplication: no registry request when jscpd is cached" ;; *) check 0 0 "py duplication: no registry request when jscpd is cached" ;; esac
+run "$D" duplication FAKE_NPX_CACHED=0
+check 1 "$EC" "py duplication: jscpd not in the npm cache fails closed ($OUT)"
+has "once online run: npx --yes jscpd@5.4.3 --version" "$OUT" "py duplication: the not-cached message gives the exact one-time line"
+case "$(cat "$D/.fake.log")" in *registry-request*) check 0 1 "py duplication: no registry request when jscpd is not cached" ;; *) check 0 0 "py duplication: no registry request when jscpd is not cached" ;; esac
 sed -i.bak 's/JSCPD_VERSION: "5.4.3"/JSCPD_VERSION: "9.9.9"/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
 run "$D" duplication
 has "jscpd@9.9.9" "$(cat "$D/.fake.log")" "py duplication: the pin is read from the CI file, not copied"

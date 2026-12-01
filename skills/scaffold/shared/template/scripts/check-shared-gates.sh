@@ -18,23 +18,27 @@ case "$mode" in
 esac
 git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
 
-# Prints the value of a top-level variable (NAME: "value") from the CI file this project has. The names are a closed list: the first argument is the spelling the GitHub and Azure Python files use, the optional second is the Azure TypeScript spelling. Any other spelling is not read and the check fails.
+# Prints how many non-empty lines are on stdin.
+count_lines() {
+  awk 'NF { c++ } END { print c + 0 }'
+}
+
+# Prints the value of a top-level variable (NAME: "value") from the CI file this project has. The names are a closed list: the first argument is the spelling the GitHub and Azure Python files use, the optional second is the Azure TypeScript spelling. Any other spelling is not read and the check fails. Comment lines never match, and the check fails when the key is declared more than once, so an extra line cannot pick the version.
 ci_var() {
-  local f n v found=""
+  local f n v all="" found="" count
   for f in .github/workflows/ci.yml azure-pipelines.yml; do
     [ -f "$f" ] || continue
     found=1
     for n in "$@"; do
       v=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
-      v=${v%%$'\n'*}
-      if [ -n "$v" ]; then
-        printf '%s\n' "$v"
-        return 0
-      fi
+      [ -z "$v" ] || all="$all$v"$'\n'
     done
   done
   [ -n "$found" ] || die "no CI file (.github/workflows/ci.yml or azure-pipelines.yml) to read the $1 pin from; restore it with templatecentral:migrate"
-  die "$1 is not declared in the CI file; restore the CI file from templatecentral"
+  count=$(printf '%s' "$all" | count_lines)
+  [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from templatecentral"
+  [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from templatecentral"
+  printf '%s\n' "${all%%$'\n'*}"
 }
 
 # Sets branch to the base branch name (origin/<branch>) or prints a first-push skip and exits 0. The first-push decision is gate-ratchet.sh's own: it is asked, not repeated here.
@@ -91,13 +95,16 @@ case "$mode" in
         ;;
     esac
     ver=$(ci_var DIFF_COVER_VERSION diffCoverVersion) || exit 1
-    floor=""
+    # The floor is read only from the real command line of the CI step (pipx run "diff-cover==..." ... --fail-under=N); comment lines are never read, and exactly one such line must exist.
+    floors=""
     for f in .github/workflows/ci.yml azure-pipelines.yml; do
       [ -f "$f" ] || continue
-      floor=$(sed -n 's/.*diff-cover.*--fail-under=\([0-9][0-9]*\).*/\1/p' "$f")
-      floor=${floor%%$'\n'*}
-      [ -z "$floor" ] || break
+      v=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f")
+      [ -z "$v" ] || floors="$floors$v"$'\n'
     done
+    nfloor=$(printf '%s' "$floors" | count_lines)
+    [ "$nfloor" -le 1 ] || die "the CI file has $nfloor diff-cover command lines with --fail-under; keep exactly one, restore the CI file from templatecentral"
+    floor=${floors%%$'\n'*}
     [ -n "$floor" ] || die "cannot read --fail-under from the diff-cover step of the CI file; restore the CI file from templatecentral"
     report=coverage/cobertura-coverage.xml
     fresh_ref=$report
@@ -118,7 +125,7 @@ case "$mode" in
     done < <(git diff --name-only --diff-filter=d "origin/$branch...HEAD" -- src)
     # No download at push time: only a diff-cover that is already installed at the pinned version runs.
     command -v diff-cover >/dev/null 2>&1 || die "diff-cover is not installed; once online run: pipx install diff-cover==$ver"
-    [ "$(diff-cover --version 2>/dev/null | awk '{print $NF}')" = "$ver" ] || die "the installed diff-cover is not the pinned $ver; run: pipx install --force diff-cover==$ver"
+    [ "$(diff-cover --version 2>/dev/null | awk '{print $NF}')" = "$ver" ] || die "the diff-cover found at $(command -v diff-cover) is not the pinned $ver; run: pipx install --force diff-cover==$ver"
     dc=(diff-cover)
     dc_rc=0
     "${dc[@]}" "$report" --compare-branch="origin/$branch" --fail-under="$floor" 2>&1 | tee "$out" || dc_rc=$?
@@ -134,10 +141,10 @@ case "$mode" in
     else
       ver=$(ci_var JSCPD_VERSION) || exit 1
       command -v npx >/dev/null 2>&1 || die "npx is missing; install Node.js so jscpd@$ver can run"
-      # --no-install keeps the hook off the network: it runs only a jscpd that npx already has cached.
+      # --offline makes npx send no registry request: it runs only a jscpd already in the npm cache (--no-install alone still asks the registry, and with --offline it can print npm's own version instead).
       dup_rc=0
-      npx --no-install "jscpd@$ver" || dup_rc=$?
-      [ "$dup_rc" -eq 0 ] || die "jscpd failed (above): duplication is over the threshold, or jscpd@$ver is not cached; once online run npx --yes jscpd@$ver --version to cache it"
+      npx --offline "jscpd@$ver" || dup_rc=$?
+      [ "$dup_rc" -eq 0 ] || die "jscpd failed (above): duplication is over the threshold, or jscpd@$ver is not in the npm cache; once online run: npx --yes jscpd@$ver --version"
     fi
     ;;
 esac
