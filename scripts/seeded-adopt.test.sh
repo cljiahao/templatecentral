@@ -1476,6 +1476,8 @@ adm() {
   git_ "$d" checkout -q "$a" -- .
   git_ "$d" commit -q -m "merge: adopt"
 }
+# adrl <dir> <message>: a new commit on HEAD whose reflog line is <message>. The identity comes from git_, so a runner with no git identity still writes it, and a failure stops the test.
+adrl() { local c; c=$(git_ "$1" commit-tree -p HEAD -m r 'HEAD^{tree}') || { echo "adrl: commit-tree failed" >&2; exit 1; }; git_ "$1" update-ref -m "$2" HEAD "$c" || { echo "adrl: update-ref failed" >&2; exit 1; }; }
 adnext() { git_ "$1" add -A; git_ "$1" commit -q -m "$2"; }
 # adfetch <name>: an adopted project that fetched a remote with a commit, then lost the remote, its refs and the upstream settings.
 adfetch() {
@@ -1573,13 +1575,13 @@ fpe "$d" 0 "adopted: control, fetching a newly added empty remote is still a fir
 ads ad22 vite-react 3 0
 OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" HEAD~1 2>&1); EC=$?
 check 0 "$EC" "adopted: the ratchet with the pre-adoption commit as base passes ($OUT)"
-ads ad22b vite-react 3 0; git_ "$d" update-ref -m "pull: ff" HEAD "$(git -C "$d" commit-tree -p HEAD -m r 'HEAD^{tree}')"
+ads ad22b vite-react 3 0; adrl "$d" "pull: ff"
 OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" HEAD~2 2>&1); EC=$?
 check 0 "$EC" "adopted: the ratchet with the pre-adoption commit as base passes after a pull reflog line ($OUT)"
 n19=0
 for m in "pull: ff" "fetch origin: x" "merge origin/main: m"; do
   n19=$((n19 + 1)); ads "ad21$n19" vite-react 3 0
-  git_ "$d" update-ref -m "$m" HEAD "$(git -C "$d" commit-tree -p HEAD -m r 'HEAD^{tree}')"
+  adrl "$d" "$m"
   fpe "$d" 2 "adopted: a HEAD reflog entry '$m' is not a first push"
   has "HEAD reflog shows" "$OUT" "adopted: names the reflog"
 done
@@ -1647,7 +1649,7 @@ ADPY
 }
 pr_del() { ads adr4 vite-react 3 0; git_ "$d" rm -q -r .jscpd.json src; adnext "$d" drop; }
 pr_fh() { adfetch adr5; }
-pr_rl() { ads adr6 vite-react 3 0; git_ "$d" update-ref -m "pull: ff" HEAD "$(git -C "$d" commit-tree -p HEAD -m r 'HEAD^{tree}')"; }
+pr_rl() { ads adr6 vite-react 3 0; adrl "$d" "pull: ff"; }
 dl='$'
 adproof deleted-legacy "[ -n \"${dl}fp_b\" ] && [ -s \"${dl}wd/fp.nB.${dl}k\" ] && [ ! -s \"${dl}wd/fp.n.${dl}k\" ]; then" 'false; then' pr_del
 adproof fetch-head "[ ! -s \"${dl}fh\" ] || die \"FETCH_HEAD shows" 'true || die "FETCH_HEAD shows' pr_fh
