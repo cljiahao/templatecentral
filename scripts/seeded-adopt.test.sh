@@ -1040,7 +1040,7 @@ pbx_wait() {
     got=0
     while IFS= read -r l; do
       case "$l" in
-        "@@counts "*) got=1; cn=${l#@@counts }; PASS=$((PASS + ${cn% *})); FAIL=$((FAIL + ${cn#* })) ;;
+        "@@counts "*) got=1; cn=${l#@@counts }; PASS=$((PASS + ${cn% *})); FAIL=$((FAIL + ${cn#* })); if [ $((${cn% *} + ${cn#* })) -eq 0 ]; then FAIL=$((FAIL + 1)); echo "FAIL: the probe job ${r##*/} made no assertion"; fi ;;
         *) printf '%s\n' "$l" ;;
       esac
     done < "$r"
@@ -1257,7 +1257,7 @@ for st in fastapi nextjs; do
   if unit_on "p-byp-$st-azure"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_az "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbya-$st" 2>&1 & fi
 done
 # Round 5 sweep: an extra hook or CI file is refused in any letter case, and any azure-pipelines or gitlab CI path outside the seeded files is refused. The revert proofs run copies of the ratchet with each fix removed.
-python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nocase.sh" "$T/ratchet-noci.sh" <<'PYEND'
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nocase.sh" "$T/ratchet-noci.sh" "$T/ratchet-nowf.sh" "$T/ratchet-oldci.sh" <<'PYEND'
 import sys
 s = open(sys.argv[1]).read()
 f = "{ l = tolower($0) }"
@@ -1268,6 +1268,15 @@ open(sys.argv[2], "w").write("\n".join(x.replace(f, "{ l = $0 }") if i in hit el
 keep = [x for x in lines if "a CI file the seeded manifest does not record" not in x]
 assert len(keep) == len(lines) - 1
 open(sys.argv[3], "w").write("\n".join(keep))
+wf = " || (l ~ /(^|\\/)[.]github\\/workflows\\// && $0 !~ /(^|\\/)[.]github\\/workflows\\//)"
+ci = [i for i, x in enumerate(lines) if "a CI file the seeded manifest does not record" in x][0]
+assert lines[ci].count(wf) == 1
+nowf = list(lines); nowf[ci] = lines[ci].replace(wf, "")
+open(sys.argv[4], "w").write("\n".join(nowf))
+oa = "l ~ /(^|\\/)[.]?azure-pipelines[^\\/]*[.]ya?ml$/ || l ~ /(^|\\/)[.]?azure-pipelines\\// || l ~ /(^|\\/)[.]gitlab-ci[^\\/]*[.]ya?ml$/"
+assert lines[ci].count(oa) == 1
+oldci = list(lines); oldci[ci] = lines[ci].replace(oa, "l ~ /(^|\\/)[.]?azure-pipelines/ || l ~ /(^|\\/)[.]gitlab-ci/")
+open(sys.argv[5], "w").write("\n".join(oldci))
 PYEND
 # bypx <stack> <ci> <name> <revert copy> <path>...: the paths are added as tracked files; the first push is refused naming each one, and passes with the fix reverted (an empty revert copy skips that proof, for paths an older rule already refused).
 bypx() {
@@ -1278,16 +1287,33 @@ bypx() {
   for f in "$@"; do has "WEAKENED $f: a" "$OUT" "$st $ci: $nm names $f"; done
   if [ -n "$rv" ]; then fpn_rv "$rv" "$st $ci $nm"; fi
 }
+# bypi <stack> <ci> <name> <revert copy> <path>...: like bypx, but the paths enter the index directly so a case-insensitive file system cannot fold them into an existing file.
+bypi() {
+  local st=$1 ci=$2 nm=$3 rv=$4 f sh; shift 4
+  fps "bi-$st-$ci-$nm" "$st" "$ci"
+  git -C "$d" init -q -b main; git_ "$d" add -A
+  for f in "$@"; do sh=$(printf 'x\n' | git -C "$d" hash-object -w --stdin); git_ "$d" -c core.ignorecase=false update-index --add --cacheinfo "100644,$sh,$f"; done
+  git_ "$d" commit -q -m first; fpe "$d" 1 "$st $ci: $nm are refused"
+  for f in "$@"; do has "WEAKENED $f: a" "$OUT" "$st $ci: $nm names $f"; done
+  if [ -n "$rv" ]; then fpn_rv "$rv" "$st $ci $nm"; fi
+}
 fpn_rv() { (cd "$d" && clean bash "$1" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 0 "$EC" "first push case and CI revert proof: $2 passes without the fix ($(head -c 200 "$T/fpn.$(basename "$d").out"))"; }
 byp_names() { # byp_names <stack>: letter case and CI file bypasses, with controls
   local st=$1
   fps "bxc-$st-github" "$st" github; printf '# Notes\n' > "$d/NOTES.md"; mkdir -p "$d/docs"; printf '# Lefthook notes\n' > "$d/docs/lefthook-notes.md"; nb_commit "$d"; fpe "$d" 0 "$st github: a clean seeded project with plain notes passes"
+  local ext=ts; [ "$st" = fastapi ] && ext=py
+  fps "bxc-$st-notes" "$st" github; mkdir -p "$d/src" "$d/docs"; printf 'x\n' > "$d/src/azure-pipelines-helper.$ext"; printf 'x\n' > "$d/docs/azure-pipelines.md"; printf 'x\n' > "$d/.gitlab-ci-notes.md"; printf 'x\n' > "$d/src/lefthook-helper.$ext"; printf 'x\n' > "$d/docs/.lefthook-notes.md"
+  nb_commit "$d"; fpe "$d" 0 "$st github: files that only share a name prefix with a CI or hook config pass"
+  (cd "$d" && clean bash "$T/ratchet-oldci.sh" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 1 "$EC" "$st github: revert proof, the old bare-prefix ratchet refuses those name-only files ($(head -c 160 "$T/fpn.$(basename "$d").out"))"
   fps "bxc-$st-azure" "$st" azure; nb_commit "$d"; fpe "$d" 0 "$st azure: a clean seeded project passes"
   bypx "$st" github hook-case "$T/ratchet-nocase.sh" Lefthook-local.yml LEFTHOOK-Extra.YML Lefthook.yaml .Lefthook.yml sub/Lefthook.toml .LeftHook-extra/hooks.sh
   bypx "$st" github azure-and-gitlab "$T/ratchet-noci.sh" azure-pipelines.yaml .azure-pipelines/ci.yml azure-pipelines-extra.yml Azure-Pipelines.yml .gitlab-ci.yml .GitLab-CI.yaml .gitlab/ci/x.yml
   bypx "$st" github nested-azure "" sub/azure-pipelines.yml
   bypx "$st" azure azure-extra "$T/ratchet-noci.sh" azure-pipelines.yaml .azure-pipelines/ci.yml .gitlab-ci.yml
   bypx "$st" azure azure-folder "" azure-pipelines/extra.yml
+  bypi "$st" github workflows-case "$T/ratchet-nowf.sh" .GitHub/Workflows/x.yml .github/WORKFLOWS/x.yml
+  bypi "$st" github case-twins "$T/ratchet-nocase.sh" Lefthook.yml .config/Lefthook.toml .Claude/Hooks/x
+  bypi "$st" github claude-exempt-case "" .claude/HARNESS.JSON
 }
 for st in fastapi nextjs; do
   if unit_on "p-names-$st"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_names "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pnames-$st" 2>&1 & fi
