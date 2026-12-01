@@ -1317,5 +1317,61 @@ printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","seve
 : >"$KW/argv.log"
 OUT=$(cd "$KW" && PATH="$KW/bin:$PATH" STUBLOG="$KW/argv.log" STUBOUT="$T/e-kw.json" STUBRC=1 bash scripts/gate-baselined.sh lint -- "${ZRUN[@]}" "$KW/scripts/seeded-files.sh" "$KW/src/a.ts" 2>&1); check "absolute seeded and project paths: the project path is gated" 1 $?
 
+# Round 2: a project file named like a finding cannot hide behind a seeded path, and the types gate drops seeded findings too.
+mkseed() { # mkseed <dir>: a project with scripts/py-env.py recorded as a seeded file
+  mkdir -p "$1/.claude" "$1/scripts"
+  cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$1/scripts/seeded-files.sh"
+  printf 'x = 1\n' >"$1/scripts/py-env.py"
+  printf '{\n  "files": {\n    "scripts/py-env.py": { "origin_hash": "%s", "path": "scripts/py-env.py" }\n  }\n}\n' "$(shasum -a 256 "$1/scripts/py-env.py" | cut -d' ' -f1)" >"$1/.claude/harness.json"
+  printf 'scripts/py-env.py\n' >"$1/.claude/seeded-paths.txt"
+}
+RC2=$(newproj ruffspoof); mkseed "$RC2"
+printf 'app/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-spoof.txt"
+runsp() { STUB_RUFF="$T/ruff-spoof.txt" STUB_RUFF_RC=1 PATH="$T/ruffbin:/usr/bin:/bin" bash "$G" -C "$RC2" run "$@" 2>&1; }
+out=$(runsp record); check "ruff spoof: record exits 0" 0 $?
+printf 'scripts/py-env.py:3:1: E501 Line too long\napp/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-spoof.txt"
+out=$(runsp check); check "ruff spoof: control, a seeded finding passes" 0 $?
+printf 'scripts/py-env.py:3:1: z.py:5:2: E501 Line too long\napp/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-spoof.txt"
+out=$(runsp check); check "ruff spoof: a line with a second position after a seeded path is kept and fails" 1 $?
+
+GT=$(newproj typestsc); mkseed "$GT"; mkdir -p "$GT/node_modules" "$GT/src" "$T/gtbin"
+printf '{}\n' >"$GT/package.json"; printf '{}\n' >"$GT/tsconfig.json"
+cat >"$T/gtbin/pnpm" <<'STUB'
+#!/usr/bin/env bash
+case "$2" in tsc) cat "$STUB_TSC"; [ -s "$STUB_TSC" ] && exit 2; exit 0 ;; esac
+exit 3
+STUB
+chmod +x "$T/gtbin/pnpm"
+printf 'src/a.ts(1,1): error TS1005: expected.\n' >"$T/gt-tsc.txt"
+runtt() { STUB_TSC="$T/gt-tsc.txt" PATH="$T/gtbin:/usr/bin:/bin" bash "$G" -C "$GT" run "$@" types 2>&1; }
+out=$(runtt record); check "types tsc: record exits 0" 0 $?
+check "types tsc: the project finding is the only entry" 1 "$(nent "$GT/$BL")"
+out=$(runtt check); check "types tsc: control passes" 0 $?
+printf 'scripts/py-env.py(3,5): error TS2322: Type is wrong.\nsrc/a.ts(1,1): error TS1005: expected.\n' >"$T/gt-tsc.txt"
+out=$(runtt check); check "types tsc: a finding in a seeded file does not fail" 0 $?
+printf 'scripts/py-env.py(3,5): error TS2322: Type is wrong.\n' >"$T/gt-tsc.txt"
+out=$(runtt check); check "types tsc: only a seeded finding left, the recorded one is gone, passes" 0 $?
+printf 'scripts/py-env.py(3,5): error TS2322: x.ts(1,1): error TS9999: spoof\nsrc/a.ts(1,1): error TS1005: expected.\n' >"$T/gt-tsc.txt"
+out=$(runtt check); check "types tsc: a second position after a seeded path is kept and fails" 1 $?
+printf 'src/b.ts(1,1): error TS1005: expected.\nsrc/a.ts(1,1): error TS1005: expected.\n' >"$T/gt-tsc.txt"
+out=$(runtt check); check "types tsc: a new project finding fails" 1 $?
+
+GP=$(newproj typespyr); mkseed "$GP"; mkdir -p "$GP/src" "$T/gpbin"
+printf '{}\n' >"$GP/pyrightconfig.json"
+cat >"$T/gpbin/pyright" <<'STUB'
+#!/usr/bin/env bash
+cat "$STUB_PYR"; exit "${STUB_PYR_RC:-1}"
+STUB
+chmod +x "$T/gpbin/pyright"
+printf '  %s/src/a.py:1:1 - error: Bad thing (reportGeneral)\n1 error, 0 warnings, 0 informations\n' "$GP" >"$T/gp-pyr.txt"
+runpp() { STUB_PYR="$T/gp-pyr.txt" PATH="$T/gpbin:/usr/bin:/bin" bash "$G" -C "$GP" run "$@" types 2>&1; }
+out=$(runpp record); check "types pyright: record exits 0" 0 $?
+check "types pyright: the project finding is the only entry" 1 "$(nent "$GP/$BL")"
+out=$(runpp check); check "types pyright: control passes" 0 $?
+printf '  %s/scripts/py-env.py:3:5 - error: Other (reportGeneral)\n  %s/src/a.py:1:1 - error: Bad thing (reportGeneral)\n2 errors, 0 warnings, 0 informations\n' "$GP" "$GP" >"$T/gp-pyr.txt"
+out=$(runpp check); check "types pyright: a finding in a seeded file does not fail" 0 $?
+printf '  %s/scripts/py-env.py:3:5 - error: a.py:1:1 - error: spoof (reportGeneral)\n  %s/src/a.py:1:1 - error: Bad thing (reportGeneral)\n' "$GP" "$GP" >"$T/gp-pyr.txt"
+out=$(runpp check); check "types pyright: a second position after a seeded path is kept and fails" 1 $?
+
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"

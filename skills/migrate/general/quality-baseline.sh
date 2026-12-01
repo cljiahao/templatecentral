@@ -408,7 +408,7 @@ list_files_raw() {
   fi
 }
 
-# list_files: list_files_raw without the plugin's own seeded files, so every count covers project code only.
+# list_files: the file list taken once at start ($S/files.raw, so a listing failure exits 2 in the main shell) without the plugin's own seeded files, so every count covers project code only.
 # A file name with a newline is never exempt: the newline-joined set cannot tell it from two entries.
 list_files() {
   local f
@@ -418,17 +418,26 @@ list_files() {
       *) case "$EXEMPT_NL" in *"$NL${f#./}$NL"*) continue ;; esac ;;
     esac
     printf '%s\0' "$f"
-  done < <(list_files_raw)
+  done <"$S/files.raw"
+}
+
+# hash_of <file>: the sha256 of a file, empty output and status 1 when it cannot be hashed.
+hash_of() {
+  local h
+  if have shasum; then h=$(shasum -a 256 -- "$1") || return 1; elif have sha256sum; then h=$(sha256sum -- "$1") || return 1; else return 1; fi
+  printf '%s\n' "${h%% *}"
 }
 
 # compute_exempt: sets EXEMPT_NL and writes $S/exempt.txt, the paths of the plugin's seeded files that still match their recorded hash.
+# A listed file counts only when its sha256 also equals the plugin's own shipped copy, so code an agent writes to a shipped path is never exempt.
+# A project seeded by an older plugin version, whose file differs from this plugin's copy, is not exempt and is counted: the fail-closed result.
 # The set is the project's hash-verified list (seeded-files.sh list and mirror) intersected with the paths the plugin itself ships, read from the plugin's template.manifest.
 # A path the plugin does not ship is never exempt, whatever the project's manifest says. The plugin's own seeded-files.sh is used, not the project's copy.
 # A copy under .claude/.harness-base/ counts only when the same path is a listed seeded file and the copy still matches the recorded hash. Any failure exits 2.
 compute_exempt() {
   local seeder=$QB_GEN/../../scaffold/shared/template/scripts/seeded-files.sh
   local manifest=$QB_GEN/../../scaffold/shared/template.manifest
-  local list m p mp links rc
+  local list m p mp links rc ph sh sp sf srcs k
   EXEMPT_NL=$NL
   : >"$S/exempt.txt"
   [ -f "$seeder" ] || { echo "quality-baseline: cannot find the plugin's seeded-files.sh at $seeder" >&2; exit 2; }
@@ -450,9 +459,27 @@ MIRROR_LIST
     fi
   fi
   printf '%s\n' "$list" >"$S/verified.txt"
-  awk 'FILENAME == ARGV[1] { s[$0] = 1; next } { k = $0; sub(/^\.claude\/\.harness-base\//, "", k); if ($0 != "" && (k in s)) print }' "$S/shipped.txt" "$S/verified.txt" >"$S/exempt.txt"
+  awk 'FILENAME == ARGV[1] { s[$0] = 1; next } { k = $0; sub(/^\.claude\/\.harness-base\//, "", k); if ($0 != "" && (k in s)) print }' "$S/shipped.txt" "$S/verified.txt" >"$S/inshipped.txt"
   rc=$?
   [ "$rc" -eq 0 ] || { echo "quality-baseline: cannot intersect the seeded set with the plugin's files" >&2; exit 2; }
+  : >"$S/exempt.txt"
+  # Content check against the plugin's own copy: the recorded hash lives in the project, so it proves nothing alone. A source that carries placeholders exempts nothing.
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    ph=$(hash_of "$P/$p") || { echo "quality-baseline: cannot hash $p" >&2; exit 2; }
+    k=${p#.claude/.harness-base/}
+    srcs=$(awk -v k="$k" '/^#/ || NF == 0 { next } $3 != "-" { next } { d = $1; sub(/^[^\/]*\//, "", d); if ($1 ~ /^template-ci\//) sub(/^[^\/]*\//, "", d); sub(/\.tmpl$/, "", d); if (d == k) print $1 }' "$manifest") \
+      || { echo "quality-baseline: cannot read the plugin's template.manifest" >&2; exit 2; }
+    while IFS= read -r sp; do
+      [ -n "$sp" ] || continue
+      sf=$QB_GEN/../../scaffold/shared/$sp
+      [ -f "$sf" ] || { echo "quality-baseline: the plugin's shipped file $sp cannot be read" >&2; exit 2; }
+      sh=$(hash_of "$sf") || { echo "quality-baseline: cannot hash the plugin's shipped file $sp" >&2; exit 2; }
+      if [ "$sh" = "$ph" ]; then printf '%s\n' "$p" >>"$S/exempt.txt"; break; fi
+    done <<SHIPPED_SRCS
+$srcs
+SHIPPED_SRCS
+  done <"$S/inshipped.txt"
   EXEMPT_NL="$NL$(cat "$S/exempt.txt")$NL"
 }
 
@@ -495,6 +522,7 @@ for d in src app lib; do [ -d "$P/$d" ] && { SRC=$d; break; }; done
 [ -n "$SRC" ] || SRC=.
 
 compute_exempt
+list_files_raw >"$S/files.raw" || { echo "quality-baseline: cannot list the project files" >&2; exit 2; }
 BEFORE=$(status_snapshot)
 # The commit and tree state the table was taken at; --compare ties a before and an after run to them.
 GITHEAD="no git"; GITTREE="no git"
@@ -530,10 +558,27 @@ vitest_provider() {
   NOPROVIDER=1
   return 1
 }
-# count_unexempt <log> <error-regex>: count log lines that match the regex and do not name a seeded file; the path is the text before the match, a leading ./ or the project root removed.
+# count_unexempt <log> <tsc|mypy>: count the error lines of the log that do not name a seeded file.
+# tsc: every line with `error TS<n>` counts; the path is the text before `(line,col): `. A line with no such path, or with a second `error TS` after the first, is counted.
+# mypy: every line with `: error:` counts; the path is the text before it, minus a trailing :line and :col. A line with no path, or with a second `: error` after the first, is counted.
 count_unexempt() {
-  awk -v re="$2" -v root="$P/" 'FILENAME == ARGV[1] { s[$0] = 1; next }
-    match($0, re) { p = substr($0, 1, RSTART - 1); sub(/^\.\//, "", p); if (index(p, root) == 1) p = substr(p, length(root) + 1); if (!(p in s)) n++ }
+  awk -v kind="$2" -v root="$P/" 'FILENAME == ARGV[1] { s[$0] = 1; next }
+    {
+      if (kind == "tsc") {
+        if (!match($0, /error TS[0-9]+/)) next
+        head = substr($0, 1, RSTART - 1); rest = substr($0, RSTART + RLENGTH)
+        if (!sub(/\([0-9]+,[0-9]+\): $/, "", head)) { n++; next }
+        if (rest ~ /error TS[0-9]/) { n++; next }
+      } else {
+        i = index($0, ": error:")
+        if (i == 0) next
+        head = substr($0, 1, i - 1); rest = substr($0, i + 8)
+        sub(/(:[0-9]+)?(:[0-9]+)?$/, "", head)
+        if (head == "" || index(rest, ": error") > 0) { n++; next }
+      }
+      sub(/^\.\//, "", head); if (index(head, root) == 1) head = substr(head, length(root) + 1)
+      if (!(head in s)) n++
+    }
     END { print n + 0 }' "$S/exempt.txt" "$1"
 }
 measure_typescript() {
@@ -559,7 +604,7 @@ measure_typescript() {
     limited "$S/tsc.log" pnpm exec tsc "${tscflags[@]}"
     if [ "$RC" -eq 124 ]; then TYPES="n/a (failed: timeout)"
     elif [ "$RC" -eq 0 ]; then TYPES=0
-    elif grep -q 'error TS' "$S/tsc.log"; then TYPES=$(count_unexempt "$S/tsc.log" '\\([0-9]+,[0-9]+\\): error TS')
+    elif grep -q 'error TS' "$S/tsc.log"; then TYPES=$(count_unexempt "$S/tsc.log" tsc)
     else TYPES="n/a (failed: tsc failed, exit $RC)"; fi
   else TYPES="n/a (no tsconfig.json)"; fi
 
@@ -642,8 +687,8 @@ measure_python() {
   elif [ -n "$mypy" ] && { [ -f "$P/mypy.ini" ] || grep -q 'tool.mypy' "$P/pyproject.toml" 2>/dev/null; }; then
     limited "$S/mypy.log" "$mypy" --cache-dir "$S/mypy" .
     if [ "$RC" -eq 124 ]; then TYPES="n/a (failed: timeout)"; else
-      TYPES=$(count_unexempt "$S/mypy.log" ':[0-9]+: error:')
-      if [ "${TYPES:-0}" -eq 0 ] && [ "$RC" -ne 0 ]; then TYPES="n/a (failed: mypy failed, exit $RC)"; fi
+      TYPES=$(count_unexempt "$S/mypy.log" mypy)
+      if ! grep -q ': error:' "$S/mypy.log" && [ "$RC" -ne 0 ]; then TYPES="n/a (failed: mypy failed, exit $RC)"; fi
     fi
   else TYPES="n/a (no configured type checker on PATH or in .venv)"; fi
 
