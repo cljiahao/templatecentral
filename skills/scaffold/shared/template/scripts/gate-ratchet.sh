@@ -2244,7 +2244,7 @@ SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
-9e9bf36ab2b2995b6bb260396a7da7b7b7b73c606e5e28e947cebe1ff5dee52d	lefthook.yml
+52b0fad4980df5cbe6c3a8f347bdf38160d1cc84ed7776d20d4cf1bdc92abb05	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2252,7 +2252,7 @@ SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
-9e9bf36ab2b2995b6bb260396a7da7b7b7b73c606e5e28e947cebe1ff5dee52d	lefthook.yml
+52b0fad4980df5cbe6c3a8f347bdf38160d1cc84ed7776d20d4cf1bdc92abb05	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2260,7 +2260,7 @@ SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
-9e9bf36ab2b2995b6bb260396a7da7b7b7b73c606e5e28e947cebe1ff5dee52d	lefthook.yml
+52b0fad4980df5cbe6c3a8f347bdf38160d1cc84ed7776d20d4cf1bdc92abb05	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml

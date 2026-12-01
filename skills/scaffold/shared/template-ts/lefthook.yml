@@ -57,7 +57,6 @@ pre-commit:
         }
         : > "$tmp/bad"
         : > "$tmp/strip"
-        : > "$tmp/names"
         : > "$tmp/meta"
         : > "$tmp/hits"
         : > "$tmp/flagged"
@@ -72,14 +71,14 @@ pre-commit:
           incomplete "cannot read $(tr '\n' ' ' < "$tmp/bad")"
         fi
         if [ -s "$tmp/list" ]; then
-          # Pass 1: each comment line becomes one meta record (file number, line number, kind, stripped text) and one stripped line.
-          STRIP="$tmp/strip" NAMES="$tmp/names" xargs -0 awk '
-            BEGIN { sep = "\034"; strip = ENVIRON["STRIP"]; names = ENVIRON["NAMES"] }
-            FNR == 1 { fi++; nm = FILENAME; sub(/^[.]\//, "", nm); gsub(/\n/, "?", nm); print nm >> names }
+          # Pass 1: each comment line becomes one meta record (file name, line number, kind, stripped text) and one stripped line. The name is in every record, so no state crosses an xargs batch boundary.
+          STRIP="$tmp/strip" xargs -0 awk '
+            BEGIN { sep = "\034"; strip = ENVIRON["STRIP"] }
+            FNR == 1 { nm = FILENAME; sub(/^[.]\//, "", nm); gsub(/[\n\034]/, "?", nm) }
             /^[[:space:]]*(#|\/\/|\*|"""|\/\*\*?)/ {
               st = $0; sub(/^[[:space:]]*(#|\/\/|\*|"""|\/\*\*?)[[:space:]]?/, "", st)
               kind = ($0 ~ /^[[:space:]]*(#|\/\/)/) ? 1 : 0
-              print fi sep FNR sep kind sep st
+              print nm sep FNR sep kind sep st
               print st >> strip
             }
           ' < "$tmp/list" > "$tmp/meta" || incomplete "reading the staged files failed part way."
@@ -87,28 +86,27 @@ pre-commit:
           [ "$?" -le 1 ] || incomplete "the pattern search failed."
           cut -d: -f1 < "$tmp/grep.out" > "$tmp/hits" || incomplete "the pattern search output could not be read."
           # Pass 2: a marker pattern hit is flagged; a run of more than 5 // or # lines is an oversized block.
-          HITS="$tmp/hits" NAMES="$tmp/names" awk '
-            BEGIN { sep = "\034"; hf = ENVIRON["HITS"]; nf = ENVIRON["NAMES"]; cur = 0; prev = 0; bl = 0; idx = 0; nn = 0 }
+          HITS="$tmp/hits" awk '
+            BEGIN { sep = "\034"; hf = ENVIRON["HITS"]; cur = ""; prev = 0; bl = 0; idx = 0 }
             function flush(eof) {
-              if (bl > 5) print "  - " nm[cur] ": oversized comment block (" bl (eof ? " lines, end of file)" : " lines)")
+              if (bl > 5) print "  - " cur ": oversized comment block (" bl (eof ? " lines, end of file)" : " lines)")
               bl = 0
             }
             FILENAME == hf { hit[$0 + 0] = 1; next }
-            FILENAME == nf { nm[++nn] = $0; next }
             {
               idx++
-              n = index($0, sep); fno = substr($0, 1, n - 1) + 0; rest = substr($0, n + 1)
+              n = index($0, sep); file = substr($0, 1, n - 1); rest = substr($0, n + 1)
               n = index(rest, sep); ln = substr(rest, 1, n - 1) + 0; rest = substr(rest, n + 1)
               n = index(rest, sep); kind = substr(rest, 1, n - 1) + 0; st = substr(rest, n + 1)
-              if (fno != cur) { if (cur != 0) flush(1); cur = fno; prev = 0; bl = 0 }
+              if (file != cur) { if (cur != "") flush(1); cur = file; prev = 0; bl = 0 }
               if (prev != 0 && ln != prev + 1) flush(0)
-              if (st != "" && (idx in hit)) print "  - " nm[fno] ": " st
+              if (st != "" && (idx in hit)) print "  - " file ": " st
               if (kind) bl++
               else flush(0)
               prev = ln
             }
-            END { if (cur != 0) flush(1) }
-          ' "$tmp/hits" "$tmp/names" "$tmp/meta" > "$tmp/flagged" || incomplete "the report step failed."
+            END { if (cur != "") flush(1) }
+          ' "$tmp/hits" "$tmp/meta" > "$tmp/flagged" || incomplete "the report step failed."
         fi
         flagged=$(cat "$tmp/flagged")
         rm -rf "$tmp"

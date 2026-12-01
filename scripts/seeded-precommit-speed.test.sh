@@ -22,6 +22,9 @@ has() { # has <needle> <haystack> <description>
 lacks() { # lacks <needle> <haystack> <description>
   if [[ "$2" != *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] found in [$2]"; fi
 }
+atleast() { # atleast <limit> <got> <description>
+  if [[ "$2" -ge "$1" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — got $2, need at least $1"; fi
+}
 atmost() { # atmost <limit> <got> <description>
   if [[ "$2" -le "$1" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — $2 processes, limit $1"; fi
 }
@@ -36,11 +39,12 @@ for tool in grep sed awk tr cut xargs; do
   real=$(command -v "$tool") || { echo "seeded-precommit-speed: $tool not found"; exit 2; }
   cat > "$SHIMS/$tool" << SHIM
 #!/bin/sh
-echo x >> "\$SPAWNLOG"
+echo $tool >> "\$SPAWNLOG"
 exec "$real" "\$@"
 SHIM
   chmod +x "$SHIMS/$tool"
 done
+runs_of() { if [[ -f "$SPAWNLOG" ]]; then grep -c "^$1\$" "$SPAWNLOG"; else echo 0; fi; }
 spawns() { if [[ -f "$SPAWNLOG" ]]; then wc -l < "$SPAWNLOG" | tr -d ' '; else echo 0; fi; }
 
 g() { git -C "$P" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
@@ -124,8 +128,34 @@ check 0 "$RC" "hygiene names exits 0"
 has "  - src/plain.ts: Added one" "$OUT" "hygiene names control: a plain name is flagged"
 has "  - a=b.ts: Added two" "$OUT" "hygiene names: a file named a=b.ts is read"
 has "  - FOO=bar.ts: Added three" "$OUT" "hygiene names: a file named FOO=bar.ts is read"
+mkdir -p "$P/dir=x"
+printf '// Added six\n' > "$P/dir=x/c.ts"
+g add -A
+run_hook
+has "  - dir=x/c.ts: Added six" "$OUT" "hygiene names: a file in a folder named dir=x is read"
 has "  - src/new?line.ts: Added four" "$OUT" "hygiene names: a file name with a newline is read and shown with ?"
-has "  - src/a$(printf '\034')b.ts: Added five" "$OUT" "hygiene names: a file name with a \\034 byte is read"
+has "  - src/a?b.ts: Added five" "$OUT" "hygiene names: a file name with a \\034 byte is read and shown with ?"
+
+# Many files: more than one xargs batch holds. A hit in a later batch must carry its own file name, in both scans.
+bigdir() { # bigdir <root>: 12000 empty files under a long directory name (paths of about 130 bytes, three or more xargs batches).
+  local d i
+  d="$1/$(printf 'long-directory-name-%.0s' 1 2 3 4 5)"
+  mkdir -p "$d"
+  i=0
+  while [[ "$i" -lt 12000 ]]; do printf "const v = 1;\n" > "$d/f$i.ts"; i=$((i + 1)); done
+  BIGDIR="$d"
+}
+newproject hygiene-big
+bigdir "$P/src"
+printf '// Added mid\n' > "$BIGDIR/f6000.ts"
+g add -A
+run_hook
+check 0 "$RC" "hygiene big exits 0"
+has "  - ${BIGDIR#"$P"/}/f6000.ts: Added mid" "$OUT" "hygiene big: a hit in a later batch is reported with its own file name"
+lacks "f1500.ts" "$OUT" "hygiene big: no hit is credited to a file of another batch"
+awkruns=$(runs_of awk)
+atmost 40 "$awkruns" "hygiene big: awk runs (a batch per few thousand files, never a run per file)"
+atleast 4 "$awkruns" "hygiene big control: the fixture spans more than one xargs batch (awk runs)"
 
 # Fail closed: a file that cannot be read, a batch that fails and a missing temp directory stop the scan with an error; the same input read cleanly reports every file.
 newproject hygiene-fail
@@ -203,6 +233,36 @@ printf 'const { NL_VAR } = process.env;\n' > "$P/src/$(printf 'x\ny').ts"
 OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
 has "the code reads NL_VAR but .env.example does not list it" "$OUT" "env: a file name with a newline is read"
 lacks "scan incomplete" "$OUT" "env: a file name with a newline is not an error"
+
+newproject env-big
+bigdir "$P/src"
+printf 'const { LATE_VAR } = process.env;\n' > "$BIGDIR/f6000.ts"
+: > "$P/.env.example"
+SPAWNLOG="$T/spawn.log"; : > "$SPAWNLOG"
+OUT=$(cd "$P" && SPAWNLOG="$SPAWNLOG" PATH="$SHIMS:$PATH" bash "$ENVCHECK" 2>&1)
+RC=$?
+check 1 "$RC" "env big exits 1 for the unlisted variable"
+has "the code reads LATE_VAR but .env.example does not list it" "$OUT" "env big: a variable in a later batch is reported"
+awkruns=$(runs_of awk)
+atleast 3 "$awkruns" "env big control: the fixture spans more than one xargs batch (awk runs)"
+
+# Fail closed: a failed awk batch stops the env check; the same files read cleanly report their variables.
+newproject env-batch
+mkdir -p "$P/src/dir=x"
+printf 'const { BATCH_VAR } = process.env;\n' > "$P/src/dir=x/c.ts"
+: > "$P/.env.example"
+OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
+RC=$?
+check 1 "$RC" "env batch control exits 1 for the unlisted variable"
+has "the code reads BATCH_VAR but .env.example does not list it" "$OUT" "env batch control: a variable in a folder named dir=x is read"
+mkdir -p "$T/awkfail"
+printf '#!/bin/sh\nexit 3\n' > "$T/awkfail/awk"
+chmod +x "$T/awkfail/awk"
+OUT=$(cd "$P" && PATH="$T/awkfail:$PATH" bash "$ENVCHECK" 2>&1)
+RC=$?
+check 1 "$RC" "env failed batch exits 1"
+has "scan incomplete" "$OUT" "env failed batch says the scan is incomplete"
+lacks "the code reads BATCH_VAR" "$OUT" "env failed batch gives no partial result"
 
 echo "seeded-precommit-speed: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
