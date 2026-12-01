@@ -408,6 +408,29 @@ check "0" "$(diff "$AN/.prettierignore" "$REPO_ROOT/skills/scaffold/nextjs/templ
 before=$(cat "$AN/.prettierignore")
 TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AN" > /dev/null 2>&1
 check "$before" "$(cat "$AN/.prettierignore")" "a second adopt leaves the written .prettierignore unchanged"
+# jscpd: a TS adopt declares it at the version the stack template pins (the seeded CI step runs pnpm exec jscpd), keeps what the project has, and never installs.
+AJ="$T/adopt-jscpd"
+mkdir -p "$AJ"
+printf '{\n  "name": "app",\n  "devDependencies": {\n    "zod": "4.0.0"\n  }\n}\n' > "$AJ/package.json"
+for st in nextjs nestjs vite-react; do
+  pin=$(sed -n 's/^[[:space:]]*"jscpd":[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO_ROOT/skills/scaffold/$st/template/package.json" | head -n 1)
+  mkdir -p "$AJ/$st"
+  cp "$AJ/package.json" "$AJ/$st/package.json"
+  TC_STACK=$st TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AJ/$st" > /dev/null 2>&1
+  check "$pin" "$(node -p 'require(process.argv[1]).devDependencies.jscpd' "$AJ/$st/package.json" 2>&1)" "$st adopt declares jscpd at the template pin"
+  check "4.0.0" "$(node -p 'require(process.argv[1]).devDependencies.zod' "$AJ/$st/package.json" 2>&1)" "$st adopt keeps the project's own dependency"
+  check "no" "$([[ -e "$AJ/$st/node_modules" ]] && echo yes || echo no)" "$st adopt installs nothing"
+  before=$(cat "$AJ/$st/package.json")
+  TC_STACK=$st TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AJ/$st" > /dev/null 2>&1
+  check "$before" "$(cat "$AJ/$st/package.json")" "$st: a second adopt leaves package.json unchanged"
+done
+mkdir -p "$AJ/own"
+printf '{"dependencies":{"jscpd":"4.0.0"}}\n' > "$AJ/own/package.json"
+TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AJ/own" > /dev/null 2>&1
+check '{"dependencies":{"jscpd":"4.0.0"}}' "$(cat "$AJ/own/package.json")" "adopt keeps a jscpd version the project already declares"
+mkdir -p "$AJ/none"
+out=$(TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AJ/none" 2>&1)
+has "No package.json" "$out" "adopt without a package.json says to declare jscpd by hand"
 A2="$T/adopt-py"
 mkdir -p "$A2"
 printf 'fastapi\npytest>=8\n' > "$A2/requirements-dev.txt"
