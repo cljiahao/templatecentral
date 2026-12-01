@@ -57,7 +57,7 @@ done
 if [ -z "$PROJ" ] || [ ! -d "$PROJ" ]; then die "usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <stack>]"; fi
 [ -z "$BASEDIR" ] || [ "$APPLY" -eq 1 ] || die "--baseline needs --apply"
 [ "$PRUNE" -eq 0 ] || [ "$GB" -eq 1 ] || die "--prune needs --baseline (the bare form)"
-case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unknown stack '$STACK'" ;; esac
+case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unsupported stack '$STACK': templateCentral supports nestjs, nextjs, vite-react and fastapi only; nothing was written" ;; esac
 
 src=${BASH_SOURCE[0]:-$0}
 hops=0
@@ -95,7 +95,7 @@ if [ -z "$STACK" ]; then
   det=$(detect_stack)
   case "$det" in
     nextjs|vite-react|nestjs|fastapi) STACK=$det ;;
-    '') die "no stack detected; run in a project directory or pass --stack" ;;
+    '') die "no stack detected, so this is an unsupported stack: templateCentral supports nestjs, nextjs, vite-react and fastapi only (a Flask, Django or any other framework is not adopted); nothing was written. Run in the project directory, or pass --stack <name> if the project really is one of the four" ;;
     *) die "several stacks detected ($det); run in the project subdirectory or pass --stack" ;;
   esac
 fi
@@ -496,7 +496,7 @@ if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } EN
     echo "Next: merge it with bash \"$GEN/harness-merge.sh\" \"$P\" .claude/settings.json (never mv or cp the $NEWSUF file over it), then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
   fi
 fi
-[ "$N_GONE" -eq 0 ] || echo "Report only: $N_GONE recorded file(s) are no longer seeded; nothing was deleted."
+[ "$N_GONE" -eq 0 ] || echo "GONE is not an error: $N_GONE file(s) were seeded by an earlier run and this version no longer seeds them, so the refresh leaves them as they are and deleted nothing. Keep a file that is yours or that your project uses. Delete one by hand only when you do not want it."
 if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh as one change."; fi
 if [ "$FAILED" -ne 0 ]; then
   echo "PARTIAL: the tree is partly applied. written:${WLIST:- none}. not written:${NWLIST:- none}."

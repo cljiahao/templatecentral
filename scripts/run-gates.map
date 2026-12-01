@@ -264,6 +264,7 @@ scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
+scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh

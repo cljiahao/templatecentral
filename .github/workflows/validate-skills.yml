@@ -619,6 +619,8 @@ jobs:
           fetch-tags: true
       - name: Harness refresh tests
         run: bash scripts/harness-refresh.test.sh
+      - name: Unsupported stack stop tests
+        run: bash scripts/adopt-unsupported-stack.test.sh
       - name: Harness merge tests
         run: bash scripts/harness-merge.test.sh
 
