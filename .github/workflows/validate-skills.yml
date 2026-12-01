@@ -422,6 +422,10 @@ jobs:
         run: bash scripts/seeded-sbom.test.sh
       - name: Seeded bundle size gate and its real scaffold builds
         run: bash scripts/seeded-bundle-size.test.sh
+      - name: Seeded files are prettier-clean on a real scaffold
+        run: bash scripts/seeded-format.test.sh
+      - name: Seeded files keep their executable bit through the scaffold copy
+        run: bash scripts/seeded-exec-bits.test.sh
       - name: Seeded change size gate
         run: bash scripts/seeded-change-size.test.sh
       - name: Seeded Python test folder resolver

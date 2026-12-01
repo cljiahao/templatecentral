@@ -8,16 +8,32 @@ export function normPat(x) {
   if (p === '.') p = '';
   return p.replace(/\/$/, '');
 }
-export const defaults = new Set((process.env.TC_EXCLUDE_DEFAULTS || '').split('\n').filter(Boolean).map(normPat));
+export const defaults = new Set(
+  (process.env.TC_EXCLUDE_DEFAULTS || '').split('\n').filter(Boolean).map(normPat)
+);
 defaults.delete('');
 const REASON = /^reason:\s+\S+(\s+\S+){2,}\s*$/;
-const PLACEHOLDERS = new Set((process.env.TC_REASON_PLACEHOLDERS || '').split('\n').filter(Boolean));
+const PLACEHOLDERS = new Set(
+  (process.env.TC_REASON_PLACEHOLDERS || '').split('\n').filter(Boolean)
+);
 // A reason: 3+ different words of 3+ letters, not a repeated letter, not a path segment of the entries, no placeholder.
 export function validReason(text, entries = []) {
   if (!REASON.test(text)) return false;
-  const words = text.slice('reason:'.length).split(/[\s,;"`()]+/).map((w) => w.replace(/[.:!?]+$/, '').toLowerCase()).filter(Boolean);
+  const words = text
+    .slice('reason:'.length)
+    .split(/[\s,;"`()]+/)
+    .map((w) => w.replace(/[.:!?]+$/, '').toLowerCase())
+    .filter(Boolean);
   if (words.some((w) => PLACEHOLDERS.has(w))) return false;
-  const segs = new Set(entries.flatMap((e) => String(e).toLowerCase().split(/[/*{}, !]+/)).filter(Boolean));
+  const segs = new Set(
+    entries
+      .flatMap((e) =>
+        String(e)
+          .toLowerCase()
+          .split(/[/*{}, !]+/)
+      )
+      .filter(Boolean)
+  );
   const good = words.filter((w) => {
     if (!/^[a-z][a-z'-]*$/.test(w)) return false;
     const letters = w.replace(/[^a-z]/g, '');
