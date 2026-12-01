@@ -1,0 +1,1 @@
+- The plugin's own CI runs once per pull request head: `Validate Skills` and `Dist Build` limit their `push` trigger to `main`, so a branch with an open pull request is no longer checked a second time by `push`. A new check, `scripts/check-workflow-push-branches.sh`, fails when any workflow has a `push` trigger without a plain `branches` list; its test is run in CI.
