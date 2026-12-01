@@ -11,7 +11,7 @@
 #             moved to a new file, a limit that only sits in a comment, a re-indented workflow, a file whose
 #             jobs: holds no job, a reusable-workflow call job (exempt) with a limit, steps, runs-on or a
 #             remote or missing target, the boundary at the base maximum.
-#   sections also: headings inside code fences, punctuation, entity or tag filler, a repeated heading.
+#   sections also: headings inside code fences (indented too), closed or double-space headings,, punctuation, entity or tag filler, a repeated heading.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -135,6 +135,16 @@ check 1 "$(PR_BODY=$'## Threat model\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
 check 1 "$(PR_BODY=$'## Threat model\n<br><br><br><br><br><br><br><br><br><br>\n## Allow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_tags_only_refused"
 check 1 "$(PR_BODY=$'## Threat model\nAn agent edits the gate and the offender in one change.\n## Threat model\nA second copy of the heading, kept to hide the first.\n## Allow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_duplicate_heading_refused"
 has "sections_duplicate_named" 'appears more than once'
+
+# ---- sections: heading spelling message, indented fences
+check 1 "$(PR_BODY=$'## Threat model ##\nAn agent edits the gate and the offender in one change.\n## Allow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_closed_atx_heading_refused"
+has "sections_closed_atx_message_names_exact_form" "write it exactly as \`## Threat model\`"
+check 1 "$(PR_BODY=$'##  Threat model\nAn agent edits the gate and the offender in one change.\n## Allow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_double_space_heading_refused"
+has "sections_double_space_message" "write it exactly as \`## Threat model\`"
+check 1 "$(PR_BODY=$'## Threat model\nAn agent edits the gate and the offender in one change.\n##\tAllow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_tab_after_hashes_refused"
+has "sections_tab_message_names_other_heading" "write it exactly as \`## Allow-list design\`"
+check 1 "$(PR_BODY=$'- item\n    ```\n## Threat model\nAn agent edits the gate and the offender in one change.\n    ```\n## Allow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_heading_inside_indented_fence_does_not_count"
+check 0 "$(PR_BODY=$'## Threat model\n- item\n    ```\n## not a heading\nAn agent edits the gate and the offender in one change.\n    ```\n## Allow-list design\nOnly the listed paths pass; all else is refused.\n## Probe list\nEdit-and-offender, empty file, deleted gate.\n' run sections main)" "sections_control_indented_fence_under_a_heading_counts_as_text"
 
 reset_branch
 git rm -q scripts/gate.sh; commit_all delete-gate
@@ -293,6 +303,68 @@ check 1 "$(run timeouts main)" "timeouts_call_to_missing_workflow_refused"
 reset_branch
 printf 'name: x\non: push\njobs:\n  call:\n    uses: ./.github/workflows/../../scripts/gate.sh\n' > .github/workflows/caller.yml; commit_all call-dotdot
 check 1 "$(run timeouts main)" "timeouts_call_with_dotdot_path_refused"
+
+# ---- timeouts: carriage returns, section end, digit shapes, self call
+JOBS_CR=$'on: push\njobs:\n  one:\n    runs-on: x\n    timeout-minutes: 10\n    steps:\n      - run: echo\n\r\n  two:\n    runs-on: x\n    steps:\n      - run: echo\n'
+reset_branch
+printf '%s' "$JOBS_CR" > .github/workflows/a.yml; commit_all cr-line
+check 2 "$(run timeouts main)" "timeouts_cr_only_line_hides_a_job_refused"
+has "timeouts_cr_names_fix" "carriage return"
+reset_branch
+awk '{ printf "%s\r\n", $0 }' .github/workflows/ci.yml > "$T/crlf.yml" && cp "$T/crlf.yml" .github/workflows/ci.yml; commit_all crlf-file
+check 2 "$(run timeouts main)" "timeouts_mixed_crlf_file_refused"
+reset_branch
+printf '%s' "$JOBS_CR" | tr -d '\r' > .github/workflows/a.yml; commit_all lf-two-without-limit
+check 1 "$(run timeouts main)" "timeouts_control_lf_file_second_job_without_limit_refused"
+has "timeouts_lf_control_names_job" "job two has no timeout-minutes"
+reset_branch
+printf 'on: push\njobs:\n  one:\n    runs-on: x\n    timeout-minutes: 10\n    steps:\n      - run: echo\n\n  two:\n    runs-on: x\n    timeout-minutes: 10\n    steps:\n      - run: echo\n' > .github/workflows/a.yml
+check 0 "$(run timeouts main)" "timeouts_control_lf_file_both_jobs_limited_passes"
+reset_branch
+printf 'on: push\njobs:\n  one:\n    runs-on: x\n    timeout-minutes: 10\n!tag: 1\n  two:\n    runs-on: x\n' > .github/workflows/a.yml; commit_all odd-column-zero
+check 2 "$(run timeouts main)" "timeouts_odd_column_zero_line_inside_jobs_refused"
+has "timeouts_odd_column_zero_named" "no top-level key starts with"
+reset_branch
+printf 'on: push\njobs:\n  one:\n    runs-on: x\n    timeout-minutes: 10\nenv:\n  A: 1\n' > .github/workflows/a.yml; commit_all key-after-jobs
+check 0 "$(run timeouts main)" "timeouts_control_top_level_key_after_jobs_passes"
+reset_branch
+sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: 18446744073709551616/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all two-pow-64
+check 2 "$(run timeouts main)" "timeouts_two_pow_64_refused"
+has "timeouts_digits_named" "1 to 6 digits"
+reset_branch
+sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: 1000000/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all seven-digits
+check 2 "$(run timeouts main)" "timeouts_seven_digit_value_refused"
+reset_branch
+sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: 999999/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all six-digits-raise
+check 1 "$(run timeouts main)" "timeouts_six_digit_raise_refused_as_raise"
+has "timeouts_six_digit_raise_named" "raised from 10 to 999999"
+reset_branch
+sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: +10/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all plus-sign
+check 2 "$(run timeouts main)" "timeouts_signed_value_refused"
+reset_branch
+cat >> .github/workflows/ci.yml <<'YML'
+  c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18446744073709551616
+YML
+commit_all new-job-huge
+check 2 "$(run timeouts main)" "timeouts_new_job_with_huge_value_refused"
+git checkout -q -B base6 main
+sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: 100000/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all base-six-digits
+git checkout -q -B work6 base6
+echo y > README; commit_all docs6
+check 0 "$(run timeouts base6)" "timeouts_control_six_digit_equal_value_passes"
+sed -i.bak 's/^    timeout-minutes: 100000$/    timeout-minutes: 100001/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all six-digit-plus-one
+check 1 "$(run timeouts base6)" "timeouts_six_digit_value_plus_one_refused"
+git checkout -q -B base7 main
+sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: 1000000/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all base-seven-digits
+git checkout -q -B work7 base7
+echo y > README; commit_all docs7
+check 2 "$(run timeouts base7)" "timeouts_seven_digit_value_on_the_base_side_refused"
+reset_branch
+printf 'name: x\non: push\njobs:\n  self:\n    uses: ./.github/workflows/caller.yml\n' > .github/workflows/caller.yml; commit_all self-call
+check 1 "$(run timeouts main)" "timeouts_call_job_targeting_its_own_file_refused"
+has "timeouts_self_call_named" "may not call itself"
 
 # ---- all: highest code wins; a size warning alone is 0
 reset_branch

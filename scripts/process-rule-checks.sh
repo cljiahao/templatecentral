@@ -153,8 +153,8 @@ check_sections() {
         }
       }
       line = out
-      if (line ~ /^ ? ? ?(```|~~~)/) {
-        c = line; sub(/^ ? ? ?/, "", c); c = substr(c, 1, 1)
+      if (line ~ /^[ ]*(```|~~~)/) {
+        c = line; sub(/^[ ]*/, "", c); c = substr(c, 1, 1)
         if (!fence) fence = c
         else if (fence == c) fence = ""
         next
@@ -175,7 +175,7 @@ check_sections() {
     END {
       for (i = 1; i <= 3; i++) {
         h = want[i]
-        if (len[h] < 0) print "missing heading \"## " h "\""
+        if (len[h] < 0) print "missing heading \"## " h "\" (write it exactly as `## " h "`: one space after the hashes, no closing hashes, no text after it, outside code fences)"
         else if (dup[h]) print "heading \"## " h "\" appears more than once; keep one"
         else if (len[h] < 20) print "\"## " h "\" has under 20 letters or digits of text"
       }
@@ -208,12 +208,18 @@ job_limits() {
       } else print id, (have ? mins : "-")
       id = ""; have = 0; isuses = 0; hassteps = 0; hasruns = 0; ki = -1
     }
-    BEGIN { ji = -1; ki = -1 }
+    BEGIN { ji = -1; ki = -1; cr = sprintf("%c", 13); sq = sprintf("%c", 39) }
+    index($0, cr) { fail("carriage return in the file (line " NR "); save the workflow with LF line endings"); next }
     /^jobs:/ {
       if ($0 !~ /^jobs:[ ]*(#.*)?$/ || seen) fail("jobs: must appear once, on its own line: " $0)
       seen = 1; on = 1; next
     }
-    on && /^[^ #]/ { flush(); on = 0 }
+    on && /^[^ #]/ {
+      # Only a line that can start a top-level key (or a document marker) ends jobs:; any other column-0 line is refused.
+      first = substr($0, 1, 1)
+      if (first ~ /[A-Za-z0-9_"-]/ || first == sq || substr($0, 1, 3) == "...") { flush(); on = 0 }
+      else { fail("line " NR " starts at column 0 with a character no top-level key starts with: " $0); next }
+    }
     !on { next }
     /^[ ]*(#.*)?$/ { next }
     {
@@ -240,8 +246,8 @@ job_limits() {
       key = rest; sub(/:.*/, "", key)
       val = rest; sub(/^[^:]*:[ ]*/, "", val); sub(/[ ]+#.*$/, "", val); sub(/[ ]+$/, "", val)
       if (key == "timeout-minutes") {
-        if (val ~ /^[1-9][0-9]*$/ && !have) { mins = val + 0; have = 1 }
-        else fail("job " id ": timeout-minutes is not one plain whole number: write one plain `timeout-minutes: N` line: " $0)
+        if (val ~ /^[1-9][0-9]*$/ && length(val) <= 6 && !have) { mins = val + 0; have = 1 }
+        else fail("job " id ": timeout-minutes is not one plain whole number of 1 to 6 digits: write one plain `timeout-minutes: N` line: " $0)
       } else if (key == "uses") {
         if (isuses) fail("job " id ": uses: appears twice")
         isuses = 1; usesval = val
@@ -305,7 +311,10 @@ check_timeouts() {
     while read -r id mins; do
       n=$((n + 1))
       if [[ "$mins" == U:* ]]; then
-        if ! grep -qxF -- "${mins#U:}" <<< "$headfiles"; then
+        if [[ "${mins#U:}" == "$f" ]]; then
+          echo "process-rule-checks: timeouts: $f job $id calls its own workflow file; a workflow may not call itself"
+          rc=1
+        elif ! grep -qxF -- "${mins#U:}" <<< "$headfiles"; then
           echo "process-rule-checks: timeouts: $f job $id calls ${mins#U:}, which is not a workflow file at HEAD; fix the path"
           rc=1
         fi
