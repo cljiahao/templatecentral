@@ -696,7 +696,18 @@ wr src/b.py 'import os
 x = os.environ.get("PYTHONPATH")
 y = os.environ.get("VIRTUAL_ENV")'
 run "$D" check-env-example.sh
-check 0 "$EC" "env-example accepts the closed list of runtime-set names ($OUT)"
+check 1 "$EC" "env-example still refuses an unlisted read of a platform-provided name"
+for n in PORT HOSTNAME VERCEL_URL npm_package_version NEXT_PHASE PYTHONPATH VIRTUAL_ENV; do
+  has "reads $n " "$OUT" "env-example names the unlisted platform-provided read $n"
+done
+eed ee-runtime-listed "API_URL=
+PORT=3000
+HOSTNAME=
+VERCEL_URL=
+PYTHONPATH="
+wr src/a.ts 'const a = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts platform-provided names listed in .env.example that no code reads ($OUT)"
 eed ee-near-builtin "API_URL="
 wr src/a.ts 'const a = process.env.API_URL; const b = process.env.PORT_SECRET; const c = process.env.NODE_ENV_KEY; const d = process.env.VERCEL_TOKEN;'
 run "$D" check-env-example.sh
@@ -801,6 +812,56 @@ wr backend/src/a.ts 'const a = process.env.API_URL;'
 run "$D" check-env-example.sh
 check 1 "$EC" "env-example blocks a monorepo with no .env.example anywhere"
 has "Create it with: printf '%s=\\n' API_URL > .env.example" "$OUT" "env-example names the root .env.example for a monorepo"
+
+eed ee-cv-comment "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    NEW_SECRET: str = ""  # ClassVar'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses a pydantic field whose trailing comment says ClassVar"
+has "NEW_SECRET" "$OUT" "env-example names the field with a ClassVar comment"
+eed ee-cv-field "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    NEW_S: str = Field("x", description="not a ClassVar")'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses a pydantic field whose Field description says ClassVar"
+has "NEW_S " "$OUT" "env-example names the field with a ClassVar description"
+eed ee-cv-real "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    X: ClassVar[str] = "a"
+    Y: typing.ClassVar[str]
+    Z:ClassVar[int] = 1'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example skips ClassVar and typing.ClassVar annotations ($OUT)"
+eed ee-empty-list "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    ORIGINS: list[str] = []'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example skips a field that defaults to an empty list ($OUT)"
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    ORIGINS: list[str] = []  # from the environment
+    OPTS: dict[str, str] = Field(default={})'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses an empty-list field with a trailing comment, and a Field default"
+has "ORIGINS" "$OUT" "env-example names the empty-list field with a trailing comment"
+has "OPTS" "$OUT" "env-example names the Field(default={}) field"
+eed ee-stale-case "URL=
+API_URL="
+wr src/a.ts 'const url = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example key URL is stale when code only has a variable named url"
+has "sets URL but" "$OUT" "env-example names the stale key URL"
+eed ee-stale-pyfield "URL=
+API_URL="
+wr src/a.ts 'const a = process.env.API_URL;'
+wr src/core/config.py 'class Settings(BaseSettings):
+    url: str = "x"'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts key URL read through a lowercase pydantic field url ($OUT)"
 
 # ── check-dockerfile.sh ───────────────────────────────────────────────────────
 
