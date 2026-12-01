@@ -19,9 +19,10 @@
 # .claude/gate-baseline.txt with gate-baseline.sh, so the gates that call it fail only on new ones; --prune then drops entries that no longer match.
 # A dry run with it prints what would be recorded and writes nothing. It runs the project's own lint and type tools; see harness-refresh.md.
 # Route: .claude/harness.json records "route": "scaffold" or "adopt" (tc-copy.sh TC_PART=manifest, TC_ROUTE). On "adopt" every --apply also runs
-# tc-copy.sh TC_PART=adopt, which appends the lines an adopted project's .gitignore, .prettierignore, package.json (jscpd) or requirements-dev.txt lack and
-# never rewrites a line. A manifest with no readable route (older than the field) fails closed: --apply exits 2 and writes nothing, and a dry run exits 1,
-# until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2. No manifest: no route is needed and none runs.
+# tc-copy.sh TC_PART=adopt, which appends the lines an adopted project's .gitignore, .prettierignore or requirements-dev.txt lack and, when package.json
+# lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) fails closed: --apply exits 2 and writes nothing, and a dry run exits 1,
+# until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
+# No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
@@ -119,6 +120,9 @@ ROUTE_NOTE=
 RECORD_ROUTE=0
 if [ -f "$HJ" ]; then
   if [ -L "$HJ" ]; then die "refusing: .claude/harness.json is a symlink"; fi
+  # A string-valued "route" key counts; a seeded_files entry has an object value, so a file named route cannot match.
+  n_route=$(tr -d '\n' <"$HJ" | grep -o '"route"[[:space:]]*:[[:space:]]*"' | wc -l | tr -d ' ')
+  if [ "$n_route" -gt 1 ]; then die "cannot read the route: .claude/harness.json has $n_route \"route\" keys; nothing was written"; fi
   rec_route=$(tr -d '\n' <"$HJ" | sed -n 's/.*"route"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
   case "$rec_route" in
     scaffold|adopt)
