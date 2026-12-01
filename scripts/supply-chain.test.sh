@@ -830,5 +830,137 @@ check 0 "$EC" "supply-chain finds a host at the end of a big allow-list ($OUT)"
 run "$D" check-supply-chain.sh
 check 0 "$EC" "supply-chain finds a host on line 1 of a big allow-list ($OUT)"
 
+# ── minimumReleaseAgeExclude and .claude/release-age-exclude.txt ───────────
+# scx <name> <exclude yaml> <list lines>: the seeded pnpm settings plus the exclude block and the seeded (empty) allow-list with the lines appended.
+scx() {
+  sc_pnpm "$1"
+  printf '%s\n' "$2" >> "$D/pnpm-workspace.yaml"
+  cp "$SH/template/.claude/release-age-exclude.txt" "$D/.claude/release-age-exclude.txt"
+  if [ -n "${3-}" ]; then printf '%s\n' "$3" >> "$D/.claude/release-age-exclude.txt"; fi
+}
+sc_pnpm scx-clean
+cp "$SH/template/.claude/release-age-exclude.txt" "$D/.claude/release-age-exclude.txt"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: the seeded empty allow-list and no exclude passes ($OUT)"
+check "" "$(grep -vE '^[[:space:]]*(#|$)' "$SH/template/.claude/release-age-exclude.txt")" "release-age: the seeded allow-list holds no entry"
+scx scx-fresh 'minimumReleaseAgeExclude:
+  - left-pad' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an entry is refused on a scaffold whose allow-list is empty"
+has "left-pad" "$OUT" "release-age: names the refused entry"
+has ".claude/release-age-exclude.txt" "$OUT" "release-age: names the allow-list file"
+# The shapes a real project holds, each listed exactly: all pass.
+many=""
+list=""
+for ((i = 1; i <= 25; i++)); do many="$many  - pkg-$i
+"; list="$list""pkg-$i
+"; done
+scx scx-block "minimumReleaseAgeExclude:
+${many}  - '@scope/quoted'
+  # a comment between entries
+  - \"dq@1.2.3\"
+  - plain   # trailing comment" "${list}@scope/quoted
+dq@1.2.3
+plain"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: a 29-entry block list with scoped, quoted, versioned and commented entries passes when listed ($OUT)"
+scx scx-flow 'minimumReleaseAgeExclude: [a, "@s/b", '"'c@2.0.0-rc.1'"']' "a
+@s/b
+c@2.0.0-rc.1"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: an inline list passes when listed ($OUT)"
+scx scx-flow-empty 'minimumReleaseAgeExclude: []' ""
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: an empty list passes ($OUT)"
+# One entry not listed, among many: refused and named, the listed ones are not.
+scx scx-one-new "minimumReleaseAgeExclude:
+${many}  - extra-one" "$list"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: one unlisted entry among 26 is refused"
+has "extra-one" "$OUT" "release-age: names the unlisted entry"
+case "$OUT" in *"'pkg-3'"*) check "no" "yes" "release-age: a listed entry is not named" ;; *) check "ok" "ok" "release-age: a listed entry is not named" ;; esac
+# A version entry must equal the list line exactly: the bare name does not cover it.
+scx scx-ver 'minimumReleaseAgeExclude:
+  - a@1.2.3' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: name@1.2.3 is not covered by the bare name in the list"
+scx scx-ver2 'minimumReleaseAgeExclude:
+  - a' "a@1.2.3"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the bare name is not covered by name@1.2.3 in the list"
+# Wildcards and ranges stay refused, in the yaml and also when listed.
+for w in '*' '@scope/*' 'pkg-*' 'a?' 'a@^1.0.0' 'a@~1.2.3' 'a@1.x' 'a@>=1.0.0' 'a@1.2.3 || 2.0.0' 'a@latest'; do
+  scx scx-wild "minimumReleaseAgeExclude:
+  - '$w'" "$w"
+  run "$D" check-supply-chain.sh
+  check 1 "$EC" "release-age: '$w' is refused even when the allow-list lists it"
+  has "exact package name" "$OUT" "release-age: '$w' says what is allowed"
+done
+scx scx-wild-list 'minimumReleaseAgeExclude:
+  - a' "a
+*"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a wildcard line in the allow-list is refused though the yaml entry is exact"
+has "release-age-exclude.txt line" "$OUT" "release-age: names the bad allow-list line"
+# Missing allow-list with an entry: fail closed and name the file.
+scx scx-nolist 'minimumReleaseAgeExclude:
+  - a' "a"
+rm "$D/.claude/release-age-exclude.txt"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an entry with no allow-list file is refused"
+has "release-age-exclude.txt is missing" "$OUT" "release-age: names the missing file and the fix"
+# Forms the check cannot read are refused, never skipped.
+scx scx-scalar 'minimumReleaseAgeExclude: a' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a scalar value is refused"
+scx scx-dup 'minimumReleaseAgeExclude:
+  - a
+minimumReleaseAgeExclude:
+  - b' "a
+b"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key set twice is refused"
+scx scx-indent 'foo:
+  minimumReleaseAgeExclude:
+    - a' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key nested under another key is refused"
+scx scx-flowmap '{minimumReleaseAgeExclude: [a]}' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key inside a flow map is refused"
+scx scx-nested 'minimumReleaseAgeExclude:
+  - a
+    continued' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an entry with a continuation line is refused"
+# The key in the other two places pnpm reads it is refused, listed or not.
+scx scx-pkgjson '' "a"
+printf '{"name":"x","pnpm":{"minimumReleaseAgeExclude":["a"]}}\n' > "$D/package.json"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key in package.json is refused even when its entry is listed"
+has "package.json" "$OUT" "release-age: names package.json and says to move the entries"
+scx scx-npmrc '' "a"
+printf 'minimum-release-age-exclude[]=a\n' > "$D/.npmrc"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key in .npmrc is refused even when its entry is listed"
+has ".npmrc" "$OUT" "release-age: names .npmrc"
+scx scx-npmrc-comment '' ""
+printf '# minimum-release-age-exclude[]=a\n' > "$D/.npmrc"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: a commented .npmrc line is not a setting ($OUT)"
+# --list-excludes prints what the adopt step records, and refuses what it cannot.
+scx scx-list "minimumReleaseAgeExclude:
+${many}  - '@scope/quoted'" ""
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+EC=$?
+check 0 "$EC" "release-age: --list-excludes exits 0 on exact entries"
+check 26 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "release-age: --list-excludes prints one line per entry"
+has "@scope/quoted" "$OUT" "release-age: --list-excludes unquotes an entry"
+scx scx-list-wild "minimumReleaseAgeExclude:
+  - '*'" ""
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+EC=$?
+check 1 "$EC" "release-age: --list-excludes refuses a wildcard"
+
 echo "supply-chain.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
