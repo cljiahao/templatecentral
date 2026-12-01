@@ -492,7 +492,7 @@ if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } EN
   if [ -n "$GATEW" ]; then
     echo "WAITING FOR MERGE: .claude/settings.json was kept as it is. The refresh wrote ${GATEW% } and the new settings.json is in .claude/settings.json$NEWSUF."
     echo "Until you merge it, .claude/verify-harness.sh and the live check above fail (for example DENY RULE MISSING: Bash(eval *)) and the new hooks are not registered. That is expected, not a broken refresh."
-    echo "Next: merge .claude/settings.json$NEWSUF into .claude/settings.json structurally (hooks and permissions), delete the $NEWSUF file, then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
+    echo "Next: merge it with bash \"$GEN/harness-merge.sh\" \"$P\" .claude/settings.json (never mv or cp the $NEWSUF file over it), then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
   fi
 fi
 [ "$N_GONE" -eq 0 ] || echo "Report only: $N_GONE recorded file(s) are no longer seeded; nothing was deleted."
