@@ -1,1 +1,2 @@
 - The adopt test script now scaffolds each stack into an empty folder and counts a failed scaffold step as a failure. It rejects an empty `--unit`, a repeated `--unit` name no longer breaks its unit count, and `--shard 01/10` with a leading zero exits 2.
+- `seeded-boundaries.test.sh --stack` takes one exact stack name, so a value holding two names exits 2. Its wiring test now also requires each stack's job to be in the `all-checks` needs list and to have no `if` or `continue-on-error`, on the job or the step.
