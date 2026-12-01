@@ -870,6 +870,79 @@ if [ "$(id -u)" -ne 0 ]; then
   check "base copy fails: partial marker present" 1 "$(grep -c '"refresh": "partial"' "$T/m2-f3/.claude/harness.json")"
   chmod u+w "$T/m2-f3/.claude/.harness-base/scripts"
 fi
+# round 2: a tampered .bak never lets a weakened hash stand as current; the legitimate .bak above (m2-rw) keeps its old hash
+echo "case: recovery with a tampered .bak"
+seed "$T/m2-tb" nestjs
+oldh=$(recof "$T/m2-tb" "$HK")
+printf '# weakened\n' >>"$T/m2-tb/$HK"
+weakh=$(sha "$T/m2-tb/$HK")
+python3 - "$T/m2-tb/.claude/harness.json" "$HK" "$weakh" <<'PY3'
+import re, sys
+f, p, h = sys.argv[1:4]
+t = open(f).read()
+t = re.sub(r'("%s": \{ "origin_hash": ")[0-9a-f]{64}' % re.escape(p), r'\g<1>' + h, t)
+open(f, "w").write(t)
+PY3
+mv "$T/m2-tb/.claude/harness.json" "$T/m2-tb/.claude/harness.json.bak"; rm -f "$T/m2-tb/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-tb" >/dev/null 2>&1; rc=$?
+check "tampered .bak: recovery exits 0" 0 $rc
+check "tampered .bak: the weakened hash is not recorded" 0 "$([ "$(recof "$T/m2-tb" "$HK")" = "$weakh" ] && echo 1 || echo 0)"
+check "tampered .bak: the template hash is recorded" "$oldh" "$(recof "$T/m2-tb" "$HK")"
+check "tampered .bak: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-tb/.claude/harness.json")"
+# a harness file whose template carries a placeholder is compared with the placeholder lines masked
+echo "case: recovery with a placeholder template"
+PH="$T/m2-ph"
+mkdir -p "$PH/skills/scaffold" "$PH/.claude-plugin"
+cp -R "$ROOT/skills/scaffold/shared" "$ROOT/skills/scaffold/nestjs" "$PH/skills/scaffold/"
+cp "$ROOT/.claude-plugin/plugin.json" "$PH/.claude-plugin/"
+printf '# __TC_MARK__ placeholder line\n' >>"$PH/skills/scaffold/shared/template/scripts/gate-ratchet.sh"
+SAVECOPY=$COPY; COPY="$PH/skills/scaffold/shared/tc-copy.sh"
+seed "$T/m2-pc" nestjs
+sed -i.bak 's/__TC_MARK__ placeholder line/customised by the project/' "$T/m2-pc/scripts/gate-ratchet.sh"; rm -f "$T/m2-pc/scripts/gate-ratchet.sh.bak"
+mv "$T/m2-pc/.claude/harness.json" "$T/m2-pc/.claude/harness.json.bak"; rm -f "$T/m2-pc/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-pc" >/dev/null 2>&1; rc=$?
+check "control: a customised placeholder line recovers" 0 $rc
+check "control: a customised placeholder line leaves no marker" 0 "$(grep -c '"refresh"' "$T/m2-pc/.claude/harness.json")"
+seed "$T/m2-pw" nestjs
+printf 'weakened\n' >>"$T/m2-pw/scripts/gate-ratchet.sh"
+mv "$T/m2-pw/.claude/harness.json" "$T/m2-pw/.claude/harness.json.bak"; rm -f "$T/m2-pw/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-pw" >/dev/null 2>&1; rc=$?
+check "placeholder file weakened: recovery exits 0" 0 $rc
+check "placeholder file weakened: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-pw/.claude/harness.json")"
+check "placeholder file weakened: record does not match the disk" 0 "$([ "$(recof "$T/m2-pw" scripts/gate-ratchet.sh)" = "$(sha "$T/m2-pw/scripts/gate-ratchet.sh")" ] && echo 1 || echo 0)"
+COPY=$SAVECOPY
+if [ "$(id -u)" -ne 0 ]; then
+  echo "case: unwritable manifest"
+  seed "$T/m2-um" nestjs
+  age "$T/m2-um" scripts/test-budget.sh
+  setver "$T/m2-um" 7.0.0
+  commit "$T/m2-um" um
+  chmod a-w "$T/m2-um/.claude"
+  out=$(run "$T/m2-um" --apply); rc=$?
+  chmod u+w "$T/m2-um/.claude"
+  check "unwritable manifest: exits 1" 1 $rc
+  contains "unwritable manifest: reported not written" ".claude/harness.json" "$(printf '%s\n' "$out" | grep -F 'PARTIAL:')"
+  check "unwritable manifest: old version kept" "7.0.0" "$(verof "$T/m2-um")"
+fi
+# a file changed between the copy and the record is never recorded as matching its template
+echo "case: file changed between copy and record"
+seed "$T/m2-cb" nestjs
+age "$T/m2-cb" scripts/test-budget.sh
+setver "$T/m2-cb" 7.0.0
+commit "$T/m2-cb" cb
+mkdir -p "$T/shim"
+REALMK=$(command -v mktemp)
+cat >"$T/shim/mktemp" <<SHIM
+#!/bin/sh
+case "\$*" in *harness.json.map.*) echo '# changed after the copy' >>scripts/test-budget.sh ;; esac
+exec $REALMK "\$@"
+SHIM
+chmod +x "$T/shim/mktemp"
+out=$(PATH="$T/shim:$RUNPATH" bash "$SCRIPT" "$T/m2-cb" --apply 2>&1); rc=$?
+check "changed between copy and record: exits 1" 1 $rc
+check "changed between copy and record: old version kept" "7.0.0" "$(verof "$T/m2-cb")"
+check "changed between copy and record: the changed hash is not recorded" 0 "$([ "$(recof "$T/m2-cb" scripts/test-budget.sh)" = "$(sha "$T/m2-cb/scripts/test-budget.sh")" ] && echo 1 || echo 0)"
+contains "changed between copy and record: reported" "harness.json" "$out"
 # a symlinked and a non-executable seeded file against the state logic: never stamped current
 echo "case: symlinked seeded file"
 seed "$T/m2-ln" nestjs

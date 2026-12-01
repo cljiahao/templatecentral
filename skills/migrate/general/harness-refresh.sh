@@ -549,7 +549,7 @@ shipped_on_disk() {
 }
 # refresh_records <file listing the written paths> <version or empty> <complete|partial>: run inside the project. Replaces the origin_hash of each written path in .claude/harness.json in place, inserts one line for a path with no entry, writes .claude/seeded-paths.txt when it is absent (every shipped path the records name that is on disk, as a fresh scaffold does) or appends the written shipped paths to it, re-hashes it, sets the version when one is given, and records or clears the partial marker. The one-line entry shape stays, because seeded-files.sh and gate-ratchet.sh read nothing else.
 refresh_records() {
-  local wrote=$1 ver=$2 state=$3 hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news
+  local wrote=$1 ver=$2 state=$3 hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news srcmap tsrc
   paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$hj") || return 1
   [ -n "$paths" ] || return 1
   want=$(grep -o '"path":' "$hj" | wc -l) || true
@@ -572,10 +572,14 @@ refresh_records() {
   fi
   mapf=$(mktemp "$hj.map.XXXXXX") || return 1
   tmp=$(mktemp "$hj.tmp.XXXXXX") || { rm -f -- "$mapf"; return 1; }
+  srcmap=$(awk -F "$TAB" '$1 == "REPLACE" || $1 == "ADD" { print $2 "\t" $3 }' "$RES")
   { cat "$wrote"; [ -f "$sp" ] && [ ! -L "$sp" ] && printf '%s\n' "$sp"; true; } | LC_ALL=C sort -u | while IFS= read -r p; do
     [ -n "$p" ] || continue
     case "$p" in *[\"\\]* | *"$TAB"* | /* | *..*) exit 1 ;; esac
     [ -f "$p" ] && [ ! -L "$p" ] || continue
+    # A file this run wrote from a template is recorded only when the disk still equals that template: a file changed between the copy and this record is never recorded as matching.
+    tsrc=$(printf '%s\n' "$srcmap" | awk -F "$TAB" -v p="$p" '$1 == p { print $2; exit }')
+    if [ -n "$tsrc" ] && ! cmp -s -- "$p" "$tsrc"; then exit 1; fi
     printf '%s\t%s\n' "$p" "$(sha "$p")"
   done >"$mapf" || { rm -f -- "$mapf" "$tmp"; return 1; }
   cp -p -- "$hj" "$tmp" || { rm -f -- "$mapf" "$tmp"; return 1; }

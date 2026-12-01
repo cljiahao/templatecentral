@@ -224,6 +224,14 @@ if [ "$PART" = manifest ]; then
     [ -n "$oldver" ] || oldver=0.0.0
     if [ "$oldver" != "$ver" ]; then ver=$oldver; partial=1; fi
   fi
+  # masked_eq <template> <file>: equal once the template's placeholder lines are dropped from both.
+  masked_eq() {
+    local ls
+    ls=$(grep -n '__TC_' "$1" | cut -d: -f1 | tr '\n' ' ')
+    [ "$(wc -l <"$1")" -eq "$(wc -l <"$2")" ] || return 1
+    cmp -s <(awk -v ls="$ls" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$1") \
+           <(awk -v ls="$ls" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$2")
+  }
   sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
   # Core seeded files, then every hook, in fixed order; absent files are left out.
   list=$(
@@ -273,25 +281,34 @@ if [ "$PART" = manifest ]; then
     h=$(sha "$src") || stop "cannot hash $p"
     # Fail closed: a file that is not byte-identical to the plugin's template is never recorded as matching it. The record keeps the hash the old manifest held (or, with none, the template's), the manifest is marked partial, and the version drops to the old one.
     if [ "$p" != "$sp" ]; then
-      cand=""
+      cand=""; fbh=""; have=0; ok=0; inscope=0
+      case "$p" in scripts/*/*) ;; scripts/* | .lefthook/* | .claude/*) inscope=1 ;; esac
       for ht in "$SH"/template* "${SH%/shared}/$STACK"/template*; do
-        if [ -f "$ht/$p" ] && ! grep -q '__TC_' "$ht/$p"; then cand="$cand $(sha "$ht/$p")"; fi
+        # the other language's variant of a template is not this project's
+        case "$ht" in *-py) [ "$STACK" = fastapi ] || continue ;; *-ts) [ "$STACK" != fastapi ] || continue ;; esac
+        [ -f "$ht/$p" ] || continue
+        if ! grep -q '__TC_' "$ht/$p"; then
+          have=1; th=$(sha "$ht/$p"); cand="$cand $th"
+          if [ "$th" = "$h" ]; then ok=1; fi
+        elif [ "$inscope" -eq 1 ]; then
+          # A placeholder template of a harness file the kit never edits: equal once the placeholder lines are dropped from both. AGENTS.md and CLAUDE.md are the project's own text and are not compared.
+          have=1; fbh=$(sha "$ht/$p")
+          if masked_eq "$ht/$p" "$src"; then ok=1; fi
+        fi
       done
-      if [ -n "$cand" ]; then
-        case " $cand " in
-          *" $h "*) ;;
-          *)
-            oldh=""
-            if [ -f "$bak" ] && [ ! -L "$bak" ]; then
-              oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
-            fi
-            h=${oldh:-${cand# }}
-            h=${h%% *}
-            partial=1
-            if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
-            echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash and the manifest is marked partial."
-            ;;
-        esac
+      if [ "$have" -eq 1 ] && [ "$ok" -eq 0 ]; then
+        # The old record's hash is trusted only when it is the hash of a released template; any other value (a tampered or weakened entry) is replaced by the template's, so the file still compares as modified.
+        oldh=""
+        if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+          oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
+          case " $cand " in *" $oldh "*) ;; *) oldh="" ;; esac
+        fi
+        h=${oldh:-${cand# }}
+        h=${h%% *}
+        [ -n "$h" ] || h=$fbh
+        partial=1
+        if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
+        echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash of the template and the manifest is marked partial."
       fi
     fi
     body="$body,$NL    \"$p\": { \"origin_hash\": \"$h\", \"path\": \"$p\" }"
