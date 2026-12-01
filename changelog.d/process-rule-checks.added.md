@@ -1,0 +1,1 @@
+- Process rule checks `scripts/process-rule-checks.sh`: a size warning above 400 changed lines, the threat model, allow-list design and probe list sections in the description of a PR that touches a gate path, and a job-level `timeout-minutes` on every workflow job that is never raised.

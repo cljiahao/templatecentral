@@ -19,6 +19,22 @@
 - [ ] Changelog fragment `changelog.d/<slug>.<added|changed|removed|fixed|security>.md` added (see its `README.md`); `CHANGELOG.md` not edited
 - [ ] README updated if skill count changed
 
+## Gate changes only
+
+<!-- Needed when the diff touches scripts/*.sh, scripts/*.py, scripts/run-gates.map or .github/workflows/ (scripts/process-rule-checks.sh sections). Write real text under each heading; delete this block for other PRs. -->
+
+## Threat model
+
+<!-- The agent or change that would weaken the gate, and how. -->
+
+## Allow-list design
+
+<!-- What is allowed, as a closed list; everything else is refused. -->
+
+## Probe list
+
+<!-- Each bypass probe (refused) and each legitimate route (still passes). -->
+
 ## Testing
 
 <!-- How did you verify the skill produces correct output? Include the prompt you used and what Claude generated. -->

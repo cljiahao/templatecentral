@@ -115,16 +115,16 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 
 ## Candidates for enforcement
 
-State today. "Enforced" names the script. "Cheap" says how one could enforce it. "Written" stays a rule for review. Nothing here is built by this change.
+State today. "Enforced" names the script. "Cheap" says how one could enforce it. "Written" stays a rule for review. `scripts/process-rule-checks.sh` (subcommands `size`, `sections`, `timeouts`; test `scripts/process-rule-checks.test.sh`) builds three rows; CI runs it in the `line-budget-frozen` job.
 
 | Rule | State | Script or how |
 |:---|:---|:---|
 | One concern per PR; gate rule alone; new PR for a second concern; separate commits | Written | A judgment of what a concern is |
-| About 400 changed lines | Cheap | Sum `git diff --numstat` over paths outside `tests/` and `*.test.sh`, warn above 400 |
-| Threat model, allow-list design, probe list in the PR description | Cheap | Require three headings in the description when the diff touches a gate script; `.github/pull_request_template.md` has no such section yet |
+| About 400 changed lines | Enforced (warning only) | `scripts/process-rule-checks.sh size`: sums `git diff --numstat` outside `tests/` and `*.test.sh`, prints a warning above 400, exits 0 |
+| Threat model, allow-list design, probe list in the PR description | Enforced | `scripts/process-rule-checks.sh sections`: when the diff touches `scripts/*.sh`, `scripts/*.py` (not `*.test.sh`), `scripts/run-gates.map` or `.github/workflows/`, the description needs the headings `## Threat model`, `## Allow-list design` and `## Probe list`, each with text; `.github/pull_request_template.md` carries them. Whether the text is any good stays review |
 | Allow-lists, never deny-lists; fail closed | Written | Review judgment |
 | Both halves: probes refused and legitimate routes pass | Written | Review judgment |
-| No threshold, canary, budget or timeout moved | Partly enforced | `scripts/check-line-budget-frozen.sh` (line-budget rows) and `scripts/check-fences-frozen.sh` (fence snapshot). Cheap for the rest: the same base-versus-head compare on `timeout-minutes` in the workflows |
+| No threshold, canary, budget or timeout moved | Partly enforced | `scripts/check-line-budget-frozen.sh` (line-budget rows), `scripts/check-fences-frozen.sh` (fence snapshot) and `scripts/process-rule-checks.sh timeouts` (`timeout-minutes`). Gate-budget and canary values stay written |
 | Real-scaffold proof before first review | Partly enforced | `scripts/day-one.test.sh` runs every stack and CI host offline; `.github/workflows/scaffold-verify.yml` scaffolds monthly. Whether a given gate PR ran it stays written |
 | Clean control and revert proof | Written | A revert proof needs a human or a mutation run |
 | Fixtures built by the real copy sequence | Cheap | One shared fixture helper that runs the real copy sequence (as `scripts/harness-refresh.test.sh` and `scripts/day-one.test.sh` do), and a lint that rejects other fixture builders in `scripts/*.test.sh` |
@@ -134,7 +134,7 @@ State today. "Enforced" names the script. "Cheap" says how one could enforce it.
 | Nothing merges red | Partly enforced | The `all-checks` job in `.github/workflows/validate-skills.yml` fails when any job fails; making it a required check is a repository setting, not a file here |
 | One review sweep per round; three-round cap; majors block | Written | Review process |
 | Minors list empty before a release | Cheap | The release PR check reads the running list file, once one exists |
-| Every job has a limit; no limit raised | Cheap | Base-versus-head compare of `timeout-minutes`, as `check-line-budget-frozen.sh` does for its file |
+| Every job has a limit; no limit raised | Enforced | `scripts/process-rule-checks.sh timeouts`: every job needs one plain job-level `timeout-minutes`; an existing job may not exceed its base value; a new job may not exceed the highest base value |
 | Every local check also runs in CI | Partly enforced | `scripts/check-tests-wired.sh` covers only `scripts/*.test.sh`, `scripts/test-*.sh` and `adapters/*/*.test.mjs`; `scripts/run-gates.test.sh` checks that every workflow command has a row in `scripts/run-gates.map`. Other local checks stay written |
 | Wall time of the slowest jobs recorded | Written | Read from the Actions run page |
 | Release proofs before a bump | Partly enforced | `scripts/day-one.test.sh` and `scripts/harness-refresh.test.sh` cover scaffold and migration; `scripts/measure-seeded-load.sh` covers always-loaded bytes and hook output caps only. Not scripted: seeded gate time against the budgets (cheap: a script that scaffolds, runs the gates and then `.claude/gate-budget.sh check`), and that all of it ran for this release |
