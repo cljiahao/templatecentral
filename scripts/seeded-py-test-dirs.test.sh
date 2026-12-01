@@ -97,6 +97,30 @@ for f in "$GH_CI" "$AZ_CI"; do
   has "scripts/py-test-dirs.sh" "$(cat "$f")" "$f resolves the folders"
   if grep -nE '(ruff check|ruff format --check|pytest) [^|]*[ ]test/' "$f" >/dev/null; then FAIL=$((FAIL + 1)); echo "FAIL: $f hard-codes test/"; else PASS=$((PASS + 1)); fi
 done
+# CI steps: run each shipped step text against a stub resolver. An empty answer or a failing resolver must stop the step before any tool runs.
+for f in "$GH_CI" "$AZ_CI"; do
+  while IFS= read -r line; do
+    step=$(printf '%s\n' "$line" | sed -E 's/^[[:space:]]*(- )?(run|bash): //')
+    for mode in empty fail good; do
+      D="$T/ci_$mode"; rm -rf "$D"; mkdir -p "$D/scripts" "$D/bin"
+      case $mode in
+        empty) printf 'echo\nexit 0\n' > "$D/scripts/py-test-dirs.sh" ;;
+        fail) printf 'exit 1\n' > "$D/scripts/py-test-dirs.sh" ;;
+        good) printf 'echo "test/ tests/"\n' > "$D/scripts/py-test-dirs.sh" ;;
+      esac
+      for tool in ruff python; do printf 'echo "%s $*" >> "%s/calls"\n' "$tool" "$D" > "$D/bin/$tool"; chmod +x "$D/bin/$tool"; done
+      printf 'shift 2; "$@"\n' > "$D/scripts/gate-baselined.sh"
+      (cd "$D" && PATH="$D/bin:$PATH" "$BASH_BIN" -e -c "$step" >/dev/null 2>&1); EC=$?
+      if [[ $mode == good ]]; then
+        check 0 "$EC" "$f step runs with two folders"
+        has "test/ tests/" "$(cat "$D/calls" 2>/dev/null | tr '\n' ' ')" "$f step passes both folders to the tools"
+      else
+        if [[ $EC -ne 0 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $f step passed with a $mode resolver"; fi
+        if [[ -e "$D/calls" ]]; then FAIL=$((FAIL + 1)); echo "FAIL: $f step ran a tool with a $mode resolver"; else PASS=$((PASS + 1)); fi
+      fi
+    done
+  done < <(grep -E '(run|bash): set -e; d=\$\(bash scripts/py-test-dirs.sh\)' "$f")
+done
 # A fresh fastapi scaffold keeps test/ and the resolver ships with it.
 has "template-py/scripts/py-test-dirs.sh 755" "$(cat "$SH/template.manifest")" "manifest ships the resolver"
 check 1 "$(ls "$REPO_ROOT"/skills/scaffold/fastapi/template/test/test_main.py >/dev/null 2>&1 && echo 1)" "scaffold keeps its test/ layout"

@@ -2237,8 +2237,8 @@ fp_wholefile() {
     fastapi)
       cat <<'SEEDED_HASHES'
 87b66587abf6bf6b22eb86b217d8db06402ffa97241357cd7bdd90daea62da72	lefthook.yml
-baa6598965c2ef52d81e310d0b501ba3016082e96c36158904b4e574789c03c1	.github/workflows/ci.yml
-5e341088fd74cf12b12cdd2186eb90be6708237488b28b7327a4a297521dce9b	azure-pipelines.yml
+34bfa71fbaa5c401bb6fd35bb15cddf5db272b9c2776be073e8d4c57b3e75271	.github/workflows/ci.yml
+f56dfbf5c46f2579c50953cb4c739a7323be4ff6ceda41007389861892e0d2d4	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
