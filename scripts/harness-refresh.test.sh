@@ -484,7 +484,9 @@ out=$(run "$T/wm" --apply); check "waiting settings.json: exits 1" 1 $?
 contains "waiting settings.json: block present" "WAITING FOR MERGE: .claude/settings.json was kept as it is." "$out"
 contains "waiting settings.json: names the written hook" ".claude/hooks/stop-checks.sh" "$(printf '%s\n' "$out" | grep '^WAITING')"
 contains "waiting settings.json: says the checks fail until the merge" "verify-harness.sh and the live check above fail" "$out"
-contains "waiting settings.json: gives the next step" "harness-merge.sh" "$out"
+contains "waiting settings.json: next step names the merge script" "harness-merge.sh" "$out"
+contains "waiting settings.json: next step names the project dir" "harness-merge.sh\" \"$T/wm\" .claude/settings.json" "$out"
+contains "waiting settings.json: never mv or cp" "never mv or cp the .claude/settings.json.templatecentral-new file over it" "$out"
 contains "waiting settings.json: the live check still ran" "live check:" "$out"
 absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c")"
 
