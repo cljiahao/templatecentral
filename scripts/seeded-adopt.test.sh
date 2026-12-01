@@ -22,15 +22,15 @@ lacks() { # lacks <needle> <haystack> <description>
 
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
-# UNITS is name:weight, the weight is the measured CPU time in seconds, which tracks wall time at two parallel jobs; a shard takes units by longest weight first, so the shards stay even.
-UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
+# UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
+UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
-LIST=0; SHARD=""; ONLY=""
+LIST=0; SHARD=""; SHARD_SET=0; ONLY=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --list) LIST=1; shift ;;
-    --shard) [ "$#" -ge 2 ] || usage; SHARD=$2; shift 2 ;;
+    --shard) [ "$#" -ge 2 ] || usage; SHARD=$2; SHARD_SET=1; shift 2 ;;
     --unit) [ "$#" -ge 2 ] || usage; ONLY=$2; shift 2 ;;
     --jobs) [ "$#" -ge 2 ] || usage; JOBS=$2; shift 2 ;;
     *) usage ;;
@@ -38,13 +38,13 @@ while [ "$#" -gt 0 ]; do
 done
 case "$JOBS" in '' | *[!0-9]* | 0) echo "seeded-adopt: --jobs needs a positive number" >&2; exit 2 ;; esac
 SEL=""
-if [ -n "$SHARD" ] && [ -n "$ONLY" ]; then echo "seeded-adopt: use --shard or --unit, not both" >&2; exit 2; fi
-if [ -n "$SHARD" ]; then
+if [ "$SHARD_SET" -eq 1 ] && [ -n "$ONLY" ]; then echo "seeded-adopt: use --shard or --unit, not both" >&2; exit 2; fi
+if [ "$SHARD_SET" -eq 1 ]; then
   case "$SHARD" in [0-9]*/[0-9]*) ;; *) echo "seeded-adopt: bad shard [$SHARD], want K/N" >&2; exit 2 ;; esac
   sk=${SHARD%/*}; sn=${SHARD#*/}
   case "$sk$sn" in *[!0-9]*) echo "seeded-adopt: bad shard [$SHARD], want K/N" >&2; exit 2 ;; esac
   if [ "$sk" -lt 1 ] || [ "$sk" -gt "$sn" ]; then echo "seeded-adopt: shard $SHARD is out of range" >&2; exit 2; fi
-  SEL=$(printf '%s\n' "$UNITS" | tr ' ' '\n' | awk -F: -v K="$sk" -v N="$sn" '{ print $2 "\t" NR "\t" $1 }' | sort -k1,1nr -k2,2n | awk -F'\t' -v K="$sk" -v N="$sn" '
+  SEL=$(printf '%s\n' "$UNITS" | tr ' ' '\n' | awk -F: '{ print $2 "\t" NR "\t" $1 }' | sort -k1,1nr -k2,2n | awk -F'\t' -v K="$sk" -v N="$sn" '
     BEGIN { for (i = 1; i <= N; i++) load[i] = 0 }
     { m = 1; for (i = 2; i <= N; i++) if (load[i] < load[m]) m = i; load[m] += $1; if (m == K) printf "%s ", $3 }')
 elif [ -n "$ONLY" ]; then
@@ -67,7 +67,6 @@ unit_on() { # unit_on <name>: registers the unit, true when it is selected
   case "$SEL" in *" $1 "*) RAN=$((RAN + 1)); return 0 ;; esac
   return 1
 }
-unit_is() { case "$SEL" in *" $1 "*) return 0 ;; esac; return 1; } # unit_is <name>: selected, without registering
 unit_any() { case "$SEL" in *" $1"*) return 0 ;; esac; return 1; } # unit_any <prefix>: some selected unit starts with it
 cache_put() { # cache_put <dir> <cache dir>: publishes a scaffold to the cache in one rename, so a parallel unit never reads a half copy
   local tmp
@@ -87,18 +86,11 @@ git_() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gp
 
 # scaffold <stack> <dir>: a seeded project with its manifest, as the scaffold writes it.
 scaffold() {
-  local st=$1 p=$2 part c="$T/scaf-cache/plain-$1"
+  local st=$1 p=$2 part
   mkdir -p "$p"
-  if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
-  for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
+  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part $part"; done
   TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part ci"
-  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
-  # Finish refuses a placeholder, so fill-in lines are deleted and the title is set.
-  for part in docs/CONSTITUTION.md FUTURE.md docs/harness.md; do
-    if [ -f "$p/$part" ]; then grep -v '\[Fill in' "$p/$part" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$p/$part.new"; mv "$p/$part.new" "$p/$part"; fi
-  done
-  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part finish"
-  cache_put "$p" "$c"
+  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part manifest"
 }
 
 if unit_on seq-files; then
@@ -181,12 +173,12 @@ p = sys.argv[1]
 s = open(p).read()
 open(p, "w").write("".join(l + "\n" for l in s.splitlines() if "evil.ts" not in l))
 PY
-
 fi
-if unit_on seq-routes; then
+
 # ---- the shipped-path list matches the templates ----
 # .claude/seeded-paths.txt is the only set seeded-files.sh may exempt, so it must name every in-scope manifest path and nothing the plugin does not ship.
 for st in vite-react fastapi nestjs nextjs; do
+  unit_on "seq-paths-$st" || continue
   SP="$T/sp-$st"
   scaffold "$st" "$SP"
   want=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$SP/.claude/harness.json" | grep -E '^(scripts/[^/]+|\.lefthook/.*|\.claude/.*)$' | grep -vx '.claude/seeded-paths.txt' | LC_ALL=C sort)
@@ -207,7 +199,6 @@ for st in vite-react fastapi nestjs nextjs; do
   check "" "$missing" "$st: every listed path outside .claude/skills exists in the plugin templates"
 done
 
-fi
 if unit_on seq-budget; then
 # ---- test budget: seeded helpers are not source ----
 S="$T/legacy"
@@ -243,8 +234,8 @@ PY
 printf '\n# edited\n' >> "$S/scripts/py-env.py"
 out=$(cd "$S" && clean bash scripts/test-budget.sh 2>&1)
 lacks "source LOC 2:" "$out" "an edited seeded script counts as source again"
-
 fi
+
 if unit_on seq-manifest-hook; then
 # ---- manifest: a user hook is not recorded ----
 M="$T/hooks"
@@ -255,9 +246,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$M/.claude/hooks/my-hook.sh"
 TC_STACK=vite-react TC_PART=manifest bash "$SHARED/tc-copy.sh" "$M" > /dev/null 2>&1
 check "no" "$(grep -q 'my-hook.sh' "$M/.claude/harness.json" && echo yes || echo no)" "a user hook in .claude/hooks is not recorded as seeded"
 check "yes" "$(grep -q 'hooks/protect-files.sh' "$M/.claude/harness.json" && echo yes || echo no)" "a hook the plugin ships is still recorded"
-
 fi
-if unit_is seq-routes; then
+
 # ---- the three legitimate routes keep the manifest readable and reach the ratchet as WEAKENED ----
 # a: re-bless after a deliberate local edit (regen-harness.sh); b: a plugin upgrade (the old manifest moved aside, tc-copy.sh manifest rerun with the list present).
 # Both change origin_hash values, so the ratchet prints WEAKENED for the manifest (waivable by the allow-gate-change label), never UNREADABLE (exit 2).
@@ -268,17 +258,18 @@ route_repo() { # route_repo <stack> <dir>: a committed copy of the scaffolded pr
   git_ "$2" checkout -q -b work
 }
 route_victim() { # route_victim <dir>: a seeded .claude file that no gate freezes, so only the manifest differs
-  local d=$1 listed all p
+  local d=$1 listed p
   listed=$(cd "$d" && bash scripts/gate-ratchet.sh --list-guarded HEAD | cut -f2)
-  all=$(cd "$d" && bash scripts/seeded-files.sh list)
   while IFS= read -r p; do
     case "$p" in .claude/*) ;; *) continue ;; esac
-    case $'\n'"$listed"$'\n' in *$'\n'"$p"$'\n'*) continue ;; esac
+    if printf '%s\n' "$listed" | grep -qxF -- "$p"; then continue; fi
     printf '%s\n' "$p"; return 0
-  done <<< "$all"
+  done < <(cd "$d" && bash scripts/seeded-files.sh list)
   return 1
 }
 for st in vite-react fastapi nestjs nextjs; do
+  unit_on "seq-routes-$st" || continue
+  scaffold "$st" "$T/sp-$st"
   RA="$T/ra-$st"
   route_repo "$st" "$RA"
   v=$(route_victim "$RA")
@@ -317,7 +308,9 @@ for st in vite-react fastapi nestjs nextjs; do
   check "0" "$(find "$RB/.claude" -maxdepth 1 -name '*.tmp.*' | wc -l | tr -d ' ')" "$st route b: the manifest part leaves no temporary file"
 done
 
+if unit_on seq-mf-fail; then
 # TC_PART=manifest failing mid-run (a taken temp name for harness.json) leaves neither file written and no temp file, and a rerun then succeeds.
+scaffold fastapi "$T/sp-fastapi"
 MF="$T/mf-fail"
 rm -rf "$MF"; cp -R "$T/sp-fastapi" "$MF"
 rm -f "$MF/.claude/harness.json" "$MF/.claude/seeded-paths.txt"
@@ -328,8 +321,8 @@ check "no" "$([[ -e "$MF/.claude/harness.json" || -e "$MF/.claude/seeded-paths.t
 check "0" "$(find "$MF/.claude" -name 'seeded-paths.txt.tmp.*' | wc -l | tr -d ' ')" "a manifest part that stops leaves no temporary list"
 TC_STACK=fastapi TC_PART=manifest bash "$SHARED/tc-copy.sh" "$MF" > /dev/null 2>&1
 check "yes" "$([[ -f "$MF/.claude/harness.json" && -f "$MF/.claude/seeded-paths.txt" ]] && echo yes || echo no)" "a rerun after the stop writes both files"
-
 fi
+
 if unit_on seq-verify; then
 # ---- verify-harness before the adoption commit ----
 V="$T/verify"
@@ -360,8 +353,8 @@ git_ "$V2" commit -q --allow-empty -m "chore: root"
 sed -i.bak "s/--list-guarded \"\\\$snap_ref\"/--list-guarded HEAD/" "$V2/.claude/verify-harness.sh"
 out=$(cd "$V2" && clean bash .claude/verify-harness.sh 2>&1; echo "rc=$?")
 lacks "rc=0" "$out" "revert probe: reading the list from HEAD fails before the adoption commit"
-
 fi
+
 if unit_on seq-adopt; then
 # ---- TC_PART=adopt ----
 A="$T/adopt-ts"
@@ -428,8 +421,8 @@ for pat in .coverage coverage.xml htmlcov/; do check "1" "$(grep -cxF -- "$pat" 
 before=$(cat "$A2/requirements-dev.txt")
 TC_STACK=fastapi TC_PART=adopt bash "$SHARED/tc-copy.sh" "$A2" > /dev/null 2>&1
 check "$before" "$(cat "$A2/requirements-dev.txt")" "a second adopt leaves requirements-dev.txt as it was"
-
 fi
+
 if unit_on seq-typecheck-gate; then
 # ---- pre-commit type check fails closed ----
 # The post-edit hook only gives feedback; the lefthook typecheck command is the gate, so it must exit non-zero when tsc or pyright cannot run.
@@ -443,8 +436,8 @@ for st in ts py; do
   out=$(cd "$T/tc-$st" && env PATH="$T/tc-$st/emptybin:/usr/bin:/bin" bash -c "$tcmd || true" > /dev/null 2>&1; echo "rc=$?")
   check "rc=0" "$out" "revert probe: a swallowed failure ($st) would pass, so the check above can tell"
 done
-
 fi
+
 if unit_on seq-typecheck-hooks; then
 # ---- typecheck hooks report what they cannot run ----
 HK="$T/hookproj"
@@ -472,8 +465,44 @@ out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" src/a.
 check "0 " "$out" "control: a clean tsc run stays silent"
 out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" notes.txt)
 check "0 " "$out" "control: a non-TypeScript file is ignored"
-
 fi
+
+if unit_on seq-shards; then
+# ---- the shards split the units exactly, and a bad shard spec exits 2 ----
+# partition_ok <script> <N>: the shards 1/N..N/N together list every unit once, and no unit twice.
+partition_ok() {
+  local sc=$1 n=$2 k all got want
+  want=$(bash "$sc" --list | LC_ALL=C sort)
+  got=""
+  for k in $(seq 1 "$n"); do got="$got$(bash "$sc" --shard "$k/$n" --list 2> /dev/null)"$'\n'; done
+  got=$(printf '%s' "$got" | grep . | LC_ALL=C sort)
+  all=no; [[ -n "$want" && "$got" == "$want" ]] && all=yes
+  printf '%s' "$all"
+}
+SELF="${BASH_SOURCE[0]}"
+for n in 1 2 3 7 10 16; do
+  check "yes" "$(partition_ok "$SELF" "$n")" "the $n shards together list every unit exactly once"
+done
+for bad in 0/10 11/10 a/b 3/0 3/ /3 -1/3 1/2/3 ""; do
+  out=$(bash "$SELF" --shard "$bad" --list 2>&1; echo "rc=$?")
+  has "rc=2" "$out" "shard spec [$bad] exits 2"
+  has "seeded-adopt:" "$out" "shard spec [$bad] says why"
+done
+out=$(bash "$SELF" --shard 2>&1; echo "rc=$?")
+has "rc=2" "$out" "--shard with no value exits 2"
+out=$(bash "$SELF" --shard 1/3 --unit seq-files --list 2>&1; echo "rc=$?")
+has "rc=2" "$out" "--shard with --unit exits 2"
+out=$(bash "$SELF" --unit no-such-unit --list 2>&1; echo "rc=$?")
+has "rc=2" "$out" "an unknown unit exits 2"
+# Revert probes: a copy whose selector double-books or drops a unit must fail the partition check above.
+sed 's/if (m == K) printf/if (m == K || m == 1) printf/' "$SELF" > "$T/shard-dup.sh"
+cmp -s "$SELF" "$T/shard-dup.sh" && check 0 1 "revert probe for a double-booked unit: the mutation applied"
+check "no" "$(partition_ok "$T/shard-dup.sh" 3)" "revert probe: a unit in two shards fails the partition check"
+sed 's/if (m == K) printf/if (m == K \&\& NR > 1) printf/' "$SELF" > "$T/shard-drop.sh"
+cmp -s "$SELF" "$T/shard-drop.sh" && check 0 1 "revert probe for a dropped unit: the mutation applied"
+check "no" "$(partition_ok "$T/shard-drop.sh" 3)" "revert probe: a unit in no shard fails the partition check"
+fi
+
 # ---- first push: no base branch (defect 10) ----
 # nb_scaffold <stack> <ci> <dir>: the scaffold with the given CI host, committed once on a repo that has no remote.
 nb_scaffold() {
@@ -926,8 +955,6 @@ check 2 "$(SEEDED_FACTS_RATCHET=$SF/nomark.sh bash "$REPO_ROOT/scripts/seeded-fa
 fi
 # PR 160 round 3: every probe runs on the first push and on the merge-base path; each edit weakens one thing the seeded config sets, or is a legitimate day-one edit.
 # pbx <name> <stack> <want> <description> <mutator> [args]: the mutator edits a copy of the committed scaffold in its last argument; the copy is judged as a first commit and as a second commit on top of the scaffold.
-PB="$T/pb"
-mkdir -p "$PB"
 if unit_any p-; then
   for st in fastapi nestjs nextjs vite-react; do nb_scaffold "$st" github "$PB/$st"; nb_commit "$PB/$st"; done
 fi
