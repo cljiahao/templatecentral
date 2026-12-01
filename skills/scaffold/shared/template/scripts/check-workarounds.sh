@@ -31,7 +31,7 @@ if [ "${1:-}" = "--pre-push" ]; then
     case "$rsha" in *[!0]*) rzero=0 ;; esac
     if [ "$rzero" -eq 1 ]; then
       # A new remote ref: ask the remote which commits it already has.
-      lsr=$(git ls-remote "$purl" < /dev/null 2> /dev/null) || { echo "check-workarounds: cannot read the refs of remote '$remote' to find a base for the new ref '$rref'. Check the network and the login of the remote, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; }
+      lsr=$(git ls-remote -- "$purl" < /dev/null 2> /dev/null) || { echo "check-workarounds: cannot read the refs of remote '$remote' to find a base for the new ref '$rref'. Check the network and the login of the remote, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; }
       if printf '%s\n' "$lsr" | LC_ALL=C awk -v t="$tip" '$1 == t { f = 1 } END { exit f ? 0 : 1 }'; then continue; fi
       if [ -z "$lsr" ]; then
         pbase="--root"
@@ -49,7 +49,7 @@ if [ "${1:-}" = "--pre-push" ]; then
     fi
     bash "$0" "$pbase" "$tip" || pp_status=1
   done
-  if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. git sends an empty list when there is nothing to push ("Everything up-to-date"), so that push changes nothing on the remote; otherwise the pre-push hook must pass the list (lefthook use_stdin: true). To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. git sends an empty list when there is nothing to push ('Everything up-to-date'), so that push changes nothing on the remote; otherwise the pre-push hook must pass the list (lefthook use_stdin: true). To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
   if [ "$pp_status" -eq 0 ]; then echo "check-workarounds: pre-push judged every pushed ref against the remote's own commit"; fi
   exit "$pp_status"
 fi

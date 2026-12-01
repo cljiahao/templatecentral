@@ -414,6 +414,24 @@ pcheck 1 "$?" "second ref of two adds a suppression: refused ($OUT)"
 OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$S1" "$S1" "$S1" "$S1" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
 pcheck 0 "$?" "control: two refs the remote already has pass ($OUT)"
 
+echo "pre-push route: ls-remote must not read the push list"
+wa_remote pp-drain
+DR_S1=$(g rev-parse HEAD)
+add_marker
+DR_S2=$(g rev-parse HEAD)
+mkdir -p "$T/drainbin"
+cat > "$T/drainbin/git" <<EOF
+#!/bin/sh
+case "\$1" in ls-remote) cat > /dev/null ;; esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$T/drainbin/git"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$DR_S1" "$Z" "$DR_S2" "$DR_S1" | PATH="$T/drainbin:$PATH" clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "ls-remote that drains stdin cannot hide the second pushed ref: refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "draining ls-remote: the second ref's marker is named"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$DR_S1" "$Z" "$DR_S1" "$DR_S1" | PATH="$T/drainbin:$PATH" clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "control: the same shim with a clean second ref passes ($OUT)"
+
 echo "CI route: explicit base"
 wa_remote pp-ci
 add_marker
