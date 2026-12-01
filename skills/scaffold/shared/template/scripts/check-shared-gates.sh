@@ -134,7 +134,10 @@ case "$mode" in
     else
       ver=$(ci_var JSCPD_VERSION) || exit 1
       command -v npx >/dev/null 2>&1 || die "npx is missing; install Node.js so jscpd@$ver can run"
-      npx --yes "jscpd@$ver"
+      # --no-install keeps the hook off the network: it runs only a jscpd that npx already has cached.
+      dup_rc=0
+      npx --no-install "jscpd@$ver" || dup_rc=$?
+      [ "$dup_rc" -eq 0 ] || die "jscpd failed (above): duplication is over the threshold, or jscpd@$ver is not cached; once online run npx --yes jscpd@$ver --version to cache it"
     fi
     ;;
 esac

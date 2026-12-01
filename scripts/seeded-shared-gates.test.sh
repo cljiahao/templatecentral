@@ -326,9 +326,10 @@ check 1 "$EC" "ts duplication: a missing .jscpd.json fails closed ($OUT)"
 repo dup-py py
 run "$D" duplication
 check 0 "$EC" "py duplication: a clean tree passes (clean control) ($OUT)"
-has "npx --yes jscpd@5.4.3" "$(cat "$D/.fake.log")" "py duplication: the CI pin reaches npx"
+has "npx --no-install jscpd@5.4.3" "$(cat "$D/.fake.log")" "py duplication: the CI pin reaches npx"
 run "$D" duplication FAKE_JSCPD_RC=1
 check 1 "$EC" "py duplication: a jscpd failure is refused ($OUT)"
+has "npx --yes jscpd@5.4.3 --version" "$OUT" "py duplication: the message names the one-time online fix"
 sed -i.bak 's/JSCPD_VERSION: "5.4.3"/JSCPD_VERSION: "9.9.9"/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
 run "$D" duplication
 has "jscpd@9.9.9" "$(cat "$D/.fake.log")" "py duplication: the pin is read from the CI file, not copied"
