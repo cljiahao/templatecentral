@@ -1257,7 +1257,7 @@ for st in fastapi nextjs; do
   if unit_on "p-byp-$st-azure"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_az "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbya-$st" 2>&1 & fi
 done
 # Round 5 sweep: an extra hook or CI file is refused in any letter case, and any azure-pipelines or gitlab CI path outside the seeded files is refused. The revert proofs run copies of the ratchet with each fix removed.
-python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nocase.sh" "$T/ratchet-noci.sh" "$T/ratchet-nowf.sh" "$T/ratchet-oldci.sh" <<'PYEND'
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nocase.sh" "$T/ratchet-noci.sh" "$T/ratchet-nowf.sh" "$T/ratchet-oldci.sh" "$T/ratchet-nolhrc.sh" "$T/ratchet-lowex.sh" <<'PYEND'
 import sys
 s = open(sys.argv[1]).read()
 f = "{ l = tolower($0) }"
@@ -1277,6 +1277,15 @@ oa = "l ~ /(^|\\/)[.]?azure-pipelines[^\\/]*[.]ya?ml$/ || l ~ /(^|\\/)[.]?azure-
 assert lines[ci].count(oa) == 1
 oldci = list(lines); oldci[ci] = lines[ci].replace(oa, "l ~ /(^|\\/)[.]?azure-pipelines/ || l ~ /(^|\\/)[.]gitlab-ci/")
 open(sys.argv[5], "w").write("\n".join(oldci))
+cfg = [i for i, x in enumerate(lines) if "a config or hook file the seeded manifest does not record" in x][0]
+dot = "l ~ /(^|\\/)[.]lefthook/ ||"
+assert lines[cfg].count(dot) == 1
+nolh = list(lines); nolh[cfg] = lines[cfg].replace(dot, "l ~ /(^|\\/)[.]lefthook[^\\/]*\\// || l ~ /(^|\\/)[.]lefthook[^\\/]*[.](ya?ml|json|toml)$/ ||")
+open(sys.argv[6], "w").write("\n".join(nolh))
+ex = "$0 !~ /(^|\\/)[.]claude\\/(harness[.]json|dep-audit-allow[.]txt)$/"
+assert lines[cfg].count(ex) == 1
+lowex = list(lines); lowex[cfg] = lines[cfg].replace(ex, "l !~ /(^|\\/)[.]claude\\/(harness[.]json|dep-audit-allow[.]txt)$/")
+open(sys.argv[7], "w").write("\n".join(lowex))
 PYEND
 # bypx <stack> <ci> <name> <revert copy> <path>...: the paths are added as tracked files; the first push is refused naming each one, and passes with the fix reverted (an empty revert copy skips that proof, for paths an older rule already refused).
 bypx() {
@@ -1302,7 +1311,7 @@ byp_names() { # byp_names <stack>: letter case and CI file bypasses, with contro
   local st=$1
   fps "bxc-$st-github" "$st" github; printf '# Notes\n' > "$d/NOTES.md"; mkdir -p "$d/docs"; printf '# Lefthook notes\n' > "$d/docs/lefthook-notes.md"; nb_commit "$d"; fpe "$d" 0 "$st github: a clean seeded project with plain notes passes"
   local ext=ts; [ "$st" = fastapi ] && ext=py
-  fps "bxc-$st-notes" "$st" github; mkdir -p "$d/src" "$d/docs"; printf 'x\n' > "$d/src/azure-pipelines-helper.$ext"; printf 'x\n' > "$d/docs/azure-pipelines.md"; printf 'x\n' > "$d/.gitlab-ci-notes.md"; printf 'x\n' > "$d/src/lefthook-helper.$ext"; printf 'x\n' > "$d/docs/.lefthook-notes.md"
+  fps "bxc-$st-notes" "$st" github; mkdir -p "$d/src" "$d/docs"; printf 'x\n' > "$d/src/azure-pipelines-helper.$ext"; printf 'x\n' > "$d/docs/azure-pipelines.md"; printf 'x\n' > "$d/.gitlab-ci-notes.md"; printf 'x\n' > "$d/src/lefthook-helper.$ext";
   nb_commit "$d"; fpe "$d" 0 "$st github: files that only share a name prefix with a CI or hook config pass"
   (cd "$d" && clean bash "$T/ratchet-oldci.sh" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 1 "$EC" "$st github: revert proof, the old bare-prefix ratchet refuses those name-only files ($(head -c 160 "$T/fpn.$(basename "$d").out"))"
   fps "bxc-$st-azure" "$st" azure; nb_commit "$d"; fpe "$d" 0 "$st azure: a clean seeded project passes"
@@ -1313,7 +1322,8 @@ byp_names() { # byp_names <stack>: letter case and CI file bypasses, with contro
   bypx "$st" azure azure-folder "" azure-pipelines/extra.yml
   bypi "$st" github workflows-case "$T/ratchet-nowf.sh" .GitHub/Workflows/x.yml .github/WORKFLOWS/x.yml
   bypi "$st" github case-twins "$T/ratchet-nocase.sh" Lefthook.yml .config/Lefthook.toml .Claude/Hooks/x
-  bypi "$st" github claude-exempt-case "" .claude/HARNESS.JSON
+  bypi "$st" github lefthookrc "$T/ratchet-nolhrc.sh" .lefthookrc .LefthookRC
+  bypi "$st" github claude-exempt-case "$T/ratchet-lowex.sh" .claude/HARNESS.JSON
 }
 for st in fastapi nextjs; do
   if unit_on "p-names-$st"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_names "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pnames-$st" 2>&1 & fi
