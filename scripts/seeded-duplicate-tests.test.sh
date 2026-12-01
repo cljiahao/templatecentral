@@ -270,12 +270,12 @@ printf "import { it } from 'vitest';\nimport { f } from './f';\nit('x', () => {\
 cp "$P/a/x.test.ts" "$P/b/x.test.ts"
 OUT=$(bash "$CHECK" "$P" 2>&1)
 check 0 "$?" "ts same relative import in two folders is two modules: exit"
-printf "from f import f\n\n\ndef test_x():\n    r = f()\n    r.go(1)\n    r.go(2)\n" > "$P/a/test_x.py"
-printf "from .f import f\n\n\ndef test_x():\n    r = f()\n    r.go(1)\n    r.go(2)\n" > "$P/b/test_x.py"
+printf "from f import f\n\n\ndef test_x():\n    r = f()\n    r.go(1)\n    assert r.go(2)\n" > "$P/a/test_x.py"
+printf "from .f import f\n\n\ndef test_x():\n    r = f()\n    r.go(1)\n    assert r.go(2)\n" > "$P/b/test_x.py"
 OUT=$(bash "$CHECK" "$P" 2>&1)
 check 0 "$?" "py absolute vs relative import is not the same module: exit"
 cp "$P/a/test_x.py" "$P/b/test_x.py"
-printf "from .f import f\n\n\ndef test_x():\n    r = f()\n    r.go(1)\n    r.go(2)\n" > "$P/a/test_x.py"
+printf "from .f import f\n\n\ndef test_x():\n    r = f()\n    r.go(1)\n    assert r.go(2)\n" > "$P/a/test_x.py"
 OUT=$(bash "$CHECK" "$P" 2>&1)
 check 0 "$?" "py relative import in two folders is two modules: exit"
 

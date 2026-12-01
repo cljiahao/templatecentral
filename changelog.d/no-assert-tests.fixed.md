@@ -1,0 +1,1 @@
+- Seeded `check-duplicate-tests.sh` now also refuses, on the Python stack, a pytest or unittest test that holds no accepted assertion (new helper `assertless_tests_py.py`, standard library only, no off-switch), so a test that runs code and asserts nothing no longer passes the commit, push and CI gates.

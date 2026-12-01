@@ -970,12 +970,12 @@ mk "$d" vitest.config.ts $'export default { test: { coverage: { exclude: [\n  //
 mkdir -p "$d/scripts"
 cp "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py "$d/scripts/"
 r3_ok "item 17: seeded helper .mjs and .py scripts are not project source" "$d"
-r3_flip "item 17" "$d" "$RL" 'p ~ /^scripts\/(check-exclude-reasons\.(mjs|py)|check-comments\.(mjs|py)|duplicate-tests-ts\.mjs|duplicate_tests_py\.py|py-env\.py)$/ ||' ''
+r3_flip "item 17" "$d" "$RL" 'p ~ /^scripts\/(check-exclude-reasons\.(mjs|py)|check-comments\.(mjs|py)|duplicate-tests-ts\.mjs|duplicate_tests_py\.py|assertless_tests_py\.py|py-env\.py)$/ ||' ''
 # Drift: every source-type file the manifest seeds from the shared scripts or the hooks is named by the embedded list.
 drift=
 for f in "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py; do
   b=${f##*/}
-  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | py-env.py) ;; *) drift="$drift $b" ;; esac
+  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | assertless_tests_py.py | py-env.py) ;; *) drift="$drift $b" ;; esac
 done
 if [ -z "$drift" ]; then ok "item 17: no other shared script is source-typed"; else nok "item 17: shared scripts not named in the seeded-file list:$drift"; fi
 for h in user-prompt-guard.py user-prompt-guard.cjs; do
