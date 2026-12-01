@@ -29,7 +29,7 @@ VERSION = sys.version.split()[0]
 FIX = (
     "Fix: assert on the result (assert, with pytest.raises or pytest.warns, pytest.fail, self.assert*, a mock assert_*); "
     "write r.raise_for_status() as assert r.status_code == ..., pytest.raises(E, f) as the with form, a nested helper at module "
-    "level, raise AssertionError as pytest.fail."
+    "level, raise AssertionError as pytest.fail; import a test_* function under another name, for example as djtest."
 )
 
 
@@ -38,9 +38,37 @@ def die(message):
     sys.exit(2)
 
 
+class Imports:
+    def __init__(self, mods=()):
+        self.mods = set(mods)
+        self.names = {}
+        self.num_mods = set()
+        self.testing_mods = set()
+        self.assert_names = set()
+        self.expect_names = set()
+        self.expect_mods = set()
+        self.suppress_names = set()
+        self.testcase_names = set()
+        self.swallow_names = set()
+
+    def recognized(self):
+        sets = (self.mods, self.names, self.num_mods, self.testing_mods, self.assert_names, self.expect_names, self.expect_mods)
+        return set().union(*sets, self.suppress_names, self.testcase_names)
+
+    def drop(self, names):
+        self.mods -= names
+        self.num_mods -= names
+        self.testing_mods -= names
+        self.assert_names -= names
+        self.expect_names -= names
+        self.expect_mods -= names
+        self.names = {k: v for k, v in self.names.items() if k not in names}
+
+
 class Module:
-    def __init__(self, rel, text):
+    def __init__(self, rel, text, root=""):
         self.rel = rel
+        self.root = root
         try:
             self.tree = ast.parse(text, filename=rel)
         except (SyntaxError, ValueError) as err:
@@ -48,59 +76,113 @@ class Module:
                 "%s: does not parse under Python %s (%s); repair the syntax error, "
                 "or put a newer python3 first on the path" % (rel, VERSION, err)
             )
-        self.mods = {"pytest"}
-        self.names = {}
-        self.num_mods = set()
-        self.testing_mods = set()
-        self.assert_names = set()
-        self.expect_names = set()
-        self.suppress_names = set()
-        read_imports(self)
+        self.imp = Imports({"pytest"})
+        read_imports(self.imp, self.tree)
+        self.imp.drop(module_bound(self.tree))
+        read_aliases(self.imp, self.tree)
         self.defs = {n.name: n for n in self.tree.body if isinstance(n, FUNCS)}
 
 
 class Ctx:
-    def __init__(self, module, helpers, methods, defined):
+    def __init__(self, module, helpers, methods, defined, scope=None):
+        plain, imported, local = scope if scope else (set(), set(), Imports())
+        hidden = plain | (imported - local.recognized())
+        base = module.imp
         self.module = module
-        self.helpers = helpers
+        self.helpers = helpers - plain - imported
         self.methods = methods
         self.defined = defined
+        self.mods = (base.mods | local.mods) - hidden
+        self.names = {k: v for k, v in dict(base.names, **local.names).items() if k not in hidden}
+        self.num_mods = (base.num_mods | local.num_mods) - hidden
+        self.testing_mods = (base.testing_mods | local.testing_mods) - hidden
+        self.assert_names = (base.assert_names | local.assert_names) - hidden
+        self.expect_names = (base.expect_names | local.expect_names) - hidden
+        self.expect_mods = (base.expect_mods | local.expect_mods) - hidden
+        self.suppress_names = base.suppress_names | local.suppress_names
+        self.swallow_names = base.swallow_names | local.swallow_names
 
 
-def bind_import(module, alias):
+def bind_import(imp, alias):
     local = alias.asname or alias.name.split(".")[0]
     root = alias.name.split(".")[0]
     if alias.name == "pytest":
-        module.mods.add(local)
+        imp.mods.add(local)
     elif root in ("numpy", "pandas"):
         if alias.asname and alias.name.endswith(".testing"):
-            module.testing_mods.add(local)
+            imp.testing_mods.add(local)
         else:
-            module.num_mods.add(local)
+            imp.num_mods.add(local)
+    elif alias.asname and alias.name in ("playwright.sync_api", "playwright.async_api"):
+        imp.expect_mods.add(local)
 
 
-def bind_from(module, source, alias):
+def bind_from(imp, source, alias):
     local = alias.asname or alias.name
+    if alias.name.endswith("TestCase"):
+        imp.testcase_names.add(local)
     if source == "pytest":
-        module.names[local] = alias.name
+        imp.names[local] = alias.name
     elif source in ("numpy.testing", "pandas.testing") and alias.name.startswith("assert_"):
-        module.assert_names.add(local)
+        imp.assert_names.add(local)
     elif source in ("numpy", "pandas") and alias.name == "testing":
-        module.testing_mods.add(local)
+        imp.testing_mods.add(local)
     elif source in ("playwright.sync_api", "playwright.async_api") and alias.name == "expect":
-        module.expect_names.add(local)
+        imp.expect_names.add(local)
+    elif source == "playwright" and alias.name in ("sync_api", "async_api"):
+        imp.expect_mods.add(local)
     elif source == "contextlib" and alias.name == "suppress":
-        module.suppress_names.add(local)
+        imp.suppress_names.add(local)
 
 
-def read_imports(module):
-    for node in ast.walk(module.tree):
+def module_nodes(tree):
+    """Statements and expressions at module level, not inside a def, a class, a lambda or an import."""
+    stack = list(tree.body)
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, SCOPES + (ast.Import, ast.ImportFrom)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def module_bound(tree):
+    """Names that module-level code binds other than by an import, so an imported evidence name cannot be shadowed."""
+    found = set()
+    for node in module_nodes(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.update(bound_by(node))
+    return found
+
+
+def read_imports(imp, tree):
+    for node in module_nodes(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                bind_import(module, alias)
+                bind_import(imp, alias)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             for alias in node.names:
-                bind_from(module, node.module, alias)
+                bind_from(imp, node.module, alias)
+
+
+def alias_kinds(value, imp):
+    lasts = [base_name(v) for v in (value.elts if isinstance(value, ast.Tuple) else [value])]
+    return (
+        any(x == "suppress" or x in imp.suppress_names for x in lasts),
+        any(x in SWALLOWED or x in imp.swallow_names for x in lasts),
+        any(x.endswith("TestCase") or x in imp.testcase_names for x in lasts),
+    )
+
+
+def read_aliases(imp, tree):
+    """Records a module-level name that another name is assigned to, such as sup = contextlib.suppress."""
+    for node in module_nodes(tree):
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, (ast.Name, ast.Attribute, ast.Tuple))):
+            continue
+        suppress, swallow, testcase = alias_kinds(node.value, imp)
+        for target in [t for t in node.targets if isinstance(t, ast.Name)]:
+            for flag, store in ((suppress, imp.suppress_names), (swallow, imp.swallow_names), (testcase, imp.testcase_names)):
+                if flag:
+                    store.add(target.id)
 
 
 def iter_nodes(node):
@@ -194,8 +276,8 @@ def trivial(node, val=True):
 
 def is_pytest_ref(node, ctx, names):
     if isinstance(node, ast.Attribute):
-        return isinstance(node.value, ast.Name) and node.value.id in ctx.module.mods and node.attr in names
-    return isinstance(node, ast.Name) and ctx.module.names.get(node.id) in names
+        return isinstance(node.value, ast.Name) and node.value.id in ctx.mods and node.attr in names
+    return isinstance(node, ast.Name) and ctx.names.get(node.id) in names
 
 
 def first_arg(call):
@@ -224,8 +306,8 @@ def testing_call(fn, ctx):
         return False
     base = fn.value
     if isinstance(base, ast.Name):
-        return base.id in ctx.module.testing_mods
-    return isinstance(base, ast.Attribute) and base.attr == "testing" and isinstance(base.value, ast.Name) and base.value.id in ctx.module.num_mods
+        return base.id in ctx.testing_mods
+    return isinstance(base, ast.Attribute) and base.attr == "testing" and isinstance(base.value, ast.Name) and base.value.id in ctx.num_mods
 
 
 def attr_call_has(call, fn, ctx):
@@ -238,7 +320,12 @@ def expect_call(fn, ctx):
     if not fn.attr.startswith(("to_", "not_to_")):
         return False
     inner = fn.value
-    return isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name) and inner.func.id in ctx.module.expect_names
+    if not isinstance(inner, ast.Call):
+        return False
+    func = inner.func
+    if isinstance(func, ast.Name):
+        return func.id in ctx.expect_names
+    return isinstance(func, ast.Attribute) and func.attr == "expect" and isinstance(func.value, ast.Name) and func.value.id in ctx.expect_mods
 
 
 def call_has(call, ctx):
@@ -247,7 +334,9 @@ def call_has(call, ctx):
         return True
     if isinstance(fn, ast.Attribute):
         return attr_call_has(call, fn, ctx)
-    return isinstance(fn, ast.Name) and (fn.id in ctx.helpers or fn.id in ctx.module.assert_names)
+    if not isinstance(fn, ast.Name):
+        return False
+    return fn.id in ctx.helpers or (fn.id in ctx.assert_names and bool(call.args or call.keywords))
 
 
 def expr_has(expr, ctx):
@@ -291,14 +380,22 @@ def live_blocks(stmt, blocks):
     return [stmt.body] if verdict else [stmt.orelse]
 
 
+def self_assert_with(call, ctx):
+    fn = call.func
+    if not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "self"):
+        return False
+    return fn.attr.startswith("assert") and (fn.attr not in ctx.defined or fn.attr in ctx.methods)
+
+
 def with_has(stmt, ctx):
-    return any(isinstance(i.context_expr, ast.Call) and is_pytest_ref(i.context_expr.func, ctx, RAISES) for i in stmt.items)
+    calls = [i.context_expr for i in stmt.items if isinstance(i.context_expr, ast.Call)]
+    return any(is_pytest_ref(c.func, ctx, RAISES) or self_assert_with(c, ctx) for c in calls)
 
 
 def is_suppress(fn, ctx):
     if isinstance(fn, ast.Attribute):
         return fn.attr == "suppress"
-    return isinstance(fn, ast.Name) and (fn.id == "suppress" or fn.id in ctx.module.suppress_names)
+    return isinstance(fn, ast.Name) and (fn.id == "suppress" or fn.id in ctx.suppress_names)
 
 
 def suppresses(stmt, ctx):
@@ -311,22 +408,24 @@ def with_stmt_has(stmt, ctx):
     return not suppresses(stmt, ctx) and block_has(stmt.body, ctx)
 
 
-def catches_assertion(kind):
+def catches_assertion(kind, ctx):
     if kind is None:
         return True
     if isinstance(kind, ast.Tuple):
-        return any(catches_assertion(e) for e in kind.elts)
+        return any(catches_assertion(e, ctx) for e in kind.elts)
     last = kind.attr if isinstance(kind, ast.Attribute) else getattr(kind, "id", "")
-    return last in SWALLOWED
+    return last in SWALLOWED or last in ctx.swallow_names
 
 
-def handler_swallows(handler):
-    return catches_assertion(handler.type) and not any(isinstance(s, ast.Raise) for s in handler.body)
+def handler_swallows(handler, ctx):
+    return catches_assertion(handler.type, ctx) and not any(isinstance(s, ast.Raise) for s in handler.body)
 
 
 def try_has(stmt, ctx):
+    if any(isinstance(s, (ast.Return, ast.Break, ast.Continue)) for s in stmt.finalbody):
+        return block_has(stmt.finalbody, ctx)
     parts = [h.body for h in stmt.handlers] + [stmt.orelse, stmt.finalbody]
-    if not any(handler_swallows(h) for h in stmt.handlers):
+    if not any(handler_swallows(h, ctx) for h in stmt.handlers):
         parts.append(stmt.body)
     return any(block_has(b, ctx) for b in parts)
 
@@ -356,7 +455,9 @@ def leaves(stmt, ctx):
         return True
     if isinstance(fn, ast.Name):
         return fn.id in ("exit", "quit")
-    return isinstance(fn, ast.Attribute) and fn.attr == "exit" and isinstance(fn.value, ast.Name) and fn.value.id == "sys"
+    if not (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)):
+        return False
+    return (fn.value.id, fn.attr) in (("sys", "exit"), ("self", "skipTest"))
 
 
 def block_has(stmts, ctx):
@@ -370,7 +471,7 @@ def block_has(stmts, ctx):
 
 def direct_names(defs, defined=frozenset()):
     """Names of functions whose own body holds evidence, with no helper credit, so a helper counts one level deep."""
-    return {n for n, (mod, d) in defs.items() if block_has(d.body, Ctx(mod, frozenset(), frozenset(), defined))}
+    return {n for n, (mod, d) in defs.items() if block_has(d.body, Ctx(mod, frozenset(), frozenset(), defined, local_scope(d)))}
 
 
 def all_args(args):
@@ -389,16 +490,22 @@ def bound_by(node):
     return [name] if isinstance(name, str) else []
 
 
-def bound_names(func):
-    """Every name the test binds itself, as parameter, assignment, loop target, import or def."""
-    names = set(all_args(func.args))
+def local_scope(func):
+    """Plain names the test binds, names it binds by import, and the evidence imports it makes."""
+    plain = set(all_args(func.args))
+    imported = set()
+    imp = Imports()
     stack = list(func.body)
     while stack:
         node = stack.pop()
-        names.update(bound_by(node))
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imported.update(bound_by(node))
+            read_imports(imp, ast.Module(body=[node], type_ignores=[]))
+            continue
+        plain.update(bound_by(node))
         if not isinstance(node, SCOPES):
             stack.extend(ast.iter_child_nodes(node))
-    return names
+    return plain, imported, imp
 
 
 def read_text(root, rel):
@@ -417,7 +524,7 @@ def conftests(root, rel, cache):
         if not os.path.isfile(os.path.join(root, crel)):
             continue
         if crel not in cache:
-            cache[crel] = Module(crel, read_text(root, crel))
+            cache[crel] = Module(crel, read_text(root, crel), root)
         mods.append(cache[crel])
     return mods
 
@@ -431,16 +538,28 @@ def same_file_base(base, classes, seen):
     return found if found is not None and found.name not in seen else None
 
 
-def test_class(node, classes, seen=frozenset()):
+def test_class(node, classes, module, seen=frozenset()):
     if node.name.startswith("Test"):
         return True
     for base in node.bases:
-        if base_name(base).endswith("TestCase"):
+        last = base_name(base)
+        if last.endswith("TestCase") or last in module.imp.testcase_names:
             return True
         found = same_file_base(base, classes, seen | {node.name})
-        if found is not None and test_class(found, classes, seen | {node.name}):
+        if found is not None and test_class(found, classes, module, seen | {node.name}):
             return True
     return False
+
+
+def mixins(node, classes, module, seen=frozenset()):
+    """Same-file bases of a test class that are no test class themselves, so their tests run under it."""
+    out = []
+    for base in node.bases:
+        found = same_file_base(base, classes, seen | {node.name})
+        if found is not None and not test_class(found, classes, module):
+            out.append(found)
+            out.extend(mixins(found, classes, module, seen | {node.name}))
+    return out
 
 
 def class_methods(node, classes, seen=frozenset()):
@@ -475,27 +594,53 @@ def assign_units(node, owner, module):
                 yield unit
 
 
-def import_units(node, owner):
+def is_submodule(module, node, name):
+    parts = node.module.split(".")
+    if node.level:
+        here = os.path.dirname(module.rel).split("/") if os.path.dirname(module.rel) else []
+        bases = [os.path.join(module.root, *here[: max(len(here) - node.level + 1, 0)])]
+    else:
+        bases = [module.root, os.path.join(module.root, "src")]
+    paths = [os.path.join(b, *parts, name) for b in bases]
+    return any(os.path.isfile(p + ".py") or os.path.isdir(p) for p in paths)
+
+
+def import_units(node, owner, module):
+    """A test_* name imported from a module that is not a file of this project, since a module is never collected."""
+    if node.module is None:
+        return
     for alias in node.names:
         local = alias.asname or alias.name
-        known = node.module in ("numpy", "pandas") and alias.name == "testing"
-        if local.startswith("test") and not known:
+        if local.startswith("test_") and not is_submodule(module, node, alias.name):
             yield (local, node.lineno, owner, None, "is imported, so its assertions cannot be verified")
+
+
+def walrus_units(node, owner, module):
+    for expr in split_fields(node)[0]:
+        for found in iter_nodes(expr):
+            if isinstance(found, ast.NamedExpr) and found.target.id.startswith("test"):
+                unit = assign_unit(found.target.id, found, found.value, owner, module)
+                if unit is not None:
+                    yield unit
 
 
 def collect(body, owner, classes, module):
     """Yields name, line, owner class, function to check or None, and reason for each test in the block."""
     for node in body:
+        if not isinstance(node, SCOPES):
+            yield from walrus_units(node, owner, module)
         if isinstance(node, FUNCS):
             if node.name.startswith("test"):
                 yield (node.name, node.lineno, owner, node, None)
         elif isinstance(node, ast.ClassDef):
-            if test_class(node, classes):
+            if test_class(node, classes, module):
                 yield from collect(node.body, node, classes, module)
+                for mixin in mixins(node, classes, module):
+                    yield from collect(mixin.body, node, classes, module)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             yield from assign_units(node, owner, module)
         elif isinstance(node, ast.ImportFrom):
-            yield from import_units(node, owner)
+            yield from import_units(node, owner, module)
         else:
             for block in split_fields(node)[1]:
                 yield from collect(block, owner, classes, module)
@@ -507,7 +652,7 @@ def holds_evidence(func, owner, module, helpers, classes):
         found = class_methods(owner, classes)
         defined = frozenset(found)
         methods = direct_names({n: (module, f) for n, f in found.items()}, defined)
-    return block_has(func.body, Ctx(module, helpers - bound_names(func), methods, defined))
+    return block_has(func.body, Ctx(module, helpers, methods, defined, local_scope(func)))
 
 
 def find_gaps(module, conf):
@@ -536,7 +681,7 @@ def main():
     cache = {}
     out = []
     for rel in rels:
-        module = Module(rel, read_text(root, rel))
+        module = Module(rel, read_text(root, rel), root)
         out.extend(find_gaps(module, conftests(root, rel, cache)))
     sys.stdout.write("".join(line + "\n" for line in out))
     sys.exit(1 if out else 0)

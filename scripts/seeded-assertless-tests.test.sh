@@ -36,6 +36,8 @@ project() {
   printf 'from utils.probe import probe\n\n\ndef test_control():\n    assert probe(1) == 2\n' > "$d/test/test_control.py"
   printf '%b' "$2" > "$d/test/test_case.py"
   printf 'def must_equal(v):\n    assert v == 2\n' > "$d/test/conftest.py"
+  mkdir -p "$d/app"
+  : > "$d/app/test_utils.py"
   printf '%s\n' "$d"
 }
 
@@ -205,11 +207,73 @@ run_case "unrebound helper control" 0 "def check(v):\n    assert v == 1\n\n\ndef
 run_case "TYPE_CHECKING refuse" 1 "from typing import TYPE_CHECKING\n\n\ndef test_a(x):\n    if TYPE_CHECKING:\n        assert x == 1\n"
 run_case "typing.TYPE_CHECKING refuse" 1 "import typing\n\n\ndef test_a(x):\n    if typing.TYPE_CHECKING:\n        assert x == 1\n"
 run_case "TYPE_CHECKING else control" 0 "from typing import TYPE_CHECKING\n\n\ndef test_a(x):\n    if TYPE_CHECKING:\n        pass\n    else:\n        assert x == 1\n"
+# Round 2 item 1: only a test_* function name is refused; a module name is never collected.
+run_case "import django test control" 0 "${IMP}from django import test\n\n\ndef test_a():\n    assert probe(3) == 4\n"
+run_case "import relative module control" 0 "${IMP}from . import tests\n\n\ndef test_a():\n    assert probe(4) == 5\n"
+run_case "import tests module control" 0 "${IMP}from tests import testdata\n\n\ndef test_a():\n    assert probe(5) == 6\n"
+run_case "import project test_ module control" 0 "${IMP}from app import test_utils\n\n\ndef test_a():\n    assert probe(6) == 7\n"
+run_case "import test_ function refuse" 1 "${IMP}from helpers import test_utils\n\n\ndef test_a():\n    assert probe(1) == 2\n" "imported"
+run_case "import relative test_ function refuse" 1 "${IMP}from .helpers import test_one\n\n\ndef test_a():\n    assert probe(1) == 2\n" "imported"
+# Round 2 item 2: a local def or rebind of an imported evidence name gets no credit.
+run_case "shadowed numpy assert by def refuse" 1 "from numpy.testing import assert_allclose\n\n\ndef assert_allclose(a, b):\n    pass\n\n\ndef test_a():\n    assert_allclose(1, 2)\n"
+run_case "shadowed playwright expect by def refuse" 1 "from playwright.sync_api import expect\n\n\ndef expect(x):\n    return Fake()\n\n\ndef test_a(page):\n    expect(page).to_have_title('x')\n"
+run_case "shadowed numpy assert by lambda refuse" 1 "from numpy.testing import assert_allclose\n\n\ndef test_a(f):\n    assert_allclose = lambda *a: None\n    assert_allclose(f(), 1)\n"
+run_case "shadowed numpy assert by parameter refuse" 1 "from numpy.testing import assert_allclose\n\n\ndef test_a(assert_allclose):\n    assert_allclose(1, 2)\n"
+run_case "shadowed numpy assert by nested def refuse" 1 "from numpy.testing import assert_allclose\n\n\ndef test_a(f):\n    def assert_allclose(*a):\n        pass\n    assert_allclose(f(), 1)\n"
+run_case "shadowed pytest at module level refuse" 1 "import pytest\n\npytest = Fake()\n\n\ndef test_a():\n    pytest.fail('x')\n"
+run_case "shadowed pytest in the test refuse" 1 "import pytest\n\n\ndef test_a():\n    pytest = Fake()\n    pytest.fail('x')\n"
+run_case "shadowed pytest by parameter refuse" 1 "import pytest\n\n\ndef test_a(pytest):\n    pytest.fail('x')\n"
+run_case "shadowed pytest by foreign import refuse" 1 "import pytest\n\n\ndef test_a():\n    from fake import pytest\n    pytest.fail('x')\n"
+run_case "local pytest import control" 0 "def test_a():\n    import pytest\n    pytest.fail('x')\n"
+run_case "local numpy import control" 0 "def test_a(f):\n    import numpy as np\n    np.testing.assert_allclose(f(), 1)\n"
+run_case "local numpy from import control" 0 "def test_a(f):\n    from numpy.testing import assert_allclose\n    assert_allclose(f(), 1)\n"
+run_case "unshadowed numpy assert control" 0 "from numpy.testing import assert_allclose\n\n\ndef test_a(f):\n    other = 1\n    assert_allclose(f(), other)\n"
+# Round 2 item 3: an aliased TestCase base is a test class.
+run_case "aliased TestCase refuse" 1 "from unittest import TestCase as TC\n\n\nclass A(TC):\n    def test_a(self):\n        pass\n"
+run_case "aliased TestCase chain refuse" 1 "from unittest import TestCase as TC\n\n\nclass Early(TC):\n    pass\n\n\nclass Late(Early):\n    def test_a(self):\n        pass\n"
+run_case "assigned TestCase alias refuse" 1 "from unittest import TestCase\n\nTC = TestCase\n\n\nclass A(TC):\n    def test_a(self):\n        pass\n"
+run_case "aliased TestCase control" 0 "${IMP}from unittest import TestCase as TC\n\n\nclass A(TC):\n    def test_a(self):\n        self.assertEqual(probe(1), 2)\n"
+# Round 2 item 4: the tests of a mixin run under the test class that uses it.
+run_case "mixin test refuse" 1 "from unittest import TestCase\n\n\nclass Mixin:\n    def test_m(self):\n        pass\n\n\nclass Cls(Mixin, TestCase):\n    pass\n" "Cls.test_m"
+run_case "mixin test control" 0 "${IMP}class Mixin:\n    def test_m(self):\n        assert probe(1) == 2\n\n\nclass Cls(Mixin, TestCase):\n    pass\n"
+run_case "mixin self helper control" 0 "${IMP}class Mixin:\n    def test_m(self):\n        self.check()\n\n\nclass Cls(Mixin, TestCase):\n    def check(self):\n        assert probe(1) == 2\n"
+run_case "unused mixin control" 0 "${IMP}class Mixin:\n    def test_m(self):\n        pass\n\n\ndef test_a():\n    assert probe(7) == 8\n"
+# Round 2 item 5: a walrus at module level binds a test name.
+run_case "module walrus lambda refuse" 1 "${IMP}(test_g := lambda: None)\n\n\ndef test_a():\n    assert probe(1) == 2\n" "lambda"
+run_case "module walrus function refuse" 1 "${IMP}def check():\n    pass\n\n\n(test_g := check)\n"
+run_case "module walrus function control" 0 "${IMP}def check():\n    assert probe(1) == 2\n\n\n(test_g := check)\n"
+run_case "module walrus helper name control" 0 "${IMP}(helper_g := lambda: None)\n\n\ndef test_a():\n    assert probe(1) == 2\n"
+# Round 2 item 6: a return, break or continue in finally swallows the assertion error.
+run_case "finally return refuse" 1 "def test_a(f):\n    try:\n        assert f()\n    finally:\n        return\n"
+run_case "finally break refuse" 1 "def test_a(f):\n    for x in f():\n        try:\n            assert x\n        finally:\n            break\n"
+run_case "finally cleanup control" 0 "def test_a(f):\n    try:\n        assert f()\n    finally:\n        f.close()\n"
+# Round 2 item 7: suppress and the swallowed exception through a variable.
+run_case "suppress alias refuse" 1 "import contextlib\n\nsup = contextlib.suppress\n\n\ndef test_a(f):\n    with sup(Exception):\n        assert f()\n"
+run_case "exception alias refuse" 1 "E = Exception\n\n\ndef test_a(f):\n    try:\n        assert f()\n    except E:\n        pass\n"
+run_case "exception tuple alias refuse" 1 "E = (ValueError, Exception)\n\n\ndef test_a(f):\n    try:\n        assert f()\n    except E:\n        pass\n"
+run_case "nullcontext control" 0 "import contextlib\n\n\ndef test_a(f):\n    with contextlib.nullcontext():\n        assert f()\n"
+run_case "narrow except control" 0 "E = ValueError\n\n\ndef test_a(f):\n    try:\n        assert f()\n    except E:\n        pass\n"
+# Round 2 item 8: a unittest assert context manager is evidence.
+run_case "assertNumQueries control" 0 "${IMP}class T(TestCase):\n    def test_a(self):\n        with self.assertNumQueries(3):\n            probe(1)\n"
+run_case "assertLogs control" 0 "${IMP}class T(TestCase):\n    def test_a(self):\n        with self.assertLogs('x'):\n            probe(1)\n"
+run_case "assertTemplateUsed control" 0 "${IMP}class T(TestCase):\n    def test_a(self):\n        with self.assertTemplateUsed('a.html'):\n            probe(1)\n"
+run_case "assertNoLogs control" 0 "${IMP}class T(TestCase):\n    def test_a(self):\n        with self.assertNoLogs('x'):\n            probe(1)\n"
+run_case "bare custom assert call refuse" 1 "${IMP}class T(TestCase):\n    def test_a(self):\n        self.assertCustomThing()\n"
+run_case "custom assert method with no evidence refuse" 1 "${IMP}class T(TestCase):\n    def assertCustom(self):\n        pass\n\n    def test_a(self):\n        with self.assertCustom():\n            probe(1)\n"
+# Round 2 item 9: nits.
+run_case "numpy assert with no argument refuse" 1 "from numpy.testing import assert_allclose as aac\n\n\ndef test_a():\n    aac()\n"
+run_case "numpy assert with arguments control" 0 "from numpy.testing import assert_allclose as aac\n\n\ndef test_a(f):\n    aac(f(), 1)\n"
+run_case "skipTest ends the test refuse" 1 "${IMP}class T(TestCase):\n    def test_a(self):\n        self.skipTest('no')\n        self.assertEqual(probe(1), 2)\n"
+run_case "skipTest in a branch control" 0 "${IMP}class T(TestCase):\n    def test_a(self):\n        if probe(1) != 2:\n            self.skipTest('no')\n        self.assertEqual(probe(1), 2)\n"
+run_case "playwright module alias control" 0 "import playwright.sync_api as pw\n\n\ndef test_a(page):\n    pw.expect(page).to_have_title('x')\n"
+run_case "playwright from module alias control" 0 "from playwright import sync_api as pw\n\n\ndef test_a(page):\n    pw.expect(page).not_to_have_title('x')\n"
+run_case "playwright module alias bare expect refuse" 1 "import playwright.sync_api as pw\n\n\ndef test_a(page):\n    pw.expect(page)\n"
+run_case "foreign module expect refuse" 1 "import fake as pw\n\n\ndef test_a(page):\n    pw.expect(page).to_have_title('x')\n"
 # Item 12: the message names the forms and the rewrites.
 N=$((N + 1))
 d=$(project "c$N" "def test_a():\n    pass\n")
 out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
-for word in 'r.raise_for_status()' 'pytest.raises(E, f)' 'nested helper' 'raise AssertionError' 'pytest.fail' 'self.assert*' 'mock assert_*'; do
+for word in 'r.raise_for_status()' 'pytest.raises(E, f)' 'nested helper' 'raise AssertionError' 'pytest.fail' 'self.assert*' 'mock assert_*' 'djtest'; do
   has "$word" "$out" "message names $word"
 done
 check 1 "$(printf '%s\n' "$out" | grep -c '^FAIL ')" "message is one line per finding"
