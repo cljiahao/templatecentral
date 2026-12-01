@@ -158,6 +158,8 @@ check "verify CRLF: file untouched" "$(sha "$T/vh-crlf.sh")" "$(sha "$d/.claude/
 # CRLF in the new version is refused the same way
 d=$(fixture v3b .claude/verify-harness.sh "$TPL_VH" "$T/vh-crlf.sh")
 out=$(run "$d" .claude/verify-harness.sh); check "verify CRLF sidecar: refused exits 1" 1 $?
+contains "verify CRLF sidecar: cause named" "CRLF line endings" "$out"
+check "verify CRLF sidecar: project file untouched" "$(sha "$TPL_VH")" "$(sha "$d/.claude/verify-harness.sh")"
 # a project file with no trailing newline and no other change merges
 printf '%s' "$(cat "$TPL_VH")" >"$T/vh-nonl.sh"
 d=$(fixture v4 .claude/verify-harness.sh "$T/vh-nonl.sh" "$TPL_VH")
@@ -198,7 +200,17 @@ out=$(run "$d" .claude/settings.json); check "symlinked target refused" 1 $?
 contains "symlinked target: named" "is a symlink" "$out"
 refuses unknown-top 'd["somethingNew"]={"x":1}' "somethingNew"
 refuses disable-hooks-false 'd["disableAllHooks"]=False' "disableAllHooks"
-refuses statusline-bad-perm 'd["permissions"]["bogus"]=[]' "permissions.bogus"
+refuses unknown-permissions-key 'd["permissions"]["bogus"]=[]' "permissions.bogus"
+# a template that switches hooks off is refused by the post-merge check
+python3 - "$TPL_TS" "$T/tpl-disable.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["disableAllHooks"] = True
+json.dump(d, open(sys.argv[2], "w"))
+PY
+d=$(fixture td .claude/settings.json "$T/proj-settings.json" "$T/tpl-disable.json"); h1=$(sha "$d/.claude/settings.json")
+out=$(run "$d" .claude/settings.json); check "template disableAllHooks: refused exits 1" 1 $?
+contains "template disableAllHooks: internal check names it" "internal check: disableAllHooks is on" "$out"
+check "template disableAllHooks: file untouched" "$h1" "$(sha "$d/.claude/settings.json")"
 # the kept keys come through verbatim
 python3 - "$T/proj-settings.json" "$T/keys.json" <<'PY'
 import json, sys

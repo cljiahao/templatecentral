@@ -101,7 +101,7 @@ case "$REL" in
       exit 1
     fi
     cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
-    finish "merged $REL: every line of your file is in the new version, in order. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh" ;;
+    finish "merged $REL: every line of your file is in the new version, in order. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh." ;;
 
   .claude/settings.json)
     command -v python3 >/dev/null 2>&1 || refuse "python3 is not installed; the settings merge needs it. Install python3, or merge $SC into $REL by hand."
@@ -319,6 +319,8 @@ def verify(tpl, res):
         for g in groups:
             if g not in res.get("hooks", {}).get(ev, []):
                 raise Refuse("internal check: a seeded %s hook is missing from the merge" % ev)
+    if res.get("disableAllHooks") is True:
+        raise Refuse("internal check: disableAllHooks is on")
 
 
 try:
@@ -351,6 +353,6 @@ PY
     [ "$rc" -eq 0 ] || refuse "the settings merge failed; merge $SC into $REL by hand"
     [ -s "$TMPF" ] || refuse "the settings merge produced nothing"
     finish "merged $REL: $out
-Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh" ;;
+Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh." ;;
 esac
 exit 0
