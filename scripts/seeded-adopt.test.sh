@@ -26,31 +26,33 @@ lacks() { # lacks <needle> <haystack> <description>
 UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-first-push:300 adopt-first-push-proof:110"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
-LIST=0; SHARD=""; SHARD_SET=0; ONLY=""
+LIST=0; SHARD=""; SHARD_SET=0; ONLY=""; ONLY_SET=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --list) LIST=1; shift ;;
     --shard) [ "$#" -ge 2 ] || usage; SHARD=$2; SHARD_SET=1; shift 2 ;;
-    --unit) [ "$#" -ge 2 ] || usage; ONLY=$2; shift 2 ;;
+    --unit) [ "$#" -ge 2 ] || usage; ONLY=$2; ONLY_SET=1; shift 2 ;;
     --jobs) [ "$#" -ge 2 ] || usage; JOBS=$2; shift 2 ;;
     *) usage ;;
   esac
 done
 case "$JOBS" in '' | *[!0-9]* | 0) echo "seeded-adopt: --jobs needs a positive number" >&2; exit 2 ;; esac
 SEL=""
-if [ "$SHARD_SET" -eq 1 ] && [ -n "$ONLY" ]; then echo "seeded-adopt: use --shard or --unit, not both" >&2; exit 2; fi
+if [ "$SHARD_SET" -eq 1 ] && [ "$ONLY_SET" -eq 1 ]; then echo "seeded-adopt: use --shard or --unit, not both" >&2; exit 2; fi
 if [ "$SHARD_SET" -eq 1 ]; then
   case "$SHARD" in [0-9]*/[0-9]*) ;; *) echo "seeded-adopt: bad shard [$SHARD], want K/N" >&2; exit 2 ;; esac
   sk=${SHARD%/*}; sn=${SHARD#*/}
   case "$sk$sn" in *[!0-9]*) echo "seeded-adopt: bad shard [$SHARD], want K/N" >&2; exit 2 ;; esac
+  case "$sk" in 0?*) echo "seeded-adopt: bad shard [$SHARD], leading zeros are not accepted (want K/N)" >&2; exit 2 ;; esac
+  case "$sn" in 0?*) echo "seeded-adopt: bad shard [$SHARD], leading zeros are not accepted (want K/N)" >&2; exit 2 ;; esac
   if [ "$sk" -lt 1 ] || [ "$sk" -gt "$sn" ]; then echo "seeded-adopt: shard $SHARD is out of range" >&2; exit 2; fi
   SEL=$(printf '%s\n' "$UNITS" | tr ' ' '\n' | awk -F: '{ print $2 "\t" NR "\t" $1 }' | sort -k1,1nr -k2,2n | awk -F'\t' -v K="$sk" -v N="$sn" '
     BEGIN { for (i = 1; i <= N; i++) load[i] = 0 }
     { m = 1; for (i = 2; i <= N; i++) if (load[i] < load[m]) m = i; load[m] += $1; if (m == K) printf "%s ", $3 }')
-elif [ -n "$ONLY" ]; then
+elif [ "$ONLY_SET" -eq 1 ]; then
   oldifs=$IFS; IFS=,
   for u in $ONLY; do
-    case " $(printf '%s ' "$UNITS" | sed 's/:[0-9]*//g') " in *" $u "*) SEL="$SEL $u" ;; *) echo "seeded-adopt: unknown unit [$u]" >&2; IFS=$oldifs; exit 2 ;; esac
+    case " $(printf '%s ' "$UNITS" | sed 's/:[0-9]*//g') " in *" $u "*) case "$SEL " in *" $u "*) ;; *) SEL="$SEL $u" ;; esac ;; *) echo "seeded-adopt: unknown unit [$u]" >&2; IFS=$oldifs; exit 2 ;; esac
   done
   IFS=$oldifs
 else
@@ -87,10 +89,10 @@ git_() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gp
 # scaffold <stack> <dir>: a seeded project with its manifest, as the scaffold writes it.
 scaffold() {
   local st=$1 p=$2 part
-  mkdir -p "$p"
-  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part $part"; done
-  TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part ci"
-  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part manifest"
+  rm -rf "$p"; mkdir -p "$p" # a second unit may scaffold the same stack into the same directory, so start empty
+  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: scaffold $st part $part"; }; done
+  TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: scaffold $st part ci"; }
+  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: scaffold $st part manifest"; }
 }
 
 if unit_on seq-files; then
@@ -483,7 +485,7 @@ SELF="${BASH_SOURCE[0]}"
 for n in 1 2 3 7 10 16; do
   check "yes" "$(partition_ok "$SELF" "$n")" "the $n shards together list every unit exactly once"
 done
-for bad in 0/10 11/10 a/b 3/0 3/ /3 -1/3 1/2/3 ""; do
+for bad in 0/10 11/10 a/b 3/0 3/ /3 -1/3 1/2/3 01/10 1/010 ""; do
   out=$(bash "$SELF" --shard "$bad" --list 2>&1; echo "rc=$?")
   has "rc=2" "$out" "shard spec [$bad] exits 2"
   has "seeded-adopt:" "$out" "shard spec [$bad] says why"
@@ -494,6 +496,11 @@ out=$(bash "$SELF" --shard 1/3 --unit seq-files --list 2>&1; echo "rc=$?")
 has "rc=2" "$out" "--shard with --unit exits 2"
 out=$(bash "$SELF" --unit no-such-unit --list 2>&1; echo "rc=$?")
 has "rc=2" "$out" "an unknown unit exits 2"
+out=$(bash "$SELF" --unit "" --list 2>&1; echo "rc=$?")
+has "rc=2" "$out" "an empty --unit exits 2, it does not select every unit"
+out=$(bash "$SELF" --unit seq-files,seq-files --list 2>&1; echo "rc=$?")
+has "rc=0" "$out" "control: a repeated --unit name lists fine"
+check "1" "$(printf '%s\n' "$out" | grep -c '^seq-files$')" "a repeated --unit name selects the unit once, so the unit count matches"
 # Revert probes: a copy whose selector double-books or drops a unit must fail the partition check above.
 sed 's/if (m == K) printf/if (m == K || m == 1) printf/' "$SELF" > "$T/shard-dup.sh"
 cmp -s "$SELF" "$T/shard-dup.sh" && check 0 1 "revert probe for a double-booked unit: the mutation applied"
@@ -509,16 +516,27 @@ nb_scaffold() {
   local st=$1 ci=$2 p=$3 part c="$T/scaf-cache/$1-$2"
   mkdir -p "$p"
   if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
-  for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
-  TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part ci"
-  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
+  for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part $part"; }; done
+  TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part ci"; }
+  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part $part"; }; done
   # Finish refuses a placeholder, so fill-in lines are deleted and the title is set.
   for part in docs/CONSTITUTION.md FUTURE.md docs/harness.md; do
     if [ -f "$p/$part" ]; then grep -v '\[Fill in' "$p/$part" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$p/$part.new"; mv "$p/$part.new" "$p/$part"; fi
   done
-  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part finish"
+  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part finish"; }
   cache_put "$p" "$c"
 }
+# A failed scaffold step must raise FAIL in both scaffold helpers: with a copy script that does not exist every step fails, and a real run is the clean control.
+if unit_any seq-shards; then
+  SAVED_SHARED=$SHARED; SAVED_FAIL=$FAIL
+  SHARED="$T/no-such-shared"; FAIL=0; scaffold fastapi "$T/probe-sc-bad" > /dev/null; got_sc=$FAIL
+  FAIL=0; nb_scaffold fastapi probe "$T/probe-nb-bad" > /dev/null; got_nb=$FAIL
+  SHARED=$SAVED_SHARED
+  FAIL=0; scaffold fastapi "$T/probe-sc-ok" > /dev/null; got_ok=$FAIL; FAIL=$SAVED_FAIL
+  check "yes" "$([ "$got_sc" -gt 0 ] && echo yes || echo no)" "a failed scaffold step raises FAIL in scaffold()"
+  check "yes" "$([ "$got_nb" -gt 0 ] && echo yes || echo no)" "a failed scaffold step raises FAIL in nb_scaffold()"
+  check "0" "$got_ok" "control: a real scaffold raises no FAIL"
+fi
 nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
   git -C "$1" init -q -b main
   git_ "$1" add -A
@@ -1311,7 +1329,7 @@ byp_names() { # byp_names <stack>: letter case and CI file bypasses, with contro
   local st=$1
   fps "bxc-$st-github" "$st" github; printf '# Notes\n' > "$d/NOTES.md"; mkdir -p "$d/docs"; printf '# Lefthook notes\n' > "$d/docs/lefthook-notes.md"; nb_commit "$d"; fpe "$d" 0 "$st github: a clean seeded project with plain notes passes"
   local ext=ts; [ "$st" = fastapi ] && ext=py
-  fps "bxc-$st-notes" "$st" github; mkdir -p "$d/src" "$d/docs"; printf 'x\n' > "$d/src/azure-pipelines-helper.$ext"; printf 'x\n' > "$d/docs/azure-pipelines.md"; printf 'x\n' > "$d/.gitlab-ci-notes.md"; printf 'x\n' > "$d/src/lefthook-helper.$ext";
+  fps "bxc-$st-notes" "$st" github; mkdir -p "$d/src" "$d/docs"; printf 'x\n' > "$d/src/azure-pipelines-helper.$ext"; printf 'x\n' > "$d/docs/azure-pipelines.md"; printf 'x\n' > "$d/.gitlab-ci-notes.md"; printf 'x\n' > "$d/src/lefthook-helper.$ext"
   nb_commit "$d"; fpe "$d" 0 "$st github: files that only share a name prefix with a CI or hook config pass"
   (cd "$d" && clean bash "$T/ratchet-oldci.sh" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 1 "$EC" "$st github: revert proof, the old bare-prefix ratchet refuses those name-only files ($(head -c 160 "$T/fpn.$(basename "$d").out"))"
   fps "bxc-$st-azure" "$st" azure; nb_commit "$d"; fpe "$d" 0 "$st azure: a clean seeded project passes"

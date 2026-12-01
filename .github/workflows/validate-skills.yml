@@ -798,6 +798,13 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/check-line-budget-frozen.sh "origin/$BASE_REF"
+      - name: Process rule checks tests
+        run: bash scripts/process-rule-checks.test.sh
+      - name: Process rule checks (size, description sections, job time limits)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash scripts/process-rule-checks.sh all "origin/$BASE_REF"
 
   token-count:
     name: Scaffold load size
