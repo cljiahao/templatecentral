@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Harness refresh: bring the seeded harness files of a project up to the current templateCentral templates without losing local edits.
-# Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>]
+# Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>] [--route <scaffold|adopt>]
 # Default is a dry run: one line per file, nothing written. Classes:
 #   SAME     identical to the current template
 #   REPLACE  not identical, and identical to a file a released version shipped (replaced on --apply)
@@ -18,6 +18,10 @@
 # A bare --baseline (no directory after it; --gate-baseline is the same flag) records the project's existing lint, type and check-script findings in
 # .claude/gate-baseline.txt with gate-baseline.sh, so the gates that call it fail only on new ones; --prune then drops entries that no longer match.
 # A dry run with it prints what would be recorded and writes nothing. It runs the project's own lint and type tools; see harness-refresh.md.
+# Route: .claude/harness.json records "route": "scaffold" or "adopt" (tc-copy.sh TC_PART=manifest, TC_ROUTE). On "adopt" every --apply also runs
+# tc-copy.sh TC_PART=adopt, which appends the lines an adopted project's .gitignore, .prettierignore, package.json (jscpd) or requirements-dev.txt lack and
+# never rewrites a line. A manifest with no readable route (older than the field) fails closed: --apply exits 2 and writes nothing, and a dry run exits 1,
+# until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2. No manifest: no route is needed and none runs.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
@@ -34,6 +38,7 @@ PROJ=
 APPLY=0
 DIRTY_OK=0
 STACK=
+ROUTE_ARG=
 BASEDIR=
 GB=0
 PRUNE=0
@@ -42,6 +47,7 @@ while [ $# -gt 0 ]; do
     --apply) APPLY=1 ;;
     --allow-dirty) DIRTY_OK=1 ;;
     --stack) shift; [ $# -gt 0 ] || die "--stack needs a value"; STACK=$1 ;;
+    --route) shift; [ $# -gt 0 ] || die "--route needs a value"; ROUTE_ARG=$1 ;;
     --gate-baseline) GB=1 ;;
     --prune) PRUNE=1 ;;
     --baseline)
@@ -54,10 +60,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-if [ -z "$PROJ" ] || [ ! -d "$PROJ" ]; then die "usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <stack>]"; fi
+if [ -z "$PROJ" ] || [ ! -d "$PROJ" ]; then die "usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <stack>] [--route <scaffold|adopt>]"; fi
 [ -z "$BASEDIR" ] || [ "$APPLY" -eq 1 ] || die "--baseline needs --apply"
 [ "$PRUNE" -eq 0 ] || [ "$GB" -eq 1 ] || die "--prune needs --baseline (the bare form)"
 case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unknown stack '$STACK'" ;; esac
+case "$ROUTE_ARG" in ''|scaffold|adopt) ;; *) die "unknown route '$ROUTE_ARG' (scaffold or adopt)" ;; esac
 
 src=${BASH_SOURCE[0]:-$0}
 hops=0
@@ -104,6 +111,27 @@ case "$STACK" in fastapi) V=py ;; *) V=ts ;; esac
 if [ -f "$HJ" ]; then
   rec_stack=$(tr -d '\n' <"$HJ" | sed -n 's/.*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p')
   if [ -n "$rec_stack" ] && [ "$rec_stack" != "$STACK" ]; then die "detected stack $STACK but .claude/harness.json records $rec_stack; pass --stack to choose"; fi
+fi
+
+# Route: the manifest decides. A value that is not scaffold or adopt, or a manifest with none, is unreadable and fails closed below.
+ROUTE=
+ROUTE_NOTE=
+RECORD_ROUTE=0
+if [ -f "$HJ" ]; then
+  if [ -L "$HJ" ]; then die "refusing: .claude/harness.json is a symlink"; fi
+  rec_route=$(tr -d '\n' <"$HJ" | sed -n 's/.*"route"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  case "$rec_route" in
+    scaffold|adopt)
+      if [ -n "$ROUTE_ARG" ] && [ "$ROUTE_ARG" != "$rec_route" ]; then die "--route $ROUTE_ARG but .claude/harness.json records route $rec_route; the manifest decides, so fix the manifest first"; fi
+      ROUTE=$rec_route ;;
+    '')
+      if [ -n "$ROUTE_ARG" ]; then ROUTE=$ROUTE_ARG; RECORD_ROUTE=1
+      else ROUTE_NOTE="route: .claude/harness.json records no route (it predates the field). Say which one this project is: rerun with --route adopt (adopted, not scaffolded) or --route scaffold; --apply then records it."
+      fi ;;
+    *) die "cannot read the route: .claude/harness.json records '$rec_route' (scaffold or adopt only); nothing was written" ;;
+  esac
+elif [ -n "$ROUTE_ARG" ]; then
+  ROUTE=$ROUTE_ARG
 fi
 
 # CI host from what the project already has; none means CI files are not managed.
@@ -230,7 +258,7 @@ fi
 
 echo "harness refresh: $P"
 if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is changed'; fi
-echo "stack $STACK, ci $CI, git tree $TREE, $MODE_TXT"
+echo "stack $STACK, ci $CI, route ${ROUTE:-unknown}, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
 
@@ -257,6 +285,9 @@ while IFS="$TAB" read -r cls path _; do
   esac
 done <"$RES"
 
+[ -z "$ROUTE_NOTE" ] || echo "note: $ROUTE_NOTE"
+if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the adopt part (tc-copy.sh TC_PART=adopt): it appends the gate-output lines to .gitignore, the seeded files to .prettierignore (TypeScript), jscpd to package.json (TypeScript) and the dev tools to requirements-dev.txt (fastapi) when they are missing, and rewrites no line."; fi
+
 if [ "$APPLY" -eq 0 ]; then
   [ "$TREE" = clean ] || echo "note: the tree is $TREE; --apply refuses it unless --allow-dirty is given."
   if [ "$GB" -eq 1 ]; then
@@ -267,7 +298,13 @@ if [ "$APPLY" -eq 0 ]; then
     echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."
     exit 1
   fi
+  [ -z "$ROUTE_NOTE" ] || exit 1
   exit 0
+fi
+
+if [ -f "$HJ" ] && [ -z "$ROUTE" ]; then
+  echo "refusing to apply: $ROUTE_NOTE Nothing was written." >&2
+  exit 2
 fi
 
 if [ "$TREE" != clean ] && [ "$DIRTY_OK" -eq 0 ]; then
@@ -296,6 +333,12 @@ if [ "$N_REP$N_ADD" != 00 ]; then
         unsafe_path "$BASE/$path" && die "refusing: the base copy of $path ($BASE/$path) is a symlink, sits under one, or resolves outside the project" ;;
     esac
   done <"$RES"
+fi
+if [ "$ROUTE" = adopt ]; then
+  for adf in .gitignore .prettierignore package.json requirements-dev.txt; do
+    unsafe_path "$adf" && die "refusing: $adf is a symlink or resolves outside the project; the adopt part would write it. Nothing was written."
+  done
+  [ -f "$SHARED/tc-copy.sh" ] || die "tc-copy.sh not found at $SHARED/tc-copy.sh; the adopt part cannot run. Nothing was written."
 fi
 if [ "$GB" -eq 1 ]; then
   unsafe_path .claude/gate-baseline.txt && die "refusing: .claude/gate-baseline.txt resolves outside the project or is a symlink"
@@ -452,6 +495,24 @@ if [ -s "$WROTE" ] && [ -f "$HJ" ]; then
   fi
 elif [ -s "$WROTE" ]; then
   echo "no .claude/harness.json: files written, no records updated (kit Step E writes it)."
+fi
+
+# Adopt part: an adopted project gets the lines only the adopt route adds, each run, one missing line at a time.
+if [ "$ROUTE" = adopt ]; then
+  echo "adopt part (tc-copy.sh TC_PART=adopt):"
+  if ! TC_STACK=$STACK TC_PART=adopt TC_CI='' bash "$SHARED/tc-copy.sh" "$P"; then
+    echo "FAILED   adopt part (the lines it appends were not all written; read the refusal above)"; FAILED=1; NWLIST="$NWLIST adopt-part"
+  fi
+fi
+# A manifest with no route takes the one --route named, so the next refresh reads it instead of asking.
+if [ "$RECORD_ROUTE" -eq 1 ]; then
+  rtmp=$(mktemp "$HJ.tmp.XXXXXX") || die "cannot create a temp file next to .claude/harness.json"
+  if awk -v r="$ROUTE" '/"seeded_files": [{]/ && !d { printf "  \"route\": \"%s\",\n", r; d = 1 } { print } END { exit !d }' "$HJ" >"$rtmp" && [ -s "$rtmp" ] && cp -p -- "$HJ" "$rtmp.m" && cat "$rtmp" >"$rtmp.m" && mv -- "$rtmp.m" "$HJ"; then
+    echo "recorded route $ROUTE in .claude/harness.json"
+  else
+    echo "FAILED   could not record route $ROUTE in .claude/harness.json"; FAILED=1; NWLIST="$NWLIST .claude/harness.json(route)"
+  fi
+  rm -f -- "$rtmp" "$rtmp.m"
 fi
 
 echo "live check:"

@@ -6,7 +6,8 @@
 #   TC_STACK  nestjs | nextjs | vite-react | fastapi (not used by TC_PART=leaf)
 #   TC_PART   base | settings | ci | late | stack | agents | tail | manifest | adopt | finish | leaf   (see skills/scaffold/shared/harness-kit.md, Step 0)
 #             manifest writes .claude/harness.json (kit Step E); TC_ADO_WIKI (true|false, default false)
-#             sets its adoWiki field
+#             sets its adoWiki field; TC_ROUTE (scaffold|adopt, default scaffold) sets its route field, which
+#             harness-refresh.sh reads to decide whether the adopt part runs again
 #             adopt (adopting an existing project) appends the gate-output lines the project's .gitignore lacks
 #             and, for fastapi, the pyright, pytest-cov and lefthook lines requirements-dev.txt lacks; it never rewrites a line
 #             finish ends the seeding (kit Step G): refuses while a placeholder is left, re-hashes every
@@ -215,6 +216,7 @@ if [ "$PART" = manifest ]; then
   esac
   for s in $skills; do [ -f "$TGT/.claude/skills/$s/SKILL.md" ] || stop "$TGT/.claude/skills/$s/SKILL.md is missing: the stack's verify-skill step comes before Step E"; done
   case "${TC_ADO_WIKI:-false}" in true | false) ;; *) stop "TC_ADO_WIKI takes true or false (got '${TC_ADO_WIKI}')" ;; esac
+  case "${TC_ROUTE:-scaffold}" in scaffold | adopt) ;; *) stop "TC_ROUTE takes scaffold or adopt (got '${TC_ROUTE}')" ;; esac
   sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
   # Core seeded files, then every hook, in fixed order; absent files are left out.
   list=$(
@@ -272,6 +274,7 @@ TC_LIST
   {
     printf '{\n  "templatecentral_version": "%s",\n  "stack": "%s",\n  "seeded_at": "%s",\n' "$ver" "$STACK" "$(date -u +%Y-%m-%d)"
     printf '  "adoWiki": %s,\n' "${TC_ADO_WIKI:-false}"
+    printf '  "route": "%s",\n' "${TC_ROUTE:-scaffold}"
     printf '  "seeded_files": {%s\n  }\n}\n' "${body#,}"
   } > "$tmp" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmp" "$TGT/$mf" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
