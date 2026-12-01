@@ -298,6 +298,19 @@ check 0 "$?" "an unresolved base passes the comparison locally ($OUT)"
 has "changed-generator rule is skipped locally" "$OUT" "an unresolved base is reported locally"
 OUT=$(cd "$D" && env CI=true STUB_OUT="$FIX/openapi.json" bash "$GATE" no-such-ref 2>&1)
 check 2 "$?" "an unresolved base fails in CI"
+# First push: no base named and no remote base at all. The contract match still judges the whole content; a base that may exist but is not here exits 2.
+new_app fpush fastapi
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+check 0 "$?" "first push: a matching contract passes (control) ($OUT)"
+has "first push, no base branch" "$OUT" "first push: the route is named"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.changed.json" bash "$GATE" 2>&1)
+check 1 "$?" "first push: a contract that no longer matches the code is refused ($OUT)"
+(cd "$D" && git config branch.work.remote origin && git config branch.work.merge refs/heads/work)
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+check 2 "$?" "a deleted remote-tracking ref (upstream still configured) is not a first push ($OUT)"
+(cd "$D" && git config --unset branch.work.remote && git config --unset branch.work.merge && git update-ref refs/remotes/upstream/dev HEAD)
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+check 2 "$?" "a remote-tracking ref that is not the base is not a first push ($OUT)"
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD GATE_BASE=main STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 0 "$?" "GATE_BASE names the base ($OUT)"
 hasnt "skipped locally" "$OUT" "GATE_BASE resolves"

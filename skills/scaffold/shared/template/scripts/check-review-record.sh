@@ -7,6 +7,7 @@
 # A bare CI=1 or GITHUB_ACTIONS=false does not skip. Anyone can set these by hand: the skip is not a security boundary.
 # Limit: only the record for HEAD is checked, so a push of another branch or ref is not covered (a pre-push hook gets the pushed refs on stdin).
 # Also used by record-review.sh: --emit [base] prints base, HEAD sha and diff hash; --print-diff <base> prints the diff.
+# First push: when no remote base exists and nothing hints at one, the base is the empty tree, so the whole pushed content is reviewed, never nothing. --first-push exits 0 for that case, 1 when a base exists, 2 when one may exist but cannot be read (upstream configured, remote-tracking refs, shallow clone, CI); check-comments.sh and check-contract.sh ask it too. An explicit TC_REVIEW_BASE never gets the empty tree: it must name a real ref, and a ref equal to HEAD still leaves nothing to review.
 # The record is an honesty aid inside one session, not a security boundary.
 set -uo pipefail
 
@@ -43,6 +44,24 @@ hash_file() {
   fi
 }
 
+# Exit 0 on a genuine first push (no upstream, origin/HEAD, origin/main or origin/master, no remote-tracking ref at all, no shallow clone, no configured upstream, not CI), 1 when a base ref exists, 2 when a base may exist but is not here.
+first_push() {
+  local cand remotes shallow_file cur_branch
+  git rev-parse --git-dir > /dev/null 2>&1 || return 2
+  git rev-parse --verify --quiet 'HEAD^{commit}' > /dev/null 2>&1 || return 2
+  for cand in '@{upstream}' origin/HEAD origin/main origin/master; do
+    if git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1; then return 1; fi
+  done
+  remotes=$(git for-each-ref --count=1 --format='%(refname)' refs/remotes) || return 2
+  [ -z "$remotes" ] || return 2
+  shallow_file=$(git rev-parse --git-path shallow) || return 2
+  [ ! -e "$shallow_file" ] || return 2
+  cur_branch=$(git symbolic-ref -q --short HEAD 2> /dev/null || true)
+  if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" > /dev/null 2>&1; then return 2; fi
+  if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then return 2; fi
+  return 0
+}
+
 safe_ref() {
   case "$1" in
     '' | -* | *[!A-Za-z0-9._/-]*) return 1 ;;
@@ -55,6 +74,7 @@ resolve_base() {
   local c
   if [ -n "$1" ]; then
     safe_ref "$1" || fail "base ref '$1' is not a plain branch name."
+    [ "$1" != empty-tree ] || fail "base ref 'empty-tree' is reserved for a first push and cannot be set by hand."
     git rev-parse --verify --quiet "$1^{commit}" > /dev/null 2>&1 || fail "base ref '$1' does not exist here: set TC_REVIEW_BASE to a branch such as origin/main."
     printf '%s\n' "$1"
     return 0
@@ -65,7 +85,11 @@ resolve_base() {
       return 0
     fi
   done
-  fail "no base ref found (looked for origin/main and origin/master): fetch it, or set TC_REVIEW_BASE to a branch."
+  if first_push; then
+    printf 'empty-tree\n'
+    return 0
+  fi
+  fail "no base ref found (looked for origin/main and origin/master) and this is not a first push: fetch it, or set TC_REVIEW_BASE to a branch."
 }
 
 mb_out=""
@@ -74,10 +98,15 @@ mb_out=""
 write_diff() {
   local bsha hsha mb gerr
   hsha=$(git rev-parse HEAD 2> /dev/null) || fail "no commit yet: commit first, then review."
-  bsha=$(git rev-parse --verify --quiet "$1^{commit}" 2> /dev/null) || fail "base ref '$1' does not exist here."
-  [ "$bsha" != "$hsha" ] || nothing "base ref '$1' is HEAD itself: there is nothing to review."
-  mb=$(git merge-base "$1" HEAD 2> /dev/null) || fail "no merge base between '$1' and HEAD (shallow clone or unrelated history): fetch more history, for example git fetch --unshallow, or set TC_REVIEW_BASE."
-  [ "$mb" != "$hsha" ] || nothing "HEAD has no commit beyond '$1': there is nothing to review."
+  if [ "$1" = empty-tree ]; then
+    first_push || fail "base 'empty-tree' is only for a first push, and a base may exist: fetch origin, then review again."
+    mb=$(git hash-object -t tree /dev/null) || fail "cannot name the empty tree."
+  else
+    bsha=$(git rev-parse --verify --quiet "$1^{commit}" 2> /dev/null) || fail "base ref '$1' does not exist here."
+    [ "$bsha" != "$hsha" ] || nothing "base ref '$1' is HEAD itself: there is nothing to review."
+    mb=$(git merge-base "$1" HEAD 2> /dev/null) || fail "no merge base between '$1' and HEAD (shallow clone or unrelated history): fetch more history, for example git fetch --unshallow, or set TC_REVIEW_BASE."
+    [ "$mb" != "$hsha" ] || nothing "HEAD has no commit beyond '$1': there is nothing to review."
+  fi
   mb_out=$mb
   if ! gerr=$(git -c core.quotepath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false diff \
     --no-ext-diff --no-textconv --text --no-color --no-renames --full-index \
@@ -92,6 +121,12 @@ require_clean() {
   st=$(git status --porcelain -- . 2> /dev/null) || fail "cannot read the git status."
   [ -z "$st" ] || fail "the working tree has uncommitted or untracked changes: commit the changes, then review again."
 }
+
+# Judges the repository of the caller's folder, so check-comments.sh and check-contract.sh ask about their own project.
+if [ "${1:-}" = --first-push ]; then
+  first_push
+  exit $?
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd) || die "cannot find the project root"
 cd "$root" || die "cannot enter $root"

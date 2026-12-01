@@ -251,6 +251,57 @@ suite() {
   prep
   has "base origin/main" "$OUT" "default base is origin/main"
 
+  # First push: no remote base at all. Local mode reviews the whole content against the empty tree; CI never takes this route.
+  fixture firstpush
+  (cd "$D" && git update-ref -d refs/remotes/origin/main)
+  prep
+  if [ "$MODE" = local ]; then
+    check 0 "$EC" "first push: prepare works with no origin/main ($OUT)"
+    has "base empty-tree" "$OUT" "first push: base is the empty tree"
+    has "+base" "$(cat "$D/.claude/review/current.diff")" "first push: the diff holds the content of the first commit, not only the last"
+    has "+change" "$(cat "$D/.claude/review/current.diff")" "first push: the diff holds the later commit"
+    reply "$T/pass.txt" "FINDINGS: none" "VERDICT: pass"
+    run record-review.sh "$T/pass.txt"
+    check 0 "$EC" "first push: a clean review records ($OUT)"
+    run check-review-record.sh
+    check 0 "$EC" "first push: the recorded review passes the gate ($OUT)"
+    # A second push (a base now exists) must not reuse the first-push record.
+    (cd "$D" && git update-ref refs/remotes/origin/main main)
+    run check-review-record.sh
+    check 1 "$EC" "second push: the first-push record is refused ($OUT)"
+    has "base now is 'origin/main'" "$OUT" "second push: the base mismatch is named"
+    # Refused content: a fail verdict stays a failure on a first push.
+    (cd "$D" && git update-ref -d refs/remotes/origin/main)
+    reply "$T/fail.txt" "a.txt:1 | blocker | wrong: x | y" "VERDICT: fail"
+    rm -f "$D"/.claude/review/*.record
+    run record-review.sh "$T/fail.txt"
+    run check-review-record.sh
+    check 1 "$EC" "first push: a fail verdict is refused ($OUT)"
+  else
+    check 1 "$EC" "first push: CI never takes the empty-tree route ($OUT)"
+  fi
+  EXTRA=(TC_REVIEW_BASE=empty-tree)
+  prep
+  check 1 "$EC" "first push: the empty-tree token cannot be set by hand ($OUT)"
+  EXTRA=(TC_REVIEW_BASE=HEAD)
+  prep
+  check 0 "$EC" "first push: a base override at HEAD owes no review ($OUT)"
+  if [ "$MODE" = local ]; then
+    run check-review-record.sh
+    check 1 "$EC" "first push: a base override at HEAD leaves no passing gate ($OUT)"
+  fi
+  EXTRA=(TC_NOOP=1)
+  # A remote-tracking ref that is not the base, or a shallow clone, is not a first push: the gate still refuses.
+  fixture fpother
+  (cd "$D" && git update-ref -d refs/remotes/origin/main && git update-ref refs/remotes/upstream/dev main)
+  prep
+  check 1 "$EC" "a remote-tracking ref that is not the base is not a first push ($OUT)"
+  has "no base ref found" "$OUT" "not-first-push message"
+  fixture fpdeleted
+  (cd "$D" && git config branch.feature.remote origin && git config branch.feature.merge refs/heads/feature && git update-ref -d refs/remotes/origin/main)
+  prep
+  check 1 "$EC" "a ref deleted after a first push is not a first push ($OUT)"
+
   # A failing git diff reports git's own message, not only "git diff failed"; the clean control (no stub) emits the diff.
   fixture gitdiff
   mkdir -p "$T/gitstub"

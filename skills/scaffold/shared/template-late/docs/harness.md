@@ -33,6 +33,8 @@ A workaround detector (`scripts/check-workarounds.sh`, pre-push and the CI `work
 
 `scripts/check-review-record.sh` (lefthook pre-push only; CI skips it because records are local and gitignored) fails a push without that record. It is an honesty aid, not a security boundary: it does not cover a push of another ref, a hand-set `GITHUB_ACTIONS=true`, or `git push --no-verify` outside an agent session. The gate script, `record-review.sh`, both checklists and the agent file are guarded, so a change cannot weaken its own review.
 
+**First push, review and diff gates:** with no remote base (no `origin/main`, no upstream, no other remote-tracking ref, not CI) the review gate, `check-comments.sh` and `check-contract.sh` judge the whole pushed content against the empty tree instead of failing on a missing base; the record says `base=empty-tree`, so the next push, which has a base, needs a new review. A base that may exist but is not here (a deleted remote-tracking ref with an upstream still set, a shallow clone) still fails; fetch the base. Setting `BASE_REF` is refused on a first push.
+
 **Removal:** `bash scripts/remove-harness.sh` lists the seeded harness files it would remove (dry run); `--apply` removes unmodified ones, `--force <path>` one modified file. It restores nothing; undo the `AGENTS.md` tail, `.gitignore` lines and git hooks by hand.
 
 GitHub also gates changed-line coverage (`diff-cover` ≥80%) and lockfile-in-sync (`--frozen-lockfile`). On Azure the pipeline that includes the template owns those steps (the seeded `azure-pipelines.yml` runs both).

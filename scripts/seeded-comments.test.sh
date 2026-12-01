@@ -476,6 +476,7 @@ repo() {
   printf 'node_modules\n' > "$1/.gitignore"
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
+  cp "$SHARED/template/scripts/check-review-record.sh" "$1/scripts/"
 }
 commit_all() { (cd "$1" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m "$2"); }
 # gate_diff <dir> [args...] — runs the seeded copy with no CI markers; sets OUT and EC.
@@ -487,6 +488,48 @@ gate_diff() {
 }
 
 # diff scope: old violations are not flagged, new and changed lines are
+# First push: no remote base, so the whole tracked content is judged, never nothing; a base that may exist but is not here still exits 2.
+fpush() { # fpush <dir> [env assignments...] — runs with the CI markers cleared
+  local fd=$1
+  shift
+  OUT=$(cd "$fd" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF "$@" bash scripts/check-comments.sh 2>&1)
+  EC=$?
+}
+d=$T/fp-bad
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"
+commit_all "$d" first
+fpush "$d"
+check 1 "$EC" "first push: content that breaks the rules is refused ($OUT)"
+has "first push, no base branch" "$OUT" "first push: the report names the route"
+d=$T/fp-ok
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'export const a = 1;\n' > "$d/src/a.ts"
+commit_all "$d" first
+fpush "$d"
+check 0 "$EC" "first push: clean content passes (control) ($OUT)"
+has "ok (" "$OUT" "first push: the clean file was judged"
+# A deleted remote-tracking ref after a first push is no first push: an upstream is still configured, so the gate exits 2 instead of judging nothing.
+d=$T/fp-deleted
+repo "$d"
+mkdir -p "$d/src" "$T/fp-origin.git"
+git -c init.defaultBranch=main init -q --bare "$T/fp-origin.git"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" remote add origin "$T/fp-origin.git" && "${GIT[@]}" push -q -u origin main 2> /dev/null)
+(cd "$d" && "${GIT[@]}" update-ref -d refs/remotes/origin/main)
+fpush "$d"
+check 2 "$EC" "a ref deleted after a first push exits 2, it is not a first push ($OUT)"
+# BASE_REF at HEAD cannot empty the diff of a first push: the environment base is refused there.
+d=$T/fp-bad
+fpush "$d" BASE_REF=main
+check 2 "$EC" "first push: BASE_REF at HEAD is refused ($OUT)"
+has "refused on a first push" "$OUT" "first push: the refusal says why"
 for lang in ts py; do
   d=$T/diff-$lang
   repo "$d"
@@ -1065,6 +1108,7 @@ commit_all "$d" base
 (cd "$d" && "${GIT[@]}" checkout -q -b develop)
 printf 'export const dev = 1; // bad\n' > "$d/src/dev.ts"
 commit_all "$d" develop
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop develop)
 (cd "$d" && "${GIT[@]}" checkout -q -b topic)
 printf 'export const top = 1; // bad\n' > "$d/src/top.ts"
 commit_all "$d" topic
@@ -1073,6 +1117,7 @@ check 1 "$?" "BASE_REF=develop: judged"
 has "src/top.ts:1" "$OUT" "BASE_REF=develop: the topic change is judged"
 lacks "src/dev.ts" "$OUT" "BASE_REF=develop: the develop change is not"
 has "BASE_REF from the environment (not CI)" "$OUT" "BASE_REF=develop: report states the decision"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
 gate_diff "$d"
 has "src/dev.ts:1" "$OUT" "default base (main): the develop change is judged too"
 

@@ -4,7 +4,7 @@
 # The app may sit in any folder (backend/, apps/api/): it is found by its stack files (requirements*.txt or pyproject.toml naming fastapi, nest-cli.json or @nestjs/core in package.json) or by its entry point, anywhere in the tracked and untracked-but-not-ignored files. The gate works from the repository root, so a run from a subfolder gives the same result.
 # Comparison: both documents are read with the stack's interpreter (python3 -I, node), keys sorted at every level, whitespace dropped, array order kept. A difference fails, prints at most 40 lines of unified diff and the exact regenerate command. A document that differs only in key order or whitespace passes.
 # Fails closed: a committed contract that is empty, not a JSON object with an openapi or swagger key, a symlink, not a regular file or over 5 MB; a generator that exits non-zero, prints nothing or prints invalid JSON; a committed contract with no entry point; an entry point with no committed contract; a missing python3 or node (one line, in every mode).
-# Base ref (argument, GATE_BASE, else origin/main) is read for one rule: when the entry point and the contract both changed in the same diff, the gate fails, because a changed generator can print the committed file. A changed entry point alone is reported. An unresolved base is a failure in CI and skips that one rule locally.
+# Base ref (argument, GATE_BASE, else origin/main) is read for one rule: when the entry point and the contract both changed in the same diff, the gate fails, because a changed generator can print the committed file. A changed entry point alone is reported. An unresolved base is a failure in CI and, locally, with no base named, a failure too unless this is a genuine first push (check-review-record.sh --first-push: no base branch, nothing hinting at one), where every file is new and only that one rule is skipped; the contract match still runs on the whole content.
 # Nothing checked (exit 0, own line): an app with no committed contract and no entry point; a frontend (next.config.*, vite.config.*), because the scaffold seeds no generated API types from a contract today. No generator is added here.
 # Exit: 0 match or nothing checked, 1 a mismatch or a rule broken, 2 it could not run (no git, unreadable input, unresolved base in CI, no temporary folder).
 # Not caught: a developer who edits files outside git and the hooks on their own machine and never opens a PR; git commit --no-verify locally (CI still runs the gate); a contract that matches the code but is wrong for the consumer; an entry point that prints the committed file and was changed in an earlier pull request; a generator that reaches a network; stacks or tools the plugin does not seed.
@@ -52,7 +52,13 @@ if [ -z "$mb" ]; then
   if is_ci; then
     die "base ref '$base' not found or has no merge base with HEAD, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history) or pass another base ref."
   fi
-  echo "check-contract: base ref '$base' not found: the changed-generator rule is skipped locally."
+  if [ -n "${1:-}${GATE_BASE:-}" ]; then
+    echo "check-contract: base ref '$base' not found: the changed-generator rule is skipped locally."
+  elif bash "$(dirname "$0")/check-review-record.sh" --first-push > /dev/null 2>&1; then
+    echo "check-contract: first push, no base branch: every file is new, so the changed-generator rule has nothing to compare; the contract match below judges the whole content."
+  else
+    die "base ref '$base' not found and this is not a first push, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history) or pass another base ref."
+  fi
 fi
 
 # Writes the helper scripts: one prints the canonical form of a JSON file, one per interpreter.
