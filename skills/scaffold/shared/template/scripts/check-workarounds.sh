@@ -17,10 +17,35 @@ if [ -n "$arg" ]; then
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
 else
+  # A remote-tracking ref that equals HEAD says HEAD is already where the remote is, so there is nothing to judge, but only when git itself moved that ref: fetch, push, pull or clone leave a reflog subject that starts with one of those words (a clone leaves no log for the branch). A hand move (update-ref, branch -f) leaves another subject and fails closed. A local branch that equals HEAD proves nothing and is skipped. CI passes its own freshly fetched base, so this path is the local pre-push route only.
+  tipok=""
+  tipbad=""
   for cand in '@{upstream}' origin/HEAD origin/main origin/master main master; do
     rev=$(git rev-parse --verify -q "$cand^{commit}" 2> /dev/null) || continue
     if [ "$rev" != "$head" ]; then base=$cand; break; fi
+    full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue
+    tgt=$(git symbolic-ref -q "$full" 2> /dev/null) && full=$tgt
+    case "$full" in
+      refs/remotes/*)
+        subj=$(git reflog show --format=%gs -n 1 "$full" 2> /dev/null) || subj=""
+        case "$subj" in
+          "" | fetch* | "update by push" | pull* | clone*)
+            # An empty subject is either no log at all (clone) or a hand move that left no text; only the first is safe.
+            if [ -n "$subj" ] || [ -z "$(git reflog show --format=%H -n 1 "$full" 2> /dev/null)" ]; then tipok=$full; else tipbad=$full; fi
+            ;;
+          *) tipbad=$full ;;
+        esac
+        ;;
+    esac
   done
+  if [ -z "$base" ] && [ -n "$tipbad" ]; then
+    echo "check-workarounds: '$tipbad' equals HEAD but was not set by fetch, push, pull or clone, so it cannot show that nothing is new. Run 'git fetch', or pass the base: bash scripts/check-workarounds.sh <base-ref>." >&2
+    exit 1
+  fi
+  if [ -z "$base" ] && [ -n "$tipok" ]; then
+    echo "check-workarounds: HEAD equals '$tipok'; nothing to compare, no suppression markers added"
+    exit 0
+  fi
 fi
 if [ -n "$base" ]; then
   from=$(git merge-base "$base" HEAD) || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }

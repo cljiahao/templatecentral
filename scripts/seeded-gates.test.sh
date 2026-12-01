@@ -268,6 +268,83 @@ RC=$?
 check 1 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
 
+# ---- base equals HEAD (hook route, no argument): existing suppressions are not new, a suppression added by this change still is.
+# Routes and the base each one uses: pre-push hook = no argument, base is the first remote-tracking ref that differs from HEAD (@{upstream}, origin/HEAD, origin/main, origin/master), then local main or master; CI = argument origin/<target>, freshly fetched, never moved by the agent. When every remote-tracking ref equals HEAD and git set them (fetch, push, pull, clone), nothing is new. A hand-moved ref fails closed.
+# wa_remote <name>: main holds many files with existing suppressions and is pushed to a bare remote; the checkout sits on branch work at the same tip.
+wa_remote() {
+  newrepo "$1"
+  g checkout -q main
+  local i
+  for ((i = 0; i < 40; i++)); do printf '// eslint-disable-next-line\nconst a%s = 1 as any;\n// @ts-ignore\nx%s();\n' "$i" "$i" > "$R/src/legacy$i.ts"; done
+  printf 'x = 1  # noqa\n' > "$R/src/legacy.py"
+  g add -A
+  g commit -q -m legacy
+  git init -q --bare -b main "$T/$1.git"
+  g remote add origin "$T/$1.git"
+  g push -q origin main
+  g fetch -q origin
+  g checkout -q -B work main
+}
+runnoarg() {
+  OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh 2>&1)
+  RC=$?
+}
+wa_remote bh-same
+runnoarg
+check 0 "$RC" "base equals HEAD: existing suppressions are not reported ($OUT)"
+hasnt "eslint-disable" "$OUT" "base equals HEAD: no existing marker is named"
+has "nothing to compare" "$OUT" "base equals HEAD: the message says nothing was compared"
+
+wa_remote bh-added
+printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
+g add -A
+g commit -q -m "add suppression"
+runnoarg
+check 1 "$RC" "branch ahead of origin/main: an added suppression is refused ($OUT)"
+has "src/added.ts:1: @ts-ignore" "$OUT" "branch ahead: only the added marker is named"
+hasnt "legacy" "$OUT" "branch ahead: existing markers stay out"
+
+wa_remote bh-pushed
+printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
+g add -A
+g commit -q -m "add suppression"
+g push -q -u origin work
+runnoarg
+check 1 "$RC" "pushed branch (upstream equals HEAD): the added suppression is still refused ($OUT)"
+has "src/added.ts:1: @ts-ignore" "$OUT" "pushed branch: the added marker is named"
+
+wa_remote bh-moved
+g checkout -q main
+printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
+g add -A
+g commit -q -m "add suppression on main"
+g update-ref refs/remotes/origin/main HEAD
+runnoarg
+check 1 "$RC" "origin/main moved to HEAD by hand: fails closed ($OUT)"
+has "was not set by fetch, push, pull or clone" "$OUT" "hand-moved ref: the message says why"
+g update-ref refs/remotes/origin/main HEAD~1
+g update-ref -m "moved" refs/remotes/origin/main HEAD
+runnoarg
+check 1 "$RC" "origin/main moved by update-ref with a message: fails closed ($OUT)"
+has "was not set by fetch, push, pull or clone" "$OUT" "hand-moved ref with a message: the message says why"
+
+wa_remote bh-arg
+printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
+g add -A
+g commit -q -m "add suppression"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
+RC=$?
+check 1 "$RC" "CI route (argument origin/main): the added suppression is refused ($OUT)"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
+RC=$?
+check 0 "$RC" "argument equal to HEAD: nothing is new ($OUT)"
+
+wa_remote bh-nobase
+g remote remove origin
+g checkout -q main
+runnoarg
+check 1 "$RC" "no remote ref at all: the whole tree is judged, fails closed ($OUT)"
+
 # ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
 newrepo nosonar-clean
 printf "export default [{ rules: { 'no-restricted-syntax': ['error', { terms: ['%s'] }] } }];\n" "$(printf '%s' "$M_NOSONAR" | tr '[:upper:]' '[:lower:]')" > "$R/lint.config.mjs"

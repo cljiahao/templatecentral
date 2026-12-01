@@ -1,0 +1,1 @@
+- The seeded workarounds gate no longer reports every existing suppression as new when the local base ref equals HEAD; it returns at once when git itself set that ref, and fails closed with a message when the ref was moved by hand.
