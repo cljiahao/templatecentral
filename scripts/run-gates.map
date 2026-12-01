@@ -259,6 +259,7 @@ scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
+scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
@@ -340,3 +341,4 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/changelog-check.test.sh	README.md
 @noread	bash scripts/changelog-assemble.test.sh	README.md
 @noread	bash scripts/changelog-check.sh {BASE}	README.md scripts/check-golden.sh scripts/regen-golden.sh scripts/check-doc-sync.sh scripts/validate-manifest.sh scripts/check-versions.sh
+@noread	bash scripts/harness-merge.test.sh	CHANGELOG.md

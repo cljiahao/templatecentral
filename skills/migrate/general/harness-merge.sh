@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# Harness merge: the safe "take the template" for one <path>.templatecentral-new file that harness-refresh.sh --apply wrote beside an edited file.
+# Usage: harness-merge.sh <project-dir> <path>      (<path> is one of the three below, relative to the project)
+# Copying the new version over the project's file (mv, cp) loses the project's own content. This script is the only supported way to take it, and it handles three files:
+#   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook is replaced by the template's and named);
+#                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
+#                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
+#   CHANGELOG.md             refused when the project has one: its history is never replaced by the template
+#   .claude/verify-harness.sh  replaced only when every line of the project's file is also in the new version; otherwise refused, naming each project-only line
+# Any other path is refused: merge it by hand. A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
+# It never edits .claude/harness.json: the merged file differs from its recorded hash until a human runs .claude/regen-harness.sh, which is the human check of the merge.
+# Exit 0 merged, 1 refused, 2 usage error. Needs bash 3.2+, cmp, awk, mv, and python3 for settings.json. No secret or .env file is read.
+set -u
+
+NEWSUF=.templatecentral-new
+die() { echo "harness-merge: $1" >&2; exit 2; }
+refuse() { echo "harness-merge: refused: $1" >&2; echo "harness-merge: nothing was written or removed." >&2; exit 1; }
+
+[ $# -eq 2 ] || die "usage: harness-merge.sh <project-dir> <path>"
+PROJ=$1
+REL=$2
+[ -d "$PROJ" ] || die "no such project directory: $PROJ"
+if ! P=$(cd -P -- "$PROJ" 2>/dev/null && pwd -P); then die "cannot enter $PROJ"; fi
+NL='
+'
+case "$REL" in *"$NL"*|/*|..|../*|*/..|*/../*|'') die "bad path: $REL" ;; esac
+[ "$P" != / ] || die "the project directory is the filesystem root"
+case "$REL" in
+  .claude/settings.json|CHANGELOG.md|.claude/verify-harness.sh) ;;
+  *) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;;
+esac
+SC=$REL$NEWSUF
+
+# Every parent of the target must be a real directory, and neither file may be a link.
+if [ -L "$P/.claude" ]; then refuse ".claude is a symlink"; fi
+for f in "$REL" "$SC"; do
+  if [ -L "$P/$f" ]; then refuse "$f is a symlink"; fi
+done
+[ -f "$P/$SC" ] || refuse "$SC does not exist: run harness-refresh.sh --apply first, it writes that file"
+[ -f "$P/$REL" ] || refuse "$REL does not exist, so there is nothing to merge into; copy $SC to $REL by hand if you want the template as it is"
+
+# Temp files live beside the target so the final rename never crosses a filesystem.
+TMPF=
+trap '[ -z "$TMPF" ] || rm -f -- "$TMPF"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+dir=$(dirname -- "$P/$REL")
+TMPF=$(mktemp "$dir/.tc-merge.XXXXXX") || die "cannot create a temp file in $dir"
+
+mode_of() { if stat -f %Lp -- "$1" >/dev/null 2>&1; then stat -f %Lp -- "$1"; else stat -c %a -- "$1"; fi; }
+
+finish() {
+  # <msg>: the temp file holds the merged content; give it the target's mode, rename it into place, remove the sidecar.
+  local m
+  m=$(mode_of "$P/$REL") || m=644
+  chmod -- "$m" "$TMPF" || refuse "cannot set the mode of the merged file"
+  mv -f -- "$TMPF" "$P/$REL" || refuse "cannot write $REL"
+  TMPF=
+  rm -f -- "$P/$SC"
+  echo "$1"
+}
+
+case "$REL" in
+  CHANGELOG.md)
+    refuse "CHANGELOG.md holds your project's history; the template version is never taken over it. Keep your file and delete $SC. To use a line of the template, copy that line by hand." ;;
+
+  .claude/verify-harness.sh)
+    # Project-only lines: exact lines of the project's file that the new version does not hold. The new version is read in full first.
+    only=$(awk 'NR == FNR { t[$0] = 1; next } !($0 in t)' "$P/$SC" "$P/$REL") || refuse "cannot compare the two files"
+    if [ -n "$only" ]; then
+      n=$(printf '%s\n' "$only" | wc -l | tr -d ' ')
+      echo "harness-merge: refused: $REL holds $n line(s) the new version does not; taking the template would drop them:" >&2
+      printf '%s\n' "$only" | awk '{ printf "  %s\n", $0 }' >&2
+      echo "harness-merge: nothing was written or removed. Add those lines to $SC where they belong (or drop the ones you no longer need from $REL), then run this again." >&2
+      exit 1
+    fi
+    cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
+    finish "merged $REL: every line of your file is in the new version; replaced it and removed $SC. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh" ;;
+
+  .claude/settings.json)
+    command -v python3 >/dev/null 2>&1 || refuse "python3 is not installed; the settings merge needs it. Install python3, or merge $SC into $REL by hand."
+    out=$(python3 -I - "$P/$SC" "$P/$REL" "$TMPF" <<'PY'
+import json, re, sys
+
+tpl_path, proj_path, out_path = sys.argv[1:4]
+KEEP = {"$schema", "env", "model", "statusLine", "outputStyle", "attribution", "includeCoAuthoredBy",
+        "enabledPlugins", "extraKnownMarketplaces", "cleanupPeriodDays"}
+PERM_KEYS = {"deny", "ask", "allow", "defaultMode"}
+MODES = {"default", "plan", "acceptEdits"}
+notes = []
+
+
+class Refuse(Exception):
+    pass
+
+
+def load(path, what):
+    def pairs(items):
+        d = {}
+        for k, v in items:
+            if k in d:
+                raise Refuse("%s repeats the key %r; remove the duplicate first" % (what, k))
+            d[k] = v
+        return d
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f, object_pairs_hook=pairs)
+    except Refuse:
+        raise
+    except Exception as e:
+        raise Refuse("%s is not valid JSON (%s)" % (what, e))
+    if not isinstance(data, dict):
+        raise Refuse("%s is not a JSON object" % what)
+    return data
+
+
+def rule_list(obj, key, what):
+    v = obj.get(key, [])
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise Refuse("%s: permissions.%s must be a list of strings" % (what, key))
+    return v
+
+
+def split(rule):
+    m = re.fullmatch(r"([A-Za-z_][\w.:-]*)(?:\((.*)\))?", rule, re.S)
+    if not m:
+        return rule, None
+    return m.group(1), m.group(2)
+
+
+def norm(spec):
+    spec = spec.replace(":*", " *")
+    if spec.startswith("./"):
+        spec = spec[2:]
+    return spec
+
+
+def glob_re(spec):
+    out = ""
+    i = 0
+    while i < len(spec):
+        c = spec[i]
+        if c == "*":
+            while i < len(spec) and spec[i] == "*":
+                i += 1
+            out += ".*"
+            continue
+        out += re.escape(c)
+        i += 1
+    return re.compile(out, re.S)
+
+
+def covers(allow, deny):
+    """An allow rule covers a deny rule when it names the same tool and its pattern matches the deny pattern as text, or is bare."""
+    at, asp = split(allow)
+    dt, dsp = split(deny)
+    if at != dt:
+        return False
+    if asp is None or asp.strip() == "":
+        return True
+    if dsp is None:
+        return False
+    a, d = norm(asp), norm(dsp)
+    forms = {d}
+    if d.startswith("**/"):
+        forms.add(d[3:])
+    cand = [a] + ([a[3:]] if a.startswith("**/") else [])
+    return any(glob_re(x).fullmatch(f) for x in cand for f in forms)
+
+
+def hook_entries(group):
+    hs = group.get("hooks", []) if isinstance(group, dict) else []
+    return hs if isinstance(hs, list) else []
+
+
+def seeded_script_names(tpl_hooks):
+    names = set()
+    for groups in tpl_hooks.values():
+        for g in groups:
+            for h in hook_entries(g):
+                for s in [h.get("command", "")] + list(h.get("args", []) or []):
+                    m = re.search(r"\.claude/hooks/([^/\s\"']+)", str(s))
+                    if m:
+                        names.add(m.group(1))
+    return names
+
+
+def refs_seeded(h, names):
+    for s in [h.get("command", "")] + list(h.get("args", []) or []):
+        m = re.search(r"\.claude/hooks/([^/\s\"']+)", str(s))
+        if m and m.group(1) in names:
+            return m.group(1)
+    return None
+
+
+def merge(tpl, proj):
+    res = {}
+    # permissions
+    tperm = tpl.get("permissions", {})
+    pperm = proj.get("permissions", {})
+    if not isinstance(pperm, dict):
+        raise Refuse("your settings.json: permissions is not an object")
+    for k in pperm:
+        if k not in PERM_KEYS:
+            raise Refuse("your settings.json has permissions.%s, which this merge does not know; merge it by hand" % k)
+    deny = list(rule_list(tperm, "deny", "the template"))
+    for r in rule_list(pperm, "deny", "your settings.json"):
+        if r not in deny:
+            deny.append(r)
+    ask = list(rule_list(tperm, "ask", "the template"))
+    for r in rule_list(pperm, "ask", "your settings.json"):
+        if r not in ask:
+            ask.append(r)
+    allow = list(rule_list(tperm, "allow", "the template"))
+    tdeny = rule_list(tperm, "deny", "the template")
+    for r in rule_list(pperm, "allow", "your settings.json"):
+        bad = [d for d in tdeny if covers(r, d)]
+        if bad:
+            raise Refuse("your allow rule %r would weaken the seeded deny rule %r; remove that allow rule from .claude/settings.json" % (r, bad[0]))
+        if r not in allow:
+            allow.append(r)
+    perms = {}
+    if deny:
+        perms["deny"] = deny
+    if ask:
+        perms["ask"] = ask
+    if allow:
+        perms["allow"] = allow
+    if "defaultMode" in tperm:
+        perms["defaultMode"] = tperm["defaultMode"]
+    elif "defaultMode" in pperm:
+        if pperm["defaultMode"] not in MODES:
+            raise Refuse("your permissions.defaultMode %r is not one of default, plan, acceptEdits; it would weaken the guards" % (pperm["defaultMode"],))
+        perms["defaultMode"] = pperm["defaultMode"]
+    res["permissions"] = perms
+
+    # hooks: the template's groups first and whole; the project's own hooks after them
+    thooks = tpl.get("hooks", {})
+    phooks = proj.get("hooks", {})
+    if not isinstance(thooks, dict) or not isinstance(phooks, dict):
+        raise Refuse("hooks is not an object in the template or in your settings.json")
+    names = seeded_script_names(thooks)
+    hooks = {ev: list(groups) for ev, groups in thooks.items()}
+    for ev, groups in phooks.items():
+        if not isinstance(groups, list):
+            raise Refuse("your settings.json: hooks.%s is not a list" % ev)
+        for g in groups:
+            if not isinstance(g, dict) or not isinstance(g.get("hooks", []), list):
+                raise Refuse("your settings.json: a group under hooks.%s is not an object with a hooks list" % ev)
+            if g in hooks.get(ev, []):
+                continue
+            kept = []
+            for h in hook_entries(g):
+                if not isinstance(h, dict):
+                    raise Refuse("your settings.json: a hook under hooks.%s is not an object" % ev)
+                hit = refs_seeded(h, names)
+                if hit:
+                    notes.append("your variant of the seeded hook %s (%s) was replaced by the template's" % (hit, ev))
+                else:
+                    kept.append(h)
+            if kept:
+                ng = dict(g)
+                ng["hooks"] = kept
+                if ng in hooks.get(ev, []):
+                    continue
+                hooks.setdefault(ev, []).append(ng)
+    if hooks:
+        res["hooks"] = hooks
+
+    # every other top-level key
+    for k, v in tpl.items():
+        if k not in ("permissions", "hooks"):
+            if k in proj and proj[k] != v:
+                notes.append("top-level key %s: the template's value replaced yours" % k)
+            res[k] = v
+    for k, v in proj.items():
+        if k in ("permissions", "hooks") or k in tpl:
+            continue
+        if k not in KEEP:
+            raise Refuse("your settings.json has the top-level key %r, which this merge does not know (it could switch a guard off); merge it by hand" % k)
+        res[k] = v
+    return res
+
+
+def verify(tpl, res):
+    """The merged file must hold every seeded rule and hook; a failure here is a bug, and nothing is written."""
+    tperm = tpl.get("permissions", {})
+    for key in ("deny", "ask"):
+        for r in tperm.get(key, []):
+            if r not in res.get("permissions", {}).get(key, []):
+                raise Refuse("internal check: seeded %s rule %r missing from the merge" % (key, r))
+    for ev, groups in tpl.get("hooks", {}).items():
+        for g in groups:
+            if g not in res.get("hooks", {}).get(ev, []):
+                raise Refuse("internal check: a seeded %s hook is missing from the merge" % ev)
+    if res.get("disableAllHooks") is True:
+        raise Refuse("internal check: disableAllHooks is on")
+
+
+try:
+    tpl = load(tpl_path, "the new template settings.json")
+    proj = load(proj_path, "your settings.json")
+    res = merge(tpl, proj)
+    verify(tpl, res)
+    text = json.dumps(res, indent=2, ensure_ascii=False) + "\n"
+    json.loads(text)
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(text)
+except Refuse as e:
+    print("REFUSED " + str(e))
+    sys.exit(1)
+perms = res.get("permissions", {})
+pp = proj.get("permissions", {})
+print("kept %d project deny, %d ask, %d allow rule(s); seeded deny %d, ask %d" % (
+    len([r for r in pp.get("deny", []) if r not in tpl.get("permissions", {}).get("deny", [])]),
+    len([r for r in pp.get("ask", []) if r not in tpl.get("permissions", {}).get("ask", [])]),
+    len(pp.get("allow", [])),
+    len(tpl.get("permissions", {}).get("deny", [])), len(tpl.get("permissions", {}).get("ask", []))))
+for n in notes:
+    print("note: " + n)
+PY
+    )
+    rc=$?
+    case "$out" in
+      REFUSED*) refuse "${out#REFUSED }" ;;
+    esac
+    [ "$rc" -eq 0 ] || refuse "the settings merge failed; merge $SC into $REL by hand"
+    [ -s "$TMPF" ] || refuse "the settings merge produced nothing"
+    finish "merged $REL: $out
+Replaced $REL and removed $SC. Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh" ;;
+esac
+exit 0

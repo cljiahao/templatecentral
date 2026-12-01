@@ -528,7 +528,7 @@ jobs:
       - name: Migrate scripts parse and pass shellcheck
         run: |
           set -euo pipefail
-          for f in skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh; do
+          for f in skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh; do
             [ -x "$f" ] || { echo "$f is missing or not executable"; exit 1; }
             bash -n "$f"
             shellcheck "$f"
@@ -611,6 +611,8 @@ jobs:
           fetch-tags: true
       - name: Harness refresh tests
         run: bash scripts/harness-refresh.test.sh
+      - name: Harness merge tests
+        run: bash scripts/harness-merge.test.sh
 
   sonar-parity-tests:
     name: Sonar parity tests
