@@ -7,7 +7,7 @@
 # Will not catch: a build that emits a large bundle some other way than into those folders (a second output, a server-rendered payload), or a harness.json whose frozen "stack" was wrong from the start (the ratchet and verify-harness only catch a change to it).
 # Exit: 0 within budget (or no browser bundle), 1 over budget, 2 it could not measure (no build, bad budget, unreadable output).
 # A trailing '# comment' on the budget line is allowed. A second max_gzip_kb line or a carriage return in the budget file is refused. In CI the budget-file override is refused.
-# With --build the gate first deletes dist and .next in the frontend folder and runs pnpm run build there, so a stale folder (after outDir moved, or a leftover build) can never pass; ci-gates.sh and the pre-push hook both run it this way, one shared path. Without it the gate measures what is already built.
+# With --build the gate first deletes dist and .next in the frontend folder and runs pnpm run build there (a baselined vite-react project runs its type check through gate-baselined.sh and then vite build, see baselined_types_build), so a stale folder (after outDir moved, or a leftover build) can never pass; ci-gates.sh and the pre-push hook both run it this way, one shared path. Without it the gate measures what is already built.
 # A harness.json that exists but records no parsable "stack" is refused (exit 2), as is a missing one: the stack is never guessed. Stacks with no browser bundle (nestjs, fastapi) record themselves and skip with a reason.
 # Usage: bash scripts/check-bundle-size.sh [--build]        Env: BUNDLE_DIR frontend folder, BUNDLE_BUDGET_FILE budget file path (relative paths start at the folder you run this from).
 set -uo pipefail
@@ -71,9 +71,27 @@ fi
 tracked=$(git ls-files -- dist .next 2> /dev/null) || tracked=''
 if [ -n "$tracked" ]; then die "build output is tracked by git (${tracked%%$'\n'*}). Remove it from git (git rm -r --cached dist .next) and add both to .gitignore: the gate measures a fresh build only."; fi
 
+# Baselined type check: only when .claude/gate-baseline.txt records the types gate with tsc, the build script is exactly "tsc -b && vite build", "tsc && vite build" or "tsc --noEmit && vite build" and tsconfig.json has no references (so tsc -b and tsc --noEmit check the same files).
+# The type check then runs through scripts/gate-baselined.sh, so an error recorded at adoption does not stop the build and a new one does, and vite builds alone. Any other build script, or no baseline, runs pnpm run build unchanged.
+baselined_types_build() {
+  [ "$stack" = vite-react ] && [ -z "${BUNDLE_DIR:-}" ] || return 1
+  [ -f .claude/gate-baseline.txt ] && [ ! -L .claude/gate-baseline.txt ] && [ -f scripts/gate-baselined.sh ] && [ -f tsconfig.json ] || return 1
+  awk -F'\t' '$1 == "# gate" && $2 == "types" && $3 == "tsc" { f = 1 } END { exit f ? 0 : 1 }' .claude/gate-baseline.txt || return 1
+  ! grep -q '"references"' tsconfig.json || return 1
+  case "$(node -p 'const s = require("./package.json").scripts; (s && s.build) || ""' 2> /dev/null)" in
+    'tsc -b && vite build' | 'tsc && vite build' | 'tsc --noEmit && vite build') return 0 ;;
+  esac
+  return 1
+}
+
 if [ "$build" = 1 ]; then
   rm -rf dist .next
-  pnpm run build || die "the build failed, so the bundle size cannot be measured (output above)."
+  if baselined_types_build; then
+    bash scripts/gate-baselined.sh types -- pnpm exec tsc --noEmit --incremental || die "the type check found an error that .claude/gate-baseline.txt does not record, so the build was not run (output above)."
+    pnpm exec vite build || die "the build failed, so the bundle size cannot be measured (output above)."
+  else
+    pnpm run build || die "the build failed, so the bundle size cannot be measured (output above)."
+  fi
 fi
 
 if [ ! -f "$budget_file" ]; then die "$budget_file is missing. Restore it from the scaffold: it holds 'max_gzip_kb <number>'."; fi

@@ -1373,5 +1373,105 @@ out=$(runpp check); check "types pyright: a finding in a seeded file does not fa
 printf '  %s/scripts/py-env.py:3:5 - error: a.py:1:1 - error: spoof (reportGeneral)\n  %s/src/a.py:1:1 - error: Bad thing (reportGeneral)\n' "$GP" "$GP" >"$T/gp-pyr.txt"
 out=$(runpp check); check "types pyright: a second position after a seeded path is kept and fails" 1 $?
 
+# duplicate-tests and exclude-reasons through the wrapper, with the real seeded scanners and python fixtures.
+TPLS="$ROOT/skills/scaffold/shared/template/scripts"
+DUPBODY='    x = [1, 2, 3, 4, 5, 6, 7, 8]
+    assert sum(x) == 36
+    assert len(x) == 8
+'
+# mkdx <name>: a python project with two duplicate tests, an exclude without a reason and a NOSONAR without a reason; the seeded scripts, no baseline.
+mkdx() {
+  local d; d=$(newproj "$1")
+  mkdir -p "$d/scripts" "$d/.claude" "$d/tests"
+  cp -R "$TPLS"/. "$d/scripts/"
+  printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$d/tests/test_a.py"
+  printf '[tool.coverage.run]\nomit = ["src/x.py"]\n' >"$d/pyproject.toml"
+  printf 'x=1  # NOSONAR\n' >"$d/m.py"
+  gitc -C "$d" init -q 2>/dev/null
+  echo "$d"
+}
+# wx <gate>: the wrapper on the project in XP.
+wx() { (cd "$XP" && bash scripts/gate-baselined.sh "$1" -- bash "scripts/check-$1.sh" 2>&1); }
+XP=$(mkdx dx)
+out=$(wx duplicate-tests); check "duplicate-tests, no baseline: control, the finding fails as before" 1 $?
+out=$(wx exclude-reasons); check "exclude-reasons, no baseline: control, the findings fail as before" 1 $?
+XC=$(mkdx dxclean)
+printf 'def test_one():\n%s' "$DUPBODY" >"$XC/tests/test_a.py"; : >"$XC/pyproject.toml"; printf 'x=1\n' >"$XC/m.py"
+out=$(cd "$XC" && bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh 2>&1); check "duplicate-tests, no baseline: a clean project passes" 0 $?
+out=$(cd "$XC" && bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh 2>&1); check "exclude-reasons, no baseline: a clean project passes" 0 $?
+out=$(gb "$XP" run record); check "adoption records both gates" 0 $?
+contains "duplicate-tests is recorded" "duplicate-tests" "$(cat "$XP/$BL")"
+contains "exclude-reasons is recorded" "exclude-reasons" "$(cat "$XP/$BL")"
+absent "no line number in a recorded duplicate-tests entry" ".py:1:" "$(grep '^duplicate-tests' "$XP/$BL")"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: the legacy finding does not block" 0 $?
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: the legacy findings do not block" 0 $?
+# legacy code on other lines keeps passing
+printf '# moved down\n\n' >"$T/pre"; cat "$T/pre" "$XP/tests/test_a.py" >"$T/moved" && cp "$T/moved" "$XP/tests/test_a.py"
+cat "$T/pre" "$XP/m.py" >"$T/moved" && cp "$T/moved" "$XP/m.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: legacy code moved down still passes" 0 $?
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: legacy code moved down still passes" 0 $?
+# a new finding in a new file
+printf 'def test_three():\n%s\ndef test_four():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_b.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: a new finding in a new file is refused" 1 $?
+contains "duplicate-tests: the new file is named" "tests/test_b.py" "$out"
+rm "$XP/tests/test_b.py"
+printf 'y=2  # NOSONAR\n' >"$XP/n.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a new finding in a new file is refused" 1 $?
+contains "exclude-reasons: the new file is named" "n.py" "$out"
+rm "$XP/n.py"
+# a new finding in a file that already has a baselined one
+printf '\ndef test_five():\n%s' "$DUPBODY" >>"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: one more copy in a file with baselined ones is refused" 1 $?
+printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, back to the recorded state passes" 0 $?
+printf 'z=3  # NOSONAR\n' >>"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a second finding in a file with a baselined one is refused" 1 $?
+sed -i.bak '$d' "$XP/m.py"; rm -f "$XP/m.py.bak"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, back to the recorded state passes" 0 $?
+# the baseline cannot grow without a human step: the existing growth guard refuses it
+gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
+printf 'exclude-reasons\tn.py\t1\t%s\n' "'nosonar' has no reason. Fix: add a reason." >>"$XP/$BL"
+{ head -n 3 "$XP/$BL"; tail -n +4 "$XP/$BL" | LC_ALL=C sort -t "$tab" -k1,1 -k2,2 -k4; } >"$T/sorted" && cp "$T/sorted" "$XP/$BL"
+gitc -C "$XP" commit -q -am grow >/dev/null 2>&1
+out=$(gb "$XP" growth HEAD~1); check "a hand-added exclude-reasons entry is refused by the growth guard" 1 $?
+contains "growth names the gate" "exclude-reasons" "$out"
+printf '%s\nhello\n' "$HEADER_LINE" >"$XP/$BL"
+out=$(wx duplicate-tests); check "a malformed baseline fails closed (exit 2)" 2 $?
+gitc -C "$XP" checkout -q HEAD~1 -- "$BL" 2>/dev/null
+# crashes fail closed
+XK=$(mkdx dxcrash)
+gb "$XK" run record >/dev/null 2>&1
+cp "$XK/scripts/check-duplicate-tests.sh" "$T/real-dup.sh"; cp "$XK/scripts/check-exclude-reasons.sh" "$T/real-excl.sh"
+nz() { if [ "$1" -ne 0 ]; then echo nonzero; else echo zero; fi; }
+crash() { # crash <gate> <script body>: replace the scanner and run the wrapper
+  printf '%s\n' "$2" >"$XK/scripts/check-$1.sh"
+  out=$(cd "$XK" && bash scripts/gate-baselined.sh "$1" -- bash "scripts/check-$1.sh" 2>&1); rcx=$?
+}
+crash duplicate-tests '#!/usr/bin/env bash
+exit 2'; check "duplicate-tests: a scanner that cannot run (exit 2) fails closed" nonzero "$(nz "$rcx")"
+crash duplicate-tests '#!/usr/bin/env bash
+exit 1'; check "duplicate-tests: exit 1 with no finding fails closed" 1 $rcx
+crash duplicate-tests '#!/usr/bin/env bash
+exit 0'; check "duplicate-tests: silent exit 0 is not read as zero findings" nonzero "$(nz "$rcx")"
+crash duplicate-tests '#!/usr/bin/env bash
+bash "'"$T"'/real-dup.sh"
+echo "Traceback: boom" >&2
+exit 1'; check "duplicate-tests: a stray crash line next to a legacy finding is refused" nonzero "$(nz "$rcx")"
+crash exclude-reasons '#!/usr/bin/env bash
+exit 2'; check "exclude-reasons: a scanner that cannot run (exit 2) fails closed" nonzero "$(nz "$rcx")"
+crash exclude-reasons '#!/usr/bin/env bash
+exit 1'; check "exclude-reasons: exit 1 with no finding fails closed" 1 $rcx
+crash exclude-reasons '#!/usr/bin/env bash
+exit 0'; check "exclude-reasons: silent exit 0 is not read as zero findings" nonzero "$(nz "$rcx")"
+crash exclude-reasons '#!/usr/bin/env bash
+bash "'"$T"'/real-excl.sh"
+echo "check-exclude-reasons: scanner failed" >&2
+exit 1'; check "exclude-reasons: a stray crash line next to a legacy finding is refused" nonzero "$(nz "$rcx")"
+# recording refuses a crashed gate
+XR=$(mkdx dxrec)
+printf '#!/usr/bin/env bash\nexit 2\n' >"$XR/scripts/check-duplicate-tests.sh"
+out=$(gb "$XR" run record)
+absent "adoption does not record a crashed duplicate-tests gate" "duplicate-tests${tab}" "$(cat "$XR/$BL" 2>/dev/null)"
+
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"

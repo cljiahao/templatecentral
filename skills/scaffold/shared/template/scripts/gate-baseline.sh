@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Gate baseline: let a gate fail only on NEW findings. Findings that existed at adoption are recorded once in .claude/gate-baseline.txt and may only shrink.
-# Scope is closed: four gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh and check-dockerfile.sh (with its hadolint output).
+# Scope is closed: six gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-duplicate-tests.sh and check-exclude-reasons.sh.
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Writes the gate's findings and one gate line (the tool that ran) into the file, even with zero findings. A recorded gate must match exactly (use prune to shrink).
 #   check  <gate> <adapter> [--tool NAME] [--rc N] [--strict-stale]   stdin = the gate's output. Exit 1 on a finding that is not in the file, on a different tool than the recorded one, on output it cannot parse, or on a tool that failed without findings. Prints REMOVABLE for entries that match nothing now.
 #   prune  <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Removes entries that match nothing and lowers counts; never adds.
 #   validate                           Format only: exit 1 when the file is missing, an older version, unsorted, duplicated, has a carriage return or is unparsable. It does not compare with an earlier version; growth does that.
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
-#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile).
+#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile duplicate-tests exclude-reasons).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
+# dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed, so a moved test matches and a further copy (a changed count or case list) is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line, plus the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
+#   Both are strict: any other line except a NOTE or a known summary line (a scanner that failed, a file that could not be read) is output the adapter cannot read, so the gate fails and nothing is recorded, with or without findings next to it.
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
@@ -56,7 +58,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 valid_gate() { case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac; return 0; }
-valid_adapter() { case "$1" in colon|tsc|pyright) return 0 ;; esac; return 1; }
+valid_adapter() { case "$1" in colon|tsc|pyright|dup|excl) return 0 ;; esac; return 1; }
 
 # abs_roots: the absolute project roots to strip from a message, one per line; a relative or root-only path is never one.
 abs_roots() {
@@ -116,6 +118,8 @@ norm() {
       if (l ~ /^check-dockerfile: no Dockerfile found, nothing to check$/) return 1
       if (l ~ /^WARNING check-dockerfile: .+$/) return 1
       if (l ~ /^check-dockerfile: hadolint reported findings for .+ \(above\)\. Fix them\. .+$/) return 1
+      if (ad == "dup" && (l ~ /^NOTE / || l ~ /^check-duplicate-tests: ok, [0-9]+ test cases compared, [0-9]+ read$/ || l == "check-duplicate-tests: nothing to check, no test files and no declared test script or config")) return 1
+      if (ad == "excl" && (l ~ /^check-exclude-reasons: NOTE / || l ~ /^check-exclude-reasons: [0-9]+ problem\(s\); see the Fix lines above\.$/ || l ~ /^check-exclude-reasons: OK\. [0-9]+ exclude\(s\) carry a reason, [0-9]+ framework default\(s\) need none\.$/ || l == "check-exclude-reasons: no source files and no coverage, Sonar or mutation config found; nothing to check.")) return 1
       if (ad == "pyright" && (l ~ /^WARNING: there is a new pyright version available/ || l ~ /^Please install the new version or set PYRIGHT_PYTHON_FORCE_VERSION to/)) return 1
       if (ad == "pyright" && (l ~ /^[0-9]+ errors?, [0-9]+ warnings?, [0-9]+ informations?[ ]*$/ || l ~ /^([\/]|[A-Za-z]:[\\\/]).*$/)) return 1
       return 0
@@ -137,6 +141,18 @@ norm() {
           nf = substr(line, 1, RSTART - 1); sub(/^[[:space:]]+/, "", nf)
           nm = substr(line, RSTART + index(substr(line, RSTART), " - ") + 2); found = 1
         }
+      } else if (ad == "dup") {
+        if (substr(line, 1, 5) == "FAIL ") {
+          rest = substr(line, 6)
+          if (match(rest, /:[0-9]+: /)) { nf = substr(rest, 1, RSTART - 1); nm = substr(rest, RSTART + RLENGTH); gsub(/:[0-9]+/, "", nm); if (nf != "" && nf !~ / /) found = 1 }
+        }
+      } else if (ad == "excl") {
+        pre = "check-exclude-reasons: "
+        if (index(line, pre) == 1) {
+          rest = substr(line, length(pre) + 1)
+          if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) { nf = substr(rest, 1, RSTART - 1); nm = substr(rest, RSTART + RLENGTH); found = 1 }
+          else if (rest ~ /^no coverage, Sonar or mutation config found, but the project has source files/) { nf = "."; nm = rest; sub(/ \(for example [^)]*\)/, "", nm); found = 1 }
+        }
       } else {
         if (match(line, /:[0-9]+ [A-Z]+[0-9]+ (error|warning|info|style): /)) {
           nf = substr(line, 1, RSTART - 1); nm = substr(line, RSTART + 1); sub(/^[0-9]+ /, "", nm); found = 1
@@ -144,7 +160,7 @@ norm() {
       }
       if (found) { flush(); pf = nf; pm = nm; po = line; have = 1; next }
       if (is_summary(line)) { flush(); printf "=\t\t%s\n", line; next }
-      if (ad != "colon" && line ~ /^[[:space:]]/ && have) { pm = pm " " line; po = po " " collapse(line); next }
+      if ((ad == "tsc" || ad == "pyright") && line ~ /^[[:space:]]/ && have) { pm = pm " " line; po = po " " collapse(line); next }
       flush()
       printf "!\t\t%s\n", line
     }
@@ -244,6 +260,7 @@ load_findings() {
   nfind=$(awk -F'\t' '$1 != "!" && $1 != "=" { n++ } END { print n + 0 }' "$W/norm.raw")
   if [ "$RC" -ne 0 ] && { [ "$TOOL" != script ] || [ $((nfind + nsum)) -eq 0 ]; }; then keep=1; fi
   if [ "$RC" -eq 0 ] && [ $((nfind + nsum)) -eq 0 ]; then keep=1; fi
+  case "$ADAPTER" in dup|excl) keep=1 ;; esac
   if [ "$keep" -eq 0 ]; then awk -F'\t' '$1 != "!" && $1 != "="' "$W/norm.raw" >"$W/norm.tsv"; else awk -F'\t' '$1 != "="' "$W/norm.raw" >"$W/norm.tsv"; fi
   counts "$W/norm.tsv" >"$W/cur.tsv"
   NUNP=$(awk -F'\t' '$1 == "!" { n++ } END { print n + 0 }' "$W/norm.tsv")
@@ -437,7 +454,7 @@ cmd_growth() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile"
+GATES="lint types workflows dockerfile duplicate-tests exclude-reasons"
 SKIP=
 SKIPKIND=
 RCV=0
@@ -530,6 +547,10 @@ gate_run() {
         ADAPTER="pyright"; TOOL=pyright; (cd "$ROOT" && "$bin") >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
         if [ "$RCV" -le 1 ]; then drop_seeded pyright; fi
       else SKIP="no tsconfig.json and no configured pyright"; return 1; fi ;;
+    duplicate-tests|exclude-reasons)
+      [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
+      if [ "$g" = duplicate-tests ]; then ADAPTER=dup; else ADAPTER=excl; fi
+      TOOL=script; (cd "$ROOT" && bash "scripts/check-$g.sh") >"$W/out.txt" 2>&1; RCV=$? ;;
     workflows|dockerfile)
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
       found=0
@@ -651,6 +672,9 @@ cmd_apply() {
   if [ ! -f "$of" ] || [ ! -f "$ef" ]; then die "--out and --err need files"; fi
   validate_file "$BPATH" "$BREL" || exit 2
   ad=$(adapter_for "$t")
+  if [ "$t" = script ]; then
+    case "$g" in duplicate-tests) ad=dup ;; exclude-reasons) ad=excl ;; esac
+  fi
   if [ -z "$ad" ]; then echo "gate-baseline: $g: the tool '$t' is not one this gate knows, so the command is not judged and fails." >&2; exit 2; fi
   rtool=$(gate_tool "$g")
   if [ -z "$rtool" ]; then exit "$rc"; fi

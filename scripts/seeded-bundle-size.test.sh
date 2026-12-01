@@ -310,6 +310,83 @@ has "/apps/web" "$(cat "$log")" "the build ran inside BUNDLE_DIR"
 fixture build-none nestjs 100
 run_build "$D" STUB_FAIL=1
 check 0 "$EC" "a stack with no bundle never builds ($OUT)"
+
+# --build on an adopted vite-react project: the type check runs through gate-baselined.sh, so an error recorded at adoption does not stop the build and a new one does; vite build still runs and the size limit still holds.
+stubts="$T/stubts"
+mkdir -p "$stubts"
+cat > "$stubts/pnpm" <<'STUB'
+#!/usr/bin/env bash
+echo "pnpm $*" >> "${STUB_LOG:-/dev/null}"
+case "${1:-} ${2:-}" in
+  "exec tsc")
+    [ -n "${STUB_TSC_ERR:-}" ] && printf '%b' "$STUB_TSC_ERR" && exit 2
+    exit 0 ;;
+  "exec vite")
+    mkdir -p dist
+    head -c "${STUB_VITE_BYTES:-100}" /dev/urandom > dist/a.js
+    exit 0 ;;
+  "run build")
+    echo "RUNBUILD" >> "${STUB_LOG:-/dev/null}"
+    mkdir -p dist
+    printf 'x\n' > dist/a.js
+    exit 0 ;;
+esac
+exit 0
+STUB
+chmod +x "$stubts/pnpm"
+OLD_ERR='src/a.ts(1,1): error TS2322: Type string is not assignable to type number.\n'
+NEW_ERR='src/b.ts(2,2): error TS2304: Cannot find name x.\n'
+# adopted <name> <build-script>: a vite-react fixture with the seeded scripts, a recorded types baseline holding OLD_ERR; sets D.
+adopted() {
+  fixture "$1" vite-react 100
+  mkdir -p "$D/scripts" "$D/src" "$D/node_modules"
+  cp "$SH"/template/scripts/gate-baseline.sh "$SH"/template/scripts/gate-baselined.sh "$D/scripts/"
+  printf '{"scripts": {"build": "%s"}}\n' "$2" > "$D/package.json"
+  printf '{"compilerOptions": {}}\n' > "$D/tsconfig.json"
+  (cd "$D" && PATH="$stubts:$PATH" STUB_TSC_ERR="$OLD_ERR" "$BASH_BIN" scripts/gate-baseline.sh run record > "$T/rec-$1.log" 2>&1)
+}
+run_ts() { # run_ts <dir> [env]: gate --build with the type-check stub first on PATH
+  local d=$1
+  shift
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BUNDLE_DIR -u BUNDLE_BUDGET_FILE PATH="$stubts:$PATH" "$@" "$BASH_BIN" "$GATE" --build 2>&1)
+  EC=$?
+}
+adopted bl-legacy 'tsc -b && vite build'
+has "types" "$(cat "$D/.claude/gate-baseline.txt" 2> /dev/null)" "setup: the adoption recorded the types gate ($(cat "$T/rec-bl-legacy.log"))"
+log="$T/bl1.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+check 0 "$EC" "adopted: a recorded type error does not stop the build ($OUT)"
+has "pnpm exec vite build" "$(cat "$log")" "adopted: vite build ran after the type check"
+if grep -q RUNBUILD "$log"; then rb=1; else rb=0; fi
+check 0 "$rb" "adopted: pnpm run build did not run"
+adopted bl-new 'tsc -b && vite build'
+log="$T/bl2.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR$NEW_ERR" STUB_LOG="$log"
+check 1 "$EC" "adopted: a new type error stops the gate ($OUT)"
+if grep -q 'vite build' "$log"; then vb=1; else vb=0; fi
+check 0 "$vb" "adopted: a new type error stops before vite build"
+adopted bl-crash 'tsc -b && vite build'
+run_ts "$D" STUB_TSC_ERR='Segmentation fault\n'
+check 1 "$EC" "adopted: a crashing type checker fails closed ($OUT)"
+adopted bl-size 'tsc -b && vite build'
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_VITE_BYTES=$((300 * 1024))
+check 1 "$EC" "adopted: the size limit still fails over budget ($OUT)"
+has "budget 100 KB" "$OUT" "adopted: over-budget message"
+adopted bl-custom 'tsc -p tsconfig.app.json && vite build'
+log="$T/bl3.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+has "RUNBUILD" "$(cat "$log")" "adopted with a custom build script: pnpm run build runs unchanged"
+adopted bl-refs 'tsc -b && vite build'
+printf '{"references": [{"path": "./a"}]}\n' > "$D/tsconfig.json"
+log="$T/bl4.log"; : > "$log"
+run_ts "$D" STUB_LOG="$log"
+has "RUNBUILD" "$(cat "$log")" "adopted with tsconfig references: pnpm run build runs unchanged"
+fixture bl-fresh vite-react 100
+printf '{"scripts": {"build": "tsc -b && vite build"}}\n' > "$D/package.json"
+printf '{"compilerOptions": {}}\n' > "$D/tsconfig.json"
+log="$T/bl5.log"; : > "$log"
+run_ts "$D" STUB_LOG="$log"
+has "RUNBUILD" "$(cat "$log")" "fresh scaffold, no baseline: pnpm run build runs as before ($OUT)"
 run "$D"
 OUT=$(cd "$D" && "$BASH_BIN" "$GATE" --nope 2>&1)
 check 2 $? "an unknown argument is refused"
