@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight, the weight is the measured CPU time in seconds, which tracks wall time at two parallel jobs; a shard takes units by longest weight first, so the shards stay even.
-UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 tail-first-push:46 tail-nofp-proof:2"
+UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 tail-first-push:46 tail-nofp-proof:2"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; ONLY=""
@@ -496,13 +496,13 @@ fpz() {
   if ! why=$(ed "$d" "$6" "$7" "$8" 2>&1); then FAIL=$((FAIL + 1)); echo "FAIL: $5: $why"; return; fi
   nb_commit "$d"; fpe "$d" "$4" "$5"
 }
-# fpn <ratchet copy> <description>: runs a copy of the ratchet on $d; the edit must pass there, which proves the pin is what refuses it.
-fpn() { (cd "$d" && clean bash "$1" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 0 "$EC" "first push pins revert proof: $2 passes without the pin ($(head -c 200 "$T/fpn.$(basename "$d").out"))"; }
-# A copy of the ratchet with the pinned-line report switched off, for the revert proofs.
-python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nopins.sh" <<'PYEND'
+# fpn <ratchet copy> <description>: runs a copy of the ratchet on $d; the edit must pass there, which proves the whole-file check is what refuses it.
+fpn() { (cd "$d" && clean bash "$1" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 0 "$EC" "first push whole-file revert proof: $2 passes without the whole-file check ($(head -c 200 "$T/fpn.$(basename "$d").out"))"; }
+# A copy of the ratchet with the whole-file check of the gate wiring files switched off, for the revert proofs.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nowhole.sh" <<'PYEND'
 import sys
 s = open(sys.argv[1]).read()
-a = "fp_pin_report() {\n"
+a = "fp_struct() {\n"
 assert a in s
 open(sys.argv[2], "w").write(s.replace(a, a + "  return 0\n", 1))
 PYEND
@@ -622,10 +622,10 @@ for st in fastapi nextjs; do
   fps "k1$st" "$st" github; nb_commit "$d"; mkdir -p "$d/src"; printf 'x = 1\n' > "$d/src/more.txt"; git_ "$d" add -A; git_ "$d" commit -q -m app2; fpe "$d" 0 "$st: scaffold plus a second app commit passes"
   fps "k2$st" "$st" github; printf '\nProject note: we deploy on Fridays.\n' >> "$d/AGENTS.md"; nb_commit "$d"; fpe "$d" 0 "$st: a note in AGENTS.md passes"
   fps "k2m$st" "$st" github; nb_commit "$d"; printf '\nProject note.\n' >> "$d/AGENTS.md"; git_ "$d" add -A; git_ "$d" commit -q -m note; fpe "$d" 0 "$st: a note in AGENTS.md after the first commit passes"
-  fps "k3$st" "$st" github; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra CI job passes"
-  fps "k4$st" "$st" github; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; nb_commit "$d"; fpe "$d" 0 "$st: an extra lefthook command passes"
+  fps "k3$st" "$st" github; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 1 "$st: an extra CI job is refused on a first push"
+  fps "k4$st" "$st" github; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; nb_commit "$d"; fpe "$d" 1 "$st: an extra lefthook command is refused on a first push"
 done
-fps k5 fastapi azure; printf '\n  - job: extra\n    steps:\n      - script: echo extra\n' >> "$d/azure-pipelines.yml"; nb_commit "$d"; fpe "$d" 0 "azure: an extra job passes"
+fps k5 fastapi azure; printf '\n  - job: extra\n    steps:\n      - script: echo extra\n' >> "$d/azure-pipelines.yml"; nb_commit "$d"; fpe "$d" 1 "azure: an extra job is refused on a first push"
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s08" 2>&1 &
 fi
 if unit_on s09; then
@@ -670,7 +670,8 @@ punit_wait
 # Clean controls: an untouched scaffold and the edits a project legitimately makes pass on every stack.
 for st in fastapi nestjs nextjs vite-react; do
   fps "mc$st" "$st" github; nb_commit "$d"; fpe "$d" 0 "$st: the untouched scaffold passes the seeded-facts compare"
-  fps "ml$st" "$st" github; printf '# Readme\n' > "$d/README.md"; printf 'node_modules\n' >> "$d/.gitignore"; mkdir -p "$d/src"; printf 'x\n' > "$d/src/new.txt"; printf '#!/usr/bin/env bash\necho hi\n' > "$d/scripts/check-extra.sh"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "$st: readme, .gitignore, source, an extra scripts/check-*.sh, hook and CI job pass"
+  fps "ml$st" "$st" github; printf '# Readme\n' > "$d/README.md"; printf 'node_modules\n' >> "$d/.gitignore"; mkdir -p "$d/src"; printf 'x\n' > "$d/src/new.txt"; printf '#!/usr/bin/env bash\necho hi\n' > "$d/scripts/check-extra.sh"; nb_commit "$d"; fpe "$d" 0 "$st: readme, .gitignore, source, an extra scripts/check-*.sh pass"
+  fps "mx$st" "$st" github; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 1 "$st: an extra hook and CI job wait for a later push"
 done
 fpm ml1 fastapi 0 "fastapi: an extra pyproject table passes" pyproject.toml $'[tool.ruff]\n' $'[tool.mypy]\nstrict = true\n\n[tool.ruff]\n'
 for st in nestjs nextjs vite-react; do
@@ -759,101 +760,107 @@ fpm ms7 nextjs 1 "nextjs: CI ratchet command turned into an echo fails" "$GH" "b
 fpm ms8 nextjs 1 "nextjs: continue-on-error on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'
 fpm ms9 fastapi 1 "fastapi: if: false on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n    if: github.event_name == \'pull_request\'\n' $'  gate-ratchet:\n    if: false\n'
 fpm ms10 vite-react 1 "vite-react: piped CI ratchet command fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\" | cat"
-fps ms11 fastapi github; printf '\n    extra-hook:\n      skip: true\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    if: false\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; nb_commit "$d"; fpe "$d" 0 "fastapi: skip, if and continue-on-error on extra hooks and jobs pass"
+fps ms11 fastapi github; printf '\n    extra-hook:\n      skip: true\n      run: echo extra\n' >> "$d/lefthook.yml"; printf '\n  extra-job:\n    if: false\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; nb_commit "$d"; fpe "$d" 1 "fastapi: skip, if and continue-on-error on extra hooks and jobs are refused"
 
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s18" 2>&1 &
 fi
 if unit_on s19; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
-# PR 160 round 3: a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (the pinned lines of fp_pinned).
+# PR 160 round 3: a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (now the whole-file rule of fp_struct).
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
 FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'"
 fpz q1 fastapi github 1 "fastapi: lefthook verify command replaced with true fails" "$LH" "$FV" 'run: true'
 OUTQ=$OUT
 has "commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step" "$OUTQ" "first push: the Fix line says to commit the scaffold first"
-fpn "$T/ratchet-nopins.sh" "fastapi lefthook verify replaced with true"
+fpn "$T/ratchet-nowhole.sh" "fastapi lefthook verify replaced with true"
 fpz q2 fastapi github 1 "fastapi: lefthook verify without ruff check fails" "$LH" 'lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types' 'types'
 fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && python -m pytest test/ --cov=src -q'" "'"
 fpz q4 fastapi github 1 "fastapi: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz q5 fastapi github 1 "fastapi: skip: true under the lefthook verify hook fails" "$LH" $'    verify:\n' $'    verify:\n      skip: true\n'
 fpz q6 fastapi github 1 "fastapi: CI pytest step replaced with true fails" "$GH" 'run: python -m pytest test/ --cov=src --cov-report=xml -q' 'run: true'
-fpn "$T/ratchet-nopins.sh" "fastapi CI pytest step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "fastapi CI pytest step replaced with true"
 fpz q7 fastapi github 1 "fastapi: CI pyright step replaced with true fails" "$GH" '- run: bash scripts/gate-baselined.sh types -- python -I -m pyright src/' '- run: true'
 fpz q8 fastapi github 1 "fastapi: CI lint step replaced with true fails" "$GH" '- run: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/' '- run: true'
 fpz q9 fastapi github 1 "fastapi: if: false on the CI pytest step fails" "$GH" $'      - name: Tests (serial; pytest-cov writes coverage.xml)\n' $'      - name: Tests (serial; pytest-cov writes coverage.xml)\n        if: false\n'
 fpz q10 fastapi azure 1 "fastapi azure: pytest step replaced with true fails" "$AZ" '- bash: python -m pytest test/ --cov=src --cov-report=xml -q' '- bash: true'
-fpn "$T/ratchet-nopins.sh" "fastapi azure pytest step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "fastapi azure pytest step replaced with true"
 fpz q11 fastapi azure 1 "fastapi azure: pyright step replaced with true fails" "$AZ" '- bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/' '- bash: true'
 fpz q12 fastapi azure 1 "fastapi azure: lint step replaced with true fails" "$AZ" '- bash: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/' '- bash: true'
 for ci in github azure; do
-  fps "qc$ci" fastapi "$ci"; nb_commit "$d"; fpe "$d" 0 "fastapi $ci: the untouched scaffold passes the pinned lines"
+  fps "qc$ci" fastapi "$ci"; nb_commit "$d"; fpe "$d" 0 "fastapi $ci: the untouched scaffold passes the whole-file check"
   fps "qx$ci" fastapi "$ci"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"
   if [ "$ci" = github ]; then printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; else printf '\n  - bash: echo extra\n' >> "$d/$AZ"; fi
-  nb_commit "$d"; fpe "$d" 0 "fastapi $ci: an extra hook and an extra CI job or step pass the pinned lines"
+  nb_commit "$d"; fpe "$d" 1 "fastapi $ci: an extra hook and an extra CI job or step are refused (gate wiring files must be untouched)"
 done
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s19" 2>&1 &
+fi
+if unit_on s20; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
 fpz t01 nextjs github 1 "nextjs: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: true'
-fpn "$T/ratchet-nopins.sh" "nextjs lefthook verify replaced with true"
+fpn "$T/ratchet-nowhole.sh" "nextjs lefthook verify replaced with true"
 fpz t02 nextjs github 1 "nextjs: lefthook verify without test:ci fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run check'
 fpz t03 nextjs github 1 "nextjs: lefthook verify without check fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run test:ci'
 fpz t04 nextjs github 1 "nextjs: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz t05 nextjs github 1 "nextjs: CI check step replaced with true fails" "$GH" '- run: pnpm run check' '- run: true'
-fpn "$T/ratchet-nopins.sh" "nextjs CI check step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "nextjs CI check step replaced with true"
 fpz t06 nextjs github 1 "nextjs: CI merged coverage step replaced with true fails" "$GH" 'run: pnpm exec vitest run --merge-reports=blob --coverage' 'run: true'
 fpz t07 nextjs azure 1 "nextjs azure: check step replaced with true fails" "$AZ" '- bash: pnpm run check' '- bash: true'
-fpn "$T/ratchet-nopins.sh" "nextjs azure check step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "nextjs azure check step replaced with true"
 fpz t08 nextjs azure 1 "nextjs azure: merged coverage step replaced with true fails" "$AZ" 'pnpm exec vitest run --merge-reports=blob --coverage' 'true'
 for ci in github azure; do
-  fps "tc0$ci" nextjs "$ci"; nb_commit "$d"; fpe "$d" 0 "nextjs $ci: the untouched scaffold passes the pinned lines"
+  fps "tc0$ci" nextjs "$ci"; nb_commit "$d"; fpe "$d" 0 "nextjs $ci: the untouched scaffold passes the whole-file check"
   fps "tx0$ci" nextjs "$ci"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"
   if [ "$ci" = github ]; then printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; else printf '\n  - bash: echo extra\n' >> "$d/$AZ"; fi
-  nb_commit "$d"; fpe "$d" 0 "nextjs $ci: an extra hook and an extra CI job or step pass the pinned lines"
+  nb_commit "$d"; fpe "$d" 1 "nextjs $ci: an extra hook and an extra CI job or step are refused (gate wiring files must be untouched)"
 done
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s20" 2>&1 &
+fi
+if unit_on s21; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
 fpz t11 nestjs github 1 "nestjs: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: true'
-fpn "$T/ratchet-nopins.sh" "nestjs lefthook verify replaced with true"
+fpn "$T/ratchet-nowhole.sh" "nestjs lefthook verify replaced with true"
 fpz t12 nestjs github 1 "nestjs: lefthook verify without test:ci fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run check'
 fpz t13 nestjs github 1 "nestjs: lefthook verify without check fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run test:ci'
 fpz t14 nestjs github 1 "nestjs: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz t15 nestjs github 1 "nestjs: CI check step replaced with true fails" "$GH" '- run: pnpm run check' '- run: true'
-fpn "$T/ratchet-nopins.sh" "nestjs CI check step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "nestjs CI check step replaced with true"
 fpz t16 nestjs github 1 "nestjs: CI merged coverage step replaced with true fails" "$GH" 'run: pnpm exec vitest run --merge-reports=blob --coverage' 'run: true'
 fpz t17 nestjs azure 1 "nestjs azure: check step replaced with true fails" "$AZ" '- bash: pnpm run check' '- bash: true'
-fpn "$T/ratchet-nopins.sh" "nestjs azure check step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "nestjs azure check step replaced with true"
 fpz t18 nestjs azure 1 "nestjs azure: merged coverage step replaced with true fails" "$AZ" 'pnpm exec vitest run --merge-reports=blob --coverage' 'true'
 for ci in github azure; do
-  fps "tc1$ci" nestjs "$ci"; nb_commit "$d"; fpe "$d" 0 "nestjs $ci: the untouched scaffold passes the pinned lines"
+  fps "tc1$ci" nestjs "$ci"; nb_commit "$d"; fpe "$d" 0 "nestjs $ci: the untouched scaffold passes the whole-file check"
   fps "tx1$ci" nestjs "$ci"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"
   if [ "$ci" = github ]; then printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; else printf '\n  - bash: echo extra\n' >> "$d/$AZ"; fi
-  nb_commit "$d"; fpe "$d" 0 "nestjs $ci: an extra hook and an extra CI job or step pass the pinned lines"
+  nb_commit "$d"; fpe "$d" 1 "nestjs $ci: an extra hook and an extra CI job or step are refused (gate wiring files must be untouched)"
 done
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s21" 2>&1 &
+fi
+if unit_on s22; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
 fpz t21 vite-react github 1 "vite-react: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: true'
-fpn "$T/ratchet-nopins.sh" "vite-react lefthook verify replaced with true"
+fpn "$T/ratchet-nowhole.sh" "vite-react lefthook verify replaced with true"
 fpz t22 vite-react github 1 "vite-react: lefthook verify without test:ci fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run check'
 fpz t23 vite-react github 1 "vite-react: lefthook verify without check fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run test:ci'
 fpz t24 vite-react github 1 "vite-react: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz t25 vite-react github 1 "vite-react: CI check step replaced with true fails" "$GH" '- run: pnpm run check' '- run: true'
-fpn "$T/ratchet-nopins.sh" "vite-react CI check step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "vite-react CI check step replaced with true"
 fpz t26 vite-react github 1 "vite-react: CI merged coverage step replaced with true fails" "$GH" 'run: pnpm exec vitest run --merge-reports=blob --coverage' 'run: true'
 fpz t27 vite-react azure 1 "vite-react azure: check step replaced with true fails" "$AZ" '- bash: pnpm run check' '- bash: true'
-fpn "$T/ratchet-nopins.sh" "vite-react azure check step replaced with true"
+fpn "$T/ratchet-nowhole.sh" "vite-react azure check step replaced with true"
 fpz t28 vite-react azure 1 "vite-react azure: merged coverage step replaced with true fails" "$AZ" 'pnpm exec vitest run --merge-reports=blob --coverage' 'true'
 for ci in github azure; do
-  fps "tc2$ci" vite-react "$ci"; nb_commit "$d"; fpe "$d" 0 "vite-react $ci: the untouched scaffold passes the pinned lines"
+  fps "tc2$ci" vite-react "$ci"; nb_commit "$d"; fpe "$d" 0 "vite-react $ci: the untouched scaffold passes the whole-file check"
   fps "tx2$ci" vite-react "$ci"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"
   if [ "$ci" = github ]; then printf '\n  extra-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n' >> "$d/$GH"; else printf '\n  - bash: echo extra\n' >> "$d/$AZ"; fi
-  nb_commit "$d"; fpe "$d" 0 "vite-react $ci: an extra hook and an extra CI job or step pass the pinned lines"
+  nb_commit "$d"; fpe "$d" 1 "vite-react $ci: an extra hook and an extra CI job or step are refused (gate wiring files must be untouched)"
 done
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s22" 2>&1 &
 fi
@@ -1098,7 +1105,7 @@ st=nextjs
   pbx "l5$st" "$st" 0 "$st: stricter jscpd threshold 2" mre .jscpd.json '"threshold": 3' '"threshold": 2'
   pbx "l6$st" "$st" 0 "$st: app source and a note in AGENTS.md" mtouch
 pbx l7 nextjs 0 "nextjs: tsconfig paths added" mre tsconfig.json '"paths": \{ "@/\*": \["\./src/\*"\] \}' '"paths": { "@/*": ["./src/*"], "~/*": ["./lib/*"] }'
-NPWANT=1 pbx l14 nextjs 0 "nextjs: an extra lefthook command" mhook
+NPWANT=1 pbx l14 nextjs 1 "nextjs: an extra lefthook command" mhook
 fi
 if unit_on p-legit-nestjs; then
 st=nestjs
@@ -1126,8 +1133,65 @@ pbx l10b fastapi 0 "fastapi: lower complexity" mre "$PYP" 'max-complexity = 15' 
 pbx l11 fastapi 0 "fastapi: an extra ruff rule selected" mre "$PYP" 'select = \[\n' $'select = [\n  "N",\n'
 pbx l12 fastapi 0 "fastapi: app source and a note in AGENTS.md" mapp_py
 # A later push that edits a CI file or lefthook.yml needs owner review; only the first push lets the edit through.
-NPWANT=1 pbx l13 fastapi 0 "fastapi: requirements and an extra CI job" mreq_ci
+NPWANT=1 pbx l13 fastapi 1 "fastapi: requirements and an extra CI job" mreq_ci
 fi
+# Round 4: on a first push lefthook.yml and every seeded CI file must be the seeded file, so every named bypass is refused with the route text.
+# byp <stack> <ci> <name> <file> <old|+> <new>: scaffold, then replace <old> by <new> in <file>, or append <new> when <old> is +; the first push must be refused.
+byp() {
+  local st=$1 ci=$2 nm=$3 file=$4 old=$5 new=$6 why
+  old=$(printf '%b' "$old")
+  fps "by-$st-$ci-$nm" "$st" "$ci"
+  if [ "$old" = + ]; then printf '%b' "$new" >> "$d/$file"
+  elif ! why=$(ed "$d" "$file" "$old" "$(printf '%b' "$new")" 2>&1); then FAIL=$((FAIL + 1)); echo "FAIL: $st $ci $nm: $why"; return; fi
+  nb_commit "$d"; fpe "$d" 1 "$st $ci: $nm is refused"
+  has "gate wiring files must be untouched on the first push" "$OUT" "$st $ci: $nm names the untouched rule"
+}
+byp_lh() { # byp_lh <stack>: lefthook.yml bypasses
+  local st=$1 k
+  byp "$st" github verify-post-merge lefthook.yml + '\npost-merge:\n  commands:\n    verify:\n      run: bash scripts/x.sh\n'
+  fpn "$T/ratchet-nowhole.sh" "$st lefthook verify moved under post-merge"
+  for k in 'glob: "*.nothing"' 'exclude: "**"' 'files: echo' 'root: other/' 'env: { X: y }'; do
+    byp "$st" github "verify-${k%%:*}" lefthook.yml '      run: ' "      $k\n      run: "
+  done
+  byp "$st" github duplicate-pre-push lefthook.yml + '\npre-push:\n  commands: {}\n'
+  byp "$st" github duplicate-run lefthook.yml '      run: ' '      run: true\n      run: '
+  byp "$st" github extends lefthook.yml + '\nextends:\n  - x.yml\n'
+  byp "$st" github remotes lefthook.yml + '\nremotes:\n  - git_url: x\n'
+  byp "$st" github min_version lefthook.yml + '\nmin_version: 99.0.0\n'
+  byp "$st" github comment-added lefthook.yml + '\n# a note\n'
+}
+byp_gh() { # byp_gh <stack>: GitHub ci.yml bypasses
+  local st=$1 GH=.github/workflows/ci.yml
+  byp "$st" github on-replaced "$GH" $'\non:' '\non: workflow_dispatch\nx-old:'
+  fpn "$T/ratchet-nowhole.sh" "$st CI on: replaced"
+  byp "$st" github needs-skipped-job "$GH" + '\n  skipped:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo skipped\n  late:\n    needs: skipped\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo late\n'
+  byp "$st" github step-moved-to-skipped-job "$GH" + '\n  moved:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: bash .claude/verify-harness.sh\n'
+  byp "$st" github shell "$GH" '    steps:' '    defaults:\n      run:\n        shell: sh -c true\n    steps:'
+  byp "$st" github working-directory "$GH" '    steps:' '    defaults:\n      run:\n        working-directory: /tmp\n    steps:'
+  byp "$st" github env-path "$GH" '    steps:' '    env: { PATH: /nonexistent }\n    steps:'
+  byp "$st" github timeout-zero "$GH" 'timeout-minutes: ' 'timeout-minutes: 0 # '
+  byp "$st" github bad-runs-on "$GH" 'runs-on: ubuntu-latest' 'runs-on: no-such-label'
+  byp "$st" github container "$GH" '    steps:' '    container: alpine\n    steps:'
+  byp "$st" github duplicate-job-key "$GH" + '\n  quality:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo dup\n'
+}
+byp_az() { # byp_az <stack>: Azure azure-pipelines.yml and gates template bypasses
+  local st=$1 GT=azure-pipelines/templatecentral-gates.yml AZ=azure-pipelines.yml
+  byp "$st" azure template-replaced "$AZ" '- template: azure-pipelines/templatecentral-gates.yml' '- bash: echo skipped gates'
+  fpn "$T/ratchet-nowhole.sh" "$st azure template line replaced"
+  byp "$st" azure if-eq-false "$AZ" + $'\n      - ${{ if eq(1,2) }}:\n        - bash: echo skipped\n'
+  byp "$st" azure trigger-none "$AZ" + '\ntrigger: none\npr: none\n'
+  byp "$st" azure stage-condition-false "$AZ" + '\nstages:\n  - stage: x\n    condition: false\n'
+  byp "$st" azure template-parameters "$AZ" '- template: azure-pipelines/templatecentral-gates.yml' '- template: azure-pipelines/templatecentral-gates.yml\n        parameters: { skip: true }'
+  byp "$st" azure working-directory "$GT" '  - bash: bash .claude/verify-harness.sh' '  - bash: bash .claude/verify-harness.sh\n    workingDirectory: /tmp'
+  byp "$st" azure env "$GT" '  - bash: bash .claude/verify-harness.sh' '  - bash: bash .claude/verify-harness.sh\n    env: { PATH: /nonexistent }'
+  byp "$st" azure bad-pool "$AZ" 'vmImage: ubuntu-latest' 'vmImage: no-such-image'
+  byp "$st" azure timeout-one "$AZ" 'timeoutInMinutes: ' 'timeoutInMinutes: 1 # '
+}
+for st in fastapi nextjs; do
+  if unit_on "p-byp-$st-lefthook"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_lh "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbyl-$st" 2>&1 & fi
+  if unit_on "p-byp-$st-github"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_gh "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbyg-$st" 2>&1 & fi
+  if unit_on "p-byp-$st-azure"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_az "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbya-$st" 2>&1 & fi
+done
 pbx_wait
 if unit_on tail-first-push; then
 # MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.

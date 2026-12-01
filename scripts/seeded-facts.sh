@@ -21,19 +21,22 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-facts.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 awk '/^cat > "\$wd\/facts.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$RATCHET" > "$T/facts.awk"
 [ -s "$T/facts.awk" ] || { echo "seeded-facts: cannot find the embedded facts.awk in $RATCHET" >&2; exit 2; }
-awk '/^  cat > "\$wd\/gate.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$RATCHET" > "$T/gate.awk"
-[ -s "$T/gate.awk" ] || { echo "seeded-facts: cannot find the embedded gate.awk in $RATCHET" >&2; exit 2; }
-# pins_of <stack> <host>: the pinned lines of the seeded lefthook.yml (lh), GitHub CI file (gh) or Azure files (az) of one stack, read with the embedded gate.awk after the same comment and CR strip the ratchet applies.
-pins_of() {
-  local st=$1 host=$2 v=ts f
+# hashes_of <stack>: the sha256 of each seeded gate wiring file of one stack, carriage returns removed as the ratchet removes them, as "hash<TAB>path" lines.
+hashes_of() {
+  local st=$1 v=ts p src h
   [ "$st" = fastapi ] && v=py
-  case "$host" in
-    lh) set -- "$R/shared/template-$v/lefthook.yml" ;;
-    gh) set -- "$R/shared/template-ci/github-$v/.github/workflows/ci.yml" ;;
-    az) set -- "$R/shared/template-ci/azure-$v/azure-pipelines.yml" "$R/shared/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ;;
-  esac
-  for f in "$@"; do [ -f "$f" ] || return 1; done
-  cat "$@" | tr -d '\r' | grep -vE '^[[:space:]]*#' | awk -v EMIT=1 -v LH="$([ "$host" = lh ] && echo 1)" -f "$T/gate.awk"
+  for p in lefthook.yml .github/workflows/ci.yml azure-pipelines.yml azure-pipelines/templatecentral-gates.yml; do
+    case "$p" in
+      lefthook.yml) src=$R/shared/template-$v/lefthook.yml ;;
+      .github/workflows/ci.yml) src=$R/shared/template-ci/github-$v/.github/workflows/ci.yml ;;
+      azure-pipelines.yml) src=$R/shared/template-ci/azure-$v/azure-pipelines.yml ;;
+      *) src=$R/shared/template-ci/azure/azure-pipelines/templatecentral-gates.yml ;;
+    esac
+    [ -f "$src" ] || return 1
+    h=$(tr -d '\r' < "$src" | { if command -v shasum > /dev/null 2>&1; then shasum -a 256; else sha256sum; fi; } | cut -d' ' -f1) || return 1
+    [ "${#h}" -eq 64 ] || return 1
+    printf '%s\t%s\n' "$h" "$p"
+  done
 }
 kind_of_file() {
   case "$1" in
@@ -72,26 +75,14 @@ facts_of() {
     printf 'SEEDED_FACTS\n      ;;\n'
   done
   printf '  esac\n}\n'
-  printf '# fp_pinned <stack> <host>: the lines of the seeded lefthook.yml (lh), CI file (gh) or Azure files (az) a first push must still hold, the run, script and bash steps and the hook names, in the stack order of the files.\n'
-  printf 'fp_pinned() {\n  case "%s1/%s2" in\n' '$' '$'
-  for host in lh gh az; do
-    for st in fastapi nestjs nextjs vite-react; do
-      pins_of "$st" "$host" > "$T/$st.$host.pins" || { echo "seeded-facts: reading the $st $host templates failed" >&2; exit 2; }
-      [ -s "$T/$st.$host.pins" ] || { echo "seeded-facts: the $st $host templates yield no pinned lines" >&2; exit 2; }
-      if grep -q '^SEEDED_PINS$' "$T/$st.$host.pins"; then echo "seeded-facts: a pinned line equals the here-document delimiter" >&2; exit 2; fi
-    done
-    done_st=" "
-    for st in fastapi nestjs nextjs vite-react; do
-      case "$done_st" in *" $st "*) continue ;; esac
-      pat="$st/$host"; done_st="$done_st$st "
-      for o in fastapi nestjs nextjs vite-react; do
-        case "$done_st" in *" $o "*) continue ;; esac
-        if cmp -s "$T/$st.$host.pins" "$T/$o.$host.pins"; then pat="$pat | $o/$host"; done_st="$done_st$o "; fi
-      done
-      printf '    %s)\n      cat <<'"'"'SEEDED_PINS'"'"'\n' "$pat"
-      cat "$T/$st.$host.pins"
-      printf 'SEEDED_PINS\n      ;;\n'
-    done
+  printf '# fp_wholefile <stack>: the hash and path of each seeded gate wiring file of the stack (lefthook.yml, the GitHub CI file, the Azure files); a first push must hold each tracked one byte for byte, carriage returns aside.\n'
+  printf 'fp_wholefile() {\n  case "%s1" in\n' '$'
+  for st in fastapi nestjs nextjs vite-react; do
+    hashes_of "$st" > "$T/$st.hashes" || { echo "seeded-facts: reading the $st gate wiring templates failed" >&2; exit 2; }
+    [ -s "$T/$st.hashes" ] || { echo "seeded-facts: the $st gate wiring templates yield no hashes" >&2; exit 2; }
+    printf '    %s)\n      cat <<'"'"'SEEDED_HASHES'"'"'\n' "$st"
+    cat "$T/$st.hashes"
+    printf 'SEEDED_HASHES\n      ;;\n'
   done
   printf '  esac\n}\n# END seeded-facts\n'
 } > "$T/block"
@@ -108,4 +99,4 @@ if [ "$cur" != "$(cat "$T/block")" ]; then
   echo "seeded-facts: the table in gate-ratchet.sh is out of date with the stack templates: run bash scripts/seeded-facts.sh --write" >&2
   exit 1
 fi
-echo "seeded-facts: ok ($(grep -c "$TAB" "$T/block") fact lines, $(awk '/^SEEDED_PINS$/ { f = 0 } f { c++ } /cat <<.SEEDED_PINS.$/ { f = 1 } END { print c + 0 }' "$T/block") pinned lines)"
+echo "seeded-facts: ok ($(grep -c "$TAB" "$T/block") table lines)"
