@@ -98,10 +98,28 @@ has "evil.example.com" "$OUT" "supply-chain names the foreign host"
 printf 'evil.example.com\n' > "$D/.claude/registry-hosts.txt"
 run "$D" check-supply-chain.sh
 check 0 "$EC" "supply-chain allows a host listed in registry-hosts.txt ($OUT)"
-printf "packages:\n  left-pad@1.0.0:\n    resolution: {tarball: https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz}\n" > "$D/pnpm-lock.yaml"
+printf '%b' "packages:\n  left-pad@1.0.0:\n    resolution: {tarball: https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz}\n" > "$D/pnpm-lock.yaml"
 rm -f "$D/.claude/registry-hosts.txt"
 run "$D" check-supply-chain.sh
 check 0 "$EC" "supply-chain allows the default registry ($OUT)"
+
+# A deprecated: message may hold links. They are prose, not a registry host; a real foreign tarball stays refused.
+sc_pnpm sc-deprecated
+LOCK_OK="packages:\n  eslint@8.0.0:\n    resolution: {tarball: https://registry.npmjs.org/eslint/-/eslint-8.0.0.tgz}\n"
+printf '%b' "$LOCK_OK" > "$D/pnpm-lock.yaml"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "control: a lockfile with only the default registry passes ($OUT)"
+printf '%b' "${LOCK_OK}    deprecated: This version is no longer supported. See https://eslint.org/version-support\n" > "$D/pnpm-lock.yaml"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "a deprecated: link is not a registry host ($OUT)"
+printf '%b' "${LOCK_OK}    deprecated: >-\n      Moved, see https://nextjs.org/blog\n      and https://eslint.org/docs\n" > "$D/pnpm-lock.yaml"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "a deprecated: block scalar with links is not a registry host ($OUT)"
+printf '%b' "${LOCK_OK}    deprecated: >-\n      Moved, see https://nextjs.org/blog\n  left-pad@1.0.0:\n    resolution: {tarball: https://evil.example.com/left-pad.tgz}\n    deprecated: see https://eslint.org/docs\n" > "$D/pnpm-lock.yaml"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "a foreign tarball next to deprecated: text is still refused"
+has "evil.example.com" "$OUT" "the foreign tarball host is named"
+if [[ "$OUT" == *"eslint.org"* || "$OUT" == *"nextjs.org"* ]]; then check no yes "a deprecated: link is never named as a host ($OUT)"; else check ok ok "a deprecated: link is never named as a host"; fi
 
 D=$(fixture sc-py)
 printf 'fastapi==0.1.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' {1..64})" > "$D/requirements.txt"

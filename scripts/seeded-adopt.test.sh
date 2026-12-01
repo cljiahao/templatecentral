@@ -308,6 +308,25 @@ check "0" "$(tr -d '\r' < "$AC/.gitignore" | grep -c . > /dev/null; awk '!/\r$/'
 before=$(cat "$AC/.gitignore")
 TC_STACK=vite-react TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AC" > /dev/null 2>&1
 check "$before" "$(cat "$AC/.gitignore")" "a second adopt leaves a CRLF .gitignore unchanged"
+# .prettierignore: a TS adopt lists the seeded files prettier must not reformat, keeps the project's lines and is idempotent.
+AP="$T/adopt-prettier"
+mkdir -p "$AP"
+printf 'dist\nown-line' > "$AP/.prettierignore"
+TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AP" > /dev/null 2>&1
+pi=$(cat "$AP/.prettierignore")
+has "own-line" "$pi" "adopt keeps the project's own .prettierignore line"
+for pat in .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/eslint-effective.mjs; do
+  check "1" "$(grep -cxF -- "$pat" "$AP/.prettierignore")" "adopt adds $pat to .prettierignore once"
+done
+check "1" "$(grep -cxF -- dist "$AP/.prettierignore")" "adopt does not repeat dist in .prettierignore"
+check "0" "$(grep -cxF -- scripts/export-openapi.mjs "$AP/.prettierignore")" "adopt skips a line the stack's own .prettierignore lacks"
+before=$(cat "$AP/.prettierignore")
+TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AP" > /dev/null 2>&1
+check "$before" "$(cat "$AP/.prettierignore")" "a second adopt leaves .prettierignore unchanged"
+AF="$T/adopt-py-noprettier"
+mkdir -p "$AF"
+TC_STACK=fastapi TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AF" > /dev/null 2>&1
+check "no" "$([[ -e "$AF/.prettierignore" ]] && echo yes || echo no)" "a fastapi adopt writes no .prettierignore"
 A2="$T/adopt-py"
 mkdir -p "$A2"
 printf 'fastapi\npytest>=8\n' > "$A2/requirements-dev.txt"

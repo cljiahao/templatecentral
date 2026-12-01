@@ -91,6 +91,15 @@ pnpm_settings() {
   fi
 }
 
+# Lines of a lockfile that can name a host: no comments, and no deprecated: message text, which is prose with links.
+resolution_lines() {
+  grep -vE '^[[:space:]]*#' "$1" | awk '
+    skip && match($0, /^[ \t]*/) && RLENGTH > depth { next }
+    { skip = 0 }
+    $0 ~ /^[ \t]*["'"'"']?deprecated["'"'"']?[ \t]*:/ { skip = 1; depth = match($0, /[^ \t]/) - 1; next }
+    { print }'
+}
+
 # Lockfile and requirements lines that pull from a host other than the public default or .claude/registry-hosts.txt.
 registry_hosts() {
   local allow=.claude/registry-hosts.txt f host hosts line allow_hosts=""
@@ -99,8 +108,8 @@ registry_hosts() {
     if [ ! -f "$f" ]; then continue; fi
     hosts=$(
       {
-        grep -vE '^[[:space:]]*#' "$f" | grep -oE '[A-Za-z][A-Za-z0-9+.-]*://[^/"'"'"' ,)>]+' | sed -E 's|^[^:]*://||; s|^[^@]*@||; s|:[0-9]+$||'
-        grep -vE '^[[:space:]]*#' "$f" | grep -oE 'git@[A-Za-z0-9.-]+:[A-Za-z~._-]' | sed -E 's|^git@||; s|:.$||'
+        resolution_lines "$f" | grep -oE '[A-Za-z][A-Za-z0-9+.-]*://[^/"'"'"' ,)>]+' | sed -E 's|^[^:]*://||; s|^[^@]*@||; s|:[0-9]+$||'
+        resolution_lines "$f" | grep -oE 'git@[A-Za-z0-9.-]+:[A-Za-z~._-]' | sed -E 's|^git@||; s|:.$||'
       } | tr '[:upper:]' '[:lower:]' | sort -u
     )
     for host in $hosts; do

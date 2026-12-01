@@ -38,8 +38,8 @@ node -e 'JSON.parse(require("fs").readFileSync("package.json","utf8"))'
 - In `src/app/layout.tsx`: update `metadata.title` and `metadata.description`
 - In `src/app/(public)/page.tsx`: replace the `templateCentral` heading with the project name
 - In `src/components/layout/site-footer.tsx`: update credit text
-- In `src/components/widgets/brand-text.tsx`: update the text spans to the project name
-- In `src/components/widgets/brand-logo.tsx`: the logo path stays `/image_assets/logo.svg`; the user replaces the SVG
+- In `src/components/widgets/brand-text.tsx`: update the text spans to the project name; `brand-logo.tsx` keeps the path `/image_assets/logo.svg` and the user replaces the SVG
+- Write `README.md` (project name, one line on what it is, the `package.json` script commands); the docs check requires it
 
 ### 3. Initialise git and install dependencies
 
