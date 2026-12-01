@@ -26,3 +26,4 @@ scripts/check-comments.mjs
 scripts/eslint-effective.mjs
 scripts/check-exclude-reasons.mjs
 scripts/duplicate-tests-ts.mjs
+scripts/check-route-logging.mjs

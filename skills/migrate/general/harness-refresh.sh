@@ -278,6 +278,15 @@ fi
 # Every path the run will write is checked here, before the first write, so a refusal leaves the tree untouched.
 if [ -L "$HJ" ] || { [ -e "$HJ" ] && [ ! -f "$HJ" ]; }; then die "refusing: .claude/harness.json is a symlink or not a regular file"; fi
 unsafe_path .claude/harness.json && die "refusing: .claude/harness.json resolves outside the project"
+# The records are updated after the files are written; a manifest outside the one-line shape cannot take them, so it is refused here with nothing written.
+if [ "$N_REP$N_ADD" != 00 ] && [ -f "$HJ" ]; then
+  hj_paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$HJ") || die "cannot read .claude/harness.json"
+  hj_want=$(grep -o '"path":' "$HJ" | wc -l) || true
+  hj_have=$(printf '%s\n' "$hj_paths" | wc -l)
+  if [ -z "$hj_paths" ] || [ "$((hj_want))" -ne "$((hj_have))" ]; then
+    die "refusing: .claude/harness.json must hold one entry per line, the shape tc-copy.sh writes; rebuild it with the manifest step of phase-4-upgrade.md. Nothing was written."
+  fi
+fi
 if [ "$N_REP$N_ADD" != 00 ]; then
   unsafe_path "$BASE/x" && die "refusing: $BASE is a symlink or resolves outside the project"
   while IFS="$TAB" read -r cls path _; do

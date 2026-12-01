@@ -217,7 +217,10 @@ scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.
 scripts/exclusion-audit.test.sh	bash scripts/exclusion-audit.test.sh
 scripts/seeded-mutation-diff.test.sh	bash scripts/seeded-mutation-diff.test.sh
 scripts/seeded-contract.test.sh	bash scripts/seeded-contract.test.sh
-scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh
+scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack nextjs
+scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack vite-react
+scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack nestjs
+scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack fastapi
 scripts/seeded-import-layers.test.sh	bash scripts/seeded-import-layers.test.sh
 tests/fixtures/mutation-diff/*	bash scripts/seeded-mutation-diff.test.sh
 tests/fixtures/contract/*	bash scripts/seeded-contract.test.sh
@@ -293,7 +296,10 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-gates.test.sh	README.md
 @noread	bash scripts/seeded-change-size.test.sh	README.md
 @noread	bash scripts/seeded-mutation-diff.test.sh	README.md
-@noread	bash scripts/seeded-boundaries.test.sh	scripts/day-one.test.sh
+@noread	bash scripts/seeded-boundaries.test.sh --stack nextjs	scripts/day-one.test.sh
+@noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
+@noread	bash scripts/seeded-boundaries.test.sh --stack nestjs	scripts/day-one.test.sh
+@noread	bash scripts/seeded-boundaries.test.sh --stack fastapi	scripts/day-one.test.sh
 @noread	bash scripts/seeded-review-gate.test.sh	README.md
 @noread	bash scripts/test-budget.test.sh	README.md
 @noread	bash scripts/measure-seeded-load.sh	README.md
@@ -301,6 +307,16 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/test-harness-kit.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-template-copy.sh	README.md FUTURE.md
 @noread	bash scripts/lint-skills.test.sh	FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 1/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 2/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 3/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 4/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 5/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 6/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 7/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 8/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 9/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 10/10	README.md FUTURE.md
 # A prose or hook-payload mention of a document, not a read:
 @noread	bash scripts/test-ci-templates.sh	README.md
 @noread	node adapters/opencode/hooks.test.mjs	README.md
