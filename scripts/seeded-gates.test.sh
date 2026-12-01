@@ -908,6 +908,85 @@ runwa
 check 1 "$RC" "control: check-workarounds flags a deleted test with the source first in a big tree ($OUT)"
 has "removed test: test/add.test.ts (covers src/add.ts)" "$OUT" "big tree: names the covered source"
 
+# ---- check-workarounds reads the changed files in one batch: the verdicts match a run per file, and git show is never called once per file.
+GITREAL=$(command -v git)
+mkdir -p "$T/shimbin"
+cat > "$T/shimbin/git" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$1" >> "$T/gitlog"
+exec "$GITREAL" "\$@"
+EOF
+chmod +x "$T/shimbin/git"
+# runwa_shim: like runwa, with git calls logged to $T/gitlog; GITSHOW and GITCAT count the show and cat-file calls.
+runwa_shim() {
+  : > "$T/gitlog"
+  OUT=$(cd "$R" && PATH="$T/shimbin:$PATH" clean bash scripts/check-workarounds.sh main 2>&1)
+  RC=$?
+  GITSHOW=$(grep -c '^show$' "$T/gitlog")
+  GITCAT=$(grep -c '^cat-file$' "$T/gitlog")
+}
+# Files that leave a template, a block comment or a triple-quoted string open come right before a file with a marker on its first line: lexer state must not cross files. One file lacks the final newline, one name holds a space.
+newrepo wa-batch
+printf 'const s = `open template\n' > "$R/src/1-open-template.ts"
+printf '// @ts-ignore\n' > "$R/src/2-marker.ts"
+printf '/* open block\n' > "$R/src/3-open-block.ts"
+printf '/* eslint-disable */\n' > "$R/src/4-marker.ts"
+printf 'x = """\n' > "$R/src/5-open-triple.py"
+printf 'x = 1  # noqa\n' > "$R/src/6-marker.py"
+printf 'const a = 1;' > "$R/src/7-no-newline.ts"
+printf '// @ts-ignore\n' > "$R/src/8 sp ace.ts"
+g add -A
+g commit -q -m work
+runwa_shim
+check 1 "$RC" "wa-batch: markers after files that leave lexer state open are flagged ($OUT)"
+has "src/2-marker.ts:1: @ts-ignore: // @ts-ignore" "$OUT" "wa-batch: marker after an open template"
+has "src/4-marker.ts:1: eslint-disable: /* eslint-disable */" "$OUT" "wa-batch: marker after an open block comment"
+has "src/6-marker.py:1: # noqa: x = 1  # noqa" "$OUT" "wa-batch: marker after an open triple-quoted string"
+has "src/8 sp ace.ts:1: @ts-ignore: // @ts-ignore" "$OUT" "wa-batch: marker after a file with no final newline, in a name with a space"
+check 4 "$(grep -c '^src/' <<< "$OUT")" "wa-batch: exactly the four markers are reported"
+check 0 "$GITSHOW" "wa-batch: no git show per changed file"
+check 1 "$GITCAT" "wa-batch: one git cat-file call reads every changed file"
+
+# Control: the same shapes without a marker pass.
+newrepo wa-batch-clean
+printf 'const s = `open template\n' > "$R/src/1-open-template.ts"
+printf 'const b = 2;\n' > "$R/src/2-code.ts"
+printf '/* open block\n' > "$R/src/3-open-block.ts"
+printf 'const c = 3;\n' > "$R/src/4-code.ts"
+printf 'x = """\n' > "$R/src/5-open-triple.py"
+printf 'x = 1\n' > "$R/src/6-code.py"
+printf 'const a = 1;' > "$R/src/7-no-newline.ts"
+printf 'const d = "// @ts-ignore";\n' > "$R/src/8 sp ace.ts"
+g add -A
+g commit -q -m work
+runwa_shim
+check 0 "$RC" "wa-batch control: no markers passes ($OUT)"
+has "no suppression markers added and no covering tests removed" "$OUT" "wa-batch control: says the change is clean"
+check 0 "$GITSHOW" "wa-batch control: no git show per changed file"
+
+# A file holding a NUL byte is read on its own, as before; its neighbours keep their verdict.
+newrepo wa-batch-nul
+printf 'a\0b\n' > "$R/src/1-nul.ts"
+printf '// @ts-ignore\n' > "$R/src/2-marker.ts"
+g add -A
+g commit -q -m work
+runwa_shim
+check 1 "$RC" "wa-batch nul: the marker next to a NUL file is still flagged ($OUT)"
+has "src/2-marker.ts:1: @ts-ignore: // @ts-ignore" "$OUT" "wa-batch nul: names the marker"
+if [ "$GITSHOW" -ge 1 ]; then ok; else bad "wa-batch nul: a NUL byte did not send the files to the one-by-one path"; fi
+
+# Test files in the diff are counted in the same batch: one has no test call left, one keeps its test.
+newrepo wa-batch-count
+printf '// nothing left here\n' > "$R/test/add.test.ts"
+printf 'from src.calc import add\n\n\ndef test_add():\n    assert add(1, 3) == 4\n' > "$R/test/test_calc.py"
+g add -A
+g commit -q -m work
+runwa_shim
+check 1 "$RC" "wa-batch count: a test file without a test call is flagged ($OUT)"
+has "removed test: test/add.test.ts (no test call left in the file)" "$OUT" "wa-batch count: names the emptied test file"
+hasnt "test_calc.py" "$OUT" "wa-batch count: the test file that keeps a test is not flagged"
+check 0 "$GITSHOW" "wa-batch count: no git show per test file"
+
 newrepo cm-hooks
 { printf 'Merge '; printf '%s' "$big"; printf '\n'; } > "$T/cm-merge.txt"
 OUT=$(clean bash "$SH/.lefthook/commit-msg.sh" "$T/cm-merge.txt" 2>&1)
