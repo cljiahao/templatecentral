@@ -4,11 +4,17 @@
 set -euo pipefail
 export LC_ALL=C
 mf=.claude/harness.json
+# Exit 3 for a failure of the run, 2 for a manifest that is malformed (the status verify-harness.sh gives a bad manifest).
 fail() {
   printf 'regen-harness: %s\n' "$1" >&2
-  exit 3
+  exit "${2:-3}"
 }
 [ -f "$mf" ] && [ ! -L "$mf" ] || fail "$mf is missing or not a regular file"
+cr=$(printf '\r')
+crc=0
+grep -q "$cr" -- "$mf" || crc=$?
+[ "$crc" -le 1 ] || fail "cannot read $mf"
+[ "$crc" -ne 0 ] || fail "$mf has CRLF line endings (a Windows checkout); rewrite it with LF endings, then run this again: tr -d '\\r' < $mf > $mf.lf && mv $mf.lf $mf" 2
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$mf") || fail "cannot read $mf"
 [ -n "$paths" ] || fail "$mf lists no seeded file in the one-line entry shape"

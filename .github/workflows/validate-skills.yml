@@ -229,6 +229,18 @@ jobs:
           bash scripts/seeded-remove-harness.test.sh
       - name: Day-one proof, every stack and CI host passes its offline seeded gates
         run: bash scripts/day-one.test.sh
+
+  seeded-ci-template-tests:
+    name: Seeded CI template tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - name: Install PyYAML for the CI template guard
         run: |
           python3 -m venv "$RUNNER_TEMP/ci-templates-venv"
@@ -407,10 +419,33 @@ jobs:
         run: bash scripts/seeded-bundle-size.test.sh
       - name: Seeded change size gate
         run: bash scripts/seeded-change-size.test.sh
-      - name: Seeded gate ratchet tests
-        run: bash scripts/gate-ratchet.test.sh
       - name: Seeded lock file parser fuzz against pip
         run: bash scripts/seeded-lock-parser-fuzz.test.sh
+
+  ratchet-gate-tests:
+    name: Seeded gate ratchet tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '26'
+      - name: Enable the pnpm that each scaffold pins
+        run: corepack enable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: '0.13.7'
+      - name: Seeded gate ratchet tests
+        run: bash scripts/gate-ratchet.test.sh
 
   golden-tests:
     name: Golden scaffold tree tests
@@ -483,8 +518,6 @@ jobs:
         run: bash scripts/check-doc-sync.test.sh
       - name: Doc sync (README, EXAMPLES, AGENTS capability row)
         run: bash scripts/check-doc-sync.sh
-      - name: Version check tests (planted drift)
-        run: bash scripts/check-versions.test.sh
       - name: Versions agree with skills/scaffold/shared/versions.txt
         run: bash scripts/check-versions.sh
       - name: Migrate scripts parse and pass shellcheck
@@ -529,6 +562,20 @@ jobs:
             echo "check-fences --has-mappings failed with exit $rc"
             exit "$rc"
           fi
+
+  version-check-tests:
+    name: Version check tests (planted drift)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Version check tests (planted drift)
+        run: bash scripts/check-versions.test.sh
 
   harness-tests:
     name: Harness live check tests
@@ -615,10 +662,64 @@ jobs:
         run: bash scripts/seeded-mutation-diff.test.sh
       - name: Contract gate tests
         run: bash scripts/seeded-contract.test.sh
-      - name: Import-boundary gate tests
-        run: bash scripts/seeded-boundaries.test.sh
       - name: Import-layer gate tests
         run: bash scripts/seeded-import-layers.test.sh
+
+  seeded-boundaries-nextjs:
+    name: Import-boundary gate tests, nextjs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, nextjs
+        run: bash scripts/seeded-boundaries.test.sh --stack nextjs
+
+  seeded-boundaries-vite-react:
+    name: Import-boundary gate tests, vite-react
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, vite-react
+        run: bash scripts/seeded-boundaries.test.sh --stack vite-react
+
+  seeded-boundaries-nestjs:
+    name: Import-boundary gate tests, nestjs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, nestjs
+        run: bash scripts/seeded-boundaries.test.sh --stack nestjs
+
+  seeded-boundaries-fastapi:
+    name: Import-boundary gate tests, fastapi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, fastapi
+        run: bash scripts/seeded-boundaries.test.sh --stack fastapi
 
   defect-report-tests:
     name: Migrate defect report tests
@@ -769,6 +870,13 @@ jobs:
       - seeded-adopt-shard-10
       - seeded-gate-helper-tests
       - seeded-gate-wiring-tests
+      - seeded-boundaries-nextjs
+      - seeded-boundaries-vite-react
+      - seeded-boundaries-nestjs
+      - seeded-boundaries-fastapi
+      - ratchet-gate-tests
+      - version-check-tests
+      - seeded-ci-template-tests
       - keyless-gate-tests
       - golden-tests
       - template-copy-tests

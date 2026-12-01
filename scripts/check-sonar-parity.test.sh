@@ -230,6 +230,16 @@ inject nextjs "  { ignores: ['scripts/{check-comments,duplicate-tests-ts}.mjs'] 
 run "$T/control.tsv"
 check 0 "$EC" "a brace group of exact seeded gate helpers is fine"
 
+fresh_root global_ignores_route_logging
+inject nextjs "  { ignores: ['scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective,check-route-logging}.mjs'] },"
+run "$T/control.tsv"
+check 0 "$EC" "the exact brace group the nextjs scaffold ignores, route-logging helper included, is fine"
+
+fresh_root global_ignores_route_logging_lookalike
+inject nextjs "  { ignores: ['scripts/check-route-logging.mjs.bak', 'scripts/check-route-logging-x.mjs'] },"
+run "$T/control.tsv"
+check 1 "$EC" "a name next to the route-logging helper fails closed"
+
 fresh_root global_ignores_helper_group_extra
 inject nextjs "  { ignores: ['scripts/{check-comments,my-own}.mjs'] },"
 run "$T/control.tsv"
