@@ -146,5 +146,5 @@ pre-push:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
     verify-coverage:
-      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing diff-cover or pipx, or an unreadable base fails; a first push is skipped.
+      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
       run: bash scripts/check-shared-gates.sh coverage

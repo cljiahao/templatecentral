@@ -127,6 +127,8 @@ repo() {
   fi
 }
 src_file() { if [ -f "$D/package.json" ]; then echo "$D/src/app.ts"; else echo "$D/src/app.py"; fi; }
+# pipx_calls: how many times the fixture's pipx stub ran (the gate must never run it).
+pipx_calls() { cat "$D/.fake.log" 2>/dev/null | grep -c '^pipx' || true; }
 commit_all() { (cd "$D" && git add -A && git commit -q -m change); }
 # change_src: commits a source change; touches nothing else.
 change_src() { printf 'three\nfour\n' >> "$(src_file)"; commit_all; }
@@ -147,7 +149,9 @@ for st in ts py; do
   names=$(printf '%s\n' "$pp" | sed -n 's/^    \([a-z-]*\):$/\1/p')
   vi=$(printf '%s\n' "$names" | grep -nx 'verify' | cut -d: -f1)
   ci=$(printf '%s\n' "$names" | grep -nx 'verify-coverage' | cut -d: -f1)
-  check "1" "$([ -n "$vi" ] && [ -n "$ci" ] && [ "$ci" -gt "$vi" ] && echo 1 || echo 0)" "$st: the coverage entry comes after verify (lefthook runs entries in this order)"
+  order=0
+  if [ -n "$vi" ] && [ -n "$ci" ] && [ "$ci" -gt "$vi" ]; then order=1; fi
+  check "1" "$order" "$st: the coverage entry comes after verify (lefthook runs entries in this order)"
   nums=$(printf '%s\n' "$pp" | grep -E 'check-shared-gates' | grep -cE '[0-9]')
   check "0" "$nums" "$st: no number sits in a pre-push line that runs the gate (thresholds come from CI and .jscpd.json)"
 done
@@ -258,15 +262,16 @@ YML
   change_src
   report 100
   RUN_PATH="$SYS:$T/stubs-py" run "$D" coverage
-  check 1 "$EC" "$st coverage: diff-cover and pipx both missing fails closed ($OUT)"
-  has "pipx" "$OUT" "$st coverage: the message names pipx"
-  has "diff-cover==11.0.3" "$OUT" "$st coverage: the message names the pinned version"
+  check 1 "$EC" "$st coverage: no diff-cover installed fails closed ($OUT)"
+  has "pipx install diff-cover==11.0.3" "$OUT" "$st coverage: the message gives the one-time install line"
+  check 0 "$(pipx_calls)" "$st coverage: pipx is never run, so nothing is fetched at push time"
   repo "cv-pipx-$st" "$st"
   change_src
   report 100
   run "$D" coverage FAKE_DC_VERSION=10.0.0
-  check 0 "$EC" "$st coverage: a PATH diff-cover of another version is not used; pipx runs the pin ($OUT)"
-  has "pipx run diff-cover==11.0.3" "$(cat "$D/.fake.log")" "$st coverage: pipx got the CI pin"
+  check 1 "$EC" "$st coverage: a PATH diff-cover of another version fails closed ($OUT)"
+  has "pipx install --force diff-cover==11.0.3" "$OUT" "$st coverage: the message gives the reinstall line"
+  check 0 "$(pipx_calls)" "$st coverage: pipx is not run for a wrong version either"
   repo "cv-nopin-$st" "$st"
   sed -i.bak '/DIFF_COVER_VERSION: "11.0.3"/d' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
   change_src
@@ -288,6 +293,38 @@ YML
   run "$D" coverage
   check 0 "$EC" "$st coverage: a first push is skipped ($OUT)"
 done
+
+# ---- the real seeded CI files: the pin and floor readers accept each spelling they declare ----
+for ci in github-ts github-py azure-ts azure-py; do
+  case "$ci" in *-ts) st=ts ;; *) st=py ;; esac
+  src="$SH/template-ci/$ci"
+  case "$ci" in github-*) file="$src/.github/workflows/ci.yml" ;; *) file="$src/azure-pipelines.yml" ;; esac
+  pin=$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$file")
+  fl=$(sed -n 's/.*diff-cover.*--fail-under=\([0-9][0-9]*\).*/\1/p' "$file")
+  check "11.0.3" "$pin" "$ci: the real CI file declares the diff-cover pin this test expects"
+  repo "real-$ci" "$st"
+  rm -rf "$D/.github" "$D/azure-pipelines.yml"
+  case "$ci" in
+    github-*) mkdir -p "$D/.github/workflows"; cp "$file" "$D/.github/workflows/ci.yml" ;;
+    *) cp "$file" "$D/azure-pipelines.yml" ;;
+  esac
+  change_src
+  report 100
+  run "$D" coverage FAKE_DC_VERSION="$pin"
+  check 0 "$EC" "$ci: the coverage check reads the pin from the real CI file ($OUT)"
+  has "--fail-under=$fl" "$(cat "$D/.fake.log")" "$ci: the floor of the real CI file reaches diff-cover"
+  if [ "$st" = py ]; then
+    run "$D" duplication
+    check 0 "$EC" "$ci: the duplication check reads the jscpd pin from the real CI file ($OUT)"
+    has "jscpd@$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$(cat "$D/.fake.log")" "$ci: the jscpd pin reaches npx"
+  fi
+done
+repo real-odd-spelling ts
+sed -i.bak 's/DIFF_COVER_VERSION/diff_cover_version/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
+change_src
+report 100
+run "$D" coverage
+check 1 "$EC" "an undeclared spelling of the pin is not read: fails closed ($OUT)"
 
 # ---- coverage, python: the report comes from .coverage ----
 repo cv-py-nocov py

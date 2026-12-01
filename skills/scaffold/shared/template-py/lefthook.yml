@@ -142,5 +142,5 @@ pre-push:
       # --cov applies the 80% line floor set as fail_under in pyproject.toml.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'
     verify-coverage:
-      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing diff-cover or pipx, or an unreadable base fails; a first push is skipped.
-      run: bash scripts/check-shared-gates.sh coverage
+      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/check-shared-gates.sh coverage'

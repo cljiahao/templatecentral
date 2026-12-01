@@ -18,18 +18,20 @@ case "$mode" in
 esac
 git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
 
-# Prints the value of a top-level variable (VAR: "value") from the CI file this project has. Both CI hosts declare their pins that way.
+# Prints the value of a top-level variable (NAME: "value") from the CI file this project has. The names are a closed list: the first argument is the spelling the GitHub and Azure Python files use, the optional second is the Azure TypeScript spelling. Any other spelling is not read and the check fails.
 ci_var() {
-  local f v found=""
+  local f n v found=""
   for f in .github/workflows/ci.yml azure-pipelines.yml; do
     [ -f "$f" ] || continue
     found=1
-    v=$(sed -n "s/^[[:space:]]*$1:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
-    v=${v%%$'\n'*}
-    if [ -n "$v" ]; then
-      printf '%s\n' "$v"
-      return 0
-    fi
+    for n in "$@"; do
+      v=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
+      v=${v%%$'\n'*}
+      if [ -n "$v" ]; then
+        printf '%s\n' "$v"
+        return 0
+      fi
+    done
   done
   [ -n "$found" ] || die "no CI file (.github/workflows/ci.yml or azure-pipelines.yml) to read the $1 pin from; restore it with templatecentral:migrate"
   die "$1 is not declared in the CI file; restore the CI file from templatecentral"
@@ -88,7 +90,7 @@ case "$mode" in
         exit 0
         ;;
     esac
-    ver=$(ci_var DIFF_COVER_VERSION) || exit 1
+    ver=$(ci_var DIFF_COVER_VERSION diffCoverVersion) || exit 1
     floor=""
     for f in .github/workflows/ci.yml azure-pipelines.yml; do
       [ -f "$f" ] || continue
@@ -114,16 +116,14 @@ case "$mode" in
         die "$fresh_ref is older than $f; run the tests again so the report covers the change (pnpm run test:ci, or python -m pytest test/ --cov=src)"
       fi
     done < <(git diff --name-only --diff-filter=d "origin/$branch...HEAD" -- src)
-    if command -v diff-cover >/dev/null 2>&1 && [ "$(diff-cover --version 2>/dev/null | awk '{print $NF}')" = "$ver" ]; then
-      dc=(diff-cover)
-    else
-      command -v pipx >/dev/null 2>&1 || die "pipx is missing, and diff-cover $ver is not installed; install pipx (brew install pipx) or run pipx install diff-cover==$ver"
-      dc=(pipx run "diff-cover==$ver")
-    fi
+    # No download at push time: only a diff-cover that is already installed at the pinned version runs.
+    command -v diff-cover >/dev/null 2>&1 || die "diff-cover is not installed; once online run: pipx install diff-cover==$ver"
+    [ "$(diff-cover --version 2>/dev/null | awk '{print $NF}')" = "$ver" ] || die "the installed diff-cover is not the pinned $ver; run: pipx install --force diff-cover==$ver"
+    dc=(diff-cover)
     dc_rc=0
     "${dc[@]}" "$report" --compare-branch="origin/$branch" --fail-under="$floor" 2>&1 | tee "$out" || dc_rc=$?
-    [ "$dc_rc" -eq 0 ] || die "diff-cover failed (above): changed lines are under $floor% coverage or the tool could not run; add tests, or connect once so pipx can fetch diff-cover==$ver"
-    [ -s "$out" ] || die "diff-cover wrote no report; check that pipx can fetch diff-cover==$ver"
+    [ "$dc_rc" -eq 0 ] || die "diff-cover failed (above): changed lines are under $floor% coverage or the tool could not run; add tests"
+    [ -s "$out" ] || die "diff-cover wrote no report; check that diff-cover==$ver runs"
     DIFF_COVER_OUTPUT="$out" bash .claude/ci-gates.sh diffcover "$branch"
     ;;
   duplication)

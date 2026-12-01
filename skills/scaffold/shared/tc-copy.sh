@@ -343,7 +343,7 @@ TC_PATS
     # The seeded CI step and the pre-push duplication check run `pnpm exec jscpd`, which fails with "command not found" when the project does not declare it. Declare it at the version the stack template pins; the install itself stays the user's `pnpm install`.
     pj="$TGT/package.json"
     if [ -f "$pj" ] && [ ! -L "$pj" ]; then
-      jv=$(sed -n 's/^[[:space:]]*"jscpd":[[:space:]]*"\([^"]*\)".*/\1/p' "$SK/template/package.json" | head -n 1)
+      jv=$(sed -n '/^[[:space:]]*"jscpd":/{s/^[[:space:]]*"jscpd":[[:space:]]*"\([^"]*\)".*/\1/;p;q;}' "$SK/template/package.json")
       [ -n "$jv" ] || stop "$SK/template/package.json has no jscpd version"
       node -e '
         const fs = require("fs"), [f, v] = process.argv.slice(1);
