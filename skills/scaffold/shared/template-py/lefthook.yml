@@ -2,6 +2,9 @@ pre-commit:
   # Sequential on purpose: format-lint rewrites staged files that pyright reads.
   parallel: false
   commands:
+    hook-shim:
+      # Re-applies the refusal to the hook files when a plain lefthook install replaced it, and fails when a hook file is missing; repair with bash scripts/hook-shim.sh install.
+      run: bash scripts/hook-shim.sh check
     format-lint:
       glob: "*.py"
       # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
@@ -87,6 +90,8 @@ commit-msg:
       run: bash .lefthook/commit-msg.sh {1}
 pre-push:
   commands:
+    hook-shim:
+      run: bash scripts/hook-shim.sh check
     harness-integrity:
       run: bash .claude/verify-harness.sh
     docs-check:

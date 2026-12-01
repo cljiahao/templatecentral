@@ -20,6 +20,12 @@ Reference detail for the rules in `AGENTS.md` (`## AI Harness`, `## Skills Secur
 
 **Git hooks (lefthook):** pre-commit runs format/lint/typecheck and a gitleaks secret scan on staged files, a docs check on staged Markdown (`scripts/check-docs.sh`: links and paths in the README, AGENTS.md and `docs/` must exist) and a comment-hygiene warning; commit-msg enforces Conventional Commits; pre-push runs the quality gate and the full docs check. These are hard-local; the coverage, changed-line and comment-hygiene gates run in CI. The lint hook refuses a staged file whose name holds one of `; | & < > $`, a backtick or a leading `-`: rename the file.
 
+**Python hook repair:** on the Python stack the hook files name the virtual environment by absolute path. After the project folder moves or the venv is recreated, a hook refuses the commit or push with a one-line message instead of passing. Repair, from the project folder:
+
+```bash
+bash scripts/hook-shim.sh install
+```
+
 **Test budget:** `bash scripts/test-budget.sh` (ADR-0001, `docs/adr/0001-test-each-behaviour-once.md`) is offline and read-only. It prints one line per run: source and test lines, the ratio, test-file count and likely duplicate tests. It fails only when test lines per 100 source lines exceed `TEST_BUDGET_MAX_RATIO` (default 35); `-v` lists likely duplicates, which never fail. The `test-consolidate` project skill is the fix path.
 
 **CI** (GitHub Actions `ci.yml` under the `.github` folder, or on Azure DevOps either the project's own pipelines or the `templatecentral-gates.yml` steps template included from the PR pipeline, which a fresh scaffold seeds as `azure-pipelines.yml`). Use the project's own Azure pipelines instead of the seed only when they already run gitleaks, the harness check and a dependency audit. CI runs the harness integrity check, the docs check (`bash scripts/check-docs.sh`, a plain script step with no label bypass) plus the `.claude/ci-gates.sh` gates:
