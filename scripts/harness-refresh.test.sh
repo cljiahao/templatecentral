@@ -176,6 +176,10 @@ if [ -x "$T/p/.claude/hooks/subagent-stop.sh" ]; then isx=1; else isx=0; fi
 check "added hook is executable" 1 "$isx"
 if [ -x "$T/p/.claude/hooks/block-no-verify.sh" ]; then isx=1; else isx=0; fi
 check "mode-only fix applied" 1 "$isx"
+if [ -x "$T/p/.claude/hooks/protect-files.sh.templatecentral-new" ]; then isx=1; else isx=0; fi
+check "sidecar of an executable template file is executable" 1 "$isx"
+if [ -x "$T/p/.claude/comment-hygiene-patterns.txt.templatecentral-new" ]; then isx=1; else isx=0; fi
+check "control: sidecar of a non-executable template file is not executable" 0 "$isx"
 contains "apply lists the file for the user" "NEEDS YOU: merge each new version" "$out"
 contains "apply runs the live check" "live check:" "$out"
 rec=$(python3 -c "import json;print(json.load(open('$T/p/.claude/harness.json'))['seeded_files']['.claude/hooks/stop-checks.sh']['origin_hash'])")
@@ -489,7 +493,9 @@ out=$(run "$T/wm" --apply); check "waiting settings.json: exits 1" 1 $?
 contains "waiting settings.json: block present" "WAITING FOR MERGE: .claude/settings.json was kept as it is." "$out"
 contains "waiting settings.json: names the written hook" ".claude/hooks/stop-checks.sh" "$(printf '%s\n' "$out" | grep '^WAITING')"
 contains "waiting settings.json: says the checks fail until the merge" "verify-harness.sh and the live check above fail" "$out"
-contains "waiting settings.json: gives the next step" "Next: merge .claude/settings.json.templatecentral-new into .claude/settings.json structurally" "$out"
+contains "waiting settings.json: next step names the merge script" "harness-merge.sh" "$out"
+contains "waiting settings.json: next step names the project dir" "/wm\" .claude/settings.json (never mv or cp" "$out"
+contains "waiting settings.json: never mv or cp" "never mv or cp the .templatecentral-new file over it" "$out"
 contains "waiting settings.json: the live check still ran" "live check:" "$out"
 absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c")"
 

@@ -422,8 +422,14 @@ jobs:
         run: bash scripts/seeded-sbom.test.sh
       - name: Seeded bundle size gate and its real scaffold builds
         run: bash scripts/seeded-bundle-size.test.sh
+      - name: Seeded files are prettier-clean on a real scaffold
+        run: bash scripts/seeded-format.test.sh
+      - name: Seeded files keep their executable bit through the scaffold copy
+        run: bash scripts/seeded-exec-bits.test.sh
       - name: Seeded change size gate
         run: bash scripts/seeded-change-size.test.sh
+      - name: Seeded pre-push changelog, coverage and duplication checks
+        run: bash scripts/seeded-shared-gates.test.sh
       - name: Seeded lock file parser fuzz against pip
         run: bash scripts/seeded-lock-parser-fuzz.test.sh
 
@@ -528,7 +534,7 @@ jobs:
       - name: Migrate scripts parse and pass shellcheck
         run: |
           set -euo pipefail
-          for f in skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh; do
+          for f in skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh; do
             [ -x "$f" ] || { echo "$f is missing or not executable"; exit 1; }
             bash -n "$f"
             shellcheck "$f"
@@ -611,6 +617,8 @@ jobs:
           fetch-tags: true
       - name: Harness refresh tests
         run: bash scripts/harness-refresh.test.sh
+      - name: Harness merge tests
+        run: bash scripts/harness-merge.test.sh
 
   sonar-parity-tests:
     name: Sonar parity tests
