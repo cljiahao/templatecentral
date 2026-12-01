@@ -1065,7 +1065,7 @@ for wired in \
   "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files}" \
   "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh types -- python -I -m pyright src/" \
   "$TPL/shared/template-ts/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files}" \
-  "$TPL/shared/template-ci/github-py/.github/workflows/ci.yml|gate-baselined.sh lint -- ruff check src/ test/" ; do
+  "$TPL/shared/template-ci/github-py/.github/workflows/ci.yml|gate-baselined.sh lint -- ruff check src/ \"\${t[@]}\"" ; do
   if grep -qF -- "${wired#*|}" "${wired%%|*}"; then echo "ok   wired command present: ${wired#*|}"; else echo "FAIL wired command missing: ${wired#*|} in ${wired%%|*}"; fail=1; fi
 done
 # route: first adoption. record picks whole-project scope, so a baseline recorded for the project passes the wired command that covers less

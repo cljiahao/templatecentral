@@ -22,6 +22,7 @@ Run these in order before the first seeded gate. Values come from `<skill-dir>/.
 2. No `requirements-dev.txt`: `TC_PART=adopt` prints a message and writes nothing. Create the file with the `pyright`, `pytest-cov`, `lefthook` and `import-linter` lines of `<skill-dir>/../scaffold/fastapi/template/requirements-dev.txt`, then install it. The project's own test and lint tools stay where they are. A project that keeps dev tools in `pyproject.toml` adds the same four there.
 3. `[tool.importlinter]` in `pyproject.toml`: set `root_packages` to the project's top-level packages under `src/`, and add one contract of `type = "layers"` with `layers` listed highest first, read from the imports the code already has. Run `lint-imports` and keep only a contract it reports kept. The template block is `<skill-dir>/../scaffold/fastapi/template/pyproject.toml`. Never add `ignore_imports`; `gate-ratchet.sh` guards it.
 4. `.env.example` as in the TypeScript step 4.
+5. Tests live in `test/` or `tests/`: the seeded verify and CI steps lint and run whichever exist (both when both do) through `scripts/py-test-dirs.sh`, and fail when neither holds a `test_*.py` or `*_test.py` file. Keep the tests there; another folder name needs no edit to a seeded file, only a move.
 
 ## Docs check
 
