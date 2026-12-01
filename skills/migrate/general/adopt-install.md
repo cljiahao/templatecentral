@@ -22,6 +22,10 @@ Run these in order before the first seeded gate. Values come from `<skill-dir>/.
 3. `[tool.importlinter]` in `pyproject.toml`: set `root_packages` to the project's top-level packages under `src/`, and add one contract of `type = "layers"` with `layers` listed highest first, read from the imports the code already has. Run `lint-imports` and keep only a contract it reports kept. The template block is `<skill-dir>/../scaffold/fastapi/template/pyproject.toml`. Never add `ignore_imports`; `gate-ratchet.sh` guards it.
 4. `.env.example` as in the TypeScript step 4.
 
+## First push
+
+Commit the adoption as its own commit, after the project's existing history. The first push to a new empty remote then passes the ratchet and the change-size gate: the ratchet holds the project's own configs to what they were before the adoption commit (stricter is fine, weaker is refused) and the seeded files to the manifest. Do not squash the adoption into the old history, and do not push the harness files in the same commit as a weakened config.
+
 ## Docs check
 
 Run `bash scripts/check-docs.sh` after the files are written, before the adoption commit. It must exit 0, and the check stays as it is: no change to it and no exclusion.

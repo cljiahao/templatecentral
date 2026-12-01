@@ -392,8 +392,26 @@ check 2 "$EC" "a missing base ref fails closed"
 has "base ref 'nonexistent' not found" "$OUT" "message names the missing ref"
 has "git fetch origin main" "$OUT" "message says how to fix it"
 run "$D"
-check 2 "$EC" "the default origin/main is missing here, so it fails closed"
+check 0 "$EC" "a first push (no remote-tracking ref, upstream, shallow clone or CI) has no base to size against, so it is a note ($OUT)"
+has "first push" "$OUT" "the note says it is a first push"
+run "$D" CI=true
+check 2 "$EC" "CI with no default base fails closed"
 has "base ref 'origin/main' not found" "$OUT" "default base is origin/main"
+run "$D" GITHUB_ACTIONS=true
+check 2 "$EC" "GitHub Actions with no default base fails closed"
+run "$D" BASE_REF=origin/main
+check 2 "$EC" "a named origin/main that is missing fails closed"
+git -C "$D" update-ref refs/remotes/origin/other HEAD
+run "$D"
+check 2 "$EC" "a remote-tracking ref without origin/main fails closed"
+git -C "$D" update-ref -d refs/remotes/origin/other
+git -C "$D" config branch.work.remote origin
+git -C "$D" config branch.work.merge refs/heads/work
+git -C "$D" symbolic-ref HEAD refs/heads/work 2> /dev/null
+run "$D"
+check 2 "$EC" "a branch with an upstream and no origin/main fails closed"
+git -C "$D" config --unset branch.work.remote
+git -C "$D" config --unset branch.work.merge
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$BASH_BIN" "$GATE" main 2>&1)
 check 0 $? "a base ref given as an argument works ($OUT)"
 

@@ -2329,6 +2329,40 @@ fp_mirror() {
   done < "$wd/fp.mirmiss"
 }
 
+# Reads the root-level config files of one harness folder at <rev> (paths listed in <paths>) into their facts: fp.k<tag>.<kind> holds the facts, fp.n<tag>.<kind> a mark per file read. <loud> 1 reports an unreadable file; 0 leaves that kind unmarked, so a caller falls back to the seeded floors.
+fp_collect() {
+  local rev=$1 pre=$2 paths=$3 tag=$4 loud=$5 f rel kind k why bad=""
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k$tag.$k"; : > "$wd/fp.n$tag.$k"; done
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
+    case "$rel" in */*) continue ;; esac
+    kind_of "$rel"; kind=$KIND
+    case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
+    case "$rel" in vitest.workspace.*) continue ;; esac
+    if [ "$loud" -eq 1 ]; then git show "$rev:$f" > "$wd/fp.blob" || die "cannot read $f at $rev"; else git show "$rev:$f" > "$wd/fp.blob" 2> /dev/null || { bad="$bad $kind"; continue; }; fi
+    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
+    if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
+      if [ "$loud" -eq 1 ]; then printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; else bad="$bad $kind"; fi
+      continue
+    fi
+    cat "$wd/fp.head.f" >> "$wd/fp.k$tag.$kind"
+    printf 'x' >> "$wd/fp.n$tag.$kind"
+  done < "$paths"
+  for k in $bad; do : > "$wd/fp.n$tag.$k"; done
+}
+
+# Sets fp_a to the oldest commit on the first-parent history of HEAD that tracks the manifest of the harness folder <pre>, and fp_b to its parent when that parent holds none of the anchor files, the case of an adopted project: the legacy history first, the harness added in a later commit. A manifest in the first commit leaves fp_b empty, so a scaffolded project is judged as before.
+fp_anchor() {
+  local pre=$1 par
+  fp_a=""; fp_b=""
+  fp_a=$(git log --first-parent --diff-filter=A --format=%H -- "${pre}.claude/harness.json" | tail -n 1) || die "cannot find the commit that added ${pre}.claude/harness.json"
+  [ -n "$fp_a" ] || return 0
+  par=$(git rev-parse -q --verify "$fp_a^1^{commit}" 2> /dev/null) || return 0
+  git ls-tree -r --name-only -z "$par" | tr '\0' '\n' > "$wd/fp.bt" || die "cannot list the tracked files before the adoption commit"
+  if gs_test grep -Eq '(^|/)([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$' "$wd/fp.bt"; then return 0; fi
+  fp_b=$par
+}
+
 # The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
 fp_cfg() {
   local pre=$1 f rel name kind k fam need why src dir
@@ -2340,21 +2374,14 @@ fp_cfg() {
   esac
   py_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]py$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
   ts_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]tsx?$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
-  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k.$k"; : > "$wd/fp.n.$k"; done
-  while IFS= read -r f; do
-    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
-    case "$rel" in */*) continue ;; esac
-    kind_of "$rel"; kind=$KIND
-    case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
-    case "$rel" in vitest.workspace.*) continue ;; esac
-    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
-    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
-    if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
-      printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; continue
-    fi
-    cat "$wd/fp.head.f" >> "$wd/fp.k.$kind"
-    printf 'x' >> "$wd/fp.n.$kind"
-  done < "$wd/fp.paths"
+  fp_collect HEAD "$pre" "$wd/fp.paths" "" 1
+  # An adopted project's own configs are held to what they were at adoption: the manifest commit's copy when the commit before it (the legacy history) had a copy of that kind too, else to the seeded floors.
+  if [ -n "$fp_b" ]; then
+    git ls-tree -r --name-only -z "$fp_a" | tr '\0' '\n' > "$wd/fp.paths.a" || die "cannot list the tracked files of the adoption commit"
+    git ls-tree -r --name-only -z "$fp_b" | tr '\0' '\n' > "$wd/fp.paths.b" || die "cannot list the tracked files before the adoption commit"
+    fp_collect "$fp_a" "$pre" "$wd/fp.paths.a" A 0
+    fp_collect "$fp_b" "$pre" "$wd/fp.paths.b" B 0
+  fi
   for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do
     need=""
     case "$k" in
@@ -2364,6 +2391,10 @@ fp_cfg() {
     esac
     if [ -s "$wd/fp.n.$k" ] || [ -n "$need" ]; then
       if [ ! -s "$wd/fp.n.$k" ]; then printf 'WEAKENED %s: no %s config file is tracked, so the seeded floors it holds are not recorded anywhere\n' "$pre" "$k"; weakened=1; continue; fi
+      if [ -n "$fp_b" ] && [ -s "$wd/fp.nA.$k" ] && [ -s "$wd/fp.nB.$k" ] && [ -s "$wd/fp.n.$k" ]; then
+        awk -v F="${pre}$k config" -v NEWFILE= -v SEEDED=0 -f "$wd/compare.awk" "$wd/fp.kA.$k" "$wd/fp.k.$k" || weakened=1
+        continue
+      fi
       fp_seeded "$stack" | awk -F'\t' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' > "$wd/fp.seed" || die "cannot read the seeded facts of $k"
       awk -v F="${pre}$k config" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.k.$k" || weakened=1
     fi
@@ -2405,6 +2436,10 @@ fp_root() {
   local pre=$1 mpath lpath need p h m full bad=0 core derived cls n
   mpath=${pre}.claude/harness.json
   lpath=${pre}.claude/seeded-paths.txt
+  fp_anchor "$pre"
+  fp_anc=${fp_a:-$fp_root_commit}
+  fp_multi=0
+  if [ -n "$fp_anc" ] && [ "$fp_anc" != "$(git rev-parse HEAD)" ]; then fp_multi=1; fi
   for need in .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
     p=$pre$need
     m=$(fp_mode "$p") || die "cannot read the tree of HEAD"
@@ -2451,8 +2486,8 @@ fp_root() {
         fp_judge "$full" dependabot "$wd/fp.blob" "$wd/fp.seed" 0 "" 1
         ;;
       append)
-        if [ "$fp_multi" -eq 1 ] && git cat-file -e "$fp_root_commit:$full" 2> /dev/null; then
-          git show "$fp_root_commit:$full" > "$wd/fp.rootblob" || die "cannot read $full at the first commit"
+        if [ "$fp_multi" -eq 1 ] && git cat-file -e "$fp_anc:$full" 2> /dev/null; then
+          git show "$fp_anc:$full" > "$wd/fp.rootblob" || die "cannot read $full at the adoption commit or the first commit"
           n=$(awk 'END { print NR }' "$wd/fp.rootblob")
           if [ "$(fp_sha "$wd/fp.rootblob")" != "$h" ]; then
             printf 'WEAKENED %s: the first commit'"'"'s copy differs from the hash the seeded manifest records\n' "$full"; weakened=1
@@ -2474,18 +2509,21 @@ fp_root() {
   derived=$(cut -f1 "$wd/fp.man" | awk '$0 == ".claude/seeded-paths.txt" { next } /^scripts\/.*\/|^\// { next } /^(scripts|[.]lefthook|[.]claude)\// { print }' | LC_ALL=C sort -u) || die "cannot derive the shipped-path list"
   if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
   if [ "$fp_multi" -eq 1 ]; then
-    if ! git cat-file -e "$fp_root_commit:$mpath" 2> /dev/null; then
+    if [ -n "$fp_root_commit" ] && [ "$fp_root_commit" != "$fp_anc" ]; then
       git ls-tree -r --name-only -z "$fp_root_commit" | tr '\0' '\n' > "$wd/fp.roottree" || die "cannot list the first commit"
       if gs_test grep -Eq "$fp_harness_re" "$wd/fp.roottree"; then
         printf 'WEAKENED %s: the first commit holds harness files but no manifest, so a later change to the harness has nothing to be compared with\n' "$mpath"; weakened=1
+        return 0
       fi
-      return 0
     fi
-    if ! sm_read "$fp_root_commit" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_root_commit" "$lpath" "$wd/fp.rootlist"; then
-      printf 'UNREADABLE %s: cannot read the manifest of the first commit (fail closed)\n' "$mpath"; unreadable=1; return 0
+    if [ -z "$fp_anc" ] || ! git cat-file -e "$fp_anc:$mpath" 2> /dev/null; then
+      printf 'UNREADABLE %s: cannot find the commit that holds the manifest to compare with (fail closed)\n' "$mpath"; unreadable=1; return 0
+    fi
+    if ! sm_read "$fp_anc" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_anc" "$lpath" "$wd/fp.rootlist"; then
+      printf 'UNREADABLE %s: cannot read the manifest of the commit that recorded it (fail closed)\n' "$mpath"; unreadable=1; return 0
     fi
     if ! cmp -s "$wd/fp.man" "$wd/fp.rootman" || ! cmp -s "$wd/fp.list" "$wd/fp.rootlist"; then
-      printf 'WEAKENED %s: the manifest or the shipped-path list differs from the first commit'"'"'s; with no base branch nothing else vouches for the change\n' "$mpath"; weakened=1
+      printf 'WEAKENED %s: the manifest or the shipped-path list differs from the one the first commit or the adoption commit recorded; with no base branch nothing else vouches for the change\n' "$mpath"; weakened=1
     fi
   fi
 }
@@ -2497,7 +2535,7 @@ fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harnes
 first_push_check() {
   local roots r n stray
   export GIT_NO_REPLACE_OBJECTS=1
-  weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""
+  weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""; fp_anc=""; fp_a=""; fp_b=""
   git -c core.quotepath=false ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
   if awk -F'\t' '$2 ~ /^"/ { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.tree"; then
     echo "gate-ratchet: FAIL, a tracked path needs C-style quoting (a quote, backslash or control character in its name), so no rule can match it reliably; rename it"

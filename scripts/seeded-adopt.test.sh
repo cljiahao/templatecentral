@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
-UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
+UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-first-push:120 adopt-first-push-proof:30"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; SHARD_SET=0; ONLY=""
@@ -1385,6 +1385,102 @@ PY
 fps nofp fastapi github; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"
 (cd "$d" && clean bash "$T/ratchet-nofp.sh" auto > "$T/nofp.out" 2>&1); EC=$?
 check 0 "$EC" "first push revert proof: without the check a weakened first push passes ($(head -c 200 "$T/nofp.out"))"
+fi
+
+# ---- first push of an adopted project: the legacy history comes first, a later commit adds the harness ----
+# ad_commit <dir> <skip>: commit 1 holds the project's own files (its own .jscpd.json too unless skip is 1), commit 2 adds the harness.
+ad_commit() {
+  git -C "$1" init -q -b main
+  python3 -I - "$1" "$2" <<'ADPY'
+import json, os, sys
+p, skip = sys.argv[1], sys.argv[2]
+hs = set(json.load(open(p + "/.claude/harness.json"))["seeded_files"])
+top_skip = (".claude", ".github", "scripts", ".lefthook")
+named = ("lefthook.yml", "AGENTS.md", "FUTURE.md", "docs/CONSTITUTION.md", "docs/harness.md")
+out = []
+for r, ds, fs in os.walk(p):
+    ds[:] = [x for x in ds if x not in (".git", "node_modules")]
+    for f in fs:
+        rel = os.path.relpath(os.path.join(r, f), p)
+        if rel in hs or rel.split("/")[0] in top_skip or rel in named:
+            continue
+        if skip == "1" and rel == ".jscpd.json":
+            continue
+        out.append(rel)
+open(p + "/.git/legacy.lst", "w").write("\n".join(out) + "\n")
+ADPY
+  while IFS= read -r f; do git_ "$1" add -- "$f"; done < "$1/.git/legacy.lst"
+  git_ "$1" commit -q -m legacy
+  git_ "$1" add -A
+  git_ "$1" commit -q -m "chore: adopt"
+}
+# ads <name> <stack> <threshold> <skip>: an adopted project whose own .jscpd.json holds the threshold
+ads() {
+  fps "$1" "$2" github
+  sed -i.bak "s/\"threshold\": *[0-9]*/\"threshold\": $3/" "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"
+  ad_commit "$d" "$4"
+}
+adnext() { git_ "$1" add -A; git_ "$1" commit -q -m "$2"; }
+if unit_on adopt-first-push; then
+# Control: a scaffold in one commit with a weakened config is still refused.
+fpw ad0 vite-react .jscpd.json 's/"threshold": *[0-9]*/"threshold": 10/' "adopt control: a scaffold in one commit with duplication threshold 10 is refused"
+has "WEAKENED" "$OUT" "adopt control: names the weakening"
+# The project's own threshold from before adoption passes; the same file with no legacy copy is refused.
+ads ad1 vite-react 10 0; fpe "$d" 0 "adopted: the project's own duplication threshold 10 from before adoption passes"
+ads ad2 vite-react 10 1; fpe "$d" 1 "adopted: a threshold 10 file the legacy history never had is refused"
+# Weakened after adoption, before the first push; strengthened after adoption.
+ads ad3 vite-react 10 0; sed -i.bak 's/"threshold": *10/"threshold": 20/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" weaken
+fpe "$d" 1 "adopted: a threshold raised from 10 to 20 after adoption is refused"
+has "WEAKENED" "$OUT" "adopted: names the weakening after adoption"
+ads ad4 vite-react 10 0; sed -i.bak 's/"threshold": *10/"threshold": 5/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" strengthen
+fpe "$d" 0 "adopted: a stricter threshold after adoption passes"
+# The adoption record deleted, or a seeded gate edited together with its manifest entry.
+ads ad5 vite-react 10 0; git_ "$d" rm -q .claude/harness.json; git_ "$d" commit -q -m drop
+nb_run "$d"; check 1 "$((EC > 0 ? 1 : 0))" "adopted: a deleted manifest is refused ($OUT)"
+ads ad6 vite-react 10 0; printf '\n# weakened\n' >> "$d/scripts/check-docs.sh"
+python3 -I - "$d" "$(sha "$d/scripts/check-docs.sh")" <<'ADPY'
+import re, sys
+p, h = sys.argv[1:3]
+m = p + "/.claude/harness.json"
+s = open(m).read()
+s, n = re.subn(r'("scripts/check-docs.sh": \{[^}]*?"origin_hash": ")[0-9a-f]{64}', r"\g<1>" + h, s, count=1)
+if n != 1:
+    sys.exit("manifest entry not found")
+open(m, "w").write(s)
+ADPY
+adnext "$d" edit; fpe "$d" 1 "adopted: a seeded gate edited together with its manifest entry is refused"
+# Second push: with a base the normal path judges the change.
+ads ad7 vite-react 10 0; git -C "$d" update-ref refs/remotes/origin/main HEAD
+sed -i.bak 's/"threshold": *10/"threshold": 20/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" weaken
+nb_run "$d"; check 1 "$EC" "adopted: a second push judges a weakening against its base ($OUT)"
+has "WEAKENED" "$OUT" "adopted: the second push names the weakening"
+# Change size on a first push.
+CS="$SHARED/template/scripts/check-change-size.sh"
+ads ad8 vite-react 10 0
+OUT=$(cd "$d" && clean bash "$CS" 2>&1); EC=$?; check 0 "$EC" "change size: a first push with no base branch is a note ($OUT)"
+has "first push" "$OUT" "change size: says it is a first push"
+OUT=$(cd "$d" && clean bash "$CS" origin/main 2>&1); EC=$?; check 2 "$EC" "change size: a named base that is missing still fails closed"
+OUT=$(cd "$d" && BASE_REF=origin/main clean bash "$CS" 2>&1); EC=$?; check 2 "$EC" "change size: BASE_REF naming a missing base still fails closed"
+OUT=$(cd "$d" && env -u TF_BUILD -u CI GITHUB_ACTIONS=true bash "$CS" 2>&1); EC=$?; check 2 "$EC" "change size: CI with no base fails closed"
+git -C "$d" update-ref refs/remotes/origin/other HEAD
+OUT=$(cd "$d" && clean bash "$CS" 2>&1); EC=$?; check 2 "$EC" "change size: a remote-tracking ref without origin/main fails closed"
+fi
+
+if unit_on adopt-first-push-proof; then
+# Revert proof: without the adoption reference an adopted first push meets the seeded floors again; without the first-push rule the size gate exits 2.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-noadopt.sh" <<'ADPY'
+import sys
+s = open(sys.argv[1]).read()
+a = "  fp_b=$par\n"
+assert a in s
+open(sys.argv[2], "w").write(s.replace(a, '  fp_b=""\n', 1))
+ADPY
+ads adr vite-react 10 0
+(cd "$d" && clean bash "$T/ratchet-noadopt.sh" auto > "$T/noadopt.out" 2>&1); EC=$?
+check 1 "$EC" "adopt revert proof: without the adoption reference the legacy threshold is refused ($(head -c 200 "$T/noadopt.out"))"
+sed 's/&& first_push; then/\&\& false; then/' "$SHARED/template/scripts/check-change-size.sh" > "$T/cs-nofp.sh"
+OUT=$(cd "$d" && clean bash "$T/cs-nofp.sh" 2>&1); EC=$?
+check 2 "$EC" "adopt revert proof: without the first-push rule the size gate exits 2 ($OUT)"
 fi
 
 # Self-check: the run met every unit it was asked for, and each one in UNITS has a block.

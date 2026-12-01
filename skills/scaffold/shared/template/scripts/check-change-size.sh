@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Change-size guard: fails when the branch changes more lines or files than the budget, so reviews stay small.
 # Compares the working tree with the merge base of <base-ref> (argument, BASE_REF, else origin/main). Local git only, no network.
+# First push: with no base ref named and no remote-tracking ref, upstream, shallow clone or CI, a missing origin/main prints a note and exits 0, since no base branch exists yet to size a change against.
 # Counts committed and uncommitted changes to tracked files, plus untracked files that are not ignored.
 # Budgets (env overrides): CHANGE_SIZE_MAX_LINES lines added plus deleted, CHANGE_SIZE_MAX_FILES files changed.
 # Not counted: paths matching .claude/change-size-exclude.txt (lockfiles), and files marked linguist-generated in .gitattributes. Both are read at the merge base, so a change cannot exclude itself; this needs git 2.40 or newer. A rename counts as a delete plus an add.
@@ -17,7 +18,8 @@ export GIT_LITERAL_PATHSPECS=1
 
 MAX_CHANGED_LINES=${CHANGE_SIZE_MAX_LINES:-800}
 MAX_CHANGED_FILES=${CHANGE_SIZE_MAX_FILES:-40}
-base=${1:-${BASE_REF:-origin/main}}
+base_given=${1:-${BASE_REF:-}}
+base=${base_given:-origin/main}
 
 die() {
   printf 'check-change-size: %s\n' "$1" >&2
@@ -65,6 +67,23 @@ git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
 case "${CHANGE_SIZE_EXCLUDE_FILE:-}" in '' | /*) ;; *) CHANGE_SIZE_EXCLUDE_FILE=$PWD/$CHANGE_SIZE_EXCLUDE_FILE ;; esac
 top=$(git rev-parse --show-toplevel 2> /dev/null) || die "cannot find the top of the repository (a bare repository has none)"
 cd "$top" || die "cannot enter the top of the repository $top"
+# A first push has no base to measure against: with no base ref named, no remote-tracking ref, no upstream, a full history and no CI, the default origin/main is not there because there is no remote branch yet, so there is no change to size. A named base, any remote-tracking ref, an upstream, a shallow clone or CI means a base should exist, so a missing one still fails closed.
+first_push() {
+  [ -z "$base_given" ] || return 1
+  case "${GITHUB_ACTIONS:-}${TF_BUILD:-}" in '') ;; *) return 1 ;; esac
+  case "${CI:-}" in '' | false) ;; *) return 1 ;; esac
+  git rev-parse --verify --quiet 'HEAD^{commit}' > /dev/null || return 1
+  [ -z "$(git for-each-ref --count=1 --format='%(refname)' refs/remotes)" ] || return 1
+  [ ! -e "$(git rev-parse --git-path shallow)" ] || return 1
+  local cur
+  cur=$(git symbolic-ref -q --short HEAD 2> /dev/null) || cur=""
+  if [ -n "$cur" ] && git config --get "branch.$cur.merge" > /dev/null 2>&1; then return 1; fi
+  return 0
+}
+if ! git rev-parse --verify --quiet "${base}^{commit}" > /dev/null && first_push; then
+  printf 'check-change-size: first push: no base branch yet, so there is no change to measure against one\n'
+  exit 0
+fi
 git rev-parse --verify --quiet "${base}^{commit}" > /dev/null || die "base ref '$base' not found, so the change size cannot be measured. Fetch it (git fetch origin main), or pass another base ref as the first argument."
 mb=$(git merge-base "$base" HEAD 2> /dev/null) || die "no merge base between '$base' and HEAD (shallow clone?). Fetch full history (git fetch --unshallow), or pass another base ref."
 
