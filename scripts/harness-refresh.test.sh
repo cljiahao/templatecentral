@@ -39,6 +39,11 @@ treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) 
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
 run() { local d=$1; shift; PATH="$RUNPATH" bash "$SCRIPT" "$d" "$@" 2>&1; }
 
+# pkg_json <stack> <dependencies json>: a package.json holding the check and test:ci scripts and the coverage provider of the stack's real template, which the live check needs.
+pkg_json() {
+  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:JSON.parse(process.argv[2]),scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"]}})+"\n")' "$ROOT/skills/scaffold/$1/template/package.json" "$2"
+}
+
 # seed <dir> <stack>: a seeded project with records, base snapshot, wired git hooks, committed
 seed() {
   local d=$1 s=$2 part skill
@@ -53,9 +58,9 @@ seed() {
   printf -- '---\nname: %s\n---\n' "$skill" >"$d/.claude/skills/$skill/SKILL.md"
   [ "$s" = nextjs ] && { mkdir -p "$d/.claude/skills/next-migrate"; printf -- '---\nname: next-migrate\n---\n' >"$d/.claude/skills/next-migrate/SKILL.md"; }
   case "$s" in
-    nestjs) echo '{"dependencies":{"@nestjs/core":"1"}}' >"$d/package.json" ;;
-    nextjs) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
-    vite-react) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/vite.config.ts" ;;
+    nestjs) pkg_json "$s" '{"@nestjs/core":"1"}' >"$d/package.json" ;;
+    nextjs) pkg_json "$s" '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
+    vite-react) pkg_json "$s" '{}' >"$d/package.json"; echo 'export default {}' >"$d/vite.config.ts" ;;
     fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
   esac
   TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s manifest"; fail=1; return 1; }

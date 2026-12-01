@@ -308,6 +308,7 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-change-size.test.sh	README.md
 @noread	bash scripts/seeded-shared-gates.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/seeded-mutation-diff.test.sh	README.md
+@noread	bash scripts/harness-live.test.sh	README.md
 @noread	bash scripts/seeded-boundaries.test.sh --stack nextjs	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack nestjs	scripts/day-one.test.sh
