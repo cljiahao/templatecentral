@@ -15,7 +15,7 @@ a40852ef25d448f419e38aedb7ca58407077da76efe740312e20bd3f13836727  .claude/gates.
 087c4a81b2f96433a2316fcec8323eb7f695b5a4c0bd3dc8205e23429bab0203  .claude/hooks/post-edit-comment-check.sh
 2a399dc5d889ad97664ec54a3155e44cc2b2363ddbae779f31dc818535a021ce  .claude/hooks/post-edit-typecheck.sh
 e86f484fbfb92cc2087b598bcc228e936cdd45ba18a107abf7f38e5d92d21b5d  .claude/hooks/protect-files.sh
-bf42dd5df3c67d42046a7f1c605f7f69d7572117908d80f2ef3c471ee9ee1a35  .claude/hooks/session-context.sh
+9cb9ce0e9513b2ae7bcef59cf9403842aa7c7e38840d18c6b4e328678d84d52b  .claude/hooks/session-context.sh
 7eed857cb3a62268a1f5904abd0f51a4e4427e9eb155af606e19c180bd3faf01  .claude/hooks/skill-usage-log.sh
 e29e707e8af68c2a5b19d407d772f1a7ca3e51c929091ab70eabe4d335ec771c  .claude/hooks/stop-checks.sh
 fabb0a97b1e36659ffdb7331f0a9bd16343674553839b88f0f0e51a89668b13a  .claude/hooks/subagent-stop.sh
