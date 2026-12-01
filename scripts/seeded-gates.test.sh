@@ -268,8 +268,9 @@ RC=$?
 check 1 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
 
-# ---- base equals HEAD (hook route, no argument): existing suppressions are not new, a suppression added by this change still is.
-# Routes and the base each one uses: pre-push hook = no argument, base is the first remote-tracking ref that differs from HEAD (@{upstream}, origin/HEAD, origin/main, origin/master), then local main or master; CI = argument origin/<target>, freshly fetched, never moved by the agent. When every remote-tracking ref equals HEAD and git set them (fetch, push, pull, clone), nothing is new. A hand-moved ref fails closed.
+# ---- pre-push route: the base is the remote's own commit from the push list git hands the hook, never a local ref.
+# Routes and the base each one uses: pre-push hook = --pre-push <remote> with stdin "<local ref> <local sha> <remote ref> <remote sha>"; an existing remote ref is judged against its remote sha (equal to the pushed sha: nothing to judge); a new remote ref is judged against the remote's HEAD (from ls-remote), nothing to judge when the remote already has the pushed commit; an empty remote judges the whole tree. CI = argument origin/<target>, freshly fetched. Local refs, reflogs and packed-refs are never proof.
+Z=0000000000000000000000000000000000000000
 # wa_remote <name>: main holds many files with existing suppressions and is pushed to a bare remote; the checkout sits on branch work at the same tip.
 wa_remote() {
   newrepo "$1"
@@ -285,65 +286,85 @@ wa_remote() {
   g fetch -q origin
   g checkout -q -B work main
 }
-runnoarg() {
-  OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh 2>&1)
+# runpp <remote ref> <remote sha>: pre-push list for pushing HEAD, output in $OUT, status in $RC.
+runpp() {
+  local sha
+  sha=$(g rev-parse HEAD)
+  OUT=$(cd "$R" && printf 'refs/heads/work %s %s %s\n' "$sha" "$1" "$2" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
   RC=$?
 }
-wa_remote bh-same
-runnoarg
-check 0 "$RC" "base equals HEAD: existing suppressions are not reported ($OUT)"
-hasnt "eslint-disable" "$OUT" "base equals HEAD: no existing marker is named"
-has "nothing to compare" "$OUT" "base equals HEAD: the message says nothing was compared"
+add_marker() { printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"; g add -A; g commit -q -m "add suppression"; }
+echo "pre-push route: clean controls"
+wa_remote pp-same
+runpp refs/heads/work "$Z"
+check 0 "$RC" "new ref at a commit the remote already has: existing suppressions are not reported ($OUT)"
+hasnt "eslint-disable" "$OUT" "new ref at a known commit: no existing marker is named"
+runpp refs/heads/main "$(g rev-parse HEAD)"
+check 0 "$RC" "remote sha equals pushed sha: nothing to judge ($OUT)"
+OUT=$(cd "$R" && printf 'refs/heads/gone %s refs/heads/gone %s\n' "$Z" "$(g rev-parse HEAD)" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+check 0 "$?" "a delete push has nothing to judge ($OUT)"
 
-wa_remote bh-added
-printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
-g add -A
-g commit -q -m "add suppression"
-runnoarg
-check 1 "$RC" "branch ahead of origin/main: an added suppression is refused ($OUT)"
-has "src/added.ts:1: @ts-ignore" "$OUT" "branch ahead: only the added marker is named"
-hasnt "legacy" "$OUT" "branch ahead: existing markers stay out"
+echo "pre-push route: an added suppression is refused"
+wa_remote pp-added
+add_marker
+runpp refs/heads/work "$Z"
+check 1 "$RC" "new ref ahead of the remote HEAD: the added suppression is refused ($OUT)"
+has "src/added.ts:1: @ts-ignore" "$OUT" "new ref: the added marker is named"
+hasnt "legacy" "$OUT" "new ref: existing markers stay out"
+runpp refs/heads/main "$(g rev-parse HEAD~1)"
+check 1 "$RC" "existing remote ref behind the pushed commit: the added suppression is refused ($OUT)"
+has "src/added.ts:1: @ts-ignore" "$OUT" "existing ref: the added marker is named"
 
-wa_remote bh-pushed
-printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
-g add -A
-g commit -q -m "add suppression"
-g push -q -u origin work
-runnoarg
-check 1 "$RC" "pushed branch (upstream equals HEAD): the added suppression is still refused ($OUT)"
-has "src/added.ts:1: @ts-ignore" "$OUT" "pushed branch: the added marker is named"
+echo "pre-push route: local ref forgeries do not open a bypass"
+wa_remote pp-forged
+add_marker
+g update-ref -m "fetch: x" refs/remotes/origin/main HEAD
+runpp refs/heads/work "$Z"
+check 1 "$RC" "update-ref with a fetch subject: still refused ($OUT)"
+has "src/added.ts:1: @ts-ignore" "$OUT" "fetch-subject forgery: the marker is named"
+g fetch -q . HEAD:refs/remotes/origin/main
+runpp refs/heads/work "$Z"
+check 1 "$RC" "git fetch . HEAD:refs/remotes/origin/main: still refused ($OUT)"
+rm -f "$R/.git/logs/refs/remotes/origin/main"
+g -c core.logAllRefUpdates=false update-ref refs/remotes/origin/main HEAD
+runpp refs/heads/work "$Z"
+check 1 "$RC" "deleted reflog and update-ref: still refused ($OUT)"
+g update-ref refs/remotes/origin/HEAD HEAD 2> /dev/null
+g update-ref "@{upstream}" HEAD 2> /dev/null
+runpp refs/heads/work "$Z"
+check 1 "$RC" "every local ref moved to HEAD: still refused ($OUT)"
 
-wa_remote bh-moved
-g checkout -q main
-printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
-g add -A
-g commit -q -m "add suppression on main"
-g update-ref refs/remotes/origin/main HEAD
-runnoarg
-check 1 "$RC" "origin/main moved to HEAD by hand: fails closed ($OUT)"
-has "was not set by fetch, push, pull or clone" "$OUT" "hand-moved ref: the message says why"
-g update-ref refs/remotes/origin/main HEAD~1
-g update-ref -m "moved" refs/remotes/origin/main HEAD
-runnoarg
-check 1 "$RC" "origin/main moved by update-ref with a message: fails closed ($OUT)"
-has "was not set by fetch, push, pull or clone" "$OUT" "hand-moved ref with a message: the message says why"
+echo "pre-push route: errors fail closed"
+wa_remote pp-err
+OUT=$(cd "$R" && printf '' | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+check 1 "$?" "empty push list fails closed ($OUT)"
+has "use_stdin" "$OUT" "empty push list: the message names the hook setting"
+OUT=$(cd "$R" && printf 'refs/heads/work abc refs/heads/work def\n' | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+check 1 "$?" "a malformed line fails closed ($OUT)"
+runpp refs/heads/main 1111111111111111111111111111111111111111
+check 1 "$RC" "a remote commit missing locally fails closed ($OUT)"
+has "git fetch origin" "$OUT" "missing remote commit: the message names git fetch"
+g remote set-url origin "$T/pp-err-missing.git"
+runpp refs/heads/work "$Z"
+check 1 "$RC" "an unreadable remote fails closed ($OUT)"
+has "pass a base" "$OUT" "unreadable remote: the message names the base argument"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh --pre-push origin < /dev/null 2>&1)
+check 1 "$?" "no remote name fails closed when the push list is empty"
 
-wa_remote bh-arg
-printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"
-g add -A
-g commit -q -m "add suppression"
+echo "pre-push route: first push to an empty remote judges the whole tree"
+wa_remote pp-empty
+git init -q --bare -b main "$T/pp-empty-new.git"
+g remote set-url origin "$T/pp-empty-new.git"
+runpp refs/heads/main "$Z"
+check 1 "$RC" "empty remote: the whole tree is judged ($OUT)"
+
+echo "CI route: explicit base"
+wa_remote pp-ci
+add_marker
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
-RC=$?
-check 1 "$RC" "CI route (argument origin/main): the added suppression is refused ($OUT)"
+check 1 "$?" "CI route (argument origin/main): the added suppression is refused ($OUT)"
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
-RC=$?
-check 0 "$RC" "argument equal to HEAD: nothing is new ($OUT)"
-
-wa_remote bh-nobase
-g remote remove origin
-g checkout -q main
-runnoarg
-check 1 "$RC" "no remote ref at all: the whole tree is judged, fails closed ($OUT)"
+check 0 "$?" "argument equal to HEAD: nothing is new ($OUT)"
 
 # ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
 newrepo nosonar-clean
