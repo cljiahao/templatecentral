@@ -217,6 +217,7 @@ if [ "$PART" = manifest ]; then
   case "${TC_ADO_WIKI:-false}" in true | false) ;; *) stop "TC_ADO_WIKI takes true or false (got '${TC_ADO_WIKI}')" ;; esac
   # Recovery of a project that already had a manifest (moved to .bak): this run only re-hashes the files on disk, so it cannot prove the project is at the current plugin version. Keep the version the old manifest recorded (0.0.0 when unreadable) and mark the record partial; the next harness-refresh.sh run that brings every file to the templates stamps the current version and clears the mark.
   partial=""
+  oldver=""
   bak="$TGT/$mf.bak"
   if [ -f "$bak" ] && [ ! -L "$bak" ]; then
     oldver=$(tr -d '\r\n' < "$bak" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
@@ -270,6 +271,29 @@ if [ "$PART" = manifest ]; then
     case "$p" in *[\"\\]*) stop "the path $p holds a quote or backslash" ;; esac
     case "$p" in *"$TAB"*) stop "the path $p holds a tab" ;; esac
     h=$(sha "$src") || stop "cannot hash $p"
+    # Fail closed: a file that is not byte-identical to the plugin's template is never recorded as matching it. The record keeps the hash the old manifest held (or, with none, the template's), the manifest is marked partial, and the version drops to the old one.
+    if [ "$p" != "$sp" ]; then
+      cand=""
+      for ht in "$SH"/template* "${SH%/shared}/$STACK"/template*; do
+        if [ -f "$ht/$p" ] && ! grep -q '__TC_' "$ht/$p"; then cand="$cand $(sha "$ht/$p")"; fi
+      done
+      if [ -n "$cand" ]; then
+        case " $cand " in
+          *" $h "*) ;;
+          *)
+            oldh=""
+            if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+              oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
+            fi
+            h=${oldh:-${cand# }}
+            h=${h%% *}
+            partial=1
+            if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
+            echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash and the manifest is marked partial."
+            ;;
+        esac
+      fi
+    fi
     body="$body,$NL    \"$p\": { \"origin_hash\": \"$h\", \"path\": \"$p\" }"
   done <<TC_LIST
 $list

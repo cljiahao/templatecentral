@@ -257,6 +257,8 @@ if [ "$N_OPEN" -gt 0 ] && [ -f "$HJ" ]; then
   awk -F "$TAB" '$1 == "ADD" || $1 == "REPLACE" || $1 == "MODIFIED" { printf "  open     %s %s\n", $1, $2 }' "$RES"
 elif [ -f "$HJ" ] && [ "$HJ_PARTIAL" -eq 1 ]; then
   echo "state: every file is at the current templates; .claude/harness.json still records a partial refresh, and --apply clears it."
+elif [ -f "$HJ" ] && [ -n "$PLUGVER" ] && [ "$RECVER" != "$PLUGVER" ]; then
+  echo "state: behind: every file is at the current templates, but .claude/harness.json records ${RECVER:-no version} and not $PLUGVER; --apply stamps $PLUGVER."
 fi
 
 # Plan notes: seeded files that land next to the project's own CI or git-hook manager, for the owner to review.
@@ -419,6 +421,8 @@ if [ -f "$HJ" ]; then
   if ! hj_oneline; then NEED=1; fi
   if [ "$N_MOD" -gt 0 ] && [ "$HJ_PARTIAL" -eq 0 ]; then NEED=1; fi
   if [ "$N_MOD" -eq 0 ] && [ "$HJ_PARTIAL" -eq 1 ]; then NEED=1; fi
+  # Nothing is open but the record names another version: the stamp is brought to the current one, because every file is proven at its templates.
+  if [ "$N_MOD" -eq 0 ] && [ -n "$PLUGVER" ] && [ "$RECVER" != "$PLUGVER" ]; then NEED=1; fi
 fi
 if [ "$NEED" -eq 1 ]; then
   unsafe_path "$SPF" && die "refusing: $SPF is a symlink or resolves outside the project"
@@ -552,7 +556,8 @@ refresh_records() {
   have_n=$(printf '%s\n' "$paths" | wc -l)
   [ "$((want))" -eq "$((have_n))" ] || return 1
   if [ ! -e "$sp" ] && [ ! -L "$sp" ]; then
-    news=$({ printf '%s\n' "$paths"; cat "$wrote"; } | while IFS= read -r p; do shipped_on_disk "$p"; done | LC_ALL=C sort -u) || return 1
+    # Only a file proven at its template is listed: one classified SAME, or one this run wrote from the template. A modified or unrecognised file is never exempted.
+    news=$({ awk -F "$TAB" '$1 == "SAME" { print $2 }' "$RES"; cat "$wrote"; } | while IFS= read -r p; do shipped_on_disk "$p"; done | LC_ALL=C sort -u) || return 1
     [ -n "$news" ] || return 1
     tmp=$(mktemp "$sp.tmp.XXXXXX") || return 1
     if ! printf '%s\n' "$news" >"$tmp"; then rm -f -- "$tmp"; return 1; fi
@@ -642,6 +647,8 @@ if [ "$V" = ts ]; then wire_prettierignore; fi
 
 # Refresh the records, so verify-harness.sh and the next run see the written files as seeded. The version is stamped only when every file is at the current templates; any other end state is recorded as partial.
 STATE=complete
+CURRENT=0
+if [ -n "$PLUGVER" ] && [ "$RECVER" = "$PLUGVER" ] && [ "$HJ_PARTIAL" -eq 0 ]; then CURRENT=1; fi
 if [ "$N_MOD" -gt 0 ] || [ "$FAILED" -ne 0 ]; then STATE=partial; fi
 SP_NEW=0
 if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then SP_NEW=1; fi
@@ -659,6 +666,7 @@ if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
       echo "wrote    $SPF (the shipped paths seeded-files.sh may exempt, as a fresh scaffold writes it)"
       echo "note: $SPF is a new file: the gate ratchet reads it as a gate change, so a human adds the allow-gate-change label to that commit; an agent never does."
     fi
+    if [ -n "$VER" ]; then CURRENT=1; RECVER=$VER; fi
     if [ "$STATE" = partial ]; then echo "recorded .claude/harness.json as a partial refresh (\"refresh\": \"partial\"); the version stamp stays at ${RECVER:-its old value}"; fi
   fi
 elif [ -s "$WROTE" ]; then
@@ -712,7 +720,8 @@ if [ "$STATE" = partial ]; then
   echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
   echo "Merge or fix those, then run this refresh again: the run that finds nothing open stamps the version and clears the partial record."
 elif [ -f "$HJ" ] && [ -n "$PLUGVER" ]; then
-  echo "state: current: every seeded file is at the templates of $PLUGVER."
+  if [ "$CURRENT" -eq 1 ]; then echo "state: current: every seeded file is at the templates of $PLUGVER and .claude/harness.json records it."
+  else echo "state: behind: .claude/harness.json records ${RECVER:-no version} and not $PLUGVER; the version stamp was not moved."; fi
 fi
 if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $N_MOD file(s) wait for a merge; the refresh itself did not fail."; fi
 if [ "$FAILED" -ne 0 ]; then
