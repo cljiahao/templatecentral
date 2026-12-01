@@ -476,7 +476,9 @@ repo() {
   printf 'node_modules\n' > "$1/.gitignore"
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
-  cp "$SHARED/template/scripts/check-review-record.sh" "$1/scripts/"
+  cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$1/scripts/"
+  mkdir -p "$1/.claude"
+  printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"
 }
 commit_all() { (cd "$1" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m "$2"); }
 # gate_diff <dir> [args...] — runs the seeded copy with no CI markers; sets OUT and EC.
@@ -513,6 +515,55 @@ commit_all "$d" first
 fpush "$d"
 check 0 "$EC" "first push: clean content passes (control) ($OUT)"
 has "ok (" "$OUT" "first push: the clean file was judged"
+# Seeded files on a first push: a Python-only project (no typescript package) holds the seeded .mjs helpers and passes; an edited seeded file, a file under another path and a planted violation are judged.
+pyonly() { # pyonly <dir>: a fastapi-stack first-push project with no typescript package
+  repo "$1" fastapi
+  rm -f "$1/node_modules/typescript"
+  mkdir -p "$1/src"
+  (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  printf 'APP = 1\n' > "$1/src/app.py"
+}
+d=$T/fp-pyonly
+pyonly "$d"
+commit_all "$d" first
+fpush "$d"
+check 0 "$EC" "first push: a Python-only project with the seeded .mjs helpers passes ($OUT)"
+has "equal their seeded copy and are left out" "$OUT" "first push: the left-out count is printed"
+has "source files are judged" "$OUT" "first push: the judged count is printed"
+lacks "typescript package is missing" "$OUT" "first push: the seeded helpers need no typescript"
+d=$T/fp-pyedit
+pyonly "$d"
+printf ' ' >> "$d/scripts/check-comments.mjs"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: a seeded helper edited by one byte is judged ($OUT)"
+has "typescript package is missing" "$OUT" "first push: the edited helper needed typescript"
+d=$T/fp-pycopy
+pyonly "$d"
+cp "$d/scripts/check-comments.mjs" "$d/src/copy.mjs"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: the bytes of a seeded file under another path are judged ($OUT)"
+d=$T/fp-pybad
+pyonly "$d"
+printf 'def f():\n    return 1  # trailing note\n' > "$d/src/bad.py"
+commit_all "$d" first
+fpush "$d"
+check 1 "$EC" "first push: a planted violation in a file that is not seeded fails ($OUT)"
+d=$T/fp-notable
+pyonly "$d"
+printf 'exit 3\n' > "$d/scripts/gate-ratchet.sh"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: an unreadable seeded file table fails closed ($OUT)"
+has "seeded file table" "$OUT" "first push: the unreadable table is named"
+d=$T/fp-localbranch
+pyonly "$d"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" update-ref refs/heads/origin/main HEAD)
+fpush "$d"
+check 0 "$EC" "a local branch named origin/main is not taken for the base ($OUT)"
+has "first push, no base branch" "$OUT" "a local branch named origin/main still reads as a first push"
 # A deleted remote-tracking ref after a first push is no first push: an upstream is still configured, so the gate exits 2 instead of judging nothing.
 d=$T/fp-deleted
 repo "$d"

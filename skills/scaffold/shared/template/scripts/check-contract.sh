@@ -45,19 +45,23 @@ trap 'rm -rf "$tmp"' EXIT
 
 base=${1:-${GATE_BASE:-origin/main}}
 mb=
-if git rev-parse --verify --quiet "${base}^{commit}" > /dev/null 2>&1; then
-  mb=$(git merge-base "$base" HEAD 2> /dev/null) || mb=
+bref=$base
+case "$base" in
+  origin/main | origin/master) bref=refs/remotes/$base ;;
+esac
+if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
+  mb=$(git merge-base "$bref" HEAD 2> /dev/null) || mb=
 fi
 if [ -z "$mb" ]; then
   if is_ci; then
-    die "base ref '$base' not found or has no merge base with HEAD, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history) or pass another base ref."
+    die "base ref '$base' not found or has no merge base with HEAD, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history), or pass another base ref as the argument or in GATE_BASE."
   fi
   if [ -n "${1:-}${GATE_BASE:-}" ]; then
     echo "check-contract: base ref '$base' not found: the changed-generator rule is skipped locally."
   elif bash "$(dirname "$0")/check-review-record.sh" --first-push > /dev/null 2>&1; then
     echo "check-contract: first push, no base branch: every file is new, so the changed-generator rule has nothing to compare; the contract match below judges the whole content."
   else
-    die "base ref '$base' not found and this is not a first push, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history) or pass another base ref."
+    die "base ref '$base' not found and this is not a first push, so a changed generator cannot be detected. Fix: fetch it (git fetch origin main with full history), or name the base yourself: pass it as the argument or set GATE_BASE=<branch>."
   fi
 fi
 

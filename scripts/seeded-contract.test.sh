@@ -311,6 +311,12 @@ check 2 "$?" "a deleted remote-tracking ref (upstream still configured) is not a
 (cd "$D" && git config --unset branch.work.remote && git config --unset branch.work.merge && git update-ref refs/remotes/upstream/dev HEAD)
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 2 "$?" "a remote-tracking ref that is not the base is not a first push ($OUT)"
+has "GATE_BASE" "$OUT" "the no-base failure names the supported way to set the base"
+new_app fplocal fastapi
+(cd "$D" && git update-ref refs/heads/origin/main HEAD)
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+check 0 "$?" "a local branch named origin/main is not taken for the base ($OUT)"
+has "first push, no base branch" "$OUT" "a local branch named origin/main still reads as a first push"
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD GATE_BASE=main STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 0 "$?" "GATE_BASE names the base ($OUT)"
 hasnt "skipped locally" "$OUT" "GATE_BASE resolves"

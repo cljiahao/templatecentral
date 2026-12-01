@@ -17,7 +17,7 @@ if [ -n "$arg" ]; then
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
 else
-  for cand in '@{upstream}' origin/HEAD origin/main origin/master main master; do
+  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master main master; do
     rev=$(git rev-parse --verify -q "$cand^{commit}" 2> /dev/null) || continue
     if [ "$rev" != "$head" ]; then base=$cand; break; fi
   done

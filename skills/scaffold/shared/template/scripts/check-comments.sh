@@ -15,6 +15,7 @@
 # Base ref: the argument, else BASE_REF, else the merge base with the default branch; in CI (CI, GITHUB_ACTIONS or TF_BUILD) the default branch is never guessed,
 # so CI needs the argument or the pipeline target variable; the pipeline passes the base argument on every trigger, since a push run has no target variable and exits 2. In CI a BASE_REF from the environment is accepted only when it names the pipeline's own target branch variable; the report says which.
 # First push: with no remote base (no upstream, origin/main or origin/master, no remote-tracking ref, not CI: check-review-record.sh --first-push) every tracked source file is judged as new, never nothing, and a BASE_REF from the environment is refused there.
+# On a first push a source file is left out only when its path and sha256 equal a row of the seeded file table (check-review-record.sh --seeded-paths); an edited, substituted or unlisted file is judged, a missing or unreadable table exits 2, and the counts left out and judged are printed.
 # In CI on a push to the target branch HEAD is the base, so there is nothing to compare: the gate says so, exits 0 and judges pull requests only.
 # When a change touches no judged file the gate prints "nothing checked" and the reason instead of ok and exits 0. --all with no source file under its paths, or a missing path, exits 2.
 # Exit 0 clean, 1 findings, 2 cannot run (missing runtime or package, no base, unreadable file), always with one line naming the cause.
@@ -148,6 +149,9 @@ else
   fi
   ref=
   first=0
+  ref_full=""
+  seeded=""
+  NL=$'\n'
   if [ -n "$arg_base" ]; then
     ref=$arg_base
     decision="base ref taken from the command-line argument"
@@ -174,28 +178,34 @@ else
   elif bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1; then
     first=1
     ref="the empty tree"
-    decision="first push, no base branch: every tracked source file is judged as new"
+    decision="first push, no base branch: every tracked source file is judged as new, except files equal to their seeded copy"
+    bash "$here/check-review-record.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so a first push cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
+    seeded=$(cat "$wd/seeded.lst") || die "cannot read the seeded file list"
   else
     head_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD 2> /dev/null || true)
     head_ref=${head_ref#refs/remotes/}
     for cand in "$head_ref" origin/main origin/master main master; do
       [ -n "$cand" ] || continue
-      if git rev-parse --verify -q "$cand^{commit}" > /dev/null 2>&1; then ref=$cand; break; fi
+      case "$cand" in
+        origin/*) full=refs/remotes/$cand ;;
+        *) full=$cand ;;
+      esac
+      if git rev-parse --verify -q "$full^{commit}" > /dev/null 2>&1; then ref=$cand; ref_full=$full; break; fi
     done
     case "$ref" in
       main | master)
         bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1
-        [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, so only the local $ref is left and it is not a base. Fix: fetch it (git fetch origin) or pass the base ref as an argument."
+        [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, so only the local $ref is left and it is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
         ;;
     esac
-    [ -n "$ref" ] || die "no default branch found to diff against. Fix: fetch it (git fetch origin) or pass the base ref as an argument."
+    [ -n "$ref" ] || die "no default branch found to diff against. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
     decision="merge base with the default branch ($ref)"
   fi
   if [ "$first" = 1 ]; then
     mb=$(git hash-object -t tree /dev/null) || die "cannot name the empty tree"
   else
-    git rev-parse --verify -q "$ref^{commit}" > /dev/null 2>&1 || die "base ref not found: $ref. Fix: fetch it (CI needs fetch-depth: 0)."
-    mb=$(git merge-base "$ref" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
+    git rev-parse --verify -q "${ref_full:-$ref}^{commit}" > /dev/null 2>&1 || die "base ref not found: $ref. Fix: fetch it (CI needs fetch-depth: 0)."
+    mb=$(git merge-base "${ref_full:-$ref}" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
   fi
   head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
   git -c core.quotePath=false diff --relative --src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff --no-textconv --text -U0 -M --diff-filter=AMR "$mb" -- . > "$wd/diff" 2> "$wd/diff.err" || die "git diff failed: $(head -n 1 "$wd/diff.err")"
@@ -220,10 +230,12 @@ else
   ' "$wd/diff" > "$wd/ranges" || die "cannot read the git diff"
   while IFS="$(printf '\t')" read -r f r; do
     [ "$r" != '!quoted' ] || die "a changed path needs quoting, rename it: $f"
+    case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
     add_spec "$f" "$r"
   done < "$wd/ranges"
   git ls-files -o --exclude-standard -z > "$wd/untracked.z" || die "cannot list the untracked files (git ls-files failed, see the message above)"
   while IFS= read -r -d '' f; do
+    case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
     add_spec "$f" all
   done < "$wd/untracked.z"
   if [ "$in_ci" = 1 ] && [ "$mb" = "$head_sha" ] && [ ! -s "$specs" ]; then
@@ -274,6 +286,10 @@ fi
 
 nfiles=$(wc -l < "$specs" | tr -d ' ')
 [ -z "$decision" ] || printf 'check-comments: diff base: %s\n' "$decision"
+if [ "${first:-0}" = 1 ]; then
+  nseeded=$(wc -l < "$wd/seeded.lst" | tr -d ' ')
+  printf 'check-comments: first push: %s project files equal their seeded copy and are left out; %s source files are judged.\n' "$nseeded" "$nfiles"
+fi
 if [ "$nfiles" = 0 ]; then
   if [ "$all" = 1 ] && [ "$src_seen" = 0 ]; then
     if [ -s "$wd/links" ]; then
