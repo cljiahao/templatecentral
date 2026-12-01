@@ -1,0 +1,1 @@
+- A project seeded or refreshed with no CI file no longer fails the seeded docs check with `path does not exist: .claude/ci-gates.sh`: `.claude/ci-gates.sh` is now seeded whatever the CI choice (`TC_CI=none` writes no CI file and keeps it), and the refresh adds it to a project with no CI file.

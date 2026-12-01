@@ -453,13 +453,8 @@ TC_LIST
   exit 0
 fi
 if [ "$PART" = ci ] && [ "$CI" = none ]; then
-  WHAT="remove the CI gate script"
-  gate=.claude/ci-gates.sh
-  if [ -L "$TGT/.claude" ] || [ -L "$TGT/$gate" ]; then stop "$TGT/.claude or $TGT/$gate is a symlink, so removing the file could delete something outside the project"; fi
-  [ -e "$TGT/$gate" ] || { echo "Nothing to remove: $TGT/$gate does not exist."; exit 0; }
-  [ -f "$TGT/$gate" ] || stop "$TGT/$gate is not a regular file"
-  cmp -s -- "$SK/template/$gate" "$TGT/$gate" || stop "$TGT/$gate differs from the template, so it is not the file Step 0 placed"
-  rm -f -- "$TGT/$gate" || stop "rm failed for $TGT/$gate"
+  # No CI file for this project, and .claude/ci-gates.sh stays: gates.txt, the docs and the local gate hints all name it.
+  echo "TC_CI=none: no CI file written; .claude/ci-gates.sh stays."
   exit 0
 fi
 for t in $SEL; do
