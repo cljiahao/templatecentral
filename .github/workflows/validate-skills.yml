@@ -593,6 +593,8 @@ jobs:
         run: bash scripts/seeded-duplicate-tests.test.sh
       - name: Assertion-free test gate tests
         run: bash scripts/seeded-assertless-tests.test.sh
+      - name: Seeded pre-commit speed tests
+        run: bash scripts/seeded-precommit-speed.test.sh
       - name: Exclusion reason gate tests
         run: bash scripts/seeded-exclude-reasons.test.sh
       - name: Exclusion audit tests

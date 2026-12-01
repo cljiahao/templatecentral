@@ -213,6 +213,7 @@ scripts/supply-chain.test.sh	bash scripts/supply-chain.test.sh
 scripts/seeded-comments.test.sh	bash scripts/seeded-comments.test.sh
 scripts/seeded-duplicate-tests.test.sh	bash scripts/seeded-duplicate-tests.test.sh
 scripts/seeded-assertless-tests.test.sh	bash scripts/seeded-assertless-tests.test.sh
+scripts/seeded-precommit-speed.test.sh	bash scripts/seeded-precommit-speed.test.sh
 scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.sh
 scripts/exclusion-audit.test.sh	bash scripts/exclusion-audit.test.sh
 scripts/seeded-mutation-diff.test.sh	bash scripts/seeded-mutation-diff.test.sh

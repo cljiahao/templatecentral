@@ -30,11 +30,13 @@ src_files() {
 }
 
 scan_destructured() {
-  local f
-  while IFS= read -r f; do
-    tr '\n' ' ' < "$f" | grep -oE '[{][^{}]*[}][[:space:]]*=[[:space:]]*process[.]env([^A-Za-z0-9_.]|$)' 2> /dev/null \
+  # One awk joins each file onto one line, so the check starts no process per source file.
+  src_files | tr '\n' '\0' > "$tmp/src.list"
+  if [ -s "$tmp/src.list" ]; then
+    xargs -0 awk 'FNR == 1 && NR > 1 { printf "\n" } { printf "%s ", $0 } END { printf "\n" }' < "$tmp/src.list" 2> /dev/null \
+      | grep -oE '[{][^{}]*[}][[:space:]]*=[[:space:]]*process[.]env([^A-Za-z0-9_.]|$)' 2> /dev/null \
       | sed -E 's/^[{]//; s/[}].*$//' | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*[:=].*$//; s/[[:space:]]+$//'
-  done < <(src_files)
+  fi
 }
 
 scan_sources() {
