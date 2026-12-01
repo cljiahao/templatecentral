@@ -2,6 +2,9 @@ pre-commit:
   # Sequential on purpose: format-lint rewrites staged files that pyright reads.
   parallel: false
   commands:
+    hook-shim:
+      # Re-applies the refusal to the hook files when a plain lefthook install replaced it, and fails when a hook file is missing; repair with bash scripts/hook-shim.sh install.
+      run: bash scripts/hook-shim.sh check
     format-lint:
       glob: "*.py"
       # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
@@ -87,6 +90,8 @@ commit-msg:
       run: bash .lefthook/commit-msg.sh {1}
 pre-push:
   commands:
+    hook-shim:
+      run: bash scripts/hook-shim.sh check
     harness-integrity:
       run: bash .claude/verify-harness.sh
     docs-check:
@@ -114,6 +119,12 @@ pre-push:
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
       run: bash scripts/check-exclude-reasons.sh
+    changelog:
+      # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
+      run: bash scripts/check-shared-gates.sh changelog
+    duplication:
+      # Fails when duplicated production source is over the threshold in .jscpd.json, with the jscpd version the project or the CI file pins.
+      run: bash scripts/check-shared-gates.sh duplication
     comment-shape:
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
@@ -135,3 +146,6 @@ pre-push:
     verify:
       # --cov applies the 80% line floor set as fail_under in pyproject.toml.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'
+    verify-coverage:
+      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/check-shared-gates.sh coverage'
