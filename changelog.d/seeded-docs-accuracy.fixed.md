@@ -1,0 +1,1 @@
+- scaffold: Step 4 now says exactly what blocks a commit on `main` (the in-agent `block-no-verify.sh` hook, not a git hook), and the harness kit lists hadolint as an optional local tool; the docs check tests now cover the codemap folder and the bare `SKILL.md` term on all four stacks
