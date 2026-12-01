@@ -13,15 +13,24 @@
 # Rule 2 (fails at SHAPE_GROUP_MIN or more, NOTE below that): cases of one file whose bodies match once every string,
 #   number and boolean is replaced by a placeholder, with the same context. Fix: one parameterised test (it.each,
 #   test.each, pytest.mark.parametrize). Bodies under MIN_BODY_TOKENS tokens are skipped here, never for rule 1.
-# Rule 3 (fails, Python only): every pytest or unittest test (name starting test, sync or async, top level or in a Test* class
-#   or TestCase subclass) needs accepted assertion evidence in its body. Fix: add an assertion on the result. The closed list:
-#   an assert statement that is not constant (assert True, assert 1, a literal, x or True are not evidence); a with block on
-#   pytest.raises, pytest.warns or pytest.deprecated_call; a call to pytest.fail; a call to a method named assert_*; a call to
-#   self.assert* with a non-constant argument, or self.fail; a call to a function of the same file or of a conftest.py above it,
-#   or a method of the same class, whose own body holds such evidence (one level, a helper of a helper is not credited).
-#   Not evidence: print, pass, a bare call, an assert in a nested function or lambda, an assert under if False or after an
-#   unconditional return or raise, and an imported helper. Skipped and xfail tests are checked too. No inline ignore, no config
-#   key and no exclude list; an unparsable file is exit 2. The strength of an assertion is not judged: assert x == x passes.
+# Rule 3 (fails, Python only): every pytest or unittest test needs accepted assertion evidence in its body. Tests are: a def or
+#   async def named test*, at module level, in a Test* class or in a class with a base named *TestCase (a same-file class that has
+#   one counts), also under if, try, with, for, while or match blocks; a test* name bound by a lambda, a call or another name, or
+#   imported, is refused as unverifiable. Fix: assert on the result. The closed list of evidence: an assert statement that is not
+#   constant (assert True, 1, a literal, a tuple, x or True, 1 == 1 or f() are not evidence); a with block on pytest.raises,
+#   pytest.warns or pytest.deprecated_call; a call to pytest.fail or self.fail; self.assert* with a non-constant argument
+#   (assertTrue and assertFalse: a first argument that is no tautology); a mock assert_called*, assert_any_call, assert_has_calls,
+#   assert_not_called or assert_awaited* style call from the closed mock list; numpy or pandas testing.assert_*, also a name from
+#   numpy.testing or pandas.testing; expect(...).to_* or not_to_* with expect from playwright; a call to a function of the same
+#   file or of a conftest.py above it, or self.<method> of the same class or a same-file base, whose own body holds such evidence
+#   (one level; a helper of a helper is not credited, and a helper name the test rebinds or takes as a parameter gets no credit).
+#   Not evidence: print, pass, a bare call, an assert in a nested function or lambda, an imported helper, a self.assert_* method
+#   with no evidence, an assert under if False or if TYPE_CHECKING, after return, raise, break, continue, pytest.skip, xfail, exit,
+#   sys.exit, exit() or quit(), inside a try body whose handler is bare or catches Exception, BaseException or AssertionError
+#   without a raise, or inside a with on suppress. Unsupported on purpose: r.raise_for_status(), the callable form
+#   pytest.raises(E, f), a helper defined inside the test, raise AssertionError. Skipped and xfail tests are checked too. No
+#   inline ignore, no config key and no exclude list; an unparsable file is exit 2. The strength of an assertion is not judged:
+#   assert x == x passes.
 # A parameterised case (it.each, it.for, parametrize) is compared with its table as part of the key: two cases with the
 #   same table and body fail. A table that repeats one row fails too.
 # A case that passes a named handler the same file does not define (it('a', handler)) is counted and gets a NOTE.

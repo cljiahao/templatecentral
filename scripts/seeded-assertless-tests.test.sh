@@ -50,7 +50,7 @@ run_case() {
   if [ "$2" -eq 1 ]; then
     has "test/test_case.py:" "$out" "$1: names the file and line"
     has "${4:-has no assertion}" "$out" "$1: names the finding"
-    has "Fix: add an assertion on the result." "$out" "$1: carries the fix line"
+    has "Fix: assert on the result (assert, with pytest.raises" "$out" "$1: carries the fix line"
   else
     lacks "has no assertion" "$out" "$1: no finding"
   fi
@@ -102,6 +102,117 @@ run_case "refuse helper two levels deep" 1 "${IMP}def inner(v):\n    assert v ==
 run_case "refuse helper without evidence" 1 "${IMP}def check(v):\n    print(v)\n\n\ndef test_a():\n    check(probe(1))\n"
 run_case "refuse imported helper" 1 "from utils.probe import probe\nfrom elsewhere import check\n\n\ndef test_a():\n    check(probe(1))\n"
 run_case "refuse inline skip comment" 1 "${IMP}def test_a():  # noqa: tc-assertless\n    probe(1)\n"
+
+# Fix round 1. Item 1: tests under module-level or class-level compound blocks are scanned.
+run_case "nested if refuse" 1 "import sys\nif sys.platform:\n    def test_a():\n        pass\n"
+run_case "nested if control" 0 "import sys\nif sys.platform:\n    def test_a():\n        assert sys.platform\n"
+run_case "nested try refuse" 1 "try:\n    import x\n    def test_a():\n        pass\nexcept ImportError:\n    def test_b():\n        pass\n"
+run_case "nested try handler refuse" 1 "try:\n    import x\nexcept ImportError:\n    def test_b():\n        pass\n"
+run_case "nested try else finally refuse" 1 "try:\n    import x\nexcept ImportError:\n    pass\nelse:\n    def test_b():\n        pass\nfinally:\n    def test_c():\n        pass\n"
+run_case "nested with refuse" 1 "import contextlib\nwith contextlib.nullcontext():\n    def test_a():\n        pass\n"
+run_case "nested for refuse" 1 "for i in range(2):\n    def test_a():\n        pass\n"
+run_case "nested while refuse" 1 "while False:\n    def test_a():\n        pass\n"
+run_case "nested in class if refuse" 1 "import sys\nclass TestFoo:\n    if sys.platform:\n        def test_a(self):\n            pass\n"
+run_case "nested in class if control" 0 "import sys\nclass TestFoo:\n    if sys.platform:\n        def test_a(self):\n            assert sys.platform\n"
+run_case "nested class in if refuse" 1 "import sys\nif sys.platform:\n    class TestFoo:\n        def test_a(self):\n            pass\n" "TestFoo.test_a"
+# Item 2: tests that are not a def.
+run_case "lambda test refuse" 1 "test_a = lambda: None\n" "lambda"
+run_case "alias to empty helper refuse" 1 "def helper():\n    pass\n\n\ntest_a = helper\n"
+run_case "alias to asserting helper control" 0 "from utils.probe import probe\n\n\ndef helper():\n    assert probe(3) == 4\n\n\ntest_a = helper\n"
+run_case "imported test refuse" 1 "from helpers import test_imported\n" "imported"
+run_case "assigned call refuse" 1 "def make():\n    return None\n\n\ntest_a = make()\n" "cannot verify"
+run_case "assigned data control" 0 "test_cases = [1, 2]\ntest_name = 'x'\nfrom numpy import testing\n"
+run_case "class level lambda refuse" 1 "class TestFoo:\n    test_a = lambda self: None\n" "lambda"
+# Item 3: test classes found by base name.
+run_case "APITestCase refuse" 1 "class T(APITestCase):\n    def test_a(self):\n        pass\n"
+run_case "IsolatedAsyncioTestCase refuse" 1 "import unittest\n\n\nclass T(unittest.IsolatedAsyncioTestCase):\n    async def test_a(self):\n        pass\n"
+run_case "derived same-file TestCase refuse" 1 "import unittest\n\n\nclass Foo(unittest.TestCase):\n    pass\n\n\nclass Bar(Foo):\n    def test_a(self):\n        pass\n" "Bar.test_a"
+run_case "derived same-file TestCase control" 0 "import unittest\n\n\nclass Foo(unittest.TestCase):\n    pass\n\n\nclass Bar(Foo):\n    def test_a(self):\n        self.assertEqual(1, len('a'))\n"
+run_case "non test class ignored" 0 "class Helper:\n    def test_a(self):\n        pass\n"
+# Item 4: a swallowed assertion is not evidence.
+run_case "bare except refuse" 1 "def test_a(x):\n    try:\n        assert x == 1\n    except:\n        pass\n"
+run_case "except Exception refuse" 1 "def test_a(x):\n    try:\n        assert x == 1\n    except Exception:\n        pass\n"
+run_case "except BaseException refuse" 1 "def test_a(x):\n    try:\n        assert x == 1\n    except BaseException:\n        pass\n"
+run_case "except AssertionError refuse" 1 "def test_a(x):\n    try:\n        assert x == 1\n    except AssertionError:\n        pass\n"
+run_case "except tuple refuse" 1 "def test_a(x):\n    try:\n        assert x == 1\n    except (ValueError, AssertionError):\n        pass\n"
+run_case "except attribute refuse" 1 "import builtins\n\n\ndef test_a(x):\n    try:\n        assert x == 1\n    except builtins.Exception:\n        pass\n"
+run_case "suppress refuse" 1 "import contextlib\n\n\ndef test_a(f):\n    with contextlib.suppress(AssertionError):\n        assert f() == 1\n"
+run_case "suppress from import refuse" 1 "from contextlib import suppress as sp\n\n\ndef test_a(f):\n    with sp(AssertionError):\n        assert f() == 1\n"
+run_case "suppress plain name refuse" 1 "from contextlib import suppress\n\n\ndef test_a(f):\n    with suppress(Exception):\n        assert f() == 1\n"
+run_case "except re-raise control" 0 "def test_a(x):\n    try:\n        assert x == 1\n    except Exception:\n        raise\n"
+run_case "except other type control" 0 "def test_a(x):\n    try:\n        assert x == 1\n    except ValueError:\n        pass\n"
+run_case "swallow plus evidence elsewhere control" 0 "def test_a(x):\n    try:\n        assert x == 1\n    except Exception:\n        pass\n    assert x\n"
+run_case "try finally control" 0 "def test_a(x):\n    try:\n        x = 1\n    finally:\n        assert x\n"
+# Item 5: assert_* names.
+run_case "self.assert_ok empty refuse" 1 "class TestFoo:\n    def assert_ok(self):\n        pass\n\n    def test_a(self):\n        self.assert_ok()\n"
+run_case "self.assert_ok with evidence control" 0 "class TestFoo:\n    def assert_ok(self):\n        assert probe_value() == 1\n\n    def test_a(self):\n        self.assert_ok()\n"
+run_case "self.assert_ok in same-file base refuse" 1 "class Base:\n    def assert_ok(self):\n        pass\n\n\nclass TestFoo(Base):\n    def test_a(self):\n        self.assert_ok()\n"
+run_case "self.assert_ok in same-file base control" 0 "class Base:\n    def assert_ok(self):\n        assert probe_value() == 1\n\n\nclass TestFoo(Base):\n    def test_a(self):\n        self.assert_ok()\n"
+run_case "self.assert_ok two levels refuse" 1 "class TestFoo:\n    def assert_inner(self):\n        pass\n\n    def assert_ok(self):\n        self.assert_inner()\n\n    def test_a(self):\n        self.assert_ok()\n"
+run_case "other receiver assert_ok refuse" 1 "class O:\n    def assert_ok(self):\n        pass\n\n\ndef test_a():\n    O().assert_ok()\n"
+run_case "foreign assert_anything refuse" 1 "def test_a(foo):\n    foo.assert_anything()\n"
+run_case "mock assert_called control" 0 "def test_a(m):\n    m(1)\n    m.assert_called_once_with(1)\n"
+run_case "mock assert_awaited control" 0 "async def test_a(m):\n    await m()\n    m.assert_awaited_once()\n"
+run_case "numpy testing control" 0 "import numpy as np\n\n\ndef test_a(f):\n    np.testing.assert_allclose(f(), 1)\n"
+run_case "pandas testing control" 0 "import pandas as pd\n\n\ndef test_a(f):\n    pd.testing.assert_frame_equal(f(), f())\n"
+run_case "numpy full name control" 0 "import numpy\n\n\ndef test_a(f):\n    numpy.testing.assert_equal(f(), 1)\n"
+run_case "numpy testing alias control" 0 "import numpy.testing as npt\n\n\ndef test_a(f):\n    npt.assert_equal(f(), 1)\n"
+run_case "numpy testing from import control" 0 "from numpy import testing\n\n\ndef test_a(f):\n    testing.assert_equal(f(), 1)\n"
+run_case "unrelated testing module refuse" 1 "import mylib as np\n\n\ndef test_a(f):\n    np.testing.assert_allclose(f(), 1)\n"
+# Item 6: bare imported assert functions.
+run_case "bare numpy assert control" 0 "from numpy.testing import assert_allclose\n\n\ndef test_a(f):\n    assert_allclose(f(), 1)\n"
+run_case "bare pandas assert control" 0 "from pandas.testing import assert_frame_equal\n\n\ndef test_a(f):\n    assert_frame_equal(f(), f())\n"
+run_case "bare numpy assert alias control" 0 "from numpy.testing import assert_equal as same\n\n\ndef test_a(f):\n    same(f(), 1)\n"
+run_case "bare assert from elsewhere refuse" 1 "from mylib import assert_allclose\n\n\ndef test_a(f):\n    assert_allclose(f(), 1)\n"
+run_case "bare assert undefined refuse" 1 "def test_a(f):\n    assert_allclose(f(), 1)\n"
+# Item 7: playwright expect.
+run_case "playwright sync control" 0 "from playwright.sync_api import expect\n\n\ndef test_a(page):\n    expect(page.locator('a')).to_have_text('x')\n"
+run_case "playwright async control" 0 "from playwright.async_api import expect\n\n\nasync def test_a(page):\n    await expect(page.locator('a')).not_to_be_visible()\n"
+run_case "playwright alias control" 0 "from playwright.sync_api import expect as ex\n\n\ndef test_a(page):\n    ex(page).to_have_title('x')\n"
+run_case "playwright bare expect refuse" 1 "from playwright.sync_api import expect\n\n\ndef test_a(page):\n    expect(page.locator('a'))\n"
+run_case "expect from elsewhere refuse" 1 "from mylib import expect\n\n\ndef test_a(page):\n    expect(page).to_have_title('x')\n"
+# Item 8: dead code after a terminator.
+run_case "after pytest.skip refuse" 1 "${IMP}def test_a():\n    pytest.skip('x')\n    assert probe(1) == 2\n"
+run_case "after pytest.xfail refuse" 1 "${IMP}def test_a():\n    pytest.xfail('x')\n    assert probe(1) == 2\n"
+run_case "after pytest.exit refuse" 1 "${IMP}def test_a():\n    pytest.exit('x')\n    assert probe(1) == 2\n"
+run_case "after imported skip refuse" 1 "from pytest import skip\nfrom utils.probe import probe\n\n\ndef test_a():\n    skip('x')\n    assert probe(1) == 2\n"
+run_case "after sys.exit refuse" 1 "import sys\nfrom utils.probe import probe\n\n\ndef test_a():\n    sys.exit(0)\n    assert probe(1) == 2\n"
+run_case "after exit refuse" 1 "${IMP}def test_a():\n    exit()\n    assert probe(1) == 2\n"
+run_case "after quit refuse" 1 "${IMP}def test_a():\n    quit()\n    assert probe(1) == 2\n"
+run_case "conditional skip control" 0 "${IMP}def test_a():\n    if probe(1) == 3:\n        pytest.skip('x')\n    assert probe(1) == 2\n"
+run_case "assert before skip control" 0 "${IMP}def test_a():\n    assert probe(11) == 12\n    pytest.skip('x')\n"
+# Item 9: tautologies.
+run_case "assert compare or call refuse" 1 "${IMP}def test_a():\n    assert 1 == 1 or probe(1)\n"
+run_case "assert ifexp refuse" 1 "${IMP}def test_a():\n    assert probe(1) if True else True\n"
+run_case "assert tuple subscript refuse" 1 "${IMP}def test_a():\n    assert (True, probe(1))[0]\n"
+run_case "assert fstring refuse" 1 "${IMP}def test_a():\n    assert f'{probe(1)}'\n"
+run_case "assert not constant refuse" 1 "${IMP}def test_a():\n    assert not (probe(1) and False)\n"
+run_case "assertTrue or True refuse" 1 "${IMP}class FooTests(TestCase):\n    def test_a(self):\n        self.assertTrue(probe(1) or True)\n"
+run_case "assertFalse and False refuse" 1 "${IMP}class FooTests(TestCase):\n    def test_a(self):\n        self.assertFalse(probe(1) and False)\n"
+run_case "assertTrue constant arg message refuse" 1 "${IMP}class FooTests(TestCase):\n    def test_a(self):\n        self.assertTrue(1, probe(1))\n"
+run_case "assertTrue control" 0 "${IMP}class FooTests(TestCase):\n    def test_a(self):\n        self.assertTrue(probe(21) == 22)\n"
+run_case "assertFalse control" 0 "${IMP}class FooTests(TestCase):\n    def test_a(self):\n        self.assertFalse(probe(21) == 5)\n"
+run_case "assert and call control" 0 "${IMP}def test_a():\n    assert probe(31) == 32 and probe(1) == 2\n"
+run_case "assert or call control" 0 "${IMP}def test_a():\n    assert probe(41) == 5 or probe(1) == 2\n"
+run_case "assert not call control" 0 "${IMP}def test_a():\n    assert not probe(1) == 5\n"
+# Item 10: a rebound helper name has no credit.
+run_case "rebound helper lambda refuse" 1 "def check():\n    assert probe_value() == 1\n\n\ndef test_a():\n    check = lambda: None\n    check()\n"
+run_case "rebound helper parameter refuse" 1 "def check(v):\n    assert v == 1\n\n\ndef test_a(check):\n    check(1)\n"
+run_case "rebound helper loop refuse" 1 "def check(v):\n    assert v == 1\n\n\ndef test_a(fns):\n    for check in fns:\n        check(1)\n"
+run_case "rebound helper nested def refuse" 1 "def check(v):\n    assert v == 1\n\n\ndef test_a():\n    def check(v):\n        pass\n    check(1)\n"
+run_case "unrebound helper control" 0 "def check(v):\n    assert v == 1\n\n\ndef test_a():\n    other = 1\n    check(other)\n"
+# Item 11: TYPE_CHECKING is dead code.
+run_case "TYPE_CHECKING refuse" 1 "from typing import TYPE_CHECKING\n\n\ndef test_a(x):\n    if TYPE_CHECKING:\n        assert x == 1\n"
+run_case "typing.TYPE_CHECKING refuse" 1 "import typing\n\n\ndef test_a(x):\n    if typing.TYPE_CHECKING:\n        assert x == 1\n"
+run_case "TYPE_CHECKING else control" 0 "from typing import TYPE_CHECKING\n\n\ndef test_a(x):\n    if TYPE_CHECKING:\n        pass\n    else:\n        assert x == 1\n"
+# Item 12: the message names the forms and the rewrites.
+N=$((N + 1))
+d=$(project "c$N" "def test_a():\n    pass\n")
+out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
+for word in 'r.raise_for_status()' 'pytest.raises(E, f)' 'nested helper' 'raise AssertionError' 'pytest.fail' 'self.assert*' 'mock assert_*'; do
+  has "$word" "$out" "message names $word"
+done
+check 1 "$(printf '%s\n' "$out" | grep -c '^FAIL ')" "message is one line per finding"
 
 # Findings of several tests are all listed, with the right line.
 N=$((N + 1))

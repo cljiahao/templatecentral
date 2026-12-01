@@ -1,5 +1,6 @@
 """Helper of check-duplicate-tests.sh: prints a FAIL line for each pytest or unittest test with no accepted assertion evidence."""
 import ast
+import operator
 import os
 import sys
 import tokenize
@@ -8,9 +9,28 @@ FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = FUNCS + (ast.Lambda, ast.ClassDef)
 DYNAMIC = (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Await, ast.NamedExpr, ast.Yield, ast.YieldFrom)
 ENDS = (ast.Return, ast.Raise, ast.Break, ast.Continue)
+DATA = (ast.Constant, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.JoinedStr)
+TRIES = (ast.Try,) + ((ast.TryStar,) if hasattr(ast, "TryStar") else ())
 RAISES = ("raises", "warns", "deprecated_call")
+LEAVES = ("skip", "xfail", "exit")
+SWALLOWED = ("Exception", "BaseException", "AssertionError")
+MOCKS = (
+    "assert_called", "assert_called_once", "assert_called_with", "assert_called_once_with", "assert_any_call", "assert_has_calls",
+    "assert_not_called", "assert_awaited", "assert_awaited_once", "assert_awaited_with", "assert_awaited_once_with",
+    "assert_any_await", "assert_has_awaits", "assert_not_awaited",
+)
+COMPARES = {
+    ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt,
+    ast.GtE: operator.ge, ast.Is: operator.is_, ast.IsNot: operator.is_not,
+    ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b,
+}
 MATCH_CASE = getattr(ast, "match_case", ast.ExceptHandler)
 VERSION = sys.version.split()[0]
+FIX = (
+    "Fix: assert on the result (assert, with pytest.raises or pytest.warns, pytest.fail, self.assert*, a mock assert_*); "
+    "write r.raise_for_status() as assert r.status_code == ..., pytest.raises(E, f) as the with form, a nested helper at module "
+    "level, raise AssertionError as pytest.fail."
+)
 
 
 def die(message):
@@ -30,26 +50,57 @@ class Module:
             )
         self.mods = {"pytest"}
         self.names = {}
+        self.num_mods = set()
+        self.testing_mods = set()
+        self.assert_names = set()
+        self.expect_names = set()
+        self.suppress_names = set()
         read_imports(self)
         self.defs = {n.name: n for n in self.tree.body if isinstance(n, FUNCS)}
 
 
 class Ctx:
-    def __init__(self, module, helpers, methods):
+    def __init__(self, module, helpers, methods, defined):
         self.module = module
         self.helpers = helpers
         self.methods = methods
+        self.defined = defined
+
+
+def bind_import(module, alias):
+    local = alias.asname or alias.name.split(".")[0]
+    root = alias.name.split(".")[0]
+    if alias.name == "pytest":
+        module.mods.add(local)
+    elif root in ("numpy", "pandas"):
+        if alias.asname and alias.name.endswith(".testing"):
+            module.testing_mods.add(local)
+        else:
+            module.num_mods.add(local)
+
+
+def bind_from(module, source, alias):
+    local = alias.asname or alias.name
+    if source == "pytest":
+        module.names[local] = alias.name
+    elif source in ("numpy.testing", "pandas.testing") and alias.name.startswith("assert_"):
+        module.assert_names.add(local)
+    elif source in ("numpy", "pandas") and alias.name == "testing":
+        module.testing_mods.add(local)
+    elif source in ("playwright.sync_api", "playwright.async_api") and alias.name == "expect":
+        module.expect_names.add(local)
+    elif source == "contextlib" and alias.name == "suppress":
+        module.suppress_names.add(local)
 
 
 def read_imports(module):
     for node in ast.walk(module.tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "pytest":
-                    module.mods.add(alias.asname or "pytest")
-        elif isinstance(node, ast.ImportFrom) and node.module == "pytest" and node.level == 0:
+                bind_import(module, alias)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             for alias in node.names:
-                module.names[alias.asname or alias.name] = alias.name
+                bind_from(module, node.module, alias)
 
 
 def iter_nodes(node):
@@ -66,24 +117,79 @@ def has_dynamic(node):
     return any(isinstance(n, DYNAMIC) for n in iter_nodes(node))
 
 
+def literal(node):
+    try:
+        return True, ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return False, None
+
+
+def fold_compare(node):
+    values = []
+    for part in [node.left] + node.comparators:
+        known, value = literal(part)
+        if not known:
+            return None
+        values.append(value)
+    try:
+        return all(COMPARES[type(op)](values[i], values[i + 1]) for i, op in enumerate(node.ops))
+    except Exception:
+        return None
+
+
+def fold_bool(node):
+    values = [truth(v) for v in node.values]
+    if None in values:
+        return None
+    return any(values) if isinstance(node.op, ast.Or) else all(values)
+
+
+def fold_if(node):
+    verdict = truth(node.test)
+    if verdict is None:
+        return None
+    return truth(node.body if verdict else node.orelse)
+
+
 def truth(node):
     """True or False when the expression is a constant with a known truth value, else None."""
     if isinstance(node, ast.Constant):
         return bool(node.value)
     if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        return bool(node.elts)
+        return None if any(isinstance(e, ast.Starred) for e in node.elts) else bool(node.elts)
     if isinstance(node, ast.Dict):
-        return bool(node.keys)
+        return None if None in node.keys else bool(node.keys)
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
         inner = truth(node.operand)
         return None if inner is None else not inner
-    return None
+    folds = {ast.Compare: fold_compare, ast.BoolOp: fold_bool, ast.IfExp: fold_if}
+    return folds[type(node)](node) if type(node) in folds else None
 
 
-def trivial(test):
-    if not has_dynamic(test) or truth(test) is True:
+def settled_bool(node, val):
+    if isinstance(node.op, ast.Or) == val:
+        return any(settled(v, val) for v in node.values)
+    return all(settled(v, val) for v in node.values)
+
+
+def settled(node, val):
+    """True when the expression has a known truth value val, or is a tautology of that kind."""
+    known = truth(node)
+    if known is not None:
+        return known == val
+    if isinstance(node, ast.JoinedStr):
         return True
-    return isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) and any(truth(v) is True for v in test.values)
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.value, (ast.Tuple, ast.List))
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return settled(node.operand, not val)
+    if isinstance(node, ast.BoolOp):
+        return settled_bool(node, val)
+    return isinstance(node, ast.IfExp) and (settled(node.body, val) or settled(node.orelse, val))
+
+
+def trivial(node, val=True):
+    return not has_dynamic(node) or settled(node, val)
 
 
 def is_pytest_ref(node, ctx, names):
@@ -92,14 +198,47 @@ def is_pytest_ref(node, ctx, names):
     return isinstance(node, ast.Name) and ctx.module.names.get(node.id) in names
 
 
-def attr_call_has(call, fn, ctx):
-    if fn.attr.startswith("assert_"):
+def first_arg(call):
+    if call.args:
+        return call.args[0]
+    return next((k.value for k in call.keywords if k.arg == "expr"), None)
+
+
+def assert_arg_has(call, name):
+    if name in ("assertTrue", "assertFalse"):
+        arg = first_arg(call)
+        return arg is not None and not trivial(arg, name == "assertTrue")
+    return any(has_dynamic(a) for a in call.args + [k.value for k in call.keywords])
+
+
+def self_call_has(call, fn, ctx):
+    if fn.attr in ctx.defined:
+        return fn.attr in ctx.methods
+    if fn.attr == "fail":
         return True
-    if not (isinstance(fn.value, ast.Name) and fn.value.id == "self"):
+    return fn.attr.startswith("assert") and assert_arg_has(call, fn.attr)
+
+
+def testing_call(fn, ctx):
+    if not fn.attr.startswith("assert_"):
         return False
-    if fn.attr == "fail" or fn.attr in ctx.methods:
-        return True
-    return fn.attr.startswith("assert") and any(has_dynamic(a) for a in call.args + [k.value for k in call.keywords])
+    base = fn.value
+    if isinstance(base, ast.Name):
+        return base.id in ctx.module.testing_mods
+    return isinstance(base, ast.Attribute) and base.attr == "testing" and isinstance(base.value, ast.Name) and base.value.id in ctx.module.num_mods
+
+
+def attr_call_has(call, fn, ctx):
+    if isinstance(fn.value, ast.Name) and fn.value.id == "self":
+        return self_call_has(call, fn, ctx)
+    return fn.attr in MOCKS or testing_call(fn, ctx) or expect_call(fn, ctx)
+
+
+def expect_call(fn, ctx):
+    if not fn.attr.startswith(("to_", "not_to_")):
+        return False
+    inner = fn.value
+    return isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name) and inner.func.id in ctx.module.expect_names
 
 
 def call_has(call, ctx):
@@ -108,7 +247,7 @@ def call_has(call, ctx):
         return True
     if isinstance(fn, ast.Attribute):
         return attr_call_has(call, fn, ctx)
-    return isinstance(fn, ast.Name) and fn.id in ctx.helpers
+    return isinstance(fn, ast.Name) and (fn.id in ctx.helpers or fn.id in ctx.module.assert_names)
 
 
 def expr_has(expr, ctx):
@@ -136,10 +275,16 @@ def split_fields(stmt):
     return exprs, blocks
 
 
+def is_type_checking(test):
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING")
+
+
 def live_blocks(stmt, blocks):
-    """Drops the branch that a constant condition can never run."""
+    """Drops the branch that a constant condition, or TYPE_CHECKING, can never run."""
     if not isinstance(stmt, (ast.If, ast.While)):
         return blocks
+    if isinstance(stmt, ast.If) and is_type_checking(stmt.test):
+        return [stmt.orelse]
     verdict = truth(stmt.test)
     if verdict is None:
         return blocks
@@ -150,31 +295,110 @@ def with_has(stmt, ctx):
     return any(isinstance(i.context_expr, ast.Call) and is_pytest_ref(i.context_expr.func, ctx, RAISES) for i in stmt.items)
 
 
+def is_suppress(fn, ctx):
+    if isinstance(fn, ast.Attribute):
+        return fn.attr == "suppress"
+    return isinstance(fn, ast.Name) and (fn.id == "suppress" or fn.id in ctx.module.suppress_names)
+
+
+def suppresses(stmt, ctx):
+    return any(isinstance(i.context_expr, ast.Call) and is_suppress(i.context_expr.func, ctx) for i in stmt.items)
+
+
+def with_stmt_has(stmt, ctx):
+    if with_has(stmt, ctx) or any(expr_has(i.context_expr, ctx) for i in stmt.items):
+        return True
+    return not suppresses(stmt, ctx) and block_has(stmt.body, ctx)
+
+
+def catches_assertion(kind):
+    if kind is None:
+        return True
+    if isinstance(kind, ast.Tuple):
+        return any(catches_assertion(e) for e in kind.elts)
+    last = kind.attr if isinstance(kind, ast.Attribute) else getattr(kind, "id", "")
+    return last in SWALLOWED
+
+
+def handler_swallows(handler):
+    return catches_assertion(handler.type) and not any(isinstance(s, ast.Raise) for s in handler.body)
+
+
+def try_has(stmt, ctx):
+    parts = [h.body for h in stmt.handlers] + [stmt.orelse, stmt.finalbody]
+    if not any(handler_swallows(h) for h in stmt.handlers):
+        parts.append(stmt.body)
+    return any(block_has(b, ctx) for b in parts)
+
+
 def stmt_has(stmt, ctx):
     if isinstance(stmt, SCOPES):
         return False
     if isinstance(stmt, ast.Assert):
         return not trivial(stmt.test)
-    if isinstance(stmt, (ast.With, ast.AsyncWith)) and with_has(stmt, ctx):
-        return True
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return with_stmt_has(stmt, ctx)
+    if isinstance(stmt, TRIES):
+        return try_has(stmt, ctx)
     exprs, blocks = split_fields(stmt)
     if any(expr_has(e, ctx) for e in exprs):
         return True
     return any(block_has(b, ctx) for b in live_blocks(stmt, blocks))
 
 
+def leaves(stmt, ctx):
+    if isinstance(stmt, ENDS):
+        return True
+    if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)):
+        return False
+    fn = stmt.value.func
+    if is_pytest_ref(fn, ctx, LEAVES):
+        return True
+    if isinstance(fn, ast.Name):
+        return fn.id in ("exit", "quit")
+    return isinstance(fn, ast.Attribute) and fn.attr == "exit" and isinstance(fn.value, ast.Name) and fn.value.id == "sys"
+
+
 def block_has(stmts, ctx):
     for stmt in stmts:
         if stmt_has(stmt, ctx):
             return True
-        if isinstance(stmt, ENDS):
+        if leaves(stmt, ctx):
             return False
     return False
 
 
-def direct_names(defs):
+def direct_names(defs, defined=frozenset()):
     """Names of functions whose own body holds evidence, with no helper credit, so a helper counts one level deep."""
-    return {n for n, (mod, d) in defs.items() if block_has(d.body, Ctx(mod, frozenset(), frozenset()))}
+    return {n for n, (mod, d) in defs.items() if block_has(d.body, Ctx(mod, frozenset(), frozenset(), defined))}
+
+
+def all_args(args):
+    found = args.posonlyargs + args.args + args.kwonlyargs
+    return [a.arg for a in found + [x for x in (args.vararg, args.kwarg) if x]]
+
+
+def bound_by(node):
+    if isinstance(node, FUNCS + (ast.ClassDef,)):
+        return [node.name]
+    if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        return [node.id]
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return [a.asname or a.name.split(".")[0] for a in node.names]
+    name = getattr(node, "name", None)
+    return [name] if isinstance(name, str) else []
+
+
+def bound_names(func):
+    """Every name the test binds itself, as parameter, assignment, loop target, import or def."""
+    names = set(all_args(func.args))
+    stack = list(func.body)
+    while stack:
+        node = stack.pop()
+        names.update(bound_by(node))
+        if not isinstance(node, SCOPES):
+            stack.extend(ast.iter_child_nodes(node))
+    return names
 
 
 def read_text(root, rel):
@@ -198,17 +422,92 @@ def conftests(root, rel, cache):
     return mods
 
 
-def test_class(node):
-    bases = [b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "") for b in node.bases]
-    return node.name.startswith("Test") or "TestCase" in bases
+def base_name(base):
+    return base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
 
 
-def collect(body, owner=None):
+def same_file_base(base, classes, seen):
+    found = classes.get(base.id) if isinstance(base, ast.Name) else None
+    return found if found is not None and found.name not in seen else None
+
+
+def test_class(node, classes, seen=frozenset()):
+    if node.name.startswith("Test"):
+        return True
+    for base in node.bases:
+        if base_name(base).endswith("TestCase"):
+            return True
+        found = same_file_base(base, classes, seen | {node.name})
+        if found is not None and test_class(found, classes, seen | {node.name}):
+            return True
+    return False
+
+
+def class_methods(node, classes, seen=frozenset()):
+    methods = {}
+    for base in node.bases:
+        found = same_file_base(base, classes, seen | {node.name})
+        if found is not None:
+            methods.update(class_methods(found, classes, seen | {node.name}))
+    methods.update({n.name: n for n in node.body if isinstance(n, FUNCS)})
+    return methods
+
+
+def assign_unit(name, node, value, owner, module):
+    """One unit for a test* name bound by an assignment, or None when the value is plain data."""
+    if isinstance(value, ast.Lambda):
+        return (name, node.lineno, owner, None, "is a lambda, which holds no assertion")
+    if isinstance(value, ast.Name) and value.id in module.defs:
+        return (name, node.lineno, owner, module.defs[value.id], None)
+    if isinstance(value, DATA):
+        return None
+    return (name, node.lineno, owner, None, "is bound to something this check cannot verify")
+
+
+def assign_units(node, owner, module):
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    if node.value is None:
+        return
+    for target in targets:
+        if isinstance(target, ast.Name) and target.id.startswith("test"):
+            unit = assign_unit(target.id, node, node.value, owner, module)
+            if unit is not None:
+                yield unit
+
+
+def import_units(node, owner):
+    for alias in node.names:
+        local = alias.asname or alias.name
+        known = node.module in ("numpy", "pandas") and alias.name == "testing"
+        if local.startswith("test") and not known:
+            yield (local, node.lineno, owner, None, "is imported, so its assertions cannot be verified")
+
+
+def collect(body, owner, classes, module):
+    """Yields name, line, owner class, function to check or None, and reason for each test in the block."""
     for node in body:
-        if isinstance(node, FUNCS) and node.name.startswith("test"):
-            yield node, owner
-        elif isinstance(node, ast.ClassDef) and test_class(node):
-            yield from collect(node.body, node)
+        if isinstance(node, FUNCS):
+            if node.name.startswith("test"):
+                yield (node.name, node.lineno, owner, node, None)
+        elif isinstance(node, ast.ClassDef):
+            if test_class(node, classes):
+                yield from collect(node.body, node, classes, module)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            yield from assign_units(node, owner, module)
+        elif isinstance(node, ast.ImportFrom):
+            yield from import_units(node, owner)
+        else:
+            for block in split_fields(node)[1]:
+                yield from collect(block, owner, classes, module)
+
+
+def holds_evidence(func, owner, module, helpers, classes):
+    methods, defined = frozenset(), frozenset()
+    if owner is not None:
+        found = class_methods(owner, classes)
+        defined = frozenset(found)
+        methods = direct_names({n: (module, f) for n, f in found.items()}, defined)
+    return block_has(func.body, Ctx(module, helpers - bound_names(func), methods, defined))
 
 
 def find_gaps(module, conf):
@@ -216,14 +515,13 @@ def find_gaps(module, conf):
     for mod in conf + [module]:
         defs.update({n: (mod, d) for n, d in mod.defs.items()})
     helpers = direct_names(defs)
+    classes = {n.name: n for n in ast.walk(module.tree) if isinstance(n, ast.ClassDef)}
     out = []
-    for func, owner in collect(module.tree.body):
-        methods = set()
-        if owner is not None:
-            methods = direct_names({m.name: (module, m) for m in owner.body if isinstance(m, FUNCS)})
-        if not block_has(func.body, Ctx(module, helpers, methods)):
-            label = func.name if owner is None else "%s.%s" % (owner.name, func.name)
-            out.append("FAIL %s:%d: test %s has no assertion on a result. Fix: add an assertion on the result." % (module.rel, func.lineno, label))
+    for name, line, owner, func, reason in collect(module.tree.body, None, classes, module):
+        if func is not None and holds_evidence(func, owner, module, helpers, classes):
+            continue
+        label = name if owner is None else "%s.%s" % (owner.name, name)
+        out.append("FAIL %s:%d: test %s %s. %s" % (module.rel, line, label, reason or "has no assertion on a result", FIX))
     return out
 
 
