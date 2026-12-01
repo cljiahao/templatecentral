@@ -40,7 +40,7 @@ Step 0 already copied the 7 per-stack scripts and the stack-agnostic hooks (`ses
 
 **Install wiring:**
 - **TS stacks** — verify that `package.json` (copied from the stack's `template/` tree) lists `lefthook` in `devDependencies` and has the `"prepare": "lefthook install || true"` script, and add whichever is missing (`prepare` runs after every `pnpm install`, so hooks self-install on clone; `|| true` keeps Docker builds without `.git` from failing). Freshen the `lefthook` pin with the review utility.
-- **FastAPI** — `requirements-dev.txt` (copied from the stack's `template/` tree) already lists `lefthook` (the PyPI package installs the Go binary); run `lefthook install` once after installing it, and document that in the README setup steps.
+- **FastAPI** — `requirements-dev.txt` (copied from the stack's `template/` tree) already lists `lefthook` (the PyPI package installs the Go binary); run `bash scripts/hook-shim.sh install` once after installing it (it runs `lefthook install` and makes a moved project or recreated venv refuse commits instead of passing them), and document that in the README setup steps.
 - **gitleaks** is a system binary, not a package dependency. The pre-commit command (`gitleaks git --pre-commit --staged` — the v8.19+ form; `gitleaks protect`/`detect` are deprecated) skips only when it is absent (CI is the hard gate) and fails the commit on a finding when present; document `brew install gitleaks` / the release binary in the README. A reviewed false positive goes in `.gitleaksignore` (one finding fingerprint per line) or the `[[allowlists]]` table above — never a real secret.
 
 ---
