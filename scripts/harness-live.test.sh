@@ -54,7 +54,7 @@ run() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" 2>&1; }
 
 # tpl_pkg <stack> <dir>: package.json with the check and test:ci scripts and the coverage provider of the stack's real template.
 tpl_pkg() {
-  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies||{};process.stdout.write(JSON.stringify({name:"x",scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{vitest:d.vitest,"@vitest/coverage-v8":d["@vitest/coverage-v8"]}},null,2)+"\n")' "$SH/../$1/template/package.json" >"$2/package.json"
+  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies||{},a=t.dependencies||{},sig={nextjs:"next","vite-react":"vite",nestjs:"@nestjs/core"}[process.argv[2]];const o={name:"x",scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{vitest:d.vitest,"@vitest/coverage-v8":d["@vitest/coverage-v8"]}};o.devDependencies[sig]=a[sig]||d[sig];process.stdout.write(JSON.stringify(o,null,2)+"\n")' "$SH/../$1/template/package.json" "$1" >"$2/package.json"
 }
 # set_pkg <dir> <script-name|drop-dep|opt-dep|bom|no-scripts> [value]: edits one part of the package.json written by tpl_pkg.
 set_pkg() {
@@ -618,7 +618,7 @@ out=$(run "$T/sv-bad"); check "unreadable package.json: exits 1" 1 $?
 contains "unreadable package.json: reported" "FAIL package.json script check: package.json is not readable JSON" "$out"
 
 # N7 round 1: closed allow-list. Every probe is built on the seeded vite-react line so only the one changed token can decide the outcome.
-svx() { seed "$T/svx"; tpl_pkg "$1" "$T/svx"; mkdir -p "$T/svx/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/svx/node_modules/.bin/prettier"; chmod +x "$T/svx/node_modules/.bin/prettier"; }
+svx() { rm -rf "${T:?}/svx"; seed "$T/svx"; tpl_pkg "$1" "$T/svx"; mkdir -p "$T/svx/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/svx/node_modules/.bin/prettier"; chmod +x "$T/svx/node_modules/.bin/prettier"; }
 # svx_refused <label> <script> <value> [pattern]: the script value must make the check fail naming the script.
 svx_refused() {
   svx vite-react; set_pkg "$T/svx" "$2" "$3"; out=$(run "$T/svx"); rc=$?
@@ -658,7 +658,21 @@ svx_refused 'test:ci mocha as the primary runner' test:ci 'mocha' 'chain the pro
 svx_refused 'test:ci node --test as the primary runner' test:ci 'node --test' 'chain the project runner as test:ci:project'
 svx_refused "test:ci \$X" test:ci "vitest --run --coverage \$X"
 svx vite-react; : >"$T/svx/vitest.config.ts"; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot --config vitest.config.ts'; svx_accepted 'control, vitest --config an existing vitest.config.ts' test:ci
-svx vite-react; : >"$T/svx/jest.config.js"; set_pkg "$T/svx" test:ci 'jest --ci --coverage --config jest.config.js'; set_pkg "$T/svx" drop-dep; svx_accepted 'control, jest --config an existing jest.config.js' test:ci
+svx vite-react; set_pkg "$T/svx" test:ci 'jest --ci --coverage'; set_pkg "$T/svx" drop-dep; svx_accepted 'control, a jest --coverage line' test:ci
+# --config only for the names the ratchet's coverage-threshold reader parses (gate-ratchet.sh kind_of and shadow_reason), at the project root
+for cfgname in vitest.ci.config.ts vitest.coverage.config.mts jest.config.js jest.config.ts vitest.config.yaml vitest.config.tsx vitest.workspace.ts custom.config.ts; do
+  svx_refused "test:ci --config $cfgname (a name the ratchet does not read)" test:ci "vitest --run --coverage --reporter=dot --config $cfgname" "not equal in strength"
+done
+for cfgname in vitest.ci.config.ts jest.config.js vitest.config.yaml; do
+  svx vite-react; : >"$T/svx/$cfgname"; set_pkg "$T/svx" test:ci "vitest --run --coverage --reporter=dot --config $cfgname"; out=$(run "$T/svx"); check "test:ci --config an existing $cfgname: exits 1" 1 $?
+done
+for cfgname in vitest.config.js vitest.config.mjs vitest.config.cjs vitest.config.ts vitest.config.mts vitest.config.cts vitest.config.json vite.config.ts vite.config.mjs vite.config.json; do
+  svx vite-react; : >"$T/svx/$cfgname"; set_pkg "$T/svx" test:ci "vitest --run --coverage --reporter=dot --config $cfgname"; svx_accepted "control, test:ci --config the ratchet-read $cfgname" test:ci
+done
+# symlinks are refused for --config and tsc -p
+svx vite-react; : >"$T/outside.ts"; ln -sf "$T/outside.ts" "$T/svx/vitest.config.ts"; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot --config vitest.config.ts'; out=$(run "$T/svx"); check "test:ci --config a symlink named vitest.config.ts: exits 1" 1 $?
+svx vite-react; : >"$T/outside.json"; ln -sf "$T/outside.json" "$T/svx/tsconfig.app.json"; set_pkg "$T/svx" check "$PRE && $LNT && $TYP -p tsconfig.app.json"; out=$(run "$T/svx"); check "check tsc -p a symlink named tsconfig.app.json: exits 1" 1 $?
+svx vite-react; mkdir -p "$T/svx/real"; ln -s real "$T/svx/tsconfig.dir.json"; set_pkg "$T/svx" check "$PRE && $LNT && $TYP -p tsconfig.dir.json"; out=$(run "$T/svx"); check "check tsc -p a directory symlink named tsconfig.dir.json: exits 1" 1 $?
 # chained project scripts: the project's own gate keeps running in verify
 svx vite-react; set_pkg "$T/svx" 'check:project' 'mocha'; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && pnpm run check:project"; svx_accepted 'control, check chained to check:project' check
 svx vite-react; set_pkg "$T/svx" 'test:ci:project' 'mocha'; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot && pnpm run test:ci:project'; svx_accepted 'control, test:ci chained to test:ci:project' test:ci
@@ -670,15 +684,49 @@ svx vite-react; set_pkg "$T/svx" 'check:project' 'mocha'; set_pkg "$T/svx" check
 svx vite-react; set_pkg "$T/svx" 'check:project' 'mocha'; set_pkg "$T/svx" check "pnpm run check:project"; out=$(run "$T/svx"); check "check that is only the project script: exits 1" 1 $?
 svx vite-react; set_pkg "$T/svx" 'test:ci:project' 'mocha'; set_pkg "$T/svx" test:ci 'pnpm run test:ci:project'; out=$(run "$T/svx"); check "test:ci that is only the project script: exits 1" 1 $?
 # pre/post scripts: refused, the package manager can run them around the seeded line
-for hook in precheck postcheck; do svx_refused "$hook script defined" "$hook" 'true'; done
-for hook in pretest:ci posttest:ci; do
+for hook in precheck postcheck pretest:ci posttest:ci; do
   svx vite-react; set_pkg "$T/svx" "$hook" 'true'; out=$(run "$T/svx"); check "$hook script defined: exits 1" 1 $?
-  contains "$hook script defined: refused" "FAIL package.json script test:ci: package.json defines ${hook%%test:ci}test:ci" "$out"
+  case "$hook" in *check) sc=check ;; *) sc=test:ci ;; esac
+  contains "$hook script defined: refused" "FAIL package.json script $sc: package.json defines pre$sc or post$sc" "$out"
 done
-svx vite-react; set_pkg "$T/svx" precheck 'true'; out=$(run "$T/svx"); contains "precheck: refused for check" "FAIL package.json script check: package.json defines precheck" "$out"
 # BOM and optionalDependencies
 svx vite-react; set_pkg "$T/svx" bom; svx_accepted 'control, package.json with a BOM' check
 svx vite-react; set_pkg "$T/svx" opt-dep; out=$(run "$T/svx"); check "control, provider in optionalDependencies: exits 0" 0 $?
+# every seeded part is required exactly once, extras included
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP"; out=$(run "$T/svx"); check "nextjs check without the seeded route-logging part: exits 1" 1 $?
+contains "nextjs check without the route-logging part: refused" "FAIL package.json script check" "$out"
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && node scripts/check-route-logging.mjs"; svx_accepted 'control, nextjs check with the route-logging part' check
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && node scripts/check-route-logging.mjs && node scripts/check-route-logging.mjs"; out=$(run "$T/svx"); check "nextjs check with the route-logging part twice: exits 1" 1 $?
+# exactly one stack table, chosen from the project's stack dependency; no signal fails closed
+NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs'
+VT_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit'
+NS_CHECK='prettier --check "src/**/*.ts" "test/**/*.ts" && bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}" && bash scripts/gate-baselined.sh types -- tsc --noEmit'
+NX_TEST='vitest run --coverage'; VT_TEST='vitest --run --coverage --reporter=dot'; NS_TEST='vitest --run --coverage'
+line_of() { case "$1$2" in NXCHECK) echo "$NX_CHECK" ;; VTCHECK) echo "$VT_CHECK" ;; NSCHECK) echo "$NS_CHECK" ;; NXTEST) echo "$NX_TEST" ;; VTTEST) echo "$VT_TEST" ;; NSTEST) echo "$NS_TEST" ;; esac; }
+svx_cross() { out=$(run "$T/svx"); check "$1: exits 1" 1 $?; contains "$1: refused" "FAIL package.json script $2" "$out"; }
+for pair in "nextjs:NX:VT" "nextjs:NX:NS" "vite-react:VT:NX" "vite-react:VT:NS" "nestjs:NS:NX" "nestjs:NS:VT"; do
+  stk=${pair%%:*}; rest=${pair#*:}; own=${rest%%:*}; other=${rest#*:}
+  own_check=$(line_of "$own" CHECK); own_test=$(line_of "$own" TEST); other_check=$(line_of "$other" CHECK); other_test=$(line_of "$other" TEST)
+  svx "$stk"; set_pkg "$T/svx" check "$own_check"; set_pkg "$T/svx" test:ci "$own_test"; svx_accepted "control, $stk own check line" check
+  svx "$stk"; set_pkg "$T/svx" check "$own_check"; set_pkg "$T/svx" test:ci "$own_test"; svx_accepted "control, $stk own test:ci line" test:ci
+  svx "$stk"; set_pkg "$T/svx" check "$other_check"; svx_cross "$stk project with the $other check line" check
+  svx "$stk"; set_pkg "$T/svx" test:ci "$other_test"; if [ "$other_test" != "$own_test" ]; then svx_cross "$stk project with the $other test:ci line" test:ci; fi
+done
+svx vite-react; node -e 'const f=process.argv[1]+"/package.json";const p=JSON.parse(require("fs").readFileSync(f,"utf8"));delete p.devDependencies.vite;require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$T/svx"
+out=$(run "$T/svx"); check "no stack dependency: exits 1" 1 $?; contains "no stack dependency: fails closed with a message" "FAIL package.json script check: no single stack is detected" "$out"
+svx nextjs; node -e 'const f=process.argv[1]+"/package.json";const p=JSON.parse(require("fs").readFileSync(f,"utf8"));p.devDependencies["@nestjs/core"]="^11.0.0";require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$T/svx"
+out=$(run "$T/svx"); check "two stack dependencies (next and nest): exits 1" 1 $?; contains "two stacks: fails closed with a message" "FAIL package.json script check: no single stack is detected" "$out"
+# the --config names and extensions are the ones the ratchet reads
+sed -n "/^  node - \"\$1\" \"\$2\" <<'JS'\$/,/^JS\$/p" "$SCRIPT" | sed '1d;$d' >"$T/table.js"
+node -e '
+const fs=require("fs");const c=JSON.parse(require("child_process").execFileSync("node",[process.argv[1],"--table"]).toString()).CONFIG;const g=fs.readFileSync(process.argv[2],"utf8");let bad=0;
+const kind=/vitest\.config\.\* \| vite\.config\.\*[^)]*\) KIND=vitest/.test(g);
+const m=g.match(/case "\$\{name#\*\.config\.\}" in ([a-z |]+)\) ;;/);
+const gotExts=m?m[1].split("|").map((x)=>x.trim()).sort():[];
+if(!kind){console.log("FAIL gate-ratchet.sh no longer lists vitest.config.* and vite.config.* as the coverage-threshold configs");bad=1}
+if(JSON.stringify(gotExts)!==JSON.stringify(c.exts.slice().sort())){console.log("FAIL --config extensions "+JSON.stringify(c.exts)+" differ from the ratchet "+JSON.stringify(gotExts));bad=1}
+if(JSON.stringify(c.families.slice().sort())!==JSON.stringify(["vite","vitest"])){console.log("FAIL --config families differ from the ratchet vite and vitest");bad=1}
+if(!bad)console.log("ok   --config names and extensions equal the ratchet coverage-config names");process.exit(bad)' "$T/table.js" "$SH/template/scripts/gate-ratchet.sh" || fail=1
 # the table equals the stack templates, so a template change without a table change fails here
 sed -n "/^  node - \"\$1\" \"\$2\" <<'JS'\$/,/^JS\$/p" "$SCRIPT" | sed '1d;$d' >"$T/table.js"
 node -e '
