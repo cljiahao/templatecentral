@@ -171,6 +171,10 @@ if [ -x "$T/p/.claude/hooks/subagent-stop.sh" ]; then isx=1; else isx=0; fi
 check "added hook is executable" 1 "$isx"
 if [ -x "$T/p/.claude/hooks/block-no-verify.sh" ]; then isx=1; else isx=0; fi
 check "mode-only fix applied" 1 "$isx"
+if [ -x "$T/p/.claude/hooks/protect-files.sh.templatecentral-new" ]; then isx=1; else isx=0; fi
+check "sidecar of an executable template file is executable" 1 "$isx"
+if [ -x "$T/p/.claude/comment-hygiene-patterns.txt.templatecentral-new" ]; then isx=1; else isx=0; fi
+check "control: sidecar of a non-executable template file is not executable" 0 "$isx"
 contains "apply lists the file for the user" "NEEDS YOU: merge each new version" "$out"
 contains "apply runs the live check" "live check:" "$out"
 rec=$(python3 -c "import json;print(json.load(open('$T/p/.claude/harness.json'))['seeded_files']['.claude/hooks/stop-checks.sh']['origin_hash'])")
