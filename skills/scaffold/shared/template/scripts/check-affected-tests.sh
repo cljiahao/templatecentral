@@ -5,7 +5,8 @@
 # The related run is chosen only when every changed file is on a fixed allow-list: a source file under src/ or a test file (ts), or a test file under test/ that no other test file mentions (py), and the file still exists as a plain file. When the test config names setupFiles, globalSetup or setupFilesAfterEnv at all, only test files are on the list, because a setup file can import any source file. Any other change makes the full suite run: a config, a lockfile, package.json, a setup or mock or fixture file, a type declaration, a deleted or renamed file, a path with an unusual character, a base that cannot be proven, a diff that cannot be read, or no changed file at all.
 # ts runs `pnpm run test:ci --changed <merge-base>`: the project's own CI test script with its coverage floor, limited by vitest to the tests that import a changed file, and it writes the coverage report the verify-coverage step reads. py runs the changed test files with the same --cov options as the full run.
 # When the related run fails the full suite runs too and its result is the result: a coverage floor measured on a few files can fail where the whole project passes, and a related run that finds no test must not pass for the push. The full run rewrites the coverage report, so verify-coverage never reads a report from the failed run.
-# The optional second argument is the name of the remote being pushed to (the hook passes its own first argument). Any name other than origin runs the full suite, because the base is read from origin only. The two git calls that reach the remote read no stdin, never prompt for a password or a host key (GIT_TERMINAL_PROMPT=0, ssh BatchMode) and put -- before the remote name, so a remote that needs a login falls back to the full suite instead of hanging.
+# The optional second argument is the name of the remote being pushed to (the hook passes its own first argument). Any name other than origin runs the full suite, because the base is read from origin only. The two git calls that reach the remote read no stdin, never prompt for a password or a host key (GIT_TERMINAL_PROMPT=0, ssh BatchMode added to the ssh command already set) and put -- before the remote name, so a remote that needs a login falls back to the full suite instead of hanging. A remote that answers with more than one default-branch line runs the full suite.
+# Origin URL: the related run needs one plain https://, ssh:// or user@host:path URL with no push URL and no insteadOf or pushInsteadOf rewrite reaching it. A local path, file://, http://, git:// or a loopback host runs the full suite. Residual: an origin URL rewritten by editing it to another network host the attacker controls is not detected, because the URL is local git config.
 # Limit: the script judges HEAD against the remote default branch, not the tips named on the pre-push stdin. A push of another local branch is judged by the checked-out branch. CI runs the full suite on every pushed branch.
 # Nothing here changes a threshold, a floor or a CI step. A test that the related run skips still runs in CI.
 set -uo pipefail
@@ -40,10 +41,49 @@ if [ "$#" -ge 2 ] && [ "$2" != "$remote" ]; then
   full_because "the push goes to '$2', and the base is read from $remote only"
 fi
 
-# The remote's default-branch commit, read from the remote itself, with no prompt and no stdin.
+# The origin URL is local git config, which an agent can edit. The related run is chosen only for one plain network URL that no other setting redirects: a second URL, a push URL, an insteadOf or pushInsteadOf rewrite that reaches the origin URL, a local path, file://, http://, git:// or a loopback host all run the full suite.
+urls=$(git config --get-all "remote.$remote.url" 2>/dev/null) || urls=""
+case "$urls" in
+  '') full_because "the remote default branch could not be read from $remote" ;;
+  *$'\n'*) full_because "the remote $remote has more than one URL" ;;
+esac
+purl=$(git config --get-all "remote.$remote.pushurl" 2>/dev/null) || purl=""
+[ -z "$purl" ] || full_because "the remote $remote sets a push URL"
+rewrites=$(git config --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' 2>/dev/null) || rewrites=""
+while IFS= read -r rline; do
+  [ -n "$rline" ] || continue
+  rval=${rline#* }
+  case "$urls" in
+    "$rval"*) full_because "an insteadOf or pushInsteadOf setting rewrites the $remote URL" ;;
+  esac
+done <<EOF
+$rewrites
+EOF
+geturl=$(git ls-remote --get-url -- "$remote" 2>/dev/null </dev/null) || geturl=""
+[ "$geturl" = "$urls" ] || full_because "the $remote URL is rewritten by git config"
+re_https='^https://([A-Za-z0-9._~:-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?/[A-Za-z0-9._/~+@-]+$'
+re_ssh='^ssh://([A-Za-z0-9][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?/[A-Za-z0-9._/~+@-]+$'
+re_scp='^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._/~+@-]+$'
+re_loop='(^|[/@])(localhost|127\.[0-9.]+|0\.0\.0\.0)([:/]|$)'
+if ! [[ $urls =~ $re_https || $urls =~ $re_ssh || $urls =~ $re_scp ]]; then
+  full_because "the $remote URL is not a plain https, ssh or user@host:path URL"
+fi
+if [[ $urls =~ $re_loop ]]; then
+  full_because "the $remote URL points at this machine"
+fi
+
+# The remote's default-branch commit, read from the remote itself, with no prompt and no stdin. A ssh command the user already set is kept and only made non-interactive.
 export GIT_TERMINAL_PROMPT=0
-export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"
-rsha=$(git ls-remote -- "$remote" HEAD </dev/null 2>/dev/null | awk 'NR == 1 && $2 == "HEAD" { print $1 }')
+sshc=${GIT_SSH_COMMAND:-}
+[ -n "$sshc" ] || sshc=$(git config --get core.sshCommand 2>/dev/null) || sshc=""
+[ -n "$sshc" ] || sshc=${GIT_SSH:-}
+[ -n "$sshc" ] || sshc=ssh
+export GIT_SSH_COMMAND="$sshc -o BatchMode=yes"
+lsout=$(git ls-remote -- "$remote" HEAD </dev/null 2>/dev/null) || lsout=""
+case "$lsout" in
+  *$'\n'*) full_because "the remote $remote returned more than one default-branch line" ;;
+esac
+rsha=$(printf '%s\n' "$lsout" | awk 'NR == 1 && $2 == "HEAD" { print $1 }')
 case "$rsha" in
   '' | *[!0-9a-f]*) full_because "the remote default branch could not be read from $remote" ;;
 esac

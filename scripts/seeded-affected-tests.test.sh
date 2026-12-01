@@ -56,21 +56,35 @@ case "$*" in
     ;;
 esac
 STUB
-# A git wrapper logs the two calls that reach the remote: their arguments, the prompt and ssh settings, and whether they were handed any stdin. The test feeds a line on stdin, so a call without </dev/null shows up as stdin-read.
+# A git wrapper logs the two calls that reach the remote: their arguments, the prompt and ssh settings, and whether they were handed any stdin. The test feeds a line on stdin, so a call without </dev/null shows up as stdin-read. The fixture origin URL is a made-up https URL, so the wrapper (inside the test only, never in the script) swaps the word origin for the bare repository path in those two calls. FAKE_LS_EXTRA=1 adds a second line to the ls-remote answer.
 cat > "$T/stubs/git" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
   ls-remote | fetch)
+    case " $* " in
+      *" --get-url "*) exec "$REAL_GIT" "$@" ;;
+    esac
     line="git $* prompt=${GIT_TERMINAL_PROMPT-unset} ssh=${GIT_SSH_COMMAND-unset}"
     if IFS= read -r -t 1 _l; then line="$line stdin-read"; fi
     echo "$line" >> "$FAKE_LOG"
+    args=()
+    for a in "$@"; do
+      if [ "$a" = origin ]; then a=$BARE; fi
+      args+=("$a")
+    done
+    "$REAL_GIT" "${args[@]}"
+    rc=$?
+    if [ "${1:-}" = ls-remote ] && [ -n "${FAKE_LS_EXTRA:-}" ]; then
+      echo "0000000000000000000000000000000000000001	refs/heads/HEAD"
+    fi
+    exit $rc
     ;;
 esac
 exec "$REAL_GIT" "$@"
 STUB
 chmod +x "$T/stubs/pnpm" "$T/stubs/python" "$T/stubs/git"
 
-# repo <name> <ts|py> [setup]: a fixture on branch feature, cut from main; origin is a bare repository whose default branch is main. A ts fixture has no setup file in its test config unless the third argument is "setup". Sets D.
+# repo <name> <ts|py> [setup]: a fixture on branch feature, cut from main; the bare repository whose default branch is main is origin's real store, reached through the git wrapper, while origin's URL is a made-up https URL. A ts fixture has no setup file in its test config unless the third argument is "setup". Sets D.
 repo() {
   local name=$1 stack=$2 cfg=${3:-plain}
   D="$T/$name"
@@ -111,6 +125,7 @@ repo() {
     git commit -q -m init
     git remote add origin "$D.git"
     git push -q origin main
+    git remote set-url origin "https://example.test/$name.git"
     git checkout -q -b feature
   )
 }
@@ -121,7 +136,7 @@ run() {
   shift
   LOGF="$T/log.$$"
   : > "$LOGF"
-  OUT=$(cd "$D" && printf 'pushed\n' | env -i HOME="$T" PATH="$T/stubs:$SYS" REAL_GIT="$SYS/git" FAKE_LOG="$LOGF" "$@" bash scripts/check-affected-tests.sh "$stack" ${XARG+"$XARG"} 2>&1)
+  OUT=$(cd "$D" && printf 'pushed\n' | env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" REAL_GIT="$SYS/git" BARE="$D.git" FAKE_LOG="$LOGF" "$@" bash scripts/check-affected-tests.sh "$stack" ${XARG+"$XARG"} 2>&1)
   EC=$?
   LOG=$(cat "$LOGF")
 }
@@ -277,6 +292,76 @@ repo forge-head ts
 (cd "$D" && git update-ref refs/remotes/origin/HEAD HEAD 2> /dev/null; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main 2> /dev/null; git update-ref refs/remotes/origin/main HEAD; echo "// c" >> src/lib/a.ts) && commit
 run ts
 check 1 "$(ran_full)" "ts base: a forged origin/HEAD cannot hide a config change"
+
+# The origin URL is local git config, so it is part of the base. The related run needs one plain https, ssh or user@host:path URL that no other setting redirects. urlcase <label> <git config args...> sets that config on a fixture with a source change and expects the full suite.
+urlcase() {
+  local label=$1
+  shift
+  repo "url-$label" ts
+  (cd "$D" && echo "// c" >> src/lib/a.ts) && commit
+  git -C "$D" "$@"
+  run ts
+  check 1 "$(ran_full)" "url [$label]: the full suite runs"
+  check 0 "$(ran_related)" "url [$label]: no related run"
+  has "running the full suite" "$OUT" "url [$label]: reason printed"
+}
+okcase() { # okcase <label> <origin url>: a plain network URL keeps the related run
+  repo "urlok-$1" ts
+  (cd "$D" && echo "// c" >> src/lib/a.ts && git remote set-url origin "$2") && commit
+  run ts
+  check 1 "$(ran_related)" "url control [$1]: the related run is chosen"
+}
+okcase https "https://example.test/o/r.git"
+okcase https-user "https://user@example.test:8443/o/r.git"
+okcase ssh-url "ssh://git@example.test/o/r.git"
+okcase scp "git@example.test:org/repo.git"
+repo urlok-unrelated-rewrite ts
+(cd "$D" && echo "// c" >> src/lib/a.ts && git config url.git@other.test:.insteadOf https://unrelated.test/) && commit
+run ts
+check 1 "$(ran_related)" "url control [rewrite of another host]: the related run is chosen"
+urlcase pushurl config remote.origin.pushurl https://example.test/p.git
+urlcase second-url config --add remote.origin.url https://example.test/second.git
+urlcase insteadof config url.https://other.test/.insteadOf https://example.test/
+urlcase pushinsteadof config url.https://other.test/.pushInsteadOf https://example.test/
+urlcase file-url config remote.origin.url "file://$T/x.git"
+urlcase local-path config remote.origin.url "$T/x.git"
+urlcase relative-path config remote.origin.url "../x.git"
+urlcase insteadof-space config "url.https://x y/.insteadOf" https://example.test/
+urlcase http config remote.origin.url http://example.test/x.git
+urlcase git-proto config remote.origin.url git://example.test/x.git
+urlcase ext config remote.origin.url "ext::sh -c true"
+urlcase localhost config remote.origin.url https://localhost/x.git
+urlcase loopback config remote.origin.url https://127.0.0.1/x.git
+urlcase loopback-scp config remote.origin.url git@127.0.0.1:x.git
+urlcase dash-host config remote.origin.url "ssh://-oProxyCommand=x/y"
+urlcase space config remote.origin.url "https://example.test/a b.git"
+# The reviewer's probe: commit a config change, point origin at a local bare clone whose HEAD is the current HEAD, then edit a source file. The committed config change must not be hidden.
+repo url-local-clone ts
+(cd "$D" && echo "// weakened" >> vite.config.ts) && commit
+git clone -q --bare "$D" "$D.clone.git"
+git -C "$D" config remote.origin.url "$D.clone.git"
+(cd "$D" && echo "// c" >> src/lib/a.ts)
+run ts
+check 1 "$(ran_full)" "url probe: a local bare clone as origin cannot hide a config change"
+check 0 "$(ran_related)" "url probe: no related run with a local bare clone as origin"
+rm -rf "$D.clone.git"
+
+# A ssh command the user already set is kept and only made non-interactive. A remote that answers with more than one default-branch line runs the full suite.
+repo ssh-env ts
+(cd "$D" && echo "// c" >> src/lib/a.ts) && commit
+run ts GIT_SSH_COMMAND="ssh -i /k -p 22"
+has "ssh=ssh -i /k -p 22 -o BatchMode=yes" "$LOG" "ssh: GIT_SSH_COMMAND is kept and BatchMode is appended"
+check 1 "$(ran_related)" "ssh: a user ssh command still gets the related run"
+repo ssh-cfg ts
+(cd "$D" && echo "// c" >> src/lib/a.ts && git config core.sshCommand "ssh -F /cfg") && commit
+run ts
+has "ssh=ssh -F /cfg -o BatchMode=yes" "$LOG" "ssh: core.sshCommand is kept and BatchMode is appended"
+repo ls-many ts
+(cd "$D" && echo "// c" >> src/lib/a.ts) && commit
+run ts FAKE_LS_EXTRA=1
+check 1 "$(ran_full)" "ls-remote: two lines run the full suite"
+check 0 "$(ran_related)" "ls-remote: no related run for two lines"
+has "more than one default-branch line" "$OUT" "ls-remote: reason printed"
 
 # Fail-closed: the remote cannot be read, no change.
 repo noupstream ts
