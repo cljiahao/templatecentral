@@ -113,21 +113,28 @@ norm() {
       }
       return n >= 1 && n <= LN[f] ? LC[f, n] : ""
     }
-    function acc(t,   i) {
+    # The hash is two polynomial sums (mod 2^31-1 and mod 2147483629), about 62 bits, added over the locations so their order is lost. It tells a changed body from an unchanged one; it is not collision resistant by design.
+    # awk runs under LC_ALL=C, so every byte, including bytes >= 128, is one character and hashes by its own value.
+    function acc(t,   i, c) {
       for (i = 1; i <= length(t); i++) { c = index(CH, substr(t, i, 1)); h1 = (h1 * 257 + c) % 2147483647; h2 = (h2 * 509 + c) % 2147483629 }
       h1 = (h1 * 257 + 10) % 2147483647; h2 = (h2 * 509 + 10) % 2147483629
     }
-    function locid(p, n,   f, k, base, t, m) {
+    # locid: hash the source at path:line. An unreadable file or a line outside it sets badloc, which makes the finding an unreadable line, so the gate fails closed.
+    # line mode: the one line. body mode: the line itself unless it only opens the block (ends in a colon, brace, bracket or open parenthesis), then every following line indented deeper than it, so a body on the def line counts.
+    function locid(p, n,   f, k, base, t) {
       f = p ~ /^\// ? p : PROJ "/" p
       h1 = 7; h2 = 11
-      if (srcline(f, n) == "" && LN[f] < n) { h1 = 1; h2 = 1; return }
-      if (mode == "line") { acc(collapse(srcline(f, n))); return }
-      t = srcline(f, n); match(t, /^[ \t]*/); base = RLENGTH
+      srcline(f, n)
+      if (n < 1 || n > LN[f]) { badloc = 1; return }
+      t = srcline(f, n)
+      if (mode == "line") { acc(collapse(t)); return }
+      match(t, /^[ \t]*/); base = RLENGTH
+      if (t !~ /[:{(\[][ \t]*$/) acc(collapse(t))
       for (k = n + 1; k <= LN[f] && k < n + 400; k++) {
         t = srcline(f, k)
         if (t ~ /^[[:space:]]*$/) continue
         match(t, /^[ \t]*/)
-        if (RLENGTH <= base) break
+        if (RLENGTH <= base && t !~ /^[ \t]*[)\]]/) break
         acc(collapse(t))
       }
     }
@@ -187,8 +194,12 @@ norm() {
             nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 3); nm = substr(rest, RSTART + RLENGTH)
             if (nf != "" && nf !~ / /) {
               found = 1; spec = nf ":" ln
-              if (match(nm, /\([^()]*:[0-9]+[^()]*\)/)) { lst = substr(nm, RSTART + 1, RLENGTH - 2); k = split(lst, la, ", "); for (j = 1; j <= k; j++) if (la[j] ~ /^[^ ]+:[0-9]+$/) spec = spec "\n" la[j] }
-              gsub(/:[0-9]+/, "", nm); nm = nm bodyhash(spec, "body")
+              lst = ""
+              if (match(nm, /\([^()]*:[0-9]+[^()]*\)/)) lst = substr(nm, RSTART + 1, RLENGTH - 2)
+              else if (match(nm, /Cases: .*\.$/)) { lst = substr(nm, RSTART + 7); sub(/\.$/, "", lst) }
+              k = split(lst, la, ", "); for (j = 1; j <= k; j++) if (la[j] ~ /^[^ ]+:[0-9]+$/) spec = spec "\n" la[j]
+              badloc = 0; gsub(/:[0-9]+/, "", nm); nm = nm bodyhash(spec, "body")
+              if (badloc) found = 0
             }
           }
         }
@@ -196,7 +207,7 @@ norm() {
         pre = "check-exclude-reasons: "
         if (index(line, pre) == 1) {
           rest = substr(line, length(pre) + 1)
-          if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) { nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 2); nm = substr(rest, RSTART + RLENGTH); found = 1; nm = nm bodyhash(nf ":" ln, "line") }
+          if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) { nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 2); nm = substr(rest, RSTART + RLENGTH); found = 1; badloc = 0; nm = nm bodyhash(nf ":" ln, "line"); if (badloc) found = 0 }
           else if (rest ~ /^no coverage, Sonar or mutation config found, but the project has source files/) { nf = "."; nm = rest; sub(/ \(for example [^)]*\)/, "", nm); found = 1 }
         }
       } else {

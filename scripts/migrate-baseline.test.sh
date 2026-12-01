@@ -1448,6 +1448,37 @@ out=$(wx exclude-reasons); check "exclude-reasons, adopted: the other recorded f
 printf 'x=1  # NOSONAR\n' >"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a pruned finding that returns is refused" 1 $?
 printf 'x=1\n' >"$XP/m.py"
+# one-line bodies, the "Cases:" message and unreadable sources, through the dup adapter with the scanner output given on stdin
+HP=$(newproj hashone); mkdir -p "$HP/src" "$HP/.claude"; gitc -C "$HP" init -q 2>/dev/null
+dupchk() { local mode=$1; shift; printf '%s\n' "$@" | gb "$HP" "$mode" duplicate-tests dup --tool script --rc 1; }
+printf 'def test_one(): assert sum([1, 2]) == 3\ndef test_two(): assert sum([1, 2]) == 3\n' >"$HP/src/t.py"
+PYOUT='FAIL src/t.py:1: 2 test cases have the same body (src/t.py:1, src/t.py:2). Fix: delete all but one.'
+out=$(dupchk record "$PYOUT"); check "one-line bodies: the pair is recorded" 0 $?
+out=$(dupchk check "$PYOUT"); check "one-line bodies: control, the recorded pair passes" 0 $?
+printf 'def test_one(): assert sum([4, 5]) == 9\ndef test_two(): assert sum([4, 5]) == 9\n' >"$HP/src/t.py"
+out=$(dupchk check "$PYOUT"); check "one-line bodies: a different pair on the same lines is refused" 1 $?
+rm -f "$HP/$BL"
+printf 'it("a", () => expect(1).toBe(1));\nit("b", () => expect(1).toBe(1));\n' >"$HP/src/t.test.ts"
+TSOUT='FAIL src/t.test.ts:1: 2 test cases have the same body (src/t.test.ts:1, src/t.test.ts:2). Fix: delete all but one.'
+out=$(dupchk record "$TSOUT"); check "one-line ts bodies: the pair is recorded" 0 $?
+out=$(dupchk check "$TSOUT"); check "one-line ts bodies: control, the recorded pair passes" 0 $?
+printf 'it("a", () => expect(2).toBe(2));\nit("b", () => expect(2).toBe(2));\n' >"$HP/src/t.test.ts"
+out=$(dupchk check "$TSOUT"); check "one-line ts bodies: a different pair on the same lines is refused" 1 $?
+printf 'it("a", () => expect(1).toBe(1));\nit("b", () => expect(1).toBe(1));\n' >"$HP/src/t.test.ts"
+# the "differ only in literal values" message lists its cases after "Cases: ", without parentheses
+printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(2) == 2\n' >"$HP/src/c.py"
+CSOUT='FAIL src/c.py:1: 2 test cases in one file differ only in literal values. Fix: merge them. Cases: src/c.py:1, src/c.py:4.'
+rm -f "$HP/$BL"
+out=$(dupchk record "$CSOUT"); check "cases message: recorded" 0 $?
+out=$(dupchk check "$CSOUT"); check "cases message: control, the recorded cases pass" 0 $?
+printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(3) == 3\n' >"$HP/src/c.py"
+out=$(dupchk check "$CSOUT"); check "cases message: a changed second case is refused" 1 $?
+printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(2) == 2\n' >"$HP/src/c.py"
+# a source that cannot be read or a line outside it is an unreadable line: it fails and records nothing
+out=$(dupchk check 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "an unreadable source file fails closed" 1 $?
+out=$(dupchk check 'FAIL src/c.py:99: 2 test cases have the same body (src/c.py:99, src/c.py:100). Fix: delete all but one.'); check "a line outside the source fails closed" 1 $?
+rm -f "$HP/$BL"
+out=$(dupchk record 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "recording a finding in an unreadable source is refused" 1 $?
 # the baseline cannot grow without a human step: the existing growth guard refuses it
 gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
 printf 'exclude-reasons\tn.py\t1\t%s\n' "'nosonar' has no reason. Fix: add a reason." >>"$XP/$BL"
