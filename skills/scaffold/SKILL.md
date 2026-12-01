@@ -31,4 +31,4 @@ cat "<skill-dir>/<stack>/source-files.md"
 
 **Step 3** — Follow the loaded guide fully.
 
-**Step 4** — Before the first commit, create a branch (`git checkout -b <name>`, as its own command: the seeded hook blocks commits on `main`) and commit the lockfile the install wrote (`pnpm-lock.yaml`, `uv.lock`): CI installs frozen from it.
+**Step 4** — Before the first commit, create a branch (`git checkout -b <name>`, as its own command) and work there: the seeded `block-no-verify.sh` hook refuses `git commit` and force-push on `main`, `uat` and `develop`, but it is a Claude Code hook, so a commit you type in your own terminal is not refused by any git hook. Then commit the lockfile the install wrote (`pnpm-lock.yaml`, `uv.lock`): CI installs frozen from it.

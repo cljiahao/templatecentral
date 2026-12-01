@@ -6,6 +6,7 @@ concurrency:
 
 on:
   push:
+    branches: [main] # a PR head is checked once, by pull_request; a branch push has no PR yet
     paths:
       - 'skills/**'
       - 'scripts/**'
@@ -171,6 +172,10 @@ jobs:
         run: bash scripts/check-tests-wired.test.sh
       - name: Workflow job id reader tests
         run: bash scripts/workflow-job-ids.test.sh
+      - name: No workflow runs on push without a branch filter
+        run: bash scripts/check-workflow-push-branches.sh
+      - name: Push branch filter check tests
+        run: bash scripts/check-workflow-push-branches.test.sh
       - name: Local changed-gates runner tests
         run: bash scripts/run-gates.test.sh
 
@@ -640,6 +645,8 @@ jobs:
         run: bash scripts/seeded-duplicate-tests.test.sh
       - name: Assertion-free test gate tests
         run: bash scripts/seeded-assertless-tests.test.sh
+      - name: Seeded pre-commit speed tests
+        run: bash scripts/seeded-precommit-speed.test.sh
       - name: Exclusion reason gate tests
         run: bash scripts/seeded-exclude-reasons.test.sh
       - name: Exclusion audit tests
@@ -798,6 +805,13 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/check-line-budget-frozen.sh "origin/$BASE_REF"
+      - name: Process rule checks tests
+        run: bash scripts/process-rule-checks.test.sh
+      - name: Process rule checks (size, description sections, job time limits)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash scripts/process-rule-checks.sh all "origin/$BASE_REF"
 
   token-count:
     name: Scaffold load size
