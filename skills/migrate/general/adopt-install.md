@@ -12,7 +12,7 @@ Run these in order before the first seeded gate. Values come from `<skill-dir>/.
 3. `pnpm add -D lefthook@<range> prettier@<range>` for each one the project lacks, with the range the stack's `template/package.json` holds. The format check calls prettier, and the `prepare` script needs lefthook.
 4. `.env.example`: list every variable the code reads; write an optional one as `# NAME=`. Check with `bash scripts/check-env-example.sh`. Never read or write a real `.env`.
 5. `pnpm add -D` the `jscpd` version `template/package.json` holds, exact. With vitest also add `@vitest/coverage-v8` at the installed vitest version; the two must match. Jest needs no provider.
-6. `.prettierignore`: the `TC_PART=adopt` run in Phase 4 appends the seeded hash-guarded files and `.claude`, which holds `.claude/.harness-base`. Run it before any `prettier --check`. After it, `pnpm exec prettier --write docs/quality-baseline.md` formats the one file you wrote.
+6. `.prettierignore`: the `TC_PART=adopt` run in Phase 4 appends the seeded hash-guarded files and `.claude`, which holds `.claude/.harness-base`, or writes the stack's whole `.prettierignore` when the project has none. Run it before any `prettier --check`. After it, `pnpm exec prettier --write docs/quality-baseline.md` formats the one file you wrote.
 7. `bash "<skill-dir>/general/harness-refresh.sh" <project-dir> --apply --allow-dirty` (see `harness-refresh.md`): the adoption edits above leave the tree dirty, and `--apply` refuses a dirty tree without the flag.
 
 ## fastapi

@@ -331,9 +331,15 @@ TC_PATS
   if [ "$V" = ts ]; then
     # Prettier would reformat hash-guarded seeded files and fail the format check, so the ignore file lists what this stack's own one lists.
     [ -f "$SK/template/.prettierignore" ] || stop "$SK/template/.prettierignore is missing"
-    am_note="seeded files prettier must not reformat"
-    append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
-    am_note=""
+    if [ ! -e "$TGT/.prettierignore" ] && [ ! -L "$TGT/.prettierignore" ]; then
+      # A project with none gets the whole stack file: Prettier 2 reads only this file and would lose the ignores it took from .gitignore.
+      cp -- "$SK/template/.prettierignore" "$TGT/.prettierignore" || stop "cannot write $TGT/.prettierignore"
+      echo "Wrote $TGT/.prettierignore from the stack template."
+    else
+      am_note="seeded files prettier must not reformat"
+      append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
+      am_note=""
+    fi
   fi
   if [ "$V" = py ]; then
     rd="$TGT/requirements-dev.txt"

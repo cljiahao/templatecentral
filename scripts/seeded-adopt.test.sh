@@ -327,6 +327,14 @@ AF="$T/adopt-py-noprettier"
 mkdir -p "$AF"
 TC_STACK=fastapi TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AF" > /dev/null 2>&1
 check "no" "$([[ -e "$AF/.prettierignore" ]] && echo yes || echo no)" "a fastapi adopt writes no .prettierignore"
+# No .prettierignore: adopt writes the whole stack file, not a bare list.
+AN="$T/adopt-prettier-none"
+mkdir -p "$AN"
+TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AN" > /dev/null 2>&1
+check "0" "$(diff "$AN/.prettierignore" "$REPO_ROOT/skills/scaffold/nextjs/template/.prettierignore" > /dev/null 2>&1; echo $?)" "adopt writes the whole stack .prettierignore when the project has none"
+before=$(cat "$AN/.prettierignore")
+TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AN" > /dev/null 2>&1
+check "$before" "$(cat "$AN/.prettierignore")" "a second adopt leaves the written .prettierignore unchanged"
 A2="$T/adopt-py"
 mkdir -p "$A2"
 printf 'fastapi\npytest>=8\n' > "$A2/requirements-dev.txt"
