@@ -428,5 +428,17 @@ else
 fi
 [ -f "$P/.claude/ci-gates.sh" ] || fail ".claude/ci-gates.sh" "missing" "add a CI workflow first; harness-refresh.sh <project> --apply seeds .claude/ci-gates.sh once the project has .github/workflows/ci.yml or an azure-pipelines file"
 
+# 5. the project's own lint config refuses a new function of complexity 16 (probe through the project's eslint or ruff; writes nothing)
+cr=$(bash "$(dirname "${BASH_SOURCE[0]}")/check-complexity-rule.sh" "$P" 2>&1)
+while IFS= read -r line; do
+  case "$line" in
+    FAIL:*|'') ;;
+    FAIL*) echo "$line"; FAILS=$((FAILS + 1)) ;;
+    *) echo "$line" ;;
+  esac
+done <<EOF
+$cr
+EOF
+
 if [ "$FAILS" -gt 0 ]; then echo "FAIL: $FAILS item(s) not live."; exit 1; fi
 echo "OK: harness is live."

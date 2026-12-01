@@ -543,6 +543,8 @@ jobs:
           fetch-tags: true
       - name: Harness live check tests
         run: bash scripts/harness-live.test.sh
+      - name: Adopt complexity rule tests
+        run: bash scripts/check-complexity-rule.test.sh
       - name: Effective eslint helper tests
         run: bash scripts/eslint-effective.test.sh
 

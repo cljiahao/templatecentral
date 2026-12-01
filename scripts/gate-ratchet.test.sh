@@ -180,6 +180,9 @@ check 0 "$EC" "branch equal to main passes ($OUT)"
 
 weakens eslint.config.mjs "['error', 15]" "['error', 25]" "complexity limit raised" "was 15" "now 25"
 weakens eslint.config.mjs "['error', 15]" "['warn', 15]" "complexity severity downgraded" "was error" "now warn"
+weakens eslint.config.mjs "      'sonarjs/cognitive-complexity': ['error', 15],
+" "" "complexity rule removed (adopted-project guard)" "sonarjs/cognitive-complexity" "now removed"
+weakens eslint.config.mjs "'sonarjs/cognitive-complexity': ['error', 15]" "'sonarjs/cognitive-complexity': 'off'" "complexity rule turned off" "sonarjs/cognitive-complexity" "now off"
 weakens eslint.config.mjs "'sonarjs/no-commented-code': 'error'" "'sonarjs/no-commented-code': 'off'" "rule turned off" "sonarjs/no-commented-code" "was error" "now off"
 weakens eslint.config.mjs "      'sonarjs/no-commented-code': 'error',
 " "" "rule removed" "sonarjs/no-commented-code" "now removed"
@@ -826,6 +829,8 @@ check 0 "$EC" "python: branch equal to main passes ($OUT)"
 weakens pyproject.toml "max-complexity = 15" "max-complexity = 20" "ruff complexity raised" "was 15" "now 20"
 weakens pyproject.toml "max-args = 7" "max-args = 9" "ruff max-args raised" "was 7" "now 9"
 weakens pyproject.toml '  "ERA", ' '  ' "ruff rule dropped from select" "'ERA'"
+weakens pyproject.toml '"C901", ' '' "ruff C901 dropped from select (adopted-project guard)" "C901"
+weakens pyproject.toml '"test/**/*.py" = ["S101", "S105"]' '"test/**/*.py" = ["S101", "S105", "C901"]' "ruff per-file ignore of C901" "C901"
 weakens pyproject.toml '"test/**/*.py" = ["S101", "S105"]' '"test/**/*.py" = ["S101", "S105", "S106"]' "ruff per-file ignore widened" "S106"
 weakens pyproject.toml '"test/**/*.py" = ["S101", "S105"]' '"test/**/*.py" = ["S101", "S105"]
 "src/**/*.py" = ["S608"]' "ruff per-file ignore added" "S608"
