@@ -13,6 +13,15 @@
 # Rule 2 (fails at SHAPE_GROUP_MIN or more, NOTE below that): cases of one file whose bodies match once every string,
 #   number and boolean is replaced by a placeholder, with the same context. Fix: one parameterised test (it.each,
 #   test.each, pytest.mark.parametrize). Bodies under MIN_BODY_TOKENS tokens are skipped here, never for rule 1.
+# Rule 3 (fails, Python only): every pytest or unittest test (name starting test, sync or async, top level or in a Test* class
+#   or TestCase subclass) needs accepted assertion evidence in its body. Fix: add an assertion on the result. The closed list:
+#   an assert statement that is not constant (assert True, assert 1, a literal, x or True are not evidence); a with block on
+#   pytest.raises, pytest.warns or pytest.deprecated_call; a call to pytest.fail; a call to a method named assert_*; a call to
+#   self.assert* with a non-constant argument, or self.fail; a call to a function of the same file or of a conftest.py above it,
+#   or a method of the same class, whose own body holds such evidence (one level, a helper of a helper is not credited).
+#   Not evidence: print, pass, a bare call, an assert in a nested function or lambda, an assert under if False or after an
+#   unconditional return or raise, and an imported helper. Skipped and xfail tests are checked too. No inline ignore, no config
+#   key and no exclude list; an unparsable file is exit 2. The strength of an assertion is not judged: assert x == x passes.
 # A parameterised case (it.each, it.for, parametrize) is compared with its table as part of the key: two cases with the
 #   same table and body fail. A table that repeats one row fails too.
 # A case that passes a named handler the same file does not define (it('a', handler)) is counted and gets a NOTE.
@@ -64,6 +73,7 @@ file_has() {
 HERE=$(cd "$(dirname "$0")" 2> /dev/null && pwd) || die "cannot find the script folder"
 need_helper "$HERE/duplicate-tests-ts.mjs"
 need_helper "$HERE/duplicate_tests_py.py"
+need_helper "$HERE/assertless_tests_py.py"
 TARGET=${1:-$HERE/..}
 [ -d "$TARGET" ] || die "not a folder: $TARGET"
 root=$(cd "$TARGET" 2> /dev/null && pwd -P) || die "cannot enter $TARGET"
@@ -233,6 +243,8 @@ drop_links "$wd/ts.kept" "$wd/ts.list"
 drop_links "$wd/py.kept" "$wd/py.list"
 
 : > "$wd/records"
+: > "$wd/assertless"
+assert_rc=0
 if [ ! -s "$wd/ts.list" ] && [ ! -s "$wd/py.list" ]; then
   cat "$wd/notes"
   if [ "$ndropped" -gt 0 ]; then
@@ -254,6 +266,9 @@ if [ -s "$wd/py.list" ]; then
   py=python3
   command -v "$py" > /dev/null 2>&1 || die "python3 is missing but the project has Python test files: install Python 3 and run again"
   "$py" -I "$HERE/duplicate_tests_py.py" "$root" "$wd/py.list" >> "$wd/records" || die "the Python scan failed (see above); fix that first"
+  # Rule 3 runs on the same filtered list: exit 1 is findings, any other failure stops the run.
+  "$py" -I "$HERE/assertless_tests_py.py" "$root" "$wd/py.list" > "$wd/assertless" || assert_rc=$?
+  case "$assert_rc" in 0 | 1) ;; *) die "the Python assertion scan failed (see above); fix that first" ;; esac
 fi
 
 if ! ncases=$(awk 'END { print NR }' "$wd/records"); then die "awk failed counting the test cases, so nothing was checked"; fi
@@ -330,6 +345,8 @@ rc=$?
 case "$rc" in 0 | 1) ;; *) die "internal failure while comparing test cases" ;; esac
 read -r ncompared nunresolved nbodyless < "$wd/count"
 cat "$wd/notes" "$wd/out" | sort -s -k1,1
+cat "$wd/assertless"
+[ "$assert_rc" -eq 0 ] || rc=1
 if [ "$ncompared" -eq 0 ]; then
   if [ "$nunresolved" -gt 0 ]; then
     die "$ncases test cases were read but none could be compared ($nunresolved name a handler the file does not define, $nbodyless have no body, such as todo): inline the test bodies so the check can read them"

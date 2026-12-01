@@ -140,7 +140,7 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
     licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
     sbom) need="$need scripts/py-env.py" ;;
     bundle) need="$need .claude/bundle-budget.txt" ;;
-    duptests) need="$need scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py" ;;
+    duptests) need="$need scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
     exclusions)
       # The four exclusion helpers are named here, so a guarded list that shrank cannot drop one (the prefix is split so no guarded path is spelled out whole).
       xh=scripts/check-exclude
