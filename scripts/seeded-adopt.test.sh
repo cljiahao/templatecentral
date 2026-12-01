@@ -1546,6 +1546,13 @@ has "FETCH_HEAD shows a fetch" "$OUT" "adopted: names the fetch record"
 ads ad20 vite-react 3 0; rm -rf "$T/adempty.git"; git init -q --bare -b main "$T/adempty.git"
 git_ "$d" remote add origin "$T/adempty.git"; git_ "$d" fetch -q origin
 fpe "$d" 0 "adopted: control, fetching a newly added empty remote is still a first push"
+# The documented route for a cloned project that lost its origin: the commit before the adoption commit as the base ref.
+ads ad22 vite-react 3 0
+OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" HEAD~1 2>&1); EC=$?
+check 0 "$EC" "adopted: the ratchet with the pre-adoption commit as base passes ($OUT)"
+ads ad22b vite-react 3 0; git_ "$d" update-ref -m "pull: ff" HEAD "$(git -C "$d" commit-tree -p HEAD -m r 'HEAD^{tree}')"
+OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" HEAD~2 2>&1); EC=$?
+check 0 "$EC" "adopted: the ratchet with the pre-adoption commit as base passes after a pull reflog line ($OUT)"
 n19=0
 for m in "pull: ff" "fetch origin: x" "merge origin/main: m"; do
   n19=$((n19 + 1)); ads "ad21$n19" vite-react 3 0
