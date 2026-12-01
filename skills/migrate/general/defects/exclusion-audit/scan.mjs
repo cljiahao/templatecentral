@@ -12,16 +12,32 @@ function normPat(x) {
   if (p === '.') p = '';
   return p.replace(/\/$/, '');
 }
-const defaults = new Set((process.env.TC_EXCLUDE_DEFAULTS || '').split('\n').filter(Boolean).map(normPat));
+const defaults = new Set(
+  (process.env.TC_EXCLUDE_DEFAULTS || '').split('\n').filter(Boolean).map(normPat)
+);
 defaults.delete('');
 const REASON = /^reason:\s+\S+(\s+\S+){2,}\s*$/;
-const PLACEHOLDERS = new Set((process.env.TC_REASON_PLACEHOLDERS || '').split('\n').filter(Boolean));
+const PLACEHOLDERS = new Set(
+  (process.env.TC_REASON_PLACEHOLDERS || '').split('\n').filter(Boolean)
+);
 // A reason: 3+ different words of 3+ letters, not a repeated letter, not a path segment of the entries, no placeholder.
 function validReason(text, entries = []) {
   if (!REASON.test(text)) return false;
-  const words = text.slice('reason:'.length).split(/[\s,;"`()]+/).map((w) => w.replace(/[.:!?]+$/, '').toLowerCase()).filter(Boolean);
+  const words = text
+    .slice('reason:'.length)
+    .split(/[\s,;"`()]+/)
+    .map((w) => w.replace(/[.:!?]+$/, '').toLowerCase())
+    .filter(Boolean);
   if (words.some((w) => PLACEHOLDERS.has(w))) return false;
-  const segs = new Set(entries.flatMap((e) => String(e).toLowerCase().split(/[/*{}, !]+/)).filter(Boolean));
+  const segs = new Set(
+    entries
+      .flatMap((e) =>
+        String(e)
+          .toLowerCase()
+          .split(/[/*{}, !]+/)
+      )
+      .filter(Boolean)
+  );
   const good = words.filter((w) => {
     if (!/^[a-z][a-z'-]*$/.test(w)) return false;
     const letters = w.replace(/[^a-z]/g, '');
@@ -58,7 +74,8 @@ function loadTs(dir) {
   return tsCache.get(dir);
 }
 
-const DYNAMIC = 'is built dynamically (spread, variable or call); write it as a literal array of strings so each entry can carry a reason';
+const DYNAMIC =
+  'is built dynamically (spread, variable or call); write it as a literal array of strings so each entry can carry a reason';
 
 const visited = new Set();
 
@@ -70,14 +87,31 @@ function scan(file, depth = 0, inherited = null) {
     try {
       pkg = JSON.parse(fs.readFileSync(abs, 'utf8'));
     } catch (err) {
-      emit('X', file, 1, `package.json is not valid JSON, so it cannot be read: ${err && err.message ? err.message : err}`);
+      emit(
+        'X',
+        file,
+        1,
+        `package.json is not valid JSON, so it cannot be read: ${err && err.message ? err.message : err}`
+      );
       return;
     }
-    if (!pkg || typeof pkg !== 'object' || !['jest', 'nyc', 'c8', 'stryker', 'jscpd'].some((k) => Object.prototype.hasOwnProperty.call(pkg, k))) return;
+    if (
+      !pkg ||
+      typeof pkg !== 'object' ||
+      !['jest', 'nyc', 'c8', 'stryker', 'jscpd'].some((k) =>
+        Object.prototype.hasOwnProperty.call(pkg, k)
+      )
+    )
+      return;
   }
   const ts = loadTs(path.dirname(abs));
   if (!ts) {
-    emit('X', file, 1, 'typescript is not installed for this project, so the config cannot be read; run the package install first');
+    emit(
+      'X',
+      file,
+      1,
+      'typescript is not installed for this project, so the config cannot be read; run the package install first'
+    );
     return;
   }
   if (/\.ya?ml$/.test(base)) {
@@ -86,7 +120,9 @@ function scan(file, depth = 0, inherited = null) {
   }
   const text = fs.readFileSync(abs, 'utf8');
   const isJson = base.endsWith('.json') || /^\.(nyc|c8)rc$/.test(base);
-  const sf = isJson ? ts.parseJsonText(abs, text) : ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true);
+  const sf = isJson
+    ? ts.parseJsonText(abs, text)
+    : ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true);
   const problems = sf.parseDiagnostics || [];
   if (problems.length > 0) {
     const at = sf.getLineAndCharacterOfPosition(problems[0].start || 0).line + 1;
@@ -94,7 +130,8 @@ function scan(file, depth = 0, inherited = null) {
     return;
   }
   const lineOf = (pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
-  const lineStartsBlank = (pos) => /^[ \t]*$/.test(text.slice(text.lastIndexOf('\n', pos - 1) + 1, pos));
+  const lineStartsBlank = (pos) =>
+    /^[ \t]*$/.test(text.slice(text.lastIndexOf('\n', pos - 1) + 1, pos));
 
   const commentAt = new Map();
   const gather = (node) => {
@@ -112,7 +149,11 @@ function scan(file, depth = 0, inherited = null) {
     let cur = e;
     while (
       cur &&
-      (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur) || ts.isSatisfiesExpression(cur) || ts.isTypeAssertionExpression(cur) || ts.isNonNullExpression(cur))
+      (ts.isParenthesizedExpression(cur) ||
+        ts.isAsExpression(cur) ||
+        ts.isSatisfiesExpression(cur) ||
+        ts.isTypeAssertionExpression(cur) ||
+        ts.isNonNullExpression(cur))
     ) {
       cur = cur.expression;
     }
@@ -122,7 +163,8 @@ function scan(file, depth = 0, inherited = null) {
   const nameOf = (m) => {
     if (!m.name) return null;
     if (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) return m.name.text;
-    if (ts.isComputedPropertyName(m.name) && isStr(m.name.expression)) return m.name.expression.text;
+    if (ts.isComputedPropertyName(m.name) && isStr(m.name.expression))
+      return m.name.expression.text;
     return null;
   };
 
@@ -160,7 +202,11 @@ function scan(file, depth = 0, inherited = null) {
       let status;
       if (isDefault(it.text)) status = 'default';
       else if (perLine.get(it.line) > 1) status = 'shared';
-      else if (hasReason(it.line - 1, [it.text]) || (own.length === 1 && hasReason(keyLine - 1, [own[0].text]))) status = 'reason';
+      else if (
+        hasReason(it.line - 1, [it.text]) ||
+        (own.length === 1 && hasReason(keyLine - 1, [own[0].text]))
+      )
+        status = 'reason';
       else status = 'none';
       emit('E', file, it.line, kind, it.text, status);
     }
@@ -170,7 +216,14 @@ function scan(file, depth = 0, inherited = null) {
     if (items.length === 0) return;
     const keyLine = lineOf(member.getStart(sf));
     const texts = items.map((it) => it.text);
-    emit('I', file, keyLine, kind, texts.join(', '), hasReason(keyLine - 1, texts) ? 'reason' : 'none');
+    emit(
+      'I',
+      file,
+      keyLine,
+      kind,
+      texts.join(', '),
+      hasReason(keyLine - 1, texts) ? 'reason' : 'none'
+    );
   };
 
   const THRESHOLD_KEYS = ['lines', 'functions', 'branches', 'statements'];
@@ -181,7 +234,8 @@ function scan(file, depth = 0, inherited = null) {
       if (!ts.isPropertyAssignment(m)) continue;
       const key = nameOf(m);
       const val = unwrap(m.initializer);
-      if (THRESHOLD_KEYS.includes(key) && ts.isNumericLiteral(val)) emit('T', file, lineOf(m.getStart(sf)), key, val.text);
+      if (THRESHOLD_KEYS.includes(key) && ts.isNumericLiteral(val))
+        emit('T', file, lineOf(m.getStart(sf)), key, val.text);
       else if (ts.isObjectLiteralExpression(val)) thresholds(val);
     }
   };
@@ -211,7 +265,11 @@ function scan(file, depth = 0, inherited = null) {
         if (items) emitInclude('coverage-include', m, items);
       } else if (key === 'thresholds' && ts.isPropertyAssignment(m)) {
         thresholds(m.initializer);
-      } else if (THRESHOLD_KEYS.includes(key) && ts.isPropertyAssignment(m) && ts.isNumericLiteral(unwrap(m.initializer))) {
+      } else if (
+        THRESHOLD_KEYS.includes(key) &&
+        ts.isPropertyAssignment(m) &&
+        ts.isNumericLiteral(unwrap(m.initializer))
+      ) {
         emit('T', file, lineOf(m.getStart(sf)), key, unwrap(m.initializer).text);
       }
     }
@@ -222,7 +280,13 @@ function scan(file, depth = 0, inherited = null) {
     const v = unwrap(member.initializer);
     if (!ts.isObjectLiteralExpression(v)) return;
     for (const m of v.properties) {
-      if (ts.isSpreadAssignment(m)) emit('X', file, lineOf(m.getStart(sf)), `a spread inside the test block can hide the coverage block; ${DYNAMIC}`);
+      if (ts.isSpreadAssignment(m))
+        emit(
+          'X',
+          file,
+          lineOf(m.getStart(sf)),
+          `a spread inside the test block can hide the coverage block; ${DYNAMIC}`
+        );
     }
   };
 
@@ -231,7 +295,8 @@ function scan(file, depth = 0, inherited = null) {
       if (ts.isPropertyAssignment(member)) thresholds(member.initializer);
       return;
     }
-    const label = key === 'collectCoverageFrom' ? 'collectCoverageFrom' : 'coveragePathIgnorePatterns';
+    const label =
+      key === 'collectCoverageFrom' ? 'collectCoverageFrom' : 'coveragePathIgnorePatterns';
     const items = literalList(member, label);
     if (!items) return;
     if (key === 'coveragePathIgnorePatterns') {
@@ -241,12 +306,12 @@ function scan(file, depth = 0, inherited = null) {
     emitInclude(
       'coverage-include',
       member,
-      items.filter((it) => !it.text.startsWith('!')),
+      items.filter((it) => !it.text.startsWith('!'))
     );
     emitExcludes(
       'coverage-exclude',
       member,
-      items.filter((it) => it.text.startsWith('!')),
+      items.filter((it) => it.text.startsWith('!'))
     );
   };
 
@@ -277,31 +342,70 @@ function scan(file, depth = 0, inherited = null) {
   const jscpdLike = base === '.jscpd.json';
   const isPackageJson = base === 'package.json';
 
-  const TRACKED = new Set(['exclude', 'include', 'coveragePathIgnorePatterns', 'collectCoverageFrom', 'mutate', 'ignorePatterns', 'excludedMutations', 'ignore', 'coverage', 'test', 'thresholds', 'mutator']);
+  const TRACKED = new Set([
+    'exclude',
+    'include',
+    'coveragePathIgnorePatterns',
+    'collectCoverageFrom',
+    'mutate',
+    'ignorePatterns',
+    'excludedMutations',
+    'ignore',
+    'coverage',
+    'test',
+    'thresholds',
+    'mutator',
+  ]);
   const walk = (node, mode) => {
     if (ts.isObjectLiteralExpression(node)) {
       const seen = new Set();
       for (const m of node.properties) {
         const key = nameOf(m);
         if (key && TRACKED.has(key)) {
-          if (seen.has(key)) emit('X', file, lineOf(m.getStart(sf)), `the key '${key}' appears twice in one object, so a reason above one of them proves nothing; keep one`);
+          if (seen.has(key))
+            emit(
+              'X',
+              file,
+              lineOf(m.getStart(sf)),
+              `the key '${key}' appears twice in one object, so a reason above one of them proves nothing; keep one`
+            );
           seen.add(key);
         }
       }
     }
-    if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isSpreadAssignment(node)) {
+    if (
+      ts.isPropertyAssignment(node) ||
+      ts.isShorthandPropertyAssignment(node) ||
+      ts.isSpreadAssignment(node)
+    ) {
       const key = nameOf(node);
       if (mode === 'vitest' && key === 'coverage') coverageBlock(node);
       else if (mode === 'vitest' && key === 'test') testBlock(node);
-      else if (mode === 'jest' && (key === 'coveragePathIgnorePatterns' || key === 'collectCoverageFrom' || key === 'coverageThreshold')) jestKey(node, key);
+      else if (
+        mode === 'jest' &&
+        (key === 'coveragePathIgnorePatterns' ||
+          key === 'collectCoverageFrom' ||
+          key === 'coverageThreshold')
+      )
+        jestKey(node, key);
       else if (mode === 'stryker' && key === 'mutate') mutateKey(node);
-      else if (mode === 'stryker' && (key === 'ignorePatterns' || key === 'excludedMutations')) strykerKey(node);
+      else if (mode === 'stryker' && (key === 'ignorePatterns' || key === 'excludedMutations'))
+        strykerKey(node);
       else if (mode === 'nyc' && (key === 'exclude' || key === 'include')) nycKey(node, key);
       else if (mode === 'jscpd' && key === 'ignore') {
         const items = literalList(node, 'the jscpd ignore list');
         if (items) emitExcludes('cpd-ignore', node, items);
-      } else if (ts.isPropertyAssignment(node) && ts.isComputedPropertyName(node.name) && !isStr(node.name.expression)) {
-        emit('X', file, lineOf(node.getStart(sf)), 'a computed key can hide a coverage setting; write the key as a plain name');
+      } else if (
+        ts.isPropertyAssignment(node) &&
+        ts.isComputedPropertyName(node.name) &&
+        !isStr(node.name.expression)
+      ) {
+        emit(
+          'X',
+          file,
+          lineOf(node.getStart(sf)),
+          'a computed key can hide a coverage setting; write the key as a plain name'
+        );
       }
     }
     ts.forEachChild(node, (c) => walk(c, mode));
@@ -310,10 +414,16 @@ function scan(file, depth = 0, inherited = null) {
   const BINDINGS = new Map();
   for (const st of sf.statements) {
     if (ts.isVariableStatement(st)) {
-      for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.initializer) BINDINGS.set(d.name.text, { init: d.initializer });
+      for (const d of st.declarationList.declarations)
+        if (ts.isIdentifier(d.name) && d.initializer)
+          BINDINGS.set(d.name.text, { init: d.initializer });
     } else if (ts.isFunctionDeclaration(st) && st.name && st.body) {
       BINDINGS.set(st.name.text, { fn: st });
-    } else if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && st.importClause) {
+    } else if (
+      ts.isImportDeclaration(st) &&
+      ts.isStringLiteral(st.moduleSpecifier) &&
+      st.importClause
+    ) {
       const spec = st.moduleSpecifier.text;
       const names = [];
       if (st.importClause.name) names.push(st.importClause.name.text);
@@ -334,20 +444,41 @@ function scan(file, depth = 0, inherited = null) {
   };
   const followImport = (spec) => {
     if (!/^\.{1,2}\//.test(spec)) {
-      emit('X', file, 1, `the config uses '${spec}' from another package, which is not read; write the coverage block in this file`);
+      emit(
+        'X',
+        file,
+        1,
+        `the config uses '${spec}' from another package, which is not read; write the coverage block in this file`
+      );
       return;
     }
     const dir = path.dirname(abs);
-    const cands = [spec, ...['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs', '.json'].map((x) => spec + x), ...['.ts', '.js', '.mjs'].map((x) => path.join(spec, 'index' + x))];
-    const hit = cands.map((c) => path.resolve(dir, c)).find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    const cands = [
+      spec,
+      ...['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs', '.json'].map((x) => spec + x),
+      ...['.ts', '.js', '.mjs'].map((x) => path.join(spec, 'index' + x)),
+    ];
+    const hit = cands
+      .map((c) => path.resolve(dir, c))
+      .find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
     if (!hit) {
-      emit('X', file, 1, `the config imports '${spec}', which cannot be found; write the coverage block in this file`);
+      emit(
+        'X',
+        file,
+        1,
+        `the config imports '${spec}', which cannot be found; write the coverage block in this file`
+      );
       return;
     }
     const rel = path.isAbsolute(file) ? hit : path.relative(root, hit);
     if (files.includes(rel) || visited.has(rel)) return;
     if (depth >= 1) {
-      emit('X', file, 1, `the config imports '${spec}', which imports further; write the coverage block in one file`);
+      emit(
+        'X',
+        file,
+        1,
+        `the config imports '${spec}', which imports further; write the coverage block in one file`
+      );
       return;
     }
     visited.add(rel);
@@ -365,7 +496,8 @@ function scan(file, depth = 0, inherited = null) {
       }
       return resolves(e.body, depth + 1);
     }
-    if (ts.isCallExpression(e)) return e.arguments.length > 0 && e.arguments.every((a) => resolves(a, depth + 1));
+    if (ts.isCallExpression(e))
+      return e.arguments.length > 0 && e.arguments.every((a) => resolves(a, depth + 1));
     if (ts.isIdentifier(e)) {
       const b = BINDINGS.get(e.text);
       if (!b) return false;
@@ -385,9 +517,14 @@ function scan(file, depth = 0, inherited = null) {
     const roots = [];
     for (const st of sf.statements) {
       if (ts.isExportAssignment(st)) roots.push(st.expression);
-      else if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      else if (
+        ts.isExpressionStatement(st) &&
+        ts.isBinaryExpression(st.expression) &&
+        st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      ) {
         const left = st.expression.left.getText(sf);
-        if (left === 'module.exports' || left === 'exports.default') roots.push(st.expression.right);
+        if (left === 'module.exports' || left === 'exports.default')
+          roots.push(st.expression.right);
       }
     }
     return roots.length > 0 && roots.every((r) => resolves(r, 0));
@@ -421,9 +558,11 @@ function scan(file, depth = 0, inherited = null) {
     }
     return;
   }
-  const mode = forced || (vitestLike ? 'vitest' : jestLike ? 'jest' : strykerLike ? 'stryker' : inherited);
+  const mode =
+    forced || (vitestLike ? 'vitest' : jestLike ? 'jest' : strykerLike ? 'stryker' : inherited);
   if (!mode) return;
-  const relevant = mode !== 'vitest' || !/^vite\.config\./.test(base) || /coverage|vitest/.test(text);
+  const relevant =
+    mode !== 'vitest' || !/^vite\.config\./.test(base) || /coverage|vitest/.test(text);
   const rootSpreads = () => {
     const seen = new Set();
     const visit = (expr, d) => {
@@ -432,7 +571,13 @@ function scan(file, depth = 0, inherited = null) {
       seen.add(e);
       if (ts.isObjectLiteralExpression(e)) {
         for (const m of e.properties) {
-          if (ts.isSpreadAssignment(m)) emit('X', file, lineOf(m.getStart(sf)), `a spread in the config root can hide a coverage setting; write the root as one plain object literal`);
+          if (ts.isSpreadAssignment(m))
+            emit(
+              'X',
+              file,
+              lineOf(m.getStart(sf)),
+              `a spread in the config root can hide a coverage setting; write the root as one plain object literal`
+            );
         }
       } else if (ts.isAwaitExpression(e)) visit(e.expression, d + 1);
       else if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) {
@@ -447,18 +592,28 @@ function scan(file, depth = 0, inherited = null) {
     };
     for (const st of sf.statements) {
       if (ts.isExportAssignment(st)) visit(st.expression, 0);
-      else if (ts.isExpressionStatement(st) && ts.isBinaryExpression(st.expression) && st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      else if (
+        ts.isExpressionStatement(st) &&
+        ts.isBinaryExpression(st.expression) &&
+        st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      ) {
         const left = st.expression.left.getText(sf);
         if (left === 'module.exports' || left === 'exports.default') visit(st.expression.right, 0);
       }
     }
   };
   if (depth > 0) {
-    for (const b of BINDINGS.values()) if (b.imp !== undefined && /^\.{1,2}\//.test(b.imp)) followImport(b.imp);
+    for (const b of BINDINGS.values())
+      if (b.imp !== undefined && /^\.{1,2}\//.test(b.imp)) followImport(b.imp);
   }
   if (relevant && depth === 0) rootSpreads();
   if (relevant && depth === 0 && !rootOk()) {
-    emit('X', file, 1, 'config root is not an object literal, a function returning one, or a same-file variable holding one, so it cannot be read statically');
+    emit(
+      'X',
+      file,
+      1,
+      'config root is not an object literal, a function returning one, or a same-file variable holding one, so it cannot be read statically'
+    );
   }
   walk(sf, mode);
 }

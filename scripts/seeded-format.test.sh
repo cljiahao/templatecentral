@@ -88,7 +88,9 @@ for stack in nestjs nextjs vite-react; do
   done <<< "$PATHS"
   out=$(cd "$D" && "$PRETTIER" --ignore-path .prettierignore.adopted --check "${files[@]}" 2>&1)
   rc=$?
-  check 0 "$rc" "$stack: every seeded .mjs .cjs .js .json .md file the scaffold's prettier sees is clean ($(printf '%s' "$out" | grep -E '^\[warn\] [^C]' | tr '\n' ' '))"
+  # on a failure name every file prettier reports, and show any error line, so an empty list cannot hide a prettier run that itself broke
+  named=$(printf '%s\n' "$out" | grep -E '^\[(warn|error)\]' | grep -v 'Code style issues' | sed -e 's/^\[warn\] //' | tr '\n' ' ')
+  check 0 "$rc" "$stack: every seeded .mjs .cjs .js .json .md file the scaffold's prettier sees is clean (not clean: ${named:-none named, prettier exit $rc})"
   # control: the same run does fail on a file that is not clean, and sees the helper through the ignore view
   cp "$D/scripts/check-comments.mjs" "$T/$stack.keep"
   printf 'const   x  =  "a" ;\n' >> "$D/scripts/check-comments.mjs"

@@ -556,7 +556,7 @@ revert_proof r2-mutmut-paths "is an allow-list" check-exclude-reasons.py '("path
 # 12 A key set twice in one object is a finding.
 expect_fail r2-dup-key "\.c8rc\.json:3 the key 'exclude' appears twice in one object"
 expect_ok r2-dup-key-ok
-revert_proof r2-dup-key "appears twice in one object" check-exclude-reasons.mjs 'if (seen.has(key)) emit(' 'if (false) emit('
+revert_proof r2-dup-key "appears twice in one object" check-exclude-reasons.mjs 'if (seen.has(key))' 'if (false)'
 
 # 14 An invalid package.json reports the real JSON error.
 expect_fail r2-badjson "package.json:1 package.json is not valid JSON, so it cannot be read: .*(line 4|position)"
