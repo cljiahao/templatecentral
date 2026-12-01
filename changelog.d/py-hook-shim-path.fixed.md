@@ -1,0 +1,1 @@
+- Python stack: git hooks no longer pass silently after the project folder moves or the virtual environment is recreated. A new seeded `scripts/hook-shim.sh` installs the hooks and makes each one refuse with a repair message when its lefthook runner is gone; pre-commit, pre-push and the session-start hook run its check.

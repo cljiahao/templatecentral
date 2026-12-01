@@ -149,6 +149,12 @@ pre-push:
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
       run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
+    changelog:
+      # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
+      run: bash scripts/check-shared-gates.sh changelog
+    duplication:
+      # Fails when duplicated production source is over the threshold in .jscpd.json, with the jscpd version the project or the CI file pins.
+      run: bash scripts/check-shared-gates.sh duplication
     comment-shape:
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
@@ -170,3 +176,6 @@ pre-push:
     verify:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
+    verify-coverage:
+      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
+      run: bash scripts/check-shared-gates.sh coverage

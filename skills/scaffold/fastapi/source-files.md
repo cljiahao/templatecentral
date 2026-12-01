@@ -100,7 +100,7 @@ cat "<skill-dir>/shared/harness-kit-enforcement.md"
 cat "<skill-dir>/shared/harness-kit-finalize.md"
 ```
 
-Run kit Step **0** now as `TC_STACK=fastapi TC_PART=base bash "<skill-dir>/shared/tc-copy.sh" "<target>"`: FastAPI has no `prepare` script for lefthook to hook into, so nothing at install time needs `lefthook.yml`. Then run `lefthook install` inside the venv (`requirements-dev.txt` already installed it), then kit Steps **A through D** (each `tc-copy.sh` run with `TC_STACK=fastapi`).
+Run kit Step **0** now as `TC_STACK=fastapi TC_PART=base bash "<skill-dir>/shared/tc-copy.sh" "<target>"`: FastAPI has no `prepare` script for lefthook to hook into, so nothing at install time needs `lefthook.yml`. Then run `bash scripts/hook-shim.sh install` from the project folder (`requirements-dev.txt` already installed it), then kit Steps **A through D** (each `tc-copy.sh` run with `TC_STACK=fastapi`).
 
 ### 7. `CLAUDE.md`, task management, example code (optional)
 
