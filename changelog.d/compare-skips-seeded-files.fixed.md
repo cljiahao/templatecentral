@@ -1,0 +1,4 @@
+- `quality-baseline.sh` no longer counts the plugin's seeded files as project code: the seeded set comes only from the plugin's own `seeded-files.sh` list (hash-verified, never a name or folder), so the before and after tables differ only by real project changes. A file under `scripts/` that is not on the list is still measured.
+- `gate-baselined.sh` passes with a clear line when every staged path is a hash-verified seeded file and a baseline exists, instead of exiting 2 on unreadable eslint output. A crash or unreadable output on a project path still exits 2.
+- `gate-baseline.sh` drops the findings of seeded files from the lint gate, so a stricter project `ruff.toml` or eslint config no longer fills the baseline with seeded-file entries. The harness integrity check still covers those files.
+- `harness-refresh.sh` no longer reports `.claude/seeded-paths.txt` as no longer seeded.

@@ -468,6 +468,22 @@ eslint_lines() {
     if (o.length) console.log(o.join("\n"));
   ' "$1"
 }
+# drop_seeded: removes the findings of the plugin's own seeded files from $W/out.txt, which stay covered by the harness integrity check.
+# The set is the hash-verified list of scripts/seeded-files.sh, never a name or a folder; a list that cannot be read makes the lint run fail, and a project without the script has no seeded set.
+drop_seeded() {
+  local list
+  [ -f "$ROOT/scripts/seeded-files.sh" ] || return 0
+  if ! list=$(cd "$ROOT" && bash scripts/seeded-files.sh list . 2>"$W/lines.err"); then
+    echo "gate-baseline: scripts/seeded-files.sh could not read the seeded set, so the lint output cannot be told apart." >&2
+    RCV=2
+    return 0
+  fi
+  [ -n "$list" ] || return 0
+  printf '%s\n' "$list" >"$W/seeded.txt"
+  awk -v root="$ROOT/" 'NR == FNR { s[$0] = 1; next } { p = $0; i = index(p, ":"); if (i > 0) p = substr(p, 1, i - 1); if (index(p, root) == 1) p = substr(p, length(root) + 1); if (!(p in s)) print }' "$W/seeded.txt" "$W/out.txt" >"$W/out.kept" || { RCV=2; return 0; }
+  if [ "$RCV" -eq 1 ] && ! grep -q ':[0-9][0-9]*:[0-9][0-9]*: ' "$W/out.kept"; then RCV=0; fi
+  mv "$W/out.kept" "$W/out.txt"
+}
 # gate_run <gate>: runs the gate's tool in the project, output in $W/out.txt, exit code in RCV, adapter in ADAPTER, tool name in TOOL.
 # Returns 1 with SKIP set when it cannot run: SKIPKIND is na when the gate does not apply to the project (decided from the files on disk), cannot when the project has it but the tool is unavailable.
 gate_run() {
@@ -483,7 +499,8 @@ gate_run() {
         if ! eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; fi
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL=ruff; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
-      else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
+      else SKIP="no eslint.config.* and no ruff"; return 1; fi
+      if [ "$RCV" -le 1 ]; then drop_seeded; fi ;;
     types)
       if [ -f "$ROOT/tsconfig.json" ]; then
         gate_node_ok || return 1

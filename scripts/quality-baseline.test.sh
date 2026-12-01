@@ -801,4 +801,40 @@ ignore = E1, E2
     E3
       not-an-item: x' 3
 
+# --- seeded files: the plugin's own files, listed in the manifest with a matching hash, are not project code
+sh256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
+sg_new() { # sg_new <name>: a project with one source file, committed
+  SP="$T/$1"; rm -rf "$SP"; mkdir -p "$SP/src" "$SP/scripts" "$SP/.claude"
+  printf 'def a():\n    return 1\n' >"$SP/src/a.py"
+  (cd "$SP" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init)
+}
+sg_seed() { # sg_seed <list-it yes|no>: add scripts/seeded.py with a suppression and a record in the manifest
+  printf 'import os  # noqa\nx = 1\ny = 2\nz = 3\n' >"$SP/scripts/seeded.py"
+  if [ "$1" = yes ]; then
+    printf '{\n  "files": {\n    "scripts/seeded.py": { "origin_hash": "%s", "path": "scripts/seeded.py" }\n  }\n}\n' "$(sh256 "$SP/scripts/seeded.py")" >"$SP/.claude/harness.json"
+    printf 'scripts/seeded.py\n' >"$SP/.claude/seeded-paths.txt"
+  fi
+}
+sg_row() { bash "$SCRIPT" "$SP" --static | awk -F'|' -v k="$1" '{ m=$2; gsub(/^ +| +$/, "", m); if (m == k) { v=$3; gsub(/^ +| +$/, "", v); print v } }'; }
+
+sg_new sg0
+check "seeded control: source LOC of a project with no seeded file" 2 "$(sg_row 'source LOC')"
+sg_new sg1; sg_seed yes
+check "seeded file is not counted in source LOC" 2 "$(sg_row 'source LOC')"
+check "seeded file suppression is not counted" 0 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg2; sg_seed no
+check "a file under scripts/ that is not on the list is counted" 6 "$(sg_row 'source LOC')"
+check "an unlisted file's suppression is counted" 1 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg3; sg_seed yes; printf 'w = 4\n' >>"$SP/scripts/seeded.py"
+check "an edited seeded file stops being exempt" 7 "$(sg_row 'source LOC')"
+sg_new sg4; sg_seed yes; printf 'import os  # noqa\n' >>"$SP/src/a.py"
+check "a project file next to a seeded one is still counted" 3 "$(sg_row 'source LOC')"
+check "a worse project file raises the suppression count" 1 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg5; sg_seed yes; printf 'scripts/seeded.py\n' >"$SP/.claude/seeded-paths.txt"; printf 'not a manifest\n' >"$SP/.claude/harness.json"
+bash "$SCRIPT" "$SP" --static >/dev/null 2>&1; check "an unreadable manifest exits 2" 2 $?
+sg_new sg6; sg_seed yes; mkdir -p "$SP/.claude/.harness-base/scripts"; cp "$SP/scripts/seeded.py" "$SP/.claude/.harness-base/scripts/seeded.py"
+check "the mirror copy of a seeded file is not counted" 2 "$(sg_row 'source LOC')"
+printf 'q = 5\n' >>"$SP/.claude/.harness-base/scripts/seeded.py"
+check "an edited mirror copy is counted" 7 "$(sg_row 'source LOC')"
+
 exit $fail

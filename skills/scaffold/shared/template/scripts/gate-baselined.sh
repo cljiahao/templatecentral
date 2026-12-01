@@ -34,6 +34,8 @@ safe_path() {
 # parse_command <command...>: sets TOOL and IDX, the 1-based place of the tool word, or refuses the whole command.
 TOOL=
 IDX=0
+SEEDED_RUN=0
+SPATHS=()
 parse_command() {
   local p=0 w1 w2 w3 w4 seeded=0 a mode=flags
   case "$GATE" in
@@ -46,6 +48,7 @@ parse_command() {
   esac
   if [ "$GATE" = lint ] && [ "$1" = bash ] && [ "${2:-}" = scripts/seeded-files.sh ] && [ "${3:-}" = run ]; then
     seeded=1
+    SEEDED_RUN=1
     p=3
     shift 3
   fi
@@ -87,7 +90,8 @@ parse_command() {
       *)
         case "$TOOL" in eslint|ruff|pyright) ;; *) refuse "$a" "$TOOL takes no path" ;; esac
         if [ "$seeded" -eq 1 ] && [ "$mode" = flags ]; then refuse "$a" "paths go after the double dash"; fi
-        safe_path "$a" || refuse "$a" "not a plain path" ;;
+        safe_path "$a" || refuse "$a" "not a plain path"
+        if [ "$seeded" -eq 1 ]; then SPATHS+=("$a"); fi ;;
     esac
   done
   if [ "$seeded" -eq 1 ] && [ "$mode" = flags ]; then refuse "$*" "seeded-files run needs a double dash before the paths"; fi
@@ -98,6 +102,15 @@ parse_command "$@"
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || die "cannot find the project root"
 BASE="$ROOT/.claude/gate-baseline.txt"
 READER="$ROOT/scripts/gate-baseline.sh"
+
+# Paths that are all hash-verified seeded files leave the tool nothing to read: a clean pass, said aloud. Any failure of the filter stays exit 2.
+if [ "$SEEDED_RUN" -eq 1 ] && [ "${#SPATHS[@]}" -gt 0 ]; then
+  LEFT=$(bash "$ROOT/scripts/seeded-files.sh" filter "${SPATHS[@]}") || die "scripts/seeded-files.sh filter failed, so the seeded paths cannot be told apart"
+  if [ -z "$LEFT" ]; then
+    echo "gate-baselined: every path is a hash-verified seeded file, so there is nothing to $GATE"
+    exit 0
+  fi
+fi
 
 if [ ! -e "$BASE" ] && [ ! -L "$BASE" ]; then
   exec "$@"

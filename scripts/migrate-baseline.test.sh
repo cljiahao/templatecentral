@@ -493,6 +493,31 @@ out=$(runr check); check "ruff: moved findings pass" 0 $?
 printf 'app/m.py:1:8: F401 [*] os imported but unused\napp/m.py:3:1: E402 Module level import not at top of file\napp/n.py:1:1: F821 Undefined name x\n' >"$T/ruff2.txt"
 out=$(runr check); check "ruff: a new finding fails" 1 $?
 contains "ruff: the new finding is named" "NEW lint: app/n.py" "$out"
+# N13: the findings of the plugin's own seeded files never enter the baseline and never fail the gate; every other file does.
+RS=$(newproj ruffseeded)
+mkdir -p "$RS/.claude" "$RS/scripts"
+cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$RS/scripts/seeded-files.sh"
+printf 'x = 1\n' >"$RS/scripts/py-env.py"; printf 'y = 1\n' >"$RS/scripts/mine.py"
+RSH=$(shasum -a 256 "$RS/scripts/py-env.py" | cut -d' ' -f1)
+printf '{\n  "files": {\n    "scripts/py-env.py": { "origin_hash": "%s", "path": "scripts/py-env.py" }\n  }\n}\n' "$RSH" >"$RS/.claude/harness.json"
+printf 'scripts/py-env.py\n' >"$RS/.claude/seeded-paths.txt"
+printf 'scripts/py-env.py:1:1: E501 Line too long\nscripts/py-env.py:2:1: D100 Missing docstring\nscripts/mine.py:1:1: E501 Line too long\napp/m.py:1:8: F401 [*] os imported but unused\nFound 4 errors.\n' >"$T/ruff-seeded.txt"
+runrs() { STUB_RUFF="$T/ruff-seeded.txt" STUB_RUFF_RC="${RUFF_RC:-1}" PATH="$T/ruffbin:/usr/bin:/bin" bash "$G" -C "$RS" run "$@" 2>&1; }
+out=$(runrs record); check "seeded lint: record exits 0" 0 $?
+check "seeded lint: only the project findings are entries" 2 "$(nent "$RS/$BL")"
+case "$(cat "$RS/$BL")" in *py-env.py*) echo "FAIL seeded lint: a seeded file is in the baseline"; fail=1 ;; *) echo "ok   seeded lint: no seeded file in the baseline" ;; esac
+contains "seeded lint: a file under scripts/ that is not on the list is recorded" "scripts/mine.py" "$(cat "$RS/$BL")"
+out=$(runrs check); check "seeded lint: control passes" 0 $?
+printf 'scripts/py-env.py:1:1: E501 Line too long\nscripts/py-env.py:5:1: D103 Missing docstring\nscripts/mine.py:1:1: E501 Line too long\napp/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-seeded.txt"
+out=$(runrs check); check "seeded lint: a new finding in a seeded file does not fail the gate" 0 $?
+printf 'scripts/mine.py:1:1: E501 Line too long\nscripts/mine.py:2:1: E501 Line too long\napp/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-seeded.txt"
+out=$(runrs check); check "seeded lint: a new finding in an unlisted file under scripts/ fails" 1 $?
+printf '# edited\n' >>"$RS/scripts/py-env.py"
+printf 'scripts/py-env.py:1:1: E501 Line too long\n' >"$T/ruff-seeded.txt"
+out=$(runrs check); check "seeded lint: an edited seeded file is gated again" 1 $?
+printf 'not a manifest\n' >"$RS/.claude/harness.json"
+printf 'app/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-seeded.txt"
+out=$(runrs check); check "seeded lint: an unreadable manifest fails closed" 1 $?
 PYP=$(newproj pyproj)
 mkdir -p "$PYP/.claude"; printf '{}\n' >"$PYP/pyrightconfig.json"
 printf '/abs/proj/app/m.py\n  /abs/proj/app/m.py:4:5 - error: "x" is not defined (reportUndefinedVariable)\n1 error, 0 warnings, 0 informations \n' >"$T/pyr2.txt"
@@ -1153,6 +1178,23 @@ check "seeded-files control: only intact seeded paths, the tool did not run" "" 
 printf '# edited\n' >>"$KZN/scripts/seeded-files.sh"
 tw "$KZN" lint 0 "$T/e-old.json" "${ZRUN[@]}" scripts/seeded-files.sh; check "seeded-files: an edited seeded path is not exempt, the tool runs" 0 $?
 contains "seeded-files: an edited seeded path reached the tool" "scripts/seeded-files.sh" "$(cat "$KZN/argv.log")"
+# N4: with a baseline, a run whose paths are all intact seeded files is a clean pass with a clear line, never exit 2.
+KS=$(mkgp kseededonly)
+rec "$KS" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
+SH2=$(cd "$KS" && shasum -a 256 scripts/seeded-files.sh | cut -d' ' -f1)
+printf '{\n  "files": {\n    "scripts/seeded-files.sh": { "origin_hash": "%s", "path": "scripts/seeded-files.sh" }\n  }\n}\n' "$SH2" >"$KS/.claude/harness.json"
+printf 'scripts/seeded-files.sh\n' >"$KS/.claude/seeded-paths.txt"
+tw "$KS" lint 0 /nonexistent "${ZRUN[@]}" scripts/seeded-files.sh; check "seeded-only staged set with a baseline: clean pass" 0 $?
+contains "seeded-only staged set with a baseline: a clear line" "every path is a hash-verified seeded file" "$OUT"
+check "seeded-only staged set with a baseline: the tool did not run" "" "$(cat "$KS/argv.log")"
+tw "$KS" lint 2 "$T/e-garbage.txt" "${ZRUN[@]}" src/a.ts; check "an eslint crash on a project path still exits 2" 2 $?
+printf 'not json\n' >"$T/e-garbage.txt"
+tw "$KS" lint 2 "$T/e-garbage.txt" "${ZRUN[@]}" src/a.ts; check "unreadable eslint output on a project path still exits 2" 2 $?
+tw "$KS" lint 1 "$T/e-new.json" "${ZRUN[@]}" scripts/seeded-files.sh src/a.ts; check "seeded plus a project path: the project path is gated, a new finding fails" 1 $?
+contains "seeded plus a project path: the tool saw only the project path" "src/a.ts" "$(cat "$KS/argv.log")"
+printf '# edited\n' >>"$KS/scripts/seeded-files.sh"
+tw "$KS" lint 1 "$T/e-old.json" "${ZRUN[@]}" scripts/seeded-files.sh
+contains "an edited seeded path is not exempt: the tool runs on it" "scripts/seeded-files.sh" "$(cat "$KS/argv.log")"
 KT=$(mkgp ktsc)
 rec "$KT" types tsc tsc 'src/a.ts(3,5): error TS2322: Type x is not assignable.'
 tw "$KT" types 2 "$T/v-tsc.txt" tsc --noEmit --incremental; check "tsc listed flags: baselined finding passes" 0 $?
