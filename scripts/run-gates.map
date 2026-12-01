@@ -195,6 +195,9 @@ scripts/check-tests-wired.test.sh	bash scripts/check-tests-wired.test.sh
 scripts/workflow-job-ids.sh	bash scripts/workflow-job-ids.sh .github/workflows/validate-skills.yml
 scripts/workflow-job-ids.sh	bash scripts/workflow-job-ids.test.sh
 scripts/workflow-job-ids.test.sh	bash scripts/workflow-job-ids.test.sh
+scripts/check-workflow-push-branches.sh	bash scripts/check-workflow-push-branches.sh
+scripts/check-workflow-push-branches.sh	bash scripts/check-workflow-push-branches.test.sh
+scripts/check-workflow-push-branches.test.sh	bash scripts/check-workflow-push-branches.test.sh
 scripts/process-rule-checks.sh	bash scripts/process-rule-checks.test.sh
 scripts/process-rule-checks.sh	bash scripts/process-rule-checks.sh all {BASE}
 scripts/process-rule-checks.test.sh	bash scripts/process-rule-checks.test.sh
