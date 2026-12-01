@@ -56,7 +56,19 @@ case "$*" in
     ;;
 esac
 STUB
-chmod +x "$T/stubs/pnpm" "$T/stubs/python"
+# A git wrapper logs the two calls that reach the remote: their arguments, the prompt and ssh settings, and whether they were handed any stdin. The test feeds a line on stdin, so a call without </dev/null shows up as stdin-read.
+cat > "$T/stubs/git" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  ls-remote | fetch)
+    line="git $* prompt=${GIT_TERMINAL_PROMPT-unset} ssh=${GIT_SSH_COMMAND-unset}"
+    if IFS= read -r -t 1 _l; then line="$line stdin-read"; fi
+    echo "$line" >> "$FAKE_LOG"
+    ;;
+esac
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$T/stubs/pnpm" "$T/stubs/python" "$T/stubs/git"
 
 # repo <name> <ts|py> [setup]: a fixture on branch feature, cut from main; origin is a bare repository whose default branch is main. A ts fixture has no setup file in its test config unless the third argument is "setup". Sets D.
 repo() {
@@ -109,7 +121,7 @@ run() {
   shift
   LOGF="$T/log.$$"
   : > "$LOGF"
-  OUT=$(cd "$D" && env -i HOME="$T" PATH="$T/stubs:$SYS" FAKE_LOG="$LOGF" "$@" bash scripts/check-affected-tests.sh "$stack" 2>&1)
+  OUT=$(cd "$D" && printf 'pushed\n' | env -i HOME="$T" PATH="$T/stubs:$SYS" REAL_GIT="$SYS/git" FAKE_LOG="$LOGF" "$@" bash scripts/check-affected-tests.sh "$stack" ${XARG+"$XARG"} 2>&1)
   EC=$?
   LOG=$(cat "$LOGF")
 }
@@ -202,6 +214,46 @@ repo untracked-src ts
 (cd "$D" && echo "export const n = 1;" > src/lib/n.ts)
 run ts
 check 1 "$(ran_related)" "ts: an untracked source file gets the related run"
+
+# The two calls that reach the remote: no stdin, no prompt, -- before the remote name. A fetch only happens when the remote commit is not local.
+repo net-ctl ts
+(cd "$D" && echo "// c" >> src/lib/a.ts) && commit
+run ts
+has "git ls-remote -- origin HEAD" "$LOG" "net: ls-remote puts -- before the remote name"
+has "prompt=0" "$(printf '%s\n' "$LOG" | grep 'ls-remote')" "net: ls-remote never prompts"
+has "BatchMode=yes" "$(printf '%s\n' "$LOG" | grep 'ls-remote')" "net: ls-remote runs ssh in batch mode"
+lacks "stdin-read" "$LOG" "net: ls-remote reads no stdin"
+lacks "git fetch" "$LOG" "net: no fetch when the remote commit is local"
+repo net-fetch ts
+(
+  cd "$D" && echo "// c" >> src/lib/a.ts && git add -A && git commit -q -m change
+  git clone -q "$D.git" "$D.other" && cd "$D.other" && git checkout -q main && echo x > other.txt && git add -A && git commit -q -m other && git push -q origin main
+)
+rsha=$(git -C "$D.git" rev-parse main)
+run ts
+has "git fetch -q --no-tags -- origin $rsha" "$LOG" "net: fetch puts -- before the remote name and asks for the remote commit"
+has "prompt=0" "$(printf '%s\n' "$LOG" | grep 'git fetch')" "net: fetch never prompts"
+lacks "stdin-read" "$LOG" "net: neither call reads stdin"
+check 1 "$(ran_related)" "net: a fetched remote commit still gives the related run"
+rm -rf "$D.other"
+
+# A push to a remote other than origin, or a remote that is not named origin, runs the full suite.
+repo rem-ctl ts
+(cd "$D" && echo "// c" >> src/lib/a.ts) && commit
+XARG=origin run ts
+check 1 "$(ran_related)" "remote: a push to origin gets the related run"
+for other in upstream fork '{1}' ''; do
+  XARG=$other run ts
+  check 1 "$(ran_full)" "remote: a push to [$other] runs the full suite"
+  check 0 "$(ran_related)" "remote: no related run for a push to [$other]"
+  has "the base is read from origin only" "$OUT" "remote: reason printed for [$other]"
+done
+unset XARG
+repo rem-renamed ts
+(cd "$D" && git remote rename origin up > /dev/null 2>&1; echo "// c" >> src/lib/a.ts) && commit
+run ts
+check 1 "$(ran_full)" "remote: a remote not named origin runs the full suite"
+check 0 "$(ran_related)" "remote: no related run when origin does not exist"
 
 # The base comes from the remote itself. A weakening commit followed by a source commit must not narrow the run, whatever the local branch settings say.
 repo forge-ctl ts
@@ -309,8 +361,8 @@ check 1 "$?" "an unknown stack fails"
 # Wiring: both lefthook files call the script and never the bare test command; the script is seeded and listed.
 LHTS=$(cat "$SH/template-ts/lefthook.yml")
 LHPY=$(cat "$SH/template-py/lefthook.yml")
-has "run: pnpm run check && bash scripts/check-affected-tests.sh ts" "$LHTS" "ts lefthook verify calls the script after check"
-has "bash scripts/check-affected-tests.sh py'" "$LHPY" "py lefthook verify calls the script after lint and types"
+has "run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}" "$LHTS" "ts lefthook verify calls the script after check"
+has "bash scripts/check-affected-tests.sh py {1}'" "$LHPY" "py lefthook verify calls the script after lint and types"
 lacks "pnpm run test:ci" "$(grep -v '^ *#' "$SH/template-ts/lefthook.yml")" "ts lefthook has no direct full test command"
 lacks "pytest test/" "$(grep -v '^ *#' "$SH/template-py/lefthook.yml")" "py lefthook has no direct full test command"
 has "template/scripts/check-affected-tests.sh 755" "$(cat "$SH/template.manifest")" "manifest lists the script"

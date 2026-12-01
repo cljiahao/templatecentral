@@ -145,7 +145,7 @@ pre-push:
       run: bash scripts/check-bundle-size.sh
     verify:
       # Runs only the changed test files when the push changes nothing else, and the full pytest run in every other case, with --cov applying the 80% line floor set as fail_under in pyproject.toml. A failed partial run is followed by the full run. CI always runs the full suite.
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py'
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py {1}'
     verify-coverage:
       # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/check-shared-gates.sh coverage'

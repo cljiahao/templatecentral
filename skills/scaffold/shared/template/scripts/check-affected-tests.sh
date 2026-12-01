@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Pre-push test run: check-affected-tests.sh <ts|py>
+# Pre-push test run: check-affected-tests.sh <ts|py> [pushed-remote]
 # Runs the tests a push can have changed, and the full suite in every other case. CI always runs the full suite, so nothing is dropped, only done later.
 # The base is the remote's own default-branch commit, read with git ls-remote and fetched when it is not local. No local branch, upstream setting or remote-tracking ref is trusted, because an agent can forge each of them. When the base cannot be read or fetched, or has no common ancestor with HEAD, the full suite runs.
 # The related run is chosen only when every changed file is on a fixed allow-list: a source file under src/ or a test file (ts), or a test file under test/ that no other test file mentions (py), and the file still exists as a plain file. When the test config names setupFiles, globalSetup or setupFilesAfterEnv at all, only test files are on the list, because a setup file can import any source file. Any other change makes the full suite run: a config, a lockfile, package.json, a setup or mock or fixture file, a type declaration, a deleted or renamed file, a path with an unusual character, a base that cannot be proven, a diff that cannot be read, or no changed file at all.
 # ts runs `pnpm run test:ci --changed <merge-base>`: the project's own CI test script with its coverage floor, limited by vitest to the tests that import a changed file, and it writes the coverage report the verify-coverage step reads. py runs the changed test files with the same --cov options as the full run.
 # When the related run fails the full suite runs too and its result is the result: a coverage floor measured on a few files can fail where the whole project passes, and a related run that finds no test must not pass for the push. The full run rewrites the coverage report, so verify-coverage never reads a report from the failed run.
+# The optional second argument is the name of the remote being pushed to (the hook passes its own first argument). Any name other than origin runs the full suite, because the base is read from origin only. The two git calls that reach the remote read no stdin, never prompt for a password or a host key (GIT_TERMINAL_PROMPT=0, ssh BatchMode) and put -- before the remote name, so a remote that needs a login falls back to the full suite instead of hanging.
 # Limit: the script judges HEAD against the remote default branch, not the tips named on the pre-push stdin. A push of another local branch is judged by the checked-out branch. CI runs the full suite on every pushed branch.
 # Nothing here changes a threshold, a floor or a CI step. A test that the related run skips still runs in CI.
 set -uo pipefail
@@ -13,7 +14,7 @@ stack=${1:-}
 case "$stack" in
   ts | py) ;;
   *)
-    echo "check-affected-tests: usage: check-affected-tests.sh <ts|py>" >&2
+    echo "check-affected-tests: usage: check-affected-tests.sh <ts|py> [pushed-remote]" >&2
     exit 1
     ;;
 esac
@@ -34,8 +35,14 @@ full_because() {
 
 git rev-parse --git-dir >/dev/null 2>&1 || full_because "not a git repository"
 
-# The remote's default-branch commit, read from the remote itself.
 remote=origin
+if [ "$#" -ge 2 ] && [ "$2" != "$remote" ]; then
+  full_because "the push goes to '$2', and the base is read from $remote only"
+fi
+
+# The remote's default-branch commit, read from the remote itself, with no prompt and no stdin.
+export GIT_TERMINAL_PROMPT=0
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"
 rsha=$(git ls-remote -- "$remote" HEAD </dev/null 2>/dev/null | awk 'NR == 1 && $2 == "HEAD" { print $1 }')
 case "$rsha" in
   '' | *[!0-9a-f]*) full_because "the remote default branch could not be read from $remote" ;;
@@ -45,7 +52,7 @@ case ${#rsha} in
   *) full_because "the remote default branch could not be read from $remote" ;;
 esac
 if ! git cat-file -e "$rsha^{commit}" 2>/dev/null; then
-  git fetch -q --no-tags "$remote" "$rsha" </dev/null >/dev/null 2>&1 || full_because "the remote default branch commit cannot be fetched"
+  git fetch -q --no-tags -- "$remote" "$rsha" </dev/null >/dev/null 2>&1 || full_because "the remote default branch commit cannot be fetched"
   git cat-file -e "$rsha^{commit}" 2>/dev/null || full_because "the remote default branch commit cannot be fetched"
 fi
 mb=$(git merge-base "$rsha" HEAD 2>/dev/null) || full_because "no common ancestor with the remote default branch"
