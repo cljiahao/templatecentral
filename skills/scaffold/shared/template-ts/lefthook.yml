@@ -146,10 +146,10 @@ pre-push:
       run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
-      run: bash scripts/check-duplicate-tests.sh
+      run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
-      run: bash scripts/check-exclude-reasons.sh
+      run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
     changelog:
       # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog
