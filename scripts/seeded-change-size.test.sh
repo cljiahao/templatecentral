@@ -492,6 +492,10 @@ git -C "$D" remote remove origin; rm -f "$D/.git/FETCH_HEAD"; git -C "$D" for-ea
 git -C "$D" config --unset-all branch.main.merge 2> /dev/null; git -C "$D" config --remove-section branch.main 2> /dev/null; git -C "$D" checkout -q -b work
 run "$D"
 check 2 "$EC" "first push: a clone in the HEAD reflog survives a deleted remote ($OUT)"
+has "a cloned project whose remote was removed" "$OUT" "first push: the clone failure names the base ref argument route"
+has "base ref as the first argument" "$OUT" "first push: the clone failure says to pass the base ref"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$BASH_BIN" "$GATE" main 2>&1); EC=$?
+check 0 "$EC" "first push: the named base ref is the working route for a cloned project without origin ($OUT)"
 # pull, fetch and merge origin in the HEAD reflog
 n9=0
 for m in "pull: Fast-forward" "fetch origin: x" "merge origin/main: Merge made"; do

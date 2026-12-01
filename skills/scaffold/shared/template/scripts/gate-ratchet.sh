@@ -52,6 +52,18 @@ if [ -z "$list_mode" ]; then
           *) die "cannot read the git config of branch $cur_branch" ;;
         esac
       fi
+      # A fetch or clone that left no ref behind (FETCH_HEAD, or a clone, pull, fetch or merge of origin in the HEAD reflog) means a base existed: the same signs the change-size gate reads, so both decide a first push alike.
+      fh=$(git rev-parse --git-path FETCH_HEAD) || die "cannot locate FETCH_HEAD"
+      [ ! -s "$fh" ] || die "FETCH_HEAD shows a fetch, so a base may exist but is not here; pass the base ref (for example gate-ratchet.sh origin/main)"
+      reflog_msgs=$(git reflog show --format=%gs HEAD) || die "cannot read the HEAD reflog"
+      case "
+$reflog_msgs" in
+        *"
+clone"* | *"
+pull"* | *"
+fetch"* | *"
+merge origin"*) die "the HEAD reflog shows a clone, pull, fetch or merge of origin, so a base may exist but is not here; pass the base ref (for example gate-ratchet.sh origin/main)" ;;
+      esac
       # In CI the base branch is always meant to be there, so a missing one is a broken checkout, never a first push.
       if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then
         die "no base branch found (no upstream, origin/main or origin/master), so the ratchet cannot run in CI; fetch the base branch with full history"
@@ -2395,6 +2407,9 @@ fp_cfg() {
       jscpd) [ -z "$py_fam$ts_fam" ] || need=1 ;;
       tsconfig | vitest | eslint | pnpmws | pkgjson) [ -z "$ts_fam" ] || need=1 ;;
     esac
+    if [ -n "$fp_b" ] && [ -s "$wd/fp.nB.$k" ] && [ ! -s "$wd/fp.n.$k" ]; then
+      printf 'WEAKENED %s: the legacy %s config was deleted, and every config the project had before the adoption commit must stay and not be weaker\n' "$pre" "$k"; weakened=1; continue
+    fi
     if [ -s "$wd/fp.n.$k" ] || [ -n "$need" ]; then
       if [ ! -s "$wd/fp.n.$k" ]; then printf 'WEAKENED %s: no %s config file is tracked, so the seeded floors it holds are not recorded anywhere\n' "$pre" "$k"; weakened=1; continue; fi
       fp_seeded "$stack" | awk -F'\t' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' > "$wd/fp.seed" || die "cannot read the seeded facts of $k"

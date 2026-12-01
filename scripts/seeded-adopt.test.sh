@@ -1454,6 +1454,16 @@ adm() {
   git_ "$d" commit -q -m "merge: adopt"
 }
 adnext() { git_ "$1" add -A; git_ "$1" commit -q -m "$2"; }
+# adfetch <name>: an adopted project that fetched a remote with a commit, then lost the remote, its refs and the upstream settings.
+adfetch() {
+  rm -rf "$T/adfetch.git" "$T/adfetch-src"
+  git init -q --bare -b main "$T/adfetch.git"
+  git init -q -b main "$T/adfetch-src"; echo x > "$T/adfetch-src/x.txt"; git_ "$T/adfetch-src" add -A; git_ "$T/adfetch-src" commit -q -m x; git -C "$T/adfetch-src" push -q "$T/adfetch.git" main
+  ads "$1" vite-react 3 0
+  git_ "$d" remote add origin "$T/adfetch.git"; git_ "$d" fetch -q origin
+  git_ "$d" remote remove origin
+  git_ "$d" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git_ "$d" update-ref -d "$r"; done
+}
 if unit_on adopt-first-push; then
 # Control: a scaffold in one commit with a weakened config is still refused.
 fpw ad0 vite-react .jscpd.json 's/"threshold": *[0-9]*/"threshold": 10/' "adopt control: a scaffold in one commit with duplication threshold 10 is refused"
@@ -1519,6 +1529,30 @@ done
 OUT=$(cd "$d" && clean env "PATH=$ADSHIM:$PATH" "SHIM_FAIL=config --get branch.main.merge" bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
 check 2 "$EC" "ratchet: a failing git config --get exits 2 ($OUT)"
 has "cannot read the git config of branch main" "$OUT" "ratchet: a failing git config --get is named"
+# Round 2: every config kind the legacy history had must still exist at HEAD, whatever source files HEAD has.
+ads ad17 vite-react 3 0; git_ "$d" rm -q -r .jscpd.json src; adnext "$d" drop
+fpe "$d" 1 "adopted: the legacy duplication config and src deleted is refused"
+has "legacy jscpd config was deleted" "$OUT" "adopted: names the deleted legacy config"
+ads ad17c vite-react 3 0; git_ "$d" rm -q -r src; adnext "$d" dropsrc
+fpe "$d" 0 "adopted: control, src deleted with the duplication config kept passes"
+ads ad18 vite-react 3 0; git_ "$d" rm -q .jscpd.json; git_ "$d" mv src lib; adnext "$d" movesrc
+fpe "$d" 1 "adopted: the duplication config deleted with src moved to lib is refused"
+has "legacy jscpd config was deleted" "$OUT" "adopted: names the deleted legacy config after src moved to lib"
+ads ad18c vite-react 3 0; git_ "$d" mv src lib; adnext "$d" movesrc
+fpe "$d" 0 "adopted: control, src moved to lib with the duplication config kept passes"
+# The no-base path reads the same fetch record and reflog as the change-size gate.
+adfetch ad19; fpe "$d" 2 "adopted: a non-empty FETCH_HEAD with the remote and refs deleted is not a first push"
+has "FETCH_HEAD shows a fetch" "$OUT" "adopted: names the fetch record"
+ads ad20 vite-react 3 0; rm -rf "$T/adempty.git"; git init -q --bare -b main "$T/adempty.git"
+git_ "$d" remote add origin "$T/adempty.git"; git_ "$d" fetch -q origin
+fpe "$d" 0 "adopted: control, fetching a newly added empty remote is still a first push"
+n19=0
+for m in "pull: ff" "fetch origin: x" "merge origin/main: m"; do
+  n19=$((n19 + 1)); ads "ad21$n19" vite-react 3 0
+  git_ "$d" update-ref -m "$m" HEAD "$(git -C "$d" commit-tree -p HEAD -m r 'HEAD^{tree}')"
+  fpe "$d" 2 "adopted: a HEAD reflog entry '$m' is not a first push"
+  has "HEAD reflog shows" "$OUT" "adopted: names the reflog"
+done
 # Second push: with a base the normal path judges the change.
 ads ad7 vite-react 10 0; git -C "$d" update-ref refs/remotes/origin/main HEAD
 sed -i.bak 's/"threshold": *10/"threshold": 20/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" weaken
@@ -1568,6 +1602,26 @@ sed "s/if \\[ -s \"\\\$wd\\/fp.legacy\" \\]; then/if false; then/" "$SHARED/temp
 ads adr3 vite-react 10 0
 (cd "$d" && clean bash "$T/ratchet-nonote.sh" auto > "$T/nonote.out" 2>&1); EC=$?
 lacks "NOTE first push" "$(cat "$T/nonote.out")" "adopt revert proof: without the notice block nothing is listed"
+# Revert proofs for round 2: each mutated ratchet lets its own probe through.
+adproof() { # adproof <name> <old> <new> <probe setup function>
+  python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-$1.sh" "$2" "$3" <<'ADPY'
+import sys
+s = open(sys.argv[1]).read()
+if s.count(sys.argv[3]) != 1:
+    sys.exit("mutation target not found once: " + sys.argv[3])
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4], 1))
+ADPY
+  "$4"
+  (cd "$d" && clean bash "$T/ratchet-$1.sh" auto > "$T/$1.out" 2>&1); EC=$?
+  check 0 "$EC" "adopt revert proof: without the $1 rule its probe passes ($(head -c 200 "$T/$1.out"))"
+}
+pr_del() { ads adr4 vite-react 3 0; git_ "$d" rm -q -r .jscpd.json src; adnext "$d" drop; }
+pr_fh() { adfetch adr5; }
+pr_rl() { ads adr6 vite-react 3 0; git_ "$d" update-ref -m "pull: ff" HEAD "$(git -C "$d" commit-tree -p HEAD -m r 'HEAD^{tree}')"; }
+dl='$'
+adproof deleted-legacy "[ -n \"${dl}fp_b\" ] && [ -s \"${dl}wd/fp.nB.${dl}k\" ] && [ ! -s \"${dl}wd/fp.n.${dl}k\" ]; then" 'false; then' pr_del
+adproof fetch-head "[ ! -s \"${dl}fh\" ] || die \"FETCH_HEAD shows" 'true || die "FETCH_HEAD shows' pr_fh
+adproof reflog "reflog_msgs=${dl}(git reflog show --format=%gs HEAD) ||" "reflog_msgs=${dl}(true) ||" pr_rl
 fi
 
 # Self-check: the run met every unit it was asked for, and each one in UNITS has a block.
