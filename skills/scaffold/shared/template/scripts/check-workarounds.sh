@@ -8,10 +8,14 @@
 # It stays bash, git and awk like every other gate script: a tokeniser from the project's own toolchain would need node_modules or python3 on every machine that runs the gate.
 set -uo pipefail
 
-# Pre-push route: check-workarounds.sh --pre-push <remote>, with the hook's stdin passed through (lefthook use_stdin). git writes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>. The remote sha comes from the remote during the push, so no local ref move can change it. It is the only proof of "nothing to judge": a local ref, its reflog and packed-refs are all writable by the agent and prove nothing. Each pushed ref is judged by one run of this script with an explicit base and tip; anything unverifiable fails closed.
+# Pre-push route: check-workarounds.sh --pre-push <remote> [<push url>], with the hook's stdin passed through (lefthook use_stdin). git writes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>. The remote sha comes from the remote during the push, so no local ref move can change it. It is the only proof of "nothing to judge": a local ref, its reflog and packed-refs are all writable by the agent and prove nothing. Each pushed ref is judged by one run of this script with an explicit base and tip; anything unverifiable fails closed.
 if [ "${1:-}" = "--pre-push" ]; then
   remote=${2:-}
+  purl=${3:-}
   if [ -z "$remote" ]; then echo "check-workarounds: --pre-push needs the remote name. The hook runs: bash scripts/check-workarounds.sh --pre-push {1} with use_stdin: true. To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  # The URL the push goes to (pushurl and pushInsteadOf applied) is the second argument git gives the hook; the fetch URL can differ from it, so ls-remote must ask the push URL.
+  if [ -z "$purl" ]; then purl=$(git remote get-url --push "$remote" 2> /dev/null) || purl=""; fi
+  if [ -z "$purl" ]; then echo "check-workarounds: cannot resolve the push URL of remote '$remote'. The hook runs: bash scripts/check-workarounds.sh --pre-push {1} {2}. To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
   if [ -t 0 ]; then echo "check-workarounds: --pre-push reads the push list from stdin, which is a terminal. Let the pre-push hook run it, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
   pp_status=0
   pp_seen=0
@@ -27,7 +31,7 @@ if [ "${1:-}" = "--pre-push" ]; then
     case "$rsha" in *[!0]*) rzero=0 ;; esac
     if [ "$rzero" -eq 1 ]; then
       # A new remote ref: ask the remote which commits it already has.
-      lsr=$(git ls-remote "$remote" 2> /dev/null) || { echo "check-workarounds: cannot read the refs of remote '$remote' to find a base for the new ref '$rref'. Check the network and the login of the remote, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; }
+      lsr=$(git ls-remote "$purl" < /dev/null 2> /dev/null) || { echo "check-workarounds: cannot read the refs of remote '$remote' to find a base for the new ref '$rref'. Check the network and the login of the remote, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; }
       if printf '%s\n' "$lsr" | LC_ALL=C awk -v t="$tip" '$1 == t { f = 1 } END { exit f ? 0 : 1 }'; then continue; fi
       if [ -z "$lsr" ]; then
         pbase="--root"
@@ -45,7 +49,7 @@ if [ "${1:-}" = "--pre-push" ]; then
     fi
     bash "$0" "$pbase" "$tip" || pp_status=1
   done
-  if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. The pre-push hook must pass it (lefthook use_stdin: true); to check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. git sends an empty list when there is nothing to push ("Everything up-to-date"), so that push changes nothing on the remote; otherwise the pre-push hook must pass the list (lefthook use_stdin: true). To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
   if [ "$pp_status" -eq 0 ]; then echo "check-workarounds: pre-push judged every pushed ref against the remote's own commit"; fi
   exit "$pp_status"
 fi
@@ -423,7 +427,7 @@ covered_source() {
 
 git diff --name-only --no-color -M --diff-filter=D "$from" "$head" > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
 git diff --name-status --no-color -M --diff-filter=AMR "$from" "$head" > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
-git ls-files > "$wd/tree.txt" || { echo "check-workarounds: git ls-files failed" >&2; exit 1; }
+git -c core.quotepath=off ls-tree -r --name-only "$head" > "$wd/tree.txt" || { echo "check-workarounds: git ls-tree failed" >&2; exit 1; }
 : > "$wd/orphans.txt"
 while IFS= read -r f || [ -n "$f" ]; do
   src=$(covered_source "$f") || continue
