@@ -325,6 +325,67 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ] && grep -v '^[[:space:]]
   # The seeded format step runs pnpm exec prettier, which reads node_modules/.bin only, so a binary on PATH does not count.
   if [ -x "$P/node_modules/.bin/prettier" ]; then pass "prettier binary ($P/node_modules/.bin/prettier)"; else fail "prettier binary" "lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found" "pnpm add -D prettier (the seeded format check calls pnpm exec prettier)"; fi
 fi
+# pkg_script_state <package.json> <check|test:ci>: ok, missing, noop or weak for one script the seeded verify command runs. Allow-list: every &&-joined part must be a known seeded tool call, so true, echo, exit 0, || true, a pipe, a redirect or a skipped tool is noop or weak, never ok. check needs prettier --check, eslint and tsc --noEmit (each optionally behind scripts/gate-baselined.sh); test:ci needs one vitest or jest call with --coverage.
+pkg_script_state() {
+  node - "$1" "$2" <<'JS'
+const fs = require("fs");
+let pkg;
+try { pkg = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); } catch (e) { console.log("unreadable"); process.exit(0); }
+const name = process.argv[3];
+const scripts = pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
+const v = scripts[name];
+if (typeof v !== "string" || v.trim() === "") { console.log("missing"); process.exit(0); }
+if (/[|;`<>\n]|\$\(/.test(v) || v.replace(/&&/g, "").includes("&")) { console.log("noop"); process.exit(0); }
+const arg = '("[^"]*"|[^\\s"\'&]+)';
+const parts = v.split("&&").map((x) => x.trim());
+if (parts.some((x) => x === "")) { console.log("noop"); process.exit(0); }
+if (name === "check") {
+  const seen = { prettier: 0, eslint: 0, tsc: 0 };
+  const rules = [
+    ["prettier", new RegExp("^prettier --check( " + arg + ")+$")],
+    ["eslint", new RegExp("^(bash scripts/gate-baselined\\.sh lint -- )?eslint( " + arg + ")+$")],
+    ["tsc", /^(bash scripts\/gate-baselined\.sh types -- )?tsc --noEmit( -p [A-Za-z0-9._\/-]+)?$/],
+    [null, /^node scripts\/check-route-logging\.mjs$/],
+  ];
+  for (const p of parts) {
+    const r = rules.find(([, re]) => re.test(p));
+    if (!r) { console.log("weak"); process.exit(0); }
+    if (r[0]) seen[r[0]] = 1;
+  }
+  console.log(seen.prettier && seen.eslint && seen.tsc ? "ok" : "weak");
+} else {
+  if (parts.length !== 1) { console.log("weak"); process.exit(0); }
+  const t = parts[0].split(/\s+/);
+  const tool = t.shift();
+  const okTok = tool === "vitest" ? /^(run|--run|--coverage|--reporter=[a-z]+)$/ : tool === "jest" ? /^(--coverage|--ci|--runInBand)$/ : null;
+  console.log(okTok && t.includes("--coverage") && t.every((x) => okTok.test(x)) ? "ok" : "weak");
+}
+JS
+}
+
+# 1c. scripts the seeded pre-push verify runs. A TS project whose lefthook.yml runs pnpm run check or pnpm run test:ci fails on the first push when package.json lacks the script, defines a no-op, or drops the coverage run.
+if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
+  lh_live=$(grep -v '^[[:space:]]*#' "$P/lefthook.yml" | sed 's/[[:space:]]#.*$//')
+  for sc in check test:ci; do
+    case "$sc" in check) rx='pnpm run check([[:space:]]|$)' ;; *) rx='pnpm run test:ci([[:space:]]|$)' ;; esac
+    printf '%s\n' "$lh_live" | grep -Eq "$rx" || continue
+    if ! have node; then fail "package.json script $sc" "node is not available to read package.json" "install node, then rerun"; continue; fi
+    st=$(pkg_script_state "$P/package.json" "$sc")
+    case "$st" in
+      ok) pass "package.json script $sc" ;;
+      missing) fail "package.json script $sc" "lefthook.yml verify runs pnpm run $sc but package.json has no such script, so the first push stops with Missing script: $sc" "add the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7); if the project already has a different one, ask the user before replacing it" ;;
+      noop) fail "package.json script $sc" "the $sc script is empty or uses a pipe, redirect, ;, || or a lone & so a failing step can pass" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one &&-joined chain with no shell tricks" ;;
+      weak) case "$sc" in check) need='it must run prettier --check, eslint and tsc --noEmit' ;; *) need='it must run one vitest run or jest call with --coverage' ;; esac
+        fail "package.json script $sc" "the $sc script is not equal in strength to the seeded one: $need" "use the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7)" ;;
+      *) fail "package.json script $sc" "package.json is not readable JSON" "make package.json valid JSON" ;;
+    esac
+  done
+  if printf '%s\n' "$lh_live" | grep -Eq 'pnpm run test:ci([[:space:]]|$)' && have node \
+     && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
+     && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=p.scripts["test:ci"].trim();process.exit(s.startsWith("vitest")&&!((p.devDependencies||{})["@vitest/coverage-v8"]||(p.dependencies||{})["@vitest/coverage-v8"])?0:1)' "$P/package.json"; then
+    fail "coverage provider" "test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in package.json, so the first push stops" "pnpm add -D @vitest/coverage-v8 at the installed vitest version"
+  fi
+fi
 if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then
   # Every requirement (continuation lines joined; comments, trailing comments, blank lines and option lines skipped) must carry a --hash=<alg>:<hex>, any algorithm.
   hs=$(awk '

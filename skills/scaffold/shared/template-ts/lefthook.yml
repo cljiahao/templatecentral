@@ -139,3 +139,4 @@ pre-push:
     verify:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
+      fail_text: Missing script check or test:ci means package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op. Otherwise the gate above failed; fix its cause.

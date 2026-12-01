@@ -52,6 +52,15 @@ MAN
 }
 run() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" 2>&1; }
 
+# tpl_pkg <stack> <dir>: package.json with the check and test:ci scripts and the coverage provider of the stack's real template.
+tpl_pkg() {
+  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies||{};process.stdout.write(JSON.stringify({name:"x",scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{vitest:d.vitest,"@vitest/coverage-v8":d["@vitest/coverage-v8"]}},null,2)+"\n")' "$SH/../$1/template/package.json" >"$2/package.json"
+}
+# set_pkg <dir> <check|test:ci|drop-dep|no-scripts> [value]: edits one part of the package.json written by tpl_pkg.
+set_pkg() {
+  node -e 'const f=process.argv[1]+"/package.json";const p=JSON.parse(require("fs").readFileSync(f,"utf8"));const k=process.argv[2];if(k==="drop-dep")delete p.devDependencies["@vitest/coverage-v8"];else if(k==="no-scripts")delete p.scripts;else p.scripts[k]=process.argv[3];require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$1" "$2" "${3:-}"
+}
+
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
 bash "$SCRIPT" "$T/nope" >/dev/null 2>&1; check "missing directory exits 2" 2 $?
 
@@ -543,10 +552,10 @@ out=$(run "$T/sc2"); check "control, real hook plus a sidecar: exits 0" 0 $?
 contains "control: the real hook is the one registered" "PASS hook subagent-stop executable and registered" "$out"
 
 # D3: a TS project whose lefthook.yml runs prettier fails with the install command when prettier is absent.
-seed "$T/pt1"; printf '{"name":"x"}\n' >"$T/pt1/package.json"
+seed "$T/pt1"; tpl_pkg vite-react "$T/pt1"
 out=$(run "$T/pt1"); check "prettier absent: exits 1" 1 $?
 contains "prettier absent: names the exact command" "FAIL prettier binary: lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found. Fix: pnpm add -D prettier" "$out"
-seed "$T/pt2"; printf '{"name":"x"}\n' >"$T/pt2/package.json"; mkdir -p "$T/pt2/node_modules/.bin"
+seed "$T/pt2"; tpl_pkg vite-react "$T/pt2"; mkdir -p "$T/pt2/node_modules/.bin"
 printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"
 out=$(run "$T/pt2"); check "control, prettier installed: exits 0" 0 $?
 contains "control, prettier installed: passes" "PASS prettier binary" "$out"
@@ -561,15 +570,52 @@ contains "control, hashed requirements.txt: passes" "PASS requirements.txt carri
 
 # prettier found only on PATH is not what pnpm exec runs: fails. A trailing comment that names prettier is not a use: passes.
 mkdir -p "$T/ppath"; printf '#!/bin/sh\nexit 0\n' >"$T/ppath/prettier"; chmod +x "$T/ppath/prettier"
-seed "$T/pt3"; printf '{"name":"x"}\n' >"$T/pt3/package.json"
+seed "$T/pt3"; tpl_pkg vite-react "$T/pt3"
 out=$(PATH="$T/ppath:$LIVEPATH" bash "$SCRIPT" "$T/pt3" 2>&1); check "prettier only on PATH: exits 1" 1 $?
 contains "prettier only on PATH: reported absent" "FAIL prettier binary" "$out"
-seed "$T/pt4"; printf '{"name":"x"}\n' >"$T/pt4/package.json"
+seed "$T/pt4"; tpl_pkg vite-react "$T/pt4"
 sed -e 's/prettier/pretty/g' -e 's/^\(  *run: .*\)$/\1 # not prettier/' "$T/pt4/lefthook.yml" >"$T/pt4/lefthook.new"; mv "$T/pt4/lefthook.new" "$T/pt4/lefthook.yml"
 check "trailing-comment fixture names prettier only in comments" 0 "$(grep -v '^[[:space:]]*#' "$T/pt4/lefthook.yml" | sed 's/[[:space:]]#.*$//' | grep -c prettier)"
 check "trailing-comment fixture has the comment on a command line" 1 "$([ "$(grep -c '# not prettier' "$T/pt4/lefthook.yml")" -ge 1 ] && echo 1 || echo 0)"
 out=$(run "$T/pt4")
 case "$out" in *"prettier binary"*) echo "FAIL control, prettier only in a trailing comment: the prettier check ran"; fail=1 ;; *) echo "ok   control, prettier only in a trailing comment: the prettier check does not run" ;; esac
+
+# N7: the scripts the seeded pre-push verify runs. Control per stack: the real template scripts pass; every weakening or absence fails with the exact fix.
+for stk in nextjs vite-react nestjs; do
+  seed "$T/sv-$stk"; tpl_pkg "$stk" "$T/sv-$stk"; mkdir -p "$T/sv-$stk/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-$stk/node_modules/.bin/prettier"; chmod +x "$T/sv-$stk/node_modules/.bin/prettier"
+  out=$(run "$T/sv-$stk"); check "control, $stk template scripts: exits 0" 0 $?
+  contains "control, $stk: check passes" "PASS package.json script check" "$out"
+  contains "control, $stk: test:ci passes" "PASS package.json script test:ci" "$out"
+done
+seed "$T/sv-none"; tpl_pkg vite-react "$T/sv-none"; set_pkg "$T/sv-none" no-scripts
+out=$(run "$T/sv-none"); check "legacy package.json, no scripts: exits 1" 1 $?
+contains "no scripts: check named" "FAIL package.json script check: lefthook.yml verify runs pnpm run check but package.json has no such script, so the first push stops with Missing script: check. Fix: add the check script of skills/scaffold/<stack>/template/package.json" "$out"
+contains "no scripts: test:ci named" "FAIL package.json script test:ci: lefthook.yml verify runs pnpm run test:ci but package.json has no such script" "$out"
+for noop in 'true' 'echo ok' 'exit 0' 'prettier --check . && eslint . && tsc --noEmit || true' 'prettier --check . ; eslint . ; tsc --noEmit' 'prettier --check . && eslint . | cat && tsc --noEmit' 'prettier --check . && eslint . &' ''; do
+  seed "$T/sv-noop"; tpl_pkg vite-react "$T/sv-noop"; set_pkg "$T/sv-noop" check "$noop"
+  out=$(run "$T/sv-noop"); rc=$?
+  check "check [$noop]: exits 1" 1 "$rc"
+  case "$out" in *"FAIL package.json script check"*) echo "ok   check [$noop]: refused" ;; *) echo "FAIL check [$noop]: not refused"; fail=1 ;; esac
+done
+for weak in 'prettier --check .' 'prettier --check . && eslint .' 'prettier --check . && tsc --noEmit' 'eslint . && tsc --noEmit' 'prettier --check . && eslint . && tsc --noEmit && echo done'; do
+  seed "$T/sv-weak"; tpl_pkg vite-react "$T/sv-weak"; set_pkg "$T/sv-weak" check "$weak"
+  out=$(run "$T/sv-weak"); check "check [$weak]: exits 1" 1 $?
+  contains "check [$weak]: not equal in strength" "FAIL package.json script check: the check script is not equal in strength" "$out"
+done
+for noc in 'vitest run' 'vitest run --coverage.enabled=false' 'vitest run --coverage --passWithNoTests' 'vitest run --coverage && true' 'vitest run --coverage || true' 'echo vitest --coverage' 'true' 'vitest run --coverage --exclude src' 'vitest run --coverage; true'; do
+  seed "$T/sv-nc"; tpl_pkg vite-react "$T/sv-nc"; set_pkg "$T/sv-nc" test:ci "$noc"
+  out=$(run "$T/sv-nc"); check "test:ci [$noc]: exits 1" 1 $?
+  case "$out" in *"FAIL package.json script test:ci"*) echo "ok   test:ci [$noc]: refused" ;; *) echo "FAIL test:ci [$noc]: not refused"; fail=1 ;; esac
+done
+seed "$T/sv-dep"; tpl_pkg vite-react "$T/sv-dep"; set_pkg "$T/sv-dep" drop-dep
+out=$(run "$T/sv-dep"); check "vitest coverage without the provider: exits 1" 1 $?
+contains "missing provider: names the install" "FAIL coverage provider: test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in package.json, so the first push stops. Fix: pnpm add -D @vitest/coverage-v8" "$out"
+seed "$T/sv-jest"; tpl_pkg vite-react "$T/sv-jest"; set_pkg "$T/sv-jest" test:ci 'jest --coverage'; set_pkg "$T/sv-jest" drop-dep
+mkdir -p "$T/sv-jest/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-jest/node_modules/.bin/prettier"; chmod +x "$T/sv-jest/node_modules/.bin/prettier"
+out=$(run "$T/sv-jest"); check "control, jest with --coverage needs no provider: exits 0" 0 $?
+seed "$T/sv-bad"; printf '{ not json' >"$T/sv-bad/package.json"
+out=$(run "$T/sv-bad"); check "unreadable package.json: exits 1" 1 $?
+contains "unreadable package.json: reported" "FAIL package.json script check: package.json is not readable JSON" "$out"
 
 # Hash rules: one hashed line among unhashed fails; a hash in a comment fails; a sha512 lock passes; a full multi-package lock passes.
 H64=$(printf 'a%.0s' $(seq 64)); H128=$(printf 'b%.0s' $(seq 128))
