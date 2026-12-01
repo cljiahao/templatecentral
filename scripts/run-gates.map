@@ -195,6 +195,9 @@ scripts/check-tests-wired.test.sh	bash scripts/check-tests-wired.test.sh
 scripts/workflow-job-ids.sh	bash scripts/workflow-job-ids.sh .github/workflows/validate-skills.yml
 scripts/workflow-job-ids.sh	bash scripts/workflow-job-ids.test.sh
 scripts/workflow-job-ids.test.sh	bash scripts/workflow-job-ids.test.sh
+scripts/check-workflow-push-branches.sh	bash scripts/check-workflow-push-branches.sh
+scripts/check-workflow-push-branches.sh	bash scripts/check-workflow-push-branches.test.sh
+scripts/check-workflow-push-branches.test.sh	bash scripts/check-workflow-push-branches.test.sh
 scripts/process-rule-checks.sh	bash scripts/process-rule-checks.test.sh
 scripts/process-rule-checks.sh	bash scripts/process-rule-checks.sh all {BASE}
 scripts/process-rule-checks.test.sh	bash scripts/process-rule-checks.test.sh
@@ -216,6 +219,7 @@ scripts/supply-chain.test.sh	bash scripts/supply-chain.test.sh
 scripts/seeded-comments.test.sh	bash scripts/seeded-comments.test.sh
 scripts/seeded-duplicate-tests.test.sh	bash scripts/seeded-duplicate-tests.test.sh
 scripts/seeded-assertless-tests.test.sh	bash scripts/seeded-assertless-tests.test.sh
+scripts/seeded-precommit-speed.test.sh	bash scripts/seeded-precommit-speed.test.sh
 scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.sh
 scripts/exclusion-audit.test.sh	bash scripts/exclusion-audit.test.sh
 scripts/seeded-mutation-diff.test.sh	bash scripts/seeded-mutation-diff.test.sh
@@ -240,6 +244,7 @@ scripts/seeded-bundle-size.test.sh	bash scripts/seeded-bundle-size.test.sh
 scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-py-test-dirs.test.sh	bash scripts/seeded-py-test-dirs.test.sh
 skills/scaffold/shared/template-py/*	bash scripts/seeded-py-test-dirs.test.sh
+scripts/seeded-shared-gates.test.sh	bash scripts/seeded-shared-gates.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
 scripts/seeded-review-gate.test.sh	bash scripts/seeded-review-gate.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
@@ -257,6 +262,7 @@ scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
+scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
@@ -298,6 +304,7 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/gate-ratchet.test.sh	README.md
 @noread	bash scripts/seeded-gates.test.sh	README.md
 @noread	bash scripts/seeded-change-size.test.sh	README.md
+@noread	bash scripts/seeded-shared-gates.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/seeded-mutation-diff.test.sh	README.md
 @noread	bash scripts/seeded-boundaries.test.sh --stack nextjs	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
@@ -338,3 +345,4 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/changelog-check.test.sh	README.md
 @noread	bash scripts/changelog-assemble.test.sh	README.md
 @noread	bash scripts/changelog-check.sh {BASE}	README.md scripts/check-golden.sh scripts/regen-golden.sh scripts/check-doc-sync.sh scripts/validate-manifest.sh scripts/check-versions.sh
+@noread	bash scripts/harness-merge.test.sh	CHANGELOG.md

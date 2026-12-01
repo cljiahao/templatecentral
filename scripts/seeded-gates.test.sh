@@ -268,6 +268,178 @@ RC=$?
 check 1 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
 
+# ---- pre-push route: the base is the remote's own commit from the push list git hands the hook, never a local ref.
+# Routes and the base each one uses: pre-push hook = --pre-push <remote> with stdin "<local ref> <local sha> <remote ref> <remote sha>"; an existing remote ref is judged against its remote sha (equal to the pushed sha: nothing to judge); a new remote ref is judged against the remote's HEAD (from ls-remote), nothing to judge when the remote already has the pushed commit; an empty remote judges the whole tree. CI = argument origin/<target>, freshly fetched. Local refs, reflogs and packed-refs are never proof.
+Z=0000000000000000000000000000000000000000
+# Progress: each case prints its label before it is judged.
+pcheck() { echo "  case: ${3%% (*}"; check "$@"; }
+phas() { echo "  case: ${3%% (*}"; has "$@"; }
+phasnt() { echo "  case: ${3%% (*}"; hasnt "$@"; }
+# wa_remote <name>: main holds many files with existing suppressions and is pushed to a bare remote; the checkout sits on branch work at the same tip.
+wa_remote() {
+  newrepo "$1"
+  g checkout -q main
+  local i
+  for ((i = 0; i < 40; i++)); do printf '// eslint-disable-next-line\nconst a%s = 1 as any;\n// @ts-ignore\nx%s();\n' "$i" "$i" > "$R/src/legacy$i.ts"; done
+  printf 'x = 1  # noqa\n' > "$R/src/legacy.py"
+  g add -A
+  g commit -q -m legacy
+  git init -q --bare -b main "$T/$1.git"
+  g remote add origin "$T/$1.git"
+  g push -q origin main
+  g fetch -q origin
+  g checkout -q -B work main
+}
+# runpp <remote ref> <remote sha>: pre-push list for pushing HEAD, output in $OUT, status in $RC.
+runpp() {
+  runpp_tip "$(g rev-parse HEAD)" "$1" "$2"
+}
+# runpp_tip <pushed sha> <remote ref> <remote sha>: like runpp for any pushed commit; the push URL is resolved by the script.
+runpp_tip() {
+  OUT=$(cd "$R" && printf 'refs/heads/work %s %s %s\n' "$1" "$2" "$3" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+  RC=$?
+}
+add_marker() { printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"; g add -A; g commit -q -m "add suppression"; }
+echo "pre-push route: clean controls"
+wa_remote pp-same
+runpp refs/heads/work "$Z"
+pcheck 0 "$RC" "new ref at a commit the remote already has: existing suppressions are not reported ($OUT)"
+phasnt "eslint-disable" "$OUT" "new ref at a known commit: no existing marker is named"
+runpp refs/heads/main "$(g rev-parse HEAD)"
+pcheck 0 "$RC" "remote sha equals pushed sha: nothing to judge ($OUT)"
+OUT=$(cd "$R" && printf 'refs/heads/gone %s refs/heads/gone %s\n' "$Z" "$(g rev-parse HEAD)" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "a delete push has nothing to judge ($OUT)"
+
+echo "pre-push route: an added suppression is refused"
+wa_remote pp-added
+add_marker
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "new ref ahead of the remote HEAD: the added suppression is refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "new ref: the added marker is named"
+phasnt "legacy" "$OUT" "new ref: existing markers stay out"
+runpp refs/heads/main "$(g rev-parse HEAD~1)"
+pcheck 1 "$RC" "existing remote ref behind the pushed commit: the added suppression is refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "existing ref: the added marker is named"
+
+echo "pre-push route: local ref forgeries do not open a bypass"
+wa_remote pp-forged
+add_marker
+g update-ref -m "fetch: x" refs/remotes/origin/main HEAD
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "update-ref with a fetch subject: still refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "fetch-subject forgery: the marker is named"
+g fetch -q . HEAD:refs/remotes/origin/main
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "git fetch . HEAD:refs/remotes/origin/main: still refused ($OUT)"
+rm -f "$R/.git/logs/refs/remotes/origin/main"
+g -c core.logAllRefUpdates=false update-ref refs/remotes/origin/main HEAD
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "deleted reflog and update-ref: still refused ($OUT)"
+g update-ref refs/remotes/origin/HEAD HEAD 2> /dev/null
+g update-ref "@{upstream}" HEAD 2> /dev/null
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "every local ref moved to HEAD: still refused ($OUT)"
+
+echo "pre-push route: errors fail closed"
+wa_remote pp-err
+OUT=$(cd "$R" && printf '' | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "empty push list fails closed ($OUT)"
+phas "use_stdin" "$OUT" "empty push list: the message names the hook setting"
+phas "Everything up-to-date" "$OUT" "empty push list: the message says git sends it for a push with nothing to send"
+OUT=$(cd "$R" && printf 'refs/heads/work abc refs/heads/work def\n' | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "a malformed line fails closed ($OUT)"
+runpp refs/heads/main 1111111111111111111111111111111111111111
+pcheck 1 "$RC" "a remote commit missing locally fails closed ($OUT)"
+phas "git fetch origin" "$OUT" "missing remote commit: the message names git fetch"
+g remote set-url origin "$T/pp-err-missing.git"
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "an unreadable remote fails closed ($OUT)"
+phas "pass a base" "$OUT" "unreadable remote: the message names the base argument"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh --pre-push origin < /dev/null 2>&1)
+pcheck 1 "$?" "no remote name fails closed when the push list is empty"
+
+echo "pre-push route: first push to an empty remote judges the whole tree"
+wa_remote pp-empty
+git init -q --bare -b main "$T/pp-empty-new.git"
+g remote set-url origin "$T/pp-empty-new.git"
+runpp refs/heads/main "$Z"
+pcheck 1 "$RC" "empty remote: the whole tree is judged ($OUT)"
+
+echo "pre-push route: the push URL, not the fetch URL, is asked"
+wa_remote pp-url
+add_marker
+git init -q --bare -b main "$T/pp-url-fake.git"
+g push -q "$T/pp-url-fake.git" work
+g remote set-url origin "$T/pp-url-fake.git"
+g remote set-url --push origin "$T/pp-url.git"
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "fetch URL holds the pushed commit, push URL does not: refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "split url and pushurl: the marker is named"
+OUT=$(cd "$R" && printf 'refs/heads/work %s refs/heads/work %s\n' "$(g rev-parse HEAD)" "$Z" | clean bash scripts/check-workarounds.sh --pre-push origin "$T/pp-url.git" 2>&1)
+pcheck 1 "$?" "push URL passed as the hook argument: refused ($OUT)"
+g remote set-url origin "$T/pp-url-fake.git"
+g config --unset remote.origin.pushurl
+g config "url.$T/pp-url.git.pushInsteadOf" "$T/pp-url-fake.git"
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "pushInsteadOf sends the push to the real remote: refused ($OUT)"
+g config --unset "url.$T/pp-url.git.pushInsteadOf"
+g remote remove origin
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "a push URL that cannot be resolved fails closed ($OUT)"
+phas "cannot resolve the push URL" "$OUT" "unresolvable push URL: the message says so"
+
+echo "pre-push route: a pushed tip that is not HEAD is judged by its own tree"
+wa_remote pp-tip
+g checkout -q -b tipb main
+g rm -q test/add.test.ts
+g commit -q -m "drop covering test"
+TIP=$(g rev-parse HEAD)
+g checkout -q -b other main
+g rm -q test/add.test.ts src/add.ts
+g commit -q -m "drop both"
+runpp_tip "$TIP" refs/heads/tipb "$Z"
+pcheck 1 "$RC" "tip deletes a test while its source stays, HEAD is another branch without the source: refused ($OUT)"
+phas "removed test: test/add.test.ts (covers src/add.ts)" "$OUT" "non-HEAD tip: the covered source is named"
+g checkout -q main
+runpp_tip "$(g rev-parse main)" refs/heads/main "$(g rev-parse main)"
+pcheck 0 "$RC" "control: pushing a commit the remote already has passes ($OUT)"
+
+echo "pre-push route: a push list with several refs"
+wa_remote pp-multi
+S1=$(g rev-parse HEAD)
+add_marker
+S2=$(g rev-parse HEAD)
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$S1" "$S1" "$S2" "$S1" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "second ref of two adds a suppression: refused ($OUT)"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$S1" "$S1" "$S1" "$S1" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "control: two refs the remote already has pass ($OUT)"
+
+echo "pre-push route: ls-remote must not read the push list"
+wa_remote pp-drain
+DR_S1=$(g rev-parse HEAD)
+add_marker
+DR_S2=$(g rev-parse HEAD)
+mkdir -p "$T/drainbin"
+cat > "$T/drainbin/git" <<EOF
+#!/bin/sh
+case "\$1" in ls-remote) cat > /dev/null ;; esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$T/drainbin/git"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$DR_S1" "$Z" "$DR_S2" "$DR_S1" | PATH="$T/drainbin:$PATH" clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "ls-remote that drains stdin cannot hide the second pushed ref: refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "draining ls-remote: the second ref's marker is named"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$DR_S1" "$Z" "$DR_S1" "$DR_S1" | PATH="$T/drainbin:$PATH" clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "control: the same shim with a clean second ref passes ($OUT)"
+
+echo "CI route: explicit base"
+wa_remote pp-ci
+add_marker
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
+pcheck 1 "$?" "CI route (argument origin/main): the added suppression is refused ($OUT)"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
+pcheck 0 "$?" "argument equal to HEAD: nothing is new ($OUT)"
+
 # ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
 newrepo nosonar-clean
 printf "export default [{ rules: { 'no-restricted-syntax': ['error', { terms: ['%s'] }] } }];\n" "$(printf '%s' "$M_NOSONAR" | tr '[:upper:]' '[:lower:]')" > "$R/lint.config.mjs"
@@ -907,6 +1079,85 @@ g commit -q -m "drop covering test"
 runwa
 check 1 "$RC" "control: check-workarounds flags a deleted test with the source first in a big tree ($OUT)"
 has "removed test: test/add.test.ts (covers src/add.ts)" "$OUT" "big tree: names the covered source"
+
+# ---- check-workarounds reads the changed files in one batch: the verdicts match a run per file, and git show is never called once per file.
+GITREAL=$(command -v git)
+mkdir -p "$T/shimbin"
+cat > "$T/shimbin/git" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$1" >> "$T/gitlog"
+exec "$GITREAL" "\$@"
+EOF
+chmod +x "$T/shimbin/git"
+# runwa_shim: like runwa, with git calls logged to $T/gitlog; GITSHOW and GITCAT count the show and cat-file calls.
+runwa_shim() {
+  : > "$T/gitlog"
+  OUT=$(cd "$R" && PATH="$T/shimbin:$PATH" clean bash scripts/check-workarounds.sh main 2>&1)
+  RC=$?
+  GITSHOW=$(grep -c '^show$' "$T/gitlog")
+  GITCAT=$(grep -c '^cat-file$' "$T/gitlog")
+}
+# Files that leave a template, a block comment or a triple-quoted string open come right before a file with a marker on its first line: lexer state must not cross files. One file lacks the final newline, one name holds a space.
+newrepo wa-batch
+printf 'const s = `open template\n' > "$R/src/1-open-template.ts"
+printf '// @ts-ignore\n' > "$R/src/2-marker.ts"
+printf '/* open block\n' > "$R/src/3-open-block.ts"
+printf '/* eslint-disable */\n' > "$R/src/4-marker.ts"
+printf 'x = """\n' > "$R/src/5-open-triple.py"
+printf 'x = 1  # noqa\n' > "$R/src/6-marker.py"
+printf 'const a = 1;' > "$R/src/7-no-newline.ts"
+printf '// @ts-ignore\n' > "$R/src/8 sp ace.ts"
+g add -A
+g commit -q -m work
+runwa_shim
+check 1 "$RC" "wa-batch: markers after files that leave lexer state open are flagged ($OUT)"
+has "src/2-marker.ts:1: @ts-ignore: // @ts-ignore" "$OUT" "wa-batch: marker after an open template"
+has "src/4-marker.ts:1: eslint-disable: /* eslint-disable */" "$OUT" "wa-batch: marker after an open block comment"
+has "src/6-marker.py:1: # noqa: x = 1  # noqa" "$OUT" "wa-batch: marker after an open triple-quoted string"
+has "src/8 sp ace.ts:1: @ts-ignore: // @ts-ignore" "$OUT" "wa-batch: marker after a file with no final newline, in a name with a space"
+check 4 "$(grep -c '^src/' <<< "$OUT")" "wa-batch: exactly the four markers are reported"
+check 0 "$GITSHOW" "wa-batch: no git show per changed file"
+check 1 "$GITCAT" "wa-batch: one git cat-file call reads every changed file"
+
+# Control: the same shapes without a marker pass.
+newrepo wa-batch-clean
+printf 'const s = `open template\n' > "$R/src/1-open-template.ts"
+printf 'const b = 2;\n' > "$R/src/2-code.ts"
+printf '/* open block\n' > "$R/src/3-open-block.ts"
+printf 'const c = 3;\n' > "$R/src/4-code.ts"
+printf 'x = """\n' > "$R/src/5-open-triple.py"
+printf 'x = 1\n' > "$R/src/6-code.py"
+printf 'const a = 1;' > "$R/src/7-no-newline.ts"
+printf 'const d = "// @ts-ignore";\n' > "$R/src/8 sp ace.ts"
+g add -A
+g commit -q -m work
+runwa_shim
+check 0 "$RC" "wa-batch control: no markers passes ($OUT)"
+has "no suppression markers added and no covering tests removed" "$OUT" "wa-batch control: says the change is clean"
+check 0 "$GITSHOW" "wa-batch control: no git show per changed file"
+
+# A file holding a NUL byte is read on its own, as before; its neighbours keep their verdict.
+newrepo wa-batch-nul
+printf 'a\0b\n' > "$R/src/1-nul.ts"
+printf '// @ts-ignore\n' > "$R/src/2-marker.ts"
+g add -A
+g commit -q -m work
+runwa_shim
+check 1 "$RC" "wa-batch nul: the marker next to a NUL file is still flagged ($OUT)"
+has "src/2-marker.ts:1: @ts-ignore: // @ts-ignore" "$OUT" "wa-batch nul: names the marker"
+if [ "$GITSHOW" -ge 1 ]; then ok; else bad "wa-batch nul: a NUL byte did not send the files to the one-by-one path"; fi
+
+# Test files in the diff are counted in the same batch: one has no test call left, one keeps its test.
+newrepo wa-batch-count
+printf '// nothing left here\n' > "$R/test/add.test.ts"
+printf 'from src.calc import add\n\n\ndef test_add():\n    assert add(1, 3) == 4\n' > "$R/test/test_calc.py"
+g add -A
+g commit -q -m work
+runwa_shim
+check 1 "$RC" "wa-batch count: a test file without a test call is flagged ($OUT)"
+has "removed test: test/add.test.ts (no test call left in the file)" "$OUT" "wa-batch count: names the emptied test file"
+hasnt "test_calc.py" "$OUT" "wa-batch count: the test file that keeps a test is not flagged"
+check 0 "$GITSHOW" "wa-batch count: no git show per test file"
 
 newrepo cm-hooks
 { printf 'Merge '; printf '%s' "$big"; printf '\n'; } > "$T/cm-merge.txt"

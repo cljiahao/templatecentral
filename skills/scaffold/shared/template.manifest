@@ -37,6 +37,7 @@ template-py/.claude/review-checklist-stack.txt 644 - -
 template-py/.jscpd.json 644 - -
 template-py/lefthook.yml 644 - -
 template-py/scripts/py-test-dirs.sh 755 - -
+template-py/scripts/hook-shim.sh 755 - -
 template-settings-py/.claude/settings.json 644 - -
 template-settings-ts/.claude/settings.json 644 - -
 template-tail/AGENTS-tail.md 644 - -
@@ -102,6 +103,7 @@ template/scripts/duplicate-tests-ts.mjs 644 - -
 template/scripts/duplicate_tests_py.py 644 - -
 template/scripts/assertless_tests_py.py 644 - -
 template/scripts/check-change-size.sh 755 - -
+template/scripts/check-shared-gates.sh 755 - -
 template/scripts/check-licences.sh 755 - -
 template/scripts/generate-sbom.sh 755 - -
 template/scripts/py-env.py 644 - -

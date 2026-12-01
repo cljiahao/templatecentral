@@ -99,6 +99,7 @@ for f in "$GH_CI" "$AZ_CI"; do
 done
 # CI steps: run each shipped step text against a stub resolver. An empty answer or a failing resolver must stop the step before any tool runs.
 for f in "$GH_CI" "$AZ_CI"; do
+  check 2 "$(grep -cE '(run|bash): set -e; d=\$\(bash scripts/py-test-dirs.sh\)' "$f")" "$f holds exactly two resolver steps (lint and tests)"
   while IFS= read -r line; do
     step=$(printf '%s\n' "$line" | sed -E 's/^[[:space:]]*(- )?(run|bash): //')
     for mode in empty fail good; do

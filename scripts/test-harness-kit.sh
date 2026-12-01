@@ -2223,6 +2223,20 @@ while IFS='|' read -r gid lh ci; do
 done <<< "$gate_lines"
 gate_verify() { vcommit "$GV"; (cd "$GV" && bash "$KIT/verify-harness.sh" 2>&1); }
 out=$(gate_verify); check 0 "$?" "verify-harness passes when every runner has every listed gate"
+# Speed property: gate ids, settings rules and the blank-file check each run in a fixed number of calls, never one per gate, rule or file. One awk per gate made verify-harness take minutes on a loaded machine.
+AWKREAL=$(command -v awk)
+mkdir -p "$T/awkshim"
+cat > "$T/awkshim/awk" <<EOF
+#!/bin/sh
+printf 'x\\n' >> "$T/awklog"
+exec "$AWKREAL" "\$@"
+EOF
+chmod +x "$T/awkshim/awk"
+: > "$T/awklog"
+(cd "$GV" && PATH="$T/awkshim:$PATH" bash "$KIT/verify-harness.sh" > "$T/awkrun.txt" 2>&1); awk_rc=$?
+check 0 "$awk_rc" "verify-harness passes with the awk call counter in place ($(cat "$T/awkrun.txt"))"
+awk_calls=$(grep -c x "$T/awklog")
+if [ "$awk_calls" -le 20 ]; then ok; else bad "verify-harness ran awk $awk_calls times on $(grep -c . "$GV/.claude/gates.txt") gate rows, expected at most 20"; fi
 # A gate's script, and the config files it reads, must stay hashed entries of harness.json: removing one entry is a finding that names the gate and the file (control: the full manifest passes above).
 cp "$GV/.claude/harness.json" "$GV/.claude/harness.full"
 while IFS='|' read -r gid lh ci; do
