@@ -44,14 +44,14 @@ jobs:
             LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
         displayName: Install dev tools and check their licences (after the licence and SBOM gates)
-      - bash: d=`bash scripts/py-test-dirs.sh` || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ $d && ruff format --check src/ $d
+      - bash: set -e; bash scripts/py-test-dirs.sh > /tmp/tc-test-dirs; read -r -a t < /tmp/tc-test-dirs; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"
         displayName: Lint and format check
       - bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
         displayName: Typecheck
       - bash: bash .claude/ci-gates.sh importlinter
         displayName: Import layers (import-linter enforces docs/architecture.md)
       # Serial on purpose: xdist measured slower at this suite size.
-      - bash: d=`bash scripts/py-test-dirs.sh` || exit 1; python -m pytest $d --cov=src --cov-report=xml -q
+      - bash: set -e; bash scripts/py-test-dirs.sh > /tmp/tc-test-dirs; read -r -a t < /tmp/tc-test-dirs; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q
         displayName: Tests with coverage
       - bash: |
           set -euo pipefail

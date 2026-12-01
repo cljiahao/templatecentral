@@ -853,24 +853,24 @@ punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 # PR 160 round 3: a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (now the whole-file rule of fp_struct).
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
-FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'"
+FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; d=\$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ \$d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest \$d --cov=src -q'"
 fpz q1 fastapi github 1 "fastapi: lefthook verify command replaced with true fails" "$LH" "$FV" 'run: true'
 OUTQ=$OUT
 has "commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step" "$OUTQ" "first push: the Fix line says to commit the scaffold first"
 fpn "$T/ratchet-nowhole.sh" "fastapi lefthook verify replaced with true"
-fpz q2 fastapi github 1 "fastapi: lefthook verify without ruff check fails" "$LH" 'lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types' 'types'
-fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && python -m pytest test/ --cov=src -q'" "'"
+fpz q2 fastapi github 1 "fastapi: lefthook verify without ruff check fails" "$LH" "lint -- ruff check src/ \$d && bash scripts/gate-baselined.sh types" 'types'
+fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && python -m pytest \$d --cov=src -q'" "'"
 fpz q4 fastapi github 1 "fastapi: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz q5 fastapi github 1 "fastapi: skip: true under the lefthook verify hook fails" "$LH" $'    verify:\n' $'    verify:\n      skip: true\n'
-fpz q6 fastapi github 1 "fastapi: CI pytest step replaced with true fails" "$GH" 'run: python -m pytest test/ --cov=src --cov-report=xml -q' 'run: true'
+fpz q6 fastapi github 1 "fastapi: CI pytest step replaced with true fails" "$GH" "run: set -e; bash scripts/py-test-dirs.sh > /tmp/tc-test-dirs; read -r -a t < /tmp/tc-test-dirs; python -m pytest \"\${t[@]}\" --cov=src --cov-report=xml -q" 'run: true'
 fpn "$T/ratchet-nowhole.sh" "fastapi CI pytest step replaced with true"
 fpz q7 fastapi github 1 "fastapi: CI pyright step replaced with true fails" "$GH" '- run: bash scripts/gate-baselined.sh types -- python -I -m pyright src/' '- run: true'
-fpz q8 fastapi github 1 "fastapi: CI lint step replaced with true fails" "$GH" '- run: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/' '- run: true'
+fpz q8 fastapi github 1 "fastapi: CI lint step replaced with true fails" "$GH" "- run: set -e; bash scripts/py-test-dirs.sh > /tmp/tc-test-dirs; read -r -a t < /tmp/tc-test-dirs; bash scripts/gate-baselined.sh lint -- ruff check src/ \"\${t[@]}\" && ruff format --check src/ \"\${t[@]}\"" '- run: true'
 fpz q9 fastapi github 1 "fastapi: if: false on the CI pytest step fails" "$GH" $'      - name: Tests (serial; pytest-cov writes coverage.xml)\n' $'      - name: Tests (serial; pytest-cov writes coverage.xml)\n        if: false\n'
-fpz q10 fastapi azure 1 "fastapi azure: pytest step replaced with true fails" "$AZ" '- bash: python -m pytest test/ --cov=src --cov-report=xml -q' '- bash: true'
+fpz q10 fastapi azure 1 "fastapi azure: pytest step replaced with true fails" "$AZ" "- bash: set -e; bash scripts/py-test-dirs.sh > /tmp/tc-test-dirs; read -r -a t < /tmp/tc-test-dirs; python -m pytest \"\${t[@]}\" --cov=src --cov-report=xml -q" '- bash: true'
 fpn "$T/ratchet-nowhole.sh" "fastapi azure pytest step replaced with true"
 fpz q11 fastapi azure 1 "fastapi azure: pyright step replaced with true fails" "$AZ" '- bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/' '- bash: true'
-fpz q12 fastapi azure 1 "fastapi azure: lint step replaced with true fails" "$AZ" '- bash: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/' '- bash: true'
+fpz q12 fastapi azure 1 "fastapi azure: lint step replaced with true fails" "$AZ" "- bash: set -e; bash scripts/py-test-dirs.sh > /tmp/tc-test-dirs; read -r -a t < /tmp/tc-test-dirs; bash scripts/gate-baselined.sh lint -- ruff check src/ \"\${t[@]}\" && ruff format --check src/ \"\${t[@]}\"" '- bash: true'
 for ci in github azure; do
   fps "qc$ci" fastapi "$ci"; nb_commit "$d"; fpe "$d" 0 "fastapi $ci: the untouched scaffold passes the whole-file check"
   fps "qx$ci" fastapi "$ci"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"
