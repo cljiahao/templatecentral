@@ -153,6 +153,15 @@ lock_scan() {
     { sub(/\r$/, "") }
     !noskip && inblock { if ($0 ~ /^[ \t]*$/ || indent($0) > 4) next; inblock = 0 }
     !noskip && /^[ \t]*#/ { next }
+    # Document layout. pnpm writes the lockfile as two YAML documents: a leading --- line, the packageManagerDependencies document, one more --- line, then the project lockfile. Both are scanned by every rule here. Only that layout is accepted: a leading --- and at most one more. Any other --- or ... line at column 0, or a third document, is refused. An indented --- is ordinary text, not a marker.
+    !noskip && /^(---|\.\.\.)/ {
+      if ($0 == "---" && !started) { lead = 1; docs = 1; started = 1; next }
+      if ($0 == "---" && lead && docs == 1) { docs = 2; sec = "o"; seen = 0; inblock = 0; next }
+      noskip = 1
+      if (mode == "bad") print NR ": a document layout the check cannot read (only a leading --- and one more --- line, as pnpm writes, are accepted)"
+      next
+    }
+    $0 !~ /^[ \t]*$/ { started = 1 }
     /^[^ \t]/ {
       sec = ($0 ~ /^packages:[ \t]*$/) ? "p" : "o"
       if (sec == "p" && ++seen > 1) {
@@ -192,7 +201,10 @@ registry_hosts() {
       unclassified=$(lock_scan bad "$f")
       while IFS= read -r line; do
         if [ -z "$line" ]; then continue; fi
-        bad "$f:${line%%:*} has ${line#*: }, which the check cannot read as a deprecation message, so a registry host could hide in it and the lockfile is refused. A plain, quoted or block-scalar deprecated: message is fine."
+        case "${line#*: }" in
+          "a document layout"*) bad "$f:${line%%:*} has ${line#*: }, so a package entry could hide from the scan and the lockfile is refused. Regenerate it with the pinned pnpm (pnpm install) instead of editing it by hand." ;;
+          *) bad "$f:${line%%:*} has ${line#*: }, which the check cannot read as a deprecation message, so a registry host could hide in it and the lockfile is refused. A plain, quoted or block-scalar deprecated: message is fine." ;;
+        esac
       done <<EOF
 $unclassified
 EOF

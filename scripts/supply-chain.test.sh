@@ -173,6 +173,45 @@ sc_lock 0 "a BOM lockfile with a deprecated: link passes" "\xef\xbb\xbfpackages:
 sc_lock 0 "a lockfile v6 layout with a real deprecation passes" "lockfileVersion: '6.0'\n\npackages:\n\n  /e@1.0.0:\n    resolution: {integrity: sha512-x}\n    engines: {node: '>=12'}\n    deprecated: This version has a security vulnerability. See https://github.com/x/y/security/advisories/GHSA-xxxx-xxxx-xxxx\n    dev: true\n\n  /f@2.0.0:\n    resolution: {integrity: sha512-y}\n    dev: true\n"
 sc_lock 0 "a lockfile v9 layout with a real deprecation passes" "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      e:\n        specifier: ^1.0.0\n        version: 1.0.0\n\npackages:\n\n  e@1.0.0:\n    resolution: {integrity: sha512-x}\n    deprecated: 'Moved to @x/e: see https://x.dev/migrate'\n\nsnapshots:\n\n  e@1.0.0: {}\n"
 
+# pnpm writes a two-document lockfile: a leading ---, the packageManagerDependencies document, one more ---, then the project lockfile. Fixture: a real lockfile from the pinned pnpm, trimmed. Both documents go through every rule; any other layout is refused.
+TWO="$REPO_ROOT/tests/fixtures/supply-chain/pnpm-two-doc.lock.yaml"
+sc_file() { # sc_file <expected exit> <label> <lock content>
+  printf '%s\n' "$3" > "$D/pnpm-lock.yaml"
+  run "$D" check-supply-chain.sh
+  check "$1" "$EC" "$2 ($OUT)"
+}
+BAD_ENTRY="  evil@1.0.0:\n    resolution: {tarball: $EV}"
+sc_pnpm sc-two-doc
+sc_file 0 "the real two-document pnpm lockfile passes" "$(cat "$TWO")"
+sc_file 1 "a foreign tarball in document two is refused" "$(cat "$TWO"; printf '%b' "$BAD_ENTRY")"
+has "evil.example.com" "$OUT" "document two: names the foreign host"
+sc_file 1 "a foreign tarball in document one is refused" "$(E="$(printf '%b' "$BAD_ENTRY")" awk '{ print } /hasBin: true/ && !d { print ""; print ENVIRON["E"]; d = 1 }' "$TWO")"
+has "evil.example.com" "$OUT" "document one: names the foreign host"
+sc_file 1 "a second packages: key inside document one is refused" "$(awk '/^---$/ { n++ } n == 2 && !d { print "packages:"; print ""; d = 1 } { print }' "$TWO")"
+has "second top-level packages: key" "$OUT" "second packages: key is named"
+sc_file 1 "a second packages: key inside document two is refused" "$(cat "$TWO"; printf 'packages:\n')"
+sc_file 1 "a third document is refused" "$(cat "$TWO"; printf -- '---\nlockfileVersion: %s\n' "'9.0'")"
+has "document layout" "$OUT" "a third document names the layout and the fix"
+has "pnpm install" "$OUT" "the layout message names the fix"
+sc_file 1 "a document with no leading --- and a mid-file --- is refused" "$(awk '!(NR == 1 && /^---$/)' "$TWO")"
+sc_file 1 "a --- with trailing text is refused" "$(sed 's/^---$/--- # x/' "$TWO")"
+sc_file 1 "a document end marker is refused" "$(cat "$TWO"; printf '...\n')"
+# in_pk <entries>: the fixture with the entries added to the end of document two's packages: section.
+in_pk() { E="$(printf '%b' "$1")" awk '/^snapshots:/ { n++ } n == 2 && !d { print ENVIRON["E"]; print ""; d = 1 } { print }' "$TWO"; }
+sc_file 1 "a column-0 --- inside a block scalar is a document break and counts as a third document" "$(in_pk '  x@1.0.0:\n    resolution: {integrity: sha512-x}\n    deprecated: |\n      first\n---\n      second')"
+sc_file 0 "an indented --- inside a block scalar is text, not a document break" "$(in_pk "  x@1.0.0:\n    resolution: {integrity: sha512-x}\n    deprecated: |\n      first\n      ---\n      see https://eslint.org/docs\n")"
+sc_file 1 "a foreign tarball after an indented --- in a block scalar is still refused" "$(in_pk "  x@1.0.0:\n    deprecated: |\n      first\n      ---\n  y@1.0.0:\n    resolution: {tarball: $EV}")"
+sc_file 1 "reordered documents without a leading --- are refused" "$(awk '/^---$/ { n++; next } n == 2 { print }' "$TWO"; printf -- '---\n'; awk '/^---$/ { n++; next } n == 1 { print }' "$TWO")"
+sc_file 0 "reordered documents behind a leading --- are accepted: both are scanned the same" "$(printf -- '---\n'; awk '/^---$/ { n++; next } n == 2 { print }' "$TWO"; printf -- '---\n'; awk '/^---$/ { n++; next } n == 1 { print }' "$TWO")"
+sc_file 1 "a foreign tarball in the reordered first document is refused" "$(printf -- '---\n'; awk '/^---$/ { n++; next } n == 2 { print }' "$TWO"; printf '%b' "$BAD_ENTRY"; printf -- '\n---\n'; awk '/^---$/ { n++; next } n == 1 { print }' "$TWO")"
+sc_file 0 "a leading --- on a single document passes" "$(printf -- '---\n'; awk '/^---$/ { n++; next } n == 2 { print }' "$TWO")"
+
+# Format drift: the fixture is a real lockfile from the pinned pnpm. Bumping packageManager in a TS stack fails here until the fixture is regenerated from a real install with that pnpm (offline, no install).
+PIN=$(awk '/^        version:/ { print $2; exit }' "$TWO")
+for st in nextjs vite-react nestjs; do
+  has "\"packageManager\": \"pnpm@$PIN\"" "$(cat "$SH/../$st/template/package.json")" "$st pins the pnpm that wrote tests/fixtures/supply-chain/pnpm-two-doc.lock.yaml (regenerate it with a real install when you bump the pin)"
+done
+
 D=$(fixture sc-py)
 printf 'fastapi==0.1.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' {1..64})" > "$D/requirements.txt"
 run "$D" check-supply-chain.sh
