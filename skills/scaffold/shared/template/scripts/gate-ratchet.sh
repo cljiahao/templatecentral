@@ -9,7 +9,8 @@
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
-# Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. Without a merge-base manifest (adoption) one NOTE counts the exempt files.
+# Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
+# First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files by their whole content (each must equal the seeded file of the stack, carriage returns aside, so an extra step, job or hook is refused too), and the .claude/.harness-base/ mirror by the manifest hashes; the project-owned test, coverage, lint, type, duplication, package and workspace configs by their facts (the same facts.awk and compare.awk as a merge-base file) against the facts of the seeded config, held in fp_seeded and generated in the plugin repository by scripts/seeded-facts.sh, with any new config file a tool would read instead of them WEAKENED. A weakened pinned file names how to change it legitimately: after the first push through the normal path, or with .claude/regen-harness.sh. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
@@ -20,6 +21,7 @@ die() {
 }
 
 list_mode=""
+no_base=""
 if [ "${1:-}" = --list-guarded ]; then list_mode=1; list_ref=${2:-HEAD}; fi
 wd=$(mktemp -d "${TMPDIR:-/tmp}/gate-ratchet.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$wd"' EXIT
@@ -32,27 +34,40 @@ if [ -z "$list_mode" ]; then
       if git rev-parse --verify -q "$cand^{commit}" >/dev/null 2>&1; then base_ref=$cand; break; fi
     done
     if [ -z "$base_ref" ]; then
+      # No candidate ref: this is a first push only when nothing hints at a base; a remote-tracking ref, a configured upstream or a shallow clone means a base may exist but is not here.
+      git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
+      git rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1 || die "no commit to check yet"
+      remotes=$(git for-each-ref --count=1 --format='%(refname)' refs/remotes) || die "cannot list the remote-tracking refs"
+      [ -z "$remotes" ] || die "remote-tracking refs exist but none is the upstream, origin/HEAD, origin/main or origin/master; pass the base ref (for example gate-ratchet.sh origin/main)"
+      shallow_file=$(git rev-parse --git-path shallow) || die "cannot locate the shallow file"
+      [ ! -e "$shallow_file" ] || die "this is a shallow clone, so a base may exist but is not here; fetch full history"
+      cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
+      if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" >/dev/null 2>&1; then
+        die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref"
+      fi
+      # In CI the base branch is always meant to be there, so a missing one is a broken checkout, never a first push.
       if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then
         die "no base branch found (no upstream, origin/main or origin/master), so the ratchet cannot run in CI; fetch the base branch with full history"
       fi
-      echo "gate-ratchet: DID NOT RUN: no upstream, origin/main or origin/master to compare against, so no gate was checked. Fetch a base branch or pass a ref; CI runs this gate on the pull request."
-      exit 0
+      no_base=1
     fi
   fi
-  [ -n "$base_ref" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks the upstream or origin/main)"
-  git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
-  mb=$(git merge-base "$base_ref" HEAD 2>/dev/null) || die "no merge base between $base_ref and HEAD (check out with full history)"
+  [ -n "$base_ref" ] || [ -n "$no_base" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks the upstream or origin/main)"
+  if [ -z "$no_base" ]; then
+    git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
+    mb=$(git merge-base "$base_ref" HEAD 2>/dev/null) || die "no merge base between $base_ref and HEAD (check out with full history)"
 
-  # A PR must not rewrite the checker that judges it: run the merge-base copy when the base has one.
-  if [ -z "${GATE_RATCHET_REEXEC:-}" ]; then
-    base_ratchet=$(git ls-tree --name-only "$mb" -- scripts/gate-ratchet.sh) || die "cannot list the merge base $mb"
-    if [ -n "$base_ratchet" ]; then
-      git show "$mb:scripts/gate-ratchet.sh" > "$wd/base-ratchet.sh" || die "cannot read scripts/gate-ratchet.sh at the merge base $mb"
-      GATE_RATCHET_REEXEC=1 bash "$wd/base-ratchet.sh" "$base_ref"
-      exit $?
-    fi
-    if git cat-file -e "$mb:.claude/gates.txt" 2>/dev/null; then
-      die "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"
+    # A PR must not rewrite the checker that judges it: run the merge-base copy when the base has one.
+    if [ -z "${GATE_RATCHET_REEXEC:-}" ]; then
+      base_ratchet=$(git ls-tree --name-only "$mb" -- scripts/gate-ratchet.sh) || die "cannot list the merge base $mb"
+      if [ -n "$base_ratchet" ]; then
+        git show "$mb:scripts/gate-ratchet.sh" > "$wd/base-ratchet.sh" || die "cannot read scripts/gate-ratchet.sh at the merge base $mb"
+        GATE_RATCHET_REEXEC=1 bash "$wd/base-ratchet.sh" "$base_ref"
+        exit $?
+      fi
+      if git cat-file -e "$mb:.claude/gates.txt" 2>/dev/null; then
+        die "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"
+      fi
     fi
   fi
 else
@@ -122,7 +137,7 @@ nul_free() {
 guard_scan() {
   local ref=$1 f pf mre
   mre='(scripts|[.]claude)/[A-Za-z0-9_@./-]*[A-Za-z0-9_@-]'
-  git ls-tree -r "$ref" > "$wd/tree.raw" 2>/dev/null || return 1
+  git -c core.quotepath=false ls-tree -r "$ref" > "$wd/tree.raw" 2>/dev/null || return 1
   awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/tree.raw" > "$wd/tracked.lst" || return 1
   : > "$wd/mentions.lst"; : > "$wd/guard.lst"; : > "$wd/pats.lst"
   gs_grep -E '(^|/)[.]claude/hooks/|(^|/)[.]claude/[^/]*[.]sh$|(^|/)[.]claude/settings[.]json$|(^|/)lefthook[.]yml$|(^|/)[.]lefthook/|(^|/)[.]hus[k]y/' "$wd/tracked.lst" > "$wd/guard.lst" || return 1
@@ -515,6 +530,15 @@ function brace_map(   i, n, c, j, ch, sp) {
   }
 }
 
+# True when the innermost object around index p is the value of a rules key.
+function in_rules(p,   k, o, best, pre) {
+  best = 0
+  for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
+  if (!best) return 0
+  pre = substr(T, (best > 40) ? best - 40 : 1, (best > 40) ? 40 : best - 1)
+  return (pre ~ /rules['"]?[ \t\n]*:[ \t\n]*$/)
+}
+
 # The files: array of the config object holding the rules block that contains index p, or "global".
 function scope_of(p,   k, o, best, par, txt, s) {
   best = 0
@@ -643,6 +667,7 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
     key = (sc == "global") ? name : name "#" sc
     lim = (sc == "global") ? name ".limit" : name ".limit#" sc
     emit("sev", key, sev); seen = 1
+    if (sev < 2 && in_rules(MS)) emit("set", "rule-below-error", key)
     p = substr(T, from)
     if (match(p, /^[ \t\n]*,[ \t\n]*[0-9]+[ \t\n]*[],]/)) emit("max", lim, num_in(substr(p, 1, RLENGTH)))
     else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
@@ -844,7 +869,7 @@ function toml_lines(   i, line, raw, rest, p, sect, csect, pos, kind, s2, k2, n,
     }
     if (!known && cfg_scope(s2) && !cfg_neutral(s2, k2)) {
       if (s2 ~ /^tool[.]pytest/) vtxt = mask_cov(vtxt)
-      if (!cov_only(vtxt)) emit("cfg", csect "|" raw, vtxt)
+      if (!cov_only(vtxt) || (s2 ~ /^tool[.]pytest/ && k2 == "testpaths")) emit("cfg", csect "|" raw, vtxt)
     }
     else if (!known && ((s2 == "" && k2 == "tool") || (s2 == "tool" && k2 ~ /^(ruff|coverage|pytest|pyright|mypy|importlinter)$/))) emit("cfg", csect "|" raw, vtxt)
     if (k2 == "useDefault" && rest ~ /true/) emit("req", "extend", "useDefault")
@@ -1123,7 +1148,8 @@ function do_pyright(   p, n, j, key, v, m, sv, mode) {
       if (sv < 0) fail(key " is not a plain severity: " v)
       emit("sev", key, sv)
     } else if (key == "ignore" || key == "exclude") strict_array(p, "set", key)
-    else if (key == "include" || key == "strict") strict_array(p, "req", "pyright-" key)
+    else if (key == "include") { strict_array(p, "req", "pyright-include"); strict_array(p, "set", "pyright-include-added") }
+    else if (key == "strict") strict_array(p, "req", "pyright-strict")
     else if (key !~ /^(venvPath|venv|pythonVersion|pythonPlatform|extraPaths|stubPath|typeshedPath|verboseOutput)$/) emit("cfg", key, v)
     p = VEND
   }
@@ -1298,11 +1324,12 @@ function norm_yaml(line) {
   if (line ~ /^["'][A-Za-z]+["'][ \t]*:/) { sub(/^["']/, "", line); sub(/["'][ \t]*:/, ":", line) }
   return line
 }
-function do_pnpmws(   i, n, L, line, v, inbuilds) {
-  n = split(T, L, "\n"); inbuilds = 0
+function do_pnpmws(   i, n, L, line, v, inbuilds, inlist) {
+  n = split(T, L, "\n"); inbuilds = 0; inlist = ""
   for (i = 1; i <= n; i++) {
     line = norm_yaml(L[i])
-    if (line ~ /^[^ \t#]/) inbuilds = (line ~ /^allowBuilds:/)
+    if (line ~ /^[^ \t#-]/) { inbuilds = (line ~ /^allowBuilds:/); inlist = ""; if (line ~ /^(onlyBuiltDependencies|minimumReleaseAgeExclude|neverBuiltDependencies):/) { inlist = line; sub(/:.*$/, "", inlist) } }
+    if (inlist != "" && line ~ /^[ \t]*-[ \t]/) { v = line; sub(/^[ \t]*-[ \t]+/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); if (inlist != "neverBuiltDependencies") emit("set", inlist, v); continue }
     if (line ~ /^minimumReleaseAge:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (!plain_num(v)) fail("minimumReleaseAge is not a plain number"); emit("min", "minimumReleaseAge", v) }
     else if (line ~ /^minimumReleaseAgeExclude:/) emit("set", "minimumReleaseAgeExclude", "present")
     else if (line ~ /^dangerouslyAllowAllBuilds:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (yes(v)) emit("set", "dangerouslyAllowAllBuilds", "true") }
@@ -1409,7 +1436,7 @@ function stronger(kind, a, b) { return (kind == "max") ? (a + 0 < b + 0) : (a + 
   if (FILENAME == ARGV[1]) {
     if ($1 == "set") bset[k SUBSEP $3] = 1
     else if ($1 == "req") breq[k SUBSEP $3] = 1
-    else if ($1 == "cfg") bcfg[$2] = $3
+    else if ($1 == "cfg") { bcfg[$2] = $3; split($2, tb, "|"); btab[tb[1]] = 1 }
     else if ($1 == "wl") bwl[$2] = $3
     else if ($1 == "scr") bscr[$2] = 1
     else if ($1 == "flag") { if (!($2 in bflag) || $3 + 0 < bflag[$2] + 0) bflag[$2] = $3 }
@@ -1465,7 +1492,7 @@ END {
     if (!(k in hcfg)) { printf "WEAKENED %s: setting %s was '%s', now removed (a setting the checker does not know must stay as it was)\n", F, k, bcfg[k]; bad = 1 }
     else if (hcfg[k] != bcfg[k]) { printf "WEAKENED %s: setting %s was '%s', now '%s' (a setting the checker does not know must stay as it was)\n", F, k, bcfg[k], hcfg[k]; bad = 1 }
   }
-  if (!NEWFILE) for (k in hcfg) if (!(k in bcfg)) { printf "WEAKENED %s: new setting %s = '%s' (a setting the checker does not know must stay as it was)\n", F, k, hcfg[k]; bad = 1 }
+  if (!NEWFILE) for (k in hcfg) if (!(k in bcfg)) { split(k, tb, "|"); if (NEWTABLES + 0 && index(k, "|") && tb[1] ~ /^tool[.]mypy([.]|$)/ && !(tb[1] in btab)) continue; printf "WEAKENED %s: new setting %s = '%s' (a setting the checker does not know must stay as it was)\n", F, k, hcfg[k]; bad = 1 }
   for (k in breq) if (!(k in hreq) && !NEWFILE) { split(k, p, SUBSEP); printf "WEAKENED %s: required %s '%s' was present, now removed\n", F, p[2], p[3]; bad = 1 }
   exit bad
 }
@@ -1505,7 +1532,8 @@ local_imports_closure() {
       *) continue ;;
     esac
     git show "HEAD:$target" > "$wd/closure.file" 2> /dev/null || { echo "cannot read the local import '$target' at HEAD"; return 1; }
-    if ! msg=$(awk -v K=eslintimport -v B=1 -f "$wd/facts.awk" "$wd/closure.file" 2>&1 > "$wd/closure.f"); then
+    tr -d '\r' < "$wd/closure.file" > "$wd/closure.lf" || return 1
+    if ! msg=$(awk -v K=eslintimport -v B=1 -f "$wd/facts.awk" "$wd/closure.lf" 2>&1 > "$wd/closure.f"); then
       echo "$target: $msg"
       return 1
     fi
@@ -1732,6 +1760,12 @@ seeded_manifest_check() {
       continue
     fi
     if ! base_has "$mpath"; then
+      # A merge base that already has the harness but no manifest cannot vouch for one added now: the author could list their own files and exempt them from lint and the test budget unseen.
+      if base_has "${dir}gates.txt"; then
+        printf 'WEAKENED %s: the merge base has %sgates.txt but no manifest; a manifest added in this change is not compared with anything. A project upgrading to its first manifest needs the human allow-gate-change step\n' "$mpath" "$dir"
+        weakened=1
+        continue
+      fi
       if [ -s "$wd/sm.head" ]; then
         n=$(cut -f1 "$wd/sm.head" | LC_ALL=C sort | comm -12 - "$wd/sm.headlist" | wc -l | tr -d ' ')
         if [ "$n" -gt 0 ]; then printf 'NOTE %s: the merge base has no manifest; %s files are exempt from lint and the test budget while their hash matches\n' "$mpath" "$n"; fi
@@ -1755,6 +1789,774 @@ if [ -n "$list_mode" ]; then
   classify < "$wd/tracked.lst"
   exit 0
 fi
+
+# Prints the mode of a tracked path at HEAD, empty when the path is not tracked there.
+fp_mode() { awk -F'\t' -v p="$1" '$2 == p { split($1, a, " "); print a[1]; exit }' "$wd/fp.tree"; }
+
+# Prints the sha256 of the file $1.
+fp_sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+
+# Class of a seeded manifest entry at a first push, by its path inside the harness folder. This is the one table: a path that no row names is pinned to its manifest hash, so a new seeded file fails closed until it is classed here.
+#   text: project text the ratchet never reads; it must stay tracked and not blank.
+#   struct: lefthook.yml and the CI files; each must equal the seeded file of the stack (fp_struct).
+#   gatetime, dependabot: read by the same facts.awk reader as at a merge base and held to the seeded value.
+#   append: lines may only be added at the end; judged against the first commit.
+#   pinned: gate scripts, hooks, settings, scanner config, lists and every other file, equal to the manifest hash.
+fp_class() {
+  case "$1" in
+    AGENTS.md | CLAUDE.md | docs/* | .claude/skills/* | .claude/agents/* | .claude/review-checklist.txt | .claude/review-checklist-stack.txt) echo text ;;
+    lefthook.yml | .github/workflows/ci.yml | azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml) echo struct ;;
+    .claude/gate-budget.conf) echo gatetime ;;
+    .github/dependabot.yml) echo dependabot ;;
+    .claude/comment-hygiene-patterns.txt) echo append ;;
+    *) echo pinned ;;
+  esac
+}
+
+# The facts the seeded configs of each stack yield, per config kind (generated: scripts/seeded-facts.sh). A first push has no base commit to read the seeded configs from, so a project-owned config is compared with these, by the same compare.awk the merge-base path uses.
+# BEGIN seeded-facts (generated by scripts/seeded-facts.sh --write; do not edit by hand)
+fp_seeded() {
+  case "$1" in
+    fastapi)
+      cat <<'SEEDED_FACTS'
+pyproject	set	extend-exclude	scripts/check-comments.py
+pyproject	set	extend-exclude	scripts/check-exclude-reasons.py
+pyproject	set	extend-exclude	scripts/duplicate_tests_py.py
+pyproject	set	extend-exclude	scripts/assertless_tests_py.py
+pyproject	set	extend-exclude	scripts/py-env.py
+pyproject	cfg	tool.ruff|force-exclude	true
+pyproject	req	select	E4
+pyproject	req	select	E7
+pyproject	req	select	E9
+pyproject	req	select	F
+pyproject	req	select	I
+pyproject	req	select	S
+pyproject	req	select	B
+pyproject	req	select	FAST
+pyproject	req	select	SIM
+pyproject	req	select	C4
+pyproject	req	select	RET
+pyproject	req	select	PT
+pyproject	req	select	PIE
+pyproject	req	select	UP
+pyproject	req	select	ERA
+pyproject	req	select	PGH003
+pyproject	req	select	PGH004
+pyproject	req	select	RUF100
+pyproject	req	select	TD005
+pyproject	req	select	C901
+pyproject	req	select	PLR0911
+pyproject	req	select	PLR0912
+pyproject	req	select	PLR0913
+pyproject	req	select	PLR0915
+pyproject	req	select	ARG
+pyproject	req	select	PLW0602
+pyproject	req	select	PLW0603
+pyproject	req	select	PLW2901
+pyproject	req	select	PLR1714
+pyproject	req	select	PLR5501
+pyproject	req	select	N801
+pyproject	req	select	N802
+pyproject	req	select	N806
+pyproject	req	select	N999
+pyproject	req	select	TID251
+pyproject	req	select	TID252
+pyproject	cfg	tool.ruff.lint.flake8-tidy-imports|ban-relative-imports	"all"
+pyproject	max	ruff-max-complexity	15
+pyproject	max	ruff-pylint-max-args	7
+pyproject	set	per-file-ignores:test/**/*.py	S101
+pyproject	set	per-file-ignores:test/**/*.py	S105
+pyproject	cfg	tool.pytest.ini_options|asyncio_mode	"auto"
+pyproject	cfg	tool.pytest.ini_options|addopts	["--import-mode=importlib"]
+pyproject	min	coverage-fail_under	80
+pyproject	cfg	tool.importlinter|root_packages	["api", "logic", "models", "core", "utils", "constants"]
+pyproject	cfg	[[tool.importlinter.contracts#1]]	
+pyproject	cfg	tool.importlinter.contracts#1|name	"Layer rule (docs/architecture.md): a layer imports only the layers below it"
+pyproject	cfg	tool.importlinter.contracts#1|type	"layers"
+pyproject	cfg	tool.importlinter.contracts#1|layers	["api", "logic", "models", "core", "utils", "constants"]
+pyproject	min	pytest-cov-fail-under	80
+pyright	min	pyright-mode	3
+pyright	flag	typeCheckingMode	1
+jscpd	max	duplication-threshold	3
+jscpd	max	jscpd-minTokens	50
+jscpd	max	jscpd-minLines	5
+jscpd	req	path	src
+jscpd	set	ignore	.venv/**
+SEEDED_FACTS
+      ;;
+    nestjs)
+      cat <<'SEEDED_FACTS'
+eslint	sev	reportUnusedDisableDirectives	2
+eslint	sev	reportUnusedInlineConfigs	2
+eslint	sev	@typescript-eslint/no-explicit-any	2
+eslint	sev	@typescript-eslint/no-unsafe-argument	1
+eslint	set	rule-below-error	@typescript-eslint/no-unsafe-argument
+eslint	sev	@typescript-eslint/no-unsafe-call	0
+eslint	set	rule-below-error	@typescript-eslint/no-unsafe-call
+eslint	sev	@typescript-eslint/no-unused-vars	2
+eslint	sev	no-inline-comments	2
+eslint	sev	sonarjs/no-commented-code	2
+eslint	sev	sonarjs/cognitive-complexity	2
+eslint	max	sonarjs/cognitive-complexity.limit	15
+eslint	sev	no-warning-comments	2
+eslint	sev	sonarjs/todo-tag	1
+eslint	set	rule-below-error	sonarjs/todo-tag
+eslint	sev	sonarjs/fixme-tag	1
+eslint	set	rule-below-error	sonarjs/fixme-tag
+eslint	sev	@eslint-community/eslint-comments/require-description	2
+eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
+eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
+eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
+eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
+eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
+eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
+eslint	set	rule-below-error	sonarjs/no-clear-text-protocols#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
+eslint	sev	no-restricted-syntax#files:['src/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}','test/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}']	2
+eslint	req	preset	sonarjs.configs.recommended.plugins.sonarjs
+eslint	req	preset	eslint.configs.recommended
+eslint	req	preset	tseslint.configs.recommendedTypeChecked
+eslint	req	preset	eslintComments.recommended
+eslint	req	preset	sonarjs.configs.recommended
+eslint	req	preset	sonarjs.configs.recommended.rules
+eslint	req	preset	tseslint.configs.disableTypeChecked
+eslint	req	local-import	./layers.config.mjs
+eslint	set	local-import	./layers.config.mjs
+eslint	set	ignores	eslint.config.mjs
+eslint	set	ignores	vitest.config.mts
+eslint	set	ignores	vitest.config.e2e.mts
+eslint	set	ignores	coverage/**
+eslint	set	ignores	.claude/**
+eslint	set	ignores	scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective,export-openapi}.mjs
+eslint	max	eslint-disable-comments	0
+eslint	req	entry	eslint.configs.recommended
+eslint	req	entry	...tseslint.configs.recommendedTypeChecked
+eslint	req	entry	eslintPluginPrettierRecommended
+eslint	req	entry	eslintComments.recommended
+eslint	req	entry	...layers
+eslint	min	eslint-config-objects	9
+eslint	sev	depth	0
+eslint	sev	no-restricted-imports#files:[`${unit}/${'*/'.repeat(d)}${d===MAX_DEPTH?'**/':''}*.ts`]	2
+eslint	sev	no-restricted-syntax#files:[`${unit}/${'*/'.repeat(d)}${d===MAX_DEPTH?'**/':''}*.ts`]	2
+eslint	max	eslint-disable-comments	0
+eslint	req	entry	layerBlocks
+eslint	min	eslint-config-objects	0
+pkgjson	scr	build	
+pkgjson	wl	build	nest build
+pkgjson	scr	start	
+pkgjson	scr	start:dev	
+pkgjson	scr	start:prod	
+pkgjson	scr	format	
+pkgjson	wl	format	prettier --write src/**/*.ts test/**/*.ts
+pkgjson	scr	lint	
+pkgjson	wl	lint	eslint {src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js} --fix
+pkgjson	scr	typecheck	
+pkgjson	wl	typecheck	tsc --noEmit --incremental
+pkgjson	scr	check	
+pkgjson	wl	check	prettier --check src/**/*.ts test/**/*.ts && bash scripts/gate-baselined.sh lint -- eslint {src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js} && bash scripts/gate-baselined.sh types -- tsc --noEmit
+pkgjson	scr	test	
+pkgjson	wl	test	vitest --run
+pkgjson	scr	test:watch	
+pkgjson	wl	test:watch	vitest
+pkgjson	req	coverage-flag	test:cov
+pkgjson	scr	test:cov	
+pkgjson	wl	test:cov	vitest --run --coverage
+pkgjson	set	script-flag	test:e2e: --config vitest.config.e2e.mts
+pkgjson	scr	test:e2e	
+pkgjson	wl	test:e2e	vitest --run --config vitest.config.e2e.mts
+pkgjson	req	coverage-flag	test:ci
+pkgjson	scr	test:ci	
+pkgjson	wl	test:ci	vitest --run --coverage
+pkgjson	scr	prepare	
+pkgjson	wl	prepare	lefthook install || true
+pnpmws	min	minimumReleaseAge	10080
+tsconfig	cfg	extends	"./tsconfig.json"
+tsconfig	set	exclude	node_modules
+tsconfig	set	exclude	test
+tsconfig	set	exclude	dist
+tsconfig	set	exclude	**/*spec.ts
+tsconfig	flag	strict	1
+tsconfig	flag	noUncheckedIndexedAccess	1
+tsconfig	flag	noImplicitOverride	1
+tsconfig	flag	exactOptionalPropertyTypes	1
+tsconfig	flag	strictPropertyInitialization	0
+tsconfig	req	include	src/**/*
+tsconfig	req	include	test/**/*
+tsconfig	req	include	src/common/types/**/*.d.ts
+vitest	req	include	test/**/*.e2e-spec.ts
+vitest	req	include	src/**/*.ts
+vitest	set	exclude	**/*.{test,spec}.ts
+vitest	set	exclude	**/*.d.ts
+vitest	min	coverage-lines	80
+vitest	min	coverage-lines	80
+vitest	set	exclude	**/*.{test,spec}.ts
+vitest	set	exclude	**/*.d.ts
+vitest	req	include	test/**/*.{spec,test,e2e-spec}.ts
+vitest	req	include	src/**/*.spec.ts
+vitest	req	include	src/**/*.ts
+jscpd	max	duplication-threshold	3
+jscpd	max	jscpd-minTokens	50
+jscpd	max	jscpd-minLines	5
+jscpd	req	path	src
+jscpd	set	ignore	**/*.{test,spec}.{ts,tsx}
+jscpd	set	ignore	**/*.d.ts
+jscpd	set	ignore	dist/**
+jscpd	set	ignore	.next/**
+jscpd	set	ignore	coverage/**
+SEEDED_FACTS
+      ;;
+    nextjs)
+      cat <<'SEEDED_FACTS'
+eslint	sev	reportUnusedDisableDirectives	2
+eslint	sev	reportUnusedInlineConfigs	2
+eslint	sev	@typescript-eslint/no-unused-vars	2
+eslint	sev	no-inline-comments	2
+eslint	sev	sonarjs/no-commented-code	2
+eslint	sev	sonarjs/cognitive-complexity	2
+eslint	max	sonarjs/cognitive-complexity.limit	15
+eslint	sev	no-warning-comments	2
+eslint	sev	sonarjs/todo-tag	1
+eslint	set	rule-below-error	sonarjs/todo-tag
+eslint	sev	no-empty	2
+eslint	sev	no-debugger	2
+eslint	sev	@typescript-eslint/no-unused-expressions	2
+eslint	sev	sonarjs/fixme-tag	1
+eslint	set	rule-below-error	sonarjs/fixme-tag
+eslint	sev	@eslint-community/eslint-comments/require-description	2
+eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
+eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,tsx}']	2
+eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
+eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']
+eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
+eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-clear-text-protocols#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
+eslint	sev	no-restricted-syntax#files:['src/**/*.{mts,cts,jsx,mjs,cjs,js}','test/**/*.{mts,cts,jsx,mjs,cjs,js}']	2
+eslint	req	preset	sonarjs.configs.recommended.plugins.sonarjs
+eslint	req	preset	eslintComments.recommended
+eslint	req	preset	flatConfigs.recommended
+eslint	req	preset	noUnsanitized.configs.recommended
+eslint	req	preset	sonarjs.configs.recommended
+eslint	req	preset	sonarjs.configs.recommended.rules
+eslint	req	local-import	./layers.config.mjs
+eslint	set	local-import	./layers.config.mjs
+eslint	set	ignores	src/app/**/{page,layout,loading,error,global-error,not-found,template,default}.tsx
+eslint	set	ignores	coverage/**
+eslint	set	ignores	.claude/**
+eslint	set	ignores	scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective,check-route-logging}.mjs
+eslint	max	eslint-disable-comments	0
+eslint	req	entry	...coreWebVitals
+eslint	req	entry	...typescript
+eslint	req	entry	eslintComments.recommended
+eslint	req	entry	...layers
+eslint	req	entry	noUnsanitized.configs.recommended
+eslint	min	eslint-config-objects	9
+eslint	sev	depth	0
+eslint	sev	no-restricted-imports#files:[`${unit}/${'*/'.repeat(d)}${d===MAX_DEPTH?'**/':''}*.{ts,tsx}`]	2
+eslint	sev	no-restricted-syntax#files:[`${unit}/${'*/'.repeat(d)}${d===MAX_DEPTH?'**/':''}*.{ts,tsx}`]	2
+eslint	max	eslint-disable-comments	0
+eslint	req	entry	layerBlocks
+eslint	min	eslint-config-objects	0
+pkgjson	scr	dev	
+pkgjson	scr	build	
+pkgjson	wl	build	next build
+pkgjson	scr	start	
+pkgjson	scr	lint	
+pkgjson	wl	lint	eslint . --cache
+pkgjson	scr	format	
+pkgjson	wl	format	prettier --write .
+pkgjson	scr	format:check	
+pkgjson	wl	format:check	prettier --check .
+pkgjson	scr	typecheck	
+pkgjson	wl	typecheck	tsc --noEmit --incremental
+pkgjson	scr	check:logging	
+pkgjson	wl	check:logging	node scripts/check-route-logging.mjs
+pkgjson	scr	check	
+pkgjson	wl	check	prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs
+pkgjson	scr	test	
+pkgjson	wl	test	vitest run
+pkgjson	req	coverage-flag	test:ci
+pkgjson	scr	test:ci	
+pkgjson	wl	test:ci	vitest run --coverage
+pkgjson	scr	prepare	
+pkgjson	wl	prepare	lefthook install || true
+pnpmws	min	minimumReleaseAge	10080
+pnpmws	set	allowBuilds	sharp
+pnpmws	set	allowBuilds	unrs-resolver
+tsconfig	flag	strict	1
+tsconfig	flag	noUncheckedIndexedAccess	1
+tsconfig	flag	noImplicitOverride	1
+tsconfig	req	include	next-env.d.ts
+tsconfig	req	include	**/*.ts
+tsconfig	req	include	**/*.tsx
+tsconfig	req	include	.next/types/**/*.ts
+tsconfig	req	include	.next/dev/types/**/*.ts
+tsconfig	set	exclude	node_modules
+vitest	req	include	src/**/*.ts
+vitest	req	include	src/**/*.tsx
+vitest	set	exclude	**/*.{test,spec}.{ts,tsx}
+vitest	set	exclude	**/*.d.ts
+vitest	set	exclude	src/components/ui/**
+vitest	min	coverage-lines	80
+vitest	min	coverage-lines	80
+vitest	set	exclude	**/*.{test,spec}.{ts,tsx}
+vitest	set	exclude	**/*.d.ts
+vitest	set	exclude	src/components/ui/**
+vitest	req	include	test/**/*.{test,spec}.{ts,tsx}
+vitest	req	include	src/**/*.test.{ts,tsx}
+vitest	req	include	src/**/*.ts
+vitest	req	include	src/**/*.tsx
+jscpd	max	duplication-threshold	3
+jscpd	max	jscpd-minTokens	50
+jscpd	max	jscpd-minLines	5
+jscpd	req	path	src
+jscpd	set	ignore	**/*.{test,spec}.{ts,tsx}
+jscpd	set	ignore	**/*.d.ts
+jscpd	set	ignore	dist/**
+jscpd	set	ignore	.next/**
+jscpd	set	ignore	coverage/**
+SEEDED_FACTS
+      ;;
+    vite-react)
+      cat <<'SEEDED_FACTS'
+eslint	sev	reportUnusedDisableDirectives	2
+eslint	sev	reportUnusedInlineConfigs	2
+eslint	sev	@typescript-eslint/no-unused-vars#files:['**/*.{ts,tsx}']	2
+eslint	sev	no-inline-comments#files:['**/*.{ts,tsx}']	2
+eslint	sev	sonarjs/no-commented-code#files:['**/*.{ts,tsx}']	2
+eslint	sev	sonarjs/cognitive-complexity#files:['**/*.{ts,tsx}']	2
+eslint	max	sonarjs/cognitive-complexity.limit#files:['**/*.{ts,tsx}']	15
+eslint	sev	no-warning-comments#files:['**/*.{ts,tsx}']	2
+eslint	sev	sonarjs/todo-tag#files:['**/*.{ts,tsx}']	1
+eslint	set	rule-below-error	sonarjs/todo-tag#files:['**/*.{ts,tsx}']
+eslint	sev	sonarjs/fixme-tag#files:['**/*.{ts,tsx}']	1
+eslint	set	rule-below-error	sonarjs/fixme-tag#files:['**/*.{ts,tsx}']
+eslint	sev	@eslint-community/eslint-comments/require-description#files:['**/*.{ts,tsx}']	2
+eslint	sev	@eslint-community/eslint-comments/disable-enable-pair#files:['**/*.{ts,tsx}']	2
+eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,tsx}']	2
+eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
+eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.tsx']	0
+eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.tsx']
+eslint	sev	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']	0
+eslint	set	rule-below-error	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']
+eslint	sev	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']	0
+eslint	set	rule-below-error	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']
+eslint	sev	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']
+eslint	sev	sonarjs/no-clear-text-protocols#files:['src/**/*.{test,spec}.{ts,tsx}']	0
+eslint	set	rule-below-error	sonarjs/no-clear-text-protocols#files:['src/**/*.{test,spec}.{ts,tsx}']
+eslint	sev	no-restricted-syntax#files:['src/**/*.{mts,cts,jsx,mjs,cjs,js}','test/**/*.{mts,cts,jsx,mjs,cjs,js}']	2
+eslint	req	preset	sonarjs.configs.recommended.plugins.sonarjs
+eslint	req	preset	eslintComments.recommended
+eslint	req	preset	noUnsanitized.configs.recommended
+eslint	req	preset	js.configs.recommended
+eslint	req	preset	tseslint.configs.recommended
+eslint	req	preset	sonarjs.configs.recommended.plugins
+eslint	req	preset	reactHooks.configs.recommended.rules
+eslint	req	preset	flatConfigs.recommended
+eslint	req	preset	sonarjs.configs.recommended.rules
+eslint	req	local-import	./layers.config.mjs
+eslint	set	local-import	./layers.config.mjs
+eslint	set	ignores	dist
+eslint	set	ignores	coverage/**
+eslint	set	ignores	.claude/**
+eslint	set	ignores	scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective}.mjs
+eslint	max	eslint-disable-comments	0
+eslint	req	entry	eslintComments.recommended
+eslint	req	entry	...layers
+eslint	req	entry	noUnsanitized.configs.recommended
+eslint	min	eslint-config-objects	8
+eslint	sev	depth	0
+eslint	sev	no-restricted-imports#files:[`${unit}/${'*/'.repeat(d)}${d===MAX_DEPTH?'**/':''}*.{ts,tsx}`]	2
+eslint	sev	no-restricted-syntax#files:[`${unit}/${'*/'.repeat(d)}${d===MAX_DEPTH?'**/':''}*.{ts,tsx}`]	2
+eslint	max	eslint-disable-comments	0
+eslint	req	entry	layerBlocks
+eslint	min	eslint-config-objects	0
+pkgjson	scr	dev	
+pkgjson	scr	build	
+pkgjson	wl	build	tsc -b && vite build
+pkgjson	scr	preview	
+pkgjson	scr	test	
+pkgjson	wl	test	vitest --run
+pkgjson	scr	test:watch	
+pkgjson	wl	test:watch	vitest
+pkgjson	req	coverage-flag	test:ci
+pkgjson	scr	test:ci	
+pkgjson	wl	test:ci	vitest --run --coverage
+pkgjson	scr	typecheck	
+pkgjson	wl	typecheck	tsc --noEmit --incremental
+pkgjson	scr	lint	
+pkgjson	wl	lint	eslint . --cache
+pkgjson	scr	format	
+pkgjson	wl	format	prettier --write .
+pkgjson	scr	format:check	
+pkgjson	wl	format:check	prettier --check .
+pkgjson	scr	check	
+pkgjson	wl	check	prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit
+pkgjson	scr	prepare	
+pkgjson	wl	prepare	lefthook install || true
+pnpmws	min	minimumReleaseAge	10080
+tsconfig	flag	strict	1
+tsconfig	flag	noUnusedLocals	1
+tsconfig	flag	noUnusedParameters	1
+tsconfig	flag	noFallthroughCasesInSwitch	1
+tsconfig	flag	noUncheckedIndexedAccess	1
+tsconfig	flag	noImplicitOverride	1
+tsconfig	req	include	src
+tsconfig	req	include	vite-env.d.ts
+tsconfig	req	include	vite.config.ts
+vitest	req	include	src/**/*.{ts,tsx}
+vitest	set	exclude	**/*.{test,spec}.{ts,tsx}
+vitest	set	exclude	src/test/**
+vitest	set	exclude	**/*.d.ts
+vitest	set	exclude	src/components/ui/**
+vitest	min	coverage-lines	80
+vitest	min	coverage-lines	80
+vitest	set	exclude	**/*.{test,spec}.{ts,tsx}
+vitest	set	exclude	src/test/**
+vitest	set	exclude	**/*.d.ts
+vitest	set	exclude	src/components/ui/**
+vitest	req	include	src/**/*.{test,spec}.{ts,tsx}
+vitest	req	include	src/**/*.{ts,tsx}
+jscpd	max	duplication-threshold	3
+jscpd	max	jscpd-minTokens	50
+jscpd	max	jscpd-minLines	5
+jscpd	req	path	src
+jscpd	set	ignore	**/*.{test,spec}.{ts,tsx}
+jscpd	set	ignore	**/*.d.ts
+jscpd	set	ignore	dist/**
+jscpd	set	ignore	.next/**
+jscpd	set	ignore	coverage/**
+SEEDED_FACTS
+      ;;
+  esac
+}
+# fp_wholefile <stack>: the hash and path of each seeded gate wiring file of the stack (lefthook.yml, the GitHub CI file, the Azure files); a first push must hold each tracked one byte for byte, carriage returns aside.
+fp_wholefile() {
+  case "$1" in
+    fastapi)
+      cat <<'SEEDED_HASHES'
+b03617158b221f86c231d7d99300a1bae1859bb3a8fc9ecfb07a9f300e774758	lefthook.yml
+6ea465a8d03438fcd682297514b0ca0fba7a999ec4bfd24ff295c166aa1439bc	.github/workflows/ci.yml
+b8c52cb3c826a9fa4cbff0a8a4363dea4a1f11eb369f75c1f4df2f79bde27b88	azure-pipelines.yml
+af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
+SEEDED_HASHES
+      ;;
+    nestjs)
+      cat <<'SEEDED_HASHES'
+130d0c744605df1a2c09b3a01fc32b2f002316fb8a555d3732b64ab14ca4f000	lefthook.yml
+070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
+970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
+af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
+SEEDED_HASHES
+      ;;
+    nextjs)
+      cat <<'SEEDED_HASHES'
+130d0c744605df1a2c09b3a01fc32b2f002316fb8a555d3732b64ab14ca4f000	lefthook.yml
+070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
+970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
+af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
+SEEDED_HASHES
+      ;;
+    vite-react)
+      cat <<'SEEDED_HASHES'
+130d0c744605df1a2c09b3a01fc32b2f002316fb8a555d3732b64ab14ca4f000	lefthook.yml
+070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
+970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
+af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
+SEEDED_HASHES
+      ;;
+  esac
+}
+# END seeded-facts
+
+# fp_judge <label> <kind> <blob file> <base facts file> <seeded flag> <newfile flag> <b flag>: reads one file with facts.awk and compares it with the given facts the way a merge-base file is compared.
+fp_judge() {
+  local msg
+  tr -d '\r' < "$3" > "$wd/fp.judge.lf" || die "cannot read $1"
+  if ! msg=$(awk -v K="$2" -v B="$7" -f "$wd/facts.awk" "$wd/fp.judge.lf" 2>&1 > "$wd/fp.head.f"); then
+    printf 'UNREADABLE %s: %s (fail closed)\n' "$1" "$msg"; unreadable=1; return 0
+  fi
+  awk -v F="$1" -v NEWFILE="$6" -v SEEDED="$5" -f "$wd/compare.awk" "$4" "$wd/fp.head.f" || weakened=1
+}
+
+# On a first push lefthook.yml and every tracked CI file must be the seeded file of the stack, byte for byte once carriage returns are removed (fp_wholefile). Nothing else is normalised, so an extra step, job, hook, key or comment is refused.
+fp_struct() {
+  local pre=$1 f rel stack h want n_ci=0 n_hk=0 known=0
+  stack=$(git show "HEAD:${pre}.claude/harness.json" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || die "cannot read ${pre}.claude/harness.json at HEAD"
+  case "$stack" in
+    fastapi | nestjs | nextjs | vite-react) known=1; fp_wholefile "$stack" > "$wd/fp.whole" || die "cannot read the seeded hashes of $stack" ;;
+  esac
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
+    case "$rel" in
+      lefthook.yml) n_hk=1 ;;
+      .github/workflows/ci.yml | azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml) n_ci=$((n_ci + 1)) ;;
+      *) continue ;;
+    esac
+    [ "$known" -eq 1 ] || continue
+    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
+    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
+    h=$(fp_sha "$wd/fp.blob.lf") || die "cannot hash $f"
+    want=$(awk -F'\t' -v p="$rel" '$2 == p { print $1; exit }' "$wd/fp.whole") || die "cannot read the seeded hashes of $stack"
+    if [ "$h" != "$want" ]; then
+      printf 'WEAKENED %s: differs from the seeded file of the %s stack (the gate wiring files must be untouched on the first push)\n' "$f" "$stack"; weakened=1
+    fi
+  done < "$wd/fp.paths"
+  if [ "$n_hk" -eq 0 ]; then printf 'WEAKENED %slefthook.yml: not recorded and tracked, so no gate runs before a commit\n' "$pre"; weakened=1; fi
+  if [ "$n_ci" -eq 0 ]; then printf 'WEAKENED %s.github/workflows/ci.yml: no CI file is recorded and tracked, so no gate runs in CI\n' "$pre"; weakened=1; fi
+}
+
+# The tracked files under one harness folder's .claude/.harness-base/ mirror: each must be a manifest path whose bytes equal the manifest hash, as tc-copy.sh finish writes it; a mirror with files missing is refused. An absent mirror is fine. The mirror is the one place a harness path may sit under a real root, so it is judged here and not as a root of its own.
+fp_mirror() {
+  local pre=$1 mp full rel want m
+  mp=${pre}.claude/.harness-base/
+  awk -v p="$mp" 'index($0, p) == 1' "$wd/fp.paths" > "$wd/fp.mir" || die "cannot read the tracked files of HEAD"
+  [ -s "$wd/fp.mir" ] || return 0
+  while IFS= read -r full; do
+    rel=${full#"$mp"}
+    printf '%s\n' "$full" >> "$wd/fp.covered"
+    want=$(awk -F'\t' -v r="$rel" '$1 == r { print $2; exit }' "$wd/fp.man") || die "cannot read the manifest of HEAD"
+    if [ -z "$want" ]; then printf 'WEAKENED %s: the mirror holds a path the seeded manifest does not record\n' "$full"; weakened=1; continue; fi
+    m=$(fp_mode "$full") || die "cannot read the tree of HEAD"
+    case "$m" in 100644 | 100755) ;; *) printf 'WEAKENED %s: is not a regular file (mode %s)\n' "$full" "$m"; weakened=1; continue ;; esac
+    git show "HEAD:$full" > "$wd/fp.blob" || die "cannot read $full at HEAD"
+    if [ "$(fp_sha "$wd/fp.blob")" != "$want" ]; then printf 'WEAKENED %s: the mirror copy differs from the hash the seeded manifest records (after a reviewed edit and regen-harness.sh, copy the file over its mirror copy too)\n' "$full"; weakened=1; fi
+  done < "$wd/fp.mir"
+  awk -F'\t' -v pre="$pre" -v mp="$mp" 'NR == FNR { t[$0] = 1; next } FILENAME == ARGV[2] { m[$0] = 1; next } (pre $1) in t && !((mp $1) in m) { print $1 }' "$wd/fp.paths" "$wd/fp.mir" "$wd/fp.man" > "$wd/fp.mirmiss" || die "cannot compare the mirror with the manifest"
+  while IFS= read -r rel; do
+    printf 'WEAKENED %s%s: the mirror has no copy of it (a partial mirror cannot vouch for the harness)\n' "$mp" "$rel"; weakened=1
+  done < "$wd/fp.mirmiss"
+}
+
+# The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
+fp_cfg() {
+  local pre=$1 f rel name kind k fam need why src dir
+  local py_fam ts_fam stack
+  stack=$(git show "HEAD:${pre}.claude/harness.json" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || die "cannot read ${pre}.claude/harness.json at HEAD"
+  case "$stack" in
+    fastapi | nestjs | nextjs | vite-react) ;;
+    *) printf 'UNREADABLE %s.claude/harness.json: no known "stack" field, so the seeded facts to judge the configs by cannot be chosen (fail closed)\n' "$pre"; unreadable=1; return 0 ;;
+  esac
+  py_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]py$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
+  ts_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]tsx?$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k.$k"; : > "$wd/fp.n.$k"; done
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
+    case "$rel" in */*) continue ;; esac
+    kind_of "$rel"; kind=$KIND
+    case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
+    case "$rel" in vitest.workspace.*) continue ;; esac
+    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
+    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
+    if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
+      printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; continue
+    fi
+    cat "$wd/fp.head.f" >> "$wd/fp.k.$kind"
+    printf 'x' >> "$wd/fp.n.$kind"
+  done < "$wd/fp.paths"
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do
+    need=""
+    case "$k" in
+      pyproject | pyright) [ -z "$py_fam" ] || need=1 ;;
+      jscpd) [ -z "$py_fam$ts_fam" ] || need=1 ;;
+      tsconfig | vitest | eslint | pnpmws | pkgjson) [ -z "$ts_fam" ] || need=1 ;;
+    esac
+    if [ -s "$wd/fp.n.$k" ] || [ -n "$need" ]; then
+      if [ ! -s "$wd/fp.n.$k" ]; then printf 'WEAKENED %s: no %s config file is tracked, so the seeded floors it holds are not recorded anywhere\n' "$pre" "$k"; weakened=1; continue; fi
+      fp_seeded "$stack" | awk -F'\t' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' > "$wd/fp.seed" || die "cannot read the seeded facts of $k"
+      awk -v F="${pre}$k config" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.k.$k" || weakened=1
+    fi
+  done
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) ;; *) continue ;; esac
+    name=${f##*/}
+    case "$name" in conftest.py) ;; *) continue ;; esac
+    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
+    : > "$wd/fp.empty"
+    fp_judge "$f" conftest "$wd/fp.blob" "$wd/fp.empty" 0 "" 0
+  done < "$wd/fp.paths"
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) ;; *) continue ;; esac
+    name=${f##*/}
+    case "$name" in eslint.config.* | vitest.config.* | vite.config.* | jest.config.* | sonar-project.properties | vitest.workspace.*) continue ;; esac
+    why=$(shadow_reason "$f"); src=$?
+    if [ "$src" -ge 2 ]; then die "cannot check $f against the ratcheted config files"; fi
+    if [ "$src" -eq 0 ]; then printf 'WEAKENED %s: a config file the seeded scaffold does not ship competes with a ratcheted one (%s)\n' "$f" "$why"; weakened=1; fi
+  done < "$wd/fp.paths"
+  awk -v p="$pre" '
+    index($0, p) == 1 {
+      n = split($0, a, "/"); name = a[n]; dir = substr($0, 1, length($0) - length(name))
+      if (name ~ /^(vite|vitest)[.]config[.]([cm]?[jt]s|json)$/) v[dir]++
+      if (name ~ /^eslint[.]config[.]([cm]?[jt]s|json)$/) e[dir]++
+      if (name ~ /^vitest[.]workspace[.]/) printf "WEAKENED %s: a vitest workspace file replaces the test projects of the seeded vitest config, so its coverage floor may not apply\n", $0
+      if (name ~ /^sonar-project[.]properties$/ || name ~ /^[.]sonarcloud[.]properties$/) s[dir]++
+    }
+    END {
+      for (d in v) if (v[d] > 1) printf "WEAKENED %s: more than one vite or vitest config; only one is read, so another can drop the coverage floor\n", d
+      for (d in e) if (e[d] > 1) printf "WEAKENED %s: more than one eslint config; only one is read, so another can switch rules off\n", d
+      for (d in s) if (s[d] > 1) printf "WEAKENED %s: more than one sonar config; sonar may read the one that skips files\n", d
+    }
+  ' "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the config files of HEAD"
+}
+
+# Checks one harness root of a repository with no base: every file the manifest records is judged by its class (fp_class), the manifest equals the one in the first commit when the history has more than one commit, and the project-owned configs are held to the seeded floors.
+fp_root() {
+  local pre=$1 mpath lpath need p h m full bad=0 core derived cls n
+  mpath=${pre}.claude/harness.json
+  lpath=${pre}.claude/seeded-paths.txt
+  for need in .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
+    p=$pre$need
+    m=$(fp_mode "$p") || die "cannot read the tree of HEAD"
+    if [ -z "$m" ]; then
+      printf 'WEAKENED %s: not tracked at HEAD, so the harness cannot be proved to be the seeded one\n' "$p"; weakened=1; bad=1; continue
+    fi
+    case "$m" in
+      100644 | 100755) ;;
+      *) printf 'UNREADABLE %s: is not a regular file (mode %s) (fail closed)\n' "$p" "$m"; unreadable=1; bad=1 ;;
+    esac
+  done
+  [ "$bad" -eq 0 ] || return 0
+  if ! sm_read HEAD "$mpath" "$wd/fp.man"; then printf 'UNREADABLE %s: %s (fail closed)\n' "$mpath" "$sm_err"; unreadable=1; return 0; fi
+  sm_list HEAD "$lpath" "$wd/fp.list" || { printf 'UNREADABLE %s: cannot read it at HEAD (fail closed)\n' "$lpath"; unreadable=1; return 0; }
+  if awk -F'\t' 'NF != 2 || length($2) != 64 || $2 ~ /[^0-9a-f]/ || $1 == "" || ("/" $1 "/") ~ /^\/\// || ("/" $1 "/") ~ /\/[.][.]\// || ("/" $1 "/") ~ /\/[.]\// { bad = 1 } END { exit bad ? 0 : 1 }' "$wd/fp.man"; then
+    printf 'UNREADABLE %s: an entry has a path that is absolute or holds a . or .. segment, or a hash that is not 64 hex digits (fail closed)\n' "$mpath"; unreadable=1; return 0
+  fi
+  for core in .claude/gates.txt .claude/seeded-paths.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
+    if ! awk -F'\t' -v c="$core" '$1 == c { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.man"; then printf 'WEAKENED %s: records no entry for %s, so that file is not held to the seeded one\n' "$mpath" "$core"; weakened=1; fi
+  done
+  while IFS="$sm_tab" read -r p h; do
+    full=$pre$p
+    printf '%s\n' "$full" >> "$wd/fp.covered"
+    m=$(fp_mode "$full") || die "cannot read the tree of HEAD"
+    if [ -z "$m" ]; then printf 'WEAKENED %s: listed in %s but not tracked at HEAD\n' "$full" "$mpath"; weakened=1; continue; fi
+    case "$m" in 100644 | 100755) ;; *) printf 'WEAKENED %s: is not a regular file (mode %s)\n' "$full" "$m"; weakened=1; continue ;; esac
+    case "$p" in
+      *.sh) if [ "$m" != 100755 ]; then printf 'WEAKENED %s: is not executable (mode %s); a hook or gate script that cannot run is a gate switched off\n' "$full" "$m"; weakened=1; fi ;;
+    esac
+    git show "HEAD:$full" > "$wd/fp.blob" || die "cannot read $full at HEAD"
+    cls=$(fp_class "$p")
+    case "$cls" in
+      text)
+        n=$(LC_ALL=C tr -d '[:space:]\000' < "$wd/fp.blob" | wc -c) || die "cannot read $full"
+        if [ "$n" -eq 0 ]; then printf 'WEAKENED %s: is blank; the harness expects it to hold the text the scaffold wrote\n' "$full"; weakened=1; fi
+        ;;
+      struct) ;;
+      gatetime)
+        printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/fp.seed"
+        fp_judge "$full" gatetime "$wd/fp.blob" "$wd/fp.seed" 1 "" 1
+        ;;
+      dependabot)
+        printf 'min\tdependabot-cooldown\t7\n' > "$wd/fp.seed"
+        fp_judge "$full" dependabot "$wd/fp.blob" "$wd/fp.seed" 0 "" 1
+        ;;
+      append)
+        if [ "$fp_multi" -eq 1 ] && git cat-file -e "$fp_root_commit:$full" 2> /dev/null; then
+          git show "$fp_root_commit:$full" > "$wd/fp.rootblob" || die "cannot read $full at the first commit"
+          n=$(awk 'END { print NR }' "$wd/fp.rootblob")
+          if [ "$(fp_sha "$wd/fp.rootblob")" != "$h" ]; then
+            printf 'WEAKENED %s: the first commit'"'"'s copy differs from the hash the seeded manifest records\n' "$full"; weakened=1
+          elif ! head -n "$n" "$wd/fp.blob" | cmp -s - "$wd/fp.rootblob"; then
+            printf 'WEAKENED %s: lines were removed, edited or reordered since the first commit (they may only be added at the end)\n' "$full"; weakened=1
+          fi
+        elif [ "$(fp_sha "$wd/fp.blob")" != "$h" ]; then
+          printf 'WEAKENED %s: differs from the hash the seeded manifest records, and there is no earlier commit to show it only gained lines at the end\n' "$full"; weakened=1
+        fi
+        ;;
+      *)
+        if [ "$(fp_sha "$wd/fp.blob")" != "$h" ]; then printf 'WEAKENED %s: differs from the hash the seeded manifest records\n' "$full"; weakened=1; fi
+        ;;
+    esac
+  done < "$wd/fp.man"
+  fp_struct "$pre"
+  fp_mirror "$pre"
+  fp_cfg "$pre"
+  derived=$(cut -f1 "$wd/fp.man" | awk '$0 == ".claude/seeded-paths.txt" { next } /^scripts\/.*\/|^\// { next } /^(scripts|[.]lefthook|[.]claude)\// { print }' | LC_ALL=C sort -u) || die "cannot derive the shipped-path list"
+  if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
+  if [ "$fp_multi" -eq 1 ]; then
+    if ! git cat-file -e "$fp_root_commit:$mpath" 2> /dev/null; then
+      git ls-tree -r --name-only -z "$fp_root_commit" | tr '\0' '\n' > "$wd/fp.roottree" || die "cannot list the first commit"
+      if gs_test grep -Eq "$fp_harness_re" "$wd/fp.roottree"; then
+        printf 'WEAKENED %s: the first commit holds harness files but no manifest, so a later change to the harness has nothing to be compared with\n' "$mpath"; weakened=1
+      fi
+      return 0
+    fi
+    if ! sm_read "$fp_root_commit" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_root_commit" "$lpath" "$wd/fp.rootlist"; then
+      printf 'UNREADABLE %s: cannot read the manifest of the first commit (fail closed)\n' "$mpath"; unreadable=1; return 0
+    fi
+    if ! cmp -s "$wd/fp.man" "$wd/fp.rootman" || ! cmp -s "$wd/fp.list" "$wd/fp.rootlist"; then
+      printf 'WEAKENED %s: the manifest or the shipped-path list differs from the first commit'"'"'s; with no base branch nothing else vouches for the change\n' "$mpath"; weakened=1
+    fi
+  fi
+}
+
+# Paths only a templateCentral harness ships. With none of the anchor files (manifest, list, gates.txt, the ratchet, seeded-files.sh) but one of these tracked, the harness was stripped of what could judge it; a lefthook.yml or CI file alone is no sign, since a project may have its own before adoption.
+fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
+
+# No base at all (a first push): passes only when every harness file at HEAD is the seeded one or a project edit the class of the file allows, the project-owned configs hold the seeded floors, and no file outside the manifest can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
+first_push_check() {
+  local roots r n stray
+  export GIT_NO_REPLACE_OBJECTS=1
+  weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""
+  git -c core.quotepath=false ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
+  if awk -F'\t' '$2 ~ /^"/ { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.tree"; then
+    echo "gate-ratchet: FAIL, a tracked path needs C-style quoting (a quote, backslash or control character in its name), so no rule can match it reliably; rename it"
+    exit 2
+  fi
+  awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/fp.tree" > "$wd/fp.paths" || die "cannot read the tracked files of HEAD"
+  roots=$(sed -n -E 's@^(.*/)?([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$@./\1@p' "$wd/fp.paths" | LC_ALL=C sort -u) || die "cannot find the harness folders of HEAD"
+  # The .claude/.harness-base/ mirror of a real root holds copies of the manifest paths; it is judged by fp_mirror, so it is no root of its own. A folder of that name with no real root beside it stays a root.
+  roots=$(printf '%s\n' "$roots" | awk -v PF="$wd/fp.paths" 'BEGIN { while ((getline l < PF) > 0) t[l] = 1 } { r = substr($0, 3); k = ".claude/.harness-base/"; if (length(r) >= length(k) && substr(r, length(r) - length(k) + 1) == k && ((substr(r, 1, length(r) - length(k))) ".claude/harness.json") in t) next; print }') || die "cannot find the harness folders of HEAD"
+  if [ -z "$roots" ]; then
+    stray=$(gs_grep -E "$fp_harness_re" "$wd/fp.paths" | awk 'NR <= 3' | tr '\n' ' ') || die "cannot scan the tracked files of HEAD"
+    if [ -n "$stray" ]; then
+      printf 'UNREADABLE %s: harness files are tracked but the manifest, the shipped-path list, gates.txt, the ratchet and seeded-files.sh are all gone, so nothing can judge them (fail closed)\n' "${stray% }"
+      echo "gate-ratchet: FAIL, a harness without its anchor files (not waivable); restore them from the plugin"
+      exit 2
+    fi
+    echo "gate-ratchet: NOTE first push: no harness files at HEAD, nothing to hold to a manifest"
+    exit 0
+  fi
+  git rev-list --max-parents=0 HEAD > "$wd/fp.roots" || die "cannot list the root commits"
+  n=$(wc -l < "$wd/fp.roots" | tr -d ' ')
+  if [ "$n" -ne 1 ]; then
+    printf 'WEAKENED history: %s root commits; the first commit cannot anchor the harness manifest\n' "$n"; weakened=1
+  else
+    fp_root_commit=$(cat "$wd/fp.roots")
+    if [ "$fp_root_commit" != "$(git rev-parse HEAD)" ]; then fp_multi=1; fi
+  fi
+  : > "$wd/fp.covered"; : > "$wd/fp.extra"
+  cp "$wd/fp.paths" "$wd/base.paths"
+  mb=HEAD
+  while IFS= read -r r; do
+    fp_root "${r#./}"
+  done <<FP_ROOTS
+$roots
+FP_ROOTS
+  guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
+  classify < "$wd/tracked.lst" > "$wd/fp.rows"
+  # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  # Names are matched in lower case: a case-insensitive file system loads Lefthook-local.yml as lefthook-local.yml. Only an exact manifest path (in c) is accepted.
+  awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
+  # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.
+  awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)[.]?azure-pipelines[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]?azure-pipelines\// || l ~ /(^|\/)[.]gitlab-ci[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]gitlab\// || (l ~ /(^|\/)[.]github\/workflows\// && $0 !~ /(^|\/)[.]github\/workflows\//)) { printf "WEAKENED %s: a CI file the seeded manifest does not record\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the CI files with the manifest"
+  if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
+  if [ "$weakened" -eq 1 ]; then
+    echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
+    echo "Fix: restore each WEAKENED file above from the plugin, or commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step to that push."
+    echo "A pinned file you changed on purpose: commit the scaffold first, then change it in a later commit (the normal path judges it against that base), or run bash .claude/regen-harness.sh after a reviewed edit. A narrower or weaker setting that cannot be told from a weakening (for example a new pyright include) goes in a later commit, where a maintainer applies the allow-gate-change step to that push."
+    exit 1
+  fi
+  if [ "$unreadable" -eq 1 ]; then
+    echo "gate-ratchet: FAIL, a manifest or harness file is unreadable (not waivable)"
+    exit 2
+  fi
+  echo "gate-ratchet: first push: no base branch; $(wc -l < "$wd/fp.covered" | tr -d ' ') harness files match the seeded manifest or a project edit its class allows"
+  exit 0
+}
+
+if [ -n "$no_base" ]; then first_push_check; fi
 
 # A gitlink (mode 160000, a submodule) is listed here but is no blob: `git show` cannot read it, so leave it out as guard_scan does.
 git ls-tree -r "$mb" > "$wd/base.tree" || die "cannot list the tracked files of the merge base $mb"
@@ -1804,7 +2606,8 @@ while IFS=$'\t' read -r kind path _; do
   newfile=""
   seeded=0
   if [ "$kind" != guard ] && [ "$kind" != allow ] && [ "$kind" != patterns ] && [ "$kind" != baseline ] && [ "$kind" != seedmf ]; then
-    if ! msg=$(awk -v K="$kind" -v B="$have_base" -f "$wd/facts.awk" "$wd/head" 2>&1 > "$wd/head.f"); then
+    if [ "$kind" = bundle ]; then cp "$wd/head" "$wd/head.lf" || die "cannot read $path"; else tr -d '\r' < "$wd/head" > "$wd/head.lf" || die "cannot read $path"; fi
+    if ! msg=$(awk -v K="$kind" -v B="$have_base" -f "$wd/facts.awk" "$wd/head.lf" 2>&1 > "$wd/head.f"); then
       printf 'UNREADABLE %s: %s (fail closed)\n' "$path" "$msg"
       unreadable=1
       continue
@@ -1819,9 +2622,10 @@ while IFS=$'\t' read -r kind path _; do
       unreadable=1
       continue
     fi
+    if [ "$kind" = bundle ]; then cp "$wd/base" "$wd/base.lf" || die "cannot read the merge-base copy of $path"; else tr -d '\r' < "$wd/base" > "$wd/base.lf" || die "cannot read the merge-base copy of $path"; fi
     if [ "$have_base" -eq 0 ]; then
       case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; conftest) : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
-    elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base" 2>&1 > "$wd/base.f"); then
+    elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base.lf" 2>&1 > "$wd/base.f"); then
       printf 'NOTE %s: unreadable at the merge base (%s); compared with an empty baseline\n' "$path" "$msg"
       : > "$wd/base.f"
     fi
@@ -1857,7 +2661,7 @@ if [ "$weakened" -eq 0 ] && [ "$unreadable" -eq 0 ]; then eff_main; fi
 added=$(git diff --no-renames --name-only --diff-filter=A "$mb" HEAD) || die "cannot list the files added since the merge base $mb"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
-  case "$(printf '%s' "${path##*/}" | tr 'A-Z' 'a-z')" in
+  case "$(printf '%s' "${path##*/}" | tr '[:upper:]' '[:lower:]')" in
     eslint.config.js | eslint.config.mjs | eslint.config.cjs | eslint.config.ts | eslint.config.mts | eslint.config.cts)
       if eff_new_config "$path"; then
         printf 'WEAKENED %s: new eslint config in a folder that had none at the merge base; the ratchet cannot compare it with a base config, so it could switch rules off or ignore files there\n' "$path"

@@ -362,12 +362,12 @@ check 0 "$rb" "adopted: pnpm run build did not run"
 adopted bl-new 'tsc -b && vite build'
 log="$T/bl2.log"; : > "$log"
 run_ts "$D" STUB_TSC_ERR="$OLD_ERR$NEW_ERR" STUB_LOG="$log"
-check 1 "$EC" "adopted: a new type error stops the gate ($OUT)"
+check 2 "$EC" "adopted: a new type error stops the gate ($OUT)"
 if grep -q 'vite build' "$log"; then vb=1; else vb=0; fi
 check 0 "$vb" "adopted: a new type error stops before vite build"
 adopted bl-crash 'tsc -b && vite build'
 run_ts "$D" STUB_TSC_ERR='Segmentation fault\n'
-check 1 "$EC" "adopted: a crashing type checker fails closed ($OUT)"
+check 2 "$EC" "adopted: a crashing type checker fails closed ($OUT)"
 adopted bl-size 'tsc -b && vite build'
 run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_VITE_BYTES=$((300 * 1024))
 check 1 "$EC" "adopted: the size limit still fails over budget ($OUT)"
