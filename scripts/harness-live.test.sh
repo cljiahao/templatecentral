@@ -51,6 +51,22 @@ MAN
     && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m seeded)
 }
 run() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" 2>&1; }
+# cx_stub <dir> ts|py: stand-in eslint or ruff that refuses the complexity probe, so a control fixture with a package.json or requirements.txt passes the complexity item (the real check is tested in check-complexity-rule.test.sh).
+cx_stub() {
+  if [ "$2" = ts ]; then
+    mkdir -p "$1/node_modules/eslint"; printf 'export default [];\n' >"$1/eslint.config.mjs"
+    printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [{ ruleId: "sonarjs/cognitive-complexity", severity: 2, line: 99999 }] }]; } }\nmodule.exports = { ESLint };\n' >"$1/node_modules/eslint/index.js"
+  else
+    mkdir -p "$1/.venv/bin"
+    cat >"$1/.venv/bin/ruff" <<'STUB'
+#!/bin/sh
+case "$*" in *--show-files*) for a in "$@"; do case "$a" in -*|check) ;; *) echo "$PWD/$a" ;; esac; done; exit 0 ;; esac
+cat >/dev/null
+echo '[{"code": "C901", "location": {"row": 99999}}]'
+STUB
+    chmod +x "$1/.venv/bin/ruff"
+  fi
+}
 
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
 bash "$SCRIPT" "$T/nope" >/dev/null 2>&1; check "missing directory exits 2" 2 $?
@@ -547,15 +563,24 @@ seed "$T/pt1"; printf '{"name":"x"}\n' >"$T/pt1/package.json"
 out=$(run "$T/pt1"); check "prettier absent: exits 1" 1 $?
 contains "prettier absent: names the exact command" "FAIL prettier binary: lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found. Fix: pnpm add -D prettier" "$out"
 seed "$T/pt2"; printf '{"name":"x"}\n' >"$T/pt2/package.json"; mkdir -p "$T/pt2/node_modules/.bin"
-printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"
+printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"; cx_stub "$T/pt2" ts
 out=$(run "$T/pt2"); check "control, prettier installed: exits 0" 0 $?
 contains "control, prettier installed: passes" "PASS prettier binary" "$out"
+
+# Complexity rule: a TypeScript project whose eslint does not refuse the probe fails the live check; the control with a refusing eslint passes it.
+seed "$T/cx1"; printf '{"name":"x"}\n' >"$T/cx1/package.json"; mkdir -p "$T/cx1/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/cx1/node_modules/.bin/prettier"; chmod +x "$T/cx1/node_modules/.bin/prettier"
+cx_stub "$T/cx1" ts; printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [] }]; } }\nmodule.exports = { ESLint };\n' >"$T/cx1/node_modules/eslint/index.js"
+out=$(run "$T/cx1"); check "complexity rule not refused: exits 1" 1 $?
+contains "complexity rule not refused: reported" "FAIL complexity rule (eslint sonarjs/cognitive-complexity)" "$out"
+cx_stub "$T/cx1" ts
+out=$(run "$T/cx1"); check "control, complexity rule refused: exits 0" 0 $?
+contains "control, complexity rule refused: passes" "PASS complexity rule (eslint" "$out"
 
 # D14: a FastAPI project with an unhashed requirements.txt fails with the exact compile command.
 seed "$T/ph1"; printf 'fastapi==0.115.0\n' >"$T/ph1/requirements.txt"
 out=$(run "$T/ph1"); check "unhashed requirements.txt: exits 1" 1 $?
 contains "unhashed requirements.txt: names the exact command" "uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$out"
-seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"
+seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"; cx_stub "$T/ph2" py
 out=$(run "$T/ph2"); check "control, hashed requirements.txt: exits 0" 0 $?
 contains "control, hashed requirements.txt: passes" "PASS requirements.txt carries hashes" "$out"
 
@@ -579,10 +604,10 @@ contains "one hashed line among unhashed: reported" "FAIL requirements.txt hashe
 seed "$T/ph4"; printf '# --hash=sha256:%s\nfastapi==0.115.0\n' "$H64" >"$T/ph4/requirements.txt"
 out=$(run "$T/ph4"); check "hash only in a comment: exits 1" 1 $?
 contains "hash only in a comment: reported" "FAIL requirements.txt hashes" "$out"
-seed "$T/ph5"; printf 'fastapi==0.115.0 \\\n    --hash=sha512:%s\n' "$H128" >"$T/ph5/requirements.txt"
+seed "$T/ph5"; printf 'fastapi==0.115.0 \\\n    --hash=sha512:%s\n' "$H128" >"$T/ph5/requirements.txt"; cx_stub "$T/ph5" py
 out=$(run "$T/ph5"); check "control, sha512 lock: exits 0" 0 $?
 contains "control, sha512 lock: passes" "PASS requirements.txt carries hashes" "$out"
-seed "$T/ph6"; printf '# lock\n--index-url https://pypi.org/simple\nfastapi==0.115.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%s\nuvicorn==0.30.0 \\\n    --hash=sha256:%s\n' "$H64" "$H64" "$H64" >"$T/ph6/requirements.txt"
+seed "$T/ph6"; printf '# lock\n--index-url https://pypi.org/simple\nfastapi==0.115.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%s\nuvicorn==0.30.0 \\\n    --hash=sha256:%s\n' "$H64" "$H64" "$H64" >"$T/ph6/requirements.txt"; cx_stub "$T/ph6" py
 out=$(run "$T/ph6"); check "control, full sha256 lock: exits 0" 0 $?
 contains "control, full sha256 lock: passes" "PASS requirements.txt carries hashes" "$out"
 

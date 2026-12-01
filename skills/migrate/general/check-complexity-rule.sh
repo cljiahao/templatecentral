@@ -16,6 +16,7 @@ tracked() { git -C "$P" ls-files -z 2>/dev/null | tr '\0' '\n'; }
 
 check_typescript() {
   local item="complexity rule (eslint sonarjs/cognitive-complexity)" cfg="" n out rc nd ni
+  if ! tracked | grep -Eq '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$'; then pass "$item: no TypeScript or JavaScript source tracked, nothing to check"; return; fi
   for n in eslint.config.mjs eslint.config.js eslint.config.cjs eslint.config.ts eslint.config.mts eslint.config.cts; do
     [ -f "$P/$n" ] && cfg=$n && break
   done
@@ -74,10 +75,10 @@ JS
 
 check_python() {
   local item="complexity rule (ruff C901)" ruff="" probe n listed f dir text start out bad="" checked=0 total=0 skipped
-  if [ -x "$P/.venv/bin/ruff" ]; then ruff="$P/.venv/bin/ruff"; else ruff=$(command -v ruff || true); fi
-  if [ -z "$ruff" ]; then fail "$item" "ruff is not installed, so the config cannot be read" "install the project's dev dependencies (ruff)"; return; fi
   local files; files=$(tracked | grep '\.py$' || true)
   if [ -z "$files" ]; then pass "$item: no Python source tracked, nothing to check"; return; fi
+  if [ -x "$P/.venv/bin/ruff" ]; then ruff="$P/.venv/bin/ruff"; else ruff=$(command -v ruff || true); fi
+  if [ -z "$ruff" ]; then fail "$item" "ruff is not installed, so the config cannot be read" "install the project's dev dependencies (ruff)"; return; fi
   listed=$(cd "$P" && printf '%s\n' "$files" | xargs "$ruff" check --no-cache --force-exclude --show-files 2>/dev/null) || { fail "$item" "ruff could not list the files it lints" "fix the ruff config so 'ruff check' runs"; return; }
   [ -n "$listed" ] || { fail "$item" "every tracked Python file is excluded from ruff, so new code is never linted" "remove the excludes for project code; keep one only for generated or third-party code"; return; }
   probe=$(printf '\ndef tc_complexity_probe(a):\n'; n=0; while [ $n -lt 15 ]; do printf '    if a == %s:\n        return %s\n' "$n" "$n"; n=$((n + 1)); done; printf '    return -1\n')
