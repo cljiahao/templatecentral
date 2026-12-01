@@ -9,6 +9,8 @@ trap '[ -d "$T" ] && rm -rf "$T"' EXIT
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
 eq() { check "$3" "$1" "$2"; }
+present() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
+refused() { if [ "$1" = 2 ]; then echo yes; else echo no; fi; }
 contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in output"; fail=1 ;; esac; }
 absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in output"; fail=1 ;; *) echo "ok   $1" ;; esac; }
 mkdir -p "$T/bin"
@@ -83,7 +85,7 @@ TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m" >/dev/null 2
 contains "TC_ROUTE=adopt records adopt" '"route": "adopt"' "$(cat "$T/m/.claude/harness.json")"
 rm "$T/m/.claude/harness.json" "$T/m/.claude/seeded-paths.txt"
 out=$(TC_ROUTE=bogus TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m" 2>&1); eq "1" "$?" "a bad TC_ROUTE is refused"
-eq "no" "$([ -e "$T/m/.claude/harness.json" ] && echo yes || echo no)" "a refused route writes no manifest"
+eq "no" "$(present "$T/m/.claude/harness.json")" "a refused route writes no manifest"
 
 stack_case() {
   local st=$1
@@ -99,7 +101,7 @@ stack_case() {
   contains "$st adopt: header names the route" "route adopt" "$out"
   contains "$st adopt: adopt part ran" "adopt part (tc-copy.sh TC_PART=adopt)" "$out"
   eq "0" "$(missing_lines "$T/a-$st" "$st")" "$st adopt: every missing adopt line restored"
-  eq "no" "$([ -e "$T/a-$st/.claude/.tc-route" ] && echo yes || echo no)" "$st adopt: a refresh leaves no route marker"
+  eq "no" "$(present "$T/a-$st/.claude/.tc-route")" "$st adopt: a refresh leaves no route marker"
   th=$(treehash "$T/a-$st")
   (cd "$T/a-$st" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm refreshed)
   out=$(run "$T/a-$st" --apply); eq "$th" "$(treehash "$T/a-$st")" "$st adopt: a second refresh changes nothing"
@@ -118,7 +120,7 @@ out=$(run "$T/leg"); eq "1" "$?" "legacy manifest: dry run exits 1"
 contains "legacy manifest: dry run names the fix" "--route adopt" "$out"
 out=$(run "$T/leg" --apply); eq "2" "$?" "legacy manifest: --apply exits 2"
 eq "$th" "$(treehash "$T/leg")" "legacy manifest: nothing written on refusal"
-out=$(run "$T/leg" --apply --route adopt); rc=$?; eq "no" "$([ "$rc" = 2 ] && echo yes || echo no)" "legacy manifest: --route adopt is not refused (exit 1 is the stub live check: no prettier)"
+out=$(run "$T/leg" --apply --route adopt); rc=$?; eq "no" "$(refused "$rc")" "legacy manifest: --route adopt is not refused (exit 1 is the stub live check: no prettier)"
 eq "0" "$(missing_lines "$T/leg" nestjs)" "legacy manifest: adopt lines restored with --route adopt"
 contains "legacy manifest: route recorded" '"route": "adopt"' "$(cat "$T/leg/.claude/harness.json")"
 (cd "$T/leg" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm routed)
@@ -142,14 +144,14 @@ echo "== the route cannot be forgotten at the manifest step"
 seed "$T/fg" nestjs adopt
 rm -f "$T/fg/.claude/harness.json" "$T/fg/.claude/seeded-paths.txt"
 TC_STACK=nestjs TC_PART=adopt bash "$COPY" "$T/fg" >/dev/null 2>&1
-eq "yes" "$([ -f "$T/fg/.claude/.tc-route" ] && echo yes || echo no)" "adopt part leaves the route marker when no manifest exists"
+eq "yes" "$(present "$T/fg/.claude/.tc-route")" "adopt part leaves the route marker when no manifest exists"
 out=$(TC_ROUTE=scaffold TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/fg" 2>&1); eq "1" "$?" "adopt marker + TC_ROUTE=scaffold is refused"
-eq "no" "$([ -e "$T/fg/.claude/harness.json" ] && echo yes || echo no)" "the refused manifest writes nothing"
+eq "no" "$(present "$T/fg/.claude/harness.json")" "the refused manifest writes nothing"
 out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/fg" 2>&1); eq "0" "$?" "adopt marker + no TC_ROUTE writes the manifest"
 contains "forgotten TC_ROUTE still records adopt" '"route": "adopt"' "$(cat "$T/fg/.claude/harness.json")"
-eq "no" "$([ -e "$T/fg/.claude/.tc-route" ] && echo yes || echo no)" "the manifest step removes the marker"
+eq "no" "$(present "$T/fg/.claude/.tc-route")" "the manifest step removes the marker"
 seed "$T/sc" nestjs scaffold
-eq "no" "$([ -e "$T/sc/.claude/.tc-route" ] && echo yes || echo no)" "a scaffold has no marker"
+eq "no" "$(present "$T/sc/.claude/.tc-route")" "a scaffold has no marker"
 contains "scaffold with no adopt part records scaffold" '"route": "scaffold"' "$(cat "$T/sc/.claude/harness.json")"
 
 echo "== a second route key fails closed"
@@ -161,6 +163,19 @@ out=$(run "$T/dup" --apply); eq "2" "$?" "duplicate route key: --apply exits 2"
 contains "duplicate route key: named" "2 \"route\" keys" "$out"
 out=$(run "$T/dup"); eq "2" "$?" "duplicate route key: dry run exits 2"
 eq "$th" "$(treehash "$T/dup")" "duplicate route key: nothing written"
+
+echo "== a second route key of any value fails closed"
+seed "$T/dn" nestjs adopt
+(cd "$T/dn" && sed -i.bak 's/^\( *\)"route": "adopt",$/\1"route": null,\n\1"route": "adopt",/' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm dupnull)
+eq "2" "$(grep -c '"route"' "$T/dn/.claude/harness.json")" "the null duplicate is in place"
+th=$(treehash "$T/dn")
+out=$(run "$T/dn" --apply); eq "2" "$?" "null then adopt: --apply exits 2"
+contains "null then adopt: named" "2 \"route\" keys" "$out"
+out=$(run "$T/dn"); eq "2" "$?" "null then adopt: dry run exits 2"
+eq "$th" "$(treehash "$T/dn")" "null then adopt: nothing written"
+seed "$T/dc" nestjs adopt
+eq "1" "$(grep -c '"route"' "$T/dc/.claude/harness.json")" "control: one route key"
+out=$(run "$T/dc" --apply); rc=$?; eq "no" "$(refused "$rc")" "control: a single route key is accepted"
 
 echo "== jscpd: package.json is rewritten once, then a second --apply changes no byte"
 seed "$T/jc" nestjs adopt

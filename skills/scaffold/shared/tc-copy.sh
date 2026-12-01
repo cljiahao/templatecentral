@@ -11,7 +11,7 @@
 #             default is adopt (the adopt part leaves .claude/.tc-route, which manifest reads and removes) and
 #             TC_ROUTE=scaffold is refused; with no adopt part the default is scaffold
 #             adopt (adopting an existing project) appends the gate-output lines the project's .gitignore lacks
-#             and, for fastapi, the pyright, pytest-cov and lefthook lines requirements-dev.txt lacks; it never rewrites a line
+#             and, for fastapi, the pyright, pytest-cov and lefthook lines requirements-dev.txt lacks; it never rewrites a line, except that when package.json lacks jscpd it is re-serialised once to add it (sorted devDependencies), and a second run changes no byte
 #             finish ends the seeding (kit Step G): refuses while a placeholder is left, re-hashes every
 #             seeded_files entry, mirrors each file into .claude/.harness-base/, runs verify-harness once committed
 #   TC_CI     github | azure | none; required for TC_PART=ci, empty for every other part

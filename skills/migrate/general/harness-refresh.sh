@@ -120,8 +120,8 @@ ROUTE_NOTE=
 RECORD_ROUTE=0
 if [ -f "$HJ" ]; then
   if [ -L "$HJ" ]; then die "refusing: .claude/harness.json is a symlink"; fi
-  # A string-valued "route" key counts; a seeded_files entry has an object value, so a file named route cannot match.
-  n_route=$(tr -d '\n' <"$HJ" | grep -o '"route"[[:space:]]*:[[:space:]]*"' | wc -l | tr -d ' ')
+  # Every "route" key counts, whatever its value, so a null or number first key cannot hide a second one. (A seeded file named exactly route would count too: refused, fail closed.)
+  n_route=$(tr -d '\n' <"$HJ" | grep -o '"route"[[:space:]]*:' | wc -l | tr -d ' ')
   if [ "$n_route" -gt 1 ]; then die "cannot read the route: .claude/harness.json has $n_route \"route\" keys; nothing was written"; fi
   rec_route=$(tr -d '\n' <"$HJ" | sed -n 's/.*"route"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
   case "$rec_route" in
@@ -290,7 +290,7 @@ while IFS="$TAB" read -r cls path _; do
 done <"$RES"
 
 [ -z "$ROUTE_NOTE" ] || echo "note: $ROUTE_NOTE"
-if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the adopt part (tc-copy.sh TC_PART=adopt): it appends the gate-output lines to .gitignore, the seeded files to .prettierignore (TypeScript), jscpd to package.json (TypeScript) and the dev tools to requirements-dev.txt (fastapi) when they are missing, and rewrites no line."; fi
+if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the adopt part (tc-copy.sh TC_PART=adopt): it appends the gate-output lines to .gitignore, the seeded files to .prettierignore (TypeScript), jscpd to package.json (TypeScript) and the dev tools to requirements-dev.txt (fastapi) when they are missing, and rewrites no other line (when package.json lacks jscpd it is re-serialised once to add it, sorted devDependencies; a second run changes no byte)."; fi
 
 if [ "$APPLY" -eq 0 ]; then
   [ "$TREE" = clean ] || echo "note: the tree is $TREE; --apply refuses it unless --allow-dirty is given."
