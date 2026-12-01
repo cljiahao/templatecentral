@@ -235,7 +235,16 @@ scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
 scripts/seeded-review-gate.test.sh	bash scripts/seeded-review-gate.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 1/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 2/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 3/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 4/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 5/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 6/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 7/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 8/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 9/10
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 10/10
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
