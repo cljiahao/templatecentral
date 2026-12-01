@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Pre-push test run: check-affected-tests.sh <ts|py>
 # Runs the tests a push can have changed, and the full suite in every other case. CI always runs the full suite, so nothing is dropped, only done later.
-# The related run is chosen only when every changed file is on a fixed allow-list: a source file under src/ or a test file (ts), or a test file under test/ (py), and the file still exists as a plain file. Any other change makes the full suite run: a config, a lockfile, package.json, a setup or mock or fixture file, a type declaration, a deleted or renamed file, a path with an unusual character, a file the vitest setupFiles or globalSetup lines name, a base branch that cannot be found, a diff that cannot be read, or no changed file at all.
-# ts runs `pnpm run test:ci --changed <merge-base>`: the project's own CI test script with its coverage floor, limited by vitest to the tests that import a changed file. py runs the changed test files with the same --cov options as the full run.
-# When the related run fails the full suite runs too and its result is the result: a coverage floor measured on a few files can fail where the whole project passes, and a related run that finds no test must not pass for the push.
+# The base is the remote's own default-branch commit, read with git ls-remote and fetched when it is not local. No local branch, upstream setting or remote-tracking ref is trusted, because an agent can forge each of them. When the base cannot be read or fetched, or has no common ancestor with HEAD, the full suite runs.
+# The related run is chosen only when every changed file is on a fixed allow-list: a source file under src/ or a test file (ts), or a test file under test/ that no other test file mentions (py), and the file still exists as a plain file. When the test config names setupFiles, globalSetup or setupFilesAfterEnv at all, only test files are on the list, because a setup file can import any source file. Any other change makes the full suite run: a config, a lockfile, package.json, a setup or mock or fixture file, a type declaration, a deleted or renamed file, a path with an unusual character, a base that cannot be proven, a diff that cannot be read, or no changed file at all.
+# ts runs `pnpm run test:ci --changed <merge-base>`: the project's own CI test script with its coverage floor, limited by vitest to the tests that import a changed file, and it writes the coverage report the verify-coverage step reads. py runs the changed test files with the same --cov options as the full run.
+# When the related run fails the full suite runs too and its result is the result: a coverage floor measured on a few files can fail where the whole project passes, and a related run that finds no test must not pass for the push. The full run rewrites the coverage report, so verify-coverage never reads a report from the failed run.
+# Limit: the script judges HEAD against the remote default branch, not the tips named on the pre-push stdin. A push of another local branch is judged by the checked-out branch. CI runs the full suite on every pushed branch.
 # Nothing here changes a threshold, a floor or a CI step. A test that the related run skips still runs in CI.
 set -uo pipefail
 
@@ -32,36 +34,44 @@ full_because() {
 
 git rev-parse --git-dir >/dev/null 2>&1 || full_because "not a git repository"
 
-base=""
-for cand in '@{upstream}' origin/HEAD origin/main origin/master; do
-  if git rev-parse --verify -q "$cand^{commit}" >/dev/null 2>&1; then
-    base=$cand
-    break
-  fi
-done
-[ -n "$base" ] || full_because "no base branch found (a first push, or origin is not fetched)"
-mb=$(git merge-base "$base" HEAD 2>/dev/null) || full_because "no common ancestor with $base"
-[ -n "$mb" ] || full_because "no common ancestor with $base"
+# The remote's default-branch commit, read from the remote itself.
+remote=origin
+rsha=$(git ls-remote -- "$remote" HEAD </dev/null 2>/dev/null | awk 'NR == 1 && $2 == "HEAD" { print $1 }')
+case "$rsha" in
+  '' | *[!0-9a-f]*) full_because "the remote default branch could not be read from $remote" ;;
+esac
+case ${#rsha} in
+  40 | 64) ;;
+  *) full_because "the remote default branch could not be read from $remote" ;;
+esac
+if ! git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+  git fetch -q --no-tags "$remote" "$rsha" </dev/null >/dev/null 2>&1 || full_because "the remote default branch commit cannot be fetched"
+  git cat-file -e "$rsha^{commit}" 2>/dev/null || full_because "the remote default branch commit cannot be fetched"
+fi
+mb=$(git merge-base "$rsha" HEAD 2>/dev/null) || full_because "no common ancestor with the remote default branch"
+[ -n "$mb" ] || full_because "no common ancestor with the remote default branch"
 
-tracked=$(git diff --no-renames --name-only "$mb" -- 2>/dev/null) || full_because "cannot list the files changed since $base"
+tracked=$(git diff --no-renames --name-only "$mb" -- 2>/dev/null) || full_because "cannot list the files changed since the remote default branch"
 untracked=$(git ls-files --others --exclude-standard 2>/dev/null) || full_because "cannot list the untracked files"
 changed=$tracked
 if [ -n "$untracked" ]; then
   changed=$changed$'\n'$untracked
 fi
 
-# The files the vitest config names as setup files run before every test, so the import graph does not reach them.
-setup_text=""
+# A test config that names a setup file at all means only test files get the related run: a setup file runs before every test and can import any source file, so the import graph does not reach what it loads.
+setup_named=0
 if [ "$stack" = ts ]; then
-  for cfg in vitest.config.* vite.config.* vitest.workspace.*; do
+  for cfg in vitest.config.* vite.config.* vitest.workspace.* jest.config.* package.json; do
     [ -f "$cfg" ] || continue
-    setup_text=$setup_text$'\n'$(grep -h -A4 -E 'setupFiles|globalSetup' "$cfg" 2>/dev/null || true)
+    if grep -q -E 'setupFiles|globalSetup|setupFilesAfterEnv' "$cfg" 2>/dev/null; then
+      setup_named=1
+    fi
   done
 fi
 
 # allowed <path>: succeeds only for a file the related run covers.
 allowed() {
-  local p=$1 base_name
+  local p=$1 m others
   case "$p" in
     '' | *[!A-Za-z0-9_./@+-]*) return 1 ;;
     /* | ../* | */../* | -*) return 1 ;;
@@ -72,20 +82,26 @@ allowed() {
     ts)
       case "$p" in
         src/test/* | */__mocks__/* | */__fixtures__/* | *.d.ts | *setup* | *.config.*) return 1 ;;
-        src/*.ts | src/*.tsx | test/*.test.ts | test/*.test.tsx | test/*.spec.ts | test/*.spec.tsx) ;;
-        *) return 1 ;;
+        src/*.test.ts | src/*.test.tsx | src/*.spec.ts | src/*.spec.tsx | test/*.test.ts | test/*.test.tsx | test/*.spec.ts | test/*.spec.tsx) return 0 ;;
+        src/*.ts | src/*.tsx)
+          if [ "$setup_named" -eq 0 ]; then
+            return 0
+          fi
+          ;;
       esac
-      base_name=${p##*/}
-      case "$setup_text" in
-        *"$p"* | *"/$base_name"*) return 1 ;;
-      esac
-      return 0
+      return 1
       ;;
     py)
       case "$p" in
-        test/*test_*.py | test/*_test.py) return 0 ;;
+        test/*test_*.py | test/*_test.py) ;;
         *) return 1 ;;
       esac
+      # Another test file that mentions this module imports from it, so a change can break that file too.
+      m=${p##*/}
+      m=${m%.py}
+      others=$(grep -r -l -w --include='*.py' -e "$m" test 2>/dev/null | grep -v -x -F -e "$p") || others=""
+      [ -z "$others" ] || return 1
+      return 0
       ;;
   esac
   return 1
@@ -95,18 +111,19 @@ n=0
 files=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  allowed "$f" || full_because "$f is not a source or test file the related run covers"
+  allowed "$f" || full_because "$f is not a file the related run covers"
   n=$((n + 1))
   files+=("$f")
 done <<EOF
 $changed
 EOF
-[ "$n" -gt 0 ] || full_because "no changed file against $base"
+[ "$n" -gt 0 ] || full_because "no changed file against the remote default branch"
 
-echo "check-affected-tests: $n changed file(s) since $base, running the related tests; CI runs the full suite"
-related_rc=0
+echo "check-affected-tests: $n changed file(s) since the remote default branch, running the related tests; CI runs the full suite"
+rlog=$(mktemp "${TMPDIR:-/tmp}/check-affected-tests.XXXXXX") || full_because "cannot make a temporary file"
+trap 'rm -f "$rlog"' EXIT
 case "$stack" in
-  ts) pnpm run test:ci --changed "$mb" || related_rc=$? ;;
+  ts) pnpm run test:ci --changed "$mb" 2>&1 | tee "$rlog" ;;
   py)
     tests=()
     for f in "${files[@]}"; do
@@ -114,8 +131,11 @@ case "$stack" in
         test/*) tests+=("$f") ;;
       esac
     done
-    python -m pytest "${tests[@]}" --cov=src -q || related_rc=$?
+    python -m pytest "${tests[@]}" --cov=src -q 2>&1 | tee "$rlog"
     ;;
 esac
+related_rc=${PIPESTATUS[0]}
 [ "$related_rc" -eq 0 ] && exit 0
+echo "check-affected-tests: failing related tests:"
+awk '/FAIL|FAILED|✗|×|ERROR/ && n < 20 { print "  " $0; n++ }' "$rlog"
 full_because "the related run failed (exit $related_rc); the full suite decides"

@@ -28,7 +28,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 
 SYS="$T/sys"
 mkdir -p "$SYS" "$T/stubs"
-for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp cut sort ls touch env readlink find mv ln; do
+for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp cut sort ls touch env readlink find mv ln tee; do
   p=$(command -v "$tool" 2>/dev/null) || continue
   case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
 done
@@ -38,7 +38,10 @@ cat > "$T/stubs/pnpm" <<'STUB'
 #!/usr/bin/env bash
 echo "pnpm $*" >> "$FAKE_LOG"
 case "$*" in
-  *--changed*) exit "${FAKE_RELATED_RC:-0}" ;;
+  *--changed*)
+    [ "${FAKE_RELATED_RC:-0}" -eq 0 ] || echo "FAIL src/lib/a.test.ts > breaks"
+    exit "${FAKE_RELATED_RC:-0}"
+    ;;
   *) exit "${FAKE_FULL_RC:-0}" ;;
 esac
 STUB
@@ -47,17 +50,20 @@ cat > "$T/stubs/python" <<'STUB'
 echo "python $*" >> "$FAKE_LOG"
 case "$*" in
   *"pytest test/ "*) exit "${FAKE_FULL_RC:-0}" ;;
-  *) exit "${FAKE_RELATED_RC:-0}" ;;
+  *)
+    [ "${FAKE_RELATED_RC:-0}" -eq 0 ] || echo "FAILED test/test_a.py::test_a"
+    exit "${FAKE_RELATED_RC:-0}"
+    ;;
 esac
 STUB
 chmod +x "$T/stubs/pnpm" "$T/stubs/python"
 
-# repo <name> <ts|py>: a fixture on branch feature with origin/main as upstream and one commit after main; sets D.
+# repo <name> <ts|py> [setup]: a fixture on branch feature, cut from main; origin is a bare repository whose default branch is main. A ts fixture has no setup file in its test config unless the third argument is "setup". Sets D.
 repo() {
-  local name=$1 stack=$2
+  local name=$1 stack=$2 cfg=${3:-plain}
   D="$T/$name"
   rm -rf "$D" "$D.git"
-  git init -q --bare "$D.git"
+  git init -q --bare -b main "$D.git"
   git init -q -b main "$D"
   (
     cd "$D" || exit 1
@@ -69,7 +75,11 @@ repo() {
       echo "import { a } from './a'; a;" > src/lib/a.test.ts
       echo "export const b = 1;" > src/lib/b.ts
       echo "// setup" > src/test/setup.ts
-      echo "export default { test: { setupFiles: ['./src/test/setup.ts', './src/init/boot.ts'] } };" > vite.config.ts
+      if [ "$cfg" = setup ]; then
+        printf '%s\n' "export default { test: { setupFiles: [" "  './src/test/a.ts'," "  './src/test/b.ts'," "  './src/test/c.ts'," "  './src/test/d.ts'," "  './src/init/boot.ts'," "] } };" > vite.config.ts
+      else
+        echo "export default { test: { globals: true } };" > vite.config.ts
+      fi
       echo '{}' > package.json
       echo "lock" > pnpm-lock.yaml
       echo "doc" > README.md
@@ -80,6 +90,8 @@ repo() {
       echo "A = 1" > src/pkg/a.py
       echo "def test_a(): pass" > test/test_a.py
       echo "def test_b(): pass" > test/test_b.py
+      echo "def test_c(): pass" > test/test_c.py
+      echo "import test_b" > test/test_user.py
       echo "# fixtures" > test/conftest.py
       echo "[tool.coverage.report]" > pyproject.toml
     fi
@@ -88,8 +100,6 @@ repo() {
     git remote add origin "$D.git"
     git push -q origin main
     git checkout -q -b feature
-    git push -q -u origin feature:main 2> /dev/null || true
-    git branch -u origin/main -q
   )
 }
 
@@ -114,7 +124,7 @@ repo ctl ts
 run ts
 check 0 "$EC" "ts control: exit code"
 has "pnpm run test:ci --changed " "$LOG" "ts control: related run uses test:ci --changed"
-sha=$(cd "$D" && git merge-base origin/main HEAD)
+sha=$(cd "$D" && git rev-parse main)
 has "--changed $sha" "$LOG" "ts control: the merge-base commit is the base"
 check 1 "$(printf '%s\n' "$LOG" | grep -c 'pnpm')" "ts control: exactly one test command ran"
 has "running the related tests" "$OUT" "ts control: says so"
@@ -147,7 +157,6 @@ probe_ts lock pnpm-lock.yaml 'echo more >> pnpm-lock.yaml; echo "// c" >> src/li
 probe_ts setup src/test/setup.ts 'echo "// c" >> src/test/setup.ts'
 probe_ts testdir src/test/utils.ts 'echo "export const u = 1;" > src/test/utils.ts'
 probe_ts setupname src/lib/setupx.ts 'echo "export const s = 1;" > src/lib/setupx.ts'
-probe_ts cfgsetup src/init/boot.ts 'echo "// c" >> src/init/boot.ts'
 probe_ts dts src/lib/types.d.ts 'echo "declare const x: number;" > src/lib/types.d.ts'
 probe_ts helper test/helpers.ts 'echo "export const h = 1;" > test/helpers.ts'
 probe_ts mocks src/__mocks__/m.ts 'mkdir -p src/__mocks__; echo "export const m = 1;" > src/__mocks__/m.ts'
@@ -163,18 +172,66 @@ probe_ts symlink src/lib/ln.ts 'ln -s b.ts src/lib/ln.ts'
 probe_ts untracked scripts/untracked.sh 'echo "echo hi" > scripts/untracked.sh; git reset -q'
 probe_ts script-itself scripts/check-affected-tests.sh 'echo "# weakened" >> scripts/check-affected-tests.sh'
 
+# A test config that names setupFiles: any non-test source change runs the full suite, however many entries the list has and whatever the setup file imports.
+probe_setup() { # probe_setup <name> <shell snippet>
+  repo "ps-$1" ts setup
+  (cd "$D" && eval "$2") > /dev/null 2>&1
+  commit
+  run ts
+  check 1 "$(ran_full)" "ts setup probe $1: the full suite runs"
+  check 0 "$(ran_related)" "ts setup probe $1: no related run"
+}
+probe_setup boot 'echo "// c" >> src/init/boot.ts'
+probe_setup fifth 'echo "// c" >> src/lib/b.ts'
+probe_setup imported 'mkdir -p src/mocks; echo "export const m = 1;" > src/mocks/data.ts'
+repo ps-ctl ts setup
+(cd "$D" && echo "// c" >> src/lib/a.test.ts) && commit
+run ts
+check 1 "$(ran_related)" "ts setup control: a test-only change still gets the related run"
+repo ps-jest ts
+(cd "$D" && rm vite.config.ts && echo "module.exports = { setupFilesAfterEnv: ['./x.ts'] };" > jest.config.js && git add -A && git commit -q -m jest && echo "// c" >> src/lib/b.ts) && commit
+run ts
+check 1 "$(ran_full)" "ts jest setupFilesAfterEnv: a source change runs the full suite"
+repo ps-plain ts
+(cd "$D" && echo "// c" >> src/lib/b.ts) && commit
+run ts
+check 1 "$(ran_related)" "ts plain config: a source change gets the related run"
+
 # An untracked source file still gets the related run; an untracked config file does not (above).
 repo untracked-src ts
 (cd "$D" && echo "export const n = 1;" > src/lib/n.ts)
 run ts
 check 1 "$(ran_related)" "ts: an untracked source file gets the related run"
 
-# Fail-closed: no upstream, no origin branch, no change.
-repo noupstream ts
-(cd "$D" && git branch --unset-upstream && git remote remove origin && echo "// c" >> src/lib/a.ts) && commit
+# The base comes from the remote itself. A weakening commit followed by a source commit must not narrow the run, whatever the local branch settings say.
+repo forge-ctl ts
+(cd "$D" && echo "// c" >> src/lib/a.ts) && commit
 run ts
-check 1 "$(ran_full)" "ts: no base branch runs the full suite"
-has "no base branch found" "$OUT" "ts: no base reason"
+check 1 "$(ran_related)" "ts base control: an honest source change gets the related run"
+repo forge-up ts
+(cd "$D" && echo "// weakened" >> vite.config.ts) && commit
+(cd "$D" && git branch fake HEAD && git branch -q -u fake && echo "// c" >> src/lib/a.ts) && commit
+run ts
+check 1 "$(ran_full)" "ts base: a local branch as upstream cannot hide a config change"
+check 0 "$(ran_related)" "ts base: no related run with a forged upstream"
+repo forge-ref ts
+(cd "$D" && echo "// weakened" >> vite.config.ts) && commit
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD && git branch -q -u origin/main 2> /dev/null; echo "// c" >> src/lib/a.ts) && commit
+run ts
+check 1 "$(ran_full)" "ts base: a forged remote-tracking ref cannot hide a config change"
+check 0 "$(ran_related)" "ts base: no related run with a forged remote-tracking ref"
+repo forge-head ts
+(cd "$D" && echo "// weakened" >> vite.config.ts) && commit
+(cd "$D" && git update-ref refs/remotes/origin/HEAD HEAD 2> /dev/null; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main 2> /dev/null; git update-ref refs/remotes/origin/main HEAD; echo "// c" >> src/lib/a.ts) && commit
+run ts
+check 1 "$(ran_full)" "ts base: a forged origin/HEAD cannot hide a config change"
+
+# Fail-closed: the remote cannot be read, no change.
+repo noupstream ts
+(cd "$D" && git remote remove origin && echo "// c" >> src/lib/a.ts) && commit
+run ts
+check 1 "$(ran_full)" "ts: no remote runs the full suite"
+has "could not be read" "$OUT" "ts: no remote reason"
 
 repo nochange ts
 run ts
@@ -190,6 +247,7 @@ check 1 "$(ran_full)" "ts: not a git repository runs the full suite"
 repo fail1 ts
 (cd "$D" && echo "// c" >> src/lib/a.ts) && commit
 run ts FAKE_RELATED_RC=1 FAKE_FULL_RC=0
+has "  FAIL src/lib/a.test.ts" "$OUT" "ts: the failing related test is named before the full run"
 check 0 "$EC" "ts: related fails, full passes -> pass"
 check 1 "$(ran_full)" "ts: the full suite ran after the related failure"
 has "the full suite decides" "$OUT" "ts: failure reason"
@@ -212,9 +270,9 @@ has "python -m pytest test/test_a.py --cov=src -q" "$LOG" "py control: pytest on
 lacks "pytest test/ " "$LOG" "py control: no full run"
 
 repo pytwo py
-(cd "$D" && echo "# c" >> test/test_a.py && echo "# c" >> test/test_b.py) && commit
+(cd "$D" && echo "# c" >> test/test_a.py && echo "# c" >> test/test_c.py) && commit
 run py
-has "test/test_a.py test/test_b.py" "$LOG" "py: two changed test files"
+has "test/test_a.py test/test_c.py" "$LOG" "py: two changed test files"
 
 probe_py() { # probe_py <name> <shell snippet>
   repo "py-$1" py
@@ -230,10 +288,12 @@ probe_py conftest 'echo "# c" >> test/conftest.py'
 probe_py pyproject 'echo "# c" >> pyproject.toml; echo "# c" >> test/test_a.py'
 probe_py deltest 'git rm -q test/test_b.py'
 probe_py helper 'echo "x = 1" > test/helper.py'
+probe_py imported 'echo "# c" >> test/test_b.py'
 
 repo pyfail py
 (cd "$D" && echo "# c" >> test/test_a.py) && commit
 run py FAKE_RELATED_RC=1 FAKE_FULL_RC=0
+has "  FAILED test/test_a.py::test_a" "$OUT" "py: the failing related test is named before the full run"
 check 0 "$EC" "py: related fails, full passes -> pass"
 has "pytest test/ --cov=src -q" "$LOG" "py: the full suite ran after the related failure"
 run py FAKE_RELATED_RC=1 FAKE_FULL_RC=5
