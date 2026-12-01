@@ -1105,8 +1105,18 @@ seed ts
 git_ checkout -q -B work main
 OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash scripts/gate-ratchet.sh auto 2>&1)
 EC=$?
-check 0 "$EC" "auto base without upstream exits 0 outside CI ($OUT)"
-has "DID NOT RUN" "$OUT" "auto base without upstream says it did not run"
+check 1 "$EC" "auto base without upstream: a harness with no manifest is judged, not skipped ($OUT)"
+has "WEAKENED" "$OUT" "auto base without upstream names the harness it could not prove"
+AD="$T/noharness"
+mkdir -p "$AD"
+printf 'x = 1\n' > "$AD/app.py"
+git -C "$AD" init -q -b main
+git -C "$AD" add -A
+git -C "$AD" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m first
+OUT=$(cd "$AD" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$RATCHET" auto 2>&1)
+EC=$?
+check 0 "$EC" "auto base without upstream: a project with no harness at all is a note ($OUT)"
+has "no harness files at HEAD" "$OUT" "auto base without upstream: the adoption note"
 OUT=$(cd "$R" && env -u TF_BUILD -u GITHUB_ACTIONS CI=true bash scripts/gate-ratchet.sh auto 2>&1)
 EC=$?
 check 2 "$EC" "auto base without upstream fails closed in CI ($OUT)"
@@ -2008,7 +2018,7 @@ git_ add -A; git_ commit -q -m "key differs from path"
 ratchet
 check 2 "$EC" "seeded manifest: a key that differs from its path exits 2 ($OUT)"
 has "key differs from its path" "$OUT" "seeded manifest: names the key mismatch"
-# The merge base has the gate files but no manifest: the entries are not compared, one NOTE counts the exempt files.
+# The merge base has the gate files but no manifest: a manifest added in the change is not compared with anything, so it is WEAKENED and only the human allow-gate-change step passes it.
 seed ts
 git_ checkout -q -B work main
 cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
@@ -2016,8 +2026,8 @@ printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded
 sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
 git_ add -A; git_ commit -q -m "manifest added"
 ratchet
-check 0 "$EC" "seeded manifest: a base without a manifest passes ($OUT)"
-has "the merge base has no manifest; 2 files are exempt" "$OUT" "seeded manifest: the base-without-manifest note counts the exempt files"
+check 1 "$EC" "seeded manifest: a manifest added to a base that has gates but no manifest is WEAKENED, never compared with nothing ($OUT)"
+has "the merge base has .claude/gates.txt but no manifest" "$OUT" "seeded manifest: the base-without-manifest finding names the cause"
 # First adoption (no gates.txt at the base): the same note, with the adoption wording.
 R="$T/adopt-sm"
 rm -rf "$R"
@@ -2079,6 +2089,35 @@ done
 OUT=$(cd "$R" && PATH="$NOJSON" bash "$RATCHET" main 2>&1); EC=$?
 check 2 "$EC" "seeded manifest: no node and no python3 leaves the manifest unreadable ($OUT)"
 has "neither node nor python3 is installed" "$OUT" "seeded manifest: names the missing JSON tool"
+# Part 1b: a base that has .claude/gates.txt but no manifest must not let the change add a self-hashed one.
+sm_nomf() {
+  seed ts
+  cp "$SH/template/scripts/seeded-files.sh" "$R/scripts/seeded-files.sh"
+  git_ add -A
+  git_ commit -q -m "base without a manifest"
+  git_ checkout -q -B work main
+}
+sm_nomf
+printf 'echo x\n' >> "$R/README.md"
+git_ add -A; git_ commit -q -m "app change"
+ratchet
+check 0 "$EC" "first manifest: control, no manifest anywhere, passes ($OUT)"
+sm_nomf
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+printf '%s\n' scripts/evil.ts > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/evil.ts
+git_ add -A; git_ commit -q -m "add a self-hashed manifest"
+ratchet
+check 1 "$EC" "first manifest: a manifest added where the base has gates.txt is weakened ($OUT)"
+has "has .claude/gates.txt but no manifest" "$OUT" "first manifest: names the cause"
+sm_nomf
+printf '%s\n' scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/seeded-files.sh
+git_ add -A; git_ commit -q -m "upgrade route, first manifest"
+ratchet
+check 1 "$EC" "first manifest: the upgrade route needs the human waiver ($OUT)"
+ci_gate "allow-gate-change"
+check 0 "$EC" "first manifest: the human allow-gate-change waiver lets the upgrade through ($OUT)"
 # Revert proof: without the block a self-hashed entry passes.
 python3 - "$RATCHET" "$T/ratchet-nosm.sh" <<'PY'
 import sys
@@ -2094,6 +2133,22 @@ sm_manifest scripts/check-docs.sh scripts/seeded-files.sh scripts/evil.ts
 git_ add -A; git_ commit -q -m "self-hashed entry"
 ratchet
 if [[ "$OUT" == *"new seeded-file entry"* ]]; then check no yes "seeded manifest revert proof: the message must vanish without the block"; fi
+RATCHET=$RATCHET_REAL
+python3 - "$RATCHET" "$T/ratchet-no1b.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+a = 'if base_has "${dir}gates.txt"; then'
+assert a in s
+open(sys.argv[2], "w").write(s.replace(a, 'if false; then', 1))
+PY
+RATCHET="$T/ratchet-no1b.sh"
+sm_nomf
+printf 'echo evil\n' > "$R/scripts/evil.ts"
+printf '%s\n' scripts/evil.ts > "$R/.claude/seeded-paths.txt"
+sm_manifest scripts/evil.ts
+git_ add -A; git_ commit -q -m "add a self-hashed manifest"
+ratchet
+check 0 "$EC" "first manifest revert proof: without the 1b branch the self-hashed manifest passes ($OUT)"
 RATCHET=$RATCHET_REAL
 seed ts
 
