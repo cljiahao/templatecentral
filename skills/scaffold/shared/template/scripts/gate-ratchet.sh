@@ -1822,6 +1822,7 @@ fp_seeded() {
 pyproject	set	extend-exclude	scripts/check-comments.py
 pyproject	set	extend-exclude	scripts/check-exclude-reasons.py
 pyproject	set	extend-exclude	scripts/duplicate_tests_py.py
+pyproject	set	extend-exclude	scripts/assertless_tests_py.py
 pyproject	set	extend-exclude	scripts/py-env.py
 pyproject	cfg	tool.ruff|force-exclude	true
 pyproject	req	select	E4

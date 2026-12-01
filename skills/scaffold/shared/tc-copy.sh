@@ -230,7 +230,7 @@ if [ "$PART" = manifest ]; then
     printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt .claude/gate-budget.sh .claude/gate-budget.conf \
       .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
-      scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt \
+      scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
   # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
@@ -309,7 +309,7 @@ if [ "$PART" = adopt ]; then
     if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then
       if [ "$(tail -c 1 "$dest" | tr -d '\r' | wc -c)" -eq 0 ]; then printf '%s' "$NL" >> "$dest" || stop "cannot write $dest"; else printf '%s' "$eol" >> "$dest" || stop "cannot write $dest"; fi
     fi
-    { printf '# Added by templateCentral: files the harness gates write%s' "$eol"; printf '%s' "$added" | while IFS= read -r l; do printf '%s%s' "$l" "$eol"; done; } >> "$dest" || stop "cannot write $dest"
+    { printf '# Added by templateCentral: %s%s' "${am_note:-files the harness gates write}" "$eol"; printf '%s' "$added" | while IFS= read -r l; do printf '%s%s' "$l" "$eol"; done; } >> "$dest" || stop "cannot write $dest"
     printf 'Appended to %s:\n%s' "$dest" "$added"
   }
   gi_common=".agents${NL}.claude/skill-usage.log${NL}.claude/gate-times.tsv${NL}.claude/gate-budget.seen${NL}.claude/gate-times.??????${NL}.claude/gate-budget.??????${NL}.claude/review/${NL}diff-cover.txt${NL}sbom.json"
@@ -328,6 +328,19 @@ TC_PATS
   { cat "$SK/template/.gitignore"; printf 'sbom.json\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
   append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
   rm -f -- "$srcl"
+  if [ "$V" = ts ]; then
+    # Prettier would reformat hash-guarded seeded files and fail the format check, so the ignore file lists what this stack's own one lists.
+    [ -f "$SK/template/.prettierignore" ] || stop "$SK/template/.prettierignore is missing"
+    if [ ! -e "$TGT/.prettierignore" ] && [ ! -L "$TGT/.prettierignore" ]; then
+      # A project with none gets the whole stack file: Prettier 2 reads only this file and would lose the ignores it took from .gitignore.
+      cp -- "$SK/template/.prettierignore" "$TGT/.prettierignore" || stop "cannot write $TGT/.prettierignore"
+      echo "Wrote $TGT/.prettierignore from the stack template."
+    else
+      am_note="seeded files prettier must not reformat"
+      append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
+      am_note=""
+    fi
+  fi
   if [ "$V" = py ]; then
     rd="$TGT/requirements-dev.txt"
     if [ -f "$rd" ] && [ ! -L "$rd" ]; then
