@@ -20,25 +20,39 @@ wanted_hooks() {
   awk '/^(pre-commit|commit-msg|pre-push):/ { sub(/:.*/, ""); print }' lefthook.yml
 }
 
-# patch <file>: 0 = refusal in place (already or now), 1 = shape not recognised. Replaces only the stock fallback line, by exact match.
+# shim_state <file>: prints ok, stock or bad.
+#   ok    no stock fail-open fallback line, and the refusal is in the fallback position: an `else` line, then the echo of the marker to stderr, then `exit 1`, then `fi`. The marker anywhere else (a comment, dead code) does not count.
+#   stock the stock fallback line (echo "Can't find lefthook in PATH") is present, whatever else the file holds
+#   bad   anything else, including a file that cannot be read
+shim_state() {
+  awk -v want="echo \"$MARK; run: $REPAIR\" >&2" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+    { t[NR] = trim($0) }
+    END {
+      for (i = 1; i <= NR; i++) if (t[i] == "echo \"Can\047t find lefthook in PATH\"") stock++
+      for (i = 2; i + 2 <= NR; i++) if (t[i] == want && t[i - 1] == "else" && t[i + 1] == "exit 1" && t[i + 2] == "fi") good++
+      print (stock > 0 ? "stock" : (good > 0 ? "ok" : "bad"))
+    }' "$1" 2> /dev/null || printf 'bad\n'
+}
+
+# patch <file>: 0 = the refusal is in place (already, or now), 1 = not recognised or not writable. Replaces only the stock fallback line, by exact match, through a temp file in the hook folder and a rename.
 patch() {
-  local f=$1 tmp
-  if grep -qF "$MARK" "$f"; then return 0; fi
-  grep -qxF '      echo "Can'"'"'t find lefthook in PATH"' "$f" || grep -qxF '    echo "Can'"'"'t find lefthook in PATH"' "$f" || return 1
-  tmp=$(mktemp "${TMPDIR:-/tmp}/hookshim.XXXXXX") || return 1
-  if ! awk -v mark="$MARK" -v repair="$REPAIR" '
+  local f=$1 tmp st
+  st=$(shim_state "$f")
+  if [ "$st" = ok ]; then return 0; fi
+  [ "$st" = stock ] || return 1
+  tmp=$(mktemp "$f.XXXXXX") || return 1
+  if ! cp -p "$f" "$tmp" || ! awk -v mark="$MARK" -v repair="$REPAIR" '
     /^[ \t]*echo "Can.t find lefthook in PATH"[ \t]*$/ {
       match($0, /^[ \t]*/); ind = substr($0, 1, RLENGTH)
       print ind "echo \"" mark "; run: " repair "\" >&2"
       print ind "exit 1"
-      n++; next }
-    { print }
-    END { exit (n >= 1 ? 0 : 1) }' "$f" > "$tmp"; then
+      next }
+    { print }' "$f" > "$tmp"; then
     rm -f "$tmp"; return 1
   fi
-  cat "$tmp" > "$f"
-  rm -f "$tmp"
-  grep -qF "$MARK" "$f"
+  if ! mv -f "$tmp" "$f"; then rm -f "$tmp"; return 1; fi
+  [ "$(shim_state "$f")" = ok ]
 }
 
 find_lefthook() {
@@ -63,7 +77,7 @@ case "$mode" in
     rc=0
     for h in $(wanted_hooks); do
       if [ ! -f "$hooks_dir/$h" ]; then echo "hook-shim: git hook $h is missing, so commits and pushes run no gate; run: $REPAIR" >&2; rc=1; continue; fi
-      if ! grep -qF "$MARK" "$hooks_dir/$h"; then
+      if [ "$(shim_state "$hooks_dir/$h")" != ok ]; then
         patch "$hooks_dir/$h" || { echo "hook-shim: git hook $h has a shape this script does not know; run: $REPAIR" >&2; rc=1; continue; }
         echo "hook-shim: re-applied the refusal to git hook $h (lefthook install had replaced it)." >&2
       fi
