@@ -1,0 +1,2 @@
+- Harden `harness-merge.sh` after review: the CHANGELOG.md refusal now wins over other messages, a failed sidecar delete is reported truthfully, CRLF files in `verify-harness.sh` merges are refused with the cause named, and a misplaced or repeated project line is refused.
+- Replace the weak control cases in the merge tests with a naive `mv` control and add cases for CRLF, no trailing newline, paths with spaces, symlinks, unknown keys and repeat runs.
