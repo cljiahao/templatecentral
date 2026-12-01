@@ -129,6 +129,7 @@ import oneline
 f = sys.argv[1] + "/.claude/harness.json"
 j = json.load(open(f))
 j["seeded_files"][".claude/hooks/post-tool-failure.sh"] = {"origin_hash": "0" * 64, "path": ".claude/hooks/post-tool-failure.sh"}
+j["seeded_files"][".claude/seeded-paths.txt"] = {"origin_hash": "1" * 64, "path": ".claude/seeded-paths.txt"}
 oneline.dump(j, f)
 PY
 printf 'extra\n' >"$T/p/.claude/hooks/post-tool-failure.sh"
@@ -149,6 +150,7 @@ contains "MODIFIED class (edited)" "MODIFIED  .claude/hooks/protect-files.sh  (n
 contains "MODIFIED class (no proof: record not updated)" "MODIFIED  .claude/comment-hygiene-patterns.txt" "$out"
 contains "ADD class" "ADD       .claude/hooks/subagent-stop.sh" "$out"
 contains "GONE class" "GONE      .claude/hooks/post-tool-failure.sh  (no longer seeded; still on disk, left alone)" "$out"
+case "$out" in *"GONE      .claude/seeded-paths.txt"*) echo "FAIL the seeding script's own list is reported GONE"; fail=1 ;; *) echo "ok   the recorded seeded-paths list is not reported GONE" ;; esac
 contains "placeholder file with a real title is SAME" "SAME      docs/CONSTITUTION.md  (placeholder file)" "$out"
 contains "summary line" "summary: " "$out"
 contains "needs-you line" "NEEDS YOU" "$out"

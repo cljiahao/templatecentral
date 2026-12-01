@@ -173,6 +173,7 @@ cat >"$T/bin2/pnpm" <<SH
 echo "pnpm \$* ENV=\${FAKE_ENV_MARK:-}" >>"$T/pnpm2.log"
 [ "\$1" = add ] && exit 0
 case " \$* " in *" --showConfig "*) echo '{"compilerOptions":{"composite": true}}'; exit 0 ;; esac
+case " \$* " in *" tsc --noEmit "*) if [ -n "\${TSC_OUT:-}" ]; then printf '%s\n' "\$TSC_OUT"; exit 2; fi ;; esac
 out=; od=; rd=; while [ \$# -gt 0 ]; do
   case "\$1" in -o) out=\$2 ;; --outputFile=*) out=\${1#*=} ;; --output) od=\$2 ;; --coverage.reportsDirectory=*) rd=\${1#*=} ;; esac
   shift
@@ -701,6 +702,7 @@ case "${MYPY_MODE:-}" in
   crash) echo "INTERNAL ERROR" >&2; exit 2 ;;
   errors) echo "a.py:1: error: bad"; exit 1 ;;
   quiet-fail) exit 1 ;;
+  out) printf '%s\n' "$MYPY_OUT"; exit 1 ;;
 esac
 exit 0
 SH
@@ -800,5 +802,144 @@ excl_delta setup.cfg '[flake8]
 ignore = E1, E2
     E3
       not-an-item: x' 3
+
+# --- seeded files: the plugin's own files, listed in the manifest with a matching hash, are not project code
+sh256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
+sg_new() { # sg_new <name>: a project with one source file, committed
+  SP="$T/$1"; rm -rf "$SP"; mkdir -p "$SP/src" "$SP/scripts" "$SP/.claude"
+  printf 'def a():\n    return 1\n' >"$SP/src/a.py"
+  (cd "$SP" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init)
+}
+REALPE="$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/py-env.py"
+sg_seed() { # sg_seed <yes|no|fake>: yes = the plugin's own py-env.py, recorded; no = a file with a suppression, not recorded; fake = that file, recorded with its own hash
+  if [ "$1" = yes ]; then cp "$REALPE" "$SP/scripts/py-env.py"; else printf 'import os  # noqa\nx = 1\ny = 2\nz = 3\n' >"$SP/scripts/py-env.py"; fi
+  if [ "$1" != no ]; then
+    printf '{\n  "files": {\n    "scripts/py-env.py": { "origin_hash": "%s", "path": "scripts/py-env.py" }\n  }\n}\n' "$(sh256 "$SP/scripts/py-env.py")" >"$SP/.claude/harness.json"
+    printf 'scripts/py-env.py\n' >"$SP/.claude/seeded-paths.txt"
+  fi
+}
+sg_row() { bash "$SCRIPT" "$SP" --static | awk -F'|' -v k="$1" '{ m=$2; gsub(/^ +| +$/, "", m); if (m == k) { v=$3; gsub(/^ +| +$/, "", v); print v } }'; }
+
+sg_new sgL; cp "$REALPE" "$SP/scripts/py-env.py"; PL=$(( $(sg_row 'source LOC') - 2 ))
+sg_new sg0
+check "seeded control: source LOC of a project with no seeded file" 2 "$(sg_row 'source LOC')"
+sg_new sg1; sg_seed yes
+check "seeded file is not counted in source LOC" 2 "$(sg_row 'source LOC')"
+check "seeded file suppression is not counted" 0 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg2; sg_seed no
+check "a file under scripts/ that is not on the list is counted" 6 "$(sg_row 'source LOC')"
+check "an unlisted file's suppression is counted" 1 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg3; sg_seed yes; printf 'w = 4\n' >>"$SP/scripts/py-env.py"
+check "an edited seeded file stops being exempt" $((PL + 3)) "$(sg_row 'source LOC')"
+sg_new sg4; sg_seed yes; printf 'import os  # noqa\n' >>"$SP/src/a.py"
+check "a project file next to a seeded one is still counted" 3 "$(sg_row 'source LOC')"
+check "a worse project file raises the suppression count" 1 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg5; sg_seed yes; printf 'scripts/py-env.py\n' >"$SP/.claude/seeded-paths.txt"; printf 'not a manifest\n' >"$SP/.claude/harness.json"
+bash "$SCRIPT" "$SP" --static >/dev/null 2>&1; check "an unreadable manifest exits 2" 2 $?
+sg_new sg6; sg_seed yes; mkdir -p "$SP/.claude/.harness-base/scripts"; cp "$SP/scripts/py-env.py" "$SP/.claude/.harness-base/scripts/py-env.py"
+check "the mirror copy of a seeded file is not counted" 2 "$(sg_row 'source LOC')"
+printf 'q = 5\n' >>"$SP/.claude/.harness-base/scripts/py-env.py"
+check "an edited mirror copy is counted" $((PL + 3)) "$(sg_row 'source LOC')"
+
+# --- round 1: only paths the plugin ships are exempt, whatever the project's manifest says
+sg_new sg7; sg_seed yes
+printf 'import os  # noqa\nm = 1\nn = 2\nk = 3\nj = 4\n' >"$SP/scripts/mine.py"
+printf '{\n  "files": {\n    "scripts/py-env.py": { "origin_hash": "%s", "path": "scripts/py-env.py" },\n    "scripts/mine.py": { "origin_hash": "%s", "path": "scripts/mine.py" }\n  }\n}\n' "$(sh256 "$SP/scripts/py-env.py")" "$(sh256 "$SP/scripts/mine.py")" >"$SP/.claude/harness.json"
+printf 'scripts/py-env.py\nscripts/mine.py\n' >"$SP/.claude/seeded-paths.txt"
+check "a project path added to its own manifest is still counted" 7 "$(sg_row 'source LOC')"
+check "its suppression is still counted" 1 "$(sg_row 'suppression lines matching (code files)')"
+PLUG="$T/plug"; rm -rf "$PLUG"; mkdir -p "$PLUG/skills/migrate/general" "$PLUG/skills/scaffold/shared/template/scripts"
+cp "$SCRIPT" "$PLUG/skills/migrate/general/quality-baseline.sh"
+bash "$PLUG/skills/migrate/general/quality-baseline.sh" "$SP" --static >/dev/null 2>&1; check "a plugin without seeded-files.sh exits 2" 2 $?
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/seeded-files.sh" "$PLUG/skills/scaffold/shared/template/scripts/seeded-files.sh"
+bash "$PLUG/skills/migrate/general/quality-baseline.sh" "$SP" --static >/dev/null 2>&1; check "a plugin without template.manifest exits 2" 2 $?
+: >"$PLUG/skills/scaffold/shared/template.manifest"
+bash "$PLUG/skills/migrate/general/quality-baseline.sh" "$SP" --static >/dev/null 2>&1; check "a plugin with an empty template.manifest exits 2" 2 $?
+sg_new sg8; sg_seed yes; mkdir -p "$SP/.claude/.harness-base/scripts"; chmod 000 "$SP/.claude/.harness-base/scripts"
+bash "$SCRIPT" "$SP" --static >/dev/null 2>&1; check "a find error under .harness-base exits 2" 2 $?
+chmod 755 "$SP/.claude/.harness-base/scripts"
+
+# --- round 2: code an agent writes to a shipped path is never exempt, even with its own hash recorded
+sg_new sg9; sg_seed fake
+check "a shipped path holding project code with its own recorded hash is counted" 6 "$(sg_row 'source LOC')"
+check "its suppression is counted" 1 "$(sg_row 'suppression lines matching (code files)')"
+sg_new sg10; sg_seed yes
+check "control: the plugin's own file with its recorded hash is exempt" 2 "$(sg_row 'source LOC')"
+sg_new sg11; sg_seed fake; mkdir -p "$SP/.claude/.harness-base/scripts"; cp "$SP/scripts/py-env.py" "$SP/.claude/.harness-base/scripts/py-env.py"
+check "a mirror copy of agent code is counted too" 10 "$(sg_row 'source LOC')"
+PLUG2="$T/plug2"; rm -rf "$PLUG2"; mkdir -p "$PLUG2/skills/migrate/general" "$PLUG2/skills/scaffold/shared/template/scripts"
+cp "$SCRIPT" "$PLUG2/skills/migrate/general/quality-baseline.sh"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/seeded-files.sh" "$PLUG2/skills/scaffold/shared/template/scripts/seeded-files.sh"
+printf 'template/scripts/py-env.py 644 - -\n' >"$PLUG2/skills/scaffold/shared/template.manifest"
+sg_new sg12; sg_seed yes
+bash "$PLUG2/skills/migrate/general/quality-baseline.sh" "$SP" --static >/dev/null 2>&1; check "a shipped file the plugin cannot read exits 2" 2 $?
+printf 'template/scripts/py-env.py 644 __TC_X__ -\n' >"$PLUG2/skills/scaffold/shared/template.manifest"
+cp "$REALPE" "$PLUG2/skills/scaffold/shared/template/scripts/py-env.py"
+check "an entry whose shipped file has placeholders exempts nothing" $((PL + 2)) "$(bash "$PLUG2/skills/migrate/general/quality-baseline.sh" "$SP" --static | awk -F'|' '{ m=$2; gsub(/^ +| +$/, "", m); if (m == "source LOC") { v=$3; gsub(/^ +| +$/, "", v); print v } }')"
+
+# --- round 2: tsc and mypy lines
+tsrow() { value 'type errors' "$(TSC_OUT="$1" PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$SP" --full)"; }
+sg_new sgt; sg_seed yes; printf '{}\n' >"$SP/package.json"; printf '{}\n' >"$SP/tsconfig.json"; mkdir -p "$SP/node_modules"
+check "a positionless tsc error is counted" 1 "$(tsrow "error TS2688: Cannot find type definition file for 'node'.")"
+check "a tsc error with no project path is counted next to a seeded one" 1 "$(tsrow "$(printf "scripts/py-env.py(3,5): error TS2322: x\nerror TS5083: Cannot read file 'tsconfig.json'.")")"
+check "control: a tsc error in a seeded file is not counted" 0 "$(tsrow 'scripts/py-env.py(3,5): error TS2322: Type is wrong.')"
+check "a tsc error in a project file is counted" 1 "$(tsrow 'src/a.ts(1,1): error TS2322: Type is wrong.')"
+check "a project file named like a seeded path plus a position is still counted" 1 "$(tsrow 'scripts/py-env.py(3,5): error TS2322: x.ts(1,1): error TS1: spoof')"
+sg_new sgm; sg_seed yes; printf '[tool.mypy]\n' >"$SP/pyproject.toml"
+mrow() { value 'type errors' "$(MYPY_MODE=out MYPY_OUT="$1" PATH="$PYPATH2" bash "$SCRIPT" "$SP" --full)"; }
+check "a mypy error with no line number is counted" 1 "$(mrow 'src/b.py: error: Source file found twice')"
+check "control: a mypy error in a seeded file is not counted" 0 "$(mrow 'scripts/py-env.py:3: error: y')"
+check "a mypy error in a seeded file with a column is not counted" 0 "$(mrow 'scripts/py-env.py:3:5: error: y')"
+check "a mypy error in a project file with a column is counted" 1 "$(mrow 'src/a.py:3:5: error: y')"
+check "a mypy line with a second error after a seeded path is counted" 1 "$(mrow 'scripts/py-env.py:3: error: a.py:4: error: spoof')"
+check "a mypy line with no path is counted" 1 "$(mrow ': error: weird')"
+
+# --- round 1: the readers and the file list, run from the script's own functions
+eval "$(sed -n '/^jval() {/,/^}$/p' "$SCRIPT")"
+NL='
+'
+jx() { jval "$@"; }
+num() { awk '{ printf "%.2f", $1 }'; }
+JD="$T/jv"; rm -rf "$JD"; mkdir -p "$JD"; printf 'scripts/py-env.py\n' >"$JD/ex.txt"
+printf '[{"filePath":"/proj/scripts/py-env.py","messages":[{},{}]},{"filePath":"/proj/src/a.ts","messages":[{}]}]' >"$JD/eslint.json"
+printf '[{"filename":"/proj/scripts/py-env.py"},{"filename":"/proj/src/a.py"}]' >"$JD/list.json"
+cob() { # cob <source-lines> <class-file>: a Cobertura file with the given class plus two fully covered ones
+  printf '<coverage line-rate="0.5"><sources>%s</sources><packages><package><classes>
+<class name="x" filename="%s"><lines><line number="1" hits="0"/><line number="2" hits="0"/></lines></class>
+<class name="ok" filename="ok.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/></lines></class>
+<class name="other" filename="other.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/></lines></class>
+</classes></package></packages></coverage>' "$1" "$2"
+}
+cob '<source>/proj/app</source>' scripts/py-env.py >"$JD/cov-other-src.xml"
+cob '<source>/proj</source>' scripts/py-env.py >"$JD/cov-root-src.xml"
+cob '' scripts/py-env.py >"$JD/cov-no-src.xml"
+cob '<source>/proj/app</source><source>/proj</source>' scripts/py-env.py >"$JD/cov-two-src.xml"
+for engine in python3 node; do
+  have() { if [ "$1" = python3 ] && [ "$engine" = node ]; then return 1; fi; command -v "$1" >/dev/null 2>&1; }
+  if ! have "$engine"; then echo "skip $engine readers: not installed"; continue; fi
+  check "$engine eslint control: nothing exempt counts all messages" 3 "$(jx eslint "$JD/eslint.json")"
+  check "$engine eslint leaves the exempt file out" 1 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /proj)"
+  check "$engine eslint keeps a file outside the root" 3 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /elsewhere)"
+  check "$engine list control: nothing exempt counts all entries" 2 "$(jx list "$JD/list.json")"
+  check "$engine list leaves the exempt file out" 1 "$(jx list "$JD/list.json" "$JD/ex.txt" /proj)"
+  check "$engine cobertura control: nothing exempt" 66.67 "$(jx cobertura "$JD/cov-root-src.xml" | num)"
+  check "$engine cobertura drops the exempt class under the root source" 100.00 "$(jx cobertura "$JD/cov-root-src.xml" "$JD/ex.txt" /proj | num)"
+  check "$engine cobertura drops the exempt class with no source" 100.00 "$(jx cobertura "$JD/cov-no-src.xml" "$JD/ex.txt" /proj | num)"
+  check "$engine cobertura keeps a class whose joined path differs from the exempt one" 66.67 "$(jx cobertura "$JD/cov-other-src.xml" "$JD/ex.txt" /proj | num)"
+  check "$engine cobertura with two sources drops the class that the root source matches" 100.00 "$(jx cobertura "$JD/cov-two-src.xml" "$JD/ex.txt" /proj | num)"
+done
+unset -f have
+printf '%s\0%s\0' 'scripts/a.py
+scripts/b.py' scripts/a.py >"$JD/files.raw"
+{
+  printf 'NL=%s\n' "'$NL'"
+  sed -n '/^list_files() {/,/^}$/p' "$SCRIPT"
+  printf 'S="%s"\n' "$JD"
+  cat <<'LFBODY'
+EXEMPT_NL="${NL}scripts/a.py${NL}scripts/b.py${NL}"
+list_files
+LFBODY
+} >"$JD/lf.sh"
+check "a file name with a newline is never exempt" 1 "$(bash "$JD/lf.sh" | tr -cd '\0' | wc -c | tr -d ' ')"
 
 exit $fail

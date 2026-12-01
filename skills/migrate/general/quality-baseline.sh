@@ -12,8 +12,20 @@
 #            and its parent must exist.
 # Prints one markdown table on stdout. Exit 0 when measured, 2 on a usage error.
 # --compare exits 0 when nothing got worse and no gate configuration file changed, 1 when a number got worse, 2 on unusable input, 3 when a gate configuration file changed and nothing got worse.
+# Seeded files (plugin-shipped, hash-verified) are left out of every count; complexity and jscpd run on a copy or a src dir that holds none.
 # Needs bash 3.2+, BSD or GNU coreutils, git; python3 or node reads the JSON/XML reports.
 set -u
+
+NL='
+'
+src=${BASH_SOURCE[0]:-$0}
+hops=0
+while [ -L "$src" ] && [ "$hops" -lt 40 ]; do
+  link=$(readlink -- "$src") || break
+  case "$link" in /*) src=$link ;; *) src=$(dirname -- "$src")/$link ;; esac
+  hops=$((hops + 1))
+done
+QB_GEN=$(cd -- "$(dirname -- "$src")" 2>/dev/null && pwd -P) || QB_GEN=.
 
 # Scratch tool versions are pinned so a before run and an after run measure with identical tools.
 ESLINT_VERSION=10.14.0
@@ -266,28 +278,64 @@ limited() {
   return 0
 }
 
-# jval <kind> <file>: print a number from a JSON or XML report, empty when unreadable.
+# jval <kind> <file> [<exempt-file> <root>]: print a number from a JSON or XML report, empty when unreadable.
+# With an exempt file (one project-relative path per line) the eslint, list and cobertura kinds leave those files out; a path that cannot be made relative to the root stays counted.
 jval() {
   [ -f "$2" ] || return 0
   if have python3; then
-    python3 - "$1" "$2" <<'PY' 2>/dev/null
-import json, re, sys
+    python3 - "$1" "$2" "${3:-}" "${4:-}" <<'PY' 2>/dev/null
+import json, os, re, sys
 k, f = sys.argv[1], sys.argv[2]
+ex = set(x for x in open(sys.argv[3]).read().split("\n") if x) if sys.argv[3] else set()
+root = sys.argv[4]
+def skip(p):
+    if not ex:
+        return False
+    p = os.path.normpath(p)
+    if os.path.isabs(p):
+        if not root or not p.startswith(root.rstrip("/") + "/"):
+            return False
+        p = p[len(root.rstrip("/")) + 1:]
+    return p in ex
+def cover(txt):
+    srcs = re.findall(r"<source>([^<]*)</source>", txt)
+    drop = tot = hit = 0
+    for c in re.split(r"<class\s", txt)[1:]:
+        m = re.match(r'[^>]*filename="([^"]*)"', c)
+        c = c.split("</class>")[0]
+        name = m.group(1) if m else ""
+        cand = [os.path.join(s, name) for s in srcs] if srcs else [name]
+        if ex and any(skip(x) for x in cand):
+            drop += 1
+            continue
+        seen = {}
+        for ln in re.finditer(r'<line\s[^>]*?number="(\d+)"[^>]*?hits="(\d+)"', c):
+            seen[ln.group(1)] = max(seen.get(ln.group(1), 0), int(ln.group(2)))
+        tot += len(seen)
+        hit += sum(1 for h in seen.values() if h > 0)
+    return drop, tot, hit
 try:
     if k == "eslint":
-        print(sum(len(x["messages"]) for x in json.load(open(f))))
+        print(sum(len(x["messages"]) for x in json.load(open(f)) if not skip(x["filePath"])))
     elif k == "sonar":
         print(sum(1 for x in json.load(open(f)) for m in x["messages"] if m.get("ruleId") == "sonarjs/cognitive-complexity"))
     elif k == "list":
-        print(len(json.load(open(f))))
+        print(sum(1 for x in json.load(open(f)) if not skip(x.get("filename", ""))))
     elif k == "jscpd":
         print(json.load(open(f))["statistics"]["total"]["percentage"])
     elif k == "vitest":
         d = json.load(open(f)); print(d["numFailedTests"], d["numTotalTests"])
     elif k == "pyright":
-        print(json.load(open(f))["summary"]["errorCount"])
+        d = json.load(open(f))
+        g = d.get("generalDiagnostics")
+        print(sum(1 for x in g if x.get("severity") == "error" and not skip(x.get("file", ""))) if g is not None else d["summary"]["errorCount"])
     elif k == "cobertura":
-        m = re.search(r'<coverage[^>]*line-rate="([0-9.]+)"', open(f).read(4000)); print(round(float(m.group(1)) * 100, 2))
+        txt = open(f).read()
+        drop, tot, hit = cover(txt)
+        if tot:
+            print(round(hit * 100.0 / tot, 2))
+        else:
+            m = re.search(r'<coverage[^>]*line-rate="([0-9.]+)"', txt[:4000]); print(round(float(m.group(1)) * 100, 2))
     elif k == "junit":
         t = re.search(r"<testsuite\s[^>]*>", open(f).read()).group(0)
         a = lambda n: int(re.search(n + r'="(\d+)"', t).group(1))
@@ -296,19 +344,50 @@ except Exception:
     pass
 PY
   elif have node; then
-    node - "$1" "$2" <<'JS' 2>/dev/null
+    node - "$1" "$2" "${3:-}" "${4:-}" <<'JS' 2>/dev/null
 const fs = require("fs");
-const [k, f] = process.argv.slice(2);
+const path = require("path");
+const [k, f, exf, root] = process.argv.slice(2);
+const ex = new Set(exf ? fs.readFileSync(exf, "utf8").split("\n").filter(Boolean) : []);
+const skip = (p0) => {
+  if (ex.size === 0) return false;
+  let p = path.normalize(p0);
+  if (path.isAbsolute(p)) {
+    const r = root.replace(/\/+$/, "") + "/";
+    if (!root || !p.startsWith(r)) return false;
+    p = p.slice(r.length);
+  }
+  return ex.has(p);
+};
+const cover = (txt) => {
+  const srcs = [...txt.matchAll(/<source>([^<]*)<\/source>/g)].map((m) => m[1]);
+  let drop = 0, tot = 0, hit = 0;
+  for (let c of txt.split(/<class\s/).slice(1)) {
+    const m = c.match(/^[^>]*filename="([^"]*)"/);
+    c = c.split("</class>")[0];
+    const name = m ? m[1] : "";
+    if ((srcs.length ? srcs.map((s) => path.join(s, name)) : [name]).some(skip)) { drop++; continue; }
+    const seen = new Map();
+    for (const l of c.matchAll(/<line\s[^>]*?number="(\d+)"[^>]*?hits="(\d+)"/g)) seen.set(l[1], Math.max(seen.get(l[1]) || 0, parseInt(l[2], 10)));
+    tot += seen.size;
+    for (const h of seen.values()) if (h > 0) hit++;
+  }
+  return [drop, tot, hit];
+};
 try {
   const txt = fs.readFileSync(f, "utf8");
   const j = () => JSON.parse(txt);
-  if (k === "eslint") console.log(j().reduce((n, x) => n + x.messages.length, 0));
+  if (k === "eslint") console.log(j().reduce((n, x) => n + (skip(x.filePath) ? 0 : x.messages.length), 0));
   else if (k === "sonar") console.log(j().reduce((n, x) => n + x.messages.filter((m) => m.ruleId === "sonarjs/cognitive-complexity").length, 0));
-  else if (k === "list") console.log(j().length);
+  else if (k === "list") console.log(j().filter((x) => !skip(x.filename || "")).length);
   else if (k === "jscpd") console.log(j().statistics.total.percentage);
   else if (k === "vitest") console.log(j().numFailedTests, j().numTotalTests);
-  else if (k === "pyright") console.log(j().summary.errorCount);
-  else if (k === "cobertura") console.log(Math.round(parseFloat(txt.slice(0, 4000).match(/<coverage[^>]*line-rate="([0-9.]+)"/)[1]) * 10000) / 100);
+  else if (k === "pyright") { const d = j(); const g = d.generalDiagnostics; console.log(g ? g.filter((x) => x.severity === "error" && !skip(x.file || "")).length : d.summary.errorCount); }
+  else if (k === "cobertura") {
+    const [drop, tot, hit] = cover(txt);
+    if (tot) console.log(Math.round((hit * 10000) / tot) / 100);
+    else console.log(Math.round(parseFloat(txt.slice(0, 4000).match(/<coverage[^>]*line-rate="([0-9.]+)"/)[1]) * 10000) / 100);
+  }
   else if (k === "junit") {
     const t = txt.match(/<testsuite\s[^>]*>/)[0];
     const a = (n) => parseInt(t.match(new RegExp(n + '="(\\d+)"'))[1], 10);
@@ -321,12 +400,87 @@ JS
 
 # Tracked and untracked-but-not-ignored files that still exist, NUL separated.
 # Falls back to find when the project is not a git repository.
-list_files() {
+list_files_raw() {
   if is_git; then
     ( cd "$P" && g ls-files -z --cached --others --exclude-standard )
   else
     ( cd "$P" && find . \( -name node_modules -o -name .venv -o -name dist -o -name .next -o -name .git \) -prune -o -type f -print0 )
   fi
+}
+
+# list_files: the file list taken once at start ($S/files.raw, so a listing failure exits 2 in the main shell) without the plugin's own seeded files, so every count covers project code only.
+# A file name with a newline is never exempt: the newline-joined set cannot tell it from two entries.
+list_files() {
+  local f
+  while IFS= read -r -d '' f; do
+    case "$f" in
+      *"$NL"*) ;;
+      *) case "$EXEMPT_NL" in *"$NL${f#./}$NL"*) continue ;; esac ;;
+    esac
+    printf '%s\0' "$f"
+  done <"$S/files.raw"
+}
+
+# hash_of <file>: the sha256 of a file, empty output and status 1 when it cannot be hashed.
+hash_of() {
+  local h
+  if have shasum; then h=$(shasum -a 256 -- "$1") || return 1; elif have sha256sum; then h=$(sha256sum -- "$1") || return 1; else return 1; fi
+  printf '%s\n' "${h%% *}"
+}
+
+# compute_exempt: sets EXEMPT_NL and writes $S/exempt.txt, the paths of the plugin's seeded files that still match their recorded hash.
+# A listed file counts only when its sha256 also equals the plugin's own shipped copy, so code an agent writes to a shipped path is never exempt.
+# A project seeded by an older plugin version, whose file differs from this plugin's copy, is not exempt and is counted: the fail-closed result.
+# The set is the project's hash-verified list (seeded-files.sh list and mirror) intersected with the paths the plugin itself ships, read from the plugin's template.manifest.
+# A path the plugin does not ship is never exempt, whatever the project's manifest says. The plugin's own seeded-files.sh is used, not the project's copy.
+# A copy under .claude/.harness-base/ counts only when the same path is a listed seeded file and the copy still matches the recorded hash. Any failure exits 2.
+compute_exempt() {
+  local seeder=$QB_GEN/../../scaffold/shared/template/scripts/seeded-files.sh
+  local manifest=$QB_GEN/../../scaffold/shared/template.manifest
+  local list m p mp links rc ph sh sp sf srcs k
+  EXEMPT_NL=$NL
+  : >"$S/exempt.txt"
+  [ -f "$seeder" ] || { echo "quality-baseline: cannot find the plugin's seeded-files.sh at $seeder" >&2; exit 2; }
+  [ -f "$manifest" ] || { echo "quality-baseline: cannot find the plugin's template.manifest at $manifest" >&2; exit 2; }
+  awk '/^#/ || NF == 0 { next } { p = $1; sub(/^[^\/]*\//, "", p); if ($1 ~ /^template-ci\//) sub(/^[^\/]*\//, "", p); sub(/\.tmpl$/, "", p); print p }' "$manifest" >"$S/shipped.txt" \
+    || { echo "quality-baseline: cannot read the plugin's template.manifest" >&2; exit 2; }
+  [ -s "$S/shipped.txt" ] || { echo "quality-baseline: the plugin's template.manifest lists no files" >&2; exit 2; }
+  list=$(bash "$seeder" list "$P") || { echo "quality-baseline: seeded-files.sh could not read the seeded set of $P (message above)" >&2; exit 2; }
+  mp="$P/.claude"
+  if [ -d "$mp/.harness-base" ] && [ ! -L "$mp/.harness-base" ]; then
+    links=$(find "$mp/.harness-base" -type l) || { echo "quality-baseline: cannot scan $mp/.harness-base for links" >&2; exit 2; }
+    if [ -z "$links" ]; then
+      m=$(bash "$seeder" mirror "$P") || { echo "quality-baseline: seeded-files.sh could not read the mirror set (message above)" >&2; exit 2; }
+      while IFS= read -r p; do
+        if [ -n "$p" ]; then list="$list$NL$p"; fi
+      done <<MIRROR_LIST
+$m
+MIRROR_LIST
+    fi
+  fi
+  printf '%s\n' "$list" >"$S/verified.txt"
+  awk 'FILENAME == ARGV[1] { s[$0] = 1; next } { k = $0; sub(/^\.claude\/\.harness-base\//, "", k); if ($0 != "" && (k in s)) print }' "$S/shipped.txt" "$S/verified.txt" >"$S/inshipped.txt"
+  rc=$?
+  [ "$rc" -eq 0 ] || { echo "quality-baseline: cannot intersect the seeded set with the plugin's files" >&2; exit 2; }
+  : >"$S/exempt.txt"
+  # Content check against the plugin's own copy: the recorded hash lives in the project, so it proves nothing alone. A source that carries placeholders exempts nothing.
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    ph=$(hash_of "$P/$p") || { echo "quality-baseline: cannot hash $p" >&2; exit 2; }
+    k=${p#.claude/.harness-base/}
+    srcs=$(awk -v k="$k" '/^#/ || NF == 0 { next } $3 != "-" { next } { d = $1; sub(/^[^\/]*\//, "", d); if ($1 ~ /^template-ci\//) sub(/^[^\/]*\//, "", d); sub(/\.tmpl$/, "", d); if (d == k) print $1 }' "$manifest") \
+      || { echo "quality-baseline: cannot read the plugin's template.manifest" >&2; exit 2; }
+    while IFS= read -r sp; do
+      [ -n "$sp" ] || continue
+      sf=$QB_GEN/../../scaffold/shared/$sp
+      [ -f "$sf" ] || { echo "quality-baseline: the plugin's shipped file $sp cannot be read" >&2; exit 2; }
+      sh=$(hash_of "$sf") || { echo "quality-baseline: cannot hash the plugin's shipped file $sp" >&2; exit 2; }
+      if [ "$sh" = "$ph" ]; then printf '%s\n' "$p" >>"$S/exempt.txt"; break; fi
+    done <<SHIPPED_SRCS
+$srcs
+SHIPPED_SRCS
+  done <"$S/inshipped.txt"
+  EXEMPT_NL="$NL$(cat "$S/exempt.txt")$NL"
 }
 
 is_git() { ( cd "$P" && g rev-parse --is-inside-work-tree ) >/dev/null 2>&1; }
@@ -367,6 +521,8 @@ SRC=
 for d in src app lib; do [ -d "$P/$d" ] && { SRC=$d; break; }; done
 [ -n "$SRC" ] || SRC=.
 
+compute_exempt
+list_files_raw >"$S/files.raw" || { echo "quality-baseline: cannot list the project files" >&2; exit 2; }
 BEFORE=$(status_snapshot)
 # The commit and tree state the table was taken at; --compare ties a before and an after run to them.
 GITHEAD="no git"; GITTREE="no git"
@@ -402,6 +558,29 @@ vitest_provider() {
   NOPROVIDER=1
   return 1
 }
+# count_unexempt <log> <tsc|mypy>: count the error lines of the log that do not name a seeded file.
+# tsc: every line with `error TS<n>` counts; the path is the text before `(line,col): `. A line with no such path, or with a second `error TS` after the first, is counted.
+# mypy: every line with `: error:` counts; the path is the text before it, minus a trailing :line and :col. A line with no path, or with a second `: error` after the first, is counted.
+count_unexempt() {
+  awk -v kind="$2" -v root="$P/" 'FILENAME == ARGV[1] { s[$0] = 1; next }
+    {
+      if (kind == "tsc") {
+        if (!match($0, /error TS[0-9]+/)) next
+        head = substr($0, 1, RSTART - 1); rest = substr($0, RSTART + RLENGTH)
+        if (!sub(/\([0-9]+,[0-9]+\): $/, "", head)) { n++; next }
+        if (rest ~ /error TS[0-9]/) { n++; next }
+      } else {
+        i = index($0, ": error:")
+        if (i == 0) next
+        head = substr($0, 1, i - 1); rest = substr($0, i + 8)
+        sub(/(:[0-9]+)?(:[0-9]+)?$/, "", head)
+        if (head == "" || index(rest, ": error") > 0) { n++; next }
+      }
+      sub(/^\.\//, "", head); if (index(head, root) == 1) head = substr(head, length(root) + 1)
+      if (!(head in s)) n++
+    }
+    END { print n + 0 }' "$S/exempt.txt" "$1"
+}
 measure_typescript() {
   local nm="n/a (no pnpm)"
   have pnpm || { LINT=$nm; TYPES=$nm; TESTS=$nm; TESTRC=$nm; SECS=$nm; COV=$nm; return; }
@@ -411,7 +590,7 @@ measure_typescript() {
   # Lint: the tool is called directly, never through a project script.
   if ls "$P"/eslint.config.* >/dev/null 2>&1; then
     limited "$S/eslint.log" pnpm exec eslint . -f json -o "$S/eslint.json"
-    local n; n=$(jval eslint "$S/eslint.json")
+    local n; n=$(jval eslint "$S/eslint.json" "$S/exempt.txt" "$P")
     if [ -n "$n" ]; then LINT=$n; else LINT="n/a (failed: eslint failed, exit $RC)"; fi
   else LINT="n/a (no eslint.config.*)"; fi
 
@@ -425,7 +604,7 @@ measure_typescript() {
     limited "$S/tsc.log" pnpm exec tsc "${tscflags[@]}"
     if [ "$RC" -eq 124 ]; then TYPES="n/a (failed: timeout)"
     elif [ "$RC" -eq 0 ]; then TYPES=0
-    elif grep -q 'error TS' "$S/tsc.log"; then TYPES=$(grep -c 'error TS' "$S/tsc.log")
+    elif grep -q 'error TS' "$S/tsc.log"; then TYPES=$(count_unexempt "$S/tsc.log" tsc)
     else TYPES="n/a (failed: tsc failed, exit $RC)"; fi
   else TYPES="n/a (no tsconfig.json)"; fi
 
@@ -451,7 +630,7 @@ measure_typescript() {
   if [ "$RC" -eq 124 ]; then TESTRC="timeout"; else TESTRC=$RC; fi
   SECS=$((t1 - t0))
   if [ "${NOPROVIDER:-0}" -eq 1 ]; then COV="n/a (no vitest coverage provider installed)"; return; fi
-  local c; c=$(jval cobertura "$S/cov/cobertura-coverage.xml")
+  local c; c=$(jval cobertura "$S/cov/cobertura-coverage.xml" "$S/exempt.txt" "$P")
   if [ -n "$c" ]; then COV="$c%"; else COV="n/a (failed: no coverage report; is a coverage provider installed?)"; fi
 }
 
@@ -494,7 +673,7 @@ measure_python() {
 
   if [ -n "$ruff" ]; then
     limited "$S/ruff.log" "$ruff" check --no-cache --output-format json -o "$S/ruff.json" .
-    local n; n=$(jval list "$S/ruff.json")
+    local n; n=$(jval list "$S/ruff.json" "$S/exempt.txt" "$P")
     if [ -n "$n" ]; then LINT=$n; else LINT="n/a (ruff failed, exit $RC)"; fi
     TOOLS="${TOOLS}$("$ruff" --version 2>/dev/null); "
   else LINT="n/a (ruff not installed)"; fi
@@ -503,13 +682,13 @@ measure_python() {
   pyright=$(py_bin pyright); mypy=$(py_bin mypy)
   if [ -n "$pyright" ] && { [ -f "$P/pyrightconfig.json" ] || grep -q 'tool.pyright' "$P/pyproject.toml" 2>/dev/null; }; then
     limited "$S/pyright.json" "$pyright" --outputjson
-    local n; n=$(jval pyright "$S/pyright.json")
+    local n; n=$(jval pyright "$S/pyright.json" "$S/exempt.txt" "$P")
     if [ -n "$n" ]; then TYPES=$n; else TYPES="n/a (failed: pyright failed, exit $RC)"; fi
   elif [ -n "$mypy" ] && { [ -f "$P/mypy.ini" ] || grep -q 'tool.mypy' "$P/pyproject.toml" 2>/dev/null; }; then
     limited "$S/mypy.log" "$mypy" --cache-dir "$S/mypy" .
     if [ "$RC" -eq 124 ]; then TYPES="n/a (failed: timeout)"; else
-      TYPES=$(grep -c ': error:' "$S/mypy.log")
-      if [ "${TYPES:-0}" -eq 0 ] && [ "$RC" -ne 0 ]; then TYPES="n/a (failed: mypy failed, exit $RC)"; fi
+      TYPES=$(count_unexempt "$S/mypy.log" mypy)
+      if ! grep -q ': error:' "$S/mypy.log" && [ "$RC" -ne 0 ]; then TYPES="n/a (failed: mypy failed, exit $RC)"; fi
     fi
   else TYPES="n/a (no configured type checker on PATH or in .venv)"; fi
 
@@ -526,7 +705,7 @@ measure_python() {
   SECS=$((t1 - t0))
   if [ "${#covarg[@]}" -eq 0 ]; then COV="n/a (pytest-cov not installed)"
   else
-    local c; c=$(jval cobertura "$S/coverage.xml")
+    local c; c=$(jval cobertura "$S/coverage.xml" "$S/exempt.txt" "$P")
     if [ -n "$c" ]; then COV="$c%"; else COV="n/a (failed: no coverage report)"; fi
   fi
 }

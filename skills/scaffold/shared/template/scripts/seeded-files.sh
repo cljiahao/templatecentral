@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists the seeded harness files that the project's own lint and the test budget skip; a file counts only while its bytes match the hash in .claude/harness.json.
-# Usage: seeded-files.sh list [dir] | filter [file...] | run <command...> -- [file...]
-# list prints one path per line; filter prints the arguments that are not seeded; run starts the command on the files that are not seeded; it refuses with exit 2 when no path follows the double dash, and exits 0 only when every path given is a hash-verified seeded file.
+# Usage: seeded-files.sh list [dir] | mirror [dir] | filter [file...] | run <command...> -- [file...]
+# mirror prints the copies under .claude/.harness-base/ that still match the recorded hash of a listed seeded path, one path per line; list prints one path per line; filter prints the arguments that are not seeded; run starts the command on the files that are not seeded; it refuses with exit 2 when no path follows the double dash, and exits 0 only when every path given is a hash-verified seeded file.
 # A path is exempt only if the manifest hash matches AND it is in .claude/seeded-paths.txt, the exact paths the plugin ships, written at seed time and frozen by the ratchet: an entry the project author adds for any other path is never exempt.
 # A path outside scripts/<name>, .lefthook/ and .claude/ is never exempt either. A missing manifest or path list exempts nothing; an unreadable manifest, a duplicate manifest path or an unreadable list exits 2.
 set -euo pipefail
@@ -14,10 +14,10 @@ die() {
   exit 2
 }
 
-# Prints the exempt paths of the manifest in the folder $1, one per line.
+# Prints the exempt paths of the manifest in the folder $1, one per line; with a prefix $2 the file read and printed is that prefix plus the path.
 seeded_list() {
-  local dir=$1 mf entries h p i=0 n hashes line pl allow dups
-  local paths=() wants=()
+  local dir=$1 pre=${2:-} mf entries h p i=0 n hashes line pl allow dups
+  local paths=() files=() wants=()
   mf="$dir/.claude/harness.json"
   pl="$dir/.claude/seeded-paths.txt"
   if [ ! -e "$mf" ] && [ ! -L "$mf" ]; then return 0; fi
@@ -38,8 +38,9 @@ seeded_list() {
       *) continue ;;
     esac
     case "$allow" in *"$NL$p$NL"*) ;; *) continue ;; esac
-    if [ ! -f "$dir/$p" ] || [ -L "$dir/$p" ]; then continue; fi
-    paths+=("$p")
+    if [ ! -f "$dir/$pre$p" ] || [ -L "$dir/$pre$p" ]; then continue; fi
+    paths+=("$pre$p")
+    files+=("$pre$p")
     wants+=("$h")
   done <<SEEDED_LIST
 $entries
@@ -47,9 +48,9 @@ SEEDED_LIST
   n=${#paths[@]}
   if [ "$n" -eq 0 ]; then return 0; fi
   if command -v shasum > /dev/null 2>&1; then
-    hashes=$(cd "$dir" && shasum -a 256 -- "${paths[@]}") || die "cannot hash the seeded files in $dir"
+    hashes=$(cd "$dir" && shasum -a 256 -- "${files[@]}") || die "cannot hash the seeded files in $dir"
   else
-    hashes=$(cd "$dir" && sha256sum -- "${paths[@]}") || die "cannot hash the seeded files in $dir"
+    hashes=$(cd "$dir" && sha256sum -- "${files[@]}") || die "cannot hash the seeded files in $dir"
   fi
   while IFS= read -r line; do
     h=${line%% *}
@@ -78,6 +79,7 @@ cmd=${1:-}
 [ $# -eq 0 ] || shift
 case "$cmd" in
   list) seeded_list "${1:-.}" ;;
+  mirror) seeded_list "${1:-.}" .claude/.harness-base/ ;;
   filter) unseeded "$@" ;;
   run)
     cmdv=()
@@ -100,5 +102,5 @@ case "$cmd" in
     [ "${#left[@]}" -gt 0 ] || exit 0
     exec "${cmdv[@]}" "${left[@]}"
     ;;
-  *) die "usage: seeded-files.sh list [dir] | filter [file...] | run <command...> -- [file...]" ;;
+  *) die "usage: seeded-files.sh list [dir] | mirror [dir] | filter [file...] | run <command...> -- [file...]" ;;
 esac

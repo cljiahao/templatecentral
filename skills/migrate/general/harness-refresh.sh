@@ -208,11 +208,11 @@ done <<TC_PLAN
 $plan
 TC_PLAN
 
-# GONE: recorded as seeded, no longer in the templates. The files the stack guides and the kit write are not in the manifest.
+# GONE: recorded as seeded, no longer in the templates. The files the stack guides, the kit and the seeding script write (.claude/seeded-paths.txt) are not in the manifest.
 printf '%s\n' "$records" | while IFS= read -r line; do
   [ -n "$line" ] || continue
   p=${line#* }
-  case "$p" in AGENTS.md|CLAUDE.md|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md) continue ;; esac
+  case "$p" in .claude/seeded-paths.txt|AGENTS.md|CLAUDE.md|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md) continue ;; esac
   case "$managed$NL" in *"$NL$p$NL"*) continue ;; esac
   if unsafe_path "$p"; then add GONE "$p" - - "record path is outside the project or under a symlink; ignored"; continue; fi
   if [ -e "$P/$p" ]; then add GONE "$p" - - "no longer seeded; still on disk, left alone"; else add GONE "$p" - - "no longer seeded; already absent"; fi
