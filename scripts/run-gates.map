@@ -302,6 +302,16 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/test-harness-kit.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-template-copy.sh	README.md FUTURE.md
 @noread	bash scripts/lint-skills.test.sh	FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 1/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 2/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 3/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 4/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 5/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 6/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 7/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 8/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 9/10	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 10/10	README.md FUTURE.md
 # A prose or hook-payload mention of a document, not a read:
 @noread	bash scripts/test-ci-templates.sh	README.md
 @noread	node adapters/opencode/hooks.test.mjs	README.md
