@@ -187,7 +187,6 @@ while IFS="$TAB" read -r tree rel mode ph; do
   [ -r "$srcf" ] || die "template file $srcf is unreadable"
   if unsafe_path "$dest"; then add MODIFIED "$dest" "$srcf" "$mode" "path is or sits under a symlink; left alone"; continue; fi
   if [ ! -e "$P/$dest" ]; then
-    if [ "$dest" = .claude/ci-gates.sh ] && [ "$CI" = none ]; then continue; fi
     add ADD "$dest" "$srcf" "$mode" ""; continue
   fi
   if [ ! -f "$P/$dest" ]; then add MODIFIED "$dest" "$srcf" "$mode" "not a regular file"; continue; fi

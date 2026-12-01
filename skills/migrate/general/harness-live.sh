@@ -421,12 +421,12 @@ ci=()
 for f in "$P"/.github/workflows/*.yml "$P"/.github/workflows/*.yaml "$P"/azure-pipelines.yml "$P"/azure-pipelines/*.yml; do
   [ -f "$f" ] && ci+=("$f")
 done
-if [ "${#ci[@]}" -eq 0 ]; then fail "CI workflow" "no .github/workflows or azure-pipelines file" "add a CI workflow that runs bash .claude/ci-gates.sh and bash .claude/verify-harness.sh; create .github/workflows/ci.yml (or azure-pipelines.yml) from the stack template, then run harness-refresh.sh <project> --apply to seed .claude/ci-gates.sh"
+if [ "${#ci[@]}" -eq 0 ]; then fail "CI workflow" "no .github/workflows or azure-pipelines file" "add a CI workflow that runs bash .claude/ci-gates.sh and bash .claude/verify-harness.sh; create .github/workflows/ci.yml (or azure-pipelines.yml) from the stack template"
 else
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'ci-gates.sh'; then pass "CI runs .claude/ci-gates.sh"; else fail "CI gates" "no workflow line outside a comment runs .claude/ci-gates.sh" "add a CI step that runs bash .claude/ci-gates.sh"; fi
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'verify-harness.sh'; then pass "CI runs .claude/verify-harness.sh"; else fail "CI harness check" "no workflow line outside a comment runs .claude/verify-harness.sh" "add a CI step that runs bash .claude/verify-harness.sh"; fi
 fi
-[ -f "$P/.claude/ci-gates.sh" ] || fail ".claude/ci-gates.sh" "missing" "add a CI workflow first; harness-refresh.sh <project> --apply seeds .claude/ci-gates.sh once the project has .github/workflows/ci.yml or an azure-pipelines file"
+[ -f "$P/.claude/ci-gates.sh" ] || fail ".claude/ci-gates.sh" "missing" "run harness-refresh.sh <project> --apply to seed .claude/ci-gates.sh"
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL: $FAILS item(s) not live."; exit 1; fi
 echo "OK: harness is live."

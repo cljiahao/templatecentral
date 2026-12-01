@@ -1144,7 +1144,7 @@ for dp, _, fs in os.walk(root):
 # mistaken for "no broken references".
 need = {
     "scaffold/shared/harness-kit.md": ["PART=base", "PART=tail", "<skill-dir>/shared/tc-copy.sh", "<skill-dir>/shared"],
-    "scaffold/shared/tc-copy.sh": ['cp -- "$SK/$t/$p" "$TGT/$dest"', 'SEL="template template-$V"', 'SEL="template"', 'SEL="template-agents"', 'SEL="template-late"', 'SEL="template-settings-$V"', 'SEL="template-ci/github-$V"', 'SEL="template-ci/azure template-ci/azure-$V"', "settings | late | tail)", "stack | agents)", "none) SEL= ;;", 'rm -f -- "$TGT/$gate"'],
+    "scaffold/shared/tc-copy.sh": ['cp -- "$SK/$t/$p" "$TGT/$dest"', 'SEL="template template-$V"', 'SEL="template"', 'SEL="template-agents"', 'SEL="template-late"', 'SEL="template-settings-$V"', 'SEL="template-ci/github-$V"', 'SEL="template-ci/azure template-ci/azure-$V"', "settings | late | tail)", "stack | agents)", "none) SEL= ;;", '[ "$PART" = ci ] && [ "$CI" = none ]'],
     "scaffold/shared/harness-kit-enforcement.md": ["PART=ci", "CI=none", "PART=settings", "PART=late"],
     "scaffold/nextjs/source-files.md": ["PART=stack", "PART=base", "PART=agents", "STACK=nextjs", "<skill-dir>/nextjs/template.manifest", "<skill-dir>/nextjs/template-agents/"],
     "scaffold/nestjs/source-files.md": ["PART=stack", "PART=base", "PART=agents", "STACK=nestjs", "<skill-dir>/nestjs/template.manifest", "<skill-dir>/nestjs/template-agents/"],
