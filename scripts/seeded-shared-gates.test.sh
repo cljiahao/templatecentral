@@ -188,6 +188,12 @@ for st in ts py; do
   (cd "$D" && git branch -q --set-upstream-to=origin/main work)
   run "$D" changelog
   check 1 "$EC" "$st changelog: the upstream branch is the base when one is set ($OUT)"
+  repo "cl-tag-$st" "$st"
+  change_src
+  (cd "$D" && git tag origin/main HEAD)
+  run "$D" changelog
+  check 1 "$EC" "$st changelog: a tag named origin/main is not the base ($OUT)"
+  has "CHANGELOG.md was not updated" "$OUT" "$st changelog: the remote-tracking base is still judged with a tag of the same name present"
   repo "cl-nob-$st" "$st" no-origin
   change_src
   run "$D" changelog

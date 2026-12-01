@@ -5,6 +5,8 @@ gate=${1:-}
 branch=${2:-}
 branch=${branch#refs/heads/}
 base="origin/$branch"
+# The git commands below read the full remote-tracking ref: a tag or a local branch named origin/<branch> must not stand in for the base. The scripts and diff-cover that receive $base get the short name.
+bref="refs/remotes/$base"
 
 # Every gate but `list` is timed: this script runs again as a child with TC_GATE_TIMED set (an exported TC_GATE_TIMED turns the recording off), then records name, seconds and exit status through gate-budget.sh. stdin, stdout and stderr pass through.
 # Why a background child with job control, not a foreground run: bash defers a trap until its foreground command ends, so a TERM sent to this process alone could not stop the gate, and a plain background job starts with SIGINT ignored, which every grandchild would inherit (a timed run would then survive Ctrl-C that kills an untimed one). `set -m` gives the child its own process group with default signals, so INT behaves as in an untimed run, and this process forwards INT, TERM and HUP to that whole group; the handlers are installed before the launch, and a signal that lands during the launch is forwarded right after it. When the child is gone the row is recorded with the gate's own status, then the signal is raised again with its default action, as an untimed run dies of TERM or HUP at once; INT is raised again only when the gate died of it, because an untimed bash lets a gate that survived INT finish with its own status. The caller sees what an untimed run gives, and a signal sent to this process alone also stops the gate, which an untimed run does not do. A gate that reads the terminal is in a background group and would stop; gates are not interactive.
@@ -132,7 +134,7 @@ coverage_excludes() {
 }
 pr_only() {
   [ -n "$branch" ] || { echo "$gate: not a pull request — skipped"; exit 0; }
-  git rev-parse --verify -q "$base^{commit}" >/dev/null || fail "$base not found — check out with full history (fetch-depth 0)"
+  git rev-parse --verify -q "$bref^{commit}" >/dev/null || fail "$base not found — check out with full history (fetch-depth 0)"
 }
 
 case "$gate" in
@@ -164,14 +166,14 @@ case "$gate" in
     fi
     gate_script scripts/scan-secrets.sh
     if [ -n "$branch" ]; then
-      bash scripts/scan-secrets.sh git --log-opts="$base..HEAD" || fail "possible secrets in this PR's commits (file, line and rule above). Remove the value, rotate it if it was ever pushed, and read it from the environment."
+      bash scripts/scan-secrets.sh git --log-opts="$bref..HEAD" || fail "possible secrets in this PR's commits (file, line and rule above). Remove the value, rotate it if it was ever pushed, and read it from the environment."
     else
       bash scripts/scan-secrets.sh git || fail "possible secrets in history (file, line and rule above). Remove the value, rotate it, and read it from the environment."
     fi
     ;;
   changelog)
     pr_only
-    changed=$(git diff --name-only "$base"...HEAD) || fail "cannot diff against $base"
+    changed=$(git diff --name-only "$bref"...HEAD) || fail "cannot diff against $base"
     if vgrep "$changed" -E '^src/' && ! vgrep "$changed" -x 'CHANGELOG.md'; then
       bypassed skip-changelog && exit 0
       fail "src/ changed but CHANGELOG.md was not updated. Add an entry or apply the 'skip-changelog' label."
@@ -193,8 +195,8 @@ case "$gate" in
         if [ -n "$stripped" ] && vgrep "$stripped" -E -f "$strict_patterns"; then
           flagged="$flagged$nl  - $f: $stripped"
         fi
-      done < <(git --literal-pathspecs diff -U0 --no-ext-diff --no-textconv --text "$base"...HEAD -- "$f" | grep '^+' | grep -vE '^\+\+\+' | sed 's/^+//' | grep -E '^[[:space:]]*(#|//|\*|"""|/\*\*?)')
-    done < <(git diff -z --name-only "$base"...HEAD)
+      done < <(git --literal-pathspecs diff -U0 --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f" | grep '^+' | grep -vE '^\+\+\+' | sed 's/^+//' | grep -E '^[[:space:]]*(#|//|\*|"""|/\*\*?)')
+    done < <(git diff -z --name-only "$bref"...HEAD)
     rm -f "$strict_patterns"
     if [ -n "$flagged" ]; then
       bypassed skip-comment-check && exit 0
@@ -206,7 +208,7 @@ case "$gate" in
     pr_only
     # A PR may not weaken gate config versus its merge base; the merge-base copy of the checker runs, so a PR cannot rewrite the script that judges it.
     runner=scripts/gate-ratchet.sh
-    mbase=$(git merge-base "$base" HEAD) || fail "no merge base with $base — check out with full history (fetch-depth 0)"
+    mbase=$(git merge-base "$bref" HEAD) || fail "no merge base with $base — check out with full history (fetch-depth 0)"
     runner_tmp=$(mktemp "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gate-ratchet.XXXXXX") || fail "cannot create a temporary file"
     if git show "$mbase:scripts/gate-ratchet.sh" > "$runner_tmp" 2>/dev/null; then
       runner=$runner_tmp
@@ -424,7 +426,7 @@ JS
   diffcover)
     # The CI step runs diff-cover --fail-under=80 and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
     pr_only
-    changed=$(git diff --name-only --diff-filter=d "$base"...HEAD) || fail "cannot diff against $base"
+    changed=$(git diff --name-only --diff-filter=d "$bref"...HEAD) || fail "cannot diff against $base"
     if srcall=$(printf '%s\n' "$changed" | grep -E '^src/.*[.](py|ts|tsx|js|jsx|mjs|cjs)$'); then :; else
       [ "$?" -le 1 ] || fail "grep failed while listing the changed source files"
       srcall=""
@@ -448,7 +450,7 @@ JS
       [ -n "$f" ] || continue
       is_py=0
       case "$f" in *.py) is_py=1 ;; esac
-      dtext=$(git --literal-pathspecs diff -U0 --no-color --no-ext-diff --no-textconv --text "$base"...HEAD -- "$f") || fail "cannot read the diff of $f against $base"
+      dtext=$(git --literal-pathspecs diff -U0 --no-color --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f") || fail "cannot read the diff of $f against $base"
       awk_rc=0
       printf '%s\n' "$dtext" | awk -v py="$is_py" '
         /^@@/ { inbody = 1; next }

@@ -44,9 +44,12 @@ ci_var() {
 # Sets branch to the base branch name (origin/<branch>) or prints a first-push skip and exits 0. The first-push decision is gate-ratchet.sh's own: it is asked, not repeated here.
 resolve_base() {
   local cand name="" ratchet_out ratchet_rc
-  for cand in '@{upstream}' origin/HEAD origin/main origin/master; do
+  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
     if git rev-parse --verify -q "$cand^{commit}" >/dev/null 2>&1; then
-      name=$(git rev-parse --abbrev-ref "$cand" 2>/dev/null) || die "cannot name the base ref $cand"
+      # The full ref name is read, not the abbreviation: a tag with the same short name makes git abbreviate to remotes/origin/main.
+      name=$(git rev-parse --symbolic-full-name "$cand" 2>/dev/null) || die "cannot name the base ref $cand"
+      name=${name#refs/remotes/}
+      name=${name#refs/heads/}
       break
     fi
   done

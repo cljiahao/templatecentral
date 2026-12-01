@@ -1372,5 +1372,55 @@ for bg in workflows dockerfile; do
   check 1 "$RC" "$bg: a baseline without its reader fails the gate ($OUT)"
 done
 
+# ---- base resolution: only remote-tracking refs are a base. A forged local branch or tag must not hide an earlier violation.
+echo "progress: base resolution"
+BAD_PY=$'try:\n    pass\nexcept Exception:\n    pass  # noqa\n'
+# baserepo <name>: commit 1 holds a violation, commit 2 is clean; the repo has no remote.
+baserepo() {
+  newrepo "$1"
+  g checkout -q main
+  g branch -q -D work
+  printf '%s' "$BAD_PY" > "$R/src/old.py"
+  g add -A
+  g commit -q -m violation
+  printf 'x = 1\n' > "$R/src/clean.py"
+  g add -A
+  g commit -q -m clean
+}
+runwa_arg() { OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh "$@" 2>&1); RC=$?; }
+baserepo bs-control
+runwa_arg
+check 1 "$RC" "no base: the whole content is judged and the old violation is found ($OUT)"
+has "src/old.py" "$OUT" "no base: the violation names its file"
+baserepo bs-local
+g branch -q -f master HEAD~1
+g branch -q -f work HEAD~1
+runwa_arg
+check 1 "$RC" "a forged local master is not a base: the old violation is still found ($OUT)"
+g checkout -q -b trunk2
+g branch -q -D main
+g branch -q -f main HEAD~1
+runwa_arg
+check 1 "$RC" "a forged local main is not a base: the old violation is still found ($OUT)"
+baserepo bs-tag
+g tag origin/main HEAD~1
+runwa_arg origin/main
+check 1 "$RC" "a tag named origin/main is not a base for the argument ($OUT)"
+has "not found" "$OUT" "a tag named origin/main: the gate says the base is not found"
+baserepo bs-tag-real
+g update-ref refs/remotes/origin/main HEAD~1
+g tag origin/main HEAD
+runwa_arg origin/main
+check 0 "$RC" "a real remote-tracking origin/main is the base for the argument, and the tag at HEAD does not hide the diff ($OUT)"
+baserepo bs-tag-real2
+g update-ref refs/remotes/origin/main HEAD~2
+g tag origin/main HEAD
+runwa_arg origin/main
+check 1 "$RC" "a tag at HEAD does not empty the diff against the real remote-tracking base ($OUT)"
+baserepo bs-remote
+g update-ref refs/remotes/origin/main HEAD~1
+runwa_arg
+check 0 "$RC" "control: with a real remote-tracking base only the new commit is judged ($OUT)"
+
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]

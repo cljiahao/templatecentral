@@ -103,6 +103,7 @@ wait
 for st in fastapi nestjs nextjs vite-react; do
   [ "$(cat "$T/$st.files.rc" 2> /dev/null)" = 0 ] || { echo "seeded-facts: scaffolding the $st template failed" >&2; exit 2; }
   [ -s "$T/$st.files" ] || { echo "seeded-facts: the $st scaffold yields no files" >&2; exit 2; }
+  if cut -f2- "$T/$st.files" | grep -q '|'; then echo "seeded-facts: a file path holds a vertical bar, which the table uses for the slash" >&2; exit 2; fi
   if grep -q '^SEEDED_FILES$' "$T/$st.files"; then echo "seeded-facts: a file row equals the here-document delimiter" >&2; exit 2; fi
 done
 {
@@ -128,10 +129,11 @@ done
   done
   printf '  esac\n}\n'
   printf '# fp_files <stack>: the sha256 and path of every file a template-only scaffold of the stack writes (generated: scripts/seeded-facts.sh). A first push leaves a file out of whole-content judging only on an exact path and exact bytes row here; the table sits in this pinned script, so an edit to it is a gate-script change.\n'
-  printf 'fp_files() {\n  case "%s1" in\n' '$'
+  printf '# The paths are stored with | for each slash, so that no script mentions a path under scripts/ or .claude/ and the guard scan does not take a seeded rules file for a gate file; fp_files turns the bars back.\n'
+  printf 'fp_files() {\n  fp_files_stored "%s1" | tr '"'|' '/'"'\n}\nfp_files_stored() {\n  case "%s1" in\n' '$' '$'
   for st in fastapi nestjs nextjs vite-react; do
     printf '    %s)\n      cat <<'"'"'SEEDED_FILES'"'"'\n' "$st"
-    cat "$T/$st.files"
+    tr '/' '|' < "$T/$st.files"
     printf 'SEEDED_FILES\n      ;;\n'
   done
   printf '  esac\n}\n# END seeded-facts\n'

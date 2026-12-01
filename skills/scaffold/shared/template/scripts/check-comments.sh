@@ -184,21 +184,20 @@ else
   else
     head_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD 2> /dev/null || true)
     head_ref=${head_ref#refs/remotes/}
-    for cand in "$head_ref" origin/main origin/master main master; do
+    # Only remote-tracking refs are a base. A local branch named main or master is writable by the agent and is never a candidate.
+    for cand in "$head_ref" origin/main origin/master; do
       [ -n "$cand" ] || continue
       case "$cand" in
         origin/*) full=refs/remotes/$cand ;;
-        *) full=$cand ;;
+        *) continue ;;
       esac
       if git rev-parse --verify -q "$full^{commit}" > /dev/null 2>&1; then ref=$cand; ref_full=$full; break; fi
     done
-    case "$ref" in
-      main | master)
-        bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1
-        [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, so only the local $ref is left and it is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
-        ;;
-    esac
-    [ -n "$ref" ] || die "no default branch found to diff against. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
+    if [ -z "$ref" ]; then
+      bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1
+      [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, and a local branch is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
+      die "no default branch found to diff against. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
+    fi
     decision="merge base with the default branch ($ref)"
   fi
   if [ "$first" = 1 ]; then

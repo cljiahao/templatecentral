@@ -1343,6 +1343,27 @@ check 1 "$EC" "a tag named origin/main is not the base: the topic change is judg
 has "b.py:1" "$OUT" "a tag named origin/main: the violation is reported"
 gate_diff "$d" origin/main
 check 1 "$EC" "a tag named origin/main as the base argument: the topic change is judged ($OUT)"
+# A local branch named main or master is never a base: with only a non-default remote-tracking ref present, the gate refuses to guess (exit 2) and never passes against a forged local main.
+d=$T/localbase
+repo "$d" fastapi
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'Z = 1\n' > "$d/z.py"
+commit_all "$d" root
+printf 'B = 1  # bad\n' > "$d/b.py"
+commit_all "$d" bad
+printf 'A = 1\n' > "$d/a.py"
+commit_all "$d" clean
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop HEAD && "${GIT[@]}" branch -q -f master HEAD~1 && "${GIT[@]}" checkout -q -b topic)
+printf 'C = 1\n' > "$d/c.py"
+commit_all "$d" topic
+(cd "$d" && "${GIT[@]}" remote add origin "$d" && "${GIT[@]}" branch -q -f main HEAD && "${GIT[@]}" branch -q --set-upstream-to=origin/develop topic)
+gate_diff "$d"
+check 2 "$EC" "a forged local main and master with only an origin/develop upstream is not a base: exit 2 ($OUT)"
+has "no default branch" "$OUT" "a forged local main: the gate says no default branch was found"
+lacks "nothing to check" "$OUT" "a forged local main: no pass message"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main "$("${GIT[@]}" rev-list --max-parents=0 HEAD)")
+gate_diff "$d"
+check 1 "$EC" "control: a real remote-tracking origin/main is the base and the old violation is judged ($OUT)"
 # A symlink at a seeded path is not a regular file, so it is judged, never left out.
 d=$T/fp-pylink
 pyonly "$d"
@@ -1371,6 +1392,7 @@ real_scaffold() { # real_scaffold <stack> <dir>
 }
 for stack in nextjs nestjs vite-react fastapi; do
   d=$T/real-$stack
+  echo "progress: real $stack scaffold"
   real_scaffold "$stack" "$d"
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF bash scripts/check-comments.sh 2>&1)
   check 0 "$?" "real $stack scaffold, first push: the comments gate passes ($OUT)"
@@ -1387,6 +1409,20 @@ for stack in nextjs nestjs vite-react fastapi; do
   check ran "$got" "real $stack scaffold, first push: the contract gate reaches its own judgement ($OUT)"
   has "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate names the first-push route"
 done
+
+# --seeded-paths reads the stack from the committed .claude/harness.json, the source the review gate uses, so an edited or deleted working copy cannot change it.
+d=$T/real-nextjs
+echo "progress: seeded-paths stack source"
+n_head=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+[[ "$n_head" -gt 100 ]] && got=many || got="$n_head"
+check many "$got" "seeded-paths on a clean scaffold lists the seeded files ($n_head)"
+printf '{\n  "stack": "fastapi"\n}\n' > "$d/.claude/harness.json"
+n_edit=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+check "$n_head" "$n_edit" "seeded-paths with the working harness.json edited to another stack still uses the committed stack"
+rm -f "$d/.claude/harness.json"
+n_gone=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
+(cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
 
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

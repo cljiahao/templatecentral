@@ -229,8 +229,9 @@ case "$mode" in
     exit 0
     ;;
   --seeded-paths)
-    [ -f .claude/harness.json ] || die "a first push needs .claude/harness.json, to know the stack of the seeded file table"
-    st=$(stack_of .claude/harness.json) || exit 2
+    # The stack is read from the committed .claude/harness.json, the same source exclude_seeded_head uses, so the review and comments gates cannot pick different stacks from an edited working copy.
+    git show 'HEAD:./.claude/harness.json' > "$sd/harness.json" 2> "$sd/show.err" || die "a first push needs .claude/harness.json committed, to know the stack of the seeded file table: $(head -n 1 "$sd/show.err")"
+    st=$(stack_of "$sd/harness.json") || exit 2
     git ls-files -z -co --exclude-standard > "$sd/all.z" 2> "$sd/ls.err" || die "cannot list the project files: $(head -n 1 "$sd/ls.err")"
     filter_regular "$sd/all.z" "$sd/cand.z"
     seeded_core "$st" "$sd/cand.z"

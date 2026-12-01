@@ -63,10 +63,13 @@ base=""
 if [ "$arg" = "--root" ]; then
   : # first push to an empty remote: every file is new, the whole tree is judged
 elif [ -n "$arg" ]; then
+  # origin/main and origin/master name the remote-tracking ref only: a tag or a local branch of that name must not win.
+  case "$arg" in origin/main | origin/master) arg=refs/remotes/$arg ;; esac
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
 else
-  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master main master; do
+  # Only remote-tracking candidates: a local branch named main or master is writable by the agent and proves nothing. With none found the whole content is judged.
+  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
     rev=$(git rev-parse --verify -q "$cand^{commit}" 2> /dev/null) || continue
     if [ "$rev" != "$head" ]; then base=$cand; break; fi
   done
