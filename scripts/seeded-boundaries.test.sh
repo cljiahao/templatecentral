@@ -3,8 +3,23 @@
 # Each stack: a clean control passes; every probe fails with the expected message; the same probe passes once its rule is reverted; the gate ratchet and the workaround detector refuse a weakened rule.
 # Packages come from the public npm and PyPI registries (no login), installed once per package.json or requirements file into a cache under TMPDIR.
 # TC_TEST_BOUNDARIES_OFFLINE=1 skips every stack that needs an install and says so; without it a failed install exits 2.
-# Usage: bash scripts/seeded-boundaries.test.sh
+# CI runs one job per stack. Every stack runs once in the job that names it: the test below reads the workflow and fails when a stack has no job or two.
+# Usage: bash scripts/seeded-boundaries.test.sh [--stack nextjs|vite-react|nestjs|fastapi]   (no argument runs every stack)
 set -uo pipefail
+
+STACKS="nextjs vite-react nestjs fastapi"
+ONLY_STACK=""
+if [[ $# -gt 0 ]]; then
+  known=0
+  if [[ $# -eq 2 && "$1" == "--stack" ]]; then
+    for s in $STACKS; do [[ "$2" == "$s" ]] && known=1; done # whole-word match: a value holding two names must not pass
+  fi
+  if [[ "$known" -ne 1 ]]; then
+    echo "usage: bash scripts/seeded-boundaries.test.sh [--stack nextjs|vite-react|nestjs|fastapi]" >&2
+    exit 2
+  fi
+  ONLY_STACK=$2
+fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHARED="$REPO_ROOT/skills/scaffold/shared"
@@ -953,7 +968,63 @@ fork_group stack_ selftest_badcount selftest_longcount selftest_ok > "$T/join4.o
 check "2 1" "$G_FAIL $G_PASS" "join: a count that is not two whole numbers fails the run, a clean stack still counts"
 has "wrote a count that is not two numbers" "$(cat "$T/join4.out")" "join: a bad count is named"
 
-fork_group stack_ nextjs vite-react nestjs fastapi
+stacks_wired() { # stacks_wired <workflow file>: yes when each stack has exactly one step that runs it by --stack, in a job with no if or continue-on-error that all-checks waits for; no otherwise
+  local py="" cand
+  for cand in python3 /usr/bin/python3; do
+    if "$cand" -c 'import yaml' > /dev/null 2>&1; then py=$cand; break; fi
+  done
+  if [[ -z "$py" ]]; then echo "seeded-boundaries.test: no python3 with the PyYAML module (python3 or /usr/bin/python3); install python3-yaml" >&2; echo no; return; fi
+  "$py" - "$1" "$STACKS" 2> /dev/null <<'PY' || echo no
+import sys
+import yaml
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        jobs = yaml.safe_load(f)["jobs"]
+    needs = jobs["all-checks"]["needs"]
+    needs = [needs] if isinstance(needs, str) else needs
+    for stack in sys.argv[2].split():
+        want = "bash scripts/seeded-boundaries.test.sh --stack " + stack
+        steps = [(jid, st) for jid, job in jobs.items() for st in (job.get("steps") or []) if str(st.get("run", "")).strip() == want]
+        if len(steps) != 1:
+            print("no"); sys.exit(0)
+        jid, st = steps[0]
+        job = jobs[jid]
+        off = (False, "false", "False")
+        if jid not in needs or "if" in job or "if" in st or job.get("continue-on-error", False) not in off or st.get("continue-on-error", False) not in off:
+            print("no"); sys.exit(0)
+    print("yes")
+except Exception:
+    print("no")
+PY
+}
+WF="$REPO_ROOT/.github/workflows/validate-skills.yml"
+check "yes" "$(stacks_wired "$WF")" "every stack has exactly one workflow step that runs it"
+grep -vF -- "--stack fastapi" "$WF" > "$T/wf-dropped.yml"
+check "no" "$(stacks_wired "$T/wf-dropped.yml")" "revert probe: a stack with no workflow step fails the wiring check"
+awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack nextjs$/ { print "      - run: bash scripts/seeded-boundaries.test.sh --stack nextjs" }' "$WF" > "$T/wf-doubled.yml"
+check "no" "$(stacks_wired "$T/wf-doubled.yml")" "revert probe: a stack run by two steps fails the wiring check"
+check "no" "$(stacks_wired "$T/missing.yml")" "revert probe: an unreadable workflow fails the wiring check"
+grep -vxF '      - seeded-boundaries-nestjs' "$WF" > "$T/wf-noneeds.yml"
+check "no" "$(stacks_wired "$T/wf-noneeds.yml")" "revert probe: a job all-checks does not wait for fails the wiring check"
+awk '{ print } /^  seeded-boundaries-nestjs:$/ { print "    if: false" }' "$WF" > "$T/wf-jobif.yml"
+check "no" "$(stacks_wired "$T/wf-jobif.yml")" "revert probe: a job with an if fails the wiring check"
+awk '{ print } /^  seeded-boundaries-vite-react:$/ { print "    continue-on-error: true" }' "$WF" > "$T/wf-jobcoe.yml"
+check "no" "$(stacks_wired "$T/wf-jobcoe.yml")" "revert probe: a job with continue-on-error fails the wiring check"
+awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack fastapi$/ { print "        continue-on-error: true" }' "$WF" > "$T/wf-stepcoe.yml"
+check "no" "$(stacks_wired "$T/wf-stepcoe.yml")" "revert probe: a step with continue-on-error fails the wiring check"
+awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack fastapi$/ { print "        if: false" }' "$WF" > "$T/wf-stepif.yml"
+check "no" "$(stacks_wired "$T/wf-stepif.yml")" "revert probe: a step with an if fails the wiring check"
+awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack fastapi$/ { print "        continue-on-error: false" }' "$WF" > "$T/wf-control.yml"
+check "yes" "$(stacks_wired "$T/wf-control.yml")" "control: continue-on-error false is not a skip, so the wiring check still passes"
+
+out=$(bash "${BASH_SOURCE[0]}" --stack "nextjs vite-react" 2>&1; echo "rc=$?")
+has "rc=2" "$out" "--stack with two names in one value exits 2"
+out=$(bash "${BASH_SOURCE[0]}" --stack nope 2>&1; echo "rc=$?")
+has "rc=2" "$out" "--stack with an unknown name exits 2"
+
+read -r -a run_stacks <<< "${ONLY_STACK:-$STACKS}"
+fork_group stack_ "${run_stacks[@]}"
 PASS=$((PASS + G_PASS))
 FAIL=$((FAIL + G_FAIL))
 if [[ -s "$T/skipped.list" ]]; then echo "seeded-boundaries.test: SKIPPED stacks: $(tr '\n' ' ' < "$T/skipped.list")"; fi
