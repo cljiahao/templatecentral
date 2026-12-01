@@ -224,6 +224,9 @@ if [ "$PART" = manifest ]; then
     [ -n "$oldver" ] || oldver=0.0.0
     if [ "$oldver" != "$ver" ]; then ver=$oldver; partial=1; fi
   fi
+  pristine=${SH%/scaffold/shared}/migrate/general/pristine-hashes.txt
+  # AGENTS.md and CLAUDE.md are the project's own text once the kit has filled them: recorded as they are on disk and never compared with a template (verify-harness.sh and the gate ratchet already exempt them).
+  echo "Project-owned, recorded as they are on disk and not compared with a template: AGENTS.md CLAUDE.md"
   # masked_eq <template> <file>: equal once the template's placeholder lines are dropped from both.
   masked_eq() {
     local ls
@@ -301,7 +304,10 @@ if [ "$PART" = manifest ]; then
         oldh=""
         if [ -f "$bak" ] && [ ! -L "$bak" ]; then
           oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
-          case " $cand " in *" $oldh "*) ;; *) oldh="" ;; esac
+          # a hash from an older release is trusted too, but only when pristine-hashes.txt lists it for this very path
+          if [ -n "$oldh" ] && ! case " $cand " in *" $oldh "*) true ;; *) false ;; esac; then
+            if ! { [ -s "$pristine" ] && awk -F '\t' -v h="$oldh" -v p="$p" '$1 == h && $3 == p { f = 1; exit } END { exit !f }' "$pristine"; }; then oldh=""; fi
+          fi
         fi
         h=${oldh:-${cand# }}
         h=${h%% *}

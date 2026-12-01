@@ -911,6 +911,49 @@ check "placeholder file weakened: recovery exits 0" 0 $rc
 check "placeholder file weakened: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-pw/.claude/harness.json")"
 check "placeholder file weakened: record does not match the disk" 0 "$([ "$(recof "$T/m2-pw" scripts/gate-ratchet.sh)" = "$(sha "$T/m2-pw/scripts/gate-ratchet.sh")" ] && echo 1 || echo 0)"
 COPY=$SAVECOPY
+# round 3: AGENTS.md and CLAUDE.md are the project's own text: recovery records them as they are and says so
+echo "case: recovery keeps the project's own AGENTS.md"
+seed "$T/m3-ag" nestjs
+printf '\nProject rule added by the team.\n' >>"$T/m3-ag/AGENTS.md"
+mv "$T/m3-ag/.claude/harness.json" "$T/m3-ag/.claude/harness.json.bak"; rm -f "$T/m3-ag/.claude/seeded-paths.txt"
+out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m3-ag" 2>&1); rc=$?
+check "project-owned AGENTS.md: recovery exits 0" 0 $rc
+contains "project-owned AGENTS.md: the output says it is project-owned" "Project-owned" "$out"
+check "project-owned AGENTS.md: the record equals the disk" "$(sha "$T/m3-ag/AGENTS.md")" "$(recof "$T/m3-ag" AGENTS.md)"
+check "project-owned AGENTS.md: no partial marker" 0 "$(grep -c '"refresh": "partial"' "$T/m3-ag/.claude/harness.json")"
+# a .bak hash from an older release is kept only when pristine-hashes.txt lists it for that path
+echo "case: recovery with an older-release .bak hash"
+P3="$T/m3-pl"
+mkdir -p "$P3/skills/scaffold" "$P3/skills/migrate/general" "$P3/.claude-plugin"
+cp -R "$ROOT/skills/scaffold/shared" "$ROOT/skills/scaffold/nestjs" "$P3/skills/scaffold/"
+cp "$ROOT/.claude-plugin/plugin.json" "$P3/.claude-plugin/"
+OLDREL=$(printf 'an older release of the file\n' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
+UNKNOWN=$(printf 'a hash nobody shipped\n' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
+printf '%s\t6.0.0\t%s\n' "$OLDREL" "$HK" >"$P3/skills/migrate/general/pristine-hashes.txt"
+SAVECOPY=$COPY; COPY="$P3/skills/scaffold/shared/tc-copy.sh"
+for kind in listed unlisted; do
+  d="$T/m3-o-$kind"
+  seed "$d" nestjs
+  printf '# edited by the project\n' >>"$d/$HK"
+  want=$UNKNOWN; [ "$kind" = listed ] && want=$OLDREL
+  python3 - "$d/.claude/harness.json" "$HK" "$want" <<'PY3'
+import re, sys
+f, p, h = sys.argv[1:4]
+t = open(f).read()
+t = re.sub(r'("%s": \{ "origin_hash": ")[0-9a-f]{64}' % re.escape(p), r'\g<1>' + h, t)
+open(f, "w").write(t)
+PY3
+  mv "$d/.claude/harness.json" "$d/.claude/harness.json.bak"; rm -f "$d/.claude/seeded-paths.txt"
+  TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1; rc=$?
+  check "older-release .bak ($kind): recovery exits 0" 0 $rc
+  check "older-release .bak ($kind): manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$d/.claude/harness.json")"
+  if [ "$kind" = listed ]; then
+    check "older-release .bak (listed): the old hash is kept" "$OLDREL" "$(recof "$d" "$HK")"
+  else
+    check "older-release .bak (unlisted): the unknown hash is replaced" 0 "$([ "$(recof "$d" "$HK")" = "$UNKNOWN" ] && echo 1 || echo 0)"
+  fi
+done
+COPY=$SAVECOPY
 if [ "$(id -u)" -ne 0 ]; then
   echo "case: unwritable manifest"
   seed "$T/m2-um" nestjs
@@ -943,6 +986,21 @@ check "changed between copy and record: exits 1" 1 $rc
 check "changed between copy and record: old version kept" "7.0.0" "$(verof "$T/m2-cb")"
 check "changed between copy and record: the changed hash is not recorded" 0 "$([ "$(recof "$T/m2-cb" scripts/test-budget.sh)" = "$(sha "$T/m2-cb/scripts/test-budget.sh")" ] && echo 1 || echo 0)"
 contains "changed between copy and record: reported" "harness.json" "$out"
+# control: the same run with a shim that changes nothing succeeds and stamps the version
+echo "case: no change between copy and record (control)"
+seed "$T/m2-cc" nestjs
+age "$T/m2-cc" scripts/test-budget.sh
+setver "$T/m2-cc" 7.0.0
+commit "$T/m2-cc" cc
+mkdir -p "$T/shim2"
+cat >"$T/shim2/mktemp" <<SHIM
+#!/bin/sh
+exec $REALMK "\$@"
+SHIM
+chmod +x "$T/shim2/mktemp"
+out=$(PATH="$T/shim2:$RUNPATH" bash "$SCRIPT" "$T/m2-cc" --apply 2>&1); rc=$?
+check "control: no change between copy and record: exits 0" 0 $rc
+check "control: no change between copy and record: version stamped" "$CURVER" "$(verof "$T/m2-cc")"
 # a symlinked and a non-executable seeded file against the state logic: never stamped current
 echo "case: symlinked seeded file"
 seed "$T/m2-ln" nestjs
