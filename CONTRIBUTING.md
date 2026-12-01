@@ -63,11 +63,89 @@ Each gate gets a time limit (`RUN_GATES_TIMEOUT` seconds, default 3600); a gate 
 - [ ] A changelog fragment `changelog.d/<slug>.<added|changed|removed|fixed|security>.md` is added; `CHANGELOG.md` is not edited (`bash scripts/changelog-check.sh origin/main` passes; format in `changelog.d/README.md`)
 - [ ] CI passes (frontmatter validation + `lint-patterns` job run automatically)
 
+## Process rules
+
+Rules for work on this repo. Each has one line of reason. The "Candidates for enforcement" section below says which a script already checks.
+
+### Splitting work
+
+- One concern per PR, decided when the work is planned. Reason: a reviewer can judge one concern in one pass, and a revert takes one concern out.
+- A gate rule change goes alone. The PR carries its own tests, its changelog fragment, its `scripts/run-gates.map` row and the docs of that gate. Test infrastructure, speed work, unrelated docs and each further gate rule are separate PRs. Reason: mixed PRs hide a gate defect behind unrelated diff.
+- A fix round that uncovers a second concern opens a new PR. The exception is a defect in code the PR itself adds. Reason: a round must not grow the PR.
+- Two concerns that cannot be separated are separate commits, and each commit range is reviewed alone. Reason: each concern still gets its own read.
+- Keep a PR to about 400 changed lines outside tests and goldens. This is a guideline, not a limit. Reason: that is what a reviewer reads in one pass.
+
+### Gate work
+
+A gate is anything that decides pass or refuse: a hook, guard, validator, lint rule or CI check.
+
+- Before code, write the threat model, the closed allow-list design and the probe list in the PR description. The baseline threat is an agent weakening gates in its own change. Reason: a gate written without them guards only what its author thought of.
+- Use allow-lists, never deny-lists. A fix that names bypasses one by one is rejected: the rule must say what is allowed and refuse the rest. Reason: a deny-list cannot be shown complete.
+- Fail closed. Unreadable input or an internal error is a refusal with its own exit code. Reason: a gate that passes when it cannot run is no gate.
+- Ship both halves with every gate change: each bypass probe is refused, and each legitimate route still passes. A legitimate route that stays blocked is a major defect, the same as a bypass. Reason: an over-blocking gate gets switched off.
+- Never move a threshold, canary, budget or timeout to make a check pass. A raise needs the repository maintainer's explicit approval and is its own PR. Reason: a moved limit hides the defect it measured.
+- Before the first review, prove the gate on a real scaffold made by the real `tc-copy.sh` part sequence. Cover one TypeScript stack and fastapi, and both CI hosts where the gate differs by host. Reason: hand-built fixtures miss what a real project has.
+
+### Tests
+
+- Give each test a clean control, and make it fail when the fix is reverted. State the revert proof in the PR. Reason: a test that passes either way proves nothing.
+- Build fixtures for seeded-harness tests with the real copy sequence, so they hold everything a real project has, the `.claude/.harness-base/` mirror included. Reason: a fixture that differs from a scaffold hides first-push defects.
+- Goal, not yet required: give each test file a name filter for targeted runs. No test file has one today. Split a test file that cannot finish inside the CI job limit into shards, run as parallel jobs with the same limit. Never raise the limit. Reason: one slow file must not break the job.
+- While developing, run the targeted tests and the full test file of every script you changed. CI runs the full suite. Nothing merges red. Reason: it keeps the loop short and the main branch green.
+
+### Review
+
+- Run one review sweep per fix round, scoped to the diff of that round. The reviewer is read-only and ends with a merge or fix-round verdict. Reason: a full re-review each round repeats work and moves the target.
+- Allow three rounds per branch. A major finding at the cap goes to the repository maintainer, and the default answer is to split the PR. Reason: a branch that needs a fourth round holds more than one concern.
+- Majors block the merge. Minors and nits go on a running list, kept as one pinned GitHub issue titled "Minors and nits", and are fixed in a periodic batch PR. The list is empty before a release. Reason: small findings must not hold up a merge or pile up.
+
+### CI and timing
+
+- Every job in `.github/workflows/` sets `timeout-minutes`. Current limits: 10 for most jobs (19 of the 24 jobs in `validate-skills.yml`, the `ecosystem-refresh.yml` publish job, and the jobs of `changelog-fragment.yml`, `dist-build.yml`, `scaffold-parse.yml` and `tag-release.yml`); 20 for `seeded-gate-helper-tests` and `seeded-gate-wiring-tests`; 30 for `keyless-gate-tests`, `lint-negative-tests` and the `ecosystem-refresh.yml` research job; 15 for the `ai-review.yml` job; 45 for the `scaffold-verify.yml` verify job; 5 for the `all-checks` job and the `scaffold-verify.yml` setup job. Re-read the workflow files for the current values. Reason: a limit on every job is what makes a slow job visible.
+- A job over its limit is a defect. Fix it by sharding or caching. Never raise the limit and never drop a check. Reason: the limit is how a slow test is noticed.
+- Every local check also runs in CI. Reason: a check that only runs locally is skipped by the next contributor.
+- Record the wall time of the slowest jobs in the PR when it changes test volume. Reason: growth shows up before a job hits its limit.
+- Budgets for seeded projects stay as documented: the gate-time budget ("Gate time" paragraph) and the test budget in `skills/scaffold/shared/template-late/docs/harness.md`, and the seeded `.claude/gate-budget.conf`. Reason: this repo measures against them and does not change them here.
+
+### Release and proofs
+
+- Before a version bump, scaffold all four stacks on both CI hosts and run the migration proof. Measure the seeded load with `bash scripts/measure-seeded-load.sh` (always-loaded bytes and hook output caps only). Measure the gate time by running the seeded gates in a real scaffold and then `bash .claude/gate-budget.sh check` there; it reads the record that `ci-gates.sh` writes, prints a note when a budget is exceeded and never blocks. Reason: the release is what users install, and no script in this repo runs the gate-time half.
+- Write proof reports outside any folder that is cleaned up afterwards, and read them before cleanup. Reason: a cleaned report cannot back a release decision.
+- Add a changelog fragment under `changelog.d/`. A PR does not edit `CHANGELOG.md`. Format and release steps: `changelog.d/README.md`. Reason: fragments avoid merge conflicts and `scripts/changelog-check.sh` replays them at release.
+
+## Candidates for enforcement
+
+State today. "Enforced" names the script. "Cheap" says how one could enforce it. "Written" stays a rule for review. Nothing here is built by this change.
+
+| Rule | State | Script or how |
+|:---|:---|:---|
+| One concern per PR; gate rule alone; new PR for a second concern; separate commits | Written | A judgment of what a concern is |
+| About 400 changed lines | Cheap | Sum `git diff --numstat` over paths outside `tests/` and `*.test.sh`, warn above 400 |
+| Threat model, allow-list design, probe list in the PR description | Cheap | Require three headings in the description when the diff touches a gate script; `.github/pull_request_template.md` has no such section yet |
+| Allow-lists, never deny-lists; fail closed | Written | Review judgment |
+| Both halves: probes refused and legitimate routes pass | Written | Review judgment |
+| No threshold, canary, budget or timeout moved | Partly enforced | `scripts/check-line-budget-frozen.sh` (line-budget rows) and `scripts/check-fences-frozen.sh` (fence snapshot). Cheap for the rest: the same base-versus-head compare on `timeout-minutes` in the workflows |
+| Real-scaffold proof before first review | Partly enforced | `scripts/day-one.test.sh` runs every stack and CI host offline; `.github/workflows/scaffold-verify.yml` scaffolds monthly. Whether a given gate PR ran it stays written |
+| Clean control and revert proof | Written | A revert proof needs a human or a mutation run |
+| Fixtures built by the real copy sequence | Cheap | One shared fixture helper that runs the real copy sequence (as `scripts/harness-refresh.test.sh` and `scripts/day-one.test.sh` do), and a lint that rejects other fixture builders in `scripts/*.test.sh` |
+| Test file takes a name filter (goal, not yet required) | Cheap | Lint that each `scripts/*.test.sh` reads one filter variable. No test file implements a filter today |
+| Shard a test file that cannot fit its job limit | Written | The `timeout-minutes` limit itself fails the job |
+| Targeted and full test of every changed script | Partly enforced | `scripts/run-gates.sh --changed` runs the gates whose inputs changed; CI runs the full suite. Running them before the PR is written |
+| Nothing merges red | Partly enforced | The `all-checks` job in `.github/workflows/validate-skills.yml` fails when any job fails; making it a required check is a repository setting, not a file here |
+| One review sweep per round; three-round cap; majors block | Written | Review process |
+| Minors list empty before a release | Cheap | The release PR check reads the running list file, once one exists |
+| Every job has a limit; no limit raised | Cheap | Base-versus-head compare of `timeout-minutes`, as `check-line-budget-frozen.sh` does for its file |
+| Every local check also runs in CI | Partly enforced | `scripts/check-tests-wired.sh` covers only `scripts/*.test.sh`, `scripts/test-*.sh` and `adapters/*/*.test.mjs`; `scripts/run-gates.test.sh` checks that every workflow command has a row in `scripts/run-gates.map`. Other local checks stay written |
+| Wall time of the slowest jobs recorded | Written | Read from the Actions run page |
+| Release proofs before a bump | Partly enforced | `scripts/day-one.test.sh` and `scripts/harness-refresh.test.sh` cover scaffold and migration; `scripts/measure-seeded-load.sh` covers always-loaded bytes and hook output caps only. Not scripted: seeded gate time against the budgets (cheap: a script that scaffolds, runs the gates and then `.claude/gate-budget.sh check`), and that all of it ran for this release |
+| Proof reports outside cleaned folders, read before cleanup | Written | Review judgment |
+| Changelog fragments; `CHANGELOG.md` untouched | Enforced | `scripts/changelog-check.sh`, `.github/workflows/changelog-fragment.yml` |
+
 ## Release PR
 
 Normal PRs never edit `CHANGELOG.md`, and `## [Unreleased]` in it stays empty: an entry goes into a `changelog.d/` fragment, never under that heading. `scripts/changelog-check.sh` fails any PR that leaves an entry there, and `changelog-assemble.sh` refuses to run while one is there.
 
-The release PR runs `bash scripts/changelog-assemble.sh <N.N.N> <YYYY-MM-DD>` and bumps `version` in `.claude-plugin/plugin.json` and `templatecentral_version` in `.claude/harness.json`. It changes nothing else: those two files may differ from the merge base only in the version value, which must be higher. `scripts/changelog-check.sh` replays the assemble and requires a byte-for-byte match (rules in `changelog.d/README.md`).
+Before the bump, the release proofs under "Release and proofs" above apply. The release PR runs `bash scripts/changelog-assemble.sh <N.N.N> <YYYY-MM-DD>` and bumps `version` in `.claude-plugin/plugin.json` and `templatecentral_version` in `.claude/harness.json`. It changes nothing else: those two files may differ from the merge base only in the version value, which must be higher. `scripts/changelog-check.sh` replays the assemble and requires a byte-for-byte match (rules in `changelog.d/README.md`).
 
 ## Commit Style
 

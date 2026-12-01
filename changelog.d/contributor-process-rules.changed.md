@@ -1,0 +1,1 @@
+- `CONTRIBUTING.md` gains "Process rules" (splitting work, gate work, tests, review, CI and timing, release and proofs) and a "Candidates for enforcement" table; `AGENTS.md` points to it.
