@@ -8,12 +8,61 @@
 # It stays bash, git and awk like every other gate script: a tokeniser from the project's own toolchain would need node_modules or python3 on every machine that runs the gate.
 set -uo pipefail
 
+# Pre-push route: check-workarounds.sh --pre-push <remote> [<push url>], with the hook's stdin passed through (lefthook use_stdin). git writes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>. The remote sha comes from the remote during the push, so no local ref move can change it. It is the only proof of "nothing to judge": a local ref, its reflog and packed-refs are all writable by the agent and prove nothing. Each pushed ref is judged by one run of this script with an explicit base and tip; anything unverifiable fails closed.
+if [ "${1:-}" = "--pre-push" ]; then
+  remote=${2:-}
+  purl=${3:-}
+  if [ -z "$remote" ]; then echo "check-workarounds: --pre-push needs the remote name. The hook runs: bash scripts/check-workarounds.sh --pre-push {1} with use_stdin: true. To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  # The URL the push goes to (pushurl and pushInsteadOf applied) is the second argument git gives the hook; the fetch URL can differ from it, so ls-remote must ask the push URL.
+  if [ -z "$purl" ]; then purl=$(git remote get-url --push "$remote" 2> /dev/null) || purl=""; fi
+  if [ -z "$purl" ]; then echo "check-workarounds: cannot resolve the push URL of remote '$remote'. The hook runs: bash scripts/check-workarounds.sh --pre-push {1} {2}. To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  if [ -t 0 ]; then echo "check-workarounds: --pre-push reads the push list from stdin, which is a terminal. Let the pre-push hook run it, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  pp_status=0
+  pp_seen=0
+  while read -r lref lsha rref rsha _ || [ -n "$lref" ]; do
+    [ -n "$lref" ] || continue
+    pp_seen=1
+    case "${#lsha}:${#rsha}" in 40:40 | 64:64) ;; *) echo "check-workarounds: unreadable push list line for '$lref'. Run the push again, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1 ;; esac
+    case "$lsha$rsha" in *[!0-9a-f]*) echo "check-workarounds: unreadable push list line for '$lref'. Run the push again, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1 ;; esac
+    case "$lsha" in *[!0]*) ;; *) continue ;; esac
+    tip=$(git rev-parse --verify -q "$lsha^{commit}") || { echo "check-workarounds: pushed commit $lsha of '$lref' is not in this repository. Run the push again from the clone that holds it." >&2; exit 1; }
+    pbase=""
+    rzero=1
+    case "$rsha" in *[!0]*) rzero=0 ;; esac
+    if [ "$rzero" -eq 1 ]; then
+      # A new remote ref: ask the remote which commits it already has.
+      lsr=$(git ls-remote -- "$purl" < /dev/null 2> /dev/null) || { echo "check-workarounds: cannot read the refs of remote '$remote' to find a base for the new ref '$rref'. Check the network and the login of the remote, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; }
+      if printf '%s\n' "$lsr" | LC_ALL=C awk -v t="$tip" '$1 == t { f = 1 } END { exit f ? 0 : 1 }'; then continue; fi
+      if [ -z "$lsr" ]; then
+        pbase="--root"
+      else
+        pbase=$(printf '%s\n' "$lsr" | LC_ALL=C awk '$2 == "HEAD" { h = $1 } $2 == "refs/heads/main" { m = $1 } $2 == "refs/heads/master" { s = $1 } END { print (h != "" ? h : (m != "" ? m : s)) }')
+        if [ -z "$pbase" ]; then echo "check-workarounds: remote '$remote' has no HEAD, main or master to compare the new ref '$rref' with. Pass a base: bash scripts/check-workarounds.sh <base-ref> $tip." >&2; exit 1; fi
+      fi
+    else
+      if [ "$rsha" = "$tip" ]; then continue; fi
+      pbase=$rsha
+    fi
+    if [ "$pbase" != "--root" ] && ! git rev-parse --verify -q "$pbase^{commit}" > /dev/null; then
+      echo "check-workarounds: the remote's commit $pbase for '$rref' is not in this repository. Run 'git fetch $remote' and push again." >&2
+      exit 1
+    fi
+    bash "$0" "$pbase" "$tip" || pp_status=1
+  done
+  if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. git sends an empty list when there is nothing to push ('Everything up-to-date'), so that push changes nothing on the remote; otherwise the pre-push hook must pass the list (lefthook use_stdin: true). To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  if [ "$pp_status" -eq 0 ]; then echo "check-workarounds: pre-push judged every pushed ref against the remote's own commit"; fi
+  exit "$pp_status"
+fi
+
 arg=${1:-}
 arg=${arg#refs/heads/}
-head=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }
+tipname=${2:-HEAD}
+head=$(git rev-parse --verify -q "$tipname^{commit}") || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }
 
 base=""
-if [ -n "$arg" ]; then
+if [ "$arg" = "--root" ]; then
+  : # first push to an empty remote: every file is new, the whole tree is judged
+elif [ -n "$arg" ]; then
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
 else
@@ -23,7 +72,7 @@ else
   done
 fi
 if [ -n "$base" ]; then
-  from=$(git merge-base "$base" HEAD) || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
+  from=$(git merge-base "$base" "$head") || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
 else
   from=$(git hash-object -t tree /dev/null)
 fi
@@ -31,7 +80,7 @@ fi
 wd=$(mktemp -d "${TMPDIR:-/tmp}/workarounds.XXXXXX") || { echo "check-workarounds: cannot create a temporary directory" >&2; exit 1; }
 trap 'rm -rf "$wd"' EXIT
 
-git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --text -M --diff-filter=d --src-prefix=a/ --dst-prefix=b/ "$from" HEAD -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' > "$wd/added.diff" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --text -M --diff-filter=d --src-prefix=a/ --dst-prefix=b/ "$from" "$head" -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' > "$wd/added.diff" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
 
 cat > "$wd/ranges.awk" <<'AWK'
 /^diff --git / { st = 1; file = ""; next }
@@ -310,7 +359,7 @@ status=0
 : > "$wd/meta.txt"
 while IFS=$'\t' read -r f r || [ -n "$f" ]; do
   [ -n "$f" ] || continue
-  printf 'HEAD:%s\n' "$f" >> "$wd/req.txt"
+  printf '%s:%s\n' "$head" "$f" >> "$wd/req.txt"
   printf '%s\t%s\n' "$f" "$r" >> "$wd/meta.txt"
 done < "$wd/ranges.txt"
 scan_rc=0
@@ -324,7 +373,7 @@ if [ "$scan_rc" -eq 0 ] || [ "$scan_rc" -eq 1 ]; then
 else
   while IFS=$'\t' read -r f r || [ -n "$f" ]; do
     [ -n "$f" ] || continue
-    git show "HEAD:$f" > "$wd/cur" 2> /dev/null || { echo "check-workarounds: cannot read $f at HEAD" >&2; exit 1; }
+    git show "$head:$f" > "$wd/cur" 2> /dev/null || { echo "check-workarounds: cannot read $f at HEAD" >&2; exit 1; }
     py=0
     case "$f" in *.py | *.pyi) py=1 ;; esac
     LC_ALL=C awk -v file="$f" -v ranges="$r" -v py="$py" -v mode=scan -f "$wd/lex.awk" "$wd/cur" >> "$wd/markers.txt" || status=1
@@ -376,9 +425,9 @@ covered_source() {
   printf '%s\n' "${s#/}"
 }
 
-git diff --name-only --no-color -M --diff-filter=D "$from" HEAD > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
-git diff --name-status --no-color -M --diff-filter=AMR "$from" HEAD > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
-git ls-files > "$wd/tree.txt" || { echo "check-workarounds: git ls-files failed" >&2; exit 1; }
+git diff --name-only --no-color -M --diff-filter=D "$from" "$head" > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git diff --name-status --no-color -M --diff-filter=AMR "$from" "$head" > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git -c core.quotepath=off ls-tree -r --name-only "$head" > "$wd/tree.txt" || { echo "check-workarounds: git ls-tree failed" >&2; exit 1; }
 : > "$wd/orphans.txt"
 while IFS= read -r f || [ -n "$f" ]; do
   src=$(covered_source "$f") || continue
@@ -392,7 +441,7 @@ while IFS=$'\t' read -r st p1 p2 || [ -n "$st" ]; do
   cur=$p1
   case "$st" in R*) cur=$p2 ;; esac
   test_stem "$cur" || continue
-  printf 'HEAD:%s\n' "$cur" >> "$wd/req.txt"
+  printf '%s:%s\n' "$head" "$cur" >> "$wd/req.txt"
   printf '%s\t\n' "$cur" >> "$wd/meta.txt"
 done < "$wd/changed.txt"
 counts=""
@@ -417,7 +466,7 @@ while IFS=$'\t' read -r st p1 p2 || [ -n "$st" ]; do
       n=${n%%"$nl"*}
       ;;
     *)
-      git show "HEAD:$cur" > "$wd/cur" 2> /dev/null || continue
+      git show "$head:$cur" > "$wd/cur" 2> /dev/null || continue
       py=0
       case "$cur" in *.py) py=1 ;; esac
       n=$(LC_ALL=C awk -v file="$cur" -v ranges="" -v py="$py" -v mode=count -f "$wd/lex.awk" "$wd/cur") || n=0
