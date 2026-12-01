@@ -181,5 +181,178 @@ for ST in nestjs nextjs vite-react fastapi; do
   done
 done
 
+# Python hook shim: the installed hook files name .venv by absolute path. A real lefthook cannot be built offline here, so a stub
+# runner stands in for .venv/bin/lefthook: `install` writes hook files shaped like the stock lefthook shim (same fallback line), `run` refuses a
+# message that is not conventional. The seeded scripts/hook-shim.sh is the real file under test.
+hs_make_stub() {
+  mkdir -p "$1/.venv/bin"
+  cat > "$1/.venv/bin/lefthook" <<'STUB'
+#!/bin/sh
+self="$(cd "$(dirname "$0")" && pwd)/lefthook"
+case "$1" in
+  -h) exit 0 ;;
+  install)
+    for h in pre-commit commit-msg pre-push; do
+      f="$(git rev-parse --path-format=absolute --git-path hooks)/$h"
+      {
+        printf '#!/bin/sh\n\ncall_lefthook()\n{\n  if lefthook -h >/dev/null 2>&1\n  then\n    lefthook "$@"\n'
+        printf '  elif %s -h >/dev/null 2>&1\n  then\n    %s "$@"\n  else\n    echo "Can'"'"'t find lefthook in PATH"\n  fi\n}\n\n' "$self" "$self"
+        printf 'call_lefthook run "%s" "$@"\n' "$h"
+      } > "$f"
+      chmod +x "$f"
+    done ;;
+  run)
+    if [ "$2" = commit-msg ]; then grep -Eq '^(feat|fix|chore)(\(.+\))?: .+' "$3" || { echo "stub: not a conventional message" >&2; exit 1; }; fi
+    exit 0 ;;
+esac
+STUB
+  chmod +x "$1/.venv/bin/lefthook"
+}
+hs_commit() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m "$2" 2>&1; }
+hs_expect() { # <label> <want: 0|1> <rc>
+  if { [ "$2" = 0 ] && [ "$3" -eq 0 ]; } || { [ "$2" = 1 ] && [ "$3" -ne 0 ]; }; then ok; else bad "hook-shim: $1 (exit $3)"; fi
+}
+hs_has() { case $2 in *"$3"*) ok ;; *) bad "hook-shim: $1: output lacks '$3': $2" ;; esac; }
+hook_shim_probes() {
+  local A="$T/hs-a" B="$T/hs-b" out rc
+  mkdir -p "$T/nolh"; printf '#!/bin/sh\nexit 127\n' > "$T/nolh/lefthook"; chmod +x "$T/nolh/lefthook"
+  local PATH="$T/nolh:$PATH"
+  cp -R "$T/fastapi-github" "$A"
+  git -C "$A" checkout -q work 2>/dev/null
+  hs_make_stub "$A"
+  out=$(cd "$A" && bash scripts/hook-shim.sh install 2>&1); hs_expect "install exits 0" 0 $?
+  # control: the hooks run and a bad message is refused, a good one passes
+  out=$(hs_commit "$A" "bad message"); hs_expect "control: bad commit refused" 1 $?
+  out=$(hs_commit "$A" "feat: ok"); hs_expect "control: good commit passes" 0 $?
+  git init -q --bare "$T/hs-remote.git"; git -C "$A" remote add origin "$T/hs-remote.git"
+  out=$(git -C "$A" push -q origin work 2>&1); hs_expect "control: push passes" 0 $?
+  # moved: the stub path baked into the hooks is gone
+  mv "$A" "$B"; rm -rf "$B/.venv"
+  out=$(hs_commit "$B" "bad message"); rc=$?; hs_expect "moved: bad commit refused" 1 $rc
+  hs_has "moved: commit names the repair command" "$out" "run: bash scripts/hook-shim.sh install"
+  out=$(hs_commit "$B" "feat: ok"); hs_expect "moved: good commit refused too" 1 $?
+  out=$(git -C "$B" push -q origin work 2>&1); rc=$?; hs_expect "moved: push refused" 1 $rc
+  hs_has "moved: push names the repair command" "$out" "run: bash scripts/hook-shim.sh install"
+  # repair: a new runner, the repair command, and the gates run again
+  hs_make_stub "$B"
+  out=$(cd "$B" && bash scripts/hook-shim.sh install 2>&1); hs_expect "repair exits 0" 0 $?
+  out=$(hs_commit "$B" "bad message"); rc=$?; hs_expect "repaired: bad commit refused by the runner" 1 $rc
+  hs_has "repaired: refusal comes from the runner" "$out" "stub: not a conventional message"
+  out=$(hs_commit "$B" "feat: ok"); hs_expect "repaired: good commit passes" 0 $?
+  # venv removed in place
+  rm -rf "$B/.venv"
+  out=$(hs_commit "$B" "feat: ok"); rc=$?; hs_expect "venv removed: commit refused" 1 $rc
+  hs_has "venv removed: names the repair command" "$out" "run: bash scripts/hook-shim.sh install"
+  # a plain install replaces the refusal; check puts it back, and reports a missing hook
+  hs_make_stub "$B"; (cd "$B" && .venv/bin/lefthook install)
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1); hs_expect "check after a plain install exits 0" 0 $?
+  rm -rf "$B/.venv"
+  out=$(hs_commit "$B" "feat: ok"); hs_expect "check re-applied the refusal" 1 $?
+  rm -f "$B/.git/hooks/pre-push"
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1); rc=$?; hs_expect "check: missing hook exits 1" 1 $rc
+  hs_has "check: missing hook names the repair command" "$out" "run: bash scripts/hook-shim.sh install"
+  # an unknown hook shape is refused, never accepted
+  printf '#!/bin/sh\nexit 0\n' > "$B/.git/hooks/pre-push"; chmod +x "$B/.git/hooks/pre-push"
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1); hs_expect "check: unknown shape exits 1" 1 $?
+  # marker only in a comment, stock fail-open fallback still there: must not count as patched
+  hs_make_stub "$B"; (cd "$B" && .venv/bin/lefthook install)
+  printf '# templatecentral: lefthook not found, hook refused\n' >> "$B/.git/hooks/pre-push"
+  rm -rf "$B/.venv"
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1); hs_expect "comment marker: check repairs the stock fallback" 0 $?
+  if grep -qF "Can't find lefthook in PATH" "$B/.git/hooks/pre-push"; then bad "hook-shim: comment marker: stock fallback still present"; else ok; fi
+  out=$(git -C "$B" push -q origin work 2>&1); rc=$?; hs_expect "comment marker: push refused" 1 $rc
+  # marker only in a comment and no stock fallback (fallback replaced by something else): refused, never accepted
+  { printf '#!/bin/sh\n# templatecentral: lefthook not found, hook refused\nif true; then\n  echo hi\nfi\n'; } > "$B/.git/hooks/pre-push"; chmod +x "$B/.git/hooks/pre-push"
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1); hs_expect "comment marker without fallback: check exits 1" 1 $?
+  # marker echoed to stdout, not stderr, or without exit 1: not the refusal
+  printf '#!/bin/sh\nif true; then\n  :\nelse\n  echo "templatecentral: lefthook not found, hook refused; run: bash scripts/hook-shim.sh install"\n  exit 0\nfi\n' > "$B/.git/hooks/pre-push"
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1); hs_expect "marker without stderr and exit 1: check exits 1" 1 $?
+  # atomic rewrite keeps the mode and leaves no temp files
+  hs_make_stub "$B"; (cd "$B" && .venv/bin/lefthook install); rm -rf "$B/.venv"
+  out=$(cd "$B" && bash scripts/hook-shim.sh check 2>&1)
+  if [ -x "$B/.git/hooks/pre-commit" ]; then ok; else bad "hook-shim: rewritten hook lost its execute bit"; fi
+  leftover=0
+  for f in "$B/.git/hooks"/pre-commit.*; do
+    case $f in *.sample) ;; *) [ -e "$f" ] && leftover=1 ;; esac
+  done
+  if [ "$leftover" -eq 0 ]; then ok; else bad "hook-shim: temp file left in the hooks folder"; fi
+  # stock layout: the real lefthook shim has more branches and a deeper fallback
+  hs_probe_real_layout
+}
+# The real lefthook shim: LEFTHOOK_BIN branch, PATH branch, baked path, then a node_modules/bundle/go chain ending in the fail-open echo.
+hs_make_stub_real() {
+  mkdir -p "$1/.venv/bin"
+  cat > "$1/.venv/bin/lefthook" <<'STUB'
+#!/bin/sh
+self="$(cd "$(dirname "$0")" && pwd)/lefthook"
+case "$1" in
+  -h) exit 0 ;;
+  install)
+    for h in pre-commit commit-msg pre-push; do
+      f="$(git rev-parse --path-format=absolute --git-path hooks)/$h"
+      cat > "$f" <<SHIM
+#!/bin/sh
+
+if [ "\$LEFTHOOK" = "0" ]; then
+  exit 0
+fi
+
+call_lefthook()
+{
+  if test -n "\$LEFTHOOK_BIN"
+  then
+    "\$LEFTHOOK_BIN" "\$@"
+  elif lefthook -h >/dev/null 2>&1
+  then
+    lefthook "\$@"
+  elif $self -h >/dev/null 2>&1
+  then
+    $self "\$@"
+  else
+    dir="\$(git rev-parse --show-toplevel)"
+    if test -f "\$dir/node_modules/lefthook/bin/index.js"
+    then
+      "\$dir/node_modules/lefthook/bin/index.js" "\$@"
+    elif bundle exec lefthook -h >/dev/null 2>&1
+    then
+      bundle exec lefthook "\$@"
+    elif pnpm lefthook -h >/dev/null 2>&1
+    then
+      pnpm lefthook "\$@"
+    else
+      echo "Can't find lefthook in PATH"
+    fi
+  fi
+}
+
+call_lefthook run "$h" "\$@"
+SHIM
+      chmod +x "$f"
+    done ;;
+  run)
+    if [ "$2" = commit-msg ]; then grep -Eq '^(feat|fix|chore)(\(.+\))?: .+' "$3" || { echo "stub: not a conventional message" >&2; exit 1; }; fi
+    exit 0 ;;
+esac
+STUB
+  chmod +x "$1/.venv/bin/lefthook"
+}
+hs_probe_real_layout() {
+  local C="$T/hs-c" D="$T/hs-d" out rc
+  cp -R "$T/fastapi-github" "$C"
+  git -C "$C" checkout -q work 2>/dev/null
+  hs_make_stub_real "$C"
+  out=$(cd "$C" && bash scripts/hook-shim.sh install 2>&1); hs_expect "real layout: install exits 0" 0 $?
+  out=$(hs_commit "$C" "bad message"); hs_expect "real layout control: bad commit refused" 1 $?
+  out=$(hs_commit "$C" "feat: ok"); hs_expect "real layout control: good commit passes" 0 $?
+  mv "$C" "$D"; rm -rf "$D/.venv"
+  out=$(hs_commit "$D" "feat: ok"); rc=$?; hs_expect "real layout moved: commit refused" 1 $rc
+  hs_has "real layout moved: names the repair command" "$out" "run: bash scripts/hook-shim.sh install"
+  hs_make_stub_real "$D"; (cd "$D" && .venv/bin/lefthook install); rm -rf "$D/.venv"
+  out=$(cd "$D" && bash scripts/hook-shim.sh check 2>&1); hs_expect "real layout: check after a plain install exits 0" 0 $?
+  out=$(hs_commit "$D" "feat: ok"); rc=$?; hs_expect "real layout plain install: commit refused" 1 $rc
+  hs_has "real layout plain install: names the repair command" "$out" "run: bash scripts/hook-shim.sh install"
+}
+hook_shim_probes
+
 echo "day-one: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
