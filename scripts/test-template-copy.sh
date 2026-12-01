@@ -389,11 +389,10 @@ chmod -R u+w "$sk/shared"
 norm() { printf '%s\n' "$1" | grep -v '^TC_STACK=\|^TC_CI=\|^TC_PART=\|^WHAT=' ; }
 check 1 "$([[ "$(norm "$STEP0")" == "$(norm "$CI_SNIPPET")" ]] && echo 1 || echo 0)" "single_script: the PART=ci run is Step 0's call with the PART line set"
 
-# the PART=ci CI=none path leaves exactly what 6.x left: the golden tree minus ci-gates.sh and the CI file
+# the PART=ci CI=none path writes no CI file and changes nothing: the tree is the golden tree minus the CI file, ci-gates.sh included
 NEITHER=$CI_SNIPPET
 tgt="$T/o4"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null
-# shellcheck disable=SC2016  # the anchor is literal script text
-check 1 "$([[ "$(<"$COPY_SCRIPT")" == *'rm -f -- "$TGT/$gate"'* ]] && echo 1 || echo 0)" "ci_none: the removal branch exists in the copy script"
+check 1 "$([[ "$(<"$COPY_SCRIPT")" == *'TC_CI=none: no CI file written'* ]] && echo 1 || echo 0)" "ci_none: the no-op branch exists in the copy script"
 bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" >/dev/null 2>&1
 want=$(python3 - "$MANIFEST" "$REPO_ROOT/tests/golden/nextjs-github.sha256" <<'PY'
 import sys
@@ -406,10 +405,10 @@ for l in open(manifest):
         for tree in ("template/", "template-ts/"):
             if p.startswith(tree):
                 out.add(p[len(tree):])
-print("\n".join(sorted((out & gold) - {".claude/ci-gates.sh"})))
+print("\n".join(sorted(out & gold)))
 PY
 )
-check "$want" "$(cd "$tgt" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)" "ci_none: tree equals the 6.x file set without a CI host"
+check "$want" "$(cd "$tgt" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)" "ci_none: tree equals the golden file set without a CI host, ci-gates.sh included"
 
 # ── write only the listed paths, derive trees from STACK and CI ───────────────
 modeof() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
@@ -515,23 +514,27 @@ out=$(cd "$T/rel" && bash -c "$(render_sc "$STEP0" "-proj" nextjs "")" 2>&1); ec
 check 0 "$ec" "dash_target: exits 0 ($out)"
 check 1 "$([[ -f "$T/rel/-proj/.gitleaks.toml" && -x "$T/rel/-proj/.claude/hooks/session-context.sh" ]] && echo 1 || echo 0)" "dash_target: copied into -proj"
 
-# PART=ci CI=none removes the gate script only when it is the template's byte for byte
+# PART=ci CI=none changes nothing: a modified, an identical or a missing gate script is left as it is
 NEITHER=$CI_SNIPPET
 tgt="$T/sn1"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null
 printf '# local edit\n' >> "$tgt/.claude/ci-gates.sh"
-refuses_raw ci_none_keeps_a_modified_script "$(render_sc "$NEITHER" "$tgt" nextjs none)" "differs from the template"
+before=$(snap "$tgt")
+out=$(bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" 2>&1); ec=$?
+check 0 "$ec" "ci_none_keeps_a_modified_script: exits 0 ($out)"
 check 1 "$(grep -c 'local edit' "$tgt/.claude/ci-gates.sh")" "ci_none_keeps_a_modified_script: the user's edit survives"
+check "$before" "$(snap "$tgt")" "ci_none_keeps_a_modified_script: nothing written"
 refuses_raw ci_none_refuses_unsubstituted_target "$(printf '%s\n' "$NEITHER" | python3 -c 'import sys; print(sys.stdin.read().replace("<skill-dir>", sys.argv[1]))' "$SK")" "not substituted"
 refuses_raw ci_none_refuses_missing_dir "$(render_sc "$NEITHER" "$T/no/such" nextjs none)" "existing directory"
-tgt="$T/sn2"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null
+refuses_raw ci_none_refuses_a_file_as_target "$(render_sc "$NEITHER" "$T/sn1/.claude/ci-gates.sh" nextjs none)" "existing directory"
+tgt="$T/sn2"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null; before=$(snap "$tgt")
 out=$(bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" 2>&1); ec=$?
-check 0 "$ec" "ci_none_removes_an_identical_script ($out)"
-check 1 "$([[ ! -e "$tgt/.claude/ci-gates.sh" && -e "$tgt/.claude/verify-harness.sh" ]] && echo 1 || echo 0)" "ci_none_removes_an_identical_script: only ci-gates.sh is gone"
-# on a project that has no gate script, PART=ci CI=none is a no-op
+check 0 "$ec" "ci_none_keeps_an_identical_script ($out)"
+check 1 "$([[ -f "$tgt/.claude/ci-gates.sh" && -e "$tgt/.claude/verify-harness.sh" && "$out" == *"ci-gates.sh stays"* ]] && echo 1 || echo 0)" "ci_none_keeps_an_identical_script: the script stays and the run says so ($out)"
+check "$before" "$(snap "$tgt")" "ci_none_keeps_an_identical_script: nothing written"
 tgt="$T/sn3"; mkdir -p "$tgt/.claude"; printf 'mine\n' > "$tgt/own.txt"; before=$(snap "$tgt")
 out=$(bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" 2>&1); ec=$?
 check 0 "$ec" "ci_none_without_a_gate_script: exits 0 ($out)"
-check 1 "$([[ "$out" == *"Nothing to remove"* ]] && echo 1 || echo 0)" "ci_none_without_a_gate_script: prints Nothing to remove ($out)"
+check 1 "$([[ ! -e "$tgt/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_without_a_gate_script: no script is created"
 check "$before" "$(snap "$tgt")" "ci_none_without_a_gate_script: nothing written"
 
 # the refusal for a manifest/tree mismatch names the offending files
@@ -543,19 +546,26 @@ check 1 "$([[ "$out" == *".DS_Store"* ]] && echo 1 || echo 0)" "mismatch_refusal
 refuses_dir() { # refuses_dir <name> <snippet text> <message substring> <dir that must stay empty of new files>
   refuses_raw "$1" "$2" "$3"
 }
-# PART=ci CI=none follows no symlink
+# PART=ci CI=none follows no symlink and touches nothing: a symlinked .claude, a symlinked or dangling gate, a directory gate
+noop_untouched() { # noop_untouched <name> <target dir>
+  local before out ec
+  before=$(snap "$2")
+  out=$(bash -c "$(render_sc "$NEITHER" "$2" nextjs none)" 2>&1); ec=$?
+  check 0 "$ec" "$1: exits 0 ($out)"
+  check "$before" "$(snap "$2")" "$1: nothing written"
+}
 tgt="$T/sl1"; mkdir -p "$tgt" "$T/sl1-real/.claude"; cp "$SHARED/template/.claude/ci-gates.sh" "$T/sl1-real/.claude/ci-gates.sh"
 ln -s "$T/sl1-real/.claude" "$tgt/.claude"
-refuses_raw ci_none_refuses_symlinked_claude_dir "$(render_sc "$NEITHER" "$tgt" nextjs none)" "symlink"
-check 1 "$([[ -f "$T/sl1-real/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_refuses_symlinked_claude_dir: the link target is untouched"
+noop_untouched ci_none_symlinked_claude_dir "$tgt"
+check 1 "$([[ -f "$T/sl1-real/.claude/ci-gates.sh" && -L "$tgt/.claude" ]] && echo 1 || echo 0)" "ci_none_symlinked_claude_dir: the link and its target are untouched"
 tgt="$T/sl2"; mkdir -p "$tgt/.claude"; cp "$SHARED/template/.claude/ci-gates.sh" "$T/sl2-real.sh"; ln -s "$T/sl2-real.sh" "$tgt/.claude/ci-gates.sh"
-refuses_raw ci_none_refuses_symlinked_gate "$(render_sc "$NEITHER" "$tgt" nextjs none)" "symlink"
-check 1 "$([[ -f "$T/sl2-real.sh" && -L "$tgt/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_refuses_symlinked_gate: the link and its target are untouched"
+noop_untouched ci_none_symlinked_gate "$tgt"
+check 1 "$([[ -f "$T/sl2-real.sh" && -L "$tgt/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_symlinked_gate: the link and its target are untouched"
 tgt="$T/sl3"; mkdir -p "$tgt/.claude"; ln -s "$T/does-not-exist" "$tgt/.claude/ci-gates.sh"
-refuses_raw ci_none_refuses_dangling_symlink_gate "$(render_sc "$NEITHER" "$tgt" nextjs none)" "symlink"
-check 1 "$([[ -L "$tgt/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_refuses_dangling_symlink_gate: the link is still there"
+noop_untouched ci_none_dangling_symlink_gate "$tgt"
+check 1 "$([[ -L "$tgt/.claude/ci-gates.sh" && ! -e "$T/does-not-exist" ]] && echo 1 || echo 0)" "ci_none_dangling_symlink_gate: the link is still there and nothing was created behind it"
 tgt="$T/sl4"; mkdir -p "$tgt/.claude/ci-gates.sh"
-refuses_raw ci_none_refuses_a_directory_gate "$(render_sc "$NEITHER" "$tgt" nextjs none)" "not a regular file"
+noop_untouched ci_none_directory_gate "$tgt"
 
 # an unwritable existing directory is caught before anything is written
 if [[ "$(id -u)" != 0 ]]; then
@@ -675,10 +685,11 @@ if [[ "$(id -u)" != 0 ]]; then
     chmod 0755 "$tgt/$d"
     check "$before" "$(snap "$tgt")" "prewrite_check_refuses_unsearchable_dir[$d $m]: zero files written"
   done
-  # PART=ci CI=none reports a failed rm and leaves the gate in place
+  # PART=ci CI=none on a read-only .claude writes nothing, so it needs no write access and leaves the gate in place
   tgt="$T/rmfail"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null; chmod 0555 "$tgt/.claude"
-  refuses_raw ci_none_reports_a_failed_rm "$(render_sc "$NEITHER" "$tgt" nextjs none)" "rm failed"
-  check 1 "$([[ -f "$tgt/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_reports_a_failed_rm: the gate is still there"
+  out=$(bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" 2>&1); ec=$?
+  check 0 "$ec" "ci_none_read_only_claude: exits 0 ($out)"
+  check 1 "$([[ -f "$tgt/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_none_read_only_claude: the gate is still there"
   chmod 0755 "$tgt/.claude"
 fi
 # a failing mkdir after the pre-checks stops with the state report (mkdir stubbed to fail)
