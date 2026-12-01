@@ -516,16 +516,27 @@ nb_scaffold() {
   local st=$1 ci=$2 p=$3 part c="$T/scaf-cache/$1-$2"
   mkdir -p "$p"
   if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
-  for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
-  TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part ci"
-  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
+  for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part $part"; }; done
+  TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part ci"; }
+  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part $part"; }; done
   # Finish refuses a placeholder, so fill-in lines are deleted and the title is set.
   for part in docs/CONSTITUTION.md FUTURE.md docs/harness.md; do
     if [ -f "$p/$part" ]; then grep -v '\[Fill in' "$p/$part" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$p/$part.new"; mv "$p/$part.new" "$p/$part"; fi
   done
-  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part finish"
+  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || { FAIL=$((FAIL + 1)); echo "FAIL: nb scaffold $st part finish"; }
   cache_put "$p" "$c"
 }
+# A failed scaffold step must raise FAIL in both scaffold helpers: with a copy script that does not exist every step fails, and a real run is the clean control.
+if unit_any seq-shards; then
+  SAVED_SHARED=$SHARED; SAVED_FAIL=$FAIL
+  SHARED="$T/no-such-shared"; FAIL=0; scaffold fastapi "$T/probe-sc-bad" > /dev/null; got_sc=$FAIL
+  FAIL=0; nb_scaffold fastapi probe "$T/probe-nb-bad" > /dev/null; got_nb=$FAIL
+  SHARED=$SAVED_SHARED
+  FAIL=0; scaffold fastapi "$T/probe-sc-ok" > /dev/null; got_ok=$FAIL; FAIL=$SAVED_FAIL
+  check "yes" "$([ "$got_sc" -gt 0 ] && echo yes || echo no)" "a failed scaffold step raises FAIL in scaffold()"
+  check "yes" "$([ "$got_nb" -gt 0 ] && echo yes || echo no)" "a failed scaffold step raises FAIL in nb_scaffold()"
+  check "0" "$got_ok" "control: a real scaffold raises no FAIL"
+fi
 nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
   git -C "$1" init -q -b main
   git_ "$1" add -A

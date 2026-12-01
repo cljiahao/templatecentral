@@ -969,7 +969,12 @@ check "2 1" "$G_FAIL $G_PASS" "join: a count that is not two whole numbers fails
 has "wrote a count that is not two numbers" "$(cat "$T/join4.out")" "join: a bad count is named"
 
 stacks_wired() { # stacks_wired <workflow file>: yes when each stack has exactly one step that runs it by --stack, in a job with no if or continue-on-error that all-checks waits for; no otherwise
-  python3 - "$1" "$STACKS" 2> /dev/null <<'PY' || echo no
+  local py="" cand
+  for cand in python3 /usr/bin/python3; do
+    if "$cand" -c 'import yaml' > /dev/null 2>&1; then py=$cand; break; fi
+  done
+  if [[ -z "$py" ]]; then echo "seeded-boundaries.test: no python3 with the PyYAML module (python3 or /usr/bin/python3); install python3-yaml" >&2; echo no; return; fi
+  "$py" - "$1" "$STACKS" 2> /dev/null <<'PY' || echo no
 import sys
 import yaml
 
