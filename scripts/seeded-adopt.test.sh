@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
-UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
+UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; SHARD_SET=0; ONLY=""; ONLY_SET=0
@@ -359,6 +359,21 @@ fi
 
 if unit_on seq-adopt; then
 # ---- TC_PART=adopt ----
+# Release-age exemptions the project already has are recorded once in the allow-list and printed for review; an entry that is not an exact name records nothing.
+RA="$T/adopt-ra"
+mkdir -p "$RA"
+printf 'minimumReleaseAgeExclude:\n  - left-pad\n  - "@a/b@1.2.3"\n' > "$RA/pnpm-workspace.yaml"
+OUT=$(TC_STACK=nestjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$RA" 2>&1)
+has "Release-age exemption accepted at adoption (review each): left-pad" "$OUT" "adopt prints each accepted release-age entry"
+check "1" "$(grep -cxF -- '@a/b@1.2.3' "$RA/.claude/release-age-exclude.txt")" "adopt records a versioned entry once"
+TC_STACK=nestjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$RA" > /dev/null 2>&1
+check "1" "$(grep -cxF -- 'left-pad' "$RA/.claude/release-age-exclude.txt")" "a second adopt run does not repeat an entry"
+RW="$T/adopt-raw"
+mkdir -p "$RW"
+printf 'minimumReleaseAgeExclude:\n  - "@s/*"\n' > "$RW/pnpm-workspace.yaml"
+OUT=$(TC_STACK=nestjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$RW" 2>&1)
+has "so no entry was recorded" "$OUT" "adopt records nothing for a wildcard and says so"
+check "0" "$({ grep -s '[*]' "$RW/.claude/release-age-exclude.txt" || true; } | wc -l | tr -d ' ')" "adopt writes no wildcard line to the allow-list"
 A="$T/adopt-ts"
 mkdir -p "$A"
 printf 'node_modules\n*.tsbuildinfo\nkeep-me' > "$A/.gitignore"
@@ -644,6 +659,40 @@ check 1 "$EC" "first push attack a: a weakened gate file fails ($OUT)"
 has "WEAKENED" "$OUT" "first push attack a: reports WEAKENED"
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s01" 2>&1 &
 fi
+if unit_on s-raexcl; then
+punit_wait
+( P0=$PASS; F0=$FAIL; EC=0; d=""
+# An adopted project keeps the release-age exemptions it had at adoption: the entries sit in pnpm-workspace.yaml and in .claude/release-age-exclude.txt, and the adopt step re-hashes the manifest (finish). That first push must pass; an entry missing from the list, or a wildcard, must not.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-noraexcl.sh" <<'PYEND'
+import sys
+s = open(sys.argv[1]).read()
+a = 'if [ "$kind" = pnpmws ]; then fp_release_age_allowed "$pre"; fi'
+assert a in s
+open(sys.argv[2], "w").write(s.replace(a, ":", 1))
+PYEND
+for st in nestjs nextjs vite-react; do
+  d="$NB/ra-$st"; nb_scaffold "$st" github "$d"
+  printf 'minimumReleaseAgeExclude:\n  - left-pad\n  - "@scope/pkg@1.2.3"\n' >> "$d/pnpm-workspace.yaml"
+  printf 'left-pad\n@scope/pkg@1.2.3\n' >> "$d/.claude/release-age-exclude.txt"
+  (cd "$d" && TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1)
+  nb_commit "$d"; nb_run "$d"
+  check 0 "$EC" "first push: an adopted $st project with listed release-age entries passes ($OUT)"
+  (cd "$d" && clean bash "$T/ratchet-noraexcl.sh" auto > "$T/ra-rev-$st.out" 2>&1); check 1 "$?" "first push revert proof: $st fails without the release-age allowance ($(head -c 200 "$T/ra-rev-$st.out"))"
+  d="$NB/ra-un-$st"; nb_scaffold "$st" github "$d"
+  printf 'minimumReleaseAgeExclude:\n  - left-pad\n  - evil\n' >> "$d/pnpm-workspace.yaml"
+  printf 'left-pad\n' >> "$d/.claude/release-age-exclude.txt"
+  (cd "$d" && TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1)
+  nb_commit "$d"; nb_run "$d"
+  check 1 "$EC" "first push: $st with an entry missing from the list fails ($OUT)"
+  d="$NB/ra-wc-$st"; nb_scaffold "$st" github "$d"
+  printf 'minimumReleaseAgeExclude:\n  - "@scope/*"\n' >> "$d/pnpm-workspace.yaml"
+  printf '@scope/*\n' >> "$d/.claude/release-age-exclude.txt"
+  (cd "$d" && TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1)
+  nb_commit "$d"; nb_run "$d"
+  check 1 "$EC" "first push: $st with a wildcard entry, even listed, fails ($OUT)"
+done
+echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s-raexcl" 2>&1 &
+fi
 if unit_on s02; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
@@ -876,24 +925,24 @@ punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 # PR 160 round 3: a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (now the whole-file rule of fp_struct).
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
-FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'"
+FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; d=\$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ \$d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest \$d --cov=src -q'"
 fpz q1 fastapi github 1 "fastapi: lefthook verify command replaced with true fails" "$LH" "$FV" 'run: true'
 OUTQ=$OUT
 has "commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step" "$OUTQ" "first push: the Fix line says to commit the scaffold first"
 fpn "$T/ratchet-nowhole.sh" "fastapi lefthook verify replaced with true"
-fpz q2 fastapi github 1 "fastapi: lefthook verify without ruff check fails" "$LH" 'lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types' 'types'
-fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && python -m pytest test/ --cov=src -q'" "'"
+fpz q2 fastapi github 1 "fastapi: lefthook verify without ruff check fails" "$LH" "lint -- ruff check src/ \$d && bash scripts/gate-baselined.sh types" 'types'
+fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && python -m pytest \$d --cov=src -q'" "'"
 fpz q4 fastapi github 1 "fastapi: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz q5 fastapi github 1 "fastapi: skip: true under the lefthook verify hook fails" "$LH" $'    verify:\n' $'    verify:\n      skip: true\n'
-fpz q6 fastapi github 1 "fastapi: CI pytest step replaced with true fails" "$GH" 'run: python -m pytest test/ --cov=src --cov-report=xml -q' 'run: true'
+fpz q6 fastapi github 1 "fastapi: CI pytest step replaced with true fails" "$GH" "run: set -e; d=\$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo \"\$d\"); if [ \"\${#t[@]}\" -eq 0 ]; then exit 1; fi; python -m pytest \"\${t[@]}\" --cov=src --cov-report=xml -q" 'run: true'
 fpn "$T/ratchet-nowhole.sh" "fastapi CI pytest step replaced with true"
 fpz q7 fastapi github 1 "fastapi: CI pyright step replaced with true fails" "$GH" '- run: bash scripts/gate-baselined.sh types -- python -I -m pyright src/' '- run: true'
-fpz q8 fastapi github 1 "fastapi: CI lint step replaced with true fails" "$GH" '- run: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/' '- run: true'
+fpz q8 fastapi github 1 "fastapi: CI lint step replaced with true fails" "$GH" "- run: set -e; d=\$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo \"\$d\"); if [ \"\${#t[@]}\" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ \"\${t[@]}\" && ruff format --check src/ \"\${t[@]}\"" '- run: true'
 fpz q9 fastapi github 1 "fastapi: if: false on the CI pytest step fails" "$GH" $'      - name: Tests (serial; pytest-cov writes coverage.xml)\n' $'      - name: Tests (serial; pytest-cov writes coverage.xml)\n        if: false\n'
-fpz q10 fastapi azure 1 "fastapi azure: pytest step replaced with true fails" "$AZ" '- bash: python -m pytest test/ --cov=src --cov-report=xml -q' '- bash: true'
+fpz q10 fastapi azure 1 "fastapi azure: pytest step replaced with true fails" "$AZ" "- bash: set -e; d=\$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo \"\$d\"); if [ \"\${#t[@]}\" -eq 0 ]; then exit 1; fi; python -m pytest \"\${t[@]}\" --cov=src --cov-report=xml -q" '- bash: true'
 fpn "$T/ratchet-nowhole.sh" "fastapi azure pytest step replaced with true"
 fpz q11 fastapi azure 1 "fastapi azure: pyright step replaced with true fails" "$AZ" '- bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/' '- bash: true'
-fpz q12 fastapi azure 1 "fastapi azure: lint step replaced with true fails" "$AZ" '- bash: bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/' '- bash: true'
+fpz q12 fastapi azure 1 "fastapi azure: lint step replaced with true fails" "$AZ" "- bash: set -e; d=\$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo \"\$d\"); if [ \"\${#t[@]}\" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ \"\${t[@]}\" && ruff format --check src/ \"\${t[@]}\"" '- bash: true'
 for ci in github azure; do
   fps "qc$ci" fastapi "$ci"; nb_commit "$d"; fpe "$d" 0 "fastapi $ci: the untouched scaffold passes the whole-file check"
   fps "qx$ci" fastapi "$ci"; printf '\n    extra-hook:\n      run: echo extra\n' >> "$d/lefthook.yml"
