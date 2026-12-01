@@ -674,8 +674,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Install PyYAML for the wiring check
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
       - name: Import-boundary gate tests, nextjs
         run: bash scripts/seeded-boundaries.test.sh --stack nextjs
 
@@ -690,8 +688,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Install PyYAML for the wiring check
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
       - name: Import-boundary gate tests, vite-react
         run: bash scripts/seeded-boundaries.test.sh --stack vite-react
 
@@ -706,8 +702,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Install PyYAML for the wiring check
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
       - name: Import-boundary gate tests, nestjs
         run: bash scripts/seeded-boundaries.test.sh --stack nestjs
 
@@ -722,8 +716,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Install PyYAML for the wiring check
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
       - name: Import-boundary gate tests, fastapi
         run: bash scripts/seeded-boundaries.test.sh --stack fastapi
 
