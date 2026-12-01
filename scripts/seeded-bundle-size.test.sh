@@ -381,6 +381,44 @@ printf '{"references": [{"path": "./a"}]}\n' > "$D/tsconfig.json"
 log="$T/bl4.log"; : > "$log"
 run_ts "$D" STUB_LOG="$log"
 has "RUNBUILD" "$(cat "$log")" "adopted with tsconfig references: pnpm run build runs unchanged"
+# split path: the other two accepted build strings split too (vite ran, pnpm run build did not)
+for bs in 'tsc && vite build' 'tsc --noEmit && vite build'; do
+  adopted bl-variant "$bs"
+  log="$T/blv.log"; : > "$log"
+  run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+  check 0 "$EC" "adopted with build '$bs': a recorded type error does not stop the build ($OUT)"
+  has "pnpm exec vite build" "$(cat "$log")" "adopted with build '$bs': vite build ran after the type check"
+  if grep -q RUNBUILD "$log"; then rb=1; else rb=0; fi
+  check 0 "$rb" "adopted with build '$bs': pnpm run build did not run"
+done
+# the split skips prebuild and postbuild, so a project with either keeps pnpm run build
+for hook in prebuild postbuild; do
+  adopted bl-hook 'tsc -b && vite build'
+  printf '{"scripts": {"build": "tsc -b && vite build", "%s": "echo hook"}}\n' "$hook" > "$D/package.json"
+  log="$T/blh.log"; : > "$log"
+  run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+  has "RUNBUILD" "$(cat "$log")" "adopted with a $hook script: pnpm run build runs unchanged"
+done
+# the baseline file must be a regular file that records the types gate with tsc, and BUNDLE_DIR must be unset
+adopted bl-link 'tsc -b && vite build'
+cp "$D/.claude/gate-baseline.txt" "$D/real-baseline.txt"; rm "$D/.claude/gate-baseline.txt"; ln -s ../real-baseline.txt "$D/.claude/gate-baseline.txt"
+log="$T/bll.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+has "RUNBUILD" "$(cat "$log")" "a symlinked baseline file does not split"
+adopted bl-dir 'tsc -b && vite build'
+rm "$D/.claude/gate-baseline.txt"; mkdir "$D/.claude/gate-baseline.txt"
+log="$T/bld.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+has "RUNBUILD" "$(cat "$log")" "a baseline path that is not a regular file does not split"
+adopted bl-notypes 'tsc -b && vite build'
+printf '# templatecentral gate baseline v2\n# gate\tduplicate-tests\tscript\n' > "$D/.claude/gate-baseline.txt"
+log="$T/blt.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
+has "RUNBUILD" "$(cat "$log")" "a baseline with no types gate line does not split"
+adopted bl-bdir 'tsc -b && vite build'
+log="$T/blb.log"; : > "$log"
+run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log" BUNDLE_DIR=.
+has "RUNBUILD" "$(cat "$log")" "BUNDLE_DIR set: pnpm run build runs unchanged ($OUT)"
 fixture bl-fresh vite-react 100
 printf '{"scripts": {"build": "tsc -b && vite build"}}\n' > "$D/package.json"
 printf '{"compilerOptions": {}}\n' > "$D/tsconfig.json"

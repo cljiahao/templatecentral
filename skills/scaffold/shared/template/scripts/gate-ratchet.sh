@@ -2236,7 +2236,7 @@ fp_wholefile() {
   case "$1" in
     fastapi)
       cat <<'SEEDED_HASHES'
-b03617158b221f86c231d7d99300a1bae1859bb3a8fc9ecfb07a9f300e774758	lefthook.yml
+533d472254054888d656f6ae73551cc46717798b871169868643f287cf5e1b7f	lefthook.yml
 6ea465a8d03438fcd682297514b0ca0fba7a999ec4bfd24ff295c166aa1439bc	.github/workflows/ci.yml
 b8c52cb3c826a9fa4cbff0a8a4363dea4a1f11eb369f75c1f4df2f79bde27b88	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2244,7 +2244,7 @@ SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
-130d0c744605df1a2c09b3a01fc32b2f002316fb8a555d3732b64ab14ca4f000	lefthook.yml
+e37992a2d5287088eb78e76b55cdbcf07ba4d3af6a7bdb7e120cc5c5280cd0e5	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2252,7 +2252,7 @@ SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
-130d0c744605df1a2c09b3a01fc32b2f002316fb8a555d3732b64ab14ca4f000	lefthook.yml
+e37992a2d5287088eb78e76b55cdbcf07ba4d3af6a7bdb7e120cc5c5280cd0e5	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2260,7 +2260,7 @@ SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
-130d0c744605df1a2c09b3a01fc32b2f002316fb8a555d3732b64ab14ca4f000	lefthook.yml
+e37992a2d5287088eb78e76b55cdbcf07ba4d3af6a7bdb7e120cc5c5280cd0e5	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml

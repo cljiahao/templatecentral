@@ -1428,6 +1428,26 @@ printf 'z=3  # NOSONAR\n' >>"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a second finding in a file with a baselined one is refused" 1 $?
 sed -i.bak '$d' "$XP/m.py"; rm -f "$XP/m.py.bak"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, back to the recorded state passes" 0 $?
+# a rewritten body or a moved NOSONAR behind the same message is new: the fingerprint holds a content hash
+SWAPBODY='    y = [9, 8, 7, 6, 5, 4, 3, 2]
+    assert sum(y) == 44
+    assert len(y) == 8
+'
+printf 'def test_one():\n%s\ndef test_two():\n%s' "$SWAPBODY" "$SWAPBODY" >"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: a baselined pair rewritten with another body is refused" 1 $?
+printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, the recorded pair passes again" 0 $?
+printf 'x=1\ny=2  # NOSONAR\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a baselined NOSONAR moved to another line of code is refused" 1 $?
+printf 'x=1  # NOSONAR\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, the recorded line passes again" 0 $?
+printf 'x=1\n' >"$XP/m.py"
+out=$(gb "$XP" run prune); check "exclude-reasons, adopted: a removed finding is pruned" 0 $?
+absent "the pruned exclude-reasons entry for m.py is gone" "m.py" "$(grep '^exclude-reasons' "$XP/$BL")"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: the other recorded finding still passes after the prune" 0 $?
+printf 'x=1  # NOSONAR\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a pruned finding that returns is refused" 1 $?
+printf 'x=1\n' >"$XP/m.py"
 # the baseline cannot grow without a human step: the existing growth guard refuses it
 gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
 printf 'exclude-reasons\tn.py\t1\t%s\n' "'nosonar' has no reason. Fix: add a reason." >>"$XP/$BL"

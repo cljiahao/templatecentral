@@ -10,8 +10,8 @@
 #   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile duplicate-tests exclude-reasons).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
-# dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed, so a moved test matches and a further copy (a changed count or case list) is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line, plus the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
-#   Both are strict: any other line except a NOTE or a known summary line (a scanner that failed, a file that could not be read) is output the adapter cannot read, so the gate fails and nothing is recorded, with or without findings next to it.
+# dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed plus a content hash of each listed test body, so a moved test matches, a further copy (a changed count or case list) is new, and a body rewritten behind the same message is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line plus a content hash of that source line, and the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
+#   Both are strict: any line that is not a finding, a NOTE or a known summary line is output the adapter cannot read, so the gate fails and nothing is recorded, with or without findings next to it. A scanner that failed prints such a line, so it fails closed too.
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
@@ -75,7 +75,7 @@ abs_roots() {
 # norm <adapter>: stdin to "file TAB fingerprint TAB original line"; a line it cannot read becomes "! TAB TAB line", a summary line "= TAB TAB line".
 # A line is tried as a finding first; it is a summary only when it is not a finding and matches one full-line pattern.
 norm() {
-  LC_ALL=C GB_ROOTS="$ROOT$NL$ROOT_LOGICAL" GB_ABS="$(abs_roots)" awk -v ad="$1" '
+  LC_ALL=C GB_PROJ="$ROOT" GB_ROOTS="$ROOT$NL$ROOT_LOGICAL" GB_ABS="$(abs_roots)" awk -v ad="$1" '
     function collapse(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
     function relpath(p,   i, r) {
       for (i = 1; i <= nr; i++) { r = R[i] "/"; if (R[i] != "" && index(p, r) == 1) { p = substr(p, length(r) + 1); break } }
@@ -105,6 +105,45 @@ norm() {
       }
       return out rest
     }
+    function srcline(f, n,   k) {
+      if (!(f in LN)) {
+        k = 0
+        while ((getline l < f) > 0) LC[f, ++k] = l
+        close(f); LN[f] = k
+      }
+      return n >= 1 && n <= LN[f] ? LC[f, n] : ""
+    }
+    function acc(t,   i) {
+      for (i = 1; i <= length(t); i++) { c = index(CH, substr(t, i, 1)); h1 = (h1 * 257 + c) % 2147483647; h2 = (h2 * 509 + c) % 2147483629 }
+      h1 = (h1 * 257 + 10) % 2147483647; h2 = (h2 * 509 + 10) % 2147483629
+    }
+    function locid(p, n,   f, k, base, t, m) {
+      f = p ~ /^\// ? p : PROJ "/" p
+      h1 = 7; h2 = 11
+      if (srcline(f, n) == "" && LN[f] < n) { h1 = 1; h2 = 1; return }
+      if (mode == "line") { acc(collapse(srcline(f, n))); return }
+      t = srcline(f, n); match(t, /^[ \t]*/); base = RLENGTH
+      for (k = n + 1; k <= LN[f] && k < n + 400; k++) {
+        t = srcline(f, k)
+        if (t ~ /^[[:space:]]*$/) continue
+        match(t, /^[ \t]*/)
+        if (RLENGTH <= base) break
+        acc(collapse(t))
+      }
+    }
+    function bodyhash(spec, md,   n, i, a, t, seen, s1, s2, loc) {
+      mode = md; s1 = 0; s2 = 0
+      n = split(spec, a, "\n")
+      for (i = 1; i <= n; i++) {
+        if (a[i] == "" || (a[i] in seen)) continue
+        seen[a[i]] = 1
+        t = a[i]; match(t, /:[0-9]+$/)
+        loc = substr(t, 1, RSTART - 1)
+        locid(loc, substr(t, RSTART + 1) + 0)
+        s1 = (s1 + h1) % 2147483647; s2 = (s2 + h2) % 2147483629
+      }
+      return " [body " s1 "-" s2 "]"
+    }
     function flush() {
       if (have) { printf "%s\t%s\t%s\n", collapse(relpath(pf)), collapse(strip_store(strip_roots(pm))), po }
       have = 0
@@ -124,7 +163,7 @@ norm() {
       if (ad == "pyright" && (l ~ /^[0-9]+ errors?, [0-9]+ warnings?, [0-9]+ informations?[ ]*$/ || l ~ /^([\/]|[A-Za-z]:[\\\/]).*$/)) return 1
       return 0
     }
-    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n"); na = ENVIRON["GB_ABS"] == "" ? 0 : split(ENVIRON["GB_ABS"], A, "\n"); esc = sprintf("%c", 27); bel = sprintf("%c", 7) }
+    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n"); na = ENVIRON["GB_ABS"] == "" ? 0 : split(ENVIRON["GB_ABS"], A, "\n"); esc = sprintf("%c", 27); bel = sprintf("%c", 7); PROJ = ENVIRON["GB_PROJ"]; CH = ""; for (i = 1; i < 256; i++) CH = CH sprintf("%c", i) }
     {
       line = $0
       gsub(esc "\\\\", bel, line)
@@ -144,13 +183,20 @@ norm() {
       } else if (ad == "dup") {
         if (substr(line, 1, 5) == "FAIL ") {
           rest = substr(line, 6)
-          if (match(rest, /:[0-9]+: /)) { nf = substr(rest, 1, RSTART - 1); nm = substr(rest, RSTART + RLENGTH); gsub(/:[0-9]+/, "", nm); if (nf != "" && nf !~ / /) found = 1 }
+          if (match(rest, /:[0-9]+: /)) {
+            nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 3); nm = substr(rest, RSTART + RLENGTH)
+            if (nf != "" && nf !~ / /) {
+              found = 1; spec = nf ":" ln
+              if (match(nm, /\([^()]*:[0-9]+[^()]*\)/)) { lst = substr(nm, RSTART + 1, RLENGTH - 2); k = split(lst, la, ", "); for (j = 1; j <= k; j++) if (la[j] ~ /^[^ ]+:[0-9]+$/) spec = spec "\n" la[j] }
+              gsub(/:[0-9]+/, "", nm); nm = nm bodyhash(spec, "body")
+            }
+          }
         }
       } else if (ad == "excl") {
         pre = "check-exclude-reasons: "
         if (index(line, pre) == 1) {
           rest = substr(line, length(pre) + 1)
-          if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) { nf = substr(rest, 1, RSTART - 1); nm = substr(rest, RSTART + RLENGTH); found = 1 }
+          if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) { nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 2); nm = substr(rest, RSTART + RLENGTH); found = 1; nm = nm bodyhash(nf ":" ln, "line") }
           else if (rest ~ /^no coverage, Sonar or mutation config found, but the project has source files/) { nf = "."; nm = rest; sub(/ \(for example [^)]*\)/, "", nm); found = 1 }
         }
       } else {
@@ -239,7 +285,7 @@ take_gate_args() {
   GATE=$1; ADAPTER=$2; shift 2
   TOOL=$ADAPTER
   valid_gate "$GATE" || die "bad gate name '$GATE'"
-  valid_adapter "$ADAPTER" || die "unknown adapter '$ADAPTER' (colon, tsc, pyright)"
+  valid_adapter "$ADAPTER" || die "unknown adapter '$ADAPTER' (colon, tsc, pyright, dup, excl)"
   while [ $# -gt 0 ]; do
     case "$1" in
       --rc) shift; [ $# -gt 0 ] || die "--rc needs a number"; RC=$1; case "$RC" in ''|*[!0-9]*) die "--rc needs a number" ;; esac ;;

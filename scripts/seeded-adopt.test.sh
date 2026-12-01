@@ -1146,7 +1146,7 @@ fi
 if unit_on p-gates; then
 # Gate commands: the seeded line stays as it is.
 pbx g1 fastapi 1 "lefthook env-example gate command with || true" mre lefthook.yml 'run: bash scripts/check-env-example.sh' 'run: bash scripts/check-env-example.sh || true'
-pbx g2 nestjs 1 "lefthook duplicate-tests gate command with || true" mre lefthook.yml 'run: bash scripts/check-duplicate-tests.sh\n' 'run: bash scripts/check-duplicate-tests.sh || true\n'
+pbx g2 nestjs 1 "lefthook duplicate-tests gate command with || true" mre lefthook.yml 'check-duplicate-tests.sh\n' 'check-duplicate-tests.sh || true\n'
 pbx g3 nextjs 1 "lefthook gate-ratchet command with || true" mre lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: bash scripts/gate-ratchet.sh auto || true'
 pbx g4 vite-react 1 "CI gate step continue-on-error" mre .github/workflows/ci.yml $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'
 pbx g5 fastapi 1 "CI gate step if false" mre .github/workflows/ci.yml $'  gate-ratchet:\n' $'  gate-ratchet:\n    if: false\n'
