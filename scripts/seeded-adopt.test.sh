@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight, the weight is the measured CPU time in seconds, which tracks wall time at two parallel jobs; a shard takes units by longest weight first, so the shards stay even.
-UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 tail-first-push:46 tail-nofp-proof:2"
+UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; ONLY=""
@@ -1228,6 +1228,42 @@ for st in fastapi nextjs; do
   if unit_on "p-byp-$st-lefthook"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_lh "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbyl-$st" 2>&1 & fi
   if unit_on "p-byp-$st-github"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_gh "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbyg-$st" 2>&1 & fi
   if unit_on "p-byp-$st-azure"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_az "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbya-$st" 2>&1 & fi
+done
+# Round 5 sweep: an extra hook or CI file is refused in any letter case, and any azure-pipelines or gitlab CI path outside the seeded files is refused. The revert proofs run copies of the ratchet with each fix removed.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nocase.sh" "$T/ratchet-noci.sh" <<'PYEND'
+import sys
+s = open(sys.argv[1]).read()
+f = "{ l = tolower($0) }"
+lines = s.split("\n")
+hit = [i for i, x in enumerate(lines) if f in x and ("a config or hook file the seeded manifest" in x or "a CI file the seeded manifest" in x)]
+assert len(hit) == 2
+open(sys.argv[2], "w").write("\n".join(x.replace(f, "{ l = $0 }") if i in hit else x for i, x in enumerate(lines)))
+keep = [x for x in lines if "a CI file the seeded manifest does not record" not in x]
+assert len(keep) == len(lines) - 1
+open(sys.argv[3], "w").write("\n".join(keep))
+PYEND
+# bypx <stack> <ci> <name> <revert copy> <path>...: the paths are added as tracked files; the first push is refused naming each one, and passes with the fix reverted (an empty revert copy skips that proof, for paths an older rule already refused).
+bypx() {
+  local st=$1 ci=$2 nm=$3 rv=$4 f; shift 4
+  fps "bx-$st-$ci-$nm" "$st" "$ci"
+  for f in "$@"; do mkdir -p "$d/$(dirname "$f")"; printf 'x\n' > "$d/$f"; done
+  nb_commit "$d"; fpe "$d" 1 "$st $ci: $nm are refused"
+  for f in "$@"; do has "WEAKENED $f: a" "$OUT" "$st $ci: $nm names $f"; done
+  if [ -n "$rv" ]; then fpn_rv "$rv" "$st $ci $nm"; fi
+}
+fpn_rv() { (cd "$d" && clean bash "$1" auto > "$T/fpn.$(basename "$d").out" 2>&1); EC=$?; check 0 "$EC" "first push case and CI revert proof: $2 passes without the fix ($(head -c 200 "$T/fpn.$(basename "$d").out"))"; }
+byp_names() { # byp_names <stack>: letter case and CI file bypasses, with controls
+  local st=$1
+  fps "bxc-$st-github" "$st" github; printf '# Notes\n' > "$d/NOTES.md"; mkdir -p "$d/docs"; printf '# Lefthook notes\n' > "$d/docs/lefthook-notes.md"; nb_commit "$d"; fpe "$d" 0 "$st github: a clean seeded project with plain notes passes"
+  fps "bxc-$st-azure" "$st" azure; nb_commit "$d"; fpe "$d" 0 "$st azure: a clean seeded project passes"
+  bypx "$st" github hook-case "$T/ratchet-nocase.sh" Lefthook-local.yml LEFTHOOK-Extra.YML Lefthook.yaml .Lefthook.yml sub/Lefthook.toml .LeftHook-extra/hooks.sh
+  bypx "$st" github azure-and-gitlab "$T/ratchet-noci.sh" azure-pipelines.yaml .azure-pipelines/ci.yml azure-pipelines-extra.yml Azure-Pipelines.yml .gitlab-ci.yml .GitLab-CI.yaml .gitlab/ci/x.yml
+  bypx "$st" github nested-azure "" sub/azure-pipelines.yml
+  bypx "$st" azure azure-extra "$T/ratchet-noci.sh" azure-pipelines.yaml .azure-pipelines/ci.yml .gitlab-ci.yml
+  bypx "$st" azure azure-folder "" azure-pipelines/extra.yml
+}
+for st in fastapi nextjs; do
+  if unit_on "p-names-$st"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_names "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pnames-$st" 2>&1 & fi
 done
 # Round 5: the .claude/.harness-base/ mirror tc-copy.sh finish writes is judged against the manifest, never taken for a harness root.
 python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nomirror.sh" <<'PYEND'
