@@ -962,5 +962,61 @@ OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
 EC=$?
 check 1 "$EC" "release-age: --list-excludes refuses a wildcard"
 
+# A top-level key must be one plain "Key:" line: an escaped, complex, merge or second-document key could hide the exclude key from the check. Each refusal below lists its entry, so only the key guard can refuse it.
+scx scx-esc-x '"minimumReleaseAgeE\x78clude": [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an \\x78-escaped exclude key is refused even with its entry listed ($OUT)"
+has "not a plain top-level" "$OUT" "release-age: the escaped key refusal names the shape"
+scx scx-esc-41 '"minimumRelease\x41geExclude": [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an \\x41-escaped exclude key is refused even with its entry listed ($OUT)"
+scx scx-merge 'base: &a
+  minimumReleaseAgeExclude: [left-pad]
+<<: *a' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a top-level merge key is refused ($OUT)"
+scx scx-complex '? minimumReleaseAgeExclude
+: [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a complex ? key is refused ($OUT)"
+scx scx-doc2 'minimumReleaseAgeExclude: [left-pad]
+---
+foo: 1' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a second YAML document is refused ($OUT)"
+scx scx-alias 'x: &x [left-pad]
+minimumReleaseAgeExclude: *x' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an alias value is refused ($OUT)"
+scx scx-anchor 'minimumReleaseAgeExclude: &x [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an anchored list value is refused ($OUT)"
+scx scx-sq "'minimumReleaseAgeExclude': ['*']" ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a single-quoted key with a wildcard is refused ($OUT)"
+scx scx-sq-ok "'minimumReleaseAgeExclude': [left-pad]" "left-pad"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: a single-quoted key with a listed entry passes ($OUT)"
+scx scx-normal "packages:
+  - 'apps/*'
+  - \"@scope/name\"
+catalog:
+  '@scope/name': ^1.0.0
+  left-pad: 1.0.0
+# a comment
+
+minimumReleaseAgeExclude: [left-pad]" "left-pad"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: packages, a catalog with scoped keys, comments and a listed entry pass ($OUT)"
+sc_pnpm scx-lead
+{ printf -- '---\n'; cat "$D/pnpm-workspace.yaml"; } > "$D/pw.new" && mv "$D/pw.new" "$D/pnpm-workspace.yaml"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: one leading --- passes ($OUT)"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 0 "$?" "release-age: --list-excludes accepts a clean workspace file"
+scx scx-esc-le '"minimumReleaseAgeE\x78clude": [left-pad]' "left-pad"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 1 "$?" "release-age: --list-excludes refuses an escaped key ($OUT)"
+
 echo "supply-chain.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

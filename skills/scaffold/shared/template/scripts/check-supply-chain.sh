@@ -49,6 +49,19 @@ subdir_note() {
   fi
 }
 
+# Top-level lines of pnpm-workspace.yaml (quote-normalised, on stdin) that are not one plain "Key:" line. A key written with a YAML escape, a complex "? " key, a "<<:" merge key, a second document or any other top-level shape the checks cannot read as a plain key could hide minimumReleaseAgeExclude from them, so each is printed as "N<TAB>line" and refused. Comments, blank lines, indented lines, a "- " list item and one leading "---" are normal. The awk reads to the end.
+top_key_scan() {
+  awk '
+    { sub(/\r$/, "") }
+    /^[ \t]*(#.*)?$/ { next }
+    /^[ \t]/ { seen = 1; next }
+    /^---[ \t]*$/ && !seen { seen = 1; next }
+    /^-([ \t]|$)/ { seen = 1; next }
+    /^[A-Za-z]+[ \t]*:([ \t]|$)/ { seen = 1; next }
+    { seen = 1; print NR "\t" $0 }
+  '
+}
+
 # The one exact-name shape an exclude entry or an allow-list line may have: a name, a scoped name, or either with @MAJOR.MINOR.PATCH. No wildcard, range or tag.
 exact_name_re='^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?)?$'
 
@@ -146,7 +159,7 @@ EOF
 }
 
 pnpm_settings() {
-  local ws=pnpm-workspace.yaml v wsl
+  local ws=pnpm-workspace.yaml v wsl tk
   if [ ! -f package.json ]; then
     subdir_note
     return 0
@@ -163,6 +176,10 @@ pnpm_settings() {
     bad "$ws cannot be read."
     return 0
   }
+  tk=$(printf '%s\n' "$wsl" | top_key_scan)
+  if [ -n "$tk" ]; then
+    bad "$ws line ${tk%%"$tab"*} is not a plain top-level 'Key:' line (an escaped, quoted-with-escape, complex '? ', merge '<<:' or second-document key can hide minimumReleaseAgeExclude from this check). Write each top-level key as plain letters followed by a colon."
+  fi
   v=$(yaml_value "$ws" minimumReleaseAge)
   v=${v%\"}
   v=${v#\"}
@@ -431,7 +448,7 @@ dependabot_cooldown() {
 
 # --list-excludes: prints each minimumReleaseAgeExclude entry of pnpm-workspace.yaml, one per line, for the adopt step to record. Exits 1 and prints nothing to record when an entry or a placement cannot be held to the allow-list.
 list_excludes() {
-  local ws=pnpm-workspace.yaml scan kind val rc=0 out=""
+  local ws=pnpm-workspace.yaml scan tk kind val rc=0 out=""
   if [ -f package.json ] && grep -qiE 'minimum-?release-?age-?exclude' package.json; then
     echo "check-supply-chain: package.json sets minimumReleaseAgeExclude; move the entries to $ws first" >&2
     rc=1
@@ -441,6 +458,11 @@ list_excludes() {
     rc=1
   fi
   if [ -f "$ws" ] && ! grep -q "$cr" "$ws"; then
+    tk=$(ws_lines "$ws" | top_key_scan)
+    if [ -n "$tk" ]; then
+      echo "check-supply-chain: $ws line ${tk%%"$tab"*} is not a plain top-level 'Key:' line, so its exclude entries cannot be read" >&2
+      rc=1
+    fi
     scan=$(ws_lines "$ws" | exclude_scan)
     while IFS="$tab" read -r kind val; do
       case "$kind" in
