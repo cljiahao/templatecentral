@@ -23,7 +23,7 @@ TYPED_EXTS = {name: ("ts", "mts", "cts", "tsx") for name in SOURCE_EXTS}
 TOOLING_ANYWHERE = ("node_modules", ".next", ".turbo", ".git", ".venv", "venv", "__pycache__")
 TOOLING_DIRS = ("node_modules", "dist", "build", "out", "coverage", ".next", ".claude", ".turbo", ".git", ".venv", "venv",
                 "__pycache__")
-SEEDED_PY_HELPERS = ("scripts/check-comments.py", "scripts/check-exclude-reasons.py", "scripts/duplicate_tests_py.py", "scripts/py-env.py")
+SEEDED_PY_HELPERS = ("scripts/check-comments.py", "scripts/check-exclude-reasons.py", "scripts/duplicate_tests_py.py", "scripts/assertless_tests_py.py", "scripts/py-env.py")
 SEEDED_HELPERS = ("scripts/check-comments.mjs", "scripts/check-exclude-reasons.mjs", "scripts/duplicate-tests-ts.mjs", "scripts/eslint-effective.mjs", "scripts/export-openapi.mjs")
 # Config references the seeded files use today: (import source, dotted tail) -> (snapshot or None, rule prefixes it may touch).
 # A None snapshot means the reference only adds rules under those prefixes (a plugin's own namespace); a mapped rule with one
