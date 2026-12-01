@@ -407,6 +407,8 @@ jobs:
         run: bash scripts/seeded-bundle-size.test.sh
       - name: Seeded change size gate
         run: bash scripts/seeded-change-size.test.sh
+      - name: Seeded Python test folder resolver
+        run: bash scripts/seeded-py-test-dirs.test.sh
       - name: Seeded gate ratchet tests
         run: bash scripts/gate-ratchet.test.sh
       - name: Seeded lock file parser fuzz against pip

@@ -36,6 +36,7 @@ template-py/.claude/hooks/user-prompt-guard.py 644 - -
 template-py/.claude/review-checklist-stack.txt 644 - -
 template-py/.jscpd.json 644 - -
 template-py/lefthook.yml 644 - -
+template-py/scripts/py-test-dirs.sh 755 - -
 template-settings-py/.claude/settings.json 644 - -
 template-settings-ts/.claude/settings.json 644 - -
 template-tail/AGENTS-tail.md 644 - -
