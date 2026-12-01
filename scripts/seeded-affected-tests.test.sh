@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# scripts/seeded-affected-tests.test.sh — the seeded pre-push test run (check-affected-tests.sh). Fixtures are throwaway git repositories with a bare origin; pnpm and python are stubs on a private PATH that log what they were asked to run, so no test framework is installed and nothing touches the network.
+# Every case asserts which command ran: a related run (test:ci --changed, or pytest on the changed test files) or the full suite. The clean control proves the related run is chosen when it should be; every probe proves a gate-weakening change still gets the full suite.
+# Usage: bash scripts/seeded-affected-tests.test.sh
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SH="$REPO_ROOT/skills/scaffold/shared"
+GATE="${SEEDED_AFFECTED_TESTS_GATE:-$SH/template/scripts/check-affected-tests.sh}"
+
+PASS=0
+FAIL=0
+check() { # check <want> <got> <description>
+  if [[ "$1" == "$2" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — expected [$1], got [$2]"; fi
+}
+has() { # has <needle> <haystack> <description>
+  if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi
+}
+lacks() { # lacks <needle> <haystack> <description>
+  if [[ "$2" != *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] found in [$2]"; fi
+}
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-at.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+
+SYS="$T/sys"
+mkdir -p "$SYS" "$T/stubs"
+for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp cut sort ls touch env readlink find mv ln; do
+  p=$(command -v "$tool" 2>/dev/null) || continue
+  case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
+done
+
+# The stubs log every call. A run with --changed (ts) or with test files (py) is the related run; FAKE_RELATED_RC sets its exit code. Any other run is the full suite; FAKE_FULL_RC sets its exit code.
+cat > "$T/stubs/pnpm" <<'STUB'
+#!/usr/bin/env bash
+echo "pnpm $*" >> "$FAKE_LOG"
+case "$*" in
+  *--changed*) exit "${FAKE_RELATED_RC:-0}" ;;
+  *) exit "${FAKE_FULL_RC:-0}" ;;
+esac
+STUB
+cat > "$T/stubs/python" <<'STUB'
+#!/usr/bin/env bash
+echo "python $*" >> "$FAKE_LOG"
+case "$*" in
+  *"pytest test/ "*) exit "${FAKE_FULL_RC:-0}" ;;
+  *) exit "${FAKE_RELATED_RC:-0}" ;;
+esac
+STUB
+chmod +x "$T/stubs/pnpm" "$T/stubs/python"
+
+# repo <name> <ts|py>: a fixture on branch feature with origin/main as upstream and one commit after main; sets D.
+repo() {
+  local name=$1 stack=$2
+  D="$T/$name"
+  rm -rf "$D" "$D.git"
+  git init -q --bare "$D.git"
+  git init -q -b main "$D"
+  (
+    cd "$D" || exit 1
+    mkdir -p scripts
+    cp "$GATE" scripts/check-affected-tests.sh
+    if [ "$stack" = ts ]; then
+      mkdir -p src/lib src/test test
+      echo "export const a = 1;" > src/lib/a.ts
+      echo "import { a } from './a'; a;" > src/lib/a.test.ts
+      echo "export const b = 1;" > src/lib/b.ts
+      echo "// setup" > src/test/setup.ts
+      echo "export default { test: { setupFiles: ['./src/test/setup.ts', './src/init/boot.ts'] } };" > vite.config.ts
+      echo '{}' > package.json
+      echo "lock" > pnpm-lock.yaml
+      echo "doc" > README.md
+      mkdir -p src/init
+      echo "// boot" > src/init/boot.ts
+    else
+      mkdir -p src/pkg test
+      echo "A = 1" > src/pkg/a.py
+      echo "def test_a(): pass" > test/test_a.py
+      echo "def test_b(): pass" > test/test_b.py
+      echo "# fixtures" > test/conftest.py
+      echo "[tool.coverage.report]" > pyproject.toml
+    fi
+    git add -A
+    git commit -q -m init
+    git remote add origin "$D.git"
+    git push -q origin main
+    git checkout -q -b feature
+    git push -q -u origin feature:main 2> /dev/null || true
+    git branch -u origin/main -q
+  )
+}
+
+# run <ts|py> [VAR=value ...]: sets OUT, EC and LOG from running the script in the fixture D.
+run() {
+  local stack=$1
+  shift
+  LOGF="$T/log.$$"
+  : > "$LOGF"
+  OUT=$(cd "$D" && env -i HOME="$T" PATH="$T/stubs:$SYS" FAKE_LOG="$LOGF" "$@" bash scripts/check-affected-tests.sh "$stack" 2>&1)
+  EC=$?
+  LOG=$(cat "$LOGF")
+}
+commit() { (cd "$D" && git add -A && git commit -q -m change); }
+# ran_full: 1 when the bare full-suite command was logged; ran_related: 1 when a --changed run was.
+ran_full() { if printf '%s\n' "$LOG" | grep -qx 'pnpm run test:ci'; then echo 1; else echo 0; fi; }
+ran_related() { if printf '%s\n' "$LOG" | grep -q -e '--changed'; then echo 1; else echo 0; fi; }
+
+# Clean controls: a source file and a test file changed -> the related run, not the full one.
+repo ctl ts
+(cd "$D" && echo "// c" >> src/lib/a.ts && echo "// c" >> src/lib/a.test.ts) && commit
+run ts
+check 0 "$EC" "ts control: exit code"
+has "pnpm run test:ci --changed " "$LOG" "ts control: related run uses test:ci --changed"
+sha=$(cd "$D" && git merge-base origin/main HEAD)
+has "--changed $sha" "$LOG" "ts control: the merge-base commit is the base"
+check 1 "$(printf '%s\n' "$LOG" | grep -c 'pnpm')" "ts control: exactly one test command ran"
+has "running the related tests" "$OUT" "ts control: says so"
+
+repo ctl-test ts
+(cd "$D" && echo "// c" >> src/lib/a.test.ts) && commit
+run ts
+check 1 "$(ran_related)" "ts: a test-only change gets the related run"
+
+repo ctl-dirty ts
+(cd "$D" && echo "// c" >> src/lib/b.ts)
+run ts
+check 1 "$(ran_related)" "ts: an uncommitted source change gets the related run"
+
+# Probes: each of these must run the full suite, with its reason on the output.
+probe_ts() { # probe_ts <name> <message needle> <shell snippet run in the fixture>
+  repo "p-$1" ts
+  (cd "$D" && eval "$3") > /dev/null 2>&1
+  commit
+  run ts
+  check 1 "$(ran_full)" "ts probe $1: the full suite runs"
+  check 0 "$(ran_related)" "ts probe $1: no related run"
+  has "running the full suite" "$OUT" "ts probe $1: reason printed"
+  [ -z "$2" ] || has "$2" "$OUT" "ts probe $1: names the file"
+}
+probe_ts config vite.config.ts 'echo "// c" >> vite.config.ts; echo "// c" >> src/lib/a.ts'
+probe_ts thresholds vite.config.ts 'echo "export default { test: { coverage: { thresholds: { lines: 0 } } } };" > vite.config.ts; echo "// c" >> src/lib/a.ts'
+probe_ts pkg package.json 'echo "{\"a\":1}" > package.json'
+probe_ts lock pnpm-lock.yaml 'echo more >> pnpm-lock.yaml; echo "// c" >> src/lib/a.ts'
+probe_ts setup src/test/setup.ts 'echo "// c" >> src/test/setup.ts'
+probe_ts testdir src/test/utils.ts 'echo "export const u = 1;" > src/test/utils.ts'
+probe_ts setupname src/lib/setupx.ts 'echo "export const s = 1;" > src/lib/setupx.ts'
+probe_ts cfgsetup src/init/boot.ts 'echo "// c" >> src/init/boot.ts'
+probe_ts dts src/lib/types.d.ts 'echo "declare const x: number;" > src/lib/types.d.ts'
+probe_ts helper test/helpers.ts 'echo "export const h = 1;" > test/helpers.ts'
+probe_ts mocks src/__mocks__/m.ts 'mkdir -p src/__mocks__; echo "export const m = 1;" > src/__mocks__/m.ts'
+probe_ts doc README.md 'echo more >> README.md'
+probe_ts script scripts/other.sh 'echo "echo hi" > scripts/other.sh'
+probe_ts css src/lib/a.css 'echo "a{}" > src/lib/a.css'
+probe_ts delete src/lib/b.ts 'git rm -q src/lib/b.ts'
+probe_ts rename src/lib/b.ts 'git mv src/lib/b.ts src/lib/c.ts'
+probe_ts space "src/lib/x y.ts" 'echo "export const x = 1;" > "src/lib/x y.ts"'
+probe_ts newline "src/lib/x" 'printf "export const x = 1;" > "src/lib/x
+y.ts"'
+probe_ts symlink src/lib/ln.ts 'ln -s b.ts src/lib/ln.ts'
+probe_ts untracked scripts/untracked.sh 'echo "echo hi" > scripts/untracked.sh; git reset -q'
+probe_ts script-itself scripts/check-affected-tests.sh 'echo "# weakened" >> scripts/check-affected-tests.sh'
+
+# An untracked source file still gets the related run; an untracked config file does not (above).
+repo untracked-src ts
+(cd "$D" && echo "export const n = 1;" > src/lib/n.ts)
+run ts
+check 1 "$(ran_related)" "ts: an untracked source file gets the related run"
+
+# Fail-closed: no upstream, no origin branch, no change.
+repo noupstream ts
+(cd "$D" && git branch --unset-upstream && git remote remove origin && echo "// c" >> src/lib/a.ts) && commit
+run ts
+check 1 "$(ran_full)" "ts: no base branch runs the full suite"
+has "no base branch found" "$OUT" "ts: no base reason"
+
+repo nochange ts
+run ts
+check 1 "$(ran_full)" "ts: no changed file runs the full suite"
+has "no changed file" "$OUT" "ts: no change reason"
+
+repo notgit ts
+rm -rf "$D/.git"
+run ts
+check 1 "$(ran_full)" "ts: not a git repository runs the full suite"
+
+# Exit codes: a failed related run is followed by the full suite, whose result is the result.
+repo fail1 ts
+(cd "$D" && echo "// c" >> src/lib/a.ts) && commit
+run ts FAKE_RELATED_RC=1 FAKE_FULL_RC=0
+check 0 "$EC" "ts: related fails, full passes -> pass"
+check 1 "$(ran_full)" "ts: the full suite ran after the related failure"
+has "the full suite decides" "$OUT" "ts: failure reason"
+run ts FAKE_RELATED_RC=1 FAKE_FULL_RC=3
+check 3 "$EC" "ts: related fails, full fails -> the full exit code"
+run ts FAKE_RELATED_RC=0 FAKE_FULL_RC=9
+check 0 "$EC" "ts: related passes -> pass without a full run"
+check 0 "$(ran_full)" "ts: no full run after a related pass"
+repo fail2 ts
+(cd "$D" && echo "// c" >> vite.config.ts) && commit
+run ts FAKE_FULL_RC=4
+check 4 "$EC" "ts: a forced full run returns its own exit code"
+
+# py: only changed test files get the related run.
+repo pyctl py
+(cd "$D" && echo "# c" >> test/test_a.py) && commit
+run py
+check 0 "$EC" "py control: exit code"
+has "python -m pytest test/test_a.py --cov=src -q" "$LOG" "py control: pytest on the changed test file with --cov"
+lacks "pytest test/ " "$LOG" "py control: no full run"
+
+repo pytwo py
+(cd "$D" && echo "# c" >> test/test_a.py && echo "# c" >> test/test_b.py) && commit
+run py
+has "test/test_a.py test/test_b.py" "$LOG" "py: two changed test files"
+
+probe_py() { # probe_py <name> <shell snippet>
+  repo "py-$1" py
+  (cd "$D" && eval "$2") > /dev/null 2>&1
+  commit
+  run py
+  has "pytest test/ --cov=src -q" "$LOG" "py probe $1: the full suite runs"
+  has "running the full suite" "$OUT" "py probe $1: reason printed"
+}
+probe_py src 'echo "A = 2" >> src/pkg/a.py'
+probe_py srcandtest 'echo "A = 2" >> src/pkg/a.py; echo "# c" >> test/test_a.py'
+probe_py conftest 'echo "# c" >> test/conftest.py'
+probe_py pyproject 'echo "# c" >> pyproject.toml; echo "# c" >> test/test_a.py'
+probe_py deltest 'git rm -q test/test_b.py'
+probe_py helper 'echo "x = 1" > test/helper.py'
+
+repo pyfail py
+(cd "$D" && echo "# c" >> test/test_a.py) && commit
+run py FAKE_RELATED_RC=1 FAKE_FULL_RC=0
+check 0 "$EC" "py: related fails, full passes -> pass"
+has "pytest test/ --cov=src -q" "$LOG" "py: the full suite ran after the related failure"
+run py FAKE_RELATED_RC=1 FAKE_FULL_RC=5
+check 5 "$EC" "py: related fails, full fails -> the full exit code"
+
+# usage
+OUT=$(bash "$GATE" 2>&1)
+check 1 "$?" "no argument fails"
+has "usage" "$OUT" "no argument prints usage"
+OUT=$(bash "$GATE" java 2>&1)
+check 1 "$?" "an unknown stack fails"
+
+# Wiring: both lefthook files call the script and never the bare test command; the script is seeded and listed.
+LHTS=$(cat "$SH/template-ts/lefthook.yml")
+LHPY=$(cat "$SH/template-py/lefthook.yml")
+has "run: pnpm run check && bash scripts/check-affected-tests.sh ts" "$LHTS" "ts lefthook verify calls the script after check"
+has "bash scripts/check-affected-tests.sh py'" "$LHPY" "py lefthook verify calls the script after lint and types"
+lacks "pnpm run test:ci" "$(grep -v '^ *#' "$SH/template-ts/lefthook.yml")" "ts lefthook has no direct full test command"
+lacks "pytest test/" "$(grep -v '^ *#' "$SH/template-py/lefthook.yml")" "py lefthook has no direct full test command"
+has "template/scripts/check-affected-tests.sh 755" "$(cat "$SH/template.manifest")" "manifest lists the script"
+has "scripts/check-affected-tests.sh" "$(grep -n 'check-shared-gates.sh' "$SH/tc-copy.sh")" "tc-copy lists the script"
+has "scripts/check-affected-tests.sh" "$(cat "$SH/template/scripts/remove-harness.sh")" "remove-harness knows the script"
+# CI keeps the full suite: no seeded CI file runs the related script or --changed.
+ci_hits=$(grep -rl -e 'check-affected-tests' -e '--changed' "$SH"/template-ci 2> /dev/null | wc -l | tr -d ' ')
+check 0 "$ci_hits" "no seeded CI file uses the related run"
+
+echo "seeded-affected-tests: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

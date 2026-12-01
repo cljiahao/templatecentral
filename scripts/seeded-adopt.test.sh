@@ -876,13 +876,13 @@ punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 # PR 160 round 3: a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (now the whole-file rule of fp_struct).
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
-FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'"
+FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py'"
 fpz q1 fastapi github 1 "fastapi: lefthook verify command replaced with true fails" "$LH" "$FV" 'run: true'
 OUTQ=$OUT
 has "commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step" "$OUTQ" "first push: the Fix line says to commit the scaffold first"
 fpn "$T/ratchet-nowhole.sh" "fastapi lefthook verify replaced with true"
 fpz q2 fastapi github 1 "fastapi: lefthook verify without ruff check fails" "$LH" 'lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types' 'types'
-fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && python -m pytest test/ --cov=src -q'" "'"
+fpz q3 fastapi github 1 "fastapi: lefthook verify without pytest fails" "$LH" " && bash scripts/check-affected-tests.sh py'" "'"
 fpz q4 fastapi github 1 "fastapi: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz q5 fastapi github 1 "fastapi: skip: true under the lefthook verify hook fails" "$LH" $'    verify:\n' $'    verify:\n      skip: true\n'
 fpz q6 fastapi github 1 "fastapi: CI pytest step replaced with true fails" "$GH" 'run: python -m pytest test/ --cov=src --cov-report=xml -q' 'run: true'
@@ -906,10 +906,10 @@ if unit_on s20; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
-fpz t01 nextjs github 1 "nextjs: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: true'
+fpz t01 nextjs github 1 "nextjs: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: true'
 fpn "$T/ratchet-nowhole.sh" "nextjs lefthook verify replaced with true"
-fpz t02 nextjs github 1 "nextjs: lefthook verify without test:ci fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run check'
-fpz t03 nextjs github 1 "nextjs: lefthook verify without check fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run test:ci'
+fpz t02 nextjs github 1 "nextjs: lefthook verify without the test script fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: pnpm run check'
+fpz t03 nextjs github 1 "nextjs: lefthook verify without check fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: bash scripts/check-affected-tests.sh ts'
 fpz t04 nextjs github 1 "nextjs: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz t05 nextjs github 1 "nextjs: CI check step replaced with true fails" "$GH" '- run: pnpm run check' '- run: true'
 fpn "$T/ratchet-nowhole.sh" "nextjs CI check step replaced with true"
@@ -929,10 +929,10 @@ if unit_on s21; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
-fpz t11 nestjs github 1 "nestjs: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: true'
+fpz t11 nestjs github 1 "nestjs: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: true'
 fpn "$T/ratchet-nowhole.sh" "nestjs lefthook verify replaced with true"
-fpz t12 nestjs github 1 "nestjs: lefthook verify without test:ci fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run check'
-fpz t13 nestjs github 1 "nestjs: lefthook verify without check fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run test:ci'
+fpz t12 nestjs github 1 "nestjs: lefthook verify without the test script fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: pnpm run check'
+fpz t13 nestjs github 1 "nestjs: lefthook verify without check fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: bash scripts/check-affected-tests.sh ts'
 fpz t14 nestjs github 1 "nestjs: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz t15 nestjs github 1 "nestjs: CI check step replaced with true fails" "$GH" '- run: pnpm run check' '- run: true'
 fpn "$T/ratchet-nowhole.sh" "nestjs CI check step replaced with true"
@@ -952,10 +952,10 @@ if unit_on s22; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
-fpz t21 vite-react github 1 "vite-react: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: true'
+fpz t21 vite-react github 1 "vite-react: lefthook verify command replaced with true fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: true'
 fpn "$T/ratchet-nowhole.sh" "vite-react lefthook verify replaced with true"
-fpz t22 vite-react github 1 "vite-react: lefthook verify without test:ci fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run check'
-fpz t23 vite-react github 1 "vite-react: lefthook verify without check fails" "$LH" 'run: pnpm run check && pnpm run test:ci' 'run: pnpm run test:ci'
+fpz t22 vite-react github 1 "vite-react: lefthook verify without the test script fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: pnpm run check'
+fpz t23 vite-react github 1 "vite-react: lefthook verify without check fails" "$LH" 'run: pnpm run check && bash scripts/check-affected-tests.sh ts' 'run: bash scripts/check-affected-tests.sh ts'
 fpz t24 vite-react github 1 "vite-react: lefthook verify hook renamed fails" "$LH" $'    verify:\n' $'    verify-x:\n'
 fpz t25 vite-react github 1 "vite-react: CI check step replaced with true fails" "$GH" '- run: pnpm run check' '- run: true'
 fpn "$T/ratchet-nowhole.sh" "vite-react CI check step replaced with true"
