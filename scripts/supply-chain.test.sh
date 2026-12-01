@@ -966,24 +966,40 @@ check 1 "$EC" "release-age: --list-excludes refuses a wildcard"
 scx scx-esc-x '"minimumReleaseAgeE\x78clude": [left-pad]' "left-pad"
 run "$D" check-supply-chain.sh
 check 1 "$EC" "release-age: an \\x78-escaped exclude key is refused even with its entry listed ($OUT)"
-has "not a plain top-level" "$OUT" "release-age: the escaped key refusal names the shape"
+has "Only plain letter keys" "$OUT" "release-age: the escaped key refusal names the shape"
 scx scx-esc-41 '"minimumRelease\x41geExclude": [left-pad]' "left-pad"
 run "$D" check-supply-chain.sh
 check 1 "$EC" "release-age: an \\x41-escaped exclude key is refused even with its entry listed ($OUT)"
 scx scx-merge 'base: &a
-  minimumReleaseAgeExclude: [left-pad]
-<<: *a' "left-pad"
+  "minimumRelease\x41geExclude": ["*"]
+<<: *a' ""
 run "$D" check-supply-chain.sh
-check 1 "$EC" "release-age: a top-level merge key is refused ($OUT)"
-scx scx-complex '? minimumReleaseAgeExclude
-: [left-pad]' "left-pad"
+check 1 "$EC" "release-age: a top-level merge key that pulls in an escaped exclude key is refused ($OUT)"
+scx scx-complex '? "minimumRelease\x41geExclude"
+: ["*"]' ""
 run "$D" check-supply-chain.sh
-check 1 "$EC" "release-age: a complex ? key is refused ($OUT)"
+check 1 "$EC" "release-age: a complex ? key that holds an escaped exclude key is refused ($OUT)"
 scx scx-doc2 'minimumReleaseAgeExclude: [left-pad]
 ---
 foo: 1' "left-pad"
 run "$D" check-supply-chain.sh
 check 1 "$EC" "release-age: a second YAML document is refused ($OUT)"
+scx scx-flowmap '{"minimumRelease\x41geExclude": [left-pad]}' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a top-level flow mapping with an escaped exclude key is refused ($OUT)"
+scx scx-tab "foo$(printf '\t'): 1" ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a tab before the colon of a top-level key is refused ($OUT)"
+scx scx-bom '# comment' ""
+{ printf '\357\273\277# comment\n'; cat "$D/pnpm-workspace.yaml"; } > "$D/pw.new" && mv "$D/pw.new" "$D/pnpm-workspace.yaml"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a byte order mark at the start of the file is refused ($OUT)"
+scx scx-digit-key 'store-dir2x: 1' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a top-level key with a digit or hyphen is refused ($OUT)"
+has 'the top-level key "store-dir2x: 1" is refused' "$OUT" "release-age: the refusal names the key"
+has "Only plain letter keys" "$OUT" "release-age: the refusal says only plain letter keys are accepted"
+# Value forms refused by the value check, not by the key guard.
 scx scx-alias 'x: &x [left-pad]
 minimumReleaseAgeExclude: *x' "left-pad"
 run "$D" check-supply-chain.sh
@@ -1018,5 +1034,14 @@ scx scx-esc-le '"minimumReleaseAgeE\x78clude": [left-pad]' "left-pad"
 OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
 check 1 "$?" "release-age: --list-excludes refuses an escaped key ($OUT)"
 
+scx scx-crlf 'minimumReleaseAgeExclude: [left-pad]' "left-pad"
+sed -i.bak 's/$/\r/' "$D/pnpm-workspace.yaml"; rm -f "$D/pnpm-workspace.yaml.bak"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 1 "$?" "release-age: --list-excludes refuses a CRLF file ($OUT)"
+has "CRLF" "$OUT" "release-age: --list-excludes names the CRLF problem"
+scx scx-crlf-ok 'minimumReleaseAgeExclude: [left-pad]' "left-pad"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 0 "$?" "release-age: control: --list-excludes accepts the same file with LF endings"
+has "left-pad" "$OUT" "release-age: control: --list-excludes prints the entry"
 echo "supply-chain.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

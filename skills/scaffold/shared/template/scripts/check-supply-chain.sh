@@ -57,7 +57,7 @@ top_key_scan() {
     /^[ \t]/ { seen = 1; next }
     /^---[ \t]*$/ && !seen { seen = 1; next }
     /^-([ \t]|$)/ { seen = 1; next }
-    /^[A-Za-z]+[ \t]*:([ \t]|$)/ { seen = 1; next }
+    /^[A-Za-z]+:([ \t]|$)/ { seen = 1; next }
     { seen = 1; print NR "\t" $0 }
   '
 }
@@ -178,7 +178,8 @@ pnpm_settings() {
   }
   tk=$(printf '%s\n' "$wsl" | top_key_scan)
   if [ -n "$tk" ]; then
-    bad "$ws line ${tk%%"$tab"*} is not a plain top-level 'Key:' line (an escaped, quoted-with-escape, complex '? ', merge '<<:' or second-document key can hide minimumReleaseAgeExclude from this check). Write each top-level key as plain letters followed by a colon."
+    tk=${tk%%"$NL"*}
+    bad "$ws line ${tk%%"$tab"*}: the top-level key \"${tk#*"$tab"}\" is refused. Only plain letter keys (A-Z, a-z) followed directly by a colon are accepted at the top level, because an escaped, complex '? ', merge '<<:' or second-document key can hide minimumReleaseAgeExclude from this check. Write the key as plain letters."
   fi
   v=$(yaml_value "$ws" minimumReleaseAge)
   v=${v%\"}
@@ -457,10 +458,14 @@ list_excludes() {
     echo "check-supply-chain: .npmrc sets minimum-release-age-exclude; move the entries to $ws first" >&2
     rc=1
   fi
-  if [ -f "$ws" ] && ! grep -q "$cr" "$ws"; then
+  if [ -f "$ws" ] && grep -q "$cr" "$ws"; then
+    echo "check-supply-chain: $ws has CRLF line endings, which the checks cannot read. Convert it to LF (dos2unix $ws) first" >&2
+    rc=1
+  elif [ -f "$ws" ]; then
     tk=$(ws_lines "$ws" | top_key_scan)
     if [ -n "$tk" ]; then
-      echo "check-supply-chain: $ws line ${tk%%"$tab"*} is not a plain top-level 'Key:' line, so its exclude entries cannot be read" >&2
+      tk=${tk%%"$NL"*}
+      echo "check-supply-chain: $ws line ${tk%%"$tab"*}: the top-level key \"${tk#*"$tab"}\" is refused; only plain letter keys followed directly by a colon are accepted, so its exclude entries cannot be read" >&2
       rc=1
     fi
     scan=$(ws_lines "$ws" | exclude_scan)
