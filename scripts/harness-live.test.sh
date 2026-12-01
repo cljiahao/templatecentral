@@ -51,7 +51,7 @@ MAN
     && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m seeded)
 }
 run() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" 2>&1; }
-# cx_stub <dir> ts|py: stand-in eslint or ruff that refuses the complexity probe, so a control fixture with a package.json or requirements.txt passes the complexity item (the real check is tested in check-complexity-rule.test.sh).
+# cx_stub <dir> ts|py: stand-in eslint or ruff that refuses the complexity probe, so a control fixture with a package.json or requirements.txt passes the complexity item.
 cx_stub() {
   if [ "$2" = ts ]; then
     mkdir -p "$1/node_modules/eslint"; printf 'export default [];\n' >"$1/eslint.config.mjs"
