@@ -325,6 +325,122 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ] && grep -v '^[[:space:]]
   # The seeded format step runs pnpm exec prettier, which reads node_modules/.bin only, so a binary on PATH does not count.
   if [ -x "$P/node_modules/.bin/prettier" ]; then pass "prettier binary ($P/node_modules/.bin/prettier)"; else fail "prettier binary" "lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found" "pnpm add -D prettier (the seeded format check calls pnpm exec prettier)"; fi
 fi
+# pkg_script_state <package.json> <check|test:ci>: ok, missing, noop, weak, hooked, chain or unreadable for one script the seeded verify command runs. Closed allow-list: the script is split on " && " only and each part must equal, token for token, an entry of a fixed per-stack table taken from the stack templates' package.json (tests/harness-live.test.sh proves the table equals them). The only variations: tsc -p/--project <tsconfig*.json, a regular file, no symlink>, vitest --config <vitest.config.* or vite.config.* with an extension the ratchet parses, a regular file at the project root, no symlink>, a jest line (no --config: the ratchet guards no jest threshold), and a last part "pnpm run check:project" / "pnpm run test:ci:project" when that script exists. Any other token, and any "#", "$", backslash, backtick, ";", "|", ">", "<", "(", ")", newline or lone "&", is refused. precheck, postcheck, pretest:ci and posttest:ci are refused (hooked).
+pkg_script_state() {
+  node - "$1" "$2" <<'JS'
+const fs = require("fs");
+const path = require("path");
+const TABLE = {
+  nextjs: {
+    check: { prettier: ['prettier --check .'], lint: ['bash scripts/gate-baselined.sh lint -- eslint .'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: ['node scripts/check-route-logging.mjs'] },
+    vitest: ['vitest run --coverage'],
+  },
+  "vite-react": {
+    check: { prettier: ['prettier --check .'], lint: ['bash scripts/gate-baselined.sh lint -- eslint .'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: [] },
+    vitest: ['vitest --run --coverage --reporter=dot'],
+  },
+  nestjs: {
+    check: { prettier: ['prettier --check "src/**/*.ts" "test/**/*.ts"'], lint: ['bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: [] },
+    vitest: ['vitest --run --coverage'],
+  },
+};
+// Config names the ratchet's coverage-threshold reader parses (gate-ratchet.sh kind_of vitest.config.* and vite.config.*, extensions as in its awk); the test ties both lists to gate-ratchet.sh.
+const CONFIG = { families: ["vitest", "vite"], exts: ["js", "mjs", "cjs", "ts", "mts", "cts", "json"] };
+const JEST = ["jest --coverage", "jest --ci --coverage", "jest --coverage --runInBand", "jest --ci --coverage --runInBand"];
+if (process.argv[2] === "--table") { console.log(JSON.stringify({ TABLE, JEST, CONFIG })); process.exit(0); }
+let pkg;
+try { pkg = JSON.parse(fs.readFileSync(process.argv[2], "utf8").replace(/^﻿/, "")); } catch (e) { console.log("unreadable"); process.exit(0); }
+if (pkg === null || typeof pkg !== "object") { console.log("unreadable"); process.exit(0); }
+const dir = path.dirname(process.argv[2]);
+const name = process.argv[3];
+const scripts = pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
+const v = scripts[name];
+if (typeof v !== "string" || v.trim() === "") { console.log("missing"); process.exit(0); }
+if (["pre", "post"].some((x) => typeof scripts[x + name] === "string")) { console.log("hooked"); process.exit(0); }
+const AND = " && ";
+if (/[#$\\`;|<>()\n\r\t]/.test(v) || v.split(AND).join("").includes("&")) { console.log("noop"); process.exit(0); }
+const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
+const has = (rx) => fs.readdirSync(dir).some((f) => rx.test(f));
+const isNext = !!deps["next"] || has(/^next\.config\./);
+const isNest = !!deps["@nestjs/core"] || fs.existsSync(path.join(dir, "nest-cli.json"));
+const isVite = !!deps["vite"] || has(/^vite\.config\./);
+const found = [isNext && "nextjs", isNest && "nestjs", !isNext && !isNest && isVite && "vite-react"].filter(Boolean);
+if (found.length !== 1) { console.log("nostack"); process.exit(0); }
+const stacks = found;
+let parts = v.split(AND);
+let chained = false;
+const chainName = name + ":project";
+if (parts[parts.length - 1] === "pnpm run " + chainName) {
+  if (typeof scripts[chainName] !== "string" || scripts[chainName].trim() === "") { console.log("chain"); process.exit(0); }
+  parts = parts.slice(0, -1); chained = true;
+}
+if (parts.length === 0) { console.log("weak"); process.exit(0); }
+const isFile = (f, rx) => { if (f.includes("/") || !rx.test(f)) return false; try { return fs.lstatSync(path.join(dir, f)).isFile(); } catch (e) { return false; } };
+const TSC = /^tsconfig[A-Za-z0-9._-]*\.json$/;
+function typesOk(part, base) {
+  if (part === base) return true;
+  const m = part.startsWith(base + " ") ? part.slice(base.length + 1).split(" ") : null;
+  return !!m && m.length === 2 && (m[0] === "-p" || m[0] === "--project") && isFile(m[1], TSC);
+}
+const CFG = new RegExp("^(" + CONFIG.families.join("|") + ")\\.config\\.(" + CONFIG.exts.join("|") + ")$");
+function withConfig(part, lines) {
+  if (lines.includes(part)) return true;
+  const i = part.lastIndexOf(" --config ");
+  if (i < 0) return false;
+  const f = part.slice(i + 10);
+  return lines.includes(part.slice(0, i)) && isFile(f, CFG);
+}
+if (name === "check") {
+  const ok = stacks.some((st) => {
+    const t = TABLE[st].check;
+    const seen = { prettier: 0, lint: 0, types: 0, extra: 0 };
+    for (const p of parts) {
+      let k = null;
+      for (const key of ["prettier", "lint", "extra"]) if (t[key].includes(p)) k = key;
+      if (!k && t.types.some((b) => typesOk(p, b))) k = "types";
+      if (!k) return false;
+      seen[k]++;
+    }
+    return seen.prettier === 1 && seen.lint === 1 && seen.types === 1 && seen.extra === t.extra.length;
+  });
+  console.log(ok ? "ok" : "weak");
+} else {
+  if (parts.length !== 1) { console.log("weak"); process.exit(0); }
+  const p = parts[0];
+  console.log(stacks.some((st) => withConfig(p, TABLE[st].vitest)) || JEST.includes(p) ? "ok" : "weak");
+}
+JS
+}
+
+# 1c. scripts the seeded pre-push verify runs. A TS project whose lefthook.yml runs pnpm run check or pnpm run test:ci fails on the first push when package.json lacks the script, defines a no-op, or drops the coverage run.
+if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
+  lh_live=$(grep -v '^[[:space:]]*#' "$P/lefthook.yml" | sed 's/[[:space:]]#.*$//')
+  for sc in check test:ci; do
+    case "$sc" in check) rx='pnpm run check([[:space:]]|$)' ;; *) rx='pnpm run test:ci([[:space:]]|$)' ;; esac
+    printf '%s\n' "$lh_live" | grep -Eq "$rx" || continue
+    if ! have node; then fail "package.json script $sc" "node is not available to read package.json" "install node, then rerun"; continue; fi
+    st=$(pkg_script_state "$P/package.json" "$sc")
+    case "$st" in
+      ok) pass "package.json script $sc" ;;
+      missing) fail "package.json script $sc" "lefthook.yml verify runs pnpm run $sc but package.json has no such script, so the first push stops with Missing script: $sc" "add the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7); if the project already has a different one, ask the user before replacing it" ;;
+      noop) fail "package.json script $sc" "the $sc script contains a character outside the seeded script (# \$ \\ backtick ; | > < ( ) a lone &), so a failing step can pass or be skipped" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one && -joined chain with no shell syntax" ;;
+      nostack) fail "package.json script $sc" "no single stack is detected for $sc (the rule of harness-refresh.sh: next or next.config.* is nextjs, @nestjs/core or nest-cli.json is nestjs, vite or vite.config.* is vite-react; none or both of next and nest is refused), so the seeded line to compare with cannot be chosen" "add the stack's dependency to package.json, or run harness-refresh.sh <project> --stack <stack> after fixing the project layout" ;;
+      hooked) fail "package.json script $sc" "package.json defines pre$sc or post$sc; npm and yarn always run them, and pnpm runs them when enable-pre-post-scripts is set, so they can change what $sc runs" "remove pre$sc and post$sc (chain the work as ${sc}:project instead, see migrate/general/adopt-install.md step 7)" ;;
+      chain) fail "package.json script $sc" "the $sc script ends in pnpm run ${sc}:project but package.json has no non-empty ${sc}:project script" "add the ${sc}:project script, or drop the chained part (migrate/general/adopt-install.md step 7)" ;;
+      weak) case "$sc" in
+          check) need='it must equal the seeded chain of prettier --check, eslint and tsc --noEmit (tsc may add -p or --project tsconfig*.json that exists), optionally followed by && pnpm run check:project' ;;
+          *) need='it must be the seeded vitest --coverage line (or a jest --coverage line), optionally with --config vitest.config.* or vite.config.* (a regular file at the project root; a coverage config under another name must be renamed or merged first), optionally followed by && pnpm run test:ci:project; any other runner (mocha, node --test) cannot be the primary runner because the coverage gate reads only vitest or jest coverage, so keep the seeded vitest line and chain the project runner as test:ci:project' ;;
+        esac
+        fail "package.json script $sc" "the $sc script is not equal in strength to the seeded one: $need" "use the $sc script of skills/scaffold/<stack>/template/package.json; to keep a project script, move it to ${sc}:project and chain it (migrate/general/adopt-install.md step 7)" ;;
+      *) fail "package.json script $sc" "package.json is not readable JSON" "make package.json valid JSON" ;;
+    esac
+  done
+  if printf '%s\n' "$lh_live" | grep -Eq 'pnpm run test:ci([[:space:]]|$)' && have node \
+     && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
+     && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));const s=p.scripts["test:ci"].trim();process.exit(s.startsWith("vitest")&&!((p.devDependencies||{})["@vitest/coverage-v8"]||(p.dependencies||{})["@vitest/coverage-v8"]||(p.optionalDependencies||{})["@vitest/coverage-v8"])?0:1)' "$P/package.json"; then
+    fail "coverage provider" "test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops" "pnpm add -D @vitest/coverage-v8 at the installed vitest version"
+  fi
+fi
 if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then
   # Every requirement (continuation lines joined; comments, trailing comments, blank lines and option lines skipped) must carry a --hash=<alg>:<hex>, any algorithm.
   hs=$(awk '

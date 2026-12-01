@@ -373,7 +373,7 @@ mkdir -p "$RW"
 printf 'minimumReleaseAgeExclude:\n  - "@s/*"\n' > "$RW/pnpm-workspace.yaml"
 OUT=$(TC_STACK=nestjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$RW" 2>&1)
 has "so no entry was recorded" "$OUT" "adopt records nothing for a wildcard and says so"
-check "0" "$(grep -c '[*]' "$RW/.claude/release-age-exclude.txt" 2> /dev/null)" "adopt writes no wildcard line to the allow-list"
+check "0" "$({ grep -s '[*]' "$RW/.claude/release-age-exclude.txt" || true; } | wc -l | tr -d ' ')" "adopt writes no wildcard line to the allow-list"
 A="$T/adopt-ts"
 mkdir -p "$A"
 printf 'node_modules\n*.tsbuildinfo\nkeep-me' > "$A/.gitignore"
