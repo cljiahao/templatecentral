@@ -218,7 +218,7 @@ stale_wired() {
   local b=${1##*/} f
   for f in "$P/.claude/settings.json" "$P/.claude/settings.local.json"; do
     [ -e "$f" ] || [ -L "$f" ] || continue
-    [ -f "$f" ] && [ -r "$f" ] || return 0
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then return 0; fi
     grep -qF -- "$b" "$f"
     case $? in 0 | 2) return 0 ;; esac
   done
@@ -232,6 +232,7 @@ if [ -s "$SUPERSEDED" ]; then
   while IFS="$TAB" read -r sh_ old new vers; do
     case "$sh_" in ''|'#'*) continue ;; esac
     case "$managed$NL" in *"$NL$new$NL"*) ;; *) continue ;; esac
+    case "$stale_paths$NL" in *"$NL$old$NL"*) continue ;; esac
     if [ ! -e "$P/$old" ] && [ ! -L "$P/$old" ]; then continue; fi
     stale_paths="$stale_paths$NL$old"
     ncls=$(awk -F "$TAB" -v p="$new" '$2 == p { print $1; exit }' "$RES")
@@ -280,6 +281,8 @@ echo "stack $STACK, ci $CI, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
 if [ "$N_STALE$N_SHADOW" != 00 ]; then echo "superseded files: $N_STALE to remove, $N_SHADOW kept (need you)"; fi
+# N_KEPT: files that wait for the owner but have no new-version sidecar (kept superseded files); N_MOD - N_KEPT wait for a merge.
+N_KEPT=$N_SHADOW
 N_MOD=$((N_MOD + N_SHADOW))
 
 # Plan notes: seeded files that land next to the project's own CI or git-hook manager, for the owner to review.
@@ -312,7 +315,7 @@ if [ "$APPLY" -eq 0 ]; then
     bash "$GBS" -C "$P" run dry || echo "gate baseline: the dry run could not finish"
   fi
   if [ "$N_MOD" -gt 0 ]; then
-    [ "$N_MOD" -gt "$N_SHADOW" ] && echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."
+    if [ "$N_MOD" -gt "$N_KEPT" ]; then echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."; fi
     awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
     exit 1
   fi
@@ -394,15 +397,25 @@ still_proven() {
   esac
 }
 # In a STALE row the source column holds the replacement's template file and the mode column the replacement's path.
+# waiting_text <article>: "M file(s) wait for [a ]merge" and/or "K file(s) kept for you to settle", from N_MOD and N_KEPT.
+waiting_text() {
+  local m=$((N_MOD - N_KEPT)) s=
+  if [ "$m" -gt 0 ]; then s="$m file(s) wait for ${1:+$1 }merge"; fi
+  if [ "$N_KEPT" -gt 0 ]; then
+    if [ -n "$s" ]; then s="$s; "; fi
+    s="$s$N_KEPT file(s) kept for you to settle (see NEEDS YOU)"
+  fi
+  printf '%s' "$s"
+}
 # still_stale <old> <new> <new template>: the STALE proof holds right now, re-checked just before the removal.
 still_stale() {
   local old=$1 new=$2 newsrc=$3 h
-  [ -f "$P/$old" ] && [ ! -L "$P/$old" ] && [ -r "$P/$old" ] || return 1
-  unsafe_path "$old" && return 1
-  h=$(sha "$P/$old" 2>/dev/null) && [ -n "$h" ] || return 1
+  if [ ! -f "$P/$old" ] || [ -L "$P/$old" ] || [ ! -r "$P/$old" ]; then return 1; fi
+  if unsafe_path "$old"; then return 1; fi
+  if ! h=$(sha "$P/$old" 2>/dev/null) || [ -z "$h" ]; then return 1; fi
   awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED" || return 1
-  [ -n "$newsrc" ] && [ -f "$P/$new" ] && [ ! -L "$P/$new" ] && cmp -s -- "$newsrc" "$P/$new" || return 1
-  stale_wired "$old" && return 1
+  if [ -z "$newsrc" ] || [ ! -f "$P/$new" ] || [ -L "$P/$new" ] || ! cmp -s -- "$newsrc" "$P/$new"; then return 1; fi
+  if stale_wired "$old"; then return 1; fi
   return 0
 }
 # write_sidecar <path> <srcf>: the new version beside a modified file; never replaces anything that is already there.
@@ -442,12 +455,12 @@ while IFS="$TAB" read -r cls path srcf mode note; do
         if rm -f -- "$P/$path" && [ ! -e "$P/$path" ] && [ ! -L "$P/$path" ]; then echo "removed  $path ($note)"; echo "$path" >>"$GONEF"; WLIST="$WLIST $path"
         else echo "FAILED   $path (could not remove it)"; FAILED=1; NWLIST="$NWLIST $path"; fi
       else
-        echo "kept     $path (the proof that it is a shipped, unwired file no longer holds; left alone)"; N_MOD=$((N_MOD + 1)); echo "$path" >>"$KEPTF"
+        echo "kept     $path (the proof that it is a shipped, unwired file no longer holds; left alone)"; N_MOD=$((N_MOD + 1)); N_KEPT=$((N_KEPT + 1)); echo "$path" >>"$KEPTF"
       fi ;;
   esac
 done <"$RES"
 
-if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $N_MOD file(s) wait for merge (templatecentral_version in .claude/harness.json stays as it is)"; fi
+if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $(waiting_text) (templatecentral_version in .claude/harness.json stays as it is)"; fi
 
 # drop_records <file listing the removed paths>: run inside the project. Deletes the one-line .claude/harness.json entry of each removed path (fixing the comma of the entry before the block end), its .claude/.harness-base copy and its .claude/seeded-paths.txt line.
 drop_records() {
@@ -614,6 +627,6 @@ if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh
 if [ "$FAILED" -ne 0 ]; then
   echo "PARTIAL: the tree is partly applied. written:${WLIST:- none}. not written:${NWLIST:- none}."
 fi
-if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $N_MOD file(s) wait for a merge; the refresh itself did not fail."; fi
+if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $(waiting_text a); the refresh itself did not fail."; fi
 if [ "$N_MOD" -gt 0 ] || [ "$FAILED" -ne 0 ] || [ "$LIVE" -ne 0 ] || [ "$CMP" -ne 0 ] || [ "$GBRC" -ne 0 ]; then exit 1; fi
 exit 0

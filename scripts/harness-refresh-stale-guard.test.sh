@@ -29,15 +29,23 @@ mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
 RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
 run() { local s=$1 d=$2; shift 2; PATH="$RUNPATH" bash "$s" "$d" --allow-dirty "$@" 2>&1; }
 
-# The one body the plugin ever shipped as user-prompt-guard.js: the code block of the stack guides and the harness kit, as the first column of the list.
+# The two bodies the plugin ever shipped as user-prompt-guard.js, rebuilt from release tags: the fenced block under the file name.
+# BODY is v4.5.0..v5.8.0, BODY2 is v5.9.0 (adds credential-URL detection).
 SHIPPED_SHA=$(awk -F '\t' '$2 == ".claude/hooks/user-prompt-guard.js" { print $1; exit }' "$LIST")
+SHIPPED_SHA2=$(awk -F '\t' '$2 == ".claude/hooks/user-prompt-guard.js" { n++; if (n == 2) { print $1; exit } }' "$LIST")
 BODY="$T/shipped-guard.js"
-(cd "$ROOT" && git show afeeff94:skills/scaffold/nextjs/source-files.md 2>/dev/null) | awk '/user-prompt-guard.js`\*\*/{m=1;next} m==1&&/^```/{m=2;next} m==2&&/^```/{exit} m==2{print}' >"$BODY"
-if [ "$(sha "$BODY")" != "$SHIPPED_SHA" ]; then
-  # A shallow checkout has no old history: the list row is then checked against its own file only.
-  echo "note: the shipped body cannot be rebuilt from git history here; using a stand-in for the hash"
+BODY2="$T/shipped-guard-v590.js"
+tagbody() { (cd "$ROOT" && git show "$1:skills/scaffold/shared/harness-kit.md" 2>/dev/null) | awk '/user-prompt-guard\.js`\*\*/{m=1;next} m==1&&/^```/{m=2;next} m==2&&/^```/{exit} m==2{print}'; }
+tagbody v5.8.0 >"$BODY"
+tagbody v5.9.0 >"$BODY2"
+if [ "$(sha "$BODY")" != "$SHIPPED_SHA" ] || [ "$(sha "$BODY2")" != "$SHIPPED_SHA2" ]; then
+  if [ "${CI:-}" = true ]; then echo "FAIL the shipped bodies cannot be rebuilt from the release tags (shallow clone?); the CI job must fetch tags"; exit 1; fi
+  # A local checkout without the tags: the list rows are checked against stand-ins only.
+  echo "note: the shipped bodies cannot be rebuilt from the release tags here; using stand-ins"
   printf '#!/usr/bin/env node\nprocess.exit(0)\n' >"$BODY"
-  printf '%s\t%s\t%s\t%s\n' "$(sha "$BODY")" "$OLD" "$NEW" "test" >>"$LIST"
+  printf '#!/usr/bin/env node\nprocess.exit(1)\n' >"$BODY2"
+  printf '%s\t%s\t%s\t%s\n' "$(sha "$BODY")" "$OLD" "$NEW" "test" "$(sha "$BODY2")" "$OLD" "$NEW" "test" >>"$LIST"
+  SHIPPED_SHA=$(sha "$BODY"); SHIPPED_SHA2=$(sha "$BODY2")
 fi
 
 # seed <dir> <stack>: a seeded project with its records, no git (the runs pass --allow-dirty)
@@ -54,12 +62,21 @@ seed() {
     fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
   esac
   TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s manifest"; fail=1; return 1; }
+  # the live check of a refresh needs a git project with the git hooks and a formatter in place, as in a real one
+  (cd "$d" && python3 -c "import json;[print(v['path']) for v in json.load(open('.claude/harness.json'))['seeded_files'].values()]" | while IFS= read -r p; do
+    mkdir -p ".claude/.harness-base/$(dirname "$p")"; cp "$p" ".claude/.harness-base/$p"; done
+    git init -q -b main \
+    && { [ ! -f package.json ] || { mkdir -p node_modules/.bin && printf '#!/bin/sh\nexit 0\n' >node_modules/.bin/prettier && chmod +x node_modules/.bin/prettier && echo node_modules >>.git/info/exclude; }; } \
+    && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit && printf '#!/bin/sh\nlefthook run commit-msg\n' >.git/hooks/commit-msg \
+    && printf '#!/bin/sh\nlefthook run pre-push\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push \
+    && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm seed) >/dev/null 2>&1 || { echo "FAIL seed $s git"; fail=1; return 1; }
 }
 # older <dir> [body]: the project as an older release left it: the old guard file on disk and recorded as seeded, settings wiring the new guard
 older() {
   local d=$1 body=${2:-$BODY}
   cp "$body" "$d/$OLD"
   chmod 644 "$d/$OLD"
+  mkdir -p "$d/.claude/.harness-base/.claude/hooks" && cp "$d/$OLD" "$d/.claude/.harness-base/$OLD"
   python3 - "$d/.claude/harness.json" "$(sha "$d/$OLD")" <<'PY'
 import re, sys
 p, h = sys.argv[1], sys.argv[2]
@@ -69,8 +86,13 @@ i = t.index('"seeded_files": {\n') + len('"seeded_files": {\n')
 open(p, "w").write(t[:i] + entry + t[i:])
 PY
 }
-fix() { seed "$T/$1" "${2:-nextjs}" && older "$T/$1" "${3:-$BODY}"; }
-treehash() { (cd "$1" && find . \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
+# seeding is slow: seed each stack once, copy it per fixture
+fix() {
+  local s=${2:-nextjs}
+  if [ ! -d "$T/seed-$s" ]; then seed "$T/seed-$s" "$s" || return 1; fi
+  cp -R "$T/seed-$s" "$T/$1" && older "$T/$1" "${3:-$BODY}"
+}
+treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
 recorded() { grep -c '"path": "'"$OLD"'"' "$1/.claude/harness.json"; }
 
@@ -78,11 +100,16 @@ echo "-- reproduction: which guard the seeded settings wire"
 fix base1 || exit 1
 contains "next.js settings wire the .cjs guard through node" "\"command\": \"node\", \"args\": [\"\${CLAUDE_PROJECT_DIR}/.claude/hooks/user-prompt-guard.cjs\"]" "$(cat "$T/base1/.claude/settings.json")"
 absent "next.js settings do not wire the .js guard" "user-prompt-guard.js" "$(cat "$T/base1/.claude/settings.json")"
-seed "$T/basepy" fastapi
+fix basepy fastapi
 contains "fastapi settings wire the .py guard through python3" "\"command\": \"python3\", \"args\": [\"\${CLAUDE_PROJECT_DIR}/.claude/hooks/user-prompt-guard.py\"]" "$(cat "$T/basepy/.claude/settings.json")"
 
 echo "-- control: a clean project has nothing superseded"
-seed "$T/clean" nextjs
+fix clean >/dev/null; rm -f "$T/clean/$OLD"; python3 - "$T/clean/.claude/harness.json" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read().split("\n")
+open(p, "w").write("\n".join(l for l in t if "user-prompt-guard.js" not in l))
+PY
 h0=$(treehash "$T/clean")
 out=$(run "$SCRIPT" "$T/clean"); rc=$?
 check "clean dry run exits 0" 0 $rc
@@ -93,6 +120,7 @@ absent "clean apply: no stale file reported" "NEEDS YOU: $OLD" "$out"
 check "clean apply: tree unchanged" "$h0" "$(treehash "$T/clean")"
 
 echo "-- known shipped file is removed and the .cjs guard runs"
+STARTED=$(date +%s)
 fix rm1
 h1=$(sha "$T/rm1/$NEW")
 out=$(run "$SCRIPT" "$T/rm1"); rc=$?
@@ -114,6 +142,26 @@ absent "second apply: nothing left to remove" "removed " "$out"
 absent "second apply: nothing reported" "NEEDS YOU: $OLD" "$out"
 check "second apply: the file stays gone" no "$(exists "$T/rm1/$OLD")"
 
+echo "-- the v5.9.0 body (second shipped version) is removed with exactly one removal line"
+fix rm2 nextjs "$BODY2"
+out=$(run "$SCRIPT" "$T/rm2" --apply); rc=$?
+check "v5.9.0 body: exits 0" 0 $rc
+check "v5.9.0 body: removed" no "$(exists "$T/rm2/$OLD")"
+check "v5.9.0 body: exactly one removed line" 1 "$(printf '%s\n' "$out" | grep -c '^removed  ')"
+absent "v5.9.0 body: nothing left for the owner" "NEEDS YOU" "$out"
+
+echo "-- two list rows for one path give one removal, not a kept-after-removal failure"
+cp "$LIST" "$T/list.bak"
+DUPROW=$(awk -F '\t' '$2 == ".claude/hooks/user-prompt-guard.js" { print; exit }' "$LIST")
+printf '%s\n' "$DUPROW" >>"$LIST"
+fix dup1 nextjs "$BODY"
+out=$(run "$SCRIPT" "$T/dup1" --apply); rc=$?
+check "duplicate rows: exits 0" 0 $rc
+check "duplicate rows: exactly one removed line" 1 "$(printf '%s\n' "$out" | grep -c '^removed  ')"
+absent "duplicate rows: no proof-changed line" "no longer holds" "$out"
+check "duplicate rows: the file is gone" no "$(exists "$T/dup1/$OLD")"
+cp "$T/list.bak" "$LIST"
+
 echo "-- other content is project content: kept and reported"
 printf '// my own check\nprocess.exit(0)\n' >"$T/mine.js"
 fix mod1 nextjs "$T/mine.js"
@@ -125,6 +173,8 @@ check "modified: its record is kept" 1 "$(recorded "$T/mod1")"
 contains "modified: reported with the human step" "NEEDS YOU: $OLD" "$out"
 contains "modified: names the local hooks folder" ".claude/hooks/local/" "$out"
 absent "modified: never reported as removed" "removed  $OLD" "$out"
+contains "modified: the exit line says it is kept for the owner" "1 file(s) kept for you to settle" "$out"
+absent "modified: the exit line does not call it a merge" "wait for a merge" "$out"
 run "$SCRIPT" "$T/mod1" >/dev/null; rc=$?
 check "modified: the dry run exits 1" 1 $rc
 cat "$BODY" >"$T/body-plus.js"; printf '\n' >>"$T/body-plus.js"
@@ -238,5 +288,18 @@ mutate_wired() {
   if [ "$(exists "$T/mu-w/$OLD")" = no ]; then echo "ok   mutation no-wired-check is caught"; else echo "FAIL mutation no-wired-check: the file survived"; fail=1; fi
 }
 mutate_wired
+# Dropping the once-per-path dedupe must fail the two-rows case.
+mutate_dedupe() {
+  local m="$PLUG/skills/migrate/general/mut-dedupe.sh" out rc
+  sed -e 's/^    case ..stale_paths.NL. in .*continue ;; esac$/    :/' "$SCRIPT" >"$m"
+  if cmp -s "$SCRIPT" "$m"; then echo "FAIL mutation no-dedupe: the edit did not apply"; fail=1; return; fi
+  cp "$LIST" "$T/list.bak"; printf '%s\n' "$DUPROW" >>"$LIST"
+  fix mu-d
+  out=$(run "$m" "$T/mu-d" --apply); rc=$?
+  cp "$T/list.bak" "$LIST"
+  if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q 'no longer holds'; then echo "ok   mutation no-dedupe is caught"; else echo "FAIL mutation no-dedupe: the two-rows case still passes (rc=$rc)"; fail=1; fi
+}
+mutate_dedupe
 
+echo "done in $(( $(date +%s) - STARTED ))s"
 exit $fail
