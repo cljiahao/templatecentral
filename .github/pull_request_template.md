@@ -21,7 +21,7 @@
 
 ## Gate changes only
 
-<!-- Needed when the diff touches scripts/*.sh, scripts/*.py, scripts/run-gates.map or .github/workflows/ (scripts/process-rule-checks.sh sections). Write real text under each heading; delete this block for other PRs. -->
+<!-- Needed when the diff touches scripts/*.sh, scripts/*.py, scripts/run-gates.map or .github/workflows/ (scripts/process-rule-checks.sh sections). Write real text under each heading; delete this block for other PRs. The check does not re-run when you edit the description: after you fix or change it, push a commit or toggle a label to re-run it. -->
 
 ## Threat model
 

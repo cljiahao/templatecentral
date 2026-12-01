@@ -12,13 +12,18 @@
 #   sections  "Threat model, allow-list design and probe list in the PR description". When the diff touches
 #             a gate path (the closed list below), the PR description must hold the three headings
 #             "## Threat model", "## Allow-list design" and "## Probe list", each with at least 20
-#             characters of text once HTML comments and blanks are removed. The description comes from the
+#             letters or digits of text once HTML comments, tags and entities are removed. The description comes from the
 #             PR_BODY variable (CI) or the file named by PR_BODY_FILE (local runs). Neither set is exit 2;
 #             an empty description is a refusal, not a pass.
 #   timeouts  "Every job has a limit; no limit raised". Reads every .github/workflows/*.yml and *.yaml at
 #             HEAD. Every job needs one job-level `timeout-minutes: <whole number above 0>` line. A job that
 #             exists in the same file at the merge base may not exceed its base value; a job that is new
 #             (new id or new file) may not exceed the highest value found in any workflow at the merge base.
+#             A job that calls a local reusable workflow (job-level `uses: ./.github/workflows/<file>`) takes no
+#             limit on GitHub: it is exempt here, and `uses:` with `timeout-minutes`, `steps:` or `runs-on:` is
+#             refused, as is a `uses:` to anything that is not a local workflow. The job indent is read from the
+#             first line under `jobs:`; job keys must sit exactly 2 spaces deeper; any other shape, and a file whose
+#             `jobs:` holds no job, is refused (exit 2).
 #
 # Gate paths for `sections` (closed list; anything else is not a gate): scripts/*.sh and scripts/*.py that
 #   are not *.test.sh, scripts/run-gates.map, and any file under .github/workflows/. A deleted gate path
@@ -148,20 +153,31 @@ check_sections() {
         }
       }
       line = out
-      if (line ~ /^## /) {
-        h = line; sub(/^## /, "", h); sub(/[ \t]+$/, "", h)
-        cur = (h in len) ? h : ""
-        if (cur != "" && len[cur] < 0) len[cur] = 0
+      if (line ~ /^ ? ? ?(```|~~~)/) {
+        c = line; sub(/^ ? ? ?/, "", c); c = substr(c, 1, 1)
+        if (!fence) fence = c
+        else if (fence == c) fence = ""
         next
       }
-      if (line ~ /^#/) { cur = ""; next }
-      if (cur != "") { t = line; gsub(/[ \t]/, "", t); len[cur] += length(t) }
+      if (!fence && line ~ /^ ? ? ?## /) {
+        h = line; sub(/^ ? ? ?## /, "", h); sub(/[ \t]+$/, "", h)
+        cur = (h in len) ? h : ""
+        if (cur != "") { if (len[cur] >= 0) dup[cur] = 1; else len[cur] = 0 }
+        next
+      }
+      if (!fence && line ~ /^ ? ? ?# /) { cur = ""; next }
+      if (cur != "") {
+        t = line
+        gsub(/&[A-Za-z0-9#]+;/, "", t); gsub(/<[^>]*>/, "", t); gsub(/[^A-Za-z0-9]/, "", t)
+        len[cur] += length(t)
+      }
     }
     END {
       for (i = 1; i <= 3; i++) {
         h = want[i]
         if (len[h] < 0) print "missing heading \"## " h "\""
-        else if (len[h] < 20) print "\"## " h "\" has under 20 characters of text"
+        else if (dup[h]) print "heading \"## " h "\" appears more than once; keep one"
+        else if (len[h] < 20) print "\"## " h "\" has under 20 letters or digits of text"
       }
     }')
   if [[ -n "$missing" ]]; then
@@ -173,32 +189,70 @@ check_sections() {
   return 0
 }
 
-# job_limits <file>: print "<job id> <minutes>" per job, or "<job id> -" for a job without a limit.
-# Exit 1 with the reason on stderr when the file has a shape this reader refuses.
+# job_limits <file>: print "<job id> <minutes>" per job, "<job id> -" for a job without a limit and
+# "<job id> U:<path>" for a job that calls a local reusable workflow (uses:, which GitHub allows no job-level limit on;
+# the called workflow's own jobs are checked in their own file). Exit 1 with every reason on stderr when the
+# file has a shape this reader refuses. Closed reading: the job indent is the indent of the first line under
+# `jobs:`; every job line sits there, every job key sits exactly 2 spaces deeper, and anything else is refused.
 job_limits() {
   awk '
-    function flush() { if (id != "") print id, (have ? mins : "-"); id = ""; have = 0 }
-    /^jobs:[[:space:]]*(#.*)?$/ { on = 1; seen = 1; next }
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    function fail(msg) { print msg > "/dev/stderr"; bad = 1 }
+    function flush() {
+      if (id == "") return
+      if (isuses) {
+        if (have) fail("job " id ": uses: and timeout-minutes together are rejected by GitHub; remove timeout-minutes from the call job")
+        else if (hassteps || hasruns) fail("job " id ": uses: cannot sit with steps: or runs-on: in one job; split the call job from the normal job")
+        else if (usesval !~ /^\.\/\.github\/workflows\/[A-Za-z0-9_.\/-]+$/) fail("job " id ": uses: must name a local workflow ./.github/workflows/<file>; the jobs of a remote workflow cannot be checked here")
+        else print id, "U:" substr(usesval, 3)
+      } else print id, (have ? mins : "-")
+      id = ""; have = 0; isuses = 0; hassteps = 0; hasruns = 0; ki = -1
+    }
+    BEGIN { ji = -1; ki = -1 }
+    /^jobs:/ {
+      if ($0 !~ /^jobs:[ ]*(#.*)?$/ || seen) fail("jobs: must appear once, on its own line: " $0)
+      seen = 1; on = 1; next
+    }
     on && /^[^ #]/ { flush(); on = 0 }
     !on { next }
-    /^[[:space:]]*(#.*)?$/ { next }
-    /^  [^ #]/ {
-      flush()
-      if ($0 ~ /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/) { id = $0; sub(/^  /, "", id); sub(/:.*/, "", id) }
-      else { print "unreadable job line: " $0 > "/dev/stderr"; bad = 1 }
-      next
-    }
-    /^    [^ #]/ {
-      if ($0 ~ /^    "?timeout-minutes"?[[:space:]]*:/ || $0 ~ /^    '"'"'timeout-minutes'"'"'[[:space:]]*:/) {
-        if ($0 ~ /^    timeout-minutes:[[:space:]]*[1-9][0-9]*[[:space:]]*(#.*)?$/ && !have) {
-          v = $0; sub(/^    timeout-minutes:[[:space:]]*/, "", v); sub(/[^0-9].*$/, "", v); mins = v + 0; have = 1
-        } else { print "job " id ": timeout-minutes is not one plain whole number: " $0 > "/dev/stderr"; bad = 1 }
+    /^[ ]*(#.*)?$/ { next }
+    {
+      if ($0 ~ /^ *\t/) { fail("tab in the indentation: " $0); next }
+      n = indent($0); rest = substr($0, n + 1)
+      if (ji < 0) ji = n
+      if (n < ji) { fail("line less indented than the jobs: children: " $0); next }
+      if (n == ji) {
+        flush()
+        if (rest ~ /^[A-Za-z0-9_-]+:[ ]*(#.*)?$/) {
+          id = rest; sub(/:.*/, "", id)
+          if (id in ids) { fail("job id " id " appears twice"); id = "" } else { ids[id] = 1; njobs++ }
+        } else fail("unreadable job line: " $0)
+        next
       }
+      if (id == "") next
+      if (ki < 0) {
+        ki = n
+        if (ki != ji + 2) fail("job " id ": its keys sit at indent " ki ", not 2 spaces deeper than the job id; indent them 2 spaces")
+      }
+      if (n < ki) { fail("job " id ": line between the job indent and the key indent: " $0); next }
+      if (n > ki) next
+      if (rest !~ /^[A-Za-z0-9_-]+:/) { fail("job " id ": unreadable key: " $0); next }
+      key = rest; sub(/:.*/, "", key)
+      val = rest; sub(/^[^:]*:[ ]*/, "", val); sub(/[ ]+#.*$/, "", val); sub(/[ ]+$/, "", val)
+      if (key == "timeout-minutes") {
+        if (val ~ /^[1-9][0-9]*$/ && !have) { mins = val + 0; have = 1 }
+        else fail("job " id ": timeout-minutes is not one plain whole number: write one plain `timeout-minutes: N` line: " $0)
+      } else if (key == "uses") {
+        if (isuses) fail("job " id ": uses: appears twice")
+        isuses = 1; usesval = val
+      } else if (key == "steps") hassteps = 1
+      else if (key == "runs-on") hasruns = 1
       next
     }
     END {
       flush()
-      if (!seen) { print "no jobs: key" > "/dev/stderr"; bad = 1 }
+      if (!seen) fail("no jobs: key")
+      else if (njobs == 0) fail("jobs: holds no readable job")
       exit bad
     }' "$1"
 }
@@ -245,18 +299,25 @@ check_timeouts() {
       return 2
     fi
     if ! job_limits "$T/f.yml" > "$T/f.lim" 2> "$T/f.err"; then
-      echo "process-rule-checks: timeouts: cannot read $f: $(head -n 1 "$T/f.err"); write the limit as one plain \`timeout-minutes: N\` line" >&2
+      echo "process-rule-checks: timeouts: cannot read $f: $(head -n 1 "$T/f.err")" >&2
       return 2
     fi
     while read -r id mins; do
       n=$((n + 1))
+      if [[ "$mins" == U:* ]]; then
+        if ! grep -qxF -- "${mins#U:}" <<< "$headfiles"; then
+          echo "process-rule-checks: timeouts: $f job $id calls ${mins#U:}, which is not a workflow file at HEAD; fix the path"
+          rc=1
+        fi
+        continue
+      fi
       if [[ "$mins" == "-" ]]; then
         echo "process-rule-checks: timeouts: $f job $id has no timeout-minutes; add one (shard the job if it is slow)"
         rc=1
         continue
       fi
       line=$(awk -F'\t' -v f="$f" -v i="$id" '$1 == f && $2 == i { print $3; exit }' "$T/base.lim")
-      if [[ -n "$line" && "$line" != "-" ]]; then
+      if [[ -n "$line" && "$line" != "-" && "$line" != U:* ]]; then
         if ((mins > line)); then
           echo "process-rule-checks: timeouts: $f job $id limit raised from $line to $mins; never raise a limit, shard or cache the job"
           rc=1
