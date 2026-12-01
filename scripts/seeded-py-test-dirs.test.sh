@@ -114,7 +114,7 @@ for f in "$GH_CI" "$AZ_CI"; do
       (cd "$D" && PATH="$D/bin:$PATH" "$BASH_BIN" -e -c "$step" >/dev/null 2>&1); EC=$?
       if [[ $mode == good ]]; then
         check 0 "$EC" "$f step runs with two folders"
-        has "test/ tests/" "$(cat "$D/calls" 2>/dev/null | tr '\n' ' ')" "$f step passes both folders to the tools"
+        has "test/ tests/" "$(tr '\n' ' ' < "$D/calls")" "$f step passes both folders to the tools"
       else
         if [[ $EC -ne 0 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $f step passed with a $mode resolver"; fi
         if [[ -e "$D/calls" ]]; then FAIL=$((FAIL + 1)); echo "FAIL: $f step ran a tool with a $mode resolver"; else PASS=$((PASS + 1)); fi
