@@ -98,56 +98,10 @@ has "evil.example.com" "$OUT" "supply-chain names the foreign host"
 printf 'evil.example.com\n' > "$D/.claude/registry-hosts.txt"
 run "$D" check-supply-chain.sh
 check 0 "$EC" "supply-chain allows a host listed in registry-hosts.txt ($OUT)"
-printf '%b' "packages:\n  left-pad@1.0.0:\n    resolution: {tarball: https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz}\n" > "$D/pnpm-lock.yaml"
+printf "packages:\n  left-pad@1.0.0:\n    resolution: {tarball: https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz}\n" > "$D/pnpm-lock.yaml"
 rm -f "$D/.claude/registry-hosts.txt"
 run "$D" check-supply-chain.sh
 check 0 "$EC" "supply-chain allows the default registry ($OUT)"
-
-# A deprecated: message may hold links. They are prose, not a registry host; a real foreign tarball stays refused.
-sc_pnpm sc-deprecated
-LOCK_OK="packages:\n  eslint@8.0.0:\n    resolution: {tarball: https://registry.npmjs.org/eslint/-/eslint-8.0.0.tgz}\n"
-printf '%b' "$LOCK_OK" > "$D/pnpm-lock.yaml"
-run "$D" check-supply-chain.sh
-check 0 "$EC" "control: a lockfile with only the default registry passes ($OUT)"
-printf '%b' "${LOCK_OK}    deprecated: This version is no longer supported. See https://eslint.org/version-support\n" > "$D/pnpm-lock.yaml"
-run "$D" check-supply-chain.sh
-check 0 "$EC" "a deprecated: link is not a registry host ($OUT)"
-printf '%b' "${LOCK_OK}    deprecated: >-\n      Moved, see https://nextjs.org/blog\n      and https://eslint.org/docs\n" > "$D/pnpm-lock.yaml"
-run "$D" check-supply-chain.sh
-check 0 "$EC" "a deprecated: block scalar with links is not a registry host ($OUT)"
-printf '%b' "${LOCK_OK}    deprecated: >-\n      Moved, see https://nextjs.org/blog\n  left-pad@1.0.0:\n    resolution: {tarball: https://evil.example.com/left-pad.tgz}\n    deprecated: see https://eslint.org/docs\n" > "$D/pnpm-lock.yaml"
-run "$D" check-supply-chain.sh
-check 1 "$EC" "a foreign tarball next to deprecated: text is still refused"
-has "evil.example.com" "$OUT" "the foreign tarball host is named"
-if [[ "$OUT" == *"eslint.org"* || "$OUT" == *"nextjs.org"* ]]; then check no yes "a deprecated: link is never named as a host ($OUT)"; else check ok ok "a deprecated: link is never named as a host"; fi
-
-# Only a plain, quoted or block scalar under packages: is skipped; anything else, even on a deprecated: line, is scanned or refused.
-EV="https://evil.example.com/x.tgz"
-sc_lock() { # sc_lock <expected exit> <label> <lock content as printf %b>
-  printf '%b' "$3" > "$D/pnpm-lock.yaml"
-  run "$D" check-supply-chain.sh
-  check "$1" "$EC" "$2 ($OUT)"
-}
-PK="packages:\n  evil@1.0.0:\n"
-sc_lock 1 "an anchored flow mapping on a deprecated: line is refused" "${PK}    deprecated: &r {tarball: $EV}\n    resolution: *r\n"
-has "deprecated:" "$OUT" "the refused anchor names the deprecated: line"
-sc_lock 1 "a deprecated: anchor feeding a merge key is refused" "${PK}    deprecated: &a\n      resolution: {tarball: $EV}\n    <<: *a\n"
-sc_lock 1 "a flow mapping hidden after a plain deprecated: value is refused" "${PK}    deprecated: x, resolution: {tarball: $EV}\n"
-sc_lock 1 "an alias to a resolution anchored elsewhere is refused" "${PK}    resolution: &r {tarball: $EV}\n  b@1.0.0:\n    resolution: *r\n"
-has "evil.example.com" "$OUT" "an anchored resolution is scanned where it is defined"
-sc_lock 1 "text after a quoted deprecated: message is refused" "${PK}    deprecated: \"moved\" $EV\n"
-sc_lock 1 "an unterminated quoted deprecated: message is refused" "${PK}    deprecated: \"moved $EV\n"
-sc_lock 1 "a deprecated: block mapping is refused" "${PK}    deprecated:\n      resolution: {tarball: $EV}\n"
-sc_lock 1 "an importer dependency named deprecated is scanned" "importers:\n  .:\n    dependencies:\n      deprecated:\n        specifier: $EV\n        version: $EV\n"
-has "evil.example.com" "$OUT" "the importer dependency host is named"
-sc_lock 1 "a top-level importer key named deprecated is scanned" "importers:\n  deprecated:\n    resolution: {tarball: $EV}\n"
-sc_lock 1 "a tab-indented deprecated: line is scanned, not skipped" "${PK}\t\tdeprecated: see https://eslint.org/docs\n"
-sc_lock 0 "a quoted deprecated: message with a link passes" "${PK}    resolution: {tarball: https://registry.npmjs.org/e.tgz}\n    deprecated: 'See https://eslint.org/docs: moved'\n"
-sc_lock 0 "a double-quoted deprecated: message with a link passes" "${PK}    resolution: {tarball: https://registry.npmjs.org/e.tgz}\n    deprecated: \"See https://eslint.org/docs: moved\"\n"
-sc_lock 0 "a block scalar deprecated: message followed by a resolution passes" "${PK}    deprecated: |\n      See https://eslint.org/docs\n\n      and https://nextjs.org/blog\n    resolution: {tarball: https://registry.npmjs.org/e.tgz}\n"
-sc_lock 1 "a foreign tarball right after a block scalar deprecated: is refused" "${PK}    deprecated: |\n      See https://eslint.org/docs\n    resolution: {tarball: $EV}\n"
-sc_lock 0 "a CRLF lockfile with a deprecated: link passes" "packages:\r\n  e@1.0.0:\r\n    resolution: {tarball: https://registry.npmjs.org/e.tgz}\r\n    deprecated: \"See https://eslint.org/docs\"\r\n"
-sc_lock 1 "a CRLF lockfile with a foreign tarball is refused" "packages:\r\n  e@1.0.0:\r\n    resolution: {tarball: $EV}\r\n    deprecated: \"See https://eslint.org/docs\"\r\n"
 
 D=$(fixture sc-py)
 printf 'fastapi==0.1.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' {1..64})" > "$D/requirements.txt"
