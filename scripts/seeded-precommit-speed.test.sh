@@ -70,7 +70,7 @@ newproject() {
 run_hook() {
   SPAWNLOG="$T/spawn.log"
   : > "$SPAWNLOG"
-  OUT=$(cd "$P" && SPAWNLOG="$SPAWNLOG" PATH="$SHIMS:$PATH" sh "$T/hygiene.sh" 2>&1)
+  OUT=$(cd "$P" && SPAWNLOG="$SPAWNLOG" PATH="${EXTRA:+$EXTRA:}$SHIMS:$PATH" sh "$T/hygiene.sh" 2>&1)
   RC=$?
   SPAWNS=$(spawns)
 }
@@ -111,6 +111,53 @@ has "  - src/sp ace.mjs: Moved the thing" "$OUT" "hygiene probe flags a file wit
 lacks "fine and plain" "$OUT" "hygiene probe leaves a plain comment alone"
 lacks "unstaged.ts" "$OUT" "hygiene probe reads staged files only"
 
+# Names that were once skipped or mis-read: an = sign (awk takes NAME=value as an assignment), a newline, a \034 byte.
+newproject hygiene-names
+printf '// Added one\n' > "$P/src/plain.ts"
+printf '// Added two\n' > "$P/a=b.ts"
+printf '// Added three\n' > "$P/FOO=bar.ts"
+printf '// Added four\n' > "$P/src/$(printf 'new\nline').ts"
+printf '// Added five\n' > "$P/src/$(printf 'a\034b').ts"
+g add -A
+run_hook
+check 0 "$RC" "hygiene names exits 0"
+has "  - src/plain.ts: Added one" "$OUT" "hygiene names control: a plain name is flagged"
+has "  - a=b.ts: Added two" "$OUT" "hygiene names: a file named a=b.ts is read"
+has "  - FOO=bar.ts: Added three" "$OUT" "hygiene names: a file named FOO=bar.ts is read"
+has "  - src/new?line.ts: Added four" "$OUT" "hygiene names: a file name with a newline is read and shown with ?"
+has "  - src/a$(printf '\034')b.ts: Added five" "$OUT" "hygiene names: a file name with a \\034 byte is read"
+
+# Fail closed: a file that cannot be read, a batch that fails and a missing temp directory stop the scan with an error; the same input read cleanly reports every file.
+newproject hygiene-fail
+printf '// Added early\n' > "$P/src/a1.ts"
+printf '// Added unreadable\n' > "$P/src/a2.ts"
+printf '// Added late\n' > "$P/src/z9.ts"
+g add -A
+run_hook
+check 0 "$RC" "hygiene fail control exits 0"
+has "  - src/a1.ts: Added early" "$OUT" "hygiene fail control: first file flagged"
+has "  - src/z9.ts: Added late" "$OUT" "hygiene fail control: last file flagged"
+mkdir -p "$T/failshims"
+printf '#!/bin/sh\nexit 3\n' > "$T/failshims/awk"
+chmod +x "$T/failshims/awk"
+EXTRA="$T/failshims" run_hook
+check 1 "$RC" "hygiene failed batch exits 1"
+has "scan incomplete" "$OUT" "hygiene failed batch says the scan is incomplete"
+lacks "Added late" "$OUT" "hygiene failed batch reports no partial result"
+printf '#!/bin/sh\nexit 1\n' > "$T/failshims/mktemp"
+chmod +x "$T/failshims/mktemp"
+EXTRA="$T/failshims" run_hook
+check 1 "$RC" "hygiene mktemp failure exits 1"
+has "mktemp failed" "$OUT" "hygiene mktemp failure is reported"
+if [[ "$(id -u)" != 0 ]]; then
+  chmod 000 "$P/src/a2.ts"
+  run_hook
+  chmod 644 "$P/src/a2.ts"
+  check 1 "$RC" "hygiene unreadable file exits 1"
+  has "scan incomplete: cannot read src/a2.ts" "$OUT" "hygiene unreadable file is named"
+  lacks "Added late" "$OUT" "hygiene unreadable file reports no partial result"
+fi
+
 # --- env-example
 # Control: 25 source files that each destructure one variable, all listed in .env.example; the work is bounded.
 newproject env-control
@@ -133,6 +180,29 @@ check 1 "$RC" "env-example probe exits 1"
 has "the code reads MULTI_LINE_VAR but .env.example does not list it" "$OUT" "env-example probe finds a multi-line destructure"
 has "the code reads OTHER_VAR but .env.example does not list it" "$OUT" "env-example probe finds a renamed destructure"
 has "the code reads SPACED_VAR but .env.example does not list it" "$OUT" "env-example probe finds a variable in a file with a space in its name"
+
+# Fail closed: an unreadable source file ahead of readable ones stops the check; the same files readable are all reported. A file name with a newline is still read.
+newproject env-fail
+for i in 1 2 3 4 5 6; do printf 'const { A_%s } = process.env;\nexport const a%s = A_%s;\n' "$i" "$i" "$i" > "$P/src/a$i.ts"; done
+for i in 1 2 3 4 5 6; do printf 'const { V_%s } = process.env;\nexport const v%s = V_%s;\n' "$i" "$i" "$i" > "$P/src/b$i.ts"; done
+: > "$P/.env.example"
+OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
+RC=$?
+check 1 "$RC" "env fail control exits 1 for unlisted variables"
+has "the code reads V_6 but .env.example does not list it" "$OUT" "env fail control: every variable is reported"
+if [[ "$(id -u)" != 0 ]]; then
+  chmod 000 "$P/src/a1.ts" "$P/src/a2.ts" "$P/src/a3.ts" "$P/src/a4.ts" "$P/src/a5.ts" "$P/src/a6.ts"
+  OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
+  RC=$?
+  chmod 644 "$P"/src/a?.ts
+  check 1 "$RC" "env unreadable files exit 1"
+  has "scan incomplete" "$OUT" "env unreadable files stop the check with an error"
+  lacks "the code reads V_6" "$OUT" "env unreadable files give no partial result"
+fi
+printf 'const { NL_VAR } = process.env;\n' > "$P/src/$(printf 'x\ny').ts"
+OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
+has "the code reads NL_VAR but .env.example does not list it" "$OUT" "env: a file name with a newline is read"
+lacks "scan incomplete" "$OUT" "env: a file name with a newline is not an error"
 
 echo "seeded-precommit-speed: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
