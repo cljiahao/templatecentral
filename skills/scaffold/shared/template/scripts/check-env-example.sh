@@ -3,88 +3,218 @@
 # Reads source files and .env.example only, never a real .env. Usage: bash scripts/check-env-example.sh
 set -uo pipefail
 
-example=.env.example
-if [ ! -f "$example" ]; then
-  echo "check-env-example: $example is missing. Create it and list every variable the code reads (use '# NAME=' for an optional one)." >&2
-  exit 1
-fi
-
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/env-example.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C
 
-# Names every runtime or build tool sets itself: not configuration the project owns.
-builtin='^(NODE_ENV|CI|TZ|HOME|PATH|PWD|DEV|PROD|MODE|BASE_URL|SSR|NODE_OPTIONS|NODE_TLS_REJECT_UNAUTHORIZED|NEXT_RUNTIME|NEXT_OUTPUT|NEXT_TELEMETRY_DISABLED)$'
-
-sources=()
-for d in src app lib; do
-  if [ -d "$d" ]; then sources+=("$d"); fi
-done
-for f in next.config.* vite.config.*; do
-  if [ -f "$f" ]; then sources+=("$f"); fi
-done
+# Names a runtime, package manager, platform or build tool sets itself: not configuration the project owns.
+# Closed list: a name is exempt only when it is listed here, whole and exact. One line per name: the name, then why.
+builtin_table='
+NODE_ENV the Node runtime and every bundler set the build mode
+CI every CI service sets it
+TZ the operating system sets the time zone
+HOME the operating system sets the home directory
+PATH the operating system sets the executable search path
+PWD the shell sets the working directory
+TMPDIR the operating system sets the temporary directory
+HOSTNAME the container runtime and the operating system set the host name
+PORT the container runtime and the hosting platform assign the listening port
+DEV Vite sets it to true in development
+PROD Vite sets it to true in a production build
+MODE Vite sets the mode name
+BASE_URL Vite sets the public base path
+SSR Vite sets it while rendering on the server
+NODE_OPTIONS the Node runtime reads it from the launching shell
+NODE_TLS_REJECT_UNAUTHORIZED the Node runtime reads it from the launching shell
+NEXT_RUNTIME Next.js sets which runtime runs the code
+NEXT_PHASE Next.js sets the current build or server phase
+NEXT_OUTPUT Next.js build output mode set by the build
+NEXT_TELEMETRY_DISABLED the Next.js command line reads it from the launching shell
+PYTHONPATH the Python interpreter reads the module search path from the launching shell
+VIRTUAL_ENV a Python virtual environment sets its own location when activated
+npm_package_version the package manager sets it for every script it runs
+npm_lifecycle_event the package manager sets the running script name
+VERCEL the Vercel platform sets it on its builds and functions
+VERCEL_ENV the Vercel platform sets the deployment environment
+VERCEL_URL the Vercel platform sets the deployment host name
+'
+builtin="^($(printf '%s\n' "$builtin_table" | awk 'NF { printf "%s%s", sep, $1; sep = "|" }'))\$"
 
 die() {
   echo "check-env-example: scan incomplete: $1 Fix the cause and run it again." >&2
   exit 1
 }
 
-scan_destructured() {
-  # One awk joins each file onto one line, so the check starts no process per source file.
+fail=0
+sources=()
+
+collect_sources() {
+  # Sets sources to the source directories and config files of the project roots given, each path relative to the working directory.
+  sources=()
+  local r p d f
+  for r in "$@"; do
+    p=""
+    if [ "$r" != . ]; then p="$r/"; fi
+    for d in src app lib; do
+      if [ -d "$p$d" ]; then sources+=("$p$d"); fi
+    done
+    for f in "$p"next.config.* "$p"vite.config.*; do
+      if [ -f "$f" ]; then sources+=("$f"); fi
+    done
+  done
+}
+
+scan_stripped() {
+  # One awk reads every source file once. It writes the lines that are code to "stripped" and each file joined onto one line to "joined", so the check starts no process per source file.
+  # A whole-line comment is dropped (// and block comments in JavaScript and TypeScript, # in Python); code that follows a block comment on the same line is kept, and so is every string, trailing comment and Python docstring, because a read can sit there.
   # Names stay NUL-separated and every stage's status is checked, so an unreadable file stops the check instead of hiding the files after it.
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
-    -not -name '*.test.*' -not -name '*.spec.*' -not -name 'test_*.py' -not -name conftest.py -print0 > "$tmp/src.list" || die "find could not list every source file."
+  : > "$tmp/stripped"
+  : > "$tmp/joined"
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
+    -not -name '*.test.*' -not -name '*.spec.*' -not -name '*.d.ts' -not -name 'test_*.py' -not -name '*_test.py' -not -name conftest.py -print0 > "$tmp/src.list" || die "find could not list every source file."
   if [ -s "$tmp/src.list" ]; then
-    xargs -0 awk 'FNR == 1 && NR > 1 { printf "\n" } { printf "%s ", $0 } END { printf "\n" }' < "$tmp/src.list" > "$tmp/joined" || die "a source file could not be read."
-    grep -oE '[{][^{}]*[}][[:space:]]*=[[:space:]]*process[.]env([^A-Za-z0-9_.]|$)' "$tmp/joined" > "$tmp/destructured"
-    [ "$?" -le 1 ] || die "the destructuring search failed."
-    sed -E 's/^[{]//; s/[}].*$//' < "$tmp/destructured" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*[:=].*$//; s/[[:space:]]+$//'
+    xargs -0 awk -v s="$tmp/stripped" -v j="$tmp/joined" '
+      FNR == 1 { if (NR > 1) printf "\n" >> j; inblock = 0; py = (FILENAME ~ /[.]py$/) }
+      {
+        line = $0
+        t = line
+        sub(/^[ \t]+/, "", t)
+        if (inblock) {
+          i = index(line, "*/")
+          if (i == 0) next
+          inblock = 0
+          line = substr(line, i + 2)
+          t = line
+          sub(/^[ \t]+/, "", t)
+          if (t == "") next
+        } else if (py) {
+          if (substr(t, 1, 1) == "#") next
+        } else if (substr(t, 1, 2) == "//") {
+          next
+        } else if (substr(t, 1, 2) == "/*") {
+          rest = substr(t, 3)
+          i = index(rest, "*/")
+          if (i == 0) { inblock = 1; next }
+          line = substr(rest, i + 2)
+          t = line
+          sub(/^[ \t]+/, "", t)
+          if (t == "") next
+        }
+        print line >> s
+        printf "%s ", line >> j
+      }
+      END { printf "\n" >> j }' < "$tmp/src.list" || die "a source file could not be read."
   fi
 }
 
-scan_sources() {
-  scan_destructured
-  grep -rhoE --exclude-dir=node_modules --exclude-dir=__pycache__ --exclude='*.test.*' --exclude='*.spec.*' --exclude='test_*.py' --exclude='conftest.py' \
-    --include='*.ts' --include='*.tsx' --include='*.js' --include='*.mjs' --include='*.cjs' --include='*.py' \
-    "process[.]env[?]?[.][A-Za-z_][A-Za-z0-9_]*|process[.]env[?]?\\[[[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|import[.]meta[.]env[?]?[.][A-Za-z_][A-Za-z0-9_]*|os[.]environ[.]get\\([[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|os[.]getenv\\([[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|os[.]environ\\[[[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*" \
-    "${sources[@]}" 2> /dev/null | sed -E "s/^.*[.\\[(][[:space:]]*[\"']?//"
-  # Settings modules: zod schema keys (env*.ts) and pydantic settings fields (config*.py, settings*.py).
-  # A list or dict field defaulting to an empty literal is computed after load, not read from the environment.
-  find "${sources[@]}" -type f \( -name 'env*.ts' -o -name 'env*.js' \) -not -path '*/node_modules/*' -not -name '*.test.*' -exec grep -hoE '^[[:space:]]+[A-Z][A-Z0-9_]*:[[:space:]]*z([.]|$)' {} + 2> /dev/null \
-    | sed -E 's/^[[:space:]]+//; s/:.*$//'
-  find "${sources[@]}" -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=' {} + 2> /dev/null \
-    | grep -vE '=[[:space:]]*(\[\]|\{\})[[:space:]]*$' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*:.*$//'
+scan_destructured() {
+  grep -oE '[{][^{}]*[}][[:space:]]*=[[:space:]]*process[.]env([^A-Za-z0-9_.]|$)' "$tmp/joined" > "$tmp/destructured"
+  [ "$?" -le 1 ] || die "the destructuring search failed."
+  sed -E 's/^[{]//; s/[}].*$//' < "$tmp/destructured" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*[:=].*$//; s/[[:space:]]+$//'
 }
-: > "$tmp/code.raw"
-if [ "${#sources[@]}" -gt 0 ]; then scan_sources > "$tmp/code.raw"; fi
-grep -vE "$builtin" "$tmp/code.raw" | grep -E '^[A-Za-z_][A-Za-z0-9_]*$' | sort -u > "$tmp/code"
 
-grep -oE '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' "$example" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | sort -u > "$tmp/active"
-grep -oE '^#[[:space:]]*(export[[:space:]]+)?[A-Z][A-Z0-9_]*[[:space:]]*=' "$example" | sed -E 's/^#[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | sort -u > "$tmp/commented"
-sort -u "$tmp/active" "$tmp/commented" > "$tmp/documented"
+scan_sources() {
+  scan_stripped
+  scan_destructured
+  grep -hoE \
+    "process[.]env[?]?[.][A-Za-z_][A-Za-z0-9_]*|process[.]env[?]?\\[[[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|import[.]meta[.]env[?]?[.][A-Za-z_][A-Za-z0-9_]*|os[.]environ[.]get\\([[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|os[.]getenv\\([[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|os[.]environ\\[[[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*" \
+    "$tmp/stripped" 2> /dev/null | sed -E "s/^.*[.\\[(][[:space:]]*[\"']?//"
+  # Settings modules: zod schema keys (env*.ts) and pydantic settings fields (config*.py, settings*.py).
+  # A list or dict field defaulting to an empty literal is computed after load, and a ClassVar is a constant: neither is read from the environment.
+  find "${sources[@]}" \( -name node_modules -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name 'env*.ts' -o -name 'env*.js' \) -not -name '*.test.*' -exec grep -hoE '^[[:space:]]+[A-Z][A-Z0-9_]*:[[:space:]]*z([.]|$)' {} + 2> /dev/null \
+    | sed -E 's/^[[:space:]]+//; s/:.*$//'
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=' {} + 2> /dev/null \
+    | grep -vE '=[[:space:]]*(\[\]|\{\})[[:space:]]*$|ClassVar' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*:.*$//'
+}
 
-if [ "${#sources[@]}" -gt 0 ]; then
-  echo "check-env-example: scanned ${sources[*]}"
-else
-  echo "check-env-example: no src, app or lib directory found, so no source was scanned."
+check_project() {
+  # check_project <example path> <root>...: compares the names the roots' code reads with the keys of one .env.example.
+  local example="$1" names fix pat
+  shift
+  local before="$fail"
+  collect_sources "$@"
+  : > "$tmp/code.raw"
+  : > "$tmp/stripped"
+  if [ "${#sources[@]}" -gt 0 ]; then
+    scan_sources > "$tmp/code.raw"
+    echo "check-env-example: scanned ${sources[*]}"
+  else
+    echo "check-env-example: no src, app or lib directory found, so no source was scanned."
+  fi
+  grep -vE "$builtin" "$tmp/code.raw" | grep -E '^[A-Za-z_][A-Za-z0-9_]*$' | sort -u > "$tmp/code"
+
+  if [ ! -f "$example" ]; then
+    names=$(tr '\n' ' ' < "$tmp/code" | sed -E 's/ +$//')
+    if [ -n "$names" ]; then
+      fix="printf '%s=\\n' $names > $example"
+    else
+      fix=": > $example"
+    fi
+    echo "check-env-example: $example is missing. Create it with: $fix  Then add '# NAME=' for an optional variable. Put a real value only in a .env that stays out of git." >&2
+    fail=$((fail + 1))
+    return
+  fi
+
+  grep -oE '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=' "$example" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | sort -u > "$tmp/active"
+  grep -oE '^#[[:space:]]*(export[[:space:]]+)?[A-Z][A-Z0-9_]*[[:space:]]*=' "$example" | sed -E 's/^#[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | sort -u > "$tmp/commented"
+  sort -u "$tmp/active" "$tmp/commented" > "$tmp/documented"
+
+  while IFS= read -r names; do
+    [ -n "$names" ] || continue
+    echo "check-env-example: the code reads $names but $example does not list it. Add '$names=' (or '# $names=' when it is optional)." >&2
+    fail=$((fail + 1))
+  done < <(comm -23 "$tmp/code" "$tmp/documented")
+
+  # A key is stale only when its name appears nowhere in the code (any case, comments aside): a schema, ConfigService.get("NAME") or a lowercase pydantic field reads it without a literal process.env access.
+  # A runtime-set name may be listed for documentation, so it is never stale.
+  grep -vE "$builtin" "$tmp/active" | comm -23 - "$tmp/code" > "$tmp/stale0"
+  : > "$tmp/mentioned"
+  if [ -s "$tmp/stale0" ] && [ -s "$tmp/stripped" ]; then
+    pat=$(paste -sd '|' - < "$tmp/stale0")
+    grep -ioEw "($pat)" "$tmp/stripped" | tr "[:lower:]" "[:upper:]" | sort -u > "$tmp/mentioned"
+    [ "${PIPESTATUS[0]}" -le 1 ] || die "the key search failed."
+  fi
+  while IFS= read -r names; do
+    [ -n "$names" ] || continue
+    echo "check-env-example: $example sets $names but no code reads it. Remove the line, or read it in the settings module." >&2
+    fail=$((fail + 1))
+  done < <(grep -vixFf "$tmp/mentioned" "$tmp/stale0")
+
+  if [ "$fail" -eq "$before" ]; then
+    if [ "$example" = .env.example ]; then
+      echo "check-env-example: ok ($(wc -l < "$tmp/code" | tr -d ' ') variables)"
+    else
+      echo "check-env-example: ok ($(wc -l < "$tmp/code" | tr -d ' ') variables in $example)"
+    fi
+  fi
+}
+
+# Monorepo layout: backend/ and frontend/ are projects of their own when they hold src, app or lib.
+# One with its own .env.example is checked against it; one without rolls up into the root .env.example.
+own=()
+shared=(.)
+for r in backend frontend; do
+  collect_sources "$r"
+  if [ "${#sources[@]}" -gt 0 ]; then
+    if [ -f "$r/.env.example" ]; then own+=("$r"); else shared+=("$r"); fi
+  fi
+done
+collect_sources .
+if [ "${#sources[@]}" -gt 0 ] || [ "${#shared[@]}" -gt 1 ] || [ -f .env.example ] || [ "${#own[@]}" -eq 0 ]; then
+  check_project .env.example "${shared[@]}"
 fi
+for r in ${own[@]+"${own[@]}"}; do
+  check_project "$r/.env.example" "$r"
+done
+
+covered=" src app lib ${own[*]-} ${shared[*]:1} "
 outside=$(find . -mindepth 1 -maxdepth 3 \( -name node_modules -o -name .git -o -name .venv -o -name __pycache__ -o -name dist -o -name build -o -name .next -o -name .claude -o -name test -o -name tests -o -name docs -o -name scripts \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.py' \) -print 2> /dev/null \
-  | sed -E 's|^\./||' | grep / | sed -E 's|/.*$||' | sort -u | grep -vxE 'src|app|lib' || true)
+  | sed -E 's|^\./||' | grep / | awk -F/ -v covered="$covered" '
+      { top = $1; if (index(" src app lib ", " " top " ")) next
+        if (index(covered, " " top " ") && NF >= 3 && index(" src app lib ", " " $2 " ")) next
+        print top }' | sort -u || true)
 if [ -n "$outside" ]; then
   echo "WARNING check-env-example: source exists outside the scanned directories (${outside//$'\n'/, }). Variables read there are not checked; run the check from that project's root." >&2
 fi
 
-fail=0
-while IFS= read -r name; do
-  [ -n "$name" ] || continue
-  echo "check-env-example: the code reads $name but $example does not list it. Add '$name=' (or '# $name=' when it is optional)." >&2
-  fail=1
-done < <(comm -23 "$tmp/code" "$tmp/documented")
-while IFS= read -r name; do
-  [ -n "$name" ] || continue
-  echo "check-env-example: $example sets $name but no code reads it. Remove the line, or read it in the settings module." >&2
-  fail=1
-done < <(comm -23 "$tmp/active" "$tmp/code")
-
 if [ "$fail" -ne 0 ]; then exit 1; fi
-echo "check-env-example: ok ($(wc -l < "$tmp/code" | tr -d ' ') variables)"

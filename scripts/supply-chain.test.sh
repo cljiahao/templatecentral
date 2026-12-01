@@ -647,6 +647,161 @@ D=$(fixture ee-none)
 run "$D" check-env-example.sh
 check 1 "$EC" "env-example blocks a missing .env.example"
 
+# ── check-env-example.sh: adopted-project false positives and the cases that stay refused ──
+
+eed() { # eed <name> <example body>: a fixture dir with a .env.example and no source yet
+  D=$(fixture "$1")
+  printf '%s\n' "$2" > "$D/.env.example"
+}
+wr() { # wr <relative path> <body>: writes one file into $D
+  mkdir -p "$D/$(dirname "$1")"
+  printf '%s\n' "$2" > "$D/$1"
+}
+eed ee-zod "DATABASE_URL=
+JWT_SECRET="
+wr src/config/schema.ts 'const schema = z.object({
+  DATABASE_URL: z.string(),
+  JWT_SECRET: z.string(),
+});
+export const config = schema.parse(process.env);'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts keys read through a zod schema outside an env*.ts file ($OUT)"
+eed ee-pydantic "DATABASE_URL=
+JWT_SECRET="
+wr src/core/config.py 'class Settings(BaseSettings):
+    database_url: str
+    jwt_secret: str = "x"'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts keys read through lowercase pydantic fields ($OUT)"
+eed ee-nest-config "DATABASE_URL="
+wr src/a.ts 'const url = this.config.getOrThrow("DATABASE_URL");'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts a key read through ConfigService.getOrThrow ($OUT)"
+eed ee-stale-comment "API_URL=
+STALE_C="
+wr src/a.ts '// STALE_C was removed
+const a = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still blocks a key that only a comment mentions"
+has "STALE_C" "$OUT" "env-example names the key only a comment mentions"
+eed ee-builtin-doc "NODE_ENV=development
+PORT=3000
+API_URL="
+wr src/a.ts 'const a = process.env.API_URL; const b = process.env.NODE_ENV; const c = process.env.PORT;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts runtime-set names listed in .env.example ($OUT)"
+eed ee-runtime "API_URL="
+wr src/a.ts 'const a = process.env.API_URL; const p = process.env.PORT; const h = process.env.HOSTNAME; const v = process.env.VERCEL_URL; const n = process.env.npm_package_version; const f = process.env.NEXT_PHASE;'
+wr src/b.py 'import os
+x = os.environ.get("PYTHONPATH")
+y = os.environ.get("VIRTUAL_ENV")'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts the closed list of runtime-set names ($OUT)"
+eed ee-near-builtin "API_URL="
+wr src/a.ts 'const a = process.env.API_URL; const b = process.env.PORT_SECRET; const c = process.env.NODE_ENV_KEY; const d = process.env.VERCEL_TOKEN;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example runtime list is exact: PORT_SECRET, NODE_ENV_KEY and VERCEL_TOKEN stay refused"
+has "PORT_SECRET" "$OUT" "env-example names PORT_SECRET"
+has "NODE_ENV_KEY" "$OUT" "env-example names NODE_ENV_KEY"
+has "VERCEL_TOKEN" "$OUT" "env-example names VERCEL_TOKEN"
+eed ee-comments "API_URL="
+wr src/a.ts '// reads process.env.IN_LINE_COMMENT
+/**
+ * Uses process.env.IN_BLOCK_COMMENT
+ */
+/* process.env.IN_ONE_LINE_BLOCK */
+const a = process.env.API_URL;'
+wr src/b.py '# os.environ.get("IN_PY_COMMENT")
+x = 1'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example ignores a name that only a whole-line comment mentions ($OUT)"
+eed ee-hide "API_URL="
+wr src/a.ts '/* note */ const a = process.env.AFTER_ONE_LINE_BLOCK;
+/*
+ note
+*/ const b = process.env.AFTER_BLOCK_CLOSE;
+const u = "http://example.com" + process.env.AFTER_URL_SLASHES;
+const t = 1; // trailing process.env.IN_TRAILING_COMMENT
+// comment
+const c = process.env.AFTER_LINE_COMMENT;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example probe: reads next to a comment are still refused"
+for n in AFTER_ONE_LINE_BLOCK AFTER_BLOCK_CLOSE AFTER_URL_SLASHES IN_TRAILING_COMMENT AFTER_LINE_COMMENT; do
+  has "reads $n " "$OUT" "env-example probe still names $n"
+done
+eed ee-testdirs "API_URL="
+wr src/a.ts 'const a = process.env.API_URL;'
+wr src/__tests__/x.ts 'process.env.IN_TESTS_DIR = "1";'
+wr src/__mocks__/m.ts 'process.env.IN_MOCKS_DIR = "1";'
+wr src/foo_test.py 'import os
+os.environ.get("IN_UNDERSCORE_TEST")'
+wr src/types.d.ts 'declare const x: typeof process.env.IN_DECLARATION;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example ignores __tests__, __mocks__, *_test.py and .d.ts files ($OUT)"
+eed ee-classvar "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    API_V1_STR: ClassVar[str] = "/api"'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example does not treat a pydantic ClassVar constant as a variable ($OUT)"
+eed ee-pyfield-true "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    NEW_SECRET: str = ""'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still blocks an unlisted uppercase pydantic field"
+has "NEW_SECRET" "$OUT" "env-example names the unlisted pydantic field"
+for st in "fastapi|src/api/a.py|import os; x = os.environ.get(\"UNDOC_FASTAPI\")" "nestjs|src/main.ts|const { UNDOC_NEST } = process.env;" "nextjs|src/app/page.tsx|const k = process.env.UNDOC_NEXT;" "vite-react|src/lib/a.ts|const k = import.meta.env.VITE_UNDOC_VITE;"; do
+  IFS='|' read -r stk file body <<< "$st"
+  eed "ee-true-$stk" "API_URL="
+  wr "$file" "$body"
+  run "$D" check-env-example.sh
+  check 1 "$EC" "env-example refuses an undocumented read in a $stk source file"
+  has "UNDOC_" "$OUT" "env-example names the undocumented $stk variable"
+done
+eed ee-mono-shared "API_URL="
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+wr frontend/src/b.ts 'const b = import.meta.env.API_URL;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example reads backend/ and frontend/ against the root .env.example ($OUT)"
+has "scanned backend/src frontend/src" "$OUT" "env-example prints the monorepo directories it scanned"
+wr backend/src/c.ts 'const c = process.env.MONO_NEW;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses an undocumented read under backend/"
+has "MONO_NEW" "$OUT" "env-example names the undocumented backend variable"
+D=$(fixture ee-mono-own)
+wr backend/.env.example 'API_URL='
+wr frontend/.env.example 'VITE_X='
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+wr frontend/src/b.ts 'const b = import.meta.env.VITE_X;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example checks each of backend/ and frontend/ against its own .env.example ($OUT)"
+wr frontend/src/c.ts 'const c = import.meta.env.VITE_NEW;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses an undocumented read under frontend/ with its own example"
+has "frontend/.env.example does not list it" "$OUT" "env-example names the frontend example to fix"
+D=$(fixture ee-mono-outside)
+wr .env.example 'API_URL='
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+wr backend/main.py 'x = 1'
+run "$D" check-env-example.sh
+has "outside the scanned directories (backend)" "$OUT" "env-example still warns about code beside backend/src"
+D=$(fixture ee-miss-fix)
+wr src/a.ts 'const a = process.env.API_URL; const b = process.env.OTHER_ONE; const c = process.env.NODE_ENV;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example blocks a missing .env.example when the code reads variables"
+has "Create it with: printf '%s=\\n' API_URL OTHER_ONE > .env.example" "$OUT" "env-example names the exact command that creates the missing .env.example"
+D=$(fixture ee-miss-fix-empty)
+wr src/a.ts 'const a = 1;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example blocks a missing .env.example when the code reads nothing"
+has "Create it with: : > .env.example" "$OUT" "env-example names the command that creates an empty .env.example"
+D=$(fixture ee-miss-mono)
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example blocks a monorepo with no .env.example anywhere"
+has "Create it with: printf '%s=\\n' API_URL > .env.example" "$OUT" "env-example names the root .env.example for a monorepo"
+
 # ── check-dockerfile.sh ───────────────────────────────────────────────────────
 
 DIG=$(printf 'c%.0s' {1..64})
