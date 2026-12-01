@@ -10,7 +10,7 @@
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
 # Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
-# First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files by their whole content (each must equal the seeded file of the stack, carriage returns aside, so an extra step, job or hook is refused too); the project-owned test, coverage, lint, type, duplication, package and workspace configs by their facts (the same facts.awk and compare.awk as a merge-base file) against the facts of the seeded config, held in fp_seeded and generated in the plugin repository by scripts/seeded-facts.sh, with any new config file a tool would read instead of them WEAKENED. A weakened pinned file names how to change it legitimately: after the first push through the normal path, or with .claude/regen-harness.sh. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
+# First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files by their whole content (each must equal the seeded file of the stack, carriage returns aside, so an extra step, job or hook is refused too), and the .claude/.harness-base/ mirror by the manifest hashes; the project-owned test, coverage, lint, type, duplication, package and workspace configs by their facts (the same facts.awk and compare.awk as a merge-base file) against the facts of the seeded config, held in fp_seeded and generated in the plugin repository by scripts/seeded-facts.sh, with any new config file a tool would read instead of them WEAKENED. A weakened pinned file names how to change it legitimately: after the first push through the normal path, or with .claude/regen-harness.sh. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
 set -uo pipefail
@@ -2306,6 +2306,28 @@ fp_struct() {
   if [ "$n_ci" -eq 0 ]; then printf 'WEAKENED %s.github/workflows/ci.yml: no CI file is recorded and tracked, so no gate runs in CI\n' "$pre"; weakened=1; fi
 }
 
+# The tracked files under one harness folder's .claude/.harness-base/ mirror: each must be a manifest path whose bytes equal the manifest hash, as tc-copy.sh finish writes it; a mirror with files missing is refused. An absent mirror is fine. The mirror is the one place a harness path may sit under a real root, so it is judged here and not as a root of its own.
+fp_mirror() {
+  local pre=$1 mp full rel want m
+  mp=${pre}.claude/.harness-base/
+  awk -v p="$mp" 'index($0, p) == 1' "$wd/fp.paths" > "$wd/fp.mir" || die "cannot read the tracked files of HEAD"
+  [ -s "$wd/fp.mir" ] || return 0
+  while IFS= read -r full; do
+    rel=${full#"$mp"}
+    printf '%s\n' "$full" >> "$wd/fp.covered"
+    want=$(awk -F'\t' -v r="$rel" '$1 == r { print $2; exit }' "$wd/fp.man") || die "cannot read the manifest of HEAD"
+    if [ -z "$want" ]; then printf 'WEAKENED %s: the mirror holds a path the seeded manifest does not record\n' "$full"; weakened=1; continue; fi
+    m=$(fp_mode "$full") || die "cannot read the tree of HEAD"
+    case "$m" in 100644 | 100755) ;; *) printf 'WEAKENED %s: is not a regular file (mode %s)\n' "$full" "$m"; weakened=1; continue ;; esac
+    git show "HEAD:$full" > "$wd/fp.blob" || die "cannot read $full at HEAD"
+    if [ "$(fp_sha "$wd/fp.blob")" != "$want" ]; then printf 'WEAKENED %s: the mirror copy differs from the hash the seeded manifest records (after a reviewed edit and regen-harness.sh, copy the file over its mirror copy too)\n' "$full"; weakened=1; fi
+  done < "$wd/fp.mir"
+  awk -F'\t' -v pre="$pre" -v mp="$mp" 'NR == FNR { t[$0] = 1; next } FILENAME == ARGV[2] { m[$0] = 1; next } (pre $1) in t && !((mp $1) in m) { print $1 }' "$wd/fp.paths" "$wd/fp.mir" "$wd/fp.man" > "$wd/fp.mirmiss" || die "cannot compare the mirror with the manifest"
+  while IFS= read -r rel; do
+    printf 'WEAKENED %s%s: the mirror has no copy of it (a partial mirror cannot vouch for the harness)\n' "$mp" "$rel"; weakened=1
+  done < "$wd/fp.mirmiss"
+}
+
 # The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
 fp_cfg() {
   local pre=$1 f rel name kind k fam need why src dir
@@ -2446,6 +2468,7 @@ fp_root() {
     esac
   done < "$wd/fp.man"
   fp_struct "$pre"
+  fp_mirror "$pre"
   fp_cfg "$pre"
   derived=$(cut -f1 "$wd/fp.man" | awk '$0 == ".claude/seeded-paths.txt" { next } /^scripts\/.*\/|^\// { next } /^(scripts|[.]lefthook|[.]claude)\// { print }' | LC_ALL=C sort -u) || die "cannot derive the shipped-path list"
   if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
@@ -2481,6 +2504,8 @@ first_push_check() {
   fi
   awk -F'\t' '$1 !~ /^160000 / { print substr($0, index($0, "\t") + 1) }' "$wd/fp.tree" > "$wd/fp.paths" || die "cannot read the tracked files of HEAD"
   roots=$(sed -n -E 's@^(.*/)?([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$@./\1@p' "$wd/fp.paths" | LC_ALL=C sort -u) || die "cannot find the harness folders of HEAD"
+  # The .claude/.harness-base/ mirror of a real root holds copies of the manifest paths; it is judged by fp_mirror, so it is no root of its own. A folder of that name with no real root beside it stays a root.
+  roots=$(printf '%s\n' "$roots" | awk -v PF="$wd/fp.paths" 'BEGIN { while ((getline l < PF) > 0) t[l] = 1 } { r = substr($0, 3); k = ".claude/.harness-base/"; if (length(r) >= length(k) && substr(r, length(r) - length(k) + 1) == k && ((substr(r, 1, length(r) - length(k))) ".claude/harness.json") in t) next; print }') || die "cannot find the harness folders of HEAD"
   if [ -z "$roots" ]; then
     stray=$(gs_grep -E "$fp_harness_re" "$wd/fp.paths" | awk 'NR <= 3' | tr '\n' ' ') || die "cannot scan the tracked files of HEAD"
     if [ -n "$stray" ]; then

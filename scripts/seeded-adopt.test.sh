@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight, the weight is the measured CPU time in seconds, which tracks wall time at two parallel jobs; a shard takes units by longest weight first, so the shards stay even.
-UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 tail-first-push:46 tail-nofp-proof:2"
+UNITS="seq-files:1 seq-routes:64 seq-budget:4 seq-manifest-hook:5 seq-verify:14 seq-adopt:1 seq-typecheck-gate:1 seq-typecheck-hooks:1 s00:105 s01:5 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 tail-first-push:46 tail-nofp-proof:2"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; ONLY=""
@@ -92,7 +92,12 @@ scaffold() {
   if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
   for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
   TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part ci"
-  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: scaffold $st part manifest"
+  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
+  # Finish refuses a placeholder, so fill-in lines are deleted and the title is set.
+  for part in docs/CONSTITUTION.md FUTURE.md docs/harness.md; do
+    if [ -f "$p/$part" ]; then grep -v '\[Fill in' "$p/$part" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$p/$part.new"; mv "$p/$part.new" "$p/$part"; fi
+  done
+  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part finish"
   cache_put "$p" "$c"
 }
 
@@ -450,7 +455,12 @@ nb_scaffold() {
   if [ -d "$c" ]; then cp -R "$c/." "$p"; return 0; fi
   for part in stack base agents settings; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
   TC_STACK=$st TC_PART=ci TC_CI=$ci bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part ci"
-  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part manifest"
+  for part in late manifest tail; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part $part"; done
+  # Finish refuses a placeholder, so fill-in lines are deleted and the title is set.
+  for part in docs/CONSTITUTION.md FUTURE.md docs/harness.md; do
+    if [ -f "$p/$part" ]; then grep -v '\[Fill in' "$p/$part" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$p/$part.new"; mv "$p/$part.new" "$p/$part"; fi
+  done
+  TC_STACK=$st TC_PART=finish bash "$SHARED/tc-copy.sh" "$p" > /dev/null 2>&1 || echo "FAIL: nb scaffold $st part finish"
   cache_put "$p" "$c"
 }
 nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
@@ -1192,10 +1202,38 @@ for st in fastapi nextjs; do
   if unit_on "p-byp-$st-github"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_gh "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbyg-$st" 2>&1 & fi
   if unit_on "p-byp-$st-azure"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_az "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbya-$st" 2>&1 & fi
 done
+# Round 5: the .claude/.harness-base/ mirror tc-copy.sh finish writes is judged against the manifest, never taken for a harness root.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nomirror.sh" <<'PYEND'
+import sys
+s = open(sys.argv[1]).read()
+a = "  roots=$(printf '%s\\n' \"$roots\" | awk -v PF="
+i = s.index(a)
+j = s.index("\n", i)
+open(sys.argv[2], "w").write(s[:i] + s[j + 1:])
+PYEND
+if unit_on p-mirror; then
+for st in fastapi nextjs; do
+  fps "mi1$st" "$st" github; echo '# x' >> "$d/.claude/.harness-base/scripts/gate-ratchet.sh"; nb_commit "$d"; fpe "$d" 1 "$st: an edited mirror copy of a gate script is refused"
+  has "the mirror copy differs from the hash the seeded manifest records" "$OUT" "$st: the edited mirror copy is named"
+  fps "mi2$st" "$st" github; printf 'x\n' > "$d/.claude/.harness-base/evil.sh"; nb_commit "$d"; fpe "$d" 1 "$st: a mirror path the manifest does not record is refused"
+  fps "mi3$st" "$st" github; git -C "$d" rm -q -f .claude/.harness-base/scripts/check-docs.sh 2> /dev/null || rm -f "$d/.claude/.harness-base/scripts/check-docs.sh"; nb_commit "$d"; fpe "$d" 1 "$st: a mirror with a copy missing is refused"
+  fps "mi4$st" "$st" github; echo '# x' >> "$d/.claude/.harness-base/docs/harness.md"; nb_commit "$d"; fpe "$d" 1 "$st: an edited mirror copy of a doc is refused"
+  fps "mi5$st" "$st" github; nb_commit "$d"; fpe "$d" 0 "$st: the untouched mirror is no second harness root"
+  (cd "$d" && clean bash "$T/ratchet-nomirror.sh" auto > "$T/nomirror.$st.out" 2>&1); EC=$?
+  check 1 "$EC" "$st: revert proof, without the mirror rule the untouched real scaffold is refused ($(head -c 160 "$T/nomirror.$st.out"))"
+  fps "mi6$st" "$st" github; mkdir -p "$d/sub/.claude"; cp "$d/.claude/gates.txt" "$d/sub/.claude/gates.txt"; nb_commit "$d"; fpe "$d" 1 "$st: a second harness folder in a subfolder is still a root"
+  has "sub/.claude/harness.json" "$OUT" "$st: the second root is named"
+  fps "mi7$st" "$st" github; mkdir -p "$d/sub/.claude/.harness-base/.claude"; cp "$d/.claude/gates.txt" "$d/sub/.claude/.harness-base/.claude/gates.txt"; nb_commit "$d"; fpe "$d" 1 "$st: a mirror folder under a subfolder with no real root there is a root"
+  fps "mi8$st" "$st" github; sed 's/$/\r/' "$d/lefthook.yml" > "$d/lefthook.crlf"; mv "$d/lefthook.crlf" "$d/lefthook.yml"; nb_commit "$d"; fpe "$d" 0 "$st: carriage returns are the one thing a first push ignores in lefthook.yml"
+  fps "mi9$st" "$st" github; printf 'name: x\non: push\njobs: {}\n' > "$d/.github/workflows/other.yml"; nb_commit "$d"; fpe "$d" 1 "$st: an extra workflow file is refused on a first push"
+  fps "mia$st" "$st" github; printf 'pre-commit:\n  commands: {}\n' > "$d/lefthook-local.yml"; nb_commit "$d"; fpe "$d" 1 "$st: a lefthook-local.yml is refused on a first push"
+done
+d="$NB/mi-lone"; mkdir -p "$d/.claude/.harness-base/.claude"; printf 'x|y|z\n' > "$d/.claude/.harness-base/.claude/gates.txt"; nb_commit "$d"; fpe "$d" 1 "a mirror folder with no real root beside it stays a root"
+fi
 pbx_wait
 if unit_on tail-first-push; then
 # MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
-fps m3 fastapi github; (cd "$d" && rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
+fps m3 fastapi github; (cd "$d" && rm -rf .claude/.harness-base; rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
 d="$NB/m3b"; mkdir -p "$d/.github/workflows"; printf 'x = 1\n' > "$d/app.py"; printf 'pre-commit:\n  commands:\n    t:\n      run: echo\n' > "$d/lefthook.yml"; printf 'name: ci\non: push\njobs: {}\n' > "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "adoption with the project's own lefthook.yml and CI is a note"
 has "no harness files at HEAD" "$OUT" "first push round 1: that adoption is a note"
 # Minor 4: a non-ASCII path under .claude/ is judged; a path that still needs C-quoting is refused.

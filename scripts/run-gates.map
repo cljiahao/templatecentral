@@ -287,16 +287,16 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/check-docs.test.sh	README.md
 @noread	bash scripts/day-one.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/gate-ratchet.test.sh	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 1/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 2/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 3/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 4/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 5/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 6/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 7/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 8/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 9/10 --jobs 2	README.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 10/10 --jobs 2	README.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 1/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 2/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 3/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 4/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 5/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 6/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 7/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 8/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 9/10 --jobs 2	README.md FUTURE.md
+@noread	bash scripts/seeded-adopt.test.sh --shard 10/10 --jobs 2	README.md FUTURE.md
 @noread	bash scripts/seeded-gates.test.sh	README.md
 @noread	bash scripts/seeded-change-size.test.sh	README.md
 @noread	bash scripts/seeded-mutation-diff.test.sh	README.md
