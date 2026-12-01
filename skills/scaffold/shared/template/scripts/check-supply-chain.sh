@@ -91,16 +91,116 @@ pnpm_settings() {
   fi
 }
 
+# pnpm lockfile scan. Mode lines prints every line that can name a host; mode bad prints "LINE: clause" for each line it cannot classify.
+# Only the value of a deprecated: key at exactly 4 spaces inside the one top-level packages: section, and only a plain, quoted or block scalar, is prose and skipped. Every other line is scanned, so an anchor or alias is scanned where it is defined.
+# A scanned line that ends inside a flow collection or a quote could swallow the next lines, and a backslash escape can hide a :// from the host scan, so the file is refused and nothing after it is skipped.
+lock_scan() {
+  awk -v mode="$1" '
+    function indent(s,   n) { n = match(s, /[^ ]/); return n ? n - 1 : length(s) }
+    function quoted(v, q,   i, n, ch, rest) {
+      n = length(v); i = 2
+      while (i <= n) {
+        ch = substr(v, i, 1)
+        if (q == "\"" && ch == "\\") { i += 2; continue }
+        if (ch == q) {
+          if (q == "\047" && substr(v, i + 1, 1) == q) { i += 2; continue }
+          break
+        }
+        i++
+      }
+      if (i > n) return "an unterminated quoted string"
+      rest = substr(v, i + 1)
+      if (rest ~ /^[ \t]*(#.*)?$/) return ""
+      return "text after the closing quote"
+    }
+    function classify(v,   c) {
+      if (v == "") return "an empty value, so a nested mapping"
+      c = substr(v, 1, 1)
+      if (c == "\"" || c == "\047") return quoted(v, c)
+      if (c == "|" || c == ">") {
+        if (v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/) { inblock = 1; return "" }
+        return "an unreadable block scalar header"
+      }
+      if (v ~ /^[&*!%@`{}\[\]?,#]/ || v ~ /^<</ || v ~ /^- /) return "an anchor, alias, tag, merge key or flow collection"
+      if (v ~ /:([ \t]|$)/) return "a mapping"
+      return ""
+    }
+    # True when the line ends inside a flow collection, inside a quote, or on a backslash.
+    function openend(s,   i, n, ch, prev, q, depth) {
+      n = length(s); q = ""; depth = 0; prev = " "
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (q != "") {
+          if (q == "\"" && ch == "\\") { i++; prev = "x"; continue }
+          if (ch == q) {
+            if (q == "\047" && substr(s, i + 1, 1) == q) { i++; prev = "x"; continue }
+            q = ""
+          }
+        } else if (ch == "#" && (prev == " " || prev == "\t")) {
+          break
+        } else if ((ch == "\"" || ch == "\047") && prev ~ /[ \t{\[,:]/) {
+          q = ch
+        } else if (ch == "{" || ch == "[") {
+          depth++
+        } else if ((ch == "}" || ch == "]") && depth > 0) {
+          depth--
+        }
+        prev = ch
+      }
+      return q != "" || depth > 0 || s ~ /\\[ \t]*$/
+    }
+    NR == 1 { sub(/^\357\273\277/, "") }
+    { sub(/\r$/, "") }
+    !noskip && inblock { if ($0 ~ /^[ \t]*$/ || indent($0) > 4) next; inblock = 0 }
+    !noskip && /^[ \t]*#/ { next }
+    /^[^ \t]/ {
+      sec = ($0 ~ /^packages:[ \t]*$/) ? "p" : "o"
+      if (sec == "p" && ++seen > 1) {
+        noskip = 1
+        if (mode == "bad") print NR ": a second top-level packages: key"
+      }
+    }
+    !noskip && sec == "p" && $0 ~ /^    ["\047]?deprecated["\047]?[ ]*:/ {
+      v = $0
+      sub(/^    ["\047]?deprecated["\047]?[ ]*:/, "", v)
+      sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      why = classify(v)
+      if (why == "") { next }
+      inblock = 0
+      if (mode == "bad") print NR ": a deprecated: value that is " why
+    }
+    openend($0) || $0 ~ /\\/ {
+      noskip = 1
+      if (mode == "bad") print NR ": a line with an open flow collection, an open quote or a backslash"
+    }
+    mode == "lines" { print }
+  ' "$2"
+}
+
+# Lines of a lockfile or requirements file that can name a host: no comments, and no deprecated: message text in a pnpm lockfile.
+resolution_lines() {
+  if [ "$1" = pnpm-lock.yaml ]; then lock_scan lines "$1"; else grep -vE '^[[:space:]]*#' "$1"; fi
+}
+
 # Lockfile and requirements lines that pull from a host other than the public default or .claude/registry-hosts.txt.
 registry_hosts() {
-  local allow=.claude/registry-hosts.txt f host hosts line allow_hosts=""
+  local allow=.claude/registry-hosts.txt f host hosts line unclassified allow_hosts=""
   if [ -f "$allow" ]; then allow_hosts=$(grep -vE '^[[:space:]]*(#|$)' "$allow" | tr '[:upper:]' '[:lower:]'); fi
   for f in pnpm-lock.yaml uv.lock requirements*.txt; do
     if [ ! -f "$f" ]; then continue; fi
+    if [ "$f" = pnpm-lock.yaml ]; then
+      unclassified=$(lock_scan bad "$f")
+      while IFS= read -r line; do
+        if [ -z "$line" ]; then continue; fi
+        bad "$f:${line%%:*} has ${line#*: }, which the check cannot read as a deprecation message, so a registry host could hide in it and the lockfile is refused. A plain, quoted or block-scalar deprecated: message is fine."
+      done <<EOF
+$unclassified
+EOF
+    fi
     hosts=$(
       {
-        grep -vE '^[[:space:]]*#' "$f" | grep -oE '[A-Za-z][A-Za-z0-9+.-]*://[^/"'"'"' ,)>]+' | sed -E 's|^[^:]*://||; s|^[^@]*@||; s|:[0-9]+$||'
-        grep -vE '^[[:space:]]*#' "$f" | grep -oE 'git@[A-Za-z0-9.-]+:[A-Za-z~._-]' | sed -E 's|^git@||; s|:.$||'
+        resolution_lines "$f" | grep -oE '[A-Za-z][A-Za-z0-9+.-]*://[^/"'"'"' ,)>]+' | sed -E 's|^[^:]*://||; s|^[^@]*@||; s|:[0-9]+$||'
+        resolution_lines "$f" | grep -oE 'git@[A-Za-z0-9.-]+:[A-Za-z~._-]' | sed -E 's|^git@||; s|:.$||'
       } | tr '[:upper:]' '[:lower:]' | sort -u
     )
     for host in $hosts; do
