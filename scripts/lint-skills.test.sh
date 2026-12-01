@@ -100,6 +100,7 @@ pool_reap_one() {
   PSTAT[n]=$?
   kill -KILL -- "-${PIDS[$n]}" 2>/dev/null || true
   REAPED=$n
+  if (( REAPED % 25 == 0 )); then echo "lint-skills.test: $REAPED probes finished" >&2; fi
 }
 
 # pool_drain — wait for every probe started so far.
@@ -522,6 +523,17 @@ none_branch_runs_eval() { strip_token "$NONE_ECHO" "eval \"\$GATE_CMD\"" "$SH/tc
 none_branch_redirects() { strip_token "$NONE_ECHO" "echo x > \"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
 none_branch_nested_if_then_write() { strip_token "$NONE_ECHO" "if true; then :; fi"$'\n'"  : > \"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
 none_branch_head_renamed() { strip_token "$NONE_HEAD" "[ \"\$PART\" = ci ] && [ \"\$CI\" = nope ]" "$SH/tc-copy.sh"; }
+NONE_IF="if $NONE_HEAD; then"
+NONE_TAIL=$'  exit 0\nfi\nfor t in $SEL; do'
+NONE_RM="rm -f -- \"\$TGT/.claude/ci-gates.sh\""
+none_branch_second_head() { strip_token "$NONE_TAIL" "  exit 0"$'\nfi\n'"$NONE_IF"$'\n  '"$NONE_RM"$'\n  exit 0\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
+none_branch_decoy_first() { strip_token "$NONE_IF" "$NONE_IF"$'\n  exit 0\nfi\n'"$NONE_IF" "$SH/tc-copy.sh"; none_branch_removes; }
+none_branch_if_false_and_head() { strip_token "$NONE_IF" "if false && $NONE_HEAD; then" "$SH/tc-copy.sh"; none_branch_removes; }
+none_branch_head_and_false() { strip_token "$NONE_IF" "if $NONE_HEAD && false; then" "$SH/tc-copy.sh"; none_branch_removes; }
+none_branch_head_or_true() { strip_token "$NONE_IF" "if $NONE_HEAD || true; then" "$SH/tc-copy.sh"; none_branch_removes; }
+none_branch_no_closing_fi() { strip_token "$NONE_TAIL" $'  exit 0\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
+none_branch_no_final_exit() { strip_token "$NONE_TAIL" $'  echo "y"\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
+none_branch_allowed_forms() { strip_token "$NONE_TAIL" $'  # a note\n  echo "x" >&2\n  exit 0\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
 no_kit_rm_line() { strip_token "[ \"\$PART\" = ci ] && [ \"\$CI\" = none ]" 'true' "$SH/tc-copy.sh"; }
 no_kit_late_sel() { strip_token 'SEL="template-late"' 'SEL="template-lat"' "$SH/tc-copy.sh"; }
 # shellcheck disable=SC2016
@@ -1165,7 +1177,15 @@ fails skilldir_refs_fails_when_none_branch_runs_install "<skill-dir> references 
 fails skilldir_refs_fails_when_none_branch_runs_eval "<skill-dir> references resolve" none_branch_runs_eval "the CI=none branch may hold only echo and exit 0"
 fails skilldir_refs_fails_when_none_branch_redirects "<skill-dir> references resolve" none_branch_redirects "the CI=none branch may hold only echo and exit 0"
 fails skilldir_refs_fails_when_none_branch_writes_after_nested_if "<skill-dir> references resolve" none_branch_nested_if_then_write "the CI=none branch may hold only echo and exit 0"
-fails skilldir_refs_fails_when_none_branch_head_renamed "<skill-dir> references resolve" none_branch_head_renamed "the CI=none branch head is missing"
+fails skilldir_refs_fails_when_none_branch_head_renamed "<skill-dir> references resolve" none_branch_head_renamed "must appear exactly once"
+fails skilldir_refs_fails_when_none_branch_has_a_second_head "<skill-dir> references resolve" none_branch_second_head "must appear exactly once"
+fails skilldir_refs_fails_when_none_branch_has_a_decoy_first "<skill-dir> references resolve" none_branch_decoy_first "must appear exactly once"
+fails skilldir_refs_fails_when_none_branch_head_is_if_false_and "<skill-dir> references resolve" none_branch_if_false_and_head "must appear exactly once"
+fails skilldir_refs_fails_when_none_branch_head_is_followed_by_and_false "<skill-dir> references resolve" none_branch_head_and_false "must appear exactly once"
+fails skilldir_refs_fails_when_none_branch_head_is_followed_by_or_true "<skill-dir> references resolve" none_branch_head_or_true "must appear exactly once"
+fails skilldir_refs_fails_when_none_branch_has_no_closing_fi "<skill-dir> references resolve" none_branch_no_closing_fi "the CI=none branch"
+fails skilldir_refs_fails_when_none_branch_does_not_end_in_exit "<skill-dir> references resolve" none_branch_no_final_exit "must end with exit 0"
+passes skilldir_refs_passes_when_none_branch_holds_a_comment_and_echo_to_stderr "<skill-dir> references resolve" none_branch_allowed_forms
 fails skilldir_refs_fails_when_late_sel_deleted "<skill-dir> references resolve" no_kit_late_sel "scaffold/shared/tc-copy.sh: copy instruction SEL=\"template-late\" missing"
 fails skilldir_refs_fails_when_settings_sel_deleted "<skill-dir> references resolve" no_kit_settings_sel "scaffold/shared/tc-copy.sh: copy instruction SEL=\"template-settings-\$V\" missing"
 fails scaffold_seeds_fails_when_kit_settings_sel_deleted "Scaffold/migrate templates seed the complete harness" no_kit_settings_sel "tc-copy.sh — Step 0 copy instruction missing: SEL=\"template-settings-\$V\""

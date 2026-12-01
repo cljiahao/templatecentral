@@ -1161,9 +1161,13 @@ for rel, toks in need.items():
 try: cp = open(os.path.join(root, "scaffold/shared/tc-copy.sh"), encoding='utf-8').read().split('\n')
 except OSError: cp = []
 head = '[ "$PART" = ci ] && [ "$CI" = none ]'
-at = [n for n, l in enumerate(cp) if head in l and l.lstrip().startswith('if ') and l.rstrip().endswith('then')]
-if not at:
-    print('scaffold/shared/tc-copy.sh: the CI=none branch head is missing: ' + head)
+want = 'if ' + head + '; then'
+at = [n for n, l in enumerate(cp) if l.strip() == want]
+other = [l.strip() for l in cp if head in l and l.strip() != want and not l.lstrip().startswith('#')]
+for l in other:
+    print('scaffold/shared/tc-copy.sh: a line other than the CI=none branch head names its condition: ' + l)
+if len(at) != 1:
+    print('scaffold/shared/tc-copy.sh: the CI=none branch head must appear exactly once, as ' + want + ' (found ' + str(len(at)) + ')')
 else:
     ind = cp[at[0]][:len(cp[at[0]]) - len(cp[at[0]].lstrip())]
     body, closed = [], False
