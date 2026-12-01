@@ -97,6 +97,21 @@ for st in nextjs fastapi; do
   expect_finding "$d" "missing_path[$st]" '^docs/architecture\.md:[0-9]+: path does not exist: src/gone/file\.ts$'
 done
 
+# the codemap's test-factories folder is part of the fastapi scaffold: dropping it is refused, so the doc and the tree cannot drift apart
+d=$(faulted fastapi "no-factories")
+rm -rf "$d/test/factories"
+expect_finding "$d" "codemap_folder_missing[fastapi]" '^docs/architecture\.md:[0-9]+: path does not exist: test/factories/$'
+
+# the seeded AGENTS.md names SKILL.md as a bare term, which is not a path; a project-relative skill path that is missing is still refused
+for st in nextjs vite-react nestjs fastapi; do
+  d=$(faulted "$st" "skillmd-$st")
+  check 1 "$(grep -c "${BT}SKILL\.md${BT}" "$d/AGENTS.md")" "bare_skill_md[$st]: seeded AGENTS.md names the bare file name"
+  run_check "$d" AGENTS.md
+  check 0 "$EC" "bare_skill_md[$st]: the bare name is accepted ($OUT)"
+  printf '\nSee %s.\n' "${BT}.claude/skills/none/SKILL.md${BT}" >> "$d/AGENTS.md"
+  expect_finding "$d" "missing_skill_path[$st]" '^AGENTS\.md:[0-9]+: path does not exist: \.claude/skills/none/SKILL\.md$'
+done
+
 # a boundary README with a Contents heading
 d=$(faulted nextjs contents)
 mkdir -p "$d/src/features/billing"
