@@ -1,0 +1,1 @@
+- The adopt test script now scaffolds each stack into an empty folder and counts a failed scaffold step as a failure. It rejects an empty `--unit`, a repeated `--unit` name no longer breaks its unit count, and `--shard 01/10` with a leading zero exits 2.
