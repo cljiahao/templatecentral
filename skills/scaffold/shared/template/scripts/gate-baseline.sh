@@ -468,6 +468,40 @@ eslint_lines() {
     if (o.length) console.log(o.join("\n"));
   ' "$1"
 }
+# drop_seeded <colon|tsc|pyright>: removes the findings of the plugin's own seeded files from $W/out.txt, which stay covered by the harness integrity check.
+# The set is the hash-verified list of scripts/seeded-files.sh, never a name or a folder; a list that cannot be read makes the run fail, and a project without the script has no seeded set.
+# The path is the text before the first finding marker of the adapter; a line with a second marker after it is kept, so a file named like a finding cannot hide a real one.
+# It runs for the lint gate and for both tools of the types gate, tsc and pyright.
+drop_seeded() {
+  local list ad=$1 before after
+  [ -f "$ROOT/scripts/seeded-files.sh" ] || return 0
+  if ! list=$(cd "$ROOT" && bash scripts/seeded-files.sh list . 2>"$W/lines.err"); then
+    echo "gate-baseline: scripts/seeded-files.sh could not read the seeded set, so the gate output cannot be told apart." >&2
+    RCV=2
+    return 0
+  fi
+  [ -n "$list" ] || return 0
+  printf '%s\n' "$list" >"$W/seeded.txt"
+  GB_ROOTS=$(abs_roots) awk -v ad="$ad" 'FILENAME == ARGV[1] { s[$0] = 1; next }
+    BEGIN { nr = split(ENVIRON["GB_ROOTS"], R, "\n") }
+    {
+      l = $0
+      if (ad == "tsc") { re = "\\([0-9]+,[0-9]+\\): error TS[0-9]+"; again = "\\([0-9]+,[0-9]+\\): error TS[0-9]" }
+      else if (ad == "pyright") { re = ":[0-9]+:[0-9]+ - (error|warning|information)"; again = ":[0-9]+:[0-9]+ - " }
+      else { re = ":[0-9]+:[0-9]+: "; again = ":[0-9]+:[0-9]+: " }
+      if (match(l, re)) {
+        p = substr(l, 1, RSTART - 1); rest = substr(l, RSTART + RLENGTH)
+        if (ad == "pyright") sub(/^[ \t]+/, "", p)
+        for (i = 1; i <= nr; i++) if (index(p, R[i] "/") == 1) { p = substr(p, length(R[i]) + 2); break }
+        if ((p in s) && rest !~ again) next
+      }
+      print
+    }' "$W/seeded.txt" "$W/out.txt" >"$W/out.kept" || { RCV=2; return 0; }
+  before=$(wc -l <"$W/out.txt") || { RCV=2; return 0; }
+  after=$(wc -l <"$W/out.kept") || { RCV=2; return 0; }
+  if [ "$before" -ne "$after" ] && [ "$RCV" -ge 1 ] && ! grep -Eq ':[0-9]+:[0-9]+: |\([0-9]+,[0-9]+\): error TS|:[0-9]+:[0-9]+ - (error|warning|information)' "$W/out.kept"; then RCV=0; fi
+  mv "$W/out.kept" "$W/out.txt"
+}
 # gate_run <gate>: runs the gate's tool in the project, output in $W/out.txt, exit code in RCV, adapter in ADAPTER, tool name in TOOL.
 # Returns 1 with SKIP set when it cannot run: SKIPKIND is na when the gate does not apply to the project (decided from the files on disk), cannot when the project has it but the tool is unavailable.
 gate_run() {
@@ -483,15 +517,18 @@ gate_run() {
         if ! eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; fi
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL=ruff; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
-      else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
+      else SKIP="no eslint.config.* and no ruff"; return 1; fi
+      if [ "$RCV" -le 1 ]; then drop_seeded colon; fi ;;
     types)
       if [ -f "$ROOT/tsconfig.json" ]; then
         gate_node_ok || return 1
         ADAPTER="tsc"; TOOL=tsc; (cd "$ROOT" && pnpm exec tsc --noEmit --incremental false --pretty false) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+        if [ "$RCV" -le 2 ]; then drop_seeded tsc; fi
       elif [ -f "$ROOT/pyrightconfig.json" ] || grep -q 'tool.pyright' "$ROOT/pyproject.toml" 2>/dev/null; then
         bin=$(py_bin pyright)
         [ -n "$bin" ] || { SKIP="pyright is configured but not installed"; SKIPKIND=cannot; return 1; }
         ADAPTER="pyright"; TOOL=pyright; (cd "$ROOT" && "$bin") >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+        if [ "$RCV" -le 1 ]; then drop_seeded pyright; fi
       else SKIP="no tsconfig.json and no configured pyright"; return 1; fi ;;
     workflows|dockerfile)
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
