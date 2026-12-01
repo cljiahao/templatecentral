@@ -37,7 +37,7 @@ pre-commit:
       glob: "{Dockerfile,Dockerfile.*}"
       run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
     supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt}"
+      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
       run: bash scripts/check-supply-chain.sh
     comment-hygiene:
       # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.
@@ -177,6 +177,7 @@ pre-push:
     verify:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
+      fail_text: Missing script check or test:ci means package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op. Otherwise the gate above failed; fix its cause.
     verify-coverage:
       # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
       run: bash scripts/check-shared-gates.sh coverage
