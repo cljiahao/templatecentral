@@ -105,7 +105,15 @@ READER="$ROOT/scripts/gate-baseline.sh"
 
 # Paths that are all hash-verified seeded files leave the tool nothing to read: a clean pass, said aloud. Any failure of the filter stays exit 2.
 if [ "$SEEDED_RUN" -eq 1 ] && [ "${#SPATHS[@]}" -gt 0 ]; then
-  LEFT=$(bash "$ROOT/scripts/seeded-files.sh" filter "${SPATHS[@]}") || die "scripts/seeded-files.sh filter failed, so the seeded paths cannot be told apart"
+  CWDP=$(pwd -P) || die "cannot read the current directory"
+  PROOT=$(cd "$ROOT" && pwd -P) || die "cannot read the project root"
+  RPATHS=()
+  for sp in "${SPATHS[@]}"; do
+    if rd=$(cd "$(dirname "$sp")" 2>/dev/null && pwd -P); then ap=$rd/$(basename "$sp"); else ap=$CWDP/$sp; fi
+    case "$ap" in "$PROOT"/*) ap=${ap#"$PROOT"/} ;; esac
+    RPATHS+=("$ap")
+  done
+  LEFT=$(cd "$ROOT" && bash scripts/seeded-files.sh filter "${RPATHS[@]}") || die "scripts/seeded-files.sh filter failed, so the seeded paths cannot be told apart"
   if [ -z "$LEFT" ]; then
     echo "gate-baselined: every path is a hash-verified seeded file, so there is nothing to $GATE"
     exit 0

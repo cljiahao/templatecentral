@@ -480,7 +480,7 @@ drop_seeded() {
   fi
   [ -n "$list" ] || return 0
   printf '%s\n' "$list" >"$W/seeded.txt"
-  awk -v root="$ROOT/" 'NR == FNR { s[$0] = 1; next } { p = $0; i = index(p, ":"); if (i > 0) p = substr(p, 1, i - 1); if (index(p, root) == 1) p = substr(p, length(root) + 1); if (!(p in s)) print }' "$W/seeded.txt" "$W/out.txt" >"$W/out.kept" || { RCV=2; return 0; }
+  awk -v root="$ROOT/" 'FILENAME == ARGV[1] { s[$0] = 1; next } { p = $0; if (match(p, /:[0-9]+:[0-9]+: /)) { p = substr(p, 1, RSTART - 1); if (index(p, root) == 1) p = substr(p, length(root) + 1); if (p in s) next } print }' "$W/seeded.txt" "$W/out.txt" >"$W/out.kept" || { RCV=2; return 0; }
   if [ "$RCV" -eq 1 ] && ! grep -q ':[0-9][0-9]*:[0-9][0-9]*: ' "$W/out.kept"; then RCV=0; fi
   mv "$W/out.kept" "$W/out.txt"
 }
