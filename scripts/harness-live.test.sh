@@ -23,7 +23,7 @@ seed() {
   mkdir -p "$d/.claude/hooks" "$d/.lefthook" "$d/.github/workflows" "$d/scripts"
   cp "$SH/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"
   cp -p "$SH"/template/scripts/* "$d/scripts/"
-  cp "$SH"/template/.claude/allowed-licences.txt "$SH"/template/.claude/licence-exceptions.txt "$SH"/template/.claude/change-size-exclude.txt "$SH"/template/.claude/bundle-budget.txt "$d/.claude/"
+  cp "$SH"/template/.claude/allowed-licences.txt "$SH"/template/.claude/release-age-exclude.txt "$SH"/template/.claude/licence-exceptions.txt "$SH"/template/.claude/change-size-exclude.txt "$SH"/template/.claude/bundle-budget.txt "$d/.claude/"
   mkdir -p "$d/.claude/agents"
   cp "$SH/template/.claude/review-checklist.txt" "$SH/template-ts/.claude/review-checklist-stack.txt" "$d/.claude/"
   cp "$SH/template/.claude/agents/code-reviewer.md" "$d/.claude/agents/"
@@ -38,7 +38,7 @@ seed() {
 import hashlib, json, os
 paths = [os.path.join(r, f) for r, _, fs in os.walk(".claude/hooks") for f in fs]
 paths += [os.path.join("scripts", f) for f in os.listdir("scripts")]
-paths += [".claude/allowed-licences.txt", ".claude/licence-exceptions.txt", ".claude/change-size-exclude.txt", ".claude/bundle-budget.txt"]
+paths += [".claude/allowed-licences.txt", ".claude/release-age-exclude.txt", ".claude/licence-exceptions.txt", ".claude/change-size-exclude.txt", ".claude/bundle-budget.txt"]
 paths += [".claude/review-checklist.txt", ".claude/review-checklist-stack.txt", ".claude/agents/code-reviewer.md"]
 paths += [".claude/ci-gates.sh", ".claude/gates.txt", ".claude/verify-harness.sh", ".claude/settings.json", "lefthook.yml", ".gitleaks.toml", ".github/workflows/ci.yml"]
 seeded = {p: {"path": p, "origin_hash": hashlib.sha256(open(p, "rb").read()).hexdigest()} for p in sorted(paths)}

@@ -7,7 +7,7 @@ Run these in order before the first seeded gate. Values come from `<skill-dir>/.
 
 ## TypeScript stacks (nestjs, nextjs, vite-react)
 
-1. `pnpm-workspace.yaml`: set `minimumReleaseAge` to the value in the stack's `template/pnpm-workspace.yaml` (at least 1440 minutes); never add `minimumReleaseAgeExclude`. Create the file if the project has none. pnpm 12 fails on an unknown key, so copy key names exactly.
+1. `pnpm-workspace.yaml`: set `minimumReleaseAge` to the value in the stack's `template/pnpm-workspace.yaml` (at least 1440 minutes); never add a `minimumReleaseAgeExclude` entry yourself. Entries the project already has stay: move any from `package.json` or `.npmrc` into this file first (the gate refuses the key elsewhere), write each as one exact package name (no wildcard, no version range), and the `TC_PART=adopt` run in Phase 4 records them once in `.claude/release-age-exclude.txt` and prints each one for the human to review. Create the file if the project has none. pnpm 12 fails on an unknown key, so copy key names exactly.
 2. Same file: under `allowBuilds:` add `lefthook: false`; without a decision `pnpm install` fails with `ERR_PNPM_IGNORED_BUILDS`. Keep the project's other `allowBuilds` entries.
 3. `pnpm add -D lefthook@<range> prettier@<range>` for each one the project lacks, with the range the stack's `template/package.json` holds. The format check calls prettier, and the `prepare` script needs lefthook.
 4. `.env.example`: list every variable the code reads; write an optional one as `# NAME=`. Check with `bash scripts/check-env-example.sh`. Never read or write a real `.env`.
