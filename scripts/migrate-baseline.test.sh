@@ -1479,6 +1479,30 @@ out=$(dupchk check 'FAIL src/gone.py:1: 2 test cases have the same body (src/gon
 out=$(dupchk check 'FAIL src/c.py:99: 2 test cases have the same body (src/c.py:99, src/c.py:100). Fix: delete all but one.'); check "a line outside the source fails closed" 1 $?
 rm -f "$HP/$BL"
 out=$(dupchk record 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "recording a finding in an unreadable source is refused" 1 $?
+# every shape of body: a body the scan cannot delimit is unreadable, never a constant id; a delimitable one changes its id with its text
+# shape <name> <file> <line1> <line2> <old-content> <new-content> <expect-record>: record the pair at line1/line2 (a "same body" finding), check it unchanged, then with new content.
+shape() {
+  local nm=$1 f=$2 l1=$3 l2=$4 old=$5 new=$6 want=$7 o rcr rcc
+  o="FAIL $f:$l1: 2 test cases have the same body ($f:$l1, $f:$l2). Fix: delete all but one."
+  rm -f "$HP/$BL"; mkdir -p "$HP/$(dirname "$f")"
+  printf "$old" >"$HP/$f"
+  out=$(dupchk record "$o"); rcr=$?
+  check "shape $nm: recording is $([ "$want" = 0 ] && echo accepted || echo refused)" "$want" "$rcr"
+  if [ "$want" = 0 ]; then
+    out=$(dupchk check "$o"); check "shape $nm: control, the unchanged pair passes" 0 $?
+    printf "$new" >"$HP/$f"
+    out=$(dupchk check "$o"); check "shape $nm: a different pair at the same lines is refused" 1 $?
+  else
+    out=$(dupchk check "$o"); rcc=$?; if [ "$rcc" -ne 0 ]; then rcc=nonzero; fi; check "shape $nm: the finding fails closed" nonzero "$rcc"
+  fi
+}
+shape ts-indented src/s1.test.ts 1 4 'it("a", () => {\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' 'it("a", () => {\n  expect(7).toBe(7);\n});\nit("b", () => {\n  expect(7).toBe(7);\n});\n' 0
+shape ts-unindented src/s2.test.ts 1 4 'it("a", () => {\nexpect(1).toBe(1);\n});\nit("b", () => {\nexpect(1).toBe(1);\n});\n' '' 1
+shape ts-empty-body src/s3.test.ts 1 3 'it("a", () => {\n});\nit("b", () => {\n});\n' '' 1
+shape last-line src/s4.test.ts 1 2 'it("a", () => {\nit("b", () => {' '' 1
+shape py-multiline-signature src/s5.py 1 6 'def test_a(\n    x,\n):\n    assert x == 1\n\ndef test_b(\n    x,\n):\n    assert x == 1\n' 'def test_a(\n    x,\n):\n    assert x == 7\n\ndef test_b(\n    x,\n):\n    assert x == 7\n' 0
+shape tabs src/s6.py 1 3 'def test_a():\n\tassert 1 == 1\ndef test_b():\n\tassert 1 == 1\n' 'def test_a():\n\tassert 7 == 7\ndef test_b():\n\tassert 7 == 7\n' 0
+shape mixed-tabs-spaces src/s7.py 1 3 '  def test_a():\n\tassert 1 == 1\n  def test_b():\n\tassert 1 == 1\n' '' 1
 # the baseline cannot grow without a human step: the existing growth guard refuses it
 gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
 printf 'exclude-reasons\tn.py\t1\t%s\n' "'nosonar' has no reason. Fix: add a reason." >>"$XP/$BL"

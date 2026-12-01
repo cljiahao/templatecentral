@@ -120,23 +120,29 @@ norm() {
       h1 = (h1 * 257 + 10) % 2147483647; h2 = (h2 * 509 + 10) % 2147483629
     }
     # locid: hash the source at path:line. An unreadable file or a line outside it sets badloc, which makes the finding an unreadable line, so the gate fails closed.
-    # line mode: the one line. body mode: the line itself unless it only opens the block (ends in a colon, brace, bracket or open parenthesis), then every following line indented deeper than it, so a body on the def line counts.
-    function locid(p, n,   f, k, base, t) {
+    # line mode: the one line. body mode: the line itself unless it only opens the block (ends in a colon, brace, bracket or open parenthesis), then every following line indented deeper than it (a closer at the base indent that starts with ) or ] does not end the scan).
+    # An opener line with no deeper-indented line after it (an unindented body, an empty body, the last line of the file) has no body this scan can delimit: it sets badloc, so the gate fails closed and nothing is recorded. No path leaves the id at the empty-hash start value (7, 11): the final guard turns that into badloc too.
+    function locid(p, n,   f, k, base, t, nb, op) {
       f = p ~ /^\// ? p : PROJ "/" p
       h1 = 7; h2 = 11
       srcline(f, n)
       if (n < 1 || n > LN[f]) { badloc = 1; return }
       t = srcline(f, n)
-      if (mode == "line") { acc(collapse(t)); return }
-      match(t, /^[ \t]*/); base = RLENGTH
-      if (t !~ /[:{(\[][ \t]*$/) acc(collapse(t))
-      for (k = n + 1; k <= LN[f] && k < n + 400; k++) {
-        t = srcline(f, k)
-        if (t ~ /^[[:space:]]*$/) continue
-        match(t, /^[ \t]*/)
-        if (RLENGTH <= base && t !~ /^[ \t]*[)\]]/) break
-        acc(collapse(t))
+      if (mode == "line") acc(collapse(t))
+      else {
+        match(t, /^[ \t]*/); base = RLENGTH; nb = 0
+        op = t ~ /[:{(\[][ \t]*$/
+        if (!op) acc(collapse(t))
+        for (k = n + 1; k <= LN[f] && k < n + 400; k++) {
+          t = srcline(f, k)
+          if (t ~ /^[[:space:]]*$/) continue
+          match(t, /^[ \t]*/)
+          if (RLENGTH <= base && t !~ /^[ \t]*[)\]]/) break
+          acc(collapse(t)); nb++
+        }
+        if (op && nb == 0) badloc = 1
       }
+      if (h1 == 7 && h2 == 11) badloc = 1
     }
     function bodyhash(spec, md,   n, i, a, t, seen, s1, s2, loc) {
       mode = md; s1 = 0; s2 = 0
