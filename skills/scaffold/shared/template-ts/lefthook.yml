@@ -28,7 +28,7 @@ pre-commit:
       run: bash scripts/check-docs.sh {staged_files}
     env-example:
       # Fails when the variables the code reads and .env.example disagree; reads source files and .env.example only.
-      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*}"
+      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*,backend/src/**,backend/app/**,backend/lib/**,backend/.env.example,backend/next.config.*,backend/vite.config.*,frontend/src/**,frontend/app/**,frontend/lib/**,frontend/.env.example,frontend/next.config.*,frontend/vite.config.*}"
       run: bash scripts/check-env-example.sh
     workflow-lint:
       glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
@@ -132,8 +132,9 @@ pre-push:
       # Fails when a coverage threshold, an exclude or another gate setting is weaker than on the base branch; the same check runs in CI.
       run: bash scripts/gate-ratchet.sh auto
     workarounds:
-      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains.
-      run: bash scripts/check-workarounds.sh
+      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains. It reads the push list git hands the hook; only this command takes stdin.
+      use_stdin: true
+      run: bash scripts/check-workarounds.sh --pre-push {1} {2}
     review-record:
       # Fails when HEAD has no passing in-session review record; run scripts/record-review.sh to make one. Records are local, so CI skips it.
       run: bash scripts/check-review-record.sh
@@ -145,10 +146,16 @@ pre-push:
       run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
-      run: bash scripts/check-duplicate-tests.sh
+      run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
-      run: bash scripts/check-exclude-reasons.sh
+      run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
+    changelog:
+      # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
+      run: bash scripts/check-shared-gates.sh changelog
+    duplication:
+      # Fails when duplicated production source is over the threshold in .jscpd.json, with the jscpd version the project or the CI file pins.
+      run: bash scripts/check-shared-gates.sh duplication
     comment-shape:
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
@@ -170,3 +177,6 @@ pre-push:
     verify:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
+    verify-coverage:
+      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
+      run: bash scripts/check-shared-gates.sh coverage

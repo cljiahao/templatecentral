@@ -1,0 +1,1 @@
+- The seeded pre-push workarounds gate no longer reports every existing suppression as new when the pushed commit is already on the remote: it judges each pushed ref against the remote's own commit from the push list git gives the hook, and fails closed when that cannot be read.

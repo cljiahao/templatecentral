@@ -230,7 +230,7 @@ if [ "$PART" = manifest ]; then
     printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt .claude/gate-budget.sh .claude/gate-budget.conf \
       .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
-      scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/hook-shim.sh scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
+      scripts/check-shared-gates.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/hook-shim.sh scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
   # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
@@ -339,6 +339,24 @@ TC_PATS
       am_note="seeded files prettier must not reformat"
       append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
       am_note=""
+    fi
+    # The seeded CI step and the pre-push duplication check run `pnpm exec jscpd`, which fails with "command not found" when the project does not declare it. Declare it at the version the stack template pins; the install itself stays the user's `pnpm install`.
+    pj="$TGT/package.json"
+    if [ -f "$pj" ] && [ ! -L "$pj" ]; then
+      jv=$(sed -n '/^[[:space:]]*"jscpd":/{s/^[[:space:]]*"jscpd":[[:space:]]*"\([^"]*\)".*/\1/;p;q;}' "$SK/template/package.json")
+      [ -n "$jv" ] || stop "$SK/template/package.json has no jscpd version"
+      node -e '
+        const fs = require("fs"), [f, v] = process.argv.slice(1);
+        const text = fs.readFileSync(f, "utf8"), pkg = JSON.parse(text);
+        if ((pkg.dependencies && pkg.dependencies.jscpd) || (pkg.devDependencies && pkg.devDependencies.jscpd)) process.exit(0);
+        const dev = Object.assign({}, pkg.devDependencies, { jscpd: v });
+        pkg.devDependencies = Object.fromEntries(Object.entries(dev).sort(([a], [b]) => (a < b ? -1 : 1)));
+        const m = /^[ \t]+/m.exec(text);
+        fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
+        console.log("Declared jscpd@" + v + " in devDependencies of " + f + ": run pnpm install to fetch it.");
+      ' "$pj" "$jv" || stop "cannot declare jscpd in $pj (is it valid JSON?)"
+    else
+      echo "No package.json in $TGT: declare jscpd (the version in the stack template) in the project's dev dependencies yourself."
     fi
   fi
   if [ "$V" = ts ]; then
