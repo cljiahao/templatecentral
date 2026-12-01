@@ -1157,17 +1157,28 @@ for rel, toks in need.items():
         print(rel + ': file not found'); continue
     for tok in toks:
         if tok not in t: print(rel + ': copy instruction ' + tok + ' missing')
-# The CI=none branch of tc-copy.sh must stay a no-op: it keeps .claude/ci-gates.sh, so it may hold no command that writes or removes a file.
+# The CI=none branch of tc-copy.sh must stay a no-op: it keeps .claude/ci-gates.sh. Allow-list: the body holds only comments, blank lines, plain echo lines (no expansion, no redirect but a trailing >&2) and a final exit 0. Any other command, call, redirect or nested block fails.
 try: cp = open(os.path.join(root, "scaffold/shared/tc-copy.sh"), encoding='utf-8').read().split('\n')
 except OSError: cp = []
 head = '[ "$PART" = ci ] && [ "$CI" = none ]'
-at = [n for n, l in enumerate(cp) if head in l and l.lstrip().startswith('if ')]
-if at:
+at = [n for n, l in enumerate(cp) if head in l and l.lstrip().startswith('if ') and l.rstrip().endswith('then')]
+if not at:
+    print('scaffold/shared/tc-copy.sh: the CI=none branch head is missing: ' + head)
+else:
+    ind = cp[at[0]][:len(cp[at[0]]) - len(cp[at[0]].lstrip())]
+    body, closed = [], False
     for l in cp[at[0] + 1:]:
-        if l.strip() == 'fi': break
-        if l.lstrip().startswith('#'): continue
-        if re.search(r'(^|[;&|(\s])(rm|mv|cp|ln|touch|mkdir|tee|sed|truncate|chmod)\s', l) or '>' in l:
-            print('scaffold/shared/tc-copy.sh: the CI=none branch writes or removes a file: ' + l.strip())
+        if l == ind + 'fi': closed = True; break
+        body.append(l)
+    if not closed:
+        print('scaffold/shared/tc-copy.sh: the CI=none branch has no closing fi')
+    else:
+        live = [l.strip() for l in body if l.strip() and not l.lstrip().startswith('#')]
+        for l in live:
+            if not (re.fullmatch(r'echo "[^"$`\\]*"( >&2)?', l) or l == 'exit 0'):
+                print('scaffold/shared/tc-copy.sh: the CI=none branch may hold only echo and exit 0: ' + l)
+        if not live or live[-1] != 'exit 0':
+            print('scaffold/shared/tc-copy.sh: the CI=none branch must end with exit 0')
 PY
 )
   report "$out" \

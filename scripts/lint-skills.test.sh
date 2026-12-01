@@ -512,8 +512,16 @@ b3_forgets_ci_none() { strip_token 'CI=none' 'CI=nope' "$SH/harness-kit-enforcem
 b3_forgets_kit() { strip_token 'harness-kit.md' 'harness-kit-x.md' "$SH/harness-kit-enforcement.md"; }
 no_kit_settings_case() { strip_token 'settings | late | tail)' 'settings | late | tai)' "$SH/tc-copy.sh"; }
 no_kit_none_case() { strip_token 'none) SEL= ;;' 'nope) SEL= ;;' "$SH/tc-copy.sh"; }
-# shellcheck disable=SC2016  # the anchors are literal script text
-none_branch_removes() { strip_token 'echo "TC_CI=none: no CI file written; .claude/ci-gates.sh stays."' 'rm -f -- "$TGT/.claude/ci-gates.sh"' "$SH/tc-copy.sh"; }
+NONE_ECHO='echo "TC_CI=none: no CI file written; .claude/ci-gates.sh stays."'
+NONE_HEAD="[ \"\$PART\" = ci ] && [ \"\$CI\" = none ]"
+none_branch_removes() { strip_token "$NONE_ECHO" "rm -f -- \"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
+none_branch_calls_function() { strip_token "$NONE_ECHO" "seed_gates" "$SH/tc-copy.sh"; }
+none_branch_runs_dd() { strip_token "$NONE_ECHO" "dd if=/dev/null of=\"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
+none_branch_runs_install() { strip_token "$NONE_ECHO" "install -m 0644 /dev/null \"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
+none_branch_runs_eval() { strip_token "$NONE_ECHO" "eval \"\$GATE_CMD\"" "$SH/tc-copy.sh"; }
+none_branch_redirects() { strip_token "$NONE_ECHO" "echo x > \"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
+none_branch_nested_if_then_write() { strip_token "$NONE_ECHO" "if true; then :; fi"$'\n'"  : > \"\$TGT/.claude/ci-gates.sh\"" "$SH/tc-copy.sh"; }
+none_branch_head_renamed() { strip_token "$NONE_HEAD" "[ \"\$PART\" = ci ] && [ \"\$CI\" = nope ]" "$SH/tc-copy.sh"; }
 no_kit_rm_line() { strip_token "[ \"\$PART\" = ci ] && [ \"\$CI\" = none ]" 'true' "$SH/tc-copy.sh"; }
 no_kit_late_sel() { strip_token 'SEL="template-late"' 'SEL="template-lat"' "$SH/tc-copy.sh"; }
 # shellcheck disable=SC2016
@@ -1150,7 +1158,14 @@ fails_both copy_script_fails_when_b3_forgets_the_kit "The copy script has exactl
 fails skilldir_refs_fails_when_settings_late_case_deleted "<skill-dir> references resolve" no_kit_settings_case "scaffold/shared/tc-copy.sh: copy instruction settings | late | tail) missing"
 fails skilldir_refs_fails_when_none_case_deleted "<skill-dir> references resolve" no_kit_none_case "scaffold/shared/tc-copy.sh: copy instruction none) SEL= ;; missing"
 fails skilldir_refs_fails_when_rm_line_deleted "<skill-dir> references resolve" no_kit_rm_line "scaffold/shared/tc-copy.sh: copy instruction [ \"\$PART\" = ci ] && [ \"\$CI\" = none ] missing"
-fails skilldir_refs_fails_when_none_branch_removes_a_file "<skill-dir> references resolve" none_branch_removes "the CI=none branch writes or removes a file"
+fails skilldir_refs_fails_when_none_branch_removes_a_file "<skill-dir> references resolve" none_branch_removes "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_calls_a_function "<skill-dir> references resolve" none_branch_calls_function "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_runs_dd "<skill-dir> references resolve" none_branch_runs_dd "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_runs_install "<skill-dir> references resolve" none_branch_runs_install "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_runs_eval "<skill-dir> references resolve" none_branch_runs_eval "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_redirects "<skill-dir> references resolve" none_branch_redirects "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_writes_after_nested_if "<skill-dir> references resolve" none_branch_nested_if_then_write "the CI=none branch may hold only echo and exit 0"
+fails skilldir_refs_fails_when_none_branch_head_renamed "<skill-dir> references resolve" none_branch_head_renamed "the CI=none branch head is missing"
 fails skilldir_refs_fails_when_late_sel_deleted "<skill-dir> references resolve" no_kit_late_sel "scaffold/shared/tc-copy.sh: copy instruction SEL=\"template-late\" missing"
 fails skilldir_refs_fails_when_settings_sel_deleted "<skill-dir> references resolve" no_kit_settings_sel "scaffold/shared/tc-copy.sh: copy instruction SEL=\"template-settings-\$V\" missing"
 fails scaffold_seeds_fails_when_kit_settings_sel_deleted "Scaffold/migrate templates seed the complete harness" no_kit_settings_sel "tc-copy.sh — Step 0 copy instruction missing: SEL=\"template-settings-\$V\""
