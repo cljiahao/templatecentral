@@ -204,6 +204,11 @@ else
   if [ "$first" = 1 ]; then
     mb=$(git hash-object -t tree /dev/null) || die "cannot name the empty tree"
   else
+    if [ -z "$ref_full" ]; then
+      case "$ref" in
+        origin/main | origin/master) ref_full=refs/remotes/$ref ;;
+      esac
+    fi
     git rev-parse --verify -q "${ref_full:-$ref}^{commit}" > /dev/null 2>&1 || die "base ref not found: $ref. Fix: fetch it (CI needs fetch-depth: 0)."
     mb=$(git merge-base "${ref_full:-$ref}" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
   fi

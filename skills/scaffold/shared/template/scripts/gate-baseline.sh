@@ -391,6 +391,10 @@ cmd_prune() {
 cmd_growth() {
   [ $# -ge 1 ] || die "usage: gate-baseline.sh growth <base-ref> [<head-ref>]"
   local base=$1 head=${2:-HEAD} top
+  # A tag or a local branch named origin/main must not stand in for the remote-tracking branch.
+  case "$base" in
+    origin/main | origin/master) base=refs/remotes/$base ;;
+  esac
   command -v git >/dev/null 2>&1 || die "git not found"
   case "$BREL" in
     /*) die "growth needs a baseline path relative to the project directory, not $BREL" ;;

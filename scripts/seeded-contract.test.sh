@@ -320,6 +320,19 @@ has "first push, no base branch" "$OUT" "a local branch named origin/main still 
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD GATE_BASE=main STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 0 "$?" "GATE_BASE names the base ($OUT)"
 hasnt "skipped locally" "$OUT" "GATE_BASE resolves"
+# A tag named origin/main must not stand in for the remote-tracking branch: the entry point and the contract changed after the base, and the pair rule still fires.
+new_app tagbase fastapi
+printf '# changed\n' >> "$A/scripts/export-openapi.py"
+printf '\n' >> "$A/openapi.json"
+git -C "$D" add -A
+git -C "$D" commit -q -m change
+git -C "$D" update-ref refs/remotes/origin/main main
+git -C "$D" tag origin/main HEAD
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+check 1 "$?" "a tag named origin/main is not the base: the pair rule still fires ($OUT)"
+has "both changed in this diff" "$OUT" "a tag named origin/main: the pair failure is reported"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" origin/main 2>&1)
+check 1 "$?" "a tag named origin/main as the base argument: the pair rule still fires ($OUT)"
 
 # --- hidden errors: unwritable TMPDIR
 mkdir "$T/ro"

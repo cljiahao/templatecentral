@@ -1328,5 +1328,65 @@ else
   check present missing "characterisation: driver and stored corpus exist in $CHAR"
 fi
 
+# A tag named origin/main must not stand in for the remote-tracking branch: with a real base present the change after it is still judged.
+d=$T/tagbase
+repo "$d" fastapi
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'A = 1\n' > "$d/a.py"
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD && "${GIT[@]}" checkout -q -b topic)
+printf 'B = 1  # bad\n' > "$d/b.py"
+commit_all "$d" topic
+(cd "$d" && "${GIT[@]}" tag origin/main HEAD)
+gate_diff "$d"
+check 1 "$EC" "a tag named origin/main is not the base: the topic change is judged ($OUT)"
+has "b.py:1" "$OUT" "a tag named origin/main: the violation is reported"
+gate_diff "$d" origin/main
+check 1 "$EC" "a tag named origin/main as the base argument: the topic change is judged ($OUT)"
+# A symlink at a seeded path is not a regular file, so it is judged, never left out.
+d=$T/fp-pylink
+pyonly "$d"
+mv "$d/scripts/check-comments.mjs" "$d/src/real.mjs"
+ln -s ../src/real.mjs "$d/scripts/check-comments.mjs"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: a symlink at a seeded path is judged ($OUT)"
+has "is a symlink" "$OUT" "first push: the symlinked helper is refused, not left out"
+
+# Real scaffolds of the four stacks, committed with no origin: the review, comments and contract gates pass a first push against the real seeded table.
+real_scaffold() { # real_scaffold <stack> <dir>
+  local rs_stack=$1 rs_dir=$2 rs_part rs_f
+  mkdir -p "$rs_dir"
+  for rs_part in stack base agents settings; do TC_STACK=$rs_stack TC_PART=$rs_part bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1; done
+  TC_STACK=$rs_stack TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1
+  for rs_part in late manifest tail; do TC_STACK=$rs_stack TC_PART=$rs_part bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1; done
+  for rs_f in docs/CONSTITUTION.md docs/harness.md; do
+    if [[ -f "$rs_dir/$rs_f" ]]; then
+      grep -v '\[Fill in' "$rs_dir/$rs_f" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$rs_dir/$rs_f.new"
+      mv "$rs_dir/$rs_f.new" "$rs_dir/$rs_f"
+    fi
+  done
+  TC_STACK=$rs_stack TC_PART=finish bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1
+  (cd "$rs_dir" && "${GIT[@]}" init -q -b main . && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m scaffold)
+}
+for stack in nextjs nestjs vite-react fastapi; do
+  d=$T/real-$stack
+  real_scaffold "$stack" "$d"
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF bash scripts/check-comments.sh 2>&1)
+  check 0 "$?" "real $stack scaffold, first push: the comments gate passes ($OUT)"
+  has "first push: " "$OUT" "real $stack scaffold: the comments gate names the first-push route"
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_REVIEW_BASE bash scripts/record-review.sh --prepare 2>&1)
+  check 0 "$?" "real $stack scaffold, first push: the review gate prepares the diff ($OUT)"
+  has "base empty-tree" "$OUT" "real $stack scaffold: the review base is the empty tree"
+  judged=$(printf '%s\n' "$OUT" | sed -n 's/.*left out; \([0-9][0-9]*\) are judged.*/\1/p' | head -n 1)
+  [[ -n "$judged" && "$judged" -le 8 ]] && got=few || got="$judged"
+  check few "$got" "real $stack scaffold: only the circular and filled-in files are judged"
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE bash scripts/check-contract.sh 2>&1)
+  ec=$?
+  [[ "$ec" -le 1 ]] && got=ran || got="exit $ec"
+  check ran "$got" "real $stack scaffold, first push: the contract gate reaches its own judgement ($OUT)"
+  has "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate names the first-push route"
+done
+
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

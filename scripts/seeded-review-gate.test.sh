@@ -342,6 +342,18 @@ suite() {
     prep
     check 0 "$EC" "a local branch named origin/main is not taken for the base ($OUT)"
     has "base empty-tree" "$OUT" "a local branch named origin/main leaves the first-push route"
+    # A tag called origin/main is not the remote base either: with a real base present, the change after it is still in the diff.
+    fixture tagbase
+    (cd "$D" && git tag origin/main HEAD)
+    prep
+    check 0 "$EC" "a tag named origin/main is not the base: the review still prepares ($OUT)"
+    has "+change" "$(cat "$D/.claude/review/current.diff")" "a tag named origin/main: the change after the real base is in the diff"
+    # A symlink at a seeded path is not a regular file, so it is judged and shows in the diff.
+    fixture fplink
+    (cd "$D" && git update-ref -d refs/remotes/origin/main && printf 'seeded line\n' > real-probe.txt && seed_row real-probe.txt && ln -s real-probe.txt seed-probe.txt && seed_row seed-probe.txt && git add -A && git commit -q -m link)
+    prep
+    check 0 "$EC" "seeded: a first push with a symlink at a seeded path prepares ($OUT)"
+    has "diff --git a/seed-probe.txt" "$(cat "$D/.claude/review/current.diff")" "seeded: a symlink at a seeded path is judged"
   fi
 
   # A failing git diff reports git's own message, not only "git diff failed"; the clean control (no stub) emits the diff.
@@ -513,6 +525,7 @@ STUB
 }
 
 for MODE in local ci; do
+  echo "progress: suite, $MODE mode"
   if [ "$MODE" = local ]; then
     ENVARGS=(-u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_REVIEW_BASE)
   else
@@ -588,6 +601,7 @@ wf_bless() {
 }
 
 for ST in nextjs nestjs vite-react fastapi; do
+  echo "progress: wiring, $ST"
   W="$T/wf-$ST"
   if ! wf_scaffold "$ST" "$SHARED" "$W"; then check ok scaffold-failed "wiring[$ST]: scaffold copies every part"; continue; fi
   for f in $GUARDED_FILES; do check yes "$(yn test -s "$W/$f")" "wiring[$ST]: scaffold seeds $f"; done
@@ -607,6 +621,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_ratchet; check 0 "$EC" "wiring[$ST]: control, ratchet passes ($OUT)"
 
   # (t) the seeded file table sits in the pinned ratchet script: on a first push an added or changed table line is refused
+  echo "progress: wiring, $ST, step (t)"
   git -C "$W" update-ref -d refs/remotes/origin/main
   wf_ratchet
   hasnt "scripts/gate-ratchet.sh" "$OUT" "wiring[$ST]: (t) control, the first-push ratchet does not name the unedited ratchet script"
@@ -625,6 +640,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   git -C "$W" update-ref refs/remotes/origin/main main
 
   # (a) gate script removed, then emptied; the second case is blessed so only the structural check is left
+  echo "progress: wiring, $ST, step (a)"
   wf_reset; git -C "$W" rm -q scripts/check-review-record.sh; wf_commit "remove gate"
   wf_verify; check 1 "$EC" "wiring[$ST]: (a) removed gate script fails verify-harness"
   has "check-review-record.sh" "$OUT" "wiring[$ST]: (a) the message names the script"
@@ -639,6 +655,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_reset; wf_bless; wf_verify; check 0 "$EC" "wiring[$ST]: (a) control, an untouched gate script passes after re-hashing"
 
   # (b) lefthook pre-push line removed
+  echo "progress: wiring, $ST, step (b)"
   wf_reset
   awk '/^    review-record:/ { skip = 1; next } skip && /^    [a-z]/ { skip = 0 } skip && /^[a-z]/ { skip = 0 } !skip' "$W/lefthook.yml" > "$W/lefthook.new" && mv "$W/lefthook.new" "$W/lefthook.yml"
   check no "$(yn grep -q 'check-review-record' "$W/lefthook.yml")" "wiring[$ST]: (b) the probe removed the lefthook line"
@@ -648,6 +665,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   has "GATE MISSING: review" "$OUT" "wiring[$ST]: (b) the review gate is named"
 
   # (c) checklist edited in the change under review
+  echo "progress: wiring, $ST, step (c)"
   wf_reset; printf 'nothing to see\n' > "$W/.claude/review-checklist.txt"; wf_commit "weaken checklist"
   wf_verify; check 1 "$EC" "wiring[$ST]: (c) edited checklist fails verify-harness"
   wf_ratchet; check 1 "$EC" "wiring[$ST]: (c) edited checklist fails the ratchet"
@@ -660,6 +678,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_ratchet; check 1 "$EC" "wiring[$ST]: (c) edited record-review.sh fails the ratchet"
 
   # (e) the review row deleted from gates.txt: the hash check catches it until a human re-hashes; verify-harness.sh does not yet fail on the missing row after that
+  echo "progress: wiring, $ST, step (e)"
   wf_reset; grep -v '^review|' "$W/.claude/gates.txt" > "$W/.claude/gates.new" && mv "$W/.claude/gates.new" "$W/.claude/gates.txt"
   check 0 "$(grep -c '^review|' "$W/.claude/gates.txt")" "wiring[$ST]: (e) the probe removed the review row"
   wf_commit "drop review row"
