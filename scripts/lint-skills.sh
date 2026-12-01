@@ -1157,6 +1157,17 @@ for rel, toks in need.items():
         print(rel + ': file not found'); continue
     for tok in toks:
         if tok not in t: print(rel + ': copy instruction ' + tok + ' missing')
+# The CI=none branch of tc-copy.sh must stay a no-op: it keeps .claude/ci-gates.sh, so it may hold no command that writes or removes a file.
+try: cp = open(os.path.join(root, "scaffold/shared/tc-copy.sh"), encoding='utf-8').read().split('\n')
+except OSError: cp = []
+head = '[ "$PART" = ci ] && [ "$CI" = none ]'
+at = [n for n, l in enumerate(cp) if head in l and l.lstrip().startswith('if ')]
+if at:
+    for l in cp[at[0] + 1:]:
+        if l.strip() == 'fi': break
+        if l.lstrip().startswith('#'): continue
+        if re.search(r'(^|[;&|(\s])(rm|mv|cp|ln|touch|mkdir|tee|sed|truncate|chmod)\s', l) or '>' in l:
+            print('scaffold/shared/tc-copy.sh: the CI=none branch writes or removes a file: ' + l.strip())
 PY
 )
   report "$out" \
