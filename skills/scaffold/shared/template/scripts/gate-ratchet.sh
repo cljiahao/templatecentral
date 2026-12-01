@@ -41,9 +41,16 @@ if [ -z "$list_mode" ]; then
       [ -z "$remotes" ] || die "remote-tracking refs exist but none is the upstream, origin/HEAD, origin/main or origin/master; pass the base ref (for example gate-ratchet.sh origin/main)"
       shallow_file=$(git rev-parse --git-path shallow) || die "cannot locate the shallow file"
       [ ! -e "$shallow_file" ] || die "this is a shallow clone, so a base may exist but is not here; fetch full history"
-      cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
-      if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" >/dev/null 2>&1; then
-        die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref"
+      # Exit 1 is the answer "detached" or "unset"; any other status is a git failure, which is never read as "no upstream".
+      sym_rc=0; cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || sym_rc=$?
+      [ "$sym_rc" -le 1 ] || die "cannot read the current branch"
+      if [ -n "$cur_branch" ]; then
+        cfg_rc=0; git config --get "branch.$cur_branch.merge" >/dev/null 2>&1 || cfg_rc=$?
+        case "$cfg_rc" in
+          0) die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref" ;;
+          1) ;;
+          *) die "cannot read the git config of branch $cur_branch" ;;
+        esac
       fi
       # In CI the base branch is always meant to be there, so a missing one is a broken checkout, never a first push.
       if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then
@@ -2332,7 +2339,7 @@ fp_mirror() {
 # Reads the root-level config files of one harness folder at <rev> (paths listed in <paths>) into their facts: fp.k<tag>.<kind> holds the facts, fp.n<tag>.<kind> a mark per file read. <loud> 1 reports an unreadable file; 0 leaves that kind unmarked, so a caller falls back to the seeded floors.
 fp_collect() {
   local rev=$1 pre=$2 paths=$3 tag=$4 loud=$5 f rel kind k why bad=""
-  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k$tag.$k"; : > "$wd/fp.n$tag.$k"; done
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k$tag.$k"; : > "$wd/fp.n$tag.$k"; : > "$wd/fp.f$tag.$k"; done
   while IFS= read -r f; do
     case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
     case "$rel" in */*) continue ;; esac
@@ -2347,6 +2354,7 @@ fp_collect() {
     fi
     cat "$wd/fp.head.f" >> "$wd/fp.k$tag.$kind"
     printf 'x' >> "$wd/fp.n$tag.$kind"
+    printf '%s ' "$rel" >> "$wd/fp.f$tag.$kind"
   done < "$paths"
   for k in $bad; do : > "$wd/fp.n$tag.$k"; done
 }
@@ -2375,11 +2383,9 @@ fp_cfg() {
   py_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]py$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
   ts_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]tsx?$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
   fp_collect HEAD "$pre" "$wd/fp.paths" "" 1
-  # An adopted project's own configs are held to what they were at adoption: the manifest commit's copy when the commit before it (the legacy history) had a copy of that kind too, else to the seeded floors.
+  # An adopted project's own configs are held to what the legacy history had (the commit before the adoption commit, read as B): a kind B had is compared with B, never weaker; a kind B lacked is held to the seeded floors. A legacy value below the seeded floor is accepted at its old value and listed in fp.legacy, because a forged legacy commit cannot be told from a real one.
   if [ -n "$fp_b" ]; then
-    git ls-tree -r --name-only -z "$fp_a" | tr '\0' '\n' > "$wd/fp.paths.a" || die "cannot list the tracked files of the adoption commit"
     git ls-tree -r --name-only -z "$fp_b" | tr '\0' '\n' > "$wd/fp.paths.b" || die "cannot list the tracked files before the adoption commit"
-    fp_collect "$fp_a" "$pre" "$wd/fp.paths.a" A 0
     fp_collect "$fp_b" "$pre" "$wd/fp.paths.b" B 0
   fi
   for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do
@@ -2391,11 +2397,14 @@ fp_cfg() {
     esac
     if [ -s "$wd/fp.n.$k" ] || [ -n "$need" ]; then
       if [ ! -s "$wd/fp.n.$k" ]; then printf 'WEAKENED %s: no %s config file is tracked, so the seeded floors it holds are not recorded anywhere\n' "$pre" "$k"; weakened=1; continue; fi
-      if [ -n "$fp_b" ] && [ -s "$wd/fp.nA.$k" ] && [ -s "$wd/fp.nB.$k" ] && [ -s "$wd/fp.n.$k" ]; then
-        awk -v F="${pre}$k config" -v NEWFILE= -v SEEDED=0 -f "$wd/compare.awk" "$wd/fp.kA.$k" "$wd/fp.k.$k" || weakened=1
+      fp_seeded "$stack" | awk -F'\t' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' > "$wd/fp.seed" || die "cannot read the seeded facts of $k"
+      if [ -n "$fp_b" ] && [ -s "$wd/fp.nB.$k" ]; then
+        leg_rc=0
+        awk -v F="$(sed 's/ *$//' "$wd/fp.fB.$k")" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.kB.$k" > "$wd/fp.leg" 2>&1 || leg_rc=$?
+        if [ "$leg_rc" -ne 0 ]; then sed 's/^WEAKENED /  /' "$wd/fp.leg" >> "$wd/fp.legacy"; fi
+        awk -v F="${pre}$k config" -v NEWFILE= -v SEEDED=0 -f "$wd/compare.awk" "$wd/fp.kB.$k" "$wd/fp.k.$k" || weakened=1
         continue
       fi
-      fp_seeded "$stack" | awk -F'\t' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' > "$wd/fp.seed" || die "cannot read the seeded facts of $k"
       awk -v F="${pre}$k config" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.k.$k" || weakened=1
     fi
   done
@@ -2536,6 +2545,7 @@ first_push_check() {
   local roots r n stray
   export GIT_NO_REPLACE_OBJECTS=1
   weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""; fp_anc=""; fp_a=""; fp_b=""
+  : > "$wd/fp.legacy"
   git -c core.quotepath=false ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
   if awk -F'\t' '$2 ~ /^"/ { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.tree"; then
     echo "gate-ratchet: FAIL, a tracked path needs C-style quoting (a quote, backslash or control character in its name), so no rule can match it reliably; rename it"
@@ -2580,6 +2590,10 @@ FP_ROOTS
   # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)[.]?azure-pipelines[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]?azure-pipelines\// || l ~ /(^|\/)[.]gitlab-ci[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]gitlab\// || (l ~ /(^|\/)[.]github\/workflows\// && $0 !~ /(^|\/)[.]github\/workflows\//)) { printf "WEAKENED %s: a CI file the seeded manifest does not record\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the CI files with the manifest"
   if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
+  if [ -s "$wd/fp.legacy" ]; then
+    echo "NOTE first push: these configs existed before the adoption commit and are accepted at their old value, which is below the seeded floor; a human must read them (each line: the value the seeded floor holds, then the legacy value):"
+    LC_ALL=C sort -u "$wd/fp.legacy"
+  fi
   if [ "$weakened" -eq 1 ]; then
     echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
     echo "Fix: restore each WEAKENED file above from the plugin, or commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step to that push."

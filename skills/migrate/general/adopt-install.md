@@ -24,7 +24,9 @@ Run these in order before the first seeded gate. Values come from `<skill-dir>/.
 
 ## First push
 
-Commit the adoption as its own commit, after the project's existing history. The first push to a new empty remote then passes the ratchet and the change-size gate: the ratchet holds the project's own configs to what they were before the adoption commit (stricter is fine, weaker is refused) and the seeded files to the manifest. Do not squash the adoption into the old history, and do not push the harness files in the same commit as a weakened config.
+Commit the adoption as its own commit, after the project's existing history. The first push to a new empty remote then passes the ratchet and the change-size gate. The ratchet compares each config the project had in the commit before the adoption commit with HEAD (stricter is fine, weaker is refused, even when the adoption commit itself made it weaker), holds a kind of config that commit lacked to the seeded floor, and holds the seeded files to the manifest. A config that already existed before the adoption commit is accepted at its old value on a first push, and the push output lists each one below the seeded floor under a heading that says a human must read it; the ratchet cannot tell a real legacy history from a forged first commit, because nothing outside the repository anchors it. Do not squash the adoption into the old history, and do not push the harness files in the same commit as a weakened config.
+
+The change-size gate takes the first-push path only with no named base, no CI, a full clone on a branch, no remote-tracking ref, no upstream on any branch, an empty or missing fetch record, and no clone, pull, fetch or merge of origin in the HEAD reflog; a git error is never a first push. A history that only ever pushed leaves no such sign once an agent deletes the remote, its refs and the upstream settings, and that case is not detected locally; CI never takes this path.
 
 ## Docs check
 
