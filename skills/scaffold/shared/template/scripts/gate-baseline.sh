@@ -119,7 +119,7 @@ norm() {
       for (i = 1; i <= length(t); i++) { c = index(CH, substr(t, i, 1)); h1 = (h1 * 257 + c) % 2147483647; h2 = (h2 * 509 + c) % 2147483629 }
       h1 = (h1 * 257 + 10) % 2147483647; h2 = (h2 * 509 + 10) % 2147483629
     }
-    # locid: hash the source at path:line. An unreadable file or a line outside it sets badloc, which makes the finding an unreadable line, so the gate fails closed.
+    # locid: hash the source at path:line. An unreadable file, a line outside it or a blank line sets badloc, which makes the finding an unreadable line, so the gate fails closed.
     # line mode: the one line. body mode: the line itself unless it only opens the block (ends in a colon, brace, bracket or open parenthesis), then every following line indented deeper than it (a closer at the base indent that starts with ) or ] does not end the scan).
     # An opener line with no deeper-indented line after it (an unindented body, an empty body, the last line of the file) has no body this scan can delimit: it sets badloc, so the gate fails closed and nothing is recorded. No path leaves the id at the empty-hash start value (7, 11): the final guard turns that into badloc too.
     function locid(p, n,   f, k, base, t, nb, op) {
@@ -128,6 +128,7 @@ norm() {
       srcline(f, n)
       if (n < 1 || n > LN[f]) { badloc = 1; return }
       t = srcline(f, n)
+      if (collapse(t) == "") { badloc = 1; return }
       if (mode == "line") acc(collapse(t))
       else {
         match(t, /^[ \t]*/); base = RLENGTH; nb = 0

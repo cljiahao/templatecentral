@@ -1482,21 +1482,23 @@ out=$(dupchk record 'FAIL src/gone.py:1: 2 test cases have the same body (src/go
 # every shape of body: a body the scan cannot delimit is unreadable, never a constant id; a delimitable one changes its id with its text
 # shape <name> <file> <line1> <line2> <old-content> <new-content> <expect-record>: record the pair at line1/line2 (a "same body" finding), check it unchanged, then with new content.
 shape() {
-  local nm=$1 f=$2 l1=$3 l2=$4 old=$5 new=$6 want=$7 o rcr rcc
+  local nm=$1 f=$2 l1=$3 l2=$4 old=$5 new=$6 want=$7 o rcr rcc word=refused
+  if [ "$want" = 0 ]; then word=accepted; fi
   o="FAIL $f:$l1: 2 test cases have the same body ($f:$l1, $f:$l2). Fix: delete all but one."
   rm -f "$HP/$BL"; mkdir -p "$HP/$(dirname "$f")"
-  printf "$old" >"$HP/$f"
+  printf '%b' "$old" >"$HP/$f"
   out=$(dupchk record "$o"); rcr=$?
-  check "shape $nm: recording is $([ "$want" = 0 ] && echo accepted || echo refused)" "$want" "$rcr"
+  check "shape $nm: recording is $word" "$want" "$rcr"
   if [ "$want" = 0 ]; then
     out=$(dupchk check "$o"); check "shape $nm: control, the unchanged pair passes" 0 $?
-    printf "$new" >"$HP/$f"
+    printf '%b' "$new" >"$HP/$f"
     out=$(dupchk check "$o"); check "shape $nm: a different pair at the same lines is refused" 1 $?
   else
     out=$(dupchk check "$o"); rcc=$?; if [ "$rcc" -ne 0 ]; then rcc=nonzero; fi; check "shape $nm: the finding fails closed" nonzero "$rcc"
   fi
 }
 shape ts-indented src/s1.test.ts 1 4 'it("a", () => {\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' 'it("a", () => {\n  expect(7).toBe(7);\n});\nit("b", () => {\n  expect(7).toBe(7);\n});\n' 0
+shape blank-line src/s8.test.ts 2 4 'it("a", () => {\n\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' '' 1
 shape ts-unindented src/s2.test.ts 1 4 'it("a", () => {\nexpect(1).toBe(1);\n});\nit("b", () => {\nexpect(1).toBe(1);\n});\n' '' 1
 shape ts-empty-body src/s3.test.ts 1 3 'it("a", () => {\n});\nit("b", () => {\n});\n' '' 1
 shape last-line src/s4.test.ts 1 2 'it("a", () => {\nit("b", () => {' '' 1
