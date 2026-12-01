@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Behavioural test for skills/migrate/general/check-complexity-rule.sh and the way an adopted project keeps legacy complexity findings.
-# Offline: eslint and ruff are stubs that read marker lines from the fixture config (the real tools were run by hand for the PR report).
+# Offline: eslint and ruff are stubs that read marker lines from the fixture config. One case runs the real eslint against the nextjs template config when eslint and its plugins are installed, and prints a SKIPPED: line otherwise.
 # Every refusal has a clean control, and one mutated copy of the script proves the test notices a check that stops judging.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,9 +49,9 @@ class ESLint {
   constructor(o) { this.cwd = o.cwd; }
   async isPathIgnored(f) { const c = cfg(this.cwd); if (f.includes("/node_modules/") || c.includes("IGNOREALL")) return true; return (c.match(/IGNORE:(\S+)/g) || []).some((m) => f.includes("/" + m.slice(7) + "/")); }
   async lintText(text, o) {
-    const c = cfg(this.cwd), r = c.match(/RULE (error|warn|off) (\d+)/), off = (c.match(/OFFDIR:(\S+)/) || [])[1];
+    const c = cfg(this.cwd), r = c.match(/RULE (error|warn|off) (\d+)/), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1];
     const ifs = (text.match(/if \(a ===/g) || []).length, msgs = [];
-    if (r && r[1] !== "off" && !(off && o.filePath.includes("/" + off + "/")) && ifs > Number(r[2]))
+    if (r && r[1] !== "off" && !(off && o.filePath.includes("/" + off + "/")) && !(offf && o.filePath.split("/").pop().startsWith(offf)) && ifs > Number(r[2]))
       msgs.push({ ruleId: "sonarjs/cognitive-complexity", severity: r[1] === "error" ? 2 : 1, line: text.split("\n").length - 1 });
     return [{ messages: msgs }];
   }
@@ -79,28 +79,42 @@ bash "$SCRIPT" "$T/nope" >/dev/null 2>&1; check "missing directory exits 2" 2 $?
 echo "# TypeScript: control and refusals"
 run "ts rule error 15 (fresh scaffold shape)" "$(newts ts-ok 'RULE error 15')" "" 0; contains "ts control passes" "PASS complexity rule (eslint" "$out"
 run "ts rule stricter (10) stays" "$(newts ts-10 'RULE error 10')" "" 0
-run "ts rule missing (the old adopt result)" "$(newts ts-none '// nothing')" "" 1; contains "ts missing is named" "not refused in: ., test, src/lib" "$out"
+run "ts rule missing (the old adopt result)" "$(newts ts-none '// nothing')" "" 1; contains "ts missing is named" "not refused in: eslint.config.mjs, test/b.ts, src/lib/a.ts" "$out"
 run "ts limit 25" "$(newts ts-25 'RULE error 25')" "" 1
 run "ts limit 16" "$(newts ts-16 'RULE error 16')" "" 1
 run "ts rule warn" "$(newts ts-warn 'RULE warn 15')" "" 1; contains "ts warn is named" "(warn)" "$out"
 run "ts rule off" "$(newts ts-off 'RULE off 15')" "" 1
 run "ts override exempts test/" "$(newts ts-ovr 'RULE error 15
-OFFDIR:test')" "" 1; contains "ts override names the directory" "not refused in: test " "$out"
-run "ts ignore of generated dir is allowed" "$(newts ts-ign 'RULE error 15
-IGNORE:test')" "" 0; contains "ts ignore is counted" "(1 ignored by the config)" "$out"
+OFFDIR:test')" "" 1; contains "ts override names the file" "not refused in: test/b.ts" "$out"
+run "ts ignore of project code (test/) is refused" "$(newts ts-ign 'RULE error 15
+IGNORE:test')" "" 1; contains "ts ignore names the directory" "ignores project code in: test" "$out"
+d=$(newts ts-gen 'RULE error 15
+IGNORE:dist'); mkdir "$d/dist"; echo 'export const g = 1;' >"$d/dist/g.ts"; gitc "$d" add -A
+run "ts ignore of an allow-listed generated dir passes" "$d" "" 0; contains "ts skipped dir is named" "ignored as generated or third-party: dist" "$out"
+d=$(newts ts-nameovr 'RULE error 15
+OFFFILE:legacy-'); echo 'export const l = 1;' >"$d/src/lib/legacy-x.ts"; gitc "$d" add -A
+run "ts name-scoped override exempting legacy-* is refused" "$d" "" 1; contains "ts name-scoped override names the file" "src/lib/legacy-x.ts" "$out"
+d=$(newts ts-nameok 'RULE error 15'); echo 'export const l = 1;' >"$d/src/lib/legacy-x.ts"; gitc "$d" add -A
+run "control: same files without the override pass" "$d" "" 0
 d=$(newts ts-allign 'RULE error 15
 IGNOREALL'); run "ts every directory ignored" "$d" "" 1; contains "ts all-ignored named" "every tracked source directory is ignored" "$out"
 d=$(newts ts-noeslint 'RULE error 15'); rm -rf "$d/node_modules"; run "ts eslint not installed fails closed" "$d" "" 1; contains "ts missing eslint named" "eslint is not installed" "$out"
 d=$(newts ts-nocfg 'RULE error 15'); rm "$d/eslint.config.mjs"; run "ts no flat config" "$d" "" 1; contains "ts no config named" "no flat eslint.config" "$out"
-d=$(newts ts-nosrc 'RULE error 15'); gitc "$d" rm -rq --cached . && gitc "$d" add package.json
-run "ts no source tracked" "$d" "" 0; contains "ts no source note" "nothing to check" "$out"
+d=$(newts ts-untracked 'RULE error 15'); gitc "$d" rm -rq --cached . && gitc "$d" add package.json
+run "ts sources exist but none tracked" "$d" "" 1; contains "ts untracked named" "none is tracked by git" "$out"
+d=$(newts ts-nosrc 'RULE error 15'); gitc "$d" rm -rq --cached . && gitc "$d" add package.json; rm -rf "$d/src" "$d/test" "$d/eslint.config.mjs"
+run "ts no source at all" "$d" "" 0; contains "ts no source note" "nothing to check" "$out"
+d=$(newts ts-nogit 'RULE error 15'); rm -rf "$d/.git"
+run "ts not a git work tree is refused" "$d" "" 1; contains "ts non-git named" "not inside a git work tree" "$out"
+sed 's/^MAXPROBES=400/MAXPROBES=1/' "$SCRIPT" >"$T/mut-cap.sh"
+run "ts more probe targets than the cap fails" "$(newts ts-cap 'RULE error 15')" "$T/mut-cap.sh" 1; contains "ts cap names the unprobed count" "2 more probe targets than the cap of 1" "$out"
 
 echo "# Python: control and refusals"
 run "py select C901, limit 15 (fresh scaffold shape)" "$(newpy py-ok '# SELECT C901
 max-complexity = 15')" "" 0; contains "py control passes" "PASS complexity rule (ruff C901)" "$out"
 run "py stricter limit 10" "$(newpy py-10 '# SELECT C901
 max-complexity = 10')" "" 0
-run "py C901 not selected (the old adopt result)" "$(newpy py-none 'line-length = 88')" "" 1; contains "py missing is named" "not refused in: src/api test" "$out"
+run "py C901 not selected (the old adopt result)" "$(newpy py-none 'line-length = 88')" "" 1; contains "py missing is named" "not refused in: src/api/a.py test/b.py" "$out"
 run "py limit 25" "$(newpy py-25 '# SELECT C901
 max-complexity = 25')" "" 1
 run "py limit 16" "$(newpy py-16 '# SELECT C901
@@ -108,10 +122,45 @@ max-complexity = 16')" "" 1
 run "py per-file ignore of test/" "$(newpy py-ign '# SELECT C901
 max-complexity = 15
 # IGNOREDIR:test')" "" 1; contains "py ignore names the directory" "not refused in: test" "$out"
-run "py excluded dir is allowed" "$(newpy py-excl '# SELECT C901
+run "py excluded project dir (test/) is refused" "$(newpy py-excl '# SELECT C901
 max-complexity = 15
-# EXCLUDE:test')" "" 0
+# EXCLUDE:test')" "" 1; contains "py exclude names the directory" "excludes project code in: test" "$out"
+d=$(newpy py-gen '# SELECT C901
+max-complexity = 15
+# EXCLUDE:build'); mkdir "$d/build"; echo 'z = 1' >"$d/build/c.py"; gitc "$d" add -A
+run "py excluded allow-listed dir passes" "$d" "" 0; contains "py skipped dir is named" "excluded as generated or third-party: build" "$out"
+d=$(newpy py-sp '# SELECT C901
+max-complexity = 15'); mkdir "$d/my dir"; echo 'z = 1' >"$d/my dir/it's a.py"; gitc "$d" add -A
+run "py file names with spaces and a quote are probed" "$d" "" 0
+d=$(newpy py-untr '# SELECT C901'); gitc "$d" rm -rq --cached .; run "py sources exist but none tracked" "$d" "" 1
+d=$(newpy py-nogit '# SELECT C901'); rm -rf "$d/.git"; run "py not a git work tree is refused" "$d" "" 1; contains "py non-git named" "not inside a git work tree" "$out"
+sed 's/^MAXPROBES=400/MAXPROBES=1/' "$SCRIPT" >"$T/mut-capy.sh"
+run "py more probe targets than the cap fails" "$(newpy py-cap '# SELECT C901
+max-complexity = 15')" "$T/mut-capy.sh" 1; contains "py cap names the unprobed count" "1 more probe targets than the cap of 1" "$out"
+mkdir "$T/nopy"; for t in bash env git grep sed tr xargs wc cat ls sort cut; do ln -s "$(command -v "$t")" "$T/nopy/$t"; done; ln -s "$T/bin/ruff" "$T/nopy/ruff"
+d=$(newpy py-nopy '# SELECT C901
+max-complexity = 15'); out=$(PATH="$T/nopy" bash "$SCRIPT" "$d" 2>&1); rc=$?; check "py python3 missing fails closed exit" 1 "$rc"; contains "py missing python3 named" "python3 is not installed" "$out"
 d=$(newpy py-noruff '# SELECT C901'); out=$(PATH="/usr/bin:/bin" bash "$SCRIPT" "$d" 2>&1); rc=$?; check "py ruff missing fails closed exit" 1 "$rc"; contains "py missing ruff named" "ruff is not installed" "$out"
+
+echo "# real eslint against the nextjs template config"
+TPL=$ROOT/skills/scaffold/nextjs/template; NM=""
+for c in "$ROOT/node_modules" "$TPL/node_modules"; do
+  if [ -d "$c/eslint" ] && [ -d "$c/eslint-plugin-sonarjs" ] && [ -d "$c/eslint-config-next" ]; then NM=$c; break; fi
+done
+if [ -z "$NM" ] || ! command -v node >/dev/null 2>&1; then
+  echo "SKIPPED: real eslint case: eslint, eslint-plugin-sonarjs and eslint-config-next are not installed under the repo or the nextjs template"
+else
+  rd=$T/real; mkdir -p "$rd/src"; printf '{"name":"fx","type":"module"}\n' >"$rd/package.json"
+  cp "$TPL/eslint.config.mjs" "$TPL/layers.config.mjs" "$rd/"; ln -s "$NM" "$rd/node_modules"
+  printf 'export const a = 1;\n' >"$rd/src/a.ts"; printf 'node_modules\n' >"$rd/.gitignore"; gitc "$rd" init -q . && gitc "$rd" add -A
+  out=$(bash "$SCRIPT" "$rd" 2>&1); rc=$?
+  case "$out" in
+    *"FAIL complexity rule (eslint sonarjs/cognitive-complexity): eslint could not"*|*"FAIL complexity rule (eslint sonarjs/cognitive-complexity): eslint is not installed"*) echo "SKIPPED: real eslint case: the template config does not load with the installed packages: $(printf '%s' "$out" | head -c 160)" ;;
+    *) check "real eslint, template config as scaffolded, exit" 0 "$rc"; contains "real eslint control passes" "PASS complexity rule" "$out"
+       sed "s/'sonarjs\/cognitive-complexity': \['error', 15\]/'sonarjs\/cognitive-complexity': ['warn', 15]/" "$TPL/eslint.config.mjs" >"$rd/eslint.config.mjs"
+       out=$(bash "$SCRIPT" "$rd" 2>&1); rc=$?; check "real eslint, rule weakened to warn, exit" 1 "$rc"; contains "real eslint warn is named" "(warn)" "$out" ;;
+  esac
+fi
 
 echo "# mutated copy: a check that stops judging severity or limit must be noticed"
 sed 's/hits.some((m) => m.severity === 2)/hits.length > 0/' "$SCRIPT" >"$T/mut-sev.sh"

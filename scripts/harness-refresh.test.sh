@@ -39,6 +39,22 @@ treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) 
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
 run() { local d=$1; shift; PATH="$RUNPATH" bash "$SCRIPT" "$d" "$@" 2>&1; }
 
+# cx_stub <dir>: stand-in eslint or ruff that refuses the complexity probe, so the live check at the end of --apply passes the complexity item (the check itself is tested apart); both are untracked.
+cx_stub() {
+  if [ -f "$1/package.json" ]; then
+    mkdir -p "$1/node_modules/eslint"; [ -f "$1/eslint.config.mjs" ] || printf 'export default [];\n' >"$1/eslint.config.mjs"
+    printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [{ ruleId: "sonarjs/cognitive-complexity", severity: 2, line: 99999 }] }]; } }\nmodule.exports = { ESLint };\n' >"$1/node_modules/eslint/index.js"
+  else
+    mkdir -p "$1/.venv/bin"
+    cat >"$1/.venv/bin/ruff" <<'STUB'
+#!/bin/sh
+case "$*" in *--show-files*) for a in "$@"; do case "$a" in -*|check) ;; *) echo "$PWD/$a" ;; esac; done; exit 0 ;; esac
+cat >/dev/null
+echo '[{"code": "C901", "location": {"row": 99999}}]'
+STUB
+    chmod +x "$1/.venv/bin/ruff"; echo .venv >>"$1/.git/info/exclude"
+  fi
+}
 # seed <dir> <stack>: a seeded project with records, base snapshot, wired git hooks, committed
 seed() {
   local d=$1 s=$2 part skill
@@ -63,6 +79,7 @@ seed() {
     mkdir -p ".claude/.harness-base/$(dirname "$p")"; cp "$p" ".claude/.harness-base/$p"; done
     git init -q -b main \
     && { [ ! -f package.json ] || { mkdir -p node_modules/.bin && printf '#!/bin/sh\nexit 0\n' >node_modules/.bin/prettier && chmod +x node_modules/.bin/prettier && echo node_modules >>.git/info/exclude; }; } \
+    && cx_stub "$PWD" \
     && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit && printf '#!/bin/sh\nlefthook run commit-msg\n' >.git/hooks/commit-msg \
     && printf '#!/bin/sh\nlefthook run pre-push\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push \
     && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm seed)
