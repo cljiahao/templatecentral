@@ -24,17 +24,22 @@ for f in next.config.* vite.config.*; do
   if [ -f "$f" ]; then sources+=("$f"); fi
 done
 
-src_files() {
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
-    -not -name '*.test.*' -not -name '*.spec.*' -not -name 'test_*.py' -not -name conftest.py -print 2> /dev/null
+die() {
+  echo "check-env-example: scan incomplete: $1 Fix the cause and run it again." >&2
+  exit 1
 }
 
 scan_destructured() {
-  local f
-  while IFS= read -r f; do
-    tr '\n' ' ' < "$f" | grep -oE '[{][^{}]*[}][[:space:]]*=[[:space:]]*process[.]env([^A-Za-z0-9_.]|$)' 2> /dev/null \
-      | sed -E 's/^[{]//; s/[}].*$//' | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*[:=].*$//; s/[[:space:]]+$//'
-  done < <(src_files)
+  # One awk joins each file onto one line, so the check starts no process per source file.
+  # Names stay NUL-separated and every stage's status is checked, so an unreadable file stops the check instead of hiding the files after it.
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
+    -not -name '*.test.*' -not -name '*.spec.*' -not -name 'test_*.py' -not -name conftest.py -print0 > "$tmp/src.list" || die "find could not list every source file."
+  if [ -s "$tmp/src.list" ]; then
+    xargs -0 awk 'FNR == 1 && NR > 1 { printf "\n" } { printf "%s ", $0 } END { printf "\n" }' < "$tmp/src.list" > "$tmp/joined" || die "a source file could not be read."
+    grep -oE '[{][^{}]*[}][[:space:]]*=[[:space:]]*process[.]env([^A-Za-z0-9_.]|$)' "$tmp/joined" > "$tmp/destructured"
+    [ "$?" -le 1 ] || die "the destructuring search failed."
+    sed -E 's/^[{]//; s/[}].*$//' < "$tmp/destructured" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*[:=].*$//; s/[[:space:]]+$//'
+  fi
 }
 
 scan_sources() {
