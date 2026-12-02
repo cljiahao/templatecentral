@@ -62,8 +62,8 @@ If multiple signals found (likely a monorepo root) → ask the user: "Which proj
 should be adopted first — frontend or backend? Please provide the subdirectory path."
 Re-run detection there; Phases 2 and 3 then work in that subdirectory, not the original working directory.
 
-If no signals found → tell the user: "No recognised stack detected in this directory.
-Please run this skill from a project directory, not a parent folder." Exit.
+If no signals found → tell the user: "Unsupported stack: no nestjs, nextjs, vite-react or fastapi project found in this directory.
+templateCentral adopts only those four (a Flask, Django or any other framework is not supported). Run this skill from the project directory, not a parent folder." Write nothing and exit.
 
 If ambiguous (e.g. vite.config.ts without the React plugin) → ask the user to confirm the stack.
 
