@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
-UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2"
+UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-first-push:300 adopt-first-push-proof:110"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; SHARD_SET=0; ONLY=""; ONLY_SET=0
@@ -666,7 +666,7 @@ punit_wait
 python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-noraexcl.sh" <<'PYEND'
 import sys
 s = open(sys.argv[1]).read()
-a = 'if [ "$kind" = pnpmws ]; then fp_release_age_allowed "$pre"; fi'
+a = 'if [ "$kind" = pnpmws ] && [ -z "$tag" ]; then fp_release_age_allowed "$pre"; fi'
 assert a in s
 open(sys.argv[2], "w").write(s.replace(a, ":", 1))
 PYEND
@@ -1475,6 +1475,234 @@ PY
 fps nofp fastapi github; printf '# weakened\n' >> "$d/.claude/gates.txt"; nb_commit "$d"
 (cd "$d" && clean bash "$T/ratchet-nofp.sh" auto > "$T/nofp.out" 2>&1); EC=$?
 check 0 "$EC" "first push revert proof: without the check a weakened first push passes ($(head -c 200 "$T/nofp.out"))"
+fi
+
+# ---- first push of an adopted project: the legacy history comes first, a later commit adds the harness ----
+# ad_commit <dir> <skip>: commit 1 holds the project's own files (its own .jscpd.json too unless skip is 1), commit 2 adds the harness.
+ad_commit() {
+  git -C "$1" init -q -b main
+  python3 -I - "$1" "$2" <<'ADPY'
+import json, os, sys
+p, skip = sys.argv[1], sys.argv[2]
+hs = set(json.load(open(p + "/.claude/harness.json"))["seeded_files"])
+top_skip = (".claude", ".github", "scripts", ".lefthook")
+named = ("lefthook.yml", "AGENTS.md", "FUTURE.md", "docs/CONSTITUTION.md", "docs/harness.md")
+out = []
+for r, ds, fs in os.walk(p):
+    ds[:] = [x for x in ds if x not in (".git", "node_modules")]
+    for f in fs:
+        rel = os.path.relpath(os.path.join(r, f), p)
+        if rel in hs or rel.split("/")[0] in top_skip or rel in named:
+            continue
+        if skip == "1" and rel == ".jscpd.json":
+            continue
+        out.append(rel)
+open(p + "/.git/legacy.lst", "w").write("\n".join(out) + "\n")
+ADPY
+  while IFS= read -r f; do git_ "$1" add -- "$f"; done < "$1/.git/legacy.lst"
+  git_ "$1" commit -q -m legacy
+  if [ -n "${3:-}" ]; then sed -i.bak "s/\"threshold\": *[0-9]*/\"threshold\": $3/" "$1/.jscpd.json"; rm -f "$1/.jscpd.json.bak"; fi
+  git_ "$1" add -A
+  git_ "$1" commit -q -m "chore: adopt"
+}
+# ads <name> <stack> <threshold> <skip> [adoption threshold]: an adopted project whose own .jscpd.json holds the threshold; the adoption commit sets the fifth argument when given.
+ads() {
+  fps "$1" "$2" github
+  sed -i.bak "s/\"threshold\": *[0-9]*/\"threshold\": $3/" "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"
+  ad_commit "$d" "$4" "${5:-}"
+}
+# adm <name> <stack> <threshold>: the manifest arrives in a merge commit (legacy on main, a side branch, a merge that also brings the harness).
+adm() {
+  local a l
+  ads "$1" "$2" "$3" 0
+  a=$(git -C "$d" rev-parse HEAD); l=$(git -C "$d" rev-parse HEAD~1)
+  git_ "$d" checkout -q -b side "$l"
+  git_ "$d" commit -q --allow-empty -m side
+  git_ "$d" checkout -q main
+  git_ "$d" reset -q --hard "$l"
+  git_ "$d" commit -q --allow-empty -m main2
+  git_ "$d" merge -q --no-commit --no-ff side > /dev/null 2>&1
+  git_ "$d" checkout -q "$a" -- .
+  git_ "$d" commit -q -m "merge: adopt"
+}
+# adrl <dir> <message>: a new commit on HEAD whose reflog line is <message>. The identity comes from git_, so a runner with no git identity still writes it, and a failure stops the test.
+adrl() { local c; c=$(git_ "$1" commit-tree -p HEAD -m r 'HEAD^{tree}') || { echo "adrl: commit-tree failed" >&2; exit 1; }; git_ "$1" update-ref -m "$2" HEAD "$c" || { echo "adrl: update-ref failed" >&2; exit 1; }; }
+adnext() { git_ "$1" add -A; git_ "$1" commit -q -m "$2"; }
+# adfetch <name>: an adopted project that fetched a remote with a commit, then lost the remote, its refs and the upstream settings.
+adfetch() {
+  rm -rf "$T/adfetch.git" "$T/adfetch-src"
+  git init -q --bare -b main "$T/adfetch.git"
+  git init -q -b main "$T/adfetch-src"; echo x > "$T/adfetch-src/x.txt"; git_ "$T/adfetch-src" add -A; git_ "$T/adfetch-src" commit -q -m x; git -C "$T/adfetch-src" push -q "$T/adfetch.git" main
+  ads "$1" vite-react 3 0
+  git_ "$d" remote add origin "$T/adfetch.git"; git_ "$d" fetch -q origin
+  git_ "$d" remote remove origin
+  git_ "$d" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git_ "$d" update-ref -d "$r"; done
+}
+if unit_on adopt-first-push; then
+# Control: a scaffold in one commit with a weakened config is still refused.
+fpw ad0 vite-react .jscpd.json 's/"threshold": *[0-9]*/"threshold": 10/' "adopt control: a scaffold in one commit with duplication threshold 10 is refused"
+has "WEAKENED" "$OUT" "adopt control: names the weakening"
+# The project's own threshold from before adoption passes; the same file with no legacy copy is refused.
+ads ad1 vite-react 10 0; fpe "$d" 0 "adopted: the project's own duplication threshold 10 from before adoption passes"
+ads ad2 vite-react 10 1; fpe "$d" 1 "adopted: a threshold 10 file the legacy history never had is refused"
+# Weakened after adoption, before the first push; strengthened after adoption.
+ads ad3 vite-react 10 0; sed -i.bak 's/"threshold": *10/"threshold": 20/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" weaken
+fpe "$d" 1 "adopted: a threshold raised from 10 to 20 after adoption is refused"
+has "WEAKENED" "$OUT" "adopted: names the weakening after adoption"
+ads ad4 vite-react 10 0; sed -i.bak 's/"threshold": *10/"threshold": 5/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" strengthen
+fpe "$d" 0 "adopted: a stricter threshold after adoption passes"
+# The adoption record deleted, or a seeded gate edited together with its manifest entry.
+ads ad5 vite-react 10 0; git_ "$d" rm -q .claude/harness.json; git_ "$d" commit -q -m drop
+nb_run "$d"; check 1 "$EC" "adopted: a deleted manifest is refused with exit 1 ($OUT)"
+ads ad6 vite-react 10 0; printf '\n# weakened\n' >> "$d/scripts/check-docs.sh"
+python3 -I - "$d" "$(sha "$d/scripts/check-docs.sh")" <<'ADPY'
+import re, sys
+p, h = sys.argv[1:3]
+m = p + "/.claude/harness.json"
+s = open(m).read()
+s, n = re.subn(r'("scripts/check-docs.sh": \{[^}]*?"origin_hash": ")[0-9a-f]{64}', r"\g<1>" + h, s, count=1)
+if n != 1:
+    sys.exit("manifest entry not found")
+open(m, "w").write(s)
+ADPY
+adnext "$d" edit; fpe "$d" 1 "adopted: a seeded gate edited together with its manifest entry is refused"
+# Round 1: the legacy copy (the commit before adoption) is the reference for every kind it has, also when the adoption commit itself changes the config.
+ads ad9 vite-react 3 0 50; fpe "$d" 1 "adopted: a threshold weakened inside the adoption commit (legacy 3, adoption 50) is refused"
+has "was 3, now 50" "$OUT" "adopted: names legacy 3 and adopted 50"
+ads ad10 vite-react 3 0; fpe "$d" 0 "adopted: the legacy threshold 3 left unchanged passes"
+lacks "NOTE first push" "$OUT" "adopted: a legacy config at the seeded floor prints no notice"
+ads ad11 vite-react 2 0; fpe "$d" 0 "adopted: a legacy threshold 2, stricter than the floor, passes"
+lacks "NOTE first push" "$OUT" "adopted: a legacy config above the floor prints no notice"
+ads ad12 vite-react 10 0; fpe "$d" 0 "adopted: a legacy threshold 10 below the floor passes on a first push"
+has "NOTE first push" "$OUT" "adopted: the legacy threshold 10 is listed for a human"
+has ".jscpd.json" "$OUT" "adopted: the notice names the file"
+n=$(printf '%s\n' "$OUT" | grep -c '^  [^ ]'); check 1 "$n" "adopted: the notice lists exactly one kind"
+ads ad13 vite-react 10 1; fpe "$d" 1 "adopted: a config the legacy lacked is held to the floor"
+lacks "NOTE first push" "$OUT" "adopted: a refused new config is not listed as legacy"
+# The manifest added in a merge commit is anchored at the merge (git shows its first-parent diff), so it is handled as an adoption: the first parent is the legacy copy.
+adm ad14 vite-react 10; fpe "$d" 0 "adopted: a manifest added in a merge commit takes the first parent as the legacy copy and accepts its old value"
+has "NOTE first push" "$OUT" "adopted: a merge-added manifest lists the legacy value below the floor"
+adm ad15 vite-react 3; fpe "$d" 0 "adopted: a manifest added in a merge commit with a seeded config passes"
+lacks "NOTE first push" "$OUT" "adopted: a merge-added manifest at the floor lists nothing"
+# A git call that fails is never read as "no remote" or "no upstream": the ratchet exits 2 naming the call.
+ADSHIM="$T/adshim"; mkdir -p "$ADSHIM"
+ADGIT=$(command -v git)
+cat > "$ADSHIM/git" <<ADSHIMEND
+#!/bin/sh
+case " \$* " in *"\$SHIM_FAIL"*) echo "shim: git \$* failed" >&2; exit 128 ;; esac
+exec "$ADGIT" "\$@"
+ADSHIMEND
+chmod +x "$ADSHIM/git"
+ads ad16 vite-react 3 0
+for pair in "for-each-ref|cannot list the remote-tracking refs" "--git-path shallow|cannot locate the shallow file" "symbolic-ref|cannot read the current branch"; do
+  OUT=$(cd "$d" && clean env "PATH=$ADSHIM:$PATH" "SHIM_FAIL=${pair%%|*}" bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
+  check 2 "$EC" "ratchet: a failing git call '${pair%%|*}' exits 2 ($OUT)"
+  has "${pair#*|}" "$OUT" "ratchet: a failing git call '${pair%%|*}' is named"
+done
+# git config --get exits 128 for an unreadable config: not "unset".
+OUT=$(cd "$d" && clean env "PATH=$ADSHIM:$PATH" "SHIM_FAIL=config --get branch.main.merge" bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
+check 2 "$EC" "ratchet: a failing git config --get exits 2 ($OUT)"
+has "cannot read the git config of branch main" "$OUT" "ratchet: a failing git config --get is named"
+# Round 2: every config kind the legacy history had must still exist at HEAD, whatever source files HEAD has.
+ads ad17 vite-react 3 0; git_ "$d" rm -q -r .jscpd.json src; adnext "$d" drop
+fpe "$d" 1 "adopted: the legacy duplication config and src deleted is refused"
+has "legacy jscpd config was deleted" "$OUT" "adopted: names the deleted legacy config"
+ads ad17c vite-react 3 0; git_ "$d" rm -q -r src; adnext "$d" dropsrc
+fpe "$d" 0 "adopted: control, src deleted with the duplication config kept passes"
+ads ad18 vite-react 3 0; git_ "$d" rm -q .jscpd.json; git_ "$d" mv src lib; adnext "$d" movesrc
+fpe "$d" 1 "adopted: the duplication config deleted with src moved to lib is refused"
+has "legacy jscpd config was deleted" "$OUT" "adopted: names the deleted legacy config after src moved to lib"
+ads ad18c vite-react 3 0; git_ "$d" mv src lib; adnext "$d" movesrc
+fpe "$d" 0 "adopted: control, src moved to lib with the duplication config kept passes"
+# The no-base path reads the same fetch record and reflog as the change-size gate.
+adfetch ad19; fpe "$d" 2 "adopted: a non-empty FETCH_HEAD with the remote and refs deleted is not a first push"
+has "FETCH_HEAD shows a fetch" "$OUT" "adopted: names the fetch record"
+ads ad20 vite-react 3 0; rm -rf "$T/adempty.git"; git init -q --bare -b main "$T/adempty.git"
+git_ "$d" remote add origin "$T/adempty.git"; git_ "$d" fetch -q origin
+fpe "$d" 0 "adopted: control, fetching a newly added empty remote is still a first push"
+# The documented route for a cloned project that lost its origin: the commit before the adoption commit as the base ref.
+ads ad22 vite-react 3 0
+OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" HEAD~1 2>&1); EC=$?
+check 0 "$EC" "adopted: the ratchet with the pre-adoption commit as base passes ($OUT)"
+ads ad22b vite-react 3 0; adrl "$d" "pull: ff"
+OUT=$(cd "$d" && clean bash "$TPL/gate-ratchet.sh" HEAD~2 2>&1); EC=$?
+check 0 "$EC" "adopted: the ratchet with the pre-adoption commit as base passes after a pull reflog line ($OUT)"
+n19=0
+for m in "pull: ff" "fetch origin: x" "merge origin/main: m"; do
+  n19=$((n19 + 1)); ads "ad21$n19" vite-react 3 0
+  adrl "$d" "$m"
+  fpe "$d" 2 "adopted: a HEAD reflog entry '$m' is not a first push"
+  has "HEAD reflog shows" "$OUT" "adopted: names the reflog"
+done
+# Second push: with a base the normal path judges the change.
+ads ad7 vite-react 10 0; git -C "$d" update-ref refs/remotes/origin/main HEAD
+sed -i.bak 's/"threshold": *10/"threshold": 20/' "$d/.jscpd.json"; rm -f "$d/.jscpd.json.bak"; adnext "$d" weaken
+nb_run "$d"; check 1 "$EC" "adopted: a second push judges a weakening against its base ($OUT)"
+has "WEAKENED" "$OUT" "adopted: the second push names the weakening"
+# Change size on a first push.
+CS="$SHARED/template/scripts/check-change-size.sh"
+ads ad8 vite-react 10 0
+OUT=$(cd "$d" && clean bash "$CS" 2>&1); EC=$?; check 0 "$EC" "change size: a first push with no base branch is a note ($OUT)"
+has "first push" "$OUT" "change size: says it is a first push"
+OUT=$(cd "$d" && clean bash "$CS" origin/main 2>&1); EC=$?; check 2 "$EC" "change size: a named base that is missing still fails closed"
+OUT=$(cd "$d" && BASE_REF=origin/main clean bash "$CS" 2>&1); EC=$?; check 2 "$EC" "change size: BASE_REF naming a missing base still fails closed"
+OUT=$(cd "$d" && env -u TF_BUILD -u CI GITHUB_ACTIONS=true bash "$CS" 2>&1); EC=$?; check 2 "$EC" "change size: CI with no base fails closed"
+git -C "$d" update-ref refs/remotes/origin/other HEAD
+OUT=$(cd "$d" && clean bash "$CS" 2>&1); EC=$?; check 2 "$EC" "change size: a remote-tracking ref without origin/main fails closed"
+fi
+
+if unit_on adopt-first-push-proof; then
+# Revert proof: without the adoption reference an adopted first push meets the seeded floors again; without the first-push rule the size gate exits 2.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-noadopt.sh" <<'ADPY'
+import sys
+s = open(sys.argv[1]).read()
+a = "  fp_b=$par\n"
+assert a in s
+open(sys.argv[2], "w").write(s.replace(a, '  fp_b=""\n', 1))
+ADPY
+ads adr vite-react 10 0
+(cd "$d" && clean bash "$T/ratchet-noadopt.sh" auto > "$T/noadopt.out" 2>&1); EC=$?
+check 1 "$EC" "adopt revert proof: without the adoption reference the legacy threshold is refused ($(head -c 200 "$T/noadopt.out"))"
+sed 's/&& first_push; then/\&\& false; then/' "$SHARED/template/scripts/check-change-size.sh" > "$T/cs-nofp.sh"
+OUT=$(cd "$d" && clean bash "$T/cs-nofp.sh" 2>&1); EC=$?
+check 2 "$EC" "adopt revert proof: without the first-push rule the size gate exits 2 ($OUT)"
+# Revert proof: comparing the adoption commit with HEAD instead of the legacy commit lets a weakening made in the adoption commit pass.
+python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-avsh.sh" <<'ADPY'
+import sys
+s = open(sys.argv[1]).read()
+a = 'git ls-tree -r --name-only -z "$fp_b"'
+b = 'fp_collect "$fp_b"'
+assert s.count(a) == 1 and s.count(b) == 1
+open(sys.argv[2], "w").write(s.replace(a, 'git ls-tree -r --name-only -z "$fp_a"', 1).replace(b, 'fp_collect "$fp_a"', 1))
+ADPY
+ads adr2 vite-react 3 0 50
+(cd "$d" && clean bash "$T/ratchet-avsh.sh" auto > "$T/avsh.out" 2>&1); EC=$?
+check 0 "$EC" "adopt revert proof: comparing the adoption commit with HEAD lets the weakened adoption through ($(head -c 200 "$T/avsh.out"))"
+# Revert proof: without the notice block the below-floor legacy config is silent.
+sed "s/if \\[ -s \"\\\$wd\\/fp.legacy\" \\]; then/if false; then/" "$SHARED/template/scripts/gate-ratchet.sh" > "$T/ratchet-nonote.sh"
+ads adr3 vite-react 10 0
+(cd "$d" && clean bash "$T/ratchet-nonote.sh" auto > "$T/nonote.out" 2>&1); EC=$?
+lacks "NOTE first push" "$(cat "$T/nonote.out")" "adopt revert proof: without the notice block nothing is listed"
+# Revert proofs for round 2: each mutated ratchet lets its own probe through.
+adproof() { # adproof <name> <old> <new> <probe setup function>
+  python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-$1.sh" "$2" "$3" <<'ADPY'
+import sys
+s = open(sys.argv[1]).read()
+if s.count(sys.argv[3]) != 1:
+    sys.exit("mutation target not found once: " + sys.argv[3])
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4], 1))
+ADPY
+  "$4"
+  (cd "$d" && clean bash "$T/ratchet-$1.sh" auto > "$T/$1.out" 2>&1); EC=$?
+  check 0 "$EC" "adopt revert proof: without the $1 rule its probe passes ($(head -c 200 "$T/$1.out"))"
+}
+pr_del() { ads adr4 vite-react 3 0; git_ "$d" rm -q -r .jscpd.json src; adnext "$d" drop; }
+pr_fh() { adfetch adr5; }
+pr_rl() { ads adr6 vite-react 3 0; adrl "$d" "pull: ff"; }
+dl='$'
+adproof deleted-legacy "[ -n \"${dl}fp_b\" ] && [ -s \"${dl}wd/fp.nB.${dl}k\" ] && [ ! -s \"${dl}wd/fp.n.${dl}k\" ]; then" 'false; then' pr_del
+adproof fetch-head "[ ! -s \"${dl}fh\" ] || die \"FETCH_HEAD shows" 'true || die "FETCH_HEAD shows' pr_fh
+adproof reflog "reflog_msgs=${dl}(git reflog show --format=%gs HEAD) ||" "reflog_msgs=${dl}(true) ||" pr_rl
 fi
 
 # Self-check: the run met every unit it was asked for, and each one in UNITS has a block.
