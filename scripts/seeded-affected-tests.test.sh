@@ -337,7 +337,7 @@ urlcase loopback config remote.origin.url https://127.0.0.1/x.git
 urlcase loopback-scp config remote.origin.url git@127.0.0.1:x.git
 urlcase dash-host config remote.origin.url "ssh://-oProxyCommand=x/y"
 urlcase space config remote.origin.url "https://example.test/a b.git"
-# The reviewer's probe: commit a config change, point origin at a local bare clone whose HEAD is the current HEAD, then edit a source file. The committed config change must not be hidden.
+# A probe: commit a config change, point origin at a local bare clone whose HEAD is the current HEAD, then edit a source file. The committed config change must not be hidden.
 repo url-local-clone ts
 (cd "$D" && echo "// weakened" >> vite.config.ts) && commit
 git clone -q --bare "$D" "$D.clone.git"

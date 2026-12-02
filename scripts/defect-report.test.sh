@@ -686,7 +686,7 @@ run "$T/dl/proj2"
 check 1 "$EC" "a symlinked directory that stays inside the project is harmless"
 lacks "not scanned" "$OUT" "an inner link is not reported as skipped"
 
-# Item 9: a check finds its file by content, not by path or function name.
+# a check finds its file by content, not by path or function name.
 mkdir -p "$T/f1/src/lib/infra" "$T/f2/src/integrations/clients" "$T/f3/src/app/core" "$T/f4/src/lib"
 printf 'const cached = { conn: null, promise: null };\nexport async function getDb() {\n  cached.promise = mongoose.connect(URL);\n  cached.conn = await cached.promise;\n  return cached.conn;\n}\n' > "$T/f1/src/lib/infra/mongoose.ts"
 run "$T/f1"
@@ -712,7 +712,7 @@ run "$T/f5"
 lacks "sqlalchemy-tls-verify  " "$OUT" "a test file is not scanned"
 lacks "mongoose-client-promise-retry  " "$OUT" "a .test.ts file is not scanned"
 
-# Item 10: the mongoose-init checks report only when the source declares a unique index.
+# the mongoose-init checks report only when the source declares a unique index.
 mkdir -p "$T/u1/src" "$T/u2/src" "$T/u3/src"
 printf 'export async function getDb() { return mongoose.connect(URL); }\n' > "$T/u1/src/db.ts"
 run "$T/u1"

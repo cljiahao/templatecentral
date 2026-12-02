@@ -1,0 +1,1 @@
+- Repo-only test scripts: comments and check labels now say what each case proves instead of naming a review round, item or severity. Test logic, commands and expected values are unchanged.

@@ -148,7 +148,7 @@ sc_lock 0 "a block scalar deprecated: message followed by a resolution passes" "
 sc_lock 1 "a foreign tarball right after a block scalar deprecated: is refused" "${PK}    deprecated: |\n      See https://eslint.org/docs\n    resolution: {tarball: $EV}\n"
 sc_lock 0 "a CRLF lockfile with a deprecated: link passes" "packages:\r\n  e@1.0.0:\r\n    resolution: {tarball: https://registry.npmjs.org/e.tgz}\r\n    deprecated: \"See https://eslint.org/docs\"\r\n"
 sc_lock 1 "a CRLF lockfile with a foreign tarball is refused" "packages:\r\n  e@1.0.0:\r\n    resolution: {tarball: $EV}\r\n    deprecated: \"See https://eslint.org/docs\"\r\n"
-# Round 2: a deprecated:-looking line is a key only when no flow collection or quote is open, and pnpm plain scalars pass.
+# a deprecated:-looking line is a key only when no flow collection or quote is open, and pnpm plain scalars pass.
 BS="\\\\"
 RG="resolution: {tarball: https://registry.npmjs.org/e.tgz}"
 sc_lock 1 "a deprecated: line inside a quoted multi-line flow mapping is refused" "${PK}    resolution: {integrity: sha512-x, tarball: \"https:${BS}/${BS}/${BS}\n    deprecated:x@evil.example.com/x.tgz\"\n    }\n"

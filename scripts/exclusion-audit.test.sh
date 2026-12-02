@@ -343,7 +343,7 @@ want jscpd-bad ".jscpd.json ignore with no reason" "^\.jscpd\.json:[0-9]+ .*'src
 want pkg-nyc-bad "nyc key in package.json" "^package\.json:[0-9]+ .*'src/gen/\*\*': no reason$"
 want stryker-ignore-bad "stryker ignorePatterns" "no reason$"
 
-# ---- Round 2 -----------------------------------------------------------------------------------------------------------------------
+# ---- Revert proofs for the first set of fixes --------------------------------------------
 # A mutant copy of the migrate folder with one fix undone, run over one staged fixture: the finding must disappear.
 audit_mutant() { # audit_mutant NAME FILE OLD NEW PATTERN (FILE is relative to skills/migrate/general)
   local name=$1 file=$2 old=$3 new=$4 pat=$5 d mout
@@ -419,7 +419,7 @@ want r2-cov-source-ok "coverage source with a reason is has reason" "coverage-in
 want r2-mutmut-paths "mutmut paths_to_mutate is an allow-list" "^pyproject.toml:2 mutation-include list 'app/core/' is an allow-list"
 want r2-dup-key "a key set twice in one object is reported" "^\.c8rc\.json:3 cannot be read: the key 'exclude' appears twice in one object"
 
-# ---- Round 3 -----------------------------------------------------------------------------------------------------------------------
+# ---- Further fixtures with twins --------------------------------------------
 # Projects built at run time, one audit run over all of them. Each one has a twin that differs only in the thing under test.
 R3=$WORK/r3a
 mk() { # mk FILE CONTENT (relative to $R3)
@@ -561,18 +561,18 @@ for n in broad1 broad2 broad3 broad4; do want "$n" "a broad exclude hides source
 unwanted narrow "a narrow exclude hides nothing" "$H"
 want venv2 "a folder without pyvenv.cfg is audited" "^env/lib/site\.py:2 inline coverage marker '# pragma: no cover': no reason$"
 unwanted venv1 "a virtual environment folder is not audited" "pragma"
-want r4cfg "item 1: a --config pointer to config/unit.json is scanned" "^config/unit\.json:1 .*no reason"
-want r4py "item 2: a marker after another comment" "^app\.py:1 inline coverage marker '# pragma: no cover': no reason"
-want r4sonar "item 10: .sonarcloud.properties is scanned" "^\.sonarcloud\.properties:1 sonar-exclude 'src/a\.ts': no reason"
-want r4nosonar "item 3: NOSONAR without a reason" "^src/a\.ts:1 inline coverage marker 'nosonar': no reason"
-want r4next "item 12: ignore next 99999 is a whole-file marker" "^src/a\.ts:1 .*whole-file marker"
-want r4rx "item 14: marker after a regex with a quote" "^src/a\.ts:1 inline coverage marker 'istanbul ignore next': no reason"
-want r4cont "item 8: a flag on a continuation line" "^Makefile:2 passes an exclude or include on the command line"
-want r4dd "item 9: a flag after --" "^package\.json:1 passes an exclude or include on the command line"
-want r4add "item 11: a config named by pytest addopts is read" "^cfg/custom\.ini:[0-9]+ coverage-exclude 'app/a\.py': no reason"
-want r5son "round 5 item 1: NOSONAR after a directive" "^src/a\.ts:1 inline coverage marker 'nosonar': no reason"
-want r5tox "round 5 item 2: tox commands with --omit" "^tox\.ini:3 passes an exclude or include on the command line"
-want r5uni "round 5 item 3: Sonar exclusions and coverage exclusions are one group" "together hide"
+want r4cfg "a --config pointer to config/unit.json is scanned" "^config/unit\.json:1 .*no reason"
+want r4py "a marker after another comment" "^app\.py:1 inline coverage marker '# pragma: no cover': no reason"
+want r4sonar ".sonarcloud.properties is scanned" "^\.sonarcloud\.properties:1 sonar-exclude 'src/a\.ts': no reason"
+want r4nosonar "NOSONAR without a reason" "^src/a\.ts:1 inline coverage marker 'nosonar': no reason"
+want r4next "ignore next 99999 is a whole-file marker" "^src/a\.ts:1 .*whole-file marker"
+want r4rx "marker after a regex with a quote" "^src/a\.ts:1 inline coverage marker 'istanbul ignore next': no reason"
+want r4cont "a flag on a continuation line" "^Makefile:2 passes an exclude or include on the command line"
+want r4dd "a flag after --" "^package\.json:1 passes an exclude or include on the command line"
+want r4add "a config named by pytest addopts is read" "^cfg/custom\.ini:[0-9]+ coverage-exclude 'app/a\.py': no reason"
+want r5son "NOSONAR after a directive" "^src/a\.ts:1 inline coverage marker 'nosonar': no reason"
+want r5tox "tox commands with --omit" "^tox\.ini:3 passes an exclude or include on the command line"
+want r5uni "Sonar exclusions and coverage exclusions are one group" "together hide"
 want venv3 "a lone pyvenv.cfg does not hide its folder" "^env/lib/site\.py:2 inline coverage marker '# pragma: no cover': no reason$"
 want w3sr1 "wiring 3: a restore of another mutator closes nothing" "^src/a\.ts:3 inline coverage marker 'stryker restore': closes no open Stryker disable"
 unwanted w3sr2 "wiring 3 control: a restore that matches its disable" "closes no open Stryker disable"
@@ -635,7 +635,7 @@ audit_mutant3 lose r4add "custom" "$AR" 'if (match(line, /^[ \t]*addopts[ \t]*[=
 audit_mutant3 lose r5son "nosonar" defects/exclusion-audit/scan.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
 audit_mutant3 lose r5tox "tox" "$AR" '/^[ \t]*commands[A-Za-z_]*[ \t]*[=:]/' '/^[ \t]*commands_zzz[ \t]*[=:]/'
 audit_mutant3 lose r5uni "together hide" "$AR" '"sonar-exclusions" : kind' 'kind : kind'
-# Round 6 item 3: an awk failure in the marker scan is reported, and the report goes away when the check is undone. The first marker
+# An awk failure in the marker scan is reported, and the report goes away when the check is undone. The first marker
 # file of a project carries the report, so the proof runs over a project of its own.
 audit_err6() { # audit_err6 gain|lose OLD2 NEW2: with the scanner broken (and OLD2 replaced by NEW2 in the audit), the report is present|absent
   local mode=$1 out
@@ -648,9 +648,9 @@ audit_err6() { # audit_err6 gain|lose OLD2 NEW2: with the scanner broken (and OL
   if [ -n "${2-}" ] && ! OLD=$2 NEW=$3 perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/general/defects/exclusion-audit.sh"; then nok "revert proof: the audit mutation did not apply"; return; fi
   out=$(bash "$WORK/mut6/general/defect-report.sh" "$WORK/p6" 2>&1 | grep '  exclusion-audit  check  ')
   if printf '%s\n' "$out" | grep -q 'marker scanner failed'; then
-    if [ "$mode" = gain ]; then ok "item 3: a failing marker scanner is reported"; else nok "revert proof: item 3 still reports the failure with the check undone" "$out"; fi
+    if [ "$mode" = gain ]; then ok "a failing marker scanner is reported"; else nok "revert proof: the marker scanner failure is still reported the failure with the check undone" "$out"; fi
   else
-    if [ "$mode" = lose ]; then ok "revert proof: item 3 reports nothing with the check undone"; else nok "item 3: a failing marker scanner should be reported" "$out"; fi
+    if [ "$mode" = lose ]; then ok "revert proof: the marker scanner failure is not reported with the check undone"; else nok "a failing marker scanner should be reported" "$out"; fi
   fi
 }
 unwanted r5son "a working marker scan reports no scanner failure" "marker scanner failed"
