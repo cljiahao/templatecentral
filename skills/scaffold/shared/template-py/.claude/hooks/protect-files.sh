@@ -2,14 +2,20 @@
 # PreToolUse(Edit|Write|NotebookEdit): block secrets and certs, ask before CI and governance edits; fails closed.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: protect-files.sh cannot cd to the project root — refusing the write." >&2; exit 2; }
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
+[ "$_rc" -eq 0 ] && { echo "BLOCKED: protect-files.sh got a NUL byte in its input — refusing." >&2; exit 2; }
 file=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try:
-    ti=json.load(sys.stdin).get('tool_input') or {}
+    s=sys.stdin.read()
+    ti=(json.loads(s).get('tool_input') if s.strip() else None) or {}
     print(ti.get('file_path') or ti.get('notebook_path') or ti.get('path') or '')
 except Exception:
-    print('')" 2>/dev/null)
+    sys.exit(3)" 2>/dev/null)
+_prc=$?
+# A non-empty payload that does not parse is refused, not waved through.
+[ "$_prc" -eq 3 ] && { echo "BLOCKED: protect-files.sh could not parse its input — refusing the write." >&2; exit 2; }
 [ -z "$file" ] && exit 0
 # shortp <path> <bytes>: path cut to <bytes> on a UTF-8 boundary with a trailing …, so a hostile long path cannot bloat a block message.
 shortp() { S=$1 LC_ALL=C awk -v n="$2" 'function ucut(s, n) { if (length(s) <= n) return s; s = substr(s, 1, n); sub(/[\300-\337]$/, "", s); sub(/[\340-\357][\200-\277]?$/, "", s); sub(/[\360-\367]([\200-\277]([\200-\277])?)?$/, "", s); return s } BEGIN { s = ENVIRON["S"]; t = ucut(s, n); printf "%s%s", t, (t == s ? "" : "…") }' || printf '%s' "$1"; }

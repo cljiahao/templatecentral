@@ -12,8 +12,10 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; exit 2; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && exit 0
+[ "$_rc" -eq 0 ] && exit 0
 active=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{process.stdout.write(JSON.parse(b||'{}').stop_hook_active===true?'true':'false')}catch(e){process.stdout.write('false')}})" 2>/dev/null)
 [ "$active" = "true" ] && exit 0
 if ! cd "$PROJ" 2>/dev/null; then

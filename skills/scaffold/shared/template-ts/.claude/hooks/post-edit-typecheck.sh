@@ -4,8 +4,10 @@
 # This hook is only fast feedback: the pre-commit and CI type checks are the gate, and they fail when tsc cannot run.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && exit 0
+[ "$_rc" -eq 0 ] && exit 0
 file=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const ti=(JSON.parse(b||'{}').tool_input)||{};process.stdout.write(ti.file_path||ti.path||'')}catch(e){process.stdout.write('')}})" 2>/dev/null)
 case "$file" in *.ts|*.tsx|*.mts|*.cts) ;; *) exit 0 ;; esac
 # Own deadline (TYPECHECK_LIMIT seconds, default 45, under the 60 s settings timeout); a timeout is reported, never blocking.

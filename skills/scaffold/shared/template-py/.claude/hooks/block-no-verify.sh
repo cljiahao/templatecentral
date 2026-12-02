@@ -26,8 +26,10 @@
 orig_dir=$PWD
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: block-no-verify.sh cannot cd to the project root — refusing the command." >&2; exit 2; }
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && { echo "BLOCKED: block-no-verify.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
+[ "$_rc" -eq 0 ] && { echo "BLOCKED: block-no-verify.sh got a NUL byte in its input — refusing." >&2; exit 2; }
 # One interpreter call yields the cwd (first line) and the command; a missing or failing interpreter blocks instead of passing.
 parsed=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try: o=json.load(sys.stdin)

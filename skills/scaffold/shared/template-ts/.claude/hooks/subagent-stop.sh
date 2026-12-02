@@ -2,8 +2,10 @@
 # SubagentStop — type-gate a subagent's uncommitted TS changes so it can't hand back broken code.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && exit 0
+[ "$_rc" -eq 0 ] && exit 0
 meta=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const d=JSON.parse(b||'{}');process.stdout.write((d.stop_hook_active===true?'true':'false')+' '+String(d.agent_type||''))}catch(e){process.stdout.write('false ')}})" 2>/dev/null)
 # Already re-running after a block: do not loop.
 [ "${meta%% *}" = "true" ] && exit 0

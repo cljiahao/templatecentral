@@ -2162,7 +2162,7 @@ check 1 "$([[ -f "$tgt/.gitignore" && -x "$tgt/docker-entrypoint.sh" && "$(count
 
 # --- bounded stdin: every seeded hook reads its payload with a bound, so a hook started without a writer exits instead of hanging ---
 # Threat model: the guards (block-no-verify, protect-files) stay fail-closed when the payload is late or cut short, the redaction hook never passes a payload it could not read in full as if redacted, and every other hook exits quietly. Valid input behaves as before.
-# Probes: stdin held open with no writer; stdin closed; /dev/null; a payload over 1 MiB; a payload in two chunks 1 s apart; the same guard decisions on a small and a big payload.
+# Probes: stdin held open with no writer; stdin closed (empty, and fd 0 closed with <&-); /dev/null; a payload holding a raw NUL; a non-empty payload that does not parse; invalid UTF-8 sent to redaction; a payload over 1 MiB; a payload in two chunks 1 s apart; the same guard decisions on a small and a big payload.
 HSB="$T/hook-stdin-bound"
 mkdir -p "$HSB/proj"
 cat > "$HSB/drv.py" <<'PY'
@@ -2229,8 +2229,11 @@ allp["redact"] = (["python3", red], {"tool_response": "host 192.168.1.5 up"}, No
 for name, (cmd, p, cwd) in allp.items():
     raw = json.dumps(p).encode(); big = json.dumps(pad(p)).encode(); half = len(raw) // 2
     mk = (lambda probe: redproj(probe)) if name == "redact" else (lambda probe: cwd)
-    for probe, feed in (("held", [(None, b"")]), ("empty", []), ("devnull", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])])):
-        jobs.append(threading.Thread(target=run, args=(name, probe, cmd, feed, mk(probe))))
+    for probe, feed in (("held", [(None, b"")]), ("empty", []), ("devnull", None), ("closed", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])]), ("nul", [(0, raw[:half] + b"\0" + raw[half:])]), ("bad", [(0, b'{"tool_input": {"file_path": ')])):
+        c = ["bash", "-c", 'exec "$@" <&-', "_"] + cmd if probe == "closed" else cmd
+        jobs.append(threading.Thread(target=run, args=(name, probe, c, feed, mk(probe))))
+    if name == "redact":
+        jobs.append(threading.Thread(target=run, args=(name, "badutf8", cmd, [(0, b'{"tool_response": "host 192.168.1.5 \xff up"}')], mk("badutf8"))))
 for t in jobs: t.start()
 for t in jobs: t.join()
 for (n, p), (rc, el, h, leak, msg) in sorted(res.items()):
@@ -2246,7 +2249,7 @@ while IFS= read -r name; do
   esac
   check "$held_rc" "$(hsb "$name" held 3)" "hook_stdin_bound[$name]: stdin held open with no writer ends with the expected status, not a hang"
   check 1 "$(awk -v n="$(hsb "$name" held 4)" 'BEGIN { print (n >= 4.5 && n <= 8) ? 1 : 0 }')" "hook_stdin_bound[$name]: the held-open hook exits within the 5 s bound plus 2 s"
-  for probe in empty devnull; do
+  for probe in empty devnull closed; do
     check 0 "$(hsb "$name" $probe 3)" "hook_stdin_bound[$name]: stdin $probe behaves as before (no writer, no hang)"
   done
   case "$name" in
@@ -2260,6 +2263,20 @@ while IFS= read -r name; do
   done
 done < <(awk '{print $1}' "$HSB/res.txt" | sort -u)
 check 1 "$(hsb redact held 7)" "hook_stdin_bound[redact]: a payload that never arrives is reported, not silently passed"
+check 1 "$(hsb redact closed 7)" "hook_stdin_bound[redact]: a closed fd 0 is reported as no input, not a crash"
+check 0 "$(hsb redact closed 3)" "hook_stdin_bound[redact]: a closed fd 0 exits 0"
+check 0 "$(hsb redact badutf8 3)" "hook_stdin_bound[redact]: invalid UTF-8 input does not crash the hook"
+check 0 "$(hsb redact badutf8 6)" "hook_stdin_bound[redact]: invalid UTF-8 input is still masked, the real address is not in the output"
+check 0 "$(hsb redact nul 6)" "hook_stdin_bound[redact]: a NUL payload leaks nothing"
+for name in py/block-no-verify py/block-no-verify+allow ts/block-no-verify ts/block-no-verify+allow py/protect-files py/protect-files+allow ts/protect-files ts/protect-files+allow; do
+  check 2 "$(hsb "$name" nul 3)" "hook_stdin_bound[$name]: a payload holding a raw NUL is refused"
+done
+for name in py/protect-files py/protect-files+allow ts/protect-files ts/protect-files+allow; do
+  check 2 "$(hsb "$name" bad 3)" "hook_stdin_bound[$name]: a non-empty payload that does not parse is refused"
+done
+for name in py/post-edit-comment-check py/post-edit-typecheck py/stop-checks py/subagent-stop ts/post-edit-comment-check ts/post-edit-typecheck ts/stop-checks ts/subagent-stop shared/session-context shared/skill-usage-log; do
+  check 0 "$(hsb "$name" nul 3)" "hook_stdin_bound[$name]: a payload holding a raw NUL exits quietly"
+done
 for probe in small big slow; do
   check 0 "$(hsb redact $probe 6)" "hook_stdin_bound[redact]: the $probe payload is masked, the real address is not in the output"
 done

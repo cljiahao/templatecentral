@@ -2,8 +2,10 @@
 # SubagentStop — type-gate a subagent's uncommitted Python changes so it can't hand back broken code.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && exit 0
+[ "$_rc" -eq 0 ] && exit 0
 meta=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try:
     d=json.loads(sys.stdin.read() or '{}'); print(('true' if d.get('stop_hook_active') is True else 'false')+' '+str(d.get('agent_type') or ''))

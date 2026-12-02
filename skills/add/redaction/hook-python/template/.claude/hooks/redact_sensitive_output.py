@@ -274,20 +274,24 @@ STDIN_BOUND_SECONDS = 5
 
 
 def read_stdin_bounded():
-    fd = sys.stdin.fileno()
-    deadline = time.monotonic() + STDIN_BOUND_SECONDS
-    chunks = []
-    while True:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return None
-        ready, _, _ = select.select([fd], [], [], left)
-        if not ready:
-            return None
-        chunk = os.read(fd, 65536)
-        if not chunk:
-            return b''.join(chunks).decode('utf-8')
-        chunks.append(chunk)
+    # None means no complete input: no stdin, a closed or odd fd 0, or no end of input in time.
+    try:
+        fd = sys.stdin.fileno()
+        deadline = time.monotonic() + STDIN_BOUND_SECONDS
+        chunks = []
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            ready, _, _ = select.select([fd], [], [], left)
+            if not ready:
+                return None
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return b''.join(chunks).decode('utf-8', 'replace')
+            chunks.append(chunk)
+    except (OSError, AttributeError, ValueError):
+        return None
 
 
 def main():
@@ -305,7 +309,7 @@ def main():
 
     raw = read_stdin_bounded()
     if raw is None:
-        warn_and_exit(f'redact-sensitive-output: no complete hook input within {STDIN_BOUND_SECONDS} s -- nothing to redact')
+        warn_and_exit(f'redact-sensitive-output: no complete hook input (waited at most {STDIN_BOUND_SECONDS} s) -- nothing to redact')
 
     try:
         input_data = json.loads(raw)

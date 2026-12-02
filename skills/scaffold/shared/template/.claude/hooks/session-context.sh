@@ -3,8 +3,10 @@
 # Every source: one line that joins the protected-branch warning and the first hook-shim problem (Python stack only), and the gate-time note once per session when the gates are over budget (a line says so when gate-budget.sh is missing or crashes). Compact: three invariant lines.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 # Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
 [ $((SECONDS - _t0)) -ge 5 ] && exit 0
+[ "$_rc" -eq 0 ] && exit 0
 branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
 line=""
 case "$branch" in
