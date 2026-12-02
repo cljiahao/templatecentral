@@ -9,6 +9,8 @@
 # types pyright: pyright, uv run pyright, python -m pyright or python -I -m pyright; no flags; then paths.
 # workflows: bash scripts/check-workflows.sh with no arguments.
 # dockerfile: bash scripts/check-dockerfile.sh with no arguments.
+# duplicate-tests: bash scripts/check-duplicate-tests.sh with no arguments.
+# exclude-reasons: bash scripts/check-exclude-reasons.sh with no arguments.
 # A path is any word that does not start with a dash and holds none of ; | & < > $ or a backtick.
 # Refused for every tool: exit code, quiet, output file, output format, config, rule, cache and select flags, shells, env prefixes and chained commands.
 set -u
@@ -19,7 +21,7 @@ refuse() { die "refused '$1': $2; see the closed command list at the top of scri
 if [ $# -lt 3 ] || [ "$2" != "--" ]; then die "usage: gate-baselined.sh <gate> -- <command...>"; fi
 GATE=$1
 shift 2
-case "$GATE" in lint|types|workflows|dockerfile) ;; *) die "unknown gate '$GATE'" ;; esac
+case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons) ;; *) die "unknown gate '$GATE'" ;; esac
 
 # safe_path <word>: a path word, never a flag and never a shell operator.
 safe_path() {
@@ -41,6 +43,12 @@ parse_command() {
   case "$GATE" in
     workflows)
       if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-workflows.sh ]; then refuse "$*" "workflows allows exactly bash scripts/check-workflows.sh"; fi
+      TOOL=script; IDX=2; return 0 ;;
+    duplicate-tests)
+      if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-duplicate-tests.sh ]; then refuse "$*" "duplicate-tests allows exactly bash scripts/check-duplicate-tests.sh"; fi
+      TOOL=script; IDX=2; return 0 ;;
+    exclude-reasons)
+      if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-exclude-reasons.sh ]; then refuse "$*" "exclude-reasons allows exactly bash scripts/check-exclude-reasons.sh"; fi
       TOOL=script; IDX=2; return 0 ;;
     dockerfile)
       if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-dockerfile.sh ]; then refuse "$*" "dockerfile allows exactly bash scripts/check-dockerfile.sh"; fi

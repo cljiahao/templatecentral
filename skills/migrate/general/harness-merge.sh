@@ -6,8 +6,12 @@
 #                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
 #                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
 #   CHANGELOG.md             refused when the project has one: its history is never replaced by the template
-#   .claude/verify-harness.sh  replaced only when every line of the project's file is also in the new version; otherwise refused, naming each project-only line
+#   .claude/verify-harness.sh  replaced only when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
+#                            (a CRLF file is refused with that cause named: convert it to LF first)
 # Any other path is refused: merge it by hand. A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
+# The kept top-level settings keys can act: "env" sets environment variables for the tools Claude Code starts, and "statusLine" names a command Claude Code runs. They stay on the closed list
+# because they are the project's own settings, not a guard; the merge copies them as the project wrote them, so review them in the diff.
+# A broad project allow rule (Bash(*), a bare Read) covers a seeded deny rule, so the settings merge refuses until a human removes or narrows it; the merge never edits it.
 # It never edits .claude/harness.json: the merged file differs from its recorded hash until a human runs .claude/regen-harness.sh, which is the human check of the merge.
 # Exit 0 merged, 1 refused, 2 usage error. Needs bash 3.2+, cmp, awk, mv, and python3 for settings.json. No secret or .env file is read.
 set -u
@@ -30,6 +34,11 @@ case "$REL" in
   *) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;;
 esac
 SC=$REL$NEWSUF
+
+# The changelog refusal comes first, so no unrelated message (a symlink, a missing sidecar) hides the real reason.
+if [ "$REL" = CHANGELOG.md ] && { [ -e "$P/$REL" ] || [ -L "$P/$REL" ]; }; then
+  refuse "CHANGELOG.md holds your project's history; the template version is never taken over it. Keep your file and delete $SC. To use a line of the template, copy that line by hand."
+fi
 
 # Every parent of the target must be a real directory, and neither file may be a link.
 if [ -L "$P/.claude" ]; then refuse ".claude is a symlink"; fi
@@ -56,26 +65,43 @@ finish() {
   chmod -- "$m" "$TMPF" || refuse "cannot set the mode of the merged file"
   mv -f -- "$TMPF" "$P/$REL" || refuse "cannot write $REL"
   TMPF=
-  rm -f -- "$P/$SC"
-  echo "$1"
+  if rm -f -- "$P/$SC" && [ ! -e "$P/$SC" ]; then
+    echo "$1 Replaced $REL and removed $SC."
+  else
+    echo "$1 Replaced $REL."
+    echo "harness-merge: WARNING: could not remove $SC; delete it yourself." >&2
+  fi
 }
 
 case "$REL" in
   CHANGELOG.md)
-    refuse "CHANGELOG.md holds your project's history; the template version is never taken over it. Keep your file and delete $SC. To use a line of the template, copy that line by hand." ;;
+    refuse "CHANGELOG.md does not exist, so there is nothing to merge into; copy $SC to $REL by hand if you want the template as it is" ;;
 
   .claude/verify-harness.sh)
-    # Project-only lines: exact lines of the project's file that the new version does not hold. The new version is read in full first.
-    only=$(awk 'NR == FNR { t[$0] = 1; next } !($0 in t)' "$P/$SC" "$P/$REL") || refuse "cannot compare the two files"
+    # A CR in either file means CRLF endings: every line would differ from the other file, so name the cause instead of listing every line.
+    cr=$(printf '\r')
+    for f in "$REL" "$SC"; do
+      if grep -q -- "$cr" "$P/$f"; then refuse "$f has CRLF line endings, so every line would differ; convert it to LF (tr -d '\\r' < $f > $f.lf && mv $f.lf $f), then run this again"; fi
+    done
+    # Every line of the project's file must be a line of the new version, in the same order and no more often (an ordered subsequence): a line that
+    # exists in the new version but sits elsewhere, or is repeated, is the project's own change and is refused too. The new version is read in full first.
+    only=$(awk '
+      NR == FNR { n++; t[n] = $0; seen[$0] = 1; next }
+      { if (!($0 in seen)) { print "absent from the new version: " $0; next }
+        j = pos + 1
+        while (j <= n && t[j] != $0) j++
+        if (j > n) { print "out of place or repeated: " $0; next }
+        pos = j }
+    ' "$P/$SC" "$P/$REL") || refuse "cannot compare the two files"
     if [ -n "$only" ]; then
       n=$(printf '%s\n' "$only" | wc -l | tr -d ' ')
-      echo "harness-merge: refused: $REL holds $n line(s) the new version does not; taking the template would drop them:" >&2
+      echo "harness-merge: refused: $REL holds $n line(s) that taking the template would drop or move:" >&2
       printf '%s\n' "$only" | awk '{ printf "  %s\n", $0 }' >&2
       echo "harness-merge: nothing was written or removed. Add those lines to $SC where they belong (or drop the ones you no longer need from $REL), then run this again." >&2
       exit 1
     fi
     cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
-    finish "merged $REL: every line of your file is in the new version; replaced it and removed $SC. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh" ;;
+    finish "merged $REL: every line of your file is in the new version, in order. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh." ;;
 
   .claude/settings.json)
     command -v python3 >/dev/null 2>&1 || refuse "python3 is not installed; the settings merge needs it. Install python3, or merge $SC into $REL by hand."
@@ -327,6 +353,6 @@ PY
     [ "$rc" -eq 0 ] || refuse "the settings merge failed; merge $SC into $REL by hand"
     [ -s "$TMPF" ] || refuse "the settings merge produced nothing"
     finish "merged $REL: $out
-Replaced $REL and removed $SC. Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh" ;;
+Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh." ;;
 esac
 exit 0

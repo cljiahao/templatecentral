@@ -101,7 +101,7 @@ kind_of() {
     .claude/gate-budget.conf | */.claude/gate-budget.conf) KIND=gatetime ;;
     .claude/gate-baseline.txt | */.claude/gate-baseline.txt) KIND=baseline ;;
     scripts/gate-baseline.sh | */scripts/gate-baseline.sh | scripts/gate-baselined.sh | */scripts/gate-baselined.sh) KIND=guard ;;
-    .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
+    .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | .claude/release-age-exclude.txt | */.claude/release-age-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
     .claude/bundle-budget.txt | */.claude/bundle-budget.txt) KIND=bundle ;;
     tsconfig.json | tsconfig.*.json | */tsconfig.json | */tsconfig.*.json) KIND=tsconfig ;;
     pyrightconfig.json | */pyrightconfig.json) KIND=pyright ;;
@@ -3260,6 +3260,24 @@ fp_mirror() {
 }
 
 # The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
+# A first push has no base to show that a minimumReleaseAgeExclude entry was already there, so the adoption record decides: the facts of an entry that is one exact package name listed in the manifest-pinned .claude/release-age-exclude.txt are dropped from the pnpm-workspace facts (and the key's "present" fact when every entry was dropped). An entry the file does not list, a wildcard or a range stays a fact and fails the compare with the seeded floors.
+fp_release_age_allowed() {
+  local lf="$wd/fp.raa.list"
+  if git cat-file -e "HEAD:${1}.claude/release-age-exclude.txt" 2> /dev/null; then
+    git show "HEAD:${1}.claude/release-age-exclude.txt" | tr -d '\r' > "$lf" || die "cannot read ${1}.claude/release-age-exclude.txt at HEAD"
+  else
+    : > "$lf"
+  fi
+  awk -F'\t' -v re='^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?)?$' '
+    NR == FNR { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); if (l != "" && l !~ /^#/ && l ~ re) ok[l] = 1; next }
+    $1 == "set" && $2 == "minimumReleaseAgeExclude" && $3 != "present" { if (($3 in ok)) { dropped++; next } kept++ }
+    $1 == "set" && $2 == "minimumReleaseAgeExclude" && $3 == "present" { pres = NR; held[NR] = $0; next }
+    { out[++n] = $0; at[n] = NR }
+    END { for (i = 1; i <= n; i++) print out[i]; if (pres && !(dropped > 0 && kept == 0)) print held[pres] }
+  ' "$lf" "$wd/fp.head.f" > "$wd/fp.head.g" || die "cannot read the release-age allow-list"
+  mv "$wd/fp.head.g" "$wd/fp.head.f" || die "cannot replace the pnpm facts"
+}
+
 fp_cfg() {
   local pre=$1 f rel name kind k fam need why src dir
   local py_fam ts_fam stack
@@ -3282,6 +3300,7 @@ fp_cfg() {
     if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
       printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; continue
     fi
+    if [ "$kind" = pnpmws ]; then fp_release_age_allowed "$pre"; fi
     cat "$wd/fp.head.f" >> "$wd/fp.k.$kind"
     printf 'x' >> "$wd/fp.n.$kind"
   done < "$wd/fp.paths"
@@ -3421,7 +3440,7 @@ fp_root() {
 }
 
 # Paths only a templateCentral harness ships. With none of the anchor files (manifest, list, gates.txt, the ratchet, seeded-files.sh) but one of these tracked, the harness was stripped of what could judge it; a lefthook.yml or CI file alone is no sign, since a project may have its own before adoption.
-fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
+fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|release-age-exclude|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
 
 # No base at all (a first push): passes only when every harness file at HEAD is the seeded one or a project edit the class of the file allows, the project-owned configs hold the seeded floors, and no file outside the manifest can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
 first_push_check() {

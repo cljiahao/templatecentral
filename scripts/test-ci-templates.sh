@@ -517,11 +517,11 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('dockerfile', 'quality', 'run', 'bash .claude/ci-gates.sh dockerfile'),
                          ('licences', 'quality', 'run', 'bash .claude/ci-gates.sh licences'),
                          ('sbom', 'quality', 'run', 'bash .claude/ci-gates.sh sbom'),
-                         ('lint and format', 'quality', 'run', 'bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/'),
+                         ('lint and format', 'quality', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
                          ('typecheck', 'quality', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
                          ('import layers', 'quality', 'run', 'bash .claude/ci-gates.sh importlinter'),
                          ('jscpd', 'quality', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
-                         ('tests', 'quality', 'run', 'python -m pytest test/ --cov=src --cov-report=xml -q'),
+                         ('tests', 'quality', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                          ('diff-cover at 80',
                           'quality',
                           'run',
@@ -604,12 +604,12 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                         ('diffcover empty-report check', 'coverage', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
  'azure-py': {'file': 'azure-py/azure-pipelines.yml',
               'needs': {'quality': []},
-              'gates': [('lint and format', 'quality', 'bash', 'bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/'),
+              'gates': [('lint and format', 'quality', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
                         ('typecheck', 'quality', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
                         ('import layers', 'quality', 'bash', 'bash .claude/ci-gates.sh importlinter'),
                         ('jscpd', 'quality', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
                         ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
-                        ('tests', 'quality', 'bash', 'python -m pytest test/ --cov=src --cov-report=xml -q'),
+                        ('tests', 'quality', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                         ('diff-cover at 80',
                          'quality',
                          'bash',
@@ -916,10 +916,10 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'bash .claude/ci-gates.sh bundle'},
                                      {'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
                                      {'run': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
-                                     {'run': 'bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/'},
+                                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
                                      {'run': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
                                      {'run': 'bash .claude/ci-gates.sh importlinter'},
-                                     {'run': 'python -m pytest test/ --cov=src --cov-report=xml -q'},
+                                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml '
                                              '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
@@ -967,10 +967,10 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                     {'template': 'azure-pipelines/templatecentral-gates.yml'},
                                     {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"'},
                                     {'bash': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
-                                    {'bash': 'bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && ruff format --check src/ test/'},
+                                    {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
                                     {'bash': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
                                     {'bash': 'bash .claude/ci-gates.sh importlinter'},
-                                    {'bash': 'python -m pytest test/ --cov=src --cov-report=xml -q'},
+                                    {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
                                     {'bash': 'set -euo pipefail\n'
                                              'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                                              'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml '
@@ -1552,15 +1552,15 @@ nopass_mutate "--passWithNoTests in a package.json script" skills/scaffold/nestj
 py_scope_check() { # py_scope_check <template-ci dir> <lefthook.yml>
   local f
   for f in "$1/github-py/.github/workflows/ci.yml" "$1/azure-py/azure-pipelines.yml"; do
-    grep -qF 'ruff check src/ test/ && ruff format --check src/ test/' "$f" || { echo "$f: ruff must check src/ and test/"; return 1; }
+    grep -qF "ruff check src/ \"\${t[@]}\" && ruff format --check src/ \"\${t[@]}\"" "$f" || { echo "$f: ruff must check src/ and the resolved test folders"; return 1; }
   done
-  grep -qF 'ruff check src/ test/ &&' "$2" || { echo "$2: pre-push ruff must check src/ and test/"; return 1; }
+  grep -qF "ruff check src/ \$d &&" "$2" || { echo "$2: pre-push ruff must check src/ and the resolved test folders"; return 1; }
 }
 LEFTHOOK_PY="$REPO_ROOT/skills/scaffold/shared/template-py/lefthook.yml"
-if out=$(py_scope_check "$CI_DIR" "$LEFTHOOK_PY" 2>&1); then ok "python lint scope: CI and lefthook both check src/ and test/"; else bad "python lint scope drifted: $out"; fi
-rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut" && sed -i.bak 's#ruff check src/ test/ \&\&#ruff check src/ \&\&#' "$T/mut/github-py/.github/workflows/ci.yml"
+if out=$(py_scope_check "$CI_DIR" "$LEFTHOOK_PY" 2>&1); then ok "python lint scope: CI and lefthook both check src/ and the resolved test folders"; else bad "python lint scope drifted: $out"; fi
+rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut" && sed -i.bak 's#ruff check src/ "[$]{t\[@\]}" \&\&#ruff check src/ \&\&#' "$T/mut/github-py/.github/workflows/ci.yml"
 if out=$(py_scope_check "$T/mut" "$LEFTHOOK_PY" 2>&1); then bad "mutation not caught: CI ruff scope narrowed to src/"; else ok "mutation caught: CI ruff scope narrowed to src/ -> $out"; fi
-cp "$LEFTHOOK_PY" "$T/lefthook.bad" && sed -i.bak 's#ruff check src/ test/ &&#ruff check src/ \&\&#' "$T/lefthook.bad"
+cp "$LEFTHOOK_PY" "$T/lefthook.bad" && sed -i.bak 's#ruff check src/ [$]d &&#ruff check src/ \&\&#' "$T/lefthook.bad"
 if out=$(py_scope_check "$CI_DIR" "$T/lefthook.bad" 2>&1); then bad "mutation not caught: lefthook ruff scope narrowed to src/"; else ok "mutation caught: lefthook ruff scope narrowed to src/ -> $out"; fi
 
 # 9. Gate manifest: verify-harness fails when lefthook or any CI file of a stack omits a gate listed in .claude/gates.txt
@@ -1594,7 +1594,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
     esac
   done < "$d/.claude/gates.txt"
   # verify-harness also needs the config files each gate reads registered (GATE FILE UNREGISTERED)
-  for gp in .claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
+  for gp in .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/py-env.py .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
     mkdir -p "$d/$(dirname "$gp")"
     [[ -f "$d/$gp" ]] || echo "$gp" > "$d/$gp"
     entries="$entries,$(printf '"%s":{"path":"%s","origin_hash":"%s"}' "$gp" "$gp" "$(shasum -a 256 "$d/$gp" | cut -d' ' -f1)")"

@@ -28,7 +28,7 @@ pre-commit:
       run: bash scripts/check-docs.sh {staged_files}
     env-example:
       # Fails when the variables the code reads and .env.example disagree; reads source files and .env.example only.
-      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*}"
+      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*,backend/src/**,backend/app/**,backend/lib/**,backend/.env.example,backend/next.config.*,backend/vite.config.*,frontend/src/**,frontend/app/**,frontend/lib/**,frontend/.env.example,frontend/next.config.*,frontend/vite.config.*}"
       run: bash scripts/check-env-example.sh
     workflow-lint:
       glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
@@ -37,7 +37,7 @@ pre-commit:
       glob: "{Dockerfile,Dockerfile.*}"
       run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
     supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt}"
+      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
       run: bash scripts/check-supply-chain.sh
     comment-hygiene:
       # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.
@@ -146,10 +146,10 @@ pre-push:
       run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
-      run: bash scripts/check-duplicate-tests.sh
+      run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
-      run: bash scripts/check-exclude-reasons.sh
+      run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
     changelog:
       # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog
@@ -177,6 +177,7 @@ pre-push:
     verify:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
+      fail_text: Missing script check or test:ci means package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op. Otherwise the gate above failed; fix its cause.
     verify-coverage:
       # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
       run: bash scripts/check-shared-gates.sh coverage

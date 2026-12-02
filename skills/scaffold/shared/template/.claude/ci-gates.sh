@@ -542,11 +542,11 @@ JS
     ;;
   duptests)
     gate_script scripts/check-duplicate-tests.sh
-    bash scripts/check-duplicate-tests.sh || fail "duplicate test cases found, or the gate could not run (output above). Delete the copy or merge the cases into one parameterised test."
+    bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh || fail "duplicate test cases found, or the gate could not run (output above). Delete the copy or merge the cases into one parameterised test."
     ;;
   exclusions)
     gate_script scripts/check-exclude-reasons.sh
-    bash scripts/check-exclude-reasons.sh || fail "a coverage, Sonar or mutation exclude has no reason, hides a whole source scope, or could not be read (output above). Write a reason: line above it, or remove the exclude."
+    bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh || fail "a coverage, Sonar or mutation exclude has no reason, hides a whole source scope, or could not be read (output above). Write a reason: line above it, or remove the exclude."
     ;;
   mutation)
     pr_only

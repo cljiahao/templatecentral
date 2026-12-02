@@ -27,7 +27,7 @@ pre-commit:
       run: bash scripts/check-docs.sh {staged_files}
     env-example:
       # Fails when the variables the code reads and .env.example disagree; reads source files and .env.example only.
-      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*}"
+      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*,backend/src/**,backend/app/**,backend/lib/**,backend/.env.example,backend/next.config.*,backend/vite.config.*,frontend/src/**,frontend/app/**,frontend/lib/**,frontend/.env.example,frontend/next.config.*,frontend/vite.config.*}"
       run: bash scripts/check-env-example.sh
     workflow-lint:
       glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
@@ -36,7 +36,7 @@ pre-commit:
       glob: "{Dockerfile,Dockerfile.*}"
       run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
     supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt}"
+      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
       run: bash scripts/check-supply-chain.sh
     comment-hygiene:
       # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.
@@ -116,10 +116,10 @@ pre-push:
       run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
-      run: bash scripts/check-duplicate-tests.sh
+      run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
-      run: bash scripts/check-exclude-reasons.sh
+      run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
     changelog:
       # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog
@@ -145,8 +145,8 @@ pre-push:
       # A Python project emits no browser bundle, so this reports a skip; it stays listed so the manifest is one list for every stack.
       run: bash scripts/check-bundle-size.sh
     verify:
-      # --cov applies the 80% line floor set as fail_under in pyproject.toml.
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- ruff check src/ test/ && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest test/ --cov=src -q'
+      # --cov applies the 80% line floor set as fail_under in pyproject.toml. scripts/py-test-dirs.sh resolves test/ and tests/ and fails when a folder holds no tests.
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; d=$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ $d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && python -m pytest $d --cov=src -q'
     verify-coverage:
       # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/check-shared-gates.sh coverage'
