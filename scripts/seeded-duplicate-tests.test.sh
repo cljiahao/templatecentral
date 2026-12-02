@@ -226,7 +226,7 @@ check 1 "$?" "inline comment and environment variables do not switch the check o
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Round 1. Every context element has a clean twin: same body, different context. If the element were dropped from the
+# Every context element has a clean twin: same body, different context. If the element were dropped from the
 # key, the pair would be flagged and the twin test would fail. ctx-*-same is the positive control: all equal, flagged.
 twin() { # twin <fixture> <description>
   run "$1"
@@ -420,7 +420,7 @@ OUT=$(SKIP_DUPLICATE_TESTS=1 DUPLICATE_TESTS_SKIP=1 CHECK_DUPLICATE_TESTS=0 bash
 check 1 "$?" "inline comment and environment variables do not switch the check off"
 
 # ---------------------------------------------------------------------------------------------------------------
-# Round 2. Each major fix has a positive case (must fail) and a clean control (must pass, both cases read).
+# Each rule has a positive case (must fail) and a clean control (must pass, both cases read).
 newp() { # newp — empty project with typescript installed; sets P.
   P=$(mktemp -d "$T/p.XXXXXX")
   git init -q "$P"
@@ -441,7 +441,7 @@ verdict() { # verdict <want-exit> <description> — runs the check on $P
   check "$1" "$EC" "$2: exit"
 }
 
-# Major 1: build-output and tool folder names are skipped at the project root only.
+# build-output and tool folder names are skipped at the project root only.
 for d in env out build dist coverage; do
   newp
   ts_case "$P/src/$d/a.test.ts" "" 2
@@ -475,7 +475,7 @@ ts_case "$P/src/vendor/node_modules/pkg/b.test.ts" "" 2
 verdict 0 "node_modules is skipped at any depth"
 lacks "FAIL" "$OUT" "node_modules at depth: nothing read"
 
-# Major 2: a top-level statement the body does not name is not context.
+# a top-level statement the body does not name is not context.
 newp
 ts_case "$P/a.test.ts" "" 2
 ts_case "$P/b.test.ts" $'import \'z\';\nconst k = 1;\n' 2
@@ -503,7 +503,7 @@ printf "from f import f\nK = 2\n\n\ndef test_x():\n    r = f(K)\n    assert r.a 
 verdict 0 "py clean control: the constant the body names differs"
 has "ok, 2 test cases compared" "$OUT" "py clean control, named constant differs: both read"
 
-# Major 3: parameterised cases are compared with their table in the key.
+# parameterised cases are compared with their table in the key.
 newp
 printf "import { expect, it } from 'vitest';\nimport { f } from './f';\nit.each([[1, 2], [3, 4]])('a %%i', (a, b) => {\n  const r = f(a);\n  expect(r.a).toBe(b);\n  expect(r.b).toBe(3);\n});\nit.each([[1, 2], [3, 4]])('b %%i', (a, b) => {\n  const r = f(a);\n  expect(r.a).toBe(b);\n  expect(r.b).toBe(3);\n});\n" > "$P/a.test.ts"
 verdict 1 "ts two it.each blocks with the same table and body"
@@ -532,7 +532,7 @@ printf "import pytest\nfrom f import f\n\n\n@pytest.mark.parametrize(\"x\", [1, 
 verdict 1 "py one table repeating a row"
 has "test_a.py:6: the parameter table repeats a row" "$OUT" "py repeated row: names the case"
 
-# Minor 4: nothing compared is never a pass.
+# nothing compared is never a pass.
 newp
 printf '{"scripts":{"test":"vitest run"}}\n' > "$P/package.json"
 verdict 2 "package.json test script, no test files"
@@ -552,7 +552,7 @@ printf '{"scripts":{"build":"tsc"}}\n' > "$P/package.json"
 verdict 0 "package.json without a test script, no test files"
 has "nothing to check" "$OUT" "no declared tests: distinct line"
 
-# Minor 5: more test file forms and call aliases.
+# more test file forms and call aliases.
 for name in x.cy.ts x.cy.tsx x.test-d.ts __tests__/x.cjs __tests__/x.cts __tests__/x.mts; do
   newp
   ts_case "$P/$name" "" 2
@@ -574,7 +574,7 @@ for alias in xdescribe fdescribe; do
 done
 
 # ---------------------------------------------------------------------------------------------------------------
-# Round 3. Statements that run around a case are context; package build output is skipped; more forms.
+# Statements that run around a case are context; package build output is skipped; more forms.
 for pair in "process.env.MODE = 'a';|process.env.MODE = 'b';" "global.fetch = a;|global.fetch = b;"; do
   one=${pair%%|*}
   two=${pair##*|}
@@ -616,7 +616,7 @@ ts_bare() { # ts_bare <file> — like ts_case but imports a package, so the same
   mkdir -p "${1%/*}"
   printf "import { expect, it } from 'vitest';\nimport { f } from 'lib';\nit('x', () => {\n  const r = f(1);\n  expect(r.a).toBe(2);\n  expect(r.b).toBe(3);\n});\n" > "$1"
 }
-# Round 4, major 1: inside a git work tree the file list is what git tracks plus what it does not ignore.
+# inside a git work tree the file list is what git tracks plus what it does not ignore.
 newp
 mkdir -p "$P/src"
 printf '{}\n' > "$P/src/package.json"
@@ -656,7 +656,7 @@ ts_case "$P/dist/a.test.ts" "" 2
 ts_case "$P/dist/b.test.ts" "" 2
 verdict 1 "outside a git work tree, build output is read"
 
-# Round 4, minor 3: a symlink to a test file that git ignores still counts once.
+# a symlink to a test file that git ignores still counts once.
 newp
 printf 'dist\n' > "$P/.gitignore"
 ts_case "$P/dist/a.test.ts" "" 2
@@ -706,7 +706,7 @@ printf '{"scripts":{"build":"tsc"}}\n' > "$P/pkg/sub/deep/package.json"
 verdict 0 "deep package.json without a test script"
 has "nothing to check" "$OUT" "deep package.json without a test script: nothing to check"
 
-# Round 4, major 2: a table constant resolves in the scope of the each call.
+# a table constant resolves in the scope of the each call.
 tsrows() { # tsrows <file> <first rows> <second rows>
   printf "import { expect, it } from 'vitest';\nimport { f } from './f';\ndescribe('a', () => {\n  const T = %s;\n  it.each(T)('a %%i', (a, b) => {\n    expect(f(a).a).toBe(b);\n    expect(f(a).b).toBe(3);\n  });\n});\ndescribe('b', () => {\n  const T = %s;\n  it.each(T)('b %%i', (a, b) => {\n    expect(f(a).c).toBe(b);\n    expect(f(a).d).toBe(4);\n  });\n});\n" "$2" "$3" > "$1"
 }
@@ -723,7 +723,7 @@ verdict 0 "ts clean control: distinct tables in both describes"
 printf "import { expect, it } from 'vitest';\nimport { f } from './f';\nfunction run(T) {\n  it.each(T)('a %%i', (a, b) => {\n    expect(f(a).a).toBe(b);\n    expect(f(a).b).toBe(3);\n  });\n}\nconst T = [[1, 1], [1, 1]];\nrun(T);\n" > "$P/a.test.ts"
 verdict 0 "ts table that is a parameter is not resolved to an outer constant"
 
-# Round 4, minor 4: as const, satisfies and parentheses around a table.
+# as const, satisfies and parentheses around a table.
 newp
 for wrap in "[[1, 2], [1, 2]] as const" "[[1, 2], [1, 2]] satisfies number[][]" "([[1, 2], [1, 2]])"; do
   printf "import { expect, it } from 'vitest';\nimport { f } from './f';\nit.each(%s)('a %%i', (a, b) => {\n  expect(f(a).a).toBe(b);\n  expect(f(a).b).toBe(3);\n});\n" "$wrap" > "$P/a.test.ts"
@@ -734,7 +734,7 @@ done
 printf "import { expect, it } from 'vitest';\nimport { f } from './f';\nconst T = [[1, 2], [3, 4]] as const;\nit.each(T)('a %%i', (a, b) => {\n  expect(f(a).a).toBe(b);\n  expect(f(a).b).toBe(3);\n});\n" > "$P/a.test.ts"
 verdict 0 "ts clean control: as const table with distinct rows"
 
-# Round 4, minor 5 and 6: Python constant tables and pytest.param ids.
+# Python constant tables and pytest.param ids.
 pyrows() { # pyrows <rows text> — one parametrized test over a module constant
   printf 'import pytest\nfrom f import f\n\nROWS = %s\n\n\n@pytest.mark.parametrize("x", ROWS)\ndef test_a(x):\n    r = f(x)\n    assert r.a == 2\n    assert r.b == 3\n' "$1" > "$P/test_a.py"
 }
@@ -756,7 +756,7 @@ verdict 1 "py pytest.param ids differ, tables the same"
 pparam a 3 b
 verdict 0 "py clean control: pytest.param values differ"
 
-# Round 4, minor 7: a declaration with a call that no test names is context.
+# a declaration with a call that no test names is context.
 newp
 ts_case "$P/a.test.ts" $'const _c = make(\'a\');\n' 2
 ts_case "$P/b.test.ts" $'const _c = make(\'b\');\n' 2
@@ -780,7 +780,7 @@ py_case "$P/test_a.py" '_c = "a"' 2
 py_case "$P/test_b.py" '_c = "b"' 2
 verdict 1 "py clean control: unreferenced plain constants stay filtered"
 
-# Round 5, item 2: a table is row-checked only when it is a const that the file never changes.
+# a table is row-checked only when it is a const that the file never changes.
 tsdecl() { # tsdecl <declaration and changes> — one it.each over T
   printf "import { expect, it } from 'vitest';\nimport { f } from './f';\n%s\nit.each(T)('a %%i', (a, b) => {\n  expect(f(a).a).toBe(b);\n  expect(f(a).b).toBe(3);\n});\n" "$1" > "$P/a.test.ts"
 }
@@ -799,7 +799,7 @@ tsdecl "const T = [[1, 1], [1, 1]]; const n = T.length;"
 verdict 1 "ts clean control: const table only read still repeats a row"
 has "the parameter table repeats a row" "$OUT" "ts const table only read: flagged"
 
-# Round 6, major 1: a table is resolved only when every reference is a plain read (the declaration, each(T), T.length).
+# a table is resolved only when every reference is a plain read (the declaration, each(T), T.length).
 for form in "Object.assign(T, [[1, 1], [2, 2]]);" "mut(T);" "const A = T; A.push([2, 2]);" "T['push']([2, 2]);" \
   "Array.prototype.push.call(T, [2, 2]);" "T[1][0] = 5;" "T[1].push(9);" "[T[0], T[1]] = [[1, 2], [3, 4]];" \
   "Object.defineProperty(T, 1, { value: [2, 2] });" "export { T };" "T.length = 1;" "const { 0: z } = T;"; do
@@ -825,7 +825,7 @@ for form in "T.sort();" "T.reverse();" "T.splice(1, 1);" "for (const r of T) { T
   verdict 0 "ts clean control: a changing use still switches the row check off: $form"
 done
 
-# Round 6, major 1, Python: the same inverted rule for a module-level table.
+# Python: the same inverted rule for a module-level table.
 pyref() { # pyref <extra text after the constant> — one parametrize over ROWS
   printf 'import pytest\nfrom f import f\n\nROWS = [1, 1]\n%s\n\n\n@pytest.mark.parametrize("x", ROWS)\ndef test_a(x):\n    r = f(x)\n    assert r.a == 2\n    assert r.b == 3\n' "$1" > "$P/test_a.py"
 }
@@ -862,7 +862,7 @@ pyref "for r in ROWS:
     ROWS.append(r)"
 verdict 0 "py clean control: a loop that also appends switches the row check off"
 
-# Round 6, minor 2: test files inside a nested git repository are not checked, and the run says so.
+# test files inside a nested git repository are not checked, and the run says so.
 newp
 ts_case "$P/a.test.ts" "" 2
 ts_case "$P/vendor/lib/b.test.ts" "" 2
@@ -959,7 +959,7 @@ has "cannot list the files of the git work tree" "$OUT" "corrupt .git/index: nam
 rm -f "$P/.git/index"
 verdict 1 "clean control: without the index the files are listed and the duplicates found"
 
-# Round 6, minor 3: git failing for another reason than "not a git repository" stops the run.
+# git failing for another reason than "not a git repository" stops the run.
 newp
 ts_case "$P/a.test.ts" "" 2
 ts_case "$P/b.test.ts" "" 2
@@ -969,7 +969,7 @@ has "git could not tell whether" "$OUT" "broken GIT_DIR: names the cause"
 rm -rf "$P/.git"
 verdict 1 "clean control: a plain folder without git is still read"
 
-# Round 5, item 3: a project path that is a symlink is followed.
+# a project path that is a symlink is followed.
 newp
 ts_case "$P/a.test.ts" "" 2
 ts_case "$P/b.test.ts" "" 2
@@ -981,7 +981,7 @@ has "have the same body" "$OUT" "symlinked project path: reads the tests"
 OUT=$(bash "$CHECK" "$P" 2>&1)
 check 1 "$?" "symlinked project path: real path gives the same answer"
 
-# Round 5, item 4: test files that exist but are all ignored by git stop the run.
+# test files that exist but are all ignored by git stop the run.
 newp
 ts_case "$P/a.test.ts" "" 2
 ts_case "$P/b.test.ts" "" 2
@@ -994,7 +994,7 @@ ts_case "$P/c.test.ts" "" 5
 printf 'a.test.ts\nb.test.ts\n' > "$P/.git/info/exclude"
 verdict 0 "clean control: some test files ignored, one still read"
 
-# Round 5, item 5: the Python version message, through an interpreter that reports an old version.
+# the Python version message, through an interpreter that reports an old version.
 newp
 py_case "$P/test_a.py" "" 2
 mkdir -p "$T/oldpy"
@@ -1008,7 +1008,7 @@ OUT=$(TC_REAL_PY="$(command -v python3)" PATH="$T/oldpy:$PATH" bash "$CHECK" "$P
 check 2 "$?" "old python interpreter: exit"
 has "is too old: this check needs python 3.8 or newer; install a newer Python 3 on the path" "$OUT" "old python interpreter: message says what to do"
 
-# Review round: a PYTHONPATH module or sitecustomize must not change the result (clean control: same run without them).
+# a PYTHONPATH module or sitecustomize must not change the result (clean control: same run without them).
 newp
 py_case "$P/test_a.py" "" 2
 py_case "$P/test_b.py" "" 2
@@ -1023,7 +1023,7 @@ printf 'import sys\nsys.exit(0)\n' > "$T/pp/startup.py"
 OUT=$(PYTHONSTARTUP="$T/pp/startup.py" bash "$CHECK" "$P" 2>&1)
 check 1 "$?" "planted PYTHONSTARTUP does not change the verdict"
 
-# Review round: a failing git ls-files fails the gate, never an empty list.
+# a failing git ls-files fails the gate, never an empty list.
 newp
 ts_case "$P/a.test.ts" "" 2
 ts_case "$P/b.test.ts" "" 2
@@ -1042,7 +1042,7 @@ cpu() { # cpu <dir> — prints "user sys", output of the check in $T/time.out
 under() { # under <seconds> <"user sys">
   printf '%s\n' "$2" | awk -v max="$1" '{ print ($1 + $2 < max) ? "yes" : "no" }'
 }
-# Round 5, item 1 and round 6, minor 4: the git file list is intersected in one pass. Structural assertion: the number of
+# the git file list is intersected in one pass. Structural assertion: the number of
 # external commands the check starts must not grow with the number of test files (shims count every start).
 shim_count() { # shim_count <files> — prints the number of shimmed commands started on a project of that many test files
   local n=$1 tool real

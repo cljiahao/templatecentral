@@ -59,7 +59,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [7.2.0] — 2026-11-01
 
-Covers the 7.1 work (add and migrate fences become real template files) and the 7.2 work (prose prune, version floors only in `.claude/rules`); 7.1 had no separate release. appCentral products re-sync the harness once, at this release.
+Covers the 7.1 work (add and migrate fences become real template files) and the 7.2 work (prose prune, version floors only in `.claude/rules`); 7.1 had no separate release. Products built on the reference platform re-sync the harness once, at this release.
 
 ### Added
 - `tc-copy.sh` takes `TC_PART=leaf` with `TC_LEAF=<add|migrate>/<leaf stem>` and optional `TC_TREE`, so an `add` or `migrate` leaf copies its own template trees per its `template.manifest` with every refusal of the scaffold parts (symlinks, unlisted files, clashes, `..` and odd characters in the leaf path). It is the copy mechanism for the 7.1 fence-to-file moves.
@@ -131,8 +131,8 @@ Covers the 7.1 work (add and migrate fences become real template files) and the 
 ## [6.2.0] — 2026-10-27
 
 ### Added
-- Scaffolded apps can be framed by their appCentral portal, and only by it. When the platform
-  injects `APPCENTRAL_PORTAL_ORIGIN` (e.g. `https://portal.example.com`) and it matches
+- Scaffolded apps can be framed by their platform portal, and only by it. When the platform
+  injects its portal-origin variable (e.g. `https://portal.example.com`) and it matches
   `^https://[a-z0-9-]+(\.[a-z0-9-]+)+$`, the app sends `Content-Security-Policy: frame-ancestors
   <origin>` with its other CSP directives and no `X-Frame-Options`. Unset or invalid keeps
   `X-Frame-Options: DENY` + `frame-ancestors 'none'`. Exactly one origin, never `*`; dev behaviour
@@ -147,9 +147,9 @@ Covers the 7.1 work (add and migrate fences become real template files) and the 
   - Vite + React: `docker/15-frame-protection.envsh` (sourced by the nginx entrypoint before
     envsubst) always exports `TC_FRAME_ANCESTORS` / `TC_X_FRAME_OPTIONS`, so nginx never sees an
     undefined variable; `nginx.conf.template` reads them.
-  - FastAPI: `CommonSettings.APPCENTRAL_PORTAL_ORIGIN`, validated by `frame_ancestors()` in
+  - FastAPI: the `CommonSettings` portal-origin setting, validated by `frame_ancestors()` in
     `core/security_headers.py` (`re.fullmatch`).
-  - NestJS: `appConfig.APPCENTRAL_PORTAL_ORIGIN`, validated by `portalFrameAncestor()` in
+  - NestJS: the `appConfig` portal-origin setting, validated by `portalFrameAncestor()` in
     `security.setup.ts`; `frameguard` is off only when a valid origin is set.
 - `templatecentral:migrate` gains a "Portal framing" recipe (`migrate/portal-frame-ancestors.md`)
   for projects scaffolded before this change.
@@ -1193,7 +1193,7 @@ Hardened the seeded harness guards in `skills/scaffold/shared/harness-kit.md` (m
 ### Added
 
 - **README "Other Agent Tools" onboarding** — a clean, numbered OpenCode/OpenChamber quickstart (clone → `build-agents-dist.sh` → register via `skills.paths`, optional guard-plugin step, restart, verify) plus a two-line Codex/Antigravity copy step, all linking to `docs/CROSS-TOOL.md` for depth. `FUTURE.md` §6 gains a per-tool harness-adapter status table + Codex/Antigravity adapter roadmap.
-- **Logging hardening across all four stacks** (research-backed — 2025–26 pino/structlog/OpenTelemetry/Sentry community consensus, cross-checked against the appCentral reference implementation):
+- **Logging hardening across all four stacks** (research-backed — 2025–26 pino/structlog/OpenTelemetry/Sentry community consensus, cross-checked against a reference implementation):
   - **Next.js** — pino `redact` for secrets/PII (`authorization`, `cookie`, `password`, `token`, nested) and an HMR-safe `globalThis` logger singleton (prevents dev `MaxListenersExceededWarning` from duplicate `pino-pretty` transports). `withLogging` is now generic over `RouteContext<P>` so typed dynamic-segment routes wrap cleanly. New `test/api/with-logging.test.ts`.
   - **Next.js route-logging enforcement** — `scripts/check-route-logging.mjs` (dependency-free; comment-stripped, whole-file matching) wired into `pnpm check` fails the build on any unwrapped `src/app/api/**/route.ts` handler. The base scaffold's own routes and the `add (endpoint)` examples now model the pattern. Answers "every API is logged" by construction instead of by convention.
   - **FastAPI** — the `add (logging)` skill's Tier 1 now uses `asgi-correlation-id` + `structlog.contextvars` so a per-request `request_id` is bound once and flows to every log line across `async`/`await`; the request-logging middleware clears context in a `finally` so it never leaks between requests. New `test/test_utils/test_logging.py`.
@@ -1332,7 +1332,7 @@ Marketplace-readiness release. Separates repo-maintenance tooling from the shipp
 
 ### Fixed
 
-- **`.agents` symlink must never be committed** — all four scaffold `.gitignore` templates now list `.agents` (with the why), and the harness kit Step F + migrate Step 4f-2 instruct verifying/adding the entry. A git-tracked symlink breaks Windows CI build agents (e.g. "Unable to load symbolic/hard linked file" on Azure DevOps hosted runners); the symlink is per-machine convenience and should be recreated locally. Lesson adopted from the appCentral reference harness, which documented the failure in production CI.
+- **`.agents` symlink must never be committed** — all four scaffold `.gitignore` templates now list `.agents` (with the why), and the harness kit Step F + migrate Step 4f-2 instruct verifying/adding the entry. A git-tracked symlink breaks Windows CI build agents (e.g. "Unable to load symbolic/hard linked file" on Azure DevOps hosted runners); the symlink is per-machine convenience and should be recreated locally. Lesson adopted from a reference harness, which documented the failure in production CI.
 
 ---
 
@@ -1403,11 +1403,11 @@ Major release. Includes the changes previously staged (unpublished) as 4.6.0.
 
 ## [4.5.0] — 2026-06-05/06
 
-### Added (2026-06-06 — appcentral reference harness improvements)
+### Added (2026-06-06 — reference harness improvements)
 
-- **`stop_hook_active` re-entry guard** (all 4 stacks, `stop-checks.sh`): reads `stop_hook_active` from the Stop hook's stdin JSON and exits 0 immediately if true — prevents the Stop gate from triggering an infinite re-entry loop when Claude re-runs after a blocking exit 2. Appcentral uses this pattern; templateCentral now exceeds it by checking via the guaranteed-present runtime (Node for TS, python3 for FastAPI).
+- **`stop_hook_active` re-entry guard** (all 4 stacks, `stop-checks.sh`): reads `stop_hook_active` from the Stop hook's stdin JSON and exits 0 immediately if true — prevents the Stop gate from triggering an infinite re-entry loop when Claude re-runs after a blocking exit 2. The reference harness uses this pattern; templateCentral now exceeds it by checking via the guaranteed-present runtime (Node for TS, python3 for FastAPI).
 - **Tightened injection patterns** (`user-prompt-guard.js`/`.py`, all 4 stacks): removed `'you are now a '` (false-positive on "you are now a reviewer") and `'pretend you are'` (false-positive on "pretend you are a user logging in"); replaced with specific jailbreak variants: `'you are now a different ai'`, `'you are no longer bound'`, `'pretend you are not bound'`, `'pretend you have no restrictions'`, `'act as if you have no restrictions'`, `'developer mode enabled'`. Lower false-positive rate, same or higher true-positive coverage.
-- **`docs/CONSTITUTION.md` scaffold** (all 4 stacks): seeds a generic binding-invariants document template with placeholders for architecture, security, testing, git, and agent-governance rules. `session-context.sh` now re-injects it on every SessionStart if present — project-specific invariants survive compaction. `protect-files.sh` warns on edits. Pattern adopted from appcentral (where it is the single source of truth for what overrides all other guidance).
+- **`docs/CONSTITUTION.md` scaffold** (all 4 stacks): seeds a generic binding-invariants document template with placeholders for architecture, security, testing, git, and agent-governance rules. `session-context.sh` now re-injects it on every SessionStart if present — project-specific invariants survive compaction. `protect-files.sh` warns on edits. Pattern adopted from a reference project (where it is the single source of truth for what overrides all other guidance).
 
 ### Added (2026-06-05)
 

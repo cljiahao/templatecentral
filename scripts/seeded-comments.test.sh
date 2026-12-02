@@ -1554,6 +1554,8 @@ has "stands at HEAD" "$OUT" "r5 argument at HEAD: the report names the cause"
 r5head r5-arg-ok ok
 r4run -- origin/main
 check 0 "$EC" "r5 argument at HEAD, clean content: passes (control) ($OUT)"
+has "check-comments: whole content: " "$OUT" "r5 argument at HEAD: the report line says whole content"
+lacks "first push:" "$OUT" "r5 argument at HEAD: the report line does not call it a first push"
 r5head r5-arg-real bad
 (cd "$d" && "${GIT[@]}" update-ref -d refs/remotes/origin/main && printf 'export const b = 1;\n' > src/b.ts)
 commit_all "$d" second

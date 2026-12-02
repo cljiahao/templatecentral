@@ -105,6 +105,7 @@ qualify_base() {
 # Sets up the whole-content mode: the base is the empty tree and every tracked source file is judged as new, except files equal to their seeded copy.
 whole_content() {
   first=1
+  wclabel="first push"
   ref="the empty tree"
   decision=$1
   bash "$here/check-review-record.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so whole content cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
@@ -217,6 +218,7 @@ else
     done
     if [ -z "$ref" ] && [ "$equal_head" = 1 ]; then
       whole_content "every remote-tracking base stands at HEAD, so none can be told from a ref written by hand: every tracked source file is judged as new, except files equal to their seeded copy"
+      wclabel="whole content"
     elif [ -z "$ref" ]; then
       bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1
       [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, and a local branch is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
@@ -230,6 +232,7 @@ else
     base_rev=$(git rev-parse --verify -q "$ref_full^{commit}" 2> /dev/null) || base_rev=""
     if [ -n "$base_rev" ] && [ "$base_rev" = "$head_rev" ]; then
       whole_content "the base $ref stands at HEAD, so it cannot be told from a ref written by hand: every tracked source file is judged as new, except files equal to their seeded copy"
+      wclabel="whole content"
     fi
   fi
   if [ "$first" = 1 ]; then
@@ -319,7 +322,7 @@ nfiles=$(wc -l < "$specs" | tr -d ' ')
 [ -z "$decision" ] || printf 'check-comments: diff base: %s\n' "$decision"
 if [ "${first:-0}" = 1 ]; then
   nseeded=$(wc -l < "$wd/seeded.lst" | tr -d ' ')
-  printf 'check-comments: first push: %s project files equal their seeded copy and are left out; %s source files are judged.\n' "$nseeded" "$nfiles"
+  printf 'check-comments: %s: %s project files equal their seeded copy and are left out; %s source files are judged.\n' "${wclabel:-first push}" "$nseeded" "$nfiles"
 fi
 if [ "$nfiles" = 0 ]; then
   if [ "$all" = 1 ] && [ "$src_seen" = 0 ]; then

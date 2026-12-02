@@ -242,7 +242,7 @@ case "$gate" in
   testbudget)
     # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh.
     gate_script scripts/test-budget.sh
-    bash scripts/test-budget.sh || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
+    bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
     ;;
   nosonar)
     # Matches a marker inside a comment only, so the ESLint rule that bans the word (terms: ['nosonar']) never trips it.

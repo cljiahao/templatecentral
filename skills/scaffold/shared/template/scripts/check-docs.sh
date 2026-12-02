@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Docs check: check-docs.sh [markdown-file ...]. Offline; one `file:line: message` per finding (max 20 lines).
+# Docs check: check-docs.sh [--raw] [markdown-file ...]. Offline; one `file:line: message` per finding (max 20 lines).
 # Exit 0 clean, 1 findings, 2 internal failure (missing tool, unreadable file, failed temp folder) with one line naming the cause.
 # Checks README.md, AGENTS.md, docs/**/*.md and boundary READMEs: relative links and backticked repo paths must exist,
 # and a README must not carry a `## Contents` heading or a list naming every child of its own folder.
@@ -12,6 +12,9 @@
 # has no known file extension), or letters followed by a colon and a non-digit (mailto:, slack:, vscode:). Everything
 # else with a colon, such as nope.md:3 or custom+x-1.y:rest, is checked as a path. A target starting with a slash or
 # holding a backslash is never checked. A target is trimmed of spaces inside the parentheses.
+# --raw (first argument only) prints every finding with no 20-line cap; the baseline route (below) needs the whole list, so a new finding cannot hide behind recorded ones.
+# A project adopted with --gate-baseline has .claude/gate-baseline.txt. Then a run without --raw goes through scripts/gate-baselined.sh, which forgives only the findings recorded at adoption and fails on any other.
+# With the baseline file present, a missing or linked scripts/gate-baselined.sh exits 2. Without a baseline file nothing changes: every finding fails.
 # A finding shows at most 120 bytes of a target, cut on a character boundary and ended with three dots.
 set -uo pipefail
 
@@ -37,6 +40,12 @@ abs_path() {
   set +f
   REPLY=${out:-/}
 }
+
+RAW=0
+if [ "${1:-}" = --raw ]; then
+  RAW=1
+  shift
+fi
 
 ABS_ARGS=()
 for arg in "$@"; do
@@ -76,11 +85,20 @@ for arg in "$@"; do
 done
 set -- ${args[@]+"${args[@]}"}
 
+# The baseline route: the wrapper runs this script again with --raw and judges the findings against the file.
+if [ "$RAW" -eq 0 ] && { [ -e .claude/gate-baseline.txt ] || [ -L .claude/gate-baseline.txt ]; }; then
+  if [ -L scripts/gate-baselined.sh ] || [ ! -f scripts/gate-baselined.sh ] || [ ! -s scripts/gate-baselined.sh ]; then
+    die ".claude/gate-baseline.txt exists but scripts/gate-baselined.sh is missing, linked or empty"
+  fi
+  exec bash scripts/gate-baselined.sh docs -- bash scripts/check-docs.sh --raw "$@"
+fi
+
 for tool in awk mktemp rm; do
   command -v "$tool" > /dev/null 2>&1 || die "missing tool: $tool"
 done
 
 CAP=20
+if [ "$RAW" -eq 1 ]; then CAP=2147483647; fi
 GENERATED='node_modules dist build .next coverage .venv venv __pycache__ .pytest_cache .ruff_cache .mypy_cache .pyright htmlcov .turbo .stryker-tmp .mutmut-cache .git'
 SKIPPED_DIRS='.claude .github .azuredevops azure-pipelines .lefthook secrets .secrets'
 EXTS='md|mdx|ts|tsx|js|jsx|mjs|cjs|py|json|yml|yaml|toml|sh|css|scss|sql|html|txt|env|example|ini|cfg|lock|svg|png|jpg|gif|ico|prisma'

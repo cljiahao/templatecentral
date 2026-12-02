@@ -24,6 +24,8 @@ tab=$(printf '\t')
 HEADER_LINE='# templatecentral gate baseline v2'
 # nent <file>: the number of entry lines (gate lines excluded).
 nent() { tail -n +2 "$1" | grep -vc '^# gate'; }
+# nentx <file>: the entry lines of every gate except docs. A refresh records the project's docs findings too (the seeded docs/harness.md names files this fixture lacks); these checks count the lint entries.
+nentx() { tail -n +2 "$1" | grep -v '^# gate' | grep -vc '^docs	'; }
 
 OLD='src/a.ts:3:1: Unexpected any [Error/no-any]
 src/a.ts:9:5: Unused variable x [Error/no-unused]
@@ -235,7 +237,7 @@ out=$(refresh --apply --baseline --allow-dirty); contains "a shrunk gate is not 
 check "the file did not change without --prune" "$h2" "$(sha "$A/$BL")"
 out=$(refresh --apply --baseline --prune --allow-dirty)
 contains "--prune lowers the baseline" "1 entr(ies) removed" "$out"
-check "the file shrank with --prune" 4 "$(nent "$A/$BL")"
+check "the file shrank with --prune" 4 "$(nentx "$A/$BL")"
 printf '%s\nsrc/n.ts:1:1: New [Error/n]\n' "$FIXED" >"$T/lint.txt"
 out=$(refresh --apply --baseline --prune --allow-dirty); check "--prune never adds a new finding" 0 "$(grep -c 'New \[Error' "$A/$BL")"
 
@@ -332,7 +334,7 @@ contains "subdirectory growth names the file" "WEAKENED .claude/gate-baseline.tx
 out=$(gb "$SUB/app" growth HEAD); check "control: subdirectory, same commit, no growth" 0 $?
 out=$(bash "$G" -C "$SUB/app" -f "$SUB/app/$BL" growth HEAD~1 2>&1); check "growth with an absolute -f exits 2" 2 $?
 
-# round 2: a finding line is a finding even when it starts like a summary
+# a finding line is a finding even when it starts like a summary
 FF=$(newproj findfirst)
 printf 'old.ts:1:1: Old\n' | gb "$FF" record lint colon >/dev/null
 out=$(printf 'old.ts:1:1: Old\n' | gb "$FF" check lint colon); check "control: only the old finding passes" 0 $?
@@ -344,14 +346,14 @@ out=$(printf 'old.ts:1:1: Old\n\n1 problem\n' | gb "$FF" check lint colon); chec
 out=$(printf 'old.ts:1:1: Old\n1 problem found nearby\n' | gb "$FF" check lint colon); check "a summary pattern is anchored at the end" 1 $?
 out=$(printf 'old.ts:1:1: Old\ncheck-workflows: ok (2 files) extra\n' | gb "$FF" check lint colon); check "the ok banner is anchored at the end" 1 $?
 
-# round 2: escape sequences
+# escape sequences
 BEL=$(printf '\007')
 printf '%s[?25lsrc/a.ts:3:1: Unexpected any [Error/no-any]%s[?25h\n' "$ESC" "$ESC" | gb "$Q" check lint colon >/dev/null; check "ESC [ ? 25 l is stripped" 0 $?
 printf '%s]8;;http://h/x%s\\src/a.ts:3:1: Unexpected any [Error/no-any]%s]8;;%s\\\n' "$ESC" "$ESC" "$ESC" "$ESC" | gb "$Q" check lint colon >/dev/null; check "an OSC 8 hyperlink ended by ESC backslash is stripped" 0 $?
 printf '%s]8;;http://h/x%ssrc/a.ts:3:1: Unexpected any [Error/no-any]%s]8;;%s\n' "$ESC" "$BEL" "$ESC" "$BEL" | gb "$Q" check lint colon >/dev/null; check "an OSC 8 hyperlink ended by BEL is stripped" 0 $?
 printf '%s]8;;http://h/x%ssrc/new.ts:3:1: Unexpected any [Error/no-any]%s]8;;%s\n' "$ESC" "$BEL" "$ESC" "$BEL" | gb "$Q" check lint colon >/dev/null; check "control: a new finding inside a hyperlink still fails" 1 $?
 
-# round 2: tool noise passes at rc 0 and fails at a non-zero rc
+# tool noise passes at rc 0 and fails at a non-zero rc
 NOISE='WARN  Unsupported engine: wanted node 26
 (node:123) ExperimentalWarning: something
 npm notice New version available'
@@ -359,7 +361,7 @@ out=$(printf '%s\n%s\n' "$NOISE" "$OLD" | gb "$P" check lint colon --rc 0); chec
 out=$(printf '%s\n%s\n' "$NOISE" "$OLD" | gb "$P" check lint colon --rc 1); check "rc 1: the same noise fails" 1 $?
 out=$(printf '%s\n%s\nsrc/new.ts:1:1: Sneaky [Error/s]\n' "$NOISE" "$OLD" | gb "$P" check lint colon --rc 0); check "rc 0: a new finding between noise fails" 1 $?
 
-# round 2: a version 1 file asks to record again
+# a version 1 file asks to record again
 V1=$(newproj v1file)
 mkdir -p "$V1/.claude"
 printf '# templatecentral gate baseline v1\nlint\ta.ts\t1\tOld\n' >"$V1/$BL"
@@ -367,7 +369,7 @@ out=$(gb "$V1" validate); check "a v1 file fails validate" 1 $?
 contains "the v1 message says to record again" "Record it again" "$out"
 out=$(printf 'a.ts:1:1: Old\n' | gb "$V1" check lint colon); check "a v1 file fails check with exit 2" 2 $?
 
-# round 2: a change cannot switch a gate off
+# a change cannot switch a gate off
 RS=$(newproj switch)
 mkdir -p "$RS/node_modules" "$RS/.claude" "$T/ruffbin"
 printf '{}\n' >"$RS/package.json"; printf 'export default []\n' >"$RS/eslint.config.mjs"
@@ -400,7 +402,7 @@ out=$(STUB_RUFF="$T/ruffok.txt" PATH="$T/ruffbin:/usr/bin:/bin" bash "$G" -C "$R
 out=$(PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$RS2" run check 2>&1); check "a project that never had the gate skips it" 0 $?
 contains "the skip is explained" "does not apply" "$out"
 
-# round 2: the gate line is covered by growth
+# the gate line is covered by growth
 GR=$(newproj gline)
 (cd "$GR" && git init -q -b main) >/dev/null 2>&1
 printf '%s\n' "$OLD" | gb "$GR" record lint colon >/dev/null
@@ -424,7 +426,7 @@ contains "the tool change is named" "the tool of gate lint changed" "$out"
 (cd "$GR" && gitc reset -q --hard base)
 out=$(gb "$GR" growth base); check "control: back at base passes" 0 $?
 
-# round 2: growth refuses a path outside the project or a wrong folder
+# growth refuses a path outside the project or a wrong folder
 GT=$(newproj growpath)
 (cd "$GT" && git init -q -b main && mkdir app && echo x >app/f) >/dev/null 2>&1
 printf '%s\n' "$OLD" | gb "$GT" record lint colon >/dev/null
@@ -439,7 +441,7 @@ GN=$(newproj nobl)
 (cd "$GN" && git init -q -b main && echo x >f && git add -A && gitc commit -qm base) >/dev/null 2>&1
 out=$(gb "$GN" growth HEAD); check "control: a repository that never had a baseline passes" 0 $?
 
-# round 2: the full-line summaries of check-dockerfile.sh
+# the full-line summaries of check-dockerfile.sh
 DK=$(newproj dockerline)
 printf 'Dockerfile:1: base image x is not pinned by digest.\n' | gb "$DK" record dockerfile colon >/dev/null
 out=$(printf 'Dockerfile:1: base image x is not pinned by digest.\ncheck-dockerfile: no Dockerfile found, nothing to check\n' | gb "$DK" check dockerfile colon --rc 1); check "the no Dockerfile line is a summary" 0 $?
@@ -447,7 +449,7 @@ out=$(printf 'Dockerfile:1: base image x is not pinned by digest.\nWARNING check
 out=$(printf 'Dockerfile:1: base image x is not pinned by digest.\nWARNING check-other: something\n' | gb "$DK" check dockerfile colon --rc 1); check "control: another WARNING line fails" 1 $?
 out=$(printf 'Dockerfile:1: base image x is not pinned by digest.\ncheck-dockerfile: hadolint is not installed, and CI never skips it. Run it through ci-gates.sh dockerfile, which installs the pinned release.\n' | gb "$DK" check dockerfile colon --rc 1); check "control: the CI hadolint-missing line fails" 1 $?
 
-# round 2: the Dockerfile skip and the workflow globs
+# the Dockerfile skip and the workflow globs
 DF=$(newproj dfskip)
 mkdir -p "$DF/scripts" "$DF/.claude" "$DF/node_modules"
 printf '#!/usr/bin/env bash\necho "check-dockerfile: boom" >&2\nexit 1\n' >"$DF/scripts/check-dockerfile.sh"
@@ -479,7 +481,7 @@ printf '#!/usr/bin/env bash\nexit 1\n' >"$GO/scripts/check-workflows.sh"; : >"$G
 printf '%s\n' "$HEADER_LINE" >"$GO/$BL"
 out=$(bash "$G" -C "$GO" run check 2>&1); check "control: a yml file outside the workflow folders does not count" 0 $?
 
-# round 2: the ruff, pyright and hadolint paths with stubs on PATH
+# the ruff, pyright and hadolint paths with stubs on PATH
 RF=$(newproj ruffproj)
 mkdir -p "$RF/.claude"
 printf 'app/m.py:1:8: F401 [*] os imported but unused\napp/m.py:3:1: E402 Module level import not at top of file\nFound 2 errors.\n[*] 1 fixable with the \140--fix\140 option.\n' >"$T/ruff2.txt"
@@ -493,7 +495,7 @@ out=$(runr check); check "ruff: moved findings pass" 0 $?
 printf 'app/m.py:1:8: F401 [*] os imported but unused\napp/m.py:3:1: E402 Module level import not at top of file\napp/n.py:1:1: F821 Undefined name x\n' >"$T/ruff2.txt"
 out=$(runr check); check "ruff: a new finding fails" 1 $?
 contains "ruff: the new finding is named" "NEW lint: app/n.py" "$out"
-# N13: the findings of the plugin's own seeded files never enter the baseline and never fail the gate; every other file does.
+# the findings of the plugin's own seeded files never enter the baseline and never fail the gate; every other file does.
 RS=$(newproj ruffseeded)
 mkdir -p "$RS/.claude" "$RS/scripts"
 cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$RS/scripts/seeded-files.sh"
@@ -518,7 +520,7 @@ out=$(runrs check); check "seeded lint: an edited seeded file is gated again" 1 
 printf 'not a manifest\n' >"$RS/.claude/harness.json"
 printf 'app/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-seeded.txt"
 out=$(runrs check); check "seeded lint: an unreadable manifest fails closed" 1 $?
-# Round 1: the path of a ruff line is the text before :line:col:, so a project file with a colon in its name is not mistaken for a seeded file.
+# the path of a ruff line is the text before :line:col:, so a project file with a colon in its name is not mistaken for a seeded file.
 RC1=$(newproj ruffcolon)
 mkdir -p "$RC1/.claude" "$RC1/scripts"
 cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$RC1/scripts/seeded-files.sh"
@@ -539,7 +541,7 @@ out=$(runrc check); check "colon name: a new finding in the seeded file still pa
 printf 'no position here\n' >"$T/ruff-colon.txt"
 out=$(runrc check); check "colon name: a line with no position is kept and fails" 1 $?
 
-# Round 1: eslint output, the same N13 rules.
+# eslint output, under the same rules.
 mkdir -p "$T/esbin"
 cat >"$T/esbin/eslint" <<'STUB'
 #!/usr/bin/env bash
@@ -606,7 +608,7 @@ contains "hadolint: the new finding is named" "NEW dockerfile: Dockerfile: DL302
 HADO_RC=0; : >"$T/hado.txt"
 out=$(runhd check); check "hadolint: clean output passes" 0 $?
 
-# round 3: a script gate that prints nothing did not run
+# a script gate that prints nothing did not run
 SG=$(newproj silent)
 mkdir -p "$SG/scripts" "$SG/.claude"; printf 'FROM scratch\n' >"$SG/Dockerfile"
 printf '#!/usr/bin/env bash\necho "Dockerfile:1: Use a pinned base image" >&2\necho "Dockerfile:2: Add a USER" >&2\nexit 1\n' >"$SG/scripts/check-dockerfile.sh"
@@ -625,10 +627,10 @@ printf '#!/usr/bin/env bash\necho "check-dockerfile: ok (1 file)"\n' >"$SG2/scri
 out=$(bash "$G" -C "$SG2" run record 2>&1); check "script gate: control, an ok line records" 0 $?
 out=$(bash "$G" -C "$SG2" run check 2>&1); check "script gate: control, an ok line passes run check" 0 $?
 
-# round 3: trailing whitespace does not hide a summary
+# trailing whitespace does not hide a summary
 out=$(printf '%s\n1 problem  \t\n' "$OLD" | gb "$P" check lint colon --rc 1); check "a summary with trailing spaces is a summary" 0 $?
 
-# round 3: record replaces a v1 file; check, prune, validate and growth keep failing on it
+# record replaces a v1 file; check, prune, validate and growth keep failing on it
 V3=$(newproj v1rec)
 mkdir -p "$V3/.claude"; printf '# templatecentral gate baseline v1\nlint\ta.ts\t1\tOld\n' >"$V3/$BL"
 out=$(printf 'a.ts:1:1: Old\n' | gb "$V3" record lint colon); check "record replaces a v1 file" 0 $?
@@ -644,8 +646,8 @@ printf '# templatecentral gate baseline v1\nlint\ta.ts\t1\tOld\n' >"$V4/$BL"
 printf 'a.ts:1:1: Old\n' >"$T/lint6.txt"
 out=$(STUB_LINT="$T/lint6.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$REFRESH" "$V4" --apply --gate-baseline 2>&1)
 check "harness-refresh replaces a v1 file" "$HEADER_LINE" "$(head -n 1 "$V4/$BL")"
-check "the replacement keeps the finding" 1 "$(nent "$V4/$BL")"
-# fix round 1: the refresh route copies the wrapper next to the reader, and the copied wrapper fails closed
+check "the replacement keeps the finding" 1 "$(nentx "$V4/$BL")"
+# the refresh route copies the wrapper next to the reader, and the copied wrapper fails closed
 check "refresh copies the reader" yes "$([ -x "$V4/scripts/gate-baseline.sh" ] && echo yes || echo no)"
 check "refresh copies the wrapper" yes "$([ -x "$V4/scripts/gate-baselined.sh" ] && echo yes || echo no)"
 check "the copied wrapper is the template" 0 "$(cmp -s "$V4/scripts/gate-baselined.sh" "$ROOT/skills/scaffold/shared/template/scripts/gate-baselined.sh"; echo $?)"
@@ -653,7 +655,7 @@ printf '#!/usr/bin/env bash\nexit 3\n' >"$V4/scripts/check-workflows.sh"
 (cd "$V4" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh) >/dev/null 2>&1; check "refresh route: an unrecorded gate returns the command's own rc" 3 $?
 bash "$V4/scripts/gate-baselined.sh" lint -- sh -c 'echo not json; exit 1' >/dev/null 2>&1; check "refresh route: a failing recorded lint gate never passes unread" 2 $?
 
-# round 3: stderr noise does not fail a run; a crash with only stderr does
+# stderr noise does not fail a run; a crash with only stderr does
 RE=$(newproj stderr)
 mkdir -p "$RE/node_modules" "$RE/.claude"
 printf '{}\n' >"$RE/package.json"; printf 'export default []\n' >"$RE/eslint.config.mjs"
@@ -671,7 +673,7 @@ contains "stderr: the crash text is shown" "eslint crashed" "$out"
 ERRF=; LRC=2
 out=$(rune check); check "stderr: a non-zero exit with no output fails" 1 $?
 ERRF=; LRC=
-# wiring round 3: eslint exiting 2 is a crash by exit code, whatever stderr says; stderr is shown, not judged
+# eslint exiting 2 is a crash by exit code, whatever stderr says; stderr is shown, not judged
 printf '%s\n' "$OLD" >"$T/lint7.txt"; printf 'Error: Cannot read config file: eslint.config.mjs\n' >"$T/err9.txt"; ERRF="$T/err9.txt"; LRC=1
 out=$(rune check); check "stderr: control, baselined stdout and stderr text at exit 1 pass" 0 $?
 LRC=2
@@ -679,12 +681,12 @@ out=$(rune check); check "stderr: baselined stdout and crash text at exit 2 fail
 contains "stderr: the exit 2 crash text is shown" "Cannot read config file" "$out"
 ERRF=; LRC=2
 out=$(rune check); check "stderr: eslint at exit 2 with baselined stdout and no stderr text fails" 1 $?
-# wiring round 3: a finding that only stderr carries is not judged, so exit 1 with no finding on stdout fails
+# a finding that only stderr carries is not judged, so exit 1 with no finding on stdout fails
 : >"$T/lint7.txt"; printf 'a.ts:1:1: New [Error/n]\n' >"$T/err10.txt"; ERRF="$T/err10.txt"; LRC=1
 out=$(rune check); check "stderr: a finding on stderr only, at exit 1, fails" 1 $?
 contains "stderr: a finding on stderr only is not read, and stderr is shown" "a.ts:1:1: New" "$out"
 ERRF=; LRC=
-# wiring round 3: a pyright version notice is not a finding, whatever the exit code
+# a pyright version notice is not a finding, whatever the exit code
 PYN='  app/m.py:3:1 - error: Old type problem (reportGeneralTypeIssues)
 1 error, 0 warnings, 0 informations'
 PYW='WARNING: there is a new pyright version available (v1.1.400 -> v1.1.410).
@@ -694,7 +696,7 @@ printf '%s\n' "$PYN" | gb "$PY" record types pyright --tool pyright >/dev/null
 out=$(printf '%s\n%s\n' "$PYN" "$PYW" | gb "$PY" check types pyright --tool pyright --rc 1); check "pyright: a version notice at exit 1 passes" 0 $?
 out=$(printf '%s\n%s\n' "$PYN" "WARNING: something else is wrong" | gb "$PY" check types pyright --tool pyright --rc 1); check "pyright: control, another unreadable line at exit 1 fails" 1 $?
 
-# round 3: pyright configured but missing is a failure, not a skip
+# pyright configured but missing is a failure, not a skip
 RPM=$(newproj pyrmissing)
 mkdir -p "$RPM/.claude"; printf '{}\n' >"$RPM/pyrightconfig.json"
 printf '%s\n# gate\ttypes\tpyright\ntypes\tapp/m.py\t1\tOld\n' "$HEADER_LINE" >"$RPM/$BL"
@@ -705,7 +707,7 @@ out=$(PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$RPM" run check 2>&1); check
 rm -f "$RPM/pyrightconfig.json"
 out=$(PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$RPM" run check 2>&1); check "pyright: control, not configured is skipped" 0 $?
 
-# round 3: record and run dry refuse a failed run with no output
+# record and run dry refuse a failed run with no output
 out=$(: | gb "$P" record fresh colon --rc 1); check "record refuses rc 1 with empty output" 1 $?
 out=$(: | gb "$P" record fresh colon --rc 0); check "control: record accepts rc 0 with empty output" 0 $?
 RD=$(newproj dryfail)
@@ -716,7 +718,7 @@ contains "run dry refuses a failed run with no output" "would NOT be recorded" "
 out=$(STUB_LINT="$T/empty2.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$RD" run dry 2>&1)
 contains "control: run dry on a clean run records zero" "lint would record 0 finding(s)" "$out"
 
-# D17: eslint 9 has no unix formatter; the gate reads -f json and fails closed on output it cannot parse
+# eslint 9 has no unix formatter; the gate reads -f json and fails closed on output it cannot parse
 RJ=$(newproj eslintjson)
 mkdir -p "$RJ/node_modules" "$RJ/.claude"
 printf '{}\n' >"$RJ/package.json"; printf 'export default []\n' >"$RJ/eslint.config.mjs"
@@ -753,7 +755,7 @@ if ! PATH="$T/nonode:/usr/bin:/bin" command -v node >/dev/null 2>&1; then
   out=$(PATH="$T/nonode:/usr/bin:/bin" bash "$G" -C "$RJ" run check 2>&1); check "eslint 9: no node to read the JSON fails closed" 1 $?
 fi
 
-# D18: a message that holds an absolute path matches on another machine; nothing else about the entry is relaxed
+# a message that holds an absolute path matches on another machine; nothing else about the entry is relaxed
 PA=$(newproj machineA); PB=$(newproj machineB)
 PAP=$(cd "$PA" && pwd -P); PBP=$(cd "$PB" && pwd -P)
 STORE='node_modules/.pnpm/vite@6.0.11/node_modules/vite/dist/x.js'
@@ -796,7 +798,7 @@ printf 'a.ts:1:1: See %s/x.ts [Error/ref]\n' "$(dirname "$RXP")/weird.(root)[1]"
 printf 'a.ts:1:1: See /x.ts [Error/ref]\n' | bash "$G" -C / -f "$T/rootslash.txt" record lint colon >/dev/null 2>&1
 absent "root /: nothing is stripped, a message keeps its leading slash" "See x.ts" "$(cat "$T/rootslash.txt" 2>/dev/null)"
 
-# D17 path hardening: a file name cannot forge a finding line
+# path hardening: a file name cannot forge a finding line
 printf '#!/usr/bin/env bash\nprintf %%s '"'"'[{"filePath":"a.ts:1:1: forged\nb.ts","messages":[{"line":2,"column":3,"message":"real","severity":2,"ruleId":"r"}]}]'"'"'\n' >"$T/badjson/pnpm"; chmod +x "$T/badjson/pnpm"
 out=$(PATH="$T/badjson:/usr/bin:/bin" bash "$G" -C "$RJ" run dry 2>&1)
 contains "eslint json: a file name with a newline cannot forge a finding" "would NOT be recorded" "$out"
@@ -894,7 +896,7 @@ out=$(cd "$WP" && bash scripts/gate-baselined.sh workflows -- bash scripts/check
 cp "$WRAP" "$WP/scripts/gate-baselined.sh"
 out=$(wr workflows -- bash scripts/check-workflows.sh); check "wrapper revert proof: the real wrapper fails it" 1 $?
 
-# D18: a baseline recorded in folder A matches in folder B
+# a baseline recorded in folder A matches in folder B
 DA=$(cd "$(newproj foldA)" && pwd); DB=$(cd "$(newproj foldB)" && pwd)
 for d in "$DA" "$DB"; do
   mkdir -p "$d/node_modules" "$d/scripts" "$d/src" "$d/.claude"; printf '{}\n' >"$d/package.json"; printf 'export default []\n' >"$d/eslint.config.mjs"
@@ -907,7 +909,7 @@ cp "$DA/$BL" "$DB/$BL"
 out=$(STUB_LINT="$T/lintB.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DB" run check 2>&1); check "folder B: the baseline recorded in A matches" 0 $?
 printf '%s/src/a.ts:8:1: Cannot find %s/src/c.ts [Error/r]\n' "$DB" "$DB" >"$T/lintB.txt"
 out=$(STUB_LINT="$T/lintB.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DB" run check 2>&1); check "folder B control: a different finding fails" 1 $?
-# D17: the lint gate also runs for an ESLint 8 project (.eslintrc*) and fails closed on output it cannot read
+# the lint gate also runs for an ESLint 8 project (.eslintrc*) and fails closed on output it cannot read
 DE=$(newproj eslint8); mkdir -p "$DE/node_modules" "$DE/scripts"; printf '{}\n' >"$DE/package.json"; printf '{}\n' >"$DE/.eslintrc.json"
 printf '%s\n' "$OLD" >"$T/lint8.txt"
 out=$(STUB_LINT="$T/lint8.txt" STUB_TSC="$T/tscA.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$G" -C "$DE" run dry 2>&1); check "eslint 8 project (.eslintrc): the lint gate runs" 0 $?
@@ -920,7 +922,7 @@ contains "run dry lint: lint ran" "lint would record" "$out"
 absent "run dry lint: types did not run" "types would record" "$out"
 out=$(bash "$G" -C "$DE" run dry nonsense 2>&1); check "run: an unknown gate is exit 2" 2 $?
 
-# Slice K round 1: the command after -- is the command that runs; the reader only reads its output.
+# the command after -- is the command that runs; the reader only reads its output.
 # mkgp <name>: a project with the reader, the wrapper, stub tools in bin/ and no baseline.
 mkgp() {
   local d; d=$(cd "$(newproj "$1")" && pwd)
@@ -1003,20 +1005,20 @@ contains "ts wiring: tsc got --noEmit and the plain format" "--pretty false --no
 printf 'src/a.ts(3,5): error TS2322: Type x is not assignable.\nsrc/a.ts(8,1): error TS1005: new.\n' >"$T/k-tsc2.txt"
 tw "$KT" types 2 "$T/k-tsc2.txt" tsc --noEmit; check "ts wiring: a new tsc finding fails" 1 $?
 STUBERR='tsc: boom' tw "$KT" types 1 "$T/k-empty.txt" tsc --noEmit; check "crash case: tsc failure with zero findings fails" 1 $?
-# round 2: a run cut short (signal, 126, 127, 255) never passes on baselined output; stderr is not judged but reaches the caller; stdout is judged strictly
+# a run cut short (signal, 126, 127, 255) never passes on baselined output; stderr is not judged but reaches the caller; stdout is judged strictly
 for badrc in 3 64 126 127 130 137 139 143 255; do
-  tw "$KT" types "$badrc" "$T/k-tsc.txt" tsc --noEmit; check "round 2: tsc killed or failed to start (exit $badrc) with only baselined findings fails" 1 $?
-  tw "$KG" types "$badrc" "$T/k-pyr.txt" python -I -m pyright src/; check "round 2: pyright at exit $badrc with only baselined findings fails" 1 $?
-  tw "$KR" lint "$badrc" "$T/k-ruff.txt" ruff check src/ test/; check "round 2: ruff at exit $badrc with only baselined findings fails" 1 $?
-  tw "$KE" lint "$badrc" "$T/k-es.json" eslint .; check "round 2: eslint at exit $badrc with valid json fails" 1 $?
+  tw "$KT" types "$badrc" "$T/k-tsc.txt" tsc --noEmit; check "tsc killed or failed to start (exit $badrc) with only baselined findings fails" 1 $?
+  tw "$KG" types "$badrc" "$T/k-pyr.txt" python -I -m pyright src/; check "pyright at exit $badrc with only baselined findings fails" 1 $?
+  tw "$KR" lint "$badrc" "$T/k-ruff.txt" ruff check src/ test/; check "ruff at exit $badrc with only baselined findings fails" 1 $?
+  tw "$KE" lint "$badrc" "$T/k-es.json" eslint .; check "eslint at exit $badrc with valid json fails" 1 $?
 done
 tw "$KT" types 137 "$T/k-tsc.txt" tsc --noEmit
-contains "round 2: the message names the exit code" "exited 137" "$OUT"
-tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "round 2 control: tsc at exit 1 with only baselined findings passes" 0 $?
-tw "$KT" types 0 "$T/k-empty.txt" tsc --noEmit; check "round 2 control: tsc at exit 0 passes" 0 $?
-tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "round 2 control: ruff at exit 1 with only baselined findings passes" 0 $?
-tw "$KE" lint 1 "$T/k-es.json" eslint .; check "round 2 control: eslint at exit 1 with only baselined json passes" 0 $?
-tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "round 2 control: pyright at exit 1 with only baselined findings passes" 0 $?
+contains "the message names the exit code" "exited 137" "$OUT"
+tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "control: tsc at exit 1 with only baselined findings passes" 0 $?
+tw "$KT" types 0 "$T/k-empty.txt" tsc --noEmit; check "control: tsc at exit 0 passes" 0 $?
+tw "$KR" lint 1 "$T/k-ruff.txt" ruff check src/ test/; check "control: ruff at exit 1 with only baselined findings passes" 0 $?
+tw "$KE" lint 1 "$T/k-es.json" eslint .; check "control: eslint at exit 1 with only baselined json passes" 0 $?
+tw "$KG" types 1 "$T/k-pyr.txt" python -I -m pyright src/; check "control: pyright at exit 1 with only baselined findings passes" 0 $?
 # stderr is not judged at a finding exit code, and it reaches the caller unchanged
 STUBERR='warning: benign stderr note' tw "$KT" types 1 "$T/k-tsc.txt" tsc --noEmit; check "stderr: tsc at exit 1 with benign stderr and baselined stdout passes" 0 $?
 contains "stderr: tsc stderr reaches the caller" "warning: benign stderr note" "$OUT"
@@ -1077,7 +1079,7 @@ tw "$KA" lint 1 "$T/k-ruffall.txt" ruff check src/ test/; check "first adoption:
 printf 'src/a.py:1:1: F401 os imported\nsrc/n.py:2:1: E999 new\n' >"$T/k-ruffall2.txt"
 tw "$KA" lint 1 "$T/k-ruffall2.txt" ruff check src/ test/; check "first adoption: a new finding after adoption fails" 1 $?
 
-# round 4: one verdict for run, dry and apply; a new finding fails at any exit code
+# one verdict for run, dry and apply; a new finding fails at any exit code
 KV=$(mkgp kverdict)
 rec "$KV" lint colon ruff 'src/a.py:1:1: F401 os imported'
 printf 'src/a.py:1:1: F401 os imported\n' >"$T/v-old.txt"
@@ -1128,7 +1130,7 @@ printf '%s\nerror TS5083: Cannot read file tsconfig.json.\n' "$(cat "$T/v-tsc.tx
 tw "$KV2" types 2 "$T/v-tsc-cfg.txt" tsc --noEmit; check "verdict: a tsc config error on stdout fails" 1 $?
 tw "$KV2" types 3 "$T/v-tsc.txt" tsc --noEmit; check "verdict: an odd rc fails" 1 $?
 
-# round 5: the wrapper is a closed command list; refused commands exit 2 and run nothing, with or without a baseline
+# the wrapper is a closed command list; refused commands exit 2 and run nothing, with or without a baseline
 KN=$(mkgp knobaseline)
 KC=$(mkgp kclosed)
 rec "$KC" lint colon ruff 'src/a.py:1:1: F401 os imported'
@@ -1231,7 +1233,7 @@ check "seeded-files control: only intact seeded paths, the tool did not run" "" 
 printf '# edited\n' >>"$KZN/scripts/seeded-files.sh"
 tw "$KZN" lint 0 "$T/e-old.json" "${ZRUN[@]}" scripts/seeded-files.sh; check "seeded-files: an edited seeded path is not exempt, the tool runs" 0 $?
 contains "seeded-files: an edited seeded path reached the tool" "scripts/seeded-files.sh" "$(cat "$KZN/argv.log")"
-# N4: with a baseline, a run whose paths are all intact seeded files is a clean pass with a clear line, never exit 2.
+# with a baseline, a run whose paths are all intact seeded files is a clean pass with a clear line, never exit 2.
 KS=$(mkgp kseededonly)
 rec "$KS" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
 SH2=$(cd "$KS" && shasum -a 256 scripts/seeded-files.sh | cut -d' ' -f1)
@@ -1301,7 +1303,7 @@ printf '' >"$T/u-empty.txt"
 bash "$KU/scripts/gate-baseline.sh" -C "$KU" apply lint --tool nothing --rc 0 --out "$T/u-empty.txt" --err "$T/u-empty.txt" >/dev/null 2>&1; check "apply: an unknown tool at rc 0 on a recorded gate is exit 2" 2 $?
 bash "$KU/scripts/gate-baseline.sh" -C "$KU" apply types --tool nothing --rc 0 --out "$T/u-empty.txt" --err "$T/u-empty.txt" >/dev/null 2>&1; check "apply: an unknown tool at rc 0 on an unrecorded gate is exit 2" 2 $?
 
-# Round 1: the wrapper runs the seeded filter from the repo root, so a call from a subdirectory or with absolute paths still sees the seeded file.
+# the wrapper runs the seeded filter from the repo root, so a call from a subdirectory or with absolute paths still sees the seeded file.
 KW=$(mkgp ksubdir)
 rec "$KW" lint colon eslint 'src/a.ts:3:1: Unexpected any. [Error/no-explicit-any]'
 SH3=$(cd "$KW" && shasum -a 256 scripts/seeded-files.sh | cut -d' ' -f1)
@@ -1317,7 +1319,7 @@ printf '[{"filePath":"%s/src/a.ts","messages":[{"ruleId":"no-explicit-any","seve
 : >"$KW/argv.log"
 OUT=$(cd "$KW" && PATH="$KW/bin:$PATH" STUBLOG="$KW/argv.log" STUBOUT="$T/e-kw.json" STUBRC=1 bash scripts/gate-baselined.sh lint -- "${ZRUN[@]}" "$KW/scripts/seeded-files.sh" "$KW/src/a.ts" 2>&1); check "absolute seeded and project paths: the project path is gated" 1 $?
 
-# Round 2: a project file named like a finding cannot hide behind a seeded path, and the types gate drops seeded findings too.
+# a project file named like a finding cannot hide behind a seeded path, and the types gate drops seeded findings too.
 mkseed() { # mkseed <dir>: a project with scripts/py-env.py recorded as a seeded file
   mkdir -p "$1/.claude" "$1/scripts"
   cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$1/scripts/seeded-files.sh"
@@ -1549,6 +1551,189 @@ XR=$(mkdx dxrec)
 printf '#!/usr/bin/env bash\nexit 2\n' >"$XR/scripts/check-duplicate-tests.sh"
 out=$(gb "$XR" run record)
 absent "adoption does not record a crashed duplicate-tests gate" "duplicate-tests${tab}" "$(cat "$XR/$BL" 2>/dev/null)"
+
+# test-budget through the wrapper: the ratio gate (limit 35 test LOC per 100 source LOC), the real seeded scripts, a Next.js layout.
+# setloc <dir> <source lines> <test lines>: rewrites the one source file and the one test file, so the counts are exact.
+setloc() {
+  awk -v n="$2" 'BEGIN { for (i = 1; i <= n; i++) printf "export const a%d = %d;\n", i, i }' >"$1/src/a.ts"
+  awk -v n="$3" 'BEGIN { for (i = 1; i <= n; i++) printf "it(\"t%d\", () => {});\n", i }' >"$1/test/a.test.ts"
+}
+# mkbp <name> <source lines> <test lines>: a project over the limit (or under it), the seeded scripts, no baseline file.
+mkbp() {
+  local d; d=$(newproj "$1")
+  mkdir -p "$d/scripts" "$d/.claude" "$d/src" "$d/test"
+  cp "$TPLS/test-budget.sh" "$TPLS/gate-baseline.sh" "$TPLS/gate-baselined.sh" "$d/scripts/"
+  : >"$d/next.config.mjs"
+  setloc "$d" "$2" "$3"
+  gitc -C "$d" init -q 2>/dev/null
+  echo "$d"
+}
+# tbw: the wrapper on the project in TP; tbl <limit>: the same with TEST_BUDGET_MAX_RATIO set.
+tbw() { (cd "$TP" && bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); }
+tbl() { (cd "$TP" && TEST_BUDGET_MAX_RATIO=$1 bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); }
+# tbsetent <count> <fingerprint>: replaces the baseline file with one test-budget entry for the app.
+tbsetent() { printf '%s\n# gate\ttest-budget\tscript\ntest-budget\tnextjs (.)\t%s\t%s\n' "$HEADER_LINE" "$1" "$2" >"$TP/$BL"; }
+# nzr <rc>: "nonzero" for any failing exit code.
+nzr() { if [ "$1" -ne 0 ]; then echo nonzero; else echo zero; fi; }
+
+TP=$(mkbp tb 100 60)
+out=$(tbw); check "test-budget, no baseline: control, an over-limit project fails as before" 1 $?
+contains "test-budget, no baseline: the breach line is printed" "nextjs (.): test LOC 60 vs source LOC 100" "$out"
+out=$(gb "$TP" run dry test-budget); check "test-budget: a dry run reads the breach" 0 $?
+contains "test-budget: the dry run says what it would record" "would record 60" "$out"
+out=$(gb "$TP" run record test-budget); check "test-budget: the adopted debt is recorded" 0 $?
+check "test-budget: the gate line names the script tool" "# gate${tab}test-budget${tab}script" "$(sed -n 2p "$TP/$BL")"
+check "test-budget: the entry is the label, the test LOC and the source LOC" "test-budget${tab}nextjs (.)${tab}60${tab}src=100" "$(sed -n 3p "$TP/$BL")"
+out=$(gb "$TP" validate); check "test-budget: the recorded file validates" 0 $?
+out=$(tbw); check "test-budget, adopted: the recorded state passes" 0 $?
+contains "test-budget, adopted: the verdict is printed" "test-budget ok (no new debt)" "$out"
+
+# New work meets the normal limit: 35 per 100 new source lines, exactly.
+setloc "$TP" 120 67; out=$(tbw); check "test-budget, adopted: +20 source +7 tests (exactly 35 per 100) passes" 0 $?
+setloc "$TP" 120 68; out=$(tbw); check "test-budget, adopted: +20 source +8 tests (one line over) fails" 1 $?
+contains "test-budget, adopted: the app is named" "NEW test-budget: nextjs (.)" "$out"
+setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: one test line and no new source fails" 1 $?
+setloc "$TP" 100 60; out=$(tbw); check "test-budget, adopted: control, back to the recorded state passes" 0 $?
+setloc "$TP" 100 40; out=$(tbw); check "test-budget, adopted: fewer test lines than recorded passes" 0 $?
+# Shrinking source: the ratio may not rise above the recorded one (60 per 100).
+setloc "$TP" 50 30; out=$(tbw); check "test-budget, adopted: source and tests deleted in proportion passes" 0 $?
+setloc "$TP" 50 31; out=$(tbw); check "test-budget, adopted: tests one line above the recorded ratio fails" 1 $?
+contains "test-budget, adopted: the shrunk case says why" "source shrank and the ratio rose" "$out"
+setloc "$TP" 50 60; out=$(tbw); check "test-budget, adopted: source deleted and its tests kept fails" 1 $?
+# The limit comes from the environment the gate runs in, never from the baseline.
+setloc "$TP" 120 70; out=$(tbl 50); check "test-budget, limit 50: +20 source +10 tests passes" 0 $?
+setloc "$TP" 120 71; out=$(tbl 50); check "test-budget, limit 50: +11 tests fails" 1 $?
+setloc "$TP" 120 70; out=$(tbw); check "test-budget, limit 35: the same +10 tests fails" 1 $?
+setloc "$TP" 120 66; out=$(tbl 33.5); check "test-budget, limit 33.5: +20 source +6 tests passes" 0 $?
+setloc "$TP" 120 67; out=$(tbl 33.5); check "test-budget, limit 33.5: +7 tests (700 over 670) fails" 1 $?
+
+# A second app over the limit is not covered by the first app's entry.
+setloc "$TP" 100 60
+mkdir -p "$TP/backend/src" "$TP/backend/test"
+: >"$TP/backend/next.config.mjs"
+awk 'BEGIN { for (i = 1; i <= 100; i++) printf "export const b%d = %d;\n", i, i }' >"$TP/backend/src/b.ts"
+awk 'BEGIN { for (i = 1; i <= 60; i++) printf "it(\"u%d\", () => {});\n", i }' >"$TP/backend/test/b.test.ts"
+out=$(tbw); check "test-budget, adopted: a second over-limit app with no entry fails" 1 $?
+contains "test-budget, adopted: the second app is named" "backend" "$out"
+rm -rf "${TP:?}/backend"
+out=$(tbw); check "test-budget, adopted: control, one app again passes" 0 $?
+
+# Stale entries: a notice, never a failure; prune removes them; a later breach is judged against no entry.
+setloc "$TP" 100 30; out=$(tbw); check "test-budget, adopted: back under the limit passes" 0 $?
+contains "test-budget, adopted: the stale entry is a notice" "REMOVABLE test-budget: nextjs (.)" "$out"
+setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: a stale entry does not forgive more than the recorded debt" 1 $?
+setloc "$TP" 100 30
+out=$(gb "$TP" run prune test-budget); check "test-budget: prune runs on a stale entry" 0 $?
+contains "test-budget: prune reports the removal" "1 entr(ies) removed" "$out"
+absent "test-budget: the pruned entry is gone" "src=100" "$(cat "$TP/$BL")"
+setloc "$TP" 100 60; out=$(tbw); check "test-budget, pruned: the same debt returning is refused" 1 $?
+
+# prune lowers the recorded test LOC when the app holds fewer tests at the same or more source; it never raises or moves the source LOC.
+tbsetent 60 src=100
+setloc "$TP" 100 50
+out=$(gb "$TP" run prune test-budget); check "test-budget: prune lowers a count" 0 $?
+check "test-budget: the lowered entry" "test-budget${tab}nextjs (.)${tab}50${tab}src=100" "$(sed -n 3p "$TP/$BL")"
+setloc "$TP" 100 60; out=$(tbw); check "test-budget, after a lowering: the old debt no longer passes" 1 $?
+tbsetent 60 src=100
+setloc "$TP" 50 45
+out=$(gb "$TP" run prune test-budget); check "test-budget: prune on a shrunk app" 0 $?
+check "test-budget: a shrunk app keeps its recorded entry" "test-budget${tab}nextjs (.)${tab}60${tab}src=100" "$(sed -n 3p "$TP/$BL")"
+
+# An entry that cannot be read is exit 2, never a pass.
+setloc "$TP" 100 60
+tbsetent 60 src=100; out=$(tbw); check "test-budget, entry: control, a readable entry passes" 0 $?
+for bad in "0|src=100" "-5|src=100" "1e9|src=100" "12345678|src=100" "60|src=0" "60|src=" "60|src=abc" "60|src=-3" "60|src=12345678" "60|lines=100" "60|src=1.5"; do
+  tbsetent "${bad%%|*}" "${bad#*|}"; out=$(tbw); check "test-budget, entry [$bad] is exit 2" 2 $?
+done
+tbsetent 60 src=100
+printf 'test-budget\tnextjs (.)\t5\tsrc=100\n' >>"$TP/$BL"
+out=$(tbw); check "test-budget, entry: two entries for one app are exit 2" 2 $?
+printf '%s\n# gate\ttest-budget\tscript\n' "$HEADER_LINE" >"$TP/$BL"
+out=$(tbw); check "test-budget, entry: a gate line with no entry fails the debt" 1 $?
+printf '%s\n# gate\tlint\tcolon\n' "$HEADER_LINE" >"$TP/$BL"
+out=$(tbw); check "test-budget, entry: a baseline that does not record the gate leaves the gate as it was" 1 $?
+printf 'not a baseline\n' >"$TP/$BL"
+out=$(tbw); check "test-budget, entry: a malformed baseline file is exit 2" 2 $?
+tbsetent 60 src=100; cp "$TP/$BL" "$T/tb-real.txt"; rm -f "${TP:?}/${BL:?}"; ln -s "$T/tb-real.txt" "$TP/$BL"
+out=$(tbw); check "test-budget, entry: a symlinked baseline file is exit 2" 2 $?
+rm -f "${TP:?}/${BL:?}"; tbsetent 60 src=100
+
+# Output the adapter cannot read, numbers it cannot hold, and the closed command form: all fail closed.
+cp "$TP/scripts/test-budget.sh" "$T/tb-real.sh"
+# tbstub <rc> <lines...>: the project's test-budget.sh prints the lines and exits with rc.
+tbstub() { local rc=$1 l; shift; { printf '#!/usr/bin/env bash\n'; for l in "$@"; do printf "printf '%%s\\\\n' '%s'\n" "$l"; done; printf 'exit %s\n' "$rc"; } >"$TP/scripts/test-budget.sh"; }
+FAIL1='test-budget: FAIL, 1 breach(es); fix per ADR-0001 (test each behaviour once)'
+BREACH='nextjs (.): test LOC 60 vs source LOC 100: 60.00 per 100 source LOC, limit 35 (TEST_BUDGET_MAX_RATIO)'
+tbstub 1 "$FAIL1" "$BREACH"
+out=$(tbw); check "test-budget, stub: control, the recorded breach line passes" 0 $?
+tbstub 1 "$FAIL1" "$BREACH" 'Traceback: boom'
+out=$(tbw); check "test-budget, stub: a stray line next to a recorded breach fails" 1 $?
+tbstub 1 "$FAIL1" "$BREACH" '... and 3 more'
+out=$(tbw); check "test-budget, stub: a cut-off list (... and N more) fails" 1 $?
+tbstub 1 "$FAIL1" "$BREACH" 'nextjs (.): test LOC 1 vs source LOC 100: 1.00 per 100 source LOC, limit 35 (TEST_BUDGET_MAX_RATIO)'
+out=$(tbw); check "test-budget, stub: two breach lines for one app fail" 1 $?
+tbstub 1 "$FAIL1"
+out=$(tbw); check "test-budget, stub: exit 1 with no breach line fails" 1 $?
+tbstub 2 'test-budget: cannot read src/x.ts (an unreadable file could hide a breach)'
+out=$(tbw); rcx=$?; check "test-budget, stub: a gate that cannot run (exit 2) fails" nonzero "$(nzr "$rcx")"
+tbstub 0 'nothing useful'
+out=$(tbw); rcx=$?; check "test-budget, stub: exit 0 with no ok line fails" nonzero "$(nzr "$rcx")"
+tbstub 0 'test-budget: ok. nextjs (.) 30 per 100'
+out=$(tbw); check "test-budget, stub: control, an ok line at exit 0 passes" 0 $?
+for big in 'test LOC 99999999 vs source LOC 100' 'test LOC 60 vs source LOC 99999999' 'test LOC 60 vs source LOC 0' 'test LOC 60 vs source LOC 100000000000000000000'; do
+  tbstub 1 "$FAIL1" "nextjs (.): $big: 60.00 per 100 source LOC, limit 35 (TEST_BUDGET_MAX_RATIO)"
+  out=$(tbw); check "test-budget, stub: [$big] fails closed" 1 $?
+done
+for lim in 99999999 1.2.3 '.'; do
+  tbstub 1 "$FAIL1" "nextjs (.): test LOC 60 vs source LOC 100: 60.00 per 100 source LOC, limit $lim (TEST_BUDGET_MAX_RATIO)"
+  out=$(tbw); check "test-budget, stub: limit [$lim] fails closed" 1 $?
+done
+cp "$T/tb-real.sh" "$TP/scripts/test-budget.sh"
+out=$(tbw); check "test-budget: control, the real script again passes" 0 $?
+
+# The closed command form: nothing else runs, with or without a baseline file.
+printf '#!/usr/bin/env bash\ntouch ran-marker\necho "test-budget: ok, no source or test files"\nexit 0\n' >"$T/tb-marker.sh"
+cp "$T/tb-marker.sh" "$TP/scripts/test-budget.sh"
+# tbclosed <argv...>: the wrapper with that command; it must be exit 2 and run nothing.
+tbclosed() {
+  rm -f "${TP:?}/ran-marker"
+  out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- "$@" 2>&1); check "test-budget, closed form: [$*] is exit 2" 2 $?
+  check "test-budget, closed form: [$*] runs nothing" "no" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
+}
+tbclosed bash scripts/test-budget.sh -v
+tbclosed bash scripts/test-budget.sh x
+tbclosed bash ./scripts/test-budget.sh
+tbclosed env TEST_BUDGET_MAX_RATIO=99 bash scripts/test-budget.sh
+tbclosed sh scripts/test-budget.sh
+tbclosed bash scripts/check-docs.sh
+out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); check "test-budget, closed form: control, the exact form runs" 0 $?
+check "test-budget, closed form: control ran the script" "yes" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
+cp "$T/tb-real.sh" "$TP/scripts/test-budget.sh"
+out=$(tbw); check "test-budget: the real script is back" 0 $?
+
+# Recording goes only through the owner-reviewed run record; check and apply never write the file, and a recorded gate cannot be recorded again with a different state.
+setloc "$TP" 100 60
+h1=$(sha "$TP/$BL")
+out=$(tbw); check "test-budget: a check passes" 0 $?
+check "test-budget: a check leaves the file as it was" "$h1" "$(sha "$TP/$BL")"
+setloc "$TP" 100 70
+out=$(gb "$TP" run record test-budget); check "test-budget: record refuses a state that differs from the recorded one" 1 $?
+check "test-budget: the refused record left the file as it was" "$h1" "$(sha "$TP/$BL")"
+setloc "$TP" 100 60
+
+# The growth guard: a hand-raised test LOC and a hand-changed source LOC are refused; a lowered test LOC is not.
+gitc -C "$TP" add -A >/dev/null 2>&1
+gitc -C "$TP" commit -q -m base 2>/dev/null
+tbgrow() { gitc -C "$TP" add -A >/dev/null 2>&1; gitc -C "$TP" commit -q --allow-empty -m c 2>/dev/null; gb "$TP" growth HEAD~1; }
+out=$(tbgrow); check "test-budget growth: control, no change is not growth" 0 $?
+tbsetent 61 src=100; out=$(tbgrow); check "test-budget growth: a hand-raised test LOC is refused" 1 $?
+contains "test-budget growth: the entry is named" "WEAKENED" "$out"
+tbsetent 60 src=100; tbgrow >/dev/null
+tbsetent 60 src=90; out=$(tbgrow); check "test-budget growth: a hand-lowered source LOC is refused" 1 $?
+tbsetent 60 src=100; tbgrow >/dev/null
+tbsetent 60 src=120; out=$(tbgrow); check "test-budget growth: a hand-raised source LOC is refused" 1 $?
+tbsetent 60 src=100; tbgrow >/dev/null
+tbsetent 59 src=100; out=$(tbgrow); check "test-budget growth: a lowered test LOC is shrinking" 0 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"
