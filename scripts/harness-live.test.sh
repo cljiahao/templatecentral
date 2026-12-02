@@ -11,6 +11,14 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
 contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in output"; fail=1 ;; esac; }
 
+# oneline.py: rewrites harness.json in the one-line entry shape tc-copy.sh writes, the only shape the seeded readers (and the complexity check) accept.
+mkdir -p "$T/py"
+cat >"$T/py/oneline.py" <<'PYMOD'
+def dump(j, path):
+    ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
+    open(path, "w").write('{\n  "seeded_files": {\n%s\n  }\n}\n' % ents)
+PYMOD
+export PYTHONPATH="$T/py"
 mkdir -p "$T/bin"
 for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
 mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
@@ -42,7 +50,10 @@ paths += [".claude/allowed-licences.txt", ".claude/licence-exceptions.txt", ".cl
 paths += [".claude/review-checklist.txt", ".claude/review-checklist-stack.txt", ".claude/agents/code-reviewer.md"]
 paths += [".claude/ci-gates.sh", ".claude/gates.txt", ".claude/verify-harness.sh", ".claude/settings.json", "lefthook.yml", ".gitleaks.toml", ".github/workflows/ci.yml"]
 seeded = {p: {"path": p, "origin_hash": hashlib.sha256(open(p, "rb").read()).hexdigest()} for p in sorted(paths)}
-json.dump({"seeded_files": seeded}, open(".claude/harness.json", "w"))
+# one entry per line, the shape the scaffold writes and seeded-files.sh reads
+rows = ",\n".join('    %s: { "origin_hash": "%s", "path": %s }' % (json.dumps(k), v["origin_hash"], json.dumps(k)) for k, v in seeded.items())
+open(".claude/harness.json", "w").write('{\n  "seeded_files": {\n' + rows + '\n  }\n}\n')
+open(".claude/seeded-paths.txt", "w").write("\n".join(sorted(seeded)) + "\n")  # the scaffold writes this list; the complexity check reads it to tell seeded helpers from project code
 MAN
   )
   (cd "$d" && git init -q && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit \
@@ -51,7 +62,7 @@ MAN
     && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m seeded)
 }
 run() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" 2>&1; }
-# cx_stub <dir> ts|py: stand-in eslint or ruff that refuses the complexity probe, so a control fixture with a package.json or requirements.txt passes the complexity item.
+# cx_stub <dir> ts|py: stands in for an INSTALL of eslint or ruff, which these fixtures do not have. Its verdict is fixed (the probe is always refused), so it keeps unrelated gates' controls green and proves nothing about a config; the cx1 pair below swaps the verdict to test only that the live check reports the item, and the real verdict is tested with the real tools in the real-tool complexity test.
 cx_stub() {
   if [ "$2" = ts ]; then
     mkdir -p "$1/node_modules/eslint"; printf 'export default [];\n' >"$1/eslint.config.mjs"
@@ -343,7 +354,8 @@ PY7
 import hashlib, json
 m = json.load(open(".claude/harness.json"))
 m["seeded_files"]["lefthook.yml"]["origin_hash"] = hashlib.sha256(open("lefthook.yml", "rb").read()).hexdigest()
-json.dump(m, open(".claude/harness.json", "w"))
+import oneline
+oneline.dump(m, ".claude/harness.json")
 RH
   )
 }
@@ -410,7 +422,8 @@ PY9
 import hashlib, json
 m = json.load(open(".claude/harness.json"))
 m["seeded_files"]["lefthook.yml"]["origin_hash"] = hashlib.sha256(open("lefthook.yml", "rb").read()).hexdigest()
-json.dump(m, open(".claude/harness.json", "w"))
+import oneline
+oneline.dump(m, ".claude/harness.json")
 RH
 )
 out=$(run "$T/n7"); check "a skip on another job does not fail gitleaks" 0 $?
@@ -466,7 +479,8 @@ import hashlib, json
 m = json.load(open(".claude/harness.json"))
 for f in ("lefthook.yml", ".claude/gates.txt"):
     m["seeded_files"][f]["origin_hash"] = hashlib.sha256(open(f, "rb").read()).hexdigest()
-json.dump(m, open(".claude/harness.json", "w"))
+import oneline
+oneline.dump(m, ".claude/harness.json")
 RH8
   ); }
 # gl_raw keeps every seeded gate id (needles blanked) so only the lefthook content under test can fail
@@ -569,6 +583,7 @@ contains "control, prettier installed: passes" "PASS prettier binary" "$out"
 
 # Complexity rule: a TypeScript project whose eslint does not refuse the probe fails the live check; the control with a refusing eslint passes it.
 seed "$T/cx1"; printf '{"name":"x"}\n' >"$T/cx1/package.json"; mkdir -p "$T/cx1/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/cx1/node_modules/.bin/prettier"; chmod +x "$T/cx1/node_modules/.bin/prettier"
+mkdir -p "$T/cx1/src"; printf 'export const a = 1;\n' >"$T/cx1/src/a.ts"; git -C "$T/cx1" add src/a.ts # project code: seeded helpers alone are not linted source
 cx_stub "$T/cx1" ts; printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [] }]; } }\nmodule.exports = { ESLint };\n' >"$T/cx1/node_modules/eslint/index.js"
 out=$(run "$T/cx1"); check "complexity rule not refused: exits 1" 1 $?
 contains "complexity rule not refused: reported" "FAIL complexity rule (eslint sonarjs/cognitive-complexity)" "$out"

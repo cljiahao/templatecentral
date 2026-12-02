@@ -39,7 +39,7 @@ treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) 
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
 run() { local d=$1; shift; PATH="$RUNPATH" bash "$SCRIPT" "$d" "$@" 2>&1; }
 
-# cx_stub <dir>: stand-in eslint or ruff that refuses the complexity probe, so the live check at the end of --apply passes the complexity item (the check itself is tested apart); both are untracked.
+# cx_stub <dir>: stands in for an INSTALL of eslint or ruff, which these fixtures do not have. The stub's verdict is fixed (the probe is always refused), so a complexity item passing here proves nothing about any config; this suite tests only that --apply reaches and passes the live check. The real verdict on each stack's scaffolded config is tested with the real tools in the real-tool test next to the complexity check's offline test. Both stubs are untracked.
 cx_stub() {
   if [ -f "$1/package.json" ]; then
     mkdir -p "$1/node_modules/eslint"; [ -f "$1/eslint.config.mjs" ] || printf 'export default [];\n' >"$1/eslint.config.mjs"
