@@ -581,7 +581,7 @@ run "CHANGELOG.md symlink replaced by a regular file (status T, mode 100644)" 1 
 mk rel-nofrag; echo "- entry" >> "$R/CHANGELOG.md"; commit rel
 run "CHANGELOG edit with no fragments at the merge base" 1 "release rule"
 
-# Round 7. Content rules called straight from the lib, so the caller's locale is under test.
+# Content rules called straight from the lib, so the caller's locale is under test.
 # cok <name> <want rc> <printf %b body> [msg fragment]: cl_content_ok on a scratch file, in a
 # fresh bash that only sources the lib, with the environment words in CENV applied.
 CENV=()
@@ -632,7 +632,7 @@ cok "ban: U+FFFB" 1 '- a \xef\xbf\xbb b\n' "invisible"
 cok "ban: tag character U+E0001" 1 '- a \xf3\xa0\x80\x81 b\n' "invisible"
 cok "ban: tag character U+E007F" 1 '- a \xf3\xa0\x81\xbf b\n' "invisible"
 cok "control: U+200A and U+2010 pass" 0 '- a \xe2\x80\x8a \xe2\x80\x90 b\n'
-# Round 8. Variation selectors, joiners, fillers and the object replacement character.
+# Variation selectors, joiners, fillers and the object replacement character.
 cok "ban: ZWJ U+200D" 1 '- a \xe2\x80\x8d b\n' "invisible"
 cok "ban: ZWNJ U+200C" 1 '- a \xe2\x80\x8c b\n' "invisible"
 cok "ban: variation selector U+FE00" 1 '- a \xef\xb8\x80 b\n' "invisible"

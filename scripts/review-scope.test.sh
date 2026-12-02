@@ -381,7 +381,7 @@ if [ "$NOTROOT" -eq 1 ]; then
 fi
 
 
-# --- round 2: environment, relative project path, --at, directories, shapes
+# --- environment, relative project path, --at, directories, shapes
 # mutant_ne <name> <sed-expr> <expected> <args...>: the mutant must NOT give the expected output (stdout+stderr, rc line last)
 mutant_ne() {
   local name=$1 expr=$2 want=$3; shift 3

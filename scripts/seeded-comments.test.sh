@@ -207,7 +207,7 @@ inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Args:\n        a: o
 inline_clean a.py 'def f(a, b, c, d):\n    """Summary.\n\n    Args:\n        a: one\n        b (int): two\n            wraps here\n        c: three\n        d: four\n    Returns:\n        The sum.\n    """\n    return 1\n'
 inline_rule a.py length 2 'def f():\n    """Summary.\n\n    Returns:\n        prose a\n        prose b\n        prose c\n        prose d\n    """\n    return 1\n'
 
-# round 3: an entry is exempt only when it names a real parameter, attribute, exception or return, once
+# an entry is exempt only when it names a real parameter, attribute, exception or return, once
 notes40=''
 fields40=''
 dups40=''
@@ -225,7 +225,7 @@ inline_clean a.py 'def f(a, *args, **kw) -> int:\n    """Summary.\n\n    Args:\n
 inline_clean a.py 'class C:\n    """Summary.\n\n    Attributes:\n        size: how many\n    """\n\n    size = 1\n'
 inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Args:\n        a: first prose line that is far too long to be one short entry line for a parameter so it counts as prose and not as an entry here\n        a2: x\n        a3: y\n    """\n    return a\n'
 
-# round 3: a directive reason has at least three words, is not only filler, and stays short
+# a directive reason has at least three words, is not only filler, and stays short
 inline_rule a.py directive 1 'x = 1  # noqa: E501 -- x\n'
 inline_rule a.py directive 1 'x: int = "a"  # type: ignore[misc]  # TODO\n'
 inline_rule a.py directive 1 'x = 1  # noqa: E501 -- TODO fix\n'
@@ -339,7 +339,7 @@ inline_clean a.py '# Copyright 2001\n# Copyright 2002\n# Copyright 2003\nA = 1\n
 inline_fails a.py length "$(wrap_style hash 25 "$BSD3_TEXT")${NL}A = 1\n"
 inline_clean a.py "$(wrap_style hash 100 "$BSD3_TEXT")${NL}A = 1\n"
 
-# round 4: JSDoc tag lines are counted over the whole chain, and only known tags are uncounted
+# JSDoc tag lines are counted over the whole chain, and only known tags are uncounted
 six=''
 for _ in 1 2 3 4 5 6; do six="$six/**\n$tags10 */\n"; done
 inline_rule a.ts length 1 "${six}export function f(p1: number) {\n  return p1;\n}\n"
@@ -352,7 +352,7 @@ inline_rule a.ts length 1 "/**\n$rem10 */\nexport function f() {\n  return 1;\n}
 inline_clean a.ts "/**\n * @remarks one line\n * @example two\n */\nexport function f() {\n  return 1;\n}\n"
 inline_rule a.ts length 1 "/**\n * @bogus one\n * @bogus two\n * @bogus three\n * @bogus four\n */\nexport function f() {\n  return 1;\n}\n"
 
-# round 4: reason words need a letter and two characters, and cannot all be the same
+# reason words need a letter and two characters, and cannot all be the same
 inline_rule a.py directive 1 'x = 1  # noqa: E501 -- _ _ _\n'
 inline_rule a.py directive 1 'x = 1  # noqa: E501 -- 1 2 3\n'
 inline_rule a.py directive 1 'x = 1  # noqa: E501 -- x x x\n'
@@ -363,7 +363,7 @@ inline_rule a.ts directive 1 '// @ts-ignore 1 2 3\nexport const a: number = "x";
 inline_rule a.ts directive 1 '// @ts-ignore foo foo foo\nexport const a: number = "x";\n'
 inline_clean a.ts '// @ts-ignore keep this one here\nexport const a: number = "x";\n'
 
-# round 4: docstring entries are judged against the right scope
+# docstring entries are judged against the right scope
 inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Attributes:\n        v1: x\n        v2: y\n        v3: z\n    """\n    v1 = 1\n    v2 = 2\n    v3 = 3\n    return a\n'
 inline_clean a.py 'class C:\n    """Summary.\n\n    Attributes:\n        v1: x\n        v2: y\n        v3: z\n    """\n\n    def __init__(self):\n        self.v1 = 1\n        self.v2 = 2\n        self.v3 = 3\n'
 inline_rule a.py length 2 'class C:\n    """Summary.\n\n    Attributes:\n        v1: x\n        v2: y\n        v3: z\n    """\n\n    def run(self):\n        v1 = 1\n        v2 = 2\n        v3 = 3\n        return v1 + v2 + v3\n'
@@ -387,7 +387,7 @@ inline_rule a.ts placement 4 'declare function k(...a: number[]): void;\nexport 
 inline_rule a.py placement 3 'def f():\n    return print(\n        # keyword\n        sep="",\n    )\n'
 inline_rule a.py placement 5 'import sys\ndef f():\n    if sys.argv:\n        return 1\n    # else branch\n    else:\n        return 2\n'
 
-# round 3: function parameters and conditional branches are legal targets at module level
+# function parameters and conditional branches are legal targets at module level
 inline_clean a.ts 'export function f(\n  // first\n  a: number,\n) {\n  return a;\n}\n'
 inline_clean a.py 'def f(\n    # first\n    a,\n):\n    return a\n'
 inline_clean a.ts 'export const v = true\n  // yes\n  ? 1\n  // no\n  : 2;\n'
@@ -846,7 +846,7 @@ gate_diff "$d" main
 check 0 "$EC" "deleted and binary files: clean ($OUT)"
 has "nothing checked: no source file was added, changed or renamed" "$OUT" "deleted and binary files: says nothing was checked"
 
-# round 4: only skipped source files changed, so the message names them
+# only skipped source files changed, so the message names them
 d=$T/skiponly
 repo "$d"
 mkdir -p "$d/dist"
@@ -927,7 +927,7 @@ for loc in C en_US.UTF-8; do
   check 0 "$(printf '%s' "$LOUT" | python3 -c 'import sys; sys.stdin.buffer.read().decode("utf-8")' 2>/dev/null; echo $?)" "$loc locale: the report is valid UTF-8, no character cut in half"
 done
 
-# round 5: the symlink note on the ok path, and no doubled period in the message
+# the symlink note on the ok path, and no doubled period in the message
 has "given paths (.)" "$OUT" "symlink only: the path list closes cleanly"
 lacks "paths: .." "$OUT" "symlink only: no doubled period"
 d=$T/linkmixed
@@ -940,7 +940,7 @@ has "check-comments: ok (1 file(s) checked)" "$OUT" "real file plus a symlink: o
 has "symlinked source files were not followed" "$OUT" "real file plus a symlink: the skipped link is noted"
 has "link.ts" "$OUT" "real file plus a symlink: the note names the link"
 
-# round 5: lines with no letter or digit, and non-Latin prose, are not licence text
+# lines with no letter or digit, and non-Latin prose, are not licence text
 MITH=$(wrap_style slash 100 "$MIT_TEXT")$NL
 MITP=$(wrap_style hash 100 "$MIT_TEXT")$NL
 six_marks=''
@@ -963,7 +963,7 @@ inline_fails a.py length "$(wrap_style hash 100 "$MIT_MIXED")${NL}A = 1\n"
 inline_clean a.ts "$MITH// ----\nexport const a = 1;\n"
 inline_clean a.ts "${MITH}export const a = 1;\n"
 
-# round 5: Copyright and SPDX lines are anchored whole lines
+# Copyright and SPDX lines are anchored whole lines
 long_copy=''
 long_copy_py=''
 long_spdx=''
@@ -979,7 +979,7 @@ inline_clean a.ts '// Copyright (c) 2015-2024 Acme, Inc. All rights reserved.\n/
 inline_clean a.ts '// SPDX-License-Identifier: (MIT AND BSD-3-Clause)\nexport const a = 1;\n'
 inline_clean a.py '# Copyright © 2024 Example Corp\nA = 1\n'
 
-# round 6: real copyright lines with a sentence end or "and contributors" are accepted
+# real copyright lines with a sentence end or "and contributors" are accepted
 C1='Copyright (c) 2019-2024 Example Corp. and contributors'
 C2='Copyright 2020 Foo Inc. and contributors'
 C3='Copyright (c) 2023 Meta Platforms, Inc. and affiliates.'
@@ -1001,19 +1001,19 @@ inline_fails a.ts length "// $C1\n// $C2\n// $C3\n// Copyright 2024 Fourth Corp\
 inline_fails a.ts length '// SPDX-License-Identifier: MIT\n// SPDX-License-Identifier: Apache-2.0\n// note one about it\n// note two about it\nexport const a = 1;\n'
 inline_clean a.ts '// SPDX-License-Identifier: MIT\n// note one about it\n// note two about it\nexport const a = 1;\n'
 
-# round 6: a Copyright holder is at most eight tokens
+# a Copyright holder is at most eight tokens
 LONGC='Copyright 2024 Acme and this file explains how the parser works now'
 inline_fails a.ts length "// $LONGC\n// $LONGC\n// $LONGC\n// note one about it\n// note two about it\nexport const a = 1;\n"
 inline_fails a.py length "# $LONGC\n# $LONGC\n# $LONGC\n# note one about it\n# note two about it\nA = 1\n"
 inline_clean a.ts "// $C3\n// $C3\n// $C3\n// note one about it\n// note two about it\nexport const a = 1;\n"
 
-# round 6: an SPDX expression is built from bundled licence ids only
+# an SPDX expression is built from bundled licence ids only
 inline_fails a.ts length '// SPDX-License-Identifier: MIT AND parser AND walks AND trees\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n'
 inline_fails a.py length '# SPDX-License-Identifier: MIT AND parser AND walks AND trees\n# note one about it\n# note two about it\n# note three about it\nA = 1\n'
 inline_clean a.ts '// SPDX-License-Identifier: (MIT OR Apache-2.0+) AND BSD-3-Clause\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n'
 inline_clean a.py '# SPDX-License-Identifier: MIT AND BSD-3-Clause\n# note one about it\n# note two about it\n# note three about it\nA = 1\n'
 
-# round 7: a Copyright line has a required year and a plain holder; an SPDX line is a small grammar over closed id lists.
+# a Copyright line has a required year and a plain holder; an SPDX line is a small grammar over closed id lists.
 # hdr_clean and hdr_fails judge the same header line in a .ts and a .py file, so both readers must agree.
 hdr_clean() {
   inline_clean a.ts "// $1\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n"
@@ -1046,7 +1046,7 @@ for h in 'SPDX-License-Identifier: MIT OR AND' 'SPDX-License-Identifier: MIT WIT
   hdr_fails "$h"
 done
 
-# round 7: the licence data file must load, with texts and both id lists, or the gate cannot run
+# the licence data file must load, with texts and both id lists, or the gate cannot run
 mkdir -p "$T/dat"
 for variant in missing empty noids noexc; do
   d=$T/dat/$variant
@@ -1069,7 +1069,7 @@ for variant in missing empty noids noexc; do
   done
 done
 
-# round 5: the exempt licence block is the one at the very top, and nothing later is
+# the exempt licence block is the one at the very top, and nothing later is
 frag=''
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do frag="$frag// free of charge, to any person\n\n"; done
 inline_fails a.ts length "${frag}export const a = 1;\n"
@@ -1080,26 +1080,26 @@ MIT_MID='The above copyright notice and this permission notice shall be included
 inline_fails a.ts length "$(wrap_style slash 40 "$MIT_MID")${NL}export const a = 1;\n"
 inline_fails a.py length "$(wrap_style hash 40 "$MIT_MID")${NL}A = 1\n"
 
-# round 5: matched licence lines are exempt from the line cap, other long lines are not
+# matched licence lines are exempt from the line cap, other long lines are not
 inline_clean a.ts "$(wrap_style slash 400 "$MIT_TEXT")${NL}export const a = 1;\n"
 inline_clean a.py "$(wrap_style hash 400 "$BSD3_TEXT")${NL}A = 1\n"
 inline_fails a.ts length "// $(printf 'word %.0s' $(seq 1 40))\nexport const a = 1;\n"
 
-# round 5: deprecated, author, license and link are data tags, and a long tag text is prose
+# deprecated, author, license and link are data tags, and a long tag text is prose
 inline_clean a.ts '/**\n * @deprecated use g\n * @author Ann Lee\n * @license MIT\n * @link g\n */\nexport function f() {\n  return 1;\n}\n'
 inline_clean a.ts '/**\n * @param p1 the first value\n * @param p2 the second value\n * @param p3 the third value\n * @param p4 the fourth value\n */\nexport function f(p1: number, p2: number, p3: number, p4: number) {\n  return p1 + p2 + p3 + p4;\n}\n'
 longtag=''
 for n in 1 2 3 4; do longtag="$longtag * @param p$n the value that this parameter carries into the function body here\n"; done
 inline_fails a.ts length "/**\n$longtag */\nexport function f(p1: number) {\n  return p1;\n}\n"
 
-# round 5: the tag cap counts every comment above one declaration, a blank line included
+# the tag cap counts every comment above one declaration, a blank line included
 tags6=''
 for n in 1 2 3 4 5 6; do tags6="$tags6 * @param p$n value\n"; done
 inline_fails a.ts length "/**\n$tags6 */\n\n/**\n$tags6 */\nexport function f(p1: number) {\n  return p1;\n}\n"
 inline_fails a.ts length "/**\n$tags6 */\n// eslint-disable-next-line no-console -- logs once at boot\n/**\n$tags6 */\nexport function f(p1: number) {\n  return p1;\n}\n"
 inline_clean a.ts "/**\n$tags5 */\n/**\n$tags5 */\nexport function f(p1: number) {\n  return p1;\n}\n\n/**\n$tags5 */\nexport function g(p1: number) {\n  return p1;\n}\n"
 
-# round 5: unnamed Returns, Yields and Raises entries, stub bodies, dataclass fields and properties
+# unnamed Returns, Yields and Raises entries, stub bodies, dataclass fields and properties
 inline_clean a.py 'def f(xs):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Args:\n        xs: the numbers\n\n    Yields:\n        Each number.\n    """\n    for x in xs:\n        yield x\n'
 inline_clean a.py 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        The sum of everything.\n    """\n    return a + 1\n'
 inline_clean a.py 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Raises:\n        If the value is empty.\n    """\n    raise ValueError(a)\n'
@@ -1438,8 +1438,8 @@ n_gone=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/n
 check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
 (cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
 
-# ---- round 4: one closed allow-list of bases. A base counts only as a fully qualified refs/remotes/origin/<branch> ref: a local branch, a tag, HEAD or a ref under refs/heads is never one.
-echo "progress: round 4 bases (env, argument, non-main target, forged ref at HEAD)"
+# ---- one closed allow-list of bases. A base counts only as a fully qualified refs/remotes/origin/<branch> ref: a local branch, a tag, HEAD or a ref under refs/heads is never one.
+echo "progress: bases (env, argument, non-main target, forged ref at HEAD)"
 r4repo() { # r4repo <name> <violation|clean>: origin/main stands at the base commit, topic adds one file
   d=$T/$1
   rm -rf "$d"
@@ -1462,7 +1462,7 @@ r4run() { # r4run <env assignments...> -- <gate args...>
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME ${envs[@]+"${envs[@]}"} bash scripts/check-comments.sh "$@" 2>&1)
   EC=$?
 }
-# item 1: BASE_REF from the environment outside CI
+# BASE_REF from the environment outside CI
 r4repo r4-env-bad violation
 r4run BASE_REF=origin/main --
 check 1 "$EC" "r4 BASE_REF control: a real remote-tracking base judges the diff ($OUT)"
@@ -1477,7 +1477,7 @@ check 1 "$EC" "r4 BASE_REF=origin/main with a tag of that name at HEAD still jud
 r4repo r4-env-ok clean
 r4run BASE_REF=origin/main --
 check 0 "$EC" "r4 BASE_REF clean control: a clean change passes ($OUT)"
-# item 2: an argument base
+# an argument base
 r4repo r4-arg-bad violation
 r4run -- origin/main
 check 1 "$EC" "r4 argument control: origin/main judges the diff ($OUT)"
@@ -1495,7 +1495,7 @@ check 1 "$EC" "r4 argument origin/main with a local branch of that name still ju
 r4repo r4-arg-ok clean
 r4run -- origin/main
 check 0 "$EC" "r4 argument clean control: a clean change passes ($OUT)"
-# item 3: a non-main target with a tag of the same name at HEAD
+# a non-main target with a tag of the same name at HEAD
 r4repo r4-dev-bad violation
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop main && "${GIT[@]}" tag origin/develop HEAD)
 r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop --
@@ -1508,7 +1508,7 @@ r4repo r4-dev-ok clean
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop main && "${GIT[@]}" tag origin/develop HEAD)
 r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop --
 check 0 "$EC" "r4 CI target develop clean control: a clean change passes ($OUT)"
-# item 6: a remote-tracking ref written by hand at HEAD
+# a remote-tracking ref written by hand at HEAD
 d=$T/r4-forged
 repo "$d"
 mkdir -p "$d/src"
@@ -1529,8 +1529,8 @@ commit_all "$d" first
 r4run --
 check 0 "$EC" "r4 a ref written at HEAD, clean content: passes (control) ($OUT)"
 
-# ---- round 5: an explicit base at HEAD, outside CI, is judged as the whole content (fail closed).
-echo "progress: round 5 explicit base at HEAD"
+# ---- an explicit base at HEAD, outside CI, is judged as the whole content (fail closed).
+echo "progress: explicit base at HEAD"
 r5head() { # r5head <name> <bad|ok>: one commit on main, origin/main written at HEAD
   d=$T/$1
   repo "$d"

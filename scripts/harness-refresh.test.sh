@@ -456,7 +456,7 @@ check "outside record path: tree unchanged" "$evh" "$(treehash "$T/ev")"
 check "outside record path: file kept" "keep" "$(cat "$T/evil")"
 check "absolute record path: file kept" "keep" "$(cat "$T/abs-file")"
 
-# Item 1 (the blocker): a customised file whose record and base copy were rewritten to match it is not proven unmodified.
+# a customised file whose record and base copy were rewritten to match it is not proven unmodified.
 # customise <dir> <path>: a local edit, then the record and the base copy rewritten from it (what regen-harness.sh and the re-baseline do).
 customise() {
   if [ "$2" = .claude/settings.json ]; then
@@ -508,7 +508,7 @@ out=$(run "$T/old" --apply)
 contains "older seed not on the list: MODIFIED" "MODIFIED  scripts/test-budget.sh  (not identical to any released template; treated as edited)" "$out"
 check "older seed not on the list: file kept" 1 "$(grep -c '^# a version before the list$' "$T/old/scripts/test-budget.sh")"
 
-# Item 3: settings.json waits while new hooks land; the output says so and gives the next step.
+# settings.json waits while new hooks land; the output says so and gives the next step.
 seed "$T/wm" nestjs
 age "$T/wm" .claude/hooks/stop-checks.sh
 customise "$T/wm" .claude/settings.json
@@ -523,7 +523,7 @@ contains "waiting settings.json: never mv or cp" "never mv or cp the .templatece
 contains "waiting settings.json: the live check still ran" "live check:" "$out"
 absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c")"
 
-# Item 5: the recorded version is bumped only when nothing waits for a merge.
+# the recorded version is bumped only when nothing waits for a merge.
 PV=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$PLUG/.claude-plugin/plugin.json" | head -n 1)
 setver_stale() { python3 - "$1/.claude/harness.json" <<'PY'
 import json, sys
@@ -551,7 +551,7 @@ contains "a file waits: the run says the version is not bumped" "version not bum
 contains "a file waits: AGENTS.md marker is named as the project's" "The refresh does not edit AGENTS.md: its line-1 marker and the version line are yours" "$out"
 absent "control: no 'not bumped' line when nothing waits" "version not bumped" "$(run "$T/c")"
 
-# Item 8: plan notes where a seeded file lands next to the project's own CI or hook manager.
+# plan notes where a seeded file lands next to the project's own CI or hook manager.
 seed "$T/n1" nestjs
 rm "$T/n1/.github/dependabot.yml" "$T/n1/lefthook.yml"
 mkdir -p "$T/n1/.githooks"
@@ -634,7 +634,7 @@ commit "$T/ci1" editedci
 out=$(run "$T/ci1")
 contains "edited ci.yml: MODIFIED" "MODIFIED  .github/workflows/ci.yml" "$out"
 
-# Finding 1: a pretty-printed manifest is any valid JSON layout; refresh reads it, rewrites it one entry per line, and regen-harness reads the result.
+# a pretty-printed manifest is any valid JSON layout; refresh reads it, rewrites it one entry per line, and regen-harness reads the result.
 seed "$T/m2-ml" nestjs
 age "$T/m2-ml" scripts/test-budget.sh
 python3 - "$T/m2-ml/.claude/harness.json" <<'PY'
@@ -694,7 +694,7 @@ PY
   check "malformed manifest ($bad): the tree is unchanged" "$before" "$(treehash "$T/m2-bad-$bad")"
 done
 
-# Finding 2: --apply writes .claude/seeded-paths.txt and the formatter-ignore lines a fresh scaffold has.
+# --apply writes .claude/seeded-paths.txt and the formatter-ignore lines a fresh scaffold has.
 seed "$T/m2-sp" nestjs
 check "fresh scaffold has seeded-paths.txt" 1 "$([ -f "$T/m2-sp/.claude/seeded-paths.txt" ] && echo 1 || echo 0)"
 check "fresh scaffold ignores .claude for the formatter" 1 "$(grep -cx '\.claude' "$T/m2-sp/.prettierignore")"
@@ -736,7 +736,7 @@ out=$(run "$T/m2-spl" --apply); rc=$?
 check "symlinked seeded-paths.txt: apply exits 2" 2 $rc
 check "symlinked seeded-paths.txt: target not created" 0 "$([ -e "$T/elsewhere.txt" ] && echo 1 || echo 0)"
 
-# Finding 3: the version is stamped only when the refresh brought every file to it; a partial state is recorded and reported as partial.
+# the version is stamped only when the refresh brought every file to it; a partial state is recorded and reported as partial.
 seed "$T/m2-pt" nestjs
 age "$T/m2-pt" scripts/test-budget.sh
 age "$T/m2-pt" docs/harness.md
@@ -793,7 +793,7 @@ check "control: same-version recovery has no marker" 0 "$(grep -c '"refresh"' "$
 # the recovered, pretty-printed or partial manifest is accepted by refresh
 out=$(run "$T/m2-rc"); contains "recovered partial manifest is read by refresh" "summary:" "$out"
 
-# Fix round 1: the record describes exactly what is on disk.
+# the record describes exactly what is on disk.
 recof() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]+'/.claude/harness.json'))['seeded_files'][sys.argv[2]]['origin_hash'])" "$1" "$2"; }
 setver() { sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "'"$2"'"/' "$1/.claude/harness.json"; rm -f "$1/.claude/harness.json.bak"; }
 # every file is at its templates but the record names an older version: reported behind, and --apply stamps the current one
@@ -899,7 +899,7 @@ if [ "$(id -u)" -ne 0 ]; then
   check "base copy fails: partial marker present" 1 "$(grep -c '"refresh": "partial"' "$T/m2-f3/.claude/harness.json")"
   chmod u+w "$T/m2-f3/.claude/.harness-base/scripts"
 fi
-# round 2: a tampered .bak never lets a weakened hash stand as current; the legitimate .bak above (m2-rw) keeps its old hash
+# a tampered .bak never lets a weakened hash stand as current; the legitimate .bak above (m2-rw) keeps its old hash
 echo "case: recovery with a tampered .bak"
 seed "$T/m2-tb" nestjs
 oldh=$(recof "$T/m2-tb" "$HK")
@@ -940,7 +940,7 @@ check "placeholder file weakened: recovery exits 0" 0 $rc
 check "placeholder file weakened: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-pw/.claude/harness.json")"
 check "placeholder file weakened: record does not match the disk" 0 "$([ "$(recof "$T/m2-pw" scripts/gate-ratchet.sh)" = "$(sha "$T/m2-pw/scripts/gate-ratchet.sh")" ] && echo 1 || echo 0)"
 COPY=$SAVECOPY
-# round 3: AGENTS.md and CLAUDE.md are the project's own text: recovery records them as they are and says so
+# AGENTS.md and CLAUDE.md are the project's own text: recovery records them as they are and says so
 echo "case: recovery keeps the project's own AGENTS.md"
 seed "$T/m3-ag" nestjs
 printf '\nProject rule added by the team.\n' >>"$T/m3-ag/AGENTS.md"

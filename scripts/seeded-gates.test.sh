@@ -930,7 +930,7 @@ for st in ts py; do
   check 0 "$RC" "[$st] an ordinary source file passes protect-files"
 done
 
-# ---- round 3: casts split over a line break, the harness folders and ESLint config are scanned, the guarded set is complete.
+# ---- casts split over a line break, the harness folders and ESLint config are scanned, the guarded set is complete.
 newrepo split-cast
 printf 'const v = JSON.parse(s) as\n  any;\n' > "$R/src/a.ts"
 g add -A
@@ -1428,9 +1428,9 @@ g update-ref refs/remotes/origin/main HEAD~1
 runwa_arg
 check 0 "$RC" "control: with a real remote-tracking base only the new commit is judged ($OUT)"
 
-# ---- round 4: one closed allow-list. Only refs/remotes/origin/<branch> is a base, for every branch name and for the upstream.
-echo "progress: round 4 bases (argument, non-main target, upstream on a local branch)"
-# item 2 and 3: an argument that is not a remote-tracking ref is refused; every origin/<branch> maps to refs/remotes/origin/<branch>.
+# ---- one closed allow-list. Only refs/remotes/origin/<branch> is a base, for every branch name and for the upstream.
+echo "progress: bases (argument, non-main target, upstream on a local branch)"
+# an argument that is not a remote-tracking ref is refused; every origin/<branch> maps to refs/remotes/origin/<branch>.
 baserepo r4-arg
 g branch -q origin/main HEAD
 runwa_arg refs/heads/origin/main
@@ -1452,7 +1452,7 @@ g update-ref refs/remotes/origin/main HEAD~2
 runwa_arg origin/main
 check 1 "$RC" "r4 a violation after a real remote-tracking base still fails ($OUT)"
 lacks "is refused" "$OUT" "r4 real base: not refused"
-# item 3: a non-main target with a tag of the same name at HEAD
+# a non-main target with a tag of the same name at HEAD
 baserepo r4-dev
 g update-ref refs/remotes/origin/develop HEAD~2
 g tag origin/develop HEAD
@@ -1464,7 +1464,7 @@ check 1 "$RC" "r4 target develop, qualified argument: the violation is found ($O
 g update-ref refs/remotes/origin/develop HEAD~1
 runwa_arg origin/develop
 check 0 "$RC" "r4 target develop control: a real base after the violation passes with the tag at HEAD ($OUT)"
-# item 4: an upstream that is a local branch is not a base
+# an upstream that is a local branch is not a base
 baserepo r4-up
 g branch -q -f base-local HEAD~1
 g checkout -q -b feature
@@ -1483,8 +1483,8 @@ g config branch.feature.merge refs/heads/feature
 runwa_arg
 check 0 "$RC" "r4 control: an upstream that is a remote-tracking ref of origin is the base ($OUT)"
 
-# ---- round 5: an explicit base at the tip is judged as the whole content; a bare sha is taken only from the pre-push route.
-echo "progress: round 5 bases"
+# ---- an explicit base at the tip is judged as the whole content; a bare sha is taken only from the pre-push route.
+echo "progress: explicit bases"
 baserepo r5-head
 g update-ref refs/remotes/origin/main HEAD
 runwa_arg origin/main

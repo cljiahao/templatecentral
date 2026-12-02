@@ -220,14 +220,14 @@ sed 's/^SEEDED=$(seeded_exempt)/SEEDED=/' "$SCRIPT" >"$T/mut-seed.sh"
 check "seed mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-seed.sh"; echo $?)"
 d=$(newts ts-seeded2 'RULE error 15
 IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template/scripts/check-comments.mjs
-run "revert proof: without the seeded exemption the seeded helper is refused (item 1)" "$d" "$T/mut-seed.sh" 1
+run "revert proof: without the seeded exemption the seeded helper is refused " "$d" "$T/mut-seed.sh" 1
 sed 's|(f.includes("/") && allow.has(f.split("/")\[0\]))|f.split("/").some((x) => allow.has(x))|' "$SCRIPT" >"$T/mut-anchor.sh"
 check "anchor mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-anchor.sh"; echo $?)"
 d=$(newts ts-nested2 'RULE error 15
 IGNORE:build'); mkdir -p "$d/src/build"; echo 'export const g = 1;' >"$d/src/build/g.ts"; gitc "$d" add -A
-run "revert proof: matching any path segment accepts src/build (item 5)" "$d" "$T/mut-anchor.sh" 0
+run "revert proof: matching any path segment accepts src/build " "$d" "$T/mut-anchor.sh" 0
 
-# round 3: the generated-code and root-config exemptions are closed lists, not name patterns
+# the generated-code and root-config exemptions are closed lists, not name patterns
 d=$(newts ts-gen 'RULE error 15
 IGNOREFILE:app.gen.ts'); echo 'export const g = 1;' >"$d/src/lib/app.gen.ts"; gitc "$d" add -A
 run "ts: an ignored app.gen.ts is project code and is refused" "$d" "" 1; contains "ts: app.gen.ts named" "app.gen.ts" "$out"
@@ -258,7 +258,7 @@ check "pb2 mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-pb2.sh"
 d=$(newpy py-pb2b '# SELECT C901
 max-complexity = 15
 # EXCLUDE:core_pb2_utils.py'); echo 'z = 1' >"$d/src/api/core_pb2_utils.py"; gitc "$d" add -A
-run "revert proof: the old _pb2 pattern accepts core_pb2_utils.py (item 2)" "$d" "$T/mut-pb2.sh" 0
+run "revert proof: the old _pb2 pattern accepts core_pb2_utils.py " "$d" "$T/mut-pb2.sh" 0
 sed 's#|| exempt.has(f) || rootCfg(f);#|| /\\.(gen|generated)\\./.test(f) || exempt.has(f) || rootCfg(f);#' "$SCRIPT" >"$T/mut-gen.sh"
 check "gen mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-gen.sh"; echo $?)"
 d=$(newts ts-gen3 'RULE error 15

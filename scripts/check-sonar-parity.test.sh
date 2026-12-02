@@ -611,7 +611,7 @@ check 1 "$EC" "a per-file-ignores entry for S outside tests fails"
 has "per-file-ignores 'app/**' disables ruff S105 outside test paths" "$OUT" "S ignore blames the bandit row"
 lacks "disables ruff SIM102" "$OUT" "S ignore does not blame SIM rows"
 
-# --- round 3: pyproject.toml is read by one strict scanner
+# --- pyproject.toml is read by one strict scanner
 fresh_root lit_ignore
 edit "$PYP" "s.replace('[tool.ruff.lint]\n', '[tool.ruff.lint]\nignore = [\'SIM\']\n', 1)"
 { control; row py python:CTRLP3 "code smell" covered SIM102 ""; } > "$T/sim.tsv"
@@ -709,7 +709,7 @@ edit "$PYP" "s + '\n[tool.ruff.lint.isort]\nsplit.deep = [\"a\"]\nknown-first-pa
 run "$T/control.tsv"
 check 0 "$EC" "dotted keys and arrays in an unrelated table parse"
 
-# --- round 3: only root-anchored tooling folders count as tooling
+# --- only root-anchored tooling folders count as tooling
 fresh_root tool_dist_any
 inject nextjs "  { ignores: ['**/dist/**'] },"
 run "$T/control.tsv"
@@ -741,7 +741,7 @@ inject nextjs "  { ignores: ['**/node_modules/**'] },"
 run "$T/control.tsv"
 check 0 "$EC" "a global ignore of node_modules at any depth passes"
 
-# --- round 3: ruff selectors accept exact linters and the PL group only
+# --- ruff selectors accept exact linters and the PL group only
 fresh_root sel_pg
 edit "$PYP" "s.replace('\"ERA\", ', '\"ERA\", \"PG\", ')"
 run "$T/control.tsv"
@@ -754,7 +754,7 @@ run "$T/control.tsv"
 check 1 "$EC" "R is a prefix of RET and RUF but not a selector"
 has "ruff selector 'R' is not a code or linter prefix" "$OUT" "R message"
 
-# --- round 3: duplicate keys follow last-wins
+# --- duplicate keys follow last-wins
 fresh_root ta_dup_service
 edit "$SC/nestjs/template/eslint.config.mjs" "s.replace('projectService: true,', 'projectService: true,\n        projectService: false,')"
 run "$T/control.tsv"
@@ -775,7 +775,7 @@ edit "$SC/nestjs/template/eslint.config.mjs" "s.replace('      sourceType: \'mod
 run "$T/control.tsv"
 has "type-aware stacks: nestjs" "$OUT" "an earlier parserOptions is replaced by the later one"
 
-# --- round 3: a spread in languageOptions is one problem naming the block
+# --- a spread in languageOptions is one problem naming the block
 fresh_root ta_lo_spread
 edit "$SC/nestjs/template/eslint.config.mjs" "s.replace('      sourceType: \'module\',\n', '      ...lo,\n', 1)"
 run "$T/control.tsv"
