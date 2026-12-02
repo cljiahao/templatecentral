@@ -78,8 +78,12 @@ elif [ -n "$arg" ]; then
   esac
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
-  # A base that stands at the tip cannot be told from a ref written by hand to empty the diff: the whole content is judged.
-  if [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
+  # A base that stands at the tip cannot be told from a ref written by hand to empty the diff: the whole content is judged. This is the local and pre-push path only: in CI the base comes from the pipeline, and a push to the target branch has the base at the tip.
+  in_ci=0
+  [ -z "${GITHUB_ACTIONS:-}" ] || in_ci=1
+  [ -z "${TF_BUILD:-}" ] || in_ci=1
+  case "${CI:-}" in '' | false | False | FALSE | 0) ;; *) in_ci=1 ;; esac
+  if [ "$in_ci" = 0 ] && [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
     echo "check-workarounds: the base '$arg' stands at the pushed commit, so it cannot be told from a ref written by hand: the whole content is judged"
     base=""
   fi

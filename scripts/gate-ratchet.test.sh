@@ -232,6 +232,10 @@ $v"
   done
   weakens .npmrc "# note" '# note
 "ignore-scripts"="false"' "holes: npmrc quoted key and value false" "ignore-scripts=false"
+  passes .npmrc "# note" '# note
+dangerously-allow-all-builds="false"' "holes: npmrc quoted dangerously-allow-all-builds false stays a pass"
+  passes .npmrc "# note" "# note
+ignore-scripts='true'" "holes: npmrc single-quoted ignore-scripts true stays a pass"
   weakens .npmrc "# note" '# note
 dangerously-allow-all-builds="true"' "holes: npmrc dangerously-allow-all-builds quoted true" "dangerously-allow-all-builds=true"
   weakens .npmrc "# note" "# note
@@ -260,6 +264,8 @@ nested:
   weakens tsconfig.json '"include": [' '"files": [], "include": [' "holes: tsconfig plain files key control" "files"
   edit tsconfig.json '"include": [' '"fil\u0065s": [], "include": ['
   expect 2 "holes: tsconfig escaped top-level key is unreadable" "UNREADABLE tsconfig.json" "fail closed"
+  edit tsconfig.json '"include": [' '"compilerOptions": { "str\u0069ct": false }, "include": ['
+  expect 2 "holes: tsconfig nested compilerOptions escaped key is unreadable" "UNREADABLE tsconfig.json" "fail closed"
 
   hc "second vitest config"
   add_file vitest.unit.config.ts "export default { test: { coverage: { thresholds: { lines: 1 } } } };"
@@ -300,6 +306,12 @@ Catch': true }]")"
   expect 2 "holes: no-empty key with a line continuation is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-em\\u0070ty': ['error', { allowEmptyCatch: true }]")"
   expect 2 "holes: escaped no-empty rule name is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-em\\u0070ty': level")"
+  expect 2 "holes: escaped rule name with a variable value is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-em\\u0070ty': [level, {}]")"
+  expect 2 "holes: escaped rule name with a non-literal array value is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': 0")" "holes: the same rule name written plainly and switched off still weakens" "no-empty"
+  passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': 'error'")" "holes: the same rule name written plainly at error passes"
   passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allowEmptyCatch': false }]")" "holes: no-empty quoted key false passes"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { \\u0061llowEmptyCatch: true }]")"
   expect 2 "holes: no-empty unicode-escaped key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"

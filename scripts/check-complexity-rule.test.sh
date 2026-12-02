@@ -240,6 +240,21 @@ run "ts: a root evil.config.mjs the rule does not cover is refused" "$d" "" 1
 d=$(newts ts-cjscfg 'RULE error 15
 OFFFILE:postcss'); echo 'module.exports = {};' >"$d/postcss.config.cjs"; gitc "$d" add -A
 run "control: a root postcss.config.cjs the rule does not cover passes" "$d" "" 0
+for cf in jest.config.js jest.config.cjs jest.config.mjs jest.config.ts playwright.config.ts playwright.config.mjs prettier.config.js prettier.config.cjs prettier.config.mjs babel.config.js babel.config.cjs babel.config.mjs tsup.config.ts tsup.config.mjs tsup.config.cts .prettierrc.js .prettierrc.cjs .babelrc.js; do
+  base=${cf%%.config.*}; [ "$base" != "$cf" ] || base=${cf%%.*}
+  d=$(newts "ts-cfg-$cf" "RULE error 15
+OFFFILE:$base"); echo 'module.exports = {};' >"$d/$cf"; gitc "$d" add -A
+  run "control: a root $cf the rule does not cover passes" "$d" "" 0
+done
+for cf in jest.config.evil.js jest.config.evil.ts jest.evil.config.js playwright.config.ts.js prettier.config.json2.ts evil.config.js; do
+  base=${cf%%.*}
+  d=$(newts "ts-lookalike-$cf" "RULE error 15
+OFFFILE:$base"); echo 'export default {};' >"$d/$cf"; gitc "$d" add -A
+  run "a lookalike root $cf is refused (explicit allow-list)" "$d" "" 1
+done
+d=$(newts ts-cfg-sub 'RULE error 15
+OFFFILE:jest'); echo 'module.exports = {};' >"$d/src/lib/jest.config.js"; gitc "$d" add -A
+run "a jest.config.js under src/ is refused (root-anchored)" "$d" "" 1
 d=$(newpy py-pb2 '# SELECT C901
 max-complexity = 15
 # EXCLUDE:core_pb2_utils.py'); echo 'z = 1' >"$d/src/api/core_pb2_utils.py"; gitc "$d" add -A

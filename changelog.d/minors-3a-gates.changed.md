@@ -1,0 +1,1 @@
+- Seeded gate scripts, minors batch 3a: the base-at-tip check in `check-workarounds.sh` runs only outside CI; the complexity-rule root config allow-list also covers the jest, playwright, prettier, babel and tsup config names; `gate-ratchet.sh` refuses an escaped eslint rule name set to any value it cannot judge; new tests for each.
