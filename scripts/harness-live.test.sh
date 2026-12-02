@@ -11,6 +11,14 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
 contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in output"; fail=1 ;; esac; }
 
+# oneline.py: rewrites harness.json in the one-line entry shape tc-copy.sh writes, the only shape the seeded readers (and the complexity check) accept.
+mkdir -p "$T/py"
+cat >"$T/py/oneline.py" <<'PYMOD'
+def dump(j, path):
+    ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
+    open(path, "w").write('{\n  "seeded_files": {\n%s\n  }\n}\n' % ents)
+PYMOD
+export PYTHONPATH="$T/py"
 mkdir -p "$T/bin"
 for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
 mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
@@ -42,7 +50,10 @@ paths += [".claude/allowed-licences.txt", ".claude/release-age-exclude.txt", ".c
 paths += [".claude/review-checklist.txt", ".claude/review-checklist-stack.txt", ".claude/agents/code-reviewer.md"]
 paths += [".claude/ci-gates.sh", ".claude/gates.txt", ".claude/verify-harness.sh", ".claude/settings.json", "lefthook.yml", ".gitleaks.toml", ".github/workflows/ci.yml"]
 seeded = {p: {"path": p, "origin_hash": hashlib.sha256(open(p, "rb").read()).hexdigest()} for p in sorted(paths)}
-json.dump({"seeded_files": seeded}, open(".claude/harness.json", "w"))
+# one entry per line, the shape the scaffold writes and seeded-files.sh reads
+rows = ",\n".join('    %s: { "origin_hash": "%s", "path": %s }' % (json.dumps(k), v["origin_hash"], json.dumps(k)) for k, v in seeded.items())
+open(".claude/harness.json", "w").write('{\n  "seeded_files": {\n' + rows + '\n  }\n}\n')
+open(".claude/seeded-paths.txt", "w").write("\n".join(sorted(seeded)) + "\n")  # the scaffold writes this list; the complexity check reads it to tell seeded helpers from project code
 MAN
   )
   (cd "$d" && git init -q && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit \
@@ -51,6 +62,22 @@ MAN
     && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m seeded)
 }
 run() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" 2>&1; }
+# cx_stub <dir> ts|py: stands in for an INSTALL of eslint or ruff, which these fixtures do not have. Its verdict is fixed (the probe is always refused), so it keeps unrelated gates' controls green and proves nothing about a config; the cx1 pair below swaps the verdict to test only that the live check reports the item, and the real verdict is tested with the real tools in the real-tool complexity test.
+cx_stub() {
+  if [ "$2" = ts ]; then
+    mkdir -p "$1/node_modules/eslint"; printf 'export default [];\n' >"$1/eslint.config.mjs"
+    printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [{ ruleId: "sonarjs/cognitive-complexity", severity: 2, line: 99999 }] }]; } }\nmodule.exports = { ESLint };\n' >"$1/node_modules/eslint/index.js"
+  else
+    mkdir -p "$1/.venv/bin"
+    cat >"$1/.venv/bin/ruff" <<'STUB'
+#!/bin/sh
+case "$*" in *--show-files*) for a in "$@"; do case "$a" in -*|check) ;; *) echo "$PWD/$a" ;; esac; done; exit 0 ;; esac
+cat >/dev/null
+echo '[{"code": "C901", "location": {"row": 99999}}]'
+STUB
+    chmod +x "$1/.venv/bin/ruff"
+  fi
+}
 
 # tpl_pkg <stack> <dir>: package.json with the check and test:ci scripts and the coverage provider of the stack's real template.
 tpl_pkg() {
@@ -336,7 +363,8 @@ PY7
 import hashlib, json
 m = json.load(open(".claude/harness.json"))
 m["seeded_files"]["lefthook.yml"]["origin_hash"] = hashlib.sha256(open("lefthook.yml", "rb").read()).hexdigest()
-json.dump(m, open(".claude/harness.json", "w"))
+import oneline
+oneline.dump(m, ".claude/harness.json")
 RH
   )
 }
@@ -403,7 +431,8 @@ PY9
 import hashlib, json
 m = json.load(open(".claude/harness.json"))
 m["seeded_files"]["lefthook.yml"]["origin_hash"] = hashlib.sha256(open("lefthook.yml", "rb").read()).hexdigest()
-json.dump(m, open(".claude/harness.json", "w"))
+import oneline
+oneline.dump(m, ".claude/harness.json")
 RH
 )
 out=$(run "$T/n7"); check "a skip on another job does not fail gitleaks" 0 $?
@@ -459,7 +488,8 @@ import hashlib, json
 m = json.load(open(".claude/harness.json"))
 for f in ("lefthook.yml", ".claude/gates.txt"):
     m["seeded_files"][f]["origin_hash"] = hashlib.sha256(open(f, "rb").read()).hexdigest()
-json.dump(m, open(".claude/harness.json", "w"))
+import oneline
+oneline.dump(m, ".claude/harness.json")
 RH8
   ); }
 # gl_raw keeps every seeded gate id (needles blanked) so only the lefthook content under test can fail
@@ -556,15 +586,25 @@ seed "$T/pt1"; tpl_pkg vite-react "$T/pt1"
 out=$(run "$T/pt1"); check "prettier absent: exits 1" 1 $?
 contains "prettier absent: names the exact command" "FAIL prettier binary: lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found. Fix: pnpm add -D prettier" "$out"
 seed "$T/pt2"; tpl_pkg vite-react "$T/pt2"; mkdir -p "$T/pt2/node_modules/.bin"
-printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"
+printf '#!/bin/sh\nexit 0\n' >"$T/pt2/node_modules/.bin/prettier"; chmod +x "$T/pt2/node_modules/.bin/prettier"; cx_stub "$T/pt2" ts
 out=$(run "$T/pt2"); check "control, prettier installed: exits 0" 0 $?
 contains "control, prettier installed: passes" "PASS prettier binary" "$out"
+
+# Complexity rule: a TypeScript project whose eslint does not refuse the probe fails the live check; the control with a refusing eslint passes it.
+seed "$T/cx1"; tpl_pkg vite-react "$T/cx1"; mkdir -p "$T/cx1/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/cx1/node_modules/.bin/prettier"; chmod +x "$T/cx1/node_modules/.bin/prettier"
+mkdir -p "$T/cx1/src"; printf 'export const a = 1;\n' >"$T/cx1/src/a.ts"; git -C "$T/cx1" add src/a.ts # project code: seeded helpers alone are not linted source
+cx_stub "$T/cx1" ts; printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [] }]; } }\nmodule.exports = { ESLint };\n' >"$T/cx1/node_modules/eslint/index.js"
+out=$(run "$T/cx1"); check "complexity rule not refused: exits 1" 1 $?
+contains "complexity rule not refused: reported" "FAIL complexity rule (eslint sonarjs/cognitive-complexity)" "$out"
+cx_stub "$T/cx1" ts
+out=$(run "$T/cx1"); check "control, complexity rule refused: exits 0" 0 $?
+contains "control, complexity rule refused: passes" "PASS complexity rule (eslint" "$out"
 
 # D14: a FastAPI project with an unhashed requirements.txt fails with the exact compile command.
 seed "$T/ph1"; printf 'fastapi==0.115.0\n' >"$T/ph1/requirements.txt"
 out=$(run "$T/ph1"); check "unhashed requirements.txt: exits 1" 1 $?
 contains "unhashed requirements.txt: names the exact command" "uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$out"
-seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"
+seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"; cx_stub "$T/ph2" py
 out=$(run "$T/ph2"); check "control, hashed requirements.txt: exits 0" 0 $?
 contains "control, hashed requirements.txt: passes" "PASS requirements.txt carries hashes" "$out"
 
@@ -582,7 +622,7 @@ case "$out" in *"prettier binary"*) echo "FAIL control, prettier only in a trail
 
 # N7: the scripts the seeded pre-push verify runs. Control per stack: the real template scripts pass; every weakening or absence fails with the exact fix.
 for stk in nextjs vite-react nestjs; do
-  seed "$T/sv-$stk"; tpl_pkg "$stk" "$T/sv-$stk"; mkdir -p "$T/sv-$stk/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-$stk/node_modules/.bin/prettier"; chmod +x "$T/sv-$stk/node_modules/.bin/prettier"
+  seed "$T/sv-$stk"; tpl_pkg "$stk" "$T/sv-$stk"; mkdir -p "$T/sv-$stk/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-$stk/node_modules/.bin/prettier"; chmod +x "$T/sv-$stk/node_modules/.bin/prettier"; cx_stub "$T/sv-$stk" ts
   out=$(run "$T/sv-$stk"); check "control, $stk template scripts: exits 0" 0 $?
   contains "control, $stk: check passes" "PASS package.json script check" "$out"
   contains "control, $stk: test:ci passes" "PASS package.json script test:ci" "$out"
@@ -611,14 +651,14 @@ seed "$T/sv-dep"; tpl_pkg vite-react "$T/sv-dep"; set_pkg "$T/sv-dep" drop-dep
 out=$(run "$T/sv-dep"); check "vitest coverage without the provider: exits 1" 1 $?
 contains "missing provider: names the install" "FAIL coverage provider: test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops. Fix: pnpm add -D @vitest/coverage-v8" "$out"
 seed "$T/sv-jest"; tpl_pkg vite-react "$T/sv-jest"; set_pkg "$T/sv-jest" test:ci 'jest --coverage'; set_pkg "$T/sv-jest" drop-dep
-mkdir -p "$T/sv-jest/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-jest/node_modules/.bin/prettier"; chmod +x "$T/sv-jest/node_modules/.bin/prettier"
+mkdir -p "$T/sv-jest/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-jest/node_modules/.bin/prettier"; chmod +x "$T/sv-jest/node_modules/.bin/prettier"; cx_stub "$T/sv-jest" ts
 out=$(run "$T/sv-jest"); check "control, jest with --coverage needs no provider: exits 0" 0 $?
 seed "$T/sv-bad"; printf '{ not json' >"$T/sv-bad/package.json"
 out=$(run "$T/sv-bad"); check "unreadable package.json: exits 1" 1 $?
 contains "unreadable package.json: reported" "FAIL package.json script check: package.json is not readable JSON" "$out"
 
 # N7 round 1: closed allow-list. Every probe is built on the seeded vite-react line so only the one changed token can decide the outcome.
-svx() { rm -rf "${T:?}/svx"; seed "$T/svx"; tpl_pkg "$1" "$T/svx"; mkdir -p "$T/svx/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/svx/node_modules/.bin/prettier"; chmod +x "$T/svx/node_modules/.bin/prettier"; }
+svx() { rm -rf "${T:?}/svx"; seed "$T/svx"; tpl_pkg "$1" "$T/svx"; mkdir -p "$T/svx/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/svx/node_modules/.bin/prettier"; chmod +x "$T/svx/node_modules/.bin/prettier"; cx_stub "$T/svx" ts; }
 # svx_refused <label> <script> <value> [pattern]: the script value must make the check fail naming the script.
 svx_refused() {
   svx vite-react; set_pkg "$T/svx" "$2" "$3"; out=$(run "$T/svx"); rc=$?
@@ -747,10 +787,10 @@ contains "one hashed line among unhashed: reported" "FAIL requirements.txt hashe
 seed "$T/ph4"; printf '# --hash=sha256:%s\nfastapi==0.115.0\n' "$H64" >"$T/ph4/requirements.txt"
 out=$(run "$T/ph4"); check "hash only in a comment: exits 1" 1 $?
 contains "hash only in a comment: reported" "FAIL requirements.txt hashes" "$out"
-seed "$T/ph5"; printf 'fastapi==0.115.0 \\\n    --hash=sha512:%s\n' "$H128" >"$T/ph5/requirements.txt"
+seed "$T/ph5"; printf 'fastapi==0.115.0 \\\n    --hash=sha512:%s\n' "$H128" >"$T/ph5/requirements.txt"; cx_stub "$T/ph5" py
 out=$(run "$T/ph5"); check "control, sha512 lock: exits 0" 0 $?
 contains "control, sha512 lock: passes" "PASS requirements.txt carries hashes" "$out"
-seed "$T/ph6"; printf '# lock\n--index-url https://pypi.org/simple\nfastapi==0.115.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%s\nuvicorn==0.30.0 \\\n    --hash=sha256:%s\n' "$H64" "$H64" "$H64" >"$T/ph6/requirements.txt"
+seed "$T/ph6"; printf '# lock\n--index-url https://pypi.org/simple\nfastapi==0.115.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%s\nuvicorn==0.30.0 \\\n    --hash=sha256:%s\n' "$H64" "$H64" "$H64" >"$T/ph6/requirements.txt"; cx_stub "$T/ph6" py
 out=$(run "$T/ph6"); check "control, full sha256 lock: exits 0" 0 $?
 contains "control, full sha256 lock: passes" "PASS requirements.txt carries hashes" "$out"
 
