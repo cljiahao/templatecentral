@@ -178,6 +178,8 @@ jobs:
         run: bash scripts/check-workflow-push-branches.test.sh
       - name: Local changed-gates runner tests
         run: bash scripts/run-gates.test.sh
+      - name: Local preflight script tests
+        run: bash scripts/preflight.test.sh
 
   workflow-lint:
     name: Workflow lint (actionlint)

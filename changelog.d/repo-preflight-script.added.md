@@ -1,0 +1,1 @@
+- `scripts/preflight.sh`: one command that runs the fast static checks a head must pass before it is pushed, one `ok` or `FAIL` line per check, with `--changed` to list affected gates and `--body` to check a PR description. Local convenience only; CI stays the authority.

@@ -272,6 +272,8 @@ scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
 scripts/review-scope.test.sh	bash scripts/review-scope.test.sh
 scripts/run-gates.test.sh	bash scripts/run-gates.test.sh
+scripts/preflight.sh	bash scripts/preflight.test.sh
+scripts/preflight.test.sh	bash scripts/preflight.test.sh
 
 # changelog-fragment.yml: the fragment tools, their tests, and the PR check on the fragments and CHANGELOG.md
 changelog.d/*	bash scripts/changelog-check.test.sh
@@ -345,6 +347,8 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/check-golden.sh --from-templates	scripts/test-template-copy.sh
 # The test of this script names the gates and paths it maps, by design, in fixtures and in the real-map checks:
 @noread	bash scripts/run-gates.test.sh	*
+# The test of the preflight script lists the ten checks it runs and builds stubs for them in a scratch repo:
+@noread	bash scripts/preflight.test.sh	*
 # The changelog tools: fixture READMEs in scratch repos, the fragment dir's own README, and a comment that
 # lists the version gates a release replays:
 @noread	bash scripts/changelog-check.test.sh	README.md
