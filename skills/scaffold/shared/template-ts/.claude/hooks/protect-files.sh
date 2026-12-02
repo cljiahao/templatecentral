@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # PreToolUse(Edit|Write|NotebookEdit): block secrets and certs, ask before CI and governance edits; fails closed.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: protect-files.sh cannot cd to the project root — refusing the write." >&2; exit 2; }
-# Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
-# Status 0 means a raw NUL byte ended the read before EOF, so the payload is incomplete.
-_t0=$SECONDS; IFS= read -r -d '' -t 5 input; _rc=$?
-[ $((SECONDS - _t0)) -ge 5 ] && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
-[ "$_rc" -eq 0 ] && { echo "BLOCKED: protect-files.sh got a NUL byte in its input — refusing." >&2; exit 2; }
+# Bounded stdin: read in 64 KiB chunks, each waiting at most 5 s, so a hook started without a writer exits instead of hanging and a big payload is not cut by a slow pipe.
+# A chunk read that returns status 0 but short means a raw NUL byte ended it, so the payload is incomplete. The C locale makes -n and ${#} count bytes on every bash.
+_lcs=${LC_ALL+x}; _lcv=${LC_ALL-}; LC_ALL=C; input=''; _t0=$SECONDS
+while :; do
+  _c0=$SECONDS; IFS= read -r -d '' -t 5 -n 65536 _chunk; _rc=$?; input+=$_chunk
+  if [ "$_rc" -ne 0 ]; then [ $((SECONDS - _c0)) -ge 5 ] && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }; break; fi
+  [ ${#_chunk} -lt 65536 ] && { echo "BLOCKED: protect-files.sh got a NUL byte in its input — refusing." >&2; exit 2; }
+  [ $((SECONDS - _t0)) -ge 60 ] && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
+done
+if [ -n "$_lcs" ]; then LC_ALL=$_lcv; else unset LC_ALL; fi
 file=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const ti=(JSON.parse(b.trim()||'{}').tool_input)||{};process.stdout.write(ti.file_path||ti.notebook_path||ti.path||'')}catch(e){process.exitCode=3}})" 2>/dev/null)
 _prc=$?
 # A non-empty payload that does not parse is refused, not waved through.
