@@ -247,6 +247,7 @@ scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-py-test-dirs.test.sh	bash scripts/seeded-py-test-dirs.test.sh
 skills/scaffold/shared/template-py/*	bash scripts/seeded-py-test-dirs.test.sh
 scripts/seeded-shared-gates.test.sh	bash scripts/seeded-shared-gates.test.sh
+scripts/seeded-coverage-floor.test.sh	bash scripts/seeded-coverage-floor.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
 scripts/seeded-review-gate.test.sh	bash scripts/seeded-review-gate.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
@@ -264,6 +265,7 @@ scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
+scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
 scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
