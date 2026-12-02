@@ -378,6 +378,18 @@ repo pytests-mention py tests
 (cd "$D" && echo "def test_b(): assert 1" > tests/test_b.py) && commit
 run py
 has "python -m pytest tests/ --cov=src -q" "$LOG" "py tests/: a test file another test mentions runs the full suite"
+repo pytests-both py
+(cd "$D" && mkdir tests && echo "def test_x(): assert 1" > tests/test_x.py && echo "def test_y(): assert 1" > tests/test_y.py && git add -A && git commit -q -m both && git push -q origin feature 2> /dev/null; echo "def test_x(): assert 2" > tests/test_x.py) && commit
+run py
+has "python -m pytest tests/test_x.py tests/test_y.py --cov=src -q" "$LOG" "py test/ and tests/: a changed test file gets the related run"
+repo pytests-both-full py
+(cd "$D" && mkdir tests && echo "def test_x(): assert 1" > tests/test_x.py && echo "A = 2" > src/pkg/a.py) && commit
+run py
+has "python -m pytest test/ tests/ --cov=src -q" "$LOG" "py test/ and tests/: the full suite runs on both folders"
+repo pytests-both-mention py
+(cd "$D" && mkdir tests && echo "def test_x(): assert 1" > tests/test_x.py && echo "import test_x" > test/test_z.py) && commit
+run py
+has "python -m pytest test/ tests/ --cov=src -q" "$LOG" "py test/ and tests/: a test file mentioned from the other folder runs the full suite"
 repo pytests-none py
 (cd "$D" && git rm -q -r test && echo "A = 2" > src/pkg/a.py) && commit
 run py

@@ -20,13 +20,23 @@ case "$stack" in
     ;;
 esac
 
+# Splits the folder list printed by py-test-dirs.sh (only test/ and tests/, separated by spaces) into the array pdirs_a, with no here-string and with globbing off.
+split_dirs() {
+  local w
+  pdirs_a=()
+  set -f
+  for w in $1; do pdirs_a+=("$w"); done
+  set +f
+}
+
 run_full() {
   case "$stack" in
     ts) pnpm run test:ci ;;
     py)
       # The test folders come from py-test-dirs.sh, the same list the lint step and CI use; it fails when a folder holds no tests.
       pdirs=$(bash scripts/py-test-dirs.sh) || exit 1
-      read -r -a pdirs_a <<<"$pdirs"
+      split_dirs "$pdirs"
+      [ "${#pdirs_a[@]}" -gt 0 ] || exit 1
       python -m pytest "${pdirs_a[@]}" --cov=src -q
       ;;
   esac
@@ -162,7 +172,8 @@ allowed() {
 pdirs_a=()
 if [ "$stack" = py ]; then
   pdirs=$(bash scripts/py-test-dirs.sh 2>/dev/null) || full_because "the Python test folders cannot be resolved"
-  read -r -a pdirs_a <<<"$pdirs"
+  split_dirs "$pdirs"
+  [ "${#pdirs_a[@]}" -gt 0 ] || full_because "the Python test folders cannot be resolved"
 fi
 
 n=0
