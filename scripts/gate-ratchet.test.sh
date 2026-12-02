@@ -215,6 +215,32 @@ blockExoticSubdeps: true" "holes: blockExoticSubdeps false only in a comment"
   weakens tsconfig.json '"include": [' '"files": [ /* none */ ], "include": [' "holes: tsconfig files list holding only a comment" "files"
   weakens tsconfig.json '"include": [' '"files": [""], "include": [' "holes: tsconfig files list holding only an empty string" "files"
 
+  hc "npmrc switches"
+  for v in 'ignore-scripts="false"' "ignore-scripts='false'" " Ignore-Scripts = false"; do
+    weakens .npmrc "# note" "# note
+$v" "holes: npmrc $v" "ignore-scripts=false"
+  done
+  for v in 'ignore-scripts=0' 'ignore-scripts=no' 'ignore-scripts=off' 'ignore-scripts=' 'ignore-scripts' 'dangerously-allow-all-builds=1' 'dangerously-allow-all-builds=yes' 'dangerously-allow-all-builds='; do
+    edit .npmrc "# note" "# note
+$v"
+    expect 2 "holes: npmrc $v is unreadable" "UNREADABLE .npmrc" "fail closed"
+  done
+  weakens .npmrc "# note" '# note
+dangerously-allow-all-builds="true"' "holes: npmrc dangerously-allow-all-builds quoted true" "dangerously-allow-all-builds=true"
+  weakens .npmrc "# note" "# note
+dangerously-allow-all-builds=true" "holes: npmrc dangerously-allow-all-builds true" "dangerously-allow-all-builds=true"
+  for v in 'ignore-scripts=true' 'ignore-scripts="true"' 'dangerously-allow-all-builds=false' '# ignore-scripts=false' '; ignore-scripts=0'; do
+    passes .npmrc "# note" "# note
+$v" "holes: npmrc $v"
+  done
+
+  hc "pnpm escaped key"
+  edit pnpm-workspace.yaml "blockExoticSubdeps: true" '"blockExoticSubdeps": true
+"ignore\x53cripts": false'
+  expect 2 "holes: pnpm escaped switch key is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  passes pnpm-workspace.yaml "blockExoticSubdeps: true" '"blockExoticSubdeps": true
+"ignoreScripts": true' "holes: pnpm double-quoted switch keys without an escape"
+
   hc "second vitest config"
   add_file vitest.unit.config.ts "export default { test: { coverage: { thresholds: { lines: 1 } } } };"
   expect 1 "holes: new second vitest config" "vitest.unit.config.ts"
@@ -245,6 +271,13 @@ const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: false }] } }
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { allowEmptyCatch: !0 }]")" "holes: no-empty allowEmptyCatch !0" "allow-empty-catch"
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { allowEmptyCatch: /* x */ true }]")" "holes: no-empty allowEmptyCatch after a comment" "allow-empty-catch"
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { x: { y: 1 }, allowEmptyCatch: true }]")" "holes: no-empty allowEmptyCatch after a nested object" "allow-empty-catch"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { \\u0061llowEmptyCatch: true }]")"
+  expect 2 "holes: no-empty unicode-escaped key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allow\\x45mptyCatch': true }]")"
+  expect 2 "holes: no-empty hex-escaped quoted key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': [2, { allowEmptyCatch: true }]")" "holes: no-empty numeric severity allowEmptyCatch true" "allow-empty-catch"
+  passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': [2, { allowEmptyCatch: false }]")" "holes: no-empty numeric severity allowEmptyCatch false"
+  passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': [2]")" "holes: no-empty numeric severity only"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', opts]")"
   expect 2 "holes: no-empty options by variable are unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { ...base }]")"
