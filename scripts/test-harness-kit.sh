@@ -648,7 +648,7 @@ CASES
 expect_bash 2 $'git commit -m x \\\n--no-verify'
 expect_bash 2 $'git commit -m x \\\n  -n'
 expect_bash 0 $'git commit -m x \\\n  -m y'
-# Round 5 regressions: a shell or eval word with a glued or extra option, a doubled wrapper, a path-qualified shell and an env prefix all still reach the bypass.
+# Regressions: a shell or eval word with a glued or extra option, a doubled wrapper, a path-qualified shell and an env prefix all still reach the bypass.
 expect_bash 2 "git commit -m 'sh -c' --no-verify"
 expect_bash 2 'sh -c"git commit --no-verify"'
 expect_bash 2 'sh -cx "git push -f"' "$MAIN"
