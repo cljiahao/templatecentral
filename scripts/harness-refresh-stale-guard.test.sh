@@ -58,7 +58,10 @@ seed() {
   TC_STACK=$s TC_PART=ci TC_CI=github bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s ci"; fail=1; return 1; }
   printf '@AGENTS.md\n' >"$d/CLAUDE.md"
   case "$s" in
-    nextjs) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
+    nextjs)
+      # the live check needs the check and test:ci scripts and the coverage provider of the real template
+      node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:{},scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"]}})+"\n")' "$ROOT/skills/scaffold/nextjs/template/package.json" >"$d/package.json"
+      echo 'export default {}' >"$d/next.config.ts" ;;
     fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
   esac
   TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s manifest"; fail=1; return 1; }
