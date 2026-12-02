@@ -256,12 +256,14 @@ check "--tc-child" "$(spied first X=1)" "the second run is marked by an argument
 M="$T/m"
 project "$M" "$HELPER"
 sed -i.bak 's/set: \[\.\.\.value\]\.map((v) => child(v))/set: 0/' "$M/scripts/eslint-effective.mjs" && rm "$M/scripts/eslint-effective.mjs.bak"
+check changed "$(if cmp -s "$HELPER" "$M/scripts/eslint-effective.mjs"; then echo same; else echo changed; fi)" "the set mutation applies to the helper"
 run_helper "$M" "new Set([1])"
 SET_A=$(options_of "$H_OUT")
 run_helper "$M" "new Set([2])"
 SET_B=$(options_of "$H_OUT")
 check "$SET_A" "$SET_B" "revert check: with the set members dropped two different sets read alike, so the set cases can fail"
 sed -i.bak 's/^const MAX_NODES = [0-9]*;/const MAX_NODES = 1e15;/' "$M/scripts/eslint-effective.mjs" && rm "$M/scripts/eslint-effective.mjs.bak"
+check 1 "$(grep -c '^const MAX_NODES = 1e15;' "$M/scripts/eslint-effective.mjs")" "the size-limit mutation applies to the helper"
 run_helper "$M" "$DIAMOND" 4
 check 1 "$(if [[ "$H_RC" != 2 ]]; then echo 1; else echo 0; fi)" "revert check: without the size limit the diamond is not refused (rc $H_RC)"
 
@@ -269,6 +271,7 @@ check 1 "$(if [[ "$H_RC" != 2 ]]; then echo 1; else echo 0; fi)" "revert check: 
 mutate() { # mutate <sed expression>: a fresh copy of the helper with one fix undone
   cp "$HELPER" "$M/scripts/eslint-effective.mjs"
   sed -i.bak "$1" "$M/scripts/eslint-effective.mjs" && rm "$M/scripts/eslint-effective.mjs.bak"
+  check changed "$(if cmp -s "$HELPER" "$M/scripts/eslint-effective.mjs"; then echo same; else echo changed; fi)" "the mutation applies to the helper: $1"
 }
 mutate 's/name\.startsWith([^)]*)/false/'
 run_helper "$M" "{ \$regexp: '/a/g' }"
@@ -288,19 +291,19 @@ PROTO_A=$(options_of "$H_OUT")
 run_helper "$M" "Object.create({ a: 2 })"
 PROTO_B=$(options_of "$H_OUT")
 check "$PROTO_A" "$PROTO_B" "revert check: with prototype data dropped two other values read alike, so the prototype cases can fail"
-mutate "s/, \\\$maxByteLength: value\\.maxByteLength//g"
+mutate "/^ *\\\$maxByteLength: value\\.maxByteLength,\$/d"
 run_helper "$M" "new ArrayBuffer(8, { maxByteLength: 16 })"
 AB_A=$(options_of "$H_OUT")
 run_helper "$M" "new ArrayBuffer(8, { maxByteLength: 32 })"
 AB_B=$(options_of "$H_OUT")
 check "$AB_A" "$AB_B" "revert check: without the maximum length two resizable buffers read alike, so the buffer cases can fail"
-mutate "s/, \\\$growable: value\\.growable, \\\$maxByteLength: value\\.maxByteLength//"
+mutate "/^ *\\\$growable: value\\.growable,\$/d;/^ *\\\$maxByteLength: value\\.maxByteLength,\$/d"
 run_helper "$M" "new SharedArrayBuffer(4, { maxByteLength: 8 })"
 SAB_A=$(options_of "$H_OUT")
 run_helper "$M" "new SharedArrayBuffer(4, { maxByteLength: 16 })"
 SAB_B=$(options_of "$H_OUT")
 check "$SAB_A" "$SAB_B" "revert check: without the maximum length two growable shared buffers read alike, so the shared buffer cases can fail"
-mutate "s/return fail([^;]*built-in[^;]*;/throw new Error('raw');/"
+mutate "/^ *return fail(\$/{N;/built-in/s/return fail(/throw new Error('raw'); void (/;}"
 run_helper "$M" "Object.create(Date.prototype)"
 check 1 "$(if [[ "$H_RC" != 2 || "$H_ERR" != *"cannot be compared"* ]]; then echo 1; else echo 0; fi)" "revert check: without the built-in guard the date-prototype object is not reported as uncomparable (rc $H_RC)"
 mutate 's/Math\.min(asked, CEILING)/asked/'

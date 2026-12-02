@@ -244,7 +244,7 @@ if [ "$PART" = manifest ]; then
     printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt .claude/gate-budget.sh .claude/gate-budget.conf \
       .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
-      scripts/check-shared-gates.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/hook-shim.sh scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt \
+      scripts/check-shared-gates.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/py-test-dirs.sh scripts/hook-shim.sh scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
   # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
@@ -381,6 +381,33 @@ TC_PATS
       echo "No package.json in $TGT: declare jscpd (the version in the stack template) in the project's dev dependencies yourself."
     fi
   fi
+  if [ "$V" = ts ]; then
+    # Entries minimumReleaseAgeExclude already holds are recorded once in the allow-list, so the supply-chain gate accepts exactly those; a later entry is refused. Refresh never writes here. Each accepted entry is printed for a human to review.
+    rl="$TGT/.claude/release-age-exclude.txt"
+    if [ -f "$TGT/pnpm-workspace.yaml" ] && [ ! -L "$TGT/pnpm-workspace.yaml" ]; then
+      ex_ok=0
+      ex=$(cd "$TGT" && bash "$SH/template/scripts/check-supply-chain.sh" --list-excludes) && ex_ok=1
+      if [ "$ex_ok" -eq 0 ]; then
+        echo "NOTE: minimumReleaseAgeExclude could not be read as exact package names (messages above), so no entry was recorded and check-supply-chain will refuse it. Fix the entries, then run this step again."
+      elif [ -n "$ex" ]; then
+        [ -L "$TGT/.claude" ] && stop "$TGT/.claude is a symlink"
+        mkdir -p "$TGT/.claude" || stop "cannot create $TGT/.claude"
+        if [ ! -e "$rl" ] && [ ! -L "$rl" ]; then cp -- "$SH/template/.claude/release-age-exclude.txt" "$rl" || stop "cannot write $rl"; fi
+        srcl="$TGT/.claude/release-age-exclude.tc-src.$$"
+        tmpnew "$srcl" || stop "cannot create $srcl"
+        printf '%s\n' "$ex" > "$srcl" || { rm -f -- "$srcl"; stop "cannot write $srcl"; }
+        ex_pats=()
+        while IFS= read -r l; do [ -z "$l" ] || ex_pats+=("$l"); done <<TC_PATS
+$ex
+TC_PATS
+        am_note="release-age exemptions the project already had at adoption"
+        append_missing "$rl" "$srcl" "${ex_pats[@]}"
+        am_note=""
+        rm -f -- "$srcl"
+        printf 'Release-age exemption accepted at adoption (review each): %s\n' "${ex_pats[@]}"
+      fi
+    fi
+  fi
   if [ "$V" = py ]; then
     rd="$TGT/requirements-dev.txt"
     if [ -f "$rd" ] && [ ! -L "$rd" ]; then
@@ -475,13 +502,8 @@ TC_LIST
   exit 0
 fi
 if [ "$PART" = ci ] && [ "$CI" = none ]; then
-  WHAT="remove the CI gate script"
-  gate=.claude/ci-gates.sh
-  if [ -L "$TGT/.claude" ] || [ -L "$TGT/$gate" ]; then stop "$TGT/.claude or $TGT/$gate is a symlink, so removing the file could delete something outside the project"; fi
-  [ -e "$TGT/$gate" ] || { echo "Nothing to remove: $TGT/$gate does not exist."; exit 0; }
-  [ -f "$TGT/$gate" ] || stop "$TGT/$gate is not a regular file"
-  cmp -s -- "$SK/template/$gate" "$TGT/$gate" || stop "$TGT/$gate differs from the template, so it is not the file Step 0 placed"
-  rm -f -- "$TGT/$gate" || stop "rm failed for $TGT/$gate"
+  # No CI file for this project, and .claude/ci-gates.sh stays: gates.txt, the docs and the local gate hints all name it.
+  echo "TC_CI=none: no CI file written; .claude/ci-gates.sh stays."
   exit 0
 fi
 for t in $SEL; do
