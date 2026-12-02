@@ -1,0 +1,1 @@
+- The refresh adopt-route test builds its "without the fix" script by cutting the adopt-part call out of the current `harness-refresh.sh`, not by reading `origin/main`, so the revert probe still proves the fix after the fix is on main and works in a `git archive` export.
