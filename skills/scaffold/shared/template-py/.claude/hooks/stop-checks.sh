@@ -11,7 +11,9 @@
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; exit 2; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
-input=$(cat)
+# Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+[ $((SECONDS - _t0)) -ge 5 ] && exit 0
 active=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try: print('true' if json.loads(sys.stdin.read() or '{}').get('stop_hook_active') is True else 'false')
 except Exception: print('false')" 2>/dev/null)

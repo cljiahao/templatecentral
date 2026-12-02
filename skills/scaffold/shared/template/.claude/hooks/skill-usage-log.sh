@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # PostToolUse(Skill): silent, non-blocking skill-usage logger for /skill-audit; log is per-developer (gitignored).
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
-input=$(cat)
+# Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+[ $((SECONDS - _t0)) -ge 5 ] && exit 0
 # Real JSON parse (a regex misreads values containing `}`): node on TS stacks, python3 on FastAPI.
 if command -v node >/dev/null 2>&1; then
   name=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const s=((JSON.parse(b||'{}')||{}).tool_input||{}).skill;if(typeof s==='string')process.stdout.write(s)}catch(e){}})" 2>/dev/null)

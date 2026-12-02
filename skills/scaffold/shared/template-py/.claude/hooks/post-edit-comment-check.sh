@@ -198,7 +198,9 @@ if [ "${1:-}" = "--scan" ]; then
 fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
-input=$(cat)
+# Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+[ $((SECONDS - _t0)) -ge 5 ] && exit 0
 file=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try:
     ti=json.load(sys.stdin).get('tool_input') or {}

@@ -2160,5 +2160,114 @@ tgt="$T/dist-ns-copy"; mkdir -p "$tgt"
 (SK="$dist/scaffold"; run_ns_stack "$tgt") >/dev/null 2>&1
 check 1 "$([[ -f "$tgt/.gitignore" && -x "$tgt/docker-entrypoint.sh" && "$(count_files "$tgt")" == "$NS_STACK" ]] && echo 1 || echo 0)" "dist_keeps_templates[nestjs]: the stack copy from the dist layout keeps dotfiles and exec bits"
 
+# --- bounded stdin: every seeded hook reads its payload with a bound, so a hook started without a writer exits instead of hanging ---
+# Threat model: the guards (block-no-verify, protect-files) stay fail-closed when the payload is late or cut short, the redaction hook never passes a payload it could not read in full as if redacted, and every other hook exits quietly. Valid input behaves as before.
+# Probes: stdin held open with no writer; stdin closed; /dev/null; a payload over 1 MiB; a payload in two chunks 1 s apart; the same guard decisions on a small and a big payload.
+HSB="$T/hook-stdin-bound"
+mkdir -p "$HSB/proj"
+cat > "$HSB/drv.py" <<'PY'
+import hashlib, json, os, subprocess, sys, tempfile, threading, time
+root, work = sys.argv[1], sys.argv[2]
+sh = f"{root}/skills/scaffold/shared"
+red = f"{root}/skills/add/redaction/hook-python/template/.claude/hooks/redact_sensitive_output.py"
+proj = f"{work}/proj"
+PAD = "x" * (1 << 20)
+H = {}
+for s, d in (("py", "template-py"), ("ts", "template-ts")):
+    for n, p in {
+        "block-no-verify": {"tool_input": {"command": "git commit --no-verify -m x"}, "cwd": proj},
+        "block-no-verify+allow": {"tool_input": {"command": "git status"}, "cwd": proj},
+        "protect-files": {"tool_input": {"file_path": ".env"}},
+        "protect-files+allow": {"tool_input": {"file_path": "src/a.py"}},
+        "post-edit-comment-check": {"tool_input": {"file_path": "a.txt"}},
+        "post-edit-typecheck": {"tool_input": {"file_path": "a.txt"}},
+        "stop-checks": {"stop_hook_active": True},
+        "subagent-stop": {"stop_hook_active": True, "agent_type": "x"},
+    }.items():
+        H[f"{s}/{n}"] = (["bash", f"{sh}/{d}/.claude/hooks/{n.split('+')[0]}.sh"], p, proj)
+for n, p in {"session-context": {"source": "compact"}, "skill-usage-log": {"tool_input": {"skill": "demo"}}}.items():
+    H[f"shared/{n}"] = (["bash", f"{sh}/template/.claude/hooks/{n}.sh"], p, proj)
+def redproj(tag):
+    d = f"{work}/red-{tag}"
+    os.makedirs(f"{d}/.claude", exist_ok=True)
+    json.dump({"cidrs": ["192.168.1.0/24"]}, open(f"{d}/.claude/redaction-config.json", "w"))
+    return d
+def pad(p):
+    p = json.loads(json.dumps(p))
+    if "tool_response" in p:
+        p["tool_response"] = PAD + " " + p["tool_response"]
+    else:
+        p["pad"] = PAD
+    return p
+res, jobs = {}, []
+def run(name, probe, cmd, feed, cwd):
+    t = time.time()
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=cwd)
+    with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
+        pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if feed is None else subprocess.PIPE, stdout=fo, stderr=fe, env=env, cwd=cwd)
+        def w():
+            if feed is None:
+                return
+            try:
+                for delay, chunk in feed:
+                    if delay is None:
+                        return
+                    time.sleep(delay); pr.stdin.write(chunk); pr.stdin.flush()
+                pr.stdin.close()
+            except (BrokenPipeError, ValueError):
+                pass
+        th = threading.Thread(target=w); th.start()
+        try:
+            rc = pr.wait(timeout=40)
+        except subprocess.TimeoutExpired:
+            pr.kill(); pr.wait(); rc = "HUNG"
+        th.join(); fo.seek(0)
+        out = fo.read()
+    res[(name, probe)] = (rc, time.time() - t, hashlib.sha256(out).hexdigest()[:12], b"192.168.1.5" in out, b"no complete hook input" in out)
+allp = dict(H)
+allp["redact"] = (["python3", red], {"tool_response": "host 192.168.1.5 up"}, None)
+for name, (cmd, p, cwd) in allp.items():
+    raw = json.dumps(p).encode(); big = json.dumps(pad(p)).encode(); half = len(raw) // 2
+    mk = (lambda probe: redproj(probe)) if name == "redact" else (lambda probe: cwd)
+    for probe, feed in (("held", [(None, b"")]), ("empty", []), ("devnull", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])])):
+        jobs.append(threading.Thread(target=run, args=(name, probe, cmd, feed, mk(probe))))
+for t in jobs: t.start()
+for t in jobs: t.join()
+for (n, p), (rc, el, h, leak, msg) in sorted(res.items()):
+    print(n, p, rc, round(el, 1), h, int(leak), int(msg))
+PY
+python3 "$HSB/drv.py" "$REPO_ROOT" "$HSB" > "$HSB/res.txt" 2>&1
+# hsb <name> <probe> <field 3..7>: rc, seconds, stdout hash, leaked-ip flag, no-input-message flag
+hsb() { awk -v n="$1" -v p="$2" -v f="$3" '$1 == n && $2 == p { print $f }' "$HSB/res.txt"; }
+while IFS= read -r name; do
+  case "$name" in
+    */block-no-verify | */protect-files | */block-no-verify+allow | */protect-files+allow) held_rc=2 ;;
+    *) held_rc=0 ;;
+  esac
+  check "$held_rc" "$(hsb "$name" held 3)" "hook_stdin_bound[$name]: stdin held open with no writer ends with the expected status, not a hang"
+  check 1 "$(awk -v n="$(hsb "$name" held 4)" 'BEGIN { print (n >= 4.5 && n <= 8) ? 1 : 0 }')" "hook_stdin_bound[$name]: the held-open hook exits within the 5 s bound plus 2 s"
+  for probe in empty devnull; do
+    check 0 "$(hsb "$name" $probe 3)" "hook_stdin_bound[$name]: stdin $probe behaves as before (no writer, no hang)"
+  done
+  case "$name" in
+    */block-no-verify | */protect-files) want_valid=2 ;;
+    *) want_valid=0 ;;
+  esac
+  [[ "$name" == "redact" ]] || check "$want_valid" "$(hsb "$name" small 3)" "hook_stdin_bound[$name]: a valid small payload keeps its decision"
+  for probe in big slow; do
+    check "$(hsb "$name" small 3)" "$(hsb "$name" $probe 3)" "hook_stdin_bound[$name]: the $probe payload gets the same status as the small one"
+    [[ "$name" == "redact" ]] || check "$(hsb "$name" small 5)" "$(hsb "$name" $probe 5)" "hook_stdin_bound[$name]: the $probe payload gets the same output as the small one"
+  done
+done < <(awk '{print $1}' "$HSB/res.txt" | sort -u)
+check 1 "$(hsb redact held 7)" "hook_stdin_bound[redact]: a payload that never arrives is reported, not silently passed"
+for probe in small big slow; do
+  check 0 "$(hsb redact $probe 6)" "hook_stdin_bound[redact]: the $probe payload is masked, the real address is not in the output"
+done
+check 1 "$(hsb redact small 5 | grep -c .)" "hook_stdin_bound[redact]: the small payload produced a result row"
+for name in py/block-no-verify+allow ts/block-no-verify+allow py/protect-files+allow ts/protect-files+allow; do
+  check 0 "$(hsb "$name" big 3)" "hook_stdin_bound[$name]: a benign big payload is still allowed"
+done
+check 0 "$(grep -c HUNG "$HSB/res.txt")" "hook_stdin_bound: no probe hung"
+
 echo "test-template-copy: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

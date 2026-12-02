@@ -2,7 +2,9 @@
 import json
 import os
 import re
+import select
 import sys
+import time
 from pathlib import Path
 
 PROJECT_DIR = Path(os.environ.get('CLAUDE_PROJECT_DIR') or Path.cwd())
@@ -267,6 +269,27 @@ def warn_and_exit(message):
     sys.exit(0)
 
 
+# Longest wait for the whole hook payload; a hook started without a writer exits instead of hanging.
+STDIN_BOUND_SECONDS = 5
+
+
+def read_stdin_bounded():
+    fd = sys.stdin.fileno()
+    deadline = time.monotonic() + STDIN_BOUND_SECONDS
+    chunks = []
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], left)
+        if not ready:
+            return None
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            return b''.join(chunks).decode('utf-8')
+        chunks.append(chunk)
+
+
 def main():
     if not CONFIG_PATH.exists():
         sys.exit(0)
@@ -280,8 +303,12 @@ def main():
     if problem:
         warn_and_exit(f'redact-sensitive-output: invalid {CONFIG_PATH} -- skipping this pass: {problem}')
 
+    raw = read_stdin_bounded()
+    if raw is None:
+        warn_and_exit(f'redact-sensitive-output: no complete hook input within {STDIN_BOUND_SECONDS} s -- nothing to redact')
+
     try:
-        input_data = json.loads(sys.stdin.read())
+        input_data = json.loads(raw)
     except (json.JSONDecodeError, OSError):
         sys.exit(0)
 

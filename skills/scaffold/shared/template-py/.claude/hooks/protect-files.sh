@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # PreToolUse(Edit|Write|NotebookEdit): block secrets and certs, ask before CI and governance edits; fails closed.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: protect-files.sh cannot cd to the project root — refusing the write." >&2; exit 2; }
-input=$(cat)
+# Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+[ $((SECONDS - _t0)) -ge 5 ] && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
 file=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try:
     ti=json.load(sys.stdin).get('tool_input') or {}

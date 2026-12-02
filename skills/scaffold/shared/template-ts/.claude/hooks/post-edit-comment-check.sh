@@ -211,7 +211,9 @@ if [ "${1:-}" = "--scan" ]; then
 fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
-input=$(cat)
+# Bounded stdin: wait at most 5 s for the whole payload, so a hook started without a writer exits instead of hanging.
+_t0=$SECONDS; IFS= read -r -d '' -t 5 input || true
+[ $((SECONDS - _t0)) -ge 5 ] && exit 0
 file=$(printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const ti=(JSON.parse(b||'{}').tool_input)||{};process.stdout.write(ti.file_path||ti.path||'')}catch(e){process.stdout.write('')}})" 2>/dev/null)
 case "$file" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs) ;; *) exit 0 ;; esac
 [ -f "$file" ] || exit 0
