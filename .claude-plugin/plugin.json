@@ -4,7 +4,7 @@
   "displayName": "TemplateCentral",
   "version": "7.2.2",
   "description": "Production-ready project scaffolding for Next.js, Vite-React, FastAPI, and NestJS. Install once, scaffold anywhere — no repo cloning required.",
-  "author": { "name": "Clarence" },
+  "author": { "name": "cljiahao" },
   "homepage": "https://github.com/cljiahao/templatecentral",
   "repository": "https://github.com/cljiahao/templatecentral",
   "license": "MIT",

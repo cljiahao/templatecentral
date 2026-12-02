@@ -25,6 +25,7 @@ newproj() {
   mkdir -p "$P/.claude" "$P/scripts"
   cp "$SH/.claude/gate-budget.sh" "$SH/.claude/gate-budget.conf" "$SH/.claude/gates.txt" "$SH/.claude/ci-gates.sh" "$P/.claude/"
   cp "$SH/.claude/hooks/session-context.sh" "$P/.claude/"
+  cp "$SH/scripts/gate-baseline.sh" "$SH/scripts/gate-baselined.sh" "$P/scripts/"
   cp "$REPO_ROOT/skills/scaffold/nestjs/template/.gitignore" "$P/.gitignore"
 }
 # rec <gate> <seconds> [exit]: one row of fixed seconds.
@@ -149,7 +150,7 @@ probe_runner_record_fails() {
 }
 # The runner passes any exit status, stdout and stderr through unchanged; the gate body is made to end with the script's own status.
 probe_runner_codes() {
-  sed -i.bak 's/^    bash scripts\/test-budget.sh || fail .*$/    bash scripts\/test-budget.sh; exit $?/' "$P/.claude/ci-gates.sh" && rm -f "$P/.claude/ci-gates.sh.bak"
+  sed -i.bak 's/^    bash scripts\/gate-baselined.sh test-budget -- bash scripts\/test-budget.sh || fail .*$/    bash scripts\/test-budget.sh; exit $?/' "$P/.claude/ci-gates.sh" && rm -f "$P/.claude/ci-gates.sh.bak"
   local c a_out a_rc b_out b_rc
   for c in 0 3 255; do
     printf 'echo out; echo err >&2; exit %s\n' "$c" > "$P/scripts/test-budget.sh"
@@ -222,7 +223,7 @@ sigrun() {
   local mode=$1 sig=$3 tgt=$4 wp
   rm -rf "$P/pids" "$P/status" "$P/wpid" "$P/run.out" "$P/.claude/gate-times.tsv"; mkdir "$P/pids"
   fixture "$2"
-  sed -i.bak 's/^    bash scripts\/test-budget.sh || fail .*$/    bash scripts\/test-budget.sh; exit $?/' "$P/.claude/ci-gates.sh" && rm -f "$P/.claude/ci-gates.sh.bak"
+  sed -i.bak 's/^    bash scripts\/gate-baselined.sh test-budget -- bash scripts\/test-budget.sh || fail .*$/    bash scripts\/test-budget.sh; exit $?/' "$P/.claude/ci-gates.sh" && rm -f "$P/.claude/ci-gates.sh.bak"
   if [ "$mode" = plain ]; then
     env -u GITHUB_ACTIONS -u TF_BUILD -u LSTDIN TC_GATE_TIMED=1 PIDS="$P/pids" perl "$T/launch.pl" "$P" bash .claude/ci-gates.sh testbudget >/dev/null 2>&1 </dev/null &
   else

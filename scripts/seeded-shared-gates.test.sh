@@ -123,7 +123,8 @@ repo() {
   echo '{ "threshold": 3, "path": ["src"] }' > "$D/.jscpd.json"
   echo "# changelog" > "$D/CHANGELOG.md"
   printf 'one\ntwo\n' > "$D/src/app.$2"
-  if [ "$2" = py ]; then : > "$D/pyproject.toml"; else echo '{ "devDependencies": { "jscpd": "5.4.3" } }' > "$D/package.json"; fi
+  cp "$SH/template/scripts/set-coverage-floor.sh" "$D/scripts/"
+  if [ "$2" = py ]; then printf '[tool.coverage.report]\nfail_under = 80\n' > "$D/pyproject.toml"; else echo '{ "devDependencies": { "jscpd": "5.4.3" } }' > "$D/package.json"; printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$D/vitest.config.ts"; fi
   (cd "$D" && git init -q -b main . && git add -A && git commit -q -m base)
   if [ "${3:-}" != no-origin ]; then
     git init -q --bare -b main "$T/$1.git"
@@ -222,6 +223,21 @@ for st in ts py; do
   run "$D" coverage
   check 1 "$EC" "$st coverage: changed lines under 80% are refused ($OUT)"
   has "under 80% coverage" "$OUT" "$st coverage: the refusal names the floor"
+  repo "cv-nofloor-$st" "$st"
+  rm -f "$D/vitest.config.ts"
+  if [ "$st" = py ]; then : > "$D/pyproject.toml"; fi
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a project with no recorded floor fails closed even at full coverage ($OUT)"
+  has "scripts/set-coverage-floor.sh" "$OUT" "$st coverage: the refusal names the script to run"
+  check "" "$(cat "$D/.fake.log" 2> /dev/null)" "$st coverage: nothing slow ran before the floor check"
+  repo "cv-nogate-$st" "$st"
+  rm -f "$D/scripts/set-coverage-floor.sh"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a missing floor script fails closed ($OUT)"
   repo "cv-floor-$st" "$st"
   sed -i.bak 's/--fail-under=80/--fail-under=90/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
   change_src

@@ -12,6 +12,8 @@ mkdir -p "$PLUG/skills/migrate" "$PLUG/skills/scaffold"
 cp -R "$ROOT/skills/migrate/general" "$PLUG/skills/migrate/general"
 cp -R "$ROOT/skills/scaffold/shared" "$PLUG/skills/scaffold/shared"
 cp -R "$ROOT/.claude-plugin" "$PLUG/.claude-plugin"
+# the refresh wires .prettierignore from the stack template: a project seeded without one gets the stack file
+mkdir -p "$PLUG/skills/scaffold/nextjs/template" && cp "$ROOT/skills/scaffold/nextjs/template/.prettierignore" "$PLUG/skills/scaffold/nextjs/template/.prettierignore"
 SCRIPT="$PLUG/skills/migrate/general/harness-refresh.sh"
 LIST="$PLUG/skills/migrate/general/superseded-seeded.txt"
 OLD=.claude/hooks/user-prompt-guard.js
@@ -48,6 +50,22 @@ if [ "$(sha "$BODY")" != "$SHIPPED_SHA" ] || [ "$(sha "$BODY2")" != "$SHIPPED_SH
   SHIPPED_SHA=$(sha "$BODY"); SHIPPED_SHA2=$(sha "$BODY2")
 fi
 
+# cx_stub <dir>: stands in for an INSTALL of eslint or ruff, which these fixtures do not have (the live check of --apply fails closed without the tool). The stub's verdict is fixed (the probe is always refused), so a complexity item passing here proves nothing about any config; this suite tests only the superseded-file rule, not the complexity verdict. The real verdict on each stack's scaffolded config is tested with the real tools in the real-tool test next to the complexity check's offline test. Both stubs are untracked.
+cx_stub() {
+  if [ -f "$1/package.json" ]; then
+    mkdir -p "$1/node_modules/eslint"; [ -f "$1/eslint.config.mjs" ] || printf 'export default [];\n' >"$1/eslint.config.mjs"
+    printf 'class ESLint { async isPathIgnored() { return false; } async lintText() { return [{ messages: [{ ruleId: "sonarjs/cognitive-complexity", severity: 2, line: 99999 }] }]; } }\nmodule.exports = { ESLint };\n' >"$1/node_modules/eslint/index.js"
+  else
+    mkdir -p "$1/.venv/bin"
+    cat >"$1/.venv/bin/ruff" <<'STUB'
+#!/bin/sh
+case "$*" in *--show-files*) for a in "$@"; do case "$a" in -*|check) ;; *) echo "$PWD/$a" ;; esac; done; exit 0 ;; esac
+cat >/dev/null
+echo '[{"code": "C901", "location": {"row": 99999}}]'
+STUB
+    chmod +x "$1/.venv/bin/ruff"; echo .venv >>"$1/.git/info/exclude"
+  fi
+}
 # seed <dir> <stack>: a seeded project with its records, no git (the runs pass --allow-dirty)
 seed() {
   local d=$1 s=$2 part
@@ -73,6 +91,7 @@ seed() {
     && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit && printf '#!/bin/sh\nlefthook run commit-msg\n' >.git/hooks/commit-msg \
     && printf '#!/bin/sh\nlefthook run pre-push\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push \
     && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm seed) >/dev/null 2>&1 || { echo "FAIL seed $s git"; fail=1; return 1; }
+  cx_stub "$d"
 }
 # older <dir> [body]: the project as an older release left it: the old guard file on disk and recorded as seeded, settings wiring the new guard
 older() {

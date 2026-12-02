@@ -113,7 +113,10 @@ stack_case() {
   # revert probe: the refresh script without the fix leaves the lines missing on the same project
   seed "$T/r-$st" "$st" adopt
   PATH="$RUNPATH" bash "$OLD" "$T/r-$st" --apply >/dev/null 2>&1
-  eq "3" "$(missing_lines "$T/r-$st" "$st")" "$st revert probe: without the fix the adopt lines stay missing"
+  # without the adopt part, the TypeScript stacks still get the .prettierignore line back from the refresh's own .prettierignore wiring (wire_prettierignore), so only the two .gitignore lines stay missing there; fastapi has no such wiring and keeps all three missing
+  want=3; [ "$st" = fastapi ] || want=2
+  eq "$want" "$(missing_lines "$T/r-$st" "$st")" "$st revert probe: without the fix the adopt lines stay missing"
+  if [ "$st" != fastapi ]; then eq "yes" "$(grep -qxF scripts/check-comments.mjs "$T/r-$st/.prettierignore" && echo yes || echo no)" "$st revert probe: the .prettierignore line comes from the prettierignore wiring, not the adopt part"; fi
 }
 misc_cases() {
 

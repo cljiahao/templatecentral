@@ -416,7 +416,7 @@ JS
 if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
   lh_live=$(grep -v '^[[:space:]]*#' "$P/lefthook.yml" | sed 's/[[:space:]]#.*$//')
   for sc in check test:ci; do
-    case "$sc" in check) rx='pnpm run check([[:space:]]|$)' ;; *) rx='pnpm run test:ci([[:space:]]|$)' ;; esac
+    case "$sc" in check) rx='pnpm run check([[:space:]]|$)' ;; *) rx='(pnpm run test:ci|check-affected-tests\.sh ts)([[:space:]]|$)' ;; esac
     printf '%s\n' "$lh_live" | grep -Eq "$rx" || continue
     if ! have node; then fail "package.json script $sc" "node is not available to read package.json" "install node, then rerun"; continue; fi
     st=$(pkg_script_state "$P/package.json" "$sc")
@@ -435,7 +435,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
       *) fail "package.json script $sc" "package.json is not readable JSON" "make package.json valid JSON" ;;
     esac
   done
-  if printf '%s\n' "$lh_live" | grep -Eq 'pnpm run test:ci([[:space:]]|$)' && have node \
+  if printf '%s\n' "$lh_live" | grep -Eq '(pnpm run test:ci|check-affected-tests\.sh ts)([[:space:]]|$)' && have node \
      && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
      && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));const s=p.scripts["test:ci"].trim();process.exit(s.startsWith("vitest")&&!((p.devDependencies||{})["@vitest/coverage-v8"]||(p.dependencies||{})["@vitest/coverage-v8"]||(p.optionalDependencies||{})["@vitest/coverage-v8"])?0:1)' "$P/package.json"; then
     fail "coverage provider" "test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops" "pnpm add -D @vitest/coverage-v8 at the installed vitest version"
@@ -543,6 +543,18 @@ else
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'verify-harness.sh'; then pass "CI runs .claude/verify-harness.sh"; else fail "CI harness check" "no workflow line outside a comment runs .claude/verify-harness.sh" "add a CI step that runs bash .claude/verify-harness.sh"; fi
 fi
 [ -f "$P/.claude/ci-gates.sh" ] || fail ".claude/ci-gates.sh" "missing" "run harness-refresh.sh <project> --apply to seed .claude/ci-gates.sh"
+
+# 5. the project's own lint config refuses a new function of complexity 16 (probe through the project's eslint or ruff; writes nothing)
+cr=$(bash "$(dirname "${BASH_SOURCE[0]}")/check-complexity-rule.sh" "$P" 2>&1)
+while IFS= read -r line; do
+  case "$line" in
+    FAIL:*|'') ;;
+    FAIL*) echo "$line"; FAILS=$((FAILS + 1)) ;;
+    *) echo "$line" ;;
+  esac
+done <<EOF
+$cr
+EOF
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL: $FAILS item(s) not live."; exit 1; fi
 echo "OK: harness is live."

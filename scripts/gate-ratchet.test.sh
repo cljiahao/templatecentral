@@ -365,6 +365,9 @@ check 0 "$EC" "branch equal to main passes ($OUT)"
 
 weakens eslint.config.mjs "['error', 15]" "['error', 25]" "complexity limit raised" "was 15" "now 25"
 weakens eslint.config.mjs "['error', 15]" "['warn', 15]" "complexity severity downgraded" "was error" "now warn"
+weakens eslint.config.mjs "      'sonarjs/cognitive-complexity': ['error', 15],
+" "" "complexity rule removed (adopted-project guard)" "sonarjs/cognitive-complexity" "now removed"
+weakens eslint.config.mjs "'sonarjs/cognitive-complexity': ['error', 15]" "'sonarjs/cognitive-complexity': 'off'" "complexity rule turned off" "sonarjs/cognitive-complexity" "now off"
 weakens eslint.config.mjs "'sonarjs/no-commented-code': 'error'" "'sonarjs/no-commented-code': 'off'" "rule turned off" "sonarjs/no-commented-code" "was error" "now off"
 weakens eslint.config.mjs "      'sonarjs/no-commented-code': 'error',
 " "" "rule removed" "sonarjs/no-commented-code" "now removed"
@@ -1011,6 +1014,8 @@ check 0 "$EC" "python: branch equal to main passes ($OUT)"
 weakens pyproject.toml "max-complexity = 15" "max-complexity = 20" "ruff complexity raised" "was 15" "now 20"
 weakens pyproject.toml "max-args = 7" "max-args = 9" "ruff max-args raised" "was 7" "now 9"
 weakens pyproject.toml '  "ERA", ' '  ' "ruff rule dropped from select" "'ERA'"
+weakens pyproject.toml '"C901", ' '' "ruff C901 dropped from select (adopted-project guard)" "C901"
+weakens pyproject.toml '"test/**/*.py" = ["S101", "S105"]' '"test/**/*.py" = ["S101", "S105", "C901"]' "ruff per-file ignore of C901" "C901"
 weakens pyproject.toml '"test/**/*.py" = ["S101", "S105"]' '"test/**/*.py" = ["S101", "S105", "S106"]' "ruff per-file ignore widened" "S106"
 weakens pyproject.toml '"test/**/*.py" = ["S101", "S105"]' '"test/**/*.py" = ["S101", "S105"]
 "src/**/*.py" = ["S608"]' "ruff per-file ignore added" "S608"
@@ -2014,6 +2019,20 @@ expect 1 "baseline: no helper at the merge base" "fail closed"
 gb_seed 1 0
 add_file .claude/gate-baseline.txt "# templatecentral gate baseline v2"
 expect 1 "baseline: a new file" "a new baseline file"
+# A recorded test-budget entry (app label, test LOC as the count, "src=<source LOC>" as the fingerprint): a hand-raised count and a hand-changed source LOC are growth, a lowered count is not.
+gb_seed 1 0
+printf '# templatecentral gate baseline v2\n# gate\ttest-budget\tscript\ntest-budget\tnextjs (.)\t60\tsrc=100\n' > "$R/.claude/gate-baseline.txt"
+git_ add -A
+git_ commit -q -m budget-baseline
+expect 0 "budget baseline: unchanged control"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}61${TAB}src=100"
+expect 1 "budget baseline: a test LOC raised" ".claude/gate-baseline.txt" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}60${TAB}src=90"
+expect 1 "budget baseline: the source LOC lowered" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}60${TAB}src=120"
+expect 1 "budget baseline: the source LOC changed upward is a new key too" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}59${TAB}src=100"
+expect 0 "budget baseline: a test LOC lowered"
 gb_seed 1 1
 git_ checkout -q main
 mkdir -p "$R/sub/.claude" "$R/sub/scripts"
