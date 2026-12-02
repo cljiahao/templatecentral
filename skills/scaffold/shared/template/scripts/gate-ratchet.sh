@@ -112,7 +112,7 @@ kind_of() {
     .claude/gate-budget.conf | */.claude/gate-budget.conf) KIND=gatetime ;;
     .claude/gate-baseline.txt | */.claude/gate-baseline.txt) KIND=baseline ;;
     scripts/gate-baseline.sh | */scripts/gate-baseline.sh | scripts/gate-baselined.sh | */scripts/gate-baselined.sh) KIND=guard ;;
-    .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
+    .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | .claude/release-age-exclude.txt | */.claude/release-age-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
     .claude/bundle-budget.txt | */.claude/bundle-budget.txt) KIND=bundle ;;
     tsconfig.json | tsconfig.*.json | */tsconfig.json | */tsconfig.*.json) KIND=tsconfig ;;
     pyrightconfig.json | */pyrightconfig.json) KIND=pyright ;;
@@ -2255,15 +2255,15 @@ fp_wholefile() {
   case "$1" in
     fastapi)
       cat <<'SEEDED_HASHES'
-709b8eadb782982028c0c16cb74a9b6295e3e754a91f9e07f962537d73ead914	lefthook.yml
-6ea465a8d03438fcd682297514b0ca0fba7a999ec4bfd24ff295c166aa1439bc	.github/workflows/ci.yml
-b8c52cb3c826a9fa4cbff0a8a4363dea4a1f11eb369f75c1f4df2f79bde27b88	azure-pipelines.yml
+03c5471758e10efd97bb32668a131961ffe734847d2eace2bd0321c932934b68	lefthook.yml
+34bfa71fbaa5c401bb6fd35bb15cddf5db272b9c2776be073e8d4c57b3e75271	.github/workflows/ci.yml
+f56dfbf5c46f2579c50953cb4c739a7323be4ff6ceda41007389861892e0d2d4	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
-22eacd9a2f4a4084fe71c9159633803b7cdc101f35665e50796fe22550421da8	lefthook.yml
+6eb57be294e0117a655f4536f8f0c86fa020827b3596d1c183b3e100f08f52d2	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2271,7 +2271,7 @@ SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
-22eacd9a2f4a4084fe71c9159633803b7cdc101f35665e50796fe22550421da8	lefthook.yml
+6eb57be294e0117a655f4536f8f0c86fa020827b3596d1c183b3e100f08f52d2	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2279,7 +2279,7 @@ SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
-22eacd9a2f4a4084fe71c9159633803b7cdc101f35665e50796fe22550421da8	lefthook.yml
+6eb57be294e0117a655f4536f8f0c86fa020827b3596d1c183b3e100f08f52d2	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2364,6 +2364,7 @@ fp_collect() {
       if [ "$loud" -eq 1 ]; then printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; else bad="$bad $kind"; fi
       continue
     fi
+    if [ "$kind" = pnpmws ] && [ -z "$tag" ]; then fp_release_age_allowed "$pre"; fi
     cat "$wd/fp.head.f" >> "$wd/fp.k$tag.$kind"
     printf 'x' >> "$wd/fp.n$tag.$kind"
     printf '%s ' "$rel" >> "$wd/fp.f$tag.$kind"
@@ -2384,6 +2385,24 @@ fp_anchor() {
 }
 
 # The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
+# A first push has no base to show that a minimumReleaseAgeExclude entry was already there, so the adoption record decides: the facts of an entry that is one exact package name listed in the manifest-pinned .claude/release-age-exclude.txt are dropped from the pnpm-workspace facts (and the key's "present" fact when every entry was dropped). An entry the file does not list, a wildcard or a range stays a fact and fails the compare with the seeded floors.
+fp_release_age_allowed() {
+  local lf="$wd/fp.raa.list"
+  if git cat-file -e "HEAD:${1}.claude/release-age-exclude.txt" 2> /dev/null; then
+    git show "HEAD:${1}.claude/release-age-exclude.txt" | tr -d '\r' > "$lf" || die "cannot read ${1}.claude/release-age-exclude.txt at HEAD"
+  else
+    : > "$lf"
+  fi
+  awk -F'\t' -v re='^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?)?$' '
+    NR == FNR { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); if (l != "" && l !~ /^#/ && l ~ re) ok[l] = 1; next }
+    $1 == "set" && $2 == "minimumReleaseAgeExclude" && $3 != "present" { if (($3 in ok)) { dropped++; next } kept++ }
+    $1 == "set" && $2 == "minimumReleaseAgeExclude" && $3 == "present" { pres = NR; held[NR] = $0; next }
+    { out[++n] = $0; at[n] = NR }
+    END { for (i = 1; i <= n; i++) print out[i]; if (pres && !(dropped > 0 && kept == 0)) print held[pres] }
+  ' "$lf" "$wd/fp.head.f" > "$wd/fp.head.g" || die "cannot read the release-age allow-list"
+  mv "$wd/fp.head.g" "$wd/fp.head.f" || die "cannot replace the pnpm facts"
+}
+
 fp_cfg() {
   local pre=$1 f rel name kind k fam need why src dir
   local py_fam ts_fam stack
@@ -2553,7 +2572,7 @@ fp_root() {
 }
 
 # Paths only a templateCentral harness ships. With none of the anchor files (manifest, list, gates.txt, the ratchet, seeded-files.sh) but one of these tracked, the harness was stripped of what could judge it; a lefthook.yml or CI file alone is no sign, since a project may have its own before adoption.
-fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
+fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|release-age-exclude|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
 
 # No base at all (a first push): passes only when every harness file at HEAD is the seeded one or a project edit the class of the file allows, the project-owned configs hold the seeded floors, and no file outside the manifest can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
 first_push_check() {

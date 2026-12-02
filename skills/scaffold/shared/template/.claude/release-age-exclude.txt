@@ -1,0 +1,2 @@
+# Packages exempt from the minimumReleaseAge wait, one exact name per line (a scoped name or name@<exact version>). No wildcard, no pattern, no version range.
+# A fresh scaffold leaves this empty, so check-supply-chain refuses every minimumReleaseAgeExclude entry. Only the adopt step writes lines, once, from the entries a project already had; the gate-ratchet flags every added line.

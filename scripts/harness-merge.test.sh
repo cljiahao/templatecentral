@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Behavioural test for skills/migrate/general/harness-merge.sh, the safe "take the template" for a .templatecentral-new file.
+# Three findings, each with a case that loses content when the file is taken whole (the control) and a case for the fix:
+#   1. .claude/settings.json: project deny/allow rules and project hooks survive; seeded guards stay; a weakening allow rule is refused
+#   2. CHANGELOG.md: never replaced by the template when the project has one
+#   3. .claude/verify-harness.sh: a project-added line is never dropped silently
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SCRIPT="$ROOT/skills/migrate/general/harness-merge.sh"
+TPL_TS="$ROOT/skills/scaffold/shared/template-settings-ts/.claude/settings.json"
+TPL_VH="$ROOT/skills/scaffold/shared/template/.claude/verify-harness.sh"
+TPL_CL="$ROOT/skills/scaffold/shared/template-late/CHANGELOG.md"
+T=$(mktemp -d "${TMPDIR:-/tmp}/mergetest.XXXXXX") || exit 1
+trap '[ -d "$T" ] && rm -rf "$T"' EXIT
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
+contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in [$3]"; fail=1 ;; esac; }
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+# fixture <name> <rel> <project content file> <template file>: a project dir with the project's file and the sidecar
+fixture() { local d=$T/$1; mkdir -p "$d/$(dirname "$2")"; cp "$3" "$d/$2"; cp "$4" "$d/$2.templatecentral-new"; echo "$d"; }
+run() { bash "$SCRIPT" "$@" 2>&1; }
+# naive <dir> <rel>: the old "take the template" (mv over the file), for the control cases
+naive() { mv -f "$1/$2.templatecentral-new" "$1/$2"; }
+jq_py() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print($2)" "$1"; }
+
+bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
+bash "$SCRIPT" "$T/nope" CHANGELOG.md >/dev/null 2>&1; check "missing dir exits 2" 2 $?
+
+# ---- finding 1: settings.json
+cat >"$T/proj-settings.json" <<'J'
+{
+  "permissions": {
+    "deny": ["Read(./private/**)", "Bash(rm -rf *)", "Read(.env)"],
+    "allow": ["Bash(git status)", "Bash(pnpm test)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "bash", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/project-lint.sh"] }] }
+    ]
+  },
+  "env": { "FOO": "bar" }
+}
+J
+d=$(fixture s1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
+out=$(run "$d" .claude/settings.json); check "settings: merge exits 0" 0 $?
+f=$d/.claude/settings.json
+check "settings: project deny kept" True "$(jq_py "$f" '"Read(./private/**)" in d["permissions"]["deny"] and "Bash(rm -rf *)" in d["permissions"]["deny"]')"
+check "settings: seeded deny present" True "$(jq_py "$f" '"Bash(eval *)" in d["permissions"]["deny"] and "Read(**/*.pem)" in d["permissions"]["deny"]')"
+check "settings: seeded ask present" True "$(jq_py "$f" '"Bash(curl *)" in d["permissions"]["ask"]')"
+check "settings: project allow kept" True "$(jq_py "$f" 'd["permissions"]["allow"]==["Bash(git status)","Bash(pnpm test)"]')"
+check "settings: project hook kept" True "$(jq_py "$f" 'any("project-lint.sh" in str(h) for g in d["hooks"]["PreToolUse"] for h in g["hooks"])')"
+check "settings: seeded hook kept" True "$(jq_py "$f" 'any("protect-files.sh" in str(h) for g in d["hooks"]["PreToolUse"] for h in g["hooks"]) and "Stop" in d["hooks"]')"
+check "settings: project env kept" bar "$(jq_py "$f" 'd["env"]["FOO"]')"
+check "settings: sidecar removed" no "$([ -e "$f.templatecentral-new" ] && echo yes || echo no)"
+contains "settings: message names regen" "regen-harness.sh" "$out"
+# control: taking the template whole loses the project's rules and hook
+dn=$(fixture s1n .claude/settings.json "$T/proj-settings.json" "$TPL_TS"); naive "$dn" .claude/settings.json
+check "settings control: naive mv drops the project deny" False "$(jq_py "$dn/.claude/settings.json" '"Read(./private/**)" in d["permissions"]["deny"]')"
+check "settings control: naive mv drops the project hook" False "$(jq_py "$dn/.claude/settings.json" 'any("project-lint.sh" in str(h) for g in d["hooks"]["PreToolUse"] for h in g["hooks"])')"
+# merging twice from the merged file is stable
+cp "$TPL_TS" "$f.templatecentral-new"; cp "$f" "$T/once.json"
+run "$d" .claude/settings.json >/dev/null; check "settings: idempotent" "$(sha "$T/once.json")" "$(sha "$f")"
+
+# a project variant of a seeded hook is replaced by the template's and named
+python3 - "$T/proj-settings.json" "$T/variant.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["hooks"]["PreToolUse"].append({"matcher": "Edit", "hooks": [{"type": "command", "command": "true", "args": ["x/.claude/hooks/protect-files.sh"], "timeout": 1}]})
+json.dump(d, open(sys.argv[2], "w"))
+PY
+d=$(fixture s2 .claude/settings.json "$T/variant.json" "$TPL_TS")
+out=$(run "$d" .claude/settings.json); check "settings variant: exits 0" 0 $?
+contains "settings variant: named" "your variant of the seeded hook protect-files.sh" "$out"
+check "settings variant: weak copy gone" 0 "$(grep -c '"timeout": 1\b' "$d/.claude/settings.json")"
+
+# refusals: nothing written, sidecar stays
+refuses() { # name, mutation python expression on d, expected text
+  python3 - "$T/proj-settings.json" "$T/bad.json" "$2" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+exec(sys.argv[3])
+json.dump(d, open(sys.argv[2], "w"))
+PY
+  local dd; dd=$(fixture "r-$1" .claude/settings.json "$T/bad.json" "$TPL_TS")
+  local before; before=$(sha "$dd/.claude/settings.json")
+  local o; o=$(run "$dd" .claude/settings.json); check "settings refuse $1: exits 1" 1 $?
+  contains "settings refuse $1: message" "$3" "$o"
+  check "settings refuse $1: file untouched" "$before" "$(sha "$dd/.claude/settings.json")"
+  check "settings refuse $1: sidecar kept" yes "$([ -e "$dd/.claude/settings.json.templatecentral-new" ] && echo yes || echo no)"
+}
+refuses allow-eval 'd["permissions"]["allow"].append("Bash(eval *)")' "would weaken the seeded deny rule"
+refuses allow-bare 'd["permissions"]["allow"].append("Bash")' "would weaken the seeded deny rule"
+refuses allow-glob 'd["permissions"]["allow"].append("Read(**)")' "would weaken the seeded deny rule"
+refuses allow-env 'd["permissions"]["allow"].append("Read(**/.env)")' "would weaken the seeded deny rule"
+refuses bypass 'd["permissions"]["defaultMode"]="bypassPermissions"' "defaultMode"
+refuses disable 'd["disableAllHooks"]=True' "disableAllHooks"
+refuses unknown-perm 'd["permissions"]["additionalDirectories"]=["/"]' "permissions.additionalDirectories"
+# a narrower allow is fine (deny still wins)
+python3 - "$T/proj-settings.json" "$T/ok2.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["permissions"]["allow"].append("Bash(eval ls)")
+json.dump(d, open(sys.argv[2], "w"))
+PY
+d=$(fixture s3 .claude/settings.json "$T/ok2.json" "$TPL_TS"); run "$d" .claude/settings.json >/dev/null; check "settings: narrower allow accepted" 0 $?
+# invalid JSON and duplicate keys
+printf '{ "permissions": ' >"$T/broken.json"
+d=$(fixture s4 .claude/settings.json "$T/broken.json" "$TPL_TS"); out=$(run "$d" .claude/settings.json); check "settings: broken JSON exits 1" 1 $?
+printf '{ "permissions": {"deny": ["a"]}, "permissions": {} }' >"$T/dup.json"
+d=$(fixture s5 .claude/settings.json "$T/dup.json" "$TPL_TS"); out=$(run "$d" .claude/settings.json); check "settings: duplicate key exits 1" 1 $?
+contains "settings: duplicate key named" "repeats the key" "$out"
+
+# ---- finding 2: CHANGELOG.md
+printf '# Changelog\n\n## 1.2.0\n- real history\n' >"$T/proj-cl.md"
+d=$(fixture c1 CHANGELOG.md "$T/proj-cl.md" "$TPL_CL")
+before=$(sha "$d/CHANGELOG.md")
+out=$(run "$d" CHANGELOG.md); check "changelog: refused exits 1" 1 $?
+check "changelog: history untouched" "$before" "$(sha "$d/CHANGELOG.md")"
+check "changelog: sidecar kept" yes "$([ -e "$d/CHANGELOG.md.templatecentral-new" ] && echo yes || echo no)"
+contains "changelog: message" "history" "$out"
+dn=$(fixture c1n CHANGELOG.md "$T/proj-cl.md" "$TPL_CL"); naive "$dn" CHANGELOG.md
+check "changelog control: naive mv drops the history" 0 "$(grep -c 'real history' "$dn/CHANGELOG.md")"
+check "changelog: project history still there" 1 "$(grep -c 'real history' "$d/CHANGELOG.md")"
+
+# ---- finding 3: verify-harness.sh
+cp "$TPL_VH" "$T/vh-clean.sh"
+d=$(fixture v1 .claude/verify-harness.sh "$T/vh-clean.sh" "$TPL_VH"); chmod 755 "$d/.claude/verify-harness.sh"
+out=$(run "$d" .claude/verify-harness.sh); check "verify: unchanged project file merges" 0 $?
+check "verify: sidecar removed" no "$([ -e "$d/.claude/verify-harness.sh.templatecentral-new" ] && echo yes || echo no)"
+check "verify: mode kept" 755 "$(if stat -f %Lp "$d/.claude/verify-harness.sh" >/dev/null 2>&1; then stat -f %Lp "$d/.claude/verify-harness.sh"; else stat -c %a "$d/.claude/verify-harness.sh"; fi)"
+{ cat "$TPL_VH"; printf '%s\n' 'echo "guard=project-extra"' 'echo "second project line"'; } >"$T/vh-extra.sh"
+d=$(fixture v2 .claude/verify-harness.sh "$T/vh-extra.sh" "$TPL_VH")
+before=$(sha "$d/.claude/verify-harness.sh")
+out=$(run "$d" .claude/verify-harness.sh); check "verify: project line refused exits 1" 1 $?
+contains "verify: names the guard line" 'echo "guard=project-extra"' "$out"
+contains "verify: names the second line" 'echo "second project line"' "$out"
+check "verify: file untouched" "$before" "$(sha "$d/.claude/verify-harness.sh")"
+check "verify: sidecar kept" yes "$([ -e "$d/.claude/verify-harness.sh.templatecentral-new" ] && echo yes || echo no)"
+dn=$(fixture v2n .claude/verify-harness.sh "$T/vh-extra.sh" "$TPL_VH"); naive "$dn" .claude/verify-harness.sh
+check "verify control: naive mv drops the line" 0 "$(grep -c 'guard=project-extra' "$dn/.claude/verify-harness.sh")"
+
+# ---- path and link safety
+d=$(fixture p1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
+out=$(run "$d" AGENTS.md); check "other path refused" 1 $?
+contains "other path: by hand" "by hand" "$out"
+rm "$d/.claude/settings.json.templatecentral-new"; ln -s "$TPL_TS" "$d/.claude/settings.json.templatecentral-new"
+out=$(run "$d" .claude/settings.json); check "symlink sidecar refused" 1 $?
+d=$(fixture p2 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
+out=$(run "$d" ../x); check "dotdot path exits 2" 2 $?
+
+# ---- more verify-harness.sh cases
+# CRLF project file: refused, the cause named once instead of every line listed
+sed 's/$/\r/' "$TPL_VH" >"$T/vh-crlf.sh"
+d=$(fixture v3 .claude/verify-harness.sh "$T/vh-crlf.sh" "$TPL_VH")
+out=$(run "$d" .claude/verify-harness.sh); check "verify CRLF: refused exits 1" 1 $?
+contains "verify CRLF: cause named" "CRLF line endings" "$out"
+check "verify CRLF: not every line listed" 0 "$(printf '%s\n' "$out" | grep -c 'absent from the new version')"
+check "verify CRLF: file untouched" "$(sha "$T/vh-crlf.sh")" "$(sha "$d/.claude/verify-harness.sh")"
+# CRLF in the new version is refused the same way
+d=$(fixture v3b .claude/verify-harness.sh "$TPL_VH" "$T/vh-crlf.sh")
+out=$(run "$d" .claude/verify-harness.sh); check "verify CRLF sidecar: refused exits 1" 1 $?
+contains "verify CRLF sidecar: cause named" "CRLF line endings" "$out"
+check "verify CRLF sidecar: project file untouched" "$(sha "$TPL_VH")" "$(sha "$d/.claude/verify-harness.sh")"
+# a project file with no trailing newline and no other change merges
+printf '%s' "$(cat "$TPL_VH")" >"$T/vh-nonl.sh"
+d=$(fixture v4 .claude/verify-harness.sh "$T/vh-nonl.sh" "$TPL_VH")
+out=$(run "$d" .claude/verify-harness.sh); check "verify no trailing newline: merges" 0 $?
+# a line that is in the new version but moved: refused (fail closed)
+awk 'NR == 1 { first = $0; next } { print } END { print first }' "$TPL_VH" >"$T/vh-moved.sh"
+d=$(fixture v5 .claude/verify-harness.sh "$T/vh-moved.sh" "$TPL_VH")
+out=$(run "$d" .claude/verify-harness.sh); check "verify moved line: refused exits 1" 1 $?
+contains "verify moved line: named" "out of place or repeated" "$out"
+check "verify moved line: file untouched" "$(sha "$T/vh-moved.sh")" "$(sha "$d/.claude/verify-harness.sh")"
+# a repeated template line: refused
+{ cat "$TPL_VH"; printf '%s\n' 'set -euo pipefail'; } >"$T/vh-dup.sh"
+d=$(fixture v6 .claude/verify-harness.sh "$T/vh-dup.sh" "$TPL_VH")
+out=$(run "$d" .claude/verify-harness.sh); check "verify repeated line: refused exits 1" 1 $?
+# second run after a merge and after a refusal
+d=$(fixture v7 .claude/verify-harness.sh "$TPL_VH" "$TPL_VH"); run "$d" .claude/verify-harness.sh >/dev/null
+out=$(run "$d" .claude/verify-harness.sh); check "verify second run: nothing to merge exits 1" 1 $?
+contains "verify second run: names the missing file" "does not exist" "$out"
+d=$(fixture v8 .claude/verify-harness.sh "$T/vh-extra.sh" "$TPL_VH"); run "$d" .claude/verify-harness.sh >/dev/null 2>&1
+h1=$(sha "$d/.claude/verify-harness.sh"); out=$(run "$d" .claude/verify-harness.sh); check "verify refusal repeated: exits 1" 1 $?
+check "verify refusal repeated: same file" "$h1" "$(sha "$d/.claude/verify-harness.sh")"
+
+# ---- changelog dispatch comes first
+d=$(fixture c2 CHANGELOG.md "$T/proj-cl.md" "$TPL_CL"); rm "$d/CHANGELOG.md.templatecentral-new"
+out=$(run "$d" CHANGELOG.md); check "changelog without sidecar: refused exits 1" 1 $?
+contains "changelog without sidecar: history reason, not the sidecar one" "holds your project's history" "$out"
+d=$(fixture c3 CHANGELOG.md "$T/proj-cl.md" "$TPL_CL"); mkdir "$d/real-claude"; ln -s real-claude "$d/.claude"
+out=$(run "$d" CHANGELOG.md); contains "changelog with symlinked .claude: history reason" "holds your project's history" "$out"
+
+# ---- paths with spaces, links, settings edge cases
+d=$(fixture "dir with space" .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
+out=$(run "$d" .claude/settings.json); check "project path with spaces: merges" 0 $?
+d=$(fixture l1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS"); mv "$d/.claude" "$d/real"; ln -s real "$d/.claude"
+out=$(run "$d" .claude/settings.json); check "symlinked .claude refused" 1 $?
+contains "symlinked .claude: named" ".claude is a symlink" "$out"
+d=$(fixture l2 .claude/settings.json "$T/proj-settings.json" "$TPL_TS"); mv "$d/.claude/settings.json" "$d/real.json"; ln -s ../real.json "$d/.claude/settings.json"
+out=$(run "$d" .claude/settings.json); check "symlinked target refused" 1 $?
+contains "symlinked target: named" "is a symlink" "$out"
+refuses unknown-top 'd["somethingNew"]={"x":1}' "somethingNew"
+refuses disable-hooks-false 'd["disableAllHooks"]=False' "disableAllHooks"
+refuses unknown-permissions-key 'd["permissions"]["bogus"]=[]' "permissions.bogus"
+# a template that switches hooks off is refused by the post-merge check
+python3 - "$TPL_TS" "$T/tpl-disable.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["disableAllHooks"] = True
+json.dump(d, open(sys.argv[2], "w"))
+PY
+d=$(fixture td .claude/settings.json "$T/proj-settings.json" "$T/tpl-disable.json"); h1=$(sha "$d/.claude/settings.json")
+out=$(run "$d" .claude/settings.json); check "template disableAllHooks: refused exits 1" 1 $?
+contains "template disableAllHooks: internal check names it" "internal check: disableAllHooks is on" "$out"
+check "template disableAllHooks: file untouched" "$h1" "$(sha "$d/.claude/settings.json")"
+# the kept keys come through verbatim
+python3 - "$T/proj-settings.json" "$T/keys.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["statusLine"] = {"type": "command", "command": "echo hi"}; d["model"] = "m"
+json.dump(d, open(sys.argv[2], "w"))
+PY
+d=$(fixture k1 .claude/settings.json "$T/keys.json" "$TPL_TS"); run "$d" .claude/settings.json >/dev/null
+check "settings: statusLine and model kept" True "$(jq_py "$d/.claude/settings.json" 'd["statusLine"]["command"]=="echo hi" and d["model"]=="m"')"
+# a refusal twice leaves the same bytes
+d=$(fixture k2 .claude/settings.json "$T/bad.json" "$TPL_TS"); run "$d" .claude/settings.json >/dev/null 2>&1; h1=$(sha "$d/.claude/settings.json")
+run "$d" .claude/settings.json >/dev/null 2>&1; check "settings refusal repeated: same file" "$h1" "$(sha "$d/.claude/settings.json")"
+
+# ---- the sidecar cannot be removed: truthful warning
+d=$(fixture w1 .claude/verify-harness.sh "$TPL_VH" "$TPL_VH")
+mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/rm"; chmod +x "$T/bin/rm"
+out=$(PATH="$T/bin:$PATH" run "$d" .claude/verify-harness.sh); check "unremovable sidecar: still exit 0" 0 $?
+contains "unremovable sidecar: warns" "could not remove" "$out"
+case "$out" in *"and removed"*) echo "FAIL unremovable sidecar: claims it removed the file"; fail=1 ;; *) echo "ok   unremovable sidecar: no false removal claim" ;; esac
+
+[ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
+exit "$fail"
