@@ -137,13 +137,15 @@ for ST in nestjs nextjs vite-react fastapi; do
     git -C "$P" add -A
     git -C "$P" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold" || bad "$ST/$HOST base commit failed"
     git -C "$P" checkout -q -b work
+    git -C "$P" update-ref refs/remotes/origin/main main
+    git -C "$P" update-ref refs/remotes/origin/root "$ROOT"
 
     gate harness bash .claude/verify-harness.sh
     gate docs bash scripts/check-docs.sh
     gate testbudget bash scripts/test-budget.sh
     gate nosonar bash .claude/ci-gates.sh nosonar
-    gate workarounds bash scripts/check-workarounds.sh main
-    gate workarounds-whole-scaffold bash scripts/check-workarounds.sh "$ROOT"
+    gate workarounds bash scripts/check-workarounds.sh origin/main
+    gate workarounds-whole-scaffold bash scripts/check-workarounds.sh origin/root
     gate ratchet bash scripts/gate-ratchet.sh auto
     gate ratchet-whole-scaffold bash scripts/gate-ratchet.sh "$ROOT"
     gate envexample bash scripts/check-env-example.sh

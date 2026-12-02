@@ -494,7 +494,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'gate-ratchet',
                           'run',
                           'set -euo pipefail\n'
-                          'if ! base_sha=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                          'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                           'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                           'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
                           'trap \'rm -f "$tmp"\' EXIT\n'
@@ -544,7 +544,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'gate-ratchet',
                           'run',
                           'set -euo pipefail\n'
-                          'if ! base_sha=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                          'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                           'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                           'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
                           'trap \'rm -f "$tmp"\' EXIT\n'
@@ -660,7 +660,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
                             'branch="${branch#refs/heads/}"\n'
                             'if [ -n "$branch" ]; then\n'
-                            '  if ! base_sha=$(git rev-parse --verify --quiet "origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
+                            '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
                             '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
                             '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\n'
                             '  trap \'rm -f "$tmp"\' EXIT\n'
@@ -792,7 +792,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                    'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
                                                              "') }}"},
                                            'run': 'set -euo pipefail\n'
-                                                  'if ! base_sha=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                                                  'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                                                   'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                                                   'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
                                                   'trap \'rm -f "$tmp"\' EXIT\n'
@@ -943,7 +943,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                    'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
                                                              "') }}"},
                                            'run': 'set -euo pipefail\n'
-                                                  'if ! base_sha=$(git rev-parse --verify --quiet "origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                                                  'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                                                   'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                                                   'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
                                                   'trap \'rm -f "$tmp"\' EXIT\n'
@@ -1002,7 +1002,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                         'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
                                                         'branch="${branch#refs/heads/}"\n'
                                                         'if [ -n "$branch" ]; then\n'
-                                                        '  if ! base_sha=$(git rev-parse --verify --quiet "origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
+                                                        '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
                                                         '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
                                                         '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\n'
                                                         '  trap \'rm -f "$tmp"\' EXIT\n'

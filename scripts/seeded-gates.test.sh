@@ -39,9 +39,10 @@ newrepo() {
   g checkout -q -b work
 }
 
-# runwa <repo>: run the workaround detector against main, output in $OUT, status in $RC.
+# runwa <repo>: run the workaround detector against origin/main (a remote-tracking ref set at local main), output in $OUT, status in $RC.
 runwa() {
-  OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh main 2>&1)
+  g update-ref refs/remotes/origin/main main
+  OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
   RC=$?
 }
 
@@ -263,7 +264,7 @@ check 0 "$RC" "editing a test file that keeps its test calls passes"
 
 # ---- fails closed when the base cannot be found
 newrepo nobase
-OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh no-such-branch 2>&1)
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/no-such-branch 2>&1)
 RC=$?
 check 1 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
@@ -437,8 +438,12 @@ wa_remote pp-ci
 add_marker
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
 pcheck 1 "$?" "CI route (argument origin/main): the added suppression is refused ($OUT)"
+g update-ref refs/remotes/origin/main HEAD
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
+pcheck 1 "$?" "a remote-tracking argument equal to HEAD cannot empty the diff: the whole content is judged and the suppression is found ($OUT)"
+phas "stands at the pushed commit" "$OUT" "argument equal to HEAD: the gate says the whole content is judged"
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
-pcheck 0 "$?" "argument equal to HEAD: nothing is new ($OUT)"
+pcheck 1 "$?" "argument HEAD is refused, never read as a base ($OUT)"
 
 # ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
 newrepo nosonar-clean
@@ -1092,7 +1097,8 @@ chmod +x "$T/shimbin/git"
 # runwa_shim: like runwa, with git calls logged to $T/gitlog; GITSHOW and GITCAT count the show and cat-file calls.
 runwa_shim() {
   : > "$T/gitlog"
-  OUT=$(cd "$R" && PATH="$T/shimbin:$PATH" clean bash scripts/check-workarounds.sh main 2>&1)
+  g update-ref refs/remotes/origin/main main
+  OUT=$(cd "$R" && PATH="$T/shimbin:$PATH" clean bash scripts/check-workarounds.sh origin/main 2>&1)
   RC=$?
   GITSHOW=$(grep -c '^show$' "$T/gitlog")
   GITCAT=$(grep -c '^cat-file$' "$T/gitlog")
@@ -1371,6 +1377,127 @@ for bg in workflows dockerfile; do
   bl_gate "$bg"
   check 1 "$RC" "$bg: a baseline without its reader fails the gate ($OUT)"
 done
+
+# ---- base resolution: only remote-tracking refs are a base. A forged local branch or tag must not hide an earlier violation.
+echo "progress: base resolution"
+BAD_PY=$'try:\n    pass\nexcept Exception:\n    pass  # noqa\n'
+# baserepo <name>: commit 1 holds a violation, commit 2 is clean; the repo has no remote.
+baserepo() {
+  newrepo "$1"
+  g checkout -q main
+  g branch -q -D work
+  printf '%s' "$BAD_PY" > "$R/src/old.py"
+  g add -A
+  g commit -q -m violation
+  printf 'x = 1\n' > "$R/src/clean.py"
+  g add -A
+  g commit -q -m clean
+}
+runwa_arg() { OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh "$@" 2>&1); RC=$?; }
+baserepo bs-control
+runwa_arg
+check 1 "$RC" "no base: the whole content is judged and the old violation is found ($OUT)"
+has "src/old.py" "$OUT" "no base: the violation names its file"
+baserepo bs-local
+g branch -q -f master HEAD~1
+g branch -q -f work HEAD~1
+runwa_arg
+check 1 "$RC" "a forged local master is not a base: the old violation is still found ($OUT)"
+g checkout -q -b trunk2
+g branch -q -D main
+g branch -q -f main HEAD~1
+runwa_arg
+check 1 "$RC" "a forged local main is not a base: the old violation is still found ($OUT)"
+baserepo bs-tag
+g tag origin/main HEAD~1
+runwa_arg origin/main
+check 1 "$RC" "a tag named origin/main is not a base for the argument ($OUT)"
+has "not found" "$OUT" "a tag named origin/main: the gate says the base is not found"
+baserepo bs-tag-real
+g update-ref refs/remotes/origin/main HEAD~1
+g tag origin/main HEAD
+runwa_arg origin/main
+check 0 "$RC" "a real remote-tracking origin/main is the base for the argument, and the tag at HEAD does not hide the diff ($OUT)"
+baserepo bs-tag-real2
+g update-ref refs/remotes/origin/main HEAD~2
+g tag origin/main HEAD
+runwa_arg origin/main
+check 1 "$RC" "a tag at HEAD does not empty the diff against the real remote-tracking base ($OUT)"
+baserepo bs-remote
+g update-ref refs/remotes/origin/main HEAD~1
+runwa_arg
+check 0 "$RC" "control: with a real remote-tracking base only the new commit is judged ($OUT)"
+
+# ---- round 4: one closed allow-list. Only refs/remotes/origin/<branch> is a base, for every branch name and for the upstream.
+echo "progress: round 4 bases (argument, non-main target, upstream on a local branch)"
+# item 2 and 3: an argument that is not a remote-tracking ref is refused; every origin/<branch> maps to refs/remotes/origin/<branch>.
+baserepo r4-arg
+g branch -q origin/main HEAD
+runwa_arg refs/heads/origin/main
+check 1 "$RC" "r4 argument refs/heads/origin/main is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument refs/heads/origin/main: the gate says it is refused"
+runwa_arg main
+check 1 "$RC" "r4 argument main (a local branch) is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument main: the gate says it is refused"
+runwa_arg HEAD
+check 1 "$RC" "r4 argument HEAD is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument HEAD: the gate says it is refused"
+runwa_arg "$(g rev-parse HEAD~1)"
+check 1 "$RC" "r4 argument bare sha with no tip is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument bare sha: the gate says it is refused"
+g update-ref refs/remotes/origin/main HEAD~1
+runwa_arg origin/main
+check 0 "$RC" "r4 control: a real remote-tracking origin/main wins over a local branch of that name ($OUT)"
+g update-ref refs/remotes/origin/main HEAD~2
+runwa_arg origin/main
+check 1 "$RC" "r4 a violation after a real remote-tracking base still fails ($OUT)"
+lacks "is refused" "$OUT" "r4 real base: not refused"
+# item 3: a non-main target with a tag of the same name at HEAD
+baserepo r4-dev
+g update-ref refs/remotes/origin/develop HEAD~2
+g tag origin/develop HEAD
+runwa_arg origin/develop
+check 1 "$RC" "r4 target develop: the tag origin/develop at HEAD does not hide the violation ($OUT)"
+has "src/old.py" "$OUT" "r4 target develop: the violation is named"
+runwa_arg refs/remotes/origin/develop
+check 1 "$RC" "r4 target develop, qualified argument: the violation is found ($OUT)"
+g update-ref refs/remotes/origin/develop HEAD~1
+runwa_arg origin/develop
+check 0 "$RC" "r4 target develop control: a real base after the violation passes with the tag at HEAD ($OUT)"
+# item 4: an upstream that is a local branch is not a base
+baserepo r4-up
+g branch -q -f base-local HEAD~1
+g checkout -q -b feature
+g config branch.feature.remote .
+g config branch.feature.merge refs/heads/base-local
+runwa_arg
+check 1 "$RC" "r4 an upstream that is a local branch is not a base: the old violation is found ($OUT)"
+has "src/old.py" "$OUT" "r4 upstream on a local branch: the violation is named"
+g config --unset branch.feature.remote
+g config --unset branch.feature.merge
+g update-ref refs/remotes/origin/feature HEAD~1
+g config remote.origin.url "$T/no-such-remote.git"
+g config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+g config branch.feature.remote origin
+g config branch.feature.merge refs/heads/feature
+runwa_arg
+check 0 "$RC" "r4 control: an upstream that is a remote-tracking ref of origin is the base ($OUT)"
+
+# ---- round 5: an explicit base at the tip is judged as the whole content; a bare sha is taken only from the pre-push route.
+echo "progress: round 5 bases"
+baserepo r5-head
+g update-ref refs/remotes/origin/main HEAD
+runwa_arg origin/main
+check 1 "$RC" "r5 argument origin/main at HEAD: the whole content is judged and the old violation is found ($OUT)"
+has "stands at the pushed commit" "$OUT" "r5 argument at HEAD: the gate says the whole content is judged"
+g update-ref refs/remotes/origin/main HEAD~1
+runwa_arg origin/main
+check 0 "$RC" "r5 control: the same argument at a real older base judges only the new commit ($OUT)"
+runwa_arg "$(g rev-parse HEAD~1)" HEAD
+check 1 "$RC" "r5 a bare sha with a tip, called by hand, is refused ($OUT)"
+has "is refused" "$OUT" "r5 bare sha with a tip by hand: the gate says it is refused"
+TC_WA_CHILD=1 runwa_arg "$(g rev-parse HEAD~1)" HEAD
+check 1 "$RC" "r5 a bare sha with a forged TC_WA_CHILD that is not the parent process id is refused ($OUT)"
 
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]

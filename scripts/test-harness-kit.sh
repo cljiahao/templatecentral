@@ -2236,7 +2236,7 @@ chmod +x "$T/awkshim/awk"
 (cd "$GV" && PATH="$T/awkshim:$PATH" bash "$KIT/verify-harness.sh" > "$T/awkrun.txt" 2>&1); awk_rc=$?
 check 0 "$awk_rc" "verify-harness passes with the awk call counter in place ($(cat "$T/awkrun.txt"))"
 awk_calls=$(grep -c x "$T/awklog")
-if [ "$awk_calls" -le 20 ]; then ok; else bad "verify-harness ran awk $awk_calls times on $(grep -c . "$GV/.claude/gates.txt") gate rows, expected at most 20"; fi
+check "yes" "$([ "$awk_calls" -le 20 ] && echo yes || echo no)" "verify-harness runs awk at most 20 times ($awk_calls calls on $(grep -c . "$GV/.claude/gates.txt") gate rows)"
 # A gate's script, and the config files it reads, must stay hashed entries of harness.json: removing one entry is a finding that names the gate and the file (control: the full manifest passes above).
 cp "$GV/.claude/harness.json" "$GV/.claude/harness.full"
 while IFS='|' read -r gid lh ci; do
@@ -2397,7 +2397,7 @@ grep -q '| sha256sum -c - ||' "$KIT/ci-gates.sh"
 check 0 "$?" "ci-gates verifies the gitleaks checksum"
 rm -f "$GLS/argv"
 (cd "$FEAT" && PATH="$GLS:$PATH" STUB_EXIT=0 bash "$KIT/ci-gates.sh" secrets refs/heads/main >/dev/null 2>&1)
-check "0:git --log-opts=origin/main..HEAD --redact --no-banner" "$?:$(cut -d' ' -f1-4 "$GLS/argv" 2>/dev/null)" "ci-gates secrets scans only the PR range"
+check "0:git --log-opts=refs/remotes/origin/main..HEAD --redact --no-banner" "$?:$(cut -d' ' -f1-4 "$GLS/argv" 2>/dev/null)" "ci-gates secrets scans only the PR range"
 (cd "$FEAT" && PATH="$GLS:$PATH" STUB_EXIT=0 bash "$KIT/ci-gates.sh" secrets >/dev/null 2>&1)
 check "0:git --redact --no-banner" "$?:$(cut -d' ' -f1-3 "$GLS/argv" 2>/dev/null)" "ci-gates secrets scans full history off-PR"
 (cd "$FEAT" && PATH="$GLS:$PATH" STUB_EXIT=1 bash "$KIT/ci-gates.sh" secrets main >/dev/null 2>&1)

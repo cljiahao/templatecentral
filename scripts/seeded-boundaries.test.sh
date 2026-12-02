@@ -696,7 +696,8 @@ workaround_probe() { # workaround_probe <dir> <name> <file> <content>: an inline
   printf '%s\n' "$content" > "$dir/$file"
   git -C "$dir" add -A
   "${GIT[@]}" -C "$dir" commit -q -m probe
-  out=$(cd "$dir" && bash scripts/check-workarounds.sh main 2>&1)
+  git -C "$dir" update-ref refs/remotes/origin/main main
+  out=$(cd "$dir" && bash scripts/check-workarounds.sh origin/main 2>&1)
   rc=$?
   check 1 "$rc" "workaround detector flags: $name"
   has "$file:1" "$out" "workaround detector names the line: $name"

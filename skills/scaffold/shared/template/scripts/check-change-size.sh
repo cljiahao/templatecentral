@@ -67,6 +67,11 @@ git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
 case "${CHANGE_SIZE_EXCLUDE_FILE:-}" in '' | /*) ;; *) CHANGE_SIZE_EXCLUDE_FILE=$PWD/$CHANGE_SIZE_EXCLUDE_FILE ;; esac
 top=$(git rev-parse --show-toplevel 2> /dev/null) || die "cannot find the top of the repository (a bare repository has none)"
 cd "$top" || die "cannot enter the top of the repository $top"
+# A tag or a local branch named origin/<branch> must not stand in for the remote-tracking branch, so an origin/<branch> base is read as refs/remotes/origin/<branch>.
+bref=$base
+case "$base" in
+  origin/?*) bref=refs/remotes/$base ;;
+esac
 # A first push has no base to measure against: with no base ref named, no CI, a full history on a branch, and no sign that a remote ever existed, the default origin/main is missing because no remote branch exists yet, so there is no change to size. Every git call is checked: a git failure, like any sign of a remote, means a base should exist, so the caller fails closed. Signs of a remote: a named base, any remote-tracking ref, a shallow clone, a detached HEAD, an upstream on any branch, a non-empty FETCH_HEAD, and a clone, pull, fetch or merge of origin in the HEAD reflog. The last three outlive a deleted remote or ref; an agent that also deletes the reflog or FETCH_HEAD file is not caught, and a history that only ever pushed (never fetched or cloned) leaves no sign once the remote, the remote-tracking refs and the upstream settings are deleted. That residual stays: CI never takes this path.
 first_push() {
   local refs shallow_file cur fh msgs rc
@@ -98,12 +103,12 @@ merge origin"*) return 1 ;;
   esac
   return 0
 }
-if ! git rev-parse --verify --quiet "${base}^{commit}" > /dev/null && first_push; then
+if ! git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null && first_push; then
   printf 'check-change-size: first push: no base branch yet, so there is no change to measure against one\n'
   exit 0
 fi
-git rev-parse --verify --quiet "${base}^{commit}" > /dev/null || die "base ref '$base' not found, so the change size cannot be measured. Fetch it (git fetch origin main), or pass another base ref as the first argument. With no origin (a cloned project whose remote was removed), the base ref argument is the way: for example the commit before the adoption commit."
-mb=$(git merge-base "$base" HEAD 2> /dev/null) || die "no merge base between '$base' and HEAD (shallow clone?). Fetch full history (git fetch --unshallow), or pass another base ref."
+git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null || die "base ref '$base' not found, so the change size cannot be measured. Fetch it (git fetch origin main), or pass another base ref as the first argument. With no origin (a cloned project whose remote was removed), the base ref argument is the way: for example the commit before the adoption commit."
+mb=$(git merge-base "$bref" HEAD 2> /dev/null) || die "no merge base between '$base' and HEAD (shallow clone?). Fetch full history (git fetch --unshallow), or pass another base ref."
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-change-size.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$tmp"' EXIT

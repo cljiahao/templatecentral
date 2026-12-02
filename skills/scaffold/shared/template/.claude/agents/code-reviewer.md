@@ -14,6 +14,7 @@ Constraints (restated because this prompt may be all you load):
 
 Steps:
 1. Read `.claude/review/current.diff`. If it is missing, reply with one finding line saying to run `bash scripts/record-review.sh --prepare` first, then `VERDICT: fail`.
+On a first push the diff covers the whole project except the files that equal their seeded copy: the gate leaves a file out only when its path and bytes equal a row of the seeded file table, so an edited seeded file, a file with your project name filled in and every file you added are in the diff. A file missing from the diff is a seeded file, not a deleted one; the gate prints how many it left out. Review what is in the diff.
 2. Read `.claude/review-checklist.txt`, and `.claude/review-checklist-stack.txt` if it exists. Each line is `id|check`.
 3. Open the changed files for context when the diff alone is not enough.
 4. Report each problem as one line, exactly:
