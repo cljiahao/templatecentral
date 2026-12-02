@@ -24,6 +24,8 @@ tab=$(printf '\t')
 HEADER_LINE='# templatecentral gate baseline v2'
 # nent <file>: the number of entry lines (gate lines excluded).
 nent() { tail -n +2 "$1" | grep -vc '^# gate'; }
+# nentx <file>: the entry lines of every gate except docs. A refresh records the project's docs findings too (the seeded docs/harness.md names files this fixture lacks); these checks count the lint entries.
+nentx() { tail -n +2 "$1" | grep -v '^# gate' | grep -vc '^docs	'; }
 
 OLD='src/a.ts:3:1: Unexpected any [Error/no-any]
 src/a.ts:9:5: Unused variable x [Error/no-unused]
@@ -235,7 +237,7 @@ out=$(refresh --apply --baseline --allow-dirty); contains "a shrunk gate is not 
 check "the file did not change without --prune" "$h2" "$(sha "$A/$BL")"
 out=$(refresh --apply --baseline --prune --allow-dirty)
 contains "--prune lowers the baseline" "1 entr(ies) removed" "$out"
-check "the file shrank with --prune" 4 "$(nent "$A/$BL")"
+check "the file shrank with --prune" 4 "$(nentx "$A/$BL")"
 printf '%s\nsrc/n.ts:1:1: New [Error/n]\n' "$FIXED" >"$T/lint.txt"
 out=$(refresh --apply --baseline --prune --allow-dirty); check "--prune never adds a new finding" 0 "$(grep -c 'New \[Error' "$A/$BL")"
 
@@ -644,7 +646,7 @@ printf '# templatecentral gate baseline v1\nlint\ta.ts\t1\tOld\n' >"$V4/$BL"
 printf 'a.ts:1:1: Old\n' >"$T/lint6.txt"
 out=$(STUB_LINT="$T/lint6.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$REFRESH" "$V4" --apply --gate-baseline 2>&1)
 check "harness-refresh replaces a v1 file" "$HEADER_LINE" "$(head -n 1 "$V4/$BL")"
-check "the replacement keeps the finding" 1 "$(nent "$V4/$BL")"
+check "the replacement keeps the finding" 1 "$(nentx "$V4/$BL")"
 # fix round 1: the refresh route copies the wrapper next to the reader, and the copied wrapper fails closed
 check "refresh copies the reader" yes "$([ -x "$V4/scripts/gate-baseline.sh" ] && echo yes || echo no)"
 check "refresh copies the wrapper" yes "$([ -x "$V4/scripts/gate-baselined.sh" ] && echo yes || echo no)"

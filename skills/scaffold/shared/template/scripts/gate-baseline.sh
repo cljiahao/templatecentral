@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Gate baseline: let a gate fail only on NEW findings. Findings that existed at adoption are recorded once in .claude/gate-baseline.txt and may only shrink.
-# Scope is closed: six gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-duplicate-tests.sh and check-exclude-reasons.sh.
+# Scope is closed: seven gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-docs.sh --raw, check-duplicate-tests.sh and check-exclude-reasons.sh.
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Writes the gate's findings and one gate line (the tool that ran) into the file, even with zero findings. A recorded gate must match exactly (use prune to shrink).
 #   check  <gate> <adapter> [--tool NAME] [--rc N] [--strict-stale]   stdin = the gate's output. Exit 1 on a finding that is not in the file, on a different tool than the recorded one, on output it cannot parse, or on a tool that failed without findings. Prints REMOVABLE for entries that match nothing now.
 #   prune  <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Removes entries that match nothing and lowers counts; never adds.
 #   validate                           Format only: exit 1 when the file is missing, an older version, unsorted, duplicated, has a carriage return or is unparsable. It does not compare with an earlier version; growth does that.
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
-#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile duplicate-tests exclude-reasons).
+#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile docs duplicate-tests exclude-reasons).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
 # dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed plus a content hash of each listed test body, so a moved test matches, a further copy (a changed count or case list) is new, and a body rewritten behind the same message is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line plus a content hash of that source line, and the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
@@ -330,6 +330,8 @@ load_findings() {
   NUNP=$(awk -F'\t' '$1 == "!" { n++ } END { print n + 0 }' "$W/norm.tsv")
   NOSIG=0
   if [ "$TOOL" = script ] && [ $((nfind + nsum)) -eq 0 ]; then NOSIG=1; fi
+  # check-docs.sh prints nothing when it is clean: no output at exit code 0 is a clean run for the docs gate only.
+  if [ "$GATE" = docs ] && [ "$RC" -eq 0 ] && [ ! -s "$W/norm.raw" ]; then NOSIG=0; fi
 }
 # require_same_tool: returns 1 when the gate was recorded with another tool than the one that ran now.
 require_same_tool() {
@@ -518,7 +520,7 @@ cmd_growth() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile duplicate-tests exclude-reasons"
+GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons"
 SKIP=
 SKIPKIND=
 RCV=0
@@ -615,6 +617,9 @@ gate_run() {
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
       if [ "$g" = duplicate-tests ]; then ADAPTER=dup; else ADAPTER=excl; fi
       TOOL=script; (cd "$ROOT" && bash "scripts/check-$g.sh") >"$W/out.txt" 2>&1; RCV=$? ;;
+    docs)
+      [ -f "$ROOT/scripts/check-docs.sh" ] || { SKIP="scripts/check-docs.sh is missing"; return 1; }
+      ADAPTER="colon"; TOOL=script; (cd "$ROOT" && bash scripts/check-docs.sh --raw) >"$W/out.txt" 2>&1; RCV=$? ;;
     workflows|dockerfile)
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
       found=0

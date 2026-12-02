@@ -11,6 +11,7 @@
 # dockerfile: bash scripts/check-dockerfile.sh with no arguments.
 # duplicate-tests: bash scripts/check-duplicate-tests.sh with no arguments.
 # exclude-reasons: bash scripts/check-exclude-reasons.sh with no arguments.
+# docs: bash scripts/check-docs.sh --raw, then plain paths only (check-docs.sh calls this itself when a baseline file exists).
 # A path is any word that does not start with a dash and holds none of ; | & < > $ or a backtick.
 # Refused for every tool: exit code, quiet, output file, output format, config, rule, cache and select flags, shells, env prefixes and chained commands.
 set -u
@@ -21,7 +22,7 @@ refuse() { die "refused '$1': $2; see the closed command list at the top of scri
 if [ $# -lt 3 ] || [ "$2" != "--" ]; then die "usage: gate-baselined.sh <gate> -- <command...>"; fi
 GATE=$1
 shift 2
-case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons) ;; *) die "unknown gate '$GATE'" ;; esac
+case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons|docs) ;; *) die "unknown gate '$GATE'" ;; esac
 
 # safe_path <word>: a path word, never a flag and never a shell operator.
 safe_path() {
@@ -41,6 +42,11 @@ SPATHS=()
 parse_command() {
   local p=0 w1 w2 w3 w4 seeded=0 a mode=flags
   case "$GATE" in
+    docs)
+      if [ "$#" -lt 3 ] || [ "$1" != bash ] || [ "$2" != scripts/check-docs.sh ] || [ "$3" != --raw ]; then refuse "$*" "docs allows exactly bash scripts/check-docs.sh --raw and then paths"; fi
+      shift 3
+      for a in "$@"; do safe_path "$a" || refuse "$a" "not a plain path"; done
+      TOOL=script; IDX=3; return 0 ;;
     workflows)
       if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-workflows.sh ]; then refuse "$*" "workflows allows exactly bash scripts/check-workflows.sh"; fi
       TOOL=script; IDX=2; return 0 ;;
