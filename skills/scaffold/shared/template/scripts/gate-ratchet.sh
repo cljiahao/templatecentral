@@ -7,7 +7,7 @@
 # pytest: any change to a [tool.pytest.ini_options] key or a new key is a finding, except raising --cov-fail-under and the markers, pythonpath and asyncio_default_fixture_loop_scope keys.
 # import-linter: every key of [tool.importlinter] and its contracts must stay as it was (layers, root_packages, ignore_imports); a new .importlinter or setup.cfg competes with it.
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
-# Closed list of config keys the ratchet reads beyond the above: pnpm-workspace.yaml blockExoticSubdeps (false is a fact), tsconfig files (an empty list is a fact), eslint no-empty with allowEmptyCatch: true (a fact), and every vitest*.config.* file (an existing one is compared by its facts; a new one beside a vite or vitest config is WEAKENED). A value the readers cannot parse fails closed; nothing they read is skipped.
+# Closed list of config keys the ratchet reads beyond the above: pnpm-workspace.yaml strictDepBuilds, ignoreScripts and blockExoticSubdeps (allow-list: only the literal safe value true passes, false is a fact, any other value or key form the reader cannot judge is UNREADABLE), tsconfig files (an empty list, or one holding only empty strings, is a fact), eslint no-empty (any allowEmptyCatch other than literal false is a fact; options the reader cannot read are UNREADABLE), and every vitest*.config.* file (an existing one is compared by its facts; a new one beside a vite or vitest config is WEAKENED). A value the readers cannot parse fails closed; nothing they read is skipped.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
 # Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
@@ -683,9 +683,30 @@ function do_eslint_import(   from, m) {
   }
 }
 
-function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
+# no-empty options (index i is just after the severity): none, or one object literal whose allowEmptyCatch is only ever the literal false. Any other allowEmptyCatch (true, !0, 1, a variable, a shorthand, nested) is a fact; an options argument that is not an object literal, or one with a spread or a computed key, cannot be read and fails closed.
+function no_empty(i, arr, key,   q, n, body, r, after, flagged) {
+  if (!arr) return
+  n = length(T); q = i
+  while (q <= n && substr(T, q, 1) ~ /[ \t\n]/) q++
+  if (substr(T, q, 1) == "]") return
+  if (substr(T, q, 1) != ",") fail("no-empty is set in a form the reader cannot judge: " oneline(substr(T, q, 30)))
+  q++
+  while (q <= n && substr(T, q, 1) ~ /[ \t\n]/) q++
+  if (substr(T, q, 1) != "{") fail("no-empty options are not an object literal, so allowEmptyCatch cannot be read: " oneline(substr(T, q, 30)))
+  body = substr(T, q, CL[q] - q + 1)
+  if (body ~ /[.][.][.]/ || body ~ /[[]/) fail("no-empty options use a spread or a computed key, so allowEmptyCatch cannot be read")
+  flagged = 0; r = body
+  while (match(r, /allowEmptyCatch/)) {
+    after = substr(r, RSTART + RLENGTH)
+    if (after !~ /^["']?[ \t\n]*:[ \t\n]*false[ \t\n]*([,}]|$)/) flagged = 1
+    r = after
+  }
+  if (flagged) emit("set", "allow-empty-catch", key)
+}
+
+function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_seen, ne_all) {
   code_scan()
-  seen = 0; from = 1
+  seen = 0; from = 1; ne_seen = 0
   brace_map()
   while (find("['\"]?[@A-Za-z0-9/_.-]+['\"]?[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
     sc = scope_of(MS)
@@ -698,10 +719,13 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
     emit("sev", key, sev); seen = 1
     if (sev < 2 && in_rules(MS)) emit("set", "rule-below-error", key)
     p = substr(T, from)
-    if (name == "no-empty" && match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*allowEmptyCatch[ \t\n]*:[ \t\n]*true/)) emit("set", "allow-empty-catch", key)
+    if (name == "no-empty") { ne_seen++; no_empty(from, rest ~ /^[ \t\n]*[[]/, key) }
     if (match(p, /^[ \t\n]*,[ \t\n]*[0-9]+[ \t\n]*[],]/)) emit("max", lim, num_in(substr(p, 1, RLENGTH)))
     else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
   }
+  from = 1; ne_all = 0
+  while (find("(^|[^A-Za-z0-9_$./@-])[\"']?no-empty[\"']?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
+  if (ne_all > ne_seen) fail("no-empty is set in a form the reader cannot judge (its value is not a severity or a [severity, options] array)")
   from = 1
   while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
   from = 1
@@ -1149,7 +1173,7 @@ function do_tsconfig(   p, n, j, key, v) {
     else if (key == "exclude") strict_array(p, "set", "exclude")
     else if (key == "include" || key == "files") {
       strict_array(p, "req", key)
-      if (key == "files" && vtext(p) ~ /^\[[ \t\n]*\]$/) emit("set", "files", "empty")
+      if (key == "files") { v = vtext(p); gsub(/""|''|``/, "", v); if (v ~ /^\[[ \t\n,]*\]$/) emit("set", "files", "empty") }
     }
     v = vtext(p); p = VEND
   }
@@ -1359,16 +1383,26 @@ function norm_yaml(line) {
   if (line ~ /^["'][A-Za-z]+["'][ \t]*:/) { sub(/^["']/, "", line); sub(/["'][ \t]*:/, ":", line) }
   return line
 }
+# strictDepBuilds, ignoreScripts and blockExoticSubdeps are safe only as the plain literal true at column 0. The weak literal false is a fact; any other value, and any other spelling or place of the key (nested, flow style, spaced colon), cannot be judged and fails closed.
+function pnpm_switch(line,   k, v) {
+  match(line, /(strictDepBuilds|ignoreScripts|blockExoticSubdeps)/); k = substr(line, RSTART, RLENGTH)
+  if (line !~ ("^" k ":[ \t]*[^ \t]")) fail("pnpm-workspace.yaml has " k " in a form the reader cannot judge (nested, flow style, quoted with a space, or with no value): " substr(line, 1, 60))
+  v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v)
+  if (yes(v)) return
+  if (no(v)) { emit("set", k, "false"); return }
+  fail("pnpm-workspace.yaml " k " is not the plain literal true or false: " v)
+}
 function do_pnpmws(   i, n, L, line, v, inbuilds, inlist) {
   n = split(T, L, "\n"); inbuilds = 0; inlist = ""
   for (i = 1; i <= n; i++) {
+    if (L[i] ~ /^[ \t]*#/) continue
     line = norm_yaml(L[i])
+    if (line ~ /(strictDepBuilds|ignoreScripts|blockExoticSubdeps)/) { pnpm_switch(line); continue }
     if (line ~ /^[^ \t#-]/) { inbuilds = (line ~ /^allowBuilds:/); inlist = ""; if (line ~ /^(onlyBuiltDependencies|minimumReleaseAgeExclude|neverBuiltDependencies):/) { inlist = line; sub(/:.*$/, "", inlist) } }
     if (inlist != "" && line ~ /^[ \t]*-[ \t]/) { v = line; sub(/^[ \t]*-[ \t]+/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); if (inlist != "neverBuiltDependencies") emit("set", inlist, v); continue }
     if (line ~ /^minimumReleaseAge:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (!plain_num(v)) fail("minimumReleaseAge is not a plain number"); emit("min", "minimumReleaseAge", v) }
     else if (line ~ /^minimumReleaseAgeExclude:/) emit("set", "minimumReleaseAgeExclude", "present")
     else if (line ~ /^dangerouslyAllowAllBuilds:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (yes(v)) emit("set", "dangerouslyAllowAllBuilds", "true") }
-    else if (line ~ /^(strictDepBuilds|ignoreScripts|blockExoticSubdeps):/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (no(v)) { sub(/:.*$/, "", line); emit("set", line, "false") } }
     else if (inbuilds && line ~ /^[ \t]+[^ \t].*:[ \t]*["']?[Tt][Rr][Uu][Ee]["']?[ \t]*$/) { v = line; sub(/:[ \t]*["']?[Tt][Rr][Uu][Ee]["']?[ \t]*$/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); emit("set", "allowBuilds", v) }
   }
 }

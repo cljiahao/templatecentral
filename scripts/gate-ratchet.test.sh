@@ -171,12 +171,13 @@ expect() {
 
 # Config holes: each probe has a clean control that must pass. GR_ONLY=holes runs only this section; it prints one line per case.
 holes_cases() {
-  local sel
+  local sel hts
   hc() { echo "gate-ratchet.test: holes: $1"; }
-  hbase() { edit "$@"; git_ checkout -q -B main work; }
 
   hc "ts controls"
   seed ts
+  hts=$(git_ rev-parse HEAD)
+  reseed() { git_ checkout -q -f -B main "$1" && git_ clean -fdq; }
   git_ checkout -q -B work main
   expect 0 "holes: unchanged TS config passes"
   passes pnpm-workspace.yaml "minimumReleaseAge: 10080" "minimumReleaseAge: 20160" "holes: tightened pnpm workspace"
@@ -186,36 +187,82 @@ holes_cases() {
 
   hc "blockExoticSubdeps"
   weakens pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: false" "holes: blockExoticSubdeps false" "blockExoticSubdeps"
+  weakens pnpm-workspace.yaml "blockExoticSubdeps: true" '"blockExoticSubdeps": false' "holes: blockExoticSubdeps quoted key false" "blockExoticSubdeps"
+  weakens pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: true
+ignoreScripts: false" "holes: ignoreScripts false" "ignoreScripts"
+  passes pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: true
+ignoreScripts: true" "holes: ignoreScripts true"
+  passes pnpm-workspace.yaml "blockExoticSubdeps: true" "'blockExoticSubdeps': true" "holes: blockExoticSubdeps quoted key true"
+  for v in no off 0 '~' '!!bool false' null; do
+    edit pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: $v"
+    expect 2 "holes: blockExoticSubdeps $v is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  done
+  edit pnpm-workspace.yaml "blockExoticSubdeps: true" "strictDepBuilds: no
+blockExoticSubdeps: true"
+  expect 2 "holes: strictDepBuilds no is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  edit pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: true
+nested:
+  blockExoticSubdeps: false"
+  expect 2 "holes: nested blockExoticSubdeps is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  edit pnpm-workspace.yaml "blockExoticSubdeps: true" "{blockExoticSubdeps: false}"
+  expect 2 "holes: flow-style blockExoticSubdeps is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  passes pnpm-workspace.yaml "blockExoticSubdeps: true" "# blockExoticSubdeps: false
+blockExoticSubdeps: true" "holes: blockExoticSubdeps false only in a comment"
 
   hc "tsconfig files"
   weakens tsconfig.json '"include": [' '"files": [], "include": [' "holes: tsconfig empty files list" "files"
   passes tsconfig.json '"include": [' '"files": ["src/main.ts"], "include": [' "holes: tsconfig files with an entry"
+  weakens tsconfig.json '"include": [' '"files": [ /* none */ ], "include": [' "holes: tsconfig files list holding only a comment" "files"
+  weakens tsconfig.json '"include": [' '"files": [""], "include": [' "holes: tsconfig files list holding only an empty string" "files"
 
   hc "second vitest config"
   add_file vitest.unit.config.ts "export default { test: { coverage: { thresholds: { lines: 1 } } } };"
   expect 1 "holes: new second vitest config" "vitest.unit.config.ts"
   add_file vitest.config.e2e.mts "export default {};"
   expect 0 "holes: new e2e vitest config keeps its old route"
-  seed ts
+  reseed "$hts"
   git_ checkout -q -B work main
   printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } };\n' > "$R/vitest.unit.config.ts"
   git_ add -A; git_ commit -q -m "second config"; git_ checkout -q -B main work
   weakens vitest.unit.config.ts "lines: 80" "lines: 1" "holes: threshold lowered in a second vitest config" "was 80" "now 1"
   passes vitest.unit.config.ts "lines: 80" "lines: 90" "holes: threshold raised in a second vitest config"
 
+  hc "vitest config renamed"
+  reseed "$hts"
+  git_ checkout -q -B work main
+  git_ mv vitest.config.ts vitest.main.config.ts
+  git_ commit -q -m rename
+  expect 1 "holes: renamed vitest config is a removal" "vitest.config.ts" "now removed"
+
   hc "allowEmptyCatch"
-  seed ts
+  reseed "$hts"
   weakens eslint.config.mjs "// @ts-check" "// @ts-check
 const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: true }] } };" "holes: no-empty allowEmptyCatch true" "allow-empty-catch"
   passes eslint.config.mjs "// @ts-check" "// @ts-check
 const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: false }] } };" "holes: no-empty allowEmptyCatch false"
+  ne() { printf '// @ts-check\nconst opts = { allowEmptyCatch: true };\nconst base = {};\nconst noEmpty = { rules: { %s } };' "$1"; }
+  weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allowEmptyCatch': true }]")" "holes: no-empty quoted allowEmptyCatch" "allow-empty-catch"
+  weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { allowEmptyCatch: !0 }]")" "holes: no-empty allowEmptyCatch !0" "allow-empty-catch"
+  weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { allowEmptyCatch: /* x */ true }]")" "holes: no-empty allowEmptyCatch after a comment" "allow-empty-catch"
+  weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { x: { y: 1 }, allowEmptyCatch: true }]")" "holes: no-empty allowEmptyCatch after a nested object" "allow-empty-catch"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', opts]")"
+  expect 2 "holes: no-empty options by variable are unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { ...base }]")"
+  expect 2 "holes: no-empty options with a spread are unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error']")"
+  expect 0 "holes: no-empty with severity only passes"
 
   hc "unreadable effective eslint config"
-  seed ts
+  reseed "$hts"
   cp "$SH/template-ts/scripts/eslint-effective.mjs" "$R/scripts/eslint-effective.mjs"
   git_ add -A; git_ commit -q -m helper
   edit eslint.config.mjs "['error', 15]" "['error', 10]"
   expect 2 "holes: no installed eslint is unreadable, never a pass" "UNREADABLE eslint.config.mjs" "fail closed"
+
+  hc "malformed tsconfig"
+  reseed "$hts"
+  edit tsconfig.json '"compilerOptions": {' 'oops: 1, "compilerOptions": {'
+  expect 2 "holes: malformed tsconfig fails closed" "UNREADABLE tsconfig.json"
 
   hc "python controls"
   seed py
@@ -233,15 +280,10 @@ const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: false }] } }
   git_ commit -q -am truncated
   expect 2 "holes: truncated pyrightconfig fails closed" "UNREADABLE pyrightconfig.json"
   passes pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "strict", "reportMissingImports": "error"' "holes: pyright gains a report setting"
-
-  hc "malformed tsconfig"
-  seed ts
-  edit tsconfig.json '"compilerOptions": {' 'oops: 1, "compilerOptions": {'
-  expect 2 "holes: malformed tsconfig fails closed" "UNREADABLE tsconfig.json"
 }
 
+holes_cases
 if [[ "${GR_ONLY:-}" == holes ]]; then
-  holes_cases
   echo "gate-ratchet.test: $PASS passed, $FAIL failed"
   [[ "$FAIL" -eq 0 ]]
   exit
@@ -2229,8 +2271,6 @@ ratchet
 check 0 "$EC" "first manifest revert proof: without the 1b branch the self-hashed manifest passes ($OUT)"
 RATCHET=$RATCHET_REAL
 seed ts
-
-holes_cases
 
 echo "gate-ratchet.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
