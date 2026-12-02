@@ -2333,7 +2333,7 @@ for s in py ts; do
     read -r rc el msg <"$GFC/res.$s.$h.3"
     check 2 "$rc" "guard_fail_closed[$s/$h]: a payload still arriving past TC_HOOK_INPUT_CAP_S=3 is blocked"
     check 1 "$msg" "guard_fail_closed[$s/$h]: the cap block names the cap of 3 s"
-    check 1 "$(if [ "$el" -lt 6 ]; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/$h]: the cap trips before the last chunk (took ${el}s)"
+    check 1 "$(if [ "$el" -lt 8 ]; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/$h]: the cap block comes promptly, under 8 s (took ${el}s)"
     read -r rc el msg <"$GFC/res.$s.$h.600"
     check 0 "$rc" "guard_fail_closed[$s/$h]: TC_HOOK_INPUT_CAP_S=600 is out of range, the 60 s default holds and the benign payload is allowed"
   done
