@@ -624,6 +624,20 @@ jobs:
       - name: Harness refresh superseded-file tests
         run: bash scripts/harness-refresh-stale-guard.test.sh
 
+  refresh-adopt-route-tests:
+    name: Refresh adopt-route tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Refresh adopt-route tests
+        run: bash scripts/refresh-adopt-route.test.sh
+
   sonar-parity-tests:
     name: Sonar parity tests
     runs-on: ubuntu-24.04
@@ -907,6 +921,7 @@ jobs:
       - version-docs-tests
       - harness-tests
       - harness-refresh-tests
+      - refresh-adopt-route-tests
       - sonar-parity-tests
       - defect-report-tests
       - migrate-baseline-tests
