@@ -97,7 +97,7 @@ pre-push:
     docs-check:
       run: bash scripts/check-docs.sh
     test-budget:
-      run: bash scripts/test-budget.sh
+      run: bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh
     gate-ratchet:
       # Fails when a coverage threshold, an exclude or another gate setting is weaker than on the base branch; the same check runs in CI.
       run: bash scripts/gate-ratchet.sh auto

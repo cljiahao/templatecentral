@@ -12,6 +12,7 @@
 # duplicate-tests: bash scripts/check-duplicate-tests.sh with no arguments.
 # exclude-reasons: bash scripts/check-exclude-reasons.sh with no arguments.
 # docs: bash scripts/check-docs.sh --raw, then plain paths only (check-docs.sh calls this itself when a baseline file exists).
+# test-budget: bash scripts/test-budget.sh with no arguments (no -v, no TEST_BUDGET_MAX_RATIO prefix; the limit comes from the environment the gate runs in).
 # A path is any word that does not start with a dash and holds none of ; | & < > $ or a backtick.
 # Refused for every tool: exit code, quiet, output file, output format, config, rule, cache and select flags, shells, env prefixes and chained commands.
 set -u
@@ -22,7 +23,7 @@ refuse() { die "refused '$1': $2; see the closed command list at the top of scri
 if [ $# -lt 3 ] || [ "$2" != "--" ]; then die "usage: gate-baselined.sh <gate> -- <command...>"; fi
 GATE=$1
 shift 2
-case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons|docs) ;; *) die "unknown gate '$GATE'" ;; esac
+case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons|docs|test-budget) ;; *) die "unknown gate '$GATE'" ;; esac
 
 # safe_path <word>: a path word, never a flag and never a shell operator.
 safe_path() {
@@ -55,6 +56,9 @@ parse_command() {
       TOOL=script; IDX=2; return 0 ;;
     exclude-reasons)
       if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-exclude-reasons.sh ]; then refuse "$*" "exclude-reasons allows exactly bash scripts/check-exclude-reasons.sh"; fi
+      TOOL=script; IDX=2; return 0 ;;
+    test-budget)
+      if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/test-budget.sh ]; then refuse "$*" "test-budget allows exactly bash scripts/test-budget.sh"; fi
       TOOL=script; IDX=2; return 0 ;;
     dockerfile)
       if [ "$#" -ne 2 ] || [ "$1" != bash ] || [ "$2" != scripts/check-dockerfile.sh ]; then refuse "$*" "dockerfile allows exactly bash scripts/check-dockerfile.sh"; fi
