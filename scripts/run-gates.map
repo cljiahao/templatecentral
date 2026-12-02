@@ -271,6 +271,7 @@ scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-g
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
+scripts/adopt-docs-baseline.test.sh	bash scripts/adopt-docs-baseline.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
 scripts/review-scope.test.sh	bash scripts/review-scope.test.sh
 scripts/run-gates.test.sh	bash scripts/run-gates.test.sh
@@ -308,6 +309,7 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 # Fixture READMEs and docs written into a temp dir:
 @noread	bash scripts/check-doc-sync.test.sh	README.md EXAMPLES.md
 @noread	bash scripts/check-docs.test.sh	README.md
+@noread	bash scripts/adopt-docs-baseline.test.sh	README.md
 @noread	bash scripts/day-one.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/gate-ratchet.test.sh	README.md
 @noread	bash scripts/seeded-gates.test.sh	README.md

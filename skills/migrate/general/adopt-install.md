@@ -33,7 +33,7 @@ The change-size gate takes the first-push path only with no named base, no CI, a
 
 ## Docs check
 
-Run `bash scripts/check-docs.sh` after the files are written, before the adoption commit. It must exit 0, and the check stays as it is: no change to it and no exclusion.
+Run `bash scripts/check-docs.sh` after the files are written, before the adoption commit. It must exit 0, and the check stays as it is: no change to it and no exclusion. A project's own docs can hold old broken links or paths that adoption did not cause. Fix the ones that are cheap. Record the rest with `--apply --gate-baseline` (`harness-refresh.md` step 3): the check then fails only on a finding that is not recorded, and the file may only shrink. After the manifest and the codemap exist, run `bash scripts/gate-baseline.sh run prune docs` so the entries for those two files, recorded before they existed, do not stay as forgiveness.
 
 - `docs/harness.md` is seeded and hash-guarded; do not edit it. It names `docs/architecture.md`, so write that file when the project has none (`documentation-kit.md` Step 2).
 - A stack `AGENTS.md` that was copied (the project had none) names paths an adopted project may lack: `src/router.tsx`, `src/components/widgets/`, `src/lib/constants/env.ts` and `.claude/rules/*.md`. Edit each flagged line to the project's real path, or drop the path; `.claude/rules` is not seeded on adopt. A project `AGENTS.md` that only gained the marker needs no edit.

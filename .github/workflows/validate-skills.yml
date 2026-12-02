@@ -785,6 +785,8 @@ jobs:
           fetch-tags: true
       - name: Migrate gate baseline tests
         run: bash scripts/migrate-baseline.test.sh
+      - name: Adopted docs baseline tests
+        run: bash scripts/adopt-docs-baseline.test.sh
       - name: Pristine hashes are current
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
 
