@@ -198,7 +198,17 @@ if [ "${1:-}" = "--scan" ]; then
 fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
-input=$(cat)
+# Bounded stdin: read in 64 KiB chunks, each waiting at most 5 s, so a hook started without a writer exits instead of hanging and a big payload is not cut by a slow pipe.
+# A timed-out read returns above 128 on bash 4 and later; bash 3.2 returns 1, so the elapsed time decides there.
+# A chunk read that returns status 0 but short means a raw NUL byte ended it, so the payload is incomplete. The C locale makes -n and ${#} count bytes on every bash.
+_lcs=${LC_ALL+x}; _lcv=${LC_ALL-}; LC_ALL=C; input=''; _t0=$SECONDS
+while :; do
+  _c0=$SECONDS; IFS= read -r -d '' -t 5 -n 65536 _chunk; _rc=$?; input+=$_chunk
+  if [ "$_rc" -ne 0 ]; then { [ "$_rc" -gt 128 ] || [ $((SECONDS - _c0)) -ge 5 ]; } && exit 0; break; fi
+  [ ${#_chunk} -lt 65536 ] && exit 0
+  [ $((SECONDS - _t0)) -ge 60 ] && exit 0
+done
+if [ -n "$_lcs" ]; then LC_ALL=$_lcv; else unset LC_ALL; fi
 file=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try:
     ti=json.load(sys.stdin).get('tool_input') or {}

@@ -448,7 +448,7 @@ e2111001063e5f02a4021544c6fa282ae9a9ba0e2bb5af64c8968ea8fc75e1d0	skills/add/pagi
 5ebc7a825e509e4d7cfdeed03d0f4518ebd0b6964aa38f070eac0a976069e211	skills/add/pagination/vite-react.md	Vite + React (React Query)	4	tsx
 3e394940d3687451d257a077a1dfa99ad83b146e411135cef3e582be2ea953b1	skills/add/redaction/hook-node.md	Part A — `PostToolUse` masking hook	0	javascript
 9a3ac1bcbe843a3488b873c634f62d5bfbba26e80f1360d2ca3f1833ee976fd1	skills/add/redaction/hook-node.md	Part B — `user-prompt-guard` companion warning	0	javascript
-9334025504db9c56072f710220745aa6b2acc5cd8539379cc079cb8aae50cdf5	skills/add/redaction/hook-python.md	Part A — `PostToolUse` masking hook	0	python
+52a8e309b8d327e0b13132d7caacb9805a0ab93689b82b1838dfc593dc357b33	skills/add/redaction/hook-python.md	Part A — `PostToolUse` masking hook	0	python
 e88b11e04f3721aee89c2a1ef77bfb8a7abb3b9ad83495d034b2ef9772e7889f	skills/add/redaction/hook-python.md	Part B — `user-prompt-guard` companion warning	0	python
 8d3484a3220d7728a4e4f49240ee6465793b98359cfe827bdbcde1bc51717ccc	skills/add/redaction/implementation.md	Step 2 — Write `.claude/redaction-config.json`	0	json
 fc622a286ab89eb4266e13d91ebaeffc10cb8899d5dc6dcf545af26d29620743	skills/add/redaction/implementation.md	Step 4 — Wire the hook into `.claude/settings.json`	0	json
