@@ -729,6 +729,14 @@ check "jest string /* then a floor only in a line comment: exits 1" 1 "$rc"
 jestcfg 'module.exports = { note: "/* unterminated" };
 /* coverageThreshold'
 check "jest unterminated block comment hides the rest (fails closed): exits 1" 1 "$rc"
+# a template literal spans lines: a "/*" or "//" on its second line is still string, so the floor after it is read
+jestcfg "$(printf 'module.exports = { note: \140first line\n/* still the string\140, coverageThreshold: { global: { lines: 80 } } };')"
+check "jest multi-line template literal holding /* keeps the floor after it: exits 0" 0 "$rc"
+jestcfg "$(printf 'module.exports = { note: \140first line\n// coverageThreshold looks like a floor\140, coverageThreshold: { global: { lines: 80 } } };')"
+check "jest multi-line template literal holding // and floor text keeps the floor after it: exits 0" 0 "$rc"
+# a quoted string still ends at a newline, so a comment on the next line stays a comment
+jestcfg "$(printf 'module.exports = { note: "unclosed\n/* coverageThreshold: { global: { lines: 80 } } */ };')"
+check "jest quoted string ends at a newline, the floor in the next-line comment is hidden: exits 1" 1 "$rc"
 # the check-affected-tests.sh ts form (the seeded pre-push line) is what asks for the test:ci script
 if grep -q 'check-affected-tests\.sh ts' "$T/svx/lefthook.yml"; then echo "ok   the seeded lefthook runs check-affected-tests.sh ts"; else echo "FAIL the seeded lefthook lacks the check-affected-tests.sh ts form"; fail=1; fi
 svx vite-react; svx_accepted 'check-affected-tests.sh ts form, seeded test:ci' test:ci
