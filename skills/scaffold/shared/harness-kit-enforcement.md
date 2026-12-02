@@ -40,7 +40,7 @@ Step 0 already copied the 7 per-stack scripts and the stack-agnostic hooks (`ses
 
 **Install wiring:**
 - **TS stacks** — verify that `package.json` (copied from the stack's `template/` tree) lists `lefthook` in `devDependencies` and has the `"prepare": "lefthook install || true"` script, and add whichever is missing (`prepare` runs after every `pnpm install`, so hooks self-install on clone; `|| true` keeps Docker builds without `.git` from failing). Freshen the `lefthook` pin with the review utility.
-- **FastAPI** — `requirements-dev.txt` (copied from the stack's `template/` tree) already lists `lefthook` (the PyPI package installs the Go binary); run `lefthook install` once after installing it, and document that in the README setup steps.
+- **FastAPI** — `requirements-dev.txt` (copied from the stack's `template/` tree) already lists `lefthook` (the PyPI package installs the Go binary); run `bash scripts/hook-shim.sh install` once after installing it (it runs `lefthook install` and makes a moved project or recreated venv refuse commits instead of passing them), and document that in the README setup steps.
 - **gitleaks** is a system binary, not a package dependency. The pre-commit command (`gitleaks git --pre-commit --staged` — the v8.19+ form; `gitleaks protect`/`detect` are deprecated) skips only when it is absent (CI is the hard gate) and fails the commit on a finding when present; document `brew install gitleaks` / the release binary in the README. A reviewed false positive goes in `.gitleaksignore` (one finding fingerprint per line) or the `[[allowlists]]` table above — never a real secret.
 - **hadolint** is an optional system binary, needed only for a project with a Dockerfile. Without it `scripts/check-dockerfile.sh` runs only its built-in rules and prints a warning locally, while CI installs a pinned release and runs hadolint, so a finding can surface first in CI; document `brew install hadolint` / the release binary in the README as optional.
 
@@ -59,7 +59,7 @@ CI is the **hard gate** that can't be skipped before merge. Seed the gate script
 | Host and existing pipelines | Run `TC_PART=ci` with |
 |---|---|
 | GitHub (default) | `TC_CI=github` (`.github/workflows/ci.yml`) |
-| Azure DevOps, pipelines already run gitleaks, `verify-harness` and a dependency audit failing on high/critical | `TC_CI=none` (deletes `.claude/ci-gates.sh`; a file no pipeline runs is dead weight) |
+| Azure DevOps, pipelines already run gitleaks, `verify-harness` and a dependency audit failing on high/critical | `TC_CI=none` (writes no CI file; `.claude/ci-gates.sh` stays because `.claude/gates.txt` and `docs/harness.md` name it) |
 | Azure DevOps, pipelines run the first two but no dependency audit | no `TC_PART=ci` run: keep the `.claude/ci-gates.sh` Step 0 placed and add a `bash .claude/ci-gates.sh deps` step to the pipeline |
 | Azure DevOps otherwise (a fresh scaffold lands here) | `TC_CI=azure`: `azure-pipelines/templatecentral-gates.yml` plus a starter `azure-pipelines.yml` that includes it; a template in an existing pipeline must be wired in the same change, never left unwired (a pipeline edit: `protect-files.sh` asks the human) |
 

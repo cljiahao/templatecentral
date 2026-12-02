@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # SessionStart(startup|resume|clear|compact): AGENTS.md is already loaded, so print only what it cannot know.
-# Every source: a line when the checkout sits on a protected branch, and the gate-time note once per session when the gates are over budget (a line says so when gate-budget.sh is missing or crashes). Compact: three invariant lines.
+# Every source: one line that joins the protected-branch warning and the first hook-shim problem (Python stack only), and the gate-time note once per session when the gates are over budget (a line says so when gate-budget.sh is missing or crashes). Compact: three invariant lines.
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 input=$(cat)
 branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+line=""
 case "$branch" in
-  main|uat|develop) echo "On protected branch $branch: commits here are blocked; branch off a fresh main before editing." ;;
+  main|uat|develop) line="On protected branch $branch: commits here are blocked; branch off a fresh main before editing." ;;
 esac
+if [ -f scripts/hook-shim.sh ]; then
+  shim=$(bash scripts/hook-shim.sh check 2>&1)
+  line="$line${line:+ }${shim%%$'\n'*}"
+fi
+if [ -n "$line" ]; then echo "$line"; fi
 if printf '%s' "$input" | grep -Eq '"source"[[:space:]]*:[[:space:]]*"compact"'; then
   echo "Never read or write secrets (.env*, secrets/); never commit to main/uat/develop."
   echo "Run the quality gate before declaring a task done."

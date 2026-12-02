@@ -41,6 +41,11 @@ treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) 
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
 run() { local d=$1; shift; PATH="$RUNPATH" bash "$SCRIPT" "$d" "$@" 2>&1; }
 
+# pkg_json <stack> <dependencies json>: a package.json holding the check and test:ci scripts and the coverage provider of the stack's real template, which the live check needs.
+pkg_json() {
+  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:JSON.parse(process.argv[2]),scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"]}})+"\n")' "$ROOT/skills/scaffold/$1/template/package.json" "$2"
+}
+
 # seed <dir> <stack>: a seeded project with records, base snapshot, wired git hooks, committed
 seed() {
   local d=$1 s=$2 part skill
@@ -55,9 +60,9 @@ seed() {
   printf -- '---\nname: %s\n---\n' "$skill" >"$d/.claude/skills/$skill/SKILL.md"
   [ "$s" = nextjs ] && { mkdir -p "$d/.claude/skills/next-migrate"; printf -- '---\nname: next-migrate\n---\n' >"$d/.claude/skills/next-migrate/SKILL.md"; }
   case "$s" in
-    nestjs) echo '{"dependencies":{"@nestjs/core":"1"}}' >"$d/package.json" ;;
-    nextjs) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
-    vite-react) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/vite.config.ts" ;;
+    nestjs) pkg_json "$s" '{"@nestjs/core":"1"}' >"$d/package.json" ;;
+    nextjs) pkg_json "$s" '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
+    vite-react) pkg_json "$s" '{}' >"$d/package.json"; echo 'export default {}' >"$d/vite.config.ts" ;;
     fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
   esac
   TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s manifest"; fail=1; return 1; }
@@ -175,6 +180,10 @@ if [ -x "$T/p/.claude/hooks/subagent-stop.sh" ]; then isx=1; else isx=0; fi
 check "added hook is executable" 1 "$isx"
 if [ -x "$T/p/.claude/hooks/block-no-verify.sh" ]; then isx=1; else isx=0; fi
 check "mode-only fix applied" 1 "$isx"
+if [ -x "$T/p/.claude/hooks/protect-files.sh.templatecentral-new" ]; then isx=1; else isx=0; fi
+check "sidecar of an executable template file is executable" 1 "$isx"
+if [ -x "$T/p/.claude/comment-hygiene-patterns.txt.templatecentral-new" ]; then isx=1; else isx=0; fi
+check "control: sidecar of a non-executable template file is not executable" 0 "$isx"
 contains "apply lists the file for the user" "NEEDS YOU: merge each new version" "$out"
 contains "apply runs the live check" "live check:" "$out"
 rec=$(python3 -c "import json;print(json.load(open('$T/p/.claude/harness.json'))['seeded_files']['.claude/hooks/stop-checks.sh']['origin_hash'])")
@@ -490,7 +499,9 @@ out=$(run "$T/wm" --apply); check "waiting settings.json: exits 1" 1 $?
 contains "waiting settings.json: block present" "WAITING FOR MERGE: .claude/settings.json was kept as it is." "$out"
 contains "waiting settings.json: names the written hook" ".claude/hooks/stop-checks.sh" "$(printf '%s\n' "$out" | grep '^WAITING')"
 contains "waiting settings.json: says the checks fail until the merge" "verify-harness.sh and the live check above fail" "$out"
-contains "waiting settings.json: gives the next step" "Next: merge .claude/settings.json.templatecentral-new into .claude/settings.json structurally" "$out"
+contains "waiting settings.json: next step names the merge script" "harness-merge.sh" "$out"
+contains "waiting settings.json: next step names the project dir" "/wm\" .claude/settings.json (never mv or cp" "$out"
+contains "waiting settings.json: never mv or cp" "never mv or cp the .templatecentral-new file over it" "$out"
 contains "waiting settings.json: the live check still ran" "live check:" "$out"
 absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c")"
 

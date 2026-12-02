@@ -5,7 +5,20 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 // Array methods that read a table and never change it; any other use of a table name leaves its rows unchecked.
-const READ_ONLY_METHODS = new Set(['map', 'forEach', 'filter', 'some', 'every', 'find', 'flatMap', 'includes', 'indexOf', 'slice', 'join', 'at']);
+const READ_ONLY_METHODS = new Set([
+  'map',
+  'forEach',
+  'filter',
+  'some',
+  'every',
+  'find',
+  'flatMap',
+  'includes',
+  'indexOf',
+  'slice',
+  'join',
+  'at',
+]);
 const [rootArg, listFile] = process.argv.slice(2);
 const die = (message) => {
   process.stderr.write(`check-duplicate-tests: ${message}\n`);
@@ -26,7 +39,17 @@ const PREFIXED = new Map([
   ['fit', ['it', 'only']],
   ['fdescribe', ['describe', 'only']],
 ]);
-const CASE_MODIFIERS = new Set(['only', 'skip', 'concurrent', 'todo', 'fails', 'failing', 'sequential', 'skipIf', 'runIf']);
+const CASE_MODIFIERS = new Set([
+  'only',
+  'skip',
+  'concurrent',
+  'todo',
+  'fails',
+  'failing',
+  'sequential',
+  'skipIf',
+  'runIf',
+]);
 const PARAM_MODIFIERS = new Set(['each', 'for']);
 const DEFAULT_IMPORT_MODULES = new Set(['node:test', 'bun:test']);
 
@@ -59,7 +82,7 @@ const loadTypescript = (dir) => {
         if (!hasApi || !SUPPORTED_MAJORS.includes(major)) {
           die(
             `typescript ${version} at ${path.dirname(pkg)} is not supported: the check needs the compiler API of typescript ` +
-              `${SUPPORTED_MAJORS[0]}.x to ${SUPPORTED_MAJORS[SUPPORTED_MAJORS.length - 1]}.x; install a version in that range`,
+              `${SUPPORTED_MAJORS[0]}.x to ${SUPPORTED_MAJORS[SUPPORTED_MAJORS.length - 1]}.x; install a version in that range`
           );
         }
         tsCache.set(pkg, ts);
@@ -69,7 +92,9 @@ const loadTypescript = (dir) => {
     if (current === root || path.dirname(current) === current) break;
     current = path.dirname(current);
   }
-  return die(`typescript not found under ${root}: install the project dependencies (pnpm install) so node_modules/typescript exists`);
+  return die(
+    `typescript not found under ${root}: install the project dependencies (pnpm install) so node_modules/typescript exists`
+  );
 };
 
 const scriptKind = (ts, file) => {
@@ -86,12 +111,21 @@ const analyse = (file, text, ts) => {
   if (sf.parseDiagnostics && sf.parseDiagnostics.length > 0) {
     const d = sf.parseDiagnostics[0];
     const { line } = sf.getLineAndCharacterOfPosition(d.start);
-    die(`${rel}:${line + 1}: does not parse under typescript ${ts.version} (${ts.flattenDiagnosticMessageText(d.messageText, ' ')})`);
+    die(
+      `${rel}:${line + 1}: does not parse under typescript ${ts.version} (${ts.flattenDiagnosticMessageText(d.messageText, ' ')})`
+    );
   }
   const K = ts.SyntaxKind;
   const literalKinds = new Set([
-    K.StringLiteral, K.NoSubstitutionTemplateLiteral, K.TemplateHead, K.TemplateMiddle, K.TemplateTail,
-    K.NumericLiteral, K.BigIntLiteral, K.TrueKeyword, K.FalseKeyword,
+    K.StringLiteral,
+    K.NoSubstitutionTemplateLiteral,
+    K.TemplateHead,
+    K.TemplateMiddle,
+    K.TemplateTail,
+    K.NumericLiteral,
+    K.BigIntLiteral,
+    K.TrueKeyword,
+    K.FalseKeyword,
   ]);
   const isFunctionLike = (n) => ts.isArrowFunction(n) || ts.isFunctionExpression(n);
 
@@ -100,8 +134,11 @@ const analyse = (file, text, ts) => {
   for (const statement of sf.statements) {
     if (!ts.isImportDeclaration(statement) || !statement.importClause) continue;
     const clause = statement.importClause;
-    const moduleName = ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : '';
-    if (clause.name && DEFAULT_IMPORT_MODULES.has(moduleName)) aliases.set(clause.name.text, 'test');
+    const moduleName = ts.isStringLiteral(statement.moduleSpecifier)
+      ? statement.moduleSpecifier.text
+      : '';
+    if (clause.name && DEFAULT_IMPORT_MODULES.has(moduleName))
+      aliases.set(clause.name.text, 'test');
     const bindings = clause.namedBindings;
     if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
     if (bindings && ts.isNamedImports(bindings)) {
@@ -116,8 +153,14 @@ const analyse = (file, text, ts) => {
 
   const functions = new Map();
   const collectFunctions = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name && node.body && !functions.has(node.name.text)) functions.set(node.name.text, node);
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isFunctionLike(node.initializer)) {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body && !functions.has(node.name.text))
+      functions.set(node.name.text, node);
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isFunctionLike(node.initializer)
+    ) {
       if (!functions.has(node.name.text)) functions.set(node.name.text, node.initializer);
     }
     ts.forEachChild(node, collectFunctions);
@@ -125,7 +168,15 @@ const analyse = (file, text, ts) => {
   collectFunctions(sf);
   const unwrap = (node) => {
     let n = node;
-    while (n && (ts.isAsExpression(n) || ts.isParenthesizedExpression(n) || ts.isTypeAssertionExpression(n) || (ts.isSatisfiesExpression && ts.isSatisfiesExpression(n)) || ts.isNonNullExpression(n))) n = n.expression;
+    while (
+      n &&
+      (ts.isAsExpression(n) ||
+        ts.isParenthesizedExpression(n) ||
+        ts.isTypeAssertionExpression(n) ||
+        (ts.isSatisfiesExpression && ts.isSatisfiesExpression(n)) ||
+        ts.isNonNullExpression(n))
+    )
+      n = n.expression;
     return n;
   };
 
@@ -158,7 +209,7 @@ const analyse = (file, text, ts) => {
     if (!info.mods.every((m) => CASE_MODIFIERS.has(m) || PARAM_MODIFIERS.has(m))) return null;
     let table = null;
     if (info.mods.some((m) => PARAM_MODIFIERS.has(m))) {
-      for (let e = call.expression; ; ) {
+      for (let e = call.expression; ;) {
         if (ts.isCallExpression(e)) {
           table = e.arguments;
           break;
@@ -175,7 +226,8 @@ const analyse = (file, text, ts) => {
     const direct = call.arguments.find((a) => isFunctionLike(a));
     if (direct) return { kind: 'C', fn: direct, table };
     const named = call.arguments.slice(1).find((a) => ts.isIdentifier(a));
-    if (named && functions.has(named.text)) return { kind: 'C', fn: functions.get(named.text), table };
+    if (named && functions.has(named.text))
+      return { kind: 'C', fn: functions.get(named.text), table };
     if (call.arguments.length >= 2) return { kind: 'U' };
     return { kind: 'T' };
   };
@@ -223,7 +275,15 @@ const analyse = (file, text, ts) => {
     return out;
   };
 
-  const punctuation = new Set([K.OpenParenToken, K.CloseParenToken, K.OpenBraceToken, K.CloseBraceToken, K.CommaToken, K.SemicolonToken, K.EqualsGreaterThanToken]);
+  const punctuation = new Set([
+    K.OpenParenToken,
+    K.CloseParenToken,
+    K.OpenBraceToken,
+    K.CloseBraceToken,
+    K.CommaToken,
+    K.SemicolonToken,
+    K.EqualsGreaterThanToken,
+  ]);
   const hasCall = (node) => {
     let found = false;
     const visit = (n) => {
@@ -242,7 +302,13 @@ const analyse = (file, text, ts) => {
     for (const kid of flatChildren(node)) {
       if (hasCase.has(kid) || punctuation.has(kid.kind)) continue;
       if (suiteCall && kid === node.expression && !hasCall(kid)) continue;
-      if (suiteCall && (ts.isStringLiteral(kid) || ts.isNoSubstitutionTemplateLiteral(kid) || ts.isTemplateExpression(kid))) continue;
+      if (
+        suiteCall &&
+        (ts.isStringLiteral(kid) ||
+          ts.isNoSubstitutionTemplateLiteral(kid) ||
+          ts.isTemplateExpression(kid))
+      )
+        continue;
       parts.push(textOf(kid));
     }
     const value = parts.join('\n');
@@ -274,7 +340,12 @@ const analyse = (file, text, ts) => {
     } else if (ts.isVariableStatement(st)) {
       for (const d of st.declarationList.declarations) identifiersOf(d.name, names);
     } else if (
-      (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isModuleDeclaration(st)) &&
+      (ts.isFunctionDeclaration(st) ||
+        ts.isClassDeclaration(st) ||
+        ts.isEnumDeclaration(st) ||
+        ts.isInterfaceDeclaration(st) ||
+        ts.isTypeAliasDeclaration(st) ||
+        ts.isModuleDeclaration(st)) &&
       st.name
     ) {
       names.add(st.name.text);
@@ -306,7 +377,8 @@ const analyse = (file, text, ts) => {
     if (!holderRefs.has(holder)) {
       const ids = new Set();
       for (const c of cases) {
-        if (c.kind === 'C' && c.call.pos >= holder.pos && c.call.end <= holder.end) for (const id of idsOfCase(c)) ids.add(id);
+        if (c.kind === 'C' && c.call.pos >= holder.pos && c.call.end <= holder.end)
+          for (const id of idsOfCase(c)) ids.add(id);
       }
       holderRefs.set(holder, ids);
     }
@@ -324,7 +396,8 @@ const analyse = (file, text, ts) => {
       if (ts.isImportDeclaration(st)) always = false;
       else if (names.size > 0) {
         const used = referencedBelow(node);
-        always = ts.isVariableStatement(st) && sideEffect(st) && ![...names].some((n) => used.has(n));
+        always =
+          ts.isVariableStatement(st) && sideEffect(st) && ![...names].some((n) => used.has(n));
       } else always = true;
       items.push({ st, names, idents, always, text: null });
     }
@@ -333,15 +406,35 @@ const analyse = (file, text, ts) => {
   };
   const isHolder = (node) => ts.isSourceFile(node) || ts.isBlock(node) || ts.isModuleBlock(node);
 
-  const wrapperKinds = (n) => ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertionExpression(n);
-  const bindsLexically = (st, name) => boundNames(st).has(name) && !(ts.isVariableStatement(st) && !(st.declarationList.flags & ts.NodeFlags.BlockScoped));
+  const wrapperKinds = (n) =>
+    ts.isParenthesizedExpression(n) ||
+    ts.isAsExpression(n) ||
+    ts.isSatisfiesExpression(n) ||
+    ts.isNonNullExpression(n) ||
+    ts.isTypeAssertionExpression(n);
+  const bindsLexically = (st, name) =>
+    boundNames(st).has(name) &&
+    !(ts.isVariableStatement(st) && !(st.declarationList.flags & ts.NodeFlags.BlockScoped));
   const rebindsName = (n, name) => {
-    if (isFunctionLike(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n)) return n.parameters.some((param) => boundIn(param.name).has(name));
-    if (ts.isBlock(n) || ts.isModuleBlock(n)) return n.statements.some((st) => bindsLexically(st, name));
+    if (
+      isFunctionLike(n) ||
+      ts.isFunctionDeclaration(n) ||
+      ts.isMethodDeclaration(n) ||
+      ts.isConstructorDeclaration(n)
+    )
+      return n.parameters.some((param) => boundIn(param.name).has(name));
+    if (ts.isBlock(n) || ts.isModuleBlock(n))
+      return n.statements.some((st) => bindsLexically(st, name));
     if (ts.isForStatement(n) || ts.isForInStatement(n) || ts.isForOfStatement(n)) {
-      return !!n.initializer && ts.isVariableDeclarationList(n.initializer) && !!(n.initializer.flags & ts.NodeFlags.BlockScoped) && n.initializer.declarations.some((d) => boundIn(d.name).has(name));
+      return (
+        !!n.initializer &&
+        ts.isVariableDeclarationList(n.initializer) &&
+        !!(n.initializer.flags & ts.NodeFlags.BlockScoped) &&
+        n.initializer.declarations.some((d) => boundIn(d.name).has(name))
+      );
     }
-    if (ts.isCatchClause(n)) return !!n.variableDeclaration && boundIn(n.variableDeclaration.name).has(name);
+    if (ts.isCatchClause(n))
+      return !!n.variableDeclaration && boundIn(n.variableDeclaration.name).has(name);
     return false;
   };
   const onlyPlainReads = (name, decl, root) => {
@@ -351,15 +444,48 @@ const analyse = (file, text, ts) => {
       if (n !== root && rebindsName(n, name)) return;
       if (ts.isIdentifier(n) && n.text === name && n !== decl.name) {
         const par = n.parent;
-        if ((ts.isPropertyAccessExpression(par) && par.name === n) || (ts.isPropertyAssignment(par) && par.name === n)) {
+        if (
+          (ts.isPropertyAccessExpression(par) && par.name === n) ||
+          (ts.isPropertyAssignment(par) && par.name === n)
+        ) {
         } else {
           let top = n;
-          while (top.parent && wrapperKinds(top.parent) && top.parent.expression === top) top = top.parent;
+          while (top.parent && wrapperKinds(top.parent) && top.parent.expression === top)
+            top = top.parent;
           const up = top.parent;
-          const isEachArg = up && ts.isCallExpression(up) && up.arguments.includes(top) && ts.isPropertyAccessExpression(up.expression) && (up.expression.name.text === 'each' || up.expression.name.text === 'for');
-          const isLength = up && ts.isPropertyAccessExpression(up) && up.expression === top && up.name.text === 'length' && !(up.parent && ts.isBinaryExpression(up.parent) && up.parent.left === up && up.parent.operatorToken.kind >= K.FirstAssignment && up.parent.operatorToken.kind <= K.LastAssignment) && !(up.parent && (ts.isPrefixUnaryExpression(up.parent) || ts.isPostfixUnaryExpression(up.parent) || ts.isDeleteExpression(up.parent)));
+          const isEachArg =
+            up &&
+            ts.isCallExpression(up) &&
+            up.arguments.includes(top) &&
+            ts.isPropertyAccessExpression(up.expression) &&
+            (up.expression.name.text === 'each' || up.expression.name.text === 'for');
+          const isLength =
+            up &&
+            ts.isPropertyAccessExpression(up) &&
+            up.expression === top &&
+            up.name.text === 'length' &&
+            !(
+              up.parent &&
+              ts.isBinaryExpression(up.parent) &&
+              up.parent.left === up &&
+              up.parent.operatorToken.kind >= K.FirstAssignment &&
+              up.parent.operatorToken.kind <= K.LastAssignment
+            ) &&
+            !(
+              up.parent &&
+              (ts.isPrefixUnaryExpression(up.parent) ||
+                ts.isPostfixUnaryExpression(up.parent) ||
+                ts.isDeleteExpression(up.parent))
+            );
           const isLoop = up && ts.isForOfStatement(up) && up.expression === top;
-          const isReadCall = up && ts.isPropertyAccessExpression(up) && up.expression === top && READ_ONLY_METHODS.has(up.name.text) && up.parent && ts.isCallExpression(up.parent) && up.parent.expression === up;
+          const isReadCall =
+            up &&
+            ts.isPropertyAccessExpression(up) &&
+            up.expression === top &&
+            READ_ONLY_METHODS.has(up.name.text) &&
+            up.parent &&
+            ts.isCallExpression(up.parent) &&
+            up.parent.expression === up;
           if (!isEachArg && !isLength && !isLoop && !isReadCall) ok = false;
         }
       }
@@ -371,17 +497,31 @@ const analyse = (file, text, ts) => {
 
   const resolveTable = (id, from) => {
     for (let p = from.parent; p; p = p.parent) {
-      if ((isFunctionLike(p) || ts.isFunctionDeclaration(p)) && p.parameters.some((param) => boundIn(param.name).has(id.text))) return null;
+      if (
+        (isFunctionLike(p) || ts.isFunctionDeclaration(p)) &&
+        p.parameters.some((param) => boundIn(param.name).has(id.text))
+      )
+        return null;
       if (!isHolder(p)) continue;
       const hits = p.statements.filter((st) => boundNames(st).has(id.text));
       if (hits.length === 0) continue;
       if (hits.length > 1 || !ts.isVariableStatement(hits[0])) return null;
-      const decls = hits[0].declarationList.declarations.filter((d) => boundIn(d.name).has(id.text));
-      if (decls.length !== 1 || !ts.isIdentifier(decls[0].name) || !decls[0].initializer) return null;
-      if (hits[0].modifiers && hits[0].modifiers.some((m) => m.kind === K.ExportKeyword)) return null;
+      const decls = hits[0].declarationList.declarations.filter((d) =>
+        boundIn(d.name).has(id.text)
+      );
+      if (decls.length !== 1 || !ts.isIdentifier(decls[0].name) || !decls[0].initializer)
+        return null;
+      if (hits[0].modifiers && hits[0].modifiers.some((m) => m.kind === K.ExportKeyword))
+        return null;
       let root = p;
       if (!(hits[0].declarationList.flags & ts.NodeFlags.BlockScoped)) {
-        while (root.parent && !isFunctionLike(root) && !ts.isFunctionDeclaration(root) && !ts.isSourceFile(root)) root = root.parent;
+        while (
+          root.parent &&
+          !isFunctionLike(root) &&
+          !ts.isFunctionDeclaration(root) &&
+          !ts.isSourceFile(root)
+        )
+          root = root.parent;
       }
       if (!onlyPlainReads(id.text, decls[0], root)) return null;
       const init = unwrap(decls[0].initializer);
@@ -398,7 +538,7 @@ const analyse = (file, text, ts) => {
         if (it.on) for (const id of it.idents) refs.add(id);
       }
     }
-    for (let grew = true; grew; ) {
+    for (let grew = true; grew;) {
       grew = false;
       for (const items of scopes) {
         for (const it of items) {
@@ -442,7 +582,8 @@ const analyse = (file, text, ts) => {
     if (c.table) for (const arg of c.table) identifiersOf(arg, refs);
     for (const node of chain) {
       if (isHolder(node)) continue;
-      for (const kid of flatChildren(node)) if (!hasCase.has(kid) && !punctuation.has(kid.kind)) identifiersOf(kid, refs);
+      for (const kid of flatChildren(node))
+        if (!hasCase.has(kid) && !punctuation.has(kid.kind)) identifiersOf(kid, refs);
     }
     const ctx = caseContext(chain, refs);
     const params = c.fn.parameters.map(textOf);
