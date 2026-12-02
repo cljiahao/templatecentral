@@ -595,7 +595,7 @@ for lang in ts py; do
   cp "$FIX/diff/base.$lang" "$d/src/mod.$lang"
   (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
   commit_all "$d" base
-  (cd "$d" && "${GIT[@]}" checkout -q -b topic)
+  (cd "$d" && "${GIT[@]}" checkout -q -b topic && "${GIT[@]}" commit -q --allow-empty -m topic-start)
   gate_diff "$d" main
   check 0 "$EC" "diff[$lang]: untouched old violations pass ($OUT)"
   cp "$FIX/diff/new.$lang" "$d/src/mod.$lang"
@@ -607,10 +607,11 @@ for lang in ts py; do
   commit_all "$d" topic
   gate_diff "$d" main
   check 1 "$EC" "diff[$lang]: committed new violations still fail against the base"
-  gate_diff "$d" HEAD
-  check 0 "$EC" "diff[$lang]: nothing changed against HEAD passes ($OUT)"
+  (cd "$d" && "${GIT[@]}" commit -q --allow-empty -m next && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD~1)
+  gate_diff "$d" origin/main
+  check 0 "$EC" "diff[$lang]: nothing changed against the base passes ($OUT)"
   cp "$FIX/$lang/trailing.bad.$lang" "$d/src/untracked.$lang"
-  gate_diff "$d" HEAD
+  gate_diff "$d" origin/main
   check 1 "$EC" "diff[$lang]: an untracked file is judged whole"
   has "untracked.$lang:1: comments/trailing" "$OUT" "diff[$lang]: untracked finding named"
 done
@@ -625,7 +626,7 @@ for attr in '*.py -diff' '*.ts -diff' '* -diff' '* binary' '* linguist-generated
     cp "$FIX/diff/base.$lang" "$d/src/mod.$lang"
     (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
     commit_all "$d" base
-    (cd "$d" && "${GIT[@]}" checkout -q -b topic)
+    (cd "$d" && "${GIT[@]}" checkout -q -b topic && "${GIT[@]}" commit -q --allow-empty -m topic-start)
     printf '%s\n' "$attr" > "$d/.gitattributes"
     cp "$FIX/diff/new.$lang" "$d/src/mod.$lang"
     gate_diff "$d" main
@@ -757,6 +758,7 @@ has "pipeline target branch (main)" "$OUT" "ci: report states the target decisio
 ci CI=true GITHUB_ACTIONS=true BASE_REF=topic -- origin/main
 check 1 "$EC" "ci: an explicit argument in the pipeline step is accepted"
 has "command-line argument" "$OUT" "ci: report states the argument decision"
+(cd "$d" && "${GIT[@]}" commit -q --allow-empty -m ci-false-next && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD~1)
 ci CI=false BASE_REF=origin/main --
 check 1 "$EC" "ci: CI=false is not CI, so a BASE_REF override works"
 has "BASE_REF from the environment (not CI)" "$OUT" "ci: report states the non-CI decision"
@@ -1155,7 +1157,9 @@ OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$T/shallow" origin/main 2>&1)
 check 2 "$?" "shallow clone: no merge base exits 2 ($OUT)"
 has "no merge base" "$OUT" "shallow clone: message names the cause"
 has "fetch-depth: 0" "$OUT" "shallow clone: message names the fix"
-(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main~1)
+mkdir -p "$d/node_modules"
+ln -s "$TSPKG" "$d/node_modules/typescript"
 OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" origin/main 2>&1)
 check 0 "$?" "full history control: the same refs run ($OUT)"
 
@@ -1524,6 +1528,38 @@ commit_all "$d" first
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
 r4run --
 check 0 "$EC" "r4 a ref written at HEAD, clean content: passes (control) ($OUT)"
+
+# ---- round 5: an explicit base at HEAD, outside CI, is judged as the whole content (fail closed).
+echo "progress: round 5 explicit base at HEAD"
+r5head() { # r5head <name> <bad|ok>: one commit on main, origin/main written at HEAD
+  d=$T/$1
+  repo "$d"
+  mkdir -p "$d/src"
+  (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  if [ "$2" = bad ]; then cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"; else printf 'export const a = 1;\n' > "$d/src/a.ts"; fi
+  commit_all "$d" first
+  (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+}
+r5head r5-env-bad bad
+r4run BASE_REF=origin/main --
+check 1 "$EC" "r5 BASE_REF=origin/main at HEAD: the whole content is judged, not an empty diff ($OUT)"
+has "stands at HEAD" "$OUT" "r5 BASE_REF at HEAD: the report names the cause"
+r5head r5-env-ok ok
+r4run BASE_REF=origin/main --
+check 0 "$EC" "r5 BASE_REF at HEAD, clean content: passes (control) ($OUT)"
+r5head r5-arg-bad bad
+r4run -- origin/main
+check 1 "$EC" "r5 argument origin/main at HEAD: the whole content is judged, not an empty diff ($OUT)"
+has "stands at HEAD" "$OUT" "r5 argument at HEAD: the report names the cause"
+r5head r5-arg-ok ok
+r4run -- origin/main
+check 0 "$EC" "r5 argument at HEAD, clean content: passes (control) ($OUT)"
+r5head r5-arg-real bad
+(cd "$d" && "${GIT[@]}" update-ref -d refs/remotes/origin/main && printf 'export const b = 1;\n' > src/b.ts)
+commit_all "$d" second
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD~1)
+r4run -- origin/main
+check 0 "$EC" "r5 control: an argument at a real older base judges only the new commit ($OUT)"
 
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

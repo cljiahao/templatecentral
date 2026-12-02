@@ -224,6 +224,14 @@ else
     fi
     if [ "$first" = 0 ]; then decision="merge base with the default branch ($ref)"; fi
   fi
+  # Outside CI an explicit base that stands at HEAD cannot be told from a ref written by hand to empty the diff, so the whole content is judged.
+  if [ "$first" = 0 ] && [ "$in_ci" = 0 ] && { [ -n "$arg_base" ] || [ -n "$env_base" ]; }; then
+    head_rev=$(git rev-parse --verify -q 'HEAD^{commit}' 2> /dev/null) || die "cannot read HEAD"
+    base_rev=$(git rev-parse --verify -q "$ref_full^{commit}" 2> /dev/null) || base_rev=""
+    if [ -n "$base_rev" ] && [ "$base_rev" = "$head_rev" ]; then
+      whole_content "the base $ref stands at HEAD, so it cannot be told from a ref written by hand: every tracked source file is judged as new, except files equal to their seeded copy"
+    fi
+  fi
   if [ "$first" = 1 ]; then
     mb=$(git hash-object -t tree /dev/null) || die "cannot name the empty tree"
   else

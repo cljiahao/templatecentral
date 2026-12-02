@@ -440,7 +440,8 @@ OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
 pcheck 1 "$?" "CI route (argument origin/main): the added suppression is refused ($OUT)"
 g update-ref refs/remotes/origin/main HEAD
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
-pcheck 0 "$?" "a remote-tracking argument equal to HEAD: nothing is new ($OUT)"
+pcheck 1 "$?" "a remote-tracking argument equal to HEAD cannot empty the diff: the whole content is judged and the suppression is found ($OUT)"
+phas "stands at the pushed commit" "$OUT" "argument equal to HEAD: the gate says the whole content is judged"
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
 pcheck 1 "$?" "argument HEAD is refused, never read as a base ($OUT)"
 
@@ -1481,6 +1482,22 @@ g config branch.feature.remote origin
 g config branch.feature.merge refs/heads/feature
 runwa_arg
 check 0 "$RC" "r4 control: an upstream that is a remote-tracking ref of origin is the base ($OUT)"
+
+# ---- round 5: an explicit base at the tip is judged as the whole content; a bare sha is taken only from the pre-push route.
+echo "progress: round 5 bases"
+baserepo r5-head
+g update-ref refs/remotes/origin/main HEAD
+runwa_arg origin/main
+check 1 "$RC" "r5 argument origin/main at HEAD: the whole content is judged and the old violation is found ($OUT)"
+has "stands at the pushed commit" "$OUT" "r5 argument at HEAD: the gate says the whole content is judged"
+g update-ref refs/remotes/origin/main HEAD~1
+runwa_arg origin/main
+check 0 "$RC" "r5 control: the same argument at a real older base judges only the new commit ($OUT)"
+runwa_arg "$(g rev-parse HEAD~1)" HEAD
+check 1 "$RC" "r5 a bare sha with a tip, called by hand, is refused ($OUT)"
+has "is refused" "$OUT" "r5 bare sha with a tip by hand: the gate says it is refused"
+TC_WA_CHILD=1 runwa_arg "$(g rev-parse HEAD~1)" HEAD
+check 1 "$RC" "r5 a bare sha with a forged TC_WA_CHILD that is not the parent process id is refused ($OUT)"
 
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]
