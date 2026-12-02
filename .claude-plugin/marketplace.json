@@ -3,7 +3,7 @@
   "name": "templatecentral",
   "description": "One prompt scaffolds a production-ready Next.js, Vite+React, FastAPI, or NestJS project — App Router, shadcn/ui, TanStack Query, Docker, Vitest, and AGENTS.md included. 8 skills covering scaffold, auth, database, testing, logging, and more.",
   "owner": {
-    "name": "Clarence"
+    "name": "cljiahao"
   },
   "plugins": [
     {
