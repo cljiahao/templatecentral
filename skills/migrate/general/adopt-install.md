@@ -20,20 +20,7 @@ Run these in order before the first seeded gate. Values come from `<skill-dir>/.
 
 1. Project has `requirements-dev.txt`: `TC_PART=adopt` adds `pyright`, `pytest-cov` and `lefthook`. Add the `import-linter` line of that same template file by hand.
 2. No `requirements-dev.txt`: `TC_PART=adopt` prints a message and writes nothing. Create the file with the `pyright`, `pytest-cov`, `lefthook` and `import-linter` lines of `<skill-dir>/../scaffold/fastapi/template/requirements-dev.txt`, then install it. The project's own test and lint tools stay where they are. A project that keeps dev tools in `pyproject.toml` adds the same four there.
-3. `[tool.importlinter]` in `pyproject.toml`: set `root_packages` to the project's top-level packages under `src/`, and add one contract of `type = "layers"` with `layers` listed highest first, read from the imports the code already has. Run `lint-imports` and keep only a contract it reports kept. The template block is the `[tool.importlinter]` section and its `[[tool.importlinter.contracts]]` table at the end of `<skill-dir>/../scaffold/fastapi/template/pyproject.toml`. A project with no `pyproject.toml` (or one that is a symlink) fails `scripts/check-import-layers.sh` with `fastapi app with no pyproject.toml`: create a regular `pyproject.toml` next to `src/` that holds at least this, with the project's own packages and layers in place of the example ones:
-
-   ```toml
-   [tool.importlinter]
-   root_packages = ["api", "logic", "models", "core", "utils", "constants"]
-
-   [[tool.importlinter.contracts]]
-   name = "Layer rule (docs/architecture.md): a layer imports only the layers below it"
-   type = "layers"
-   # Highest first; a package may import only layers listed after it.
-   layers = ["api", "logic", "models", "core", "utils", "constants"]
-   ```
-
-   Never add `ignore_imports`; `gate-ratchet.sh` guards it.
+3. `[tool.importlinter]` in `pyproject.toml`: set `root_packages` to the project's top-level packages under `src/`, and add one contract of `type = "layers"` with `layers` listed highest first, read from the imports the code already has. Run `lint-imports` and keep only a contract it reports kept. The template block is the `[tool.importlinter]` section and its `[[tool.importlinter.contracts]]` table at the end of `<skill-dir>/../scaffold/fastapi/template/pyproject.toml`. A project with no `pyproject.toml` (or one that is a symlink) fails `scripts/check-import-layers.sh` with `fastapi app with no pyproject.toml`: create a regular `pyproject.toml` next to `src/` that holds at least the `[tool.importlinter]` section (key `root_packages`) and one `[[tool.importlinter.contracts]]` entry (keys `name`, `type = "layers"` and `layers`), copied from the end of `<skill-dir>/../scaffold/fastapi/template/pyproject.toml`, with the project's own packages and layers in place of the example ones. Never add `ignore_imports`; `gate-ratchet.sh` guards it.
 4. `.env.example` as in the TypeScript step 4.
 5. Tests live in `test/` or `tests/`: the seeded verify and CI steps lint and run whichever exist (both when both do) through `scripts/py-test-dirs.sh`, and fail when neither holds a `test_*.py` or `*_test.py` file. Keep the tests there; another folder name needs no edit to a seeded file, only a move.
 
