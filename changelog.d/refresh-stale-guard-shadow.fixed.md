@@ -1,0 +1,1 @@
+- Harness refresh now removes a stale `.claude/hooks/user-prompt-guard.js` left by an older release, only when it is byte-identical to a shipped version and no settings file names it; any other file is kept and reported with the human step.

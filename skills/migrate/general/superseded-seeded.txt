@@ -1,0 +1,5 @@
+# Seeded files a later release replaced under another name. Closed list: harness-refresh.sh removes a project file only when its sha256 is on a row for that exact path.
+# Columns (tab separated): sha256, superseded path, replacement path (must be in the plan and unmodified), released versions that seeded it.
+# user-prompt-guard.js was the TypeScript guard body in the stack guides and the harness kit until it became user-prompt-guard.cjs. Two bodies were ever shipped: the first in v4.5.0 to v5.8.0, the second (adds credential-URL detection) in v5.9.0 only. Both were found by reading the fenced block under the file name in every release tag (v4.5.0 and later; no tag after v5.9.0 has a .js body); recompute them with the extraction in the pull request that added this file.
+d164a2c1861a78f9f2e888761934fbc49cca8ad2035bdac33af09fe6d93328c2	.claude/hooks/user-prompt-guard.js	.claude/hooks/user-prompt-guard.cjs	v4.5.0 to v5.8.0
+430c7fd52a6f53e1ed3c3e57ecf95054ade848ccb07c6134e77177185cd21551	.claude/hooks/user-prompt-guard.js	.claude/hooks/user-prompt-guard.cjs	v5.9.0
