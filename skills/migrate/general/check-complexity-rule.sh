@@ -2,7 +2,7 @@
 # Complexity rule check: prove the project's own lint config refuses a new function of complexity 16, in every directory that holds linted source. It never writes to the project.
 # Usage: check-complexity-rule.sh <project-dir>
 # It lints a copy of every tracked source file (up to MAXPROBES) with a 16-branch probe function appended, through the project's own eslint (sonarjs/cognitive-complexity) or ruff (C901), so the config is judged as the tool reads it: rule missing or off, limit above 15, warn instead of error, an override or ignore that exempts a directory, a file or a file-name pattern, an inline disable comment, and a plugin that is not installed all fail.
-# Fail closed: the project must be a git work tree; a project whose source files are all untracked fails; a file the config ignores or excludes fails unless it is (a) under a top-level directory of the project root on a closed allow-list (node_modules, dist, build, out, coverage, .next, .turbo, .cache, .output, storybook-static, vendor, .venv, venv, __pycache__, .tox, site-packages) or a *.generated.* *.gen.* *_pb2* file, (b) a seeded harness helper: a path that the plugin's seeded-files.sh lists for the project (recorded hash matches) and the plugin itself ships with the same sha256, or (c) a root-level tooling config file named *.config.(m|c)(j|t)s (eslint, vitest, vite, postcss, layers), whether the config ignores it or simply does not lint it; each skipped path is named. More than MAXPROBES probe targets also fails, with the unprobed count. A project with no source file of the stack passes with a NOTE.
+# Fail closed: the project must be a git work tree; a project whose source files are all untracked fails; a file the config ignores or excludes fails unless it is (a) under a top-level directory of the project root on a closed allow-list (node_modules, dist, build, out, coverage, .next, .turbo, .cache, .output, storybook-static, vendor, .venv, venv, __pycache__, .tox, site-packages) or a protobuf output named *_pb2.py, *_pb2.pyi, *_pb2_grpc.py or *_pb2_grpc.pyi, (b) a seeded harness helper: a path that the plugin's seeded-files.sh lists for the project (recorded hash matches) and the plugin itself ships with the same sha256, or (c) a root-level tooling config file named exactly (eslint|vite|vitest|next|postcss|tailwind|layers).config[.e2e].(js|cjs|mjs|ts|cts|mts), whether the config ignores it or simply does not lint it; each skipped path is named. More than MAXPROBES probe targets also fails, with the unprobed count. A project with no source file of the stack passes with a NOTE.
 # Prints PASS or FAIL per item with a fix; exits 1 when any item fails, 2 on a usage error. Needs bash 3.2+, git, and node (TypeScript stacks) or ruff and python3 (Python, python3 reads ruff's JSON). It reads no environment or key file and makes no network call.
 set -u
 
@@ -20,37 +20,38 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 SHARED=$HERE/../../scaffold/shared
 tracked() { git -C "$P" -c core.quotePath=false ls-files 2>/dev/null; }
 untracked() { git -C "$P" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null; }
-sha() { local h; if command -v shasum >/dev/null 2>&1; then h=$(shasum -a 256 -- "$1" 2>/dev/null); else h=$(sha256sum -- "$1" 2>/dev/null); fi; printf '%s' "${h%% *}"; }
 # seeded_exempt: the project's seeded harness helpers (seeded-files.sh list, hash-checked by that script) that the plugin ships byte for byte. Any failure exempts nothing.
 seeded_exempt() {
-  local seeder=$SHARED/template/scripts/seeded-files.sh list mirror p src m base a b
+  local seeder=$SHARED/template/scripts/seeded-files.sh list mirror m base pairs paths hashes
   if [ ! -f "$seeder" ]; then return 0; fi
   list=$(bash "$seeder" list "$P" 2>/dev/null) || return 0
+  if [ -z "$list" ]; then return 0; fi
   mirror=$(bash "$seeder" mirror "$P" 2>/dev/null) || mirror=
-  while IFS= read -r p; do
-    if [ -z "$p" ] || [ ! -f "$P/$p" ]; then continue; fi
-    a=$(sha "$P/$p")
-    for m in "$SHARED/template.manifest" "$SHARED"/../*/template.manifest; do
-      if [ ! -f "$m" ]; then continue; fi
-      base=$(dirname "$m")
-      src=$(awk -v want="$p" '/^#/ || NF == 0 { next } { d = $1; sub(/^[^\/]*\//, "", d); if ($1 ~ /^template-ci\//) sub(/^[^\/]*\//, "", d); sub(/\.tmpl$/, "", d); if (d == want) { print $1; exit } }' "$m")
-      if [ -z "$src" ] || [ ! -f "$base/$src" ]; then continue; fi
-      b=$(sha "$base/$src")
-      if [ -n "$a" ] && [ "$a" = "$b" ]; then
-        printf '%s\n' "$p"
-        case "$NL$mirror$NL" in *"$NL.claude/.harness-base/$p$NL"*) printf '%s\n' ".claude/.harness-base/$p" ;; esac
-        break
-      fi
-    done
-  done <<EOF
-$list
-EOF
+  pairs=
+  for m in "$SHARED/template.manifest" "$SHARED"/../*/template.manifest; do
+    if [ ! -f "$m" ]; then continue; fi
+    base=$(dirname "$m")
+    pairs=$pairs$(W=$list awk -v base="$base" 'BEGIN { n = split(ENVIRON["W"], a, "\n"); for (i = 1; i <= n; i++) want[a[i]] = 1 }
+      /^#/ || NF == 0 { next }
+      { d = $1; sub(/^[^\/]*\//, "", d); if ($1 ~ /^template-ci\//) sub(/^[^\/]*\//, "", d); sub(/\.tmpl$/, "", d); if ((d in want) && !(d in seen)) { seen[d] = 1; print d "\t" base "/" $1 } }' "$m")$NL
+  done
+  if [ -z "$pairs" ]; then return 0; fi
+  paths=$(PAIRS=$pairs PROOT=$P awk 'BEGIN { n = split(ENVIRON["PAIRS"], pr, "\n"); for (i = 1; i <= n; i++) { if (pr[i] == "") continue; split(pr[i], q, "\t"); print ENVIRON["PROOT"] "/" q[1]; print q[2] } }')
+  if command -v shasum >/dev/null 2>&1; then
+    hashes=$(printf '%s\n' "$paths" | tr '\n' '\0' | xargs -0 shasum -a 256 -- 2>/dev/null)
+  else
+    hashes=$(printf '%s\n' "$paths" | tr '\n' '\0' | xargs -0 sha256sum -- 2>/dev/null)
+  fi
+  printf '%s\n' "$hashes" | PAIRS=$pairs MIRROR=$mirror PROOT=$P awk 'BEGIN { n = split(ENVIRON["PAIRS"], pr, "\n"); m = split(ENVIRON["MIRROR"], mr, "\n"); for (i = 1; i <= m; i++) inm[mr[i]] = 1 }
+    { hs[substr($0, 67)] = substr($0, 1, 64) }
+    END { for (i = 1; i <= n; i++) { if (pr[i] == "") continue; split(pr[i], q, "\t"); d = q[1]; hp = hs[ENVIRON["PROOT"] "/" d]
+      if (hp != "" && hp == hs[q[2]] && !(d in done)) { done[d] = 1; print d; if ((".claude/.harness-base/" d) in inm) print ".claude/.harness-base/" d } } }'
 }
 # allowed <path>: generated or third-party code on the closed allow-list, anchored at the project root (src/build/ is not build/).
 allowed() {
   local top=${1%%/*} b=${1##*/}
   if [ "$top" != "$1" ]; then case " $ALLOW " in *" $top "*) return 0 ;; esac; fi
-  case "$b" in *.generated.* | *.gen.* | *_pb2*) return 0 ;; esac
+  case "$b" in *_pb2.py | *_pb2.pyi | *_pb2_grpc.py | *_pb2_grpc.pyi) return 0 ;; esac
   return 1
 }
 check_typescript() {
@@ -71,10 +72,9 @@ check_typescript() {
 const fs = require("fs"), path = require("path"), { createRequire } = require("module");
 const [root, cap, allow, exempt] = [process.argv[2], Number(process.argv[3]), new Set(process.argv[4].split(" ")), new Set(process.argv[5].split("\n").filter(Boolean))];
 const say = (s) => console.log(s);
-const generated = (f) => /\.(generated|gen)\.|_pb2/.test(path.basename(f));
-const rootCfg = (f) => !f.includes("/") && /\.config(\.[a-z0-9]+)?\.[cm]?[jt]s$/.test(f);
+const rootCfg = (f) => /^(eslint|vite|vitest|next|postcss|tailwind|layers)\.config(\.e2e)?\.(js|cjs|mjs|ts|cts|mts)$/.test(f);
 const skipName = (f) => { const top = f.split("/")[0]; return f.includes("/") && allow.has(top) ? top : f; };
-const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || generated(f) || exempt.has(f) || rootCfg(f);
+const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || exempt.has(f) || rootCfg(f);
 (async () => {
   let ESLint;
   try { ({ ESLint } = createRequire(path.join(root, "package.json"))("eslint")); } catch { say("ERR eslint is not installed in the project"); return; }
@@ -90,7 +90,7 @@ const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || ge
   }
   if (!probes.length) { say("ALLIGNORED"); return; }
   const over = Math.max(0, probes.length - cap);
-  const probe = "\nexport function tcComplexityProbe(a) {\n" + Array.from({ length: 16 }, (_, i) => `  if (a === ${i}) { return ${i}; }\n`).join("") + "  return -1;\n}\n";
+  const probe = "\nfunction tcComplexityProbe(a) {\n" + Array.from({ length: 16 }, (_, i) => `  if (a === ${i}) { return ${i}; }\n`).join("") + "  return -1;\n}\n";
   const bad = [];
   for (const f of probes.slice(0, cap)) {
     const text = fs.readFileSync(path.join(root, f), "utf8"), start = text.split("\n").length;

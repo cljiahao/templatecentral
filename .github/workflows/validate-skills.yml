@@ -603,8 +603,6 @@ jobs:
           fetch-tags: true
       - name: Harness live check tests
         run: bash scripts/harness-live.test.sh
-      - name: Adopt complexity rule tests
-        run: bash scripts/check-complexity-rule.test.sh
       - name: Effective eslint helper tests
         run: bash scripts/eslint-effective.test.sh
 
@@ -627,6 +625,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.14'
+      - name: Adopt complexity rule tests
+        run: bash scripts/check-complexity-rule.test.sh
       - name: Real eslint and ruff against each stack's scaffolded config (a skip fails under CI)
         run: bash scripts/check-complexity-rule.real.test.sh
 
@@ -929,6 +929,7 @@ jobs:
       - version-docs-tests
       - harness-tests
       - harness-refresh-tests
+      - complexity-real-tests
       - sonar-parity-tests
       - defect-report-tests
       - migrate-baseline-tests

@@ -52,6 +52,19 @@ for st in $STACKS; do
   runcheck "$d"
   if [ "$rc" = 0 ]; then ok "$st: pristine scaffold passes the real check"; else bad "$st: pristine scaffold refused (exit $rc): $out"; fi
   case "$out" in *"refused"*) ok "$st: verdict says the probe was refused" ;; *) bad "$st: no refusal in the verdict: $out" ;; esac
+  if [ "$st" != fastapi ]; then
+    # a tracked root CommonJS config: the probe must parse under the commonjs sourceType, and the real eslint decides
+    printf 'module.exports = { plugins: {} };\n' >"$d/postcss.config.cjs"; gitc "$d" add -A
+    runcheck "$d"
+    if [ "$rc" = 0 ]; then ok "$st: a clean project with a root postcss.config.cjs passes"; else bad "$st: root .cjs config refused (exit $rc): $out"; fi
+    # revert proof, vite-react only (its eslint config lints .cjs as commonjs; the other stacks parse export in any file): a probe that starts with export cannot be parsed in a .cjs file
+    sed 's/\\nfunction tcComplexityProbe/\\nexport function tcComplexityProbe/' "$CHECK" >"$T/mut-export.sh"
+    if [ "$st" != vite-react ]; then :; elif cmp -s "$CHECK" "$T/mut-export.sh"; then bad "$st: export mutant equals the script"; else
+      out=$(bash "$T/mut-export.sh" "$d" 2>&1); rc=$?
+      case "$out" in *"could not parse postcss.config.cjs"*) ok "$st: revert proof: an export probe cannot be parsed in the .cjs config" ;; *) bad "$st: export probe was not rejected as a parse error (exit $rc): $out" ;; esac
+    fi
+    gitc "$d" rm -q -f postcss.config.cjs
+  fi
   weaken "$st" "$d"; gitc "$d" add -A
   runcheck "$d"
   if [ "$rc" = 1 ]; then ok "$st: limit 25 is refused by the real tool"; else bad "$st: limit 25 not refused (exit $rc): $out"; fi

@@ -21,7 +21,7 @@ cfg=pyproject.toml
 case " $* " in
   *" --show-files "*)
     for a in "$@"; do case "$a" in -*|check) continue ;; esac
-      ex=$(sed -n 's/^# EXCLUDE://p' "$cfg"); if [ -n "$ex" ] && [ "${a#"$ex"/}" != "$a" ]; then continue; fi
+      ex=$(sed -n 's/^# EXCLUDE://p' "$cfg"); if [ -n "$ex" ] && { [ "${a#"$ex"/}" != "$a" ] || [ "${a##*/}" = "$ex" ]; }; then continue; fi
       echo "$PWD/$a"; done
     exit 0 ;;
 esac
@@ -226,6 +226,49 @@ check "anchor mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-anch
 d=$(newts ts-nested2 'RULE error 15
 IGNORE:build'); mkdir -p "$d/src/build"; echo 'export const g = 1;' >"$d/src/build/g.ts"; gitc "$d" add -A
 run "revert proof: matching any path segment accepts src/build (item 5)" "$d" "$T/mut-anchor.sh" 0
+
+# round 3: the generated-code and root-config exemptions are closed lists, not name patterns
+d=$(newts ts-gen 'RULE error 15
+IGNOREFILE:app.gen.ts'); echo 'export const g = 1;' >"$d/src/lib/app.gen.ts"; gitc "$d" add -A
+run "ts: an ignored app.gen.ts is project code and is refused" "$d" "" 1; contains "ts: app.gen.ts named" "app.gen.ts" "$out"
+d=$(newts ts-gen2 'RULE error 15
+IGNOREFILE:api.generated.ts'); echo 'export const g = 1;' >"$d/src/lib/api.generated.ts"; gitc "$d" add -A
+run "ts: an ignored api.generated.ts is project code and is refused" "$d" "" 1
+d=$(newts ts-evilcfg 'RULE error 15
+OFFFILE:evil'); echo 'export default {};' >"$d/evil.config.mjs"; gitc "$d" add -A
+run "ts: a root evil.config.mjs the rule does not cover is refused" "$d" "" 1
+d=$(newts ts-cjscfg 'RULE error 15
+OFFFILE:postcss'); echo 'module.exports = {};' >"$d/postcss.config.cjs"; gitc "$d" add -A
+run "control: a root postcss.config.cjs the rule does not cover passes" "$d" "" 0
+d=$(newpy py-pb2 '# SELECT C901
+max-complexity = 15
+# EXCLUDE:core_pb2_utils.py'); echo 'z = 1' >"$d/src/api/core_pb2_utils.py"; gitc "$d" add -A
+run "py: an excluded core_pb2_utils.py is project code and is refused" "$d" "" 1; contains "py: core_pb2_utils.py named" "core_pb2_utils.py" "$out"
+d=$(newpy py-pb2ok '# SELECT C901
+max-complexity = 15
+# EXCLUDE:core_pb2.py'); echo 'z = 1' >"$d/src/api/core_pb2.py"; gitc "$d" add -A
+run "control: an excluded protobuf core_pb2.py passes" "$d" "" 0
+d=$(newpy py-pb2grpc '# SELECT C901
+max-complexity = 15
+# EXCLUDE:core_pb2_grpc.pyi'); echo 'z = 1' >"$d/src/api/core_pb2_grpc.pyi"; gitc "$d" add -A
+run "control: an excluded protobuf core_pb2_grpc.pyi passes" "$d" "" 0
+# revert proofs: the old name patterns accept the files above
+sed "s/^  case .\$b. in \\*_pb2\\.py .*/  case \"\\\$b\" in *.generated.* | *.gen.* | *_pb2*) return 0 ;; esac/" "$SCRIPT" >"$T/mut-pb2.sh"
+check "pb2 mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-pb2.sh"; echo $?)"
+d=$(newpy py-pb2b '# SELECT C901
+max-complexity = 15
+# EXCLUDE:core_pb2_utils.py'); echo 'z = 1' >"$d/src/api/core_pb2_utils.py"; gitc "$d" add -A
+run "revert proof: the old _pb2 pattern accepts core_pb2_utils.py (item 2)" "$d" "$T/mut-pb2.sh" 0
+sed 's#|| exempt.has(f) || rootCfg(f);#|| /\\.(gen|generated)\\./.test(f) || exempt.has(f) || rootCfg(f);#' "$SCRIPT" >"$T/mut-gen.sh"
+check "gen mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-gen.sh"; echo $?)"
+d=$(newts ts-gen3 'RULE error 15
+IGNOREFILE:app.gen.ts'); echo 'export const g = 1;' >"$d/src/lib/app.gen.ts"; gitc "$d" add -A
+run "revert proof: the old .gen. pattern accepts app.gen.ts" "$d" "$T/mut-gen.sh" 0
+sed 's|^const rootCfg = .*|const rootCfg = (f) => !f.includes("/") \&\& /\\.config(\\.[a-z0-9]+)?\\.[cm]?[jt]s$/.test(f);|' "$SCRIPT" >"$T/mut-cfg.sh"
+check "root config mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-cfg.sh"; echo $?)"
+d=$(newts ts-evilcfg2 'RULE error 15
+OFFFILE:evil'); echo 'export default {};' >"$d/evil.config.mjs"; gitc "$d" add -A
+run "revert proof: the old *.config.* pattern accepts evil.config.mjs" "$d" "$T/mut-cfg.sh" 0
 
 echo "# legacy findings: the gate baseline forgives recorded ones only"
 bl=$T/bl; mkdir -p "$bl/.claude"
