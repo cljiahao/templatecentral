@@ -20,7 +20,7 @@ Brings the harness files to the current templates. Replaces only files proven un
    ```bash
    bash "<skill-dir>/general/harness-refresh.sh" <project-dir>
    ```
-   Show the plan. Classes: SAME, REPLACE, MODIFIED, ADD, GONE (recorded as seeded, no longer in the templates; report only).
+   Show the plan. Classes: SAME, REPLACE, MODIFIED, ADD, GONE (recorded as seeded, no longer in the templates; report only), STALE and SHADOW (a superseded seeded file, see below).
 2. Ask the user to confirm, in one message:
    - the git tree is clean (commit first), so the refresh is one diff;
    - the REPLACE and ADD lists;
@@ -38,3 +38,9 @@ Brings the harness files to the current templates. Replaces only files proven un
    - `.claude/verify-harness.sh`: replaced only when the project's file is the new version plus nothing: every project line must be in the new version, in the same order and not repeated, and neither file may have CRLF line endings; otherwise refused with the cause or each offending line named. Add those lines to the `.templatecentral-new` file, then run it again.
    Any other path has no safe merge: merge it by hand. After a merge a human runs `bash .claude/regen-harness.sh`, then `bash .claude/verify-harness.sh`.
 5. Show `git diff`; the user commits. GONE files stay until the user chooses to remove them.
+
+## Superseded files
+
+`superseded-seeded.txt` lists, by exact sha256, files an older release seeded that a newer one replaced under another name (today: `.claude/hooks/user-prompt-guard.js`, replaced by `user-prompt-guard.cjs`; two bodies shipped, v4.5.0 to v5.8.0 and v5.9.0). The refresh removes such a file (STALE, on `--apply` only) when every proof holds: it is a regular, readable, non-symlink file; its sha256 is on the list for that path; the replacement is in place and unedited; no `.claude/settings.json` or `.claude/settings.local.json` names it. The record, base copy and `seeded-paths.txt` line go with it. Any other case is SHADOW: the file is kept, listed as NEEDS YOU, and the step is named (move your own checks into `.claude/hooks/local/`, delete the settings entry that names it with `harness-merge.sh`, run the refresh again). An unreadable file or settings file keeps the file.
+
+The seeded git pre-commit format step of v5.9.0 and earlier matched every staged `.js` file, `.claude/hooks/*` included. A `.js` guard that a commit reformatted therefore no longer matches a shipped hash: it stays SHADOW, with the step above. Whether a freshly seeded file matched the guide's code block byte for byte (trailing newline) was not proven; a mismatch also stays SHADOW, never removed.
