@@ -1692,12 +1692,18 @@ out=$(tbw); check "test-budget: control, the real script again passes" 0 $?
 # The closed command form: nothing else runs, with or without a baseline file.
 printf '#!/usr/bin/env bash\ntouch ran-marker\necho "test-budget: ok, no source or test files"\nexit 0\n' >"$T/tb-marker.sh"
 cp "$T/tb-marker.sh" "$TP/scripts/test-budget.sh"
-for cmd in "bash scripts/test-budget.sh -v" "bash scripts/test-budget.sh x" "bash ./scripts/test-budget.sh" "env TEST_BUDGET_MAX_RATIO=99 bash scripts/test-budget.sh" "sh scripts/test-budget.sh" "bash scripts/check-docs.sh"; do
+# tbclosed <argv...>: the wrapper with that command; it must be exit 2 and run nothing.
+tbclosed() {
   rm -f "${TP:?}/ran-marker"
-  # shellcheck disable=SC2086
-  out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- $cmd 2>&1); check "test-budget, closed form: [$cmd] is exit 2" 2 $?
-  check "test-budget, closed form: [$cmd] runs nothing" "no" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
-done
+  out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- "$@" 2>&1); check "test-budget, closed form: [$*] is exit 2" 2 $?
+  check "test-budget, closed form: [$*] runs nothing" "no" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
+}
+tbclosed bash scripts/test-budget.sh -v
+tbclosed bash scripts/test-budget.sh x
+tbclosed bash ./scripts/test-budget.sh
+tbclosed env TEST_BUDGET_MAX_RATIO=99 bash scripts/test-budget.sh
+tbclosed sh scripts/test-budget.sh
+tbclosed bash scripts/check-docs.sh
 out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); check "test-budget, closed form: control, the exact form runs" 0 $?
 check "test-budget, closed form: control ran the script" "yes" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
 cp "$T/tb-real.sh" "$TP/scripts/test-budget.sh"
