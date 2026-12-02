@@ -2229,7 +2229,12 @@ allp["redact"] = (["python3", red], {"tool_response": "host 192.168.1.5 up"}, No
 for name, (cmd, p, cwd) in allp.items():
     raw = json.dumps(p).encode(); big = json.dumps(pad(p)).encode(); half = len(raw) // 2
     mk = (lambda probe: redproj(probe)) if name == "redact" else (lambda probe: cwd)
-    for probe, feed in (("held", [(None, b"")]), ("empty", []), ("devnull", None), ("closed", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])]), ("nul", [(0, raw[:half] + b"\0" + raw[half:])]), ("bad", [(0, b'{"tool_input": {"file_path": ')])):
+    exact = {}
+    for size in (65536, 65537):
+        q = json.loads(json.dumps(p)); q["pad"] = ""
+        q["pad"] = "x" * (size - len(json.dumps(q).encode())); exact[size] = json.dumps(q).encode()
+        assert len(exact[size]) == size
+    for probe, feed in (("held", [(None, b"")]), ("exact65536", [(0, exact[65536])]), ("exact65537", [(0, exact[65537])]), ("empty", []), ("devnull", None), ("closed", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])]), ("nul", [(0, raw[:half] + b"\0" + raw[half:])]), ("bad", [(0, b'{"tool_input": {"file_path": ')])):
         c = ["bash", "-c", 'exec "$@" <&-', "_"] + cmd if probe == "closed" else cmd
         jobs.append(threading.Thread(target=run, args=(name, probe, c, feed, mk(probe))))
     if name == "redact":
@@ -2257,7 +2262,7 @@ while IFS= read -r name; do
     *) want_valid=0 ;;
   esac
   [[ "$name" == "redact" ]] || check "$want_valid" "$(hsb "$name" small 3)" "hook_stdin_bound[$name]: a valid small payload keeps its decision"
-  for probe in big slow; do
+  for probe in big slow exact65536 exact65537; do
     check "$(hsb "$name" small 3)" "$(hsb "$name" $probe 3)" "hook_stdin_bound[$name]: the $probe payload gets the same status as the small one"
     [[ "$name" == "redact" ]] || check "$(hsb "$name" small 5)" "$(hsb "$name" $probe 5)" "hook_stdin_bound[$name]: the $probe payload gets the same output as the small one"
   done
@@ -2277,7 +2282,7 @@ done
 for name in py/post-edit-comment-check py/post-edit-typecheck py/stop-checks py/subagent-stop ts/post-edit-comment-check ts/post-edit-typecheck ts/stop-checks ts/subagent-stop shared/session-context shared/skill-usage-log; do
   check 0 "$(hsb "$name" nul 3)" "hook_stdin_bound[$name]: a payload holding a raw NUL exits quietly"
 done
-for probe in small big slow; do
+for probe in small big slow exact65536 exact65537; do
   check 0 "$(hsb redact $probe 6)" "hook_stdin_bound[redact]: the $probe payload is masked, the real address is not in the output"
 done
 check 1 "$(hsb redact small 5 | grep -c .)" "hook_stdin_bound[redact]: the small payload produced a result row"
@@ -2285,6 +2290,54 @@ for name in py/block-no-verify+allow ts/block-no-verify+allow py/protect-files+a
   check 0 "$(hsb "$name" big 3)" "hook_stdin_bound[$name]: a benign big payload is still allowed"
 done
 check 0 "$(grep -c HUNG "$HSB/res.txt")" "hook_stdin_bound: no probe hung"
+
+# --- guards fail closed without their parser, and on the total input cap ---
+# Threat model: a guard must never fail open. A missing or crashing node or python3 must block, not wave the write through; a payload that keeps arriving past the cap must block, not pass.
+# Probes: each protect-files run with an empty PATH (no node, no python3) on a payload it would block and on one it would allow; empty input with no parser still exits 0;
+# a valid payload sent as four 64 KiB chunks 2 s apart is blocked with TC_HOOK_INPUT_CAP_S=3 and still judged as before with an out-of-range value (600: the 60 s default holds).
+GFC="$T/guard-fail-closed"
+mkdir -p "$GFC/nobin" "$GFC/proj"
+for s in py ts; do
+  for pv in ".env" "src/a.py"; do
+    out=$(printf '{"tool_input": {"file_path": "%s"}}' "$pv" | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/protect-files.sh" 2>&1); rc=$?
+    check 2 "$rc" "guard_fail_closed[$s/protect-files]: no parser on PATH, a write to $pv is blocked"
+    check 1 "$(if printf '%s' "$out" | grep -qF 'the parser is missing or failed'; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/protect-files]: no parser on PATH, the block for $pv names the parser"
+  done
+  printf '' | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/protect-files.sh" >/dev/null 2>&1
+  check 0 "$?" "guard_fail_closed[$s/protect-files]: empty input with no parser on PATH still exits 0"
+done
+python3 -I - "$GFC" <<'GFCPY'
+import json, sys
+d = sys.argv[1]
+for name, p in (("protect-files", {"tool_input": {"file_path": "src/a.py"}}), ("block-no-verify", {"tool_input": {"command": "git status"}, "cwd": d + "/proj"})):
+    q = dict(p, pad=""); n = 4 * 65536
+    q["pad"] = "x" * (n - len(json.dumps(q).encode())); b = json.dumps(q).encode()
+    assert len(b) == n
+    for i in range(4):
+        open(f"{d}/{name}.{i}", "wb").write(b[i * 65536:(i + 1) * 65536])
+GFCPY
+gfc_slow() { # gfc_slow <stack> <hook> <cap value>: four 64 KiB chunks 2 s apart; writes the status, the seconds taken and the cap-message flag
+  # Timed on the reading side of the pipe, so the seconds are the hook's own, not the writer's.
+  { cat "$GFC/$2.0"; sleep 2; cat "$GFC/$2.1"; sleep 2; cat "$GFC/$2.2"; sleep 2; cat "$GFC/$2.3"; } | {
+    s0=$SECONDS
+    env TC_HOOK_INPUT_CAP_S="$3" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$REPO_ROOT/skills/scaffold/shared/template-$1/.claude/hooks/$2.sh" >"$GFC/out.$1.$2.$3" 2>&1
+    rc=$?
+    if grep -qF "within the cap of $3 s" "$GFC/out.$1.$2.$3"; then m=1; else m=0; fi
+    echo "$rc $((SECONDS - s0)) $m" >"$GFC/res.$1.$2.$3"
+  }
+}
+for s in py ts; do for h in protect-files block-no-verify; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
+wait
+for s in py ts; do
+  for h in protect-files block-no-verify; do
+    read -r rc el msg <"$GFC/res.$s.$h.3"
+    check 2 "$rc" "guard_fail_closed[$s/$h]: a payload still arriving past TC_HOOK_INPUT_CAP_S=3 is blocked"
+    check 1 "$msg" "guard_fail_closed[$s/$h]: the cap block names the cap of 3 s"
+    check 1 "$(if [ "$el" -lt 6 ]; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/$h]: the cap trips before the last chunk (took ${el}s)"
+    read -r rc el msg <"$GFC/res.$s.$h.600"
+    check 0 "$rc" "guard_fail_closed[$s/$h]: TC_HOOK_INPUT_CAP_S=600 is out of range, the 60 s default holds and the benign payload is allowed"
+  done
+done
 
 echo "test-template-copy: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
