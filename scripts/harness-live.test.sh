@@ -713,6 +713,31 @@ rm -f "$T/svx/jest.config.js"
 node -e 'const f=process.argv[1],p=JSON.parse(require("fs").readFileSync(f,"utf8"));p.jest={coverageThreshold:{global:{lines:80}}};require("fs").writeFileSync(f,JSON.stringify(p))' "$T/svx/package.json"
 out=$(run "$T/svx"); check "floor only in a jest key of package.json: exits 1" 1 $?
 contains "floor only in a jest key of package.json: names the floor" "FAIL jest coverage floor" "$out"
+# jest floor and comments: only code counts. Each probe starts from a jest test:ci line with no floor, then writes one jest.config.js.
+jestcfg() { svx vite-react; set_pkg "$T/svx" test:ci 'jest --ci --coverage'; set_pkg "$T/svx" drop-dep; printf '%s\n' "$1" >"$T/svx/jest.config.js"; out=$(run "$T/svx"); rc=$?; }
+jestcfg 'module.exports = { /* coverageThreshold: { global: { lines: 80 } } */ testEnvironment: "node" };'
+check "jest floor only inside a block comment: exits 1" 1 "$rc"
+contains "jest floor only inside a block comment: names the floor" "FAIL jest coverage floor" "$out"
+jestcfg "$(printf '/*\nmodule.exports = { coverageThreshold: { global: { lines: 80 } } };\n*/\nmodule.exports = {};')"
+check "jest floor only inside a multi-line block comment: exits 1" 1 "$rc"
+jestcfg "$(printf '/* a real floor follows\n*/\nmodule.exports = { coverageThreshold: { global: { lines: 80 } } };\n// module.exports = { coverageThreshold: {} };')"
+check "jest real floor next to commented-out ones: exits 0" 0 "$rc"
+jestcfg 'module.exports = { coverageThreshold: { global: { lines: 80 } }, note: "/*" }; // */'
+check "jest floor with a /* inside a string is code: exits 0" 0 "$rc"
+jestcfg 'module.exports = { note: "/*", testEnvironment: "node" }; // coverageThreshold */'
+check "jest string /* then a floor only in a line comment: exits 1" 1 "$rc"
+jestcfg 'module.exports = { note: "/* unterminated" };
+/* coverageThreshold'
+check "jest unterminated block comment hides the rest (fails closed): exits 1" 1 "$rc"
+# the check-affected-tests.sh ts form (the seeded pre-push line) is what asks for the test:ci script
+if grep -q 'check-affected-tests\.sh ts' "$T/svx/lefthook.yml"; then echo "ok   the seeded lefthook runs check-affected-tests.sh ts"; else echo "FAIL the seeded lefthook lacks the check-affected-tests.sh ts form"; fail=1; fi
+svx vite-react; svx_accepted 'check-affected-tests.sh ts form, seeded test:ci' test:ci
+svx vite-react; set_pkg "$T/svx" test:ci 'true'
+out=$(run "$T/svx"); check "check-affected-tests.sh ts form with a no-op test:ci: exits 1" 1 $?
+contains "check-affected-tests.sh ts form with a no-op test:ci: names the script" "FAIL package.json script test:ci" "$out"
+svx vite-react; node -e 'const f=process.argv[1],p=JSON.parse(require("fs").readFileSync(f,"utf8"));delete p.scripts["test:ci"];require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$T/svx/package.json"
+out=$(run "$T/svx"); check "check-affected-tests.sh ts form without test:ci: exits 1" 1 $?
+contains "check-affected-tests.sh ts form without test:ci: names the script" "FAIL package.json script test:ci" "$out"
 svx vite-react; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot'
 out=$(run "$T/svx"); case "$out" in *"jest coverage floor"*) echo "FAIL a vitest line is asked for a jest floor"; fail=1 ;; *) echo "ok   a vitest line is not asked for a jest floor" ;; esac
 # --config only for the names the ratchet's coverage-threshold reader parses (gate-ratchet.sh kind_of and shadow_reason), at the project root
