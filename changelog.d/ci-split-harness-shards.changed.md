@@ -1,0 +1,1 @@
+- The CI job "Harness refresh tests" now runs as two parallel jobs (`harness-refresh-tests-1` and `harness-refresh-tests-2`), so neither comes near the 10-minute job timeout. `scripts/harness-refresh.test.sh` takes `--shard 1/2` or `--shard 2/2` (no flag runs every case), and `--check-shards` and `--check-shards-selftest` prove that every case group runs in exactly one shard.

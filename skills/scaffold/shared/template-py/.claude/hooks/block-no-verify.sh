@@ -26,11 +26,12 @@
 orig_dir=$PWD
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: block-no-verify.sh cannot cd to the project root — refusing the command." >&2; exit 2; }
 # Bounded stdin: read in 64 KiB chunks, each waiting at most 5 s, so a hook started without a writer exits instead of hanging and a big payload is not cut by a slow pipe.
+# A timed-out read returns above 128 on bash 4 and later; bash 3.2 returns 1, so the elapsed time decides there.
 # A chunk read that returns status 0 but short means a raw NUL byte ended it, so the payload is incomplete. The C locale makes -n and ${#} count bytes on every bash.
 _lcs=${LC_ALL+x}; _lcv=${LC_ALL-}; LC_ALL=C; input=''; _t0=$SECONDS
 while :; do
   _c0=$SECONDS; IFS= read -r -d '' -t 5 -n 65536 _chunk; _rc=$?; input+=$_chunk
-  if [ "$_rc" -ne 0 ]; then [ $((SECONDS - _c0)) -ge 5 ] && { echo "BLOCKED: block-no-verify.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }; break; fi
+  if [ "$_rc" -ne 0 ]; then { [ "$_rc" -gt 128 ] || [ $((SECONDS - _c0)) -ge 5 ]; } && { echo "BLOCKED: block-no-verify.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }; break; fi
   [ ${#_chunk} -lt 65536 ] && { echo "BLOCKED: block-no-verify.sh got a NUL byte in its input — refusing." >&2; exit 2; }
   [ $((SECONDS - _t0)) -ge 60 ] && { echo "BLOCKED: block-no-verify.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
 done

@@ -638,8 +638,8 @@ jobs:
       - name: Real eslint and ruff against each stack's scaffolded config (a skip fails under CI)
         run: bash scripts/check-complexity-rule.real.test.sh
 
-  harness-refresh-tests:
-    name: Harness refresh tests
+  harness-refresh-tests-1:
+    name: Harness refresh tests, shard 1/2
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -649,16 +649,38 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Harness refresh tests
-        run: bash scripts/harness-refresh.test.sh
+      - name: Shard layout, every case group runs in exactly one shard
+        run: bash scripts/harness-refresh.test.sh --check-shards
+      - name: Shard layout checks refuse each breakage
+        run: bash scripts/harness-refresh.test.sh --check-shards-selftest
+      - name: Harness refresh tests, shard 1 of 2
+        run: bash scripts/harness-refresh.test.sh --shard 1/2
       - name: Unsupported stack stop tests
         run: bash scripts/adopt-unsupported-stack.test.sh
       - name: Harness merge tests
         run: bash scripts/harness-merge.test.sh
-      - name: Harness refresh superseded-file tests
-        run: bash scripts/harness-refresh-stale-guard.test.sh
       - name: Harness refresh manifest key tests
         run: bash scripts/harness-refresh-keys.test.sh
+
+  harness-refresh-tests-2:
+    name: Harness refresh tests, shard 2/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Shard layout, every case group runs in exactly one shard
+        run: bash scripts/harness-refresh.test.sh --check-shards
+      - name: Shard layout checks refuse each breakage
+        run: bash scripts/harness-refresh.test.sh --check-shards-selftest
+      - name: Harness refresh tests, shard 2 of 2
+        run: bash scripts/harness-refresh.test.sh --shard 2/2
+      - name: Harness refresh superseded-file tests
+        run: bash scripts/harness-refresh-stale-guard.test.sh
 
   refresh-adopt-route-tests:
     name: Refresh adopt-route tests
@@ -970,7 +992,8 @@ jobs:
       - template-copy-tests
       - version-docs-tests
       - harness-tests
-      - harness-refresh-tests
+      - harness-refresh-tests-1
+      - harness-refresh-tests-2
       - complexity-real-tests
       - refresh-adopt-route-tests
       - sonar-parity-tests
