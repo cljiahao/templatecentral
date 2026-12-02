@@ -60,6 +60,46 @@ scaffold fastapi azure "$d"
 run_check "$d"
 check 0 "$EC" "clean_scaffold[azure]: exits 0 ($OUT)"
 
+# every stack with no CI and with Azure (GitHub is covered by the clean scaffolds above): the seeded docs name .claude/ci-gates.sh, so it must exist whatever the CI choice
+for st in nextjs vite-react nestjs fastapi; do
+  for ci in none azure; do
+    d="$T/ci-$st-$ci"
+    scaffold "$st" "$ci" "$d"
+    run_check "$d"
+    check 0 "$EC" "ci_choice[$st/$ci]: docs check exits 0 ($OUT)"
+    check 1 "$([[ -f "$d/.claude/ci-gates.sh" ]] && echo 1 || echo 0)" "ci_choice[$st/$ci]: .claude/ci-gates.sh is seeded"
+  done
+done
+# control: with no CI choice a truly missing doc path still fails, so the check itself is not relaxed
+d="$T/ci-control"
+scaffold fastapi none "$d"
+printf '\nSee %s.\n' "${BT}.claude/not-seeded.sh${BT}" >> "$d/docs/harness.md"
+expect_finding "$d" "ci_none_missing_path" '^docs/harness\.md:[0-9]+: path does not exist: \.claude/not-seeded\.sh$'
+
+# an adopted project with no CI file (the refresh, then the manifest and codemap the adopt flow writes) passes the docs check
+for st in nextjs vite-react nestjs fastapi; do
+  d="$T/adopt-$st"
+  mkdir -p "$d"
+  case "$st" in
+    fastapi) printf 'fastapi\n' > "$d/requirements.txt" ;;
+    nestjs) printf '{"name":"x","dependencies":{"@nestjs/core":"1"}}\n' > "$d/package.json"; printf '{}\n' > "$d/nest-cli.json" ;;
+    nextjs) printf '{"name":"x","dependencies":{"next":"1","react":"1"}}\n' > "$d/package.json"; printf 'export default {}\n' > "$d/next.config.mjs" ;;
+    vite-react) printf '{"name":"x","dependencies":{"vite":"1","react":"1"}}\n' > "$d/package.json"; printf 'export default {}\n' > "$d/vite.config.ts" ;;
+  esac
+  printf '# project\n\nA test project.\n\n## Run\n\n## Test\n\n## Build\n' > "$d/README.md"
+  printf '# Agents\n' > "$d/AGENTS.md"
+  git -C "$d" init -q
+  git -C "$d" add -A
+  git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm init
+  (cd "$d" && bash "$REPO_ROOT/skills/migrate/general/harness-refresh.sh" . --apply --stack "$st" > "$T/adopt-$st.out" 2>&1)
+  # the files the adopt flow writes after the refresh: the manifest and the codemap (stubs; the docs check only needs them to exist)
+  [[ -f "$d/.claude/harness.json" ]] || printf '{}\n' > "$d/.claude/harness.json"
+  [[ -f "$d/docs/architecture.md" ]] || printf '# Architecture\n' > "$d/docs/architecture.md"
+  check 1 "$([[ -f "$d/.claude/ci-gates.sh" && ! -e "$d/.github" ]] && echo 1 || echo 0)" "adopt_no_ci[$st]: ci-gates.sh seeded, no CI file"
+  run_check "$d"
+  check 0 "$EC" "adopt_no_ci[$st]: docs check exits 0 ($OUT)"
+done
+
 # no root README.md: the whole-project run fails and names the file; a run on named files does not require it
 d="$T/no-readme"
 scaffold fastapi github "$d"
@@ -95,6 +135,21 @@ for st in nextjs fastapi; do
   d=$(faulted "$st" "path-$st")
   printf '\nSee %s.\n' "${BT}src/gone/file.ts${BT}" >> "$d/docs/architecture.md"
   expect_finding "$d" "missing_path[$st]" '^docs/architecture\.md:[0-9]+: path does not exist: src/gone/file\.ts$'
+done
+
+# the codemap's test-factories folder is part of the fastapi scaffold: dropping it is refused, so the doc and the tree cannot drift apart
+d=$(faulted fastapi "no-factories")
+rm -rf "$d/test/factories"
+expect_finding "$d" "codemap_folder_missing[fastapi]" '^docs/architecture\.md:[0-9]+: path does not exist: test/factories/$'
+
+# the seeded AGENTS.md names SKILL.md as a bare term, which is not a path; a project-relative skill path that is missing is still refused
+for st in nextjs vite-react nestjs fastapi; do
+  d=$(faulted "$st" "skillmd-$st")
+  check 1 "$(grep -c "${BT}SKILL\.md${BT}" "$d/AGENTS.md")" "bare_skill_md[$st]: seeded AGENTS.md names the bare file name"
+  run_check "$d" AGENTS.md
+  check 0 "$EC" "bare_skill_md[$st]: the bare name is accepted ($OUT)"
+  printf '\nSee %s.\n' "${BT}.claude/skills/none/SKILL.md${BT}" >> "$d/AGENTS.md"
+  expect_finding "$d" "missing_skill_path[$st]" '^AGENTS\.md:[0-9]+: path does not exist: \.claude/skills/none/SKILL\.md$'
 done
 
 # a boundary README with a Contents heading

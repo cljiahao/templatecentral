@@ -8,12 +8,61 @@
 # It stays bash, git and awk like every other gate script: a tokeniser from the project's own toolchain would need node_modules or python3 on every machine that runs the gate.
 set -uo pipefail
 
+# Pre-push route: check-workarounds.sh --pre-push <remote> [<push url>], with the hook's stdin passed through (lefthook use_stdin). git writes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>. The remote sha comes from the remote during the push, so no local ref move can change it. It is the only proof of "nothing to judge": a local ref, its reflog and packed-refs are all writable by the agent and prove nothing. Each pushed ref is judged by one run of this script with an explicit base and tip; anything unverifiable fails closed.
+if [ "${1:-}" = "--pre-push" ]; then
+  remote=${2:-}
+  purl=${3:-}
+  if [ -z "$remote" ]; then echo "check-workarounds: --pre-push needs the remote name. The hook runs: bash scripts/check-workarounds.sh --pre-push {1} with use_stdin: true. To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  # The URL the push goes to (pushurl and pushInsteadOf applied) is the second argument git gives the hook; the fetch URL can differ from it, so ls-remote must ask the push URL.
+  if [ -z "$purl" ]; then purl=$(git remote get-url --push "$remote" 2> /dev/null) || purl=""; fi
+  if [ -z "$purl" ]; then echo "check-workarounds: cannot resolve the push URL of remote '$remote'. The hook runs: bash scripts/check-workarounds.sh --pre-push {1} {2}. To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  if [ -t 0 ]; then echo "check-workarounds: --pre-push reads the push list from stdin, which is a terminal. Let the pre-push hook run it, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  pp_status=0
+  pp_seen=0
+  while read -r lref lsha rref rsha _ || [ -n "$lref" ]; do
+    [ -n "$lref" ] || continue
+    pp_seen=1
+    case "${#lsha}:${#rsha}" in 40:40 | 64:64) ;; *) echo "check-workarounds: unreadable push list line for '$lref'. Run the push again, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1 ;; esac
+    case "$lsha$rsha" in *[!0-9a-f]*) echo "check-workarounds: unreadable push list line for '$lref'. Run the push again, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1 ;; esac
+    case "$lsha" in *[!0]*) ;; *) continue ;; esac
+    tip=$(git rev-parse --verify -q "$lsha^{commit}") || { echo "check-workarounds: pushed commit $lsha of '$lref' is not in this repository. Run the push again from the clone that holds it." >&2; exit 1; }
+    pbase=""
+    rzero=1
+    case "$rsha" in *[!0]*) rzero=0 ;; esac
+    if [ "$rzero" -eq 1 ]; then
+      # A new remote ref: ask the remote which commits it already has.
+      lsr=$(git ls-remote -- "$purl" < /dev/null 2> /dev/null) || { echo "check-workarounds: cannot read the refs of remote '$remote' to find a base for the new ref '$rref'. Check the network and the login of the remote, or pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; }
+      if printf '%s\n' "$lsr" | LC_ALL=C awk -v t="$tip" '$1 == t { f = 1 } END { exit f ? 0 : 1 }'; then continue; fi
+      if [ -z "$lsr" ]; then
+        pbase="--root"
+      else
+        pbase=$(printf '%s\n' "$lsr" | LC_ALL=C awk '$2 == "HEAD" { h = $1 } $2 == "refs/heads/main" { m = $1 } $2 == "refs/heads/master" { s = $1 } END { print (h != "" ? h : (m != "" ? m : s)) }')
+        if [ -z "$pbase" ]; then echo "check-workarounds: remote '$remote' has no HEAD, main or master to compare the new ref '$rref' with. Pass a base: bash scripts/check-workarounds.sh <base-ref> $tip." >&2; exit 1; fi
+      fi
+    else
+      if [ "$rsha" = "$tip" ]; then continue; fi
+      pbase=$rsha
+    fi
+    if [ "$pbase" != "--root" ] && ! git rev-parse --verify -q "$pbase^{commit}" > /dev/null; then
+      echo "check-workarounds: the remote's commit $pbase for '$rref' is not in this repository. Run 'git fetch $remote' and push again." >&2
+      exit 1
+    fi
+    bash "$0" "$pbase" "$tip" || pp_status=1
+  done
+  if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. git sends an empty list when there is nothing to push ('Everything up-to-date'), so that push changes nothing on the remote; otherwise the pre-push hook must pass the list (lefthook use_stdin: true). To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
+  if [ "$pp_status" -eq 0 ]; then echo "check-workarounds: pre-push judged every pushed ref against the remote's own commit"; fi
+  exit "$pp_status"
+fi
+
 arg=${1:-}
 arg=${arg#refs/heads/}
-head=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }
+tipname=${2:-HEAD}
+head=$(git rev-parse --verify -q "$tipname^{commit}") || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }
 
 base=""
-if [ -n "$arg" ]; then
+if [ "$arg" = "--root" ]; then
+  : # first push to an empty remote: every file is new, the whole tree is judged
+elif [ -n "$arg" ]; then
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
 else
@@ -23,7 +72,7 @@ else
   done
 fi
 if [ -n "$base" ]; then
-  from=$(git merge-base "$base" HEAD) || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
+  from=$(git merge-base "$base" "$head") || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
 else
   from=$(git hash-object -t tree /dev/null)
 fi
@@ -31,7 +80,7 @@ fi
 wd=$(mktemp -d "${TMPDIR:-/tmp}/workarounds.XXXXXX") || { echo "check-workarounds: cannot create a temporary directory" >&2; exit 1; }
 trap 'rm -rf "$wd"' EXIT
 
-git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --text -M --diff-filter=d --src-prefix=a/ --dst-prefix=b/ "$from" HEAD -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' > "$wd/added.diff" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --text -M --diff-filter=d --src-prefix=a/ --dst-prefix=b/ "$from" "$head" -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' > "$wd/added.diff" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
 
 cat > "$wd/ranges.awk" <<'AWK'
 /^diff --git / { st = 1; file = ""; next }
@@ -71,7 +120,7 @@ function rep(m,   t) {
     while (n > 0 && (substr(t, n + 1, 1) in cont)) n--
     t = substr(t, 1, n) "..."
   }
-  printf "%s:%d: %s: %s\n", file, NR, m, t
+  printf "%s:%d: %s: %s\n", file, LN, m, t
   found = 1
 }
 
@@ -208,21 +257,75 @@ function count_line(   cs, cd) {
   if (cd ~ /(^|[^A-Za-z0-9_$.])(it|test)(\.[A-Za-z_$][A-Za-z0-9_$]*)*[ ]?\(/) NTEST++
 }
 
-BEGIN {
-  n = split(ranges, RR, " ")
+# Clears all lexer state, so one awk run can read many files and every file starts as if awk had been started for it alone.
+function start_file(f, r,   n, k, l) {
+  file = f; ranges = r
+  BLK = 0; TXT = 0; NT = 0; BD = 0; PV = ""; TQ = ""; LASTC = ""; C = ""; K = ""; NTEST = 0; LN = 0
+  split("", ADDED); split("", TB)
+  n = split(r, RR, " ")
   for (k = 1; k <= n; k++) {
     split(RR[k], rc, "+")
     for (l = rc[1] + 0; l < rc[1] + rc[2]; l++) ADDED[l] = 1
   }
   TF = (file ~ /[.](test|spec)[.][^\/]*$/ || file ~ /e2e-spec/ || file ~ /(^|\/)(test|tests|__tests__|e2e)\//)
 }
-{
+
+function process_line() {
   if (py) lex_py($0); else lex_js($0)
   if (mode == "count") count_line()
-  else if (NR in ADDED) { if (py) check_py(); else check_js() }
+  else if (LN in ADDED) { if (py) check_py(); else check_js() }
   if (C ~ /[^ \t]/) LASTC = C
 }
+
+function finish_file() {
+  if (mode == "count") printf "%s\t%d\n", file, NTEST + 0
+}
+
+# One file per run (batch off): the line number is awk's own record number.
+BEGIN { if (!batch) start_file(file, ranges) }
+!batch { LN = NR; process_line() }
+
+# Batch on: the input is the output of git cat-file --batch for the paths listed, in order, in the file named by meta (path, a tab, the added ranges). Each blob is a header "oid blob size", exactly size bytes and one newline. Anything that does not fit this shape exits 3 and the caller reads the files one by one instead.
+BEGIN {
+  if (batch) {
+    while ((getline ml < meta) > 0) {
+      i = index(ml, "\t")
+      if (i == 0) continue
+      MP[++nmeta] = substr(ml, 1, i - 1)
+      MR[nmeta] = substr(ml, i + 1)
+    }
+  }
+}
+batch && st == 0 {
+  if (NF != 3 || $2 != "blob" || $1 !~ /^[0-9a-f]+$/ || $3 !~ /^[0-9]+$/ || nfile >= nmeta) { bad = 1; exit }
+  nfile++
+  remain = $3 + 0
+  start_file(MP[nfile], MR[nfile])
+  py = (mode == "count") ? (file ~ /[.]py$/) : (file ~ /[.](py|pyi)$/)
+  st = (remain == 0) ? 2 : 1
+  next
+}
+batch && st == 1 {
+  LN++
+  process_line()
+  remain -= length($0) + 1
+  if (remain == 0) st = 2
+  else if (remain < 0) {
+    if (remain != -1) { bad = 1; exit }
+    finish_file(); st = 0
+  }
+  next
+}
+batch && st == 2 {
+  if ($0 != "") { bad = 1; exit }
+  finish_file(); st = 0
+  next
+}
 END {
+  if (batch) {
+    if (bad || st != 0 || nfile != nmeta) exit 3
+    exit found ? 1 : 0
+  }
   if (mode == "count") { print NTEST + 0; exit 0 }
   exit found ? 1 : 0
 }
@@ -235,15 +338,47 @@ if ! LC_ALL=C awk -f "$wd/ranges.awk" "$wd/added.diff" > "$wd/ranges.txt"; then
   exit 1
 fi
 
+nl=$'\n'
+tab=$'\t'
+
+# Reads every blob listed in req.txt with one git cat-file call and lexes them all in one awk run (the lexer's batch mode), writing awk's output to $1. Returns awk's 0 or 1, like the one-run-per-file path below, and 99 when anything about the batch is off (git failed, a blob is missing or is not a blob, a NUL byte, a size that does not add up): the caller then reads the files one by one, as before.
+batch_lex() {
+  local rc
+  git cat-file --batch < "$wd/req.txt" > "$wd/blobs.out" 2> /dev/null || return 99
+  LC_ALL=C tr -d '\000' < "$wd/blobs.out" > "$wd/blobs.nonul" || return 99
+  cmp -s "$wd/blobs.out" "$wd/blobs.nonul" || return 99
+  LC_ALL=C awk -v mode="$2" -v batch=1 -v meta="$wd/meta.txt" -f "$wd/lex.awk" "$wd/blobs.out" > "$1"
+  rc=$?
+  case $rc in 0 | 1) return "$rc" ;; esac
+  return 99
+}
+
 status=0
 : > "$wd/markers.txt"
+: > "$wd/req.txt"
+: > "$wd/meta.txt"
 while IFS=$'\t' read -r f r || [ -n "$f" ]; do
   [ -n "$f" ] || continue
-  git show "HEAD:$f" > "$wd/cur" 2> /dev/null || { echo "check-workarounds: cannot read $f at HEAD" >&2; exit 1; }
-  py=0
-  case "$f" in *.py | *.pyi) py=1 ;; esac
-  LC_ALL=C awk -v file="$f" -v ranges="$r" -v py="$py" -v mode=scan -f "$wd/lex.awk" "$wd/cur" >> "$wd/markers.txt" || status=1
+  printf '%s:%s\n' "$head" "$f" >> "$wd/req.txt"
+  printf '%s\t%s\n' "$f" "$r" >> "$wd/meta.txt"
 done < "$wd/ranges.txt"
+scan_rc=0
+if [ -s "$wd/req.txt" ]; then
+  batch_lex "$wd/markers.batch" scan
+  scan_rc=$?
+fi
+if [ "$scan_rc" -eq 0 ] || [ "$scan_rc" -eq 1 ]; then
+  if [ -s "$wd/req.txt" ]; then cat "$wd/markers.batch" >> "$wd/markers.txt"; fi
+  if [ "$scan_rc" -eq 1 ]; then status=1; fi
+else
+  while IFS=$'\t' read -r f r || [ -n "$f" ]; do
+    [ -n "$f" ] || continue
+    git show "$head:$f" > "$wd/cur" 2> /dev/null || { echo "check-workarounds: cannot read $f at HEAD" >&2; exit 1; }
+    py=0
+    case "$f" in *.py | *.pyi) py=1 ;; esac
+    LC_ALL=C awk -v file="$f" -v ranges="$r" -v py="$py" -v mode=scan -f "$wd/lex.awk" "$wd/cur" >> "$wd/markers.txt" || status=1
+  done < "$wd/ranges.txt"
+fi
 if [ -s "$wd/markers.txt" ]; then
   cat "$wd/markers.txt"
   echo "check-workarounds: this change adds the markers listed above, each one silences a tool instead of fixing the cause." >&2
@@ -290,14 +425,29 @@ covered_source() {
   printf '%s\n' "${s#/}"
 }
 
-git diff --name-only --no-color -M --diff-filter=D "$from" HEAD > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
-git diff --name-status --no-color -M --diff-filter=AMR "$from" HEAD > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
-git ls-files > "$wd/tree.txt" || { echo "check-workarounds: git ls-files failed" >&2; exit 1; }
+git diff --name-only --no-color -M --diff-filter=D "$from" "$head" > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git diff --name-status --no-color -M --diff-filter=AMR "$from" "$head" > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git -c core.quotepath=off ls-tree -r --name-only "$head" > "$wd/tree.txt" || { echo "check-workarounds: git ls-tree failed" >&2; exit 1; }
 : > "$wd/orphans.txt"
 while IFS= read -r f || [ -n "$f" ]; do
   src=$(covered_source "$f") || continue
   printf '%s (covers %s)\n' "$f" "$src" >> "$wd/orphans.txt"
 done < "$wd/deleted.txt"
+# Test files that stay in the tree are counted in one batch too; a file missing from the answer is read on its own below.
+: > "$wd/req.txt"
+: > "$wd/meta.txt"
+while IFS=$'\t' read -r st p1 p2 || [ -n "$st" ]; do
+  [ -n "$st" ] || continue
+  cur=$p1
+  case "$st" in R*) cur=$p2 ;; esac
+  test_stem "$cur" || continue
+  printf '%s:%s\n' "$head" "$cur" >> "$wd/req.txt"
+  printf '%s\t\n' "$cur" >> "$wd/meta.txt"
+done < "$wd/changed.txt"
+counts=""
+if [ -s "$wd/req.txt" ]; then
+  if batch_lex "$wd/counts.txt" count; then counts="$nl$(< "$wd/counts.txt")$nl"; fi
+fi
 while IFS=$'\t' read -r st p1 p2 || [ -n "$st" ]; do
   [ -n "$st" ] || continue
   cur=$p1
@@ -310,10 +460,18 @@ while IFS=$'\t' read -r st p1 p2 || [ -n "$st" ]; do
       ;;
   esac
   test_stem "$cur" || continue
-  git show "HEAD:$cur" > "$wd/cur" 2> /dev/null || continue
-  py=0
-  case "$cur" in *.py) py=1 ;; esac
-  n=$(LC_ALL=C awk -v file="$cur" -v ranges="" -v py="$py" -v mode=count -f "$wd/lex.awk" "$wd/cur") || n=0
+  case "$counts" in
+    *"$nl$cur$tab"*)
+      n=${counts#*"$nl$cur$tab"}
+      n=${n%%"$nl"*}
+      ;;
+    *)
+      git show "$head:$cur" > "$wd/cur" 2> /dev/null || continue
+      py=0
+      case "$cur" in *.py) py=1 ;; esac
+      n=$(LC_ALL=C awk -v file="$cur" -v ranges="" -v py="$py" -v mode=count -f "$wd/lex.awk" "$wd/cur") || n=0
+      ;;
+  esac
   if [ "$n" -eq 0 ]; then printf '%s (no test call left in the file)\n' "$cur" >> "$wd/orphans.txt"; fi
 done < "$wd/changed.txt"
 if [ -s "$wd/orphans.txt" ]; then

@@ -107,7 +107,21 @@ gates=".claude/gates.txt"
 code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' "$f" || true; fi; done; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # Every gate id this harness ships. A deleted gates.txt row cannot drop a gate, and test-harness-kit pins this list to the seeded gates.txt.
-required_gates="harness docs testbudget nosonar secrets deps changelog comments commentshape duptests exclusions mutation contract importlinter ratchet supplychain workflows envexample dockerfile workarounds review licences sbom changesize bundle diffcover"
+required_gates="harness docs testbudget nosonar secrets deps changelog comments commentshape duptests exclusions mutation contract importlinter ratchet supplychain workflows envexample dockerfile workarounds review licences sbom changesize bundle diffcover duplication"
+# One grep names every manifest script that holds a printable ASCII byte: such a file is not blank, so the per-file count below runs only for the files this list does not prove (a start per file is the cost). A grep that fails leaves the list empty and every file takes the count.
+nonblank=""
+blank_cands=()
+old_ifs=$IFS; IFS=$nl; set -f
+for bp in $entries_paths_nl; do
+  case "$bp" in *.sh | *.mjs | *.py | *.awk) if [ -f "$bp" ] && [ ! -L "$bp" ] && [ -r "$bp" ]; then blank_cands+=("$bp"); fi ;; esac
+done
+IFS=$old_ifs; set +f
+if [ "${#blank_cands[@]}" -gt 0 ]; then
+  blank_rc=0
+  nonblank=$(LC_ALL=C grep -l '[!-~]' -- "${blank_cands[@]}") || blank_rc=$?
+  if [ "$blank_rc" -gt 1 ]; then nonblank=""; fi
+fi
+nonblank_nl="$nl$nonblank$nl"
 # A gate script a hook or CI step runs must be a regular file, not a link, and hold content: an empty script exits 0 and passes.
 gate_file_ok() {
   local gf=$1 gid=$2 gn
@@ -115,6 +129,7 @@ gate_file_ok() {
   if [ ! -f "$gf" ]; then echo "GATE FILE MISSING: $gid reads $gf, which is not a file; restore it from git (git checkout <merge-base> -- $gf)" >&2; return 1; fi
   case "$gf" in *.sh|*.mjs|*.py|*.awk) ;; *) return 0 ;; esac
   [ -r "$gf" ] || { echo "verify-harness: cannot read $gf" >&2; exit 2; }
+  if in_list "$nonblank_nl" "$gf"; then return 0; fi
   # Count bytes that are neither whitespace nor NUL: a script of only whitespace and NULs does nothing (bash drops the NULs) yet exits 0, so it is blank.
   gn=$(LC_ALL=C tr -d '[:space:]\000' < "$gf" | wc -c) || { echo "verify-harness: cannot count the content of $gf" >&2; exit 2; }
   if [ "$gn" -eq 0 ]; then echo "GATE FILE BLANK: $gid reads $gf, which holds no content; restore it from git (git checkout <merge-base> -- $gf)" >&2; return 1; fi
@@ -123,11 +138,13 @@ hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
 az_text=$(code_of azure-pipelines.yml azure-pipelines/templatecentral-gates.yml)
 listed=0
+# One awk reads the gate ids once; a start per gate id is the cost. The ids list also answers the GATE UNLISTED check below.
+gate_ids_rc=0
+gate_ids=$(awk -F'|' '{ print $1 }' "$gates") || gate_ids_rc=$?
+[ "$gate_ids_rc" -le 1 ] || { echo "verify-harness: awk failed reading $gates (exit $gate_ids_rc)" >&2; exit 2; }
+gate_ids_nl="$nl$gate_ids$nl"
 for rg in $required_gates; do
-  rgrc=0
-  awk -F'|' -v g="$rg" '$1 == g { f = 1 } END { exit !f }' "$gates" || rgrc=$?
-  [ "$rgrc" -le 1 ] || { echo "verify-harness: awk failed reading $gates (exit $rgrc)" >&2; exit 2; }
-  if [ "$rgrc" -eq 1 ]; then echo "GATE ROW MISSING: $rg is a required gate but $gates has no row for it; restore the row" >&2; drift=1; fi
+  if ! in_list "$gate_ids_nl" "$rg"; then echo "GATE ROW MISSING: $rg is a required gate but $gates has no row for it; restore the row" >&2; drift=1; fi
 done
 while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
   case "$gid" in ""|"#"*) continue ;; esac
@@ -164,7 +181,7 @@ used=$(printf '%s\n%s\n' "$gh_text" "$az_text" | grep -ohE 'bash \.claude/ci-gat
 [ "$used_rc" -le 1 ] || { echo "verify-harness: grep failed reading the CI files (exit $used_rc)" >&2; exit 2; }
 while read -r _ _ uid; do
   [ -n "$uid" ] || continue
-  if ! awk -F'|' -v g="$uid" '$1 == g { f = 1 } END { exit !f }' "$gates"; then echo "GATE UNLISTED: CI runs gate '$uid' but $gates has no row for it; restore the row" >&2; drift=1; fi
+  if ! in_list "$gate_ids_nl" "$uid"; then echo "GATE UNLISTED: CI runs gate '$uid' but $gates has no row for it; restore the row" >&2; drift=1; fi
 done < <(printf '%s\n' "$used")
 # Review gate files: when gates.txt lists the review gate and lefthook exists, every seeded file with review in its path must hold non-whitespace content.
 if [ -n "$hook_text" ]; then
@@ -176,15 +193,33 @@ if [ -n "$hook_text" ]; then
 fi
 # Agent permission baseline: a blessed hash must not hide a deleted deny or ask rule.
 settings=".claude/settings.json"
-rule_in_list() {
-  awk -v list="$2" -v rule="$3" '
-    $0 ~ "\"" list "\"[[:space:]]*:[[:space:]]*\\[" { on = 1; next }
-    on && /\]/ { on = 0 }
-    on && index($0, "\"" rule "\"") { found = 1 }
-    END { exit !found }
-  ' "$1"
-}
+# One awk reads the file once and prints "list<TAB>rule" for each checked rule it finds inside that list's array (a start per rule is the cost). A list opens on a line with its quoted name, a colon and an opening bracket, and closes on the next line that holds a closing bracket; the opening and closing lines are not searched.
+tab=$'\t'
+rule_hits=""
+rule_in_list() { case "$nl$rule_hits$nl" in *"$nl$2$tab$3$nl"*) return 0 ;; esac; return 1; }
 if [ -f "$settings" ]; then
+  printf -v rule_checks 'deny\t%s\n' 'Read(**/.env)' 'Read(**/.env.local)' 'Read(**/*.pem)' 'Read(**/*.key)' 'Read(./secrets/**)' 'Bash(sh)' 'Bash(bash)' 'Bash(bash -s *)' 'Bash(sh -s *)' 'Bash(eval *)'
+  printf -v rule_checks_more 'ask\t%s\n' 'Bash(curl *)' 'Bash(wget *)'
+  rule_checks="$rule_checks$rule_checks_more"
+  printf -v rule_checks_more 'allow\t%s\n' 'Bash(curl *)' 'Bash(wget *)'
+  rule_checks="$rule_checks$rule_checks_more"
+  # A failed awk leaves no hits, so every deny and ask rule reads as missing, as a failed check of one rule did.
+  rule_hits=$(CHECKS="$rule_checks" awk '
+    BEGIN {
+      n = split(ENVIRON["CHECKS"], C, "\n")
+      for (i = 1; i <= n; i++) { t = index(C[i], "\t"); L[i] = substr(C[i], 1, t - 1); R[i] = substr(C[i], t + 1) }
+      N[1] = "deny"; N[2] = "ask"; N[3] = "allow"
+    }
+    {
+      for (k = 1; k <= 3; k++) {
+        name = N[k]
+        if ($0 ~ "\"" name "\"[[:space:]]*:[[:space:]]*\\[") { on[name] = 1; continue }
+        if (on[name] && $0 ~ /\]/) on[name] = 0
+        if (on[name]) for (i = 1; i <= n; i++) if (L[i] == name && index($0, "\"" R[i] "\"")) found[i] = 1
+      }
+    }
+    END { for (i = 1; i <= n; i++) if (found[i]) print L[i] "\t" R[i] }
+  ' "$settings") || rule_hits=""
   for rule in 'Read(**/.env)' 'Read(**/.env.local)' 'Read(**/*.pem)' 'Read(**/*.key)' 'Read(./secrets/**)' 'Bash(sh)' 'Bash(bash)' 'Bash(bash -s *)' 'Bash(sh -s *)' 'Bash(eval *)'; do
     if ! rule_in_list "$settings" deny "$rule"; then echo "DENY RULE MISSING: $rule is not in $settings permissions.deny; restore it from the scaffold" >&2; drift=1; fi
   done

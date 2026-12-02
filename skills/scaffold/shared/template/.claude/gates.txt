@@ -5,7 +5,7 @@ testbudget|scripts/test-budget.sh|ci-gates.sh testbudget
 nosonar|-|ci-gates.sh nosonar
 secrets|gitleaks|ci-gates.sh secrets
 deps|-|ci-gates.sh deps
-changelog|-|ci-gates.sh changelog
+changelog|scripts/check-shared-gates.sh changelog|ci-gates.sh changelog
 comments|-|ci-gates.sh comments
 commentshape|scripts/check-comments.sh|ci-gates.sh commentshape
 duptests|scripts/check-duplicate-tests.sh|ci-gates.sh duptests
@@ -24,4 +24,5 @@ licences|scripts/check-licences.sh|ci-gates.sh licences
 sbom|scripts/generate-sbom.sh|ci-gates.sh sbom
 changesize|scripts/check-change-size.sh|ci-gates.sh changesize
 bundle|scripts/check-bundle-size.sh|ci-gates.sh bundle
-diffcover|-|ci-gates.sh diffcover
+diffcover|scripts/check-shared-gates.sh coverage|ci-gates.sh diffcover
+duplication|scripts/check-shared-gates.sh duplication|jscpd

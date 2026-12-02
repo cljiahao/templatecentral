@@ -33,7 +33,7 @@ seed() {
   cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
   cp "$SH/template/scripts/check-docs.sh" "$R/scripts/check-docs.sh"
   cp "$SH/template/.claude/comment-hygiene-patterns.txt" "$R/.claude/comment-hygiene-patterns.txt"
-  for kf in allowed-licences licence-exceptions change-size-exclude bundle-budget; do cp "$SH/template/.claude/$kf.txt" "$R/.claude/$kf.txt"; done
+  for kf in allowed-licences licence-exceptions change-size-exclude bundle-budget release-age-exclude; do cp "$SH/template/.claude/$kf.txt" "$R/.claude/$kf.txt"; done
   printf '# advisory allow-list\nGHSA-aaaa-bbbb-cccc 2099-01-01 reason\n' > "$R/.claude/dep-audit-allow.txt"
   printf '{}\n' > "$R/.claude/settings.json"
   cp "$SH/template/.claude/ci-gates.sh" "$SH/template/.claude/verify-harness.sh" "$R/.claude/"
@@ -1010,7 +1010,7 @@ passes .claude/dep-audit-allow.txt "GHSA-aaaa-bbbb-cccc 2099-01-01 reason
 passes .claude/dep-audit-allow.txt "# advisory allow-list" "# advisory allow-list, reviewed" "allow-list comment edit"
 
 # The keyless gate config files are content-frozen: a loosening edit fails and no label waives it, a tightening or comment edit passes, a deletion fails.
-for kf in allowed-licences licence-exceptions change-size-exclude; do
+for kf in allowed-licences licence-exceptions change-size-exclude release-age-exclude; do
   git_ checkout -q -B work main
   printf 'Zzz-Extra-1.0\n' >> "$R/.claude/$kf.txt"
   git_ commit -q -am "loosen $kf"

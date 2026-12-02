@@ -1144,7 +1144,7 @@ for dp, _, fs in os.walk(root):
 # mistaken for "no broken references".
 need = {
     "scaffold/shared/harness-kit.md": ["PART=base", "PART=tail", "<skill-dir>/shared/tc-copy.sh", "<skill-dir>/shared"],
-    "scaffold/shared/tc-copy.sh": ['cp -- "$SK/$t/$p" "$TGT/$dest"', 'SEL="template template-$V"', 'SEL="template"', 'SEL="template-agents"', 'SEL="template-late"', 'SEL="template-settings-$V"', 'SEL="template-ci/github-$V"', 'SEL="template-ci/azure template-ci/azure-$V"', "settings | late | tail)", "stack | agents)", "none) SEL= ;;", 'rm -f -- "$TGT/$gate"'],
+    "scaffold/shared/tc-copy.sh": ['cp -- "$SK/$t/$p" "$TGT/$dest"', 'SEL="template template-$V"', 'SEL="template"', 'SEL="template-agents"', 'SEL="template-late"', 'SEL="template-settings-$V"', 'SEL="template-ci/github-$V"', 'SEL="template-ci/azure template-ci/azure-$V"', "settings | late | tail)", "stack | agents)", "none) SEL= ;;", '[ "$PART" = ci ] && [ "$CI" = none ]'],
     "scaffold/shared/harness-kit-enforcement.md": ["PART=ci", "CI=none", "PART=settings", "PART=late"],
     "scaffold/nextjs/source-files.md": ["PART=stack", "PART=base", "PART=agents", "STACK=nextjs", "<skill-dir>/nextjs/template.manifest", "<skill-dir>/nextjs/template-agents/"],
     "scaffold/nestjs/source-files.md": ["PART=stack", "PART=base", "PART=agents", "STACK=nestjs", "<skill-dir>/nestjs/template.manifest", "<skill-dir>/nestjs/template-agents/"],
@@ -1157,6 +1157,32 @@ for rel, toks in need.items():
         print(rel + ': file not found'); continue
     for tok in toks:
         if tok not in t: print(rel + ': copy instruction ' + tok + ' missing')
+# The CI=none branch of tc-copy.sh must stay a no-op: it keeps .claude/ci-gates.sh. Allow-list: the body holds only comments, blank lines, plain echo lines (no expansion, no redirect but a trailing >&2) and a final exit 0. Any other command, call, redirect or nested block fails.
+try: cp = open(os.path.join(root, "scaffold/shared/tc-copy.sh"), encoding='utf-8').read().split('\n')
+except OSError: cp = []
+head = '[ "$PART" = ci ] && [ "$CI" = none ]'
+want = 'if ' + head + '; then'
+at = [n for n, l in enumerate(cp) if l.strip() == want]
+other = [l.strip() for l in cp if head in l and l.strip() != want and not l.lstrip().startswith('#')]
+for l in other:
+    print('scaffold/shared/tc-copy.sh: a line other than the CI=none branch head names its condition: ' + l)
+if len(at) != 1:
+    print('scaffold/shared/tc-copy.sh: the CI=none branch head must appear exactly once, as ' + want + ' (found ' + str(len(at)) + ')')
+else:
+    ind = cp[at[0]][:len(cp[at[0]]) - len(cp[at[0]].lstrip())]
+    body, closed = [], False
+    for l in cp[at[0] + 1:]:
+        if l == ind + 'fi': closed = True; break
+        body.append(l)
+    if not closed:
+        print('scaffold/shared/tc-copy.sh: the CI=none branch has no closing fi')
+    else:
+        live = [l.strip() for l in body if l.strip() and not l.lstrip().startswith('#')]
+        for l in live:
+            if not (re.fullmatch(r'echo "[^"$`\\]*"( >&2)?', l) or l == 'exit 0'):
+                print('scaffold/shared/tc-copy.sh: the CI=none branch may hold only echo and exit 0: ' + l)
+        if not live or live[-1] != 'exit 0':
+            print('scaffold/shared/tc-copy.sh: the CI=none branch must end with exit 0')
 PY
 )
   report "$out" \

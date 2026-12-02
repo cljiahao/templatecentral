@@ -1065,7 +1065,7 @@ for wired in \
   "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files}" \
   "$TPL/shared/template-py/lefthook.yml|gate-baselined.sh types -- python -I -m pyright src/" \
   "$TPL/shared/template-ts/lefthook.yml|gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files}" \
-  "$TPL/shared/template-ci/github-py/.github/workflows/ci.yml|gate-baselined.sh lint -- ruff check src/ test/" ; do
+  "$TPL/shared/template-ci/github-py/.github/workflows/ci.yml|gate-baselined.sh lint -- ruff check src/ \"\${t[@]}\"" ; do
   if grep -qF -- "${wired#*|}" "${wired%%|*}"; then echo "ok   wired command present: ${wired#*|}"; else echo "FAIL wired command missing: ${wired#*|} in ${wired%%|*}"; fail=1; fi
 done
 # route: first adoption. record picks whole-project scope, so a baseline recorded for the project passes the wired command that covers less
@@ -1372,6 +1372,183 @@ printf '  %s/scripts/py-env.py:3:5 - error: Other (reportGeneral)\n  %s/src/a.py
 out=$(runpp check); check "types pyright: a finding in a seeded file does not fail" 0 $?
 printf '  %s/scripts/py-env.py:3:5 - error: a.py:1:1 - error: spoof (reportGeneral)\n  %s/src/a.py:1:1 - error: Bad thing (reportGeneral)\n' "$GP" "$GP" >"$T/gp-pyr.txt"
 out=$(runpp check); check "types pyright: a second position after a seeded path is kept and fails" 1 $?
+
+# duplicate-tests and exclude-reasons through the wrapper, with the real seeded scanners and python fixtures.
+TPLS="$ROOT/skills/scaffold/shared/template/scripts"
+DUPBODY='    x = [1, 2, 3, 4, 5, 6, 7, 8]
+    assert sum(x) == 36
+    assert len(x) == 8
+'
+# mkdx <name>: a python project with two duplicate tests, an exclude without a reason and a NOSONAR without a reason; the seeded scripts, no baseline.
+mkdx() {
+  local d; d=$(newproj "$1")
+  mkdir -p "$d/scripts" "$d/.claude" "$d/tests"
+  cp -R "$TPLS"/. "$d/scripts/"
+  printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$d/tests/test_a.py"
+  printf '[tool.coverage.run]\nomit = ["src/x.py"]\n' >"$d/pyproject.toml"
+  printf 'x=1  # NOSONAR\n' >"$d/m.py"
+  gitc -C "$d" init -q 2>/dev/null
+  echo "$d"
+}
+# wx <gate>: the wrapper on the project in XP.
+wx() { (cd "$XP" && bash scripts/gate-baselined.sh "$1" -- bash "scripts/check-$1.sh" 2>&1); }
+XP=$(mkdx dx)
+out=$(wx duplicate-tests); check "duplicate-tests, no baseline: control, the finding fails as before" 1 $?
+out=$(wx exclude-reasons); check "exclude-reasons, no baseline: control, the findings fail as before" 1 $?
+XC=$(mkdx dxclean)
+printf 'def test_one():\n%s' "$DUPBODY" >"$XC/tests/test_a.py"; : >"$XC/pyproject.toml"; printf 'x=1\n' >"$XC/m.py"
+out=$(cd "$XC" && bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh 2>&1); check "duplicate-tests, no baseline: a clean project passes" 0 $?
+out=$(cd "$XC" && bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh 2>&1); check "exclude-reasons, no baseline: a clean project passes" 0 $?
+out=$(gb "$XP" run record); check "adoption records both gates" 0 $?
+contains "duplicate-tests is recorded" "duplicate-tests" "$(cat "$XP/$BL")"
+contains "exclude-reasons is recorded" "exclude-reasons" "$(cat "$XP/$BL")"
+absent "no line number in a recorded duplicate-tests entry" ".py:1:" "$(grep '^duplicate-tests' "$XP/$BL")"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: the legacy finding does not block" 0 $?
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: the legacy findings do not block" 0 $?
+# legacy code on other lines keeps passing
+printf '# moved down\n\n' >"$T/pre"; cat "$T/pre" "$XP/tests/test_a.py" >"$T/moved" && cp "$T/moved" "$XP/tests/test_a.py"
+cat "$T/pre" "$XP/m.py" >"$T/moved" && cp "$T/moved" "$XP/m.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: legacy code moved down still passes" 0 $?
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: legacy code moved down still passes" 0 $?
+# a new finding in a new file
+printf 'def test_three():\n%s\ndef test_four():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_b.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: a new finding in a new file is refused" 1 $?
+contains "duplicate-tests: the new file is named" "tests/test_b.py" "$out"
+rm "$XP/tests/test_b.py"
+printf 'y=2  # NOSONAR\n' >"$XP/n.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a new finding in a new file is refused" 1 $?
+contains "exclude-reasons: the new file is named" "n.py" "$out"
+rm "$XP/n.py"
+# a new finding in a file that already has a baselined one
+printf '\ndef test_five():\n%s' "$DUPBODY" >>"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: one more copy in a file with baselined ones is refused" 1 $?
+printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, back to the recorded state passes" 0 $?
+printf 'z=3  # NOSONAR\n' >>"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a second finding in a file with a baselined one is refused" 1 $?
+sed -i.bak '$d' "$XP/m.py"; rm -f "$XP/m.py.bak"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, back to the recorded state passes" 0 $?
+# a rewritten body or a moved NOSONAR behind the same message is new: the fingerprint holds a content hash
+SWAPBODY='    y = [9, 8, 7, 6, 5, 4, 3, 2]
+    assert sum(y) == 44
+    assert len(y) == 8
+'
+printf 'def test_one():\n%s\ndef test_two():\n%s' "$SWAPBODY" "$SWAPBODY" >"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: a baselined pair rewritten with another body is refused" 1 $?
+printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, the recorded pair passes again" 0 $?
+printf 'x=1\ny=2  # NOSONAR\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a baselined NOSONAR moved to another line of code is refused" 1 $?
+printf 'x=1  # NOSONAR\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, the recorded line passes again" 0 $?
+printf 'x=1\n' >"$XP/m.py"
+out=$(gb "$XP" run prune); check "exclude-reasons, adopted: a removed finding is pruned" 0 $?
+absent "the pruned exclude-reasons entry for m.py is gone" "m.py" "$(grep '^exclude-reasons' "$XP/$BL")"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: the other recorded finding still passes after the prune" 0 $?
+printf 'x=1  # NOSONAR\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a pruned finding that returns is refused" 1 $?
+printf 'x=1\n' >"$XP/m.py"
+# one-line bodies, the "Cases:" message and unreadable sources, through the dup adapter with the scanner output given on stdin
+HP=$(newproj hashone); mkdir -p "$HP/src" "$HP/.claude"; gitc -C "$HP" init -q 2>/dev/null
+dupchk() { local mode=$1; shift; printf '%s\n' "$@" | gb "$HP" "$mode" duplicate-tests dup --tool script --rc 1; }
+printf 'def test_one(): assert sum([1, 2]) == 3\ndef test_two(): assert sum([1, 2]) == 3\n' >"$HP/src/t.py"
+PYOUT='FAIL src/t.py:1: 2 test cases have the same body (src/t.py:1, src/t.py:2). Fix: delete all but one.'
+out=$(dupchk record "$PYOUT"); check "one-line bodies: the pair is recorded" 0 $?
+out=$(dupchk check "$PYOUT"); check "one-line bodies: control, the recorded pair passes" 0 $?
+printf 'def test_one(): assert sum([4, 5]) == 9\ndef test_two(): assert sum([4, 5]) == 9\n' >"$HP/src/t.py"
+out=$(dupchk check "$PYOUT"); check "one-line bodies: a different pair on the same lines is refused" 1 $?
+rm -f "$HP/$BL"
+printf 'it("a", () => expect(1).toBe(1));\nit("b", () => expect(1).toBe(1));\n' >"$HP/src/t.test.ts"
+TSOUT='FAIL src/t.test.ts:1: 2 test cases have the same body (src/t.test.ts:1, src/t.test.ts:2). Fix: delete all but one.'
+out=$(dupchk record "$TSOUT"); check "one-line ts bodies: the pair is recorded" 0 $?
+out=$(dupchk check "$TSOUT"); check "one-line ts bodies: control, the recorded pair passes" 0 $?
+printf 'it("a", () => expect(2).toBe(2));\nit("b", () => expect(2).toBe(2));\n' >"$HP/src/t.test.ts"
+out=$(dupchk check "$TSOUT"); check "one-line ts bodies: a different pair on the same lines is refused" 1 $?
+printf 'it("a", () => expect(1).toBe(1));\nit("b", () => expect(1).toBe(1));\n' >"$HP/src/t.test.ts"
+# the "differ only in literal values" message lists its cases after "Cases: ", without parentheses
+printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(2) == 2\n' >"$HP/src/c.py"
+CSOUT='FAIL src/c.py:1: 2 test cases in one file differ only in literal values. Fix: merge them. Cases: src/c.py:1, src/c.py:4.'
+rm -f "$HP/$BL"
+out=$(dupchk record "$CSOUT"); check "cases message: recorded" 0 $?
+out=$(dupchk check "$CSOUT"); check "cases message: control, the recorded cases pass" 0 $?
+printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(3) == 3\n' >"$HP/src/c.py"
+out=$(dupchk check "$CSOUT"); check "cases message: a changed second case is refused" 1 $?
+printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(2) == 2\n' >"$HP/src/c.py"
+# a source that cannot be read or a line outside it is an unreadable line: it fails and records nothing
+out=$(dupchk check 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "an unreadable source file fails closed" 1 $?
+out=$(dupchk check 'FAIL src/c.py:99: 2 test cases have the same body (src/c.py:99, src/c.py:100). Fix: delete all but one.'); check "a line outside the source fails closed" 1 $?
+rm -f "$HP/$BL"
+out=$(dupchk record 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "recording a finding in an unreadable source is refused" 1 $?
+# every shape of body: a body the scan cannot delimit is unreadable, never a constant id; a delimitable one changes its id with its text
+# shape <name> <file> <line1> <line2> <old-content> <new-content> <expect-record>: record the pair at line1/line2 (a "same body" finding), check it unchanged, then with new content.
+shape() {
+  local nm=$1 f=$2 l1=$3 l2=$4 old=$5 new=$6 want=$7 o rcr rcc word=refused
+  if [ "$want" = 0 ]; then word=accepted; fi
+  o="FAIL $f:$l1: 2 test cases have the same body ($f:$l1, $f:$l2). Fix: delete all but one."
+  rm -f "$HP/$BL"; mkdir -p "$HP/$(dirname "$f")"
+  printf '%b' "$old" >"$HP/$f"
+  out=$(dupchk record "$o"); rcr=$?
+  check "shape $nm: recording is $word" "$want" "$rcr"
+  if [ "$want" = 0 ]; then
+    out=$(dupchk check "$o"); check "shape $nm: control, the unchanged pair passes" 0 $?
+    printf '%b' "$new" >"$HP/$f"
+    out=$(dupchk check "$o"); check "shape $nm: a different pair at the same lines is refused" 1 $?
+  else
+    out=$(dupchk check "$o"); rcc=$?; if [ "$rcc" -ne 0 ]; then rcc=nonzero; fi; check "shape $nm: the finding fails closed" nonzero "$rcc"
+  fi
+}
+shape ts-indented src/s1.test.ts 1 4 'it("a", () => {\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' 'it("a", () => {\n  expect(7).toBe(7);\n});\nit("b", () => {\n  expect(7).toBe(7);\n});\n' 0
+shape blank-line src/s8.test.ts 2 4 'it("a", () => {\n\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' '' 1
+shape ts-unindented src/s2.test.ts 1 4 'it("a", () => {\nexpect(1).toBe(1);\n});\nit("b", () => {\nexpect(1).toBe(1);\n});\n' '' 1
+shape ts-empty-body src/s3.test.ts 1 3 'it("a", () => {\n});\nit("b", () => {\n});\n' '' 1
+shape last-line src/s4.test.ts 1 2 'it("a", () => {\nit("b", () => {' '' 1
+shape py-multiline-signature src/s5.py 1 6 'def test_a(\n    x,\n):\n    assert x == 1\n\ndef test_b(\n    x,\n):\n    assert x == 1\n' 'def test_a(\n    x,\n):\n    assert x == 7\n\ndef test_b(\n    x,\n):\n    assert x == 7\n' 0
+shape tabs src/s6.py 1 3 'def test_a():\n\tassert 1 == 1\ndef test_b():\n\tassert 1 == 1\n' 'def test_a():\n\tassert 7 == 7\ndef test_b():\n\tassert 7 == 7\n' 0
+shape mixed-tabs-spaces src/s7.py 1 3 '  def test_a():\n\tassert 1 == 1\n  def test_b():\n\tassert 1 == 1\n' '' 1
+# the baseline cannot grow without a human step: the existing growth guard refuses it
+gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
+printf 'exclude-reasons\tn.py\t1\t%s\n' "'nosonar' has no reason. Fix: add a reason." >>"$XP/$BL"
+{ head -n 3 "$XP/$BL"; tail -n +4 "$XP/$BL" | LC_ALL=C sort -t "$tab" -k1,1 -k2,2 -k4; } >"$T/sorted" && cp "$T/sorted" "$XP/$BL"
+gitc -C "$XP" commit -q -am grow >/dev/null 2>&1
+out=$(gb "$XP" growth HEAD~1); check "a hand-added exclude-reasons entry is refused by the growth guard" 1 $?
+contains "growth names the gate" "exclude-reasons" "$out"
+printf '%s\nhello\n' "$HEADER_LINE" >"$XP/$BL"
+out=$(wx duplicate-tests); check "a malformed baseline fails closed (exit 2)" 2 $?
+gitc -C "$XP" checkout -q HEAD~1 -- "$BL" 2>/dev/null
+# crashes fail closed
+XK=$(mkdx dxcrash)
+gb "$XK" run record >/dev/null 2>&1
+cp "$XK/scripts/check-duplicate-tests.sh" "$T/real-dup.sh"; cp "$XK/scripts/check-exclude-reasons.sh" "$T/real-excl.sh"
+nz() { if [ "$1" -ne 0 ]; then echo nonzero; else echo zero; fi; }
+crash() { # crash <gate> <script body>: replace the scanner and run the wrapper
+  printf '%s\n' "$2" >"$XK/scripts/check-$1.sh"
+  out=$(cd "$XK" && bash scripts/gate-baselined.sh "$1" -- bash "scripts/check-$1.sh" 2>&1); rcx=$?
+}
+crash duplicate-tests '#!/usr/bin/env bash
+exit 2'; check "duplicate-tests: a scanner that cannot run (exit 2) fails closed" nonzero "$(nz "$rcx")"
+crash duplicate-tests '#!/usr/bin/env bash
+exit 1'; check "duplicate-tests: exit 1 with no finding fails closed" 1 $rcx
+crash duplicate-tests '#!/usr/bin/env bash
+exit 0'; check "duplicate-tests: silent exit 0 is not read as zero findings" nonzero "$(nz "$rcx")"
+crash duplicate-tests '#!/usr/bin/env bash
+bash "'"$T"'/real-dup.sh"
+echo "Traceback: boom" >&2
+exit 1'; check "duplicate-tests: a stray crash line next to a legacy finding is refused" nonzero "$(nz "$rcx")"
+crash exclude-reasons '#!/usr/bin/env bash
+exit 2'; check "exclude-reasons: a scanner that cannot run (exit 2) fails closed" nonzero "$(nz "$rcx")"
+crash exclude-reasons '#!/usr/bin/env bash
+exit 1'; check "exclude-reasons: exit 1 with no finding fails closed" 1 $rcx
+crash exclude-reasons '#!/usr/bin/env bash
+exit 0'; check "exclude-reasons: silent exit 0 is not read as zero findings" nonzero "$(nz "$rcx")"
+crash exclude-reasons '#!/usr/bin/env bash
+bash "'"$T"'/real-excl.sh"
+echo "check-exclude-reasons: scanner failed" >&2
+exit 1'; check "exclude-reasons: a stray crash line next to a legacy finding is refused" nonzero "$(nz "$rcx")"
+# recording refuses a crashed gate
+XR=$(mkdx dxrec)
+printf '#!/usr/bin/env bash\nexit 2\n' >"$XR/scripts/check-duplicate-tests.sh"
+out=$(gb "$XR" run record)
+absent "adoption does not record a crashed duplicate-tests gate" "duplicate-tests${tab}" "$(cat "$XR/$BL" 2>/dev/null)"
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"

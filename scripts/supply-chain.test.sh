@@ -173,6 +173,45 @@ sc_lock 0 "a BOM lockfile with a deprecated: link passes" "\xef\xbb\xbfpackages:
 sc_lock 0 "a lockfile v6 layout with a real deprecation passes" "lockfileVersion: '6.0'\n\npackages:\n\n  /e@1.0.0:\n    resolution: {integrity: sha512-x}\n    engines: {node: '>=12'}\n    deprecated: This version has a security vulnerability. See https://github.com/x/y/security/advisories/GHSA-xxxx-xxxx-xxxx\n    dev: true\n\n  /f@2.0.0:\n    resolution: {integrity: sha512-y}\n    dev: true\n"
 sc_lock 0 "a lockfile v9 layout with a real deprecation passes" "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      e:\n        specifier: ^1.0.0\n        version: 1.0.0\n\npackages:\n\n  e@1.0.0:\n    resolution: {integrity: sha512-x}\n    deprecated: 'Moved to @x/e: see https://x.dev/migrate'\n\nsnapshots:\n\n  e@1.0.0: {}\n"
 
+# pnpm writes a two-document lockfile: a leading ---, the packageManagerDependencies document, one more ---, then the project lockfile. Fixture: a real lockfile from the pinned pnpm, trimmed. Both documents go through every rule; any other layout is refused.
+TWO="$REPO_ROOT/tests/fixtures/supply-chain/pnpm-two-doc.lock.yaml"
+sc_file() { # sc_file <expected exit> <label> <lock content>
+  printf '%s\n' "$3" > "$D/pnpm-lock.yaml"
+  run "$D" check-supply-chain.sh
+  check "$1" "$EC" "$2 ($OUT)"
+}
+BAD_ENTRY="  evil@1.0.0:\n    resolution: {tarball: $EV}"
+sc_pnpm sc-two-doc
+sc_file 0 "the real two-document pnpm lockfile passes" "$(cat "$TWO")"
+sc_file 1 "a foreign tarball in document two is refused" "$(cat "$TWO"; printf '%b' "$BAD_ENTRY")"
+has "evil.example.com" "$OUT" "document two: names the foreign host"
+sc_file 1 "a foreign tarball in document one is refused" "$(E="$(printf '%b' "$BAD_ENTRY")" awk '{ print } /hasBin: true/ && !d { print ""; print ENVIRON["E"]; d = 1 }' "$TWO")"
+has "evil.example.com" "$OUT" "document one: names the foreign host"
+sc_file 1 "a second packages: key inside document one is refused" "$(awk '/^---$/ { n++ } n == 2 && !d { print "packages:"; print ""; d = 1 } { print }' "$TWO")"
+has "second top-level packages: key" "$OUT" "second packages: key is named"
+sc_file 1 "a second packages: key inside document two is refused" "$(cat "$TWO"; printf 'packages:\n')"
+sc_file 1 "a third document is refused" "$(cat "$TWO"; printf -- '---\nlockfileVersion: %s\n' "'9.0'")"
+has "document layout" "$OUT" "a third document names the layout and the fix"
+has "pnpm install" "$OUT" "the layout message names the fix"
+sc_file 1 "a document with no leading --- and a mid-file --- is refused" "$(awk '!(NR == 1 && /^---$/)' "$TWO")"
+sc_file 1 "a --- with trailing text is refused" "$(sed 's/^---$/--- # x/' "$TWO")"
+sc_file 1 "a document end marker is refused" "$(cat "$TWO"; printf '...\n')"
+# in_pk <entries>: the fixture with the entries added to the end of document two's packages: section.
+in_pk() { E="$(printf '%b' "$1")" awk '/^snapshots:/ { n++ } n == 2 && !d { print ENVIRON["E"]; print ""; d = 1 } { print }' "$TWO"; }
+sc_file 1 "a column-0 --- inside a block scalar is a document break and counts as a third document" "$(in_pk '  x@1.0.0:\n    resolution: {integrity: sha512-x}\n    deprecated: |\n      first\n---\n      second')"
+sc_file 0 "an indented --- inside a block scalar is text, not a document break" "$(in_pk "  x@1.0.0:\n    resolution: {integrity: sha512-x}\n    deprecated: |\n      first\n      ---\n      see https://eslint.org/docs\n")"
+sc_file 1 "a foreign tarball after an indented --- in a block scalar is still refused" "$(in_pk "  x@1.0.0:\n    deprecated: |\n      first\n      ---\n  y@1.0.0:\n    resolution: {tarball: $EV}")"
+sc_file 1 "reordered documents without a leading --- are refused" "$(awk '/^---$/ { n++; next } n == 2 { print }' "$TWO"; printf -- '---\n'; awk '/^---$/ { n++; next } n == 1 { print }' "$TWO")"
+sc_file 0 "reordered documents behind a leading --- are accepted: both are scanned the same" "$(printf -- '---\n'; awk '/^---$/ { n++; next } n == 2 { print }' "$TWO"; printf -- '---\n'; awk '/^---$/ { n++; next } n == 1 { print }' "$TWO")"
+sc_file 1 "a foreign tarball in the reordered first document is refused" "$(printf -- '---\n'; awk '/^---$/ { n++; next } n == 2 { print }' "$TWO"; printf '%b' "$BAD_ENTRY"; printf -- '\n---\n'; awk '/^---$/ { n++; next } n == 1 { print }' "$TWO")"
+sc_file 0 "a leading --- on a single document passes" "$(printf -- '---\n'; awk '/^---$/ { n++; next } n == 2 { print }' "$TWO")"
+
+# Format drift: the fixture is a real lockfile from the pinned pnpm. Bumping packageManager in a TS stack fails here until the fixture is regenerated from a real install with that pnpm (offline, no install).
+PIN=$(awk '/^        version:/ { print $2; exit }' "$TWO")
+for st in nextjs vite-react nestjs; do
+  has "\"packageManager\": \"pnpm@$PIN\"" "$(cat "$SH/../$st/template/package.json")" "$st pins the pnpm that wrote tests/fixtures/supply-chain/pnpm-two-doc.lock.yaml (regenerate it with a real install when you bump the pin)"
+done
+
 D=$(fixture sc-py)
 printf 'fastapi==0.1.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' {1..64})" > "$D/requirements.txt"
 run "$D" check-supply-chain.sh
@@ -608,6 +647,222 @@ D=$(fixture ee-none)
 run "$D" check-env-example.sh
 check 1 "$EC" "env-example blocks a missing .env.example"
 
+# ── check-env-example.sh: adopted-project false positives and the cases that stay refused ──
+
+eed() { # eed <name> <example body>: a fixture dir with a .env.example and no source yet
+  D=$(fixture "$1")
+  printf '%s\n' "$2" > "$D/.env.example"
+}
+wr() { # wr <relative path> <body>: writes one file into $D
+  mkdir -p "$D/$(dirname "$1")"
+  printf '%s\n' "$2" > "$D/$1"
+}
+eed ee-zod "DATABASE_URL=
+JWT_SECRET="
+wr src/config/schema.ts 'const schema = z.object({
+  DATABASE_URL: z.string(),
+  JWT_SECRET: z.string(),
+});
+export const config = schema.parse(process.env);'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts keys read through a zod schema outside an env*.ts file ($OUT)"
+eed ee-pydantic "DATABASE_URL=
+JWT_SECRET="
+wr src/core/config.py 'class Settings(BaseSettings):
+    database_url: str
+    jwt_secret: str = "x"'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts keys read through lowercase pydantic fields ($OUT)"
+eed ee-nest-config "DATABASE_URL="
+wr src/a.ts 'const url = this.config.getOrThrow("DATABASE_URL");'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts a key read through ConfigService.getOrThrow ($OUT)"
+eed ee-stale-comment "API_URL=
+STALE_C="
+wr src/a.ts '// STALE_C was removed
+const a = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still blocks a key that only a comment mentions"
+has "STALE_C" "$OUT" "env-example names the key only a comment mentions"
+eed ee-builtin-doc "NODE_ENV=development
+PORT=3000
+API_URL="
+wr src/a.ts 'const a = process.env.API_URL; const b = process.env.NODE_ENV; const c = process.env.PORT;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts runtime-set names listed in .env.example ($OUT)"
+eed ee-runtime "API_URL="
+wr src/a.ts 'const a = process.env.API_URL; const p = process.env.PORT; const h = process.env.HOSTNAME; const v = process.env.VERCEL_URL; const n = process.env.npm_package_version; const f = process.env.NEXT_PHASE;'
+wr src/b.py 'import os
+x = os.environ.get("PYTHONPATH")
+y = os.environ.get("VIRTUAL_ENV")'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still refuses an unlisted read of a platform-provided name"
+for n in PORT HOSTNAME VERCEL_URL npm_package_version NEXT_PHASE PYTHONPATH VIRTUAL_ENV; do
+  has "reads $n " "$OUT" "env-example names the unlisted platform-provided read $n"
+done
+eed ee-runtime-listed "API_URL=
+PORT=3000
+HOSTNAME=
+VERCEL_URL=
+PYTHONPATH="
+wr src/a.ts 'const a = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts platform-provided names listed in .env.example that no code reads ($OUT)"
+eed ee-near-builtin "API_URL="
+wr src/a.ts 'const a = process.env.API_URL; const b = process.env.PORT_SECRET; const c = process.env.NODE_ENV_KEY; const d = process.env.VERCEL_TOKEN;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example runtime list is exact: PORT_SECRET, NODE_ENV_KEY and VERCEL_TOKEN stay refused"
+has "PORT_SECRET" "$OUT" "env-example names PORT_SECRET"
+has "NODE_ENV_KEY" "$OUT" "env-example names NODE_ENV_KEY"
+has "VERCEL_TOKEN" "$OUT" "env-example names VERCEL_TOKEN"
+eed ee-comments "API_URL="
+wr src/a.ts '// reads process.env.IN_LINE_COMMENT
+/**
+ * Uses process.env.IN_BLOCK_COMMENT
+ */
+/* process.env.IN_ONE_LINE_BLOCK */
+const a = process.env.API_URL;'
+wr src/b.py '# os.environ.get("IN_PY_COMMENT")
+x = 1'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example ignores a name that only a whole-line comment mentions ($OUT)"
+eed ee-hide "API_URL="
+wr src/a.ts '/* note */ const a = process.env.AFTER_ONE_LINE_BLOCK;
+/*
+ note
+*/ const b = process.env.AFTER_BLOCK_CLOSE;
+const u = "http://example.com" + process.env.AFTER_URL_SLASHES;
+const t = 1; // trailing process.env.IN_TRAILING_COMMENT
+// comment
+const c = process.env.AFTER_LINE_COMMENT;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example probe: reads next to a comment are still refused"
+for n in AFTER_ONE_LINE_BLOCK AFTER_BLOCK_CLOSE AFTER_URL_SLASHES IN_TRAILING_COMMENT AFTER_LINE_COMMENT; do
+  has "reads $n " "$OUT" "env-example probe still names $n"
+done
+eed ee-testdirs "API_URL="
+wr src/a.ts 'const a = process.env.API_URL;'
+wr src/__tests__/x.ts 'process.env.IN_TESTS_DIR = "1";'
+wr src/__mocks__/m.ts 'process.env.IN_MOCKS_DIR = "1";'
+wr src/foo_test.py 'import os
+os.environ.get("IN_UNDERSCORE_TEST")'
+wr src/types.d.ts 'declare const x: typeof process.env.IN_DECLARATION;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example ignores __tests__, __mocks__, *_test.py and .d.ts files ($OUT)"
+eed ee-classvar "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    API_V1_STR: ClassVar[str] = "/api"'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example does not treat a pydantic ClassVar constant as a variable ($OUT)"
+eed ee-pyfield-true "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    NEW_SECRET: str = ""'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still blocks an unlisted uppercase pydantic field"
+has "NEW_SECRET" "$OUT" "env-example names the unlisted pydantic field"
+for st in "fastapi|src/api/a.py|import os; x = os.environ.get(\"UNDOC_FASTAPI\")" "nestjs|src/main.ts|const { UNDOC_NEST } = process.env;" "nextjs|src/app/page.tsx|const k = process.env.UNDOC_NEXT;" "vite-react|src/lib/a.ts|const k = import.meta.env.VITE_UNDOC_VITE;"; do
+  IFS='|' read -r stk file body <<< "$st"
+  eed "ee-true-$stk" "API_URL="
+  wr "$file" "$body"
+  run "$D" check-env-example.sh
+  check 1 "$EC" "env-example refuses an undocumented read in a $stk source file"
+  has "UNDOC_" "$OUT" "env-example names the undocumented $stk variable"
+done
+eed ee-mono-shared "API_URL="
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+wr frontend/src/b.ts 'const b = import.meta.env.API_URL;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example reads backend/ and frontend/ against the root .env.example ($OUT)"
+has "scanned backend/src frontend/src" "$OUT" "env-example prints the monorepo directories it scanned"
+wr backend/src/c.ts 'const c = process.env.MONO_NEW;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses an undocumented read under backend/"
+has "MONO_NEW" "$OUT" "env-example names the undocumented backend variable"
+D=$(fixture ee-mono-own)
+wr backend/.env.example 'API_URL='
+wr frontend/.env.example 'VITE_X='
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+wr frontend/src/b.ts 'const b = import.meta.env.VITE_X;'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example checks each of backend/ and frontend/ against its own .env.example ($OUT)"
+wr frontend/src/c.ts 'const c = import.meta.env.VITE_NEW;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses an undocumented read under frontend/ with its own example"
+has "frontend/.env.example does not list it" "$OUT" "env-example names the frontend example to fix"
+D=$(fixture ee-mono-outside)
+wr .env.example 'API_URL='
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+wr backend/main.py 'x = 1'
+run "$D" check-env-example.sh
+has "outside the scanned directories (backend)" "$OUT" "env-example still warns about code beside backend/src"
+D=$(fixture ee-miss-fix)
+wr src/a.ts 'const a = process.env.API_URL; const b = process.env.OTHER_ONE; const c = process.env.NODE_ENV;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example blocks a missing .env.example when the code reads variables"
+has "Create it with: printf '%s=\\n' API_URL OTHER_ONE > .env.example" "$OUT" "env-example names the exact command that creates the missing .env.example"
+D=$(fixture ee-miss-fix-empty)
+wr src/a.ts 'const a = 1;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example blocks a missing .env.example when the code reads nothing"
+has "Create it with: : > .env.example" "$OUT" "env-example names the command that creates an empty .env.example"
+D=$(fixture ee-miss-mono)
+wr backend/src/a.ts 'const a = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example blocks a monorepo with no .env.example anywhere"
+has "Create it with: printf '%s=\\n' API_URL > .env.example" "$OUT" "env-example names the root .env.example for a monorepo"
+
+eed ee-cv-comment "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    NEW_SECRET: str = ""  # ClassVar'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses a pydantic field whose trailing comment says ClassVar"
+has "NEW_SECRET" "$OUT" "env-example names the field with a ClassVar comment"
+eed ee-cv-field "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    NEW_S: str = Field("x", description="not a ClassVar")'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses a pydantic field whose Field description says ClassVar"
+has "NEW_S " "$OUT" "env-example names the field with a ClassVar description"
+eed ee-cv-real "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    X: ClassVar[str] = "a"
+    Y: typing.ClassVar[str]
+    Z:ClassVar[int] = 1'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example skips ClassVar and typing.ClassVar annotations ($OUT)"
+eed ee-empty-list "DATABASE_URL="
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    ORIGINS: list[str] = []'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example skips a field that defaults to an empty list ($OUT)"
+wr src/core/config.py 'class Settings(BaseSettings):
+    DATABASE_URL: str = "x"
+    ORIGINS: list[str] = []  # from the environment
+    OPTS: dict[str, str] = Field(default={})'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example refuses an empty-list field with a trailing comment, and a Field default"
+has "ORIGINS" "$OUT" "env-example names the empty-list field with a trailing comment"
+has "OPTS" "$OUT" "env-example names the Field(default={}) field"
+eed ee-stale-case "URL=
+API_URL="
+wr src/a.ts 'const url = process.env.API_URL;'
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example key URL is stale when code only has a variable named url"
+has "sets URL but" "$OUT" "env-example names the stale key URL"
+eed ee-stale-pyfield "URL=
+API_URL="
+wr src/a.ts 'const a = process.env.API_URL;'
+wr src/core/config.py 'class Settings(BaseSettings):
+    url: str = "x"'
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example accepts key URL read through a lowercase pydantic field url ($OUT)"
+
 # ── check-dockerfile.sh ───────────────────────────────────────────────────────
 
 DIG=$(printf 'c%.0s' {1..64})
@@ -791,5 +1046,218 @@ check 0 "$EC" "supply-chain finds a host at the end of a big allow-list ($OUT)"
 run "$D" check-supply-chain.sh
 check 0 "$EC" "supply-chain finds a host on line 1 of a big allow-list ($OUT)"
 
+# ── minimumReleaseAgeExclude and .claude/release-age-exclude.txt ───────────
+# scx <name> <exclude yaml> <list lines>: the seeded pnpm settings plus the exclude block and the seeded (empty) allow-list with the lines appended.
+scx() {
+  sc_pnpm "$1"
+  printf '%s\n' "$2" >> "$D/pnpm-workspace.yaml"
+  cp "$SH/template/.claude/release-age-exclude.txt" "$D/.claude/release-age-exclude.txt"
+  if [ -n "${3-}" ]; then printf '%s\n' "$3" >> "$D/.claude/release-age-exclude.txt"; fi
+}
+sc_pnpm scx-clean
+cp "$SH/template/.claude/release-age-exclude.txt" "$D/.claude/release-age-exclude.txt"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: the seeded empty allow-list and no exclude passes ($OUT)"
+check "" "$(grep -vE '^[[:space:]]*(#|$)' "$SH/template/.claude/release-age-exclude.txt")" "release-age: the seeded allow-list holds no entry"
+scx scx-fresh 'minimumReleaseAgeExclude:
+  - left-pad' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an entry is refused on a scaffold whose allow-list is empty"
+has "left-pad" "$OUT" "release-age: names the refused entry"
+has ".claude/release-age-exclude.txt" "$OUT" "release-age: names the allow-list file"
+# The shapes a real project holds, each listed exactly: all pass.
+many=""
+list=""
+for ((i = 1; i <= 25; i++)); do many="$many  - pkg-$i
+"; list="$list""pkg-$i
+"; done
+scx scx-block "minimumReleaseAgeExclude:
+${many}  - '@scope/quoted'
+  # a comment between entries
+  - \"dq@1.2.3\"
+  - plain   # trailing comment" "${list}@scope/quoted
+dq@1.2.3
+plain"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: a 29-entry block list with scoped, quoted, versioned and commented entries passes when listed ($OUT)"
+scx scx-flow 'minimumReleaseAgeExclude: [a, "@s/b", '"'c@2.0.0-rc.1'"']' "a
+@s/b
+c@2.0.0-rc.1"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: an inline list passes when listed ($OUT)"
+scx scx-flow-empty 'minimumReleaseAgeExclude: []' ""
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: an empty list passes ($OUT)"
+# One entry not listed, among many: refused and named, the listed ones are not.
+scx scx-one-new "minimumReleaseAgeExclude:
+${many}  - extra-one" "$list"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: one unlisted entry among 26 is refused"
+has "extra-one" "$OUT" "release-age: names the unlisted entry"
+case "$OUT" in *"'pkg-3'"*) check "no" "yes" "release-age: a listed entry is not named" ;; *) check "ok" "ok" "release-age: a listed entry is not named" ;; esac
+# A version entry must equal the list line exactly: the bare name does not cover it.
+scx scx-ver 'minimumReleaseAgeExclude:
+  - a@1.2.3' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: name@1.2.3 is not covered by the bare name in the list"
+scx scx-ver2 'minimumReleaseAgeExclude:
+  - a' "a@1.2.3"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the bare name is not covered by name@1.2.3 in the list"
+# Wildcards and ranges stay refused, in the yaml and also when listed.
+for w in '*' '@scope/*' 'pkg-*' 'a?' 'a@^1.0.0' 'a@~1.2.3' 'a@1.x' 'a@>=1.0.0' 'a@1.2.3 || 2.0.0' 'a@latest'; do
+  scx scx-wild "minimumReleaseAgeExclude:
+  - '$w'" "$w"
+  run "$D" check-supply-chain.sh
+  check 1 "$EC" "release-age: '$w' is refused even when the allow-list lists it"
+  has "exact package name" "$OUT" "release-age: '$w' says what is allowed"
+done
+scx scx-wild-list 'minimumReleaseAgeExclude:
+  - a' "a
+*"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a wildcard line in the allow-list is refused though the yaml entry is exact"
+has "release-age-exclude.txt line" "$OUT" "release-age: names the bad allow-list line"
+# Missing allow-list with an entry: fail closed and name the file.
+scx scx-nolist 'minimumReleaseAgeExclude:
+  - a' "a"
+rm "$D/.claude/release-age-exclude.txt"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an entry with no allow-list file is refused"
+has "release-age-exclude.txt is missing" "$OUT" "release-age: names the missing file and the fix"
+# Forms the check cannot read are refused, never skipped.
+scx scx-scalar 'minimumReleaseAgeExclude: a' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a scalar value is refused"
+scx scx-dup 'minimumReleaseAgeExclude:
+  - a
+minimumReleaseAgeExclude:
+  - b' "a
+b"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key set twice is refused"
+scx scx-indent 'foo:
+  minimumReleaseAgeExclude:
+    - a' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key nested under another key is refused"
+scx scx-flowmap '{minimumReleaseAgeExclude: [a]}' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key inside a flow map is refused"
+scx scx-nested 'minimumReleaseAgeExclude:
+  - a
+    continued' "a"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an entry with a continuation line is refused"
+# The key in the other two places pnpm reads it is refused, listed or not.
+scx scx-pkgjson '' "a"
+printf '{"name":"x","pnpm":{"minimumReleaseAgeExclude":["a"]}}\n' > "$D/package.json"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key in package.json is refused even when its entry is listed"
+has "package.json" "$OUT" "release-age: names package.json and says to move the entries"
+scx scx-npmrc '' "a"
+printf 'minimum-release-age-exclude[]=a\n' > "$D/.npmrc"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: the key in .npmrc is refused even when its entry is listed"
+has ".npmrc" "$OUT" "release-age: names .npmrc"
+scx scx-npmrc-comment '' ""
+printf '# minimum-release-age-exclude[]=a\n' > "$D/.npmrc"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: a commented .npmrc line is not a setting ($OUT)"
+# --list-excludes prints what the adopt step records, and refuses what it cannot.
+scx scx-list "minimumReleaseAgeExclude:
+${many}  - '@scope/quoted'" ""
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+EC=$?
+check 0 "$EC" "release-age: --list-excludes exits 0 on exact entries"
+check 26 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "release-age: --list-excludes prints one line per entry"
+has "@scope/quoted" "$OUT" "release-age: --list-excludes unquotes an entry"
+scx scx-list-wild "minimumReleaseAgeExclude:
+  - '*'" ""
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+EC=$?
+check 1 "$EC" "release-age: --list-excludes refuses a wildcard"
+
+# A top-level key must be one plain "Key:" line: an escaped, complex, merge or second-document key could hide the exclude key from the check. Each refusal below lists its entry, so only the key guard can refuse it.
+scx scx-esc-x '"minimumReleaseAgeE\x78clude": [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an \\x78-escaped exclude key is refused even with its entry listed ($OUT)"
+has "Only plain letter keys" "$OUT" "release-age: the escaped key refusal names the shape"
+scx scx-esc-41 '"minimumRelease\x41geExclude": [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an \\x41-escaped exclude key is refused even with its entry listed ($OUT)"
+scx scx-merge 'base: &a
+  "minimumRelease\x41geExclude": ["*"]
+<<: *a' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a top-level merge key that pulls in an escaped exclude key is refused ($OUT)"
+scx scx-complex '? "minimumRelease\x41geExclude"
+: ["*"]' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a complex ? key that holds an escaped exclude key is refused ($OUT)"
+scx scx-doc2 'minimumReleaseAgeExclude: [left-pad]
+---
+foo: 1' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a second YAML document is refused ($OUT)"
+scx scx-flowmap '{"minimumRelease\x41geExclude": [left-pad]}' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a top-level flow mapping with an escaped exclude key is refused ($OUT)"
+scx scx-tab "foo$(printf '\t'): 1" ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a tab before the colon of a top-level key is refused ($OUT)"
+scx scx-bom '# comment' ""
+{ printf '\357\273\277# comment\n'; cat "$D/pnpm-workspace.yaml"; } > "$D/pw.new" && mv "$D/pw.new" "$D/pnpm-workspace.yaml"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a byte order mark at the start of the file is refused ($OUT)"
+scx scx-digit-key 'store-dir2x: 1' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a top-level key with a digit or hyphen is refused ($OUT)"
+has 'the top-level key "store-dir2x: 1" is refused' "$OUT" "release-age: the refusal names the key"
+has "Only plain letter keys" "$OUT" "release-age: the refusal says only plain letter keys are accepted"
+# Value forms refused by the value check, not by the key guard.
+scx scx-alias 'x: &x [left-pad]
+minimumReleaseAgeExclude: *x' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an alias value is refused ($OUT)"
+scx scx-anchor 'minimumReleaseAgeExclude: &x [left-pad]' "left-pad"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: an anchored list value is refused ($OUT)"
+scx scx-sq "'minimumReleaseAgeExclude': ['*']" ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a single-quoted key with a wildcard is refused ($OUT)"
+scx scx-sq-ok "'minimumReleaseAgeExclude': [left-pad]" "left-pad"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: a single-quoted key with a listed entry passes ($OUT)"
+scx scx-normal "packages:
+  - 'apps/*'
+  - \"@scope/name\"
+catalog:
+  '@scope/name': ^1.0.0
+  left-pad: 1.0.0
+# a comment
+
+minimumReleaseAgeExclude: [left-pad]" "left-pad"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: packages, a catalog with scoped keys, comments and a listed entry pass ($OUT)"
+sc_pnpm scx-lead
+{ printf -- '---\n'; cat "$D/pnpm-workspace.yaml"; } > "$D/pw.new" && mv "$D/pw.new" "$D/pnpm-workspace.yaml"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: one leading --- passes ($OUT)"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 0 "$?" "release-age: --list-excludes accepts a clean workspace file"
+scx scx-esc-le '"minimumReleaseAgeE\x78clude": [left-pad]' "left-pad"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 1 "$?" "release-age: --list-excludes refuses an escaped key ($OUT)"
+
+scx scx-crlf 'minimumReleaseAgeExclude: [left-pad]' "left-pad"
+sed -i.bak 's/$/\r/' "$D/pnpm-workspace.yaml"; rm -f "$D/pnpm-workspace.yaml.bak"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 1 "$?" "release-age: --list-excludes refuses a CRLF file ($OUT)"
+has "CRLF" "$OUT" "release-age: --list-excludes names the CRLF problem"
+scx scx-crlf-ok 'minimumReleaseAgeExclude: [left-pad]' "left-pad"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 0 "$?" "release-age: control: --list-excludes accepts the same file with LF endings"
+has "left-pad" "$OUT" "release-age: control: --list-excludes prints the entry"
 echo "supply-chain.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

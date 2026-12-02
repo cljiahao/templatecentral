@@ -28,7 +28,7 @@ pre-commit:
       run: bash scripts/check-docs.sh {staged_files}
     env-example:
       # Fails when the variables the code reads and .env.example disagree; reads source files and .env.example only.
-      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*}"
+      glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*,backend/src/**,backend/app/**,backend/lib/**,backend/.env.example,backend/next.config.*,backend/vite.config.*,frontend/src/**,frontend/app/**,frontend/lib/**,frontend/.env.example,frontend/next.config.*,frontend/vite.config.*}"
       run: bash scripts/check-env-example.sh
     workflow-lint:
       glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
@@ -37,51 +37,82 @@ pre-commit:
       glob: "{Dockerfile,Dockerfile.*}"
       run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
     supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt}"
+      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
       run: bash scripts/check-supply-chain.sh
     comment-hygiene:
       # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.
       run: |
         patterns=".claude/comment-hygiene-patterns.txt"
         [ -f "$patterns" ] || exit 0
-        nl=$(printf '\nx'); nl=${nl%x}
-        flagged=""
-        # sh has no `read -d ''`: stage the NUL-separated list in a temp file so paths with spaces survive.
-        staged=$(mktemp)
-        git diff --cached --name-only -z | tr '\0' '\n' > "$staged"
-        while IFS= read -r f <&3; do
+        # A first commit stages every file, so the scan starts a fixed number of processes, never one per file or per comment line.
+        tmp=$(mktemp -d)
+        if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then
+          echo "comment hygiene: scan incomplete: mktemp failed, nothing was scanned." >&2
+          exit 1
+        fi
+        incomplete() {
+          echo "comment hygiene: scan incomplete: $1" >&2
+          rm -rf "$tmp"
+          exit 1
+        }
+        : > "$tmp/bad"
+        : > "$tmp/strip"
+        : > "$tmp/meta"
+        : > "$tmp/hits"
+        : > "$tmp/flagged"
+        git diff --cached --name-only -z > "$tmp/staged" || incomplete "git could not list the staged files."
+        # Names stay NUL-separated and get a ./ prefix, so a name such as a=b.ts is never taken for an awk assignment.
+        BAD="$tmp/bad" xargs -0 sh -c 'for f; do
           case "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac
-          [ -f "$f" ] || continue
-          block_len=0
-          prev_lineno=0
-          candidates=$(mktemp)
-          grep -nE '^[[:space:]]*(#|//|\*|"""|/\*\*?)' "$f" > "$candidates" || true
-          while IFS= read -r cline; do
-            lineno="${cline%%:*}"
-            content="${cline#*:}"
-            if [ "$prev_lineno" -ne 0 ] && [ "$lineno" -ne $((prev_lineno + 1)) ]; then
-              [ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"
-              block_len=0
-            fi
-            stripped=$(printf '%s' "$content" | sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@')
-            if [ -n "$stripped" ] && printf '%s' "$stripped" | grep -qEf "$patterns"; then
-              flagged="$flagged$nl  - $f: $stripped"
-            fi
-            if printf '%s' "$content" | grep -qE '^[[:space:]]*(#|//)'; then
-              block_len=$((block_len + 1))
-            else
-              [ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"
-              block_len=0
-            fi
-            prev_lineno="$lineno"
-          done < "$candidates"
-          rm -f "$candidates"
-          [ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines, end of file)"
-        done 3< "$staged"
-        rm -f "$staged"
+          [ -f "./$f" ] || continue
+          if [ -r "./$f" ]; then printf "./%s\0" "$f"; else printf "%s\n" "$f" >> "$BAD"; fi
+        done' sh < "$tmp/staged" > "$tmp/list" || incomplete "the staged file filter failed."
+        if [ -s "$tmp/bad" ]; then
+          incomplete "cannot read $(tr '\n' ' ' < "$tmp/bad")"
+        fi
+        if [ -s "$tmp/list" ]; then
+          # Pass 1: each comment line becomes one meta record (file name, line number, kind, stripped text) and one stripped line. The name is in every record, so no state crosses an xargs batch boundary.
+          STRIP="$tmp/strip" xargs -0 awk '
+            BEGIN { sep = "\034"; strip = ENVIRON["STRIP"] }
+            FNR == 1 { nm = FILENAME; sub(/^[.]\//, "", nm); gsub(/[\n\034]/, "?", nm) }
+            /^[[:space:]]*(#|\/\/|\*|"""|\/\*\*?)/ {
+              st = $0; sub(/^[[:space:]]*(#|\/\/|\*|"""|\/\*\*?)[[:space:]]?/, "", st)
+              kind = ($0 ~ /^[[:space:]]*(#|\/\/)/) ? 1 : 0
+              print nm sep FNR sep kind sep st
+              print st >> strip
+            }
+          ' < "$tmp/list" > "$tmp/meta" || incomplete "reading the staged files failed part way."
+          grep -nEf "$patterns" "$tmp/strip" > "$tmp/grep.out"
+          [ "$?" -le 1 ] || incomplete "the pattern search failed."
+          cut -d: -f1 < "$tmp/grep.out" > "$tmp/hits" || incomplete "the pattern search output could not be read."
+          # Pass 2: a marker pattern hit is flagged; a run of more than 5 // or # lines is an oversized block.
+          HITS="$tmp/hits" awk '
+            BEGIN { sep = "\034"; hf = ENVIRON["HITS"]; cur = ""; prev = 0; bl = 0; idx = 0 }
+            function flush(eof) {
+              if (bl > 5) print "  - " cur ": oversized comment block (" bl (eof ? " lines, end of file)" : " lines)")
+              bl = 0
+            }
+            FILENAME == hf { hit[$0 + 0] = 1; next }
+            {
+              idx++
+              n = index($0, sep); file = substr($0, 1, n - 1); rest = substr($0, n + 1)
+              n = index(rest, sep); ln = substr(rest, 1, n - 1) + 0; rest = substr(rest, n + 1)
+              n = index(rest, sep); kind = substr(rest, 1, n - 1) + 0; st = substr(rest, n + 1)
+              if (file != cur) { if (cur != "") flush(1); cur = file; prev = 0; bl = 0 }
+              if (prev != 0 && ln != prev + 1) flush(0)
+              if (st != "" && (idx in hit)) print "  - " file ": " st
+              if (kind) bl++
+              else flush(0)
+              prev = ln
+            }
+            END { if (cur != "") flush(1) }
+          ' "$tmp/hits" "$tmp/meta" > "$tmp/flagged" || incomplete "the report step failed."
+        fi
+        flagged=$(cat "$tmp/flagged")
+        rm -rf "$tmp"
         if [ -n "$flagged" ]; then
           echo "⚠ comment hygiene (commit still proceeds):"
-          printf '%s\n' "$flagged"
+          printf '\n%s\n' "$flagged"
         fi
         exit 0
 
@@ -101,8 +132,9 @@ pre-push:
       # Fails when a coverage threshold, an exclude or another gate setting is weaker than on the base branch; the same check runs in CI.
       run: bash scripts/gate-ratchet.sh auto
     workarounds:
-      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains.
-      run: bash scripts/check-workarounds.sh
+      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains. It reads the push list git hands the hook; only this command takes stdin.
+      use_stdin: true
+      run: bash scripts/check-workarounds.sh --pre-push {1} {2}
     review-record:
       # Fails when HEAD has no passing in-session review record; run scripts/record-review.sh to make one. Records are local, so CI skips it.
       run: bash scripts/check-review-record.sh
@@ -114,10 +146,16 @@ pre-push:
       run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
-      run: bash scripts/check-duplicate-tests.sh
+      run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
-      run: bash scripts/check-exclude-reasons.sh
+      run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
+    changelog:
+      # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
+      run: bash scripts/check-shared-gates.sh changelog
+    duplication:
+      # Fails when duplicated production source is over the threshold in .jscpd.json, with the jscpd version the project or the CI file pins.
+      run: bash scripts/check-shared-gates.sh duplication
     comment-shape:
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
@@ -139,3 +177,7 @@ pre-push:
     verify:
       # test:ci runs the 80% line floor that plain test skips.
       run: pnpm run check && pnpm run test:ci
+      fail_text: Missing script check or test:ci means package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op. Otherwise the gate above failed; fix its cause.
+    verify-coverage:
+      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
+      run: bash scripts/check-shared-gates.sh coverage

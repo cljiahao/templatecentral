@@ -6,6 +6,7 @@ concurrency:
 
 on:
   push:
+    branches: [main] # a PR head is checked once, by pull_request; a branch push has no PR yet
     paths:
       - 'skills/**'
       - 'scripts/build-agents-dist.sh'
