@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Prints the Python test folders of the project, for the lint and test steps of the verify gate: py-test-dirs.sh
+# The folders come from the closed list test/ and tests/, never from input. Each one that exists must be a real folder
+# (not a symlink, not a file) holding at least one test_*.py or *_test.py file that is a regular file. When both exist,
+# both are printed. With neither, or a folder with no test file, nothing is printed and the exit status is 1 with one line
+# naming the fix, so a gate cannot pass by running no tests.
+set -uo pipefail
+export LC_ALL=C
+
+out=
+for d in test tests; do
+  if [ -L "$d" ]; then
+    echo "py-test-dirs: $d is a symlink; replace it with a real folder of tests." >&2
+    exit 1
+  fi
+  if [ ! -e "$d" ]; then continue; fi
+  if [ ! -d "$d" ]; then
+    echo "py-test-dirs: $d is not a folder; rename it and keep the tests in test/ or tests/." >&2
+    exit 1
+  fi
+  found=$(find "$d" -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print 2>/dev/null) || found=
+  if [ -z "$found" ]; then
+    echo "py-test-dirs: $d/ holds no test_*.py or *_test.py file; add tests there or remove the empty folder." >&2
+    exit 1
+  fi
+  out="$out $d/"
+done
+if [ -z "$out" ]; then
+  echo "py-test-dirs: no test/ or tests/ folder; create one with test_*.py files." >&2
+  exit 1
+fi
+printf '%s\n' "${out# }"

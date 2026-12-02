@@ -2,7 +2,7 @@
 # Pre-push test run: check-affected-tests.sh <ts|py> [pushed-remote]
 # Runs the tests a push can have changed, and the full suite in every other case. CI always runs the full suite, so nothing is dropped, only done later.
 # The base is the remote's own default-branch commit, read with git ls-remote and fetched when it is not local. No local branch, upstream setting or remote-tracking ref is trusted, because an agent can forge each of them. When the base cannot be read or fetched, or has no common ancestor with HEAD, the full suite runs.
-# The related run is chosen only when every changed file is on a fixed allow-list: a source file under src/ or a test file (ts), or a test file under test/ that no other test file mentions (py), and the file still exists as a plain file. When the test config names setupFiles, globalSetup or setupFilesAfterEnv at all, only test files are on the list, because a setup file can import any source file. Any other change makes the full suite run: a config, a lockfile, package.json, a setup or mock or fixture file, a type declaration, a deleted or renamed file, a path with an unusual character, a base that cannot be proven, a diff that cannot be read, or no changed file at all.
+# The related run is chosen only when every changed file is on a fixed allow-list: a source file under src/ or a test file (ts), or a test file under test/ or tests/ that no other test file mentions (py), and the file still exists as a plain file. When the test config names setupFiles, globalSetup or setupFilesAfterEnv at all, only test files are on the list, because a setup file can import any source file. Any other change makes the full suite run: a config, a lockfile, package.json, a setup or mock or fixture file, a type declaration, a deleted or renamed file, a path with an unusual character, a base that cannot be proven, a diff that cannot be read, or no changed file at all.
 # ts runs `pnpm run test:ci --changed <merge-base>`: the project's own CI test script with its coverage floor, limited by vitest to the tests that import a changed file, and it writes the coverage report the verify-coverage step reads. py runs the changed test files with the same --cov options as the full run.
 # When the related run fails the full suite runs too and its result is the result: a coverage floor measured on a few files can fail where the whole project passes, and a related run that finds no test must not pass for the push. The full run rewrites the coverage report, so verify-coverage never reads a report from the failed run.
 # The optional second argument is the name of the remote being pushed to (the hook passes its own first argument). Any name other than origin runs the full suite, because the base is read from origin only. The two git calls that reach the remote read no stdin, never prompt for a password or a host key (GIT_TERMINAL_PROMPT=0, ssh BatchMode added to the ssh command already set) and put -- before the remote name, so a remote that needs a login falls back to the full suite instead of hanging. A remote that answers with more than one default-branch line runs the full suite.
@@ -23,7 +23,12 @@ esac
 run_full() {
   case "$stack" in
     ts) pnpm run test:ci ;;
-    py) python -m pytest test/ --cov=src -q ;;
+    py)
+      # The test folders come from py-test-dirs.sh, the same list the lint step and CI use; it fails when a folder holds no tests.
+      pdirs=$(bash scripts/py-test-dirs.sh) || exit 1
+      read -r -a pdirs_a <<<"$pdirs"
+      python -m pytest "${pdirs_a[@]}" --cov=src -q
+      ;;
   esac
 }
 
@@ -140,19 +145,25 @@ allowed() {
       ;;
     py)
       case "$p" in
-        test/*test_*.py | test/*_test.py) ;;
+        test/*test_*.py | test/*_test.py | tests/*test_*.py | tests/*_test.py) ;;
         *) return 1 ;;
       esac
       # Another test file that mentions this module imports from it, so a change can break that file too.
       m=${p##*/}
       m=${m%.py}
-      others=$(grep -r -l -w --include='*.py' -e "$m" test 2>/dev/null | grep -v -x -F -e "$p") || others=""
+      others=$(grep -r -l -w --include='*.py' -e "$m" "${pdirs_a[@]%/}" 2>/dev/null | grep -v -x -F -e "$p") || others=""
       [ -z "$others" ] || return 1
       return 0
       ;;
   esac
   return 1
 }
+
+pdirs_a=()
+if [ "$stack" = py ]; then
+  pdirs=$(bash scripts/py-test-dirs.sh 2>/dev/null) || full_because "the Python test folders cannot be resolved"
+  read -r -a pdirs_a <<<"$pdirs"
+fi
 
 n=0
 files=()
@@ -175,7 +186,7 @@ case "$stack" in
     tests=()
     for f in "${files[@]}"; do
       case "$f" in
-        test/*) tests+=("$f") ;;
+        test/* | tests/*) tests+=("$f") ;;
       esac
     done
     python -m pytest "${tests[@]}" --cov=src -q 2>&1 | tee "$rlog"

@@ -268,6 +268,178 @@ RC=$?
 check 1 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
 
+# ---- pre-push route: the base is the remote's own commit from the push list git hands the hook, never a local ref.
+# Routes and the base each one uses: pre-push hook = --pre-push <remote> with stdin "<local ref> <local sha> <remote ref> <remote sha>"; an existing remote ref is judged against its remote sha (equal to the pushed sha: nothing to judge); a new remote ref is judged against the remote's HEAD (from ls-remote), nothing to judge when the remote already has the pushed commit; an empty remote judges the whole tree. CI = argument origin/<target>, freshly fetched. Local refs, reflogs and packed-refs are never proof.
+Z=0000000000000000000000000000000000000000
+# Progress: each case prints its label before it is judged.
+pcheck() { echo "  case: ${3%% (*}"; check "$@"; }
+phas() { echo "  case: ${3%% (*}"; has "$@"; }
+phasnt() { echo "  case: ${3%% (*}"; hasnt "$@"; }
+# wa_remote <name>: main holds many files with existing suppressions and is pushed to a bare remote; the checkout sits on branch work at the same tip.
+wa_remote() {
+  newrepo "$1"
+  g checkout -q main
+  local i
+  for ((i = 0; i < 40; i++)); do printf '// eslint-disable-next-line\nconst a%s = 1 as any;\n// @ts-ignore\nx%s();\n' "$i" "$i" > "$R/src/legacy$i.ts"; done
+  printf 'x = 1  # noqa\n' > "$R/src/legacy.py"
+  g add -A
+  g commit -q -m legacy
+  git init -q --bare -b main "$T/$1.git"
+  g remote add origin "$T/$1.git"
+  g push -q origin main
+  g fetch -q origin
+  g checkout -q -B work main
+}
+# runpp <remote ref> <remote sha>: pre-push list for pushing HEAD, output in $OUT, status in $RC.
+runpp() {
+  runpp_tip "$(g rev-parse HEAD)" "$1" "$2"
+}
+# runpp_tip <pushed sha> <remote ref> <remote sha>: like runpp for any pushed commit; the push URL is resolved by the script.
+runpp_tip() {
+  OUT=$(cd "$R" && printf 'refs/heads/work %s %s %s\n' "$1" "$2" "$3" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+  RC=$?
+}
+add_marker() { printf '// @ts-ignore\nz();\n' > "$R/src/added.ts"; g add -A; g commit -q -m "add suppression"; }
+echo "pre-push route: clean controls"
+wa_remote pp-same
+runpp refs/heads/work "$Z"
+pcheck 0 "$RC" "new ref at a commit the remote already has: existing suppressions are not reported ($OUT)"
+phasnt "eslint-disable" "$OUT" "new ref at a known commit: no existing marker is named"
+runpp refs/heads/main "$(g rev-parse HEAD)"
+pcheck 0 "$RC" "remote sha equals pushed sha: nothing to judge ($OUT)"
+OUT=$(cd "$R" && printf 'refs/heads/gone %s refs/heads/gone %s\n' "$Z" "$(g rev-parse HEAD)" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "a delete push has nothing to judge ($OUT)"
+
+echo "pre-push route: an added suppression is refused"
+wa_remote pp-added
+add_marker
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "new ref ahead of the remote HEAD: the added suppression is refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "new ref: the added marker is named"
+phasnt "legacy" "$OUT" "new ref: existing markers stay out"
+runpp refs/heads/main "$(g rev-parse HEAD~1)"
+pcheck 1 "$RC" "existing remote ref behind the pushed commit: the added suppression is refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "existing ref: the added marker is named"
+
+echo "pre-push route: local ref forgeries do not open a bypass"
+wa_remote pp-forged
+add_marker
+g update-ref -m "fetch: x" refs/remotes/origin/main HEAD
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "update-ref with a fetch subject: still refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "fetch-subject forgery: the marker is named"
+g fetch -q . HEAD:refs/remotes/origin/main
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "git fetch . HEAD:refs/remotes/origin/main: still refused ($OUT)"
+rm -f "$R/.git/logs/refs/remotes/origin/main"
+g -c core.logAllRefUpdates=false update-ref refs/remotes/origin/main HEAD
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "deleted reflog and update-ref: still refused ($OUT)"
+g update-ref refs/remotes/origin/HEAD HEAD 2> /dev/null
+g update-ref "@{upstream}" HEAD 2> /dev/null
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "every local ref moved to HEAD: still refused ($OUT)"
+
+echo "pre-push route: errors fail closed"
+wa_remote pp-err
+OUT=$(cd "$R" && printf '' | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "empty push list fails closed ($OUT)"
+phas "use_stdin" "$OUT" "empty push list: the message names the hook setting"
+phas "Everything up-to-date" "$OUT" "empty push list: the message says git sends it for a push with nothing to send"
+OUT=$(cd "$R" && printf 'refs/heads/work abc refs/heads/work def\n' | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "a malformed line fails closed ($OUT)"
+runpp refs/heads/main 1111111111111111111111111111111111111111
+pcheck 1 "$RC" "a remote commit missing locally fails closed ($OUT)"
+phas "git fetch origin" "$OUT" "missing remote commit: the message names git fetch"
+g remote set-url origin "$T/pp-err-missing.git"
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "an unreadable remote fails closed ($OUT)"
+phas "pass a base" "$OUT" "unreadable remote: the message names the base argument"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh --pre-push origin < /dev/null 2>&1)
+pcheck 1 "$?" "no remote name fails closed when the push list is empty"
+
+echo "pre-push route: first push to an empty remote judges the whole tree"
+wa_remote pp-empty
+git init -q --bare -b main "$T/pp-empty-new.git"
+g remote set-url origin "$T/pp-empty-new.git"
+runpp refs/heads/main "$Z"
+pcheck 1 "$RC" "empty remote: the whole tree is judged ($OUT)"
+
+echo "pre-push route: the push URL, not the fetch URL, is asked"
+wa_remote pp-url
+add_marker
+git init -q --bare -b main "$T/pp-url-fake.git"
+g push -q "$T/pp-url-fake.git" work
+g remote set-url origin "$T/pp-url-fake.git"
+g remote set-url --push origin "$T/pp-url.git"
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "fetch URL holds the pushed commit, push URL does not: refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "split url and pushurl: the marker is named"
+OUT=$(cd "$R" && printf 'refs/heads/work %s refs/heads/work %s\n' "$(g rev-parse HEAD)" "$Z" | clean bash scripts/check-workarounds.sh --pre-push origin "$T/pp-url.git" 2>&1)
+pcheck 1 "$?" "push URL passed as the hook argument: refused ($OUT)"
+g remote set-url origin "$T/pp-url-fake.git"
+g config --unset remote.origin.pushurl
+g config "url.$T/pp-url.git.pushInsteadOf" "$T/pp-url-fake.git"
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "pushInsteadOf sends the push to the real remote: refused ($OUT)"
+g config --unset "url.$T/pp-url.git.pushInsteadOf"
+g remote remove origin
+runpp refs/heads/work "$Z"
+pcheck 1 "$RC" "a push URL that cannot be resolved fails closed ($OUT)"
+phas "cannot resolve the push URL" "$OUT" "unresolvable push URL: the message says so"
+
+echo "pre-push route: a pushed tip that is not HEAD is judged by its own tree"
+wa_remote pp-tip
+g checkout -q -b tipb main
+g rm -q test/add.test.ts
+g commit -q -m "drop covering test"
+TIP=$(g rev-parse HEAD)
+g checkout -q -b other main
+g rm -q test/add.test.ts src/add.ts
+g commit -q -m "drop both"
+runpp_tip "$TIP" refs/heads/tipb "$Z"
+pcheck 1 "$RC" "tip deletes a test while its source stays, HEAD is another branch without the source: refused ($OUT)"
+phas "removed test: test/add.test.ts (covers src/add.ts)" "$OUT" "non-HEAD tip: the covered source is named"
+g checkout -q main
+runpp_tip "$(g rev-parse main)" refs/heads/main "$(g rev-parse main)"
+pcheck 0 "$RC" "control: pushing a commit the remote already has passes ($OUT)"
+
+echo "pre-push route: a push list with several refs"
+wa_remote pp-multi
+S1=$(g rev-parse HEAD)
+add_marker
+S2=$(g rev-parse HEAD)
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$S1" "$S1" "$S2" "$S1" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "second ref of two adds a suppression: refused ($OUT)"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$S1" "$S1" "$S1" "$S1" | clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "control: two refs the remote already has pass ($OUT)"
+
+echo "pre-push route: ls-remote must not read the push list"
+wa_remote pp-drain
+DR_S1=$(g rev-parse HEAD)
+add_marker
+DR_S2=$(g rev-parse HEAD)
+mkdir -p "$T/drainbin"
+cat > "$T/drainbin/git" <<EOF
+#!/bin/sh
+case "\$1" in ls-remote) cat > /dev/null ;; esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$T/drainbin/git"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$DR_S1" "$Z" "$DR_S2" "$DR_S1" | PATH="$T/drainbin:$PATH" clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 1 "$?" "ls-remote that drains stdin cannot hide the second pushed ref: refused ($OUT)"
+phas "src/added.ts:1: @ts-ignore" "$OUT" "draining ls-remote: the second ref's marker is named"
+OUT=$(cd "$R" && printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$DR_S1" "$Z" "$DR_S1" "$DR_S1" | PATH="$T/drainbin:$PATH" clean bash scripts/check-workarounds.sh --pre-push origin 2>&1)
+pcheck 0 "$?" "control: the same shim with a clean second ref passes ($OUT)"
+
+echo "CI route: explicit base"
+wa_remote pp-ci
+add_marker
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
+pcheck 1 "$?" "CI route (argument origin/main): the added suppression is refused ($OUT)"
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
+pcheck 0 "$?" "argument equal to HEAD: nothing is new ($OUT)"
+
 # ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
 newrepo nosonar-clean
 printf "export default [{ rules: { 'no-restricted-syntax': ['error', { terms: ['%s'] }] } }];\n" "$(printf '%s' "$M_NOSONAR" | tr '[:upper:]' '[:lower:]')" > "$R/lint.config.mjs"
@@ -816,7 +988,7 @@ for st in ts py; do
   LISTED=$(cd "$R" && clean bash scripts/gate-ratchet.sh --list-guarded HEAD 2>&1)
   check 0 "$?" "[$st] --list-guarded exits 0"
   LISTED_PATHS=$(printf '%s\n' "$LISTED" | awk -F'\t' '{print $2}')
-  NAMED=$(cd "$R" && { grep -ho 'scripts/[A-Za-z0-9_-]*[.]sh' .claude/gates.txt lefthook.yml; find .claude/hooks -type f; printf '%s\n' .claude/settings.json .claude/dep-audit-allow.txt .claude/comment-hygiene-patterns.txt .claude/registry-hosts.txt .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt scripts/py-env.py .claude/gates.txt .claude/ci-gates.sh .claude/verify-harness.sh scripts/gate-ratchet.sh tsconfig.json pyrightconfig.json; } | sort -u)
+  NAMED=$(cd "$R" && { grep -ho 'scripts/[A-Za-z0-9_-]*[.]sh' .claude/gates.txt lefthook.yml; find .claude/hooks -type f; printf '%s\n' .claude/settings.json .claude/dep-audit-allow.txt .claude/comment-hygiene-patterns.txt .claude/registry-hosts.txt .claude/release-age-exclude.txt .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt scripts/py-env.py .claude/gates.txt .claude/ci-gates.sh .claude/verify-harness.sh scripts/gate-ratchet.sh tsconfig.json pyrightconfig.json; } | sort -u)
   seen=0
   for f in $NAMED; do
     [ -f "$R/$f" ] || continue

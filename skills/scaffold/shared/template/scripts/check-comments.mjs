@@ -5,7 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
-const opt = { max: 0, maxLine: 0, maxReason: 0, maxTags: 0, adr: false, root: process.cwd(), tsFrom: '' };
+const opt = {
+  max: 0,
+  maxLine: 0,
+  maxReason: 0,
+  maxTags: 0,
+  adr: false,
+  root: process.cwd(),
+  tsFrom: '',
+};
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--max') opt.max = Number(argv[++i]);
   else if (argv[i] === '--max-line') opt.maxLine = Number(argv[++i]);
@@ -20,11 +28,14 @@ function die(msg) {
   process.stderr.write(`check-comments: ${msg}\n`);
   process.exit(2);
 }
-if (!(opt.max >= 1 && opt.maxLine >= 1 && opt.maxReason >= 1 && opt.maxTags >= 1)) die('internal: --max, --max-line, --max-reason and --max-tags must be positive numbers');
+if (!(opt.max >= 1 && opt.maxLine >= 1 && opt.maxReason >= 1 && opt.maxTags >= 1))
+  die('internal: --max, --max-line, --max-reason and --max-tags must be positive numbers');
 
 const tsDir = path.join(opt.tsFrom || opt.root, 'node_modules', 'typescript');
 if (!fs.existsSync(path.join(tsDir, 'package.json'))) {
-  die("the project's own typescript package is missing (looked in node_modules/typescript under the project folder only). Fix: run the project install (pnpm install) so node_modules/typescript exists, then re-run.");
+  die(
+    "the project's own typescript package is missing (looked in node_modules/typescript under the project folder only). Fix: run the project install (pnpm install) so node_modules/typescript exists, then re-run."
+  );
 }
 let ts;
 try {
@@ -32,10 +43,18 @@ try {
 } catch {
   die(`the typescript package in ${tsDir} cannot be loaded. Fix: reinstall it (pnpm install).`);
 }
-const absent = ['createScanner', 'createSourceFile', 'forEachChild', 'flattenDiagnosticMessageText'].filter((k) => typeof ts[k] !== 'function');
-for (const k of ['ScriptTarget', 'ScriptKind', 'SyntaxKind', 'LanguageVariant']) if (!ts[k]) absent.push(k);
+const absent = [
+  'createScanner',
+  'createSourceFile',
+  'forEachChild',
+  'flattenDiagnosticMessageText',
+].filter((k) => typeof ts[k] !== 'function');
+for (const k of ['ScriptTarget', 'ScriptKind', 'SyntaxKind', 'LanguageVariant'])
+  if (!ts[k]) absent.push(k);
 if (absent.length > 0) {
-  die(`typescript ${ts.version || 'of unknown version'} lacks the compiler API this gate needs (${absent.join(', ')} missing). Fix: install the typescript version pinned in the project's package.json, a release that ships the JavaScript compiler API.`);
+  die(
+    `typescript ${ts.version || 'of unknown version'} lacks the compiler API this gate needs (${absent.join(', ')} missing). Fix: install the typescript version pinned in the project's package.json, a release that ships the JavaScript compiler API.`
+  );
 }
 
 const RULE_ID = '[@\\w/.][@\\w/.-]*';
@@ -76,11 +95,15 @@ const SUPPRESSORS = [
 ];
 const YEAR = '[0-9]{4}(?:[ \\t]*[-\u2013][ \\t]*(?:[0-9]{4}|present))?';
 const YEARS = `${YEAR}(?:[ \\t]*,[ \\t]*${YEAR})*`;
-const COPYRIGHT = new RegExp(`^(?:copyright(?:[ \\t]*(?:\\(c\\)|\u00a9))?|\\(c\\)|\u00a9)[ \\t]*${YEARS},?(?:[ \\t]+(.*))?$`, 'i');
+const COPYRIGHT = new RegExp(
+  `^(?:copyright(?:[ \\t]*(?:\\(c\\)|\u00a9))?|\\(c\\)|\u00a9)[ \\t]*${YEARS},?(?:[ \\t]+(.*))?$`,
+  'i'
+);
 const RESERVED = /[ \t]*all rights reserved\.?[ \t]*$/i;
 const ALL_RIGHTS = /^all rights reserved\.?$/i;
 const HOLDER_PUNCT = ".,&'-";
-const HOLDER_LINK = /^(?:<[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+>|<https?:\/\/[A-Za-z0-9._~:/?#@!$&'*+,;=%-]+>|https?:\/\/[A-Za-z0-9._~:/?#@!$&'*+,;=%-]+)$/;
+const HOLDER_LINK =
+  /^(?:<[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+>|<https?:\/\/[A-Za-z0-9._~:/?#@!$&'*+,;=%-]+>|https?:\/\/[A-Za-z0-9._~:/?#@!$&'*+,;=%-]+)$/;
 const HOLDER_CHAR = /^[\p{L}\p{M}]$/u;
 const LICENCE_REF = /^LicenseRef-[A-Za-z0-9.-]+$/;
 const SPDX_PREFIX = 'SPDX-License-Identifier:';
@@ -90,7 +113,9 @@ const MAX_COPYRIGHT_CHARS = 100;
 const MAX_HOLDER_TOKENS = 8;
 const MAX_TITLE_WORDS = 4;
 const MAX_TAG_WORDS = 8;
-const NAMED_TAGS = new Set('param arg argument property prop typedef template typeparam callback'.split(' '));
+const NAMED_TAGS = new Set(
+  'param arg argument property prop typedef template typeparam callback'.split(' ')
+);
 const MAX_COPYRIGHT_LINES = 3;
 const MAX_SPDX_LINES = 1;
 const LICENCE_IDS = new Set();
@@ -104,7 +129,7 @@ const DATA_TAGS = new Set(
     'public private protected internal readonly override virtual abstract sealed packagedocumentation since version defaultvalue default access async ' +
     'constant const enum event fires function this namespace module memberof name kind alias class constructor global inheritdoc ignore hidden beta alpha ' +
     'experimental category group deprecated author license link'
-  ).split(' '),
+  ).split(' ')
 );
 const FILLER = new Set(['todo', 'fixme', 'xxx', 'tbd']);
 const MIN_REASON_WORDS = 3;
@@ -114,11 +139,17 @@ const JSDOC_FIRST = ts.SyntaxKind.FirstJSDocNode;
 const JSDOC_LAST = ts.SyntaxKind.LastJSDocNode;
 const FUNC_KINDS = new Set(
   [
-    'FunctionDeclaration', 'FunctionExpression', 'ArrowFunction', 'MethodDeclaration', 'Constructor', 'GetAccessor',
-    'SetAccessor', 'ClassStaticBlockDeclaration',
+    'FunctionDeclaration',
+    'FunctionExpression',
+    'ArrowFunction',
+    'MethodDeclaration',
+    'Constructor',
+    'GetAccessor',
+    'SetAccessor',
+    'ClassStaticBlockDeclaration',
   ]
     .map((k) => ts.SyntaxKind[k])
-    .filter((k) => k !== undefined),
+    .filter((k) => k !== undefined)
 );
 
 function scriptKind(file) {
@@ -155,7 +186,8 @@ function gapComments(text, toks) {
       const s = from + (scanner.getTokenStart ? scanner.getTokenStart() : scanner.getTokenPos());
       const e = from + scanner.getTextPos();
       if (k === ts.SyntaxKind.SingleLineCommentTrivia) found.push({ pos: s, end: e, block: false });
-      else if (k === ts.SyntaxKind.MultiLineCommentTrivia) found.push({ pos: s, end: e, block: true });
+      else if (k === ts.SyntaxKind.MultiLineCommentTrivia)
+        found.push({ pos: s, end: e, block: true });
     }
   };
   let cursor = 0;
@@ -192,7 +224,9 @@ function afterType(rest) {
 function isDataTag(t) {
   const m = TAG_NAME.exec(t);
   if (m === null || !DATA_TAGS.has(m[1].toLowerCase())) return false;
-  const words = afterType(t.slice(m[0].length)).split(/\s+/).filter((w) => w !== '');
+  const words = afterType(t.slice(m[0].length))
+    .split(/\s+/)
+    .filter((w) => w !== '');
   if (NAMED_TAGS.has(m[1].toLowerCase())) words.shift();
   return words.length <= MAX_TAG_WORDS;
 }
@@ -200,7 +234,8 @@ function isDataTag(t) {
 function commentLines(text, c, sf) {
   const raw = text.slice(c.pos, c.end).replace(/\r/g, '');
   const startLine = sf.getLineAndCharacterOfPosition(c.pos).line + 1;
-  if (!c.block) return [{ line: startLine, text: raw.replace(/^\/\/\/?/, '').trim(), counts: true }];
+  if (!c.block)
+    return [{ line: startLine, text: raw.replace(/^\/\/\/?/, '').trim(), counts: true }];
   const jsdoc = raw.startsWith('/**');
   const parts = raw.split('\n');
   return parts.map((p, i) => {
@@ -214,7 +249,9 @@ function commentLines(text, c, sf) {
 }
 
 function weakReason(reason) {
-  const words = (reason.match(/[\p{L}\p{N}_'-]+/gu) || []).filter((w) => !FILLER.has(w.toLowerCase()) && w.length >= 2 && /\p{L}/u.test(w));
+  const words = (reason.match(/[\p{L}\p{N}_'-]+/gu) || []).filter(
+    (w) => !FILLER.has(w.toLowerCase()) && w.length >= 2 && /\p{L}/u.test(w)
+  );
   return words.length < MIN_REASON_WORDS || new Set(words.map((w) => w.toLowerCase())).size < 2;
 }
 
@@ -224,12 +261,16 @@ function suppressorForm(flat) {
 }
 
 function directiveOf(lines) {
-  const flat = lines.map((l) => l.text.replace(/^[\s*!/]+/, '')).filter((t) => t !== '').join(' ');
+  const flat = lines
+    .map((l) => l.text.replace(/^[\s*!/]+/, ''))
+    .filter((t) => t !== '')
+    .join(' ');
   for (const re of DIRECTIVES) {
     const m = re.exec(flat);
     if (m) {
       const reason = (m.groups && m.groups.reason) || '';
-      if (m.groups && 'reason' in m.groups && weakReason(reason)) return { is: true, reason: '', bad: suppressorForm(flat) };
+      if (m.groups && 'reason' in m.groups && weakReason(reason))
+        return { is: true, reason: '', bad: suppressorForm(flat) };
       return { is: true, reason, bad: '' };
     }
   }
@@ -239,7 +280,12 @@ function directiveOf(lines) {
 }
 
 function normWords(text) {
-  return text.toLowerCase().replace(/(?:^|\s)(?:\d+[.)]|[-*•])(?=\s|$)/g, ' ').match(/[\p{L}\p{N}]+/gu) || [];
+  return (
+    text
+      .toLowerCase()
+      .replace(/(?:^|\s)(?:\d+[.)]|[-*•])(?=\s|$)/g, ' ')
+      .match(/[\p{L}\p{N}]+/gu) || []
+  );
 }
 
 function loadLicences() {
@@ -248,16 +294,20 @@ function loadLicences() {
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    die(`cannot read the bundled licence texts ${LICENCE_FILE}: ${e.code || e.message}. Fix: restore the file next to this script.`);
+    die(
+      `cannot read the bundled licence texts ${LICENCE_FILE}: ${e.code || e.message}. Fix: restore the file next to this script.`
+    );
   }
   const texts = [];
   for (const line of raw.split('\n')) {
     if (line.startsWith('@@ ')) texts.push([]);
     else if (texts.length > 0) texts[texts.length - 1].push(normWords(line));
     else if (line.startsWith('licence-ids:')) {
-      for (const id of line.slice(line.indexOf(':') + 1).split(/\s+/)) if (id !== '') LICENCE_IDS.add(id);
+      for (const id of line.slice(line.indexOf(':') + 1).split(/\s+/))
+        if (id !== '') LICENCE_IDS.add(id);
     } else if (line.startsWith('exception-ids:')) {
-      for (const id of line.slice(line.indexOf(':') + 1).split(/\s+/)) if (id !== '') EXCEPTION_IDS.add(id);
+      for (const id of line.slice(line.indexOf(':') + 1).split(/\s+/))
+        if (id !== '') EXCEPTION_IDS.add(id);
     }
   }
   const out = [];
@@ -265,10 +315,17 @@ function loadLicences() {
     const lines = all.filter((w) => w.length > 0);
     if (lines.length === 0) continue;
     out.push(` ${lines.flat().join(' ')} `);
-    if (lines[0].length <= MAX_TITLE_WORDS && lines.length > 1) out.push(` ${lines.slice(1).flat().join(' ')} `);
+    if (lines[0].length <= MAX_TITLE_WORDS && lines.length > 1)
+      out.push(` ${lines.slice(1).flat().join(' ')} `);
   }
-  if (out.length === 0) die(`the bundled licence texts ${LICENCE_FILE} hold no licence. Fix: restore the file next to this script.`);
-  if (LICENCE_IDS.size === 0 || EXCEPTION_IDS.size === 0) die(`the bundled licence texts ${LICENCE_FILE} hold no licence ids or no exception ids. Fix: restore the file next to this script.`);
+  if (out.length === 0)
+    die(
+      `the bundled licence texts ${LICENCE_FILE} hold no licence. Fix: restore the file next to this script.`
+    );
+  if (LICENCE_IDS.size === 0 || EXCEPTION_IDS.size === 0)
+    die(
+      `the bundled licence texts ${LICENCE_FILE} hold no licence ids or no exception ids. Fix: restore the file next to this script.`
+    );
   return out;
 }
 const LICENCES = loadLicences();
@@ -316,12 +373,17 @@ function spdxOk(t) {
 }
 
 function holderOk(rest) {
-  const tokens = rest.replace(/^[ \t]+|[ \t]+$/g, '').split(/[ \t]+/).filter((x) => x !== '');
-  if (tokens.length > MAX_HOLDER_TOKENS || tokens.filter((x) => HOLDER_LINK.test(x)).length > 1) return false;
+  const tokens = rest
+    .replace(/^[ \t]+|[ \t]+$/g, '')
+    .split(/[ \t]+/)
+    .filter((x) => x !== '');
+  if (tokens.length > MAX_HOLDER_TOKENS || tokens.filter((x) => HOLDER_LINK.test(x)).length > 1)
+    return false;
   for (const tok of tokens) {
     if (HOLDER_LINK.test(tok)) continue;
     for (const ch of tok) {
-      if (!HOLDER_PUNCT.includes(ch) && !(ch >= '0' && ch <= '9') && !HOLDER_CHAR.test(ch)) return false;
+      if (!HOLDER_PUNCT.includes(ch) && !(ch >= '0' && ch <= '9') && !HOLDER_CHAR.test(ch))
+        return false;
     }
   }
   return true;
@@ -343,7 +405,9 @@ function licenceLines(lines, used) {
   const copy = lines.filter((l) => kind(l) === 'copy');
   const spdx = lines.filter((l) => kind(l) === 'spdx');
   const rest = lines.filter((l) => l.text !== '' && kind(l) === null);
-  const within = used.copyright + copy.length <= MAX_COPYRIGHT_LINES && used.spdx + spdx.length <= MAX_SPDX_LINES;
+  const within =
+    used.copyright + copy.length <= MAX_COPYRIGHT_LINES &&
+    used.spdx + spdx.length <= MAX_SPDX_LINES;
   if (within) {
     for (const l of [...copy, ...spdx]) out.add(l);
     used.copyright += copy.length;
@@ -352,7 +416,11 @@ function licenceLines(lines, used) {
   used.open = within && rest.length === 0;
   const matchable = rest.filter((l) => normWords(l.text).length > 0);
   const found = matchable.flatMap((l) => normWords(l.text));
-  if (matchable.length > 0 && used.licence + matchable.length <= MAX_LICENCE_LINES && found.length >= MIN_LICENCE_WORDS) {
+  if (
+    matchable.length > 0 &&
+    used.licence + matchable.length <= MAX_LICENCE_LINES &&
+    found.length >= MIN_LICENCE_WORDS
+  ) {
     const prefix = ` ${found.join(' ')} `;
     if (LICENCES.some((lic) => lic.startsWith(prefix))) {
       for (const l of matchable) out.add(l);
@@ -374,7 +442,12 @@ function checkFile(rel, rangesSpec, report) {
   if (sf.parseDiagnostics && sf.parseDiagnostics.length > 0) {
     const d = sf.parseDiagnostics[0];
     const ln = sf.getLineAndCharacterOfPosition(d.start || 0).line + 1;
-    report(rel, ln, 'comments/parse', `file does not parse with typescript ${ts.version} (${ts.flattenDiagnosticMessageText(d.messageText, ' ')}), so its comments cannot be judged. Fix: repair the syntax error, or install a typescript release that supports the syntax used.`);
+    report(
+      rel,
+      ln,
+      'comments/parse',
+      `file does not parse with typescript ${ts.version} (${ts.flattenDiagnosticMessageText(d.messageText, ' ')}), so its comments cannot be judged. Fix: repair the syntax error, or install a typescript release that supports the syntax used.`
+    );
     return;
   }
   let changed = null;
@@ -402,22 +475,37 @@ function checkFile(rel, rangesSpec, report) {
   const visit = (n) => {
     if (n.kind >= JSDOC_FIRST && n.kind <= JSDOC_LAST) return;
     const p = n.parent;
-    if (p && p.kind !== ts.SyntaxKind.JsxAttributes && (inList(p.statements, n) || inList(p.members, n) || inList(p.properties, n) || inList(p.clauses, n) || inList(p.elements, n) || inList(p.arguments, n) || inList(p.types, n) || inList(p.parameters, n))) {
+    if (
+      p &&
+      p.kind !== ts.SyntaxKind.JsxAttributes &&
+      (inList(p.statements, n) ||
+        inList(p.members, n) ||
+        inList(p.properties, n) ||
+        inList(p.clauses, n) ||
+        inList(p.elements, n) ||
+        inList(p.arguments, n) ||
+        inList(p.types, n) ||
+        inList(p.parameters, n))
+    ) {
       targetStarts.add(n.getStart(sf, false));
     }
     if (n.kind === ts.SyntaxKind.UnionType) {
       for (const list of n.getChildren(sf)) {
-        if (list.kind === ts.SyntaxKind.SyntaxList) for (const t of list.getChildren(sf)) if (t.kind === ts.SyntaxKind.BarToken) targetStarts.add(t.getStart(sf, false));
+        if (list.kind === ts.SyntaxKind.SyntaxList)
+          for (const t of list.getChildren(sf))
+            if (t.kind === ts.SyntaxKind.BarToken) targetStarts.add(t.getStart(sf, false));
       }
     }
     if (n.kind === ts.SyntaxKind.ConditionalExpression) {
-      for (const t of [n.questionToken, n.colonToken]) if (t) targetStarts.add(t.getStart(sf, false));
+      for (const t of [n.questionToken, n.colonToken])
+        if (t) targetStarts.add(t.getStart(sf, false));
     }
     if (n.kind === ts.SyntaxKind.IfStatement && n.elseStatement) {
       const kw = n.getChildren(sf).find((c) => c.kind === ts.SyntaxKind.ElseKeyword);
       if (kw) targetStarts.add(kw.getStart(sf, false));
     }
-    if (n.kind === ts.SyntaxKind.JsxExpression && !n.expression) emptyJsx.push({ start: n.getStart(sf, false), end: n.end });
+    if (n.kind === ts.SyntaxKind.JsxExpression && !n.expression)
+      emptyJsx.push({ start: n.getStart(sf, false), end: n.end });
     if (FUNC_KINDS.has(n.kind) && n.body) bodies.push({ start: n.body.pos, end: n.body.end });
     ts.forEachChild(n, visit);
   };
@@ -437,13 +525,25 @@ function checkFile(rel, rangesSpec, report) {
     const prev = i > 0 ? toks[i - 1] : null;
     const next = i < toks.length ? toks[i] : null;
     const codeBefore = prev !== null && prev.end > lineStart(c.pos) && prev.end <= c.pos;
-    const codeAfter = c.block && next !== null && next.start < lineEnd(c.end - 1) && lineOf(next.start) === lineOf(c.end - 1);
+    const codeAfter =
+      c.block &&
+      next !== null &&
+      next.start < lineEnd(c.end - 1) &&
+      lineOf(next.start) === lineOf(c.end - 1);
     const lines = commentLines(text, c, sf);
     const dir = directiveOf(lines);
     items.push({
-      c, lines, whole: lines.map((l) => l.text).join('\n'), codeBefore, codeAfter, next,
-      startLine: lines[0].line, endLine: lines[lines.length - 1].line,
-      directive: dir.is, reason: dir.reason, bad: dir.bad,
+      c,
+      lines,
+      whole: lines.map((l) => l.text).join('\n'),
+      codeBefore,
+      codeAfter,
+      next,
+      startLine: lines[0].line,
+      endLine: lines[lines.length - 1].line,
+      directive: dir.is,
+      reason: dir.reason,
+      bad: dir.bad,
       top: c.end <= firstTok,
       jsx: emptyJsx.some((j) => c.pos >= j.start && c.end <= j.end),
     });
@@ -451,15 +551,31 @@ function checkFile(rel, rangesSpec, report) {
 
   for (const it of items) {
     if (it.bad && touches(it.startLine, it.endLine)) {
-      report(rel, it.startLine, 'comments/directive', `directive without a reason or in the wrong form. Fix: write it as \`${it.bad}\`, with a one-line reason of at least three words that is not only TODO.`);
+      report(
+        rel,
+        it.startLine,
+        'comments/directive',
+        `directive without a reason or in the wrong form. Fix: write it as \`${it.bad}\`, with a one-line reason of at least three words that is not only TODO.`
+      );
     }
     if (it.jsx) {
-      if (touches(it.startLine, it.endLine)) report(rel, it.startLine, 'comments/placement', 'comment inside a function body. Fix: delete it, or move the note on its own line directly above the function.');
+      if (touches(it.startLine, it.endLine))
+        report(
+          rel,
+          it.startLine,
+          'comments/placement',
+          'comment inside a function body. Fix: delete it, or move the note on its own line directly above the function.'
+        );
       continue;
     }
     if (it.directive) continue;
     if ((it.codeBefore || it.codeAfter) && touches(it.startLine, it.endLine)) {
-      report(rel, it.startLine, 'comments/trailing', 'comment shares a line with code. Fix: move it on its own line directly above the statement or declaration it explains, or delete it.');
+      report(
+        rel,
+        it.startLine,
+        'comments/trailing',
+        'comment shares a line with code. Fix: move it on its own line directly above the statement or declaration it explains, or delete it.'
+      );
     }
   }
 
@@ -468,15 +584,34 @@ function checkFile(rel, rangesSpec, report) {
     const nonEmpty = it.lines.filter((l) => l.text !== '');
     const at = nonEmpty[0].line;
     if (!touches(it.startLine, it.endLine)) continue;
-    if (nonEmpty.length > 1) report(rel, at, 'comments/length', 'directive reason spans several lines. Fix: keep the reason on one line, or delete it.');
-    else if (it.reason.length > opt.maxReason) report(rel, at, 'comments/length', `directive reason is ${it.reason.length} characters, limit ${opt.maxReason}. Fix: shorten the reason, or delete it.`);
-    if (new RegExp(ASIDE.source).test(it.reason)) report(rel, at, 'comments/aside', 'parenthetical aside in a directive reason. Fix: make it a plain phrase, or delete it.');
+    if (nonEmpty.length > 1)
+      report(
+        rel,
+        at,
+        'comments/length',
+        'directive reason spans several lines. Fix: keep the reason on one line, or delete it.'
+      );
+    else if (it.reason.length > opt.maxReason)
+      report(
+        rel,
+        at,
+        'comments/length',
+        `directive reason is ${it.reason.length} characters, limit ${opt.maxReason}. Fix: shorten the reason, or delete it.`
+      );
+    if (new RegExp(ASIDE.source).test(it.reason))
+      report(
+        rel,
+        at,
+        'comments/aside',
+        'parenthetical aside in a directive reason. Fix: make it a plain phrase, or delete it.'
+      );
   }
 
   const own = items.filter((it) => !it.codeBefore && !it.codeAfter && !it.jsx);
   const tagGroups = new Map();
   for (const it of own) {
-    const n = it.c.block && text.startsWith('/**', it.c.pos) ? it.lines.filter((l) => l.tag).length : 0;
+    const n =
+      it.c.block && text.startsWith('/**', it.c.pos) ? it.lines.filter((l) => l.tag).length : 0;
     const g = tagGroups.get(it.next) || { n: 0, first: it, touched: false };
     g.n += n;
     g.touched = g.touched || touches(it.startLine, it.endLine);
@@ -484,7 +619,12 @@ function checkFile(rel, rangesSpec, report) {
   }
   for (const g of tagGroups.values()) {
     if (g.n > opt.maxTags && g.touched) {
-      report(rel, g.first.startLine, 'comments/length', `comments above one declaration have ${g.n} JSDoc tag lines, limit ${opt.maxTags}. Fix: drop tags that restate the signature, or cut it to ${opt.maxTags} or fewer.`);
+      report(
+        rel,
+        g.first.startLine,
+        'comments/length',
+        `comments above one declaration have ${g.n} JSDoc tag lines, limit ${opt.maxTags}. Fix: drop tags that restate the signature, or cut it to ${opt.maxTags} or fewer.`
+      );
     }
   }
   let k = 0;
@@ -499,11 +639,22 @@ function checkFile(rel, rangesSpec, report) {
     const chain = own.slice(k, j + 1);
     k = j + 1;
     const prose = chain.filter((it) => !it.directive);
-    const exempt = prose.length > 0 && prose[0].top ? licenceLines(prose.flatMap((it) => it.lines), used) : new Set();
+    const exempt =
+      prose.length > 0 && prose[0].top
+        ? licenceLines(
+            prose.flatMap((it) => it.lines),
+            used
+          )
+        : new Set();
     for (const it of chain) {
       for (const l of it.lines) {
         if (l.text.length > opt.maxLine && !exempt.has(l) && touches(l.line, l.line)) {
-          report(rel, l.line, 'comments/length', `comment line is ${l.text.length} characters, limit ${opt.maxLine}. Fix: cut it or split it into shorter sentences.`);
+          report(
+            rel,
+            l.line,
+            'comments/length',
+            `comment line is ${l.text.length} characters, limit ${opt.maxLine}. Fix: cut it or split it into shorter sentences.`
+          );
         }
       }
     }
@@ -512,7 +663,9 @@ function checkFile(rel, rangesSpec, report) {
     if (prose.length > 0 && prose[0].top) {
       if (counted.flatMap((it) => it.lines).every((l) => exempt.has(l) || !l.counts)) continue;
       topChains++;
-      topTotal += counted.flatMap((it) => it.lines).filter((l) => l.counts && !exempt.has(l)).length;
+      topTotal += counted
+        .flatMap((it) => it.lines)
+        .filter((l) => l.counts && !exempt.has(l)).length;
       if (topLine === null) topLine = counted[0].startLine;
       topChanged = topChanged || counted.some((it) => touches(it.startLine, it.endLine));
     }
@@ -524,26 +677,55 @@ function checkFile(rel, rangesSpec, report) {
       const chainEnd = chain[chain.length - 1];
       const inBody = bodies.some((b) => first.c.pos >= b.start && first.c.end <= b.end);
       if (inBody) {
-        report(rel, first.startLine, 'comments/placement', 'comment inside a function body. Fix: delete it, or move the note on its own line directly above the function.');
+        report(
+          rel,
+          first.startLine,
+          'comments/placement',
+          'comment inside a function body. Fix: delete it, or move the note on its own line directly above the function.'
+        );
       } else if (!first.top) {
         const nx = chainEnd.next;
-        const ok = nx !== null && lineOf(nx.start) === chainEnd.endLine + 1 && targetStarts.has(nx.start);
-        if (!ok) report(rel, first.startLine, 'comments/placement', 'comment is not on its own line at the top of the file or directly above a statement, declaration, member or property. Fix: move it there, or delete it.');
+        const ok =
+          nx !== null && lineOf(nx.start) === chainEnd.endLine + 1 && targetStarts.has(nx.start);
+        if (!ok)
+          report(
+            rel,
+            first.startLine,
+            'comments/placement',
+            'comment is not on its own line at the top of the file or directly above a statement, declaration, member or property. Fix: move it there, or delete it.'
+          );
       }
     }
     if (anyChanged) {
-      const count = counted.flatMap((it) => it.lines).filter((l) => l.counts && !exempt.has(l)).length;
+      const count = counted
+        .flatMap((it) => it.lines)
+        .filter((l) => l.counts && !exempt.has(l)).length;
       if (count > opt.max) {
-        const adr = opt.adr ? ' Cite the ADR by number (for example ADR-0007) instead of restating it.' : '';
-        report(rel, startLine, 'comments/length', `comment block is ${count} lines, limit ${opt.max}. Fix: cut it to ${opt.max} lines or fewer.${adr}`);
+        const adr = opt.adr
+          ? ' Cite the ADR by number (for example ADR-0007) instead of restating it.'
+          : '';
+        report(
+          rel,
+          startLine,
+          'comments/length',
+          `comment block is ${count} lines, limit ${opt.max}. Fix: cut it to ${opt.max} lines or fewer.${adr}`
+        );
       }
     }
     if (prose.length === 0) continue;
     const lines = prose.flatMap((it) => it.lines).filter((l) => !exempt.has(l));
     if (lines.length === 0) continue;
-    const joined = lines.map((l) => l.text).join('\n').trim();
+    const joined = lines
+      .map((l) => l.text)
+      .join('\n')
+      .trim();
     if (/^[([{]/.test(joined) && /[)\]}]$/.test(joined) && proseChanged) {
-      report(rel, prose[0].startLine, 'comments/bracketed', 'comment is wholly in brackets. Fix: write it as a plain sentence without brackets.');
+      report(
+        rel,
+        prose[0].startLine,
+        'comments/bracketed',
+        'comment is wholly in brackets. Fix: write it as a plain sentence without brackets.'
+      );
       continue;
     }
     const all = lines.map((l) => l.text).join('\n');
@@ -552,17 +734,31 @@ function checkFile(rel, rangesSpec, report) {
     while ((m = re.exec(all)) !== null) {
       const before = all.slice(0, m.index + m[1].length);
       const ln = lines[before.split('\n').length - 1].line;
-      if (touches(ln, ln)) report(rel, ln, 'comments/aside', 'parenthetical aside in a comment. Fix: make it a plain sentence, or delete it.');
+      if (touches(ln, ln))
+        report(
+          rel,
+          ln,
+          'comments/aside',
+          'parenthetical aside in a comment. Fix: make it a plain sentence, or delete it.'
+        );
     }
   }
   if (topChains > 1 && topTotal > opt.max && topChanged) {
-    report(rel, topLine, 'comments/length', `comments before the first line of code total ${topTotal} lines, limit ${opt.max}. Fix: cut them to ${opt.max} lines or fewer; only a licence header is exempt.`);
+    report(
+      rel,
+      topLine,
+      'comments/length',
+      `comments before the first line of code total ${topTotal} lines, limit ${opt.max}. Fix: cut them to ${opt.max} lines or fewer; only a licence header is exempt.`
+    );
   }
 }
 
 const findings = [];
 const report = (f, l, rule, msg) => findings.push({ f, l, line: `${f}:${l}: ${rule}: ${msg}` });
-const specs = fs.readFileSync(0, 'utf8').split('\n').filter((s) => s !== '');
+const specs = fs
+  .readFileSync(0, 'utf8')
+  .split('\n')
+  .filter((s) => s !== '');
 for (const s of specs) {
   const tab = s.lastIndexOf('\t');
   checkFile(s.slice(0, tab), s.slice(tab + 1), report);

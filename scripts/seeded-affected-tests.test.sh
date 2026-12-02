@@ -84,7 +84,7 @@ exec "$REAL_GIT" "$@"
 STUB
 chmod +x "$T/stubs/pnpm" "$T/stubs/python" "$T/stubs/git"
 
-# repo <name> <ts|py> [setup]: a fixture on branch feature, cut from main; the bare repository whose default branch is main is origin's real store, reached through the git wrapper, while origin's URL is a made-up https URL. A ts fixture has no setup file in its test config unless the third argument is "setup". Sets D.
+# repo <name> <ts|py> [setup|tests]: a fixture on branch feature, cut from main; the bare repository whose default branch is main is origin's real store, reached through the git wrapper, while origin's URL is a made-up https URL. A ts fixture has no setup file in its test config unless the third argument is "setup"; a py fixture keeps its tests in tests/ instead of test/ when it is "tests". Sets D.
 repo() {
   local name=$1 stack=$2 cfg=${3:-plain}
   D="$T/$name"
@@ -113,6 +113,7 @@ repo() {
       echo "// boot" > src/init/boot.ts
     else
       mkdir -p src/pkg test
+      cp "$SH/template-py/scripts/py-test-dirs.sh" scripts/py-test-dirs.sh
       echo "A = 1" > src/pkg/a.py
       echo "def test_a(): pass" > test/test_a.py
       echo "def test_b(): pass" > test/test_b.py
@@ -120,6 +121,7 @@ repo() {
       echo "import test_b" > test/test_user.py
       echo "# fixtures" > test/conftest.py
       echo "[tool.coverage.report]" > pyproject.toml
+      if [ "$cfg" = tests ]; then mv test tests; fi
     fi
     git add -A
     git commit -q -m init
@@ -362,6 +364,25 @@ run ts FAKE_LS_EXTRA=1
 check 1 "$(ran_full)" "ls-remote: two lines run the full suite"
 check 0 "$(ran_related)" "ls-remote: no related run for two lines"
 has "more than one default-branch line" "$OUT" "ls-remote: reason printed"
+
+# Python test folders come from scripts/py-test-dirs.sh, as for the lint step and CI: tests/ works like test/, and a project with no test folder fails closed.
+repo pytests-ctl py tests
+(cd "$D" && echo "def test_a(): assert 1" > tests/test_a.py) && commit
+run py
+check 1 "$(printf '%s\n' "$LOG" | grep -c 'python -m pytest tests/test_a.py --cov=src -q')" "py tests/: a changed test file gets the related run"
+repo pytests-src py tests
+(cd "$D" && echo "A = 2" > src/pkg/a.py) && commit
+run py
+has "python -m pytest tests/ --cov=src -q" "$LOG" "py tests/: a source change runs the full suite on tests/"
+repo pytests-mention py tests
+(cd "$D" && echo "def test_b(): assert 1" > tests/test_b.py) && commit
+run py
+has "python -m pytest tests/ --cov=src -q" "$LOG" "py tests/: a test file another test mentions runs the full suite"
+repo pytests-none py
+(cd "$D" && git rm -q -r test && echo "A = 2" > src/pkg/a.py) && commit
+run py
+check 1 "$EC" "py: no test folder fails the push, never passes"
+lacks "pytest test" "$LOG" "py: no pytest run without a test folder"
 
 # Fail-closed: the remote cannot be read, no change.
 repo noupstream ts

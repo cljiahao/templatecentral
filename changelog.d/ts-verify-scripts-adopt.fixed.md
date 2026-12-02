@@ -1,0 +1,1 @@
+- Adopting a TypeScript project now adds the seeded `check` and `test:ci` scripts to `package.json` (never overwriting a different one), and `harness-live.sh` fails with the fix when either is missing, a no-op or without `--coverage`, or when `@vitest/coverage-v8` is not declared, so the first push no longer stops with `Missing script: check`.

@@ -12,6 +12,9 @@ bad() {
 
 cooldown_floor=7
 cr=$(printf '\r')
+tab=$(printf '\t')
+NL='
+'
 q="[\"']?"
 
 # Top-level scalar of a flat YAML file: prints the value, nothing when the key is absent. The awk reads to the end, so the writer is never cut off by a reader that quits early.
@@ -46,8 +49,117 @@ subdir_note() {
   fi
 }
 
+# Top-level lines of pnpm-workspace.yaml (quote-normalised, on stdin) that are not one plain "Key:" line. A key written with a YAML escape, a complex "? " key, a "<<:" merge key, a second document or any other top-level shape the checks cannot read as a plain key could hide minimumReleaseAgeExclude from them, so each is printed as "N<TAB>line" and refused. Comments, blank lines, indented lines, a "- " list item and one leading "---" are normal. The awk reads to the end.
+top_key_scan() {
+  awk '
+    { sub(/\r$/, "") }
+    /^[ \t]*(#.*)?$/ { next }
+    /^[ \t]/ { seen = 1; next }
+    /^---[ \t]*$/ && !seen { seen = 1; next }
+    /^-([ \t]|$)/ { seen = 1; next }
+    /^[A-Za-z]+:([ \t]|$)/ { seen = 1; next }
+    { seen = 1; print NR "\t" $0 }
+  '
+}
+
+# The one exact-name shape an exclude entry or an allow-list line may have: a name, a scoped name, or either with @MAJOR.MINOR.PATCH. No wildcard, range or tag.
+exact_name_re='^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?)?$'
+
+# Entries of the top-level minimumReleaseAgeExclude list of pnpm-workspace.yaml, from the quote-normalised lines on stdin. Prints "E<TAB>entry" for an entry that is one exact name and "X<TAB>reason" for anything else: a wildcard, a version range, a value form it cannot read, or a mention of the key outside the one top-level key. The awk reads to the end.
+exclude_scan() {
+  awk -v re="$exact_name_re" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function unq(s,   a, b) {
+      a = substr(s, 1, 1); b = substr(s, length(s), 1)
+      if (length(s) >= 2 && (a == "\"" || a == "\047") && a == b && index(substr(s, 2, length(s) - 2), a) == 0) return substr(s, 2, length(s) - 2)
+      return s
+    }
+    function entry(e) {
+      e = unq(trim(e))
+      if (e ~ /[*?]/) { print "X\tthe entry \"" e "\" is a wildcard or pattern, which switches the cooldown off broadly"; return }
+      if (e !~ re) { print "X\tthe entry \"" e "\" is not one exact package name (a scoped name or name@<exact version>, no range)"; return }
+      print "E\t" e
+    }
+    { sub(/\r$/, "") }
+    /^[ \t]*(#.*)?$/ { next }
+    {
+      line = $0; sub(/[ \t]+#.*$/, "", line)
+      tmp = line; occ += gsub(/[Mm]inimum-?[Rr]elease-?[Aa]ge-?[Ee]xclude/, "", tmp)
+      if (line ~ /^minimumReleaseAgeExclude:/) {
+        inlist = 0; keys++
+        v = line; sub(/^[^:]*:[ \t]*/, "", v); v = trim(v)
+        if (v == "") { inlist = 1; pending = 1; next }
+        if (v ~ /^\[.*\]$/) {
+          v = trim(substr(v, 2, length(v) - 2))
+          if (v == "") next
+          m = split(v, parts, ",")
+          for (i = 1; i <= m; i++) entry(parts[i])
+          next
+        }
+        print "X\tthe value of minimumReleaseAgeExclude is not a list the check can read (use a block list or one-line [a, b])"; next
+      }
+      if (inlist) {
+        if (line ~ /^[ \t]*-[ \t]+/) { sub(/^[ \t]*-[ \t]+/, "", line); pending = 0; entry(line); next }
+        if (line ~ /^[^ \t]/) { inlist = 0; if (pending) { pending = 0; print "X\tminimumReleaseAgeExclude has no entries (write [] or remove the key)" } }
+        else { print "X\tthe line \"" trim(line) "\" inside minimumReleaseAgeExclude is not a plain list entry"; next }
+      }
+    }
+    END {
+      if (pending) print "X\tminimumReleaseAgeExclude has no entries (write [] or remove the key)"
+      if (keys > 1) print "X\tminimumReleaseAgeExclude is set more than once"
+      if (occ != keys) print "X\tminimumReleaseAgeExclude appears outside one top-level key, in a form the check cannot read"
+    }
+  '
+}
+
+# The names .claude/release-age-exclude.txt lists, one per line. When a line is not one exact name (so a wildcard or range listed there is refused too) it prints "BAD<TAB>line number" and nothing else.
+release_age_list() {
+  local f=.claude/release-age-exclude.txt
+  if [ ! -f "$f" ]; then return 0; fi
+  awk -v re="$exact_name_re" -v tab="$tab" '
+    { sub(/\r$/, ""); l = $0; sub(/^[ \t]+/, "", l); sub(/[ \t]+$/, "", l) }
+    l == "" || l ~ /^#/ { next }
+    l !~ re { badline = NR; next }
+    { names = names l "\n" }
+    END { if (badline) print "BAD" tab badline; else printf "%s", names }
+  ' "$f"
+}
+
+# minimumReleaseAgeExclude skips the cooldown for the listed packages. Every entry in pnpm-workspace.yaml must be one exact name that .claude/release-age-exclude.txt lists. A fresh scaffold lists none, so any entry is refused there; the adopt step records the entries a project already had. The key in package.json or .npmrc is refused: move it to the workspace file.
+release_age_exclude() {
+  local ws=$1 wsl=$2 list=.claude/release-age-exclude.txt scan allowed kind val
+  if [ -f package.json ] && grep -qiE 'minimum-?release-?age-?exclude' package.json; then
+    bad "package.json sets minimumReleaseAgeExclude, which the check cannot hold to $list. Move the entries to $ws and run the adopt step again, or remove them."
+  fi
+  if [ -f .npmrc ] && awk '$0 !~ /^[ \t]*[#;]/ && tolower($0) ~ /minimum[-_]?release[-_]?age[-_]?exclude/ { hit = 1 } END { exit !hit }' .npmrc; then
+    bad ".npmrc sets minimum-release-age-exclude, which the check cannot hold to $list. Move the entries to $ws and run the adopt step again, or remove them."
+  fi
+  scan=$(printf '%s\n' "$wsl" | exclude_scan)
+  allowed=$(release_age_list)
+  case "$allowed" in
+    "BAD$tab"*)
+      bad "$list line ${allowed#BAD"$tab"} is not one exact package name (a scoped name or name@<exact version>); no wildcard, pattern or version range is allowed there. Remove the line."
+      allowed=""
+      ;;
+  esac
+  while IFS="$tab" read -r kind val; do
+    case "$kind" in
+      X) bad "$ws: $val. Use one exact package name per entry, or remove the setting and wait out the release age." ;;
+      E)
+        if [ ! -f "$list" ]; then
+          bad "$ws lists '$val' in minimumReleaseAgeExclude but $list is missing. Restore it from the scaffold; an entry runs only when that file lists it."
+        elif [ "$(printf '%s\n' "$allowed" | grep -cxF -- "$val")" -eq 0 ]; then
+          bad "$ws lists '$val' in minimumReleaseAgeExclude, which skips the release-age wait for it and is not in $list. Remove the entry and wait out the release age, or pin an older release."
+        fi
+        ;;
+    esac
+  done <<EOF
+$scan
+EOF
+}
+
 pnpm_settings() {
-  local ws=pnpm-workspace.yaml v wsl
+  local ws=pnpm-workspace.yaml v wsl tk
   if [ ! -f package.json ]; then
     subdir_note
     return 0
@@ -64,6 +176,11 @@ pnpm_settings() {
     bad "$ws cannot be read."
     return 0
   }
+  tk=$(printf '%s\n' "$wsl" | top_key_scan)
+  if [ -n "$tk" ]; then
+    tk=${tk%%"$NL"*}
+    bad "$ws line ${tk%%"$tab"*}: the top-level key \"${tk#*"$tab"}\" is refused. Only plain letter keys (A-Z, a-z) followed directly by a colon are accepted at the top level, because an escaped, complex '? ', merge '<<:' or second-document key can hide minimumReleaseAgeExclude from this check. Write the key as plain letters."
+  fi
   v=$(yaml_value "$ws" minimumReleaseAge)
   v=${v%\"}
   v=${v#\"}
@@ -71,9 +188,7 @@ pnpm_settings() {
     '' | *[!0-9]*) bad "$ws needs 'minimumReleaseAge: <minutes>' (a number). Add 'minimumReleaseAge: 10080' to wait 7 days before installing a new release." ;;
     *) if [ "$v" -lt 1440 ]; then bad "$ws sets minimumReleaseAge to $v minutes; the floor is 1440 (1 day). Restore 'minimumReleaseAge: 10080'."; fi ;;
   esac
-  if printf '%s\n' "$wsl" | grep -E '^minimumReleaseAgeExclude:' >/dev/null; then
-    bad "$ws sets minimumReleaseAgeExclude, which disables the cooldown for the listed packages. Remove it and wait out the release age, or pin an older release."
-  fi
+  release_age_exclude "$ws" "$wsl"
   if ! printf '%s\n' "$wsl" | grep -E '^allowBuilds:' >/dev/null; then
     bad "$ws has no 'allowBuilds:' map. Dependency install scripts stay off unless a package is listed there with true; add 'allowBuilds:' and list only the packages that need a build."
   fi
@@ -331,6 +446,46 @@ dependabot_cooldown() {
     bad_count=$((bad_count + $(printf '%s\n' "$out" | wc -l | tr -d ' ')))
   fi
 }
+
+# --list-excludes: prints each minimumReleaseAgeExclude entry of pnpm-workspace.yaml, one per line, for the adopt step to record. Exits 1 and prints nothing to record when an entry or a placement cannot be held to the allow-list.
+list_excludes() {
+  local ws=pnpm-workspace.yaml scan tk kind val rc=0 out=""
+  if [ -f package.json ] && grep -qiE 'minimum-?release-?age-?exclude' package.json; then
+    echo "check-supply-chain: package.json sets minimumReleaseAgeExclude; move the entries to $ws first" >&2
+    rc=1
+  fi
+  if [ -f .npmrc ] && awk '$0 !~ /^[ \t]*[#;]/ && tolower($0) ~ /minimum[-_]?release[-_]?age[-_]?exclude/ { hit = 1 } END { exit !hit }' .npmrc; then
+    echo "check-supply-chain: .npmrc sets minimum-release-age-exclude; move the entries to $ws first" >&2
+    rc=1
+  fi
+  if [ -f "$ws" ] && grep -q "$cr" "$ws"; then
+    echo "check-supply-chain: $ws has CRLF line endings, which the checks cannot read. Convert it to LF (dos2unix $ws) first" >&2
+    rc=1
+  elif [ -f "$ws" ]; then
+    tk=$(ws_lines "$ws" | top_key_scan)
+    if [ -n "$tk" ]; then
+      tk=${tk%%"$NL"*}
+      echo "check-supply-chain: $ws line ${tk%%"$tab"*}: the top-level key \"${tk#*"$tab"}\" is refused; only plain letter keys followed directly by a colon are accepted, so its exclude entries cannot be read" >&2
+      rc=1
+    fi
+    scan=$(ws_lines "$ws" | exclude_scan)
+    while IFS="$tab" read -r kind val; do
+      case "$kind" in
+        E) out="$out$val$NL" ;;
+        X) echo "check-supply-chain: $ws: $val" >&2; rc=1 ;;
+      esac
+    done <<EOF
+$scan
+EOF
+  fi
+  if [ "$rc" -eq 0 ]; then printf '%s' "$out"; fi
+  return "$rc"
+}
+
+if [ "${1-}" = --list-excludes ]; then
+  list_excludes
+  exit $?
+fi
 
 pnpm_settings
 registry_hosts

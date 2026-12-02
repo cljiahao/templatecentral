@@ -187,7 +187,6 @@ while IFS="$TAB" read -r tree rel mode ph; do
   [ -r "$srcf" ] || die "template file $srcf is unreadable"
   if unsafe_path "$dest"; then add MODIFIED "$dest" "$srcf" "$mode" "path is or sits under a symlink; left alone"; continue; fi
   if [ ! -e "$P/$dest" ]; then
-    if [ "$dest" = .claude/ci-gates.sh ] && [ "$CI" = none ]; then continue; fi
     add ADD "$dest" "$srcf" "$mode" ""; continue
   fi
   if [ ! -f "$P/$dest" ]; then add MODIFIED "$dest" "$srcf" "$mode" "not a regular file"; continue; fi
@@ -342,10 +341,10 @@ still_proven() {
     *) pristine_version "$path" "$(sha "$P/$path")" >/dev/null ;;
   esac
 }
-# write_sidecar <path> <srcf>: the new version beside a modified file; never replaces anything that is already there.
+# write_sidecar <path> <srcf> <mode>: the new version beside a modified file, with the template file's mode so a merge by rename keeps it executable; never replaces anything that is already there.
 # An identical sidecar is a merge still pending, not a failure; a different one is kept and reported.
 write_sidecar() {
-  local path=$1 srcf=$2 sc=$P/$1$NEWSUF
+  local path=$1 srcf=$2 mode=$3 sc=$P/$1$NEWSUF
   if [ -L "$sc" ]; then echo "FAILED   $path$NEWSUF (it is a symlink)"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; return; fi
   if [ -e "$sc" ] && [ ! -f "$sc" ]; then echo "FAILED   $path$NEWSUF (it exists and is not a regular file)"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; return; fi
   if [ -f "$sc" ] && cmp -s -- "$srcf" "$sc"; then
@@ -356,7 +355,7 @@ write_sidecar() {
     echo "kept     $path$NEWSUF (an older or edited sidecar differs from the new version and is not overwritten; compare it with $srcf, merge, delete it, then run the refresh again)"
     NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
   fi
-  if write_file "$srcf" "$sc" 644; then echo "wrote    $path$NEWSUF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
+  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$NEWSUF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
   else echo "FAILED   $path$NEWSUF"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; fi
 }
 while IFS="$TAB" read -r cls path srcf mode note; do
@@ -367,13 +366,13 @@ while IFS="$TAB" read -r cls path srcf mode note; do
       fi
       if [ "$cls" = REPLACE ] && ! still_proven "$path" "$note"; then
         echo "changed  $path since the plan; treated as MODIFIED"
-        N_MOD=$((N_MOD + 1)); write_sidecar "$path" "$srcf"; continue
+        N_MOD=$((N_MOD + 1)); write_sidecar "$path" "$srcf" "$mode"; continue
       fi
       if write_file "$srcf" "$P/$path" "$mode"; then echo "wrote    $path"; echo "$path" >>"$WROTE"; WLIST="$WLIST $path"
       else echo "FAILED   $path"; FAILED=1; NWLIST="$NWLIST $path"; fi ;;
     MODIFIED)
       if unsafe_path "$path" || { [ -e "$P/$path" ] && [ ! -f "$P/$path" ]; }; then echo "left     $path (no new version written: $note)"; continue; fi
-      write_sidecar "$path" "$srcf" ;;
+      write_sidecar "$path" "$srcf" "$mode" ;;
   esac
 done <"$RES"
 
@@ -465,7 +464,7 @@ if [ "$GB" -eq 1 ]; then
     if [ ! -e "$P/scripts/$gbf" ]; then
       if write_file "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf" 755; then echo "wrote    scripts/$gbf"; else echo "FAILED   scripts/$gbf"; FAILED=1; NWLIST="$NWLIST scripts/$gbf"; fi
     elif ! cmp -s -- "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf"; then
-      write_sidecar "scripts/$gbf" "$SHARED/template/scripts/$gbf"; GBRC=1
+      write_sidecar "scripts/$gbf" "$SHARED/template/scripts/$gbf" 755; GBRC=1
     fi
   done
   if [ "$PRUNE" -eq 1 ]; then GBMODE=prune; else GBMODE=record; fi
@@ -493,7 +492,7 @@ if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } EN
   if [ -n "$GATEW" ]; then
     echo "WAITING FOR MERGE: .claude/settings.json was kept as it is. The refresh wrote ${GATEW% } and the new settings.json is in .claude/settings.json$NEWSUF."
     echo "Until you merge it, .claude/verify-harness.sh and the live check above fail (for example DENY RULE MISSING: Bash(eval *)) and the new hooks are not registered. That is expected, not a broken refresh."
-    echo "Next: merge .claude/settings.json$NEWSUF into .claude/settings.json structurally (hooks and permissions), delete the $NEWSUF file, then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
+    echo "Next: merge it with bash \"$GEN/harness-merge.sh\" \"$P\" .claude/settings.json (never mv or cp the $NEWSUF file over it), then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
   fi
 fi
 [ "$N_GONE" -eq 0 ] || echo "Report only: $N_GONE recorded file(s) are no longer seeded; nothing was deleted."
