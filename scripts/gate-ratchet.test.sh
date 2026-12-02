@@ -225,6 +225,13 @@ $v" "holes: npmrc $v" "ignore-scripts=false"
 $v"
     expect 2 "holes: npmrc $v is unreadable" "UNREADABLE .npmrc" "fail closed"
   done
+  for v in 'ignore-scripts="tr"ue' "ignore-scripts=\"true'" 'ignore-scripts=tr"ue"'; do
+    edit .npmrc "# note" "# note
+$v"
+    expect 2 "holes: npmrc $v is unreadable" "UNREADABLE .npmrc" "fail closed"
+  done
+  weakens .npmrc "# note" '# note
+"ignore-scripts"="false"' "holes: npmrc quoted key and value false" "ignore-scripts=false"
   weakens .npmrc "# note" '# note
 dangerously-allow-all-builds="true"' "holes: npmrc dangerously-allow-all-builds quoted true" "dangerously-allow-all-builds=true"
   weakens .npmrc "# note" "# note
@@ -240,6 +247,19 @@ $v" "holes: npmrc $v"
   expect 2 "holes: pnpm escaped switch key is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
   passes pnpm-workspace.yaml "blockExoticSubdeps: true" '"blockExoticSubdeps": true
 "ignoreScripts": true' "holes: pnpm double-quoted switch keys without an escape"
+  edit pnpm-workspace.yaml "blockExoticSubdeps: true" 'blockExoticSubdeps: true
+nested:
+  "ignore\x53cripts": false'
+  expect 2 "holes: pnpm indented escaped switch key is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  edit pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: true
+'ignore\\x53cripts': false"
+  expect 2 "holes: pnpm single-quoted key with a backslash is unreadable" "UNREADABLE pnpm-workspace.yaml" "fail closed"
+  passes pnpm-workspace.yaml "blockExoticSubdeps: true" 'blockExoticSubdeps: true
+# "ignore\x53cripts": false' "holes: pnpm escaped key only in a comment"
+
+  weakens tsconfig.json '"include": [' '"files": [], "include": [' "holes: tsconfig plain files key control" "files"
+  edit tsconfig.json '"include": [' '"fil\u0065s": [], "include": ['
+  expect 2 "holes: tsconfig escaped top-level key is unreadable" "UNREADABLE tsconfig.json" "fail closed"
 
   hc "second vitest config"
   add_file vitest.unit.config.ts "export default { test: { coverage: { thresholds: { lines: 1 } } } };"
@@ -271,6 +291,16 @@ const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: false }] } }
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { allowEmptyCatch: !0 }]")" "holes: no-empty allowEmptyCatch !0" "allow-empty-catch"
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { allowEmptyCatch: /* x */ true }]")" "holes: no-empty allowEmptyCatch after a comment" "allow-empty-catch"
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { x: { y: 1 }, allowEmptyCatch: true }]")" "holes: no-empty allowEmptyCatch after a nested object" "allow-empty-catch"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allowEmptyC\\atch': true }]")"
+  expect 2 "holes: no-empty identity-escaped key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { \"allowEmpty\\Catch\": true }]")"
+  expect 2 "holes: no-empty double-quoted identity-escaped key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allowEmpty\\
+Catch': true }]")"
+  expect 2 "holes: no-empty key with a line continuation is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-em\\u0070ty': ['error', { allowEmptyCatch: true }]")"
+  expect 2 "holes: escaped no-empty rule name is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allowEmptyCatch': false }]")" "holes: no-empty quoted key false passes"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { \\u0061llowEmptyCatch: true }]")"
   expect 2 "holes: no-empty unicode-escaped key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allow\\x45mptyCatch': true }]")"
@@ -313,6 +343,8 @@ const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: false }] } }
   git_ commit -q -am truncated
   expect 2 "holes: truncated pyrightconfig fails closed" "UNREADABLE pyrightconfig.json"
   passes pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "strict", "reportMissingImports": "error"' "holes: pyright gains a report setting"
+  edit pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "strict", "reportMissingImp\u006frts": "none"'
+  expect 2 "holes: pyright escaped key is unreadable" "UNREADABLE pyrightconfig.json" "fail closed"
 }
 
 holes_cases
