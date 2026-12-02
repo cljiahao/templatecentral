@@ -7,6 +7,7 @@
 # pytest: any change to a [tool.pytest.ini_options] key or a new key is a finding, except raising --cov-fail-under and the markers, pythonpath and asyncio_default_fixture_loop_scope keys.
 # import-linter: every key of [tool.importlinter] and its contracts must stay as it was (layers, root_packages, ignore_imports); a new .importlinter or setup.cfg competes with it.
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
+# Closed list of config keys the ratchet reads beyond the above: pnpm-workspace.yaml strictDepBuilds, ignoreScripts and blockExoticSubdeps (allow-list: only the literal safe value true passes, false is a fact, any other value or key form the reader cannot judge is UNREADABLE), tsconfig files (an empty list, or one holding only empty strings, is a fact), eslint no-empty (any allowEmptyCatch other than literal false is a fact; options, or any key written with a backslash (no-empty options, a quoted pnpm-workspace.yaml key, a tsconfig or pyright key, an eslint rule name), cannot be read and are UNREADABLE), .npmrc ignore-scripts (true safe, false a fact) and dangerously-allow-all-builds (false safe, true a fact; blanks stripped and one matching quote pair removed, any other value UNREADABLE), and every vitest*.config.* file (an existing one is compared by its facts; a new one beside a vite or vitest config is WEAKENED). A value the readers cannot parse fails closed; nothing they read is skipped.
 # Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
 # Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
@@ -108,6 +109,7 @@ kind_of() {
     .jscpd.json | */.jscpd.json) KIND=jscpd ;;
     eslint.config.* | */eslint.config.* | layers.config.mjs | */layers.config.mjs) KIND=eslint ;;
     vitest.config.* | vite.config.* | vitest.workspace.* | jest.config.* | */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*) KIND=vitest ;;
+    vitest*.config.* | */vitest*.config.*) KIND=vitest ;;
     .coveragerc | */.coveragerc) KIND=coveragerc ;;
     sonar-project.properties | */sonar-project.properties) KIND=sonar ;;
     package.json | */package.json) KIND=pkgjson ;;
@@ -279,6 +281,15 @@ shadow_reason() {
       for f in vite.config. vitest.config. vitest.workspace.; do
         if gs_test awk -v pre="${dir}${f}" 'index($0, pre) == 1 && index(substr($0, length(pre) + 1), "/") == 0 { hit = 1 } END { exit !hit }' "$wd/base.paths"; then
           echo "a workspace file replaces the test projects of ${f}* and only one is read"
+          return 0
+        fi
+      done
+      ;;
+    vitest?*.config.*)
+      case "${name#*.config.}" in js | mjs | cjs | ts | mts | cts | json) ;; *) return 1 ;; esac
+      for f in vite vitest; do
+        if gs_test awk -v pre="${dir}${f}.config." 'index($0, pre) == 1 && substr($0, length(pre) + 1) ~ /^([cm]?[jt]s|json)$/ { hit = 1 } END { exit !hit }' "$wd/base.paths"; then
+          echo "a second vitest config can carry its own coverage thresholds, and a run reads only the config it is pointed at"
           return 0
         fi
       done
@@ -682,9 +693,33 @@ function do_eslint_import(   from, m) {
   }
 }
 
-function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
+# no-empty options (index i is just after the severity): none, or one object literal whose allowEmptyCatch is only ever the literal false. Any other allowEmptyCatch (true, !0, 1, a variable, a shorthand, nested) is a fact; an options argument that is not an object literal, or one with a spread, a computed key or any backslash, cannot be read and fails closed.
+function no_empty(i, arr, key,   q, n, body, r, after, flagged) {
+  if (!arr) return
+  n = length(T); q = i
+  if (substr(T, i - 1, 1) == "]") return
+  if (substr(T, i - 1, 1) == ",") q = i - 1
+  while (q <= n && substr(T, q, 1) ~ /[ \t\n]/) q++
+  if (substr(T, q, 1) == "]") return
+  if (substr(T, q, 1) != ",") fail("no-empty is set in a form the reader cannot judge: " oneline(substr(T, q, 30)))
+  q++
+  while (q <= n && substr(T, q, 1) ~ /[ \t\n]/) q++
+  if (substr(T, q, 1) != "{") fail("no-empty options are not an object literal, so allowEmptyCatch cannot be read: " oneline(substr(T, q, 30)))
+  body = substr(T, q, CL[q] - q + 1)
+  if (body ~ /[.][.][.]/ || body ~ /[[]/) fail("no-empty options use a spread or a computed key, so allowEmptyCatch cannot be read")
+  if (body ~ /[\\]/) fail("no-empty options hold a backslash, so a key could hide allowEmptyCatch behind an escape and cannot be read")
+  flagged = 0; r = body
+  while (match(r, /allowEmptyCatch/)) {
+    after = substr(r, RSTART + RLENGTH)
+    if (after !~ /^["']?[ \t\n]*:[ \t\n]*false[ \t\n]*([,}]|$)/) flagged = 1
+    r = after
+  }
+  if (flagged) emit("set", "allow-empty-catch", key)
+}
+
+function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_seen, ne_all) {
   code_scan()
-  seen = 0; from = 1
+  seen = 0; from = 1; ne_seen = 0
   brace_map()
   while (find("['\"]?[@A-Za-z0-9/_.-]+['\"]?[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
     sc = scope_of(MS)
@@ -697,9 +732,15 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim) {
     emit("sev", key, sev); seen = 1
     if (sev < 2 && in_rules(MS)) emit("set", "rule-below-error", key)
     p = substr(T, from)
+    if (name == "no-empty") { ne_seen++; no_empty(from, rest ~ /^[ \t\n]*[[]/, key) }
     if (match(p, /^[ \t\n]*,[ \t\n]*[0-9]+[ \t\n]*[],]/)) emit("max", lim, num_in(substr(p, 1, RLENGTH)))
     else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
   }
+  from = 1; ne_all = 0
+  while (find("(^|[^A-Za-z0-9_$./@-])[\"']?no-empty[\"']?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
+  if (ne_all > ne_seen) fail("no-empty is set in a form the reader cannot judge (its value is not a severity or a [severity, options] array)")
+  from = 1
+  if (find("['\"][^'\"\n]*[\\\\][^'\"\n]*['\"][ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) fail("a rule name with a backslash is set to a severity, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
   from = 1
   while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
   from = 1
@@ -1155,15 +1196,20 @@ function do_tsconfig(   p, n, j, key, v) {
   if (p <= 1) fail("tsconfig is not a JSON object")
   while (p > 1 && p <= n) {
     while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) != "\"") break
+    if (substr(T, p, 1) != "\"") { if (substr(T, p, 1) != "}") fail("a key is not a quoted name, so the rest of the file is unread: " substr(T, p, 20)); break }
     j = jstr_end(p); key = substr(T, p + 1, j - p - 1); p = j + 1
+    if (key ~ /\\/) fail("tsconfig key with an escape sequence: " key)
     while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
     if (key == "compilerOptions") ts_options(p)
     else if (key == "extends") emit("cfg", "extends", vtext(p))
     else if (key == "exclude") strict_array(p, "set", "exclude")
-    else if (key == "include" || key == "files") strict_array(p, "req", key)
+    else if (key == "include" || key == "files") {
+      strict_array(p, "req", key)
+      if (key == "files") { v = vtext(p); gsub(/""|''|``/, "", v); if (v ~ /^\[[ \t\n,]*\]$/) emit("set", "files", "empty") }
+    }
     v = vtext(p); p = VEND
   }
+  if (p > n) fail("the top-level object is not closed")
 }
 
 function sev_of(v) {
@@ -1179,8 +1225,9 @@ function do_pyright(   p, n, j, key, v, m, sv, mode) {
   if (p <= 1) fail("pyrightconfig is not a JSON object")
   while (p > 1 && p <= n) {
     while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) != "\"") break
+    if (substr(T, p, 1) != "\"") { if (substr(T, p, 1) != "}") fail("a key is not a quoted name, so the rest of the file is unread: " substr(T, p, 20)); break }
     j = jstr_end(p); key = substr(T, p + 1, j - p - 1); p = j + 1
+    if (key ~ /\\/) fail("pyrightconfig key with an escape sequence: " key)
     while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
     v = vtext(p)
     if (key == "typeCheckingMode") {
@@ -1197,6 +1244,7 @@ function do_pyright(   p, n, j, key, v, m, sv, mode) {
     else if (key !~ /^(venvPath|venv|pythonVersion|pythonPlatform|extraPaths|stubPath|typeshedPath|verboseOutput)$/) emit("cfg", key, v)
     p = VEND
   }
+  if (p > n) fail("the top-level object is not closed")
   emit("min", "pyright-mode", mode)
   emit("flag", "typeCheckingMode", (mode >= 2) ? 1 : 0)
 }
@@ -1368,16 +1416,27 @@ function norm_yaml(line) {
   if (line ~ /^["'][A-Za-z]+["'][ \t]*:/) { sub(/^["']/, "", line); sub(/["'][ \t]*:/, ":", line) }
   return line
 }
+# strictDepBuilds, ignoreScripts and blockExoticSubdeps are safe only as the plain literal true at column 0. The weak literal false is a fact; any other value, and any other spelling or place of the key (nested, flow style, spaced colon), cannot be judged and fails closed.
+function pnpm_switch(line,   k, v) {
+  match(line, /(strictDepBuilds|ignoreScripts|blockExoticSubdeps)/); k = substr(line, RSTART, RLENGTH)
+  if (line !~ ("^" k ":[ \t]*[^ \t]")) fail("pnpm-workspace.yaml has " k " in a form the reader cannot judge (nested, flow style, quoted with a space, or with no value): " substr(line, 1, 60))
+  v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v)
+  if (yes(v)) return
+  if (no(v)) { emit("set", k, "false"); return }
+  fail("pnpm-workspace.yaml " k " is not the plain literal true or false: " v)
+}
 function do_pnpmws(   i, n, L, line, v, inbuilds, inlist) {
   n = split(T, L, "\n"); inbuilds = 0; inlist = ""
   for (i = 1; i <= n; i++) {
+    if (L[i] ~ /^[ \t]*#/) continue
+    if (L[i] ~ /^[ \t]*([-][ \t]+)?["'][^"']*[\\][^"']*["'][ \t]*:/) fail("pnpm-workspace.yaml has a quoted key with a backslash, which can hide a switch key behind an escape and cannot be read: " substr(L[i], 1, 60))
     line = norm_yaml(L[i])
+    if (line ~ /(strictDepBuilds|ignoreScripts|blockExoticSubdeps)/) { pnpm_switch(line); continue }
     if (line ~ /^[^ \t#-]/) { inbuilds = (line ~ /^allowBuilds:/); inlist = ""; if (line ~ /^(onlyBuiltDependencies|minimumReleaseAgeExclude|neverBuiltDependencies):/) { inlist = line; sub(/:.*$/, "", inlist) } }
     if (inlist != "" && line ~ /^[ \t]*-[ \t]/) { v = line; sub(/^[ \t]*-[ \t]+/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); if (inlist != "neverBuiltDependencies") emit("set", inlist, v); continue }
     if (line ~ /^minimumReleaseAge:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (!plain_num(v)) fail("minimumReleaseAge is not a plain number"); emit("min", "minimumReleaseAge", v) }
     else if (line ~ /^minimumReleaseAgeExclude:/) emit("set", "minimumReleaseAgeExclude", "present")
     else if (line ~ /^dangerouslyAllowAllBuilds:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (yes(v)) emit("set", "dangerouslyAllowAllBuilds", "true") }
-    else if (line ~ /^(strictDepBuilds|ignoreScripts):/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (no(v)) { sub(/:.*$/, "", line); emit("set", line, "false") } }
     else if (inbuilds && line ~ /^[ \t]+[^ \t].*:[ \t]*["']?[Tt][Rr][Uu][Ee]["']?[ \t]*$/) { v = line; sub(/:[ \t]*["']?[Tt][Rr][Uu][Ee]["']?[ \t]*$/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); emit("set", "allowBuilds", v) }
   }
 }
@@ -1393,12 +1452,28 @@ function do_dependabot(   i, n, L, line, v) {
   }
 }
 
-function do_npmrc(   i, n, L, line) {
+# ignore-scripts is safe only as true; false is a fact. dangerously-allow-all-builds is safe only as false or absent; true is a fact. Blanks are stripped and one matching quote pair around the key or around the value is removed; any other value (a quote anywhere else included), or the key with no value, cannot be judged and fails closed.
+function unquote(x) {
+  if (length(x) >= 2 && (x ~ /^".*"$/ || x ~ /^'.*'$/)) return substr(x, 2, length(x) - 2)
+  return x
+}
+function npmrc_switch(k, v, safe, weak) {
+  if (v == safe) return
+  if (v == weak) { emit("set", "npmrc", k "=" weak); return }
+  fail(".npmrc " k " is not the plain literal true or false: " v)
+}
+function do_npmrc(   i, n, L, line, k, v) {
   n = split(T, L, "\n")
   for (i = 1; i <= n; i++) {
     line = L[i]; sub(/\r$/, "", line); line = tolower(line); gsub(/[ \t]+/, "", line)
-    if (line ~ /^ignore-scripts=false/) emit("set", "npmrc", "ignore-scripts=false")
-    else if (line ~ /^dangerously-allow-all-builds=true/) emit("set", "npmrc", "dangerously-allow-all-builds=true")
+    if (line ~ /^[#;]/) continue
+    k = line; sub(/=.*$/, "", k); k = unquote(k)
+    if (k == "ignore-scripts" || k == "dangerously-allow-all-builds") {
+      if (line !~ /=/) fail(".npmrc has " k " with no value: " substr(line, 1, 60))
+      v = line; sub(/^[^=]*=/, "", v); v = unquote(v)
+      if (k == "ignore-scripts") npmrc_switch(k, v, "true", "false")
+      else npmrc_switch(k, v, "false", "true")
+    }
     else if (line ~ /^(@[^:]+:)?registry=/) emit("set", "npmrc-registry", line)
   }
 }
@@ -3435,7 +3510,7 @@ fp_cfg() {
   awk -v p="$pre" '
     index($0, p) == 1 {
       n = split($0, a, "/"); name = a[n]; dir = substr($0, 1, length($0) - length(name))
-      if (name ~ /^(vite|vitest)[.]config[.]([cm]?[jt]s|json)$/) v[dir]++
+      if (name ~ /^(vite[.]config|vitest[^\/]*[.]config)[.]([cm]?[jt]s|json)$/) v[dir]++
       if (name ~ /^eslint[.]config[.]([cm]?[jt]s|json)$/) e[dir]++
       if (name ~ /^vitest[.]workspace[.]/) printf "WEAKENED %s: a vitest workspace file replaces the test projects of the seeded vitest config, so its coverage floor may not apply\n", $0
       if (name ~ /^sonar-project[.]properties$/ || name ~ /^[.]sonarcloud[.]properties$/) s[dir]++
@@ -3748,4 +3823,5 @@ if [ "$unreadable" -eq 1 ]; then
   echo "Fix: make the file parseable again (restore it from the merge base), then rerun."
   exit 2
 fi
+[ "$checked" -gt 0 ] || die "no config file was compared, so nothing was checked; a run that checked nothing is never a pass"
 echo "gate-ratchet: ok, no gate weaker than at the merge base ($checked config files compared)"
