@@ -31,7 +31,7 @@ proj() {
   D="$T/$n"
   mkdir -p "$D/src" "$D/scripts"
   printf 'x = 1\n' > "$D/src/app.py"
-  cp "$RESOLVER" "$SH/template/scripts/gate-baselined.sh" "$D/scripts/"
+  cp "$RESOLVER" "$SH/template/scripts/gate-baselined.sh" "$SH/template/scripts/check-affected-tests.sh" "$D/scripts/"
   for s in "$@"; do
     case "$s" in
       test | tests) mkdir -p "$D/$s/unit"; printf 'def test_a():\n    assert 1\n' > "$D/$s/unit/test_a.py" ;;

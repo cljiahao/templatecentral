@@ -416,7 +416,7 @@ JS
 if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
   lh_live=$(grep -v '^[[:space:]]*#' "$P/lefthook.yml" | sed 's/[[:space:]]#.*$//')
   for sc in check test:ci; do
-    case "$sc" in check) rx='pnpm run check([[:space:]]|$)' ;; *) rx='pnpm run test:ci([[:space:]]|$)' ;; esac
+    case "$sc" in check) rx='pnpm run check([[:space:]]|$)' ;; *) rx='(pnpm run test:ci|check-affected-tests\.sh ts)([[:space:]]|$)' ;; esac
     printf '%s\n' "$lh_live" | grep -Eq "$rx" || continue
     if ! have node; then fail "package.json script $sc" "node is not available to read package.json" "install node, then rerun"; continue; fi
     st=$(pkg_script_state "$P/package.json" "$sc")
@@ -435,7 +435,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
       *) fail "package.json script $sc" "package.json is not readable JSON" "make package.json valid JSON" ;;
     esac
   done
-  if printf '%s\n' "$lh_live" | grep -Eq 'pnpm run test:ci([[:space:]]|$)' && have node \
+  if printf '%s\n' "$lh_live" | grep -Eq '(pnpm run test:ci|check-affected-tests\.sh ts)([[:space:]]|$)' && have node \
      && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
      && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));const s=p.scripts["test:ci"].trim();process.exit(s.startsWith("vitest")&&!((p.devDependencies||{})["@vitest/coverage-v8"]||(p.dependencies||{})["@vitest/coverage-v8"]||(p.optionalDependencies||{})["@vitest/coverage-v8"])?0:1)' "$P/package.json"; then
     fail "coverage provider" "test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops" "pnpm add -D @vitest/coverage-v8 at the installed vitest version"

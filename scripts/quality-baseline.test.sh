@@ -455,7 +455,7 @@ excl_delta sonar-project.properties 'sonar.exclusions=a,b,c' 3
 excl_delta pytest.ini '[pytest]
 addopts = --ignore=t/a --ignore=t/b' 2
 
-# round 4: every row, rule, comma item, YAML item and JSON entry counts, and compare exits 1 on a rise
+# every row, rule, comma item, YAML item and JSON entry counts, and compare exits 1 on a rise
 excl_pair "ruff lint per-file-ignores gets a row" pyproject.toml '[tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]' '[tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]
@@ -541,7 +541,7 @@ excl_delta .eslintrc.yml 'rules:
   a: error
   b: warn' 0
 
-# round 5: jest ignore patterns, globalIgnores and ruff dotted keys count
+# jest ignore patterns, globalIgnores and ruff dotted keys count
 excl_pair "jest testPathIgnorePatterns in package.json grows" package.json '{ "jest": { "testPathIgnorePatterns": ["a"] } }' '{ "jest": { "testPathIgnorePatterns": ["a", "b"] } }' 1 2
 excl_pair "jest modulePathIgnorePatterns in package.json grows" package.json '{ "jest": { "modulePathIgnorePatterns": ["a"] } }' '{ "jest": { "modulePathIgnorePatterns": ["a", "b"] } }' 1 2
 excl_pair "jest.config testPathIgnorePatterns grows" jest.config.js 'module.exports = { testPathIgnorePatterns: ["a"] };' 'module.exports = { testPathIgnorePatterns: ["a", "b"] };' 1 2
@@ -551,7 +551,7 @@ excl_pair "ruff.toml lint.extend-ignore grows" ruff.toml 'lint.extend-ignore = [
 excl_pair "pyproject tool.ruff lint.ignore grows" pyproject.toml '[tool.ruff]
 lint.ignore = ["E501"]' '[tool.ruff]
 lint.ignore = ["E501","F401"]' 1 2
-# round 6: comments are removed from the text before entries are counted
+# comments are removed from the text before entries are counted
 excl_pair "an entry after a leading block comment counts" jest.config.cjs "module.exports = {
   testPathIgnorePatterns: ['/x/',
  /* c */ '/y/'],
@@ -598,7 +598,7 @@ omit = [
 ]' 2 3
 excl_delta jest.config.js 'module.exports = { watchPathIgnorePatterns: ["a"], transformIgnorePatterns: ["b"] };' 0
 
-# round 5: the gate configuration section and exit 3
+# the gate configuration section and exit 3
 gate_tbl() { # gate_tbl <label> <lint> <gate rows...>: a table whose gate rows are the remaining arguments as "path=hash"
   local label=$1 lint=$2 rows="" n=0 a; shift 2
   for a in "$@"; do rows="${rows}| gate config: ${a%%=*} | ${a#*=} |\n"; n=$((n + 1)); done
@@ -730,7 +730,7 @@ if grep -q 'comments.md. allows, and .--compare. must still pass' "$qp"; then ec
 
 excl_delta ruff.toml 'per-file-ignores = {}' 0
 
-# round 7: count items, not lines; an empty inline array is 0, one item 1, two items 2
+# count items, not lines; an empty inline array is 0, one item 1, two items 2
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: [] } } };' 0
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["a"] } } };' 1
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["a","b"] } } };' 2
@@ -765,7 +765,7 @@ omit = a/*, b/*' 2
 excl_pair "empty inline exclude gets its first entry" vitest.config.ts 'export default { test: { coverage: { exclude: [] } } };' 'export default { test: { coverage: { exclude: ["a"] } } };' 0 1
 excl_pair "empty ruff list gets its first entry" ruff.toml 'extend-exclude = []' 'extend-exclude = ["a"]' 0 1
 
-# round 8: an added exclusion always raises the count; arrays count one per top-level element, whatever it is
+# an added exclusion always raises the count; arrays count one per top-level element, whatever it is
 excl_pair "a spread gets a string added" vitest.config.ts 'export default { test: { coverage: { exclude: [...configDefaults.coverage.exclude] } } };' 'export default { test: { coverage: { exclude: [...configDefaults.coverage.exclude, "a"] } } };' 1 2
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: [A] } } };' 1
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: [A, B] } } };' 2
@@ -841,7 +841,7 @@ check "the mirror copy of a seeded file is not counted" 2 "$(sg_row 'source LOC'
 printf 'q = 5\n' >>"$SP/.claude/.harness-base/scripts/py-env.py"
 check "an edited mirror copy is counted" $((PL + 3)) "$(sg_row 'source LOC')"
 
-# --- round 1: only paths the plugin ships are exempt, whatever the project's manifest says
+# --- only paths the plugin ships are exempt, whatever the project's manifest says
 sg_new sg7; sg_seed yes
 printf 'import os  # noqa\nm = 1\nn = 2\nk = 3\nj = 4\n' >"$SP/scripts/mine.py"
 printf '{\n  "files": {\n    "scripts/py-env.py": { "origin_hash": "%s", "path": "scripts/py-env.py" },\n    "scripts/mine.py": { "origin_hash": "%s", "path": "scripts/mine.py" }\n  }\n}\n' "$(sh256 "$SP/scripts/py-env.py")" "$(sh256 "$SP/scripts/mine.py")" >"$SP/.claude/harness.json"
@@ -859,7 +859,7 @@ sg_new sg8; sg_seed yes; mkdir -p "$SP/.claude/.harness-base/scripts"; chmod 000
 bash "$SCRIPT" "$SP" --static >/dev/null 2>&1; check "a find error under .harness-base exits 2" 2 $?
 chmod 755 "$SP/.claude/.harness-base/scripts"
 
-# --- round 2: code an agent writes to a shipped path is never exempt, even with its own hash recorded
+# --- code an agent writes to a shipped path is never exempt, even with its own hash recorded
 sg_new sg9; sg_seed fake
 check "a shipped path holding project code with its own recorded hash is counted" 6 "$(sg_row 'source LOC')"
 check "its suppression is counted" 1 "$(sg_row 'suppression lines matching (code files)')"
@@ -877,7 +877,7 @@ printf 'template/scripts/py-env.py 644 __TC_X__ -\n' >"$PLUG2/skills/scaffold/sh
 cp "$REALPE" "$PLUG2/skills/scaffold/shared/template/scripts/py-env.py"
 check "an entry whose shipped file has placeholders exempts nothing" $((PL + 2)) "$(bash "$PLUG2/skills/migrate/general/quality-baseline.sh" "$SP" --static | awk -F'|' '{ m=$2; gsub(/^ +| +$/, "", m); if (m == "source LOC") { v=$3; gsub(/^ +| +$/, "", v); print v } }')"
 
-# --- round 2: tsc and mypy lines
+# --- tsc and mypy lines
 tsrow() { value 'type errors' "$(TSC_OUT="$1" PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$SP" --full)"; }
 sg_new sgt; sg_seed yes; printf '{}\n' >"$SP/package.json"; printf '{}\n' >"$SP/tsconfig.json"; mkdir -p "$SP/node_modules"
 check "a positionless tsc error is counted" 1 "$(tsrow "error TS2688: Cannot find type definition file for 'node'.")"
@@ -894,7 +894,7 @@ check "a mypy error in a project file with a column is counted" 1 "$(mrow 'src/a
 check "a mypy line with a second error after a seeded path is counted" 1 "$(mrow 'scripts/py-env.py:3: error: a.py:4: error: spoof')"
 check "a mypy line with no path is counted" 1 "$(mrow ': error: weird')"
 
-# --- round 1: the readers and the file list, run from the script's own functions
+# --- the readers and the file list, run from the script's own functions
 eval "$(sed -n '/^jval() {/,/^}$/p' "$SCRIPT")"
 NL='
 '
