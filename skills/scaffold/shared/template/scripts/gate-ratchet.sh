@@ -80,7 +80,8 @@ kind_of() {
   case "$1" in
     .jscpd.json | */.jscpd.json) KIND=jscpd ;;
     eslint.config.* | */eslint.config.* | layers.config.mjs | */layers.config.mjs) KIND=eslint ;;
-    vitest.config.* | vite.config.* | vitest.workspace.* | */vitest.config.* | */vite.config.* | */vitest.workspace.*) KIND=vitest ;;
+    vitest.config.* | vite.config.* | vitest.workspace.* | jest.config.* | */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*) KIND=vitest ;;
+    .coveragerc | */.coveragerc) KIND=coveragerc ;;
     sonar-project.properties | */sonar-project.properties) KIND=sonar ;;
     package.json | */package.json) KIND=pkgjson ;;
     pyproject.toml | */pyproject.toml) KIND=pyproject ;;
@@ -778,6 +779,22 @@ function test_walk(p,   n, k, kn, v, e, id) {
   }
 }
 
+# A .coveragerc: the fail_under of its [report] section is a floor that may only rise; a repeated one or one that is not a plain decimal cannot be read.
+function do_coveragerc(   n, i, L, line, sect, v, seen) {
+  n = split(T, L, "\n"); sect = ""
+  for (i = 1; i <= n; i++) {
+    line = L[i]
+    if (line ~ /^[ \t]*[#;]/) continue
+    if (line ~ /^[ \t]*[[][^]]*[]]/) { sect = line; gsub(/[][ \t]/, "", sect); sub(/[#;].*$/, "", sect); continue }
+    if (sect == "report" && line ~ /^fail_under[ \t]*[=:]/) {
+      v = line; sub(/^fail_under[ \t]*[=:][ \t]*/, "", v); sub(/[ \t]*[#;].*$/, "", v); sub(/[ \t]+$/, "", v)
+      if (!plain_num(v)) fail("coverage fail_under is not a plain decimal literal: " v)
+      if (seen++) fail("coverage fail_under is given twice, so the file cannot be read reliably")
+      emit("min", "coverage-fail_under", v)
+    }
+  }
+}
+
 function do_vitest(   from, m, name, v, p) {
   from = 1
   while (find("(^|[^A-Za-z0-9_$.])[\"']?test[\"']?[ \t\n]*:[ \t\n]*[{]", from)) {
@@ -1401,6 +1418,7 @@ END {
   else if (K == "eslintimport") { T = clean(T, "js"); do_eslint_import() }
   else if (K == "vitest") { T = clean(T, "js"); do_vitest() }
   else if (K == "pyproject") { T = clean(T, "toml"); do_pyproject() }
+  else if (K == "coveragerc") do_coveragerc()
   else if (K == "gitleaks") { T = clean(T, "toml"); do_gitleaks() }
   else if (K == "sonar") do_sonar()
   else if (K == "pkgjson") do_pkgjson()
@@ -2364,7 +2382,7 @@ fp_cfg() {
     case "$rel" in */*) continue ;; esac
     kind_of "$rel"; kind=$KIND
     case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
-    case "$rel" in vitest.workspace.*) continue ;; esac
+    case "$rel" in vitest.workspace.* | jest.config.*) continue ;; esac
     git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
     tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
     if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
@@ -2555,7 +2573,7 @@ FP_ROOTS
   guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
   classify < "$wd/tracked.lst" > "$wd/fp.rows"
   # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
-  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|coveragerc|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
   # Names are matched in lower case: a case-insensitive file system loads Lefthook-local.yml as lefthook-local.yml. Only an exact manifest path (in c) is accepted.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
   # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.

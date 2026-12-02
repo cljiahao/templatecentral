@@ -44,7 +44,7 @@ cat > "$STUBS/pnpm" << 'STUB'
 #!/usr/bin/env bash
 echo "pnpm $*" >> "${FAKE_LOG:-/dev/null}"
 dir=""
-for a in "$@"; do case "$a" in --coverage.reportsDirectory=*) dir=${a#--coverage.reportsDirectory=} ;; esac; done
+for a in "$@"; do case "$a" in --coverage.reportsDirectory=*) dir=${a#--coverage.reportsDirectory=} ;; --coverageDirectory=*) dir=${a#--coverageDirectory=} ;; esac; done
 case "${FAKE_MODE:-ok}" in
   fail) echo "1 test failed"; exit 1 ;;
   none) exit 0 ;;
@@ -188,7 +188,7 @@ fx ts 'export default { test: { coverage: { thresholds: { branches: 60 } } } }
 '
 run FAKE_PCT=71
 check 2 "$RC" "thresholds object without lines refuses"
-has "without a plain lines number" "$OUT" "the message says why"
+has "no plain coverage.thresholds.lines" "$OUT" "the message says why"
 hasnot "lines" "$(cfg)" "nothing written when it refuses"
 
 section "vitest: ambiguity and unsupported layouts exit 2 and write nothing"
@@ -197,7 +197,7 @@ cp "$D/vitest.config.ts" "$D/vite.config.ts"
 before=$(cfg)
 run FAKE_PCT=62
 check 2 "$RC" "two candidate configs"
-has "more than one vitest or vite config" "$OUT" "the message names the cause"
+has "more than one vitest, vite or jest config" "$OUT" "the message names the cause"
 check "$before" "$(cfg)" "two candidates: the config is untouched"
 check "" "$(cat "$T/log$n")" "two candidates: no test run was started"
 fx ts "$VT_COV"
@@ -227,10 +227,11 @@ fx ts "$VT_COV"
 rm "$D/vitest.config.ts"
 printf '{ "devDependencies": { "jest": "x" } }\n' > "$D/package.json"
 run FAKE_PCT=62
-check 2 "$RC" "jest only"
-has "jest" "$OUT" "the jest message"
+check 2 "$RC" "jest in package.json only"
+has "jest.coverageThreshold.global.lines" "$OUT" "the jest message names the exact key"
 run --check
-check 1 "$RC" "jest only: --check fails closed"
+check 1 "$RC" "jest in package.json only: --check fails closed"
+has "jest.coverageThreshold.global.lines" "$OUT" "the --check message names the exact key"
 fx ts "$VT_COV"
 printf 'export default {}\n' > "$D/jest.config.js"
 rm "$D/vitest.config.ts"
@@ -308,9 +309,15 @@ run FAKE_PCT=60
 check 2 "$RC" "fail_under outside the report section"
 check "$before" "$(cfg pyproject.toml)" "untouched"
 fx py
-printf '[run]\nbranch = true\n' > "$D/.coveragerc"
+printf '[tool.coverage.report]\nomit = []\n' >> "$D/pyproject.toml"
+printf '[coverage:report]\nomit = x\n' > "$D/setup.cfg"
+before=$(cfg pyproject.toml)
 run FAKE_PCT=60
-check 2 "$RC" "a .coveragerc competes"
+check 2 "$RC" "a setup.cfg [coverage:] section overrides pyproject.toml"
+has "[coverage:" "$OUT" "the message names the section"
+check "$before" "$(cfg pyproject.toml)" "setup.cfg case: untouched"
+run --check
+check 2 "$RC" "a setup.cfg [coverage:] section: --check cannot read the effective floor"
 fx py
 rm -r "$D/test"
 run FAKE_PCT=60
@@ -445,6 +452,286 @@ edit_commit vitest.config.ts 's/lines: 62/lines: 61/'
 ratchet
 check 1 "$RC" "a floor written by the script, then hand-lowered, fails the ratchet"
 has "was 62, now 61" "$OUT" "the ratchet read the written value"
+
+section "item 1: a floor in a comment or a string is no floor (--check, run and read-back)"
+VT_P1='export default defineConfig({
+  test: {
+    coverage: {
+      // thresholds: { lines: 80 }
+      provider: "v8",
+    },
+  },
+});
+'
+VT_P1B='export default defineConfig({
+  test: {
+    coverage: {
+      /* thresholds: { lines: 80 } */
+      provider: "v8",
+    },
+  },
+});
+'
+VT_P2='const note = "thresholds: { lines: 80 }";
+export default defineConfig({
+  test: {
+    coverage: {
+      provider: "v8",
+    },
+  },
+});
+'
+VT_P3='export default defineConfig({
+  test: {
+    coverage: {
+      thresholds: { // lines: 80
+        branches: 5 },
+    },
+  },
+});
+'
+for pr in P1 P1B P2; do
+  var="VT_$pr"
+  fx ts "${!var}"
+  run --check
+  check 1 "$RC" "$pr: a floor only in a comment or string fails --check"
+  run FAKE_PCT=62
+  check 0 "$RC" "$pr: run writes a real floor"
+  has "thresholds: { lines: 62 }" "$(cfg)" "$pr: the real floor is written"
+  has "thresholds: { lines: 80 }" "$(cfg)" "$pr: the comment or string stays"
+  run --check
+  check 0 "$RC" "$pr: --check passes once the real floor exists"
+done
+fx ts "$VT_P3"
+before=$(cfg)
+run --check
+check 1 "$RC" "P3: a thresholds object whose lines is commented out fails --check"
+run FAKE_PCT=62
+check 2 "$RC" "P3: run refuses to guess"
+check "$before" "$(cfg)" "P3: untouched"
+fx ts "$VT_THR"
+run --check
+check 0 "$RC" "control: a real floor passes --check"
+
+section "item 2: only the lines key at the top of thresholds is the floor"
+VT_N1='export default defineConfig({
+  test: {
+    coverage: {
+      thresholds: { perFile: { lines: 5 }, lines: 0 },
+    },
+  },
+});
+'
+VT_N2='export default defineConfig({
+  test: {
+    coverage: {
+      thresholds: { perFile: { lines: 5 } },
+    },
+  },
+});
+'
+fx ts "$VT_N1"
+run --check
+check 1 "$RC" "N1: a nested lines 5 beside a top lines 0 is no floor"
+run FAKE_PCT=62
+check 0 "$RC" "N1: run raises the top lines"
+has "perFile: { lines: 5 }, lines: 62" "$(cfg)" "N1: the top key was written and the nested one left alone"
+run --check
+check 0 "$RC" "N1: --check passes after"
+fx ts "$VT_N2"
+before=$(cfg)
+run --check
+check 1 "$RC" "N2: only a nested lines is no floor"
+run FAKE_PCT=62
+check 2 "$RC" "N2: run refuses and names the key"
+has "coverage.thresholds.lines" "$OUT" "N2: the message names the exact key"
+check "$before" "$(cfg)" "N2: untouched"
+
+section "item 3: jest reads coverageThreshold.global.lines in --check and run"
+JEST_NOFLOOR="module.exports = {
+  testEnvironment: 'node',
+};
+"
+JEST_FLOOR="module.exports = {
+  coverageThreshold: { global: { lines: 70 } },
+};
+"
+jx() { # jx <text>: a project with only a jest.config.js
+  fx ts
+  rm -f "$D/vitest.config.ts"
+  printf '%s' "$1" > "$D/jest.config.js"
+}
+jx "$JEST_FLOOR"
+run --check
+check 0 "$RC" "jest: a config with coverageThreshold.global.lines passes --check"
+run FAKE_PCT=90
+check 0 "$RC" "jest: run at 90 raises the floor"
+has "lines: 80" "$(cfg jest.config.js)" "jest: raised to the cap"
+has "exec jest" "$(cat "$T/log$n")" "jest: the jest runner was called"
+run FAKE_PCT=50
+check 0 "$RC" "jest: run again lower"
+has "lines: 80" "$(cfg jest.config.js)" "jest: never lowered"
+jx "$JEST_NOFLOOR"
+run --check
+check 1 "$RC" "jest: no floor fails --check"
+has "coverageThreshold.global.lines" "$OUT" "jest: the message names the exact key"
+run FAKE_PCT=62
+check 0 "$RC" "jest: run adds the floor"
+has "coverageThreshold: { global: { lines: 62 } }" "$(cfg jest.config.js)" "jest: written as coverageThreshold.global.lines"
+has "testEnvironment: 'node'" "$(cfg jest.config.js)" "jest: the rest of the config is kept"
+run --check
+check 0 "$RC" "jest: --check passes after"
+jx "module.exports = {
+  coverageThreshold: { global: { branches: 50 } },
+};
+"
+before=$(cfg jest.config.js)
+run --check
+check 1 "$RC" "jest: a global object without lines fails --check"
+run FAKE_PCT=62
+check 2 "$RC" "jest: run refuses and names the key"
+has "coverageThreshold.global.lines" "$OUT" "jest: the refusal names the exact key"
+check "$before" "$(cfg jest.config.js)" "jest: untouched"
+jx "module.exports = { coverageThreshold: { global: { lines: 0 } } };
+"
+run --check
+check 1 "$RC" "jest: a floor of 0 fails --check"
+jx '{ "coverageThreshold": { "global": { "lines": 70 } } }
+'
+mv "$D/jest.config.js" "$D/jest.config.json"
+run FAKE_PCT=62
+check 2 "$RC" "jest: a JSON config is not edited"
+jx "// coverageThreshold: { global: { lines: 80 } }
+module.exports = {
+};
+"
+run --check
+check 1 "$RC" "jest: a floor only in a comment fails --check"
+jx "$JEST_FLOOR"
+printf 'export default {}\n' > "$D/vitest.config.ts"
+run FAKE_PCT=62
+check 2 "$RC" "jest beside a vitest config: more than one config"
+
+section "item 4: .coveragerc is read and written (--check and run)"
+rx() { # rx <text>: a python project whose coverage config is .coveragerc and which has no pyproject.toml
+  fx py
+  rm -f "$D/pyproject.toml"
+  printf '%s' "$1" > "$D/.coveragerc"
+}
+rx '[report]
+fail_under = 55
+'
+run --check
+check 0 "$RC" ".coveragerc with fail_under and no pyproject.toml passes --check"
+rx '[run]
+branch = true
+'
+run --check
+check 1 "$RC" ".coveragerc without fail_under fails --check"
+has "bash scripts/set-coverage-floor.sh" "$OUT" ".coveragerc: the message names the script"
+run FAKE_PCT=60
+check 0 "$RC" ".coveragerc: run writes the floor"
+has "[report]" "$(cfg .coveragerc)" ".coveragerc: the section was added"
+has "fail_under = 60" "$(cfg .coveragerc)" ".coveragerc: the floor is written"
+has "branch = true" "$(cfg .coveragerc)" ".coveragerc: the rest is kept"
+run --check
+check 0 "$RC" ".coveragerc: --check passes after"
+run FAKE_PCT=40
+has "unchanged" "$OUT" ".coveragerc: never lowered"
+rx '[report]
+; fail_under = 90
+omit = x
+'
+run --check
+check 1 "$RC" ".coveragerc: a floor only in a comment fails --check"
+run FAKE_PCT=70
+check 0 "$RC" ".coveragerc: run writes beside the comment"
+has "fail_under = 70" "$(cfg .coveragerc)" ".coveragerc: floor in the section"
+fx py '[tool.coverage.report]
+fail_under = 80
+'
+printf '[report]\nomit = x\n' > "$D/.coveragerc"
+run --check
+check 1 "$RC" "a .coveragerc beside a pyproject floor: the .coveragerc is the one coverage.py reads"
+run FAKE_PCT=62
+check 0 "$RC" "a .coveragerc beside pyproject: run writes the .coveragerc"
+has "fail_under = 62" "$(cfg .coveragerc)" "written to .coveragerc"
+has "fail_under = 80" "$(cfg pyproject.toml)" "pyproject.toml untouched"
+rx '[report]
+fail_under = 5
+fail_under = 6
+'
+before=$(cfg .coveragerc)
+run --check
+check 2 "$RC" ".coveragerc: a repeated fail_under cannot be read"
+run FAKE_PCT=70
+check 2 "$RC" ".coveragerc: run refuses a repeated fail_under"
+check "$before" "$(cfg .coveragerc)" ".coveragerc: untouched"
+
+section "ratchet: a jest or .coveragerc floor, once recorded, is protected"
+ratchet_repo jest.config.js "module.exports = {
+  coverageThreshold: { global: { lines: 62 } },
+};
+"
+ratchet
+check 0 "$RC" "jest: control, no change passes"
+edit_commit jest.config.js 's/lines: 62/lines: 50/'
+ratchet
+check 1 "$RC" "jest: a hand-lowered floor fails the ratchet"
+has "WEAKENED" "$OUT" "jest: lowered is WEAKENED"
+has "was 62, now 50" "$OUT" "jest: the message names both values"
+ratchet_repo jest.config.js "module.exports = {
+  coverageThreshold: { global: { lines: 62 } },
+};
+"
+edit_commit jest.config.js 's/coverageThreshold: { global: { lines: 62 } },//'
+ratchet
+check 1 "$RC" "jest: a removed floor fails the ratchet"
+has "WEAKENED" "$OUT" "jest: removed is WEAKENED"
+ratchet_repo jest.config.js "module.exports = {
+  coverageThreshold: { global: { lines: 62 } },
+};
+"
+git -C "$D" rm -q jest.config.js
+git -C "$D" -c commit.gpgsign=false commit -q -m rm
+ratchet
+check 1 "$RC" "jest: a deleted config fails the ratchet"
+ratchet_repo jest.config.js "module.exports = {
+  coverageThreshold: { global: { lines: 62 } },
+};
+"
+edit_commit jest.config.js 's/lines: 62/lines: 70/'
+ratchet
+check 0 "$RC" "jest: a raised floor passes"
+ratchet_repo .coveragerc '[report]
+fail_under = 66
+'
+ratchet
+check 0 "$RC" ".coveragerc: control, no change passes"
+edit_commit .coveragerc 's/fail_under = 66/fail_under = 40/'
+ratchet
+check 1 "$RC" ".coveragerc: a hand-lowered floor fails the ratchet"
+has "WEAKENED" "$OUT" ".coveragerc: lowered is WEAKENED"
+has "was 66, now 40" "$OUT" ".coveragerc: the message names both values"
+ratchet_repo .coveragerc '[report]
+fail_under = 66
+'
+edit_commit .coveragerc '/fail_under/d'
+ratchet
+check 1 "$RC" ".coveragerc: a removed floor fails the ratchet"
+ratchet_repo .coveragerc '[report]
+fail_under = 66
+'
+git -C "$D" rm -q .coveragerc
+git -C "$D" -c commit.gpgsign=false commit -q -m rm
+ratchet
+check 1 "$RC" ".coveragerc: a deleted file fails the ratchet"
+ratchet_repo .coveragerc '[report]
+fail_under = 66
+'
+edit_commit .coveragerc 's/fail_under = 66/fail_under = 70/'
+ratchet
+check 0 "$RC" ".coveragerc: a raised floor passes"
 
 echo "seeded-coverage-floor: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
