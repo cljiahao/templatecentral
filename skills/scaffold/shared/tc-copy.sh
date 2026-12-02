@@ -218,6 +218,26 @@ if [ "$PART" = manifest ]; then
   esac
   for s in $skills; do [ -f "$TGT/.claude/skills/$s/SKILL.md" ] || stop "$TGT/.claude/skills/$s/SKILL.md is missing: the stack's verify-skill step comes before Step E"; done
   case "${TC_ADO_WIKI:-false}" in true | false) ;; *) stop "TC_ADO_WIKI takes true or false (got '${TC_ADO_WIKI}')" ;; esac
+  # Recovery of a project that already had a manifest (moved to .bak): this run only re-hashes the files on disk, so it cannot prove the project is at the current plugin version. Keep the version the old manifest recorded (0.0.0 when unreadable) and mark the record partial; the next harness-refresh.sh run that brings every file to the templates stamps the current version and clears the mark.
+  partial=""
+  oldver=""
+  bak="$TGT/$mf.bak"
+  if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+    oldver=$(tr -d '\r\n' < "$bak" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
+    [ -n "$oldver" ] || oldver=0.0.0
+    if [ "$oldver" != "$ver" ]; then ver=$oldver; partial=1; fi
+  fi
+  pristine=${SH%/scaffold/shared}/migrate/general/pristine-hashes.txt
+  # AGENTS.md and CLAUDE.md are the project's own text once the kit has filled them: recorded as they are on disk and never compared with a template (verify-harness.sh and the gate ratchet already exempt them).
+  echo "Project-owned, recorded as they are on disk and not compared with a template: AGENTS.md CLAUDE.md"
+  # masked_eq <template> <file>: equal once the template's placeholder lines are dropped from both.
+  masked_eq() {
+    local ls
+    ls=$(grep -n '__TC_' "$1" | cut -d: -f1 | tr '\n' ' ')
+    [ "$(wc -l <"$1")" -eq "$(wc -l <"$2")" ] || return 1
+    cmp -s <(awk -v ls="$ls" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$1") \
+           <(awk -v ls="$ls" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$2")
+  }
   case "${TC_ROUTE:-scaffold}" in scaffold | adopt) ;; *) stop "TC_ROUTE takes scaffold or adopt (got '${TC_ROUTE}')" ;; esac
   # TC_PART=adopt leaves .claude/.tc-route behind, so an adopted project cannot record "scaffold" by a forgotten TC_ROUTE.
   rtm="$TGT/.claude/.tc-route"
@@ -276,6 +296,41 @@ if [ "$PART" = manifest ]; then
     case "$p" in *[\"\\]*) stop "the path $p holds a quote or backslash" ;; esac
     case "$p" in *"$TAB"*) stop "the path $p holds a tab" ;; esac
     h=$(sha "$src") || stop "cannot hash $p"
+    # Fail closed: a file that is not byte-identical to the plugin's template is never recorded as matching it. The record keeps the hash the old manifest held (or, with none, the template's), the manifest is marked partial, and the version drops to the old one.
+    if [ "$p" != "$sp" ]; then
+      cand=""; fbh=""; have=0; ok=0; inscope=0
+      case "$p" in scripts/*/*) ;; scripts/* | .lefthook/* | .claude/*) inscope=1 ;; esac
+      for ht in "$SH"/template* "${SH%/shared}/$STACK"/template*; do
+        # the other language's variant of a template is not this project's
+        case "$ht" in *-py) [ "$STACK" = fastapi ] || continue ;; *-ts) [ "$STACK" != fastapi ] || continue ;; esac
+        [ -f "$ht/$p" ] || continue
+        if ! grep -q '__TC_' "$ht/$p"; then
+          have=1; th=$(sha "$ht/$p"); cand="$cand $th"
+          if [ "$th" = "$h" ]; then ok=1; fi
+        elif [ "$inscope" -eq 1 ]; then
+          # A placeholder template of a harness file the kit never edits: equal once the placeholder lines are dropped from both. AGENTS.md and CLAUDE.md are the project's own text and are not compared.
+          have=1; fbh=$(sha "$ht/$p")
+          if masked_eq "$ht/$p" "$src"; then ok=1; fi
+        fi
+      done
+      if [ "$have" -eq 1 ] && [ "$ok" -eq 0 ]; then
+        # The old record's hash is trusted only when it is the hash of a released template; any other value (a tampered or weakened entry) is replaced by the template's, so the file still compares as modified.
+        oldh=""
+        if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+          oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
+          # a hash from an older release is trusted too, but only when pristine-hashes.txt lists it for this very path
+          if [ -n "$oldh" ] && ! case " $cand " in *" $oldh "*) true ;; *) false ;; esac; then
+            if ! { [ -s "$pristine" ] && awk -F '\t' -v h="$oldh" -v p="$p" '$1 == h && $3 == p { f = 1; exit } END { exit !f }' "$pristine"; }; then oldh=""; fi
+          fi
+        fi
+        h=${oldh:-${cand# }}
+        h=${h%% *}
+        [ -n "$h" ] || h=$fbh
+        partial=1
+        if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
+        echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash of the template and the manifest is marked partial."
+      fi
+    fi
     body="$body,$NL    \"$p\": { \"origin_hash\": \"$h\", \"path\": \"$p\" }"
   done <<TC_LIST
 $list
@@ -286,6 +341,7 @@ TC_LIST
   {
     printf '{\n  "templatecentral_version": "%s",\n  "stack": "%s",\n  "seeded_at": "%s",\n' "$ver" "$STACK" "$(date -u +%Y-%m-%d)"
     printf '  "adoWiki": %s,\n' "${TC_ADO_WIKI:-false}"
+    if [ -n "$partial" ]; then printf '  "refresh": "partial",\n'; fi
     printf '  "route": "%s",\n' "$route"
     printf '  "seeded_files": {%s\n  }\n}\n' "${body#,}"
   } > "$tmp" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
@@ -293,6 +349,7 @@ TC_LIST
   mv -- "$tmps" "$TGT/$sp" || stop "writing $TGT/$sp failed after $mf was written: remove $mf and rerun this part"
   rm -f -- "$rtm"
   echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, templatecentral_version $ver)."
+  if [ -n "$partial" ]; then echo "Recorded the old version and \"refresh\": \"partial\": run harness-refresh.sh on the project to bring it to the current templates."; fi
   exit 0
 fi
 if [ "$PART" = adopt ]; then
