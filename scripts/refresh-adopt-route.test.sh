@@ -21,18 +21,23 @@ sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else s
 treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
 
-# plugin_copy <dir> [old]: a copy of the plugin; with "old" the refresh script comes from origin/main, i.e. without the fix.
+# plugin_copy <dir> [old]: a copy of the plugin; with "old" the adopt part is cut out of the copied refresh script (the call that runs tc-copy.sh TC_PART=adopt is replaced by true), i.e. the script as it was without the fix. The test fails loudly when the cut changed nothing.
 plugin_copy() {
   mkdir -p "$1/skills/migrate" "$1/skills/scaffold"
   cp -R "$ROOT/skills/migrate/general" "$1/skills/migrate/general"
   cp -R "$ROOT/skills/scaffold/." "$1/skills/scaffold/"
   cp -R "$ROOT/.claude-plugin" "$1/.claude-plugin"
   : >"$1/skills/migrate/general/pristine-hashes.txt"
-  if [ "${2:-}" = old ]; then git -C "$ROOT" show origin/main:skills/migrate/general/harness-refresh.sh >"$1/skills/migrate/general/harness-refresh.sh" || return 1; fi
+  if [ "${2:-}" = old ]; then
+    awk '/TC_PART=adopt TC_CI=.. bash "[$]SHARED\/tc-copy[.]sh"/ { sub(/TC_STACK=[$]STACK TC_PART=adopt TC_CI=[^ ]* bash "[$]SHARED\/tc-copy[.]sh" "[$]P"/, "true"); cut++ } { print } END { exit !(cut == 1) }' \
+      "$ROOT/skills/migrate/general/harness-refresh.sh" >"$1/skills/migrate/general/harness-refresh.sh.old" || { echo "FAIL revert probe: the adopt-part call was not found exactly once in harness-refresh.sh, so the probe cannot cut it; update the pattern in plugin_copy"; return 1; }
+    if cmp -s "$1/skills/migrate/general/harness-refresh.sh.old" "$ROOT/skills/migrate/general/harness-refresh.sh"; then echo "FAIL revert probe: cutting the adopt part left harness-refresh.sh unchanged"; return 1; fi
+    mv "$1/skills/migrate/general/harness-refresh.sh.old" "$1/skills/migrate/general/harness-refresh.sh" || return 1
+  fi
 }
 plugin_copy "$T/plug" || { echo "FAIL plugin copy"; exit 1; }
 SCRIPT="$T/plug/skills/migrate/general/harness-refresh.sh"
-plugin_copy "$T/plug-old" old || { echo "FAIL old plugin copy (needs origin/main)"; exit 1; }
+plugin_copy "$T/plug-old" old || { echo "FAIL old plugin copy"; exit 1; }
 OLD="$T/plug-old/skills/migrate/general/harness-refresh.sh"
 run() { local d=$1; shift; PATH="$RUNPATH" bash "$SCRIPT" "$d" "$@" 2>&1; }
 
