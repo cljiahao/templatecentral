@@ -41,7 +41,7 @@ Brings the harness files to the current templates. Replaces only files proven un
    - `CHANGELOG.md`: always refused when the project has one; keep the file and delete the `.templatecentral-new` file.
    - `.claude/verify-harness.sh`: replaced only when the project's file is the new version plus nothing: every project line must be in the new version, in the same order and not repeated, and neither file may have CRLF line endings; otherwise refused with the cause or each offending line named. Add those lines to the `.templatecentral-new` file, then run it again.
    Any other path has no safe merge: merge it by hand. After a merge a human runs `bash .claude/regen-harness.sh`, then `bash .claude/verify-harness.sh`.
-5. Show `git diff`; the user commits. GONE files stay until the user chooses to remove them.
+5. Show `git diff`; the user commits. GONE is not an error: the file was seeded by an earlier run, this version no longer seeds it, and the refresh leaves it untouched. Keep it when the project uses it; delete it by hand only when the user does not want it.
 
 ## Superseded files
 
