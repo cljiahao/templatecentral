@@ -36,7 +36,7 @@ pre-commit:
       glob: "{Dockerfile,Dockerfile.*}"
       run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
     supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt}"
+      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
       run: bash scripts/check-supply-chain.sh
     comment-hygiene:
       # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.

@@ -68,7 +68,7 @@ is_removable() {
     .claude/hooks/* | .claude/agents/* | .lefthook/*) return 0 ;;
     .claude/skills/skill-audit/SKILL.md | .claude/skills/test-consolidate/SKILL.md) return 0 ;;
     .claude/ci-gates.sh | .claude/comment-hygiene-patterns.txt | .claude/gates.txt | .claude/regen-harness.sh) return 0 ;;
-    .claude/registry-hosts.txt | .claude/settings.json | .claude/verify-harness.sh) return 0 ;;
+    .claude/registry-hosts.txt | .claude/release-age-exclude.txt | .claude/settings.json | .claude/verify-harness.sh) return 0 ;;
     .claude/review-checklist.txt | .claude/review-checklist-stack.txt) return 0 ;;
     .claude/allowed-licences.txt | .claude/bundle-budget.txt | .claude/change-size-exclude.txt | .claude/licence-exceptions.txt) return 0 ;;
     .github/dependabot.yml | .github/workflows/ci.yml | .gitleaks.toml | .jscpd.json) return 0 ;;
