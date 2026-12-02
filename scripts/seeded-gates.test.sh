@@ -39,9 +39,10 @@ newrepo() {
   g checkout -q -b work
 }
 
-# runwa <repo>: run the workaround detector against main, output in $OUT, status in $RC.
+# runwa <repo>: run the workaround detector against origin/main (a remote-tracking ref set at local main), output in $OUT, status in $RC.
 runwa() {
-  OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh main 2>&1)
+  g update-ref refs/remotes/origin/main main
+  OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
   RC=$?
 }
 
@@ -263,7 +264,7 @@ check 0 "$RC" "editing a test file that keeps its test calls passes"
 
 # ---- fails closed when the base cannot be found
 newrepo nobase
-OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh no-such-branch 2>&1)
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/no-such-branch 2>&1)
 RC=$?
 check 1 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
@@ -437,8 +438,11 @@ wa_remote pp-ci
 add_marker
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
 pcheck 1 "$?" "CI route (argument origin/main): the added suppression is refused ($OUT)"
+g update-ref refs/remotes/origin/main HEAD
+OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/main 2>&1)
+pcheck 0 "$?" "a remote-tracking argument equal to HEAD: nothing is new ($OUT)"
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
-pcheck 0 "$?" "argument equal to HEAD: nothing is new ($OUT)"
+pcheck 1 "$?" "argument HEAD is refused, never read as a base ($OUT)"
 
 # ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
 newrepo nosonar-clean
@@ -1092,7 +1096,8 @@ chmod +x "$T/shimbin/git"
 # runwa_shim: like runwa, with git calls logged to $T/gitlog; GITSHOW and GITCAT count the show and cat-file calls.
 runwa_shim() {
   : > "$T/gitlog"
-  OUT=$(cd "$R" && PATH="$T/shimbin:$PATH" clean bash scripts/check-workarounds.sh main 2>&1)
+  g update-ref refs/remotes/origin/main main
+  OUT=$(cd "$R" && PATH="$T/shimbin:$PATH" clean bash scripts/check-workarounds.sh origin/main 2>&1)
   RC=$?
   GITSHOW=$(grep -c '^show$' "$T/gitlog")
   GITCAT=$(grep -c '^cat-file$' "$T/gitlog")
@@ -1421,6 +1426,61 @@ baserepo bs-remote
 g update-ref refs/remotes/origin/main HEAD~1
 runwa_arg
 check 0 "$RC" "control: with a real remote-tracking base only the new commit is judged ($OUT)"
+
+# ---- round 4: one closed allow-list. Only refs/remotes/origin/<branch> is a base, for every branch name and for the upstream.
+echo "progress: round 4 bases (argument, non-main target, upstream on a local branch)"
+# item 2 and 3: an argument that is not a remote-tracking ref is refused; every origin/<branch> maps to refs/remotes/origin/<branch>.
+baserepo r4-arg
+g branch -q origin/main HEAD
+runwa_arg refs/heads/origin/main
+check 1 "$RC" "r4 argument refs/heads/origin/main is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument refs/heads/origin/main: the gate says it is refused"
+runwa_arg main
+check 1 "$RC" "r4 argument main (a local branch) is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument main: the gate says it is refused"
+runwa_arg HEAD
+check 1 "$RC" "r4 argument HEAD is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument HEAD: the gate says it is refused"
+runwa_arg "$(g rev-parse HEAD~1)"
+check 1 "$RC" "r4 argument bare sha with no tip is refused ($OUT)"
+has "is refused" "$OUT" "r4 argument bare sha: the gate says it is refused"
+g update-ref refs/remotes/origin/main HEAD~1
+runwa_arg origin/main
+check 0 "$RC" "r4 control: a real remote-tracking origin/main wins over a local branch of that name ($OUT)"
+g update-ref refs/remotes/origin/main HEAD~2
+runwa_arg origin/main
+check 1 "$RC" "r4 a violation after a real remote-tracking base still fails ($OUT)"
+lacks "is refused" "$OUT" "r4 real base: not refused"
+# item 3: a non-main target with a tag of the same name at HEAD
+baserepo r4-dev
+g update-ref refs/remotes/origin/develop HEAD~2
+g tag origin/develop HEAD
+runwa_arg origin/develop
+check 1 "$RC" "r4 target develop: the tag origin/develop at HEAD does not hide the violation ($OUT)"
+has "src/old.py" "$OUT" "r4 target develop: the violation is named"
+runwa_arg refs/remotes/origin/develop
+check 1 "$RC" "r4 target develop, qualified argument: the violation is found ($OUT)"
+g update-ref refs/remotes/origin/develop HEAD~1
+runwa_arg origin/develop
+check 0 "$RC" "r4 target develop control: a real base after the violation passes with the tag at HEAD ($OUT)"
+# item 4: an upstream that is a local branch is not a base
+baserepo r4-up
+g branch -q -f base-local HEAD~1
+g checkout -q -b feature
+g config branch.feature.remote .
+g config branch.feature.merge refs/heads/base-local
+runwa_arg
+check 1 "$RC" "r4 an upstream that is a local branch is not a base: the old violation is found ($OUT)"
+has "src/old.py" "$OUT" "r4 upstream on a local branch: the violation is named"
+g config --unset branch.feature.remote
+g config --unset branch.feature.merge
+g update-ref refs/remotes/origin/feature HEAD~1
+g config remote.origin.url "$T/no-such-remote.git"
+g config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+g config branch.feature.remote origin
+g config branch.feature.merge refs/heads/feature
+runwa_arg
+check 0 "$RC" "r4 control: an upstream that is a remote-tracking ref of origin is the base ($OUT)"
 
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]

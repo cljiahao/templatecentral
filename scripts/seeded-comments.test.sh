@@ -485,6 +485,13 @@ commit_all() { (cd "$1" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m "$2");
 gate_diff() {
   local d=$1
   shift
+  # A local branch or HEAD is never a base: the old "main" and "HEAD" arguments become a remote-tracking origin/main set at that revision.
+  case "${1:-}" in
+    main | HEAD)
+      (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main "$1") || return 1
+      set -- origin/main "${@:2}"
+      ;;
+  esac
   OUT=$(cd "$d" && "${CLEAN_ENV[@]}" bash scripts/check-comments.sh "$@" 2>&1)
   EC=$?
 }
@@ -747,10 +754,10 @@ check 2 "$EC" "ci: Azure override that is not the target is refused"
 ci CI=true GITHUB_BASE_REF=main --
 check 1 "$EC" "ci: no override uses the pipeline target branch"
 has "pipeline target branch (main)" "$OUT" "ci: report states the target decision"
-ci CI=true GITHUB_ACTIONS=true BASE_REF=topic -- main
+ci CI=true GITHUB_ACTIONS=true BASE_REF=topic -- origin/main
 check 1 "$EC" "ci: an explicit argument in the pipeline step is accepted"
 has "command-line argument" "$OUT" "ci: report states the argument decision"
-ci CI=false BASE_REF=main --
+ci CI=false BASE_REF=origin/main --
 check 1 "$EC" "ci: CI=false is not CI, so a BASE_REF override works"
 has "BASE_REF from the environment (not CI)" "$OUT" "ci: report states the non-CI decision"
 ci CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=gone --
@@ -775,10 +782,10 @@ has "judges pull requests" "$OUT" "ci push: says the gate judges pull requests"
 has "nothing checked" "$OUT" "ci push: final line says nothing was checked"
 lacks "check-comments: ok" "$OUT" "ci push: no green ok line"
 run_push A=1
-check 0 "$EC" "non-ci, HEAD is the base: exits 0"
-has "nothing checked: HEAD is the base" "$OUT" "non-ci, HEAD is the base: says nothing was checked and why"
-lacks "check-comments: ok" "$OUT" "non-ci, HEAD is the base: no green ok line"
-lacks "nothing to compare" "$OUT" "non-ci, HEAD is the base: no push message"
+# Remote-tracking base at HEAD: it cannot be told from a ref written by hand, so the whole content is judged (this clone has no harness.json, so the seeded table cannot be read and the run fails closed).
+check 2 "$EC" "non-ci, the only base stands at HEAD: judged whole, fails closed without a harness.json ($OUT)"
+has "seeded file table cannot be read" "$OUT" "non-ci, the only base stands at HEAD: says why"
+lacks "nothing checked: HEAD is the base" "$OUT" "non-ci, the only base stands at HEAD: never reports nothing checked"
 ci CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=main --
 lacks "nothing to compare" "$OUT" "ci pull request with changes: no push message"
 check 1 "$EC" "ci pull request with changes: still judged"
@@ -879,12 +886,13 @@ commit_all "$d" base
 printf '// caf\xc3\xa9 \xe2\x80\x94 d\xc3\xa9j\xc3\xa0 vu\nexport const b = 2;\nexport const c = "\xff\xfe latin-1";\n' > "$d/src/a.ts"
 printf '\x89PNG\r\n\x1a\n\0\0\0' > "$d/logo.png"
 commit_all "$d" "multibyte and invalid utf-8"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
 for loc in C en_US.UTF-8; do
-  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-comments.sh main 2>&1)
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-comments.sh origin/main 2>&1)
   LEC=$?
   check 0 "$LEC" "$loc locale, check-comments: no awk multibyte failure ($LOUT)"
   lacks "towc" "$LOUT" "$loc locale, check-comments: no towc error"
-  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh main 2>&1)
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh origin/main 2>&1)
   LEC=$?
   check 0 "$LEC" "$loc locale, check-workarounds: no awk multibyte failure ($LOUT)"
   has "no suppression markers added" "$LOUT" "$loc locale, check-workarounds: reads the diff to the end"
@@ -904,8 +912,9 @@ LONG=$(python3 -c 'print("export const t = \"" + "\u65e5" * 40 + "\" as any;")')
 printf '// \xc3\xa9t\xc3\xa9 @ts-ignore\nexport const j = "\xe6\x97\xa5\xe6\x9c\xac" as any;\n%s\n' "$LONG" > "$d/src/b.ts"
 printf '# \xc3\xa9t\xc3\xa9 noqa\nb = "\xe6\x97\xa5\xe6\x9c\xac"  # type: ignore\n' > "$d/src/b.py"
 commit_all "$d" "markers beside multibyte text"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
 for loc in C en_US.UTF-8; do
-  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh main 2>&1)
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh origin/main 2>&1)
   LEC=$?
   check 1 "$LEC" "$loc locale: markers beside multibyte text are found ($LOUT)"
   has "src/b.ts:1:" "$LOUT" "$loc locale: the @ts-ignore after multibyte text is reported"
@@ -1146,7 +1155,8 @@ OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$T/shallow" origin/main 2>&1)
 check 2 "$?" "shallow clone: no merge base exits 2 ($OUT)"
 has "no merge base" "$OUT" "shallow clone: message names the cause"
 has "fetch-depth: 0" "$OUT" "shallow clone: message names the fix"
-OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" main 2>&1)
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
+OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" origin/main 2>&1)
 check 0 "$?" "full history control: the same refs run ($OUT)"
 
 # a non-CI BASE_REF other than main is honoured
@@ -1163,7 +1173,7 @@ commit_all "$d" develop
 (cd "$d" && "${GIT[@]}" checkout -q -b topic)
 printf 'export const top = 1; // bad\n' > "$d/src/top.ts"
 commit_all "$d" topic
-OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env BASE_REF=develop bash scripts/check-comments.sh 2>&1)
+OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env BASE_REF=origin/develop bash scripts/check-comments.sh 2>&1)
 check 1 "$?" "BASE_REF=develop: judged"
 has "src/top.ts:1" "$OUT" "BASE_REF=develop: the topic change is judged"
 lacks "src/dev.ts" "$OUT" "BASE_REF=develop: the develop change is not"
@@ -1423,6 +1433,97 @@ rm -f "$d/.claude/harness.json"
 n_gone=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
 (cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
+
+# ---- round 4: one closed allow-list of bases. A base counts only as a fully qualified refs/remotes/origin/<branch> ref: a local branch, a tag, HEAD or a ref under refs/heads is never one.
+echo "progress: round 4 bases (env, argument, non-main target, forged ref at HEAD)"
+r4repo() { # r4repo <name> <violation|clean>: origin/main stands at the base commit, topic adds one file
+  d=$T/$1
+  rm -rf "$d"
+  repo "$d"
+  mkdir -p "$d/src"
+  printf 'export const a = 1;\n' > "$d/src/a.ts"
+  (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  commit_all "$d" base
+  (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main && "${GIT[@]}" checkout -q -b topic)
+  if [[ "$2" == violation ]]; then printf 'export const b = 2; // bad\n' > "$d/src/b.ts"; else printf 'export const b = 2;\n' > "$d/src/b.ts"; fi
+  commit_all "$d" topic
+}
+r4run() { # r4run <env assignments...> -- <gate args...>
+  local envs=()
+  while [[ "$1" != "--" ]]; do
+    envs+=("$1")
+    shift
+  done
+  shift
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME ${envs[@]+"${envs[@]}"} bash scripts/check-comments.sh "$@" 2>&1)
+  EC=$?
+}
+# item 1: BASE_REF from the environment outside CI
+r4repo r4-env-bad violation
+r4run BASE_REF=origin/main --
+check 1 "$EC" "r4 BASE_REF control: a real remote-tracking base judges the diff ($OUT)"
+r4run BASE_REF=HEAD --
+check 2 "$EC" "r4 BASE_REF=HEAD is refused, not an empty diff ($OUT)"
+has "BASE_REF=HEAD is refused" "$OUT" "r4 BASE_REF=HEAD: message names the cause"
+r4run BASE_REF=main --
+check 2 "$EC" "r4 BASE_REF=main (a local branch) is refused ($OUT)"
+(cd "$d" && "${GIT[@]}" tag origin/main HEAD)
+r4run BASE_REF=origin/main --
+check 1 "$EC" "r4 BASE_REF=origin/main with a tag of that name at HEAD still judges the real base ($OUT)"
+r4repo r4-env-ok clean
+r4run BASE_REF=origin/main --
+check 0 "$EC" "r4 BASE_REF clean control: a clean change passes ($OUT)"
+# item 2: an argument base
+r4repo r4-arg-bad violation
+r4run -- origin/main
+check 1 "$EC" "r4 argument control: origin/main judges the diff ($OUT)"
+(cd "$d" && "${GIT[@]}" branch origin/main HEAD)
+r4run -- refs/heads/origin/main
+check 2 "$EC" "r4 argument refs/heads/origin/main is refused ($OUT)"
+r4run -- main
+check 2 "$EC" "r4 argument main (a local branch) is refused ($OUT)"
+r4run -- HEAD
+check 2 "$EC" "r4 argument HEAD is refused ($OUT)"
+r4run -- "$(cd "$d" && git rev-parse main)"
+check 2 "$EC" "r4 argument bare sha is refused ($OUT)"
+r4run -- origin/main
+check 1 "$EC" "r4 argument origin/main with a local branch of that name still judges the real base ($OUT)"
+r4repo r4-arg-ok clean
+r4run -- origin/main
+check 0 "$EC" "r4 argument clean control: a clean change passes ($OUT)"
+# item 3: a non-main target with a tag of the same name at HEAD
+r4repo r4-dev-bad violation
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop main && "${GIT[@]}" tag origin/develop HEAD)
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop --
+check 1 "$EC" "r4 CI target develop: the tag origin/develop at HEAD does not empty the diff ($OUT)"
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop -- origin/develop
+check 1 "$EC" "r4 CI argument origin/develop: the tag at HEAD does not empty the diff ($OUT)"
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop BASE_REF=develop --
+check 1 "$EC" "r4 CI BASE_REF equal to the target develop judges the real base ($OUT)"
+r4repo r4-dev-ok clean
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop main && "${GIT[@]}" tag origin/develop HEAD)
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop --
+check 0 "$EC" "r4 CI target develop clean control: a clean change passes ($OUT)"
+# item 6: a remote-tracking ref written by hand at HEAD
+d=$T/r4-forged
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+r4run --
+check 1 "$EC" "r4 a ref written at HEAD does not empty the diff: the whole content is judged ($OUT)"
+has "judged as new" "$OUT" "r4 a ref written at HEAD: the report says the whole content is judged"
+d=$T/r4-forged-ok
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'export const a = 1;\n' > "$d/src/a.ts"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+r4run --
+check 0 "$EC" "r4 a ref written at HEAD, clean content: passes (control) ($OUT)"
 
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

@@ -421,7 +421,7 @@ JS
   workarounds)
     pr_only
     gate_script scripts/check-workarounds.sh
-    bash scripts/check-workarounds.sh "$base" || fail "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
+    bash scripts/check-workarounds.sh "$bref" || fail "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
     ;;
   diffcover)
     # The CI step runs diff-cover --fail-under=80 and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
@@ -538,7 +538,7 @@ JS
   commentshape)
     pr_only
     gate_script scripts/check-comments.sh
-    bash scripts/check-comments.sh "$base" || fail "a comment this change adds breaks the comment rules, or the gate could not run (output above). Delete the comment or shorten it to one reason; never add a disable."
+    bash scripts/check-comments.sh "$bref" || fail "a comment this change adds breaks the comment rules, or the gate could not run (output above). Delete the comment or shorten it to one reason; never add a disable."
     ;;
   duptests)
     gate_script scripts/check-duplicate-tests.sh

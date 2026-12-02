@@ -92,6 +92,25 @@ src_seen=0
 : > "$wd/skipped"
 : > "$wd/links"
 
+# Prints refs/remotes/origin/<branch> for origin/<branch> or refs/remotes/origin/<branch>; fails for anything else (a local branch, a tag, HEAD, a sha, refs/heads/...). Only the remote-tracking ref is a base: a local branch or a tag is writable by the agent and can stand at HEAD.
+qualify_base() {
+  case "$1" in
+    '' | -* | *..* | *[!A-Za-z0-9._/-]*) return 1 ;;
+    refs/remotes/origin/?*) printf '%s\n' "$1" ;;
+    origin/?*) printf 'refs/remotes/%s\n' "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Sets up the whole-content mode: the base is the empty tree and every tracked source file is judged as new, except files equal to their seeded copy.
+whole_content() {
+  first=1
+  ref="the empty tree"
+  decision=$1
+  bash "$here/check-review-record.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so whole content cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
+  seeded=$(cat "$wd/seeded.lst") || die "cannot read the seeded file list"
+}
+
 # Joins the lines of a file with commas, at most 20 of them.
 list_lines() {
   LC_ALL=C awk 'NR <= 20 { printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 20) printf ", and %d more", NR - 20 }' "$1"
@@ -153,6 +172,7 @@ else
   seeded=""
   NL=$'\n'
   if [ -n "$arg_base" ]; then
+    ref_full=$(qualify_base "$arg_base") || die "base ref '$arg_base' is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag, HEAD or a sha. Fix: fetch it (git fetch origin) and pass origin/<branch>."
     ref=$arg_base
     decision="base ref taken from the command-line argument"
   elif [ -n "$env_base" ]; then
@@ -163,53 +183,52 @@ else
         *) die "BASE_REF=$env_base is refused in CI: it is not the pipeline target branch ($target). Fix: unset BASE_REF, or pass the base ref as an argument in the pipeline step." ;;
       esac
       decision="BASE_REF from the environment, accepted because it names the pipeline target branch ($target)"
+      env_base=origin/$target
     else
       if bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1; then
         die "BASE_REF from the environment is refused on a first push: no base exists, so a base set by hand could only empty the diff. Fix: unset BASE_REF."
       fi
       decision="BASE_REF from the environment (not CI)"
     fi
+    ref_full=$(qualify_base "$env_base") || die "BASE_REF=$env_base is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag, HEAD or a sha. Fix: unset BASE_REF, or set it to origin/<branch>."
     ref=$env_base
   elif [ "$in_ci" = 1 ] && [ -n "$target" ]; then
     ref=origin/$target
+    ref_full=$(qualify_base "$ref") || die "the pipeline target branch name '$target' is not a plain branch name. Fix: pass the base ref as an argument in the pipeline step."
     decision="pipeline target branch ($target)"
   elif [ "$in_ci" = 1 ]; then
     die "in CI the base ref is never guessed and no pull-request target variable is set (GITHUB_BASE_REF or SYSTEM_PULLREQUEST_TARGETBRANCH). Fix: pass the base ref as an argument in the pipeline step."
   elif bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1; then
-    first=1
-    ref="the empty tree"
-    decision="first push, no base branch: every tracked source file is judged as new, except files equal to their seeded copy"
-    bash "$here/check-review-record.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so a first push cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
-    seeded=$(cat "$wd/seeded.lst") || die "cannot read the seeded file list"
+    whole_content "first push, no base branch: every tracked source file is judged as new, except files equal to their seeded copy"
   else
     head_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD 2> /dev/null || true)
     head_ref=${head_ref#refs/remotes/}
-    # Only remote-tracking refs are a base. A local branch named main or master is writable by the agent and is never a candidate.
+    head_rev=$(git rev-parse --verify -q 'HEAD^{commit}' 2> /dev/null) || die "cannot read HEAD"
+    equal_head=0
+    # Only remote-tracking refs are a base. A candidate that stands at HEAD is skipped: a ref written by hand at HEAD would empty the diff, as it does in check-workarounds.sh.
     for cand in "$head_ref" origin/main origin/master; do
       [ -n "$cand" ] || continue
-      case "$cand" in
-        origin/*) full=refs/remotes/$cand ;;
-        *) continue ;;
-      esac
-      if git rev-parse --verify -q "$full^{commit}" > /dev/null 2>&1; then ref=$cand; ref_full=$full; break; fi
+      full=$(qualify_base "$cand") || continue
+      cand_rev=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || continue
+      if [ "$cand_rev" = "$head_rev" ]; then equal_head=1; continue; fi
+      ref=$cand
+      ref_full=$full
+      break
     done
-    if [ -z "$ref" ]; then
+    if [ -z "$ref" ] && [ "$equal_head" = 1 ]; then
+      whole_content "every remote-tracking base stands at HEAD, so none can be told from a ref written by hand: every tracked source file is judged as new, except files equal to their seeded copy"
+    elif [ -z "$ref" ]; then
       bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1
       [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, and a local branch is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
       die "no default branch found to diff against. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
     fi
-    decision="merge base with the default branch ($ref)"
+    if [ "$first" = 0 ]; then decision="merge base with the default branch ($ref)"; fi
   fi
   if [ "$first" = 1 ]; then
     mb=$(git hash-object -t tree /dev/null) || die "cannot name the empty tree"
   else
-    if [ -z "$ref_full" ]; then
-      case "$ref" in
-        origin/main | origin/master) ref_full=refs/remotes/$ref ;;
-      esac
-    fi
-    git rev-parse --verify -q "${ref_full:-$ref}^{commit}" > /dev/null 2>&1 || die "base ref not found: $ref. Fix: fetch it (CI needs fetch-depth: 0)."
-    mb=$(git merge-base "${ref_full:-$ref}" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
+    git rev-parse --verify -q "$ref_full^{commit}" > /dev/null 2>&1 || die "base ref not found: $ref. Fix: fetch it (CI needs fetch-depth: 0)."
+    mb=$(git merge-base "$ref_full" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
   fi
   head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
   git -c core.quotePath=false diff --relative --src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff --no-textconv --text -U0 -M --diff-filter=AMR "$mb" -- . > "$wd/diff" 2> "$wd/diff.err" || die "git diff failed: $(head -n 1 "$wd/diff.err")"

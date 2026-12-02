@@ -55,7 +55,6 @@ if [ "${1:-}" = "--pre-push" ]; then
 fi
 
 arg=${1:-}
-arg=${arg#refs/heads/}
 tipname=${2:-HEAD}
 head=$(git rev-parse --verify -q "$tipname^{commit}") || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }
 
@@ -63,14 +62,29 @@ base=""
 if [ "$arg" = "--root" ]; then
   : # first push to an empty remote: every file is new, the whole tree is judged
 elif [ -n "$arg" ]; then
-  # origin/main and origin/master name the remote-tracking ref only: a tag or a local branch of that name must not win.
-  case "$arg" in origin/main | origin/master) arg=refs/remotes/$arg ;; esac
+  # Only a remote-tracking ref is a base: origin/<branch> and refs/remotes/origin/<branch> map to refs/remotes/origin/<branch>, so a tag or local branch of that name cannot win. A bare sha is taken only with a tip (the pre-push route hands over the remote sha it was given).
+  case "$arg" in
+    '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "check-workarounds: base '$arg' is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag or HEAD. Fetch it (git fetch origin) and pass origin/<branch>." >&2; exit 1 ;;
+    refs/remotes/origin/?*) ;;
+    origin/?*) arg=refs/remotes/$arg ;;
+    *)
+      sha_ok=0
+      case "$arg" in *[!0-9a-f]*) ;; *) if [ -n "${2:-}" ] && { [ "${#arg}" -eq 40 ] || [ "${#arg}" -eq 64 ]; }; then sha_ok=1; fi ;; esac
+      if [ "$sha_ok" = 0 ]; then
+        echo "check-workarounds: base '$arg' is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag or HEAD. Fetch it (git fetch origin) and pass origin/<branch>." >&2
+        exit 1
+      fi
+      ;;
+  esac
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
 else
   # Only remote-tracking candidates: a local branch named main or master is writable by the agent and proves nothing. With none found the whole content is judged.
   for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
     rev=$(git rev-parse --verify -q "$cand^{commit}" 2> /dev/null) || continue
+    # The upstream counts only when it is a remote-tracking ref of origin: branch.<x>.remote can be "." and name a local branch.
+    full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue
+    case "$full" in refs/remotes/origin/?*) ;; *) continue ;; esac
     if [ "$rev" != "$head" ]; then base=$cand; break; fi
   done
 fi

@@ -66,7 +66,7 @@ first_push() {
 # Names the remote-tracking ref for the two default branches, so a local branch or tag called origin/main is never taken for it.
 full_ref() {
   case "$1" in
-    origin/main | origin/master) printf 'refs/remotes/%s\n' "$1" ;;
+    origin/?*) printf 'refs/remotes/%s\n' "$1" ;;
     *) printf '%s\n' "$1" ;;
   esac
 }
