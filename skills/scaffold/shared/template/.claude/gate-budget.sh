@@ -215,7 +215,7 @@ hook_print() {
 }
 
 do_hook() {
-  local input= sid out
+  local input='' sid out
   SIGEXIT=0
   # Bounded read: a stdin that never closes, or is closed, must not keep the hook alive. One read up to EOF or 5 seconds.
   IFS= read -r -t 5 -d '' input 2>/dev/null || :
