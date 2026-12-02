@@ -7,7 +7,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 # Sharding. The cases below sit in groups, each wrapped in `if shard_run "<name>"; then` ... `fi # shard-end <name>`.
 # `--shard 1/2` or `--shard 2/2` runs only the groups assigned to that shard in SHARD_OF; without the flag every group runs.
-# Nothing may sit outside a group after the first one, so a case cannot run in no shard: `--check-shards` proves that layout
+# Nothing may sit outside a group after the first one, so a case cannot run in no shard, and no exit may sit inside a group or
+# between groups, so each group runs to its end and the only exit is the last line: `--check-shards` proves that layout
 # and that SHARD_OF assigns each group to exactly one of the two shards; `--check-shards-selftest` proves the check refuses each breakage.
 SHARD_OF="classify-apply=1 pristine-manifest=2 recovery=2"
 SHARD_SEL=""
@@ -16,6 +17,20 @@ shard_check() { # shard_check <script file>
   local f=$1 groups table g e n s1=0 s2=0
   groups=$(awk '
     function bad(m) { print "FAIL shard layout, line " NR ": " m; err = 1 }
+    # The only exit is the last line: anything after a top-level exit $fail is refused, so no group can be cut short.
+    top_exit && !te_said { te_said = 1; bad("a line follows the exit $fail on line " top_exit ", so the groups after it never run: " $0) }
+    # Inside a group, heredoc bodies are data: skip them up to the delimiter line.
+    cur != "" && hd != "" { t = $0; if (hd_dash) sub(/^\t+/, "", t); if (t == hd) hd = ""; next }
+    cur != "" {
+      # An exit command inside a group (after quotes are removed) would stop the run before the later groups.
+      code = $0; gsub(/\x27[^\x27]*\x27/, "", code); gsub(/"([^"\\]|\\.)*"/, "", code)
+      if (code ~ /(^|[;&|{(!]|(^|[[:space:]])(then|do|else|elif))[[:space:]]*exit([[:space:];)]|$)/) bad("an exit inside group " cur " would skip the rest of the run: " $0)
+      if (match(code, /<<-?[[:space:]]*\\?[A-Za-z_][A-Za-z0-9_]*/) && substr(code, RSTART + 2, 1) != "<") {
+        h = substr(code, RSTART + 2, RLENGTH - 2); hd_dash = (h ~ /^-/); sub(/^-?[[:space:]]*\\?/, "", h); hd = h
+      } else if (match($0, /<<-?[[:space:]]*\x27[A-Za-z_][A-Za-z0-9_]*\x27/) || match($0, /<<-?[[:space:]]*"[A-Za-z_][A-Za-z0-9_]*"/)) {
+        h = substr($0, RSTART + 2, RLENGTH - 2); hd_dash = (h ~ /^-/); sub(/^-?[[:space:]]*/, "", h); hd = substr(h, 2, length(h) - 2)
+      }
+    }
     /^if shard_run "[a-z0-9-]+"; then$/ {
       n = $0; sub(/^if shard_run "/, "", n); sub(/"; then$/, "", n)
       if (cur != "") bad("group " n " starts inside group " cur)
@@ -28,6 +43,7 @@ shard_check() { # shard_check <script file>
       if (cur != n) bad("shard-end " n " does not close the open group [" cur "]")
       cur = ""; next
     }
+    cur == "" && started && $0 == "exit $fail" { top_exit = NR }
     cur == "" && started && $0 != "" && $0 !~ /^#/ && $0 != "exit $fail" && $0 !~ /^echo "shard \$\{SHARD_SEL/ { bad("a line outside every group would run in every shard: " $0) }
     { last = $0 }
     END {
@@ -52,6 +68,7 @@ shard_selftest() { # each broken copy of this file must be refused; the unbroken
   cp "$0" "$d/ok.sh"
   shard_check "$d/ok.sh" >/dev/null || { echo "FAIL selftest: the control layout was refused"; bad=1; }
   while IFS='|' read -r name cmd; do
+    cmd=${cmd//\\n/\\$'\n'} # a \n in a mutation becomes a backslash-newline, which BSD and GNU sed both read as a new line
     sed -e "$cmd" "$0" >"$d/m.sh"
     if cmp -s "$0" "$d/m.sh"; then echo "FAIL selftest: [$name] changed nothing"; bad=1
     elif shard_check "$d/m.sh" >/dev/null; then echo "FAIL selftest: [$name] was not refused"; bad=1
@@ -66,7 +83,23 @@ group on shard 3|s/recovery=2/recovery=3/
 shard 2 left empty|s/=2/=1/g
 group nested in a group|s/^fi # shard-end classify-apply$/# gone/
 last line not exit|s/^exit \$fail$/exit 0/
+lone exit between groups|s/^fi # shard-end classify-apply$/&\nexit $fail/
+exit as the last line of a group|s/^fi # shard-end recovery$/exit $fail\n&/
+exit after && inside a group|s/^mkdir -p "\$T\/gitbin"$/& \&\& exit 0/
+exit after then inside a group|s/^if shard_run "recovery"; then$/&\nif true; then exit 0; fi/
 MUT
+  # Accepted shapes: the word exit as data (a comment, a quoted string, a heredoc body) never ends the run.
+  while IFS='|' read -r name cmd; do
+    cmd=${cmd//\\n/\\$'\n'}
+    sed -e "$cmd" "$0" >"$d/m.sh"
+    if cmp -s "$0" "$d/m.sh"; then echo "FAIL selftest: [$name] changed nothing"; bad=1
+    elif shard_check "$d/m.sh" >/dev/null; then echo "ok   selftest: [$name] accepted"
+    else echo "FAIL selftest: [$name] was refused"; bad=1; fi
+  done <<'OK'
+comment naming exit between groups|s/^fi # shard-end classify-apply$/&\n# exit $fail here is only a comment/
+quoted exit inside a group|s/^if shard_run "recovery"; then$/&\necho "a case may say exit 0 in a message"/
+heredoc body with exit inside a group|s/^if shard_run "recovery"; then$/&\ncat >\/dev\/null <<'EOX'\nexit 0\nEOX/
+OK
   rm -rf "$d"
   return $bad
 }
