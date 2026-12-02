@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Gate baseline: let a gate fail only on NEW findings. Findings that existed at adoption are recorded once in .claude/gate-baseline.txt and may only shrink.
-# Scope is closed: six gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-duplicate-tests.sh and check-exclude-reasons.sh.
+# Scope is closed: seven gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-duplicate-tests.sh, check-exclude-reasons.sh and test-budget.sh.
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Writes the gate's findings and one gate line (the tool that ran) into the file, even with zero findings. A recorded gate must match exactly (use prune to shrink).
 #   check  <gate> <adapter> [--tool NAME] [--rc N] [--strict-stale]   stdin = the gate's output. Exit 1 on a finding that is not in the file, on a different tool than the recorded one, on output it cannot parse, or on a tool that failed without findings. Prints REMOVABLE for entries that match nothing now.
 #   prune  <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Removes entries that match nothing and lowers counts; never adds.
 #   validate                           Format only: exit 1 when the file is missing, an older version, unsorted, duplicated, has a carriage return or is unparsable. It does not compare with an earlier version; growth does that.
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
-#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile duplicate-tests exclude-reasons).
+#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile duplicate-tests exclude-reasons test-budget).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
 # dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed plus a content hash of each listed test body, so a moved test matches, a further copy (a changed count or case list) is new, and a body rewritten behind the same message is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line plus a content hash of that source line, and the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
 #   Both are strict: any line that is not a finding, a NOTE or a known summary line is output the adapter cannot read, so the gate fails and nothing is recorded, with or without findings next to it. A scanner that failed prints such a line, so it fails closed too.
+# budget adapter (test-budget.sh, the ratio gate): one breach line "<app>: test LOC T vs source LOC S: R per 100 source LOC, limit L (TEST_BUDGET_MAX_RATIO)" per app over the limit. An entry is the app label, count T0 (test LOC) and fingerprint "src=S0" (source LOC) at adoption; the limit is read from the breach line itself, so it is the one the gate used.
+#   Integer arithmetic only, T, S, T0 and S0 of at most 7 digits, S and S0 above 0, the limit at most 5 integer digits and 3 decimals (cut down); anything else is output or an entry that cannot be read.
+#   With S >= S0 the app passes only when (T - T0) * 100 <= limit * (S - S0): the recorded debt is frozen and new work meets the normal limit. With S < S0 it passes only when T * S0 <= T0 * S: the ratio may not rise above the recorded one. An app under the limit passes with or without an entry.
+#   An entry for an app that no longer breaches is only a REMOVABLE notice; prune drops it, and lowers T0 when the app holds fewer test lines at the same or more source. A raised T0 or a changed S0 is a new key or a higher count, so growth refuses it. A line the adapter cannot read, such as the "... and N more" line of a long list, fails the gate.
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
@@ -58,7 +62,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 valid_gate() { case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac; return 0; }
-valid_adapter() { case "$1" in colon|tsc|pyright|dup|excl) return 0 ;; esac; return 1; }
+valid_adapter() { case "$1" in colon|tsc|pyright|dup|excl|budget) return 0 ;; esac; return 1; }
 
 # abs_roots: the absolute project roots to strip from a message, one per line; a relative or root-only path is never one.
 abs_roots() {
@@ -163,6 +167,7 @@ norm() {
       have = 0
     }
     function is_summary(l) {
+      if (ad == "budget") return (l ~ /^test-budget: FAIL, [0-9]+ breach\(es\); fix per ADR-0001 \(test each behaviour once\)$/ || l ~ /^test-budget: ok\. / || l == "test-budget: ok, no source or test files")
       if (l ~ /^[0-9]+ problems?$/) return 1
       if (l ~ /^Found [0-9]+ errors?\.?$/ || l ~ /^Found [0-9]+ errors? in .+$/) return 1
       if (l ~ /^\[\*\] [0-9]+ fixable with the `--fix` option\.$/) return 1
@@ -208,6 +213,19 @@ norm() {
               badloc = 0; gsub(/:[0-9]+/, "", nm); nm = nm bodyhash(spec, "body")
               if (badloc) found = 0
             }
+          }
+        }
+      } else if (ad == "budget") {
+        if (index(line, "\t") == 0 && match(line, /: test LOC [0-9]+ vs source LOC [0-9]+: [0-9.]+ per 100 source LOC, limit [0-9.]+ \(TEST_BUDGET_MAX_RATIO\)$/)) {
+          nf = substr(line, 1, RSTART - 1)
+          split(substr(line, RSTART + 11), bp, " ")
+          bt = bp[1]; bs = bp[5]; sub(/:$/, "", bs); bl = bp[12]
+          bi = bl; bf = ""
+          if (index(bl, ".") > 0) { bi = substr(bl, 1, index(bl, ".") - 1); bf = substr(bl, index(bl, ".") + 1) }
+          if (nf != "" && nf != "!" && nf != "=" && length(bt) <= 7 && length(bs) <= 7 && bs + 0 > 0 && bl !~ /\..*\./ && (bi bf) != "" && length(bi) <= 5) {
+            flush()
+            printf "%s\tsrc=%d\t%s\t%d\t%d\n", nf, bs + 0, line, bt + 0, (bi + 0) * 1000 + substr(bf "000", 1, 3)
+            next
           }
         }
       } else if (ad == "excl") {
@@ -303,7 +321,7 @@ take_gate_args() {
   GATE=$1; ADAPTER=$2; shift 2
   TOOL=$ADAPTER
   valid_gate "$GATE" || die "bad gate name '$GATE'"
-  valid_adapter "$ADAPTER" || die "unknown adapter '$ADAPTER' (colon, tsc, pyright, dup, excl)"
+  valid_adapter "$ADAPTER" || die "unknown adapter '$ADAPTER' (colon, tsc, pyright, dup, excl, budget)"
   while [ $# -gt 0 ]; do
     case "$1" in
       --rc) shift; [ $# -gt 0 ] || die "--rc needs a number"; RC=$1; case "$RC" in ''|*[!0-9]*) die "--rc needs a number" ;; esac ;;
@@ -319,6 +337,7 @@ take_gate_args() {
 # A script gate runs with 2>&1, so at a finding exit code a line that is neither is dropped too when the output holds a finding or a summary line.
 load_findings() {
   local nsum nfind keep=0
+  if [ "$ADAPTER" = budget ]; then load_budget; return; fi
   norm "$ADAPTER" >"$W/norm.raw"
   nsum=$(awk -F'\t' '$1 == "=" { n++ } END { print n + 0 }' "$W/norm.raw")
   nfind=$(awk -F'\t' '$1 != "!" && $1 != "=" { n++ } END { print n + 0 }' "$W/norm.raw")
@@ -330,6 +349,68 @@ load_findings() {
   NUNP=$(awk -F'\t' '$1 == "!" { n++ } END { print n + 0 }' "$W/norm.tsv")
   NOSIG=0
   if [ "$TOOL" = script ] && [ $((nfind + nsum)) -eq 0 ]; then NOSIG=1; fi
+}
+# load_budget: the budget adapter's loader. Every line that is not a breach line or a known summary line is unreadable. cur.tsv holds "label TAB src=S TAB T" (the entry shape), lim.tsv "label TAB limit*1000".
+# Two breach lines for one label could hide each other, so they are unreadable too.
+load_budget() {
+  local nsum nfind ndup
+  norm budget >"$W/norm.raw"
+  nsum=$(awk -F'\t' '$1 == "=" { n++ } END { print n + 0 }' "$W/norm.raw")
+  nfind=$(awk -F'\t' '$1 != "!" && $1 != "=" { n++ } END { print n + 0 }' "$W/norm.raw")
+  awk -F'\t' '$1 != "="' "$W/norm.raw" >"$W/norm.tsv"
+  awk -F'\t' '$1 != "!" && $1 != "=" { print $1 "\t" $2 "\t" $4 }' "$W/norm.tsv" | LC_ALL=C sort -t "$TAB" -k1,1 >"$W/cur.tsv"
+  awk -F'\t' '$1 != "!" && $1 != "=" { print $1 "\t" $5 }' "$W/norm.tsv" | LC_ALL=C sort -t "$TAB" -k1,1 >"$W/lim.tsv"
+  ndup=$(awk -F'\t' 'seen[$1]++ { n++ } END { print n + 0 }' "$W/cur.tsv")
+  if [ "$ndup" -gt 0 ]; then printf '!\t\ttwo breach lines carry the same app label\n' >>"$W/norm.tsv"; fi
+  NUNP=$(awk -F'\t' '$1 == "!" { n++ } END { print n + 0 }' "$W/norm.tsv")
+  NOSIG=0
+  if [ "$TOOL" = script ] && [ $((nfind + nsum)) -eq 0 ]; then NOSIG=1; fi
+}
+# budget_old_ok: $W/old.tsv entries are all of the shape the budget gate writes; returns 1 (printing why) when one is not, or when an app has two.
+budget_old_ok() {
+  if ! awk -F'\t' '
+    function dig(x, m) { return x ~ /^[0-9]+$/ && length(x) <= m && x + 0 > 0 }
+    $2 !~ /^src=/ || !dig(substr($2, 5), 7) || !dig($3, 7) { printf "  %s: %s %s\n", $1, $2, $3; bad = 1; next }
+    seen[$1]++ { printf "  %s: two entries for one app\n", $1; bad = 1 }
+    END { exit bad }' "$W/old.tsv" >"$W/old.bad"; then
+    echo "gate-baseline: $GATE: an entry in $BREL cannot be read (an app label, its test LOC and src=source LOC of at most 7 digits are needed):" >&2
+    head -n 10 "$W/old.bad" >&2
+    return 1
+  fi
+  return 0
+}
+# budget_compare: the budget verdict, see the header. Returns 0 pass, 1 fail; an entry that cannot be read is exit 2.
+budget_compare() {
+  gate_entries "$GATE" >"$W/old.tsv"
+  budget_old_ok || exit 2
+  awk -F'\t' -v g="$GATE" -v oldf="$W/old.tsv" -v limf="$W/lim.tsv" -v sum="$W/sum" '
+    FILENAME == oldf { T0[$1] = $3 + 0; S0[$1] = substr($2, 5) + 0; next }
+    FILENAME == limf { L[$1] = $2 + 0; next }
+    { n++; lab[n] = $1; cs[n] = substr($2, 5) + 0; ct[n] = $3 + 0; seen[$1] = 1 }
+    END {
+      for (i = 1; i <= n; i++) {
+        l = lab[i]; t = ct[i]; s = cs[i]
+        if (!(l in T0)) { printf "NEW %s: %s: test LOC %d vs source LOC %d, over the limit and not in the baseline\n", g, l, t, s; nn++; continue }
+        if (s >= S0[l]) {
+          if ((t - T0[l]) * 100000 > L[l] * (s - S0[l])) { printf "NEW %s: %s: test LOC %d (baseline %d), source LOC %d (baseline %d): new test code exceeds the limit per 100 new source LOC\n", g, l, t, T0[l], s, S0[l]; nn++ }
+        } else if (t * S0[l] > T0[l] * s) { printf "NEW %s: %s: test LOC %d (baseline %d), source LOC %d (baseline %d): source shrank and the ratio rose above the recorded one\n", g, l, t, T0[l], s, S0[l]; nn++ }
+      }
+      for (l in T0) if (!(l in seen)) { printf "REMOVABLE %s: %s: no longer over the limit (baseline test LOC %d, source LOC %d)\n", g, l, T0[l], S0[l]; nr++ }
+      print nn + 0, nr + 0 > sum
+    }' "$W/old.tsv" "$W/lim.tsv" "$W/cur.tsv" >"$W/report" 2>&1
+  read -r NNEW NREM <"$W/sum"
+  grep -v '^REMOVABLE' "$W/report" | sed 's/^/gate-baseline: /' >&2
+  grep '^REMOVABLE' "$W/report" | LC_ALL=C sort | sed 's/^/gate-baseline: /'
+  if [ "$NNEW" -gt 0 ]; then
+    echo "gate-baseline: $GATE: $NNEW app(s) beyond $BREL. Fix them; the recorded debt is frozen and new work meets the limit." >&2
+    return 1
+  fi
+  if [ "$NREM" -gt 0 ]; then
+    echo "gate-baseline: $GATE has $NREM removable entr(ies); run prune to drop them."
+    [ "$STRICT" -eq 0 ] || return 1
+  fi
+  echo "gate-baseline: $GATE ok (no new debt)"
+  return 0
 }
 # require_same_tool: returns 1 when the gate was recorded with another tool than the one that ran now.
 require_same_tool() {
@@ -412,6 +493,7 @@ judge_loaded() {
     echo "gate-baseline: $GATE would record $(awk -F'\t' '{ n += $3 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') entr(ies)"
     return 0
   fi
+  if [ "$ADAPTER" = budget ]; then budget_compare; return; fi
   gate_entries "$GATE" >"$W/old.tsv"
   awk -F'\t' -v g="$GATE" -v sum="$W/sum" '
     FILENAME == base { b[$1 "\t" $2] = $3; next }
@@ -457,6 +539,20 @@ cmd_prune() {
   gate_entries "$GATE" >"$W/old.tsv"
   file_entries "$BPATH" | awk -F'\t' -v g="$GATE" '$1 != g' >"$W/body"
   file_gl "$BPATH" >"$W/gl"
+  if [ "$ADAPTER" = budget ]; then
+    budget_old_ok || exit 2
+    awk -F'\t' -v g="$GATE" -v sum="$W/sum" -v curf="$W/cur.tsv" '
+      FILENAME == curf { cs[$1] = substr($2, 5) + 0; ct[$1] = $3 + 0; next }
+      { if (!($1 in cs)) { gone++; next }
+        n = $3 + 0
+        if (cs[$1] >= substr($2, 5) + 0 && ct[$1] < n) { n = ct[$1]; lowered++ }
+        printf "%s\t%s\t%d\t%s\n", g, $1, n, $2 }
+      END { print gone + 0, lowered + 0 > sum }' "$W/cur.tsv" "$W/old.tsv" >>"$W/body"
+    write_baseline "$W/gl" "$W/body"
+    read -r NGONE NLOW <"$W/sum"
+    echo "gate-baseline: $GATE pruned: $NGONE entr(ies) removed, $NLOW lowered"
+    return 0
+  fi
   awk -F'\t' -v g="$GATE" -v sum="$W/sum" '
     FILENAME == cur { c[$1 "\t" $2] = $3; next }
     { k = $1 "\t" $2; n = ($3 < c[k] + 0) ? $3 : c[k] + 0
@@ -518,7 +614,7 @@ cmd_growth() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile duplicate-tests exclude-reasons"
+GATES="lint types workflows dockerfile duplicate-tests exclude-reasons test-budget"
 SKIP=
 SKIPKIND=
 RCV=0
@@ -615,6 +711,9 @@ gate_run() {
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
       if [ "$g" = duplicate-tests ]; then ADAPTER=dup; else ADAPTER=excl; fi
       TOOL=script; (cd "$ROOT" && bash "scripts/check-$g.sh") >"$W/out.txt" 2>&1; RCV=$? ;;
+    test-budget)
+      [ -f "$ROOT/scripts/test-budget.sh" ] || { SKIP="scripts/test-budget.sh is missing"; return 1; }
+      ADAPTER=budget; TOOL=script; (cd "$ROOT" && bash scripts/test-budget.sh) >"$W/out.txt" 2>&1; RCV=$? ;;
     workflows|dockerfile)
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
       found=0
@@ -737,7 +836,7 @@ cmd_apply() {
   validate_file "$BPATH" "$BREL" || exit 2
   ad=$(adapter_for "$t")
   if [ "$t" = script ]; then
-    case "$g" in duplicate-tests) ad=dup ;; exclude-reasons) ad=excl ;; esac
+    case "$g" in duplicate-tests) ad=dup ;; exclude-reasons) ad=excl ;; test-budget) ad=budget ;; esac
   fi
   if [ -z "$ad" ]; then echo "gate-baseline: $g: the tool '$t' is not one this gate knows, so the command is not judged and fails." >&2; exit 2; fi
   rtool=$(gate_tool "$g")
