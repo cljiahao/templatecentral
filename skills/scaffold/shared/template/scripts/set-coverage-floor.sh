@@ -91,6 +91,7 @@ function find1(C, s, e, key,   i, d, ch, l) {
 END {
   C = clean(T)
   if (length(C) != length(T)) { print "bad"; exit }
+  if (mode == "clean") { printf "%s", C; exit }
   m = split(chain, KEYS, ",")
   n = length(C); k1 = KEYS[1]; c1 = 0; p = 0
   for (i = 1; i <= n; i++) {
@@ -154,8 +155,12 @@ ts_configs() { # prints each vitest, vite or jest config file that exists in the
   done
 }
 
-has_jest_pkg() {
-  [ -f package.json ] && grep -q '"jest"' package.json
+# A jest section in package.json: the "jest" key holding an object. A "jest" devDependency alone is not a section.
+has_jest_section() {
+  [ -f package.json ] && grep -q '"jest"[[:space:]]*:[[:space:]]*{' package.json
+}
+has_jest_dep() {
+  [ -f package.json ] && grep -q '"jest"[[:space:]]*:' package.json
 }
 
 plain_num() { # plain_num <text>: a plain decimal literal
@@ -196,8 +201,11 @@ fi
 if [ "$n_ts" -eq 0 ] && [ "$has_py" -eq 0 ]; then
   nrc=2
   if [ "$mode" = check ]; then nrc=1; fi
-  if has_jest_pkg; then
+  if has_jest_section; then
     stop "$nrc" "package.json holds a jest section, whose jest.coverageThreshold.global.lines gate-ratchet.sh does not read there; move the jest settings into a jest.config.js (coverageThreshold: { global: { lines: N } }) and remove the jest key from package.json, then run this script again"
+  fi
+  if has_jest_dep; then
+    stop "$nrc" "package.json lists jest but there is no jest.config.* file, and this script writes a floor only into a config file it finds; create a jest.config.js (module.exports = {}) and run this script again"
   fi
   stop "$nrc" "no vitest.config.*, vite.config.*, jest.config.*, .coveragerc or pyproject.toml in $(pwd); run it from the project root"
 fi
@@ -236,7 +244,7 @@ fi
 if [ "$n_ts" -eq 1 ]; then
   CFG=$TS_CFGS
   case "$CFG" in
-    *.json) refuse "$CFG is JSON, which this script does not edit; put the settings in a JS or TS config first ($CHAINKEY)" ;;
+    *.json) refuse "$CFG is read by this script (--check works) but never edited, because it edits only JS and TS configs; convert it to a jest.config.js (module.exports = { ... }), delete the JSON file and run again, or set $CHAINKEY by hand" ;;
   esac
   read_cfg "$CFG"
   case "$ST" in
@@ -247,15 +255,17 @@ if [ "$n_ts" -eq 1 ]; then
       PLACE=replace
       ;;
     none)
+      # Counts and the insertion line come from the comment-blanked copy (same lines), so a commented-out opener is never counted or written after.
+      awk -v mode=clean -v chain="$CHAIN" -f "$tmp/reader.awk" "$CFG" > "$tmp/clean.cfg" || refuse "cannot read $CFG"
       if [ "$KIND" = jest ]; then
-        nopen=$(grep -c -E '^[[:space:]]*(module\.exports[[:space:]]*=|export[[:space:]]+default|(const|let|var)[[:space:]]+[A-Za-z_]+(:[^=]*)?[[:space:]]*=)[[:space:]]*\{[[:space:]]*$' "$CFG")
+        nopen=$(grep -c -E '^[[:space:]]*(module\.exports[[:space:]]*=|export[[:space:]]+default|(const|let|var)[[:space:]]+[A-Za-z_]+(:[^=]*)?[[:space:]]*=)[[:space:]]*\{[[:space:]]*$' "$tmp/clean.cfg")
         [ "$nopen" -eq 1 ] || refuse "$CFG has no single 'module.exports = {' or 'export default {' line to add coverageThreshold to; add coverageThreshold: { global: { lines: N } } is not done by hand, so put the object opener on one line and run again ($CHAINKEY)"
         PLACE=in-jest
       else
-        ncov=$(grep -c '^[[:space:]]*coverage[[:space:]]*:' "$CFG")
-        ntest=$(grep -c '^[[:space:]]*test[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$CFG")
+        ncov=$(grep -c '^[[:space:]]*coverage[[:space:]]*:' "$tmp/clean.cfg")
+        ntest=$(grep -c '^[[:space:]]*test[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$tmp/clean.cfg")
         if [ "$ncov" -ge 1 ]; then
-          ncovb=$(grep -c '^[[:space:]]*coverage[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$CFG")
+          ncovb=$(grep -c '^[[:space:]]*coverage[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$tmp/clean.cfg")
           if [ "$ncov" -ne 1 ] || [ "$ncovb" -ne 1 ]; then refuse "$CFG has a coverage key that is not a single 'coverage: {' line, so there is no single place for the floor"; fi
           PLACE=in-coverage
         else
@@ -353,13 +363,16 @@ case "$KIND:$PLACE" in
     awk -v "chain=$CHAIN" -v mode=edit -v "F=$floor_new" -f "$tmp/reader.awk" "$CFG" > "$out" || refuse "cannot edit $CFG"
     ;;
   jest:in-jest)
-    awk -v f="$floor_new" '{ print } !done && /^[ \t]*(module\.exports[ \t]*=|export[ \t]+default|(const|let|var)[ \t]+[A-Za-z_]+(:[^=]*)?[ \t]*=)[ \t]*\{[ \t]*$/ { ind = $0; sub(/[^ \t].*$/, "", ind); print ind "  coverageThreshold: { global: { lines: " f " } },"; done = 1 }' "$CFG" > "$out"
+    ln=$(awk '/^[ \t]*(module\.exports[ \t]*=|export[ \t]+default|(const|let|var)[ \t]+[A-Za-z_]+(:[^=]*)?[ \t]*=)[ \t]*\{[ \t]*$/ { print NR; exit }' "$tmp/clean.cfg")
+    awk -v f="$floor_new" -v ln="$ln" '{ print } NR == ln { ind = $0; sub(/[^ \t].*$/, "", ind); print ind "  coverageThreshold: { global: { lines: " f " } }," }' "$CFG" > "$out"
     ;;
   ts:in-coverage)
-    awk -v f="$floor_new" '{ print } !done && /^[ \t]*coverage[ \t]*:[ \t]*\{[ \t]*$/ { ind = $0; sub(/[^ \t].*$/, "", ind); print ind "  thresholds: { lines: " f " },"; done = 1 }' "$CFG" > "$out"
+    ln=$(awk '/^[ \t]*coverage[ \t]*:[ \t]*\{[ \t]*$/ { print NR; exit }' "$tmp/clean.cfg")
+    awk -v f="$floor_new" -v ln="$ln" '{ print } NR == ln { ind = $0; sub(/[^ \t].*$/, "", ind); print ind "  thresholds: { lines: " f " }," }' "$CFG" > "$out"
     ;;
   ts:in-test)
-    awk -v f="$floor_new" '{ print } !done && /^[ \t]*test[ \t]*:[ \t]*\{[ \t]*$/ { ind = $0; sub(/[^ \t].*$/, "", ind); print ind "  coverage: {"; print ind "    thresholds: { lines: " f " },"; print ind "  },"; done = 1 }' "$CFG" > "$out"
+    ln=$(awk '/^[ \t]*test[ \t]*:[ \t]*\{[ \t]*$/ { print NR; exit }' "$tmp/clean.cfg")
+    awk -v f="$floor_new" -v ln="$ln" '{ print } NR == ln { ind = $0; sub(/[^ \t].*$/, "", ind); print ind "  coverage: {"; print ind "    thresholds: { lines: " f " },"; print ind "  },"; }' "$CFG" > "$out"
     ;;
   py:replace)
     awk -v f="$floor_new" -v which="$PYK" '/^[ \t]*\[/ { insec = (which == "toml" ? ($0 ~ /^\[tool\.coverage\.report\][ \t]*([#;].*)?$/) : ($0 ~ /^\[report\][ \t]*([#;].*)?$/)) ? 1 : 0 } insec && !done && /^fail_under[ \t]*[=:]/ { print "fail_under = " f; done = 1; next } { print }' "$CFG" > "$out"

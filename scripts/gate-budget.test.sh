@@ -15,7 +15,38 @@ check() { if [[ "$1" == "$2" ]]; then ok; else bad "$3: expected [$1], got [$2]"
 has() { if [[ "$2" == *"$1"* ]]; then ok; else bad "$3: [$1] not in [$2]"; fi; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/gbt.XXXXXX") || exit 2
-trap 'rm -rf "$T"' EXIT
+# Every process the test starts in the background is listed in $T/tracked.pids (one pid per line, a group leader's pid for a launched group). The exit trap reaps whatever is left, children first, then removes the folder.
+TRACKED="$T/tracked.pids"
+: > "$TRACKED"
+track() { echo "$1" >> "$TRACKED"; }
+# kill_tree <pid>: kills every descendant of a process (children first, found before anything dies), the process itself, and its group when it leads one.
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+  kill -9 -- "-$1" 2>/dev/null
+  kill -9 "$1" 2>/dev/null
+  return 0
+}
+# survivors: prints the tracked pids that are still alive.
+survivors() {
+  local pid
+  while IFS= read -r pid; do
+    case "$pid" in '' | *[!0-9]*) continue ;; esac
+    if kill -0 "$pid" 2>/dev/null; then echo "$pid"; fi
+  done < "$TRACKED"
+}
+reap_all() {
+  local pid f
+  exec 7>&- 2>/dev/null
+  for f in "$T"/p*/wpid "$T"/p*/pids/gate "$T"/p*/pids/gc; do
+    [ -f "$f" ] && track "$(cat "$f" 2>/dev/null)"
+  done
+  while IFS= read -r pid; do
+    case "$pid" in '' | *[!0-9]*) continue ;; esac
+    kill_tree "$pid"
+  done < "$TRACKED"
+}
+trap 'reap_all; rm -rf "$T"' EXIT
 
 N=0
 # newproj: a project folder P with the budget files and the runner.
@@ -121,15 +152,42 @@ probe_session_multiline() { rec deps 700; hookrun $'{\n"session_id"\n:"m1",\n"se
 probe_hook_error_throttled() { conf total_budget_seconds=abc per_gate_budget_seconds=180 regression_percent=25 runs_kept=20; rec_ok; local a b c; a=$(hookrun '{"session_id":"e-1"}'); local ra=$?; b=$(hookrun '{"session_id":"e-1"}'); c=$(hookrun '{"session_id":"e-2"}'); [ "$ra" = 0 ] && [[ "$a" == *"whole number"* ]] && [ -z "$b" ] && [[ "$c" == *"whole number"* ]]; }
 probe_hook_broken_exit() { conf total_budget_seconds=abc per_gate_budget_seconds=180 regression_percent=25 runs_kept=20; rec_ok; (cd "$P" && echo '{}' | bash .claude/gate-budget.sh hook >/dev/null 2>&1); local a=$?; (cd "$P" && echo '{}' | CLAUDE_PROJECT_DIR="$P" bash .claude/session-context.sh >/dev/null 2>&1); local b=$?; [ "$a" = 0 ] && [ "$b" = 0 ]; }
 probe_seen_dir() { rec deps 700; mkdir "$P/.claude/gate-budget.seen"; local a; a=$(hookrun '{"session_id":"d-1"}'); [[ "$a" == *"directory or symlink"* ]] && [[ "$a" == *"over budget"* ]] && [ -z "$(find "$P/.claude/gate-budget.seen" -type f)" ]; }
+# hook_bg <ceiling-steps> <stdin-spec>...: runs the hook as the process itself (exec), so the tracked pid is the hook, with the given redirections; waits in 0.2 second steps for it to end by itself. Returns 1 when it is still alive (and reaps it with its children). Sets HRC.
+hook_bg() {
+  local steps=$1 pid i=0 out="$P/hook.out"
+  shift
+  (cd "$P" && eval "exec bash .claude/gate-budget.sh hook $* > \"\$out\" 2>&1") & pid=$!
+  track "$pid"
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$steps" ]; do sleep 0.2; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then kill_tree "$pid"; wait "$pid" 2>/dev/null; return 1; fi
+  wait "$pid"; HRC=$?
+  return 0
+}
 # A closed stdin must neither hang nor fail: the hook runs in the background and is killed after about 3 seconds if it is still there.
 probe_closed_stdin() {
   rec deps 700
-  local pid i=0 out="$P/hook.out"
-  (cd "$P" && bash .claude/gate-budget.sh hook <&- > "$out" 2>&1) & pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 15 ]; do sleep 0.2; i=$((i + 1)); done
-  if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 1; fi
-  wait "$pid"; local rc=$?
-  [ "$rc" = 0 ] && grep -q "over budget" "$out"
+  hook_bg 15 '<&-' || return 1
+  [ "$HRC" = 0 ] && grep -q "over budget" "$P/hook.out"
+}
+# A stdin that never closes must not keep the hook alive: it gives up on the input after its bounded wait and still prints the note.
+probe_open_stdin() {
+  rec deps 700
+  mkfifo "$P/in" || return 1
+  exec 7<>"$P/in"
+  # shellcheck disable=SC2016 # the redirection is expanded inside hook_bg
+  hook_bg 40 '<"$P/in"'; local r=$?
+  exec 7>&-
+  [ "$r" = 0 ] && [ "$HRC" = 0 ] && grep -q "over budget" "$P/hook.out"
+}
+# The detector for a leftover child: a process started and tracked is seen as a survivor, then reaped.
+probe_survivor_detected() {
+  local before after pid
+  sleep 30 >/dev/null 2>&1 & pid=$!
+  track "$pid"
+  before=$(survivors | grep -c "^$pid$")
+  kill_tree "$pid"; wait "$pid" 2>/dev/null
+  after=$(survivors | grep -c "^$pid$")
+  [ "$before" = 1 ] && [ "$after" = 0 ]
 }
 probe_conf_symlink() { printf '%s\n' total_budget_seconds=600 per_gate_budget_seconds=180 regression_percent=25 runs_kept=20 > "$P/real.conf"; rm -f "$P/.claude/gate-budget.conf"; ln -s ../real.conf "$P/.claude/gate-budget.conf"; rec_ok; chk; [ "$RC" = 2 ] && [[ "$OUT" == *"not a regular file"* ]]; }
 probe_conf_zero() { conf total_budget_seconds=0600 per_gate_budget_seconds=180 regression_percent=25 runs_kept=20; rec_ok; chk; [ "$RC" = 2 ] && [[ "$OUT" == *"whole number"* ]]; }
@@ -280,7 +338,7 @@ probe_hook_signal_exit() {
   rm -rf "$P/status" "$P/wpid"
   # A copy of the script that writes a marker once its traps are set, so the signal never lands early.
   rm -f "$P/ready"
-  awk '/^  input=/ { print "  echo up > ready" } { print }' "$P/.claude/gate-budget.sh" > "$P/.claude/gate-budget-ready.sh"
+  awk '/^  IFS= read -r -t 5 / { print "  echo up > ready" } { print }' "$P/.claude/gate-budget.sh" > "$P/.claude/gate-budget-ready.sh"
   if ! grep -q 'echo up > ready' "$P/.claude/gate-budget-ready.sh"; then note "could not add the ready marker"; return 1; fi
   LSTDIN=1 perl "$T/launch.pl" "$P" bash .claude/gate-budget-ready.sh hook >/dev/null 2>&1 </dev/null &
   await "$P/wpid" || return 1
@@ -407,7 +465,7 @@ for p in probe_clean probe_over_total probe_over_gate probe_regression probe_wit
   probe_symlink_record probe_dir_record probe_conf_text probe_conf_negative probe_conf_huge probe_conf_unknown probe_conf_missing_key probe_conf_missing_file probe_conf_duplicate \
   probe_once_per_session probe_hook_quiet probe_note_short probe_session_hook probe_runner_status probe_runner_list \
   probe_unlisted_row probe_unlisted_dropped probe_gates_missing probe_session_first probe_session_long probe_session_multiline probe_hook_error_throttled probe_hook_broken_exit probe_seen_dir \
-  probe_closed_stdin probe_conf_symlink probe_conf_zero probe_conf_crlf probe_runner_missing_budget probe_runner_record_fails probe_runner_codes probe_sig_matrix probe_unreadable_record probe_name_len probe_hook_script_missing probe_hook_script_crash probe_hook_signal_exit probe_ignore_patterns; do
+  probe_closed_stdin probe_open_stdin probe_survivor_detected probe_conf_symlink probe_conf_zero probe_conf_crlf probe_runner_missing_budget probe_runner_record_fails probe_runner_codes probe_sig_matrix probe_unreadable_record probe_name_len probe_hook_script_missing probe_hook_script_crash probe_hook_signal_exit probe_ignore_patterns; do
   plain newproj "$p"
 done
 for p in probe_ratchet_raise probe_ratchet_delete probe_ratchet_lower probe_ratchet_gate_removed probe_ratchet_script probe_ratchet_raise_per probe_ratchet_raise_pct probe_protect_conf probe_protect_script; do
@@ -443,7 +501,8 @@ guard newproj probe_hook_broken_exit .claude/gate-budget.sh 's/^  exit 0$/  exit
 guard newproj probe_session_multiline .claude/gate-budget.sh "s/tr '[^']*' '[^']*' | //" "session id reads one line"
 guard newproj probe_hook_error_throttled .claude/gate-budget.sh "s/hook_print err \"[\$]sid\" \"[\$]out\" ;;/echo \"${D}out\" ;;/" "broken-config error shown once per session"
 guard newproj probe_seen_dir .claude/gate-budget.sh 's/if \[ -d "[$]seen" \] || \[ -L "[$]seen" \]; then/if false; then/' "marker directory reported"
-guard newproj probe_closed_stdin .claude/gate-budget.sh '/-p \/dev\/stdin/d' "closed stdin does not hang the hook"
+guard newproj probe_closed_stdin .claude/gate-budget.sh "s/^  IFS= read -r -t 5 -d '' input.*$/  input=${D}(cat)/" "closed stdin does not hang the hook"
+guard newproj probe_open_stdin .claude/gate-budget.sh "s/^  IFS= read -r -t 5 -d '' input.*$/  input=${D}(cat)/" "an open stdin does not hold the hook"
 guard newproj probe_conf_symlink .claude/gate-budget.sh 's/if \[ -L "[$]conf" \] || /if /' "symlinked config rejected"
 guard newproj probe_conf_zero .claude/gate-budget.sh 's/ | 0?\*)/)/' "leading zero rejected"
 guard newproj probe_conf_crlf .claude/gate-budget.sh 's/ | \*\[!0-9\]\*//' "non-digit config value rejected"
@@ -465,6 +524,10 @@ if [ "$(id -u)" != 0 ]; then
 fi
 pguard probe_protect_script 's/\.claude\/gate-budget\.sh|\*\/\.claude\/gate-budget\.sh|//' "protect-files asks about the budget script"
 guard newproj probe_ignore_patterns .gitignore '/gate-budget\.??????/d' "temp files git-ignored"
+
+# No child may outlive the probes: everything the test started and tracked has ended by itself or was reaped by its probe.
+left=$(survivors | tr '\n' ' ')
+check "" "$left" "tracked processes still alive after the probes"
 
 echo "gate-budget.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

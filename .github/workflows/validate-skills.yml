@@ -218,6 +218,8 @@ jobs:
         run: bash scripts/seeded-gates.test.sh
       - name: Seeded gate-time budget, record, check, hook and ratchet guards
         run: bash scripts/gate-budget.test.sh
+      - name: Seeded gate wrapper path-word tests
+        run: bash scripts/gate-baselined-paths.test.sh
 
   seeded-gate-ci-tests:
     name: Seeded gate tests, day-one and CI templates
@@ -629,6 +631,8 @@ jobs:
         run: bash scripts/harness-merge.test.sh
       - name: Harness refresh superseded-file tests
         run: bash scripts/harness-refresh-stale-guard.test.sh
+      - name: Harness refresh manifest key tests
+        run: bash scripts/harness-refresh-keys.test.sh
 
   refresh-adopt-route-tests:
     name: Refresh adopt-route tests
@@ -785,10 +789,22 @@ jobs:
           fetch-tags: true
       - name: Migrate gate baseline tests
         run: bash scripts/migrate-baseline.test.sh
-      - name: Adopted docs baseline tests
-        run: bash scripts/adopt-docs-baseline.test.sh
       - name: Pristine hashes are current
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
+
+  adopt-docs-baseline-tests:
+    name: Adopted docs baseline tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Adopted docs baseline tests
+        run: bash scripts/adopt-docs-baseline.test.sh
 
   lint-negative-tests:
     name: Lint check negative tests
@@ -933,6 +949,7 @@ jobs:
       - sonar-parity-tests
       - defect-report-tests
       - migrate-baseline-tests
+      - adopt-docs-baseline-tests
       - lint-negative-tests
       - fence-snapshot-frozen
       - line-budget-frozen

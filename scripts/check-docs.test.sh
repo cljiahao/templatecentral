@@ -613,6 +613,25 @@ printf '[a](docs\\real.md) [b](C:\\x)\n' > "$d/README.md"
 run_check "$d"
 check 0 "$EC" "backslash_targets: not checked ($OUT)"
 
+# a baseline file with no usable wrapper stops the gate (exit 2) instead of running unjudged; a usable wrapper routes through
+d="$T/clean-nestjs"
+printf '# templatecentral gate baseline v2\ndocs\tREADME.md:1: x\n' > "$d/.claude/gate-baseline.txt"
+for wrapper in missing linked empty; do
+  rm -rf "$T/wrap-$wrapper"
+  cp -R "$d" "$T/wrap-$wrapper"
+  rm -f "$T/wrap-$wrapper/scripts/gate-baselined.sh"
+  case "$wrapper" in
+    linked) ln -s ../../clean-nestjs/scripts/gate-baseline.sh "$T/wrap-$wrapper/scripts/gate-baselined.sh" ;;
+    empty) : > "$T/wrap-$wrapper/scripts/gate-baselined.sh" ;;
+  esac
+  run_check "$T/wrap-$wrapper"
+  check 2 "$EC" "baseline_wrapper[$wrapper]: exits 2 ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c 'is missing, linked or empty')" "baseline_wrapper[$wrapper]: names the cause ($OUT)"
+done
+run_check "$d"
+check 0 "$(printf '%s\n' "$OUT" | grep -c 'is missing, linked or empty')" "baseline_wrapper[control]: a real wrapper is not refused for being unusable ($OUT)"
+rm -f "$d/.claude/gate-baseline.txt"
+
 # the retired gate and its opt-in appear nowhere in the seeded layer or the kit
 old=$(grep -rnE 'readme-coupling|readme-freshness|skip-readme-check|ci-gates\.sh readme|richReadme|TC_RICH_README|README freshness' \
   "$REPO_ROOT/skills/scaffold" "$REPO_ROOT/skills/add" "$REPO_ROOT/skills/cleanup" "$REPO_ROOT/skills/review" "$REPO_ROOT/skills/standards" 2>/dev/null)

@@ -238,6 +238,7 @@ tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.s
 tests/fixtures/exclusions/*	bash scripts/exclusion-audit.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh
+scripts/gate-baselined-paths.test.sh	bash scripts/gate-baselined-paths.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh
 scripts/seeded-sbom.test.sh	bash scripts/seeded-sbom.test.sh
 scripts/seeded-bundle-size.test.sh	bash scripts/seeded-bundle-size.test.sh
@@ -268,6 +269,7 @@ scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
 scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
 scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh
+scripts/harness-refresh-keys.test.sh	bash scripts/harness-refresh-keys.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh

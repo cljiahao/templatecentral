@@ -611,6 +611,7 @@ seed "$T/sv-dep"; tpl_pkg vite-react "$T/sv-dep"; set_pkg "$T/sv-dep" drop-dep
 out=$(run "$T/sv-dep"); check "vitest coverage without the provider: exits 1" 1 $?
 contains "missing provider: names the install" "FAIL coverage provider: test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops. Fix: pnpm add -D @vitest/coverage-v8" "$out"
 seed "$T/sv-jest"; tpl_pkg vite-react "$T/sv-jest"; set_pkg "$T/sv-jest" test:ci 'jest --coverage'; set_pkg "$T/sv-jest" drop-dep
+printf 'module.exports = { coverageThreshold: { global: { lines: 80 } } };\n' >"$T/sv-jest/jest.config.js"
 mkdir -p "$T/sv-jest/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-jest/node_modules/.bin/prettier"; chmod +x "$T/sv-jest/node_modules/.bin/prettier"
 out=$(run "$T/sv-jest"); check "control, jest with --coverage needs no provider: exits 0" 0 $?
 seed "$T/sv-bad"; printf '{ not json' >"$T/sv-bad/package.json"
@@ -658,7 +659,22 @@ svx_refused 'test:ci mocha as the primary runner' test:ci 'mocha' 'chain the pro
 svx_refused 'test:ci node --test as the primary runner' test:ci 'node --test' 'chain the project runner as test:ci:project'
 svx_refused "test:ci \$X" test:ci "vitest --run --coverage \$X"
 svx vite-react; : >"$T/svx/vitest.config.ts"; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot --config vitest.config.ts'; svx_accepted 'control, vitest --config an existing vitest.config.ts' test:ci
-svx vite-react; set_pkg "$T/svx" test:ci 'jest --ci --coverage'; set_pkg "$T/svx" drop-dep; svx_accepted 'control, a jest --coverage line' test:ci
+svx vite-react; set_pkg "$T/svx" test:ci 'jest --ci --coverage'; set_pkg "$T/svx" drop-dep; printf 'module.exports = { coverageThreshold: { global: { lines: 80 } } };\n' >"$T/svx/jest.config.js"; svx_accepted 'control, a jest --coverage line with a floor in jest.config.js' test:ci
+# a jest test:ci line needs a floor the ratchet can read: jest.config.* with coverageThreshold; none, a config without it and a jest key in package.json all fail
+svx vite-react; set_pkg "$T/svx" test:ci 'jest --ci --coverage'; set_pkg "$T/svx" drop-dep
+out=$(run "$T/svx"); check "jest without any jest.config.*: exits 1" 1 $?
+contains "jest without any jest.config.*: names the floor" "FAIL jest coverage floor: test:ci runs jest --coverage but no jest.config.* file at the project root sets coverageThreshold" "$out"
+printf 'module.exports = { testEnvironment: "node" };\n' >"$T/svx/jest.config.js"
+out=$(run "$T/svx"); check "jest.config.js without coverageThreshold: exits 1" 1 $?
+contains "jest.config.js without coverageThreshold: names the floor" "FAIL jest coverage floor" "$out"
+printf 'module.exports = { coverageThreshold: { global: { lines: 80 } } };\n' >"$T/svx/jest.config.js"
+out=$(run "$T/svx"); check "jest.config.js with coverageThreshold: exits 0" 0 $?
+rm -f "$T/svx/jest.config.js"
+node -e 'const f=process.argv[1],p=JSON.parse(require("fs").readFileSync(f,"utf8"));p.jest={coverageThreshold:{global:{lines:80}}};require("fs").writeFileSync(f,JSON.stringify(p))' "$T/svx/package.json"
+out=$(run "$T/svx"); check "floor only in a jest key of package.json: exits 1" 1 $?
+contains "floor only in a jest key of package.json: names the floor" "FAIL jest coverage floor" "$out"
+svx vite-react; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot'
+out=$(run "$T/svx"); case "$out" in *"jest coverage floor"*) echo "FAIL a vitest line is asked for a jest floor"; fail=1 ;; *) echo "ok   a vitest line is not asked for a jest floor" ;; esac
 # --config only for the names the ratchet's coverage-threshold reader parses (gate-ratchet.sh kind_of and shadow_reason), at the project root
 for cfgname in vitest.ci.config.ts vitest.coverage.config.mts jest.config.js jest.config.ts vitest.config.yaml vitest.config.tsx vitest.workspace.ts custom.config.ts; do
   svx_refused "test:ci --config $cfgname (a name the ratchet does not read)" test:ci "vitest --run --coverage --reporter=dot --config $cfgname" "not equal in strength"

@@ -1166,6 +1166,17 @@ at = [n for n, l in enumerate(cp) if l.strip() == want]
 other = [l.strip() for l in cp if head in l and l.strip() != want and not l.lstrip().startswith('#')]
 for l in other:
     print('scaffold/shared/tc-copy.sh: a line other than the CI=none branch head names its condition: ' + l)
+# Allow-list for every other line that reads CI: a second early exit written in any other form (a reordered test, a case arm, a [ ... ] && exit) fails here, not only one with the exact head text.
+ci_ok = [r'CI=\$\{TC_CI-\}', r'\[ -z "\$CI" \] \|\| stop "TC_CI must stay empty [^"]*"', r'case "\$CI" in', r'\*. stop "unknown CI [^"]*" ;;']
+span = set()
+if len(at) == 1:
+    j = at[0]
+    while j < len(cp) and cp[j] != cp[at[0]][:len(cp[at[0]]) - len(cp[at[0]].lstrip())] + 'fi': j += 1
+    span = set(range(at[0], j + 1))
+for n, l in enumerate(cp):
+    if n in span or l.lstrip().startswith('#') or not re.search(r'\bCI\b', l): continue
+    if not any(re.fullmatch(r'\s*' + ok + r'\s*', l) for ok in ci_ok):
+        print('scaffold/shared/tc-copy.sh: a line reads CI outside the allowed forms (a second CI=none exit must not hide here): ' + l.strip())
 if len(at) != 1:
     print('scaffold/shared/tc-copy.sh: the CI=none branch head must appear exactly once, as ' + want + ' (found ' + str(len(at)) + ')')
 else:

@@ -115,7 +115,11 @@ fi
 case "$STACK" in fastapi) V=py ;; *) V=ts ;; esac
 
 if [ -f "$HJ" ]; then
+  # Every "stack" key counts, whatever its value, and a key that holds no plain name is unreadable: the check below never passes on a value it did not read.
+  n_stack=$(tr -d '\n' <"$HJ" | grep -o '"stack"[[:space:]]*:' | wc -l | tr -d ' ')
+  if [ "$n_stack" -gt 1 ]; then die "cannot read the stack: .claude/harness.json has $n_stack \"stack\" keys; nothing was written"; fi
   rec_stack=$(tr -d '\n' <"$HJ" | sed -n 's/.*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p')
+  if [ "$n_stack" -eq 1 ] && [ -z "$rec_stack" ]; then die "cannot read the stack: .claude/harness.json has a \"stack\" key that is not a plain stack name; nothing was written"; fi
   if [ -n "$rec_stack" ] && [ "$rec_stack" != "$STACK" ]; then die "detected stack $STACK but .claude/harness.json records $rec_stack; pass --stack to choose"; fi
 fi
 

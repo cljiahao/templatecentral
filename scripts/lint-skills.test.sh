@@ -528,9 +528,14 @@ NONE_TAIL=$'  exit 0\nfi\nfor t in $SEL; do'
 NONE_RM="rm -f -- \"\$TGT/.claude/ci-gates.sh\""
 none_branch_second_head() { strip_token "$NONE_TAIL" "  exit 0"$'\nfi\n'"$NONE_IF"$'\n  '"$NONE_RM"$'\n  exit 0\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
 none_branch_decoy_first() { strip_token "$NONE_IF" "$NONE_IF"$'\n  exit 0\nfi\n'"$NONE_IF" "$SH/tc-copy.sh"; none_branch_removes; }
-none_branch_if_false_and_head() { strip_token "$NONE_IF" "if false && $NONE_HEAD; then" "$SH/tc-copy.sh"; none_branch_removes; }
-none_branch_head_and_false() { strip_token "$NONE_IF" "if $NONE_HEAD && false; then" "$SH/tc-copy.sh"; none_branch_removes; }
-none_branch_head_or_true() { strip_token "$NONE_IF" "if $NONE_HEAD || true; then" "$SH/tc-copy.sh"; none_branch_removes; }
+none_branch_if_false_and_head() { strip_token "$NONE_IF" "if false && $NONE_HEAD; then" "$SH/tc-copy.sh"; none_branch_runs_dd; }
+none_branch_head_and_false() { strip_token "$NONE_IF" "if $NONE_HEAD && false; then" "$SH/tc-copy.sh"; none_branch_runs_install; }
+none_branch_head_or_true() { strip_token "$NONE_IF" "if $NONE_HEAD || true; then" "$SH/tc-copy.sh"; none_branch_calls_function; }
+# a second early exit on CI=none written without the exact head text, placed before the part loop
+none_second_exit_reordered() { strip_token "$NONE_TAIL" $'  exit 0\nfi\nif [ "$CI" = none ] && [ "$PART" = ci ]; then\n  exit 0\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
+none_second_exit_one_liner() { strip_token "$NONE_TAIL" $'  exit 0\nfi\n[ "$CI" = none ] && exit 0\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
+none_second_exit_case() { strip_token "$NONE_TAIL" $'  exit 0\nfi\ncase "$CI" in none) exit 0 ;; esac\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
+none_second_exit_braced() { strip_token "$NONE_TAIL" $'  exit 0\nfi\n[ "${CI}" = none ] && exit 0\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
 none_branch_no_closing_fi() { strip_token "$NONE_TAIL" $'  exit 0\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
 none_branch_no_final_exit() { strip_token "$NONE_TAIL" $'  echo "y"\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
 none_branch_allowed_forms() { strip_token "$NONE_TAIL" $'  # a note\n  echo "x" >&2\n  exit 0\nfi\nfor t in $SEL; do' "$SH/tc-copy.sh"; }
@@ -1178,6 +1183,10 @@ fails skilldir_refs_fails_when_none_branch_runs_eval "<skill-dir> references res
 fails skilldir_refs_fails_when_none_branch_redirects "<skill-dir> references resolve" none_branch_redirects "the CI=none branch may hold only echo and exit 0"
 fails skilldir_refs_fails_when_none_branch_writes_after_nested_if "<skill-dir> references resolve" none_branch_nested_if_then_write "the CI=none branch may hold only echo and exit 0"
 fails skilldir_refs_fails_when_none_branch_head_renamed "<skill-dir> references resolve" none_branch_head_renamed "must appear exactly once"
+fails skilldir_refs_fails_when_second_none_exit_reorders_the_test "<skill-dir> references resolve" none_second_exit_reordered "a line reads CI outside the allowed forms"
+fails skilldir_refs_fails_when_second_none_exit_is_a_one_liner "<skill-dir> references resolve" none_second_exit_one_liner "a line reads CI outside the allowed forms"
+fails skilldir_refs_fails_when_second_none_exit_is_a_case "<skill-dir> references resolve" none_second_exit_case "a line reads CI outside the allowed forms"
+fails skilldir_refs_fails_when_second_none_exit_braces_the_variable "<skill-dir> references resolve" none_second_exit_braced "a line reads CI outside the allowed forms"
 fails skilldir_refs_fails_when_none_branch_has_a_second_head "<skill-dir> references resolve" none_branch_second_head "must appear exactly once"
 fails skilldir_refs_fails_when_none_branch_has_a_decoy_first "<skill-dir> references resolve" none_branch_decoy_first "must appear exactly once"
 fails skilldir_refs_fails_when_none_branch_head_is_if_false_and "<skill-dir> references resolve" none_branch_if_false_and_head "must appear exactly once"
