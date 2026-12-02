@@ -491,8 +491,11 @@ VT_P3='export default defineConfig({
 });
 '
 for pr in P1 P1B P2; do
-  var="VT_$pr"
-  fx ts "${!var}"
+  case "$pr" in
+    P1) fx ts "$VT_P1" ;;
+    P1B) fx ts "$VT_P1B" ;;
+    *) fx ts "$VT_P2" ;;
+  esac
   run --check
   check 1 "$RC" "$pr: a floor only in a comment or string fails --check"
   run FAKE_PCT=62
