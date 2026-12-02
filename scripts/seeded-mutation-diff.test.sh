@@ -461,5 +461,17 @@ times > "$T/t1"
 check 0 "$EC" "150 changed files in one app pass ($OUT)"
 echo "cpu (user+sys, shell and children), 150 changed files: before [$(tr '\n' ' ' < "$T/t0")] after [$(tr '\n' ' ' < "$T/t1")]"
 
+# A tag named origin/main must not stand in for the remote-tracking branch: the change after the base is still judged, by default and by argument.
+new_repo tagbase
+touch_src src/a.ts
+git -C "$D" commit -q -am change
+git -C "$D" update-ref refs/remotes/origin/main main
+git -C "$D" tag origin/main HEAD
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE -u MUTATION_DIFF_CPU_SECONDS PATH="$FIX/bin:$PYBIN:$PATH" STUB_STATUS=Survived bash "$GATE" 2>&1)
+check 1 "$?" "a tag named origin/main is not the base: the surviving mutant is found ($OUT)"
+has "src/a.ts line 3" "$OUT" "a tag named origin/main: the changed file is mutated"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE -u MUTATION_DIFF_CPU_SECONDS PATH="$FIX/bin:$PYBIN:$PATH" STUB_STATUS=Survived bash "$GATE" origin/main 2>&1)
+check 1 "$?" "a tag named origin/main as the base argument: the surviving mutant is found ($OUT)"
+
 echo "seeded-mutation-diff: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

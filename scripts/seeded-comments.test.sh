@@ -476,17 +476,118 @@ repo() {
   printf 'node_modules\n' > "$1/.gitignore"
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
+  cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$1/scripts/"
+  mkdir -p "$1/.claude"
+  printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"
 }
 commit_all() { (cd "$1" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m "$2"); }
 # gate_diff <dir> [args...] — runs the seeded copy with no CI markers; sets OUT and EC.
 gate_diff() {
   local d=$1
   shift
+  # A local branch or HEAD is never a base: the old "main" and "HEAD" arguments become a remote-tracking origin/main set at that revision.
+  case "${1:-}" in
+    main | HEAD)
+      (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main "$1") || return 1
+      set -- origin/main "${@:2}"
+      ;;
+  esac
   OUT=$(cd "$d" && "${CLEAN_ENV[@]}" bash scripts/check-comments.sh "$@" 2>&1)
   EC=$?
 }
 
 # diff scope: old violations are not flagged, new and changed lines are
+# First push: no remote base, so the whole tracked content is judged, never nothing; a base that may exist but is not here still exits 2.
+fpush() { # fpush <dir> [env assignments...] — runs with the CI markers cleared
+  local fd=$1
+  shift
+  OUT=$(cd "$fd" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF "$@" bash scripts/check-comments.sh 2>&1)
+  EC=$?
+}
+d=$T/fp-bad
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"
+commit_all "$d" first
+fpush "$d"
+check 1 "$EC" "first push: content that breaks the rules is refused ($OUT)"
+has "first push, no base branch" "$OUT" "first push: the report names the route"
+d=$T/fp-ok
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'export const a = 1;\n' > "$d/src/a.ts"
+commit_all "$d" first
+fpush "$d"
+check 0 "$EC" "first push: clean content passes (control) ($OUT)"
+has "ok (" "$OUT" "first push: the clean file was judged"
+# Seeded files on a first push: a Python-only project (no typescript package) holds the seeded .mjs helpers and passes; an edited seeded file, a file under another path and a planted violation are judged.
+pyonly() { # pyonly <dir>: a fastapi-stack first-push project with no typescript package
+  repo "$1" fastapi
+  rm -f "$1/node_modules/typescript"
+  mkdir -p "$1/src"
+  (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  printf 'APP = 1\n' > "$1/src/app.py"
+}
+d=$T/fp-pyonly
+pyonly "$d"
+commit_all "$d" first
+fpush "$d"
+check 0 "$EC" "first push: a Python-only project with the seeded .mjs helpers passes ($OUT)"
+has "equal their seeded copy and are left out" "$OUT" "first push: the left-out count is printed"
+has "source files are judged" "$OUT" "first push: the judged count is printed"
+lacks "typescript package is missing" "$OUT" "first push: the seeded helpers need no typescript"
+d=$T/fp-pyedit
+pyonly "$d"
+printf ' ' >> "$d/scripts/check-comments.mjs"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: a seeded helper edited by one byte is judged ($OUT)"
+has "typescript package is missing" "$OUT" "first push: the edited helper needed typescript"
+d=$T/fp-pycopy
+pyonly "$d"
+cp "$d/scripts/check-comments.mjs" "$d/src/copy.mjs"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: the bytes of a seeded file under another path are judged ($OUT)"
+d=$T/fp-pybad
+pyonly "$d"
+printf 'def f():\n    return 1  # trailing note\n' > "$d/src/bad.py"
+commit_all "$d" first
+fpush "$d"
+check 1 "$EC" "first push: a planted violation in a file that is not seeded fails ($OUT)"
+d=$T/fp-notable
+pyonly "$d"
+printf 'exit 3\n' > "$d/scripts/gate-ratchet.sh"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: an unreadable seeded file table fails closed ($OUT)"
+has "seeded file table" "$OUT" "first push: the unreadable table is named"
+d=$T/fp-localbranch
+pyonly "$d"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" update-ref refs/heads/origin/main HEAD)
+fpush "$d"
+check 0 "$EC" "a local branch named origin/main is not taken for the base ($OUT)"
+has "first push, no base branch" "$OUT" "a local branch named origin/main still reads as a first push"
+# A deleted remote-tracking ref after a first push is no first push: an upstream is still configured, so the gate exits 2 instead of judging nothing.
+d=$T/fp-deleted
+repo "$d"
+mkdir -p "$d/src" "$T/fp-origin.git"
+git -c init.defaultBranch=main init -q --bare "$T/fp-origin.git"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" remote add origin "$T/fp-origin.git" && "${GIT[@]}" push -q -u origin main 2> /dev/null)
+(cd "$d" && "${GIT[@]}" update-ref -d refs/remotes/origin/main)
+fpush "$d"
+check 2 "$EC" "a ref deleted after a first push exits 2, it is not a first push ($OUT)"
+# BASE_REF at HEAD cannot empty the diff of a first push: the environment base is refused there.
+d=$T/fp-bad
+fpush "$d" BASE_REF=main
+check 2 "$EC" "first push: BASE_REF at HEAD is refused ($OUT)"
+has "refused on a first push" "$OUT" "first push: the refusal says why"
 for lang in ts py; do
   d=$T/diff-$lang
   repo "$d"
@@ -494,7 +595,7 @@ for lang in ts py; do
   cp "$FIX/diff/base.$lang" "$d/src/mod.$lang"
   (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
   commit_all "$d" base
-  (cd "$d" && "${GIT[@]}" checkout -q -b topic)
+  (cd "$d" && "${GIT[@]}" checkout -q -b topic && "${GIT[@]}" commit -q --allow-empty -m topic-start)
   gate_diff "$d" main
   check 0 "$EC" "diff[$lang]: untouched old violations pass ($OUT)"
   cp "$FIX/diff/new.$lang" "$d/src/mod.$lang"
@@ -506,10 +607,11 @@ for lang in ts py; do
   commit_all "$d" topic
   gate_diff "$d" main
   check 1 "$EC" "diff[$lang]: committed new violations still fail against the base"
-  gate_diff "$d" HEAD
-  check 0 "$EC" "diff[$lang]: nothing changed against HEAD passes ($OUT)"
+  (cd "$d" && "${GIT[@]}" commit -q --allow-empty -m next && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD~1)
+  gate_diff "$d" origin/main
+  check 0 "$EC" "diff[$lang]: nothing changed against the base passes ($OUT)"
   cp "$FIX/$lang/trailing.bad.$lang" "$d/src/untracked.$lang"
-  gate_diff "$d" HEAD
+  gate_diff "$d" origin/main
   check 1 "$EC" "diff[$lang]: an untracked file is judged whole"
   has "untracked.$lang:1: comments/trailing" "$OUT" "diff[$lang]: untracked finding named"
 done
@@ -524,7 +626,7 @@ for attr in '*.py -diff' '*.ts -diff' '* -diff' '* binary' '* linguist-generated
     cp "$FIX/diff/base.$lang" "$d/src/mod.$lang"
     (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
     commit_all "$d" base
-    (cd "$d" && "${GIT[@]}" checkout -q -b topic)
+    (cd "$d" && "${GIT[@]}" checkout -q -b topic && "${GIT[@]}" commit -q --allow-empty -m topic-start)
     printf '%s\n' "$attr" > "$d/.gitattributes"
     cp "$FIX/diff/new.$lang" "$d/src/mod.$lang"
     gate_diff "$d" main
@@ -653,10 +755,11 @@ check 2 "$EC" "ci: Azure override that is not the target is refused"
 ci CI=true GITHUB_BASE_REF=main --
 check 1 "$EC" "ci: no override uses the pipeline target branch"
 has "pipeline target branch (main)" "$OUT" "ci: report states the target decision"
-ci CI=true GITHUB_ACTIONS=true BASE_REF=topic -- main
+ci CI=true GITHUB_ACTIONS=true BASE_REF=topic -- origin/main
 check 1 "$EC" "ci: an explicit argument in the pipeline step is accepted"
 has "command-line argument" "$OUT" "ci: report states the argument decision"
-ci CI=false BASE_REF=main --
+(cd "$d" && "${GIT[@]}" commit -q --allow-empty -m ci-false-next && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD~1)
+ci CI=false BASE_REF=origin/main --
 check 1 "$EC" "ci: CI=false is not CI, so a BASE_REF override works"
 has "BASE_REF from the environment (not CI)" "$OUT" "ci: report states the non-CI decision"
 ci CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=gone --
@@ -681,10 +784,10 @@ has "judges pull requests" "$OUT" "ci push: says the gate judges pull requests"
 has "nothing checked" "$OUT" "ci push: final line says nothing was checked"
 lacks "check-comments: ok" "$OUT" "ci push: no green ok line"
 run_push A=1
-check 0 "$EC" "non-ci, HEAD is the base: exits 0"
-has "nothing checked: HEAD is the base" "$OUT" "non-ci, HEAD is the base: says nothing was checked and why"
-lacks "check-comments: ok" "$OUT" "non-ci, HEAD is the base: no green ok line"
-lacks "nothing to compare" "$OUT" "non-ci, HEAD is the base: no push message"
+# Remote-tracking base at HEAD: it cannot be told from a ref written by hand, so the whole content is judged (this clone has no harness.json, so the seeded table cannot be read and the run fails closed).
+check 2 "$EC" "non-ci, the only base stands at HEAD: judged whole, fails closed without a harness.json ($OUT)"
+has "seeded file table cannot be read" "$OUT" "non-ci, the only base stands at HEAD: says why"
+lacks "nothing checked: HEAD is the base" "$OUT" "non-ci, the only base stands at HEAD: never reports nothing checked"
 ci CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=main --
 lacks "nothing to compare" "$OUT" "ci pull request with changes: no push message"
 check 1 "$EC" "ci pull request with changes: still judged"
@@ -785,12 +888,13 @@ commit_all "$d" base
 printf '// caf\xc3\xa9 \xe2\x80\x94 d\xc3\xa9j\xc3\xa0 vu\nexport const b = 2;\nexport const c = "\xff\xfe latin-1";\n' > "$d/src/a.ts"
 printf '\x89PNG\r\n\x1a\n\0\0\0' > "$d/logo.png"
 commit_all "$d" "multibyte and invalid utf-8"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
 for loc in C en_US.UTF-8; do
-  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-comments.sh main 2>&1)
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-comments.sh origin/main 2>&1)
   LEC=$?
   check 0 "$LEC" "$loc locale, check-comments: no awk multibyte failure ($LOUT)"
   lacks "towc" "$LOUT" "$loc locale, check-comments: no towc error"
-  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh main 2>&1)
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh origin/main 2>&1)
   LEC=$?
   check 0 "$LEC" "$loc locale, check-workarounds: no awk multibyte failure ($LOUT)"
   has "no suppression markers added" "$LOUT" "$loc locale, check-workarounds: reads the diff to the end"
@@ -810,8 +914,9 @@ LONG=$(python3 -c 'print("export const t = \"" + "\u65e5" * 40 + "\" as any;")')
 printf '// \xc3\xa9t\xc3\xa9 @ts-ignore\nexport const j = "\xe6\x97\xa5\xe6\x9c\xac" as any;\n%s\n' "$LONG" > "$d/src/b.ts"
 printf '# \xc3\xa9t\xc3\xa9 noqa\nb = "\xe6\x97\xa5\xe6\x9c\xac"  # type: ignore\n' > "$d/src/b.py"
 commit_all "$d" "markers beside multibyte text"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
 for loc in C en_US.UTF-8; do
-  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh main 2>&1)
+  LOUT=$(cd "$d" && "${CLEAN_ENV[@]}" LC_ALL=$loc bash scripts/check-workarounds.sh origin/main 2>&1)
   LEC=$?
   check 1 "$LEC" "$loc locale: markers beside multibyte text are found ($LOUT)"
   has "src/b.ts:1:" "$LOUT" "$loc locale: the @ts-ignore after multibyte text is reported"
@@ -1052,7 +1157,10 @@ OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$T/shallow" origin/main 2>&1)
 check 2 "$?" "shallow clone: no merge base exits 2 ($OUT)"
 has "no merge base" "$OUT" "shallow clone: message names the cause"
 has "fetch-depth: 0" "$OUT" "shallow clone: message names the fix"
-OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" main 2>&1)
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main~1)
+mkdir -p "$d/node_modules"
+ln -s "$TSPKG" "$d/node_modules/typescript"
+OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" origin/main 2>&1)
 check 0 "$?" "full history control: the same refs run ($OUT)"
 
 # a non-CI BASE_REF other than main is honoured
@@ -1065,14 +1173,16 @@ commit_all "$d" base
 (cd "$d" && "${GIT[@]}" checkout -q -b develop)
 printf 'export const dev = 1; // bad\n' > "$d/src/dev.ts"
 commit_all "$d" develop
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop develop)
 (cd "$d" && "${GIT[@]}" checkout -q -b topic)
 printf 'export const top = 1; // bad\n' > "$d/src/top.ts"
 commit_all "$d" topic
-OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env BASE_REF=develop bash scripts/check-comments.sh 2>&1)
+OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env BASE_REF=origin/develop bash scripts/check-comments.sh 2>&1)
 check 1 "$?" "BASE_REF=develop: judged"
 has "src/top.ts:1" "$OUT" "BASE_REF=develop: the topic change is judged"
 lacks "src/dev.ts" "$OUT" "BASE_REF=develop: the develop change is not"
 has "BASE_REF from the environment (not CI)" "$OUT" "BASE_REF=develop: report states the decision"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main)
 gate_diff "$d"
 has "src/dev.ts:1" "$OUT" "default base (main): the develop change is judged too"
 
@@ -1231,6 +1341,227 @@ PROBE
 else
   check present missing "characterisation: driver and stored corpus exist in $CHAR"
 fi
+
+# A tag named origin/main must not stand in for the remote-tracking branch: with a real base present the change after it is still judged.
+d=$T/tagbase
+repo "$d" fastapi
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'A = 1\n' > "$d/a.py"
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD && "${GIT[@]}" checkout -q -b topic)
+printf 'B = 1  # bad\n' > "$d/b.py"
+commit_all "$d" topic
+(cd "$d" && "${GIT[@]}" tag origin/main HEAD)
+gate_diff "$d"
+check 1 "$EC" "a tag named origin/main is not the base: the topic change is judged ($OUT)"
+has "b.py:1" "$OUT" "a tag named origin/main: the violation is reported"
+gate_diff "$d" origin/main
+check 1 "$EC" "a tag named origin/main as the base argument: the topic change is judged ($OUT)"
+# A local branch named main or master is never a base: with only a non-default remote-tracking ref present, the gate refuses to guess (exit 2) and never passes against a forged local main.
+d=$T/localbase
+repo "$d" fastapi
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'Z = 1\n' > "$d/z.py"
+commit_all "$d" root
+printf 'B = 1  # bad\n' > "$d/b.py"
+commit_all "$d" bad
+printf 'A = 1\n' > "$d/a.py"
+commit_all "$d" clean
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop HEAD && "${GIT[@]}" branch -q -f master HEAD~1 && "${GIT[@]}" checkout -q -b topic)
+printf 'C = 1\n' > "$d/c.py"
+commit_all "$d" topic
+(cd "$d" && "${GIT[@]}" remote add origin "$d" && "${GIT[@]}" branch -q -f main HEAD && "${GIT[@]}" branch -q --set-upstream-to=origin/develop topic)
+gate_diff "$d"
+check 2 "$EC" "a forged local main and master with only an origin/develop upstream is not a base: exit 2 ($OUT)"
+has "no default branch" "$OUT" "a forged local main: the gate says no default branch was found"
+lacks "nothing to check" "$OUT" "a forged local main: no pass message"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main "$("${GIT[@]}" rev-list --max-parents=0 HEAD)")
+gate_diff "$d"
+check 1 "$EC" "control: a real remote-tracking origin/main is the base and the old violation is judged ($OUT)"
+# A symlink at a seeded path is not a regular file, so it is judged, never left out.
+d=$T/fp-pylink
+pyonly "$d"
+mv "$d/scripts/check-comments.mjs" "$d/src/real.mjs"
+ln -s ../src/real.mjs "$d/scripts/check-comments.mjs"
+commit_all "$d" first
+fpush "$d"
+check 2 "$EC" "first push: a symlink at a seeded path is judged ($OUT)"
+has "is a symlink" "$OUT" "first push: the symlinked helper is refused, not left out"
+
+# Real scaffolds of the four stacks, committed with no origin: the review, comments and contract gates pass a first push against the real seeded table.
+real_scaffold() { # real_scaffold <stack> <dir>
+  local rs_stack=$1 rs_dir=$2 rs_part rs_f
+  mkdir -p "$rs_dir"
+  for rs_part in stack base agents settings; do TC_STACK=$rs_stack TC_PART=$rs_part bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1; done
+  TC_STACK=$rs_stack TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1
+  for rs_part in late manifest tail; do TC_STACK=$rs_stack TC_PART=$rs_part bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1; done
+  for rs_f in docs/CONSTITUTION.md docs/harness.md; do
+    if [[ -f "$rs_dir/$rs_f" ]]; then
+      grep -v '\[Fill in' "$rs_dir/$rs_f" | sed 's/__TC_PROJECT_TITLE__/Probe/g' > "$rs_dir/$rs_f.new"
+      mv "$rs_dir/$rs_f.new" "$rs_dir/$rs_f"
+    fi
+  done
+  TC_STACK=$rs_stack TC_PART=finish bash "$SHARED/tc-copy.sh" "$rs_dir" > /dev/null 2>&1
+  (cd "$rs_dir" && "${GIT[@]}" init -q -b main . && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m scaffold)
+}
+for stack in nextjs nestjs vite-react fastapi; do
+  d=$T/real-$stack
+  echo "progress: real $stack scaffold"
+  real_scaffold "$stack" "$d"
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF bash scripts/check-comments.sh 2>&1)
+  check 0 "$?" "real $stack scaffold, first push: the comments gate passes ($OUT)"
+  has "first push: " "$OUT" "real $stack scaffold: the comments gate names the first-push route"
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_REVIEW_BASE bash scripts/record-review.sh --prepare 2>&1)
+  check 0 "$?" "real $stack scaffold, first push: the review gate prepares the diff ($OUT)"
+  has "base empty-tree" "$OUT" "real $stack scaffold: the review base is the empty tree"
+  judged=$(printf '%s\n' "$OUT" | sed -n 's/.*left out; \([0-9][0-9]*\) are judged.*/\1/p' | head -n 1)
+  [[ -n "$judged" && "$judged" -le 8 ]] && got=few || got="$judged"
+  check few "$got" "real $stack scaffold: only the circular and filled-in files are judged"
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE bash scripts/check-contract.sh 2>&1)
+  ec=$?
+  [[ "$ec" -le 1 ]] && got=ran || got="exit $ec"
+  check ran "$got" "real $stack scaffold, first push: the contract gate reaches its own judgement ($OUT)"
+  has "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate names the first-push route"
+done
+
+# --seeded-paths reads the stack from the committed .claude/harness.json, the source the review gate uses, so an edited or deleted working copy cannot change it.
+d=$T/real-nextjs
+echo "progress: seeded-paths stack source"
+n_head=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+[[ "$n_head" -gt 100 ]] && got=many || got="$n_head"
+check many "$got" "seeded-paths on a clean scaffold lists the seeded files ($n_head)"
+printf '{\n  "stack": "fastapi"\n}\n' > "$d/.claude/harness.json"
+n_edit=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+check "$n_head" "$n_edit" "seeded-paths with the working harness.json edited to another stack still uses the committed stack"
+rm -f "$d/.claude/harness.json"
+n_gone=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
+(cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
+
+# ---- round 4: one closed allow-list of bases. A base counts only as a fully qualified refs/remotes/origin/<branch> ref: a local branch, a tag, HEAD or a ref under refs/heads is never one.
+echo "progress: round 4 bases (env, argument, non-main target, forged ref at HEAD)"
+r4repo() { # r4repo <name> <violation|clean>: origin/main stands at the base commit, topic adds one file
+  d=$T/$1
+  rm -rf "$d"
+  repo "$d"
+  mkdir -p "$d/src"
+  printf 'export const a = 1;\n' > "$d/src/a.ts"
+  (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  commit_all "$d" base
+  (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main && "${GIT[@]}" checkout -q -b topic)
+  if [[ "$2" == violation ]]; then printf 'export const b = 2; // bad\n' > "$d/src/b.ts"; else printf 'export const b = 2;\n' > "$d/src/b.ts"; fi
+  commit_all "$d" topic
+}
+r4run() { # r4run <env assignments...> -- <gate args...>
+  local envs=()
+  while [[ "$1" != "--" ]]; do
+    envs+=("$1")
+    shift
+  done
+  shift
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME ${envs[@]+"${envs[@]}"} bash scripts/check-comments.sh "$@" 2>&1)
+  EC=$?
+}
+# item 1: BASE_REF from the environment outside CI
+r4repo r4-env-bad violation
+r4run BASE_REF=origin/main --
+check 1 "$EC" "r4 BASE_REF control: a real remote-tracking base judges the diff ($OUT)"
+r4run BASE_REF=HEAD --
+check 2 "$EC" "r4 BASE_REF=HEAD is refused, not an empty diff ($OUT)"
+has "BASE_REF=HEAD is refused" "$OUT" "r4 BASE_REF=HEAD: message names the cause"
+r4run BASE_REF=main --
+check 2 "$EC" "r4 BASE_REF=main (a local branch) is refused ($OUT)"
+(cd "$d" && "${GIT[@]}" tag origin/main HEAD)
+r4run BASE_REF=origin/main --
+check 1 "$EC" "r4 BASE_REF=origin/main with a tag of that name at HEAD still judges the real base ($OUT)"
+r4repo r4-env-ok clean
+r4run BASE_REF=origin/main --
+check 0 "$EC" "r4 BASE_REF clean control: a clean change passes ($OUT)"
+# item 2: an argument base
+r4repo r4-arg-bad violation
+r4run -- origin/main
+check 1 "$EC" "r4 argument control: origin/main judges the diff ($OUT)"
+(cd "$d" && "${GIT[@]}" branch origin/main HEAD)
+r4run -- refs/heads/origin/main
+check 2 "$EC" "r4 argument refs/heads/origin/main is refused ($OUT)"
+r4run -- main
+check 2 "$EC" "r4 argument main (a local branch) is refused ($OUT)"
+r4run -- HEAD
+check 2 "$EC" "r4 argument HEAD is refused ($OUT)"
+r4run -- "$(cd "$d" && git rev-parse main)"
+check 2 "$EC" "r4 argument bare sha is refused ($OUT)"
+r4run -- origin/main
+check 1 "$EC" "r4 argument origin/main with a local branch of that name still judges the real base ($OUT)"
+r4repo r4-arg-ok clean
+r4run -- origin/main
+check 0 "$EC" "r4 argument clean control: a clean change passes ($OUT)"
+# item 3: a non-main target with a tag of the same name at HEAD
+r4repo r4-dev-bad violation
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop main && "${GIT[@]}" tag origin/develop HEAD)
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop --
+check 1 "$EC" "r4 CI target develop: the tag origin/develop at HEAD does not empty the diff ($OUT)"
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop -- origin/develop
+check 1 "$EC" "r4 CI argument origin/develop: the tag at HEAD does not empty the diff ($OUT)"
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop BASE_REF=develop --
+check 1 "$EC" "r4 CI BASE_REF equal to the target develop judges the real base ($OUT)"
+r4repo r4-dev-ok clean
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/develop main && "${GIT[@]}" tag origin/develop HEAD)
+r4run CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=develop --
+check 0 "$EC" "r4 CI target develop clean control: a clean change passes ($OUT)"
+# item 6: a remote-tracking ref written by hand at HEAD
+d=$T/r4-forged
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+r4run --
+check 1 "$EC" "r4 a ref written at HEAD does not empty the diff: the whole content is judged ($OUT)"
+has "judged as new" "$OUT" "r4 a ref written at HEAD: the report says the whole content is judged"
+d=$T/r4-forged-ok
+repo "$d"
+mkdir -p "$d/src"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'export const a = 1;\n' > "$d/src/a.ts"
+commit_all "$d" first
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+r4run --
+check 0 "$EC" "r4 a ref written at HEAD, clean content: passes (control) ($OUT)"
+
+# ---- round 5: an explicit base at HEAD, outside CI, is judged as the whole content (fail closed).
+echo "progress: round 5 explicit base at HEAD"
+r5head() { # r5head <name> <bad|ok>: one commit on main, origin/main written at HEAD
+  d=$T/$1
+  repo "$d"
+  mkdir -p "$d/src"
+  (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  if [ "$2" = bad ]; then cp "$FIX/ts/trailing.bad.ts" "$d/src/a.ts"; else printf 'export const a = 1;\n' > "$d/src/a.ts"; fi
+  commit_all "$d" first
+  (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+}
+r5head r5-env-bad bad
+r4run BASE_REF=origin/main --
+check 1 "$EC" "r5 BASE_REF=origin/main at HEAD: the whole content is judged, not an empty diff ($OUT)"
+has "stands at HEAD" "$OUT" "r5 BASE_REF at HEAD: the report names the cause"
+r5head r5-env-ok ok
+r4run BASE_REF=origin/main --
+check 0 "$EC" "r5 BASE_REF at HEAD, clean content: passes (control) ($OUT)"
+r5head r5-arg-bad bad
+r4run -- origin/main
+check 1 "$EC" "r5 argument origin/main at HEAD: the whole content is judged, not an empty diff ($OUT)"
+has "stands at HEAD" "$OUT" "r5 argument at HEAD: the report names the cause"
+r5head r5-arg-ok ok
+r4run -- origin/main
+check 0 "$EC" "r5 argument at HEAD, clean content: passes (control) ($OUT)"
+has "check-comments: whole content: " "$OUT" "r5 argument at HEAD: the report line says whole content"
+lacks "first push:" "$OUT" "r5 argument at HEAD: the report line does not call it a first push"
+r5head r5-arg-real bad
+(cd "$d" && "${GIT[@]}" update-ref -d refs/remotes/origin/main && printf 'export const b = 1;\n' > src/b.ts)
+commit_all "$d" second
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD~1)
+r4run -- origin/main
+check 0 "$EC" "r5 control: an argument at a real older base judges only the new commit ($OUT)"
 
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

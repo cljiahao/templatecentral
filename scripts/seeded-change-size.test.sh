@@ -860,5 +860,16 @@ check 1 "$EC" "real nextjs scaffold with a bulk edit fails"
 echo "real run bulk edit:"
 printf '%s\n' "$OUT"
 
+# A tag named origin/main must not stand in for the remote-tracking branch: the budget is still measured against refs/remotes/origin/main.
+repo tagbase
+lines 900 "$D/big.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/main main && git tag origin/main HEAD)
+run "$D"
+check 1 "$EC" "a tag named origin/main is not the base: the 900 changed lines still fail ($OUT)"
+has "900 changed lines (budget 800)" "$OUT" "a tag named origin/main: the count is measured"
+run "$D" BASE_REF=origin/main
+check 1 "$EC" "a tag named origin/main as BASE_REF: the 900 changed lines still fail ($OUT)"
+
 echo "seeded-change-size.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

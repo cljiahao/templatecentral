@@ -15,6 +15,9 @@ check() { # check <want> <got> <description>
 has() { # has <needle> <haystack> <description>
   if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi
 }
+hasnt() { # hasnt <needle> <haystack> <description>
+  if [[ "$2" != *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] is in [$2]"; fi
+}
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/review-gate.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
@@ -24,7 +27,9 @@ fixture() {
   D="$T/$1"
   rm -rf "$D"
   mkdir -p "$D/scripts"
-  cp "$SC/check-review-record.sh" "$SC/record-review.sh" "$D/scripts/"
+  cp "$SC/check-review-record.sh" "$SC/record-review.sh" "$SC/gate-ratchet.sh" "$D/scripts/"
+  mkdir -p "$D/.claude"
+  printf '{\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"
   (
     cd "$D" || exit 2
     git init -q
@@ -251,6 +256,106 @@ suite() {
   prep
   has "base origin/main" "$OUT" "default base is origin/main"
 
+  # First push: no remote base at all. Local mode reviews the whole content against the empty tree; CI never takes this route.
+  fixture firstpush
+  (cd "$D" && git update-ref -d refs/remotes/origin/main)
+  prep
+  if [ "$MODE" = local ]; then
+    check 0 "$EC" "first push: prepare works with no origin/main ($OUT)"
+    has "base empty-tree" "$OUT" "first push: base is the empty tree"
+    has "+base" "$(cat "$D/.claude/review/current.diff")" "first push: the diff holds the content of the first commit, not only the last"
+    has "+change" "$(cat "$D/.claude/review/current.diff")" "first push: the diff holds the later commit"
+    reply "$T/pass.txt" "FINDINGS: none" "VERDICT: pass"
+    run record-review.sh "$T/pass.txt"
+    check 0 "$EC" "first push: a clean review records ($OUT)"
+    run check-review-record.sh
+    check 0 "$EC" "first push: the recorded review passes the gate ($OUT)"
+    # A second push (a base now exists) must not reuse the first-push record.
+    (cd "$D" && git update-ref refs/remotes/origin/main main)
+    run check-review-record.sh
+    check 1 "$EC" "second push: the first-push record is refused ($OUT)"
+    has "base now is 'origin/main'" "$OUT" "second push: the base mismatch is named"
+    # Refused content: a fail verdict stays a failure on a first push.
+    (cd "$D" && git update-ref -d refs/remotes/origin/main)
+    reply "$T/fail.txt" "a.txt:1 | blocker | wrong: x | y" "VERDICT: fail"
+    rm -f "$D"/.claude/review/*.record
+    run record-review.sh "$T/fail.txt"
+    run check-review-record.sh
+    check 1 "$EC" "first push: a fail verdict is refused ($OUT)"
+  else
+    check 1 "$EC" "first push: CI never takes the empty-tree route ($OUT)"
+  fi
+  EXTRA=(TC_REVIEW_BASE=empty-tree)
+  prep
+  check 1 "$EC" "first push: the empty-tree token cannot be set by hand ($OUT)"
+  EXTRA=(TC_REVIEW_BASE=HEAD)
+  prep
+  check 0 "$EC" "first push: a base override at HEAD owes no review ($OUT)"
+  if [ "$MODE" = local ]; then
+    run check-review-record.sh
+    check 1 "$EC" "first push: a base override at HEAD leaves no passing gate ($OUT)"
+  fi
+  EXTRA=(TC_NOOP=1)
+  # A remote-tracking ref that is not the base, or a shallow clone, is not a first push: the gate still refuses.
+  fixture fpother
+  (cd "$D" && git update-ref -d refs/remotes/origin/main && git update-ref refs/remotes/upstream/dev main)
+  prep
+  check 1 "$EC" "a remote-tracking ref that is not the base is not a first push ($OUT)"
+  has "no base ref found" "$OUT" "not-first-push message"
+  fixture fpdeleted
+  (cd "$D" && git config branch.feature.remote origin && git config branch.feature.merge refs/heads/feature && git update-ref -d refs/remotes/origin/main)
+  prep
+  check 1 "$EC" "a ref deleted after a first push is not a first push ($OUT)"
+
+  # Seeded files on a first push: left out only on an exact path and exact bytes row of the seeded file table; everything else is judged.
+  if [ "$MODE" = local ]; then
+    # seed_row <file>: adds a table row for <file> (its current bytes) to the nextjs table of the fixture's ratchet copy and commits.
+    seed_row() {
+      local h
+      h=$(shasum -a 256 "$D/$1" | cut -d' ' -f1)
+      awk -v row="$h\t$1" '{ print } /^    nextjs\)$/ { f = 1 } f && /cat <<.SEEDED_FILES.$/ { print row; f = 0 }' "$D/scripts/gate-ratchet.sh" > "$D/gr.new" && mv "$D/gr.new" "$D/scripts/gate-ratchet.sh"
+    }
+    fixture fpseed
+    (cd "$D" && git update-ref -d refs/remotes/origin/main && printf 'seeded line\n' > seed-probe.txt && seed_row seed-probe.txt && cp seed-probe.txt other-name.txt && git add -A && git commit -q -m seeds)
+    prep
+    check 0 "$EC" "seeded: a first push with a seeded file prepares ($OUT)"
+    has "left out" "$OUT" "seeded: the count of left-out files is printed"
+    has "are judged" "$OUT" "seeded: the count of judged files is printed"
+    has "+base" "$(cat "$D/.claude/review/current.diff")" "seeded: a file not in the table is judged"
+    hasnt "diff --git a/seed-probe.txt" "$(cat "$D/.claude/review/current.diff")" "seeded: a file equal to its table row is left out"
+    has "other-name.txt" "$(cat "$D/.claude/review/current.diff")" "seeded: the same bytes under another path are judged"
+    (cd "$D" && printf 'seeded linf\n' > seed-probe.txt && git add -A && git commit -q -m "one byte")
+    prep
+    has "+seeded linf" "$(cat "$D/.claude/review/current.diff")" "seeded: a seeded file changed by one byte is judged"
+    fixture fpnotable
+    (cd "$D" && git update-ref -d refs/remotes/origin/main && printf 'exit 3\n' > scripts/gate-ratchet.sh && git add -A && git commit -q -m "broken ratchet")
+    prep
+    check yes "$([ "$EC" != 0 ] && echo yes || echo no)" "seeded: an unreadable table fails closed ($OUT)"
+    has "seeded file table" "$OUT" "seeded: the unreadable table is named"
+    fixture fpnostack
+    (cd "$D" && git update-ref -d refs/remotes/origin/main && git rm -q .claude/harness.json && git commit -q -m "no stack")
+    prep
+    check yes "$([ "$EC" != 0 ] && echo yes || echo no)" "seeded: a missing harness file fails closed ($OUT)"
+    # A local branch called origin/main is not the remote base.
+    fixture fplocalbranch
+    (cd "$D" && git update-ref -d refs/remotes/origin/main && git update-ref refs/heads/origin/main HEAD)
+    prep
+    check 0 "$EC" "a local branch named origin/main is not taken for the base ($OUT)"
+    has "base empty-tree" "$OUT" "a local branch named origin/main leaves the first-push route"
+    # A tag called origin/main is not the remote base either: with a real base present, the change after it is still in the diff.
+    fixture tagbase
+    (cd "$D" && git tag origin/main HEAD)
+    prep
+    check 0 "$EC" "a tag named origin/main is not the base: the review still prepares ($OUT)"
+    has "+change" "$(cat "$D/.claude/review/current.diff")" "a tag named origin/main: the change after the real base is in the diff"
+    # A symlink at a seeded path is not a regular file, so it is judged and shows in the diff.
+    fixture fplink
+    (cd "$D" && git update-ref -d refs/remotes/origin/main && printf 'seeded line\n' > real-probe.txt && seed_row real-probe.txt && ln -s real-probe.txt seed-probe.txt && seed_row seed-probe.txt && git add -A && git commit -q -m link)
+    prep
+    check 0 "$EC" "seeded: a first push with a symlink at a seeded path prepares ($OUT)"
+    has "diff --git a/seed-probe.txt" "$(cat "$D/.claude/review/current.diff")" "seeded: a symlink at a seeded path is judged"
+  fi
+
   # A failing git diff reports git's own message, not only "git diff failed"; the clean control (no stub) emits the diff.
   fixture gitdiff
   mkdir -p "$T/gitstub"
@@ -420,6 +525,7 @@ STUB
 }
 
 for MODE in local ci; do
+  echo "progress: suite, $MODE mode"
   if [ "$MODE" = local ]; then
     ENVARGS=(-u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_REVIEW_BASE)
   else
@@ -495,6 +601,7 @@ wf_bless() {
 }
 
 for ST in nextjs nestjs vite-react fastapi; do
+  echo "progress: wiring, $ST"
   W="$T/wf-$ST"
   if ! wf_scaffold "$ST" "$SHARED" "$W"; then check ok scaffold-failed "wiring[$ST]: scaffold copies every part"; continue; fi
   for f in $GUARDED_FILES; do check yes "$(yn test -s "$W/$f")" "wiring[$ST]: scaffold seeds $f"; done
@@ -513,7 +620,27 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_verify; check 0 "$EC" "wiring[$ST]: control, verify-harness passes ($OUT)"
   wf_ratchet; check 0 "$EC" "wiring[$ST]: control, ratchet passes ($OUT)"
 
+  # (t) the seeded file table sits in the pinned ratchet script: on a first push an added or changed table line is refused
+  echo "progress: wiring, $ST, step (t)"
+  git -C "$W" update-ref -d refs/remotes/origin/main
+  wf_ratchet
+  hasnt "scripts/gate-ratchet.sh" "$OUT" "wiring[$ST]: (t) control, the first-push ratchet does not name the unedited ratchet script"
+  wf_reset
+  awk -v st="$ST" '{ print } $0 ~ "^    " st "\\)$" { f = 1 } f && /cat <<.SEEDED_FILES.$/ { printf "0000000000000000000000000000000000000000000000000000000000000000\tevil.txt\n"; f = 0 }' "$W/scripts/gate-ratchet.sh" > "$W/gr.new" && mv "$W/gr.new" "$W/scripts/gate-ratchet.sh"
+  check yes "$(yn grep -q 'evil.txt' "$W/scripts/gate-ratchet.sh")" "wiring[$ST]: (t) the probe added a table line"
+  wf_commit "add a table line"
+  wf_ratchet; check 1 "$EC" "wiring[$ST]: (t) an added table line is refused on a first push ($OUT)"
+  has "scripts/gate-ratchet.sh" "$OUT" "wiring[$ST]: (t) the refusal names the ratchet script"
+  wf_reset
+  awk 'BEGIN { n = 0 } n == 0 && length($1) == 64 && substr($0, 65, 1) == "\t" { c = (substr($0, 1, 1) == "0") ? "1" : "0"; $0 = c substr($0, 2); n = 1 } { print }' "$W/scripts/gate-ratchet.sh" > "$W/gr.new" && mv "$W/gr.new" "$W/scripts/gate-ratchet.sh"
+  wf_commit "change a table line"
+  wf_ratchet; check 1 "$EC" "wiring[$ST]: (t) a changed table line is refused on a first push ($OUT)"
+  has "scripts/gate-ratchet.sh" "$OUT" "wiring[$ST]: (t) the changed table line names the ratchet script"
+  wf_reset
+  git -C "$W" update-ref refs/remotes/origin/main main
+
   # (a) gate script removed, then emptied; the second case is blessed so only the structural check is left
+  echo "progress: wiring, $ST, step (a)"
   wf_reset; git -C "$W" rm -q scripts/check-review-record.sh; wf_commit "remove gate"
   wf_verify; check 1 "$EC" "wiring[$ST]: (a) removed gate script fails verify-harness"
   has "check-review-record.sh" "$OUT" "wiring[$ST]: (a) the message names the script"
@@ -528,6 +655,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_reset; wf_bless; wf_verify; check 0 "$EC" "wiring[$ST]: (a) control, an untouched gate script passes after re-hashing"
 
   # (b) lefthook pre-push line removed
+  echo "progress: wiring, $ST, step (b)"
   wf_reset
   awk '/^    review-record:/ { skip = 1; next } skip && /^    [a-z]/ { skip = 0 } skip && /^[a-z]/ { skip = 0 } !skip' "$W/lefthook.yml" > "$W/lefthook.new" && mv "$W/lefthook.new" "$W/lefthook.yml"
   check no "$(yn grep -q 'check-review-record' "$W/lefthook.yml")" "wiring[$ST]: (b) the probe removed the lefthook line"
@@ -537,6 +665,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   has "GATE MISSING: review" "$OUT" "wiring[$ST]: (b) the review gate is named"
 
   # (c) checklist edited in the change under review
+  echo "progress: wiring, $ST, step (c)"
   wf_reset; printf 'nothing to see\n' > "$W/.claude/review-checklist.txt"; wf_commit "weaken checklist"
   wf_verify; check 1 "$EC" "wiring[$ST]: (c) edited checklist fails verify-harness"
   wf_ratchet; check 1 "$EC" "wiring[$ST]: (c) edited checklist fails the ratchet"
@@ -549,6 +678,7 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_ratchet; check 1 "$EC" "wiring[$ST]: (c) edited record-review.sh fails the ratchet"
 
   # (e) the review row deleted from gates.txt: the hash check catches it until a human re-hashes; verify-harness.sh does not yet fail on the missing row after that
+  echo "progress: wiring, $ST, step (e)"
   wf_reset; grep -v '^review|' "$W/.claude/gates.txt" > "$W/.claude/gates.new" && mv "$W/.claude/gates.new" "$W/.claude/gates.txt"
   check 0 "$(grep -c '^review|' "$W/.claude/gates.txt")" "wiring[$ST]: (e) the probe removed the review row"
   wf_commit "drop review row"

@@ -47,7 +47,7 @@ if [ "${1:-}" = "--pre-push" ]; then
       echo "check-workarounds: the remote's commit $pbase for '$rref' is not in this repository. Run 'git fetch $remote' and push again." >&2
       exit 1
     fi
-    bash "$0" "$pbase" "$tip" || pp_status=1
+    TC_WA_CHILD=$$ bash "$0" "$pbase" "$tip" || pp_status=1
   done
   if [ "$pp_seen" -eq 0 ]; then echo "check-workarounds: the push list on stdin is empty. git sends an empty list when there is nothing to push ('Everything up-to-date'), so that push changes nothing on the remote; otherwise the pre-push hook must pass the list (lefthook use_stdin: true). To check by hand, pass a base: bash scripts/check-workarounds.sh <base-ref>." >&2; exit 1; fi
   if [ "$pp_status" -eq 0 ]; then echo "check-workarounds: pre-push judged every pushed ref against the remote's own commit"; fi
@@ -55,7 +55,6 @@ if [ "${1:-}" = "--pre-push" ]; then
 fi
 
 arg=${1:-}
-arg=${arg#refs/heads/}
 tipname=${2:-HEAD}
 head=$(git rev-parse --verify -q "$tipname^{commit}") || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }
 
@@ -63,11 +62,34 @@ base=""
 if [ "$arg" = "--root" ]; then
   : # first push to an empty remote: every file is new, the whole tree is judged
 elif [ -n "$arg" ]; then
+  # Only a remote-tracking ref is a base: origin/<branch> and refs/remotes/origin/<branch> map to refs/remotes/origin/<branch>, so a tag or local branch of that name cannot win. A bare sha is taken only from the --pre-push route itself (it sets TC_WA_CHILD to its own process id and hands over the remote sha it was given with the tip).
+  case "$arg" in
+    '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "check-workarounds: base '$arg' is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag or HEAD. Fetch it (git fetch origin) and pass origin/<branch>." >&2; exit 1 ;;
+    refs/remotes/origin/?*) ;;
+    origin/?*) arg=refs/remotes/$arg ;;
+    *)
+      sha_ok=0
+      case "$arg" in *[!0-9a-f]*) ;; *) if [ "${TC_WA_CHILD:-}" = "$PPID" ] && [ -n "${2:-}" ] && { [ "${#arg}" -eq 40 ] || [ "${#arg}" -eq 64 ]; }; then sha_ok=1; fi ;; esac
+      if [ "$sha_ok" = 0 ]; then
+        echo "check-workarounds: base '$arg' is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag or HEAD. Fetch it (git fetch origin) and pass origin/<branch>." >&2
+        exit 1
+      fi
+      ;;
+  esac
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
+  # A base that stands at the tip cannot be told from a ref written by hand to empty the diff: the whole content is judged.
+  if [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
+    echo "check-workarounds: the base '$arg' stands at the pushed commit, so it cannot be told from a ref written by hand: the whole content is judged"
+    base=""
+  fi
 else
-  for cand in '@{upstream}' origin/HEAD origin/main origin/master main master; do
+  # Only remote-tracking candidates: a local branch named main or master is writable by the agent and proves nothing. With none found the whole content is judged.
+  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
     rev=$(git rev-parse --verify -q "$cand^{commit}" 2> /dev/null) || continue
+    # The upstream counts only when it is a remote-tracking ref of origin: branch.<x>.remote can be "." and name a local branch.
+    full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue
+    case "$full" in refs/remotes/origin/?*) ;; *) continue ;; esac
     if [ "$rev" != "$head" ]; then base=$cand; break; fi
   done
 fi

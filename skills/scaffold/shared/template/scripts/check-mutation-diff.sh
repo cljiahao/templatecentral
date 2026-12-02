@@ -57,8 +57,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 base=${1:-${GATE_BASE:-origin/main}}
 mb=
-if git rev-parse --verify --quiet "${base}^{commit}" > /dev/null 2>&1; then
-  mb=$(git merge-base "$base" HEAD 2> /dev/null) || mb=
+bref=$base
+case "$base" in
+  origin/main | origin/master) bref=refs/remotes/$base ;;
+esac
+if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
+  mb=$(git merge-base "$bref" HEAD 2> /dev/null) || mb=
 fi
 if [ -z "$mb" ]; then
   if is_ci; then
