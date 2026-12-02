@@ -1153,7 +1153,7 @@ for f in pytest.ini tox.ini setup.cfg; do
 done
 
 
-# Round 3: test-script words are an allow-list.
+# test-script words are an allow-list.
 seed ts
 for fl in '--dir test/x' '--exclude **/*' '--changed' '-t nothing' '--bail=1' '--shard=1/2' '--testNamePattern=none'; do
   weakens package.json '"test:ci": "vitest --run --coverage"' "\"test:ci\": \"vitest --run --coverage $fl\"" "test:ci word $fl" "known-safe words" "test:ci"
@@ -1164,7 +1164,7 @@ passes package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest -
 passes package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run --coverage --silent"' "test:ci --silent is known-safe"
 passes package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run --coverage --coverage.reporter=text"' "test:ci --coverage.reporter is known-safe"
 
-# Round 3: pytest keys.
+# pytest keys.
 seed py
 for fl in '--cov=src/narrow' '-m unit' '--ignore=test' '--deselect=test/a' '-k nothing' '-o addopts=' '--lf' '--co'; do
   weakens pyproject.toml '"--import-mode=importlib",' "\"--import-mode=importlib\", \"$fl\"," "addopts adds $fl" "addopts"
@@ -1178,7 +1178,7 @@ passes pyproject.toml '"--import-mode=importlib",' '"--import-mode=importlib", "
 passes pyproject.toml '  "integration: needs a running service",' '  "integration: needs a running service",
   "slow: takes a while",' "pytest new marker"
 
-# Round 3: gate-bearing files that were never compared.
+# gate-bearing files that were never compared.
 seed ts
 weakens scripts/check-docs.sh "" "exit 0
 " "gate script gets an early exit" "scripts/check-docs.sh" "content differs"
@@ -1275,7 +1275,7 @@ weakens pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "
 passes pyrightconfig.json '"venv": ".venv"' '"venv": ".venv", "reportMissingImports": "error"' "pyright rule set to error"
 weakens pyrightconfig.json '"venvPath": "."' '"reportMissingImports": "none", "venvPath": "."' "pyright rule none" "reportMissingImports"
 
-# Round 3: the guarded set is derived from the tree.
+# the guarded set is derived from the tree.
 seed ts
 printf '#!/usr/bin/env bash\necho gate\n' > "$R/scripts/check-extra.sh"
 printf '# runs scripts/check-extra.sh\n' >> "$R/.claude/gates.txt"
@@ -1290,7 +1290,7 @@ for g in scripts/check-extra.sh scripts/check-docs.sh .claude/settings.json .cla
   has "$g" "$LISTED" "list-guarded names $g"
 done
 
-# Round 3: auto base with nothing to compare against.
+# auto base with nothing to compare against.
 seed ts
 git_ checkout -q -B work main
 OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash scripts/gate-ratchet.sh auto 2>&1)
@@ -1314,7 +1314,7 @@ has "no base branch found" "$OUT" "auto base in CI names the cause"
 OUT=$(cd "$R" && env -u CI -u TF_BUILD GITHUB_ACTIONS=true bash scripts/gate-ratchet.sh auto 2>&1)
 check 2 "$?" "auto base without upstream fails closed under GITHUB_ACTIONS ($OUT)"
 
-# Round 3: the merge base must carry the ratchet script.
+# the merge base must carry the ratchet script.
 seed ts
 git_ rm -q scripts/gate-ratchet.sh
 git_ commit -q -m "base without ratchet script"
@@ -1331,7 +1331,7 @@ OUT=$(cd "$R" && bash scripts/gate-ratchet.sh main 2>&1)
 check 2 "$?" "ratchet fails when the base has no ratchet script ($OUT)"
 has "would judge itself" "$OUT" "ratchet names the missing base script"
 
-# Round 4: wl_norm skips the word after --reporter and friends only when it is a plain value.
+# wl_norm skips the word after --reporter and friends only when it is a plain value.
 seed ts
 weakens package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run --coverage --reporter --changed"' "reporter swallows --changed" "known-safe words" "test:ci"
 weakens package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run --coverage --outputFile --bail=1"' "outputFile swallows --bail=1" "known-safe words" "test:ci"
@@ -1339,7 +1339,7 @@ weakens package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest 
 passes package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run --coverage --reporter json"' "reporter with a value"
 passes package.json '"test:ci": "vitest --run --coverage"' '"test:ci": "vitest --run --coverage --outputFile out.xml"' "outputFile with a value"
 
-# Round 4: every key under test: is a fact unless it is on the neutral list.
+# every key under test: is a fact unless it is on the neutral list.
 for kv in 'changed: true,' "dir: 'test/nothing'," "testNamePattern: 'zzz'," "root: './test/x'," 'bail: 1,' "projects: ['a']," 'allowOnly: true,' "exclude: ['**/*.spec.ts']," ; do
   key=${kv%%:*}
   case "$key" in
@@ -1352,7 +1352,7 @@ passes vitest.config.ts "globals: false," "globals: false,
     clearMocks: true," "vitest neutral test key"
 passes vitest.config.ts "environment: 'node'," "environment: 'jsdom'," "vitest environment"
 
-# Round 4: pytest collection hooks in conftest files.
+# pytest collection hooks in conftest files.
 seed py
 mkdir -p "$R/test" "$R/src"
 printf 'import pytest\n\n\n@pytest.fixture\ndef one():\n    return 1\n\n\ndef pytest_collection_modifyitems(config, items):\n    pass\n' > "$R/test/conftest.py"
@@ -1399,7 +1399,7 @@ def helper():
     return 4'
 expect 0 "new fixture-only conftest"
 
-# Round 4: a shadow config file at any depth.
+# a shadow config file at any depth.
 seed py
 add_file src/pytest.ini '[pytest]
 addopts = --no-cov'
@@ -1415,7 +1415,7 @@ add_file src/pytest.ini '[pytest]
 addopts = --no-cov'
 expect 0 "pytest.ini with no pyproject settings at base"
 
-# Round 4: install-time package.json scripts are guarded.
+# install-time package.json scripts are guarded.
 seed ts
 weakens package.json '"prepare": "lefthook install || true"' '"prepare": "echo skip"' "prepare changed" "prepare"
 weakens package.json '"test:ci": "vitest --run --coverage",' '"test:ci": "vitest --run --coverage",
@@ -1423,7 +1423,7 @@ weakens package.json '"test:ci": "vitest --run --coverage",' '"test:ci": "vitest
 weakens package.json '"test:ci": "vitest --run --coverage",' '"test:ci": "vitest --run --coverage",
     "install": "echo skip",' "install added" "install"
 
-# Round 4: --config on a new script passes, on an existing one fails.
+# --config on a new script passes, on an existing one fails.
 seed ts
 passes package.json '"test:ci": "vitest --run --coverage",' '"test:ci": "vitest --run --coverage",
     "test:integration": "vitest --run --config vitest.config.integration.mts",' "new script with --config"
@@ -1432,7 +1432,7 @@ weakens package.json '"test:watch": "vitest"' '"test:watch": "vitest --config vi
 weakens package.json '"test:ci": "vitest --run --coverage",' '"test:ci": "vitest --run --coverage",
     "test:cheat": "vitest --run --no-coverage",' "--no-coverage on a new script" "script-flag"
 
-# Round 4: a new pyproject.toml needs [tool.ruff] only when the base has one.
+# a new pyproject.toml needs [tool.ruff] only when the base has one.
 seed py
 add_file sub/pyproject.toml '[project]
 name = "sub"'
@@ -1441,14 +1441,14 @@ edit pyproject.toml "[tool.ruff]" "[tool.rufff]"
 edit_more pyproject.toml "[tool.ruff.lint]" "[tool.rufff.lint]"
 expect 2 "existing pyproject.toml loses [tool.ruff]" "no [tool.ruff] section"
 
-# Round 4: an empty coverage value is neutral in every awk, a filled one is a finding.
+# an empty coverage value is neutral in every awk, a filled one is a finding.
 seed py
 passes pyproject.toml "fail_under = 80" "fail_under = 80
 plugins = ['']" "coverage setting with only quotes"
 weakens pyproject.toml "fail_under = 80" "fail_under = 80
 plugins = ['x']" "coverage setting with a value" "new setting"
 
-# Round 4: --list-guarded rejects a bad ref and ci-gates fails when the list is empty.
+# --list-guarded rejects a bad ref and ci-gates fails when the list is empty.
 seed ts
 OUT=$(cd "$R" && bash scripts/gate-ratchet.sh --list-guarded no-such-ref 2>&1)
 check 2 "$?" "list-guarded with a bad ref exits 2 ($OUT)"
@@ -1466,7 +1466,7 @@ ci_gate ""
 check 1 "$EC" "ci ratchet fails when the guarded list is empty ($OUT)"
 has "failed or listed nothing" "$OUT" "ci ratchet names the empty list"
 
-# Round 4: the waiver and the ratchet read one derived set.
+# the waiver and the ratchet read one derived set.
 seed ts
 printf '#!/usr/bin/env bash\necho gate\n' > "$R/scripts/check-extra.sh"
 printf '# runs scripts/check-extra.sh\n' >> "$R/.claude/gates.txt"
@@ -1485,7 +1485,7 @@ git_ commit -q -am "allow-list line"
 ci_gate "allow-gate-change"
 check 0 "$EC" "waiver still covers a label-waivable file ($OUT)"
 
-# Round 5: a base_edit helper puts an edit on main itself.
+# a base_edit helper puts an edit on main itself.
 base_edit() {
   edit "$@"
   git_ checkout -q -B main work
@@ -1496,7 +1496,7 @@ listed() {
   (cd "$R" && bash scripts/gate-ratchet.sh --list-guarded HEAD 2>/dev/null) | awk -F'\t' -v p="$1" '$2 == p { print }'
 }
 
-# Round 5: a path named only in a project skill document is not a guard.
+# a path named only in a project skill document is not a guard.
 seed ts
 printf '#!/usr/bin/env bash\necho helper\n' > "$R/scripts/helper.sh"
 mkdir -p "$R/.claude/skills/demo"
@@ -1519,7 +1519,7 @@ printf 'exit 0\n' >> "$R/scripts/helper2.sh"
 git_ commit -q -am "edit manifest script"
 expect 1 "control: a script named by gates.txt stays guarded" "scripts/helper2.sh" "gate script, runner or manifest changed"
 
-# Round 5: a runner named only by package.json, the Makefile or .husky is guarded.
+# a runner named only by package.json, the Makefile or .husky is guarded.
 seed ts
 printf '#!/usr/bin/env bash\necho run\n' > "$R/scripts/run-tests.sh"
 printf '#!/usr/bin/env bash\necho dev\n' > "$R/scripts/run-dev.sh"
@@ -1545,7 +1545,7 @@ git_ commit -q -am "edit dev script"
 expect 0 "control: a script named only by a dev script"
 check "" "$(listed scripts/run-dev.sh)" "dev-only script is not listed as guarded"
 
-# Round 5: conftest code that can hide tests is a finding, the rest is not.
+# conftest code that can hide tests is a finding, the rest is not.
 conftest_cases() {
   local tag=$1
   seed py
@@ -1641,7 +1641,7 @@ plugins = ['x']" "[mawk] coverage setting with a value" "new setting"
   PATH=$OLDPATH
 fi
 
-# Round 5: the list carries an enforced column, one spaced guarded path, and the scan fails closed.
+# the list carries an enforced column, one spaced guarded path, and the scan fails closed.
 seed ts
 check "1" "$(listed .claude/gates.txt | cut -f3)" "gates manifest is enforced"
 check "1" "$(listed scripts/test-budget.sh | cut -f3)" "budget script is enforced"
@@ -1721,7 +1721,7 @@ check "bar/ESLINT.Config.JS" "$(eff_pick bar/ "$T/pick.paths")" "a folder picks 
 check "" "$(eff_pick foo/ "$T/pick.paths")" "a folder does not pick the config of a deeper folder"
 check "" "$(eff_pick baz/ "$T/pick.paths")" "a folder holding only eslint.config.mjs.bak picks nothing"
 
-# Round 5: classification runs in one pass, with a CPU bound that scales with the runner.
+# classification runs in one pass, with a CPU bound that scales with the runner.
 KOF=$(cat "$RATCHET")
 check 0 "$(printf '%s\n' "$KOF" | grep -c 'list_kinds\|kind_full')" "no per-path helper survives in the ratchet"
 CLASSIFY_BODY=$(printf '%s\n' "$KOF" | awk '/^classify\(\)/,/^}/')
@@ -1770,7 +1770,7 @@ cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
 if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
 echo "list-guarded CPU: 300 files ${CPU_SMALL} cs, 3000 files ${CPU} cs, limit ${CPU_LIMIT} cs"
 
-# Round 6: a base package.json that cannot be parsed fails the scan, it never shrinks the guarded set.
+# a base package.json that cannot be parsed fails the scan, it never shrinks the guarded set.
 seed ts
 printf '#!/usr/bin/env bash\necho run\n' > "$R/scripts/run-tests.sh"
 git_ add -A
@@ -1802,7 +1802,7 @@ printf 'exit 0\n' >> "$R/scripts/run-tests.sh"
 git_ commit -q -am "gut the runner"
 expect 1 "control: parseable package.json keeps the runner guarded" "scripts/run-tests.sh" "gate script, runner or manifest changed"
 
-# Round 6: a grep that fails with a status above 1 fails the scan with exit 2.
+# a grep that fails with a status above 1 fails the scan with exit 2.
 seed ts
 git_ checkout -q -B work main
 printf 'x\n' >> "$R/scripts/check-docs.sh"
@@ -1824,7 +1824,7 @@ PATH=$OLDPATH
 check 1 "$EC" "control: a pass-through grep shim leaves the scan working ($OUT)"
 has "scripts/check-docs.sh" "$OUT" "control: the touched gate script is still found"
 
-# Round 6: gitleaks and comment-hygiene files are enforced, so the label never waives them.
+# gitleaks and comment-hygiene files are enforced, so the label never waives them.
 seed ts
 check "1" "$(listed .gitleaks.toml | cut -f3)" "gitleaks config is enforced"
 check "1" "$(listed .claude/comment-hygiene-patterns.txt | cut -f3)" "comment-hygiene patterns are enforced"
@@ -1846,7 +1846,7 @@ ci_gate "allow-gate-change"
 check 1 "$EC" "waiver does not clear a comment-hygiene finding ($OUT)"
 has "cannot waive a change to the files that enforce the gates" "$OUT" "patterns waiver refusal"
 
-# Round 6: a listing row with fewer than three fields fails closed.
+# a listing row with fewer than three fields fails closed.
 seed ts
 git_ checkout -q -B work main
 cat > "$R/scripts/gate-ratchet.sh" <<'STUB'
@@ -1864,7 +1864,7 @@ ci_gate "allow-gate-change"
 check 1 "$EC" "a two-column listing fails closed ($OUT)"
 has "fewer than three fields" "$OUT" "short row message"
 
-# Round 6: a guarded path that holds a colon and a space is matched whole.
+# a guarded path that holds a colon and a space is matched whole.
 seed ts
 printf '#!/usr/bin/env bash\necho a\n' > "$R/.claude/hooks/a: b.sh"
 git_ add -A
@@ -1876,7 +1876,7 @@ ci_gate "allow-gate-change"
 check 1 "$EC" "waiver does not cover a hook with a colon and a space ($OUT)"
 has "cannot waive a change to the files that enforce the gates" "$OUT" "colon path waiver refusal"
 
-# Round 6: a Node hook-manager file is guarded content, so rewriting it is a finding.
+# a Node hook-manager file is guarded content, so rewriting it is a finding.
 seed ts
 mkdir -p "$R/.husky"
 printf '#!/usr/bin/env sh\nbash scripts/check-docs.sh\n' > "$R/.husky/pre-commit"

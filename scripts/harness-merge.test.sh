@@ -26,7 +26,7 @@ jq_py() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print($2)" 
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
 bash "$SCRIPT" "$T/nope" CHANGELOG.md >/dev/null 2>&1; check "missing dir exits 2" 2 $?
 
-# ---- finding 1: settings.json
+# ---- settings.json
 cat >"$T/proj-settings.json" <<'J'
 {
   "permissions": {
@@ -109,7 +109,7 @@ printf '{ "permissions": {"deny": ["a"]}, "permissions": {} }' >"$T/dup.json"
 d=$(fixture s5 .claude/settings.json "$T/dup.json" "$TPL_TS"); out=$(run "$d" .claude/settings.json); check "settings: duplicate key exits 1" 1 $?
 contains "settings: duplicate key named" "repeats the key" "$out"
 
-# ---- finding 2: CHANGELOG.md
+# ---- CHANGELOG.md
 printf '# Changelog\n\n## 1.2.0\n- real history\n' >"$T/proj-cl.md"
 d=$(fixture c1 CHANGELOG.md "$T/proj-cl.md" "$TPL_CL")
 before=$(sha "$d/CHANGELOG.md")
@@ -121,7 +121,7 @@ dn=$(fixture c1n CHANGELOG.md "$T/proj-cl.md" "$TPL_CL"); naive "$dn" CHANGELOG.
 check "changelog control: naive mv drops the history" 0 "$(grep -c 'real history' "$dn/CHANGELOG.md")"
 check "changelog: project history still there" 1 "$(grep -c 'real history' "$d/CHANGELOG.md")"
 
-# ---- finding 3: verify-harness.sh
+# ---- verify-harness.sh
 cp "$TPL_VH" "$T/vh-clean.sh"
 d=$(fixture v1 .claude/verify-harness.sh "$T/vh-clean.sh" "$TPL_VH"); chmod 755 "$d/.claude/verify-harness.sh"
 out=$(run "$d" .claude/verify-harness.sh); check "verify: unchanged project file merges" 0 $?

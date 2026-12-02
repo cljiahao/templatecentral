@@ -112,7 +112,7 @@ t image_other_registry 1 "printf '\n\`\`\`dockerfile\nFROM mcr.microsoft.com/pyt
 t image_upper_case 1 "printf '\n\`\`\`dockerfile\nFROM Node:20-alpine\n\`\`\`\n' >> $DOC" "Node:20-alpine is not an image"
 t image_other_nginx_name 1 "printf '\n\`\`\`dockerfile\nFROM nginxinc/nginx-unprivileged:1.27\n\`\`\`\n' >> $DOC" "nginx-unprivileged:1.27 is not an image"
 t image_listed_tag_passes 0 "printf '\n\`\`\`dockerfile\nFROM node:26-alpine\nFROM --platform=linux/amd64 node:26-alpine AS b\nFROM node:26-alpine@sha256:0123456789abcdef\nFROM docker.io/library/node:26-alpine\n\`\`\`\n' >> $DOC" "check-versions: ok"
-# round 3: a code-span name followed by a plain number, ranges, connectors, line breaks, Node and Python
+# a code-span name followed by a plain number, ranges, connectors, line breaks, Node and Python
 t prose_code_span_next_plain_number 1 "printf '\nNeeds \`next\` 99 here.\n' >> $DOC" "prose says next 99"
 t prose_code_span_react_plain_number 1 "printf '\n\`react\` 99\n' >> $DOC" "prose says react 99"
 t prose_code_span_vite_plain_number 1 "printf '\n\`vite\` 99\n' >> $DOC" "prose says vite 99"

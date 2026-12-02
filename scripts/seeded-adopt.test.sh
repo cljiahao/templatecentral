@@ -584,16 +584,16 @@ nb_commit() { # nb_commit <dir> [message]: a first commit in a new repository
 nb_run() { OUT=$(cd "$1" && clean bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?; }
 NB="$T/nb"
 mkdir -p "$NB"
-# Round-1 review: legitimate project edits pass, bypasses fail. fpc <name> <stack> <ci>: a committed scaffold; fpe <dir> <want> <description>: run and check the exit code.
-fpe() { nb_run "$1"; check "$2" "$EC" "first push round 1: $3 ($OUT)"; }
+# legitimate project edits pass, bypasses fail. fpc <name> <stack> <ci>: a committed scaffold; fpe <dir> <want> <description>: run and check the exit code.
+fpe() { nb_run "$1"; check "$2" "$EC" "first push: $3 ($OUT)"; }
 fps() { # fps <name> <stack> <ci>: scaffold dir $NB/<name>, not yet committed
   d="$NB/$1"; nb_scaffold "$2" "$3" "$d"
 }
-# MAJOR 2: project-owned gate configs are held to the seeded floors.
+# project-owned gate configs are held to the seeded floors.
 fpw() { # fpw <name> <stack> <file> <sed expr> <description>
   fps "$1" "$2" github; sed -i.bak "$4" "$d/$3"; rm -f "$d/$3.bak"; nb_commit "$d"; fpe "$d" 1 "$5"
 }
-# PR 160 round 2, MAJOR: a first push judges each project-owned config against the full seeded facts of its stack, with the same fact reader and compare as the merge-base path.
+# A first push judges each project-owned config against the full seeded facts of its stack, with the same fact reader and compare as the merge-base path.
 # ed <dir> <file> <old> <new>: replaces the first <old> in <file> with <new> (the test fails when <old> is absent). fpm <name> <stack> <want> <description> <file> <old> <new>: scaffold, edit, commit, run.
 ed() {
   python3 - "$1/$2" "$3" "$4" <<'PY'
@@ -859,7 +859,7 @@ fi
 if unit_on s15; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
-# Failing probes, nextjs: the config set the review named.
+# Failing probes, nextjs: the project-owned config set.
 fpm mn1 nextjs 1 "nextjs: eslint rules switched off in a prepended block fail" eslint.config.mjs $'  {\n' $'  { rules: { "@typescript-eslint/no-explicit-any": "off", "sonarjs/no-commented-code": "off" } },\n  {\n'
 fpm mn2 nextjs 1 "nextjs: eslint ignores src/** fails" eslint.config.mjs $'  {\n' $'  { ignores: ["src/**"] },\n  {\n'
 fpm mn3 nextjs 1 "nextjs: tsconfig exclude src fails" tsconfig.json '"exclude": ["node_modules"]' '"exclude": ["src", "node_modules"]'
@@ -904,7 +904,7 @@ fi
 if unit_on s18; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
-# PR 160 round 2, MINOR 3: a gate must stay in its seeded form (a bash command, nothing chained, piped or echoed) and no key around it may switch it off.
+# a gate must stay in its seeded form (a bash command, nothing chained, piped or echoed) and no key around it may switch it off.
 GH='.github/workflows/ci.yml'
 fpm ms1 fastapi 1 "fastapi: lefthook ratchet command with || true fails" lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: bash scripts/gate-ratchet.sh auto || true'
 fpm ms2 nextjs 1 "nextjs: lefthook ratchet command turned into an echo fails" lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: echo bash scripts/gate-ratchet.sh auto'
@@ -923,7 +923,7 @@ fi
 if unit_on s19; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
-# PR 160 round 3: a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (now the whole-file rule of fp_struct).
+# a first push holds every seeded lefthook command and CI step line, not only the gates.txt gates (now the whole-file rule of fp_struct).
 LH=lefthook.yml; GH=.github/workflows/ci.yml; AZ=azure-pipelines.yml
 FV="run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; d=\$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ \$d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py {1}'"
 fpz q1 fastapi github 1 "fastapi: lefthook verify command replaced with true fails" "$LH" "$FV" 'run: true'
@@ -1021,7 +1021,7 @@ done
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s22" 2>&1 &
 fi
 if unit_on facts; then
-# PR 160 round 3: the seeded facts table in gate-ratchet.sh must match the stack templates, and a stale table is caught.
+# the seeded facts table in gate-ratchet.sh must match the stack templates, and a stale table is caught.
 SF="$T/sf"; mkdir -p "$SF"
 SFR=$SHARED/template/scripts/gate-ratchet.sh
 check 0 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: the table in gate-ratchet.sh is current"
@@ -1043,7 +1043,7 @@ check 0 "$(SEEDED_FACTS_RATCHET=$SF/fixed.sh bash "$REPO_ROOT/scripts/seeded-fac
 grep -v '^# BEGIN seeded-facts' "$SFR" > "$SF/nomark.sh"
 check 2 "$(SEEDED_FACTS_RATCHET=$SF/nomark.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" --write > /dev/null 2>&1; echo $?)" "seeded facts: --write without markers is refused"
 fi
-# PR 160 round 3: every probe runs on the first push and on the merge-base path; each edit weakens one thing the seeded config sets, or is a legitimate day-one edit.
+# every probe runs on the first push and on the merge-base path; each edit weakens one thing the seeded config sets, or is a legitimate day-one edit.
 # pbx <name> <stack> <want> <description> <mutator> [args]: the mutator edits a copy of the committed scaffold in its last argument; the copy is judged as a first commit and as a second commit on top of the scaffold.
 if unit_any p-; then
   for st in fastapi nestjs nextjs vite-react; do nb_scaffold "$st" github "$PB/$st"; nb_commit "$PB/$st"; done
@@ -1289,7 +1289,7 @@ pbx l12 fastapi 0 "fastapi: app source and a note in AGENTS.md" mapp_py
 # A later push that edits a CI file or lefthook.yml needs owner review; only the first push lets the edit through.
 NPWANT=1 pbx l13 fastapi 1 "fastapi: requirements and an extra CI job" mreq_ci
 fi
-# Round 4: on a first push lefthook.yml and every seeded CI file must be the seeded file, so every named bypass is refused with the route text.
+# on a first push lefthook.yml and every seeded CI file must be the seeded file, so every named bypass is refused with the route text.
 # byp <stack> <ci> <name> <file> <old|+> <new>: scaffold, then replace <old> by <new> in <file>, or append <new> when <old> is +; the first push must be refused.
 byp() {
   local st=$1 ci=$2 nm=$3 file=$4 old=$5 new=$6 why
@@ -1346,7 +1346,7 @@ for st in fastapi nextjs; do
   if unit_on "p-byp-$st-github"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_gh "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbyg-$st" 2>&1 & fi
   if unit_on "p-byp-$st-azure"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_az "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pbya-$st" 2>&1 & fi
 done
-# Round 5 sweep: an extra hook or CI file is refused in any letter case, and any azure-pipelines or gitlab CI path outside the seeded files is refused. The revert proofs run copies of the ratchet with each fix removed.
+# an extra hook or CI file is refused in any letter case, and any azure-pipelines or gitlab CI path outside the seeded files is refused. The revert proofs run copies of the ratchet with each fix removed.
 python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nocase.sh" "$T/ratchet-noci.sh" "$T/ratchet-nowf.sh" "$T/ratchet-oldci.sh" "$T/ratchet-nolhrc.sh" "$T/ratchet-lowex.sh" <<'PYEND'
 import sys
 s = open(sys.argv[1]).read()
@@ -1418,7 +1418,7 @@ byp_names() { # byp_names <stack>: letter case and CI file bypasses, with contro
 for st in fastapi nextjs; do
   if unit_on "p-names-$st"; then punit_wait; ( P0=$PASS; F0=$FAIL; EC=0; byp_names "$st"; echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-pnames-$st" 2>&1 & fi
 done
-# Round 5: the .claude/.harness-base/ mirror tc-copy.sh finish writes is judged against the manifest, never taken for a harness root.
+# the .claude/.harness-base/ mirror tc-copy.sh finish writes is judged against the manifest, never taken for a harness root.
 python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-nomirror.sh" <<'PYEND'
 import sys
 s = open(sys.argv[1]).read()
@@ -1448,19 +1448,19 @@ d="$NB/mi-lone"; mkdir -p "$d/.claude/.harness-base/.claude"; printf 'x|y|z\n' >
 fi
 pbx_wait
 if unit_on tail-first-push; then
-# MAJOR 3: anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
+# anchors deleted but other harness files left; adoption with only a project lefthook.yml and CI stays a note.
 fps m3 fastapi github; (cd "$d" && rm -rf .claude/.harness-base; rm -f .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh); nb_commit "$d"; fpe "$d" 2 "all five anchors deleted but hooks left is unreadable"
 d="$NB/m3b"; mkdir -p "$d/.github/workflows"; printf 'x = 1\n' > "$d/app.py"; printf 'pre-commit:\n  commands:\n    t:\n      run: echo\n' > "$d/lefthook.yml"; printf 'name: ci\non: push\njobs: {}\n' > "$d/.github/workflows/ci.yml"; nb_commit "$d"; fpe "$d" 0 "adoption with the project's own lefthook.yml and CI is a note"
-has "no harness files at HEAD" "$OUT" "first push round 1: that adoption is a note"
-# Minor 4: a non-ASCII path under .claude/ is judged; a path that still needs C-quoting is refused.
+has "no harness files at HEAD" "$OUT" "first push: that adoption is a note"
+# a non-ASCII path under .claude/ is judged; a path that still needs C-quoting is refused.
 fps n4 fastapi github; printf 'x\n' > "$d/.claude/hooks/évil.sh"; nb_commit "$d"; fpe "$d" 1 "a non-ASCII hook path under .claude/ is an extra file"
 fps n4b fastapi github; printf 'x\n' > "$d/.claude/hooks/a"$'\t'"b.sh"; nb_commit "$d"; fpe "$d" 2 "a tracked path that needs C-quoting is refused"
-# Minor 5: settings.local.json and agents/*.md outside the manifest.
+# settings.local.json and agents/*.md outside the manifest.
 fps n5 fastapi github; printf '{}\n' > "$d/.claude/settings.local.json"; git -C "$d" init -q -b main; git_ "$d" add -A; git_ "$d" add -f .claude/settings.local.json; git_ "$d" commit -q -m first; fpe "$d" 1 "a tracked .claude/settings.local.json fails"
 fps n5b fastapi github; printf '# a\n' > "$d/.claude/agents/extra.md"; nb_commit "$d"; fpe "$d" 1 "a tracked .claude/agents/extra.md fails"
-# Minor 6: CI with no base is refused, not passed.
+# CI with no base is refused, not passed.
 fps n6 fastapi github; nb_commit "$d"; OUT=$(cd "$d" && env -u TF_BUILD -u CI GITHUB_ACTIONS=true bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
-check 2 "$EC" "first push round 1: CI with no base branch is refused ($OUT)"
+check 2 "$EC" "first push: CI with no base branch is refused ($OUT)"
 fi
 
 if unit_on tail-nofp-proof; then
@@ -1566,7 +1566,7 @@ if n != 1:
 open(m, "w").write(s)
 ADPY
 adnext "$d" edit; fpe "$d" 1 "adopted: a seeded gate edited together with its manifest entry is refused"
-# Round 1: the legacy copy (the commit before adoption) is the reference for every kind it has, also when the adoption commit itself changes the config.
+# the legacy copy (the commit before adoption) is the reference for every kind it has, also when the adoption commit itself changes the config.
 ads ad9 vite-react 3 0 50; fpe "$d" 1 "adopted: a threshold weakened inside the adoption commit (legacy 3, adoption 50) is refused"
 has "was 3, now 50" "$OUT" "adopted: names legacy 3 and adopted 50"
 ads ad10 vite-react 3 0; fpe "$d" 0 "adopted: the legacy threshold 3 left unchanged passes"
@@ -1603,7 +1603,7 @@ done
 OUT=$(cd "$d" && clean env "PATH=$ADSHIM:$PATH" "SHIM_FAIL=config --get branch.main.merge" bash "$TPL/gate-ratchet.sh" auto 2>&1); EC=$?
 check 2 "$EC" "ratchet: a failing git config --get exits 2 ($OUT)"
 has "cannot read the git config of branch main" "$OUT" "ratchet: a failing git config --get is named"
-# Round 2: every config kind the legacy history had must still exist at HEAD, whatever source files HEAD has.
+# every config kind the legacy history had must still exist at HEAD, whatever source files HEAD has.
 ads ad17 vite-react 3 0; git_ "$d" rm -q -r .jscpd.json src; adnext "$d" drop
 fpe "$d" 1 "adopted: the legacy duplication config and src deleted is refused"
 has "legacy jscpd config was deleted" "$OUT" "adopted: names the deleted legacy config"
@@ -1683,7 +1683,7 @@ sed "s/if \\[ -s \"\\\$wd\\/fp.legacy\" \\]; then/if false; then/" "$SHARED/temp
 ads adr3 vite-react 10 0
 (cd "$d" && clean bash "$T/ratchet-nonote.sh" auto > "$T/nonote.out" 2>&1); EC=$?
 lacks "NOTE first push" "$(cat "$T/nonote.out")" "adopt revert proof: without the notice block nothing is listed"
-# Revert proofs for round 2: each mutated ratchet lets its own probe through.
+# Revert proofs: each mutated ratchet lets its own probe through.
 adproof() { # adproof <name> <old> <new> <probe setup function>
   python3 - "$SHARED/template/scripts/gate-ratchet.sh" "$T/ratchet-$1.sh" "$2" "$3" <<'ADPY'
 import sys
