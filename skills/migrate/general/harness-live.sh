@@ -446,7 +446,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
      && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));process.exit(p.scripts["test:ci"].trim().startsWith("jest")?0:1)' "$P/package.json"; then
     jest_floor=0
     for jc in "$P"/jest.config.*; do
-      if [ -f "$jc" ] && grep -q 'coverageThreshold' "$jc"; then jest_floor=1; fi
+      if [ -f "$jc" ] && sed -e 's,//.*$,,' "$jc" | grep -q 'coverageThreshold'; then jest_floor=1; fi
     done
     if [ "$jest_floor" -eq 0 ]; then
       fail "jest coverage floor" "test:ci runs jest --coverage but no jest.config.* file at the project root sets coverageThreshold, and gate-ratchet.sh reads a jest floor only from there (not from a jest key in package.json), so the coverage ratchet has no floor to hold" "add a jest.config.* with coverageThreshold.global.lines (bash scripts/set-coverage-floor.sh writes it once a jest.config.* exists)"
@@ -555,6 +555,18 @@ else
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'verify-harness.sh'; then pass "CI runs .claude/verify-harness.sh"; else fail "CI harness check" "no workflow line outside a comment runs .claude/verify-harness.sh" "add a CI step that runs bash .claude/verify-harness.sh"; fi
 fi
 [ -f "$P/.claude/ci-gates.sh" ] || fail ".claude/ci-gates.sh" "missing" "run harness-refresh.sh <project> --apply to seed .claude/ci-gates.sh"
+
+# 5. the project's own lint config refuses a new function of complexity 16 (probe through the project's eslint or ruff; writes nothing)
+cr=$(bash "$(dirname "${BASH_SOURCE[0]}")/check-complexity-rule.sh" "$P" 2>&1)
+while IFS= read -r line; do
+  case "$line" in
+    FAIL:*|'') ;;
+    FAIL*) echo "$line"; FAILS=$((FAILS + 1)) ;;
+    *) echo "$line" ;;
+  esac
+done <<EOF
+$cr
+EOF
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL: $FAILS item(s) not live."; exit 1; fi
 echo "OK: harness is live."

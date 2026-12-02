@@ -38,7 +38,8 @@ done
 
 # guard: without the control-character test, tab and carriage return get through
 sed 's/|\*\[\[:cntrl:\]\]\*) return 1/) return 1/' "$SRC" > "$T/scripts/gate-baselined.sh"
-check 1 "$(cmp -s "$SRC" "$T/scripts/gate-baselined.sh" && echo 0 || echo 1)" "guard: the mutation changed the script"
+if cmp -s "$SRC" "$T/scripts/gate-baselined.sh"; then same=0; else same=1; fi
+check 1 "$same" "guard: the mutation changed the script"
 gate "$T/scripts/gate-baselined.sh" "$(printf 'a\tb')"
 check 0 "$RC" "guard: tab path runs when the test is removed ($OUT)"
 

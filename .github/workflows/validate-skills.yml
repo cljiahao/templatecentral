@@ -614,6 +614,30 @@ jobs:
       - name: Effective eslint helper tests
         run: bash scripts/eslint-effective.test.sh
 
+  complexity-real-tests:
+    name: Complexity rule real-tool tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '26'
+      - name: Enable the pnpm that each scaffold pins
+        run: corepack enable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Adopt complexity rule tests
+        run: bash scripts/check-complexity-rule.test.sh
+      - name: Real eslint and ruff against each stack's scaffolded config (a skip fails under CI)
+        run: bash scripts/check-complexity-rule.real.test.sh
+
   harness-refresh-tests:
     name: Harness refresh tests
     runs-on: ubuntu-24.04
@@ -947,6 +971,7 @@ jobs:
       - version-docs-tests
       - harness-tests
       - harness-refresh-tests
+      - complexity-real-tests
       - refresh-adopt-route-tests
       - sonar-parity-tests
       - defect-report-tests

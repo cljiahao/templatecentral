@@ -174,8 +174,7 @@ probe_open_stdin() {
   rec deps 700
   mkfifo "$P/in" || return 1
   exec 7<>"$P/in"
-  # shellcheck disable=SC2016 # the redirection is expanded inside hook_bg
-  hook_bg 40 '<"$P/in"'; local r=$?
+  hook_bg 40 "<\"$P/in\""; local r=$?
   exec 7>&-
   [ "$r" = 0 ] && [ "$HRC" = 0 ] && grep -q "over budget" "$P/hook.out"
 }
