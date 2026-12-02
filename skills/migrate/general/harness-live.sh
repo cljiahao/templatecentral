@@ -441,7 +441,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
     fail "coverage provider" "test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops" "pnpm add -D @vitest/coverage-v8 at the installed vitest version"
   fi
   # A jest test:ci line passes the script check above, but gate-ratchet.sh reads a coverage floor only from a jest.config.* file, so a project without one has no floor to hold.
-  if printf '%s\n' "$lh_live" | grep -Eq 'pnpm run test:ci([[:space:]]|$)' && have node \
+  if printf '%s\n' "$lh_live" | grep -Eq '(pnpm run test:ci|check-affected-tests\.sh ts)([[:space:]]|$)' && have node \
      && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
      && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));process.exit(p.scripts["test:ci"].trim().startsWith("jest")?0:1)' "$P/package.json"; then
     jest_floor=0
