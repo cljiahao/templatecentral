@@ -175,8 +175,8 @@ pre-push:
       # Deletes the old build output, builds, then fails when the gzip size of the emitted JS and CSS is over .claude/bundle-budget.txt. Only Next.js and Vite projects emit a bundle, other stacks skip the build.
       run: bash scripts/check-bundle-size.sh --build
     verify:
-      # test:ci runs the 80% line floor that plain test skips.
-      run: pnpm run check && pnpm run test:ci
+      # Runs the tests that import a changed file: test:ci with its 80% line floor, limited by vitest to the changed files. The full test:ci runs instead when a changed file is a config, lockfile, setup file or anything outside src/ and the test files, when the remote default branch cannot be read, when the test config names setupFiles and a source file changed, or when the related run fails. The base is the remote's own commit, not a local branch. CI always runs the full suite.
+      run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}
       fail_text: Missing script check or test:ci means package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op. Otherwise the gate above failed; fix its cause.
     verify-coverage:
       # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
