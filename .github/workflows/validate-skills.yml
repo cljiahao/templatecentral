@@ -623,6 +623,8 @@ jobs:
         run: bash scripts/adopt-unsupported-stack.test.sh
       - name: Harness merge tests
         run: bash scripts/harness-merge.test.sh
+      - name: Harness refresh superseded-file tests
+        run: bash scripts/harness-refresh-stale-guard.test.sh
 
   sonar-parity-tests:
     name: Sonar parity tests

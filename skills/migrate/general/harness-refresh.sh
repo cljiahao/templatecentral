@@ -7,6 +7,10 @@
 #   MODIFIED a local edit, or no proof either way; --apply writes <path>.templatecentral-new beside it and never touches it
 #   ADD      missing (added on --apply)
 #   GONE     recorded as seeded in .claude/harness.json but no longer in the templates (report only, never deleted)
+#   STALE    a file an older release seeded under a name the templates no longer use (superseded-seeded.txt), byte-identical to a shipped one:
+#            removed on --apply, and only when the replacement is in place and no settings file still names it
+#   SHADOW   the same name, kept: other content, a symlink, unreadable, still named in a settings file, or the replacement is not in place;
+#            a human step is printed and the run exits 1
 # Proof of "unmodified": the file's sha256 is on pristine-hashes.txt (beside this script) for that path, the hashes of the files
 # every released version shipped (made by gen-pristine-hashes.sh). The project's own records (origin_hash in .claude/harness.json,
 # the copies under .claude/.harness-base/) prove nothing: regen-harness.sh and the re-baseline step rewrite them from the current
@@ -79,6 +83,7 @@ if [ -L "$P/.claude" ]; then die ".claude is a symlink; refusing to touch it"; f
 HJ=$P/.claude/harness.json
 BASE=.claude/.harness-base
 PRISTINE=$GEN/pristine-hashes.txt
+SUPERSEDED=$GEN/superseded-seeded.txt
 
 # Stack from the signals in AGENTS.md; both a frontend and a backend signal means a monorepo root.
 detect_stack() {
@@ -207,18 +212,60 @@ done <<TC_PLAN
 $plan
 TC_PLAN
 
+# stale_wired <rel>: succeeds when a settings file of the project names the file's basename, or cannot be read (fail closed).
+stale_wired() {
+  local b=${1##*/} f
+  for f in "$P/.claude/settings.json" "$P/.claude/settings.local.json"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then return 0; fi
+    grep -qF -- "$b" "$f"
+    case $? in 0 | 2) return 0 ;; esac
+  done
+  return 1
+}
+# STALE and SHADOW: a closed list of files an older release seeded under another name. A file is STALE only when it is a regular, readable,
+# non-symlinked file whose sha256 is on a row for that exact path, its replacement is in the plan unmodified, and no settings file names it.
+stale_paths=
+if [ -s "$SUPERSEDED" ]; then
+  sup_rows=$(awk -F "$TAB" 'NF >= 3 && $1 !~ /^#/' "$SUPERSEDED")
+  while IFS="$TAB" read -r sh_ old new vers; do
+    case "$sh_" in ''|'#'*) continue ;; esac
+    case "$managed$NL" in *"$NL$new$NL"*) ;; *) continue ;; esac
+    case "$stale_paths$NL" in *"$NL$old$NL"*) continue ;; esac
+    if [ ! -e "$P/$old" ] && [ ! -L "$P/$old" ]; then continue; fi
+    stale_paths="$stale_paths$NL$old"
+    ncls=$(awk -F "$TAB" -v p="$new" '$2 == p { print $1; exit }' "$RES")
+    nsrc=$(awk -F "$TAB" -v p="$new" '$2 == p { print $3; exit }' "$RES")
+    if unsafe_path "$old"; then add SHADOW "$old" - - "it is a symlink or sits under one; left alone. Check where it points, delete the link yourself, then run the refresh again"; continue; fi
+    if [ ! -f "$P/$old" ]; then add SHADOW "$old" - - "it is not a regular file; left alone. Remove it yourself, then run the refresh again"; continue; fi
+    if [ ! -r "$P/$old" ]; then add SHADOW "$old" - - "it cannot be read, so it cannot be proven to be a shipped file; left alone. Fix its permissions, then run the refresh again"; continue; fi
+    if ! h=$(sha "$P/$old" 2>/dev/null) || [ -z "$h" ]; then add SHADOW "$old" - - "its hash could not be computed; left alone"; continue; fi
+    if ! awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED"; then
+      add SHADOW "$old" - - "its content is not any file a release shipped, so it is project content and is kept; if it holds your own checks, move them into a .claude/hooks/local/ script, then delete it and any settings entry that names it, then run the refresh again; if it is a stale copy, delete it yourself"
+      continue
+    fi
+    case "$ncls" in SAME | REPLACE | ADD) ;; *) add SHADOW "$old" - - "a shipped file, but $new is not in place yet; merge $new first, then run the refresh again"; continue ;; esac
+    if stale_wired "$old"; then add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue; fi
+    add STALE "$old" "$nsrc" "$new" "identical to the file released in ${vers:-an older version}; replaced by $new"
+  done <<TC_SUP
+$sup_rows
+TC_SUP
+fi
+
 # GONE: recorded as seeded, no longer in the templates. The files the stack guides, the kit and the seeding script write (.claude/seeded-paths.txt) are not in the manifest.
 printf '%s\n' "$records" | while IFS= read -r line; do
   [ -n "$line" ] || continue
   p=${line#* }
   case "$p" in .claude/seeded-paths.txt|AGENTS.md|CLAUDE.md|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md) continue ;; esac
   case "$managed$NL" in *"$NL$p$NL"*) continue ;; esac
+  case "$stale_paths$NL" in *"$NL$p$NL"*) continue ;; esac
   if unsafe_path "$p"; then add GONE "$p" - - "record path is outside the project or under a symlink; ignored"; continue; fi
   if [ -e "$P/$p" ]; then add GONE "$p" - - "no longer seeded; still on disk, left alone"; else add GONE "$p" - - "no longer seeded; already absent"; fi
 done
 
 count() { awk -F "$TAB" -v c="$1" '$1 == c { n++ } END { print n + 0 }' "$RES"; }
 N_SAME=$(count SAME); N_REP=$(count REPLACE); N_MOD=$(count MODIFIED); N_ADD=$(count ADD); N_GONE=$(count GONE)
+N_STALE=$(count STALE); N_SHADOW=$(count SHADOW)
 
 TREE=clean
 if have git && git -C "$P" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -232,6 +279,10 @@ if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is c
 echo "stack $STACK, ci $CI, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
+if [ "$N_STALE$N_SHADOW" != 00 ]; then echo "superseded files: $N_STALE to remove, $N_SHADOW kept (need you)"; fi
+# N_KEPT: files that wait for the owner but have no new-version sidecar (kept superseded files); N_MOD - N_KEPT wait for a merge.
+N_KEPT=$N_SHADOW
+N_MOD=$((N_MOD + N_SHADOW))
 
 # Plan notes: seeded files that land next to the project's own CI or git-hook manager, for the owner to review.
 OWNCI=
@@ -263,7 +314,8 @@ if [ "$APPLY" -eq 0 ]; then
     bash "$GBS" -C "$P" run dry || echo "gate baseline: the dry run could not finish"
   fi
   if [ "$N_MOD" -gt 0 ]; then
-    echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."
+    if [ "$N_MOD" -gt "$N_KEPT" ]; then echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."; fi
+    awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
     exit 1
   fi
   exit 0
@@ -278,7 +330,7 @@ fi
 if [ -L "$HJ" ] || { [ -e "$HJ" ] && [ ! -f "$HJ" ]; }; then die "refusing: .claude/harness.json is a symlink or not a regular file"; fi
 unsafe_path .claude/harness.json && die "refusing: .claude/harness.json resolves outside the project"
 # The records are updated after the files are written; a manifest outside the one-line shape cannot take them, so it is refused here with nothing written.
-if [ "$N_REP$N_ADD" != 00 ] && [ -f "$HJ" ]; then
+if { [ "$N_REP$N_ADD" != 00 ] || [ "$N_STALE" -gt 0 ]; } && [ -f "$HJ" ]; then
   hj_paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$HJ") || die "cannot read .claude/harness.json"
   hj_want=$(grep -o '"path":' "$HJ" | wc -l) || true
   hj_have=$(printf '%s\n' "$hj_paths" | wc -l)
@@ -286,11 +338,11 @@ if [ "$N_REP$N_ADD" != 00 ] && [ -f "$HJ" ]; then
     die "refusing: .claude/harness.json must hold one entry per line, the shape tc-copy.sh writes; rebuild it with the manifest step of phase-4-upgrade.md. Nothing was written."
   fi
 fi
-if [ "$N_REP$N_ADD" != 00 ]; then
+if [ "$N_REP$N_ADD" != 00 ] || [ "$N_STALE" -gt 0 ]; then
   unsafe_path "$BASE/x" && die "refusing: $BASE is a symlink or resolves outside the project"
   while IFS="$TAB" read -r cls path _; do
     case "$cls" in
-      ADD|REPLACE)
+      ADD|REPLACE|STALE)
         unsafe_path "$path" && die "refusing: $path is a symlink, sits under one, or resolves outside the project"
         unsafe_path "$BASE/$path" && die "refusing: the base copy of $path ($BASE/$path) is a symlink, sits under one, or resolves outside the project" ;;
     esac
@@ -327,7 +379,9 @@ write_file() {
 }
 
 WROTE=$(mktemp "${TMPDIR:-/tmp}/hrefresh-wrote.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$RES" "$TMPF" "$WROTE"' EXIT
+GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a temp file"
+KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
+trap 'rm -f "$RES" "$TMPF" "$WROTE" "$GONEF" "$KEPTF"' EXIT
 NEWFILES=
 FAILED=0
 WLIST=
@@ -340,6 +394,28 @@ still_proven() {
     "content identical"*) cmp -s -- "$srcf" "$P/$path" ;;
     *) pristine_version "$path" "$(sha "$P/$path")" >/dev/null ;;
   esac
+}
+# In a STALE row the source column holds the replacement's template file and the mode column the replacement's path.
+# waiting_text <article>: "M file(s) wait for [a ]merge" and/or "K file(s) kept for you to settle", from N_MOD and N_KEPT.
+waiting_text() {
+  local m=$((N_MOD - N_KEPT)) s=
+  if [ "$m" -gt 0 ]; then s="$m file(s) wait for ${1:+$1 }merge"; fi
+  if [ "$N_KEPT" -gt 0 ]; then
+    if [ -n "$s" ]; then s="$s; "; fi
+    s="$s$N_KEPT file(s) kept for you to settle (see NEEDS YOU)"
+  fi
+  printf '%s' "$s"
+}
+# still_stale <old> <new> <new template>: the STALE proof holds right now, re-checked just before the removal.
+still_stale() {
+  local old=$1 new=$2 newsrc=$3 h
+  if [ ! -f "$P/$old" ] || [ -L "$P/$old" ] || [ ! -r "$P/$old" ]; then return 1; fi
+  if unsafe_path "$old"; then return 1; fi
+  if ! h=$(sha "$P/$old" 2>/dev/null) || [ -z "$h" ]; then return 1; fi
+  awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED" || return 1
+  if [ -z "$newsrc" ] || [ ! -f "$P/$new" ] || [ -L "$P/$new" ] || ! cmp -s -- "$newsrc" "$P/$new"; then return 1; fi
+  if stale_wired "$old"; then return 1; fi
+  return 0
 }
 # write_sidecar <path> <srcf> <mode>: the new version beside a modified file, with the template file's mode so a merge by rename keeps it executable; never replaces anything that is already there.
 # An identical sidecar is a merge still pending, not a failure; a different one is kept and reported.
@@ -373,11 +449,54 @@ while IFS="$TAB" read -r cls path srcf mode note; do
     MODIFIED)
       if unsafe_path "$path" || { [ -e "$P/$path" ] && [ ! -f "$P/$path" ]; }; then echo "left     $path (no new version written: $note)"; continue; fi
       write_sidecar "$path" "$srcf" "$mode" ;;
+    STALE)
+      if still_stale "$path" "$mode" "$srcf"; then
+        if rm -f -- "$P/$path" && [ ! -e "$P/$path" ] && [ ! -L "$P/$path" ]; then echo "removed  $path ($note)"; echo "$path" >>"$GONEF"; WLIST="$WLIST $path"
+        else echo "FAILED   $path (could not remove it)"; FAILED=1; NWLIST="$NWLIST $path"; fi
+      else
+        echo "kept     $path (the proof that it is a shipped, unwired file no longer holds; left alone)"; N_MOD=$((N_MOD + 1)); N_KEPT=$((N_KEPT + 1)); echo "$path" >>"$KEPTF"
+      fi ;;
   esac
 done <"$RES"
 
-if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $N_MOD file(s) wait for merge (templatecentral_version in .claude/harness.json stays as it is)"; fi
+if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $(waiting_text) (templatecentral_version in .claude/harness.json stays as it is)"; fi
 
+# drop_records <file listing the removed paths>: run inside the project. Deletes the one-line .claude/harness.json entry of each removed path (fixing the comma of the entry before the block end), its .claude/.harness-base copy and its .claude/seeded-paths.txt line.
+drop_records() {
+  local gone=$1 hj=.claude/harness.json sp=.claude/seeded-paths.txt p tmp
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in *[\"\\]* | *"$TAB"* | /* | *..*) return 1 ;; esac
+    [ ! -L "$BASE/$p" ] || return 1
+    rm -f -- "$BASE/$p" || return 1
+  done <"$gone"
+  if [ -f "$hj" ] && [ ! -L "$hj" ]; then
+    tmp=$(mktemp "$hj.tmp.XXXXXX") || return 1
+    cp -p -- "$hj" "$tmp" || { rm -f -- "$tmp"; return 1; }
+    awk -F'\t' '
+      FILENAME == ARGV[1] { d[$1] = 1; next }
+      { L[++m] = $0; drop[m] = 0
+        if (match($0, /"origin_hash": "[0-9a-f]*", "path": "/)) {
+          rest = substr($0, RSTART + RLENGTH); q = substr(rest, 1, index(rest, "\"") - 1)
+          if (q in d) drop[m] = 1
+        } }
+      END {
+        for (i = 1; i <= m; i++) if (!drop[i]) K[++k] = L[i]
+        for (i = 1; i <= k; i++) {
+          line = K[i]
+          if (i < k && line ~ /"origin_hash": "[0-9a-f]*", "path": "[^"]*" },$/ && K[i + 1] ~ /^  [}]/) sub(/,$/, "", line)
+          print line
+        }
+      }' "$gone" "$hj" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+    [ -s "$tmp" ] || { rm -f -- "$tmp"; return 1; }
+    mv -- "$tmp" "$hj" || { rm -f -- "$tmp"; return 1; }
+  fi
+  if [ -f "$sp" ] && [ ! -L "$sp" ]; then
+    tmp=$(mktemp "$sp.tmp.XXXXXX") || return 1
+    awk 'FILENAME == ARGV[1] { d[$0] = 1; next } !($0 in d)' "$gone" "$sp" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+    mv -- "$tmp" "$sp" || { rm -f -- "$tmp"; return 1; }
+  fi
+}
 # shipped_scope <path>: prints the path when it is one the seeded-files exemption can cover (scripts/<name>, .lefthook/ or .claude/).
 shipped_scope() {
   case "$1" in
@@ -435,6 +554,11 @@ refresh_records() {
   [ -s "$tmp" ] || { rm -f -- "$tmp"; return 1; }
   mv -- "$tmp" "$hj" || { rm -f -- "$tmp"; return 1; }
 }
+
+# Removed superseded files lose their records, so verify-harness.sh does not report them missing.
+if [ -s "$GONEF" ] && ! (cd "$P" && drop_records "$GONEF"); then
+  echo "could not drop the records of the removed file(s) from .claude/harness.json (it must hold one entry per line, the shape tc-copy.sh writes); remove their entries by hand"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"
+fi
 
 # Refresh the records of the files written, so verify-harness.sh and the next run see them as seeded.
 if [ -s "$WROTE" ] && [ -f "$HJ" ]; then
@@ -495,11 +619,13 @@ if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } EN
     echo "Next: merge it with bash \"$GEN/harness-merge.sh\" \"$P\" .claude/settings.json (never mv or cp the $NEWSUF file over it), then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
   fi
 fi
+awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
+if [ -s "$KEPTF" ]; then while IFS= read -r kp; do echo "NEEDS YOU: $kp: kept because the proof changed during the run; run the refresh again"; done <"$KEPTF"; fi
 [ "$N_GONE" -eq 0 ] || echo "GONE is not an error: $N_GONE file(s) were seeded by an earlier run and this version no longer seeds them, so the refresh leaves them as they are and deleted nothing. Keep a file that is yours or that your project uses. Delete one by hand only when you do not want it."
 if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh as one change."; fi
 if [ "$FAILED" -ne 0 ]; then
   echo "PARTIAL: the tree is partly applied. written:${WLIST:- none}. not written:${NWLIST:- none}."
 fi
-if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $N_MOD file(s) wait for a merge; the refresh itself did not fail."; fi
+if [ "$N_MOD" -gt 0 ] && [ "$FAILED" -eq 0 ]; then echo "Exit 1: $(waiting_text a); the refresh itself did not fail."; fi
 if [ "$N_MOD" -gt 0 ] || [ "$FAILED" -ne 0 ] || [ "$LIVE" -ne 0 ] || [ "$CMP" -ne 0 ] || [ "$GBRC" -ne 0 ]; then exit 1; fi
 exit 0
