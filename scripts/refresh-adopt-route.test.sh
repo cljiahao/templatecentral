@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Behavioural test: harness-refresh.sh reads the route from .claude/harness.json and, on "adopt", runs the adopt part on --apply.
+# One ok/FAIL line per assertion. Run from the repo root; foreground only.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
+T=$(mktemp -d "${TMPDIR:-/tmp}/adoptroute.XXXXXX") || exit 1
+trap '[ -d "$T" ] && rm -rf "$T"' EXIT
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
+eq() { check "$3" "$1" "$2"; }
+present() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
+refused() { if [ "$1" = 2 ]; then echo yes; else echo no; fi; }
+contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in output"; fail=1 ;; esac; }
+absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in output"; fail=1 ;; *) echo "ok   $1" ;; esac; }
+mkdir -p "$T/bin"
+for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
+mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
+RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
+  if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
+
+# plugin_copy <dir> [old]: a copy of the plugin; with "old" the adopt part is cut out of the copied refresh script (the call that runs tc-copy.sh TC_PART=adopt is replaced by true), i.e. the script as it was without the fix. The test fails loudly when the cut changed nothing.
+plugin_copy() {
+  mkdir -p "$1/skills/migrate" "$1/skills/scaffold"
+  cp -R "$ROOT/skills/migrate/general" "$1/skills/migrate/general"
+  cp -R "$ROOT/skills/scaffold/." "$1/skills/scaffold/"
+  cp -R "$ROOT/.claude-plugin" "$1/.claude-plugin"
+  : >"$1/skills/migrate/general/pristine-hashes.txt"
+  if [ "${2:-}" = old ]; then
+    awk '/TC_PART=adopt TC_CI=.. bash "[$]SHARED\/tc-copy[.]sh"/ { sub(/TC_STACK=[$]STACK TC_PART=adopt TC_CI=[^ ]* bash "[$]SHARED\/tc-copy[.]sh" "[$]P"/, "true"); cut++ } { print } END { exit !(cut == 1) }' \
+      "$ROOT/skills/migrate/general/harness-refresh.sh" >"$1/skills/migrate/general/harness-refresh.sh.old" || { echo "FAIL revert probe: the adopt-part call was not found exactly once in harness-refresh.sh, so the probe cannot cut it; update the pattern in plugin_copy"; return 1; }
+    if cmp -s "$1/skills/migrate/general/harness-refresh.sh.old" "$ROOT/skills/migrate/general/harness-refresh.sh"; then echo "FAIL revert probe: cutting the adopt part left harness-refresh.sh unchanged"; return 1; fi
+    mv "$1/skills/migrate/general/harness-refresh.sh.old" "$1/skills/migrate/general/harness-refresh.sh" || return 1
+  fi
+}
+plugin_copy "$T/plug" || { echo "FAIL plugin copy"; exit 1; }
+SCRIPT="$T/plug/skills/migrate/general/harness-refresh.sh"
+plugin_copy "$T/plug-old" old || { echo "FAIL old plugin copy"; exit 1; }
+OLD="$T/plug-old/skills/migrate/general/harness-refresh.sh"
+run() { local d=$1; shift; PATH="$RUNPATH" bash "$SCRIPT" "$d" "$@" 2>&1; }
+
+# seed <dir> <stack> <route|none>: a project seeded the way an adoption or a scaffold would be, committed, with the adopt lines then missing
+seed() {
+  local d=$1 s=$2 route=$3 p skill
+  mkdir -p "$d"
+  for p in base stack agents settings late; do TC_STACK=$s TC_PART=$p bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s part $p"; fail=1; return 1; }; done
+  TC_STACK=$s TC_PART=ci TC_CI=github bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s ci"; fail=1; return 1; }
+  case "$s" in
+    nestjs) echo '{"dependencies":{"@nestjs/core":"1"}}' >"$d/package.json" ;;
+    nextjs) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
+    vite-react) echo '{}' >"$d/package.json"; echo 'export default {}' >"$d/vite.config.ts" ;;
+    fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
+  esac
+  printf '@AGENTS.md\n' >"$d/CLAUDE.md"
+  case "$s" in fastapi) skill=api-verify ;; nestjs) skill=nest-verify ;; nextjs) skill=next-verify ;; *) skill=vite-verify ;; esac
+  mkdir -p "$d/.claude/skills/$skill"; printf -- '---\nname: %s\n---\n' "$skill" >"$d/.claude/skills/$skill/SKILL.md"
+  [ "$s" = nextjs ] && { mkdir -p "$d/.claude/skills/next-migrate"; printf -- '---\nname: next-migrate\n---\n' >"$d/.claude/skills/next-migrate/SKILL.md"; }
+  if [ "$route" = adopt ]; then TC_STACK=$s TC_PART=adopt bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s adopt"; fail=1; return 1; }; fi
+  case "$route" in
+    adopt) TC_ROUTE=adopt TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 ;;
+    *) TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 ;;
+  esac || { echo "FAIL seed $s manifest"; fail=1; return 1; }
+  # a newer plugin adds adopt lines the project does not have yet
+  sed -i.bak '/^sbom.json$/d;/^diff-cover.txt$/d' "$d/.gitignore" && rm -f "$d/.gitignore.bak"
+  if [ "$s" = fastapi ]; then sed -i.bak '/^lefthook/d' "$d/requirements-dev.txt"; else sed -i.bak '/^scripts\/check-comments.mjs$/d' "$d/.prettierignore"; fi
+  rm -f "$d/requirements-dev.txt.bak" "$d/.prettierignore.bak"
+  (cd "$d" && git init -q -b main && mkdir -p .claude/.harness-base \
+    && printf '#!/bin/sh\nlefthook run pre-commit\n' >.git/hooks/pre-commit && printf '#!/bin/sh\nlefthook run commit-msg\n' >.git/hooks/commit-msg \
+    && printf '#!/bin/sh\nlefthook run pre-push\n' >.git/hooks/pre-push && chmod +x .git/hooks/pre-commit .git/hooks/commit-msg .git/hooks/pre-push \
+    && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm seed)
+}
+# missing_lines <dir> <stack>: how many of the removed adopt lines are still absent (0 = all restored)
+missing_lines() {
+  local d=$1 s=$2 n=0
+  grep -qxF sbom.json "$d/.gitignore" || n=$((n + 1))
+  grep -qxF diff-cover.txt "$d/.gitignore" || n=$((n + 1))
+  if [ "$s" = fastapi ]; then grep -q '^lefthook' "$d/requirements-dev.txt" || n=$((n + 1)); else grep -qxF scripts/check-comments.mjs "$d/.prettierignore" || n=$((n + 1)); fi
+  echo "$n"
+}
+
+echo "== tc-copy manifest records the route"
+mkdir -p "$T/m" && for p in base stack agents settings late; do TC_STACK=nestjs TC_PART=$p bash "$COPY" "$T/m" >/dev/null 2>&1; done
+mkdir -p "$T/m/.claude/skills/nest-verify" && printf -- '---\nname: nest-verify\n---\n' >"$T/m/.claude/skills/nest-verify/SKILL.md"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m" >/dev/null 2>&1; eq "0" "$?" "manifest part runs"
+contains "default route is scaffold" '"route": "scaffold"' "$(cat "$T/m/.claude/harness.json")"
+rm "$T/m/.claude/harness.json" "$T/m/.claude/seeded-paths.txt"
+TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m" >/dev/null 2>&1
+contains "TC_ROUTE=adopt records adopt" '"route": "adopt"' "$(cat "$T/m/.claude/harness.json")"
+rm "$T/m/.claude/harness.json" "$T/m/.claude/seeded-paths.txt"
+out=$(TC_ROUTE=bogus TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m" 2>&1); eq "1" "$?" "a bad TC_ROUTE is refused"
+eq "no" "$(present "$T/m/.claude/harness.json")" "a refused route writes no manifest"
+
+stack_case() {
+  local st=$1
+  echo "== $st"
+  seed "$T/c-$st" "$st" scaffold; seed "$T/a-$st" "$st" adopt || return
+  # clean control: a scaffolded project is refreshed without the adopt part
+  h0=$(sha "$T/c-$st/.gitignore")
+  out=$(run "$T/c-$st" --apply); contains "$st control: header names the scaffold route" "route scaffold" "$out"
+  absent "$st control: no adopt part on scaffold" "adopt part" "$out"
+  eq "$h0" "$(sha "$T/c-$st/.gitignore")" "$st control: .gitignore untouched on scaffold"
+  # adopt route
+  out=$(run "$T/a-$st" --apply)
+  contains "$st adopt: header names the route" "route adopt" "$out"
+  contains "$st adopt: adopt part ran" "adopt part (tc-copy.sh TC_PART=adopt)" "$out"
+  eq "0" "$(missing_lines "$T/a-$st" "$st")" "$st adopt: every missing adopt line restored"
+  eq "no" "$(present "$T/a-$st/.claude/.tc-route")" "$st adopt: a refresh leaves no route marker"
+  th=$(treehash "$T/a-$st")
+  (cd "$T/a-$st" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm refreshed)
+  out=$(run "$T/a-$st" --apply); eq "$th" "$(treehash "$T/a-$st")" "$st adopt: a second refresh changes nothing"
+  # revert probe: the refresh script without the fix leaves the lines missing on the same project
+  seed "$T/r-$st" "$st" adopt
+  PATH="$RUNPATH" bash "$OLD" "$T/r-$st" --apply >/dev/null 2>&1
+  # without the adopt part, the TypeScript stacks still get the .prettierignore line back from the refresh's own .prettierignore wiring (wire_prettierignore), so only the two .gitignore lines stay missing there; fastapi has no such wiring and keeps all three missing
+  want=3; [ "$st" = fastapi ] || want=2
+  eq "$want" "$(missing_lines "$T/r-$st" "$st")" "$st revert probe: without the fix the adopt lines stay missing"
+  if [ "$st" != fastapi ]; then eq "yes" "$(grep -qxF scripts/check-comments.mjs "$T/r-$st/.prettierignore" && echo yes || echo no)" "$st revert probe: the .prettierignore line comes from the prettierignore wiring, not the adopt part"; fi
+}
+misc_cases() {
+
+echo "== route unreadable fails closed"
+seed "$T/leg" nestjs adopt
+(cd "$T/leg" && sed -i.bak '/"route":/d' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm legacy)
+th=$(treehash "$T/leg")
+out=$(run "$T/leg"); eq "1" "$?" "legacy manifest: dry run exits 1"
+contains "legacy manifest: dry run names the fix" "--route adopt" "$out"
+out=$(run "$T/leg" --apply); eq "2" "$?" "legacy manifest: --apply exits 2"
+eq "$th" "$(treehash "$T/leg")" "legacy manifest: nothing written on refusal"
+out=$(run "$T/leg" --apply --route adopt); rc=$?; eq "no" "$(refused "$rc")" "legacy manifest: --route adopt is not refused (exit 1 is the stub live check: no prettier)"
+eq "0" "$(missing_lines "$T/leg" nestjs)" "legacy manifest: adopt lines restored with --route adopt"
+contains "legacy manifest: route recorded" '"route": "adopt"' "$(cat "$T/leg/.claude/harness.json")"
+(cd "$T/leg" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm routed)
+out=$(run "$T/leg"); eq "0" "$?" "legacy manifest: next dry run reads the recorded route"
+seed "$T/conf" nestjs scaffold; th=$(treehash "$T/conf")
+out=$(run "$T/conf" --apply --route adopt); eq "2" "$?" "recorded scaffold against --route adopt exits 2"
+eq "$th" "$(treehash "$T/conf")" "route conflict: nothing written"
+seed "$T/bad" nestjs adopt
+(cd "$T/bad" && sed -i.bak 's/"route": "adopt"/"route": "adpot"/' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm bad)
+out=$(run "$T/bad" --apply); eq "2" "$?" "garbled route exits 2"
+contains "garbled route: named" "cannot read the route" "$out"
+out=$(run "$T/bad"); eq "2" "$?" "garbled route: dry run exits 2"
+echo "== adopt part refuses a symlinked target before any write"
+seed "$T/sym" nestjs adopt
+(cd "$T/sym" && rm .gitignore && ln -s "$T/outside" .gitignore && printf 'x\n' >"$T/outside" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm sym)
+th=$(treehash "$T/sym")
+out=$(run "$T/sym" --apply); eq "2" "$?" "symlinked .gitignore: exits 2"
+eq "$th" "$(treehash "$T/sym")" "symlinked .gitignore: nothing written"
+eq "x" "$(cat "$T/outside")" "symlinked .gitignore: target untouched"
+echo "== the route cannot be forgotten at the manifest step"
+seed "$T/fg" nestjs adopt
+rm -f "$T/fg/.claude/harness.json" "$T/fg/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=adopt bash "$COPY" "$T/fg" >/dev/null 2>&1
+eq "yes" "$(present "$T/fg/.claude/.tc-route")" "adopt part leaves the route marker when no manifest exists"
+out=$(TC_ROUTE=scaffold TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/fg" 2>&1); eq "1" "$?" "adopt marker + TC_ROUTE=scaffold is refused"
+eq "no" "$(present "$T/fg/.claude/harness.json")" "the refused manifest writes nothing"
+out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/fg" 2>&1); eq "0" "$?" "adopt marker + no TC_ROUTE writes the manifest"
+contains "forgotten TC_ROUTE still records adopt" '"route": "adopt"' "$(cat "$T/fg/.claude/harness.json")"
+eq "no" "$(present "$T/fg/.claude/.tc-route")" "the manifest step removes the marker"
+seed "$T/sc" nestjs scaffold
+eq "no" "$(present "$T/sc/.claude/.tc-route")" "a scaffold has no marker"
+contains "scaffold with no adopt part records scaffold" '"route": "scaffold"' "$(cat "$T/sc/.claude/harness.json")"
+
+echo "== a second route key fails closed"
+seed "$T/dup" nestjs adopt
+(cd "$T/dup" && sed -i.bak 's/^\( *\)"route": "adopt",$/\1"route": "scaffold",\n\1"route": "adopt",/' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm dup)
+eq "2" "$(grep -c '"route"' "$T/dup/.claude/harness.json")" "the duplicate key is in place"
+th=$(treehash "$T/dup")
+out=$(run "$T/dup" --apply); eq "2" "$?" "duplicate route key: --apply exits 2"
+contains "duplicate route key: named" "2 \"route\" keys" "$out"
+out=$(run "$T/dup"); eq "2" "$?" "duplicate route key: dry run exits 2"
+eq "$th" "$(treehash "$T/dup")" "duplicate route key: nothing written"
+
+echo "== a second route key of any value fails closed"
+seed "$T/dn" nestjs adopt
+(cd "$T/dn" && sed -i.bak 's/^\( *\)"route": "adopt",$/\1"route": null,\n\1"route": "adopt",/' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm dupnull)
+eq "2" "$(grep -c '"route"' "$T/dn/.claude/harness.json")" "the null duplicate is in place"
+th=$(treehash "$T/dn")
+out=$(run "$T/dn" --apply); eq "2" "$?" "null then adopt: --apply exits 2"
+contains "null then adopt: named" "2 \"route\" keys" "$out"
+out=$(run "$T/dn"); eq "2" "$?" "null then adopt: dry run exits 2"
+eq "$th" "$(treehash "$T/dn")" "null then adopt: nothing written"
+seed "$T/dc" nestjs adopt
+eq "1" "$(grep -c '"route"' "$T/dc/.claude/harness.json")" "control: one route key"
+out=$(run "$T/dc" --apply); rc=$?; eq "no" "$(refused "$rc")" "control: a single route key is accepted"
+
+echo "== jscpd: package.json is rewritten once, then a second --apply changes no byte"
+seed "$T/jc" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "devDependencies": {"zeta": "1", "alpha": "1"}\n}\n' >"$T/jc/package.json"
+(cd "$T/jc" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm nojscpd)
+out=$(run "$T/jc" --apply)
+contains "jscpd missing: declared by the refresh" "Declared jscpd@" "$out"
+eq "1" "$(grep -c '"jscpd"' "$T/jc/package.json")" "jscpd is in package.json once"
+(cd "$T/jc" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm declared)
+th=$(treehash "$T/jc")
+out=$(run "$T/jc" --apply); eq "$th" "$(treehash "$T/jc")" "a second --apply changes no byte"
+
+echo "== node absent on an adopted TypeScript project"
+seed "$T/nn" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/nn/package.json"
+(cd "$T/nn" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm nojscpd)
+h0=$(sha "$T/nn/package.json")
+out=$(PATH="$T/bin:/usr/bin:/bin" bash "$SCRIPT" "$T/nn" --apply 2>&1); eq "1" "$?" "node absent: --apply exits 1"
+contains "node absent: the adopt part is reported FAILED" "FAILED   adopt part" "$out"
+eq "$h0" "$(sha "$T/nn/package.json")" "node absent: package.json untouched"
+}
+# Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
+jobs_list="nestjs nextjs vite-react fastapi misc"
+for st in $jobs_list; do
+  echo "start $st"
+  (
+    fail=0
+    if [ "$st" = misc ]; then misc_cases; else stack_case "$st"; fi
+    [ "$fail" -eq 0 ] || : >"$T/failed-$st"
+  ) >"$T/out-$st" 2>&1 &
+  eval "pid_$(echo "$st" | tr - _)=$!"
+done
+for st in $jobs_list; do
+  eval "wait \$pid_$(echo "$st" | tr - _)"
+  cat "$T/out-$st"
+  [ ! -e "$T/failed-$st" ] || fail=1
+done
+
+if [ "$fail" -eq 0 ]; then echo "refresh-adopt-route: all passed"; else echo "refresh-adopt-route: FAILED"; fi
+exit "$fail"

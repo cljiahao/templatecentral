@@ -41,10 +41,29 @@ if [ -z "$list_mode" ]; then
       [ -z "$remotes" ] || die "remote-tracking refs exist but none is the upstream, origin/HEAD, origin/main or origin/master; pass the base ref (for example gate-ratchet.sh origin/main)"
       shallow_file=$(git rev-parse --git-path shallow) || die "cannot locate the shallow file"
       [ ! -e "$shallow_file" ] || die "this is a shallow clone, so a base may exist but is not here; fetch full history"
-      cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
-      if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" >/dev/null 2>&1; then
-        die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref"
+      # Exit 1 is the answer "detached" or "unset"; any other status is a git failure, which is never read as "no upstream".
+      sym_rc=0; cur_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || sym_rc=$?
+      [ "$sym_rc" -le 1 ] || die "cannot read the current branch"
+      if [ -n "$cur_branch" ]; then
+        cfg_rc=0; git config --get "branch.$cur_branch.merge" >/dev/null 2>&1 || cfg_rc=$?
+        case "$cfg_rc" in
+          0) die "branch $cur_branch has an upstream configured but its ref is not here; fetch it or pass the base ref" ;;
+          1) ;;
+          *) die "cannot read the git config of branch $cur_branch" ;;
+        esac
       fi
+      # A fetch or clone that left no ref behind (FETCH_HEAD, or a clone, pull, fetch or merge of origin in the HEAD reflog) means a base existed: the same signs the change-size gate reads, so both decide a first push alike.
+      fh=$(git rev-parse --git-path FETCH_HEAD) || die "cannot locate FETCH_HEAD"
+      [ ! -s "$fh" ] || die "FETCH_HEAD shows a fetch, so a base may exist but is not here; pass the base ref (for example gate-ratchet.sh origin/main)"
+      reflog_msgs=$(git reflog show --format=%gs HEAD) || die "cannot read the HEAD reflog"
+      case "
+$reflog_msgs" in
+        *"
+clone"* | *"
+pull"* | *"
+fetch"* | *"
+merge origin"*) die "the HEAD reflog shows a clone, pull, fetch or merge of origin, so a base may exist but is not here; pass the base ref (for example gate-ratchet.sh origin/main)" ;;
+      esac
       # In CI the base branch is always meant to be there, so a missing one is a broken checkout, never a first push.
       if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then
         die "no base branch found (no upstream, origin/main or origin/master), so the ratchet cannot run in CI; fetch the base branch with full history"
@@ -80,7 +99,8 @@ kind_of() {
   case "$1" in
     .jscpd.json | */.jscpd.json) KIND=jscpd ;;
     eslint.config.* | */eslint.config.* | layers.config.mjs | */layers.config.mjs) KIND=eslint ;;
-    vitest.config.* | vite.config.* | vitest.workspace.* | */vitest.config.* | */vite.config.* | */vitest.workspace.*) KIND=vitest ;;
+    vitest.config.* | vite.config.* | vitest.workspace.* | jest.config.* | */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*) KIND=vitest ;;
+    .coveragerc | */.coveragerc) KIND=coveragerc ;;
     sonar-project.properties | */sonar-project.properties) KIND=sonar ;;
     package.json | */package.json) KIND=pkgjson ;;
     pyproject.toml | */pyproject.toml) KIND=pyproject ;;
@@ -778,6 +798,22 @@ function test_walk(p,   n, k, kn, v, e, id) {
   }
 }
 
+# A .coveragerc: the fail_under of its [report] section is a floor that may only rise; a repeated one or one that is not a plain decimal cannot be read.
+function do_coveragerc(   n, i, L, line, sect, v, seen) {
+  n = split(T, L, "\n"); sect = ""
+  for (i = 1; i <= n; i++) {
+    line = L[i]
+    if (line ~ /^[ \t]*[#;]/) continue
+    if (line ~ /^[ \t]*[[][^]]*[]]/) { sect = line; gsub(/[][ \t]/, "", sect); sub(/[#;].*$/, "", sect); continue }
+    if (sect == "report" && line ~ /^fail_under[ \t]*[=:]/) {
+      v = line; sub(/^fail_under[ \t]*[=:][ \t]*/, "", v); sub(/[ \t]*[#;].*$/, "", v); sub(/[ \t]+$/, "", v)
+      if (!plain_num(v)) fail("coverage fail_under is not a plain decimal literal: " v)
+      if (seen++) fail("coverage fail_under is given twice, so the file cannot be read reliably")
+      emit("min", "coverage-fail_under", v)
+    }
+  }
+}
+
 function do_vitest(   from, m, name, v, p) {
   from = 1
   while (find("(^|[^A-Za-z0-9_$.])[\"']?test[\"']?[ \t\n]*:[ \t\n]*[{]", from)) {
@@ -1401,6 +1437,7 @@ END {
   else if (K == "eslintimport") { T = clean(T, "js"); do_eslint_import() }
   else if (K == "vitest") { T = clean(T, "js"); do_vitest() }
   else if (K == "pyproject") { T = clean(T, "toml"); do_pyproject() }
+  else if (K == "coveragerc") do_coveragerc()
   else if (K == "gitleaks") { T = clean(T, "toml"); do_gitleaks() }
   else if (K == "sonar") do_sonar()
   else if (K == "pkgjson") do_pkgjson()
@@ -2236,7 +2273,7 @@ fp_wholefile() {
   case "$1" in
     fastapi)
       cat <<'SEEDED_HASHES'
-03c5471758e10efd97bb32668a131961ffe734847d2eace2bd0321c932934b68	lefthook.yml
+ca6fa43b6f7055ea558d6cf0d9dacdec403006f5952253357c94f5f8209d46ff	lefthook.yml
 34bfa71fbaa5c401bb6fd35bb15cddf5db272b9c2776be073e8d4c57b3e75271	.github/workflows/ci.yml
 f56dfbf5c46f2579c50953cb4c739a7323be4ff6ceda41007389861892e0d2d4	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2244,7 +2281,7 @@ SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
-6eb57be294e0117a655f4536f8f0c86fa020827b3596d1c183b3e100f08f52d2	lefthook.yml
+eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2252,7 +2289,7 @@ SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
-6eb57be294e0117a655f4536f8f0c86fa020827b3596d1c183b3e100f08f52d2	lefthook.yml
+eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2260,7 +2297,7 @@ SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
-6eb57be294e0117a655f4536f8f0c86fa020827b3596d1c183b3e100f08f52d2	lefthook.yml
+eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2329,6 +2366,42 @@ fp_mirror() {
   done < "$wd/fp.mirmiss"
 }
 
+# Reads the root-level config files of one harness folder at <rev> (paths listed in <paths>) into their facts: fp.k<tag>.<kind> holds the facts, fp.n<tag>.<kind> a mark per file read. <loud> 1 reports an unreadable file; 0 leaves that kind unmarked, so a caller falls back to the seeded floors.
+fp_collect() {
+  local rev=$1 pre=$2 paths=$3 tag=$4 loud=$5 f rel kind k why bad=""
+  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k$tag.$k"; : > "$wd/fp.n$tag.$k"; : > "$wd/fp.f$tag.$k"; done
+  while IFS= read -r f; do
+    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
+    case "$rel" in */*) continue ;; esac
+    kind_of "$rel"; kind=$KIND
+    case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
+    case "$rel" in vitest.workspace.* | jest.config.*) continue ;; esac
+    if [ "$loud" -eq 1 ]; then git show "$rev:$f" > "$wd/fp.blob" || die "cannot read $f at $rev"; else git show "$rev:$f" > "$wd/fp.blob" 2> /dev/null || { bad="$bad $kind"; continue; }; fi
+    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
+    if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
+      if [ "$loud" -eq 1 ]; then printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; else bad="$bad $kind"; fi
+      continue
+    fi
+    if [ "$kind" = pnpmws ] && [ -z "$tag" ]; then fp_release_age_allowed "$pre"; fi
+    cat "$wd/fp.head.f" >> "$wd/fp.k$tag.$kind"
+    printf 'x' >> "$wd/fp.n$tag.$kind"
+    printf '%s ' "$rel" >> "$wd/fp.f$tag.$kind"
+  done < "$paths"
+  for k in $bad; do : > "$wd/fp.n$tag.$k"; done
+}
+
+# Sets fp_a to the oldest commit on the first-parent history of HEAD that tracks the manifest of the harness folder <pre>, and fp_b to its parent when that parent holds none of the anchor files, the case of an adopted project: the legacy history first, the harness added in a later commit. A manifest in the first commit leaves fp_b empty, so a scaffolded project is judged as before.
+fp_anchor() {
+  local pre=$1 par
+  fp_a=""; fp_b=""
+  fp_a=$(git log --first-parent --diff-filter=A --format=%H -- "${pre}.claude/harness.json" | tail -n 1) || die "cannot find the commit that added ${pre}.claude/harness.json"
+  [ -n "$fp_a" ] || return 0
+  par=$(git rev-parse -q --verify "$fp_a^1^{commit}" 2> /dev/null) || return 0
+  git ls-tree -r --name-only -z "$par" | tr '\0' '\n' > "$wd/fp.bt" || die "cannot list the tracked files before the adoption commit"
+  if gs_test grep -Eq '(^|/)([.]claude/(gates[.]txt|harness[.]json|seeded-paths[.]txt)|scripts/(gate-ratchet|seeded-files)[.]sh)$' "$wd/fp.bt"; then return 0; fi
+  fp_b=$par
+}
+
 # The project-owned config kinds of one harness folder, held to the seeded floors with the effective-value readers the merge-base comparison uses; override files that a tool reads instead of a config the scaffold ships are WEAKENED. Python and TypeScript are told apart by the source under src/.
 # A first push has no base to show that a minimumReleaseAgeExclude entry was already there, so the adoption record decides: the facts of an entry that is one exact package name listed in the manifest-pinned .claude/release-age-exclude.txt are dropped from the pnpm-workspace facts (and the key's "present" fact when every entry was dropped). An entry the file does not list, a wildcard or a range stays a fact and fails the compare with the seeded floors.
 fp_release_age_allowed() {
@@ -2358,22 +2431,12 @@ fp_cfg() {
   esac
   py_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]py$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
   ts_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]tsx?$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
-  for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do : > "$wd/fp.k.$k"; : > "$wd/fp.n.$k"; done
-  while IFS= read -r f; do
-    case "$f" in "$pre"*) rel=${f#"$pre"} ;; *) continue ;; esac
-    case "$rel" in */*) continue ;; esac
-    kind_of "$rel"; kind=$KIND
-    case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
-    case "$rel" in vitest.workspace.*) continue ;; esac
-    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
-    tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
-    if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
-      printf 'UNREADABLE %s: %s (fail closed)\n' "$f" "$why"; unreadable=1; continue
-    fi
-    if [ "$kind" = pnpmws ]; then fp_release_age_allowed "$pre"; fi
-    cat "$wd/fp.head.f" >> "$wd/fp.k.$kind"
-    printf 'x' >> "$wd/fp.n.$kind"
-  done < "$wd/fp.paths"
+  fp_collect HEAD "$pre" "$wd/fp.paths" "" 1
+  # An adopted project's own configs are held to what the legacy history had (the commit before the adoption commit, read as B): a kind B had is compared with B, never weaker; a kind B lacked is held to the seeded floors. A legacy value below the seeded floor is accepted at its old value and listed in fp.legacy, because a forged legacy commit cannot be told from a real one.
+  if [ -n "$fp_b" ]; then
+    git ls-tree -r --name-only -z "$fp_b" | tr '\0' '\n' > "$wd/fp.paths.b" || die "cannot list the tracked files before the adoption commit"
+    fp_collect "$fp_b" "$pre" "$wd/fp.paths.b" B 0
+  fi
   for k in pyproject pyright tsconfig vitest jscpd eslint pnpmws pkgjson npmrc; do
     need=""
     case "$k" in
@@ -2381,9 +2444,19 @@ fp_cfg() {
       jscpd) [ -z "$py_fam$ts_fam" ] || need=1 ;;
       tsconfig | vitest | eslint | pnpmws | pkgjson) [ -z "$ts_fam" ] || need=1 ;;
     esac
+    if [ -n "$fp_b" ] && [ -s "$wd/fp.nB.$k" ] && [ ! -s "$wd/fp.n.$k" ]; then
+      printf 'WEAKENED %s: the legacy %s config was deleted, and every config the project had before the adoption commit must stay and not be weaker\n' "$pre" "$k"; weakened=1; continue
+    fi
     if [ -s "$wd/fp.n.$k" ] || [ -n "$need" ]; then
       if [ ! -s "$wd/fp.n.$k" ]; then printf 'WEAKENED %s: no %s config file is tracked, so the seeded floors it holds are not recorded anywhere\n' "$pre" "$k"; weakened=1; continue; fi
       fp_seeded "$stack" | awk -F'\t' -v k="$k" '$1 == k { print substr($0, length(k) + 2) }' > "$wd/fp.seed" || die "cannot read the seeded facts of $k"
+      if [ -n "$fp_b" ] && [ -s "$wd/fp.nB.$k" ]; then
+        leg_rc=0
+        awk -v F="$(sed 's/ *$//' "$wd/fp.fB.$k")" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.kB.$k" > "$wd/fp.leg" 2>&1 || leg_rc=$?
+        if [ "$leg_rc" -ne 0 ]; then sed 's/^WEAKENED /  /' "$wd/fp.leg" >> "$wd/fp.legacy"; fi
+        awk -v F="${pre}$k config" -v NEWFILE= -v SEEDED=0 -f "$wd/compare.awk" "$wd/fp.kB.$k" "$wd/fp.k.$k" || weakened=1
+        continue
+      fi
       awk -v F="${pre}$k config" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.k.$k" || weakened=1
     fi
   done
@@ -2424,6 +2497,10 @@ fp_root() {
   local pre=$1 mpath lpath need p h m full bad=0 core derived cls n
   mpath=${pre}.claude/harness.json
   lpath=${pre}.claude/seeded-paths.txt
+  fp_anchor "$pre"
+  fp_anc=${fp_a:-$fp_root_commit}
+  fp_multi=0
+  if [ -n "$fp_anc" ] && [ "$fp_anc" != "$(git rev-parse HEAD)" ]; then fp_multi=1; fi
   for need in .claude/harness.json .claude/seeded-paths.txt .claude/gates.txt scripts/gate-ratchet.sh scripts/seeded-files.sh; do
     p=$pre$need
     m=$(fp_mode "$p") || die "cannot read the tree of HEAD"
@@ -2470,8 +2547,8 @@ fp_root() {
         fp_judge "$full" dependabot "$wd/fp.blob" "$wd/fp.seed" 0 "" 1
         ;;
       append)
-        if [ "$fp_multi" -eq 1 ] && git cat-file -e "$fp_root_commit:$full" 2> /dev/null; then
-          git show "$fp_root_commit:$full" > "$wd/fp.rootblob" || die "cannot read $full at the first commit"
+        if [ "$fp_multi" -eq 1 ] && git cat-file -e "$fp_anc:$full" 2> /dev/null; then
+          git show "$fp_anc:$full" > "$wd/fp.rootblob" || die "cannot read $full at the adoption commit or the first commit"
           n=$(awk 'END { print NR }' "$wd/fp.rootblob")
           if [ "$(fp_sha "$wd/fp.rootblob")" != "$h" ]; then
             printf 'WEAKENED %s: the first commit'"'"'s copy differs from the hash the seeded manifest records\n' "$full"; weakened=1
@@ -2493,18 +2570,21 @@ fp_root() {
   derived=$(cut -f1 "$wd/fp.man" | awk '$0 == ".claude/seeded-paths.txt" { next } /^scripts\/.*\/|^\// { next } /^(scripts|[.]lefthook|[.]claude)\// { print }' | LC_ALL=C sort -u) || die "cannot derive the shipped-path list"
   if [ "$derived" != "$(cat "$wd/fp.list")" ]; then printf 'WEAKENED %s: differs from the shipped paths the manifest implies (the list decides which files lint and the test budget skip)\n' "$lpath"; weakened=1; fi
   if [ "$fp_multi" -eq 1 ]; then
-    if ! git cat-file -e "$fp_root_commit:$mpath" 2> /dev/null; then
+    if [ -n "$fp_root_commit" ] && [ "$fp_root_commit" != "$fp_anc" ]; then
       git ls-tree -r --name-only -z "$fp_root_commit" | tr '\0' '\n' > "$wd/fp.roottree" || die "cannot list the first commit"
       if gs_test grep -Eq "$fp_harness_re" "$wd/fp.roottree"; then
         printf 'WEAKENED %s: the first commit holds harness files but no manifest, so a later change to the harness has nothing to be compared with\n' "$mpath"; weakened=1
+        return 0
       fi
-      return 0
     fi
-    if ! sm_read "$fp_root_commit" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_root_commit" "$lpath" "$wd/fp.rootlist"; then
-      printf 'UNREADABLE %s: cannot read the manifest of the first commit (fail closed)\n' "$mpath"; unreadable=1; return 0
+    if [ -z "$fp_anc" ] || ! git cat-file -e "$fp_anc:$mpath" 2> /dev/null; then
+      printf 'UNREADABLE %s: cannot find the commit that holds the manifest to compare with (fail closed)\n' "$mpath"; unreadable=1; return 0
+    fi
+    if ! sm_read "$fp_anc" "$mpath" "$wd/fp.rootman" || ! sm_list "$fp_anc" "$lpath" "$wd/fp.rootlist"; then
+      printf 'UNREADABLE %s: cannot read the manifest of the commit that recorded it (fail closed)\n' "$mpath"; unreadable=1; return 0
     fi
     if ! cmp -s "$wd/fp.man" "$wd/fp.rootman" || ! cmp -s "$wd/fp.list" "$wd/fp.rootlist"; then
-      printf 'WEAKENED %s: the manifest or the shipped-path list differs from the first commit'"'"'s; with no base branch nothing else vouches for the change\n' "$mpath"; weakened=1
+      printf 'WEAKENED %s: the manifest or the shipped-path list differs from the one the first commit or the adoption commit recorded; with no base branch nothing else vouches for the change\n' "$mpath"; weakened=1
     fi
   fi
 }
@@ -2516,7 +2596,8 @@ fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harnes
 first_push_check() {
   local roots r n stray
   export GIT_NO_REPLACE_OBJECTS=1
-  weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""
+  weakened=0; unreadable=0; fp_multi=0; fp_root_commit=""; fp_anc=""; fp_a=""; fp_b=""
+  : > "$wd/fp.legacy"
   git -c core.quotepath=false ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
   if awk -F'\t' '$2 ~ /^"/ { f = 1 } END { exit f ? 0 : 1 }' "$wd/fp.tree"; then
     echo "gate-ratchet: FAIL, a tracked path needs C-style quoting (a quote, backslash or control character in its name), so no rule can match it reliably; rename it"
@@ -2555,12 +2636,16 @@ FP_ROOTS
   guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
   classify < "$wd/tracked.lst" > "$wd/fp.rows"
   # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
-  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|coveragerc|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
   # Names are matched in lower case: a case-insensitive file system loads Lefthook-local.yml as lefthook-local.yml. Only an exact manifest path (in c) is accepted.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
   # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)[.]?azure-pipelines[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]?azure-pipelines\// || l ~ /(^|\/)[.]gitlab-ci[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]gitlab\// || (l ~ /(^|\/)[.]github\/workflows\// && $0 !~ /(^|\/)[.]github\/workflows\//)) { printf "WEAKENED %s: a CI file the seeded manifest does not record\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the CI files with the manifest"
   if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
+  if [ -s "$wd/fp.legacy" ]; then
+    echo "NOTE first push: these configs existed before the adoption commit and are accepted at their old value, which is below the seeded floor; a human must read them (each line: the value the seeded floor holds, then the legacy value):"
+    LC_ALL=C sort -u "$wd/fp.legacy"
+  fi
   if [ "$weakened" -eq 1 ]; then
     echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
     echo "Fix: restore each WEAKENED file above from the plugin, or commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step to that push."

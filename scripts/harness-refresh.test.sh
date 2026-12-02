@@ -12,6 +12,8 @@ mkdir -p "$PLUG/skills/migrate" "$PLUG/skills/scaffold"
 cp -R "$ROOT/skills/migrate/general" "$PLUG/skills/migrate/general"
 cp -R "$ROOT/skills/scaffold/shared" "$PLUG/skills/scaffold/shared"
 cp -R "$ROOT/.claude-plugin" "$PLUG/.claude-plugin"
+# the TypeScript stacks' .prettierignore, which the refresh copies or appends from
+for st in nestjs nextjs vite-react; do mkdir -p "$PLUG/skills/scaffold/$st/template"; cp "$ROOT/skills/scaffold/$st/template/.prettierignore" "$PLUG/skills/scaffold/$st/template/.prettierignore"; done
 SCRIPT="$PLUG/skills/migrate/general/harness-refresh.sh"
 PRIST="$PLUG/skills/migrate/general/pristine-hashes.txt"
 printf '%s\t7.0.0\tdocs/never-used.md\n' "$(printf 'x' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)" >"$PRIST"
@@ -20,7 +22,8 @@ mkdir -p "$T/py"
 cat >"$T/py/oneline.py" <<'PYMOD'
 def dump(j, path):
     ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
-    open(path, "w").write('{\n  "templatecentral_version": "%s",\n  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], ents))
+    route = '  "route": "%s",\n' % j["route"] if "route" in j else ""
+    open(path, "w").write('{\n  "templatecentral_version": "%s",\n%s  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], route, ents))
 PYMOD
 export PYTHONPATH="$T/py"
 fail=0
@@ -105,6 +108,8 @@ PY
   )
 }
 commit() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
+CURVER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)
+verof() { tr -d '\r\n' <"$1/.claude/harness.json" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'; }
 
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
 bash "$SCRIPT" "$T/nope" >/dev/null 2>&1; check "missing directory exits 2" 2 $?
@@ -443,9 +448,11 @@ oneline.dump(j, f)
 PY
 age "$T/ev" .claude/hooks/stop-checks.sh
 commit "$T/ev" evilrecords
-out=$(run "$T/ev" --apply); check "outside record paths: apply exits 0" 0 $?
-contains "outside record path: ignored" "GONE      ../evil  (record path is outside the project or under a symlink; ignored)" "$out"
-contains "absolute record path: ignored" "GONE      $T/abs-file  (record path is outside the project or under a symlink; ignored)" "$out"
+evh=$(treehash "$T/ev")
+out=$(run "$T/ev" --apply); check "outside record paths: apply refused (exit 2)" 2 $?
+contains "outside record path: manifest refused" "malformed" "$out"
+contains "outside record path: nothing written" "Nothing was written." "$out"
+check "outside record path: tree unchanged" "$evh" "$(treehash "$T/ev")"
 check "outside record path: file kept" "keep" "$(cat "$T/evil")"
 check "absolute record path: file kept" "keep" "$(cat "$T/abs-file")"
 
@@ -518,7 +525,7 @@ absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c
 
 # Item 5: the recorded version is bumped only when nothing waits for a merge.
 PV=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$PLUG/.claude-plugin/plugin.json" | head -n 1)
-setver() { python3 - "$1/.claude/harness.json" <<'PY'
+setver_stale() { python3 - "$1/.claude/harness.json" <<'PY'
 import json, sys
 import oneline
 j = json.load(open(sys.argv[1]))
@@ -529,14 +536,14 @@ PY
 recver() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['templatecentral_version'])" "$1/.claude/harness.json"; }
 seed "$T/vc" nestjs
 age "$T/vc" .claude/hooks/stop-checks.sh
-setver "$T/vc"
+setver_stale "$T/vc"
 commit "$T/vc" ver
 run "$T/vc" --apply >/dev/null
 check "control, nothing waits: version bumped to the plugin version" "$PV" "$(recver "$T/vc")"
 seed "$T/vm" nestjs
 age "$T/vm" .claude/hooks/stop-checks.sh
 printf 'edit\n' >>"$T/vm/.claude/hooks/protect-files.sh"
-setver "$T/vm"
+setver_stale "$T/vm"
 commit "$T/vm" ver
 out=$(run "$T/vm" --apply)
 check "a file waits: version stays as it was" "0.0.1" "$(recver "$T/vm")"
@@ -627,21 +634,425 @@ commit "$T/ci1" editedci
 out=$(run "$T/ci1")
 contains "edited ci.yml: MODIFIED" "MODIFIED  .github/workflows/ci.yml" "$out"
 
-# A manifest outside the one-line shape is refused before anything is written.
-seed "$T/ml" nestjs
-age "$T/ml" scripts/test-budget.sh
-python3 - "$T/ml/.claude/harness.json" <<'PY'
+# Finding 1: a pretty-printed manifest is any valid JSON layout; refresh reads it, rewrites it one entry per line, and regen-harness reads the result.
+seed "$T/m2-ml" nestjs
+age "$T/m2-ml" scripts/test-budget.sh
+python3 - "$T/m2-ml/.claude/harness.json" <<'PY'
 import json, sys
 j = json.load(open(sys.argv[1]))
 json.dump(j, open(sys.argv[1], "w"), indent=2)
 PY
-commit "$T/ml" multiline
-before=$(cd "$T/ml" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum | shasum)
-out=$(run "$T/ml" --apply); rc=$?
-check "multi-line manifest: apply exits 2" 2 $rc
-contains "multi-line manifest: the reason" "must hold one entry per line" "$out"
-contains "multi-line manifest: nothing written" "Nothing was written." "$out"
-check "multi-line manifest: the tree is unchanged" "$before" "$(cd "$T/ml" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum | shasum)"
+commit "$T/m2-ml" multiline
+out=$(run "$T/m2-ml" --apply); rc=$?
+check "multi-line manifest: apply exits 0" 0 $rc
+absent "multi-line manifest: no PARTIAL: not written" "not written" "$out"
+check "multi-line manifest: the stale file is replaced" 0 "$(grep -c 'older template line' "$T/m2-ml/scripts/test-budget.sh")"
+check "multi-line manifest: rewritten one entry per line" "$(grep -c '"path":' "$T/m2-ml/.claude/harness.json")" "$(grep -c '^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "[^"]*" },\{0,1\}$' "$T/m2-ml/.claude/harness.json")"
+(cd "$T/m2-ml" && bash .claude/regen-harness.sh >/dev/null 2>&1); check "multi-line manifest: regen-harness reads the result" 0 $?
+# a pretty-printed manifest with nothing else to do is still normalised, so regen works
+seed "$T/m2-ml2" nestjs
+python3 - "$T/m2-ml2/.claude/harness.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+json.dump(j, open(sys.argv[1], "w"), indent=4)
+PY
+commit "$T/m2-ml2" multiline-only
+out=$(run "$T/m2-ml2" --apply); rc=$?
+check "multi-line manifest, nothing stale: apply exits 0" 0 $rc
+check "multi-line manifest, nothing stale: one entry per line" "$(grep -c '"path":' "$T/m2-ml2/.claude/harness.json")" "$(grep -c '^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "[^"]*" },\{0,1\}$' "$T/m2-ml2/.claude/harness.json")"
+# a CRLF pretty-printed manifest
+seed "$T/m2-ml3" nestjs
+sed -i.bak 's/$/\r/' "$T/m2-ml3/.claude/harness.json"; rm -f "$T/m2-ml3/.claude/harness.json.bak"
+commit "$T/m2-ml3" crlf
+out=$(run "$T/m2-ml3" --apply); rc=$?
+check "CRLF manifest: apply exits 0" 0 $rc
+check "CRLF manifest: no carriage return left" 0 "$(grep -c "$(printf '\r')" "$T/m2-ml3/.claude/harness.json")"
+# a truly malformed manifest is refused with a reason and nothing is written
+for bad in truncated badhash nopath; do
+  seed "$T/m2-bad-$bad" nestjs
+  age "$T/m2-bad-$bad" scripts/test-budget.sh
+  case "$bad" in
+    truncated) head -c 300 "$T/m2-bad-$bad/.claude/harness.json" >"$T/m2-bad-$bad/.claude/harness.json.n" && mv "$T/m2-bad-$bad/.claude/harness.json.n" "$T/m2-bad-$bad/.claude/harness.json" ;;
+    badhash | nopath) python3 - "$T/m2-bad-$bad/.claude/harness.json" "$bad" <<'PY'
+import re, sys
+p, kind = sys.argv[1], sys.argv[2]
+t = open(p).read()
+if kind == "badhash":
+    t = re.sub(r'"origin_hash": "[0-9a-f]*"', '"origin_hash": "nothex"', t, count=1)
+else:
+    t = re.sub(r'"path": "[^"]*"', '"path": "../escape"', t, count=1)
+open(p, "w").write(t)
+PY
+      ;;
+  esac
+  commit "$T/m2-bad-$bad" "bad $bad"
+  before=$(treehash "$T/m2-bad-$bad")
+  out=$(run "$T/m2-bad-$bad" --apply); rc=$?
+  check "malformed manifest ($bad): apply exits 2" 2 $rc
+  contains "malformed manifest ($bad): the reason" "malformed" "$out"
+  contains "malformed manifest ($bad): nothing written" "Nothing was written." "$out"
+  check "malformed manifest ($bad): the tree is unchanged" "$before" "$(treehash "$T/m2-bad-$bad")"
+done
+
+# Finding 2: --apply writes .claude/seeded-paths.txt and the formatter-ignore lines a fresh scaffold has.
+seed "$T/m2-sp" nestjs
+check "fresh scaffold has seeded-paths.txt" 1 "$([ -f "$T/m2-sp/.claude/seeded-paths.txt" ] && echo 1 || echo 0)"
+check "fresh scaffold ignores .claude for the formatter" 1 "$(grep -cx '\.claude' "$T/m2-sp/.prettierignore")"
+age "$T/m2-sp" scripts/test-budget.sh
+rm -f "$T/m2-sp/.claude/seeded-paths.txt"
+grep -vx '\.claude' "$T/m2-sp/.prettierignore" >"$T/m2-sp/.pi.n"; mv "$T/m2-sp/.pi.n" "$T/m2-sp/.prettierignore"
+commit "$T/m2-sp" no-seeded-paths
+out=$(run "$T/m2-sp" --apply); rc=$?
+check "refresh without seeded-paths.txt: apply exits 0" 0 $rc
+check "refresh writes seeded-paths.txt" 1 "$([ -f "$T/m2-sp/.claude/seeded-paths.txt" ] && echo 1 || echo 0)"
+check "seeded-paths.txt lists a shipped script" 1 "$(grep -cx 'scripts/test-budget.sh' "$T/m2-sp/.claude/seeded-paths.txt")"
+check "seeded-paths.txt lists no project-owned path" 0 "$(grep -c 'package.json\|^src/\|AGENTS.md' "$T/m2-sp/.claude/seeded-paths.txt")"
+check "refresh restores the .claude formatter-ignore line" 1 "$(grep -cx '\.claude' "$T/m2-sp/.prettierignore")"
+contains "refresh reports the seeded-paths.txt it wrote" "seeded-paths.txt" "$out"
+# clean control: a project that has both leaves its seeded-paths.txt and .prettierignore alone
+seed "$T/m2-sp2" nestjs
+age "$T/m2-sp2" scripts/test-budget.sh
+commit "$T/m2-sp2" aged
+spb=$(sha "$T/m2-sp2/.claude/seeded-paths.txt"); pib=$(sha "$T/m2-sp2/.prettierignore")
+out=$(run "$T/m2-sp2" --apply); rc=$?
+check "control: project with seeded-paths.txt, apply exits 0" 0 $rc
+check "control: seeded-paths.txt keeps its content" "$spb" "$(sha "$T/m2-sp2/.claude/seeded-paths.txt")"
+check "control: .prettierignore is untouched" "$pib" "$(sha "$T/m2-sp2/.prettierignore")"
+# a stack without a formatter gets seeded-paths.txt and no .prettierignore
+seed "$T/m2-spf" fastapi
+age "$T/m2-spf" scripts/test-budget.sh
+rm -f "$T/m2-spf/.claude/seeded-paths.txt"
+commit "$T/m2-spf" fastapi-no-seeded-paths
+out=$(run "$T/m2-spf" --apply); rc=$?
+contains "fastapi: the stale script is written" "wrote    scripts/test-budget.sh" "$out"
+check "fastapi: seeded-paths.txt written" 1 "$([ -f "$T/m2-spf/.claude/seeded-paths.txt" ] && echo 1 || echo 0)"
+check "fastapi: no .prettierignore invented" 0 "$([ -e "$T/m2-spf/.prettierignore" ] && echo 1 || echo 0)"
+# a symlinked seeded-paths.txt is refused, nothing written
+seed "$T/m2-spl" nestjs
+age "$T/m2-spl" scripts/test-budget.sh
+rm -f "$T/m2-spl/.claude/seeded-paths.txt"; ln -s "$T/elsewhere.txt" "$T/m2-spl/.claude/seeded-paths.txt"
+commit "$T/m2-spl" symlink
+out=$(run "$T/m2-spl" --apply); rc=$?
+check "symlinked seeded-paths.txt: apply exits 2" 2 $rc
+check "symlinked seeded-paths.txt: target not created" 0 "$([ -e "$T/elsewhere.txt" ] && echo 1 || echo 0)"
+
+# Finding 3: the version is stamped only when the refresh brought every file to it; a partial state is recorded and reported as partial.
+seed "$T/m2-pt" nestjs
+age "$T/m2-pt" scripts/test-budget.sh
+age "$T/m2-pt" docs/harness.md
+printf '# local edit\n' >>"$T/m2-pt/docs/harness.md"
+sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "7.0.0"/' "$T/m2-pt/.claude/harness.json"; rm -f "$T/m2-pt/.claude/harness.json.bak"
+commit "$T/m2-pt" partial
+out=$(run "$T/m2-pt" --apply); rc=$?
+check "partial: apply exits 1 (a file waits for a merge)" 1 $rc
+contains "partial: report says PARTIAL" "state: partial" "$out"
+contains "partial: report names the open file" "docs/harness.md" "$(printf '%s\n' "$out" | grep -F 'state: partial' -A5)"
+check "partial: version not stamped" "7.0.0" "$(verof "$T/m2-pt")"
+check "partial: marker recorded" 1 "$(grep -c '"refresh": "partial"' "$T/m2-pt/.claude/harness.json")"
+check "partial: the replaceable file was still updated" 0 "$(grep -c 'older template line' "$T/m2-pt/scripts/test-budget.sh")"
+out=$(run "$T/m2-pt"); contains "partial: a dry run still says PARTIAL" "state: partial" "$out"
+out=$(cd "$T/m2-pt" && bash .claude/verify-harness.sh 2>&1)
+contains "partial: verify-harness warns" "only partly updated" "$out"
+# once the project merges the open file the next run stamps the current version and clears the marker
+# the user takes the new version: the sidecar replaces the file
+mv "$T/m2-pt/docs/harness.md.templatecentral-new" "$T/m2-pt/docs/harness.md"
+commit "$T/m2-pt" merged
+out=$(run "$T/m2-pt" --apply); rc=$?
+check "partial then merged: apply exits 0" 0 $rc
+check "partial then merged: version stamped" "$CURVER" "$(verof "$T/m2-pt")"
+check "partial then merged: marker cleared" 0 "$(grep -c '"refresh"' "$T/m2-pt/.claude/harness.json")"
+# control: a fully clean refresh from an older version stamps the current one, no marker
+seed "$T/m2-cl" nestjs
+age "$T/m2-cl" scripts/test-budget.sh
+sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "7.0.0"/' "$T/m2-cl/.claude/harness.json"; rm -f "$T/m2-cl/.claude/harness.json.bak"
+commit "$T/m2-cl" clean
+out=$(run "$T/m2-cl" --apply); rc=$?
+check "control: clean refresh exits 0" 0 $rc
+check "control: clean refresh stamps the current version" "$CURVER" "$(verof "$T/m2-cl")"
+check "control: clean refresh records no marker" 0 "$(grep -c '"refresh"' "$T/m2-cl/.claude/harness.json")"
+absent "control: clean refresh says nothing PARTIAL" "PARTIAL" "$out"
+# a stamp that is current while the dry run still lists files is reported as a wrong stamp
+seed "$T/m2-ws" nestjs
+age "$T/m2-ws" scripts/test-budget.sh
+commit "$T/m2-ws" wrongstamp
+out=$(run "$T/m2-ws"); contains "current stamp, files waiting: reported as PARTIAL" "state: partial" "$out"
+# TC_PART=manifest recovery keeps the old version and marks the record partial; the same version leaves no mark
+seed "$T/m2-rc" nestjs
+mv "$T/m2-rc/.claude/harness.json" "$T/m2-rc/.claude/harness.json.bak"
+sed -i.x 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "7.0.0"/' "$T/m2-rc/.claude/harness.json.bak"; rm -f "$T/m2-rc/.claude/harness.json.bak.x" "$T/m2-rc/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-rc" >/dev/null 2>&1; rc=$?
+check "recovery from an older .bak: exits 0" 0 $rc
+check "recovery keeps the old version" "7.0.0" "$(verof "$T/m2-rc")"
+check "recovery marks the record partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-rc/.claude/harness.json")"
+seed "$T/m2-rc2" nestjs
+mv "$T/m2-rc2/.claude/harness.json" "$T/m2-rc2/.claude/harness.json.bak"; rm -f "$T/m2-rc2/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-rc2" >/dev/null 2>&1; rc=$?
+check "control: recovery from a same-version .bak exits 0" 0 $rc
+check "control: same-version recovery stamps the current version" "$CURVER" "$(verof "$T/m2-rc2")"
+check "control: same-version recovery has no marker" 0 "$(grep -c '"refresh"' "$T/m2-rc2/.claude/harness.json")"
+# the recovered, pretty-printed or partial manifest is accepted by refresh
+out=$(run "$T/m2-rc"); contains "recovered partial manifest is read by refresh" "summary:" "$out"
+
+# Fix round 1: the record describes exactly what is on disk.
+recof() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]+'/.claude/harness.json'))['seeded_files'][sys.argv[2]]['origin_hash'])" "$1" "$2"; }
+setver() { sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "'"$2"'"/' "$1/.claude/harness.json"; rm -f "$1/.claude/harness.json.bak"; }
+# every file is at its templates but the record names an older version: reported behind, and --apply stamps the current one
+echo "case: older recorded version, nothing open"
+seed "$T/m2-sv" nestjs
+setver "$T/m2-sv" 7.0.0
+commit "$T/m2-sv" oldstamp
+out=$(run "$T/m2-sv")
+contains "older stamp, nothing open: dry run says behind" "state: behind" "$out"
+contains "older stamp, nothing open: dry run names the recorded version" "records 7.0.0" "$out"
+absent "older stamp, nothing open: dry run never says current" "state: current" "$out"
+out=$(run "$T/m2-sv" --apply); rc=$?
+check "older stamp, nothing open: apply exits 0" 0 $rc
+check "older stamp, nothing open: apply stamps the current version" "$CURVER" "$(verof "$T/m2-sv")"
+contains "older stamp, nothing open: apply then says current" "state: current" "$out"
+# a stale partial marker on a project whose version is not partial: nothing open, the marker is cleared
+echo "case: stale partial marker"
+seed "$T/m2-sm" nestjs
+python3 - "$T/m2-sm/.claude/harness.json" <<'PY2'
+import sys
+f = sys.argv[1]
+t = open(f).read().replace('  "seeded_files": {', '  "refresh": "partial",\n  "seeded_files": {', 1)
+open(f, "w").write(t)
+PY2
+commit "$T/m2-sm" stalemark
+out=$(run "$T/m2-sm")
+absent "stale marker: dry run never says current" "state: current" "$out"
+out=$(run "$T/m2-sm" --apply); rc=$?
+check "stale marker: apply exits 0" 0 $rc
+check "stale marker: marker cleared" 0 "$(grep -c '"refresh"' "$T/m2-sm/.claude/harness.json")"
+contains "stale marker: apply says current" "state: current" "$out"
+# recovery never records a changed file as matching its template
+echo "case: recovery with a weakened file"
+HK=.claude/hooks/stop-checks.sh
+seed "$T/m2-rw" nestjs
+oldh=$(recof "$T/m2-rw" "$HK")
+printf '# weakened\n' >>"$T/m2-rw/$HK"
+mv "$T/m2-rw/.claude/harness.json" "$T/m2-rw/.claude/harness.json.bak"; rm -f "$T/m2-rw/.claude/seeded-paths.txt"
+out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-rw" 2>&1); rc=$?
+check "weakened file, same-version .bak: recovery exits 0" 0 $rc
+check "weakened file: record keeps the old hash" "$oldh" "$(recof "$T/m2-rw" "$HK")"
+check "weakened file: record does not match the disk" 0 "$([ "$(recof "$T/m2-rw" "$HK")" = "$(sha "$T/m2-rw/$HK")" ] && echo 1 || echo 0)"
+check "weakened file: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-rw/.claude/harness.json")"
+contains "weakened file: recovery names the file" "$HK" "$out"
+out=$(run "$T/m2-rw")
+contains "weakened file: refresh sees it as not current" "state: partial" "$out"
+echo "case: recovery with a weakened file and no .bak"
+seed "$T/m2-rn" nestjs
+printf '# weakened\n' >>"$T/m2-rn/$HK"
+rm -f "$T/m2-rn/.claude/harness.json" "$T/m2-rn/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-rn" >/dev/null 2>&1; rc=$?
+check "weakened file, no .bak: recovery exits 0" 0 $rc
+check "weakened file, no .bak: record does not match the disk" 0 "$([ "$(recof "$T/m2-rn" "$HK")" = "$(sha "$T/m2-rn/$HK")" ] && echo 1 || echo 0)"
+check "weakened file, no .bak: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-rn/.claude/harness.json")"
+check "weakened file, no .bak: version not claimed" "0.0.0" "$(verof "$T/m2-rn")"
+# a missing seeded-paths.txt is rebuilt only from files proven at their templates
+echo "case: rebuilt seeded-paths holds only proven files"
+seed "$T/m2-rp" nestjs
+printf '# local edit\n' >>"$T/m2-rp/scripts/test-budget.sh"
+rm -f "$T/m2-rp/.claude/seeded-paths.txt"
+commit "$T/m2-rp" nopaths
+run "$T/m2-rp" --apply >/dev/null
+check "rebuilt list: a modified file is left out" 0 "$(grep -c '^scripts/test-budget.sh$' "$T/m2-rp/.claude/seeded-paths.txt")"
+check "rebuilt list: an unmodified shipped file is in" 1 "$(grep -c '^scripts/gate-ratchet.sh$' "$T/m2-rp/.claude/seeded-paths.txt")"
+# failure injection: a write that fails leaves the version, records the partial state, exits 1, and a rerun finishes it
+if [ "$(id -u)" -ne 0 ]; then
+  echo "case: REPLACE write fails"
+  seed "$T/m2-f1" nestjs
+  age "$T/m2-f1" scripts/test-budget.sh
+  setver "$T/m2-f1" 7.0.0
+  commit "$T/m2-f1" f1
+  chmod a-w "$T/m2-f1/scripts"
+  out=$(run "$T/m2-f1" --apply); rc=$?
+  check "REPLACE write fails: exits 1" 1 $rc
+  contains "REPLACE write fails: reported" "PARTIAL: the tree is partly applied" "$out"
+  check "REPLACE write fails: version unchanged" "7.0.0" "$(verof "$T/m2-f1")"
+  check "REPLACE write fails: partial marker present" 1 "$(grep -c '"refresh": "partial"' "$T/m2-f1/.claude/harness.json")"
+  chmod u+w "$T/m2-f1/scripts"
+  out=$(run "$T/m2-f1" --apply --allow-dirty); rc=$?
+  check "rerun after a failed run: exits 0" 0 $rc
+  check "rerun after a failed run: version stamped" "$CURVER" "$(verof "$T/m2-f1")"
+  check "rerun after a failed run: marker cleared" 0 "$(grep -c '"refresh"' "$T/m2-f1/.claude/harness.json")"
+  echo "case: ADD write fails"
+  seed "$T/m2-f2" nestjs
+  rm -f "$T/m2-f2/scripts/test-budget.sh"
+  setver "$T/m2-f2" 7.0.0
+  commit "$T/m2-f2" f2
+  chmod a-w "$T/m2-f2/scripts"
+  out=$(run "$T/m2-f2" --apply); rc=$?
+  check "ADD write fails: exits 1" 1 $rc
+  check "ADD write fails: version unchanged" "7.0.0" "$(verof "$T/m2-f2")"
+  check "ADD write fails: partial marker present" 1 "$(grep -c '"refresh": "partial"' "$T/m2-f2/.claude/harness.json")"
+  chmod u+w "$T/m2-f2/scripts"
+  echo "case: base copy write fails"
+  seed "$T/m2-f3" nestjs
+  age "$T/m2-f3" scripts/test-budget.sh
+  setver "$T/m2-f3" 7.0.0
+  commit "$T/m2-f3" f3
+  chmod a-w "$T/m2-f3/.claude/.harness-base/scripts"
+  out=$(run "$T/m2-f3" --apply); rc=$?
+  check "base copy fails: exits 1" 1 $rc
+  check "base copy fails: version unchanged" "7.0.0" "$(verof "$T/m2-f3")"
+  check "base copy fails: partial marker present" 1 "$(grep -c '"refresh": "partial"' "$T/m2-f3/.claude/harness.json")"
+  chmod u+w "$T/m2-f3/.claude/.harness-base/scripts"
+fi
+# round 2: a tampered .bak never lets a weakened hash stand as current; the legitimate .bak above (m2-rw) keeps its old hash
+echo "case: recovery with a tampered .bak"
+seed "$T/m2-tb" nestjs
+oldh=$(recof "$T/m2-tb" "$HK")
+printf '# weakened\n' >>"$T/m2-tb/$HK"
+weakh=$(sha "$T/m2-tb/$HK")
+python3 - "$T/m2-tb/.claude/harness.json" "$HK" "$weakh" <<'PY3'
+import re, sys
+f, p, h = sys.argv[1:4]
+t = open(f).read()
+t = re.sub(r'("%s": \{ "origin_hash": ")[0-9a-f]{64}' % re.escape(p), r'\g<1>' + h, t)
+open(f, "w").write(t)
+PY3
+mv "$T/m2-tb/.claude/harness.json" "$T/m2-tb/.claude/harness.json.bak"; rm -f "$T/m2-tb/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-tb" >/dev/null 2>&1; rc=$?
+check "tampered .bak: recovery exits 0" 0 $rc
+check "tampered .bak: the weakened hash is not recorded" 0 "$([ "$(recof "$T/m2-tb" "$HK")" = "$weakh" ] && echo 1 || echo 0)"
+check "tampered .bak: the template hash is recorded" "$oldh" "$(recof "$T/m2-tb" "$HK")"
+check "tampered .bak: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-tb/.claude/harness.json")"
+# a harness file whose template carries a placeholder is compared with the placeholder lines masked
+echo "case: recovery with a placeholder template"
+PH="$T/m2-ph"
+mkdir -p "$PH/skills/scaffold" "$PH/.claude-plugin"
+cp -R "$ROOT/skills/scaffold/shared" "$ROOT/skills/scaffold/nestjs" "$PH/skills/scaffold/"
+cp "$ROOT/.claude-plugin/plugin.json" "$PH/.claude-plugin/"
+printf '# __TC_MARK__ placeholder line\n' >>"$PH/skills/scaffold/shared/template/scripts/gate-ratchet.sh"
+SAVECOPY=$COPY; COPY="$PH/skills/scaffold/shared/tc-copy.sh"
+seed "$T/m2-pc" nestjs
+sed -i.bak 's/__TC_MARK__ placeholder line/customised by the project/' "$T/m2-pc/scripts/gate-ratchet.sh"; rm -f "$T/m2-pc/scripts/gate-ratchet.sh.bak"
+mv "$T/m2-pc/.claude/harness.json" "$T/m2-pc/.claude/harness.json.bak"; rm -f "$T/m2-pc/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-pc" >/dev/null 2>&1; rc=$?
+check "control: a customised placeholder line recovers" 0 $rc
+check "control: a customised placeholder line leaves no marker" 0 "$(grep -c '"refresh"' "$T/m2-pc/.claude/harness.json")"
+seed "$T/m2-pw" nestjs
+printf 'weakened\n' >>"$T/m2-pw/scripts/gate-ratchet.sh"
+mv "$T/m2-pw/.claude/harness.json" "$T/m2-pw/.claude/harness.json.bak"; rm -f "$T/m2-pw/.claude/seeded-paths.txt"
+TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-pw" >/dev/null 2>&1; rc=$?
+check "placeholder file weakened: recovery exits 0" 0 $rc
+check "placeholder file weakened: manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$T/m2-pw/.claude/harness.json")"
+check "placeholder file weakened: record does not match the disk" 0 "$([ "$(recof "$T/m2-pw" scripts/gate-ratchet.sh)" = "$(sha "$T/m2-pw/scripts/gate-ratchet.sh")" ] && echo 1 || echo 0)"
+COPY=$SAVECOPY
+# round 3: AGENTS.md and CLAUDE.md are the project's own text: recovery records them as they are and says so
+echo "case: recovery keeps the project's own AGENTS.md"
+seed "$T/m3-ag" nestjs
+printf '\nProject rule added by the team.\n' >>"$T/m3-ag/AGENTS.md"
+mv "$T/m3-ag/.claude/harness.json" "$T/m3-ag/.claude/harness.json.bak"; rm -f "$T/m3-ag/.claude/seeded-paths.txt"
+out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m3-ag" 2>&1); rc=$?
+check "project-owned AGENTS.md: recovery exits 0" 0 $rc
+contains "project-owned AGENTS.md: the output says it is project-owned" "Project-owned" "$out"
+check "project-owned AGENTS.md: the record equals the disk" "$(sha "$T/m3-ag/AGENTS.md")" "$(recof "$T/m3-ag" AGENTS.md)"
+check "project-owned AGENTS.md: no partial marker" 0 "$(grep -c '"refresh": "partial"' "$T/m3-ag/.claude/harness.json")"
+# a .bak hash from an older release is kept only when pristine-hashes.txt lists it for that path
+echo "case: recovery with an older-release .bak hash"
+P3="$T/m3-pl"
+mkdir -p "$P3/skills/scaffold" "$P3/skills/migrate/general" "$P3/.claude-plugin"
+cp -R "$ROOT/skills/scaffold/shared" "$ROOT/skills/scaffold/nestjs" "$P3/skills/scaffold/"
+cp "$ROOT/.claude-plugin/plugin.json" "$P3/.claude-plugin/"
+OLDREL=$(printf 'an older release of the file\n' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
+UNKNOWN=$(printf 'a hash nobody shipped\n' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
+printf '%s\t6.0.0\t%s\n' "$OLDREL" "$HK" >"$P3/skills/migrate/general/pristine-hashes.txt"
+SAVECOPY=$COPY; COPY="$P3/skills/scaffold/shared/tc-copy.sh"
+for kind in listed unlisted; do
+  d="$T/m3-o-$kind"
+  seed "$d" nestjs
+  printf '# edited by the project\n' >>"$d/$HK"
+  want=$UNKNOWN; [ "$kind" = listed ] && want=$OLDREL
+  python3 - "$d/.claude/harness.json" "$HK" "$want" <<'PY3'
+import re, sys
+f, p, h = sys.argv[1:4]
+t = open(f).read()
+t = re.sub(r'("%s": \{ "origin_hash": ")[0-9a-f]{64}' % re.escape(p), r'\g<1>' + h, t)
+open(f, "w").write(t)
+PY3
+  mv "$d/.claude/harness.json" "$d/.claude/harness.json.bak"; rm -f "$d/.claude/seeded-paths.txt"
+  TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1; rc=$?
+  check "older-release .bak ($kind): recovery exits 0" 0 $rc
+  check "older-release .bak ($kind): manifest marked partial" 1 "$(grep -c '"refresh": "partial"' "$d/.claude/harness.json")"
+  if [ "$kind" = listed ]; then
+    check "older-release .bak (listed): the old hash is kept" "$OLDREL" "$(recof "$d" "$HK")"
+  else
+    check "older-release .bak (unlisted): the unknown hash is replaced" 0 "$([ "$(recof "$d" "$HK")" = "$UNKNOWN" ] && echo 1 || echo 0)"
+  fi
+done
+COPY=$SAVECOPY
+if [ "$(id -u)" -ne 0 ]; then
+  echo "case: unwritable manifest"
+  seed "$T/m2-um" nestjs
+  age "$T/m2-um" scripts/test-budget.sh
+  setver "$T/m2-um" 7.0.0
+  commit "$T/m2-um" um
+  chmod a-w "$T/m2-um/.claude"
+  out=$(run "$T/m2-um" --apply); rc=$?
+  chmod u+w "$T/m2-um/.claude"
+  check "unwritable manifest: exits 1" 1 $rc
+  contains "unwritable manifest: reported not written" ".claude/harness.json" "$(printf '%s\n' "$out" | grep -F 'PARTIAL:')"
+  check "unwritable manifest: old version kept" "7.0.0" "$(verof "$T/m2-um")"
+fi
+# a file changed between the copy and the record is never recorded as matching its template
+echo "case: file changed between copy and record"
+seed "$T/m2-cb" nestjs
+age "$T/m2-cb" scripts/test-budget.sh
+setver "$T/m2-cb" 7.0.0
+commit "$T/m2-cb" cb
+mkdir -p "$T/shim"
+REALMK=$(command -v mktemp)
+cat >"$T/shim/mktemp" <<SHIM
+#!/bin/sh
+case "\$*" in *harness.json.map.*) echo '# changed after the copy' >>scripts/test-budget.sh ;; esac
+exec $REALMK "\$@"
+SHIM
+chmod +x "$T/shim/mktemp"
+out=$(PATH="$T/shim:$RUNPATH" bash "$SCRIPT" "$T/m2-cb" --apply 2>&1); rc=$?
+check "changed between copy and record: exits 1" 1 $rc
+check "changed between copy and record: old version kept" "7.0.0" "$(verof "$T/m2-cb")"
+check "changed between copy and record: the changed hash is not recorded" 0 "$([ "$(recof "$T/m2-cb" scripts/test-budget.sh)" = "$(sha "$T/m2-cb/scripts/test-budget.sh")" ] && echo 1 || echo 0)"
+contains "changed between copy and record: reported" "harness.json" "$out"
+# control: the same run with a shim that changes nothing succeeds and stamps the version
+echo "case: no change between copy and record (control)"
+seed "$T/m2-cc" nestjs
+age "$T/m2-cc" scripts/test-budget.sh
+setver "$T/m2-cc" 7.0.0
+commit "$T/m2-cc" cc
+mkdir -p "$T/shim2"
+cat >"$T/shim2/mktemp" <<SHIM
+#!/bin/sh
+exec $REALMK "\$@"
+SHIM
+chmod +x "$T/shim2/mktemp"
+out=$(PATH="$T/shim2:$RUNPATH" bash "$SCRIPT" "$T/m2-cc" --apply 2>&1); rc=$?
+check "control: no change between copy and record: exits 0" 0 $rc
+check "control: no change between copy and record: version stamped" "$CURVER" "$(verof "$T/m2-cc")"
+# a symlinked and a non-executable seeded file against the state logic: never stamped current
+echo "case: symlinked seeded file"
+seed "$T/m2-ln" nestjs
+setver "$T/m2-ln" 7.0.0
+rm -f "$T/m2-ln/scripts/test-budget.sh"; ln -s gate-ratchet.sh "$T/m2-ln/scripts/test-budget.sh"
+commit "$T/m2-ln" ln
+out=$(run "$T/m2-ln" --apply); rc=$?
+check "symlinked seeded file: the version is not stamped current" 1 "$([ "$(verof "$T/m2-ln")" != "$CURVER" ] && echo 1 || echo 0)"
+absent "symlinked seeded file: never reported current" "state: current" "$out"
+check "symlinked seeded file: the link is kept" "gate-ratchet.sh" "$(readlink "$T/m2-ln/scripts/test-budget.sh")"
+echo "case: non-executable seeded file"
+seed "$T/m2-nx" nestjs
+setver "$T/m2-nx" 7.0.0
+chmod a-x "$T/m2-nx/scripts/test-budget.sh"
+(cd "$T/m2-nx" && git update-index --chmod=-x scripts/test-budget.sh 2>/dev/null)
+commit "$T/m2-nx" nx
+out=$(run "$T/m2-nx" --apply); rc=$?
+if [ "$(verof "$T/m2-nx")" = "$CURVER" ]; then
+  check "non-executable seeded file: stamped only once the mode is right" 1 "$([ -x "$T/m2-nx/scripts/test-budget.sh" ] && echo 1 || echo 0)"
+else
+  contains "non-executable seeded file: reported not current" "state:" "$out"
+fi
+
 # regen-harness.sh on odd inputs: a CRLF manifest exits 2 with a rewrite hint, an empty one and a missing one exit 3 and nothing changes.
 REGEN="$ROOT/skills/scaffold/shared/template/.claude/regen-harness.sh"
 seed "$T/rg" nestjs

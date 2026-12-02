@@ -1834,6 +1834,20 @@ expect 1 "baseline: no helper at the merge base" "fail closed"
 gb_seed 1 0
 add_file .claude/gate-baseline.txt "# templatecentral gate baseline v2"
 expect 1 "baseline: a new file" "a new baseline file"
+# A recorded test-budget entry (app label, test LOC as the count, "src=<source LOC>" as the fingerprint): a hand-raised count and a hand-changed source LOC are growth, a lowered count is not.
+gb_seed 1 0
+printf '# templatecentral gate baseline v2\n# gate\ttest-budget\tscript\ntest-budget\tnextjs (.)\t60\tsrc=100\n' > "$R/.claude/gate-baseline.txt"
+git_ add -A
+git_ commit -q -m budget-baseline
+expect 0 "budget baseline: unchanged control"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}61${TAB}src=100"
+expect 1 "budget baseline: a test LOC raised" ".claude/gate-baseline.txt" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}60${TAB}src=90"
+expect 1 "budget baseline: the source LOC lowered" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}60${TAB}src=120"
+expect 1 "budget baseline: the source LOC changed upward is a new key too" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}59${TAB}src=100"
+expect 0 "budget baseline: a test LOC lowered"
 gb_seed 1 1
 git_ checkout -q main
 mkdir -p "$R/sub/.claude" "$R/sub/scripts"

@@ -6,9 +6,12 @@
 #   TC_STACK  nestjs | nextjs | vite-react | fastapi (not used by TC_PART=leaf)
 #   TC_PART   base | settings | ci | late | stack | agents | tail | manifest | adopt | finish | leaf   (see skills/scaffold/shared/harness-kit.md, Step 0)
 #             manifest writes .claude/harness.json (kit Step E); TC_ADO_WIKI (true|false, default false)
-#             sets its adoWiki field
+#             sets its adoWiki field; TC_ROUTE (scaffold|adopt) sets its route field, which
+#             harness-refresh.sh reads to decide whether the adopt part runs again; after TC_PART=adopt the
+#             default is adopt (the adopt part leaves .claude/.tc-route, which manifest reads and removes) and
+#             TC_ROUTE=scaffold is refused; with no adopt part the default is scaffold
 #             adopt (adopting an existing project) appends the gate-output lines the project's .gitignore lacks
-#             and, for fastapi, the pyright, pytest-cov and lefthook lines requirements-dev.txt lacks; it never rewrites a line
+#             and, for fastapi, the pyright, pytest-cov and lefthook lines requirements-dev.txt lacks; it never rewrites a line, except that when package.json lacks jscpd it is re-serialised once to add it (sorted devDependencies), and a second run changes no byte
 #             finish ends the seeding (kit Step G): refuses while a placeholder is left, re-hashes every
 #             seeded_files entry, mirrors each file into .claude/.harness-base/, runs verify-harness once committed
 #   TC_CI     github | azure | none; required for TC_PART=ci, empty for every other part
@@ -215,6 +218,37 @@ if [ "$PART" = manifest ]; then
   esac
   for s in $skills; do [ -f "$TGT/.claude/skills/$s/SKILL.md" ] || stop "$TGT/.claude/skills/$s/SKILL.md is missing: the stack's verify-skill step comes before Step E"; done
   case "${TC_ADO_WIKI:-false}" in true | false) ;; *) stop "TC_ADO_WIKI takes true or false (got '${TC_ADO_WIKI}')" ;; esac
+  # Recovery of a project that already had a manifest (moved to .bak): this run only re-hashes the files on disk, so it cannot prove the project is at the current plugin version. Keep the version the old manifest recorded (0.0.0 when unreadable) and mark the record partial; the next harness-refresh.sh run that brings every file to the templates stamps the current version and clears the mark.
+  partial=""
+  oldver=""
+  bak="$TGT/$mf.bak"
+  if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+    oldver=$(tr -d '\r\n' < "$bak" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
+    [ -n "$oldver" ] || oldver=0.0.0
+    if [ "$oldver" != "$ver" ]; then ver=$oldver; partial=1; fi
+  fi
+  pristine=${SH%/scaffold/shared}/migrate/general/pristine-hashes.txt
+  # AGENTS.md and CLAUDE.md are the project's own text once the kit has filled them: recorded as they are on disk and never compared with a template (verify-harness.sh and the gate ratchet already exempt them).
+  echo "Project-owned, recorded as they are on disk and not compared with a template: AGENTS.md CLAUDE.md"
+  # masked_eq <template> <file>: equal once the template's placeholder lines are dropped from both.
+  masked_eq() {
+    local ls
+    ls=$(grep -n '__TC_' "$1" | cut -d: -f1 | tr '\n' ' ')
+    [ "$(wc -l <"$1")" -eq "$(wc -l <"$2")" ] || return 1
+    cmp -s <(awk -v ls="$ls" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$1") \
+           <(awk -v ls="$ls" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$2")
+  }
+  case "${TC_ROUTE:-scaffold}" in scaffold | adopt) ;; *) stop "TC_ROUTE takes scaffold or adopt (got '${TC_ROUTE}')" ;; esac
+  # TC_PART=adopt leaves .claude/.tc-route behind, so an adopted project cannot record "scaffold" by a forgotten TC_ROUTE.
+  rtm="$TGT/.claude/.tc-route"
+  route=${TC_ROUTE:-scaffold}
+  if [ -L "$rtm" ]; then stop "$rtm is a symlink"; fi
+  if [ -e "$rtm" ]; then
+    [ -f "$rtm" ] || stop "$rtm is not a regular file"
+    if [ -z "${TC_ROUTE:-}" ]; then route=adopt
+    elif [ "$TC_ROUTE" != adopt ]; then stop "TC_PART=adopt ran in $TGT (it left $rtm), but TC_ROUTE is $TC_ROUTE: an adopted project records adopt; remove $rtm only if this is a scaffold"
+    fi
+  fi
   sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
   # Core seeded files, then every hook, in fixed order; absent files are left out.
   list=$(
@@ -230,7 +264,7 @@ if [ "$PART" = manifest ]; then
     printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt .claude/gate-budget.sh .claude/gate-budget.conf \
       .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
-      scripts/check-shared-gates.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/py-test-dirs.sh scripts/hook-shim.sh scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
+      scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/check-secret-scanner.sh scripts/check-review-record.sh scripts/record-review.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/seeded-files.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/eslint-effective.mjs scripts/check-exclude-reasons.py scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/py-test-dirs.sh scripts/hook-shim.sh scripts/check-mutation-diff.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
   # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
@@ -262,6 +296,41 @@ if [ "$PART" = manifest ]; then
     case "$p" in *[\"\\]*) stop "the path $p holds a quote or backslash" ;; esac
     case "$p" in *"$TAB"*) stop "the path $p holds a tab" ;; esac
     h=$(sha "$src") || stop "cannot hash $p"
+    # Fail closed: a file that is not byte-identical to the plugin's template is never recorded as matching it. The record keeps the hash the old manifest held (or, with none, the template's), the manifest is marked partial, and the version drops to the old one.
+    if [ "$p" != "$sp" ]; then
+      cand=""; fbh=""; have=0; ok=0; inscope=0
+      case "$p" in scripts/*/*) ;; scripts/* | .lefthook/* | .claude/*) inscope=1 ;; esac
+      for ht in "$SH"/template* "${SH%/shared}/$STACK"/template*; do
+        # the other language's variant of a template is not this project's
+        case "$ht" in *-py) [ "$STACK" = fastapi ] || continue ;; *-ts) [ "$STACK" != fastapi ] || continue ;; esac
+        [ -f "$ht/$p" ] || continue
+        if ! grep -q '__TC_' "$ht/$p"; then
+          have=1; th=$(sha "$ht/$p"); cand="$cand $th"
+          if [ "$th" = "$h" ]; then ok=1; fi
+        elif [ "$inscope" -eq 1 ]; then
+          # A placeholder template of a harness file the kit never edits: equal once the placeholder lines are dropped from both. AGENTS.md and CLAUDE.md are the project's own text and are not compared.
+          have=1; fbh=$(sha "$ht/$p")
+          if masked_eq "$ht/$p" "$src"; then ok=1; fi
+        fi
+      done
+      if [ "$have" -eq 1 ] && [ "$ok" -eq 0 ]; then
+        # The old record's hash is trusted only when it is the hash of a released template; any other value (a tampered or weakened entry) is replaced by the template's, so the file still compares as modified.
+        oldh=""
+        if [ -f "$bak" ] && [ ! -L "$bak" ]; then
+          oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
+          # a hash from an older release is trusted too, but only when pristine-hashes.txt lists it for this very path
+          if [ -n "$oldh" ] && ! case " $cand " in *" $oldh "*) true ;; *) false ;; esac; then
+            if ! { [ -s "$pristine" ] && awk -F '\t' -v h="$oldh" -v p="$p" '$1 == h && $3 == p { f = 1; exit } END { exit !f }' "$pristine"; }; then oldh=""; fi
+          fi
+        fi
+        h=${oldh:-${cand# }}
+        h=${h%% *}
+        [ -n "$h" ] || h=$fbh
+        partial=1
+        if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
+        echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash of the template and the manifest is marked partial."
+      fi
+    fi
     body="$body,$NL    \"$p\": { \"origin_hash\": \"$h\", \"path\": \"$p\" }"
   done <<TC_LIST
 $list
@@ -272,11 +341,15 @@ TC_LIST
   {
     printf '{\n  "templatecentral_version": "%s",\n  "stack": "%s",\n  "seeded_at": "%s",\n' "$ver" "$STACK" "$(date -u +%Y-%m-%d)"
     printf '  "adoWiki": %s,\n' "${TC_ADO_WIKI:-false}"
+    if [ -n "$partial" ]; then printf '  "refresh": "partial",\n'; fi
+    printf '  "route": "%s",\n' "$route"
     printf '  "seeded_files": {%s\n  }\n}\n' "${body#,}"
   } > "$tmp" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmp" "$TGT/$mf" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmps" "$TGT/$sp" || stop "writing $TGT/$sp failed after $mf was written: remove $mf and rerun this part"
+  rm -f -- "$rtm"
   echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, templatecentral_version $ver)."
+  if [ -n "$partial" ]; then echo "Recorded the old version and \"refresh\": \"partial\": run harness-refresh.sh on the project to bring it to the current templates."; fi
   exit 0
 fi
 if [ "$PART" = adopt ]; then
@@ -284,6 +357,12 @@ if [ "$PART" = adopt ]; then
   WHAT="adopt the harness"
   [ -d "$TGT" ] || stop "$TGT is not a directory"
   [ -f "$SK/template/.gitignore" ] || stop "$SK/template/.gitignore is missing"
+  # Before the manifest exists, leave the proof that this is the adopt route; the manifest step reads it and removes it.
+  if [ ! -e "$TGT/.claude/harness.json" ] && [ ! -L "$TGT/.claude/harness.json" ]; then
+    if [ -L "$TGT/.claude" ] || [ -L "$TGT/.claude/.tc-route" ]; then stop "$TGT/.claude or its .tc-route is a symlink"; fi
+    mkdir -p "$TGT/.claude" || stop "cannot create $TGT/.claude"
+    printf 'adopt\n' > "$TGT/.claude/.tc-route" || stop "cannot write $TGT/.claude/.tc-route"
+  fi
   # append_missing <project file> <source file> <pattern...>: appends each pattern that the source lists and the project file lacks as a whole line.
   append_missing() {
     local dest=$1 src=$2 pat added="" cr="" eol lf
