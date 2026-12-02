@@ -77,6 +77,9 @@ case "$mode" in
     bash .claude/ci-gates.sh changelog "$branch"
     ;;
   coverage)
+    # An adopted project must hold a line coverage floor in its own config; this runs before the first-push skip so a missing floor never passes silently.
+    [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with templatecentral:migrate"
+    bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"
     resolve_base
     [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
     out=$(git rev-parse --git-path tc-diff-cover.txt) || die "cannot locate the git directory"
