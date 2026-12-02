@@ -392,10 +392,158 @@ check 2 "$EC" "a missing base ref fails closed"
 has "base ref 'nonexistent' not found" "$OUT" "message names the missing ref"
 has "git fetch origin main" "$OUT" "message says how to fix it"
 run "$D"
-check 2 "$EC" "the default origin/main is missing here, so it fails closed"
+check 0 "$EC" "a first push (no remote-tracking ref, upstream, shallow clone or CI) has no base to size against, so it is a note ($OUT)"
+has "first push" "$OUT" "the note says it is a first push"
+run "$D" CI=true
+check 2 "$EC" "CI with no default base fails closed"
 has "base ref 'origin/main' not found" "$OUT" "default base is origin/main"
+run "$D" GITHUB_ACTIONS=true
+check 2 "$EC" "GitHub Actions with no default base fails closed"
+run "$D" BASE_REF=origin/main
+check 2 "$EC" "a named origin/main that is missing fails closed"
+git -C "$D" update-ref refs/remotes/origin/other HEAD
+run "$D"
+check 2 "$EC" "a remote-tracking ref without origin/main fails closed"
+git -C "$D" update-ref -d refs/remotes/origin/other
+git -C "$D" config branch.work.remote origin
+git -C "$D" config branch.work.merge refs/heads/work
+git -C "$D" symbolic-ref HEAD refs/heads/work 2> /dev/null
+run "$D"
+check 2 "$EC" "a branch with an upstream and no origin/main fails closed"
+git -C "$D" config --unset branch.work.remote
+git -C "$D" config --unset branch.work.merge
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$BASH_BIN" "$GATE" main 2>&1)
 check 0 $? "a base ref given as an argument works ($OUT)"
+
+# ---- first push: each signal of an earlier remote is its own condition, with a revert proof ----
+REAL_GIT=$(command -v git)
+SHIM="$T/shim"
+mkdir -p "$SHIM"
+cat > "$SHIM/git" <<SHIMEND
+#!/bin/sh
+# A git that fails for the call named in SHIM_FAIL.
+case " \$* " in *"\$SHIM_FAIL"*) echo "shim: git \$* failed" >&2; exit 128 ;; esac
+exec "$REAL_GIT" "\$@"
+SHIMEND
+chmod +x "$SHIM/git"
+# fpr <name>: a repository on branch work with one change, no remote; sets D.
+fpr() { repo "$1"; lines 10 "$D/a.txt"; commit_all; }
+# fpbare <name>: a bare remote holding one commit on main; sets BARE.
+fpbare() {
+  BARE="$T/$1.git"
+  git init -q --bare -b main "$BARE"
+  (cd "$T" && rm -rf "$1-src" && git init -q -b main "$1-src" && cd "$1-src" && echo x > x.txt && git add -A && git commit -q -m x && git push -q "$BARE" main)
+}
+# mutate <out> <old> <new>: a copy of the gate with one text replaced; the replaced text must exist once.
+mutate() {
+  python3 - "$GATE" "$1" "$2" "$3" <<'MUTPY'
+import sys
+s = open(sys.argv[1]).read()
+o = sys.argv[3]
+if s.count(o) != 1:
+    sys.exit("mutation target not found once: " + o)
+open(sys.argv[2], "w").write(s.replace(o, sys.argv[4], 1))
+MUTPY
+}
+
+fpr fp0
+run "$D"
+check 0 "$EC" "first push: a repository that never had a remote is a note ($OUT)"
+fpbare fpe
+fpr fp1; git -C "$D" remote add origin "$BARE"
+run "$D"
+check 0 "$EC" "first push: a newly added empty remote is still a first push ($OUT)"
+rm -rf "$T/fpempty.git"; git init -q --bare -b main "$T/fpempty.git"
+fpr fp2; git -C "$D" remote add origin "$T/fpempty.git"; git -C "$D" fetch -q origin
+run "$D"
+check 0 "$EC" "first push: fetching a newly added empty remote leaves nothing behind ($OUT)"
+for v in GITHUB_ACTIONS TF_BUILD CI; do
+  run "$D" "$v=true"
+  check 2 "$EC" "first push: $v set fails closed"
+done
+run "$D" CI=false
+check 0 "$EC" "first push: CI=false is not a CI run ($OUT)"
+# detached HEAD
+fpr fp3; git -C "$D" checkout -q --detach
+run "$D"
+check 2 "$EC" "first push: a detached HEAD is refused ($OUT)"
+# shallow clone
+fpr fp4; git -C "$D" rev-parse HEAD > "$D/.git/shallow"
+run "$D"
+check 2 "$EC" "first push: a shallow repository is refused ($OUT)"
+# a remote-tracking ref
+fpr fp5; git -C "$D" update-ref refs/remotes/origin/other HEAD
+run "$D"
+check 2 "$EC" "first push: a remote-tracking ref is refused ($OUT)"
+# an upstream on another branch
+fpr fp6; git -C "$D" config branch.other.remote origin; git -C "$D" config branch.other.merge refs/heads/other
+run "$D"
+check 2 "$EC" "first push: an upstream on any branch is refused ($OUT)"
+# the same repository after a real fetch, with the remote, refs and upstream deleted: FETCH_HEAD stays
+fpbare fpf
+fpr fp7; git -C "$D" remote add origin "$BARE"; git -C "$D" fetch -q origin
+git -C "$D" remote remove origin; git -C "$D" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git -C "$D" update-ref -d "$r"; done
+run "$D"
+check 2 "$EC" "first push: a fetched FETCH_HEAD survives a deleted remote and refs ($OUT)"
+# a clone: the HEAD reflog says clone
+fpbare fpc
+rm -rf "$T/fp8"; git clone -q "$BARE" "$T/fp8"; D="$T/fp8"
+git -C "$D" remote remove origin; rm -f "$D/.git/FETCH_HEAD"; git -C "$D" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git -C "$D" update-ref -d "$r"; done
+git -C "$D" config --unset-all branch.main.merge 2> /dev/null; git -C "$D" config --remove-section branch.main 2> /dev/null; git -C "$D" checkout -q -b work
+run "$D"
+check 2 "$EC" "first push: a clone in the HEAD reflog survives a deleted remote ($OUT)"
+has "a cloned project whose remote was removed" "$OUT" "first push: the clone failure names the base ref argument route"
+has "base ref as the first argument" "$OUT" "first push: the clone failure says to pass the base ref"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$BASH_BIN" "$GATE" main 2>&1); EC=$?
+check 0 "$EC" "first push: the named base ref is the working route for a cloned project without origin ($OUT)"
+# pull, fetch and merge origin in the HEAD reflog
+n9=0
+for m in "pull: Fast-forward" "fetch origin: x" "merge origin/main: Merge made"; do
+  n9=$((n9 + 1)); fpr "fp9$n9"
+  git -C "$D" update-ref -m "$m" HEAD "$(git -C "$D" commit-tree -p HEAD -m r 'HEAD^{tree}')"
+  run "$D"
+  check 2 "$EC" "first push: a HEAD reflog entry '$m' is refused ($OUT)"
+done
+# residual: a history that only pushed leaves nothing once the remote, refs and upstream are deleted
+fpbare fpp
+fpr fp10; git -C "$D" remote add origin "$BARE"; git -C "$D" push -q -u origin work
+git -C "$D" remote remove origin; git -C "$D" update-ref -d refs/remotes/origin/work 2> /dev/null; git -C "$D" config --remove-section branch.work 2> /dev/null
+run "$D"
+check 0 "$EC" "first push residual: push-only history with the remote, refs and upstream deleted is not detected ($OUT)"
+# a git call that fails is not a first push
+fpr fp11
+for f in "for-each-ref" "--git-path shallow" "symbolic-ref" "config --get-regexp" "--git-path FETCH_HEAD" "reflog show" "rev-parse --verify --quiet HEAD^{commit}"; do
+  run "$D" "PATH=$SHIM:$PATH" "SHIM_FAIL=$f"
+  check 2 "$EC" "first push: a failing git call '$f' fails closed ($OUT)"
+  has "base ref 'origin/main' not found" "$OUT" "first push: a failing git call '$f' ends at the missing base"
+done
+# revert proofs: dropping one condition lets its own probe through
+GATE_REAL=$GATE
+proof() { # proof <name> <probe setup function> <old> <new>
+  mutate "$T/gate-$1.sh" "$3" "$4" || { FAIL=$((FAIL + 1)); echo "FAIL: revert proof $1: mutation not applied"; return; }
+  GATE="$T/gate-$1.sh"; "$2"; run "$D"
+  check 0 "$EC" "revert proof: without the $1 condition its probe passes through ($OUT)"
+  GATE=$GATE_REAL
+}
+p_detached() { fpr pd; git -C "$D" checkout -q --detach; }
+p_shallow() { fpr ps; git -C "$D" rev-parse HEAD > "$D/.git/shallow"; }
+p_refs() { fpr pr; git -C "$D" update-ref refs/remotes/origin/other HEAD; }
+p_upstream() { fpr pu; git -C "$D" config branch.other.remote origin; git -C "$D" config branch.other.merge refs/heads/other; }
+p_fetchhead() { fpbare pfh; fpr pf; git -C "$D" remote add origin "$BARE"; git -C "$D" fetch -q origin; git -C "$D" remote remove origin; git -C "$D" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git -C "$D" update-ref -d "$r"; done; }
+p_reflog() { n9=$((n9 + 1)); fpr "pl$n9"; git -C "$D" update-ref -m "$RLMSG" HEAD "$(git -C "$D" commit-tree -p HEAD -m r 'HEAD^{tree}')"; }
+dl='$'
+proof detached p_detached "  [ \"${dl}rc\" -eq 0 ] || return 1
+  [ -n \"${dl}cur\" ] || return 1" '  true'
+proof shallow p_shallow "  [ ! -e \"${dl}shallow_file\" ] || return 1" '  true'
+proof remote-refs p_refs "  [ -z \"${dl}refs\" ] || return 1" '  true'
+proof upstream p_upstream "  [ \"${dl}rc\" -eq 1 ] || return 1" '  true'
+proof fetch-head p_fetchhead "  [ ! -s \"${dl}fh\" ] || return 1" '  true'
+for w in clone pull fetch "merge origin"; do
+  case $w in clone) RLMSG="clone: from x" ;; pull) RLMSG="pull: ff" ;; fetch) RLMSG="fetch origin: x" ;; *) RLMSG="merge origin/main: m" ;; esac
+  proof "reflog-$w" p_reflog "
+$w\"*" "
+zzz\"*"
+done
 
 D="$T/notgit"
 mkdir -p "$D"
