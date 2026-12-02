@@ -264,6 +264,8 @@ scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 9/10
 scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 10/10
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
+scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
+scripts/check-complexity-rule.real.test.sh	bash scripts/check-complexity-rule.real.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
 scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
