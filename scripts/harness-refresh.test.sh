@@ -5,6 +5,87 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
+# Sharding. The cases below sit in groups, each wrapped in `if shard_run "<name>"; then` ... `fi # shard-end <name>`.
+# `--shard 1/2` or `--shard 2/2` runs only the groups assigned to that shard in SHARD_OF; without the flag every group runs.
+# Nothing may sit outside a group after the first one, so a case cannot run in no shard: `--check-shards` proves that layout
+# and that SHARD_OF assigns each group to exactly one of the two shards; `--check-shards-selftest` proves the check refuses each breakage.
+SHARD_OF="classify-apply=1 pristine-manifest=2 recovery=2"
+SHARD_SEL=""
+SHARD_RAN=""
+shard_check() { # shard_check <script file>
+  local f=$1 groups table g e n s1=0 s2=0
+  groups=$(awk '
+    function bad(m) { print "FAIL shard layout, line " NR ": " m; err = 1 }
+    /^if shard_run "[a-z0-9-]+"; then$/ {
+      n = $0; sub(/^if shard_run "/, "", n); sub(/"; then$/, "", n)
+      if (cur != "") bad("group " n " starts inside group " cur)
+      else if (n in seen) bad("group " n " appears twice")
+      else { seen[n] = 1; cur = n; started = 1; order = order n " " }
+      next
+    }
+    /^fi # shard-end [a-z0-9-]+$/ {
+      n = $0; sub(/^fi # shard-end /, "", n)
+      if (cur != n) bad("shard-end " n " does not close the open group [" cur "]")
+      cur = ""; next
+    }
+    cur == "" && started && $0 != "" && $0 !~ /^#/ && $0 != "exit $fail" && $0 !~ /^echo "shard \$\{SHARD_SEL/ { bad("a line outside every group would run in every shard: " $0) }
+    { last = $0 }
+    END {
+      if (cur != "") bad("group " cur " is never closed")
+      if (!started) bad("no group found")
+      if (last != "exit $fail") bad("the last line is not exit $fail")
+      if (err) exit 1
+      print order
+    }' "$f") || { echo "$groups"; return 1; }
+  table=$(sed -n 's/^SHARD_OF="\(.*\)"$/\1/p' "$f")
+  for g in $groups; do
+    n=0; for e in $table; do [ "${e%%=*}" = "$g" ] && { n=$((n + 1)); case "${e#*=}" in 1) s1=$((s1 + 1)) ;; 2) s2=$((s2 + 1)) ;; *) echo "FAIL shard layout: group $g is assigned to shard [${e#*=}], not 1 or 2"; return 1 ;; esac; }; done
+    [ "$n" = 1 ] || { echo "FAIL shard layout: group $g has $n entries in SHARD_OF, want exactly 1"; return 1; }
+  done
+  for e in $table; do case " $groups" in *" ${e%%=*} "*) ;; *) echo "FAIL shard layout: SHARD_OF names ${e%%=*}, which is not a group"; return 1 ;; esac; done
+  if [ "$s1" -eq 0 ] || [ "$s2" -eq 0 ]; then echo "FAIL shard layout: a shard has no group"; return 1; fi
+  echo "ok   shard layout: groups [${groups% }] cover the file once; shard 1 holds $s1, shard 2 holds $s2"
+}
+shard_selftest() { # each broken copy of this file must be refused; the unbroken copy must pass
+  local d bad=0 name cmd
+  d=$(mktemp -d "${TMPDIR:-/tmp}/shardself.XXXXXX") || return 1
+  cp "$0" "$d/ok.sh"
+  shard_check "$d/ok.sh" >/dev/null || { echo "FAIL selftest: the control layout was refused"; bad=1; }
+  while IFS='|' read -r name cmd; do
+    sed -e "$cmd" "$0" >"$d/m.sh"
+    if cmp -s "$0" "$d/m.sh"; then echo "FAIL selftest: [$name] changed nothing"; bad=1
+    elif shard_check "$d/m.sh" >/dev/null; then echo "FAIL selftest: [$name] was not refused"; bad=1
+    else echo "ok   selftest: [$name] refused"; fi
+  done <<'MUT'
+group never closed|/^fi # shard-end recovery$/d
+stray case outside every group|s/^echo "shard .*$/check stray 1 1/
+group name repeated|s/pristine-manifest/classify-apply/g
+group missing from SHARD_OF|s/ recovery=2"$/"/
+SHARD_OF names no group|s/^SHARD_OF="/SHARD_OF="ghost=1 /
+group on shard 3|s/recovery=2/recovery=3/
+shard 2 left empty|s/=2/=1/g
+group nested in a group|s/^fi # shard-end classify-apply$/# gone/
+last line not exit|s/^exit \$fail$/exit 0/
+MUT
+  rm -rf "$d"
+  return $bad
+}
+case "${1:-}" in
+  --check-shards) shard_check "$0"; exit $? ;;
+  --check-shards-selftest) shard_selftest; exit $? ;;
+  --shard) SHARD_SEL=${2:-}; [ $# -eq 2 ] || { echo "FAIL --shard takes one value, 1/2 or 2/2"; exit 2; } ;;
+  "") ;;
+  *) echo "usage: harness-refresh.test.sh [--shard 1/2 | --shard 2/2 | --check-shards | --check-shards-selftest]"; exit 2 ;;
+esac
+case "$SHARD_SEL" in "" | 1/2 | 2/2) ;; *) echo "FAIL --shard must be 1/2 or 2/2, not [$SHARD_SEL]"; exit 2 ;; esac
+# shard_run <group>: true when this run owns the group; a group missing from SHARD_OF fails the run
+shard_run() {
+  local e s=""
+  for e in $SHARD_OF; do [ "${e%%=*}" = "$1" ] && s=${e#*=}; done
+  [ -n "$s" ] || { echo "FAIL shard group [$1] is not in SHARD_OF"; fail=1; return 1; }
+  [ -z "$SHARD_SEL" ] || [ "$s" = "${SHARD_SEL%%/*}" ] || return 1
+  SHARD_RAN="$SHARD_RAN $1"
+}
 T=$(mktemp -d "${TMPDIR:-/tmp}/refreshtest.XXXXXX") || exit 1
 trap '[ -d "$T" ] && rm -rf "$T"' EXIT
 PLUG="$T/plugin"
@@ -111,6 +192,7 @@ commit() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.ema
 CURVER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)
 verof() { tr -d '\r\n' <"$1/.claude/harness.json" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'; }
 
+if shard_run "classify-apply"; then
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
 bash "$SCRIPT" "$T/nope" >/dev/null 2>&1; check "missing directory exits 2" 2 $?
 bash "$SCRIPT" "$T" --baseline "$T" >/dev/null 2>&1; check "--baseline without --apply exits 2" 2 $?
@@ -577,6 +659,8 @@ rm "$T/g2/scripts/record-review.sh"
 commit "$T/g2" has-review-ignore
 absent "control, .gitignore already has the line: no note" "the refresh never edits .gitignore" "$(run "$T/g2")"
 
+fi # shard-end classify-apply
+if shard_run "pristine-manifest"; then
 # Pristine list: destination paths. The generator maps a manifest path to the project path like tc-copy.sh does.
 GENS="$ROOT/skills/migrate/general/gen-pristine-hashes.sh"
 G="$T/gen"
@@ -793,6 +877,8 @@ check "control: same-version recovery has no marker" 0 "$(grep -c '"refresh"' "$
 # the recovered, pretty-printed or partial manifest is accepted by refresh
 out=$(run "$T/m2-rc"); contains "recovered partial manifest is read by refresh" "summary:" "$out"
 
+fi # shard-end pristine-manifest
+if shard_run "recovery"; then
 # the record describes exactly what is on disk.
 recof() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]+'/.claude/harness.json'))['seeded_files'][sys.argv[2]]['origin_hash'])" "$1" "$2"; }
 setver() { sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "'"$2"'"/' "$1/.claude/harness.json"; rm -f "$1/.claude/harness.json.bak"; }
@@ -1074,4 +1160,6 @@ TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/bcr" >/dev/null 2>&1; rc=$?
 check "bare-CR .gitignore: the copy step succeeds" 0 $rc
 contains "bare-CR .gitignore: the existing entries survive" "node_modules" "$(tr '\r' '\n' <"$T/bcr/.gitignore")"
 
+fi # shard-end recovery
+echo "shard ${SHARD_SEL:-all}: ran groups:$SHARD_RAN"
 exit $fail
