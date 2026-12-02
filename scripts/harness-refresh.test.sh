@@ -43,7 +43,7 @@ shard_check() { # shard_check <script file>
     [ "$n" = 1 ] || { echo "FAIL shard layout: group $g has $n entries in SHARD_OF, want exactly 1"; return 1; }
   done
   for e in $table; do case " $groups" in *" ${e%%=*} "*) ;; *) echo "FAIL shard layout: SHARD_OF names ${e%%=*}, which is not a group"; return 1 ;; esac; done
-  [ "$s1" -gt 0 ] && [ "$s2" -gt 0 ] || { echo "FAIL shard layout: a shard has no group"; return 1; }
+  if [ "$s1" -eq 0 ] || [ "$s2" -eq 0 ]; then echo "FAIL shard layout: a shard has no group"; return 1; fi
   echo "ok   shard layout: groups [${groups% }] cover the file once; shard 1 holds $s1, shard 2 holds $s2"
 }
 shard_selftest() { # each broken copy of this file must be refused; the unbroken copy must pass
