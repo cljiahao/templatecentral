@@ -423,7 +423,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
     case "$st" in
       ok) pass "package.json script $sc" ;;
       missing) fail "package.json script $sc" "lefthook.yml verify runs pnpm run $sc but package.json has no such script, so the first push stops with Missing script: $sc" "add the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7); if the project already has a different one, ask the user before replacing it" ;;
-      noop) fail "package.json script $sc" "the $sc script contains a character outside the seeded script (# \$ \\ backtick ; | > < ( ) a lone &), so a failing step can pass or be skipped" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one && -joined chain with no shell syntax" ;;
+      noop) fail "package.json script $sc" "the $sc script contains a character outside the seeded script (# \$ \\ backtick ; | > < ( ) a lone &, a newline, a carriage return or a tab), so a failing step can pass or be skipped" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one && -joined chain with no shell syntax" ;;
       nostack) fail "package.json script $sc" "no single stack is detected for $sc (the rule of harness-refresh.sh: next or next.config.* is nextjs, @nestjs/core or nest-cli.json is nestjs, vite or vite.config.* is vite-react; none or both of next and nest is refused), so the seeded line to compare with cannot be chosen" "add the stack's dependency to package.json, or run harness-refresh.sh <project> --stack <stack> after fixing the project layout" ;;
       hooked) fail "package.json script $sc" "package.json defines pre$sc or post$sc; npm and yarn always run them, and pnpm runs them when enable-pre-post-scripts is set, so they can change what $sc runs" "remove pre$sc and post$sc (chain the work as ${sc}:project instead, see migrate/general/adopt-install.md step 7)" ;;
       chain) fail "package.json script $sc" "the $sc script ends in pnpm run ${sc}:project but package.json has no non-empty ${sc}:project script" "add the ${sc}:project script, or drop the chained part (migrate/general/adopt-install.md step 7)" ;;
@@ -439,6 +439,18 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
      && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
      && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));const s=p.scripts["test:ci"].trim();process.exit(s.startsWith("vitest")&&!((p.devDependencies||{})["@vitest/coverage-v8"]||(p.dependencies||{})["@vitest/coverage-v8"]||(p.optionalDependencies||{})["@vitest/coverage-v8"])?0:1)' "$P/package.json"; then
     fail "coverage provider" "test:ci runs vitest --coverage but @vitest/coverage-v8 is not declared in dependencies, devDependencies or optionalDependencies, so the first push stops" "pnpm add -D @vitest/coverage-v8 at the installed vitest version"
+  fi
+  # A jest test:ci line passes the script check above, but gate-ratchet.sh reads a coverage floor only from a jest.config.* file, so a project without one has no floor to hold.
+  if printf '%s\n' "$lh_live" | grep -Eq '(pnpm run test:ci|check-affected-tests\.sh ts)([[:space:]]|$)' && have node \
+     && [ "$(pkg_script_state "$P/package.json" test:ci)" = ok ] \
+     && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,""));process.exit(p.scripts["test:ci"].trim().startsWith("jest")?0:1)' "$P/package.json"; then
+    jest_floor=0
+    for jc in "$P"/jest.config.*; do
+      if [ -f "$jc" ] && sed -e 's,//.*$,,' "$jc" | grep -q 'coverageThreshold'; then jest_floor=1; fi
+    done
+    if [ "$jest_floor" -eq 0 ]; then
+      fail "jest coverage floor" "test:ci runs jest --coverage but no jest.config.* file at the project root sets coverageThreshold, and gate-ratchet.sh reads a jest floor only from there (not from a jest key in package.json), so the coverage ratchet has no floor to hold" "add a jest.config.* with coverageThreshold.global.lines (bash scripts/set-coverage-floor.sh writes it once a jest.config.* exists)"
+    fi
   fi
 fi
 if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then

@@ -2,15 +2,13 @@
 # Gate-time budget: gate-budget.sh <check|hook|record>. Local only: no account, key or service.
 #   record <gate> <start-epoch> <end-epoch> <exit>  ci-gates.sh calls this after each gate; appends one row to .claude/gate-times.tsv. A gate name is a to z, digits and dashes, starting with a letter, at most 40 characters (one rule for record and check). A record it cannot read is an error (exit 2) and is never replaced.
 #   check   prints nothing when within budget; prints a short note when over; prints "no data" when there is no record. Exit 0 unless the config, the gate list (.claude/gates.txt) or the record is broken (exit 2).
-#   hook    SessionStart: reads the hook JSON on stdin, runs check, prints the over-budget note once per session id, prints nothing without data. A broken config, gate list or record prints its error line on stdout, once per session id too, so it stays visible. Always exit 0.
+#   hook    SessionStart: reads the hook JSON on stdin (waits at most 5 seconds for it), runs check, prints the over-budget note once per session id, prints nothing without data. A broken config, gate list or record prints its error line on stdout, once per session id too, so it stays visible. Always exit 0.
 # Budgets live in .claude/gate-budget.conf (key=value, integers, allow-listed keys, no defaults in code). The gate ratchet fails a change that raises them or deletes the file; it is not an enforced kind, so a human-applied allow-gate-change label can waive a raise or a deletion by design.
 # A gate's time is its latest passing run, else its latest run, so a gate that fails fast never looks fast. A failed run is left out of the regression median. A regression needs three earlier passing runs and at least 5 seconds of growth. The total adds each gate's time. Only gates listed in .claude/gates.txt count: a gate removed from the list drops out of the total and of the next write.
 # In CI the record starts empty on every fresh checkout and holds only the gates that job ran, one row each: there the check covers the per-gate limit and the total of those gates only, and the regression check cannot fire. Local runs keep the history, so the regression check works there.
 # Will not catch: hand edits of the git-ignored record (CI recomputes from its own run); slowness outside ci-gates.sh gates (tests, installs, deploys, queue and runner start); a gate run with TC_GATE_TIMED=1 exported (that turns recording off); a CI total that covers only one job's gates and has no history to compare; a machine slower than CI; a waived or raised budget approved by a human; two runs writing at once can lose a row (the write is atomic, never torn).
 set -uo pipefail
 export LC_ALL=C
-# A closed stdin would hand the first pipe to `cat` as its own input and hang: give it /dev/null instead.
-[ -p /dev/stdin ] || [ -f /dev/stdin ] || [ -c /dev/stdin ] || [ -S /dev/stdin ] || exec 0</dev/null
 here=$(cd "$(dirname "$0")" && pwd) || exit 2
 conf="$here/gate-budget.conf"
 rec="$here/gate-times.tsv"
@@ -217,9 +215,10 @@ hook_print() {
 }
 
 do_hook() {
-  local input sid out
+  local input='' sid out
   SIGEXIT=0
-  input=$(cat)
+  # Bounded read: a stdin that never closes, or is closed, must not keep the hook alive. One read up to EOF or 5 seconds.
+  IFS= read -r -t 5 -d '' input 2>/dev/null || :
   sid=$(session_id "$input")
   out=$(run_check 2>&1)
   case "$out" in

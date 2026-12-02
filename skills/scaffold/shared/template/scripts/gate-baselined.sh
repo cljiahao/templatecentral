@@ -13,7 +13,7 @@
 # exclude-reasons: bash scripts/check-exclude-reasons.sh with no arguments.
 # docs: bash scripts/check-docs.sh --raw, then plain paths only (check-docs.sh calls this itself when a baseline file exists).
 # test-budget: bash scripts/test-budget.sh with no arguments (no -v, no TEST_BUDGET_MAX_RATIO prefix; the limit comes from the environment the gate runs in).
-# A path is any word that does not start with a dash and holds none of ; | & < > $ or a backtick.
+# A path is any word that does not start with a dash and holds none of ; | & < > $, a backtick or a control character (newline, tab, carriage return).
 # Refused for every tool: exit code, quiet, output file, output format, config, rule, cache and select flags, shells, env prefixes and chained commands.
 set -u
 
@@ -29,8 +29,7 @@ case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons|
 safe_path() {
   case "$1" in
     ''|-*) return 1 ;;
-    *';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'$'*|*'`'*|*"
-"*) return 1 ;;
+    *';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'$'*|*'`'*|*[[:cntrl:]]*) return 1 ;;
   esac
   return 0
 }

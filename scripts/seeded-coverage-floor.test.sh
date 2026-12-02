@@ -227,11 +227,19 @@ fx ts "$VT_COV"
 rm "$D/vitest.config.ts"
 printf '{ "devDependencies": { "jest": "x" } }\n' > "$D/package.json"
 run FAKE_PCT=62
-check 2 "$RC" "jest in package.json only"
+check 2 "$RC" "a bare jest devDependency, no config"
+has "lists jest but there is no jest.config.*" "$OUT" "the devDependency message says no config file exists"
+hasnot "jest section" "$OUT" "the devDependency message does not claim a jest section"
+run --check
+check 1 "$RC" "a bare jest devDependency: --check fails closed"
+has "lists jest but there is no jest.config.*" "$OUT" "the --check devDependency message says no config file exists"
+printf '{ "jest": { "testEnvironment": "node" } }\n' > "$D/package.json"
+run FAKE_PCT=62
+check 2 "$RC" "a jest section in package.json"
 has "jest.coverageThreshold.global.lines" "$OUT" "the jest message names the exact key"
 run --check
-check 1 "$RC" "jest in package.json only: --check fails closed"
-has "jest.coverageThreshold.global.lines" "$OUT" "the --check message names the exact key"
+check 1 "$RC" "a jest section in package.json: --check fails closed"
+has "jest section" "$OUT" "the --check message names the jest section"
 fx ts "$VT_COV"
 printf 'export default {}\n' > "$D/jest.config.js"
 rm "$D/vitest.config.ts"
@@ -604,6 +612,10 @@ jx '{ "coverageThreshold": { "global": { "lines": 70 } } }
 mv "$D/jest.config.js" "$D/jest.config.json"
 run FAKE_PCT=62
 check 2 "$RC" "jest: a JSON config is not edited"
+has "never edited" "$OUT" "jest: the JSON message states the limit"
+has "jest.config.json" "$OUT" "jest: the JSON message names the file"
+run --check
+check 0 "$RC" "jest: a JSON config with a floor is read by --check"
 jx "// coverageThreshold: { global: { lines: 80 } }
 module.exports = {
 };
@@ -614,6 +626,46 @@ jx "$JEST_FLOOR"
 printf 'export default {}\n' > "$D/vitest.config.ts"
 run FAKE_PCT=62
 check 2 "$RC" "jest beside a vitest config: more than one config"
+
+jx "// module.exports = {
+module.exports = {
+  testEnvironment: 'node',
+};
+"
+run FAKE_PCT=62
+check 0 "$RC" "jest: a commented-out opener is not counted"
+check "// module.exports = {
+module.exports = {
+  coverageThreshold: { global: { lines: 62 } },
+  testEnvironment: 'node',
+};" "$(cfg jest.config.js)" "jest: the floor lands under the real opener"
+jx "/* module.exports = {
+*/
+module.exports = {
+  testEnvironment: 'node',
+};
+"
+run FAKE_PCT=62
+check 0 "$RC" "jest: an opener inside a block comment is not counted"
+has "  coverageThreshold: { global: { lines: 62 } }," "$(cfg jest.config.js)" "jest: the floor is written"
+fx ts '// test: {
+export default defineConfig({
+  test: {
+    globals: true,
+  },
+});
+'
+run FAKE_PCT=62
+check 0 "$RC" "vitest: a commented-out test opener is not counted"
+check "// test: {
+export default defineConfig({
+  test: {
+    coverage: {
+      thresholds: { lines: 62 },
+    },
+    globals: true,
+  },
+});" "$(cfg)" "vitest: the block lands under the real test opener"
 
 section "item 4: .coveragerc is read and written (--check and run)"
 rx() { # rx <text>: a python project whose coverage config is .coveragerc and which has no pyproject.toml
