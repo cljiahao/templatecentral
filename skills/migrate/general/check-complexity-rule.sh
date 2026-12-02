@@ -72,7 +72,7 @@ check_typescript() {
 const fs = require("fs"), path = require("path"), { createRequire } = require("module");
 const [root, cap, allow, exempt] = [process.argv[2], Number(process.argv[3]), new Set(process.argv[4].split(" ")), new Set(process.argv[5].split("\n").filter(Boolean))];
 const say = (s) => console.log(s);
-const rootCfg = (f) => /^(eslint|vite|vitest|next|postcss|tailwind|layers)\.config(\.e2e)?\.(js|cjs|mjs|ts|cts|mts)$/.test(f);
+const rootCfg = (f) => /^(eslint|vite|vitest|next|postcss|tailwind|layers|jest|playwright|prettier|babel|tsup)\.config(\.e2e)?\.(js|cjs|mjs|ts|cts|mts)$/.test(f) || /^\.(prettierrc|babelrc)\.(js|cjs|mjs)$/.test(f);
 const skipName = (f) => { const top = f.split("/")[0]; return f.includes("/") && allow.has(top) ? top : f; };
 const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || exempt.has(f) || rootCfg(f);
 (async () => {

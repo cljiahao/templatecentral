@@ -930,6 +930,41 @@ done
 # the symlink note on the ok path, and no doubled period in the message
 has "given paths (.)" "$OUT" "symlink only: the path list closes cleanly"
 lacks "paths: .." "$OUT" "symlink only: no doubled period"
+
+# A base that stands at the tip: check-workarounds judges the whole content locally and not in CI; check-comments names it whole content, never a first push, and its exit code does not change.
+d=$T/attip
+repo "$d"
+cp "$SHARED/template/scripts/check-workarounds.sh" "$d/scripts/"
+mkdir -p "$d/src"
+printf 'export const a = 1 as any; // @ts-ignore\n' > "$d/src/a.ts"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+OUT=$(cd "$d" && "${CLEAN_ENV[@]}" bash scripts/check-workarounds.sh origin/main 2>&1)
+EC=$?
+check 1 "$EC" "workarounds, local, base at tip: the whole content is judged and the marker is found ($OUT)"
+has "stands at the pushed commit" "$OUT" "workarounds, local, base at tip: says the whole content is judged"
+for cienv in GITHUB_ACTIONS=true CI=true TF_BUILD=True; do
+  OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env "$cienv" bash scripts/check-workarounds.sh origin/main 2>&1)
+  EC=$?
+  check 0 "$EC" "workarounds, $cienv, base at tip: the at-tip check does not fire ($OUT)"
+  lacks "stands at the pushed commit" "$OUT" "workarounds, $cienv, base at tip: no at-tip report"
+  has "no suppression markers added" "$OUT" "workarounds, $cienv, base at tip: the empty diff is judged as before"
+done
+d=$T/attip-comments
+repo "$d"
+mkdir -p "$d/src" "$d/.claude"
+printf 'a = 1\n' > "$d/src/a.py"
+printf '{\n  "stack": "nextjs"\n}\n' > "$d/.claude/harness.json"
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+OUT=$(cd "$d" && "${CLEAN_ENV[@]}" bash scripts/check-comments.sh origin/main 2>&1)
+EC=$?
+check 0 "$EC" "comments, base at HEAD: exit code stays 0 ($OUT)"
+has "stands at HEAD" "$OUT" "comments, base at HEAD: the at-HEAD message is printed"
+has "whole content:" "$OUT" "comments, base at HEAD: the report line says whole content"
+lacks "first push" "$OUT" "comments, base at HEAD: no first push line"
 d=$T/linkmixed
 mkdir -p "$d"
 printf 'export const a = 1;\n' > "$d/real.ts"
