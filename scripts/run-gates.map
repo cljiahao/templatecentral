@@ -268,7 +268,10 @@ scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
 scripts/check-complexity-rule.real.test.sh	bash scripts/check-complexity-rule.real.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
-scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards-selftest
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 1/2
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 2/2
 scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
 scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh
