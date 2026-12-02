@@ -508,7 +508,7 @@ absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c
 
 # Item 5: the recorded version is bumped only when nothing waits for a merge.
 PV=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$PLUG/.claude-plugin/plugin.json" | head -n 1)
-setver() { python3 - "$1/.claude/harness.json" <<'PY'
+setver_stale() { python3 - "$1/.claude/harness.json" <<'PY'
 import json, sys
 import oneline
 j = json.load(open(sys.argv[1]))
@@ -519,14 +519,14 @@ PY
 recver() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['templatecentral_version'])" "$1/.claude/harness.json"; }
 seed "$T/vc" nestjs
 age "$T/vc" .claude/hooks/stop-checks.sh
-setver "$T/vc"
+setver_stale "$T/vc"
 commit "$T/vc" ver
 run "$T/vc" --apply >/dev/null
 check "control, nothing waits: version bumped to the plugin version" "$PV" "$(recver "$T/vc")"
 seed "$T/vm" nestjs
 age "$T/vm" .claude/hooks/stop-checks.sh
 printf 'edit\n' >>"$T/vm/.claude/hooks/protect-files.sh"
-setver "$T/vm"
+setver_stale "$T/vm"
 commit "$T/vm" ver
 out=$(run "$T/vm" --apply)
 check "a file waits: version stays as it was" "0.0.1" "$(recver "$T/vm")"
