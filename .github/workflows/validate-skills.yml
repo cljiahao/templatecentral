@@ -432,6 +432,8 @@ jobs:
         run: bash scripts/seeded-py-test-dirs.test.sh
       - name: Seeded pre-push changelog, coverage and duplication checks
         run: bash scripts/seeded-shared-gates.test.sh
+      - name: Seeded adoption coverage floor
+        run: bash scripts/seeded-coverage-floor.test.sh
       - name: Seeded lock file parser fuzz against pip
         run: bash scripts/seeded-lock-parser-fuzz.test.sh
 
