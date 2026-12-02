@@ -1,0 +1,1 @@
+- The seeded `docs/harness.md` pre-push paragraph now says which files get the narrow test run: test files, plus source files in the `src` folder on TypeScript only. Python gets it only when the push changes nothing but test files in the test folders. It had lost the folder qualifier.
