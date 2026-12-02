@@ -740,9 +740,8 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_s
   while (find("(^|[^A-Za-z0-9_$./@-])[\"']?no-empty[\"']?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
   if (ne_all > ne_seen) fail("no-empty is set in a form the reader cannot judge (its value is not a severity or a [severity, options] array)")
   from = 1
-  if (find("['\"][^'\"\n]*[\\\\][^'\"\n]*['\"][ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) fail("a rule name with a backslash is set to a severity, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
-  from = 1
-  if (find("['\"][A-Za-z0-9@/_.-]*[\\\\][^'\"\n]*['\"][ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
+  # One rule for an escaped key at any value: a quoted key (', " or a backtick) holding a backslash, after {, a comma or [ (a computed key), then :. A string after ? is a ternary branch, not a key, so it does not count.
+  if (find("(^|[{,[])[ \t\n]*['\"`][^'\"`\n]*[\\\\][^'\"`\n]*['\"`][ \t\n]*[]]?[ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
   from = 1
   while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
   from = 1
@@ -2462,7 +2461,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2556,7 +2555,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -2683,7 +2682,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2781,7 +2780,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -2898,7 +2897,7 @@ e72bc0d164a525080a2e59c70abf3ea9415cdedc7c788fb87a03d9c850cb4a33	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -3001,7 +3000,7 @@ e72bc0d164a525080a2e59c70abf3ea9415cdedc7c788fb87a03d9c850cb4a33	scripts|check-r
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -3145,7 +3144,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -3246,7 +3245,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py

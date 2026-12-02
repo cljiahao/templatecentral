@@ -310,6 +310,21 @@ Catch': true }]")"
   expect 2 "holes: escaped rule name with a variable value is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ne "'no-em\\u0070ty': [level, {}]")"
   expect 2 "holes: escaped rule name with a non-literal array value is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "\`no-em\\u0070ty\`: 'off'")"
+  expect 2 "holes: escaped rule name in a backtick-quoted key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "[\`no-\\x65mpty\`]: 'off'")"
+  expect 2 "holes: escaped rule name in a backtick computed key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "\"no-em\\u0070ty\": 0")"
+  expect 2 "holes: escaped double-quoted rule name at a numeric severity is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'no-em\\u0070ty': 'off'")"
+  expect 2 "holes: escaped rule name at a string severity is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(ne "'x': 1, 'a:b\\x65': level")"
+  expect 2 "holes: escaped rule name with a colon before the escape is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  passes eslint.config.mjs "// @ts-check" "// @ts-check
+const cond = true;
+const msg = { m: cond ? 'a\\\\b' : 'c' };
+const pick = [cond ? 'a\\\\b' : 'c'];
+const noEmpty = { rules: { 'no-empty': 'error' } };" "holes: a ternary branch holding a backslash string is not a rule name"
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': 0")" "holes: the same rule name written plainly and switched off still weakens" "no-empty"
   passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': 'error'")" "holes: the same rule name written plainly at error passes"
   passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': ['error', { 'allowEmptyCatch': false }]")" "holes: no-empty quoted key false passes"
