@@ -169,6 +169,84 @@ expect() {
   for frag in "$@"; do has "$frag" "$OUT" "$label: reports $frag"; done
 }
 
+# Config holes: each probe has a clean control that must pass. GR_ONLY=holes runs only this section; it prints one line per case.
+holes_cases() {
+  local sel
+  hc() { echo "gate-ratchet.test: holes: $1"; }
+  hbase() { edit "$@"; git_ checkout -q -B main work; }
+
+  hc "ts controls"
+  seed ts
+  git_ checkout -q -B work main
+  expect 0 "holes: unchanged TS config passes"
+  passes pnpm-workspace.yaml "minimumReleaseAge: 10080" "minimumReleaseAge: 20160" "holes: tightened pnpm workspace"
+  passes tsconfig.json '"noImplicitOverride": true,' '"noImplicitOverride": true,
+    "noImplicitReturns": true,' "holes: tightened tsconfig"
+  passes eslint.config.mjs "['error', 15]" "['error', 10]" "holes: tightened eslint limit"
+
+  hc "blockExoticSubdeps"
+  weakens pnpm-workspace.yaml "blockExoticSubdeps: true" "blockExoticSubdeps: false" "holes: blockExoticSubdeps false" "blockExoticSubdeps"
+
+  hc "tsconfig files"
+  weakens tsconfig.json '"include": [' '"files": [], "include": [' "holes: tsconfig empty files list" "files"
+  passes tsconfig.json '"include": [' '"files": ["src/main.ts"], "include": [' "holes: tsconfig files with an entry"
+
+  hc "second vitest config"
+  add_file vitest.unit.config.ts "export default { test: { coverage: { thresholds: { lines: 1 } } } };"
+  expect 1 "holes: new second vitest config" "vitest.unit.config.ts"
+  add_file vitest.config.e2e.mts "export default {};"
+  expect 0 "holes: new e2e vitest config keeps its old route"
+  seed ts
+  git_ checkout -q -B work main
+  printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } };\n' > "$R/vitest.unit.config.ts"
+  git_ add -A; git_ commit -q -m "second config"; git_ checkout -q -B main work
+  weakens vitest.unit.config.ts "lines: 80" "lines: 1" "holes: threshold lowered in a second vitest config" "was 80" "now 1"
+  passes vitest.unit.config.ts "lines: 80" "lines: 90" "holes: threshold raised in a second vitest config"
+
+  hc "allowEmptyCatch"
+  seed ts
+  weakens eslint.config.mjs "// @ts-check" "// @ts-check
+const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: true }] } };" "holes: no-empty allowEmptyCatch true" "allow-empty-catch"
+  passes eslint.config.mjs "// @ts-check" "// @ts-check
+const noEmpty = { rules: { 'no-empty': ['error', { allowEmptyCatch: false }] } };" "holes: no-empty allowEmptyCatch false"
+
+  hc "unreadable effective eslint config"
+  seed ts
+  cp "$SH/template-ts/scripts/eslint-effective.mjs" "$R/scripts/eslint-effective.mjs"
+  git_ add -A; git_ commit -q -m helper
+  edit eslint.config.mjs "['error', 15]" "['error', 10]"
+  expect 2 "holes: no installed eslint is unreadable, never a pass" "UNREADABLE eslint.config.mjs" "fail closed"
+
+  hc "python controls"
+  seed py
+  git_ checkout -q -B work main
+  expect 0 "holes: unchanged Python config passes"
+  passes pyproject.toml '"TID251", "TID252",' '"TID251", "TID252", "ANN",' "holes: ruff select gains a family"
+  sel='"E4", "E7", "E9", "F", "I",'
+  weakens pyproject.toml "$sel" '"E4", "E7", "E9", "F",' "holes: ruff select loses a family" "select 'I'"
+  weakens pyproject.toml "$sel" '"E4",' "holes: ruff select narrowed" "select 'E7'"
+  hc "pyright"
+  edit pyrightconfig.json '"venvPath": ".",' '"venvPath": ".", oops: 1, "reportMissingImports": "none",'
+  expect 2 "holes: malformed pyrightconfig fails closed" "UNREADABLE pyrightconfig.json"
+  git_ checkout -q -B work main
+  printf '{ "typeCheckingMode": "strict"\n' > "$R/pyrightconfig.json"
+  git_ commit -q -am truncated
+  expect 2 "holes: truncated pyrightconfig fails closed" "UNREADABLE pyrightconfig.json"
+  passes pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "strict", "reportMissingImports": "error"' "holes: pyright gains a report setting"
+
+  hc "malformed tsconfig"
+  seed ts
+  edit tsconfig.json '"compilerOptions": {' 'oops: 1, "compilerOptions": {'
+  expect 2 "holes: malformed tsconfig fails closed" "UNREADABLE tsconfig.json"
+}
+
+if [[ "${GR_ONLY:-}" == holes ]]; then
+  holes_cases
+  echo "gate-ratchet.test: $PASS passed, $FAIL failed"
+  [[ "$FAIL" -eq 0 ]]
+  exit
+fi
+
 TAB=$(printf '\t')
 NEWSHA=$(printf 'a%.0s' {1..40})
 seed ts
@@ -2151,6 +2229,8 @@ ratchet
 check 0 "$EC" "first manifest revert proof: without the 1b branch the self-hashed manifest passes ($OUT)"
 RATCHET=$RATCHET_REAL
 seed ts
+
+holes_cases
 
 echo "gate-ratchet.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
