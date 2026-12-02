@@ -1,0 +1,1 @@
+- Neutral wording in release history and plugin metadata: review-round labels and a private project name are gone from changelog fragments and `CHANGELOG.md` (fragments carry descriptive file names, the order prefixes stay), and the plugin author and marketplace owner use the public handle `cljiahao`.

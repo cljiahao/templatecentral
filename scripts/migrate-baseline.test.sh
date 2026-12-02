@@ -24,6 +24,8 @@ tab=$(printf '\t')
 HEADER_LINE='# templatecentral gate baseline v2'
 # nent <file>: the number of entry lines (gate lines excluded).
 nent() { tail -n +2 "$1" | grep -vc '^# gate'; }
+# nentx <file>: the entry lines of every gate except docs. A refresh records the project's docs findings too (the seeded docs/harness.md names files this fixture lacks); these checks count the lint entries.
+nentx() { tail -n +2 "$1" | grep -v '^# gate' | grep -vc '^docs	'; }
 
 OLD='src/a.ts:3:1: Unexpected any [Error/no-any]
 src/a.ts:9:5: Unused variable x [Error/no-unused]
@@ -235,7 +237,7 @@ out=$(refresh --apply --baseline --allow-dirty); contains "a shrunk gate is not 
 check "the file did not change without --prune" "$h2" "$(sha "$A/$BL")"
 out=$(refresh --apply --baseline --prune --allow-dirty)
 contains "--prune lowers the baseline" "1 entr(ies) removed" "$out"
-check "the file shrank with --prune" 4 "$(nent "$A/$BL")"
+check "the file shrank with --prune" 4 "$(nentx "$A/$BL")"
 printf '%s\nsrc/n.ts:1:1: New [Error/n]\n' "$FIXED" >"$T/lint.txt"
 out=$(refresh --apply --baseline --prune --allow-dirty); check "--prune never adds a new finding" 0 "$(grep -c 'New \[Error' "$A/$BL")"
 
@@ -644,7 +646,7 @@ printf '# templatecentral gate baseline v1\nlint\ta.ts\t1\tOld\n' >"$V4/$BL"
 printf 'a.ts:1:1: Old\n' >"$T/lint6.txt"
 out=$(STUB_LINT="$T/lint6.txt" STUB_TSC="$T/empty.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$REFRESH" "$V4" --apply --gate-baseline 2>&1)
 check "harness-refresh replaces a v1 file" "$HEADER_LINE" "$(head -n 1 "$V4/$BL")"
-check "the replacement keeps the finding" 1 "$(nent "$V4/$BL")"
+check "the replacement keeps the finding" 1 "$(nentx "$V4/$BL")"
 # fix round 1: the refresh route copies the wrapper next to the reader, and the copied wrapper fails closed
 check "refresh copies the reader" yes "$([ -x "$V4/scripts/gate-baseline.sh" ] && echo yes || echo no)"
 check "refresh copies the wrapper" yes "$([ -x "$V4/scripts/gate-baselined.sh" ] && echo yes || echo no)"
@@ -1549,6 +1551,189 @@ XR=$(mkdx dxrec)
 printf '#!/usr/bin/env bash\nexit 2\n' >"$XR/scripts/check-duplicate-tests.sh"
 out=$(gb "$XR" run record)
 absent "adoption does not record a crashed duplicate-tests gate" "duplicate-tests${tab}" "$(cat "$XR/$BL" 2>/dev/null)"
+
+# test-budget through the wrapper: the ratio gate (limit 35 test LOC per 100 source LOC), the real seeded scripts, a Next.js layout.
+# setloc <dir> <source lines> <test lines>: rewrites the one source file and the one test file, so the counts are exact.
+setloc() {
+  awk -v n="$2" 'BEGIN { for (i = 1; i <= n; i++) printf "export const a%d = %d;\n", i, i }' >"$1/src/a.ts"
+  awk -v n="$3" 'BEGIN { for (i = 1; i <= n; i++) printf "it(\"t%d\", () => {});\n", i }' >"$1/test/a.test.ts"
+}
+# mkbp <name> <source lines> <test lines>: a project over the limit (or under it), the seeded scripts, no baseline file.
+mkbp() {
+  local d; d=$(newproj "$1")
+  mkdir -p "$d/scripts" "$d/.claude" "$d/src" "$d/test"
+  cp "$TPLS/test-budget.sh" "$TPLS/gate-baseline.sh" "$TPLS/gate-baselined.sh" "$d/scripts/"
+  : >"$d/next.config.mjs"
+  setloc "$d" "$2" "$3"
+  gitc -C "$d" init -q 2>/dev/null
+  echo "$d"
+}
+# tbw: the wrapper on the project in TP; tbl <limit>: the same with TEST_BUDGET_MAX_RATIO set.
+tbw() { (cd "$TP" && bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); }
+tbl() { (cd "$TP" && TEST_BUDGET_MAX_RATIO=$1 bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); }
+# tbsetent <count> <fingerprint>: replaces the baseline file with one test-budget entry for the app.
+tbsetent() { printf '%s\n# gate\ttest-budget\tscript\ntest-budget\tnextjs (.)\t%s\t%s\n' "$HEADER_LINE" "$1" "$2" >"$TP/$BL"; }
+# nzr <rc>: "nonzero" for any failing exit code.
+nzr() { if [ "$1" -ne 0 ]; then echo nonzero; else echo zero; fi; }
+
+TP=$(mkbp tb 100 60)
+out=$(tbw); check "test-budget, no baseline: control, an over-limit project fails as before" 1 $?
+contains "test-budget, no baseline: the breach line is printed" "nextjs (.): test LOC 60 vs source LOC 100" "$out"
+out=$(gb "$TP" run dry test-budget); check "test-budget: a dry run reads the breach" 0 $?
+contains "test-budget: the dry run says what it would record" "would record 60" "$out"
+out=$(gb "$TP" run record test-budget); check "test-budget: the adopted debt is recorded" 0 $?
+check "test-budget: the gate line names the script tool" "# gate${tab}test-budget${tab}script" "$(sed -n 2p "$TP/$BL")"
+check "test-budget: the entry is the label, the test LOC and the source LOC" "test-budget${tab}nextjs (.)${tab}60${tab}src=100" "$(sed -n 3p "$TP/$BL")"
+out=$(gb "$TP" validate); check "test-budget: the recorded file validates" 0 $?
+out=$(tbw); check "test-budget, adopted: the recorded state passes" 0 $?
+contains "test-budget, adopted: the verdict is printed" "test-budget ok (no new debt)" "$out"
+
+# New work meets the normal limit: 35 per 100 new source lines, exactly.
+setloc "$TP" 120 67; out=$(tbw); check "test-budget, adopted: +20 source +7 tests (exactly 35 per 100) passes" 0 $?
+setloc "$TP" 120 68; out=$(tbw); check "test-budget, adopted: +20 source +8 tests (one line over) fails" 1 $?
+contains "test-budget, adopted: the app is named" "NEW test-budget: nextjs (.)" "$out"
+setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: one test line and no new source fails" 1 $?
+setloc "$TP" 100 60; out=$(tbw); check "test-budget, adopted: control, back to the recorded state passes" 0 $?
+setloc "$TP" 100 40; out=$(tbw); check "test-budget, adopted: fewer test lines than recorded passes" 0 $?
+# Shrinking source: the ratio may not rise above the recorded one (60 per 100).
+setloc "$TP" 50 30; out=$(tbw); check "test-budget, adopted: source and tests deleted in proportion passes" 0 $?
+setloc "$TP" 50 31; out=$(tbw); check "test-budget, adopted: tests one line above the recorded ratio fails" 1 $?
+contains "test-budget, adopted: the shrunk case says why" "source shrank and the ratio rose" "$out"
+setloc "$TP" 50 60; out=$(tbw); check "test-budget, adopted: source deleted and its tests kept fails" 1 $?
+# The limit comes from the environment the gate runs in, never from the baseline.
+setloc "$TP" 120 70; out=$(tbl 50); check "test-budget, limit 50: +20 source +10 tests passes" 0 $?
+setloc "$TP" 120 71; out=$(tbl 50); check "test-budget, limit 50: +11 tests fails" 1 $?
+setloc "$TP" 120 70; out=$(tbw); check "test-budget, limit 35: the same +10 tests fails" 1 $?
+setloc "$TP" 120 66; out=$(tbl 33.5); check "test-budget, limit 33.5: +20 source +6 tests passes" 0 $?
+setloc "$TP" 120 67; out=$(tbl 33.5); check "test-budget, limit 33.5: +7 tests (700 over 670) fails" 1 $?
+
+# A second app over the limit is not covered by the first app's entry.
+setloc "$TP" 100 60
+mkdir -p "$TP/backend/src" "$TP/backend/test"
+: >"$TP/backend/next.config.mjs"
+awk 'BEGIN { for (i = 1; i <= 100; i++) printf "export const b%d = %d;\n", i, i }' >"$TP/backend/src/b.ts"
+awk 'BEGIN { for (i = 1; i <= 60; i++) printf "it(\"u%d\", () => {});\n", i }' >"$TP/backend/test/b.test.ts"
+out=$(tbw); check "test-budget, adopted: a second over-limit app with no entry fails" 1 $?
+contains "test-budget, adopted: the second app is named" "backend" "$out"
+rm -rf "${TP:?}/backend"
+out=$(tbw); check "test-budget, adopted: control, one app again passes" 0 $?
+
+# Stale entries: a notice, never a failure; prune removes them; a later breach is judged against no entry.
+setloc "$TP" 100 30; out=$(tbw); check "test-budget, adopted: back under the limit passes" 0 $?
+contains "test-budget, adopted: the stale entry is a notice" "REMOVABLE test-budget: nextjs (.)" "$out"
+setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: a stale entry does not forgive more than the recorded debt" 1 $?
+setloc "$TP" 100 30
+out=$(gb "$TP" run prune test-budget); check "test-budget: prune runs on a stale entry" 0 $?
+contains "test-budget: prune reports the removal" "1 entr(ies) removed" "$out"
+absent "test-budget: the pruned entry is gone" "src=100" "$(cat "$TP/$BL")"
+setloc "$TP" 100 60; out=$(tbw); check "test-budget, pruned: the same debt returning is refused" 1 $?
+
+# prune lowers the recorded test LOC when the app holds fewer tests at the same or more source; it never raises or moves the source LOC.
+tbsetent 60 src=100
+setloc "$TP" 100 50
+out=$(gb "$TP" run prune test-budget); check "test-budget: prune lowers a count" 0 $?
+check "test-budget: the lowered entry" "test-budget${tab}nextjs (.)${tab}50${tab}src=100" "$(sed -n 3p "$TP/$BL")"
+setloc "$TP" 100 60; out=$(tbw); check "test-budget, after a lowering: the old debt no longer passes" 1 $?
+tbsetent 60 src=100
+setloc "$TP" 50 45
+out=$(gb "$TP" run prune test-budget); check "test-budget: prune on a shrunk app" 0 $?
+check "test-budget: a shrunk app keeps its recorded entry" "test-budget${tab}nextjs (.)${tab}60${tab}src=100" "$(sed -n 3p "$TP/$BL")"
+
+# An entry that cannot be read is exit 2, never a pass.
+setloc "$TP" 100 60
+tbsetent 60 src=100; out=$(tbw); check "test-budget, entry: control, a readable entry passes" 0 $?
+for bad in "0|src=100" "-5|src=100" "1e9|src=100" "12345678|src=100" "60|src=0" "60|src=" "60|src=abc" "60|src=-3" "60|src=12345678" "60|lines=100" "60|src=1.5"; do
+  tbsetent "${bad%%|*}" "${bad#*|}"; out=$(tbw); check "test-budget, entry [$bad] is exit 2" 2 $?
+done
+tbsetent 60 src=100
+printf 'test-budget\tnextjs (.)\t5\tsrc=100\n' >>"$TP/$BL"
+out=$(tbw); check "test-budget, entry: two entries for one app are exit 2" 2 $?
+printf '%s\n# gate\ttest-budget\tscript\n' "$HEADER_LINE" >"$TP/$BL"
+out=$(tbw); check "test-budget, entry: a gate line with no entry fails the debt" 1 $?
+printf '%s\n# gate\tlint\tcolon\n' "$HEADER_LINE" >"$TP/$BL"
+out=$(tbw); check "test-budget, entry: a baseline that does not record the gate leaves the gate as it was" 1 $?
+printf 'not a baseline\n' >"$TP/$BL"
+out=$(tbw); check "test-budget, entry: a malformed baseline file is exit 2" 2 $?
+tbsetent 60 src=100; cp "$TP/$BL" "$T/tb-real.txt"; rm -f "${TP:?}/${BL:?}"; ln -s "$T/tb-real.txt" "$TP/$BL"
+out=$(tbw); check "test-budget, entry: a symlinked baseline file is exit 2" 2 $?
+rm -f "${TP:?}/${BL:?}"; tbsetent 60 src=100
+
+# Output the adapter cannot read, numbers it cannot hold, and the closed command form: all fail closed.
+cp "$TP/scripts/test-budget.sh" "$T/tb-real.sh"
+# tbstub <rc> <lines...>: the project's test-budget.sh prints the lines and exits with rc.
+tbstub() { local rc=$1 l; shift; { printf '#!/usr/bin/env bash\n'; for l in "$@"; do printf "printf '%%s\\\\n' '%s'\n" "$l"; done; printf 'exit %s\n' "$rc"; } >"$TP/scripts/test-budget.sh"; }
+FAIL1='test-budget: FAIL, 1 breach(es); fix per ADR-0001 (test each behaviour once)'
+BREACH='nextjs (.): test LOC 60 vs source LOC 100: 60.00 per 100 source LOC, limit 35 (TEST_BUDGET_MAX_RATIO)'
+tbstub 1 "$FAIL1" "$BREACH"
+out=$(tbw); check "test-budget, stub: control, the recorded breach line passes" 0 $?
+tbstub 1 "$FAIL1" "$BREACH" 'Traceback: boom'
+out=$(tbw); check "test-budget, stub: a stray line next to a recorded breach fails" 1 $?
+tbstub 1 "$FAIL1" "$BREACH" '... and 3 more'
+out=$(tbw); check "test-budget, stub: a cut-off list (... and N more) fails" 1 $?
+tbstub 1 "$FAIL1" "$BREACH" 'nextjs (.): test LOC 1 vs source LOC 100: 1.00 per 100 source LOC, limit 35 (TEST_BUDGET_MAX_RATIO)'
+out=$(tbw); check "test-budget, stub: two breach lines for one app fail" 1 $?
+tbstub 1 "$FAIL1"
+out=$(tbw); check "test-budget, stub: exit 1 with no breach line fails" 1 $?
+tbstub 2 'test-budget: cannot read src/x.ts (an unreadable file could hide a breach)'
+out=$(tbw); rcx=$?; check "test-budget, stub: a gate that cannot run (exit 2) fails" nonzero "$(nzr "$rcx")"
+tbstub 0 'nothing useful'
+out=$(tbw); rcx=$?; check "test-budget, stub: exit 0 with no ok line fails" nonzero "$(nzr "$rcx")"
+tbstub 0 'test-budget: ok. nextjs (.) 30 per 100'
+out=$(tbw); check "test-budget, stub: control, an ok line at exit 0 passes" 0 $?
+for big in 'test LOC 99999999 vs source LOC 100' 'test LOC 60 vs source LOC 99999999' 'test LOC 60 vs source LOC 0' 'test LOC 60 vs source LOC 100000000000000000000'; do
+  tbstub 1 "$FAIL1" "nextjs (.): $big: 60.00 per 100 source LOC, limit 35 (TEST_BUDGET_MAX_RATIO)"
+  out=$(tbw); check "test-budget, stub: [$big] fails closed" 1 $?
+done
+for lim in 99999999 1.2.3 '.'; do
+  tbstub 1 "$FAIL1" "nextjs (.): test LOC 60 vs source LOC 100: 60.00 per 100 source LOC, limit $lim (TEST_BUDGET_MAX_RATIO)"
+  out=$(tbw); check "test-budget, stub: limit [$lim] fails closed" 1 $?
+done
+cp "$T/tb-real.sh" "$TP/scripts/test-budget.sh"
+out=$(tbw); check "test-budget: control, the real script again passes" 0 $?
+
+# The closed command form: nothing else runs, with or without a baseline file.
+printf '#!/usr/bin/env bash\ntouch ran-marker\necho "test-budget: ok, no source or test files"\nexit 0\n' >"$T/tb-marker.sh"
+cp "$T/tb-marker.sh" "$TP/scripts/test-budget.sh"
+# tbclosed <argv...>: the wrapper with that command; it must be exit 2 and run nothing.
+tbclosed() {
+  rm -f "${TP:?}/ran-marker"
+  out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- "$@" 2>&1); check "test-budget, closed form: [$*] is exit 2" 2 $?
+  check "test-budget, closed form: [$*] runs nothing" "no" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
+}
+tbclosed bash scripts/test-budget.sh -v
+tbclosed bash scripts/test-budget.sh x
+tbclosed bash ./scripts/test-budget.sh
+tbclosed env TEST_BUDGET_MAX_RATIO=99 bash scripts/test-budget.sh
+tbclosed sh scripts/test-budget.sh
+tbclosed bash scripts/check-docs.sh
+out=$(cd "$TP" && bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh 2>&1); check "test-budget, closed form: control, the exact form runs" 0 $?
+check "test-budget, closed form: control ran the script" "yes" "$([ -e "$TP/ran-marker" ] && echo yes || echo no)"
+cp "$T/tb-real.sh" "$TP/scripts/test-budget.sh"
+out=$(tbw); check "test-budget: the real script is back" 0 $?
+
+# Recording goes only through the owner-reviewed run record; check and apply never write the file, and a recorded gate cannot be recorded again with a different state.
+setloc "$TP" 100 60
+h1=$(sha "$TP/$BL")
+out=$(tbw); check "test-budget: a check passes" 0 $?
+check "test-budget: a check leaves the file as it was" "$h1" "$(sha "$TP/$BL")"
+setloc "$TP" 100 70
+out=$(gb "$TP" run record test-budget); check "test-budget: record refuses a state that differs from the recorded one" 1 $?
+check "test-budget: the refused record left the file as it was" "$h1" "$(sha "$TP/$BL")"
+setloc "$TP" 100 60
+
+# The growth guard: a hand-raised test LOC and a hand-changed source LOC are refused; a lowered test LOC is not.
+gitc -C "$TP" add -A >/dev/null 2>&1
+gitc -C "$TP" commit -q -m base 2>/dev/null
+tbgrow() { gitc -C "$TP" add -A >/dev/null 2>&1; gitc -C "$TP" commit -q --allow-empty -m c 2>/dev/null; gb "$TP" growth HEAD~1; }
+out=$(tbgrow); check "test-budget growth: control, no change is not growth" 0 $?
+tbsetent 61 src=100; out=$(tbgrow); check "test-budget growth: a hand-raised test LOC is refused" 1 $?
+contains "test-budget growth: the entry is named" "WEAKENED" "$out"
+tbsetent 60 src=100; tbgrow >/dev/null
+tbsetent 60 src=90; out=$(tbgrow); check "test-budget growth: a hand-lowered source LOC is refused" 1 $?
+tbsetent 60 src=100; tbgrow >/dev/null
+tbsetent 60 src=120; out=$(tbgrow); check "test-budget growth: a hand-raised source LOC is refused" 1 $?
+tbsetent 60 src=100; tbgrow >/dev/null
+tbsetent 59 src=100; out=$(tbgrow); check "test-budget growth: a lowered test LOC is shrinking" 0 $?
 
 if [ "$fail" -eq 0 ]; then echo "all migrate-baseline checks passed"; fi
 exit "$fail"

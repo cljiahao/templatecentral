@@ -79,7 +79,7 @@ is_removable() {
     scripts/check-duplicate-tests.sh | scripts/duplicate-tests-ts.mjs | scripts/duplicate_tests_py.py | scripts/assertless_tests_py.py) return 0 ;;
     scripts/check-exclude-reasons.sh | scripts/check-exclude-rules.sh | scripts/check-exclude-reasons.awk) return 0 ;;
     scripts/check-exclude-reasons.mjs | scripts/check-exclude-reasons.py | scripts/eslint-effective.mjs) return 0 ;;
-    scripts/check-bundle-size.sh | scripts/check-change-size.sh | scripts/check-shared-gates.sh | scripts/check-affected-tests.sh | scripts/check-licences.sh | scripts/generate-sbom.sh | scripts/py-env.py | scripts/py-test-dirs.sh) return 0 ;;
+    scripts/check-bundle-size.sh | scripts/check-change-size.sh | scripts/check-shared-gates.sh | scripts/check-affected-tests.sh | scripts/set-coverage-floor.sh | scripts/check-licences.sh | scripts/generate-sbom.sh | scripts/py-env.py | scripts/py-test-dirs.sh) return 0 ;;
     scripts/check-secret-scanner.sh | scripts/check-supply-chain.sh | scripts/check-workflows.sh | scripts/gate-ratchet.sh) return 0 ;;
     scripts/record-review.sh | scripts/remove-harness.sh | scripts/test-budget.sh | scripts/seeded-files.sh) return 0 ;;
   esac

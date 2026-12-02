@@ -12,6 +12,8 @@ mkdir -p "$PLUG/skills/migrate" "$PLUG/skills/scaffold"
 cp -R "$ROOT/skills/migrate/general" "$PLUG/skills/migrate/general"
 cp -R "$ROOT/skills/scaffold/shared" "$PLUG/skills/scaffold/shared"
 cp -R "$ROOT/.claude-plugin" "$PLUG/.claude-plugin"
+# the refresh wires .prettierignore from the stack template: a project seeded without one gets the stack file
+mkdir -p "$PLUG/skills/scaffold/nextjs/template" && cp "$ROOT/skills/scaffold/nextjs/template/.prettierignore" "$PLUG/skills/scaffold/nextjs/template/.prettierignore"
 SCRIPT="$PLUG/skills/migrate/general/harness-refresh.sh"
 LIST="$PLUG/skills/migrate/general/superseded-seeded.txt"
 OLD=.claude/hooks/user-prompt-guard.js

@@ -178,6 +178,8 @@ jobs:
         run: bash scripts/check-workflow-push-branches.test.sh
       - name: Local changed-gates runner tests
         run: bash scripts/run-gates.test.sh
+      - name: Local preflight script tests
+        run: bash scripts/preflight.test.sh
 
   workflow-lint:
     name: Workflow lint (actionlint)
@@ -434,6 +436,8 @@ jobs:
         run: bash scripts/seeded-shared-gates.test.sh
       - name: Seeded pre-push related test run
         run: bash scripts/seeded-affected-tests.test.sh
+      - name: Seeded adoption coverage floor
+        run: bash scripts/seeded-coverage-floor.test.sh
       - name: Seeded lock file parser fuzz against pip
         run: bash scripts/seeded-lock-parser-fuzz.test.sh
 
@@ -783,6 +787,8 @@ jobs:
           fetch-tags: true
       - name: Migrate gate baseline tests
         run: bash scripts/migrate-baseline.test.sh
+      - name: Adopted docs baseline tests
+        run: bash scripts/adopt-docs-baseline.test.sh
       - name: Pristine hashes are current
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
 

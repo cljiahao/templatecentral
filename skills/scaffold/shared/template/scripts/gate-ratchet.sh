@@ -99,7 +99,8 @@ kind_of() {
   case "$1" in
     .jscpd.json | */.jscpd.json) KIND=jscpd ;;
     eslint.config.* | */eslint.config.* | layers.config.mjs | */layers.config.mjs) KIND=eslint ;;
-    vitest.config.* | vite.config.* | vitest.workspace.* | */vitest.config.* | */vite.config.* | */vitest.workspace.*) KIND=vitest ;;
+    vitest.config.* | vite.config.* | vitest.workspace.* | jest.config.* | */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*) KIND=vitest ;;
+    .coveragerc | */.coveragerc) KIND=coveragerc ;;
     sonar-project.properties | */sonar-project.properties) KIND=sonar ;;
     package.json | */package.json) KIND=pkgjson ;;
     pyproject.toml | */pyproject.toml) KIND=pyproject ;;
@@ -797,6 +798,22 @@ function test_walk(p,   n, k, kn, v, e, id) {
   }
 }
 
+# A .coveragerc: the fail_under of its [report] section is a floor that may only rise; a repeated one or one that is not a plain decimal cannot be read.
+function do_coveragerc(   n, i, L, line, sect, v, seen) {
+  n = split(T, L, "\n"); sect = ""
+  for (i = 1; i <= n; i++) {
+    line = L[i]
+    if (line ~ /^[ \t]*[#;]/) continue
+    if (line ~ /^[ \t]*[[][^]]*[]]/) { sect = line; gsub(/[][ \t]/, "", sect); sub(/[#;].*$/, "", sect); continue }
+    if (sect == "report" && line ~ /^fail_under[ \t]*[=:]/) {
+      v = line; sub(/^fail_under[ \t]*[=:][ \t]*/, "", v); sub(/[ \t]*[#;].*$/, "", v); sub(/[ \t]+$/, "", v)
+      if (!plain_num(v)) fail("coverage fail_under is not a plain decimal literal: " v)
+      if (seen++) fail("coverage fail_under is given twice, so the file cannot be read reliably")
+      emit("min", "coverage-fail_under", v)
+    }
+  }
+}
+
 function do_vitest(   from, m, name, v, p) {
   from = 1
   while (find("(^|[^A-Za-z0-9_$.])[\"']?test[\"']?[ \t\n]*:[ \t\n]*[{]", from)) {
@@ -1420,6 +1437,7 @@ END {
   else if (K == "eslintimport") { T = clean(T, "js"); do_eslint_import() }
   else if (K == "vitest") { T = clean(T, "js"); do_vitest() }
   else if (K == "pyproject") { T = clean(T, "toml"); do_pyproject() }
+  else if (K == "coveragerc") do_coveragerc()
   else if (K == "gitleaks") { T = clean(T, "toml"); do_gitleaks() }
   else if (K == "sonar") do_sonar()
   else if (K == "pkgjson") do_pkgjson()
@@ -2255,7 +2273,7 @@ fp_wholefile() {
   case "$1" in
     fastapi)
       cat <<'SEEDED_HASHES'
-ac9582442de4d47b687fe41d9880d2680fda1b9100707cc6c169d6a528693762	lefthook.yml
+ca6fa43b6f7055ea558d6cf0d9dacdec403006f5952253357c94f5f8209d46ff	lefthook.yml
 34bfa71fbaa5c401bb6fd35bb15cddf5db272b9c2776be073e8d4c57b3e75271	.github/workflows/ci.yml
 f56dfbf5c46f2579c50953cb4c739a7323be4ff6ceda41007389861892e0d2d4	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2263,7 +2281,7 @@ SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
-9f1f072896940defd7cb3579884ea08b62749b0f473e3cdab20a62bb69b51355	lefthook.yml
+eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2271,7 +2289,7 @@ SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
-9f1f072896940defd7cb3579884ea08b62749b0f473e3cdab20a62bb69b51355	lefthook.yml
+eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2279,7 +2297,7 @@ SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
-9f1f072896940defd7cb3579884ea08b62749b0f473e3cdab20a62bb69b51355	lefthook.yml
+eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 070a7ae4b7cd9e1db83aad5c63ad5b25fe194e3913e5165cec2a233329c2b90d	.github/workflows/ci.yml
 970a7388f41ce4022541cc643b1c8215d4d84fb8b2dc29fb526b93c78cc5b374	azure-pipelines.yml
 af5385556a02ca8e5eb7821096677df29f95dde94f349e726e408567aeb9ae08	azure-pipelines/templatecentral-gates.yml
@@ -2357,7 +2375,7 @@ fp_collect() {
     case "$rel" in */*) continue ;; esac
     kind_of "$rel"; kind=$KIND
     case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
-    case "$rel" in vitest.workspace.*) continue ;; esac
+    case "$rel" in vitest.workspace.* | jest.config.*) continue ;; esac
     if [ "$loud" -eq 1 ]; then git show "$rev:$f" > "$wd/fp.blob" || die "cannot read $f at $rev"; else git show "$rev:$f" > "$wd/fp.blob" 2> /dev/null || { bad="$bad $kind"; continue; }; fi
     tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
     if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
@@ -2618,7 +2636,7 @@ FP_ROOTS
   guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
   classify < "$wd/tracked.lst" > "$wd/fp.rows"
   # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
-  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|coveragerc|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
   # Names are matched in lower case: a case-insensitive file system loads Lefthook-local.yml as lefthook-local.yml. Only an exact manifest path (in c) is accepted.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
   # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.
