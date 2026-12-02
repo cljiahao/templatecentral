@@ -22,7 +22,8 @@ mkdir -p "$T/py"
 cat >"$T/py/oneline.py" <<'PYMOD'
 def dump(j, path):
     ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
-    open(path, "w").write('{\n  "templatecentral_version": "%s",\n  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], ents))
+    route = '  "route": "%s",\n' % j["route"] if "route" in j else ""
+    open(path, "w").write('{\n  "templatecentral_version": "%s",\n%s  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], route, ents))
 PYMOD
 export PYTHONPATH="$T/py"
 fail=0
