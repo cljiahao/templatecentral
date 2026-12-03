@@ -151,6 +151,10 @@ inline_clean() {
   check 0 "$EC" "$1: clean control exits 0 ($OUT)"
 }
 
+# an ambient declare const, let or var is a top-level declaration
+inline_clean a.ts '// The ambient version string.\ndeclare const VERSION: string;\n'
+inline_clean a.ts '// The ambient counter.\ndeclare let counter: number;\n'
+inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nconst b = 2;\n'
 # directive lookalikes are prose and stay judged
 inline_rule a.ts aside 1 '// eslint-disable-line -- see (note) essay prose here\nexport const a = 1;\n'
 inline_rule a.ts aside 1 '// This explains the thing @ts-ignore (aside here)\nexport const a = 1;\n'
