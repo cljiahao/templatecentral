@@ -1,0 +1,1 @@
+- Fix the jest coverage-floor check in the migrate live harness: backticks inside a regex literal no longer pair up as a template literal that hides a commented-out `coverageThreshold` from the comment scanner, so a floor that exists only in a comment no longer counts. Template literal bodies are now blanked, which fails closed.
