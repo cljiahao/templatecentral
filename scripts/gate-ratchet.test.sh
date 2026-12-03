@@ -53,7 +53,7 @@ seed() {
     for sc in check-supply-chain check-workflows check-env-example check-dockerfile; do cp "$SH/template/scripts/$sc.sh" "$R/scripts/$sc.sh"; done
     cp "$SH/template-ci/github-ts/.github/workflows/ci.yml" "$R/.github/workflows/ci.yml"
     mkdir -p "$R/.claude/hooks" "$R/azure-pipelines"
-    cp "$SH/template-ts/.claude/hooks/protect-files.sh" "$R/.claude/hooks/protect-files.sh"
+    cp "$SH"/template-ts/.claude/hooks/protect-files.sh "$SH"/template-ts/.claude/hooks/lib-json.sh "$SH"/template/.claude/hooks/lib-stdin.sh "$R/.claude/hooks/"
     cp "$SH/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$R/azure-pipelines/templatecentral-gates.yml"
     cp "$SH/template-ci/azure-ts/azure-pipelines.yml" "$R/azure-pipelines.yml"
     python3 - "$R/vitest.config.ts" <<'PY'

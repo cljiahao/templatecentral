@@ -1,0 +1,1 @@
+- The seeded hooks read their stdin and pull their `tool_input` fields through two shared sourced libs, `lib-stdin.sh` and `lib-json.sh`, instead of each carrying its own copy. A missing or unsourceable lib still fails the guards closed, and `protect-files.sh` now reads through the same bounded loop as `block-no-verify.sh`.

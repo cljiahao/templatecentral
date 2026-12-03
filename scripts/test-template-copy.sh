@@ -2165,6 +2165,8 @@ check 1 "$([[ -f "$tgt/.gitignore" && -x "$tgt/docker-entrypoint.sh" && "$(count
 # Probes: stdin held open with no writer; stdin closed (empty, and fd 0 closed with <&-); /dev/null; a payload holding a raw NUL; a non-empty payload that does not parse; invalid UTF-8 sent to redaction; a payload over 1 MiB; a payload in two chunks 1 s apart; the same guard decisions on a small and a big payload.
 HSB="$T/hook-stdin-bound"
 mkdir -p "$HSB/proj"
+# A scaffold merges the shared and the stack hook dirs, so the hooks run from a merged copy here: the libs sit in the shared tree.
+for s in py ts; do mkdir -p "$HSB/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$HSB/hk-$s/"; done
 cat > "$HSB/drv.py" <<'PY'
 import hashlib, json, os, subprocess, sys, tempfile, threading, time
 root, work = sys.argv[1], sys.argv[2]
@@ -2184,9 +2186,9 @@ for s, d in (("py", "template-py"), ("ts", "template-ts")):
         "stop-checks": {"stop_hook_active": True},
         "subagent-stop": {"stop_hook_active": True, "agent_type": "x"},
     }.items():
-        H[f"{s}/{n}"] = (["bash", f"{sh}/{d}/.claude/hooks/{n.split('+')[0]}.sh"], p, proj)
+        H[f"{s}/{n}"] = (["bash", f"{work}/hk-{s}/{n.split('+')[0]}.sh"], p, proj)
 for n, p in {"session-context": {"source": "compact"}, "skill-usage-log": {"tool_input": {"skill": "demo"}}}.items():
-    H[f"shared/{n}"] = (["bash", f"{sh}/template/.claude/hooks/{n}.sh"], p, proj)
+    H[f"shared/{n}"] = (["bash", f"{work}/hk-ts/{n}.sh"], p, proj)
 def redproj(tag):
     d = f"{work}/red-{tag}"
     os.makedirs(f"{d}/.claude", exist_ok=True)
@@ -2235,8 +2237,6 @@ for name, (cmd, p, cwd) in allp.items():
         q["pad"] = "x" * (size - len(json.dumps(q).encode())); exact[size] = json.dumps(q).encode()
         assert len(exact[size]) == size
     for probe, feed in (("held", [(None, b"")]), ("exact65536", [(0, exact[65536])]), ("exact65537", [(0, exact[65537])]), ("empty", []), ("devnull", None), ("closed", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])]), ("nul", [(0, raw[:half] + b"\0" + raw[half:])]), ("bad", [(0, b'{"tool_input": {"file_path": ')])):
-        if probe == "held" and "protect-files" in name:
-            continue
         c = ["bash", "-c", 'exec "$@" <&-', "_"] + cmd if probe == "closed" else cmd
         jobs.append(threading.Thread(target=run, args=(name, probe, c, feed, mk(probe))))
     if name == "redact":
@@ -2252,7 +2252,7 @@ hsb() { awk -v n="$1" -v p="$2" -v f="$3" '$1 == n && $2 == p { print $f }' "$HS
 while IFS= read -r name; do
   case "$name" in
     */block-no-verify | */block-no-verify+allow) held_rc=2 ;;
-    */protect-files | */protect-files+allow) held_rc=skip ;;
+    */protect-files | */protect-files+allow) held_rc=2 ;;
     *) held_rc=0 ;;
   esac
   if [ "$held_rc" != skip ]; then
@@ -2302,13 +2302,14 @@ check 0 "$(grep -c HUNG "$HSB/res.txt")" "hook_stdin_bound: no probe hung"
 # a valid payload sent as four 64 KiB chunks 2 s apart is blocked with TC_HOOK_INPUT_CAP_S=3 and still judged as before with an out-of-range value (600: the 60 s default holds).
 GFC="$T/guard-fail-closed"
 mkdir -p "$GFC/nobin" "$GFC/proj"
+for s in py ts; do mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$GFC/hk-$s/"; done
 for s in py ts; do
   for pv in ".env" "src/a.py"; do
-    out=$(printf '{"tool_input": {"file_path": "%s"}}' "$pv" | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/protect-files.sh" 2>&1); rc=$?
+    out=$(printf '{"tool_input": {"file_path": "%s"}}' "$pv" | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" 2>&1); rc=$?
     check 2 "$rc" "guard_fail_closed[$s/protect-files]: no parser on PATH, a write to $pv is blocked"
     check 1 "$(if printf '%s' "$out" | grep -qF 'the parser is missing or failed'; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/protect-files]: no parser on PATH, the block for $pv names the parser"
   done
-  printf '' | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/protect-files.sh" >/dev/null 2>&1
+  printf '' | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
   check 0 "$?" "guard_fail_closed[$s/protect-files]: empty input with no parser on PATH still exits 0"
 done
 python3 -I - "$GFC" <<'GFCPY'
@@ -2325,13 +2326,13 @@ gfc_slow() { # gfc_slow <stack> <hook> <cap value>: four 64 KiB chunks 2 s apart
   # Timed on the reading side of the pipe, so the seconds are the hook's own, not the writer's.
   { cat "$GFC/$2.0"; sleep 2; cat "$GFC/$2.1"; sleep 2; cat "$GFC/$2.2"; sleep 2; cat "$GFC/$2.3"; } | {
     s0=$SECONDS
-    env TC_HOOK_INPUT_CAP_S="$3" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$REPO_ROOT/skills/scaffold/shared/template-$1/.claude/hooks/$2.sh" >"$GFC/out.$1.$2.$3" 2>&1
+    env TC_HOOK_INPUT_CAP_S="$3" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$1/$2.sh" >"$GFC/out.$1.$2.$3" 2>&1
     rc=$?
     if grep -qF "within the cap of $3 s" "$GFC/out.$1.$2.$3"; then m=1; else m=0; fi
     echo "$rc $((SECONDS - s0)) $m" >"$GFC/res.$1.$2.$3"
   }
 }
-slow_hooks=block-no-verify # the only hook left with a stdin loop to bound
+slow_hooks="block-no-verify protect-files" # both guards read stdin through the bounded loop
 for s in py ts; do for h in $slow_hooks; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
 wait
 for s in py ts; do
@@ -2343,6 +2344,33 @@ for s in py ts; do
     read -r rc el msg <"$GFC/res.$s.$h.600"
     check 0 "$rc" "guard_fail_closed[$s/$h]: TC_HOOK_INPUT_CAP_S=600 is out of range, the 60 s default holds and the benign payload is allowed"
   done
+done
+
+# --- the shared libs: a missing or unsourceable lib, and the decisions the libs carry, still fail closed ---
+# Threat model: the guards must not fail open when a helper lib is deleted or unreadable; the advisory hooks stay quiet; the stop hooks do not loop.
+# Probes: each guard with a lib deleted (block and no-fail-open); protect-files still blocks an .env write; block-no-verify still blocks git commit --no-verify; invalid JSON, empty and over-cap input keep their old results.
+for s in py ts; do
+  for lib in lib-stdin.sh lib-json.sh; do
+    rm -rf "$GFC/nolib"; mkdir -p "$GFC/nolib"; cp "$GFC/hk-$s/"* "$GFC/nolib/"; rm "$GFC/nolib/$lib"
+    printf '{"tool_input": {"file_path": "src/a.py"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/nolib/protect-files.sh" >/dev/null 2>&1
+    check 2 "$?" "guard_fail_closed[$s/protect-files]: $lib deleted, a benign write is blocked"
+    printf '{"tool_input": {"command": "git status"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/nolib/block-no-verify.sh" >/dev/null 2>&1
+    check 2 "$?" "guard_fail_closed[$s/block-no-verify]: $lib deleted, a benign command is blocked"
+    printf '{"stop_hook_active": true}' | "$BASH" "$GFC/nolib/stop-checks.sh" >/dev/null 2>&1
+    check 0 "$?" "guard_fail_closed[$s/stop-checks]: $lib deleted, a re-entry payload exits 0 (no loop)"
+    printf '{}' | "$BASH" "$GFC/nolib/stop-checks.sh" >/dev/null 2>&1
+    check 2 "$?" "guard_fail_closed[$s/stop-checks]: $lib deleted, a first stop is blocked"
+  done
+  printf '{"tool_input": {"file_path": ".env"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
+  check 2 "$?" "lib_probe[$s/protect-files]: an .env write is still blocked"
+  printf '{"tool_input": {"command": "git commit --no-verify -m x"}, "cwd": "%s"}' "$GFC/proj" | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/block-no-verify.sh" >/dev/null 2>&1
+  check 2 "$?" "lib_probe[$s/block-no-verify]: git commit --no-verify is still blocked"
+  printf '{"tool_input": {"command": ' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/block-no-verify.sh" >/dev/null 2>&1
+  check 0 "$?" "lib_probe[$s/block-no-verify]: invalid JSON keeps passing as before"
+  printf '{"tool_input": {"file_path": ' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
+  check 2 "$?" "lib_probe[$s/protect-files]: invalid JSON is still blocked"
+  printf '{"tool_input": {"command": "git status"}}' | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/block-no-verify.sh" >/dev/null 2>&1
+  check 2 "$?" "guard_fail_closed[$s/block-no-verify]: no parser on PATH, a benign command is blocked"
 done
 
 echo "test-template-copy: $PASS passed, $FAIL failed"

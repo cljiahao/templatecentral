@@ -124,7 +124,7 @@ ratchet_proj() {
   newproj
   cp "$SH/scripts/gate-ratchet.sh" "$P/scripts/"
   mkdir -p "$P/.claude/hooks"
-  cp "$REPO_ROOT/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh" "$P/.claude/hooks/"
+  cp "$REPO_ROOT"/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh "$REPO_ROOT"/skills/scaffold/shared/template-ts/.claude/hooks/lib-json.sh "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh "$P/.claude/hooks/"
   if [ -n "${NOCONF:-}" ]; then rm -f "$P/.claude/gate-budget.conf"; fi
   if [ -n "${PMUT:-}" ]; then sed -i.bak "$PMUT" "$P/.claude/hooks/protect-files.sh" && rm -f "$P/.claude/hooks/protect-files.sh.bak"; fi
   if [ -n "${RMUT:-}" ]; then sed -i.bak "$RMUT" "$P/scripts/gate-ratchet.sh" && rm -f "$P/scripts/gate-ratchet.sh.bak"; fi
