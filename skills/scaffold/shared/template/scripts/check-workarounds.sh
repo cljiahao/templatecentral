@@ -80,7 +80,11 @@ elif [ -n "$arg" ]; then
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
   # A base that stands at the tip cannot be told from a ref written by hand to empty the diff: the whole content is judged. This is the local and pre-push path only: in CI the base comes from the pipeline, and a push to the target branch has the base at the tip.
-  if ! in_ci && [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
+  # A pipeline counts only by a pair a local shell does not set by accident: GITHUB_ACTIONS=true with GITHUB_EVENT_PATH naming a readable file, or TF_BUILD=True with a numeric BUILD_BUILDID. A bare CI, which any shell can export and some tools set, no longer counts.
+  in_ci=0
+  if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ] && [ -r "$GITHUB_EVENT_PATH" ]; then in_ci=1; fi
+  case "${TF_BUILD:-}:${BUILD_BUILDID:-}" in True:* | true:* | TRUE:*) case "${BUILD_BUILDID:-}" in '' | *[!0-9]*) ;; *) in_ci=1 ;; esac ;; esac
+  if [ "$in_ci" = 0 ] && [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
     echo "check-workarounds: the base '$arg' stands at the pushed commit, so it cannot be told from a ref written by hand: the whole content is judged"
     base=""
   fi

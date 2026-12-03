@@ -567,12 +567,60 @@ function brace_map(   i, n, c, j, ch, sp) {
 }
 
 # True when the innermost object around index p is the value of a rules key.
-function in_rules(p,   k, o, best, pre) {
+function in_rules(p,   k, o, best) {
   best = 0
   for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
   if (!best) return 0
-  pre = substr(T, (best > 40) ? best - 40 : 1, (best > 40) ? 40 : best - 1)
-  return (pre ~ /rules['"]?[ \t\n]*:[ \t\n]*$/)
+  return rules_obj(best)
+}
+
+# True when the { at index o is the value of a rules key: rules, 'rules' or "rules", then :, with any whitespace around the colon. T has its comments blanked, so whitespace also covers any comment between them, however long.
+function rules_obj(o,   j, q, b) {
+  j = o - 1
+  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
+  if (j < 1 || substr(T, j, 1) != ":") return 0
+  j--
+  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
+  q = ""
+  if (j > 0 && substr(T, j, 1) ~ /['"`]/) { q = substr(T, j, 1); j-- }
+  if (j < 5 || substr(T, j - 4, 5) != "rules") return 0
+  if (j == 5) return (q == "")
+  b = substr(T, j - 5, 1)
+  return (q == "") ? (b !~ /[A-Za-z0-9_$]/) : (b == q)
+}
+
+# Every computed key [ ... ]: in the whole config, not only inside a rules object that the reader can see: an object can reach a rules key through a spread, a ternary, Object.assign, an array index or a computed or backtick rules key. A [ right after { or a comma whose matching ] is followed by a colon is a computed key; its text fails closed when it holds a backslash, or holds a quote without being exactly one plain quoted string. A bare name such as [k] is judged only inside a rules object (rules_keys), so a key outside one is not refused.
+function computed_keys(   n, i, c, p, j, ch, d, w, k) {
+  n = length(T); i = 1
+  while (i <= n) {
+    c = substr(T, i, 1)
+    if (c == "'" || c == "\"" || c == "`") {
+      j = i + 1
+      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
+      i = j + 1; continue
+    }
+    if (c == "[") {
+      p = i - 1
+      while (p > 0 && substr(T, p, 1) ~ /[ \t\n\r]/) p--
+      if (p > 0 && substr(T, p, 1) ~ /[{,]/) {
+        d = 0; j = i
+        while (j <= n) {
+          ch = substr(T, j, 1)
+          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j <= n && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
+          if (ch ~ /[[({]/) d++
+          else if (ch ~ /[])}]/) { d--; if (!d) break }
+          j++
+        }
+        k = j + 1
+        while (k <= n && substr(T, k, 1) ~ /[ \t\n\r]/) k++
+        if (j <= n && substr(T, k, 1) == ":") {
+          w = substr(T, i + 1, j - i - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
+          if ((index(w, "\\") || w ~ /['"`]/) && w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a computed key is built from something other than one plain quoted string, or holds a backslash, so the name it sets cannot be read: " oneline(substr(T, i, 40)))
+        }
+      }
+    }
+    i++
+  }
 }
 
 # The files: array of the config object holding the rules block that contains index p, or "global".
@@ -714,14 +762,63 @@ function no_empty(i, arr, key,   q, n, body, r, after, flagged) {
   if (flagged) emit("set", "allow-empty-catch", key)
 }
 
+# Keys of a rules object: a computed key [ ... ] must hold exactly one plain quoted string ('...', "..." or a backtick string with no ${) with no backslash, and a getter, setter or method-style key is refused, because the reader cannot tell which rule such a key names. Both fail closed. A spread (...) is left to the preset check.
+function rules_keys(   k, o, p, e, d, c, j, ch, kt, ks, w) {
+  for (k = 1; k <= NO; k++) {
+    o = OPN[k]
+    if (!rules_obj(o)) continue
+    e = CL[o]; p = o + 1
+    while (p < e) {
+      while (p < e && substr(T, p, 1) ~ /[ \t\n,]/) p++
+      if (p >= e) break
+      c = substr(T, p, 1); ks = p; kt = "key"
+      if (substr(T, p, 3) == "...") kt = "spread"
+      else if (c == "[") {
+        d = 0; j = p
+        while (j < e) {
+          ch = substr(T, j, 1)
+          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j < e && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
+          if (ch ~ /[[({]/) d++
+          else if (ch ~ /[])}]/) { d--; if (!d) break }
+          j++
+        }
+        w = substr(T, p + 1, j - p - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
+        if (w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a rules key is computed from something other than one plain quoted string, so the rule it names cannot be read: " oneline(substr(T, ks, 40)))
+        p = j + 1
+      } else if (c == "'" || c == "\"" || c == "`") {
+        j = p + 1; while (j < e && substr(T, j, 1) != c) { if (substr(T, j, 1) == "\\") j++; j++ }
+        p = j + 1
+      } else if (c ~ /[A-Za-z0-9_$*#@-]/) {
+        j = p; while (j < e && substr(T, j, 1) ~ /[A-Za-z0-9_$*#@\/.-]/) j++
+        w = substr(T, p, j - p); p = j
+        if (w ~ /^[*]/) fail("a rules key is a generator method, so the rule it names cannot be read: " oneline(substr(T, ks, 40)))
+        if (w ~ /^(get|set|async|static)$/) { j = p; while (j < e && substr(T, j, 1) ~ /[ \t\n]/) j++; if (substr(T, j, 1) !~ /[:,}]/) fail("a rules key is a getter, setter or method, so the rule it names cannot be read: " oneline(substr(T, ks, 40))) }
+      } else fail("a rules key has a form the reader cannot judge: " oneline(substr(T, ks, 40)))
+      if (kt == "key") { j = p; while (j < e && substr(T, j, 1) ~ /[ \t\n]/) j++; if (substr(T, j, 1) == "(") fail("a rules key is a method, so the rule it names cannot be read: " oneline(substr(T, ks, 40))) }
+      d = 0
+      while (p < e) {
+        ch = substr(T, p, 1)
+        if (ch == "'" || ch == "\"" || ch == "`") { w = ch; p++; while (p < e && substr(T, p, 1) != w) { if (substr(T, p, 1) == "\\") p++; p++ }; p++; continue }
+        if (ch ~ /[[({]/) d++
+        else if (ch ~ /[])}]/) d--
+        else if (ch == "," && d == 0) break
+        p++
+      }
+    }
+  }
+}
+
 function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_seen, ne_all) {
   code_scan()
   seen = 0; from = 1; ne_seen = 0
   brace_map()
-  while (find("['\"]?[@A-Za-z0-9/_.-]+['\"]?[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
+  computed_keys()
+  rules_keys()
+  # A key is a bare or quoted name, or a computed key that is one plain quoted string (rules_keys refuses every other computed key).
+  while (find("(['\"`][@A-Za-z0-9/_.-]+['\"`][ \t\n]*[]]|['\"]?[@A-Za-z0-9/_.-]+['\"]?)[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
     sc = scope_of(MS)
     m = substr(T, MS, ML); from = MS + ML
-    name = substr(m, 1, index(m, ":") - 1); gsub(/['" \t\n]/, "", name)
+    name = substr(m, 1, index(m, ":") - 1); gsub(/['"`\] \t\n]/, "", name)
     rest = substr(m, index(m, ":") + 1)
     sev = (rest ~ /off|^[ \t\n]*[[]?[ \t\n]*0/) ? 0 : ((rest ~ /warn|^[ \t\n]*[[]?[ \t\n]*1/) ? 1 : 2)
     key = (sc == "global") ? name : name "#" sc
@@ -734,12 +831,11 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_s
     else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
   }
   from = 1; ne_all = 0
-  while (find("(^|[^A-Za-z0-9_$./@-])[\"']?no-empty[\"']?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
+  while (find("(^|[^A-Za-z0-9_$./@-])[\"'`]?no-empty[\"'`]?([ \t\n]*[]])?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
   if (ne_all > ne_seen) fail("no-empty is set in a form the reader cannot judge (its value is not a severity or a [severity, options] array)")
   from = 1
-  if (find("['\"][^'\"\n]*[\\\\][^'\"\n]*['\"][ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) fail("a rule name with a backslash is set to a severity, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
-  from = 1
-  if (find("['\"][A-Za-z0-9@/_.-]*[\\\\][^'\"\n]*['\"][ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
+  # One rule for an escaped key at any value: a quoted key (', " or a backtick, each matched with its own closing quote) holding a backslash, after {, a comma or [ (a computed key), then :. A string after ? is a ternary branch, not a key, so it does not count.
+  if (find("(^|[{,[])[ \t\n]*('[^'\n]*[\\\\][^'\n]*'|\"[^\"\n]*[\\\\][^\"\n]*\"|`[^`\n]*[\\\\][^`\n]*`)[ \t\n]*[]]?[ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
   from = 1
   while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
   from = 1
@@ -2439,9 +2535,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	.claude|.harness-base|scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	.claude|.harness-base|scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	.claude|.harness-base|scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	.claude|.harness-base|scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
@@ -2459,7 +2555,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2533,9 +2629,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
@@ -2553,7 +2649,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -2587,11 +2683,11 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	src|api|service
 ee7caa71f0818d0ca423e30f5c4b063e5e7a703685606ee7235385abee165310	src|app.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	src|constants|__init__.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	src|core|__init__.py
-3bebf8dd93551f6f09c9f74d7dcb4bfb03fb682c2a479961e62f4870c5880e50	src|core|config.py
-906152c0d2f363142824bd44686f9c40775d0f661c291a49a72db676eecdf172	src|core|directory_manager.py
+fc17ce46901c5629e63c99221cbe5523fd25d5493177307e73093c44edd52282	src|core|config.py
+f9ec0ffd6650ec8a92300d848ef7fa8a61638bf059b7c7750e0332d22c264b86	src|core|directory_manager.py
 0308b448856b12778add5404b57686d325a1b88c38bf66f46a604e0c65926b40	src|core|exceptions.py
-f52f65f18b437ca0141293910bf2e9cc3e6507c478c8fbce42d5061248b2f679	src|core|logging.py
-c0d1b6c09561be7d281ef52a5cdf1fd1ca396a3c625193683ff9cfbde1a71469	src|core|security_headers.py
+fb1e8f90becf23cffeede929b011c1e3bf293ab953e11a4afc454486f135c1d2	src|core|logging.py
+77aa90da4984e8c0469f75e9eb73e0f49686a686c35cf5752f66a971ef955535	src|core|security_headers.py
 4e0d8d6ab0e86f47dcb8cb6324d1dc84b89154ed7d308a405ea04e24b143439b	src|core|uvicorn_log_config.json
 d9ac8c8c0723e0c51ee072f258151e5d7058a8d35d3894512118bede27eadb1a	src|error_handler.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	src|logic|__init__.py
@@ -2660,9 +2756,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	.claude|.harness-base|scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	.claude|.harness-base|scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	.claude|.harness-base|scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	.claude|.harness-base|scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
@@ -2680,7 +2776,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2747,8 +2843,8 @@ a8843001d6694f8f4fe4a4756872feaa0c2c0c4a0d769414454a23d11b7cdb4b	docker-entrypoi
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
 2fb7d638fb2bb5695a309c5d5458f294bcdd070c228440bbdb697d14bd471f15	docs|harness.md
-631aec06ad547384170fdc822d92bb2569d3dd393a64d5fd39ae85980aa250df	eslint.config.mjs
-99a14b82a620926e31c3a3b4b95a3787c45a1ddc761f52f3cc7c15a64e545067	layers.config.mjs
+61e90cf5615f3b53a20059f0e65c8848341e6fe742e06b435fd80970bd6a0dc2	eslint.config.mjs
+a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
 eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 bcb15e3049ff5d131762d2bfe3a6f917c3c64c83ac772467a4073975cd423b5b	nest-cli.json
 7403d81aac7ce6807ffd8cce2d21f4182b3593903635e10aeb85a92eb688266d	package.json
@@ -2758,9 +2854,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
@@ -2778,7 +2874,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -2795,16 +2891,16 @@ ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	scripts|set-coverage-floor.sh
 b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	scripts|test-budget.sh
 31dbdab0c530d4650646c0b6f68b85533ab3bbf8cf7d6c8303bacf416fc9d0c0	src|app.factory.ts
-717573b7cbb95fb6e9fdcea1c7f59259feae6f121b91ae5c680016263f5f2907	src|app.module.ts
+bfac1fb50d5a973c8b5e21570e5e488663ce30e1a2a646a18b66718647a72f0e	src|app.module.ts
 ee376046d9d03bd3d37801875563774eba0cd1c08d49f31179d49fc1e78cde32	src|bootstrap.ts
 4e4c26774fca41ba7983e8e0a5ffab908857ada74ba22f4d5fdb814dc71b6033	src|common|constants|http.constants.ts
 9f66ee333257110beedcc510032be943043e4b7d0dc89de34a947440b20711fe	src|common|constants|index.ts
-9aa20b1e117370d42c0c9973bdef052eaffa2bf750938fbce5fe40395d802428	src|common|filters|http-exception.filter.ts
+de6e8bc88bf0c2235e00be46e47465d2d6d1ce69019539c873249441f98c04e8	src|common|filters|http-exception.filter.ts
 26d7e7814de0704b17133a3df922a3d7f36bcc688804841d4833bea065121285	src|common|utils|date.utils.ts
 8e1272068caafd95f5962e585429458f0e48ca2782ad60b83048fb720214684a	src|common|utils|string.utils.ts
-a266793423bf68939c7d39b2b2bae572584285448a697d69f988a3bac406bb6c	src|config|env.config.ts
+826f94ec9ef5d0c58d1579bcfbd75efe923b0b409acf5934bf577d85f25f86b3	src|config|env.config.ts
 31d555dd2162db02eeddbdac2e1fa41be2439c7243d6df0402179f42989fbeef	src|config|index.ts
-a629af3e6e9194dcd2f8064b07715d962a8f40c85ef52fc92b06b235335e9ea8	src|config|setups|security.setup.ts
+30ade94db2cfd562bddf398011ae937cefeaaeb3977665dc4e1c0c5c262882ce	src|config|setups|security.setup.ts
 28e4e9de157a228d1fc4e0f77d4fa3d8d2b559b854626c000d68947fc8ff4bb0	src|config|setups|swagger.setup.ts
 965f7591d8796711be50dc01630b82f3e686505e820b926ca2f9b4375b4f2448	src|main.ts
 dad9892e3c35c31ebd964210259ee4a3e25fe606c0aae96ea30582e45b1b095d	src|modules|base|base.controller.ts
@@ -2817,15 +2913,15 @@ d325eb68755dbd4ebba806192ee50f894360c7115f2284ad978dd0654ae251ad	src|modules|exa
 c01acca2fd53717b251c633ac229cfd0f5d877f026b381f5b368cd2ec3c80a95	src|modules|example|example.service.ts
 da042ea34cb99e6a86bd151406ebd90646cf4db07fe63cbd9c2576d6b56c1908	src|modules|example|example.types.ts
 1a1c57c5b8159ea23950cd8d6297b35afade1ff543b754456724fbf00577d1ee	src|modules|index.ts
-a2b7bf0cab7723dec4a0a43b18a27670e6e800d826ffe94486a15e1a08d753f8	test|app.e2e-spec.ts
-4831bf49fbb39f7efb9d66ffa9e124db7f6b6b1885a5bf630a843ba5f020a6d7	test|app.factory.spec.ts
+227cc3a803acf5ea714b2a61d4bb3b0d85db1791ee46fd1a99604197fc6c403c	test|app.e2e-spec.ts
+14446031a9d8371983e263ccbbcc27a694c02da8ce0f3d7022610c8bd764f7e4	test|app.factory.spec.ts
 b4ef12832e3ee386d269732142e25986a7956f06dfd6ca9a04e1c4c1a86703d1	test|bootstrap.spec.ts
 75ac98544b8a65c4de6ec22e39b5a9f3b2cb6331fa2658ee7c7f0ac40247e85b	test|config|security.setup.spec.ts
 40bcc69dd1f8d8dbb623121eb949de50186658887b7cd63f12621176473774a9	test|main.spec.ts
 800a895e585e1f211f75762c1bd4c200044bd9a7f84bf5d3f241ff1ad979b206	tsconfig.build.json
 8fb1e3f877ed71e60d9e8bff319e3799ecfdd56d5d470539702fbb2583480ad7	tsconfig.json
-c9d7f2718a9456010d451aff724c4b46663dc853c0e38f78b229bfe3a1ae3941	vitest.config.e2e.mts
-30b54bf16ab94795959164e2d74da634907017f4d0b7e2e7a3f5d4e8cc54169a	vitest.config.mts
+2040bd4160b2adc4ff59ed9099fb994e7c22f6a54b6642cd422fcee2ac94c0ba	vitest.config.e2e.mts
+d2a1547469ed687add8b309003b38e947cce5aca9b4301187c6d1fc9d09ecb9f	vitest.config.mts
 SEEDED_FILES
       ;;
     nextjs)
@@ -2874,9 +2970,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	.claude|.harness-base|scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	.claude|.harness-base|scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	.claude|.harness-base|scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	.claude|.harness-base|scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
@@ -2891,11 +2987,11 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 27428060cbc818d2fa75bbadd84e3d840790d478a584a09884b3b9dd4c3ddeb6	.claude|.harness-base|scripts|check-licences.sh
 43539b3fc53533fc0ae11e5ac6a5696c5c1b7a7cc7e63bdc7c5f36bbdb7e48b8	.claude|.harness-base|scripts|check-mutation-diff.sh
 18cf122fa40dc1ce7f54e8671d20fe8536f927c011992f827f72148c13863077	.claude|.harness-base|scripts|check-review-record.sh
-e72bc0d164a525080a2e59c70abf3ea9415cdedc7c788fb87a03d9c850cb4a33	.claude|.harness-base|scripts|check-route-logging.mjs
+c0a3b7f131a8d202ff90af2f7dcae4ee710c9624e84127e67676c75b1f230373	.claude|.harness-base|scripts|check-route-logging.mjs
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2963,10 +3059,10 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113	docker-entrypoi
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
 2fb7d638fb2bb5695a309c5d5458f294bcdd070c228440bbdb697d14bd471f15	docs|harness.md
-903bdcb3d185a2ed2788ea4438570d516c8c068b281e6b433accdd8c882e9f63	eslint.config.mjs
-6b18151e461f35bbd34df1df21de1afc630cc03de23748a5afd664328edc3630	layers.config.mjs
+ddf04e7feabe9c3d85e23fbcb00271dda2ab7176448c52482c8409af40b5b874	eslint.config.mjs
+ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
 eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
-710a3320e711833d3cd7d16f21954448c63a2b260c229db7e4cfe0721ddaeabd	next.config.ts
+0e137bc9d7040c5fd29e15e7469a2e42df371d1364d911ad14151a2828d6574b	next.config.ts
 2960d1471a0516eb9664b46359d752242c5e49e35d47385d590646c11d63fa89	package.json
 cdf8c0aba8325f27292f71f7e9c4292c3f250bafe78fa3eec680b8e99cc663e0	pnpm-workspace.yaml
 9ca55411b62b2c9cc5631a3e6c631d80c8b8171c7b9ea1e19f83400f4100e910	postcss.config.mjs
@@ -2977,9 +3073,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
@@ -2994,11 +3090,11 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 27428060cbc818d2fa75bbadd84e3d840790d478a584a09884b3b9dd4c3ddeb6	scripts|check-licences.sh
 43539b3fc53533fc0ae11e5ac6a5696c5c1b7a7cc7e63bdc7c5f36bbdb7e48b8	scripts|check-mutation-diff.sh
 18cf122fa40dc1ce7f54e8671d20fe8536f927c011992f827f72148c13863077	scripts|check-review-record.sh
-e72bc0d164a525080a2e59c70abf3ea9415cdedc7c788fb87a03d9c850cb4a33	scripts|check-route-logging.mjs
+c0a3b7f131a8d202ff90af2f7dcae4ee710c9624e84127e67676c75b1f230373	scripts|check-route-logging.mjs
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -3051,8 +3147,8 @@ e88d43b1ea8ac1cb75c7b5abe192d6da2f5542461ac5331cde44287a14673a7c	src|features|ex
 bb8b348ca0b248f3f1ca4ba64c774b3bc1e9d9f7976114d6561b936682602379	src|features|example|types.ts
 8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881	src|hooks|index.ts
 fe9c5d7c103f508a704c723b72a325c6dbd2f4d6ea8f039b741c24a7e294d58a	src|integrations|clients|base|axios-client.ts
-4877b4c722c84e4725717797f9fb58f634251fdfea4b8e1c20fdbac63d4ac941	src|integrations|clients|base|fetch-client.ts
-db9006a4ed77d093ce7885cec76a310407f5a6130fbaaecaec8d5a9a52313e5b	src|integrations|clients|base|https-agent.ts
+457d33a6e31bdd7f5c678a8a062d9a55bae55a9591f485ad03c55f3b48bda49d	src|integrations|clients|base|fetch-client.ts
+5546e495d82e450a6d0b13afdb2702b31048e308b0c4340f3f25f94e2400bbf2	src|integrations|clients|base|https-agent.ts
 14297103b093d9f0ab3c1a9be3b0381d14ff7ae193a5117c61a6e09185b0bdfe	src|integrations|error.ts
 99fa5f66b1f0b993a4e156a44a38f483a430b07e5dcffab1347c0414369c6ddb	src|integrations|factories.ts
 3800de9438d18caa82b7abe52c5443ed19f16b367cb4aa1fffa47961b4c8fe37	src|lib|constants|env.ts
@@ -3061,20 +3157,20 @@ db9006a4ed77d093ce7885cec76a310407f5a6130fbaaecaec8d5a9a52313e5b	src|integration
 9e3679b62b703c20f634058268cfc46cf212fd179335616546877991fd152455	src|lib|errors|error-log-handler.ts
 e932aea0539c0fe9962d8305f3cc7a44d5638f85cda7412f6a905991d5f552df	src|lib|errors|handle-api-error.ts
 7417b9f25fb9050c809c81aa4336c6e7b69d8d776e60ca301dc16aaae73ae006	src|lib|errors|index.ts
-0c077275add85344f9d058e42e79032ac86bb768557e40633c2dbd23afa1c6b8	src|lib|logger.ts
-fc5318b1a2c6e6f99ee9d4b459ff58e2d666af44e2ce18686a5e11eae7babedd	src|lib|security|frame-protection.ts
+6d9104ca6fabcb906c505eae55481a8b91a9f8e1bf8993da2deefcbe94489f8e	src|lib|logger.ts
+0291061b460fef762e5f034dee584607381f065e0f949d33614c4488550f05c7	src|lib|security|frame-protection.ts
 9304a861c8673bee09e0f12de31773abbde503b02e59dfd74763ddec2e37cf05	src|lib|utils|index.ts
 e32f8ff1d5b8df2e0b498c4c1dae0afd321f4edd6511b9858823b5f9b71dbaf1	src|lib|utils|request-origin.ts
 e3a9eee3d39eaedcce9df26162e29592fd70a3164ea590745229dac4d06f7830	src|lib|utils|with-logging.ts
 73bef9a7f7d3f7db91aec85ac8e2da6b45be9c2d97cdeee72353071959030dde	src|proxy.ts
 59bb27a48746048c5b733cf843efd96aa849ffecb00a384f5f4289d59e377f87	test|api|health.test.ts
 a0f6862e7a5e608dce98bc8c7f33f8211299a372c16272d8bc6d3cf7f274b459	test|api|with-logging.test.ts
-d9e55a0d56ebd78e37652df3ae99383a5ba0155a6e9352b14ad10fb3de0e770a	test|components|render.test.tsx
+55ff6e4e72b7eb027db687af40f2e2db35f975a32475b0d6accbfabfd60d5f3b	test|components|render.test.tsx
 d99fcd6caff08874d243eee6f992636c69b4762afc0ca7fbb33adb4ecfe3b7ba	test|integrations|clients.test.ts
 30a466d987770abb446babb94293e9e1e7dc5730fca6eb98c4d7209030ef9dd6	test|lib|errors.test.ts
 4d4dbacfe3c09484e20ee4b98c53f1a77e6679e0f53ea78697605e0b97861e8b	test|lib|frame-protection.test.ts
 74159179676b3ff608f01ed41938ec546fdde34c79ccdfff14b400261d5fcafc	tsconfig.json
-68fcdab03380a4f0c73321acb7a1be24accc702f1581a1657fc6b85c496502e5	vitest.config.ts
+4e667bf1bad95899048df2231687a2f8da9e5581a912f245ec539e2d2da36cac	vitest.config.ts
 SEEDED_FILES
       ;;
     vite-react)
@@ -3122,9 +3218,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	.claude|.harness-base|scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	.claude|.harness-base|scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	.claude|.harness-base|scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	.claude|.harness-base|scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
@@ -3142,7 +3238,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -3210,9 +3306,9 @@ ecdcb4c6824889733f39872883083d9d8afc2c8f6f4fe41434570f2f30763e22	docker|15-frame
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
 2fb7d638fb2bb5695a309c5d5458f294bcdd070c228440bbdb697d14bd471f15	docs|harness.md
-c72fb5479c5b045b7553eba3d508b66e827b3d786a5f543b304e8ea07372fb78	eslint.config.mjs
+23ea29a1005ac8386deaa63bd39d81728c2405d93397fb9cb2e55d930d81d2eb	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
-c790ae0a50aefe6154b49ffa1616f322ed7bba84ad25dc9c2936ac94dde59352	layers.config.mjs
+a6a011ea91bc27d23aa45eb6dafd752ec0e0ab4bc65169b6e121cea43a604053	layers.config.mjs
 eeec20bfc0861c308877721179631117fac6ca438b6d4e7cd8441feaeb36c744	lefthook.yml
 5a58d7739d51b4cdcdeb8838223f4443105fa5d634d700179a205e1a13acc6b1	nginx.conf.template
 7c6d3e691fae8520829c495151021c184e60884a7eb4665e35a44c4f07d88498	package.json
@@ -3223,9 +3319,9 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-dcb9c59e0417becea353e20985d0c441e098df1e1ca1e7cb9d127a87fd1f823d	scripts|check-comments.mjs
-4798fcabcd27f53c008cc41d4460c252beccfa978f4afa63719df2dfc155bd93	scripts|check-comments.py
-c2eeba162bcce9f2da976a2def85917473ebb60fda39cf28c8537c9cc15cdeb1	scripts|check-comments.sh
+6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
+37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
 69363e7511cd294e1f6db2cd3246e1925c5ecf09b1b31cc300264eaaba2a08a8	scripts|check-dockerfile.sh
 afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
@@ -3243,7 +3339,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -3267,12 +3363,12 @@ af08d5c43cabe45942af39fdaedb94c119b9ace7f44120d851bf13cb89d0c03d	src|components|
 8b8763471492a09d9115442cf90dd2bce8ab3bae9ef48a10522d388b41ecfe0c	src|components|layout|root-layout.tsx
 8f61cfc6a59458f48b4be3c92fe2778419e4edb6e65c8af0ce9598f2bdab0f1f	src|components|layout|site-footer.tsx
 8c3bb336674cf344ac008be63e4575c00e9bb5b68a4701b8980449342575929a	src|components|widgets|brand-text.tsx
-61323d3fcf0aadfe92a21b4c9f2f3dd5881beb9cc16a7773b52056d6969963a9	src|components|widgets|custom-card.tsx
+670d7167d825d5d254ef66f27e12f23b26c9d71739573230dcc6fe781b4f4583	src|components|widgets|custom-card.tsx
 87420ad1384a147ad4b16a9cfd14df9979985d11d0037cef37b47cbb8a23fb5e	src|components|widgets|custom-dialog.tsx
 d31111ebe18ae274df1729c92da2bc70c285f2b90febba0657e4e0cc6e224bb5	src|components|widgets|custom-form-field.tsx
 ba76804281006c5826d1d989f2e572359a479dffce0240539e7c2739d0b9ebc5	src|components|widgets|index.ts
 66f44b356269cabf6c2035c950c802e204b1e09b446976abe89098c73621c2d6	src|components|widgets|link-list.tsx
-fb8ebae9ff53a4128a78e77481d9078a024fbcc3a714942df45fd384a225fbd2	src|components|widgets|media-card.tsx
+77c194046612c335a4613a0e23e6e21e4a445c281f1260306991e3f0b43df695	src|components|widgets|media-card.tsx
 6535a01d454fd1d899ff34c19d736e3d872a3322cb8f710b6b0e52eff3cdcb56	src|components|widgets|pill.tsx
 877a55a1b9e2ba1849e827af597e54a4c091b191442feb3dc4069a24cd5f9b3b	src|features|auth|components|auth-provider.tsx
 5856ac0f114df83dc438888fab1b931cce30dc76ecbbcc6456b962685cd3e3d6	src|features|auth|components|index.ts
@@ -3297,13 +3393,13 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	src|features|ex
 77133584ac517cdacdc880962555a9369047476c06b1ab47c2c26b4da2aaa6ed	src|features|example|types.ts
 8a243cdc0cc20804b7aac06bf314a121bf12772daa02aa040257033363f229ed	src|hooks|index.ts
 da7f4c797fdf14d97080156378f5560d17762add578656638523a36fdd4751d4	src|lib|clients|fetch-client.test.ts
-73f43cd90cc94188ce7978d177b067f39ed6ff7a4fcae91662d4a0a540096704	src|lib|clients|fetch-client.ts
+607783761ff5951392be2967dbaff297e76a5f5988aee4671f4adc175e06c80a	src|lib|clients|fetch-client.ts
 d8ef54b8a0e6b0261b87372b05b81345fcc5905bd3772b7d49cfa8c78988c133	src|lib|constants|env.ts
 e24d12245bb2fe02d1763bbf754b2ec2fc825c6fafd106a3a5a543895ff6da37	src|lib|constants|index.ts
 856eeb26b1d009283ea5b12ed308292a44f0f5e42cdf6395355ece7bdc5a1b84	src|lib|constants|routes.ts
 236a5b3ace2596f18520fb4e1d3883e899f69b2ba65e94ec299482bf848f5055	src|lib|errors|api-error.ts
 58d6f573500198cfd0cdf7d73b74d8ec9abca8ee8de2cc8fbd461250732a3b6e	src|lib|errors|error-log-handler.ts
-9f6ec9e8472ac5903aa9a4b99e61fa5669b239f22618e0ff96863cbb7b738b0e	src|lib|errors|global-handlers.test.ts
+931fabb34afdea740693a59a4964d1c2978746c3a07c309bdb161830131cbf60	src|lib|errors|global-handlers.test.ts
 b493a2b4aff71277c27005ed7f1318f870b5d3bdf0358e0544e4a31eda6e3ff9	src|lib|errors|global-handlers.ts
 79de14caa02f8060fe7c987178f8f1e0598fc2c48ce1871b7409ed670ca13055	src|lib|errors|index.ts
 9304a861c8673bee09e0f12de31773abbde503b02e59dfd74763ddec2e37cf05	src|lib|utils|index.ts
@@ -3318,7 +3414,7 @@ be571557f1bf7194ab7ccc562485198d1027e9c01662ec08196bd5296fd9a594	src|styles|glob
 e696e3641a7e5ccf290230e22fd4e174a0e7705877c3bfafc22000c2092dea02	src|test|setup.ts
 18f3a45a70088a553d4b029c0fc44270884c943a83e16bd8ab1949fdaf5ae70f	tsconfig.json
 41555af3f516578eb8d948261621ceaaea54246006909b71c793fa117fdc67f1	vite-env.d.ts
-23b31cc06f844ae853e3d2c15e683b503f5299a110a72f91244b25c32868ac54	vite.config.ts
+450424abf50b6af7d4221b54f613f91159cf25c6a001b65e6e9284447c6c4b5f	vite.config.ts
 SEEDED_FILES
       ;;
   esac

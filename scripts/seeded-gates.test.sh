@@ -19,7 +19,7 @@ hasnt() { if [[ "$2" != *"$1"* ]]; then ok; else bad "$3: [$1] found in output";
 T=$(mktemp -d "${TMPDIR:-/tmp}/sg.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
-clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN "$@"; }
+clean() { env -u CI -u GITHUB_ACTIONS -u GITHUB_EVENT_PATH -u TF_BUILD -u BUILD_BUILDID -u TC_LOCAL_RUN "$@"; }
 g() { git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 
 # newrepo <name>: a repo on main holding the seeded scripts and one source file with its test.
@@ -1480,6 +1480,31 @@ check 1 "$RC" "r5 a bare sha with a tip, called by hand, is refused ($OUT)"
 has "is refused" "$OUT" "r5 bare sha with a tip by hand: the gate says it is refused"
 TC_WA_CHILD=1 runwa_arg "$(g rev-parse HEAD~1)" HEAD
 check 1 "$RC" "r5 a bare sha with a forged TC_WA_CHILD that is not the parent process id is refused ($OUT)"
+
+# ---- the at-tip check is skipped only in a real pipeline. A local CI value, or a pipeline name without its pair, must not turn it off.
+echo "progress: pipeline signal"
+baserepo r6-env
+g update-ref refs/remotes/origin/main HEAD
+printf '{}\n' > "$R/.event.json"
+# runwa_env <VAR=value>...: the base origin/main stands at HEAD; only the listed variables are set.
+runwa_env() { OUT=$(cd "$R" && clean env "$@" bash scripts/check-workarounds.sh origin/main 2>&1); RC=$?; }
+for cienv in CI=1 CI=true GITHUB_ACTIONS=true TF_BUILD=True "GITHUB_EVENT_PATH=$R/.event.json" BUILD_BUILDID=123; do
+  runwa_env "$cienv"
+  check 1 "$RC" "r6 a local $cienv alone: the whole content is still judged ($OUT)"
+  has "stands at the pushed commit" "$OUT" "r6 a local $cienv alone: the gate says the whole content is judged"
+done
+runwa_env GITHUB_ACTIONS=true "GITHUB_EVENT_PATH=$R/missing.json"
+check 1 "$RC" "r6 GITHUB_ACTIONS=true with an event path that names no file: the whole content is judged ($OUT)"
+runwa_env GITHUB_ACTIONS=1 "GITHUB_EVENT_PATH=$R/.event.json"
+check 1 "$RC" "r6 GITHUB_ACTIONS=1, not true, with an event file: the whole content is judged ($OUT)"
+runwa_env TF_BUILD=True BUILD_BUILDID=abc
+check 1 "$RC" "r6 TF_BUILD=True with a build id that is not a number: the whole content is judged ($OUT)"
+runwa_env CI=true TF_BUILD=True BUILD_BUILDID=
+check 1 "$RC" "r6 TF_BUILD=True with an empty build id: the whole content is judged ($OUT)"
+runwa_env GITHUB_ACTIONS=true "GITHUB_EVENT_PATH=$R/.event.json"
+check 0 "$RC" "r6 control: a GitHub Actions run with its event file skips the at-tip check ($OUT)"
+runwa_env TF_BUILD=True BUILD_BUILDID=123
+check 0 "$RC" "r6 control: an Azure Pipelines run with a numeric build id skips the at-tip check ($OUT)"
 
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]

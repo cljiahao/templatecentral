@@ -2,7 +2,6 @@ import re
 
 from core.config import common_settings
 
-# One https origin; fullmatch, not $, since a trailing newline would pass; anything else denies, so no CSP injection.
 _PORTAL_ORIGIN_RE = re.compile(r"https://[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
@@ -38,5 +37,4 @@ def _build() -> list[tuple[bytes, bytes]]:
     return headers
 
 
-# Shared with the unhandled-exception handler, which runs outside user middleware.
 SECURITY_HEADERS = _build()

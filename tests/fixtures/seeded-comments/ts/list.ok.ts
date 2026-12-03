@@ -1,23 +1,12 @@
 declare function f(...a: number[]): void;
-declare const c: boolean;
-declare function g(): void;
-export const list = [
-  // Item one.
-  1,
-];
-f(
-  // First argument.
-  1,
-);
-export type Choice =
-  // First choice.
-  | 'a'
-  // Second choice.
-  | 'b';
-if (c) {
-  f();
+
+// Items in order.
+export const list = [1, 2];
+
+// Calls with one argument.
+export function run(): void {
+  f(1);
 }
-// Explains the else branch.
-else {
-  g();
-}
+
+// Either choice.
+export type Choice = 'a' | 'b';

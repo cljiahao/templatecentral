@@ -3,7 +3,6 @@ import type { INestApplication } from '@nestjs/common';
 import type { FastifyInstance } from 'fastify';
 import { appConfig, serviceConfig } from '../env.config';
 
-// One https origin only; anything else denies, so the value cannot inject CSP directives.
 const PORTAL_ORIGIN_RE = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 /** The validated EMBED_PARENT_ORIGIN, or null when unset or invalid. */

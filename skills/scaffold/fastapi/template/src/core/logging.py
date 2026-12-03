@@ -11,7 +11,6 @@ import structlog
 from core.config import common_settings
 from core.directory_manager import directory_manager as dm
 
-# Keys redacted anywhere in a log event; extend for your domain.
 _SENSITIVE_KEYS = {
     "password",
     "token",
@@ -52,7 +51,6 @@ class MyTimedRotatingFileHandler(logging.handlers.TimedRotatingFileHandler):
         self.namer = self.change_name
 
     def change_name(self, default_name: str) -> str:
-        """Change the log filename to include the current month and year."""
         file_path = Path(default_name)
         tail = file_path.name
 
@@ -66,7 +64,6 @@ class MyTimedRotatingFileHandler(logging.handlers.TimedRotatingFileHandler):
         return str(mth_fol / fname)
 
 
-# Processors shared by structlog and stdlib logs so both render identically.
 _shared_processors: list[Any] = [
     structlog.contextvars.merge_contextvars,
     structlog.stdlib.add_logger_name,
@@ -138,7 +135,6 @@ def setup_logging() -> None:
     root.setLevel(logging.INFO if use_json else logging.DEBUG)
 
 
-# Structured fields go as kwargs, not stdlib extra={...}.
 setup_logging()
 logger: structlog.stdlib.BoundLogger = structlog.stdlib.get_logger(
     common_settings.ENVIRONMENT

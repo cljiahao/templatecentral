@@ -15,7 +15,7 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/dayone.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
-clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$@"; }
+clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GITHUB_EVENT_PATH -u BUILD_BUILDID "$@"; }
 
 # gate <label> <command...>: run in $P; a pass needs exit 0.
 gate() {
