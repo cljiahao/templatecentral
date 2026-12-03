@@ -18,22 +18,27 @@ shard_check() { # shard_check <script file>
   groups=$(awk '
     function bad(m) { print "FAIL shard layout, line " NR ": " m; err = 1 }
     # strip_line: keep only unquoted code, as the shell reads its words. An escaped letter, digit or _ is kept without its backslash, since \exit and e\xit both run exit (a <<\EOF heredoc reads as <<EOF, the same delimiter). Any other escaped character becomes x.
-    # A quoted string made only of letters, digits and _ keeps its text, since a quoted exit, or exit with quotes around one letter, still runs exit; any other quoted string is dropped.
+    # A quoted string made only of letters, digits and _ keeps its text, since a quoted exit, or exit with quotes around one letter, still runs exit. Any other quoted string becomes the placeholder word 9x,
+    # so a quoted command or redirect target (exec "$@", exec 2>"/dev/null" bash) still counts as a word. 9x is no heredoc delimiter and no file descriptor, so it never starts a heredoc skip or passes as a redirect. An empty "" or '' joined to a word adds nothing to it; standing alone it is a word too (exec "").
     # An unquoted # starts a comment only at the start of a word: after a blank or one of ; & | ( ). A { or } is not a separator, so ${#x} and ${x}#y are code.
-    function strip_line(l,  o, i, c, q, p, w) {
-      o = ""; q = ""; p = " "; w = ""
+    function strip_line(l,  o, i, c, q, p, w, b) {
+      o = ""; q = ""; p = " "; w = ""; b = " "
       for (i = 1; i <= length(l); i++) {
         c = substr(l, i, 1)
-        if (q == "\x27") { if (c == "\x27") { o = o quoted(w); q = "" } else w = w c; p = c; continue }
+        if (q == "\x27") { if (c == "\x27") { o = o quoted(w, b, substr(l, i + 1, 1)); q = "" } else w = w c; p = c; continue }
         if (c == "\\") { i++; c = substr(l, i, 1); if (q == "") o = o (c ~ /[A-Za-z0-9_]/ ? c : "x"); else w = w "-"; p = "x"; continue }
-        if (q == "\"") { if (c == "\"") { o = o quoted(w); q = "" } else w = w c; p = c; continue }
-        if (c == "\x27" || c == "\"") { q = c; w = ""; p = c; continue }
+        if (q == "\"") { if (c == "\"") { o = o quoted(w, b, substr(l, i + 1, 1)); q = "" } else w = w c; p = c; continue }
+        if (c == "\x27" || c == "\"") { q = c; w = ""; b = p; p = c; continue }
         if (c == "#" && p ~ /[[:space:];&|()]/) break
         o = o c; p = c
       }
       return o
     }
-    function quoted(w) { return (w ~ /^[A-Za-z0-9_]*$/) ? w : "" }
+    # quoted(w, b, a): the code text for a quoted string w, with b the character before its opening quote and a the one after its closing quote.
+    function quoted(w, b, a) {
+      if (w == "") return (b ~ /[[:space:];&|()<>]/ && (a == "" || a ~ /[[:space:];&|()<>]/)) ? "9x" : ""
+      return (w ~ /^[A-Za-z0-9_]+$/) ? w : "9x"
+    }
     # exec_runs: true when an exec command word is followed by a command, after any redirects: that replaces the shell and ends the run. An exec with only redirects (exec 3>&1, exec 2>/dev/null) changes file descriptors and the run goes on.
     function exec_runs(s,  m, r) {
       while (match(s, /(^|[;&|{()!]|(^|[[:space:]])(then|do|else|elif))[[:space:]]*exec([[:space:];)&|]|$)/)) {
@@ -126,6 +131,15 @@ double-quoted exit word inside a group|s/^if shard_run "recovery"; then$/&\n"exi
 exit split by single quotes inside a group|s/^if shard_run "recovery"; then$/&\ne'x'it 0/
 plain exec of a command inside a group|s/^if shard_run "recovery"; then$/&\nexec bash/
 exec of a command after a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec 2>\/dev\/null bash/
+exec of a double-quoted path inside a group|s/^if shard_run "recovery"; then$/&\nexec "\/bin\/bash"/
+exec of the quoted arguments inside a group|s/^if shard_run "recovery"; then$/&\nexec "$@"/
+exec of a single-quoted command line inside a group|s/^if shard_run "recovery"; then$/&\nexec 'ls -l'/
+exec of a command after a double-quoted redirect target inside a group|s/^if shard_run "recovery"; then$/&\nexec 2>"\/dev\/null" bash/
+exec of a command after a single-quoted redirect target inside a group|s/^if shard_run "recovery"; then$/&\nexec >'\/tmp\/x y' bash/
+exec of an empty quoted word inside a group|s/^if shard_run "recovery"; then$/&\nexec ""/
+exec of a quoted word before a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec "a b">\/dev\/null/
+exit after a heredoc with a delimiter that is not a name inside a group|s/^if shard_run "recovery"; then$/&\ncat <<"E-1" >\/dev\/null; exit 0/
+exit after an empty quoted string inside a group|s/^if shard_run "recovery"; then$/&\n""exit 0/
 MUT
   # Accepted shapes: the word exit as data (a comment, a quoted string, a heredoc body) never ends the run.
   while IFS='|' read -r name cmd; do
@@ -142,6 +156,8 @@ comment with a separator and exit inside a group|s/^if shard_run "recovery"; the
 trailing comment naming then exit inside a group|s/^if shard_run "recovery"; then$/&\ntrue # then exit 0/
 exec that only duplicates a descriptor inside a group|s/^if shard_run "recovery"; then$/&\nexec 3>\&1/
 exec that only redirects stderr inside a group|s/^if shard_run "recovery"; then$/&\nexec 2>\/dev\/null/
+exec that only redirects to a double-quoted target inside a group|s/^if shard_run "recovery"; then$/&\nexec 2>"\/dev\/null"/
+exec that only redirects to a single-quoted target inside a group|s/^if shard_run "recovery"; then$/&\nexec >'\/tmp\/x y'/
 ${#x} length then a comment naming exit inside a group|s/^if shard_run "recovery"; then$/&\nn=${#x} # then exit 0/
 OK
   rm -rf "$d"
