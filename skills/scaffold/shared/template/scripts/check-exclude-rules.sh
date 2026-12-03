@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Rules shared by check-exclude-reasons.sh (the seeded gate), the gate's tests and the migrate exclusion audit, which keeps a byte copy in
-# exclusion-audit/rules.sh. Sourced, never run; it defines functions only and has no side effects.
+# Rules shared by check-exclude-reasons.sh (the seeded gate), the gate's tests and the migrate exclusion audit, which sources this file
+# from this scaffold folder and keeps no copy. Sourced, never run; it defines functions only and has no side effects.
 #   rules_files ROOT        print every project file, relative to ROOT, one per line. Inside a git work tree it is `git ls-files -co
 #                           --exclude-standard` (tracked and untracked, ignored files left out); elsewhere it is every file except
 #                           node_modules, .git and a virtual environment folder (outside git only), and a caller that finds rules_in_git ROOT false prints RULES_NOTE.
