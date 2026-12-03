@@ -341,6 +341,12 @@ const noEmpty = { rules: { 'no-empty': 'error' } };" "holes: a ternary branch ho
   expect 2 "holes: a variable computed key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ck "[('no-empty')]: 'off'")"
   expect 2 "holes: a parenthesised computed key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst c = true;\nconst s = `x ${ { [c ? "no-empty" : "zz"]: 1 } }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a computed key inside a template substitution is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst name = "a";\nconst s = `hello ${name}`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 0 "holes: an ordinary template literal passes"
   edit eslint.config.mjs "// @ts-check" "$(ck "[c && 'no-empty']: 'off'")"
   expect 2 "holes: an && computed key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ck "[\`no-\${'empty'}\`]: 'off'")"
