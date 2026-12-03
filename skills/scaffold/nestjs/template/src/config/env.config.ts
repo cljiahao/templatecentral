@@ -10,19 +10,15 @@ const envSchema = z.object({
   ENVIRONMENT: z.enum(['dev', 'uat', 'prod']).default('dev'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   CLIENT_URL: z.string().min(1).default('http://localhost:3000'),
-  // Comma-separated IPs/CIDRs or "*"; see resolveTrustProxy() in app.factory.ts.
   TRUST_PROXY: z.string().optional(),
-  // Not validated here: an invalid value must deny framing, not fail boot.
   EMBED_PARENT_ORIGIN: z.string().optional(),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
 });
 
-// An empty value means not set, so the schema default applies.
 const rawEnv = Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== ''));
 
 const parsed = envSchema.safeParse(rawEnv);
 
-// Fails at import: a `!` assertion would surface as an obscure runtime error.
 if (!parsed.success) {
   throw new Error(`Invalid environment configuration:\n${z.prettifyError(parsed.error)}`);
 }

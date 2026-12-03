@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { registerGlobalErrorHandlers } from './global-handlers';
 
-// jsdom does not emit unhandledrejection; dispatch a shaped event.
 describe('registerGlobalErrorHandlers', () => {
   afterEach(() => vi.restoreAllMocks());
 

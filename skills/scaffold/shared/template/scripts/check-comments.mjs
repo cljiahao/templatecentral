@@ -82,6 +82,7 @@ const DIRECTIVES = [
   /^@jsx(?:Runtime|ImportSource|Frag)?\s+\S+$/,
   /^@(?:vitest|jest)-environment\s+[\w-]+$/,
   new RegExp(`^pragma:\\s*no\\s+(?:cover|branch)${DASH}$`),
+  new RegExp(`^reason:${TEXT}$`),
   /^<reference\s+[\w-]+="[^"]*"(?:\s+[\w-]+="[^"]*")*\s*\/>$/,
 ];
 const SUPPRESSORS = [
@@ -151,6 +152,27 @@ const FUNC_KINDS = new Set(
     .map((k) => ts.SyntaxKind[k])
     .filter((k) => k !== undefined)
 );
+
+const DECL_KINDS = new Set(
+  [
+    'FunctionDeclaration',
+    'ClassDeclaration',
+    'InterfaceDeclaration',
+    'TypeAliasDeclaration',
+    'EnumDeclaration',
+    'ModuleDeclaration',
+    'ExportAssignment',
+  ]
+    .map((k) => ts.SyntaxKind[k])
+    .filter((k) => k !== undefined)
+);
+
+function isTopDecl(st) {
+  if (DECL_KINDS.has(st.kind)) return true;
+  if (st.kind !== ts.SyntaxKind.VariableStatement) return false;
+  const mods = st.modifiers || [];
+  return mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+}
 
 function scriptKind(file) {
   const e = path.extname(file).toLowerCase();
@@ -469,41 +491,13 @@ function checkFile(rel, rangesSpec, report) {
   if (comments.length === 0) return;
 
   const targetStarts = new Set();
+  for (const st of sf.statements) {
+    if (isTopDecl(st)) targetStarts.add(st.getStart(sf, false));
+  }
   const bodies = [];
   const emptyJsx = [];
-  const inList = (list, n) => Array.isArray(list) && list.includes(n);
   const visit = (n) => {
     if (n.kind >= JSDOC_FIRST && n.kind <= JSDOC_LAST) return;
-    const p = n.parent;
-    if (
-      p &&
-      p.kind !== ts.SyntaxKind.JsxAttributes &&
-      (inList(p.statements, n) ||
-        inList(p.members, n) ||
-        inList(p.properties, n) ||
-        inList(p.clauses, n) ||
-        inList(p.elements, n) ||
-        inList(p.arguments, n) ||
-        inList(p.types, n) ||
-        inList(p.parameters, n))
-    ) {
-      targetStarts.add(n.getStart(sf, false));
-    }
-    if (n.kind === ts.SyntaxKind.UnionType) {
-      for (const list of n.getChildren(sf)) {
-        if (list.kind === ts.SyntaxKind.SyntaxList)
-          for (const t of list.getChildren(sf))
-            if (t.kind === ts.SyntaxKind.BarToken) targetStarts.add(t.getStart(sf, false));
-      }
-    }
-    if (n.kind === ts.SyntaxKind.ConditionalExpression) {
-      for (const t of [n.questionToken, n.colonToken])
-        if (t) targetStarts.add(t.getStart(sf, false));
-    }
-    if (n.kind === ts.SyntaxKind.IfStatement && n.elseStatement) {
-      const kw = n.getChildren(sf).find((c) => c.kind === ts.SyntaxKind.ElseKeyword);
-      if (kw) targetStarts.add(kw.getStart(sf, false));
-    }
     if (n.kind === ts.SyntaxKind.JsxExpression && !n.expression)
       emptyJsx.push({ start: n.getStart(sf, false), end: n.end });
     if (FUNC_KINDS.has(n.kind) && n.body) bodies.push({ start: n.body.pos, end: n.body.end });
@@ -692,7 +686,7 @@ function checkFile(rel, rangesSpec, report) {
             rel,
             first.startLine,
             'comments/placement',
-            'comment is not on its own line at the top of the file or directly above a statement, declaration, member or property. Fix: move it there, or delete it.'
+            'comment is not at top level: it must sit in the top-of-file block or on its own line directly above a top-level function, class, interface, type, enum, namespace, exported const, let or var, or export default. Fix: move it there, or delete it.'
           );
       }
     }

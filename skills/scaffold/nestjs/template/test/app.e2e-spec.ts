@@ -4,7 +4,6 @@ import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createApp } from '../src/app.factory';
 
-// Boots the app through createApp(), so the e2e run sees the production adapter, security and CORS setup.
 describe('AppController (e2e)', () => {
   let app: NestFastifyApplication;
 

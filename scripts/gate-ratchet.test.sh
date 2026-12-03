@@ -573,11 +573,11 @@ git_ commit -q -m rename
 expect 1 "eslint config renamed" "eslint.config.mjs" "renamed to eslint.config.js"
 
 weakens eslint.config.mjs "  {
-    // Test fixtures" "  {
+    files: ['test/**/*.{spec,test}.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts']," "  {
     rules: { 'sonarjs/no-hardcoded-secrets': 'off' },
   },
   {
-    // Test fixtures" "global rule off while a test override already has it off" "sonarjs/no-hardcoded-secrets" "is off"
+    files: ['test/**/*.{spec,test}.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts']," "global rule off while a test override already has it off" "sonarjs/no-hardcoded-secrets" "is off"
 weakens eslint.config.mjs "// @ts-check" "/* eslint-disable */" "file-level eslint-disable in the config" "eslint-disable-comments" "now 1"
 weakens eslint.config.mjs "      'sonarjs/todo-tag': 'warn'," "      'sonarjs/todo-tag': 'warn',
       'sonarjs/cognitive-complexity': 'off'," "second global entry turns a rule off" "sonarjs/cognitive-complexity"
