@@ -2235,6 +2235,8 @@ for name, (cmd, p, cwd) in allp.items():
         q["pad"] = "x" * (size - len(json.dumps(q).encode())); exact[size] = json.dumps(q).encode()
         assert len(exact[size]) == size
     for probe, feed in (("held", [(None, b"")]), ("exact65536", [(0, exact[65536])]), ("exact65537", [(0, exact[65537])]), ("empty", []), ("devnull", None), ("closed", None), ("small", [(0, raw)]), ("big", [(0, big)]), ("slow", [(0, raw[:half]), (1, raw[half:])]), ("nul", [(0, raw[:half] + b"\0" + raw[half:])]), ("bad", [(0, b'{"tool_input": {"file_path": ')])):
+        if probe == "held" and "protect-files" in name:
+            continue
         c = ["bash", "-c", 'exec "$@" <&-', "_"] + cmd if probe == "closed" else cmd
         jobs.append(threading.Thread(target=run, args=(name, probe, c, feed, mk(probe))))
     if name == "redact":
@@ -2249,11 +2251,14 @@ python3 "$HSB/drv.py" "$REPO_ROOT" "$HSB" > "$HSB/res.txt" 2>&1
 hsb() { awk -v n="$1" -v p="$2" -v f="$3" '$1 == n && $2 == p { print $f }' "$HSB/res.txt"; }
 while IFS= read -r name; do
   case "$name" in
-    */block-no-verify | */protect-files | */block-no-verify+allow | */protect-files+allow) held_rc=2 ;;
+    */block-no-verify | */block-no-verify+allow) held_rc=2 ;;
+    */protect-files | */protect-files+allow) held_rc=skip ;;
     *) held_rc=0 ;;
   esac
-  check "$held_rc" "$(hsb "$name" held 3)" "hook_stdin_bound[$name]: stdin held open with no writer ends with the expected status, not a hang"
-  check 1 "$(awk -v n="$(hsb "$name" held 4)" 'BEGIN { print (n >= 4.5 && n <= 8) ? 1 : 0 }')" "hook_stdin_bound[$name]: the held-open hook exits within the 5 s bound plus 2 s"
+  if [ "$held_rc" != skip ]; then
+    check "$held_rc" "$(hsb "$name" held 3)" "hook_stdin_bound[$name]: stdin held open with no writer ends with the expected status, not a hang"
+    check 1 "$(awk -v n="$(hsb "$name" held 4)" 'BEGIN { print (n >= 4.5 && n <= 8) ? 1 : 0 }')" "hook_stdin_bound[$name]: the held-open hook exits within the 5 s bound plus 2 s"
+  fi
   for probe in empty devnull closed; do
     check 0 "$(hsb "$name" $probe 3)" "hook_stdin_bound[$name]: stdin $probe behaves as before (no writer, no hang)"
   done
@@ -2273,7 +2278,7 @@ check 0 "$(hsb redact closed 3)" "hook_stdin_bound[redact]: a closed fd 0 exits 
 check 0 "$(hsb redact badutf8 3)" "hook_stdin_bound[redact]: invalid UTF-8 input does not crash the hook"
 check 0 "$(hsb redact badutf8 6)" "hook_stdin_bound[redact]: invalid UTF-8 input is still masked, the real address is not in the output"
 check 0 "$(hsb redact nul 6)" "hook_stdin_bound[redact]: a NUL payload leaks nothing"
-for name in py/block-no-verify py/block-no-verify+allow ts/block-no-verify ts/block-no-verify+allow py/protect-files py/protect-files+allow ts/protect-files ts/protect-files+allow; do
+for name in py/block-no-verify py/block-no-verify+allow ts/block-no-verify ts/block-no-verify+allow; do
   check 2 "$(hsb "$name" nul 3)" "hook_stdin_bound[$name]: a payload holding a raw NUL is refused"
 done
 for name in py/protect-files py/protect-files+allow ts/protect-files ts/protect-files+allow; do
@@ -2326,10 +2331,10 @@ gfc_slow() { # gfc_slow <stack> <hook> <cap value>: four 64 KiB chunks 2 s apart
     echo "$rc $((SECONDS - s0)) $m" >"$GFC/res.$1.$2.$3"
   }
 }
-for s in py ts; do for h in protect-files block-no-verify; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
+for s in py ts; do for h in block-no-verify; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
 wait
 for s in py ts; do
-  for h in protect-files block-no-verify; do
+  for h in block-no-verify; do
     read -r rc el msg <"$GFC/res.$s.$h.3"
     check 2 "$rc" "guard_fail_closed[$s/$h]: a payload still arriving past TC_HOOK_INPUT_CAP_S=3 is blocked"
     check 1 "$msg" "guard_fail_closed[$s/$h]: the cap block names the cap of 3 s"

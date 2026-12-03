@@ -14,7 +14,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6  .claude/change
 57e4ca9cd62a20e4715c5be9e7bf01778fe4fa553a4c0b666cc1387133e99abe  .claude/hooks/block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253  .claude/hooks/post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682  .claude/hooks/post-edit-typecheck.sh
-2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187  .claude/hooks/protect-files.sh
+c59347496fefcc0b6e691b8780c559161dcfab676f463836b9ef637d0a5cf17d  .claude/hooks/protect-files.sh
 693465bc9d339c46f5c925c5a2ccacbf0b261e7222bb9876303a2601f4d9b5bc  .claude/hooks/session-context.sh
 531b824049f1218d02bc9c8d7d2ff455ca666ecf45a2b60c1d44dc472dd9331d  .claude/hooks/skill-usage-log.sh
 544f118208d68c8af53605d3080270109bfcd8c10ec2532c8f57c58f2d52736f  .claude/hooks/stop-checks.sh
