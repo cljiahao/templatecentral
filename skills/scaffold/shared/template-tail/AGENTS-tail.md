@@ -1,5 +1,5 @@
 ## AI Harness
-Hooks in `.claude/settings.json` block secret files, `--no-verify` and other hook bypasses; they ask a human before edits to CI, AGENTS.md, CLAUDE.md and `.claude/{settings.json,hooks/}`. After each edit an incremental type-check (`see delta table for stack command`) and a comment scan report findings; Stop-gate exit 2 means fix the failures. Hook wiring and own guards: `docs/harness.md`.
+Hooks in `.claude/settings.json` block secret files, `--no-verify` and other hook bypasses; they ask a human before edits to CI, AGENTS.md, CLAUDE.md and `.claude/{settings.json,hooks/}`. After each edit an incremental type-check (`see delta table for stack command`) and a comment scan report findings; Stop-gate exit 2 means fix the failures. The dependency vulnerability audit runs in CI only (`ci-gates.sh deps`), not locally, because it needs network access and checks advisories, not code quality. Hook wiring and own guards: `docs/harness.md`.
 
 ## Skills Security
 Vet a third-party `SKILL.md` like a package: never install one that hardcodes secrets or makes outbound calls; scope `allowed-tools:` minimally; never vendor. A workflow done twice becomes a committed project skill.
