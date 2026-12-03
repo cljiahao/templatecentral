@@ -2635,10 +2635,7 @@ PY
 }
 
 # Lines that hold the characters <<< but are not a here-string: "path<TAB>exact line", path relative to the skills folder.
-HERE_STRING_ALLOW=(
-  $'scaffold/shared/template-ts/.claude/hooks/block-no-verify.sh\t  { print; l = $0; gsub(/<<</, "", l)'
-  $'scaffold/shared/template-py/.claude/hooks/block-no-verify.sh\t  { print; l = $0; gsub(/<<</, "", l)'
-)
+HERE_STRING_ALLOW=()
 
 check_seeded_here_strings() {
   # A here-string is written to a temp file before the command starts. When the temp folder is
@@ -2706,7 +2703,7 @@ PY
     template_files
     { (cd "$SKILLS_DIR" 2>/dev/null && find migrate/general -type f -name '*.sh') || true; } | sed "s|^|$SKILLS_DIR/|"
   } | grep -E '\.(sh|envsh|yml|yaml)$' | LC_ALL=C sort -u)
-  allow=$(printf '%s\n' "${HERE_STRING_ALLOW[@]}")
+  allow=$(printf '%s\n' ${HERE_STRING_ALLOW[@]+"${HERE_STRING_ALLOW[@]}"})
   out=$(printf '%s\n' "$scan_list" | HS_ROOT="$SKILLS_DIR" HS_ALLOW="$allow" xargs python3 -I -c "$py" || true)
   hits=$(printf '%s\n' "$out" | grep -E '^HIT ' | sed -E 's/^HIT //' || true)
   expected=$(printf '%s\n' "$scan_list" | grep -c . || true)
