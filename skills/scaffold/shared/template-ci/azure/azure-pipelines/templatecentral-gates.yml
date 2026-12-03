@@ -54,7 +54,7 @@ steps:
   - bash: bash .claude/ci-gates.sh exclusions
     displayName: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)
   - bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-    displayName: Comment shape (added comments are short, above a statement, never a bare disable)
+    displayName: Comment shape (added comments are short and top level, never a bare disable)
   - bash: |
       set -euo pipefail
       if [ -f nest-cli.json ]; then pnpm run build; fi
