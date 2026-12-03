@@ -3,6 +3,7 @@
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 . "$_hd/lib-stdin.sh" 2>/dev/null || exit 0
+input=""
 tc_read_stdin || exit 0
 # Real JSON parse (a regex misreads values containing `}`): node on TS stacks, python3 on FastAPI.
 if command -v node >/dev/null 2>&1; then

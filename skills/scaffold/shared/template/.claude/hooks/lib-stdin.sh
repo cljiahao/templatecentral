@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the seeded hooks (not run on its own): tc_read_stdin reads the hook payload into $input.
 # Bounded: 64 KiB chunks, each waiting at most 5 s, so a hook started without a writer returns instead of hanging and a big payload is not cut by a slow pipe.
 # A timed-out read returns above 128 on bash 4 and later; bash 3.2 returns 1, so the elapsed time decides there.

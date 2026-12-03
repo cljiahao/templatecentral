@@ -1,6 +1,8 @@
+# shellcheck shell=bash
 # Sourced by the seeded hooks (not run on its own): reads fields of the JSON payload in $input with python3.
 # tc_tool_field <key>...: prints the first non-empty tool_input value among the keys. Returns 3 when the payload does not parse or is not an object or has a tool_input that is not one, and any other
 # non-zero status when python3 is missing or crashed. An empty payload is an empty object.
+input=${input-}
 tc_tool_field() {
   printf '%s' "$input" | python3 -I -c "import json,sys
 try:
