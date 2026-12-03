@@ -85,7 +85,7 @@ flowchart LR
 | 3 | **After each edit** (`PostToolUse`) | Type-check and comment-hygiene feedback straight back to the agent |
 | 4 | **Before the agent stops** (`Stop`, `SubagentStop`) | Typecheck and the change's tests must pass before a turn ends (pre-push and CI stay authoritative); types must pass before a subagent returns |
 | 5 | **Commit and push** (git hooks) | Commit-message format and pre-commit checks; pre-push re-checks the harness hashes |
-| 6 | **Pull request** (CI gates) | Secret scan, dependency audit, harness integrity; no label bypass |
+| 6 | **Pull request** (CI gates) | Secret scan, dependency audit, harness integrity; the dependency audit has no label bypass, and `skip-changelog`, `skip-comment-check` and `allow-gate-change` skip only their own gate |
 
 **Context recovery** (`SessionStart`) warns when the checkout sits on a protected branch and, after compaction, restates the three universal invariants and points at `docs/CONSTITUTION.md`, so the rules survive long sessions without loading the constitution every time. Checkpoints 5 and 6 run in git and CI, so they still hold when someone works without the agent. The dependency audit is a documented limit: it runs in CI only, not in the local hooks, because it needs network access and checks advisories rather than code quality.
 
@@ -93,7 +93,7 @@ The details, such as how the branch guard reads the right folder in a worktree, 
 
 ## Proof, not promises
 
-Counts are from running each suite on the 7.2.1 tree. The [CHANGELOG](CHANGELOG.md) records the defects they caught.
+Counts are from running each suite on the 7.2.2 tree. The [CHANGELOG](CHANGELOG.md) records the defects they caught.
 
 | Evidence | Result |
 |:---|:---|
