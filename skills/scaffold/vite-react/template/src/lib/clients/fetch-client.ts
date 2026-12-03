@@ -26,12 +26,10 @@ export abstract class FetchClient {
     protected headers: Record<string, string>
   ) {}
 
-  /** Per-request headers, e.g. a CSRF token. */
   protected requestHeaders(_method: HttpMethod): Record<string, string> {
     return {};
   }
 
-  // FormData needs no Content-Type, the browser adds the boundary; fetch has no timeout; error bodies may hold PII.
   protected async request<T>(
     path: string,
     method: HttpMethod = 'GET',

@@ -47,11 +47,9 @@ describe('components', () => {
     { label: 'Docs', href: '/docs' },
     { label: 'Ext', href: 'https://x.test', target: '_blank' },
   ];
-  // Each attribute is pinned to the element that owns it, in any attribute order.
   const externalAnchor = /<a(?=[^>]*target="_blank")(?=[^>]*rel="noopener noreferrer")[^>]*>/;
   const relAnchor = /<a[^>]*\srel=/;
   const describedBy = /<input[^>]*aria-describedby="name-description"/;
-  // Each row renders alone: [name, element, strings it must contain, strings it must not].
   const cases: [string, ReactElement, (string | RegExp)[], (string | RegExp)[]?][] = [
     ['BrandLogo', h(BrandLogo), ['alt="Logo"']],
     ['FloatingShape', h(FloatingShape), ['aria-hidden="true"']],

@@ -28,28 +28,24 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
-    // CI has no .env and getApiBaseUrl() throws without one, so pin it for tests.
     env: { VITE_API_BASE_URL: 'http://api.test' },
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     css: true,
-    // Threads start faster than forks and keep the same test IDs, coverage and isolation.
     pool: 'threads',
-    // CI runners are small: half the cores per process keeps memory flat; sharding adds the parallelism.
     maxWorkers: process.env.CI ? '50%' : undefined,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'cobertura', 'lcov'],
-      // reason: coverage counts production source files only, never config or tooling files
+      // reason: include: production source files only, not config files
       include: ['src/**/*.{ts,tsx}'],
       exclude: [
         '**/*.{test,spec}.{ts,tsx}',
-        // reason: the test folder holds setup and helper files that tests run, not production code
+        // reason: test folder holds setup and helper files, not product code
         'src/test/**',
         '**/*.d.ts',
-        // reason: vendor-generated shadcn primitives are not hand written, so hand-written code stays at the floor
+        // reason: shadcn primitives are vendor generated, not hand written
         'src/components/ui/**',
       ],
-      // Global floor on every run. The ratchet gate blocks lowering it or widening exclude.
       thresholds: { lines: 80 },
     },
   },

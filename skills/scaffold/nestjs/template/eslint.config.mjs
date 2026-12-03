@@ -10,7 +10,6 @@ import layers from './layers.config.mjs';
 const sonarjsPlugin = sonarjs.configs.recommended.plugins.sonarjs;
 
 export default tseslint.config(
-  // The seeded gate helpers are guarded harness files that nobody may edit, so lint cannot be satisfied.
   {
     ignores: [
       'eslint.config.mjs',
@@ -37,7 +36,6 @@ export default tseslint.config(
       globals: {
         ...globals.node,
       },
-      // Source is ES-module syntax; 'commonjs' + projectService on ESLint 10 flags lib-global imports like Body as unused.
       sourceType: 'module',
       parserOptions: {
         projectService: true,
@@ -52,19 +50,14 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unsafe-argument': 'warn',
       '@typescript-eslint/no-unsafe-call': 'off',
-      // Honour the `_`-prefix convention for intentionally-unused args/vars.
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
-      // Comment hygiene gate — see templatecentral:standards code-standards/comments.md.
       'no-inline-comments': ['error', { ignorePattern: 'eslint-|@ts-|prettier-|c8 |istanbul ' }],
       'sonarjs/no-commented-code': 'error',
-      // SonarQube's default quality gate: cognitive complexity 15 per function.
       'sonarjs/cognitive-complexity': ['error', 15],
-      // Sonar's inline suppression marker hides findings from the server's quality gate; fix the finding instead.
       'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
-      // Task tags with context are allowed; keep them visible without failing lint.
       'sonarjs/todo-tag': 'warn',
       'sonarjs/fixme-tag': 'warn',
       '@eslint-community/eslint-comments/require-description': [
@@ -75,7 +68,6 @@ export default tseslint.config(
     },
   },
   {
-    // Standards: PascalCase types and classes, camelCase functions and methods.
     files: ['**/*.ts'],
     rules: {
       '@typescript-eslint/naming-convention': [
@@ -91,7 +83,6 @@ export default tseslint.config(
     },
   },
   {
-    // Standards: PascalCase types and classes, camelCase functions and methods.
     files: ['**/*.ts'],
     rules: {
       '@typescript-eslint/naming-convention': [
@@ -107,7 +98,6 @@ export default tseslint.config(
     },
   },
   {
-    // Test fixtures legitimately use fake secrets and http:// literals to exercise guards.
     files: ['test/**/*.{spec,test}.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
     plugins: { sonarjs: sonarjsPlugin },
     rules: {
@@ -116,7 +106,6 @@ export default tseslint.config(
     },
   },
   {
-    // The layer rules and lint scripts are written for .ts files, so any other source extension under src or test would sit outside them.
     files: ['src/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}', 'test/**/*.{mts,cts,tsx,jsx,mjs,cjs,js}'],
     rules: {
       'no-restricted-syntax': [
@@ -130,7 +119,6 @@ export default tseslint.config(
     },
   },
   {
-    // Plain script files such as layers.config.mjs sit outside tsconfig, so they are linted without type information.
     files: ['**/*.{mjs,cjs,js}'],
     ...tseslint.configs.disableTypeChecked,
   },

@@ -3,10 +3,9 @@ def double(n):
     return n * 2
 
 
+# Holds one value.
 class Box:
-    # Holds one value.
     value = 1
 
-    # Returns the held value.
     def read(self):
         return self.value

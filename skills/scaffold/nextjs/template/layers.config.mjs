@@ -1,6 +1,5 @@
 // Layer allow-list for docs/architecture.md: one entry per layer, naming every `@/` layer it may import.
 const MAX_DEPTH = 5;
-// esquery ends a regex at the first slash, so a selector regex writes each slash as \x2f.
 const SLASH = '\\x2f';
 const LAYERS = [
   { name: 'app', unit: 'src/app', allow: 'app|components|integrations|lib', features: true },
@@ -12,7 +11,6 @@ const LAYERS = [
   { name: 'src root', unit: 'src', allow: 'lib', depth: 0 },
 ];
 
-// One block per file depth, so a relative import may climb only as far as its own layer folder. A no-restricted-syntax selector repeats the regexes because no-restricted-imports skips dynamic imports.
 const layerBlocks = ({ name, unit, allow, features, depth = MAX_DEPTH }) =>
   Array.from({ length: depth + 1 }, (_, d) => {
     const index = features ? '|features/[^/]+$' : '';

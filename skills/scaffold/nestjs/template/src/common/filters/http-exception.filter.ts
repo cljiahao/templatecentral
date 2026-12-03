@@ -8,7 +8,6 @@ import { HTTP_STATUS_MESSAGES } from '../constants';
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
-  // 5xx messages are server-side detail: log them, return generic text.
   catch(exception: HttpException, host: ArgumentsHost): void {
     if (exception instanceof ZodSerializationException) {
       const zodError: unknown = exception.getZodError();
