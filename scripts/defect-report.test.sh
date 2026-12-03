@@ -12,9 +12,7 @@ FIXTURES="$REPO_ROOT/tests/fixtures/defects"
 
 PASS=0
 FAIL=0
-check() { # check <want> <got> <description>
-  if [[ "$1" == "$2" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — expected [$1], got [$2]"; fi
-}
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 has() { # has <needle> <haystack> <description>
   if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi
 }

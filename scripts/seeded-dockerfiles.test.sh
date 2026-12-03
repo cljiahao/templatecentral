@@ -11,9 +11,7 @@ GATE="$SH/template/scripts/check-dockerfile.sh"
 
 PASS=0
 FAIL=0
-check() { # check <want> <got> <description>
-  if [[ "$1" == "$2" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — expected [$1], got [$2]"; fi
-}
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-df.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT

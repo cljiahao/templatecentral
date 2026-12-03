@@ -13,9 +13,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/push-branches.XXXXXX") || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 PASS=0
 FAIL=0
-check() { # check <want> <got> <description>
-  if [[ "$1" == "$2" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — expected [$1], got [$2]"; fi
-}
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # run <name> — the workflow on stdin goes to a scratch dir; sets RC and OUT.
 run() {
