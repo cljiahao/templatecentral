@@ -171,7 +171,9 @@ function isTopDecl(st) {
   if (DECL_KINDS.has(st.kind)) return true;
   if (st.kind !== ts.SyntaxKind.VariableStatement) return false;
   const mods = st.modifiers || [];
-  return mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+  return mods.some(
+    (m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DeclareKeyword
+  );
 }
 
 function scriptKind(file) {
