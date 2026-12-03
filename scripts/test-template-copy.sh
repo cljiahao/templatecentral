@@ -2331,10 +2331,11 @@ gfc_slow() { # gfc_slow <stack> <hook> <cap value>: four 64 KiB chunks 2 s apart
     echo "$rc $((SECONDS - s0)) $m" >"$GFC/res.$1.$2.$3"
   }
 }
-for s in py ts; do for h in block-no-verify; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
+slow_hooks=block-no-verify # the only hook left with a stdin loop to bound
+for s in py ts; do for h in $slow_hooks; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
 wait
 for s in py ts; do
-  for h in block-no-verify; do
+  for h in $slow_hooks; do
     read -r rc el msg <"$GFC/res.$s.$h.3"
     check 2 "$rc" "guard_fail_closed[$s/$h]: a payload still arriving past TC_HOOK_INPUT_CAP_S=3 is blocked"
     check 1 "$msg" "guard_fail_closed[$s/$h]: the cap block names the cap of 3 s"
