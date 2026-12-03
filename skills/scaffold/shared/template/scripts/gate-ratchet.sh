@@ -578,14 +578,52 @@ function in_rules(p,   k, o, best) {
 }
 
 # True when the { at index o is the value of a rules key: rules, 'rules' or "rules", then :, with any whitespace around the colon. T has its comments blanked, so whitespace also covers any comment between them, however long.
-function rules_obj(o,   j) {
+function rules_obj(o,   j, q, b) {
   j = o - 1
   while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
   if (j < 1 || substr(T, j, 1) != ":") return 0
   j--
   while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
-  if (j > 0 && substr(T, j, 1) ~ /['"]/) j--
-  return (j >= 5 && substr(T, j - 4, 5) == "rules")
+  q = ""
+  if (j > 0 && substr(T, j, 1) ~ /['"`]/) { q = substr(T, j, 1); j-- }
+  if (j < 5 || substr(T, j - 4, 5) != "rules") return 0
+  if (j == 5) return (q == "")
+  b = substr(T, j - 5, 1)
+  return (q == "") ? (b !~ /[A-Za-z0-9_$]/) : (b == q)
+}
+
+# Every computed key [ ... ]: in the whole config, not only inside a rules object that the reader can see: an object can reach a rules key through a spread, a ternary, Object.assign, an array index or a computed or backtick rules key. A [ right after { or a comma whose matching ] is followed by a colon is a computed key; its text fails closed when it holds a backslash, or holds a quote without being exactly one plain quoted string. A bare name such as [k] is judged only inside a rules object (rules_keys), so a key outside one is not refused.
+function computed_keys(   n, i, c, p, j, ch, d, w, k) {
+  n = length(T); i = 1
+  while (i <= n) {
+    c = substr(T, i, 1)
+    if (c == "'" || c == "\"" || c == "`") {
+      j = i + 1
+      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
+      i = j + 1; continue
+    }
+    if (c == "[") {
+      p = i - 1
+      while (p > 0 && substr(T, p, 1) ~ /[ \t\n\r]/) p--
+      if (p > 0 && substr(T, p, 1) ~ /[{,]/) {
+        d = 0; j = i
+        while (j <= n) {
+          ch = substr(T, j, 1)
+          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j <= n && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
+          if (ch ~ /[[({]/) d++
+          else if (ch ~ /[])}]/) { d--; if (!d) break }
+          j++
+        }
+        k = j + 1
+        while (k <= n && substr(T, k, 1) ~ /[ \t\n\r]/) k++
+        if (j <= n && substr(T, k, 1) == ":") {
+          w = substr(T, i + 1, j - i - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
+          if ((index(w, "\\") || w ~ /['"`]/) && w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a computed key is built from something other than one plain quoted string, or holds a backslash, so the name it sets cannot be read: " oneline(substr(T, i, 40)))
+        }
+      }
+    }
+    i++
+  }
 }
 
 # The files: array of the config object holding the rules block that contains index p, or "global".
@@ -777,6 +815,7 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_s
   code_scan()
   seen = 0; from = 1; ne_seen = 0
   brace_map()
+  computed_keys()
   rules_keys()
   # A key is a bare or quoted name, or a computed key that is one plain quoted string (rules_keys refuses every other computed key).
   while (find("(['\"`][@A-Za-z0-9/_.-]+['\"`][ \t\n]*[]]|['\"]?[@A-Za-z0-9/_.-]+['\"]?)[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {

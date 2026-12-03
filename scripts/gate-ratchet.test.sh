@@ -365,6 +365,27 @@ const noEmpty = { rules: { 'no-empty': 'error' } };" "holes: a ternary branch ho
   expect 2 "holes: 60 spaces between rules: and { do not hide a variable key" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(pk "$(printf '\n  // a line comment that is longer than forty characters in all\n  ')" "[k]: 'off'")"
   expect 2 "holes: a newline and a line comment between rules: and { do not hide a variable key" "UNREADABLE eslint.config.mjs" "fail closed"
+  # A computed key anywhere in the file is judged, not only one directly inside a rules object: every route to a rules object fails closed.
+  wk() { printf '// @ts-check\nconst c = true;\nconst k = "no-empty";\nconst noEmpty = { %s };' "$1"; }
+  edit eslint.config.mjs "// @ts-check" "$(wk "rules: ({ [c ? 'no-inline-comm\\x65nts' : k]: 'off' })")"
+  expect 2 "holes: paren object hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "rules: { ...{ [c ? 'no-inline-comm\\x65nts' : k]: 'off' } }")"
+  expect 2 "holes: spread object hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "rules: { a: 'error', ...{ [c ? 'no-inline-comm\\x65nts' : k]: 'off' } }")"
+  expect 2 "holes: spread after a key hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "rules: c ? { [c ? 'no-inline-comm\\x65nts' : k]: 'off' } : {}")"
+  expect 2 "holes: ternary branch hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "rules: Object.assign({}, { [c ? 'no-inline-comm\\x65nts' : k]: 'off' })")"
+  expect 2 "holes: Object.assign hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "rules: [{ [c ? 'no-inline-comm\\x65nts' : k]: 'off' }][0]")"
+  expect 2 "holes: array index hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "['rules']: { [c ? 'no-inline-comm\\x65nts' : k]: 'off' }")"
+  expect 2 "holes: computed rules key hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  edit eslint.config.mjs "// @ts-check" "$(wk "\`rules\`: { [c ? 'no-inline-comm\\x65nts' : k]: 'off' }")"
+  expect 2 "holes: backtick rules key hides no computed key" "UNREADABLE eslint.config.mjs" "fail closed"
+  passes eslint.config.mjs "// @ts-check" "// @ts-check
+const k = 'no-empty';
+const noEmpty = { prerules: { [k]: 1 }, myRules: { [k]: 1 }, rules: { 'no-empty': 'error' } };" "holes: a key that only ends in rules is not a rules object"
   weakens eslint.config.mjs "// @ts-check" "$(pk " /* a much longer comment that runs well past forty characters before the brace opens */ " "'no-empty': 'off'")" "holes: a plain rule after a long comment between rules: and { still weakens" "no-empty"
   weakens eslint.config.mjs "// @ts-check" "$(ne "'no-empty': 0")" "holes: the same rule name written plainly and switched off still weakens" "no-empty"
   passes eslint.config.mjs "// @ts-check" "$(ne "'no-empty': 'error'")" "holes: the same rule name written plainly at error passes"
