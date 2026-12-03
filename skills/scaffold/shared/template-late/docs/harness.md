@@ -4,7 +4,7 @@ Reference detail for the rules in `AGENTS.md` (`## AI Harness`, `## Skills Secur
 
 ## AI Harness
 
-**PreToolUse (Edit/Write/NotebookEdit):** blocks secrets only (exit 2): `.env*` (except `.env.example`), `secrets` folders, cert files (`.pem`/`.key`/`.secret`), `credentials.json`/`.netrc`. It asks for human approval before editing CI/CD definitions (the `.github` and `.azuredevops` folders, the `azure-pipelines` folder, `azure-pipelines*.y[a]ml`, `.gitlab-ci.yml`, `Jenkinsfile`) and governance files (AGENTS.md, CLAUDE.md, `.claude/settings.json`, `.claude/hooks/`). Project-specific guards live in a `local` folder under `.claude/hooks`, which re-sync never overwrites. A second Bash guard blocks `--no-verify`, hook-layer bypasses (`LEFTHOOK=0`, `git -c core.hooksPath=…`, `git config core.hooksPath`), commits to protected branches, and force-pushes to them (including `--force-with-lease`, `HEAD:main`). It also blocks shell access to secret files, `git checkout`/`git restore` of a guard-layer file, and a recursive forced `rm` (or an interpreter's recursive remove) of `src`, `app`, `lib`, `test`, `.claude`, `.lefthook`, `.git` or `node_modules`. It does not block `rm -rf` of any other path (`/`, `~`), `git reset --hard` or `git clean`. Skills, specs and all app code are unrestricted.
+**PreToolUse (Edit/Write/NotebookEdit):** blocks secrets only (exit 2): `.env*` (except `.env.example`), `secrets` folders, cert files (`.pem`/`.key`/`.secret`), `credentials.json`/`.netrc`. It asks for human approval before editing CI/CD definitions (the `.github` and `.azuredevops` folders, the `azure-pipelines` folder, `azure-pipelines*.y[a]ml`, `.gitlab-ci.yml`, `Jenkinsfile`) and governance files (AGENTS.md, CLAUDE.md, `.claude/settings.json`, `.claude/hooks/`). Project-specific guards live in a `local` folder under `.claude/hooks`, which re-sync never overwrites. A second Bash guard blocks `git commit`/`git push` with `--no-verify`, `-n` on commit, hook-layer bypasses (`LEFTHOOK=0`, `git -c core.hooksPath=…`, `git config core.hooksPath`). It is an accident tripwire: quoted text, aliases, `sh -c`, eval and heredocs are not judged. Skills, specs and all app code are unrestricted.
 
 **SessionStart (startup/resume/clear/compact):** `AGENTS.md` is already loaded, so the hook prints only what it cannot say: a line when the checkout is on `main`/`uat`/`develop`, and on compact three invariant lines that point at `docs/CONSTITUTION.md`. The CONSTITUTION itself is read on demand, not injected.
 
@@ -84,7 +84,7 @@ On Next.js and Vite + React, the src/components/ui folder is for vendor-generate
 
 **Branch source:** always fork from an up-to-date `main`. Before branching run `git fetch -p`, then update `main` (`git checkout main && git pull --ff-only`). Fork the feature from the freshly pulled `main`.
 
-The seeded hooks separately protect the common branch names `main`/`uat`/`develop` from direct commits and force-push, whichever PR route you use (see "AI Harness" above). That protection is a fixed baseline safety net independent of the route table in `AGENTS.md`; it is not the route this repo follows, only the names the hooks always guard.
+Direct commits and force-pushes to `main`/`uat`/`develop` are not blocked by a hook; the PR route in `AGENTS.md` and branch protection on the remote cover them.
 
 The route table for this deployment (for example develop/uat, develop/staging/live, or trunk) belongs in `AGENTS.md` under `## Git Workflow`, below the marker comment. The fetch-first step is universal; the route clause is not.
 
