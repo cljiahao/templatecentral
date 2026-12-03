@@ -11,3 +11,6 @@ No hook enforces these. Authenticate every route that reads or changes user data
 Branch from a fresh `main` (`git fetch -p`, `git pull --ff-only`).
 Fix a stale README or doc in the same change; `scripts/check-docs.sh` checks them.
 Before a push: `scripts/record-review.sh`.
+
+## Gate Failures
+When a gate fails, fix the cause; never add a suppression marker to get past it; change a gate or rule only in its own reviewed change.
