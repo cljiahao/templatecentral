@@ -1,0 +1,1 @@
+- The adopt check's jest floor reader fails closed when a stray backtick (as in a regex literal) leaves a template literal open at the end of `jest.config.*`, so floor text in a later comment no longer counts as a floor.
