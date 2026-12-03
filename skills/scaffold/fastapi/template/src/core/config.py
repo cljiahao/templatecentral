@@ -7,7 +7,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class CommonSettings(BaseSettings):
     """Common settings for the application."""
 
-    # Read .env directly: Docker entrypoints never run main.py.
     model_config = SettingsConfigDict(env_file="src/.env", extra="ignore")
 
     PROJECT_NAME: str = Field(default="My Project")
@@ -18,9 +17,7 @@ class CommonSettings(BaseSettings):
         [FastAPI](https://fastapi.tiangolo.com/)
         """
     )
-    # Closed set: an unknown value must fail at boot, not slip past main.py's prod/uat check and run with auto-reload.
     ENVIRONMENT: Literal["dev", "uat", "prod"] = Field(default="dev")
-    # Only origin allowed to frame this app; see core/security_headers.py.
     EMBED_PARENT_ORIGIN: str = Field(default="")
 
 
@@ -36,7 +33,6 @@ class APISettings(BaseSettings):
 
     @property
     def allowed_cors(self) -> list[str]:
-        """Allowed CORS origins: a fixed localhost list in dev, else CORS_ORIGINS."""
         if common_settings.ENVIRONMENT == "dev":
             return [
                 "http://localhost:3000",
@@ -52,7 +48,6 @@ class APISettings(BaseSettings):
     @field_validator("FASTAPI_ROOT", mode="before")
     @classmethod
     def remove_trailing_slash(cls, value: str) -> str:
-        """Remove any trailing slashes from FASTAPI_ROOT."""
         return value.rstrip("/")
 
 

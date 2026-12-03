@@ -1,6 +1,5 @@
 import pino from 'pino';
 
-// pino has no default redaction; list credential paths, which are case-sensitive and never built from user input.
 const redact = [
   'password',
   '*.password',
@@ -27,7 +26,6 @@ function createLogger() {
   });
 }
 
-// Cached on globalThis in dev: HMR re-imports would spawn a pino-pretty transport per reload.
 const globalForLogger = globalThis as unknown as {
   __logger?: ReturnType<typeof createLogger>;
 };

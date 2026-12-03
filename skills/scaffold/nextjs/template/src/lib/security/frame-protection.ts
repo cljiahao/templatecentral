@@ -1,10 +1,8 @@
 // One https origin only; anything else denies, so the value cannot inject CSP directives.
 const PORTAL_ORIGIN_RE = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
-// Single source of the app's CSP: add directives here, not in next.config.ts headers().
 const CSP_BASE = "base-uri 'self'; object-src 'none'; form-action 'self'";
 
-// Responses rewritten to the backend keep the backend's own security headers.
 const BACKEND_PROXY_PATH = '/api/external';
 
 function isBackendProxyPath(pathname: string): boolean {
