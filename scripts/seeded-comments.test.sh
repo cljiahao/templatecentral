@@ -379,23 +379,45 @@ inline_clean a.py 'def f(a):\n    """Summary.\n\n    Details line one.\n    Deta
 # the header documents the CI wiring
 has "pipeline passes the base argument on every trigger" "$(cat "$GATE")" "header: CI needs the base argument on every trigger"
 
-# module-level elements, arguments, union members and else branches are legal targets, function bodies are not
-inline_clean a.ts 'export const v = [\n  // element\n  1,\n];\n'
-inline_clean a.py 'import sys\nif sys.argv:\n    A = 1\n# explains else\nelse:\n    A = 2\n'
-inline_rule a.ts placement 3 'export function f() {\n  const v = [\n    // element\n    1,\n  ];\n  return v;\n}\n'
+# probes: a comment is legal only in the top-of-file block or directly above a top-level declaration
+inline_clean a.ts '// P1 top of file block.\nexport const a = 1;\n'
+inline_clean a.ts 'export const a = 1;\n// Adds one.\nfunction f() {\n  return 1;\n}\n'
+inline_clean a.ts 'export const a = 1;\n// Adds one.\nexport function f() {\n  return 1;\n}\n'
+inline_clean a.ts 'export const z = 0;\n// A class.\nclass C {}\n// An interface.\ninterface I {\n  k: number;\n}\n// A type.\ntype T = number;\n// An enum.\nenum E {\n  A,\n}\n// A namespace.\nnamespace N {\n  export const q = 1;\n}\n// An exported const.\nexport const y = 1;\n// The default.\nexport default z;\n'
+inline_clean a.ts 'export const z = 0;\n/** Summary of the function. */\nexport function f() {\n  return 1;\n}\n'
+inline_rule a.ts placement 2 'export const z = 0;\n// Not exported.\nconst MAX = 10;\n'
+inline_rule a.ts placement 3 'export const v = {\n  a: 1,\n  // property\n  b: 2,\n};\n'
+inline_rule a.ts placement 3 'export const v = [\n  1,\n  // element\n  2,\n];\n'
+inline_rule a.ts placement 3 'export class C {\n  a = 1;\n  // method\n  m() {\n    return 1;\n  }\n}\n'
+inline_rule a.ts placement 3 'export class C {\n  a = 1;\n  // field\n  b = 2;\n}\n'
+inline_rule a.ts placement 3 'export interface I {\n  a: number;\n  // member\n  b: number;\n}\n'
+inline_rule a.ts placement 3 'export type T = {\n  a: number;\n  // member\n  b: number;\n};\n'
+inline_rule a.ts placement 3 'export function f() {\n  const v = 1;\n  // inside\n  return v;\n}\n'
+inline_rule a.ts trailing 2 'export const z = 0;\nexport const a = 1; // trailing\n'
+inline_rule a.ts placement 2 'export const z = 0;\n// Above an import.\nimport { x } from "y";\n'
+inline_rule a.ts placement 3 'export const z = 0;\ndeclare function main(): void;\n// Above a call.\nmain();\n'
+inline_rule a.tsx placement 3 'export function F() {\n  return (\n    <div>{/* jsx note */}</div>\n  );\n}\n'
 inline_rule a.ts placement 4 'declare function k(...a: number[]): void;\nexport function f() {\n  k(\n    // argument\n    1,\n  );\n}\n'
-inline_rule a.py placement 3 'def f():\n    return print(\n        # keyword\n        sep="",\n    )\n'
-inline_rule a.py placement 5 'import sys\ndef f():\n    if sys.argv:\n        return 1\n    # else branch\n    else:\n        return 2\n'
-
-# function parameters and conditional branches are legal targets at module level
-inline_clean a.ts 'export function f(\n  // first\n  a: number,\n) {\n  return a;\n}\n'
-inline_clean a.py 'def f(\n    # first\n    a,\n):\n    return a\n'
-inline_clean a.ts 'export const v = true\n  // yes\n  ? 1\n  // no\n  : 2;\n'
-inline_clean a.py 'V = (\n    1\n    # yes\n    if True\n    # no\n    else 2\n)\n'
-inline_rule a.ts placement 3 'export function g() {\n  const f = (\n    // first\n    a: number,\n  ) => a;\n  return f;\n}\n'
-inline_rule a.py placement 3 'def g():\n    def f(\n        # first\n        a,\n    ):\n        return a\n    return f\n'
-inline_rule a.ts placement 3 'export const v = [\n  1,\n  // last\n];\n'
-inline_rule a.ts placement 3 'export function g() {\n  return true\n    // yes\n    ? 1\n    : 2;\n}\n'
+inline_rule a.ts placement 3 'export function f(\n  a: number,\n  // second\n  b: number,\n) {\n  return a + b;\n}\n'
+inline_rule a.ts placement 2 'export const z = 0;\n// Note.\n\nexport const a = 1;\n'
+inline_clean a.ts 'export function f() {\n  // eslint-disable-next-line no-console -- needed for CLI output\n  console.log(1);\n}\n'
+inline_clean a.ts 'export const v = {\n  // prettier-ignore\n  a:   1,\n};\n'
+inline_rule a.ts length 1 '// one\n// two\n// three\n// four\nexport function f() {\n  return 1;\n}\n'
+inline_clean a.ts 'export const z = 0;\n// Registers the class.\n@dec\nexport class C {}\n'
+inline_clean a.py '# Top block note.\n# Second line.\n"""Module docstring."""\nA = 1\n'
+inline_clean a.py 'A = 1\n# Adds one.\ndef f():\n    return 1\n# Adds two.\nasync def g():\n    return 2\n# A class.\nclass C:\n    pass\n# Decorated.\n@dec\ndef h():\n    return 3\n'
+inline_clean a.py 'def f():\n    """Adds one."""\n    return 1\n\n\nclass C:\n    """A class."""\n'
+inline_rule a.py placement 4 'class C:\n    """A class."""\n    def m(self):\n        """Method docstring."""\n        return 1\n'
+inline_rule a.py placement 3 'class C:\n    """A class."""\n    # method note\n    def m(self):\n        return 1\n'
+inline_rule a.py placement 2 'A = 1\n# Not a def.\nMAX = 10\n'
+inline_rule a.py placement 3 'D = {\n    "a": 1,\n    # entry\n    "b": 2,\n}\n'
+inline_rule a.py placement 3 'L = [\n    1,\n    # element\n    2,\n]\n'
+inline_rule a.py placement 3 'T = (\n    1,\n    # element\n    2,\n)\n'
+inline_rule a.py placement 3 'print(\n    1,\n    # argument\n    2,\n)\n'
+inline_rule a.py placement 2 'import sys\n# Above a guard.\nif sys.argv:\n    pass\n'
+inline_clean a.py 'MAX = 1  # noqa: E501 -- long URL in a constant\n'
+inline_clean a.py 'x: int = "a"  # type: ignore[attr-defined]  # stub lacks the attribute\n'
+inline_rule a.py placement 2 'A = 1\n# Above an expression.\nprint(A)\n'
 
 # a comment line is capped
 long130=$(printf '%0130d' 0)
@@ -405,10 +427,10 @@ long120=$(printf '%0120d' 0)
 inline_clean a.ts "// $long120\nexport const a = 1;\n"
 
 # placement: one rule for both languages
-inline_rule a.ts placement 3 'export const z = 0;\nexport function f() {\n  // inside\n  return 1;\n}\n'
 inline_rule a.ts placement 2 'export const z = 0;\n// above a closing brace\n'
-inline_clean a.ts 'export const z = 0;\n// above a statement\nexport const y = 1;\n'
-inline_clean a.ts 'export class C {\n  // above a member\n  m = 1;\n}\nexport interface I {\n  // above a signature\n  k: number;\n}\n'
+OUT_P31=$OUT
+has 'not at top level' "$OUT_P31" 'P31: unplaceable position is named not at top level'
+inline_clean a.ts 'export const z = 0;\n// Above a declaration.\nexport const y = 1;\n'
 
 # BOM and CRLF are read like plain files
 inline_clean a.ts '\xef\xbb\xbf// Note.\r\nexport const a = 1;\r\n'
@@ -1140,9 +1162,9 @@ inline_clean a.py 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two
 inline_clean a.py 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Raises:\n        If the value is empty.\n    """\n    raise ValueError(a)\n'
 inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        Nothing useful here.\n    """\n    print(a)\n'
 inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Raises:\n        If the value is empty.\n    """\n    print(a)\n'
-inline_clean a.py 'class B:\n    def run(self, a):\n        """Summary.\n\n        Detail one.\n        Detail two.\n\n        Returns:\n            count: the number\n        """\n        raise NotImplementedError\n'
-inline_clean a.py 'class B:\n    def run(self, a):\n        """Summary.\n\n        Detail one.\n        Detail two.\n\n        Returns:\n            count: the number\n        """\n        ...\n'
-inline_clean a.py 'class B:\n    def run(self, a):\n        """Summary.\n\n        Detail one.\n        Detail two.\n\n        Returns:\n            count: the number\n        """\n        raise NotImplementedError("subclass it")\n'
+inline_clean a.py 'def run(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        count: the number\n    """\n    raise NotImplementedError\n'
+inline_clean a.py 'def run(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        count: the number\n    """\n    ...\n'
+inline_clean a.py 'def run(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        count: the number\n    """\n    raise NotImplementedError("subclass it")\n'
 inline_clean a.py 'from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Args:\n        x: the x\n        y: the y\n    """\n\n    x: int\n    y: int\n'
 inline_clean a.py 'from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Attributes:\n        x: the x\n        y: the y\n    """\n\n    x: int\n    y: int\n'
 inline_clean a.py 'class P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Attributes:\n        size: the size\n    """\n\n    @property\n    def size(self):\n        return 1\n'

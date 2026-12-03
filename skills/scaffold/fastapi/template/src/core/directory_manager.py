@@ -7,7 +7,6 @@ class DirectoryManager:
     """Handles directory structure and ensures required folders exist."""
 
     def __init__(self) -> None:
-        """Initialize directory paths and ensure required folders exist."""
         self.base_dir = Path(__file__).resolve().parent.parent
 
         self.log_dir = self.base_dir / "log"
@@ -15,13 +14,11 @@ class DirectoryManager:
         self._initialize_base_folders()
 
     def _initialize_base_folders(self) -> None:
-        """Initialize base required directory paths."""
         folders = [self.log_dir]
         for folder in folders:
             self.create_directory(folder)
 
     def create_directory(self, folder_path: Path, to_remove: bool = False) -> None:
-        """Creates the directory, removing it first when to_remove is set."""
         if to_remove and folder_path.exists():
             try:
                 rmtree(folder_path)
@@ -38,7 +35,6 @@ class DirectoryManager:
     def create_subdirectories(
         self, directory: Path, folder_list: Sequence[object], to_remove: bool = False
     ) -> None:
-        """Creates each named subdirectory under directory."""
         for folder in folder_list:
             if not isinstance(folder, str):
                 raise TypeError(

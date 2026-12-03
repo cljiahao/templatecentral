@@ -10,7 +10,6 @@ export interface HttpsAgentOptions {
   passphrase?: string;
 }
 
-// Never use NODE_ENV to disable TLS; only NODE_TLS_REJECT_UNAUTHORIZED=0 opts out.
 const DEFAULT_AGENT_OPTIONS: HttpsAgentOptions = {
   rejectUnauthorized: process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0',
   keepAlive: true,

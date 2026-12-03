@@ -8,7 +8,7 @@ Shared policy for `code-standards/<stack>.md`; applies to `#`, `//`, docstrings 
 ### Comment policy
 
 1. **Default is no comment.** Names and structure carry the meaning. Fix an unclear name before adding a comment.
-2. **One short line, above the code.** A needed comment is one line on its own line above the function or block it explains. Never trailing, never mid-expression, no parenthetical asides.
+2. **One short line, only at the top of the file or above a top-level declaration.** A needed comment is one line on its own line in the top-of-file block, or directly above a top-level function, class, interface, type, enum, namespace, exported const, let or var, or `export default` (Python: top-level `def`, `async def` or class, and their decorators). Never inside a class body, object, array, dict, call, parameter list or function body. Never trailing, never mid-expression, no parenthetical asides.
 3. **State the non-obvious reason or constraint** at a high level. Never what the code does, never the change history (`was X, now Y`, `added`, `removed`, `refactored`, dates, ticket references).
 4. **Cite a decision record by id only**: `// ADR-0049`. Do not restate the decision. This is the one allowed reference form; ticket and issue references stay banned.
 5. **Docstrings / JSDoc only on public API surfaces** whose contract is not clear from the signature and types: one summary line, no parameter-by-parameter restating of types.
@@ -28,4 +28,4 @@ Fix the code first. A suppression is a last resort, only for a confirmed third-p
 
 ### Enforcement
 
-The seeded config is the spec: `eslint.config.*` (TypeScript), ruff `select` in `pyproject.toml` (Python), `.claude/comment-hygiene-patterns.txt`, the `post-edit-comment-check` hook and `scripts/check-template-comments.sh`. Review-only, not machine-checked: policy 1, the quality of a reason under policy 3, and whether a docstring is needed under policy 5.
+The seeded config is the spec: `eslint.config.*` (TypeScript), ruff `select` in `pyproject.toml` (Python), `.claude/comment-hygiene-patterns.txt`, the `post-edit-comment-check` hook and `scripts/check-template-comments.sh`. Placement is machine-checked by `scripts/check-comments.sh`; it does not see text inside string or template literals, lines left unchanged in base-ref mode, or languages it does not list. Review-only, not machine-checked: policy 1, the quality of a reason under policy 3, and whether a docstring is needed under policy 5.
