@@ -12,7 +12,7 @@ _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; exit 2; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
-. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null || { IFS= read -r -t 5 -n 65536 _in; case "$_in" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; exit 2; }
+. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { IFS= read -r -t 5 -n 65536 _in; case "$_in" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; exit 2; }
 tc_read_stdin || exit 0
 meta=$(tc_hook_meta); active=${meta%% *}
 [ "$active" = "true" ] && exit 0

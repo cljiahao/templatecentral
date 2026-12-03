@@ -9,7 +9,7 @@
 # Bad JSON on stdin passes; a missing interpreter blocks.
 # Stdin is read by lib-stdin.sh (bounded: 64 KiB chunks, 5 s each, 60 s in all; see there) and parsed by lib-json.sh; a payload that does not arrive complete, a NUL byte or a missing lib blocks.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
-. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null || { echo "BLOCKED: block-no-verify.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh) — refusing." >&2; exit 2; }
+. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { echo "BLOCKED: block-no-verify.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh) — refusing." >&2; exit 2; }
 tc_read_stdin || { if [ "$TC_STDIN_ERR" = nul ]; then echo "BLOCKED: block-no-verify.sh got a NUL byte in its input — refusing." >&2; else echo "BLOCKED: block-no-verify.sh did not receive its complete input (each chunk within 5 s, all of it within the cap of $TC_STDIN_CAP s) — refusing." >&2; fi; exit 2; }
 cmd=$(tc_tool_field command); _prc=$?
 [ "$_prc" -eq 3 ] && exit 0

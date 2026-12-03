@@ -2361,6 +2361,19 @@ for s in py ts; do
     printf '{}' | "$BASH" "$GFC/nolib/stop-checks.sh" >/dev/null 2>&1
     check 2 "$?" "guard_fail_closed[$s/stop-checks]: $lib deleted, a first stop is blocked"
   done
+  for lib in lib-stdin.sh lib-json.sh; do
+    rm -rf "$GFC/emptylib"; mkdir -p "$GFC/emptylib"; cp "$GFC/hk-$s/"* "$GFC/emptylib/"; : > "$GFC/emptylib/$lib"
+    printf '{"tool_input": {"file_path": "src/a.py"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/emptylib/protect-files.sh" >/dev/null 2>&1
+    check 2 "$?" "lib_probe[$s/protect-files]: $lib emptied, a benign write is blocked"
+    printf '{"tool_input": {"command": "git status"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/emptylib/block-no-verify.sh" >/dev/null 2>&1
+    check 2 "$?" "lib_probe[$s/block-no-verify]: $lib emptied, a benign command is blocked"
+    printf '{}' | "$BASH" "$GFC/emptylib/stop-checks.sh" >/dev/null 2>&1
+    check 2 "$?" "lib_probe[$s/stop-checks]: $lib emptied, a first stop is blocked"
+    printf '{"stop_hook_active": true}' | "$BASH" "$GFC/emptylib/stop-checks.sh" >/dev/null 2>&1
+    check 0 "$?" "lib_probe[$s/stop-checks]: $lib emptied, a re-entry payload exits 0 (no loop)"
+    printf '{}' | "$BASH" "$GFC/emptylib/subagent-stop.sh" >/dev/null 2>&1
+    check 2 "$?" "lib_probe[$s/subagent-stop]: $lib emptied, the hook is blocked"
+  done
   printf '{"tool_input": {"file_path": ".env"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
   check 2 "$?" "lib_probe[$s/protect-files]: an .env write is still blocked"
   printf '{"tool_input": {"command": "git commit --no-verify -m x"}, "cwd": "%s"}' "$GFC/proj" | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/block-no-verify.sh" >/dev/null 2>&1

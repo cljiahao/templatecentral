@@ -2,7 +2,7 @@
 # SubagentStop — type-gate a subagent's uncommitted Python changes so it can't hand back broken code.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
-. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null || { IFS= read -r -t 5 -n 65536 _in; case "$_in" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;; esac; echo "subagent-stop.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; exit 2; }
+. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { IFS= read -r -t 5 -n 65536 _in; case "$_in" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;; esac; echo "subagent-stop.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; exit 2; }
 tc_read_stdin || exit 0
 meta=$(tc_hook_meta)
 # Already re-running after a block: do not loop.
