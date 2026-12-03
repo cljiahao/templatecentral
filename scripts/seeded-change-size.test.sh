@@ -535,11 +535,11 @@ p_upstream() { fpr pu; git -C "$D" config branch.other.remote origin; git -C "$D
 p_fetchhead() { fpbare pfh; fpr pf; git -C "$D" remote add origin "$BARE"; git -C "$D" fetch -q origin; git -C "$D" remote remove origin; git -C "$D" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git -C "$D" update-ref -d "$r"; done; }
 p_reflog() { n9=$((n9 + 1)); fpr "pl$n9"; git -C "$D" update-ref -m "$RLMSG" HEAD "$(git -C "$D" commit-tree -p HEAD -m r 'HEAD^{tree}')"; }
 dl='$'
-proof detached p_detached '  { [ "$rc" -eq 0 ] && [ -n "$cur" ]; } || return 2' '  true'
-proof shallow p_shallow '  [ ! -e "$shallow_file" ] || return 2' '  true'
-proof remote-refs p_refs '  [ -z "$remotes" ] || return 2' '  true'
-proof upstream p_upstream '  [ "$rc" -eq 1 ] || return 2' '  true'
-proof fetch-head p_fetchhead '  [ ! -s "$fh" ] || return 2' '  true'
+proof detached p_detached "  { [ \"${dl}rc\" -eq 0 ] && [ -n \"${dl}cur\" ]; } || return 2" '  true'
+proof shallow p_shallow "  [ ! -e \"${dl}shallow_file\" ] || return 2" '  true'
+proof remote-refs p_refs "  [ -z \"${dl}remotes\" ] || return 2" '  true'
+proof upstream p_upstream "  [ \"${dl}rc\" -eq 1 ] || return 2" '  true'
+proof fetch-head p_fetchhead "  [ ! -s \"${dl}fh\" ] || return 2" '  true'
 for w in clone pull fetch "merge origin"; do
   case $w in clone) RLMSG="clone: from x" ;; pull) RLMSG="pull: ff" ;; fetch) RLMSG="fetch origin: x" ;; *) RLMSG="merge origin/main: m" ;; esac
   proof "reflog-$w" p_reflog "
