@@ -5,7 +5,7 @@
 # a comment line directly above the entry that starts with "reason:" and has at least 3 different words of 3+ letters, none a placeholder
 # (TODO, TBD, FIXME, XXX, WIP, TEMP, LATER, HACK); in a Sonar list the reason must name its entry as a whole word and no other entry.
 # Framework defaults (test files, type declarations, root config files, root build output) are marked as such. src/components/ui/** is
-# marked as the one exclude templateCentral seeds. Which entries hide source comes from exclusion-audit/rules.sh, the same file the gate uses:
+# marked as the one exclude templateCentral seeds. Which entries hide source comes from the scaffold template's check-exclude-rules.sh, the same file the gate uses:
 # an exclude of a whole source root or of every file of a source type hides hand-written source whatever its reason; any other exclude under
 # a source root is reported as covering hand-written code, on its own line.
 # It also reports: a coverage include list (an exclude of every file it does not list), an inline coverage marker in source (istanbul, c8,
@@ -16,9 +16,9 @@
 # a NUL byte, typescript not installed).
 # The line text after file:line is the finding; the runner prefixes its own wording, and "older template pattern" does not mean a defect here.
 # A framework default or has-reason entry is listed as allowed.
-# Self-contained: the scanners sit in exclusion-audit/ next to this file and nothing from the adopted project is run or needed, except
+# Self-contained: the scanners are the scaffold template's check-exclude-* files, reached relative to this file; the small data files sit in exclusion-audit/ and nothing from the adopted project is run or needed, except
 # the project's own typescript, loaded by node to parse a JS or TS config as text (the config is never executed).
-# Files come from one list shared by config discovery and the marker scan (rules_files in exclusion-audit/rules.sh): inside a git work tree
+# Files come from one list shared by config discovery and the marker scan (rules_files in check-exclude-rules.sh): inside a git work tree
 # the files git tracks or sees untracked and does not ignore, outside one every file except node_modules, .git and virtualenv folders.
 # No folder is skipped by its name, so packages/build/vitest.config.ts is audited. The runner still hands the first call its own list.
 # Never reads .env files or secrets, never writes inside the project.
@@ -40,9 +40,11 @@ export desc="an exclude audit entry, listed per file in this order: no reason, h
 export info_re=": (seeded exclude \\(.*\\), )?(framework default|has reason)$"
 export fix="give each exclude a one-line comment above it that starts with reason: and has at least 3 words, remove excludes that hide hand-written code, move command-line excludes into the config file, and keep coverage at 80 or above"
 
-# The rules that decide which entries hide source: a byte copy of the seeded gate's check-exclude-rules.sh.
+# The scanners and rules are the seeded gate's own files in the scaffold template, the single copy (no byte copies are kept here).
+GATE=$DEFECTS/../../../scaffold/shared/template/scripts
+# The rules that decide which entries hide source: the seeded gate's check-exclude-rules.sh.
 # shellcheck source=/dev/null
-. "$DEFECTS/exclusion-audit/rules.sh" || die "cannot read $DEFECTS/exclusion-audit/rules.sh"
+. "$GATE/check-exclude-rules.sh" || die "cannot read $GATE/check-exclude-rules.sh"
 
 # Print the audit lines of one scanner's output (tab separated records) for FILE, grouped by state:
 # no reason (and anything that cannot be read), hides source, has reason, framework default.
@@ -230,7 +232,7 @@ audit_file() {
       if is_binary "$f"; then
         echo "$f:1 cannot be read: the file holds a NUL byte, so it is not a text file and its excludes were not audited"
       else
-        out=$(TC_EXCLUDE_DEFAULTS=$tools TC_REASON_PLACEHOLDERS=$words awk -v file="$f" -f "$here/scan.awk" "$f" 2>&1) || out="X$tab$f${tab}1${tab}the properties scanner failed${tab}${tab}"
+        out=$(TC_EXCLUDE_DEFAULTS=$tools TC_REASON_PLACEHOLDERS=$words awk -v file="$f" -f "$GATE/check-exclude-reasons.awk" "$f" 2>&1) || out="X$tab$f${tab}1${tab}the properties scanner failed${tab}${tab}"
         printf '%s\n' "$out" | audit_records
       fi
       ;;
@@ -238,7 +240,7 @@ audit_file() {
       case "$NL$A_POINTED" in *"$NL$f$NL"*) hit=pointed ;; *) hit= ;; esac
       if [ "$base" = .coveragerc ] || [ -n "$hit" ] || grep -qE 'coverage|mutmut' "$f" 2> /dev/null; then
         if [ -n "$A_PYBIN" ]; then
-          out=$(TC_EXCLUDE_DEFAULTS=$tools TC_REASON_PLACEHOLDERS=$words "$A_PYBIN" -I "$here/scan.py" "$f" 2>&1) || out="X$tab$f${tab}1${tab}the TOML and INI scanner failed (it needs Python (3.11 or newer) or the tomli package; interpreters tried: $RULES_PY_TRIED)${tab}${tab}"
+          out=$(TC_EXCLUDE_DEFAULTS=$tools TC_REASON_PLACEHOLDERS=$words "$A_PYBIN" -I "$GATE/check-exclude-reasons.py" "$f" 2>&1) || out="X$tab$f${tab}1${tab}the TOML and INI scanner failed (it needs Python (3.11 or newer) or the tomli package; interpreters tried: $RULES_PY_TRIED)${tab}${tab}"
           printf '%s\n' "$out" | audit_records
         else
           echo "$f:1 cannot be read: python3 is not installed, so this TOML or INI config was not audited"
@@ -326,7 +328,7 @@ js_audit() {
   done
   : > "$cache"
   if [ "${#jargs[@]}" -gt 0 ]; then
-    TC_EXCLUDE_DEFAULTS=$(cat "$DEFECTS/exclusion-audit/defaults.txt") TC_REASON_PLACEHOLDERS=$words node "$DEFECTS/exclusion-audit/scan.mjs" --root "$P" "${jargs[@]}" >> "$cache" 2>&1 || printf 'X\t%s\t1\tthe JS config scanner failed\n' "${jargs[1]}" >> "$cache"
+    TC_EXCLUDE_DEFAULTS=$(cat "$DEFECTS/exclusion-audit/defaults.txt") TC_REASON_PLACEHOLDERS=$words node "$GATE/check-exclude-reasons.mjs" --root "$P" "${jargs[@]}" >> "$cache" 2>&1 || printf 'X\t%s\t1\tthe JS config scanner failed\n' "${jargs[1]}" >> "$cache"
   fi
   if [ "${#plain[@]}" -gt 0 ]; then
     TC_EXCLUDE_DEFAULTS=$(cat "$DEFECTS/exclusion-audit/defaults.txt") TC_REASON_PLACEHOLDERS=$words node "$DEFECTS/exclusion-audit/jscpd-plain.mjs" --root "$P" "${plain[@]}" >> "$cache" 2>&1 || printf 'X\t%s\t1\tthe JS config scanner failed\n' "${plain[0]}" >> "$cache"
@@ -431,7 +433,7 @@ EOF
   if [ "${#a_mark[@]}" -gt 0 ]; then
     tools=$(cat "$DEFECTS/exclusion-audit/defaults.txt") || return 0
     words=$(cat "$DEFECTS/exclusion-audit/placeholders.txt") || return 0
-    mout=$(printf '%s\0' "${a_mark[@]}" | TC_EXCLUDE_DEFAULTS=$tools TC_REASON_PLACEHOLDERS=$words xargs -0 awk -v mode=marks -f "$DEFECTS/exclusion-audit/scan.awk" 2>&1)
+    mout=$(printf '%s\0' "${a_mark[@]}" | TC_EXCLUDE_DEFAULTS=$tools TC_REASON_PLACEHOLDERS=$words xargs -0 awk -v mode=marks -f "$GATE/check-exclude-reasons.awk" 2>&1)
     mrc=$?
     # Any text on stderr, even an awk warning that would not change the records, makes the scan unreadable and gives one X record.
     mclean=$(printf '%s\n' "$mout" | grep "^M$tab")
@@ -447,7 +449,7 @@ check() {
   local here=$DEFECTS/exclusion-audit
   [ -d "$here" ] || return 1
   [ -r "$here/defaults.txt" ] || return 1
-  [ -r "$here/rules.sh" ] || return 1
+  [ -r "$GATE/check-exclude-rules.sh" ] || return 1
   [ -n "$AUDIT_MARKS" ] || return 0
   [ -f "$AUDIT_MARKS" ] || return 0
   [ ! -s "$AUDIT_MARKS" ] || return 0
