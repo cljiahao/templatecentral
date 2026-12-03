@@ -1,0 +1,1 @@
+- Stale comments in the seeded exclusion scanners and the migrate exclusion audit helpers now describe the current files: the audit reads the scaffold scanners with no byte copy, and its JS helpers name `check-exclude-reasons.mjs`.
