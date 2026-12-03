@@ -1,1 +1,1 @@
-- `block-no-verify.sh` now sees `git commit --no-ver""ify` and `git commit -""n` as the bypass they are, because empty quote pairs are dropped before the check. Shell wrappers such as `dash -c` are not parsed; see the header.
+- `block-no-verify.sh` now sees `git commit --no-ver""ify`, `-""n`, a flag on a backslash-newline continuation line, and `dash -c`, `ksh -c`, `ash -c` and `busybox sh` shells. Empty quote pairs are dropped, continuations are joined, and the shells come from one allow-list.
