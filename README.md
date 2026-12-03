@@ -87,7 +87,7 @@ flowchart LR
 | 5 | **Commit and push** (git hooks) | Commit-message format and pre-commit checks; pre-push re-checks the harness hashes |
 | 6 | **Pull request** (CI gates) | Secret scan, dependency audit, harness integrity; no label bypass |
 
-**Context recovery** (`SessionStart`) warns when the checkout sits on a protected branch and, after compaction, restates the three universal invariants and points at `docs/CONSTITUTION.md`, so the rules survive long sessions without loading the constitution every time. Checkpoints 5 and 6 run in git and CI, so they still hold when someone works without the agent.
+**Context recovery** (`SessionStart`) warns when the checkout sits on a protected branch and, after compaction, restates the three universal invariants and points at `docs/CONSTITUTION.md`, so the rules survive long sessions without loading the constitution every time. Checkpoints 5 and 6 run in git and CI, so they still hold when someone works without the agent. The dependency audit is a documented limit: it runs in CI only, not in the local hooks, because it needs network access and checks advisories rather than code quality.
 
 The details, such as how the branch guard reads the right folder in a worktree, how every bypass spelling is closed and how upgrades keep your local rules, are in [docs/HARNESS.md](docs/HARNESS.md).
 

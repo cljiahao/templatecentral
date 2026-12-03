@@ -1,0 +1,1 @@
+- Dependency vulnerability audit is documented as a CI-only limit in the seeded `docs/harness.md` and the repo README: it needs network access and checks advisories, not code quality, so it does not run in local hooks or pre-push.
