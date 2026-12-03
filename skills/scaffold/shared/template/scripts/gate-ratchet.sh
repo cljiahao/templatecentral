@@ -553,6 +553,18 @@ function do_jscpd(   from, v, i, kl) {
   while (find("\"ignore\"[ \t\n]*:[ \t\n]*[[]", from)) { scan_array(MS + ML - 1, "set", "ignore"); from = ARR_END + 1 }
 }
 
+# Fails closed when a template literal holds a ${...} substitution with a { or [ or a backtick inside, or one that never closes: the string skip jumps the whole literal, so a computed key or rules object inside the substitution would never be judged. A plain ${name} or ${a.b} passes.
+function tpl_guard(s,   r, e, inner) {
+  r = s
+  while ((e = index(r, "${")) > 0) {
+    r = substr(r, e + 2)
+    e = index(r, "}")
+    inner = (e > 0) ? substr(r, 1, e - 1) : r
+    if (e == 0 || index(inner, "{") || index(inner, "[") || index(inner, "`")) fail("a template string holds a ${...} substitution with a brace, bracket or backtick inside, so a key or rule set there cannot be read: " oneline(substr(s, 1, 40)))
+    r = substr(r, e + 1)
+  }
+}
+
 # Brace structure of T: OPN opens in order, CL their closes, PAR the enclosing open; strings are skipped.
 function brace_map(   i, n, c, j, ch, sp) {
   n = length(T); NO = 0; sp = 0; i = 1
@@ -561,6 +573,7 @@ function brace_map(   i, n, c, j, ch, sp) {
     if (c == "'" || c == "\"" || c == "`") {
       j = i + 1
       while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
+      if (c == "`") tpl_guard(substr(T, i, j - i + 1))
       i = j + 1; continue
     }
     if (c == "{") { NO++; OPN[NO] = i; sp++; STK[sp] = i; PAR[i] = (sp > 1) ? STK[sp - 1] : 0; CL[i] = n + 1 }
@@ -600,6 +613,7 @@ function computed_keys(   n, i, c, p, j, ch, d, w, k) {
     if (c == "'" || c == "\"" || c == "`") {
       j = i + 1
       while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
+      if (c == "`") tpl_guard(substr(T, i, j - i + 1))
       i = j + 1; continue
     }
     if (c == "[") {
@@ -2540,7 +2554,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	.claude|.harness-base|scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
@@ -2636,7 +2650,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
@@ -2765,7 +2779,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	.claude|.harness-base|scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
@@ -2865,7 +2879,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
@@ -2983,7 +2997,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	.claude|.harness-base|scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
@@ -3088,7 +3102,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
@@ -3235,7 +3249,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harnes
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	.claude|.harness-base|scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	.claude|.harness-base|scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	.claude|.harness-base|scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	.claude|.harness-base|scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	.claude|.harness-base|scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	.claude|.harness-base|scripts|check-contract.sh
@@ -3338,7 +3352,7 @@ f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertl
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 0ef4238413f625d85051790e01f5a54e3c4ef3b23075a123a8db7db023cea43b	scripts|check-change-size.sh
 46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
-6ad146768d29ed7c0accf89cdf8bf3285e4f04995e28f6e822064461220a5381	scripts|check-comments.mjs
+c291d1628ad177cad9dfefde6efc94a206219584dec80cad4d3aa9e8368b815b	scripts|check-comments.mjs
 7c046666c979def84f80d047e8a99a0e608fbb320ad3ea103eeeee465571b301	scripts|check-comments.py
 37ec1b9c96d692a91dfee6cc895bc3a29986a4ea25214c1516e35ce528e38745	scripts|check-comments.sh
 78537b8167edf06a8a22b7554c1c7c44e78f7c287352e80a0ecd3709ddc8c917	scripts|check-contract.sh
