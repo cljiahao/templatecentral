@@ -1,7 +1,7 @@
 // templatecentral.plugin.js — OpenCode adapter for templateCentral's in-agent harness guards.
 //
 // Ports the cleanly-mappable Claude Code hooks (scaffold/shared/template*/.claude/hooks) to OpenCode's plugin API:
-//   • bash-command guard   ← block-no-verify.sh      (PreToolUse Bash)       — hard-block, throws
+//   • bash-command guard   ← adapter bash guard (analogue of the seeded hook, broader)       — hard-block, throws
 //   • protected-file guard ← protect-files.sh        (PreToolUse Edit|Write) — hard-block, throws
 //   • typecheck-on-edit    ← post-edit-typecheck.sh  (PostToolUse)           — feedback only
 // What is not ported, and why, is in adapters/opencode/README.md. Tool-arg key names are read
@@ -187,7 +187,7 @@ async function protectedBranch(st, cdir) {
   return isProtected(b) ? b : "";
 }
 
-// Port of block-no-verify.sh: evaluates each simple command's git invocation separately.
+// OpenCode-only guard, broader than the seeded block-no-verify.sh (that hook no longer judges protected branches or merge/rebase): evaluates each simple command's git invocation separately.
 // `env` = { root, branchAt(dir) → branch or null, isDir(dir) → boolean }, so a worktree or a `cd` is
 // judged by the branch it actually commits on. A best-effort tripwire, not a boundary.
 async function bashCommandReason(rawCmd, cwd, env) {
