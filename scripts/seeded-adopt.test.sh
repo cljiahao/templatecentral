@@ -482,6 +482,7 @@ if unit_on seq-typecheck-hooks; then
 # ---- typecheck hooks report what they cannot run ----
 HK="$T/hookproj"
 mkdir -p "$HK/src" "$HK/bin"
+for st in ts py; do mkdir -p "$T/hk-$st"; cp "$SHARED/template/.claude/hooks/"* "$SHARED/template-$st/.claude/hooks/"* "$T/hk-$st/"; done
 printf 'x = 1\n' > "$HK/src/a.py"
 printf 'const a = 1\n' > "$HK/src/a.ts"
 run_hook() { # run_hook <script> <file> -> prints "<exit> <output>"
@@ -491,19 +492,19 @@ run_hook() { # run_hook <script> <file> -> prints "<exit> <output>"
   printf '%s %s' "$rc" "$out"
 }
 printf '#!/bin/sh\necho "No module named pyright"\nexit 1\n' > "$HK/bin/python" && chmod +x "$HK/bin/python"
-out=$(run_hook "$SHARED/template-py/.claude/hooks/post-edit-typecheck.sh" src/a.py)
+out=$(run_hook "$T/hk-py/post-edit-typecheck.sh" src/a.py)
 has "0 {" "$out" "py hook exits 0 and prints JSON when pyright is missing"
 has "did not run" "$out" "py hook says the type check did not run when pyright is missing"
 printf '#!/bin/sh\nexit 3\n' > "$HK/bin/pnpm" && chmod +x "$HK/bin/pnpm"
-out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" src/a.ts)
+out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" src/a.ts)
 has "did not run" "$out" "ts hook says the type check did not run when tsc fails to start"
 printf '#!/bin/sh\ncase "$*" in *--version*) echo 6.0.0; exit 0 ;; esac\nexit 2\n' > "$HK/bin/pnpm"
-out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" src/a.ts)
+out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" src/a.ts)
 has "exited 2 with no output" "$out" "ts hook reports a tsc run that fails with no output"
 printf '#!/bin/sh\nexit 0\n' > "$HK/bin/pnpm"
-out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" src/a.ts)
+out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" src/a.ts)
 check "0 " "$out" "control: a clean tsc run stays silent"
-out=$(run_hook "$SHARED/template-ts/.claude/hooks/post-edit-typecheck.sh" notes.txt)
+out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" notes.txt)
 check "0 " "$out" "control: a non-TypeScript file is ignored"
 fi
 
