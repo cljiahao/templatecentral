@@ -451,18 +451,16 @@ class Scope:
         self.changed = changed
         self.funcs = []
         self.starts = set()
+        self.top_starts = set()
         self.code_lines = []
 
     def touches(self, a, b):
-        """True when the whole file is checked or a line in a to b changed."""
         return self.changed is None or any(n in self.changed for n in range(a, b + 1))
 
     def flag(self, line, rule, msg):
-        """Reports one finding of this file."""
         self.report(self.rel, line, rule, msg)
 
     def adr(self):
-        """Returns the ADR hint when --adr is on."""
         return " Cite the ADR by number (for example ADR-0007) instead of restating it." if self.opt["adr"] else ""
 
 
@@ -545,6 +543,15 @@ def check_docstring(node, source_lines, sc):
         sc.flag(first.lineno, "comments/length", "docstring is %d prose lines, limit %d. Fix: cut it to %d lines or fewer, section entries such as Args do not count.%s" % (count, sc.opt["max"], sc.opt["max"], sc.adr()))
 
 
+def check_docstring_place(node, tree, sc):
+    """Reports a docstring on anything but the module or a top-level def or class."""
+    if node is tree or node in tree.body:
+        return
+    first = node.body[0]
+    if sc.touches(first.lineno, first.end_lineno):
+        sc.flag(first.lineno, "comments/placement", "docstring is not at top level: only the module and top-level def, async def and class may have one. Fix: delete it, or move the note above the top-level def or class.")
+
+
 def scan_tree(tree, tokens, source_lines, sc):
     """Fills the function spans and statement start lines of the scope, and checks each docstring."""
     hends = header_ends(tokens)
@@ -556,6 +563,16 @@ def scan_tree(tree, tokens, source_lines, sc):
             sc.funcs.append(span)
         if has_docstring(node):
             check_docstring(node, source_lines, sc)
+            check_docstring_place(node, tree, sc)
+
+
+def top_decl_starts(tree):
+    """Returns the first line, decorators first, of each top-level def, async def and class."""
+    lines = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            lines.add(min([node.lineno] + [d.lineno for d in node.decorator_list]))
+    return lines
 
 
 def keyword_starts(tokens, code_start_by_line):
@@ -627,14 +644,14 @@ def in_function(first, sc):
 
 
 def check_placement(chain, prose, sc):
-    """Reports a comment that is inside a function or not directly above a statement."""
+    """Reports a comment that is inside a function or not directly above a top-level def or class."""
     first = prose[0]
     if in_function(first, sc):
         sc.flag(first["line"], "comments/placement", "comment inside a function body. Fix: delete it, or move the note on its own line directly above the function.")
     elif not first["top"]:
         nxt = next_code_line(sc.code_lines, chain[-1]["line"])
-        if nxt != chain[-1]["line"] + 1 or nxt not in sc.starts:
-            sc.flag(first["line"], "comments/placement", "comment is not on its own line at the top of the file or directly above a statement, declaration or dict entry. Fix: move it there, or delete it.")
+        if nxt != chain[-1]["line"] + 1 or nxt not in sc.top_starts:
+            sc.flag(first["line"], "comments/placement", "comment is not at top level: it must sit in the top-of-file block or on its own line directly above a top-level def, async def or class (or its decorator). Fix: move it there, or delete it.")
 
 
 def check_prose(prose, prose_changed, sc):
@@ -705,6 +722,7 @@ def check_file(rel, spec, opt, report):
     sc.code_lines = sorted(code_start_by_line)
     scan_tree(tree, tokens, source.splitlines(), sc)
     sc.starts |= keyword_starts(tokens, code_start_by_line)
+    sc.top_starts = top_decl_starts(tree)
     items = comment_items(tokens, code_start_by_line, first_code)
     for it in items:
         check_item(it, sc)
@@ -769,18 +787,15 @@ class SpdxParser:
         self.seen = set()
 
     def peek(self):
-        """Returns the next token, or None at the end."""
         return self.tokens[self.pos] if self.pos < len(self.tokens) else None
 
     def group(self):
-        """Reads the rest of a bracketed expression."""
         if not self.expr() or self.peek() != ")":
             return False
         self.pos += 1
         return True
 
     def exception(self):
-        """Reads the exception id after WITH."""
         self.pos += 1
         exc = self.peek()
         if exc not in EXCEPTION_IDS or exc in self.seen:
@@ -790,7 +805,6 @@ class SpdxParser:
         return True
 
     def licence(self, tok):
-        """Reads a licence id, with an optional trailing plus and an optional WITH exception."""
         base = tok[:-1] if tok.endswith("+") else tok
         if (base not in LICENCE_IDS and LICENCE_REF.fullmatch(base) is None) or base in self.seen:
             return False
@@ -798,7 +812,6 @@ class SpdxParser:
         return self.exception() if self.peek() == "WITH" else True
 
     def term(self):
-        """Reads a licence term or a bracketed expression."""
         tok = self.peek()
         if tok is None:
             return False
@@ -806,7 +819,6 @@ class SpdxParser:
         return self.group() if tok == "(" else self.licence(tok)
 
     def expr(self):
-        """Reads terms joined by AND or OR."""
         if not self.term():
             return False
         while self.peek() in ("AND", "OR"):

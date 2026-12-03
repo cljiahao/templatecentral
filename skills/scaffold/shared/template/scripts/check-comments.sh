@@ -2,7 +2,7 @@
 # Comment gate for project source: check-comments.sh [--root DIR] [--ts-from DIR] [--full] [base-ref | --all path...]
 # Judges only lines added or changed since the base ref (--all treats every line of the listed paths as new); a reindented line counts as changed. Offline.
 # Judged extensions: ts tsx js jsx mjs cjs mts cts py pyi. Paths are relative to the project root, which may sit in a git subfolder; files outside it are never judged.
-# Rules: a comment sits on its own line at the top of the file or directly above a statement, declaration, member or object property, and never inside a function body.
+# Rules: a comment sits on its own line in the top-of-file block, or directly above a top-level function, class, interface, type, enum, namespace, exported const, let or var, export default, or (Python) def, async def or class with its decorators; nowhere else.
 # A block is at most MAX_COMMENT_LINES lines, a line at most MAX_LINE_CHARS characters, with no parenthetical aside and no comment wholly in brackets.
 # A code reference such as call foo() first is not an aside. JSDoc blocks do not count @tag lines, Python docstrings do not count blank lines or section entries such as Args.
 # A tool directive is exempt only when it matches that directive's own grammar from its start, and a directive that suppresses a check must carry a reason:
@@ -20,6 +20,7 @@
 # When a change touches no judged file the gate prints "nothing checked" and the reason instead of ok and exits 0. --all with no source file under its paths, or a missing path, exits 2.
 # Exit 0 clean, 1 findings, 2 cannot run (missing runtime or package, no base, unreadable file), always with one line naming the cause.
 # Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; files in a language this gate does not list.
+# Not caught: comment-like text inside string or template literals; lines left unchanged in base-ref mode, which are never judged; languages not listed above.
 # A Python project needs TypeScript (its node_modules or --ts-from) to judge the seeded .mjs helpers, so the gate exits 2 there without it rather than skipping them.
 set -uo pipefail
 

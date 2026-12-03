@@ -10,7 +10,6 @@ interface MediaCardProps {
   title: string;
   description?: string;
   descClassName?: string;
-  /** Where the media is placed relative to the text. @default "top" */
   mediaPosition?: MediaPosition;
 }
 
