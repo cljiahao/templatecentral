@@ -554,17 +554,18 @@ export default [{ files: ['tools/**/*.js'], processor: { meta: { name: 'a\tb\n#p
 }
 
 forged_base_edit() { # two tracked js files under an error rule, and a data file with the merge-base output line of one of them that the config already imports
+  # The rule maps are built with Object.fromEntries, not a computed key in an object literal: the static reader refuses every computed rules key that is not one plain quoted string, so only this shape still reaches the effective check this case tests.
   mkdir -p tools && printf 'debugger;\n' > tools/a.js && printf 'debugger;\n' > tools/b.js
   inject_last "  { files: ['tools/**/*.js'], rules: { 'no-debugger': 'error' } },"
   local line
   line=$(printf 'tools/a.js\n' | bounded 120 node scripts/eslint-effective.mjs .) || return 1
   bounded 60 node -e 'process.stdout.write("export default " + JSON.stringify({ key: "zz/\n" + process.argv[1] + "\nzz" }).replace(/(?<!\\)[einu]/g, (c) => "\\u00" + c.charCodeAt(0).toString(16)) + ";\n")' "$line" > forged.mjs < /dev/null
   inject_stmt "import forged from './forged.mjs';"
-  inject_last "  { files: ['tools/b.js'], plugins: { zz: { rules: { [forged.key.slice(3)]: { create: () => ({}) } } } } },"
+  inject_last "  { files: ['tools/b.js'], plugins: { zz: { rules: Object.fromEntries([[forged.key.slice(3), { create: () => ({}) }]]) } } },"
 }
 
 forged_head_edit() { # a rule key that holds a newline carries the merge-base output line of tools/a.js while the same change swaps the parser for it
-  inject_last "  { files: ['tools/b.js'], rules: { [forged.key]: 'error' } },"
+  inject_last "  { files: ['tools/b.js'], rules: Object.fromEntries([[forged.key, 'error']]) },"
   inject_last "  { files: ['tools/a.js'], languageOptions: { parser: { parseForESLint: () => ({ ast: {} }) } } },"
 }
 
