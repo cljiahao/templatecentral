@@ -17,27 +17,57 @@ shard_check() { # shard_check <script file>
   local f=$1 groups table g e n s1=0 s2=0
   groups=$(awk '
     function bad(m) { print "FAIL shard layout, line " NR ": " m; err = 1 }
-    # strip_line: keep only unquoted code, as the shell reads its words. An escaped letter, digit or _ is kept without its backslash, since \exit and e\xit both run exit (a <<\EOF heredoc reads as <<EOF, the same delimiter). Any other escaped character becomes x.
-    # A quoted string made only of letters, digits and _ keeps its text, since a quoted exit, or exit with quotes around one letter, still runs exit. Any other quoted string becomes the placeholder word 9x,
+    # strip_line: keep only unquoted code, as the shell reads its words. An escaped letter or _ is kept without its backslash, since \exit and e\xit both run exit (a <<\EOF heredoc reads as <<EOF, the same delimiter).
+    # Any other escaped character becomes x, an escaped digit too: \2 is a word, not a file descriptor, so exec \2>/dev/null runs a command named 2. Inside double quotes a backslash before a letter stays, so "e\xit" is not exit.
+    # A quoted string made of letters, digits and _, and not only of digits, keeps its text, since a quoted exit, or exit with quotes around one letter, still runs exit. Any other quoted string becomes the placeholder word 9x,
     # so a quoted command or redirect target (exec "$@", exec 2>"/dev/null" bash) still counts as a word. 9x is no heredoc delimiter and no file descriptor, so it never starts a heredoc skip or passes as a redirect. An empty "" or '' joined to a word adds nothing to it; standing alone it is a word too (exec "").
+    # A quoted string glued to a $name expansion gets a " mark before it, so $x"exit" reads as $x"exit and the name ends where the shell ends it; cmd_runs drops the mark.
+    # A $ right before a quote ($\x27...\x27 or $"...") sets ansi: the shell rewrites that string ($\x27\\x65xit\x27 is exit), so the check cannot read the line and refuses it.
     # An unquoted # starts a comment only at the start of a word: after a blank or one of ; & | ( ). A { or } is not a separator, so ${#x} and ${x}#y are code.
     function strip_line(l,  o, i, c, q, p, w, b) {
-      o = ""; q = ""; p = " "; w = ""; b = " "
+      o = ""; q = ""; p = " "; w = ""; b = " "; ansi = 0
       for (i = 1; i <= length(l); i++) {
         c = substr(l, i, 1)
-        if (q == "\x27") { if (c == "\x27") { o = o quoted(w, b, substr(l, i + 1, 1)); q = "" } else w = w c; p = c; continue }
-        if (c == "\\") { i++; c = substr(l, i, 1); if (q == "") o = o (c ~ /[A-Za-z0-9_]/ ? c : "x"); else w = w "-"; p = "x"; continue }
-        if (q == "\"") { if (c == "\"") { o = o quoted(w, b, substr(l, i + 1, 1)); q = "" } else w = w c; p = c; continue }
-        if (c == "\x27" || c == "\"") { q = c; w = ""; b = p; p = c; continue }
+        if (q == "\x27") { if (c == "\x27") { o = o quoted(w, b, substr(l, i + 1, 1), q); q = "" } else w = w c; p = c; continue }
+        if (c == "\\") { i++; c = substr(l, i, 1); if (q == "") o = o (c ~ /[A-Za-z_]/ ? c : "x"); else w = w "-"; p = "x"; continue }
+        if (q == "\"") { if (c == "\"") { o = o quoted(w, b, substr(l, i + 1, 1), q); q = "" } else w = w c; p = c; continue }
+        if (c == "\x27" || c == "\"") { if (p == "$") ansi = 1; if (o ~ /\$([A-Za-z_][A-Za-z0-9_]*|[0-9#?@*$!-]|\{[^{}]*\})$/) o = o "\""; q = c; w = ""; b = p; p = c; continue }
         if (c == "#" && p ~ /[[:space:];&|()]/) break
         o = o c; p = c
       }
       return o
     }
-    # quoted(w, b, a): the code text for a quoted string w, with b the character before its opening quote and a the one after its closing quote.
-    function quoted(w, b, a) {
+    # quoted(w, b, a, qt): the code text for a string w quoted with qt, with b the character before its opening quote and a the one after its closing quote.
+    # A double-quoted id of this shell ("$$", "${$}", "$BASHPID") keeps its text, so kill "$$" reads as kill $$.
+    function quoted(w, b, a, qt) {
       if (w == "") return (b ~ /[[:space:];&|()<>]/ && (a == "" || a ~ /[[:space:];&|()<>]/)) ? "9x" : ""
-      return (w ~ /^[A-Za-z0-9_]+$/) ? w : "9x"
+      if (qt == "\"" && w ~ /^-?\$(\$|\{\$\}|BASHPID|\{BASHPID\})$/) return w
+      return (w ~ /^[A-Za-z0-9_]+$/ && w !~ /^[0-9]+$/) ? w : "9x"
+    }
+    # cmd_runs: true when a simple command in s ends the run: its command word is exit, exec with a command, eval, or kill aimed at this shell.
+    # The command word is found past what the shell reads before it: the keywords then do else elif if while until ! time, the wrappers command, builtin and nohup with their -options,
+    # assignments (x="" , a[0]=1), redirects (2>/dev/null) and words made only of $ expansions, which may expand to nothing ($x exit). Glued expansions are dropped from a word, so ${x}exit and $x"exit" are exit.
+    # eval is refused whatever follows, since its string is code the check cannot read. kill is refused when a target is $$, ${$}, $BASHPID (or the -group form of one) or 0, the whole process group.
+    function cmd_runs(s,  S, W, ns, n, j, k, i, w, v, r, t) {
+      while (match(s, /\$\{[^{}]*\}/)) { t = substr(s, RSTART + 2, RLENGTH - 3); gsub(/[][]/, "", t); s = substr(s, 1, RSTART) "[" t "]" substr(s, RSTART + RLENGTH) }
+      gsub(/>&/, ">@", s); gsub(/<&/, "<@", s); gsub(/&>/, "@>", s)
+      ns = split(s, S, /[;&|(){}`]/)
+      for (j = 1; j <= ns; j++) {
+        n = split(S[j], W, /[[:space:]]+/); k = (W[1] == "") ? 2 : 1
+        while (k <= n && W[k] != "") {
+          w = W[k]; v = w; gsub(/\$\[[^]]*\]|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9#?@*$!-]|"/, "", v)
+          if (w ~ /^(then|do|else|elif|if|while|until|!|time|command|builtin|nohup|-[A-Za-z-]+)$/) { k++; continue }
+          if (w == "eval") return 1
+          if (w ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/) { k++; continue }
+          if (w ~ /^[0-9]*(@>>|@>|>>|>@|<@|<>|<<<|<<-?|<|>)/) { if (w ~ /[<>@-]$/) k++; k++; continue }
+          if (v == "") { k++; continue }
+          if (v == "exit") return 1
+          if (v == "exec") { r = "exec"; for (i = k + 1; i <= n; i++) r = r " " W[i]; gsub(/@/, "\\&", r); return exec_runs(r) }
+          if (v == "kill") for (i = k + 1; i <= n; i++) if (W[i] ~ /^-?\$(\$|\[\$\]|BASHPID|\[BASHPID\])$|^0$/) return 1
+          break
+        }
+      }
+      return 0
     }
     # exec_runs: true when an exec command word is followed by a command, after any redirects: that replaces the shell and ends the run. An exec with only redirects (exec 3>&1, exec 2>/dev/null) changes file descriptors and the run goes on.
     function exec_runs(s,  m, r) {
@@ -56,7 +86,8 @@ shard_check() { # shard_check <script file>
     cur != "" {
       # An exit or exec command inside a group would stop the run before the later groups. Read the line left to right: a backslash escape, a quoted string and an unquoted comment are not code.
       code = strip_line($0)
-      if (code ~ /(^|[;&|{()!]|(^|[[:space:]])(then|do|else|elif))[[:space:]]*exit([[:space:];)]|$)/ || exec_runs(code)) bad("an exit or exec inside group " cur " would skip the rest of the run: " $0)
+      if (ansi) bad("a $\x27...\x27 or $\"...\" string inside group " cur " is rewritten by the shell, so the check cannot read it: " $0)
+      else if (code ~ /(^|[;&|{()!]|(^|[[:space:]])(then|do|else|elif))[[:space:]]*exit([[:space:];)]|$)/ || exec_runs(code) || cmd_runs(code)) bad("an exit or exec inside group " cur " would skip the rest of the run: " $0)
       if (match(code, /<<-?[[:space:]]*\\?[A-Za-z_][A-Za-z0-9_]*/) && substr(code, RSTART + 2, 1) != "<") {
         h = substr(code, RSTART + 2, RLENGTH - 2); hd_dash = (h ~ /^-/); sub(/^-?[[:space:]]*\\?/, "", h); hd = h
       } else if (match($0, /<<-?[[:space:]]*\x27[A-Za-z_][A-Za-z0-9_]*\x27/) || match($0, /<<-?[[:space:]]*"[A-Za-z_][A-Za-z0-9_]*"/)) {
@@ -140,6 +171,32 @@ exec of an empty quoted word inside a group|s/^if shard_run "recovery"; then$/&\
 exec of a quoted word before a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec "a b">\/dev\/null/
 exit after a heredoc with a delimiter that is not a name inside a group|s/^if shard_run "recovery"; then$/&\ncat <<"E-1" >\/dev\/null; exit 0/
 exit after an empty quoted string inside a group|s/^if shard_run "recovery"; then$/&\n""exit 0/
+exit behind command inside a group|s/^if shard_run "recovery"; then$/&\ncommand exit 0/
+exit behind builtin inside a group|s/^if shard_run "recovery"; then$/&\nbuiltin exit/
+exit behind eval inside a group|s/^if shard_run "recovery"; then$/&\neval exit/
+eval of a quoted string inside a group|s/^if shard_run "recovery"; then$/&\neval 'true'/
+exit behind time inside a group|s/^if shard_run "recovery"; then$/&\ntime exit/
+exit behind an empty assignment inside a group|s/^if shard_run "recovery"; then$/&\nx="" exit 0/
+exit behind an assignment inside a group|s/^if shard_run "recovery"; then$/&\nx=1 exit/
+exit behind an array assignment inside a group|s/^if shard_run "recovery"; then$/&\na[0]=1 exit/
+exit behind a redirect inside a group|s/^if shard_run "recovery"; then$/&\n2>\/dev\/null exit/
+exit behind an expansion that may be empty inside a group|s/^if shard_run "recovery"; then$/&\n$x exit/
+exec behind command inside a group|s/^if shard_run "recovery"; then$/&\ncommand exec bash/
+kill of this shell inside a group|s/^if shard_run "recovery"; then$/&\nkill $$/
+kill -9 of this shell inside a group|s/^if shard_run "recovery"; then$/&\nkill -9 $$/
+kill of this shell, double-quoted, inside a group|s/^if shard_run "recovery"; then$/&\nkill "$$"/
+kill of this shell as ${$} inside a group|s/^if shard_run "recovery"; then$/&\nkill ${$}/
+kill of this shell as $BASHPID inside a group|s/^if shard_run "recovery"; then$/&\nkill $BASHPID/
+kill of the process group inside a group|s/^if shard_run "recovery"; then$/&\nkill 0/
+ANSI-C quoted exit inside a group|s/^if shard_run "recovery"; then$/&\n$'exit'/
+ANSI-C hex-escaped exit inside a group|s/^if shard_run "recovery"; then$/&\n$'\\x65xit' 0/
+exec of an ANSI-C quoted path inside a group|s/^if shard_run "recovery"; then$/&\nexec $'\/bin\/sh'/
+locale-quoted exit inside a group|s/^if shard_run "recovery"; then$/&\n$"exit" 0/
+exit glued to ${x} inside a group|s/^if shard_run "recovery"; then$/&\n${x}exit 0/
+exit glued to $x as a quoted string inside a group|s/^if shard_run "recovery"; then$/&\n$x"exit" 0/
+exec of a double-quoted digit before a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec "2">\/dev\/null/
+exec of an escaped digit before a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec \\2>\/dev\/null/
+exec of a single-quoted digit before a dup inside a group|s/^if shard_run "recovery"; then$/&\nexec '3'>\&1/
 MUT
   # Accepted shapes: the word exit as data (a comment, a quoted string, a heredoc body) never ends the run.
   while IFS='|' read -r name cmd; do
@@ -159,6 +216,12 @@ exec that only redirects stderr inside a group|s/^if shard_run "recovery"; then$
 exec that only redirects to a double-quoted target inside a group|s/^if shard_run "recovery"; then$/&\nexec 2>"\/dev\/null"/
 exec that only redirects to a single-quoted target inside a group|s/^if shard_run "recovery"; then$/&\nexec >'\/tmp\/x y'/
 ${#x} length then a comment naming exit inside a group|s/^if shard_run "recovery"; then$/&\nn=${#x} # then exit 0/
+double-quoted e-backslash-xit is not exit inside a group|s/^if shard_run "recovery"; then$/&\n"e\\xit" 0 2>\/dev\/null || true/
+kill of a quoted pid inside a group|s/^if shard_run "recovery"; then$/&\nkill "$pid" 2>\/dev\/null || true/
+command -v lookup inside a group|s/^if shard_run "recovery"; then$/&\np=$(command -v git)/
+assignment before a command inside a group|s/^if shard_run "recovery"; then$/&\nLC_ALL=C sort <\/dev\/null/
+redirect before a command inside a group|s/^if shard_run "recovery"; then$/&\n2>\/dev\/null true/
+exit as a quoted argument after an expansion inside a group|s/^if shard_run "recovery"; then$/&\necho $x "exit"/
 OK
   rm -rf "$d"
   return $bad
