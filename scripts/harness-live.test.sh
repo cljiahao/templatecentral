@@ -734,6 +734,10 @@ jestcfg "$(printf 'module.exports = { note: \140first line\n/* still the string\
 check "jest multi-line template literal holding /* keeps the floor after it: exits 0" 0 "$rc"
 jestcfg "$(printf 'module.exports = { note: \140first line\n// coverageThreshold looks like a floor\140, coverageThreshold: { global: { lines: 80 } } };')"
 check "jest multi-line template literal holding // and floor text keeps the floor after it: exits 0" 0 "$rc"
+# a stray backtick outside a string (here in a regex literal) opens a template literal that never closes: the scanner reads no floor (fails closed), so floor text in a later comment does not count
+jestcfg "$(printf 'module.exports = { testMatch: [/\140/], testEnvironment: "node" };\n// coverageThreshold: { global: { lines: 80 } }')"
+check "jest stray backtick in a regex, the floor only in a later comment: exits 1" 1 "$rc"
+contains "jest stray backtick in a regex: names the floor" "FAIL jest coverage floor" "$out"
 # a quoted string still ends at a newline, so a comment on the next line stays a comment
 jestcfg "$(printf 'module.exports = { note: "unclosed\n/* coverageThreshold: { global: { lines: 80 } } */ };')"
 check "jest quoted string ends at a newline, the floor in the next-line comment is hidden: exits 1" 1 "$rc"

@@ -17,14 +17,28 @@ shard_check() { # shard_check <script file>
   local f=$1 groups table g e n s1=0 s2=0
   groups=$(awk '
     function bad(m) { print "FAIL shard layout, line " NR ": " m; err = 1 }
+    # strip_line: keep only unquoted code. An escaped letter, digit or _ is kept with its backslash (a <<\EOF heredoc), any other escaped character becomes x, a quoted string is dropped, and an unquoted # at the start of a word ends the line.
+    function strip_line(l,  o, i, c, q, p) {
+      o = ""; q = ""; p = " "
+      for (i = 1; i <= length(l); i++) {
+        c = substr(l, i, 1)
+        if (q == "\x27") { if (c == "\x27") q = ""; p = c; continue }
+        if (c == "\\") { i++; if (q == "") o = o (substr(l, i, 1) ~ /[A-Za-z0-9_]/ ? "\\" substr(l, i, 1) : "x"); p = "x"; continue }
+        if (q == "\"") { if (c == "\"") q = ""; p = c; continue }
+        if (c == "\x27" || c == "\"") { q = c; p = c; continue }
+        if (c == "#" && p ~ /[[:space:];&|(){}]/) break
+        o = o c; p = c
+      }
+      return o
+    }
     # The only exit is the last line: anything after a top-level exit $fail is refused, so no group can be cut short.
     top_exit && !te_said { te_said = 1; bad("a line follows the exit $fail on line " top_exit ", so the groups after it never run: " $0) }
     # Inside a group, heredoc bodies are data: skip them up to the delimiter line.
     cur != "" && hd != "" { t = $0; if (hd_dash) sub(/^\t+/, "", t); if (t == hd) hd = ""; next }
     cur != "" {
-      # An exit command inside a group (after quotes are removed) would stop the run before the later groups.
-      code = $0; gsub(/\x27[^\x27]*\x27/, "", code); gsub(/"([^"\\]|\\.)*"/, "", code)
-      if (code ~ /(^|[;&|{(!]|(^|[[:space:]])(then|do|else|elif))[[:space:]]*exit([[:space:];)]|$)/) bad("an exit inside group " cur " would skip the rest of the run: " $0)
+      # An exit or exec command inside a group would stop the run before the later groups. Read the line left to right: a backslash escape, a quoted string and an unquoted comment are not code.
+      code = strip_line($0)
+      if (code ~ /(^|[;&|{()!]|(^|[[:space:]])(then|do|else|elif))[[:space:]]*(exit|exec)([[:space:];)]|$)/) bad("an exit or exec inside group " cur " would skip the rest of the run: " $0)
       if (match(code, /<<-?[[:space:]]*\\?[A-Za-z_][A-Za-z0-9_]*/) && substr(code, RSTART + 2, 1) != "<") {
         h = substr(code, RSTART + 2, RLENGTH - 2); hd_dash = (h ~ /^-/); sub(/^-?[[:space:]]*\\?/, "", h); hd = h
       } else if (match($0, /<<-?[[:space:]]*\x27[A-Za-z_][A-Za-z0-9_]*\x27/) || match($0, /<<-?[[:space:]]*"[A-Za-z_][A-Za-z0-9_]*"/)) {
@@ -87,6 +101,10 @@ lone exit between groups|s/^fi # shard-end classify-apply$/&\nexit $fail/
 exit as the last line of a group|s/^fi # shard-end recovery$/exit $fail\n&/
 exit after && inside a group|s/^mkdir -p "\$T\/gitbin"$/& \&\& exit 0/
 exit after then inside a group|s/^if shard_run "recovery"; then$/&\nif true; then exit 0; fi/
+exit in a case arm inside a group|s/^if shard_run "recovery"; then$/&\ncase x in *) exit 0 ;; esac/
+exec inside a group|s/^if shard_run "recovery"; then$/&\ntrue; exec bash/
+exit after an escaped quote inside a group|s/^if shard_run "recovery"; then$/&\necho it\\'s; exit 0 # don't/
+exit after a $# test inside a group|s/^if shard_run "recovery"; then$/&\n[ $# -ge 0 ] || exit 0/
 MUT
   # Accepted shapes: the word exit as data (a comment, a quoted string, a heredoc body) never ends the run.
   while IFS='|' read -r name cmd; do
@@ -99,6 +117,8 @@ MUT
 comment naming exit between groups|s/^fi # shard-end classify-apply$/&\n# exit $fail here is only a comment/
 quoted exit inside a group|s/^if shard_run "recovery"; then$/&\necho "a case may say exit 0 in a message"/
 heredoc body with exit inside a group|s/^if shard_run "recovery"; then$/&\ncat >\/dev\/null <<'EOX'\nexit 0\nEOX/
+comment with a separator and exit inside a group|s/^if shard_run "recovery"; then$/&\n  # note; exit 0/
+trailing comment naming then exit inside a group|s/^if shard_run "recovery"; then$/&\ntrue # then exit 0/
 OK
   rm -rf "$d"
   return $bad
