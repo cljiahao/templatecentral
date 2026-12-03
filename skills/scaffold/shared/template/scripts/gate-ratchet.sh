@@ -21,6 +21,7 @@ die() {
   exit 2
 }
   . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "gate-ratchet: scripts/lib.sh is missing or unreadable" >&2; exit 2; }
+  declare -F tc_lib_loaded > /dev/null || { echo "gate-ratchet: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 list_mode=""
 table_mode=""

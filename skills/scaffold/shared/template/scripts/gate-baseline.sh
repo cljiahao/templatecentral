@@ -37,6 +37,7 @@ HEADER='# templatecentral gate baseline v2'
 HEADER_V1='# templatecentral gate baseline v1'
 die() { echo "gate-baseline: $1" >&2; exit 2; }
   . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "gate-baseline: scripts/lib.sh is missing or unreadable" >&2; exit 2; }
+  declare -F tc_lib_loaded > /dev/null || { echo "gate-baseline: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 ROOT=.
 BFILE=

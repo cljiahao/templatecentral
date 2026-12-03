@@ -3,6 +3,7 @@
 # Usage: bash scripts/check-secret-scanner.sh
 set -uo pipefail
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-secret-scanner: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null || { echo "check-secret-scanner: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 
 if command -v gitleaks > /dev/null 2>&1; then

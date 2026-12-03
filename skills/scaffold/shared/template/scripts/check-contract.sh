@@ -22,6 +22,7 @@ die() {
   exit 2
 }
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-contract: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null || { echo "check-contract: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 failed=0
 checked=0

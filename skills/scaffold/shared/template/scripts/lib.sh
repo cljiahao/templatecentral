@@ -114,3 +114,6 @@ select_project_python() {
   # shellcheck disable=SC2034 # read by the caller
   py=$env/bin/python
 }
+
+# tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
+tc_lib_loaded() { :; }

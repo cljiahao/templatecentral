@@ -748,5 +748,19 @@ case "$(rb_run)" in
   *"no base ref found"*) PASS=$((PASS + 1)) ;;
   *) FAIL=$((FAIL + 1)); echo "FAIL: review_base: with no origin/main or origin/master it does not pick upstream or origin/HEAD" ;;
 esac
+# Emptied lib.sh (R4 review): an empty or truncated lib.sh still sources without error, so every caller that sources it
+# must test the tc_lib_loaded sentinel and exit 2 at once. Runs each caller beside an empty lib.sh; the check comes
+# before any gate work, so the run needs no tool and no git state.
+EMPTY_LIB_CALLERS="check-contract check-change-size check-comments check-dockerfile check-licences check-mutation-diff check-secret-scanner check-review-record check-shared-gates check-workarounds gate-baseline gate-ratchet generate-sbom"
+EL="$T/empty-lib"
+mkdir -p "$EL/scripts"
+: > "$EL/scripts/lib.sh"
+for c in $EMPTY_LIB_CALLERS; do
+  cp "$SC/$c.sh" "$EL/scripts/"
+  rc=0
+  (cd "$EL" && GITHUB_ACTIONS=true CI=true bash "scripts/$c.sh" > "$EL/$c.out" 2>&1) || rc=$?
+  check 2 "$rc" "emptied lib.sh: $c exits 2"
+  has "scripts/lib.sh is empty or incomplete" "$(cat "$EL/$c.out")" "emptied lib.sh: $c names the empty lib.sh"
+done
 echo "seeded-review-gate: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
