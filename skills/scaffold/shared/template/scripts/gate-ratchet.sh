@@ -570,12 +570,22 @@ function brace_map(   i, n, c, j, ch, sp) {
 }
 
 # True when the innermost object around index p is the value of a rules key.
-function in_rules(p,   k, o, best, pre) {
+function in_rules(p,   k, o, best) {
   best = 0
   for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
   if (!best) return 0
-  pre = substr(T, (best > 40) ? best - 40 : 1, (best > 40) ? 40 : best - 1)
-  return (pre ~ /rules['"]?[ \t\n]*:[ \t\n]*$/)
+  return rules_obj(best)
+}
+
+# True when the { at index o is the value of a rules key: rules, 'rules' or "rules", then :, with any whitespace around the colon. T has its comments blanked, so whitespace also covers any comment between them, however long.
+function rules_obj(o,   j) {
+  j = o - 1
+  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
+  if (j < 1 || substr(T, j, 1) != ":") return 0
+  j--
+  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
+  if (j > 0 && substr(T, j, 1) ~ /['"]/) j--
+  return (j >= 5 && substr(T, j - 4, 5) == "rules")
 }
 
 # The files: array of the config object holding the rules block that contains index p, or "global".
@@ -718,11 +728,10 @@ function no_empty(i, arr, key,   q, n, body, r, after, flagged) {
 }
 
 # Keys of a rules object: a computed key [ ... ] must hold exactly one plain quoted string ('...', "..." or a backtick string with no ${) with no backslash, and a getter, setter or method-style key is refused, because the reader cannot tell which rule such a key names. Both fail closed. A spread (...) is left to the preset check.
-function rules_keys(   k, o, pre, p, e, d, c, j, ch, kt, ks, w) {
+function rules_keys(   k, o, p, e, d, c, j, ch, kt, ks, w) {
   for (k = 1; k <= NO; k++) {
     o = OPN[k]
-    pre = substr(T, (o > 40) ? o - 40 : 1, (o > 40) ? 40 : o - 1)
-    if (pre !~ /rules['"]?[ \t\n]*:[ \t\n]*$/) continue
+    if (!rules_obj(o)) continue
     e = CL[o]; p = o + 1
     while (p < e) {
       while (p < e && substr(T, p, 1) ~ /[ \t\n,]/) p++
