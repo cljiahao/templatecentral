@@ -1518,7 +1518,7 @@ for sc in nextjs:'pnpm exec tsc --noEmit --incremental' vite-react:'pnpm exec ts
   tgt="$T/tail-$st"; rm -rf "$tgt"; mkdir -p "$tgt"; cp "$NX/template-agents/AGENTS.md" "$tgt/AGENTS.md"
   out=$(run_tail "$st" "$tgt"); ec=$?
   check 0 "$ec" "agents_tail[$st]: the documented command exits 0 ($out)"
-  check 1 "$([[ "$(grep -c '^## AI Harness$' "$tgt/AGENTS.md")" == 1 && "$(grep -c 'see delta table for stack command' "$tgt/AGENTS.md")" == 0 && "$(grep -cF "incremental type-check (\`$cmd\`)" "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail[$st]: one tail, with the fixed command inside the parentheses"
+  check 1 "$([[ "$(grep -c '^## AI Harness$' "$tgt/AGENTS.md")" == 1 && "$(grep -c 'see delta table for stack command' "$tgt/AGENTS.md")" == 0 && "$(grep -cF "type-check (\`$cmd\`)" "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail[$st]: one tail, with the fixed command inside the parentheses"
   check ok "$(python3 - "$NX/template-agents/AGENTS.md" "$TAIL_FILE" "$cmd" "$tgt/AGENTS.md" <<'PY'
 import sys
 base, tail, cmd, got = sys.argv[1:]
