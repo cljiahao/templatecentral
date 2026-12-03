@@ -1,0 +1,1 @@
+- The migrate exclusion audit now reads the seeded gate's `check-exclude-*` scanners from the scaffold template instead of keeping four byte copies (`scan.mjs`, `scan.py`, `scan.awk`, `rules.sh`, 2,327 lines removed); findings and exit codes are unchanged, and the sync check is replaced by a check that the copies do not exist.

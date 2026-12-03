@@ -309,12 +309,12 @@ fi
 chmod 644 "$T/unread/src/integrations/database/mongoose-client.ts"
 
 # A check that fails, exits non-zero at load, or exits at the top level fails closed.
-cp -R "$REPO_ROOT/skills/migrate/general" "$T/gen2"
-printf 'id=zz\nlevel=check\nnames=mongoose-client.ts\ntemplate=t\ndesc=d\nfix=f\ncheck() { false; }\n' > "$T/gen2/defects/zz.sh"
-OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen2/defect-report.sh" "$FIXTURES/mongoose-client-promise-retry/old" 2>&1)
+mkdir -p "$T/gen2/skills/migrate" "$T/gen2/skills/scaffold/shared/template" && cp -R "$REPO_ROOT/skills/migrate/general" "$T/gen2/skills/migrate/general" && cp -R "$REPO_ROOT/skills/scaffold/shared/template/scripts" "$T/gen2/skills/scaffold/shared/template/scripts"
+printf 'id=zz\nlevel=check\nnames=mongoose-client.ts\ntemplate=t\ndesc=d\nfix=f\ncheck() { false; }\n' > "$T/gen2/skills/migrate/general/defects/zz.sh"
+OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen2/skills/migrate/general/defect-report.sh" "$FIXTURES/mongoose-client-promise-retry/old" 2>&1)
 check 2 "$?" "a check that exits non-zero ends the run with exit 2"
 has "check zz failed" "$OUT" "the failing check is named by id"
-cat > "$T/gen2/defects/zz.sh" <<'EOF'
+cat > "$T/gen2/skills/migrate/general/defects/zz.sh" <<'EOF'
 id=zz
 level=check
 names=mongoose-client.ts
@@ -323,13 +323,13 @@ desc=d
 fix=f
 check() { echo "$1:1"; return 3; }
 EOF
-OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen2/defect-report.sh" "$FIXTURES/mongoose-client-promise-retry/old" 2>&1)
+OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen2/skills/migrate/general/defect-report.sh" "$FIXTURES/mongoose-client-promise-retry/old" 2>&1)
 check 2 "$?" "a check that prints a match and then fails still exits 2"
-printf 'id=zz\nlevel=check\nnames=mongoose-client.ts\ntemplate=t\ndesc=d\nfix=f\ncheck() { :; }\nexit 0\n' > "$T/gen2/defects/zz.sh"
-OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen2/defect-report.sh" "$T/empty" 2>&1)
+printf 'id=zz\nlevel=check\nnames=mongoose-client.ts\ntemplate=t\ndesc=d\nfix=f\ncheck() { :; }\nexit 0\n' > "$T/gen2/skills/migrate/general/defects/zz.sh"
+OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen2/skills/migrate/general/defect-report.sh" "$T/empty" 2>&1)
 check 2 "$?" "a check file with a top-level exit ends the run with exit 2"
 has "exits or fails while loading" "$OUT" "the top-level exit is named"
-rm -f "$T/gen2/defects/zz.sh"
+rm -f "$T/gen2/skills/migrate/general/defects/zz.sh"
 
 # strip_comments variants for the promise-retry check: the old pattern is flagged, the fixed pattern is clean.
 # vclient <name> <ident> <await-expr> <catch-body> <extra>: writes a client and runs the report on it.
@@ -790,14 +790,14 @@ run "$T/afile"
 check 2 "$EC" "exit 2 for a file argument"
 
 # A broken check file fails closed.
-cp -R "$REPO_ROOT/skills/migrate/general" "$T/gen"
-printf 'id=broken\nlevel=bogus\nnames=x\ntemplate=t\ndesc=d\nfix=f\ncheck() { :; }\n' > "$T/gen/defects/broken.sh"
-OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen/defect-report.sh" "$T/empty" 2>&1)
+mkdir -p "$T/gen/skills/migrate" "$T/gen/skills/scaffold/shared/template" && cp -R "$REPO_ROOT/skills/migrate/general" "$T/gen/skills/migrate/general" && cp -R "$REPO_ROOT/skills/scaffold/shared/template/scripts" "$T/gen/skills/scaffold/shared/template/scripts"
+printf 'id=broken\nlevel=bogus\nnames=x\ntemplate=t\ndesc=d\nfix=f\ncheck() { :; }\n' > "$T/gen/skills/migrate/general/defects/broken.sh"
+OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen/skills/migrate/general/defect-report.sh" "$T/empty" 2>&1)
 check 2 "$?" "a check file with a bad level makes the run exit 2"
 has "bad level" "$OUT" "bad level is named"
-rm -f "$T/gen/defects/broken.sh"
-printf 'id=partial\nlevel=high\n' > "$T/gen/defects/partial.sh"
-OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen/defect-report.sh" "$T/empty" 2>&1)
+rm -f "$T/gen/skills/migrate/general/defects/broken.sh"
+printf 'id=partial\nlevel=high\n' > "$T/gen/skills/migrate/general/defects/partial.sh"
+OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash "$T/gen/skills/migrate/general/defect-report.sh" "$T/empty" 2>&1)
 check 2 "$?" "an incomplete check file makes the run exit 2"
 
 # Neutral wording: no alarm words in the messages or the notes.
