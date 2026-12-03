@@ -28,6 +28,7 @@ newrepo() {
   mkdir -p "$R/scripts" "$R/.claude" "$R/src" "$R/test"
   git -C "$R" init -q -b main
   cp "$SH/scripts/check-workarounds.sh" "$SH/scripts/scan-secrets.sh" "$R/scripts/"
+  cp "$SH/scripts/lib.sh" "$R/scripts/"
   cp "$SH/scripts/gate-baselined.sh" "$SH/scripts/gate-baseline.sh" "$R/scripts/"
   cp "$SH/.claude/ci-gates.sh" "$SH/.claude/gates.txt" "$R/.claude/"
   printf 'export const add = (a: number, b: number): number => a + b;\n' > "$R/src/add.ts"
@@ -893,6 +894,7 @@ prot_msg() { # prot_msg <stack> <path> <expected text> <label>
 }
 mkdir -p "$hookrepo/scripts" "$hookrepo/.claude"
 cp "$HK/template/scripts/gate-ratchet.sh" "$hookrepo/scripts/gate-ratchet.sh"
+cp "$HK/template/scripts/lib.sh" "$hookrepo/scripts/lib.sh"
 printf '#!/usr/bin/env bash\n' > "$hookrepo/scripts/check-workarounds.sh"
 printf 'workarounds|-|scripts/check-workarounds.sh\n' > "$hookrepo/.claude/gates.txt"
 git -C "$hookrepo" add scripts .claude

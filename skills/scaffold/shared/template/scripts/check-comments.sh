@@ -47,6 +47,7 @@ die() {
   printf 'check-comments: %s\n' "$1" >&2
   exit 2
 }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-comments: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 
 # A helper must be a regular file with content: a link can point anywhere and an empty reader judges nothing.
 need_helper() {
@@ -137,10 +138,8 @@ add_spec() {
   printf '%s\t%s\n' "$1" "$2" >> "$specs"
 }
 
-in_ci=0
-[ -z "${GITHUB_ACTIONS:-}" ] || in_ci=1
-[ -z "${TF_BUILD:-}" ] || in_ci=1
-case "${CI:-}" in '' | false | False | FALSE | 0) ;; *) in_ci=1 ;; esac
+ci=0
+if in_ci; then ci=1; fi
 
 if [ "$all" = 1 ]; then
   [ $# -gt 0 ] || die "--all needs at least one path"
@@ -177,7 +176,7 @@ else
     ref=$arg_base
     decision="base ref taken from the command-line argument"
   elif [ -n "$env_base" ]; then
-    if [ "$in_ci" = 1 ]; then
+    if [ "$ci" = 1 ]; then
       [ -n "$target" ] || die "BASE_REF from the environment is refused in CI: no pipeline target branch variable is set. Fix: pass the base ref as an argument in the pipeline step."
       case "$env_base" in
         "$target" | "origin/$target" | "refs/heads/$target" | "refs/remotes/origin/$target") ;;
@@ -193,11 +192,11 @@ else
     fi
     ref_full=$(qualify_base "$env_base") || die "BASE_REF=$env_base is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag, HEAD or a sha. Fix: unset BASE_REF, or set it to origin/<branch>."
     ref=$env_base
-  elif [ "$in_ci" = 1 ] && [ -n "$target" ]; then
+  elif [ "$ci" = 1 ] && [ -n "$target" ]; then
     ref=origin/$target
     ref_full=$(qualify_base "$ref") || die "the pipeline target branch name '$target' is not a plain branch name. Fix: pass the base ref as an argument in the pipeline step."
     decision="pipeline target branch ($target)"
-  elif [ "$in_ci" = 1 ]; then
+  elif [ "$ci" = 1 ]; then
     die "in CI the base ref is never guessed and no pull-request target variable is set (GITHUB_BASE_REF or SYSTEM_PULLREQUEST_TARGETBRANCH). Fix: pass the base ref as an argument in the pipeline step."
   elif bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1; then
     whole_content "first push, no base branch: every tracked source file is judged as new, except files equal to their seeded copy"
@@ -227,7 +226,7 @@ else
     if [ "$first" = 0 ]; then decision="merge base with the default branch ($ref)"; fi
   fi
   # Outside CI an explicit base that stands at HEAD cannot be told from a ref written by hand to empty the diff, so the whole content is judged.
-  if [ "$first" = 0 ] && [ "$in_ci" = 0 ] && { [ -n "$arg_base" ] || [ -n "$env_base" ]; }; then
+  if [ "$first" = 0 ] && [ "$ci" = 0 ] && { [ -n "$arg_base" ] || [ -n "$env_base" ]; }; then
     head_rev=$(git rev-parse --verify -q 'HEAD^{commit}' 2> /dev/null) || die "cannot read HEAD"
     base_rev=$(git rev-parse --verify -q "$ref_full^{commit}" 2> /dev/null) || base_rev=""
     if [ -n "$base_rev" ] && [ "$base_rev" = "$head_rev" ]; then
@@ -272,7 +271,7 @@ else
     case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
     add_spec "$f" all
   done < "$wd/untracked.z"
-  if [ "$in_ci" = 1 ] && [ "$mb" = "$head_sha" ] && [ ! -s "$specs" ]; then
+  if [ "$ci" = 1 ] && [ "$mb" = "$head_sha" ] && [ ! -s "$specs" ]; then
     printf 'check-comments: diff base: %s\n' "$decision"
     printf 'check-comments: nothing to compare: HEAD is the base (%s), as on a push to the target branch. The gate judges pull requests, so no comment was checked.\n' "$ref"
     printf 'check-comments: nothing checked\n'

@@ -7,6 +7,7 @@
 # No waiver file and no allow comment exist: fix the cause, or change the rule in config in its own reviewed change.
 # It stays bash, git and awk like every other gate script: a tokeniser from the project's own toolchain would need node_modules or python3 on every machine that runs the gate.
 set -uo pipefail
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-workarounds: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 
 # Pre-push route: check-workarounds.sh --pre-push <remote> [<push url>], with the hook's stdin passed through (lefthook use_stdin). git writes one line per pushed ref: <local ref> <local sha> <remote ref> <remote sha>. The remote sha comes from the remote during the push, so no local ref move can change it. It is the only proof of "nothing to judge": a local ref, its reflog and packed-refs are all writable by the agent and prove nothing. Each pushed ref is judged by one run of this script with an explicit base and tip; anything unverifiable fails closed.
 if [ "${1:-}" = "--pre-push" ]; then
@@ -79,11 +80,7 @@ elif [ -n "$arg" ]; then
   git rev-parse --verify -q "$arg^{commit}" > /dev/null || { echo "check-workarounds: base '$arg' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
   base=$arg
   # A base that stands at the tip cannot be told from a ref written by hand to empty the diff: the whole content is judged. This is the local and pre-push path only: in CI the base comes from the pipeline, and a push to the target branch has the base at the tip.
-  in_ci=0
-  [ -z "${GITHUB_ACTIONS:-}" ] || in_ci=1
-  [ -z "${TF_BUILD:-}" ] || in_ci=1
-  case "${CI:-}" in '' | false | False | FALSE | 0) ;; *) in_ci=1 ;; esac
-  if [ "$in_ci" = 0 ] && [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
+  if ! in_ci && [ "$(git rev-parse --verify -q "$arg^{commit}")" = "$head" ]; then
     echo "check-workarounds: the base '$arg' stands at the pushed commit, so it cannot be told from a ref written by hand: the whole content is judged"
     base=""
   fi

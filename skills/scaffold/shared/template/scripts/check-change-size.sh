@@ -25,6 +25,7 @@ die() {
   printf 'check-change-size: %s\n' "$1" >&2
   exit 2
 }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-change-size: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 
 # Refuses an environment override that could widen the gate when the run is in CI.
 refuse_in_ci() {
@@ -72,38 +73,8 @@ bref=$base
 case "$base" in
   origin/?*) bref=refs/remotes/$base ;;
 esac
-# A first push has no base to measure against: with no base ref named, no CI, a full history on a branch, and no sign that a remote ever existed, the default origin/main is missing because no remote branch exists yet, so there is no change to size. Every git call is checked: a git failure, like any sign of a remote, means a base should exist, so the caller fails closed. Signs of a remote: a named base, any remote-tracking ref, a shallow clone, a detached HEAD, an upstream on any branch, a non-empty FETCH_HEAD, and a clone, pull, fetch or merge of origin in the HEAD reflog. The last three outlive a deleted remote or ref; an agent that also deletes the reflog or FETCH_HEAD file is not caught, and a history that only ever pushed (never fetched or cloned) leaves no sign once the remote, the remote-tracking refs and the upstream settings are deleted. That residual stays: CI never takes this path.
-first_push() {
-  local refs shallow_file cur fh msgs rc
-  [ -z "$base_given" ] || return 1
-  case "${GITHUB_ACTIONS:-}${TF_BUILD:-}" in '') ;; *) return 1 ;; esac
-  case "${CI:-}" in '' | false) ;; *) return 1 ;; esac
-  git rev-parse --verify --quiet 'HEAD^{commit}' > /dev/null || return 1
-  refs=$(git for-each-ref --count=1 --format='%(refname)' refs/remotes) || return 1
-  [ -z "$refs" ] || return 1
-  shallow_file=$(git rev-parse --git-path shallow) || return 1
-  [ ! -e "$shallow_file" ] || return 1
-  rc=0
-  cur=$(git symbolic-ref -q HEAD 2> /dev/null) || rc=$?
-  [ "$rc" -eq 0 ] || return 1
-  [ -n "$cur" ] || return 1
-  rc=0
-  git config --get-regexp '^branch[.].*[.]merge$' > /dev/null 2>&1 || rc=$?
-  [ "$rc" -eq 1 ] || return 1
-  fh=$(git rev-parse --git-path FETCH_HEAD) || return 1
-  [ ! -s "$fh" ] || return 1
-  msgs=$(git reflog show --format=%gs HEAD) || return 1
-  case "
-$msgs" in
-    *"
-clone"* | *"
-pull"* | *"
-fetch"* | *"
-merge origin"*) return 1 ;;
-  esac
-  return 0
-}
-if ! git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null && first_push; then
+# A first push has no base to measure against: with no base ref named, no CI, a full history on a branch, and no sign that a remote ever existed (first_push in lib.sh), there is no change to size. Any sign of a remote, or a git failure, means a base should exist, so the caller fails closed. CI never takes this path.
+if ! git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null && [ -z "$base_given" ] && first_push; then
   printf 'check-change-size: first push: no base branch yet, so there is no change to measure against one\n'
   exit 0
 fi

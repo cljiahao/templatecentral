@@ -10,6 +10,7 @@ die() {
   echo "check-shared-gates: $1" >&2
   exit 1
 }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-shared-gates: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 
 mode=${1:-}
 case "$mode" in
@@ -42,17 +43,9 @@ ci_var() {
 }
 
 # Sets branch to the base branch name (origin/<branch>) or prints a first-push skip and exits 0. The first-push decision is gate-ratchet.sh's own: it is asked, not repeated here.
-resolve_base() {
-  local cand name="" ratchet_out ratchet_rc
-  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
-    if git rev-parse --verify -q "$cand^{commit}" >/dev/null 2>&1; then
-      # The full ref name is read, not the abbreviation: a tag with the same short name makes git abbreviate to remotes/origin/main.
-      name=$(git rev-parse --symbolic-full-name "$cand" 2>/dev/null) || die "cannot name the base ref $cand"
-      name=${name#refs/remotes/}
-      name=${name#refs/heads/}
-      break
-    fi
-  done
+pick_base() {
+  local name="" ratchet_out ratchet_rc
+  name=$(resolve_base) || name=""
   if [ -z "$name" ]; then
     [ -f scripts/gate-ratchet.sh ] || die "no base branch found and scripts/gate-ratchet.sh is missing, so a first push cannot be told from a broken checkout; fetch origin or restore the script"
     ratchet_rc=0
@@ -66,16 +59,13 @@ resolve_base() {
     esac
     die "no base branch found (no upstream, origin/main or origin/master) and this is not a first push; run git fetch origin"
   fi
-  case "$name" in
-    origin/*) branch=${name#origin/} ;;
-    *) die "the base ref $name is not on origin; set the upstream to an origin branch (git branch -u origin/<branch>) or fetch origin" ;;
-  esac
+  branch=${name#origin/}
   [ -n "$branch" ] || die "cannot name the base branch from $name"
 }
 
 case "$mode" in
   changelog)
-    resolve_base
+    pick_base
     [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
     bash .claude/ci-gates.sh changelog "$branch"
     ;;
@@ -83,7 +73,7 @@ case "$mode" in
     # An adopted project must hold a line coverage floor in its own config; this runs before the first-push skip so a missing floor never passes silently.
     [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with templatecentral:migrate"
     bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"
-    resolve_base
+    pick_base
     [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
     out=$(git rev-parse --git-path tc-diff-cover.txt) || die "cannot locate the git directory"
     rm -f "$out"

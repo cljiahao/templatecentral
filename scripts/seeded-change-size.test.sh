@@ -436,7 +436,7 @@ fpbare() {
 }
 # mutate <out> <old> <new>: a copy of the gate with one text replaced; the replaced text must exist once.
 mutate() {
-  python3 - "$GATE" "$1" "$2" "$3" <<'MUTPY'
+  python3 - "${GATE_LIB_SRC:-$GATE}" "$1" "$2" "$3" <<'MUTPY'
 import sys
 s = open(sys.argv[1]).read()
 o = sys.argv[3]
@@ -519,9 +519,12 @@ for f in "for-each-ref" "--git-path shallow" "symbolic-ref" "config --get-regexp
 done
 # revert proofs: dropping one condition lets its own probe through
 GATE_REAL=$GATE
-proof() { # proof <name> <probe setup function> <old> <new>
-  mutate "$T/gate-$1.sh" "$3" "$4" || { FAIL=$((FAIL + 1)); echo "FAIL: revert proof $1: mutation not applied"; return; }
-  GATE="$T/gate-$1.sh"; "$2"; run "$D"
+LIB_REAL="$(dirname "$GATE_REAL")/lib.sh"
+proof() { # proof <name> <probe setup function> <old> <new>: the first_push condition lives in lib.sh, so the mutated copy of lib.sh sits beside the gate copy
+  mkdir -p "$T/p-$1"
+  cp "$GATE_REAL" "$T/p-$1/check-change-size.sh"
+  GATE_LIB_SRC="$LIB_REAL" mutate "$T/p-$1/lib.sh" "$3" "$4" || { FAIL=$((FAIL + 1)); echo "FAIL: revert proof $1: mutation not applied"; return; }
+  GATE="$T/p-$1/check-change-size.sh"; "$2"; run "$D"
   check 0 "$EC" "revert proof: without the $1 condition its probe passes through ($OUT)"
   GATE=$GATE_REAL
 }
@@ -532,12 +535,11 @@ p_upstream() { fpr pu; git -C "$D" config branch.other.remote origin; git -C "$D
 p_fetchhead() { fpbare pfh; fpr pf; git -C "$D" remote add origin "$BARE"; git -C "$D" fetch -q origin; git -C "$D" remote remove origin; git -C "$D" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git -C "$D" update-ref -d "$r"; done; }
 p_reflog() { n9=$((n9 + 1)); fpr "pl$n9"; git -C "$D" update-ref -m "$RLMSG" HEAD "$(git -C "$D" commit-tree -p HEAD -m r 'HEAD^{tree}')"; }
 dl='$'
-proof detached p_detached "  [ \"${dl}rc\" -eq 0 ] || return 1
-  [ -n \"${dl}cur\" ] || return 1" '  true'
-proof shallow p_shallow "  [ ! -e \"${dl}shallow_file\" ] || return 1" '  true'
-proof remote-refs p_refs "  [ -z \"${dl}refs\" ] || return 1" '  true'
-proof upstream p_upstream "  [ \"${dl}rc\" -eq 1 ] || return 1" '  true'
-proof fetch-head p_fetchhead "  [ ! -s \"${dl}fh\" ] || return 1" '  true'
+proof detached p_detached '  { [ "$rc" -eq 0 ] && [ -n "$cur" ]; } || return 2' '  true'
+proof shallow p_shallow '  [ ! -e "$shallow_file" ] || return 2' '  true'
+proof remote-refs p_refs '  [ -z "$remotes" ] || return 2' '  true'
+proof upstream p_upstream '  [ "$rc" -eq 1 ] || return 2' '  true'
+proof fetch-head p_fetchhead '  [ ! -s "$fh" ] || return 2' '  true'
 for w in clone pull fetch "merge origin"; do
   case $w in clone) RLMSG="clone: from x" ;; pull) RLMSG="pull: ff" ;; fetch) RLMSG="fetch origin: x" ;; *) RLMSG="merge origin/main: m" ;; esac
   proof "reflog-$w" p_reflog "

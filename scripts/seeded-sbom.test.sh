@@ -424,6 +424,7 @@ shadow_case() {
   dist okpkg 1.0 'License-Expression: MIT'
   mkdir -p "$D/scripts"
   cp "$GATE" "$D/scripts/generate-sbom.sh"
+  cp "$(dirname "$GATE")/lib.sh" "$D/scripts/lib.sh"
   cp "$(dirname "$GATE")/py-env.py" "$D/scripts/py-env.py"
   if [ -n "$3" ]; then printf 'print("PWNED")\nraise SystemExit(0)\n' > "$D/$2/$3.py"; fi
 }

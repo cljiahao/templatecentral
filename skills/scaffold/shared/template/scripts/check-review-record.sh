@@ -26,6 +26,8 @@ die() {
   exit 2
 }
 
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-review-record: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+
 nothing_rc=1
 
 # Reports that there is nothing to review: exit 1 for the gate, exit 3 for the helper modes.
@@ -45,32 +47,6 @@ hash_file() {
   fi
 }
 
-# Exit 0 on a genuine first push (no upstream, origin/HEAD, origin/main or origin/master, no remote-tracking ref at all, no shallow clone, no configured upstream, not CI), 1 when a base ref exists, 2 when a base may exist but is not here.
-first_push() {
-  local cand remotes shallow_file cur_branch
-  git rev-parse --git-dir > /dev/null 2>&1 || return 2
-  git rev-parse --verify --quiet 'HEAD^{commit}' > /dev/null 2>&1 || return 2
-  for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
-    if git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1; then return 1; fi
-  done
-  remotes=$(git for-each-ref --count=1 --format='%(refname)' refs/remotes) || return 2
-  [ -z "$remotes" ] || return 2
-  shallow_file=$(git rev-parse --git-path shallow) || return 2
-  [ ! -e "$shallow_file" ] || return 2
-  cur_branch=$(git symbolic-ref -q --short HEAD 2> /dev/null || true)
-  if [ -n "$cur_branch" ] && git config --get "branch.$cur_branch.merge" > /dev/null 2>&1; then return 2; fi
-  if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${TF_BUILD:-}" ] || { [ -n "${CI:-}" ] && [ "${CI:-}" != false ]; }; then return 2; fi
-  return 0
-}
-
-# Names the remote-tracking ref for the two default branches, so a local branch or tag called origin/main is never taken for it.
-full_ref() {
-  case "$1" in
-    origin/?*) printf 'refs/remotes/%s\n' "$1" ;;
-    *) printf '%s\n' "$1" ;;
-  esac
-}
-
 safe_ref() {
   case "$1" in
     '' | -* | *[!A-Za-z0-9._/-]*) return 1 ;;
@@ -79,7 +55,7 @@ safe_ref() {
 }
 
 # Prints the base ref: the explicit argument must exist; otherwise origin/main, then origin/master.
-resolve_base() {
+review_base() {
   local c
   if [ -n "$1" ]; then
     safe_ref "$1" || fail "base ref '$1' is not a plain branch name."
@@ -88,12 +64,10 @@ resolve_base() {
     printf '%s\n' "$1"
     return 0
   fi
-  for c in origin/main origin/master; do
-    if git rev-parse --verify --quiet "refs/remotes/$c^{commit}" > /dev/null 2>&1; then
-      printf '%s\n' "$c"
-      return 0
-    fi
-  done
+  if c=$(resolve_base); then
+    printf '%s\n' "$c"
+    return 0
+  fi
   if first_push; then
     printf 'empty-tree\n'
     return 0
@@ -213,7 +187,7 @@ case "$mode" in
   --emit)
     nothing_rc=3
     require_clean
-    base=$(resolve_base "${2:-${TC_REVIEW_BASE:-}}") || exit 1
+    base=$(review_base "${2:-${TC_REVIEW_BASE:-}}") || exit 1
     write_diff "$base" "$tmpf"
     head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
     h=$(hash_file "$tmpf") || exit 2
@@ -292,7 +266,7 @@ case "$r_verdict" in
   *) fail "review record $rec is malformed (verdict must be pass or fail)." ;;
 esac
 
-want_base=$(resolve_base "${TC_REVIEW_BASE:-}") || exit 1
+want_base=$(review_base "${TC_REVIEW_BASE:-}") || exit 1
 [ "$r_base" = "$want_base" ] || fail "review record is for base '$r_base' but the base now is '$want_base': review again against '$want_base'."
 write_diff "$r_base" "$tmpf"
 [ "$mb_out" = "$r_mb" ] || fail "review record is stale: the merge base of '$r_base' moved from $r_mb to $mb_out since it was reviewed."

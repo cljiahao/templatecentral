@@ -20,6 +20,7 @@ die() {
   printf 'gate-ratchet: %s\n' "$1" >&2
   exit 2
 }
+  . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "gate-ratchet: scripts/lib.sh is missing or unreadable" >&2; exit 2; }
 
 list_mode=""
 table_mode=""
@@ -35,9 +36,7 @@ elif [ -z "$list_mode" ]; then
   base_ref=${1:-}
   if [ "$base_ref" = auto ]; then
     base_ref=""
-    for cand in '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
-      if git rev-parse --verify -q "$cand^{commit}" >/dev/null 2>&1; then base_ref=$cand; break; fi
-    done
+    base_ref=$(resolve_base) || base_ref=""
     if [ -z "$base_ref" ]; then
       # No candidate ref: this is a first push only when nothing hints at a base; a remote-tracking ref, a configured upstream or a shallow clone means a base may exist but is not here.
       git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
@@ -76,10 +75,7 @@ merge origin"*) die "the HEAD reflog shows a clone, pull, fetch or merge of orig
       no_base=1
     fi
   fi
-  # A tag or a local branch named origin/main must not stand in for the remote-tracking branch.
-  case "$base_ref" in
-    origin/main | origin/master) base_ref=refs/remotes/$base_ref ;;
-  esac
+  base_ref=$(full_ref "$base_ref")
   [ -n "$base_ref" ] || [ -n "$no_base" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks the upstream or origin/main)"
   if [ -z "$no_base" ]; then
     git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
@@ -89,6 +85,7 @@ merge origin"*) die "the HEAD reflog shows a clone, pull, fetch or merge of orig
     if [ -z "${GATE_RATCHET_REEXEC:-}" ]; then
       base_ratchet=$(git ls-tree --name-only "$mb" -- scripts/gate-ratchet.sh) || die "cannot list the merge base $mb"
       if [ -n "$base_ratchet" ]; then
+        git show "$mb:scripts/lib.sh" > "$wd/lib.sh" 2> /dev/null || die "the merge base $mb has no scripts/lib.sh, so its gate-ratchet.sh cannot run; restore scripts/lib.sh at the base"
         git show "$mb:scripts/gate-ratchet.sh" > "$wd/base-ratchet.sh" || die "cannot read scripts/gate-ratchet.sh at the merge base $mb"
         GATE_RATCHET_REEXEC=1 bash "$wd/base-ratchet.sh" "$base_ref"
         exit $?

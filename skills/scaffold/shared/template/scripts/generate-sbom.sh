@@ -20,6 +20,7 @@ die() {
   printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2
 }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "generate-sbom: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 fail() {
   printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 1
@@ -70,39 +71,12 @@ sbom_pnpm() {
   check_and_sort_pnpm "$tmp/raw.json" "$1"
 }
 
-# Refuses a Python environment that git tracks: a committed .venv can carry .pth files or fake package metadata that run or lie inside the gate.
-refuse_tracked_env() {
-  local d tracked
-  for d in .venv "${VIRTUAL_ENV:-}"; do
-    if [ -z "$d" ]; then continue; fi
-    tracked=$(git ls-files -- "$d" 2> /dev/null) || tracked=''
-    tracked=${tracked%%$'\n'*}
-    if [ -n "$tracked" ]; then die "the Python environment '$d' is tracked by git ($tracked is committed). Remove it from git (git rm -r --cached $d) and add it to .gitignore; a committed environment cannot be trusted."; fi
-  done
-}
 
-# Dies unless $1 is a real virtual environment (pyvenv.cfg beside bin/, a regular-file bin/python, sys.prefix differing from sys.base_prefix); the callers already test that bin/python is executable.
-require_real_venv() {
-  local dir=$1 p=$1/bin/python
-  if [ ! -f "$p" ]; then die "'$p' is not a regular file, so '$dir' is not a usable Python environment. Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi
-  if [ ! -f "$dir/pyvenv.cfg" ]; then die "'$dir' has no pyvenv.cfg, so it is not a real virtual environment and its python is not trusted. Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi
-  if ! "$p" -I -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' > /dev/null 2>&1; then die "'$p' does not run as a virtual environment interpreter (sys.prefix equals sys.base_prefix, or it failed to start). Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi
-}
 
 # Writes the SBOM of a Python project to $1, built from the packages installed in the project environment.
 sbom_python() {
-  local py='' req='' rc='' env=''
-  if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
-    py=$VIRTUAL_ENV/bin/python
-    env=$VIRTUAL_ENV
-  elif [ -x .venv/bin/python ]; then
-    py=.venv/bin/python
-    env=.venv
-  else
-    die "no project Python environment (VIRTUAL_ENV or .venv). Create the environment and install first: uv venv && uv pip install --require-hashes -r requirements.txt"
-  fi
-  refuse_tracked_env
-  require_real_venv "$env"
+  local py='' req='' rc=''
+  select_project_python
   if [ -f requirements.txt ]; then
     req=requirements.txt
   elif [ -f requirements.in ] || [ -f requirements-dev.txt ]; then

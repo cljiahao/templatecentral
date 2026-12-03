@@ -124,6 +124,7 @@ repo() {
   echo "# changelog" > "$D/CHANGELOG.md"
   printf 'one\ntwo\n' > "$D/src/app.$2"
   cp "$SH/template/scripts/set-coverage-floor.sh" "$D/scripts/"
+  cp "$SH/template/scripts/lib.sh" "$D/scripts/"
   if [ "$2" = py ]; then printf '[tool.coverage.report]\nfail_under = 80\n' > "$D/pyproject.toml"; else echo '{ "devDependencies": { "jscpd": "5.4.3" } }' > "$D/package.json"; printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$D/vitest.config.ts"; fi
   (cd "$D" && git init -q -b main . && git add -A && git commit -q -m base)
   if [ "${3:-}" != no-origin ]; then
