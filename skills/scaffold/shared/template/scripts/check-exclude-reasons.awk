@@ -1,4 +1,4 @@
-# Scanner for check-exclude-reasons.sh and the migrate exclusion audit (the audit keeps a byte copy in exclusion-audit/scan.awk).
+# Scanner for check-exclude-reasons.sh and the migrate exclusion audit (the audit runs this file from the scaffold template, with no copy).
 # Two modes. Default: reads one Sonar properties file. With -v mode=marks: reads source files for inline coverage markers.
 # Usage: awk -v file=NAME -f check-exclude-reasons.awk NAME   (framework defaults come from TC_EXCLUDE_DEFAULTS, one per line)
 #        awk -v mode=marks -f check-exclude-reasons.awk FILE...

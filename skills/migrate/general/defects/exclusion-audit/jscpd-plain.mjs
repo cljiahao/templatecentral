@@ -1,5 +1,5 @@
 // Reader for a .jscpd.json in a project that has no typescript, so a Python project needs no node packages.
-// It takes the input forms the typescript reader takes (// and /* */ comments, trailing commas) and prints the same records as scan.mjs.
+// It takes the input forms the typescript reader takes (// and /* */ comments, trailing commas) and prints the same records as check-exclude-reasons.mjs.
 // Only a whole-line // comment above an entry counts as a reason.
 import fs from 'node:fs';
 import path from 'node:path';
