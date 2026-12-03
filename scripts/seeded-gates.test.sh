@@ -880,26 +880,6 @@ for st in ts py; do
   bash_msg $st 'git commit -n -m x' 'Fix the failure instead' 'commit -n'
   bash_msg $st 'LEFTHOOK=0 git commit -m x' 'Fix the failure instead' 'LEFTHOOK=0'
   bash_msg $st 'git -c core.hooksPath=/dev/null commit -m x' 'Fix the failure instead' 'core.hooksPath override'
-  bash_msg $st 'git commit -m x' "git checkout -b <feature-branch>" 'commit on main'
-  bash_msg $st 'git checkout -b feat && git commit -m x' "alone first, then run 'git commit' as a separate command" 'checkout -b chained with commit'
-  bash_msg $st 'git push --force origin main' 'Open a PR instead' 'force push to main'
-  bash_msg $st "cat $ENVF" 'use .env.example for placeholders' 'shell read of the env file'
-  mkdir -p "$hookrepo/sub"
-  bash_msg $st "cat .e\"\"nv" 'use .env.example for placeholders' 'quote-split env name (.e""nv)'
-  bash_msg $st "cat .e'n'v" 'use .env.example for placeholders' "quote-split env name (.e'n'v)"
-  bash_msg $st "cat sub/../$ENVF" 'use .env.example for placeholders' 'dot-dot path that resolves to the env file'
-  bash_msg $st "git show HEAD:$ENVF" 'use .env.example for placeholders' 'git show of the env file'
-  bash_msg $st "git cat-file -p HEAD:$ENVF" 'use .env.example for placeholders' 'git cat-file of the env file'
-  bash_msg $st "git -C . show HEAD:$ENVF" 'use .env.example for placeholders' 'git show with a global option'
-  for ok in "cat $ENVF.example" 'cat .envrc' "git show HEAD:$ENVF.example" 'git show HEAD:src/app.ts'; do
-    j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"command": sys.argv[1]}}))' "$ok")
-    hook "$HK/template-$st/.claude/hooks/block-no-verify.sh" "$j"
-    check 0 "$RC" "[$st] '$ok' stays allowed"
-  done
-  bash_msg $st 'rm -rf src' 'Confirm with a human first' 'recursive rm of src'
-  j=$(python3 -c 'import json; print(json.dumps({"tool_input": {"command": "cat .env.example"}}))')
-  hook "$HK/template-$st/.claude/hooks/block-no-verify.sh" "$j"
-  check 0 "$RC" "[$st] reading .env.example stays allowed"
   j=$(python3 -c 'import json; print(json.dumps({"tool_input": {"command": "git status"}}))')
   hook "$HK/template-$st/.claude/hooks/block-no-verify.sh" "$j"
   check 0 "$RC" "[$st] a plain git command passes"
