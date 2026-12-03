@@ -738,6 +738,17 @@ check "jest multi-line template literal holding // and floor text keeps the floo
 jestcfg "$(printf 'module.exports = { testMatch: [/\140/], testEnvironment: "node" };\n// coverageThreshold: { global: { lines: 80 } }')"
 check "jest stray backtick in a regex, the floor only in a later comment: exits 1" 1 "$rc"
 contains "jest stray backtick in a regex: names the floor" "FAIL jest coverage floor" "$out"
+# two backticks in regex literals pair up as a fake template literal; a commented-out floor between them must not count
+jestcfg "$(printf 'module.exports = { a: /\140/,\n// coverageThreshold: { global: { lines: 80 } }\nb: /\140/ };')"
+check "jest two regex backticks around a commented-out floor: exits 1" 1 "$rc"
+contains "jest two regex backticks around a commented-out floor: names the floor" "FAIL jest coverage floor" "$out"
+jestcfg "$(printf 'x = /\140/;\n/* coverageThreshold: { global: { lines: 80 } } */\ny = /\140/;')"
+check "jest two regex backticks around a block-commented floor: exits 1" 1 "$rc"
+# a real floor next to a harmless template literal still counts
+jestcfg "$(printf 'module.exports = { note: \140plain\140, coverageThreshold: { global: { lines: 80 } } };')"
+check "jest real floor after a harmless template literal: exits 0" 0 "$rc"
+jestcfg "$(printf 'module.exports = { coverageThreshold: { global: { lines: 80 } }, note: \140plain\140 };\n// \140')"
+check "jest real floor before a template literal and a backtick in a comment: exits 0" 0 "$rc"
 # a quoted string still ends at a newline, so a comment on the next line stays a comment
 jestcfg "$(printf 'module.exports = { note: "unclosed\n/* coverageThreshold: { global: { lines: 80 } } */ };')"
 check "jest quoted string ends at a newline, the floor in the next-line comment is hidden: exits 1" 1 "$rc"
