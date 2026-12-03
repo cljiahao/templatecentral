@@ -1,0 +1,1 @@
+- Docs now match the code: README names the real bypass labels (`skip-changelog`, `skip-comment-check`, `allow-gate-change`) and the 7.2.2 suite counts; the dependency audit is stated as having no label bypass; the `block-no-verify` fragments describe the 40-line hook; the seeded AGENTS tail says how to handle a failing gate.
