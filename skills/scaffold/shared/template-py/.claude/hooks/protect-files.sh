@@ -4,14 +4,19 @@ cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: protect-files.sh c
 # Bounded stdin: read in 64 KiB chunks, each waiting at most 5 s, so a hook started without a writer exits instead of hanging and a big payload is not cut by a slow pipe.
 # A timed-out read returns above 128 on bash 4 and later; bash 3.2 returns 1, so the elapsed time decides there.
 # A chunk read that returns status 0 but short means a raw NUL byte ended it, so the payload is incomplete. The C locale makes -n and ${#} count bytes on every bash.
+# The whole read is capped at 60 s; TC_HOOK_INPUT_CAP_S (1 to 59) lowers the cap for tests and nothing raises it. Bash 3.2 (macOS) reads a few MiB per second,
+# so a payload too big to arrive within the cap is blocked, never passed; the bash 3.2 path is tested on macOS only.
+_cap=60; case "${TC_HOOK_INPUT_CAP_S-}" in [1-9] | [1-5][0-9]) _cap=$TC_HOOK_INPUT_CAP_S ;; esac
 _lcs=${LC_ALL+x}; _lcv=${LC_ALL-}; LC_ALL=C; input=''; _t0=$SECONDS
 while :; do
   _c0=$SECONDS; IFS= read -r -d '' -t 5 -n 65536 _chunk; _rc=$?; input+=$_chunk
-  if [ "$_rc" -ne 0 ]; then { [ "$_rc" -gt 128 ] || [ $((SECONDS - _c0)) -ge 5 ]; } && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }; break; fi
+  if [ "$_rc" -ne 0 ]; then { [ "$_rc" -gt 128 ] || [ $((SECONDS - _c0)) -ge 5 ]; } && { echo "BLOCKED: protect-files.sh did not receive its complete input (each chunk within 5 s, all of it within the cap of $_cap s) — refusing." >&2; exit 2; }; break; fi
   [ ${#_chunk} -lt 65536 ] && { echo "BLOCKED: protect-files.sh got a NUL byte in its input — refusing." >&2; exit 2; }
-  [ $((SECONDS - _t0)) -ge 60 ] && { echo "BLOCKED: protect-files.sh did not receive its complete input within 5 s — refusing." >&2; exit 2; }
+  [ $((SECONDS - _t0)) -ge "$_cap" ] && { echo "BLOCKED: protect-files.sh did not receive its complete input (each chunk within 5 s, all of it within the cap of $_cap s) — refusing." >&2; exit 2; }
 done
 if [ -n "$_lcs" ]; then LC_ALL=$_lcv; else unset LC_ALL; fi
+# Empty input (no payload at all) is allowed as before, without the parser, so a missing parser cannot turn it into a block.
+[ -z "$input" ] && exit 0
 file=$(printf '%s' "$input" | python3 -I -c "import json,sys
 try:
     s=sys.stdin.read()
@@ -20,8 +25,8 @@ try:
 except Exception:
     sys.exit(3)" 2>/dev/null)
 _prc=$?
-# A non-empty payload that does not parse is refused, not waved through.
-[ "$_prc" -eq 3 ] && { echo "BLOCKED: protect-files.sh could not parse its input — refusing the write." >&2; exit 2; }
+# Any nonzero status is refused, not waved through: a payload that does not parse (3), and a parser that is missing or crashed (127 and others).
+[ "$_prc" -ne 0 ] && { echo "BLOCKED: protect-files.sh could not read its input (it does not parse, or the parser is missing or failed) — refusing the write." >&2; exit 2; }
 [ -z "$file" ] && exit 0
 # shortp <path> <bytes>: path cut to <bytes> on a UTF-8 boundary with a trailing …, so a hostile long path cannot bloat a block message.
 shortp() { S=$1 LC_ALL=C awk -v n="$2" 'function ucut(s, n) { if (length(s) <= n) return s; s = substr(s, 1, n); sub(/[\300-\337]$/, "", s); sub(/[\340-\357][\200-\277]?$/, "", s); sub(/[\360-\367]([\200-\277]([\200-\277])?)?$/, "", s); return s } BEGIN { s = ENVIRON["S"]; t = ucut(s, n); printf "%s%s", t, (t == s ? "" : "…") }' || printf '%s' "$1"; }
