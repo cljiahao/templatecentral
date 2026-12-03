@@ -2408,7 +2408,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harnes
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|.harness-base|.claude|gates.txt
-ebbad1d74330d6e77e8f08b76fc7c2e6a90f50c9754a3fc3546f6fb2171200e5	.claude|.harness-base|.claude|hooks|block-no-verify.sh
+fdb9468c62a417d91376448227de24ef96fba142d6a21a3a0ef53bea6b7b540b	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 e07c0d11ccd30f7bef6b73e118e8e35c1a287c254a279fd1781e50bd718ffc50	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 abd2110d90a7c1aa8b74701c9575325d13f5acebb1aff5ece5bb02fcea825a04	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
 9b0b1f100d2e99d4f4c14b0b58d27ea3f03788abd2977f49dbba7260e1c38ddb	.claude|.harness-base|.claude|hooks|protect-files.sh
@@ -2488,7 +2488,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|gates.txt
-ebbad1d74330d6e77e8f08b76fc7c2e6a90f50c9754a3fc3546f6fb2171200e5	.claude|hooks|block-no-verify.sh
+fdb9468c62a417d91376448227de24ef96fba142d6a21a3a0ef53bea6b7b540b	.claude|hooks|block-no-verify.sh
 e07c0d11ccd30f7bef6b73e118e8e35c1a287c254a279fd1781e50bd718ffc50	.claude|hooks|post-edit-comment-check.sh
 abd2110d90a7c1aa8b74701c9575325d13f5acebb1aff5ece5bb02fcea825a04	.claude|hooks|post-edit-typecheck.sh
 9b0b1f100d2e99d4f4c14b0b58d27ea3f03788abd2977f49dbba7260e1c38ddb	.claude|hooks|protect-files.sh
@@ -2629,7 +2629,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harnes
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|.harness-base|.claude|gates.txt
-c6ad8643c02faf076e0c53093af0867a5e9b247e28fb0aeed72411b4419f5f12	.claude|.harness-base|.claude|hooks|block-no-verify.sh
+d3c2acb8c81ce9dbc613ebe4116f495fd7d99aa56ba1351781f17ae1d738ed05	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
 2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187	.claude|.harness-base|.claude|hooks|protect-files.sh
@@ -2708,7 +2708,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|gates.txt
-c6ad8643c02faf076e0c53093af0867a5e9b247e28fb0aeed72411b4419f5f12	.claude|hooks|block-no-verify.sh
+d3c2acb8c81ce9dbc613ebe4116f495fd7d99aa56ba1351781f17ae1d738ed05	.claude|hooks|block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253	.claude|hooks|post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682	.claude|hooks|post-edit-typecheck.sh
 2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187	.claude|hooks|protect-files.sh
@@ -2842,7 +2842,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harnes
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|.harness-base|.claude|gates.txt
-c6ad8643c02faf076e0c53093af0867a5e9b247e28fb0aeed72411b4419f5f12	.claude|.harness-base|.claude|hooks|block-no-verify.sh
+d3c2acb8c81ce9dbc613ebe4116f495fd7d99aa56ba1351781f17ae1d738ed05	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
 2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187	.claude|.harness-base|.claude|hooks|protect-files.sh
@@ -2922,7 +2922,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|gates.txt
-c6ad8643c02faf076e0c53093af0867a5e9b247e28fb0aeed72411b4419f5f12	.claude|hooks|block-no-verify.sh
+d3c2acb8c81ce9dbc613ebe4116f495fd7d99aa56ba1351781f17ae1d738ed05	.claude|hooks|block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253	.claude|hooks|post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682	.claude|hooks|post-edit-typecheck.sh
 2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187	.claude|hooks|protect-files.sh
@@ -3091,7 +3091,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harnes
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|.harness-base|.claude|gates.txt
-c6ad8643c02faf076e0c53093af0867a5e9b247e28fb0aeed72411b4419f5f12	.claude|.harness-base|.claude|hooks|block-no-verify.sh
+d3c2acb8c81ce9dbc613ebe4116f495fd7d99aa56ba1351781f17ae1d738ed05	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
 2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187	.claude|.harness-base|.claude|hooks|protect-files.sh
@@ -3169,7 +3169,7 @@ eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 4a76d433a06f85ab967b7e0c1c251f9f56585cec8a70997060f052e794004849	.claude|gates.txt
-c6ad8643c02faf076e0c53093af0867a5e9b247e28fb0aeed72411b4419f5f12	.claude|hooks|block-no-verify.sh
+d3c2acb8c81ce9dbc613ebe4116f495fd7d99aa56ba1351781f17ae1d738ed05	.claude|hooks|block-no-verify.sh
 afe5a4c0685efb954106577ef6bc7ac0a50d1be050b00b826ca5c98523884253	.claude|hooks|post-edit-comment-check.sh
 47b5b0759e2095ab6985851bf461fa703229ccdf160433db56c0c8388467d682	.claude|hooks|post-edit-typecheck.sh
 2ca1bb7710d84f344bdda5625667ae5260a08b6f95a5b95ce5ce6a494b13f187	.claude|hooks|protect-files.sh
