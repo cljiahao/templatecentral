@@ -1,4 +1,4 @@
-// Pattern, reason and output helpers for the .jscpd.json reader. The body below the header is a copy of the same lines in scan.mjs; the test suite compares the two.
+// Pattern, reason and output helpers for the .jscpd.json reader. The body below the header is a copy of the same lines in check-exclude-reasons.mjs; the test suite compares the two.
 // Reduce an entry to a plain pattern as norm_pat in check-exclude-rules.sh does: no !, ^, $, ./ or //, globs for regex.
 export function normPat(x) {
   let p = String(x).replace(/^!/, '').replace(/^\^/, '').replace(/\$$/, '');

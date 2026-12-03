@@ -250,10 +250,10 @@ OUT=$(PATH="$NB" /bin/bash "$root/$REPORT" "$d" 2>&1)
 # The scratch PATH holds git and every tool the report calls, so only node is missing: no "command not found" may appear.
 if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed' && ! printf '%s\n' "$OUT" | grep -qi 'command not found'; then ok "d15: no node is reported for a .jscpd.json"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
 
-# helpers.mjs is a copy of the helper lines in scan.mjs, which cannot import it because the gate copy is byte-synced.
-hsrc=$(awk '/^\/\/ Reduce an entry/ { on = 1 } on { print } /^const emit = / { exit }' "$root/skills/migrate/general/defects/exclusion-audit/scan.mjs")
+# helpers.mjs is a copy of the helper lines in the gate scanner, which cannot import it because the gate scanner is a seeded standalone file.
+hsrc=$(awk '/^\/\/ Reduce an entry/ { on = 1 } on { print } /^const emit = / { exit }' "$root/$GATEDIR/check-exclude-reasons.mjs")
 hcpy=$(sed '1d; s/^export //' "$root/skills/migrate/general/defects/exclusion-audit/helpers.mjs")
-if [ -n "$hsrc" ] && [ "$hsrc" = "$hcpy" ]; then ok "helpers.mjs matches the helper lines of scan.mjs"; else nok "helpers.mjs drifted from scan.mjs" "$(diff <(printf '%s\n' "$hsrc") <(printf '%s\n' "$hcpy") | head -8)"; fi
+if [ -n "$hsrc" ] && [ "$hsrc" = "$hcpy" ]; then ok "helpers.mjs matches the helper lines of check-exclude-reasons.mjs"; else nok "helpers.mjs drifted from check-exclude-reasons.mjs" "$(diff <(printf '%s\n' "$hsrc") <(printf '%s\n' "$hcpy") | head -8)"; fi
 
 # The plain .jscpd.json reader and the typescript reader give the same lines for the same input.
 PAR=$WORK/parity; rm -rf "$PAR"; mkdir -p "$PAR/ts/node_modules" "$PAR/plain"
@@ -261,7 +261,7 @@ ln -s "$TS" "$PAR/ts/node_modules/typescript"
 parity() { # parity <label> <file content, printf form>
   local a b
   printf '%b' "$2" >"$PAR/ts/.jscpd.json"; printf '%b' "$2" >"$PAR/plain/.jscpd.json"
-  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/skills/migrate/general/defects/exclusion-audit/scan.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
+  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$GATEDIR/check-exclude-reasons.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
   b=$(cd "$PAR/plain" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/jscpd-plain.mjs" --root "$PAR/plain" .jscpd.json 2>&1)
   if [ "$a" = "$b" ] && [ -n "$a" ]; then ok "parity: $1"; else nok "parity: $1" "ts: $a | plain: $b"; fi
 }
@@ -343,19 +343,24 @@ want jscpd-bad ".jscpd.json ignore with no reason" "^\.jscpd\.json:[0-9]+ .*'src
 want pkg-nyc-bad "nyc key in package.json" "^package\.json:[0-9]+ .*'src/gen/\*\*': no reason$"
 want stryker-ignore-bad "stryker ignorePatterns" "no reason$"
 
+# A mutant tree: the migrate folder and the scaffold scripts it reads (the audit finds the scanners relative to itself), at their repo paths.
+mut_copy() { # mut_copy DIR
+  cp -R "$root/skills/migrate/general" "$1/skills/migrate/general" && cp -R "$root/$GATEDIR/." "$1/$GATEDIR/"
+}
+
 # ---- Revert proofs for the first set of fixes --------------------------------------------
 # A mutant copy of the migrate folder with one fix undone, run over one staged fixture: the finding must disappear.
 audit_mutant() { # audit_mutant NAME FILE OLD NEW PATTERN (FILE is relative to skills/migrate/general)
   local name=$1 file=$2 old=$3 new=$4 pat=$5 d mout
   rm -rf "$WORK/mutaudit"
-  mkdir -p "$WORK/mutaudit"
-  cp -R "$root/skills/migrate/general" "$WORK/mutaudit/general"
-  if ! OLD=$old NEW=$new perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mutaudit/general/$file"; then
+  mkdir -p "$WORK/mutaudit/skills/migrate" "$WORK/mutaudit/$GATEDIR"
+  mut_copy "$WORK/mutaudit"
+  if ! OLD=$old NEW=$new perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mutaudit/skills/migrate/general/$file"; then
     nok "revert proof: the mutation '$old' did not apply to $file"
     return
   fi
   d=$(stage "$name")
-  mout=$(bash "$WORK/mutaudit/general/defect-report.sh" "$d" 2>&1 | grep '  exclusion-audit  check  ' | sed 's/  exclusion-audit  check  .*//')
+  mout=$(bash "$WORK/mutaudit/skills/migrate/general/defect-report.sh" "$d" 2>&1 | grep '  exclusion-audit  check  ' | sed 's/  exclusion-audit  check  .*//')
   if printf '%s\n' "$mout" | grep -Eq -- "$pat"; then nok "revert proof: $name still reports /$pat/ with the fix undone ($file)" "$mout"; else ok "revert proof: $name stops reporting /$pat/ with the fix undone ($file)"; fi
 }
 
@@ -363,7 +368,7 @@ audit_mutant() { # audit_mutant NAME FILE OLD NEW PATTERN (FILE is relative to s
 for n in root type brace; do
   want "r2-broad-$n" "broad exclude with a reason is marked as hiding source" "^vitest.config.ts:8 coverage-exclude '[^']+': hides hand-written source \(it matches every source file of the project, of one package or of one top-level source folder, or every source file of one type there, and no reason can cover that\), has reason$"
 done
-audit_mutant r2-broad-brace defects/exclusion-audit/rules.sh $'$(expand_braces "$1")' "\$(printf '%s\\n' \"\$1\")" "hides hand-written source"
+audit_mutant r2-broad-brace ../../scaffold/shared/template/scripts/check-exclude-rules.sh $'$(expand_braces "$1")' "\$(printf '%s\\n' \"\$1\")" "hides hand-written source"
 want r2-broad-ok "a sub-folder of a source root is has reason" "^vitest.config.ts:8 coverage-exclude 'src/gen/\*\*': has reason$"
 want r2-broad-ok "a sub-folder of a source root is reported as covering hand-written code on its own line" "^vitest.config.ts:8 coverage-exclude 'src/gen/\*\*': covers hand-written code \(it sits under the source root src/"
 unwanted r2-broad-ok "a sub-folder of a source root is not reported as hiding the whole root" "hides hand-written source"
@@ -598,41 +603,41 @@ unwanted links1 "a link to a regular file is fine" "symlink"
 audit_mutant3() { # audit_mutant3 lose|gain PREFIX PAT FILE OLD NEW
   local mode=$1 pre=$2 pat=$3 file=$4 old=$5 new=$6 old2=${7-} new2=${8-} file2=${9-} mout
   rm -rf "$WORK/mutaudit3"
-  mkdir -p "$WORK/mutaudit3"
-  cp -R "$root/skills/migrate/general" "$WORK/mutaudit3/general"
-  if ! OLD=$old NEW=$new perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mutaudit3/general/$file"; then
+  mkdir -p "$WORK/mutaudit3/skills/migrate" "$WORK/mutaudit3/$GATEDIR"
+  mut_copy "$WORK/mutaudit3"
+  if ! OLD=$old NEW=$new perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mutaudit3/skills/migrate/general/$file"; then
     nok "revert proof: the mutation '$old' did not apply to $file"
     return
   fi
-  if [ -n "$old2" ] && ! OLD=$old2 NEW=$new2 perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mutaudit3/general/$file2"; then
+  if [ -n "$old2" ] && ! OLD=$old2 NEW=$new2 perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mutaudit3/skills/migrate/general/$file2"; then
     nok "revert proof: the mutation '$old2' did not apply to $file2"
     return
   fi
-  mout=$(bash "$WORK/mutaudit3/general/defect-report.sh" "$R3" 2>&1 | grep '  exclusion-audit  check  ' | sed 's/  exclusion-audit  check  .*//' | awk -v p="$pre/" 'index($0, p) == 1 { print substr($0, length(p) + 1) }')
+  mout=$(bash "$WORK/mutaudit3/skills/migrate/general/defect-report.sh" "$R3" 2>&1 | grep '  exclusion-audit  check  ' | sed 's/  exclusion-audit  check  .*//' | awk -v p="$pre/" 'index($0, p) == 1 { print substr($0, length(p) + 1) }')
   if printf '%s\n' "$mout" | grep -Eq -- "$pat"; then
     if [ "$mode" = gain ]; then ok "revert proof: $pre gains /$pat/ with the fix undone ($file)"; else nok "revert proof: $pre still reports /$pat/ with the fix undone ($file)" "$mout"; fi
   else
     if [ "$mode" = lose ]; then ok "revert proof: $pre stops reporting /$pat/ with the fix undone ($file)"; else nok "revert proof: $pre does not gain /$pat/ with the fix undone ($file)" "$mout"; fi
   fi
 }
-AR=defects/exclusion-audit/rules.sh
+AR=../../scaffold/shared/template/scripts/check-exclude-rules.sh
 audit_mutant3 gain venv1 "pragma" "$AR" 'if (l[i] ~ /\/pyvenv\.cfg$/)' 'if (l[i] ~ /\/zzz\.cfg$/)'
 audit_mutant3 gain cmd1 "passes an exclude" "$AR" $'(generic || cmd == "nyc" || cmd == "c8" || cmd == "coverage" || cmd == "mutmut") && ' ''
 audit_mutant3 lose cmd2 "passes an exclude" "$AR" $'gsub(/&&/, "\\001", line)' $'gsub(/&&/, " ", line)'
-audit_mutant3 lose w3sr1 "closes no open Stryker disable" defects/exclusion-audit/scan.awk 'if (!hit) {' 'if (0) {'
-audit_mutant3 gain mark1 "inline coverage marker" defects/exclusion-audit/scan.awk $'match(low, /^(istanbul|c8|v8)[ \\t]+ignore' $'match(low, /(istanbul|c8|v8)[ \\t]+ignore'
-audit_mutant3 gain sonar1 "allow-list" defects/exclusion-audit/scan.awk $'if (key ~ /(^|\\.)sonar\\.([A-Za-z0-9_-]+\\.)*test\\.inclusions$/) return' ''
+audit_mutant3 lose w3sr1 "closes no open Stryker disable" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk 'if (!hit) {' 'if (0) {'
+audit_mutant3 gain mark1 "inline coverage marker" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk $'match(low, /^(istanbul|c8|v8)[ \\t]+ignore' $'match(low, /(istanbul|c8|v8)[ \\t]+ignore'
+audit_mutant3 gain sonar1 "allow-list" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk $'if (key ~ /(^|\\.)sonar\\.([A-Za-z0-9_-]+\\.)*test\\.inclusions$/) return' ''
 audit_mutant3 lose broad1 "$H" "$AR" $'rules_eval excl "$p" "$dir"' 'return 1'
 audit_mutant3 gain dflt1 "no reason" defects/exclusion-audit/defaults.txt '**/tests/**' 'zzzunused'
 audit_mutant3 lose r4cfg "config/unit" defects/exclusion-audit.sh $'jest | vitest | stryker) jsmode=$tool ;;' 'jest | vitest | stryker) jsmode= ;;'
-audit_mutant3 lose r4py "pragma" defects/exclusion-audit/scan.awk $'          cm(rest, nr, raw, own)\n          j = index(rest, "#")\n          if (j == 0) break' $'          cm(rest, nr, raw, own)\n          break'
-audit_mutant3 lose r4nosonar "nosonar" defects/exclusion-audit/scan.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
-audit_mutant3 lose r4next "whole-file" defects/exclusion-audit/scan.awk 'if (nn > 20) big = 1' 'if (nn > 20000000) big = 1'
-audit_mutant3 lose r4rx "istanbul" defects/exclusion-audit/scan.awk $'function rxok() {\n  if (lastsig == "") return 1' $'function rxok() {\n  return 0\n  if (lastsig == "") return 1'
+audit_mutant3 lose r4py "pragma" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk $'          cm(rest, nr, raw, own)\n          j = index(rest, "#")\n          if (j == 0) break' $'          cm(rest, nr, raw, own)\n          break'
+audit_mutant3 lose r4nosonar "nosonar" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
+audit_mutant3 lose r4next "whole-file" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk 'if (nn > 20) big = 1' 'if (nn > 20000000) big = 1'
+audit_mutant3 lose r4rx "istanbul" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk $'function rxok() {\n  if (lastsig == "") return 1' $'function rxok() {\n  return 0\n  if (lastsig == "") return 1'
 audit_mutant3 lose r4cont "passes an exclude" "$AR" 'if (match(line, /\\[ \t]*$/)) {' 'if (0) {'
 audit_mutant3 lose r4dd "passes an exclude" "$AR" 'else if (t[k] == "--") dd = 1' 'else if (t[k] == "--zzz") dd = 1'
 audit_mutant3 lose r4add "custom" "$AR" 'if (match(line, /^[ \t]*addopts[ \t]*[=:]/)) {' 'if (0) {'
-audit_mutant3 lose r5son "nosonar" defects/exclusion-audit/scan.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
+audit_mutant3 lose r5son "nosonar" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
 audit_mutant3 lose r5tox "tox" "$AR" '/^[ \t]*commands[A-Za-z_]*[ \t]*[=:]/' '/^[ \t]*commands_zzz[ \t]*[=:]/'
 audit_mutant3 lose r5uni "together hide" "$AR" '"sonar-exclusions" : kind' 'kind : kind'
 # An awk failure in the marker scan is reported, and the report goes away when the check is undone. The first marker
@@ -640,13 +645,13 @@ audit_mutant3 lose r5uni "together hide" "$AR" '"sonar-exclusions" : kind' 'kind
 audit_err6() { # audit_err6 gain|lose OLD2 NEW2: with the scanner broken (and OLD2 replaced by NEW2 in the audit), the report is present|absent
   local mode=$1 out
   rm -rf "$WORK/mut6" "$WORK/p6"
-  mkdir -p "$WORK/mut6" "$WORK/p6/src"
-  cp -R "$root/skills/migrate/general" "$WORK/mut6/general"
+  mkdir -p "$WORK/mut6/skills/migrate" "$WORK/mut6/$GATEDIR" "$WORK/p6/src"
+  mut_copy "$WORK/mut6"
   printf '{\n  "name": "demo"\n}\n' > "$WORK/p6/package.json"
   printf 'foo(); // NOSONAR\n' > "$WORK/p6/src/a.ts"
-  if ! OLD='low = tolower(body)' NEW='low = tolower(body) (1 +)' perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/general/defects/exclusion-audit/scan.awk"; then nok "revert proof: the scanner mutation did not apply"; return; fi
-  if [ -n "${2-}" ] && ! OLD=$2 NEW=$3 perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/general/defects/exclusion-audit.sh"; then nok "revert proof: the audit mutation did not apply"; return; fi
-  out=$(bash "$WORK/mut6/general/defect-report.sh" "$WORK/p6" 2>&1 | grep '  exclusion-audit  check  ')
+  if ! OLD='low = tolower(body)' NEW='low = tolower(body) (1 +)' perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/$GATEDIR/check-exclude-reasons.awk"; then nok "revert proof: the scanner mutation did not apply"; return; fi
+  if [ -n "${2-}" ] && ! OLD=$2 NEW=$3 perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/skills/migrate/general/defects/exclusion-audit.sh"; then nok "revert proof: the audit mutation did not apply"; return; fi
+  out=$(bash "$WORK/mut6/skills/migrate/general/defect-report.sh" "$WORK/p6" 2>&1 | grep '  exclusion-audit  check  ')
   if printf '%s\n' "$out" | grep -q 'marker scanner failed'; then
     if [ "$mode" = gain ]; then ok "a failing marker scanner is reported"; else nok "revert proof: the marker scanner failure is still reported the failure with the check undone" "$out"; fi
   else
@@ -662,36 +667,13 @@ ALLAUD=$SAVED_AUD
 # 15 The audit says its exit code stays 0 by design.
 if [ "$(printf '%s\n' "$ALL" | grep -c 'the audit exit code stays 0 by design, so the findings are in these lines')" -gt 0 ]; then ok "the audit output says the findings are in the lines, not the exit code"; else nok "the audit output does not say the exit code stays 0 by design"; fi
 
-# Self-contained: the audit's scanners are byte copies of the seeded gate's, and the default list matches the gate's.
-SYNC_PAIRS="scan.awk:check-exclude-reasons.awk scan.py:check-exclude-reasons.py scan.mjs:check-exclude-reasons.mjs rules.sh:check-exclude-rules.sh"
-# Prints "ok <audit file>" or "nok <audit file>" for each scanner of the audit dir ($1) against the gate dir ($2).
-sync_loop() {
-  for pair in $SYNC_PAIRS; do
-    a=${pair%%:*}
-    g=${pair##*:}
-    if cmp -s "$1/$a" "$2/$g"; then printf 'ok %s\n' "$a"; else printf 'nok %s\n' "$a"; fi
-  done
-}
-SYNC_OUT=$(sync_loop "$AUDITDIR" "$GATEDIR")
-# Succeeds when the pair list is not empty and the loop reported on every pair in it.
-sync_counted() {
-  want=$(printf '%s\n' "$SYNC_PAIRS" | tr ' ' '\n' | grep -c . || true)
-  got=$(sync_loop "$AUDITDIR" "$GATEDIR" | grep -c '^n\{0,1\}ok ' || true)
-  [ "$want" -gt 0 ] && [ "$got" -eq "$want" ]
-}
-if [ "$(printf '%s\n' "$SYNC_PAIRS" | tr ' ' '\n' | grep -c .)" -gt 0 ]; then ok "the scanner pair list is not empty"; else nok "the scanner pair list is empty"; fi
-if sync_counted; then ok "the sync loop reported on every scanner in the list"; else nok "the sync loop did not report on every scanner in the list"; fi
-while read -r verdict a; do
-  if [ "$verdict" = ok ]; then ok "$a is a byte copy of its seeded gate file"; else nok "$a differs from its seeded gate file"; fi
-done <<< "$SYNC_OUT"
-# An emptied pair list must fail the same check, not pass it with zero scanners.
-if (SYNC_PAIRS=""; sync_counted); then nok "an emptied scanner list passed the sync check"; else ok "an emptied scanner list fails the sync check"; fi
-# The real sync loop catches drift: it runs on a scratch copy of the audit dir with one planted character in scan.py, and must name scan.py.
-mkdir -p "$WORK/drift"
-cp "$AUDITDIR"/scan.* "$AUDITDIR"/rules.sh "$WORK/drift/"
-if [ "$(sync_loop "$WORK/drift" "$GATEDIR" | grep -c '^nok')" -eq 0 ]; then ok "drift control: an untouched scratch copy of the scanners passes the sync loop"; else nok "drift control: an untouched scratch copy fails the sync loop"; fi
-printf '#\n' >> "$WORK/drift/scan.py"
-if [ "$(sync_loop "$WORK/drift" "$GATEDIR" | grep -c '^nok scan.py$')" -eq 1 ] && [ "$(sync_loop "$WORK/drift" "$GATEDIR" | grep -c '^nok')" -eq 1 ]; then ok "planted drift in scan.py fails the sync loop for scan.py only"; else nok "planted drift in scan.py was not caught by the sync loop"; fi
+# Self-contained: the audit reads the seeded gate's own scanners in the scaffold template; the migrate folder keeps no copy of them.
+for g in scan.awk scan.py scan.mjs rules.sh; do
+  if [ -e "$AUDITDIR/$g" ]; then nok "the migrate audit folder has no copy of $g"; else ok "the migrate audit folder has no copy of $g"; fi
+done
+for g in check-exclude-reasons.awk check-exclude-reasons.py check-exclude-reasons.mjs check-exclude-rules.sh; do
+  if [ -r "$GATEDIR/$g" ]; then ok "the audit's scanner $g exists in the scaffold template"; else nok "the audit's scanner $g is missing from the scaffold template"; fi
+done
 sed -n "s/^dflt '\([^']*\)'.*/\1/p" "$GATEDIR/check-exclude-reasons.sh" > "$WORK/gate-defaults.txt"
 if cmp -s "$WORK/gate-defaults.txt" "$AUDITDIR/defaults.txt" && [ -s "$AUDITDIR/defaults.txt" ]; then ok "defaults.txt equals the gate's default entries"; else nok "defaults.txt differs from the gate's default entries"; fi
 awk "/^PLACEHOLDERS='/ { f = 1; sub(/^PLACEHOLDERS='/, \"\") } f { if (\$0 ~ /'\$/) { sub(/'\$/, \"\"); print; exit } print }" "$GATEDIR/check-exclude-reasons.sh" > "$WORK/gate-words.txt"
@@ -701,7 +683,7 @@ report nextjs-none
 if [ ! -e "$STAGE/nextjs-none/scripts" ] && printf '%s\n' "$AUD" | grep -q 'no reason$'; then ok "audit needs no seeded file in the project"; else nok "audit depended on a seeded file" "$OUT"; fi
 
 # Secrets: no code line in the audit or its scanners names a dotenv file.
-hits=$(for f in "$AUDIT" "$AUDITDIR"/scan.awk "$AUDITDIR"/scan.py "$AUDITDIR"/scan.mjs "$AUDITDIR"/scan-pnpm.awk "$AUDITDIR"/helpers.mjs "$AUDITDIR"/jscpd-plain.mjs; do
+hits=$(for f in "$AUDIT" "$GATEDIR"/check-exclude-reasons.awk "$GATEDIR"/check-exclude-reasons.py "$GATEDIR"/check-exclude-reasons.mjs "$GATEDIR"/check-exclude-rules.sh "$AUDITDIR"/scan-pnpm.awk "$AUDITDIR"/helpers.mjs "$AUDITDIR"/jscpd-plain.mjs; do
   grep -v '^[[:space:]]*\(#\|//\)' "$f" | grep -nE '(^|[^A-Za-z0-9_.])\.env' | sed "s|^|$f:|"
 done)
 if [ -z "$hits" ]; then ok "no code line names a dotenv file"; else nok "a code line names a dotenv file" "$hits"; fi

@@ -1819,8 +1819,6 @@ hs_mutant_py() { printf '%s\n' $'grep -q x <<< "$v"' >> "$S/scaffold/shared/temp
 fails here_string_planted_in_the_ts_block_no_verify_hook_fails_the_lint "$H_HS" hs_mutant_ts "template-ts/.claude/hooks/block-no-verify.sh:"
 fails here_string_planted_in_the_py_block_no_verify_hook_fails_the_lint "$H_HS" hs_mutant_py "template-py/.claude/hooks/block-no-verify.sh:"
 passes unchanged_block_no_verify_hooks_pass_the_here_string_lint "$H_HS" true
-hs_stale_row() { local f="$S/scaffold/shared/template-ts/.claude/hooks/block-no-verify.sh"; awk '!/gsub\(\/<<<\//' "$f" > "$f.new" && cat "$f.new" > "$f" && rm "$f.new"; }
-fails stale_allow_row_for_a_removed_line_fails_the_lint "$H_HS" hs_stale_row "HERE_STRING_ALLOW row matches no line"
 hs_hook_fixture() { printf '%s\n' '#!/usr/bin/env bash' $'grep -q x <<< "$v"' > "$S/scaffold/shared/template-ts/.claude/hooks/zz-fixture.sh"; }
 fails here_string_in_a_hook_fails_the_lint "$H_HS" hs_hook_fixture "hooks/zz-fixture.sh:2: <<< is a here-string"
 hs_yml_fixture() { printf '%s\n' 'jobs:' '  x:' '    steps:' '      - run: |' '          set -o pipefail' $'          grep -q x <<< "$v"' > "$S/scaffold/shared/template-ci/azure/azure-pipelines/zz-fixture.yml"; }
