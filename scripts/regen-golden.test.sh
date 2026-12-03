@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/regen-golden-test.XXXXXX") || exit 2

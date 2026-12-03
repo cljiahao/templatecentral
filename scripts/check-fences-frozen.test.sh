@@ -8,6 +8,7 @@ FROZEN="$REPO_ROOT/scripts/check-fences-frozen.sh"
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 T=$(mktemp -d) || exit 2

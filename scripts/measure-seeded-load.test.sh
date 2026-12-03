@@ -11,6 +11,7 @@ trap 'rm -rf "$T"' EXIT
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # fresh_root <name>: a copy of the scaffold tree to plant files in.

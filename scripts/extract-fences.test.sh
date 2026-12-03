@@ -10,6 +10,7 @@ trap 'rm -rf "$T"' EXIT
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 ok_if() { # ok_if <description> <command...> — pass when the command succeeds

@@ -28,6 +28,7 @@ trap 'rm -rf "${W:?}"' EXIT
 RUN=0
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # yn <command...> — yes when the command succeeds, else no.

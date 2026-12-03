@@ -9,6 +9,7 @@ CHECK="$SHARED/template/scripts/check-docs.sh"
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # A backtick for building Markdown spans in double-quoted strings.

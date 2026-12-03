@@ -12,6 +12,7 @@ trap 'rm -rf "$T"' EXIT
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # scaffold_tree <stack> <ci> <out> — a project as the scaffold writes it: the fences plus the template trees.

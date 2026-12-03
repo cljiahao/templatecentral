@@ -16,6 +16,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/tests-wired.XXXXXX") || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 # has <text> <substring> — yes when the text holds the substring; lacks is the reverse.
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }

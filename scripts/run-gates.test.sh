@@ -13,6 +13,7 @@ RG="${RG_SCRIPT:-$REAL/scripts/run-gates.sh}"
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 has() { # has <text> <needle> <description>
   if [[ "$1" == *"$2"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$2] not in output"; fi

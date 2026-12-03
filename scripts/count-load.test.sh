@@ -8,6 +8,7 @@ COUNT="$REPO_ROOT/scripts/count-load.sh"
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # The spec baseline is read from this tag; a checkout without it cannot run the test.

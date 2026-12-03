@@ -37,6 +37,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/lint-skills-test.XXXXXX") || exit 1
 
 PASS=0
 FAIL=0
+# shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
 
 # ── probe pool ───────────────────────────────────────────────────────────────
