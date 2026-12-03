@@ -570,12 +570,60 @@ function brace_map(   i, n, c, j, ch, sp) {
 }
 
 # True when the innermost object around index p is the value of a rules key.
-function in_rules(p,   k, o, best, pre) {
+function in_rules(p,   k, o, best) {
   best = 0
   for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
   if (!best) return 0
-  pre = substr(T, (best > 40) ? best - 40 : 1, (best > 40) ? 40 : best - 1)
-  return (pre ~ /rules['"]?[ \t\n]*:[ \t\n]*$/)
+  return rules_obj(best)
+}
+
+# True when the { at index o is the value of a rules key: rules, 'rules' or "rules", then :, with any whitespace around the colon. T has its comments blanked, so whitespace also covers any comment between them, however long.
+function rules_obj(o,   j, q, b) {
+  j = o - 1
+  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
+  if (j < 1 || substr(T, j, 1) != ":") return 0
+  j--
+  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
+  q = ""
+  if (j > 0 && substr(T, j, 1) ~ /['"`]/) { q = substr(T, j, 1); j-- }
+  if (j < 5 || substr(T, j - 4, 5) != "rules") return 0
+  if (j == 5) return (q == "")
+  b = substr(T, j - 5, 1)
+  return (q == "") ? (b !~ /[A-Za-z0-9_$]/) : (b == q)
+}
+
+# Every computed key [ ... ]: in the whole config, not only inside a rules object that the reader can see: an object can reach a rules key through a spread, a ternary, Object.assign, an array index or a computed or backtick rules key. A [ right after { or a comma whose matching ] is followed by a colon is a computed key; its text fails closed when it holds a backslash, or holds a quote without being exactly one plain quoted string. A bare name such as [k] is judged only inside a rules object (rules_keys), so a key outside one is not refused.
+function computed_keys(   n, i, c, p, j, ch, d, w, k) {
+  n = length(T); i = 1
+  while (i <= n) {
+    c = substr(T, i, 1)
+    if (c == "'" || c == "\"" || c == "`") {
+      j = i + 1
+      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
+      i = j + 1; continue
+    }
+    if (c == "[") {
+      p = i - 1
+      while (p > 0 && substr(T, p, 1) ~ /[ \t\n\r]/) p--
+      if (p > 0 && substr(T, p, 1) ~ /[{,]/) {
+        d = 0; j = i
+        while (j <= n) {
+          ch = substr(T, j, 1)
+          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j <= n && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
+          if (ch ~ /[[({]/) d++
+          else if (ch ~ /[])}]/) { d--; if (!d) break }
+          j++
+        }
+        k = j + 1
+        while (k <= n && substr(T, k, 1) ~ /[ \t\n\r]/) k++
+        if (j <= n && substr(T, k, 1) == ":") {
+          w = substr(T, i + 1, j - i - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
+          if ((index(w, "\\") || w ~ /['"`]/) && w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a computed key is built from something other than one plain quoted string, or holds a backslash, so the name it sets cannot be read: " oneline(substr(T, i, 40)))
+        }
+      }
+    }
+    i++
+  }
 }
 
 # The files: array of the config object holding the rules block that contains index p, or "global".
@@ -717,14 +765,63 @@ function no_empty(i, arr, key,   q, n, body, r, after, flagged) {
   if (flagged) emit("set", "allow-empty-catch", key)
 }
 
+# Keys of a rules object: a computed key [ ... ] must hold exactly one plain quoted string ('...', "..." or a backtick string with no ${) with no backslash, and a getter, setter or method-style key is refused, because the reader cannot tell which rule such a key names. Both fail closed. A spread (...) is left to the preset check.
+function rules_keys(   k, o, p, e, d, c, j, ch, kt, ks, w) {
+  for (k = 1; k <= NO; k++) {
+    o = OPN[k]
+    if (!rules_obj(o)) continue
+    e = CL[o]; p = o + 1
+    while (p < e) {
+      while (p < e && substr(T, p, 1) ~ /[ \t\n,]/) p++
+      if (p >= e) break
+      c = substr(T, p, 1); ks = p; kt = "key"
+      if (substr(T, p, 3) == "...") kt = "spread"
+      else if (c == "[") {
+        d = 0; j = p
+        while (j < e) {
+          ch = substr(T, j, 1)
+          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j < e && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
+          if (ch ~ /[[({]/) d++
+          else if (ch ~ /[])}]/) { d--; if (!d) break }
+          j++
+        }
+        w = substr(T, p + 1, j - p - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
+        if (w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a rules key is computed from something other than one plain quoted string, so the rule it names cannot be read: " oneline(substr(T, ks, 40)))
+        p = j + 1
+      } else if (c == "'" || c == "\"" || c == "`") {
+        j = p + 1; while (j < e && substr(T, j, 1) != c) { if (substr(T, j, 1) == "\\") j++; j++ }
+        p = j + 1
+      } else if (c ~ /[A-Za-z0-9_$*#@-]/) {
+        j = p; while (j < e && substr(T, j, 1) ~ /[A-Za-z0-9_$*#@\/.-]/) j++
+        w = substr(T, p, j - p); p = j
+        if (w ~ /^[*]/) fail("a rules key is a generator method, so the rule it names cannot be read: " oneline(substr(T, ks, 40)))
+        if (w ~ /^(get|set|async|static)$/) { j = p; while (j < e && substr(T, j, 1) ~ /[ \t\n]/) j++; if (substr(T, j, 1) !~ /[:,}]/) fail("a rules key is a getter, setter or method, so the rule it names cannot be read: " oneline(substr(T, ks, 40))) }
+      } else fail("a rules key has a form the reader cannot judge: " oneline(substr(T, ks, 40)))
+      if (kt == "key") { j = p; while (j < e && substr(T, j, 1) ~ /[ \t\n]/) j++; if (substr(T, j, 1) == "(") fail("a rules key is a method, so the rule it names cannot be read: " oneline(substr(T, ks, 40))) }
+      d = 0
+      while (p < e) {
+        ch = substr(T, p, 1)
+        if (ch == "'" || ch == "\"" || ch == "`") { w = ch; p++; while (p < e && substr(T, p, 1) != w) { if (substr(T, p, 1) == "\\") p++; p++ }; p++; continue }
+        if (ch ~ /[[({]/) d++
+        else if (ch ~ /[])}]/) d--
+        else if (ch == "," && d == 0) break
+        p++
+      }
+    }
+  }
+}
+
 function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_seen, ne_all) {
   code_scan()
   seen = 0; from = 1; ne_seen = 0
   brace_map()
-  while (find("['\"]?[@A-Za-z0-9/_.-]+['\"]?[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
+  computed_keys()
+  rules_keys()
+  # A key is a bare or quoted name, or a computed key that is one plain quoted string (rules_keys refuses every other computed key).
+  while (find("(['\"`][@A-Za-z0-9/_.-]+['\"`][ \t\n]*[]]|['\"]?[@A-Za-z0-9/_.-]+['\"]?)[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
     sc = scope_of(MS)
     m = substr(T, MS, ML); from = MS + ML
-    name = substr(m, 1, index(m, ":") - 1); gsub(/['" \t\n]/, "", name)
+    name = substr(m, 1, index(m, ":") - 1); gsub(/['"`\] \t\n]/, "", name)
     rest = substr(m, index(m, ":") + 1)
     sev = (rest ~ /off|^[ \t\n]*[[]?[ \t\n]*0/) ? 0 : ((rest ~ /warn|^[ \t\n]*[[]?[ \t\n]*1/) ? 1 : 2)
     key = (sc == "global") ? name : name "#" sc
@@ -737,12 +834,11 @@ function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_s
     else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
   }
   from = 1; ne_all = 0
-  while (find("(^|[^A-Za-z0-9_$./@-])[\"']?no-empty[\"']?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
+  while (find("(^|[^A-Za-z0-9_$./@-])[\"'`]?no-empty[\"'`]?([ \t\n]*[]])?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
   if (ne_all > ne_seen) fail("no-empty is set in a form the reader cannot judge (its value is not a severity or a [severity, options] array)")
   from = 1
-  if (find("['\"][^'\"\n]*[\\\\][^'\"\n]*['\"][ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) fail("a rule name with a backslash is set to a severity, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
-  from = 1
-  if (find("['\"][A-Za-z0-9@/_.-]*[\\\\][^'\"\n]*['\"][ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
+  # One rule for an escaped key at any value: a quoted key (', " or a backtick, each matched with its own closing quote) holding a backslash, after {, a comma or [ (a computed key), then :. A string after ? is a ternary branch, not a key, so it does not count.
+  if (find("(^|[{,[])[ \t\n]*('[^'\n]*[\\\\][^'\n]*'|\"[^\"\n]*[\\\\][^\"\n]*\"|`[^`\n]*[\\\\][^`\n]*`)[ \t\n]*[]]?[ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
   from = 1
   while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
   from = 1
@@ -2462,7 +2558,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2556,7 +2652,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -2683,7 +2779,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -2781,7 +2877,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -2898,7 +2994,7 @@ c0a3b7f131a8d202ff90af2f7dcae4ee710c9624e84127e67676c75b1f230373	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -3001,7 +3097,7 @@ c0a3b7f131a8d202ff90af2f7dcae4ee710c9624e84127e67676c75b1f230373	scripts|check-r
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -3145,7 +3241,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harnes
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	.claude|.harness-base|scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	.claude|.harness-base|scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	.claude|.harness-base|scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	.claude|.harness-base|scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -3246,7 +3342,7 @@ d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-i
 e87336ac3c1719b2906e771d5e1f45cf49f3d7c40dd985fa6093d1f7afd7e3d2	scripts|check-secret-scanner.sh
 211f0645652fb0daf1ab315b4f87ade96f4704e80d4e68ba78be74316238320e	scripts|check-shared-gates.sh
 e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-d1e0f1fa0ebf6133b322adf209fb2a4aa5fb431ec01a3d7312354aa3afe3f80e	scripts|check-workarounds.sh
+6273916e3eea847ee4011ecc217dd159697211889caa0a04dd6d949739b41561	scripts|check-workarounds.sh
 ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 13e8cc294be6fe5a315c29b827b43bb82cad7b4bf004e7393acce85fd76edda3	scripts|duplicate-tests-ts.mjs
 8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py

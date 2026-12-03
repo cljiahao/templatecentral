@@ -63,7 +63,7 @@ fi
 mkdir -p "$T/tsroot/node_modules"
 ln -s "$TSPKG" "$T/tsroot/node_modules/typescript"
 
-CLEAN_ENV=(env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME -u NODE_PATH)
+CLEAN_ENV=(env -u CI -u GITHUB_ACTIONS -u GITHUB_EVENT_PATH -u TF_BUILD -u BUILD_BUILDID -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME -u NODE_PATH)
 
 # gate <dir> [args...] — runs the gate with no CI markers over a folder in --all mode; sets OUT and EC.
 gate_all() {
@@ -966,10 +966,20 @@ OUT=$(cd "$d" && "${CLEAN_ENV[@]}" bash scripts/check-workarounds.sh origin/main
 EC=$?
 check 1 "$EC" "workarounds, local, base at tip: the whole content is judged and the marker is found ($OUT)"
 has "stands at the pushed commit" "$OUT" "workarounds, local, base at tip: says the whole content is judged"
-for cienv in GITHUB_ACTIONS=true CI=true TF_BUILD=True; do
-  OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env "$cienv" bash scripts/check-workarounds.sh origin/main 2>&1)
+# A pipeline counts only by its pair: a bare CI, a pipeline name alone, or an event path that names no file is a local shell, and the whole content is judged.
+printf '{}\n' > "$T/attip-event.json"
+for cienv in CI=true GITHUB_ACTIONS=true TF_BUILD=True "GITHUB_ACTIONS=true GITHUB_EVENT_PATH=$T/attip-missing.json"; do
+  # shellcheck disable=SC2086 # each entry is one or two VAR=value words
+  OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env $cienv bash scripts/check-workarounds.sh origin/main 2>&1)
   EC=$?
-  check 0 "$EC" "workarounds, $cienv, base at tip: the at-tip check does not fire ($OUT)"
+  check 1 "$EC" "workarounds, $cienv, base at tip: not a real pipeline, the whole content is judged ($OUT)"
+  has "stands at the pushed commit" "$OUT" "workarounds, $cienv, base at tip: says the whole content is judged"
+done
+for cienv in "GITHUB_ACTIONS=true GITHUB_EVENT_PATH=$T/attip-event.json" "TF_BUILD=True BUILD_BUILDID=123"; do
+  # shellcheck disable=SC2086 # each entry is two VAR=value words
+  OUT=$(cd "$d" && "${CLEAN_ENV[@]}" env $cienv bash scripts/check-workarounds.sh origin/main 2>&1)
+  EC=$?
+  check 0 "$EC" "workarounds, $cienv, base at tip: a real pipeline, the at-tip check does not fire ($OUT)"
   lacks "stands at the pushed commit" "$OUT" "workarounds, $cienv, base at tip: no at-tip report"
   has "no suppression markers added" "$OUT" "workarounds, $cienv, base at tip: the empty diff is judged as before"
 done
