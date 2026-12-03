@@ -1,8 +1,13 @@
 # shellcheck shell=bash
-# Shared helpers for the seeded gate scripts. Sourced by path next to the script, never run: a script that cannot read this file fails (exit 2), it never runs without it.
-# Callers source it as: . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "<name>: scripts/lib.sh is missing or unreadable" >&2; exit 2; }. Callers define die and, for the base helpers, set -u. No helper here reads a variable that skips a check, and none falls back to HEAD: an unresolved base returns non-zero.
+# Shared helpers for the seeded gate scripts. Sourced by path next to the script, never run: a script that
+# cannot read this file fails (exit 2), it never runs without it.
+# Callers source it as: . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "<name>: scripts/lib.sh is missing or unreadable" >&2; exit 2; }.
+# The helpers that call die (select_project_python, require_real_venv, refuse_tracked_env) use the die below unless the caller defined its own first.
+# No helper here reads a variable that skips a check, and none falls back to HEAD: an unresolved base returns non-zero.
 
-# True in GitHub Actions, Azure Pipelines or any run that sets CI. The strictest of the old copies: GITHUB_ACTIONS and TF_BUILD count when set to anything, CI counts unless it is empty, false or 0 (any case). The same three variables as before; the only values that read as not-CI are the ones the old copies already accepted, except that no is now CI too (stricter).
+# True in GitHub Actions, Azure Pipelines or any run that sets CI. GITHUB_ACTIONS and TF_BUILD count when
+# non-empty, including the value false. CI counts unless it is empty, false or 0 (any case), so CI=no counts
+# too. This is stricter than the old copies, which rejected some of these values.
 in_ci() {
   [ -z "${GITHUB_ACTIONS:-}" ] || return 0
   [ -z "${TF_BUILD:-}" ] || return 0
@@ -18,10 +23,14 @@ full_ref() {
   esac
 }
 
-# Prints the base as origin/<branch>: origin/main, else origin/master, else origin/HEAD, else the upstream when it is a remote-tracking ref of origin. The widest base comes first, so a diff is never narrower than the default branch's. Returns 1 with no output when none exists: the caller fails or judges the whole content, never HEAD.
+# Prints the base as origin/<branch>, trying in order: @{upstream} (only when it is a remote-tracking ref of
+# origin), origin/HEAD, origin/main, origin/master. Returns 1 with no output when none exists: the caller
+# fails or judges the whole content, never HEAD. A caller that needs a shorter list passes the candidates as
+# arguments (review_base passes origin/main and origin/master).
 resolve_base() {
   local cand full
-  for cand in refs/remotes/origin/main refs/remotes/origin/master refs/remotes/origin/HEAD '@{upstream}'; do
+  if [ "$#" -eq 0 ]; then set -- '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; fi
+  for cand in "$@"; do
     git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || continue
     full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue
     case "$full" in refs/remotes/origin/?*) printf '%s\n' "${full#refs/remotes/}"; return 0 ;; esac
@@ -29,7 +38,9 @@ resolve_base() {
   return 1
 }
 
-# Returns 0 on a genuine first push (no base ref, no remote-tracking ref at all, no shallow clone, no upstream on any branch, no fetch or clone in FETCH_HEAD or the HEAD reflog, not CI), 1 when a base ref exists, 2 when a base may exist but is not here or git cannot say.
+# Returns 0 on a genuine first push (no base ref, no remote-tracking ref at all, no shallow clone, no
+# upstream on any branch, no fetch or clone in FETCH_HEAD or the HEAD reflog, not CI), 1 when a base ref
+# exists, 2 when a base may exist but is not here or git cannot say.
 first_push() {
   local cand remotes shallow_file cur fh msgs rc
   git rev-parse --git-dir > /dev/null 2>&1 || return 2
@@ -63,7 +74,13 @@ merge origin"*) return 2 ;;
   return 0
 }
 
-# Dies unless $1 is a real virtual environment (pyvenv.cfg beside bin/, a regular-file bin/python, sys.prefix differing from sys.base_prefix); the caller already tests that bin/python is executable.
+# Prints the message to stderr and exits 2. A caller that defines its own die before sourcing keeps it.
+if ! declare -F die > /dev/null 2>&1; then
+  die() { echo "${0##*/}: $1" >&2; exit 2; }
+fi
+
+# Dies unless $1 is a real virtual environment (pyvenv.cfg beside bin/, a regular-file bin/python, sys.prefix
+# differing from sys.base_prefix); the caller already tests that bin/python is executable.
 require_real_venv() {
   local dir=$1 p=$1/bin/python
   if [ ! -f "$p" ]; then die "'$p' is not a regular file, so '$dir' is not a usable Python environment. Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi

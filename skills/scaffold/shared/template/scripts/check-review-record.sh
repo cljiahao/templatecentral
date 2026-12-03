@@ -54,7 +54,7 @@ safe_ref() {
   return 0
 }
 
-# Prints the base ref: the explicit argument must exist; otherwise origin/main, then origin/master.
+# Prints the base ref: the explicit argument must exist; otherwise origin/main, then origin/master (never @{upstream} or origin/HEAD).
 review_base() {
   local c
   if [ -n "$1" ]; then
@@ -64,7 +64,8 @@ review_base() {
     printf '%s\n' "$1"
     return 0
   fi
-  if c=$(resolve_base); then
+  # Only origin/main then origin/master: no upstream and no origin/HEAD, unlike the other gates' base order.
+  if c=$(resolve_base refs/remotes/origin/main refs/remotes/origin/master); then
     printf '%s\n' "$c"
     return 0
   fi

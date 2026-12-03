@@ -876,7 +876,7 @@ LIVE=$?
 GBRC=0
 if [ "$GB" -eq 1 ]; then
   # The helper that the gates call is copied into the project; an existing different copy is kept and gets a sidecar.
-  for gbf in gate-baseline.sh gate-baselined.sh; do
+  for gbf in lib.sh gate-baseline.sh gate-baselined.sh; do
     if [ ! -e "$P/scripts/$gbf" ]; then
       if write_file "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf" 755; then echo "wrote    scripts/$gbf"; else echo "FAILED   scripts/$gbf"; FAILED=1; NWLIST="$NWLIST scripts/$gbf"; fi
     elif ! cmp -s -- "$SHARED/template/scripts/$gbf" "$P/scripts/$gbf"; then
