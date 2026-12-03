@@ -22,16 +22,19 @@ shard_check() { # shard_check <script file>
     # A quoted string made of letters, digits and _, and not only of digits, keeps its text, since a quoted exit, or exit with quotes around one letter, still runs exit. Any other quoted string becomes the placeholder word 9x,
     # so a quoted command or redirect target (exec "$@", exec 2>"/dev/null" bash) still counts as a word. 9x is no heredoc delimiter and no file descriptor, so it never starts a heredoc skip or passes as a redirect. An empty "" or '' joined to a word adds nothing to it; standing alone it is a word too (exec "").
     # A quoted string glued to a $name expansion gets a " mark before it, so $x"exit" reads as $x"exit and the name ends where the shell ends it; cmd_runs drops the mark.
-    # A $ right before a quote ($\x27...\x27 or $"...") sets ansi: the shell rewrites that string ($\x27\\x65xit\x27 is exit), so the check cannot read the line and refuses it.
+    # A $ right before a double quote ($"...") sets ansi: the shell rewrites that string, so the check cannot read the line and refuses it.
+    # A $\x27...\x27 string sets ansi only when it holds an escape that can produce letters: \x, \u, \U, \c or an octal \0-\7 ($\x27\\x65xit\x27 is exit). Any other $\x27...\x27 (\n, \t, \\, plain text) reads like a single-quoted string, with its $ dropped, so IFS=$\x27\t\x27 and nl=$\x27\n\x27 pass and $\x27exit\x27 is still exit.
+    # Known limits, none of them read: env exit, return 1, trap \x27exit 1\x27 ERR, source and ., set -e, kill $PPID and pkill -f. A case that needs one of them stays outside a group or is rewritten.
     # An unquoted # starts a comment only at the start of a word: after a blank or one of ; & | ( ). A { or } is not a separator, so ${#x} and ${x}#y are code.
-    function strip_line(l,  o, i, c, q, p, w, b) {
-      o = ""; q = ""; p = " "; w = ""; b = " "; ansi = 0
+    function strip_line(l,  o, i, c, q, p, w, b, dq, n) {
+      o = ""; q = ""; p = " "; w = ""; b = " "; ansi = 0; dq = 0
       for (i = 1; i <= length(l); i++) {
         c = substr(l, i, 1)
-        if (q == "\x27") { if (c == "\x27") { o = o quoted(w, b, substr(l, i + 1, 1), q); q = "" } else w = w c; p = c; continue }
+        if (q == "\x27" && dq && c == "\\") { n = substr(l, i + 1, 1); if (n ~ /[xuUc0-7]/) ansi = 1; w = w "-"; i++; p = "x"; continue }
+        if (q == "\x27") { if (c == "\x27") { o = o quoted(w, b, substr(l, i + 1, 1), q); q = ""; dq = 0 } else w = w c; p = c; continue }
         if (c == "\\") { i++; c = substr(l, i, 1); if (q == "") o = o (c ~ /[A-Za-z_]/ ? c : "x"); else w = w "-"; p = "x"; continue }
         if (q == "\"") { if (c == "\"") { o = o quoted(w, b, substr(l, i + 1, 1), q); q = "" } else w = w c; p = c; continue }
-        if (c == "\x27" || c == "\"") { if (p == "$") ansi = 1; if (o ~ /\$([A-Za-z_][A-Za-z0-9_]*|[0-9#?@*$!-]|\{[^{}]*\})$/) o = o "\""; q = c; w = ""; b = p; p = c; continue }
+        if (c == "\x27" || c == "\"") { dq = 0; if (p == "$") { if (c == "\"") ansi = 1; else { dq = 1; o = substr(o, 1, length(o) - 1) } } if (o ~ /\$([A-Za-z_][A-Za-z0-9_]*|[0-9#?@*$!-]|\{[^{}]*\})$/) o = o "\""; q = c; w = ""; b = p; p = c; continue }
         if (c == "#" && p ~ /[[:space:];&|()]/) break
         o = o c; p = c
       }
@@ -63,6 +66,8 @@ shard_check() { # shard_check <script file>
           if (v == "") { k++; continue }
           if (v == "exit") return 1
           if (v == "exec") { r = "exec"; for (i = k + 1; i <= n; i++) r = r " " W[i]; gsub(/@/, "\\&", r); return exec_runs(r) }
+          if (v == "kill" && W[k + 1] == "-0") break
+          if (v == "kill" && W[k + 1] == "-s" && W[k + 2] == "0") break
           if (v == "kill") for (i = k + 1; i <= n; i++) if (W[i] ~ /^-?\$(\$|\[\$\]|BASHPID|\[BASHPID\])$|^0$/) return 1
           break
         }
@@ -197,6 +202,14 @@ exit glued to $x as a quoted string inside a group|s/^if shard_run "recovery"; t
 exec of a double-quoted digit before a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec "2">\/dev\/null/
 exec of an escaped digit before a redirect inside a group|s/^if shard_run "recovery"; then$/&\nexec \\2>\/dev\/null/
 exec of a single-quoted digit before a dup inside a group|s/^if shard_run "recovery"; then$/&\nexec '3'>\&1/
+exit behind nohup inside a group|s/^if shard_run "recovery"; then$/&\nnohup exit/
+exit behind command -p inside a group|s/^if shard_run "recovery"; then$/&\ncommand -p exit/
+eval of an expansion inside a group|s/^if shard_run "recovery"; then$/&\neval "$cmd"/
+kill -9 of the process group inside a group|s/^if shard_run "recovery"; then$/&\nkill -9 0/
+kill -s TERM of this shell inside a group|s/^if shard_run "recovery"; then$/&\nkill -s TERM $$/
+kill of the process group of this shell inside a group|s/^if shard_run "recovery"; then$/&\nkill -- -$$/
+ANSI-C octal-escaped exit inside a group|s/^if shard_run "recovery"; then$/&\n$'\\145xit' 0/
+ANSI-C escaped quote then hex-escaped exit inside a group|s/^if shard_run "recovery"; then$/&\necho $'a\\'b\\x65xit'; exit 0/
 MUT
   # Accepted shapes: the word exit as data (a comment, a quoted string, a heredoc body) never ends the run.
   while IFS='|' read -r name cmd; do
@@ -222,6 +235,12 @@ command -v lookup inside a group|s/^if shard_run "recovery"; then$/&\np=$(comman
 assignment before a command inside a group|s/^if shard_run "recovery"; then$/&\nLC_ALL=C sort <\/dev\/null/
 redirect before a command inside a group|s/^if shard_run "recovery"; then$/&\n2>\/dev\/null true/
 exit as a quoted argument after an expansion inside a group|s/^if shard_run "recovery"; then$/&\necho $x "exit"/
+while IFS=$'\\t' read -r a b inside a group|s/^if shard_run "recovery"; then$/&\nwhile IFS=$'\\t' read -r a b; do :; done <\/dev\/null/
+tab and backslash in an ANSI-C string inside a group|s/^if shard_run "recovery"; then$/&\nnl=$'a\\tb\\\\c'/
+ANSI-C list separator with read -d inside a group|s/^if shard_run "recovery"; then$/&\nIFS=$'\\t' read -r -d '' -a arr <\/dev\/null || true/
+ANSI-C argument to a call inside a group|s/^if shard_run "recovery"; then$/&\ncheck "split" $'a\\tb' "$out"/
+kill -0 of this shell inside a group|s/^if shard_run "recovery"; then$/&\nkill -0 $$/
+kill -s 0 of this shell inside a group|s/^if shard_run "recovery"; then$/&\nkill -s 0 $$/
 OK
   rm -rf "$d"
   return $bad
