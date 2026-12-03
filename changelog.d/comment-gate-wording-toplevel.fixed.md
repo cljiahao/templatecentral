@@ -1,0 +1,1 @@
+- Seeded docs and CI step names describe the top-level comment rule (comments only in the top-of-file block or directly above a top-level declaration), matching the comment gate.
