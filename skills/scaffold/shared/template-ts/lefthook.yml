@@ -15,7 +15,7 @@ pre-commit:
       run: pnpm install --frozen-lockfile
     secret-scan:
       # Scans staged changes; a missing scanner warns with the install command, never a silent skip. The CI secret scan is the hard gate.
-      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; else echo "WARNING secret-scan - gitleaks is not installed, so this commit was NOT scanned for secrets. Install it with brew install gitleaks (Linux - https://github.com/gitleaks/gitleaks/releases)." >&2; fi
+      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; else echo "WARNING secret-scan - gitleaks is not installed, so this commit was NOT scanned for secrets. Install it with brew install gitleaks or from https://github.com/gitleaks/gitleaks/releases"; fi
       fail_text: Secret found (file, line and rule above, value hidden). Remove it and read it from the environment instead; if it was ever committed or pushed, treat it as exposed and replace it where it was issued.
     docs-check:
       # Fails on a broken link or path in staged docs; CI and pre-push run the full check.

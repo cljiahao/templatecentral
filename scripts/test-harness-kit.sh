@@ -1770,7 +1770,7 @@ for kit_md in "${LEFTHOOKS[@]}"; do
   (cd "$GLS/work" && STUB_EXIT=0 PATH="$GLS:/usr/bin:/bin" bash -c "$line" >/dev/null 2>&1)
   check 0 "$?" "$k secret-scan passes when clean"
   check 0 "$(grep -c 'scanner-present:' "$kit_md")" "$k has no separate scanner-present command"
-  out=$(cd "$GLS/work" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS PATH=/usr/bin:/bin bash -c "$line" 2>&1 >/dev/null)
+  out=$(cd "$GLS/work" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS PATH=/usr/bin:/bin bash -c "$line" 2>&1)
   check 0 "$?" "$k secret-scan warns but lets a local commit through when gitleaks is absent"
   check 1 "$(grep -c 'WARNING.*gitleaks is not installed' <<<"$out")" "$k secret-scan warns that the commit was not scanned"
   check 1 "$(grep -c 'brew install gitleaks' <<<"$out")" "$k secret-scan names the install command"

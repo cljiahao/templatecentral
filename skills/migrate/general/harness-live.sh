@@ -61,7 +61,7 @@ gitleaks_state() {
   local r out d root pd p plain=0 valid=0 firstbad=""
   out=$(awk '
     BEGIN {
-      guard = "^if[ \t]+command[ \t]+-v[ \t]+gitleaks[^;|()`]*;[ \t]*then[ \t]+[^;&|()`]*;[ \t]*fi$"
+      guard = "^if[ \t]+command[ \t]+-v[ \t]+gitleaks[^;|()`]*;[ \t]*then[ \t]+[^;&|()`]*;([ \t]*else[ \t]+echo[ \t]+\"[^\"$`\\\\;&|()<>]*\";)?[ \t]*fi$"
       run = "((npx|pnpx|bunx)[ \t]+(-[-A-Za-z]+[ \t]+)*|(pnpm|yarn|npm|bun)[ \t]+(exec|dlx)[ \t]+(--[ \t]+)?)?"
       sub_ = "[ \t]+(git|detect|protect|dir|stdin)([ \t]|$)"
       loose = "(^|[;&|(]|then|do|else)[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t]+[ \t]+)*"
@@ -163,7 +163,7 @@ gitleaks_state() {
     }
     function ev(v,   s) {
       s = strip(v)
-      if (s ~ guard) { sub(/^if[ \t]+command[ \t]+-v[ \t]+gitleaks[^;|()`]*;[ \t]*then[ \t]+/, "", s); sub(/;[ \t]*fi$/, "", s); s = strip(s) }
+      if (s ~ guard) { sub(/^if[ \t]+command[ \t]+-v[ \t]+gitleaks[^;|()`]*;[ \t]*then[ \t]+/, "", s); sub(/;([ \t]*else[ \t]+echo[ \t]+"[^"]*";)?[ \t]*fi$/, "", s); s = strip(s) }
       if (s !~ /gitleaks/) return ""
       if (ops) return (s ~ looseany) ? "mixed" : ""
       return classify(s)
