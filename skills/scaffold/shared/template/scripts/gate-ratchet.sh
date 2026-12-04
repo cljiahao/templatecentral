@@ -553,12 +553,20 @@ function do_jscpd(   from, v, i, kl) {
   while (find("\"ignore\"[ \t\n]*:[ \t\n]*[[]", from)) { scan_array(MS + ML - 1, "set", "ignore"); from = ARR_END + 1 }
 }
 
-# Fails closed when a template literal holds a ${...} substitution with a { or [ or a backtick inside, or one that never closes: the string skip jumps the whole literal, so a computed key or rules object inside the substitution would never be judged. A plain ${name} or ${a.b} passes.
-function tpl_guard(s,   r, e, inner) {
+# Fails closed when a template literal holds a ${...} substitution with a { or [ or a backtick inside, or one that never closes.
+# The string skip jumps the whole literal, so a computed key or rules object inside the substitution would never be judged.
+# The scan for the closing } skips quoted strings, so a quoted } does not end it early. A plain ${name} or ${a.b} passes.
+function tpl_guard(s,   r, e, inner, n, q, c, ch) {
   r = s
   while ((e = index(r, "${")) > 0) {
     r = substr(r, e + 2)
-    e = index(r, "}")
+    n = length(r); q = ""; e = 0
+    for (c = 1; c <= n; c++) {
+      ch = substr(r, c, 1)
+      if (q != "") { if (ch == "\\") c++; else if (ch == q) q = "" }
+      else if (ch == "'" || ch == "\"" || ch == "`") q = ch
+      else if (ch == "}") { e = c; break }
+    }
     inner = (e > 0) ? substr(r, 1, e - 1) : r
     if (e == 0 || index(inner, "{") || index(inner, "[") || index(inner, "`")) fail("a template string holds a ${...} substitution with a brace, bracket or backtick inside, so a key or rule set there cannot be read: " oneline(substr(s, 1, 40)))
     r = substr(r, e + 1)
