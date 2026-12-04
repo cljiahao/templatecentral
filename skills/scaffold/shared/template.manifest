@@ -27,6 +27,7 @@ template-late/docs/CONSTITUTION.md 644 __TC_PROJECT_TITLE__ -
 template-late/docs/adr/0001-test-each-behaviour-once.md 644 - -
 template-late/docs/harness.md 644 - -
 template-py/.claude/hooks/block-no-verify.sh 755 - -
+template-py/.claude/hooks/lib-json.sh 755 - -
 template-py/.claude/hooks/post-edit-comment-check.sh 755 - -
 template-py/.claude/hooks/post-edit-typecheck.sh 755 - -
 template-py/.claude/hooks/protect-files.sh 755 - -
@@ -42,6 +43,7 @@ template-settings-py/.claude/settings.json 644 - -
 template-settings-ts/.claude/settings.json 644 - -
 template-tail/AGENTS-tail.md 644 - -
 template-ts/.claude/hooks/block-no-verify.sh 755 - -
+template-ts/.claude/hooks/lib-json.sh 755 - -
 template-ts/.claude/hooks/post-edit-comment-check.sh 755 - -
 template-ts/.claude/hooks/post-edit-typecheck.sh 755 - -
 template-ts/.claude/hooks/protect-files.sh 755 - -
@@ -62,6 +64,7 @@ template/.claude/allowed-licences.txt 644 - -
 template/.claude/bundle-budget.txt 644 - -
 template/.claude/change-size-exclude.txt 644 - -
 template/.claude/licence-exceptions.txt 644 - -
+template/.claude/hooks/lib-stdin.sh 755 - -
 template/.claude/hooks/session-context.sh 755 - -
 template/.claude/hooks/skill-usage-log.sh 755 - -
 template/.claude/regen-harness.sh 755 - -
