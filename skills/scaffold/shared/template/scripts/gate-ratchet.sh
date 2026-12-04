@@ -2523,7 +2523,7 @@ fp_files_stored() {
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|.harness-base|.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -2604,7 +2604,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -2746,7 +2746,7 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|.harness-base|.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -2826,7 +2826,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -2961,7 +2961,7 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|.harness-base|.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -3042,7 +3042,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -3212,7 +3212,7 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|.harness-base|.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -3291,7 +3291,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-10e3e61e922289051d3fdac74979d01e4f4fa227b44ffc02cd11a33efdf4adf1	.claude|ci-gates.sh
+685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
