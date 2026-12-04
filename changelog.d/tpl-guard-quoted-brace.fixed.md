@@ -1,0 +1,1 @@
+- The seeded `scripts/gate-ratchet.sh` template-string scan now skips quoted strings when it looks for the closing `}` of a `${...}` substitution, so a quoted `}` can no longer end the scan early and hide a computed key.
