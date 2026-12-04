@@ -920,7 +920,7 @@ fpm ms1 fastapi 1 "fastapi: lefthook ratchet command with || true fails" lefthoo
 fpm ms2 nextjs 1 "nextjs: lefthook ratchet command turned into an echo fails" lefthook.yml 'run: bash scripts/gate-ratchet.sh auto' 'run: echo bash scripts/gate-ratchet.sh auto'
 fpm ms3 fastapi 1 "fastapi: skip: true under the lefthook ratchet command fails" lefthook.yml $'    gate-ratchet:\n' $'    gate-ratchet:\n      skip: true\n'
 fpm ms4 nextjs 1 "nextjs: skip: [push] under pre-push fails" lefthook.yml $'pre-push:\n' $'pre-push:\n  skip: [push]\n'
-fpm ms5 fastapi 1 "fastapi: lefthook gitleaks command with || true fails" lefthook.yml 'then gitleaks git --pre-commit --staged --redact --no-banner -v; fi' 'then gitleaks git --pre-commit --staged --redact --no-banner -v; fi || true'
+fpm ms5 fastapi 1 "fastapi: lefthook gitleaks command with || true fails" lefthook.yml '--no-banner -v; else echo' '--no-banner -v || true; else echo'
 fpm ms6 fastapi 1 "fastapi: CI ratchet command with || true fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\" || true"
 fpm ms7 nextjs 1 "nextjs: CI ratchet command turned into an echo fails" "$GH" "bash .claude/ci-gates.sh ratchet \"\$BASE_REF\"" "echo bash .claude/ci-gates.sh ratchet \"\$BASE_REF\""
 fpm ms8 nextjs 1 "nextjs: continue-on-error on the CI ratchet job fails" "$GH" $'  gate-ratchet:\n' $'  gate-ratchet:\n    continue-on-error: true\n'

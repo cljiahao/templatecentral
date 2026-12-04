@@ -2214,7 +2214,7 @@ drop scripts/gate-baselined.sh
 expect 1 "attack e: the wrapper deleted" "scripts/gate-baselined.sh" "now removed"
 edit .claude/ci-gates.sh "bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh" "bash scripts/check-workflows.sh"
 expect 1 "attack e: the wrapped call unwired in ci-gates.sh" ".claude/ci-gates.sh"
-edit lefthook.yml "bash scripts/gate-baselined.sh types -- " ""
+edit lefthook.yml "bash scripts/gate-baselined.sh test-budget -- " ""
 expect 1 "attack e: the wrapped call unwired in lefthook.yml" "lefthook.yml"
 edit package.json "bash scripts/gate-baselined.sh lint -- " ""
 expect 1 "attack e: the wrapped call unwired in package.json" "package.json"
