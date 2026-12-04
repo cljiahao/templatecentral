@@ -9,14 +9,14 @@ Vite 8 · React 19 · TypeScript strict · shadcn/ui · Tailwind CSS 4 · React 
 
 ## Layout
 - `src/features/<name>/` (api/, components/, hooks/, types.ts); `src/router.tsx`
-- `src/components/widgets/` shared components; shadcn primitives in src/components/ui
+- `src/components/widgets/` shared components; shadcn primitives in src/components/ui (see `.claude/rules/vite-react.md`)
 - `src/lib/constants/env.ts` centralizes `VITE_*` access
 - Binding invariants: `docs/CONSTITUTION.md`
 
 ## Rules
-- `VITE_*` ships to the browser: no keys, tokens or secrets in it or in code; sensitive calls use a server proxy
+- `VITE_*` ships to the browser: no keys, tokens or secrets; sensitive calls use a server proxy
 - Zod-validate all user input and API responses
-- Named exports only (except tooling configs); `function` declarations for components
+- Named exports (except tooling configs); `function` components
 - Comments: default none; at most one short why-line
 - Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
 - Local gates: lint, types, coverage floor, duplication ≤3%; CI only: complexity, hotspots, dependency audit (needs network)
