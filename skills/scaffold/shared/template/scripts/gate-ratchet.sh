@@ -352,6 +352,8 @@ content_ok() {
         return 1
       fi
       git show "$mb:${pre}scripts/gate-baseline.sh" > "$wd/gb.sh" 2>/dev/null || die "cannot read ${pre}scripts/gate-baseline.sh at the merge base $mb"
+      # gb.sh sources lib.sh beside itself in $wd; this run may be the re-exec child, whose $wd has no lib.sh yet.
+      git show "$mb:${pre}scripts/lib.sh" > "$wd/lib.sh" 2>/dev/null || die "the merge base $mb has no ${pre}scripts/lib.sh, so ${pre}scripts/gate-baseline.sh cannot run; restore scripts/lib.sh at the base"
       local grc=0
       (cd "${pre:-.}" && bash "$wd/gb.sh" -C . growth "$mb" HEAD > "$wd/gb.out" 2>&1) || grc=$?
       if [ "$grc" -ne 0 ]; then

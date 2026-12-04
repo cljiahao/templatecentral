@@ -1127,6 +1127,7 @@ for variant in missing empty noids noexc; do
   d=$T/dat/$variant
   mkdir -p "$d/gate" "$d/proj"
   cp "$SHARED/template/scripts/"check-comments.* "$d/gate/"
+  cp "$SHARED/template/scripts/lib.sh" "$d/gate/"
   data=$d/gate/check-comments.licences.txt
   case "$variant" in
     missing) rm -f "$data"; want="check-comments.licences.txt is missing" ;;
