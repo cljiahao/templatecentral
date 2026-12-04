@@ -32,7 +32,7 @@ Hook logic lives in self-contained `.claude/hooks/` scripts (Step 0 copies them)
 
 Step 0 already copied the 7 per-stack scripts and the stack-agnostic hooks (`session-context.sh`, `skill-usage-log.sh`), `.claude/comment-hygiene-patterns.txt`, `.lefthook/commit-msg.sh` and `.gitleaks.toml`. Nothing is left to create here.
 
-`.claude/comment-hygiene-patterns.txt` is the one pattern list the hook, the `comment-hygiene` lefthook command and the CI job read. Use `grep -Ef`/`grep -qEf` on it, never `-Eif` (`-i` with the last two patterns matches text like `exit-2`). The first 10 lines are the CI hard gate; the last 3 (date, ticket, issue) are lower precision and warn only.
+`.claude/comment-hygiene-patterns.txt` is the one pattern list the hook and the CI job read. Use `grep -Ef`/`grep -qEf` on it, never `-Eif` (`-i` with the last two patterns matches text like `exit-2`). The first 10 lines are the CI hard gate; the last 3 (date, ticket, issue) are lower precision and warn only.
 
 ---
 

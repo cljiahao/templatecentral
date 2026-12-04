@@ -1750,7 +1750,7 @@ done
 # ── gitleaks (lefthook secret-scan + CI) ──────────────────────────────────────
 
 # The lefthook secret-scan `run:` line, run against a stub gitleaks that records its argv
-# and exits with $STUB_EXIT: a finding must fail the commit, and an absent binary must skip the scan line, then check-secret-scanner warns locally and fails in CI.
+# and exits with $STUB_EXIT: a finding must fail the commit, and an absent binary must warn locally (the CI secret scan is the hard gate).
 GLS="$T/gl-stub"
 mkdir -p "$GLS" "$GLS/work/scripts"
 cp "$TPL/template/scripts/scan-secrets.sh" "$GLS/work/scripts/"
@@ -1769,19 +1769,11 @@ for kit_md in "${LEFTHOOKS[@]}"; do
   check "git --pre-commit --staged --redact --no-banner" "$(cut -d' ' -f1-5 "$GLS/argv" 2>/dev/null)" "$k secret-scan uses gitleaks git --pre-commit"
   (cd "$GLS/work" && STUB_EXIT=0 PATH="$GLS:/usr/bin:/bin" bash -c "$line" >/dev/null 2>&1)
   check 0 "$?" "$k secret-scan passes when clean"
-  present=$(grep -A3 '^    scanner-present:' "$kit_md" 2>/dev/null | grep -m1 '^      run: ' | sed 's/^      run: //')
-  check "bash scripts/check-secret-scanner.sh" "$present" "$k runs the scanner presence check on commit"
-  PS_SCRIPT="$REPO_ROOT/skills/scaffold/shared/template/scripts/check-secret-scanner.sh"
-  out=$(env -u CI -u TF_BUILD -u GITHUB_ACTIONS PATH=/usr/bin:/bin bash "$PS_SCRIPT" 2>&1 >/dev/null)
-  check 0 "$?" "check-secret-scanner warns but lets a local commit through when gitleaks is absent"
-  check 1 "$(grep -c 'WARNING.*gitleaks is not installed' <<<"$out")" "check-secret-scanner warns that the commit was not scanned"
-  check 1 "$(grep -c 'brew install gitleaks' <<<"$out")" "check-secret-scanner names the install command"
-  CI=true PATH=/usr/bin:/bin bash "$PS_SCRIPT" >/dev/null 2>&1
-  check 1 "$?" "check-secret-scanner fails in CI when gitleaks is absent"
-  TF_BUILD=True PATH=/usr/bin:/bin bash "$PS_SCRIPT" >/dev/null 2>&1
-  check 1 "$?" "check-secret-scanner fails on Azure when gitleaks is absent"
-  CI=true PATH="$GLS:/usr/bin:/bin" bash "$PS_SCRIPT" >/dev/null 2>&1
-  check 0 "$?" "check-secret-scanner passes in CI when gitleaks is installed"
+  check 0 "$(grep -c 'scanner-present:' "$kit_md")" "$k has no separate scanner-present command"
+  out=$(cd "$GLS/work" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS PATH=/usr/bin:/bin bash -c "$line" 2>&1 >/dev/null)
+  check 0 "$?" "$k secret-scan warns but lets a local commit through when gitleaks is absent"
+  check 1 "$(grep -c 'WARNING.*gitleaks is not installed' <<<"$out")" "$k secret-scan warns that the commit was not scanned"
+  check 1 "$(grep -c 'brew install gitleaks' <<<"$out")" "$k secret-scan names the install command"
 done
 for kit_md in "${KIT_MDS[@]}" "${LEFTHOOKS[@]}" "${CI_FILES[@]}" "$KIT/ci-gates.sh"; do
   k=$(basename "$(dirname "$kit_md")")/$(basename "$kit_md")

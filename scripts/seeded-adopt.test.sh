@@ -464,17 +464,24 @@ check "$before" "$(cat "$A2/requirements-dev.txt")" "a second adopt leaves requi
 fi
 
 if unit_on seq-typecheck-gate; then
-# ---- pre-commit type check fails closed ----
-# The post-edit hook only gives feedback; the lefthook typecheck command is the gate, so it must exit non-zero when tsc or pyright cannot run.
+# ---- hook stage placement: the type check gates the push, CI-only checks stay out of lefthook ----
+# pre-commit holds no type check (pre-push verify runs it); the checks below run in CI only, so no lefthook stage may list them and gates.txt must give them no lefthook needle.
+stage_cmds() { awk -v s="$2" '/^[a-z-]+:$/ { sec = $0; next } sec == s ":" && /^    [a-z-]+:$/ { sub(/^ +/, ""); sub(/:$/, ""); print }' "$1"; }
 for st in ts py; do
-  tcmd=$(awk '/^    typecheck:/ { f = 1; next } f && /^ +run: / { sub(/^ +run: /, ""); print; exit }' "$SHARED/template-$st/lefthook.yml")
-  tcmd=${tcmd#\'}; tcmd=${tcmd%\'}
-  [[ -n "$tcmd" ]] || { check set empty "the $st lefthook typecheck command was found"; continue; }
-  mkdir -p "$T/tc-$st/emptybin"
-  out=$(cd "$T/tc-$st" && env PATH="$T/tc-$st/emptybin:/usr/bin:/bin" bash -c "$tcmd" > /dev/null 2>&1; echo "rc=$?")
-  check "no" "$([[ "$out" == "rc=0" ]] && echo yes || echo no)" "the $st pre-commit type check fails when the checker cannot run"
-  out=$(cd "$T/tc-$st" && env PATH="$T/tc-$st/emptybin:/usr/bin:/bin" bash -c "$tcmd || true" > /dev/null 2>&1; echo "rc=$?")
-  check "rc=0" "$out" "revert probe: a swallowed failure ($st) would pass, so the check above can tell"
+  lh="$SHARED/template-$st/lefthook.yml"
+  check "no" "$(stage_cmds "$lh" pre-commit | grep -qx typecheck && echo yes || echo no)" "the $st pre-commit stage has no typecheck command"
+  vcmd=$(awk '/^pre-push:/ { f = 1 } f && /^    verify:/ { v = 1; next } v && /^      run: / { sub(/^ +run: /, ""); print; exit }' "$lh")
+  [[ -n "$vcmd" ]] || { check set empty "the $st pre-push verify command was found"; continue; }
+  case "$st" in ts) want='pnpm run check' ;; py) want='pyright src/' ;; esac
+  check "yes" "$([[ "$vcmd" == *"$want"* ]] && echo yes || echo no)" "the $st pre-push verify command runs the type check ($want)"
+  check "no" "$([[ "$vcmd" == *'|| true'* ]] && echo yes || echo no)" "the $st pre-push verify command swallows no failure"
+  for moved in typecheck comment-hygiene workflow-lint dockerfile-lint supply-chain licences sbom bundle-size; do
+    check "no" "$({ stage_cmds "$lh" pre-commit; stage_cmds "$lh" pre-push; } | grep -qx "$moved" && echo yes || echo no)" "the $st lefthook runs $moved in no stage (CI only; the CI templates test pins it there)"
+  done
+done
+for g in supplychain workflows dockerfile licences sbom bundle; do
+  check "-" "$(awk -F'|' -v g="$g" '$1 == g { print $2 }' "$SHARED/template/.claude/gates.txt")" "gates.txt gives $g no lefthook needle"
+  check "yes" "$(awk -F'|' -v g="$g" '$1 == g && $3 != "-" { print "yes" }' "$SHARED/template/.claude/gates.txt")" "gates.txt keeps a CI needle for $g"
 done
 fi
 
