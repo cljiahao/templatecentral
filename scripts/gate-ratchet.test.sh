@@ -2147,6 +2147,7 @@ edit sub/.claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB
 expect 1 "baseline: an app folder grows" "sub/.claude/gate-baseline.txt" "the baseline grew"
 # Revert proof: with the growth check skipped, the raised count passes.
 sed "s|bash \"\$wd/gb.sh\" -C . growth \"\$mb\" HEAD|true|" "$RATCHET" > "$T/ratchet-nogrowth.sh"
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 cmp -s "$RATCHET" "$T/ratchet-nogrowth.sh" && check 0 1 "baseline revert proof: the mutation applied"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nogrowth.sh"
@@ -2201,6 +2202,7 @@ cat > "$T/nocontent.sed" <<'SED'
 s|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|
 SED
 sed -f "$T/nocontent.sed" "$RATCHET" > "$T/ratchet-nocontent.sh"
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nocontent.sh"; then check 0 1 "attack e revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nocontent.sh"
@@ -2238,6 +2240,7 @@ ci_gate "allow-gate-change"
 check 1 "$EC" "route upgrade: a changed reader is not label-waivable, it needs the owner review ($OUT)"
 # revert proof: with the UNREADABLE branch off, a malformed baseline is a waivable WEAKENED (exit 1) instead of exit 2
 sed 's|baseline_unreadable=1; fi|baseline_unreadable=0; fi|' "$RATCHET" > "$T/ratchet-nounread.sh"
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nounread.sh"; then check 0 1 "unreadable revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nounread.sh"
@@ -2433,6 +2436,7 @@ s = open(sys.argv[1]).read()
 assert "seeded_manifest_check compare\n" in s
 open(sys.argv[2], "w").write(s.replace("seeded_manifest_check compare\n", "", 1))
 PY
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nosm.sh"
 sm_seed
@@ -2449,6 +2453,7 @@ a = 'if base_has "${dir}gates.txt"; then'
 assert a in s
 open(sys.argv[2], "w").write(s.replace(a, 'if false; then', 1))
 PY
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 RATCHET="$T/ratchet-no1b.sh"
 sm_nomf
 printf 'echo evil\n' > "$R/scripts/evil.ts"
