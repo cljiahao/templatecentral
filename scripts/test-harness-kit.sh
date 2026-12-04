@@ -158,9 +158,12 @@ CI_FILES=("$TPL/template-ci/github-ts/.github/workflows/ci.yml" "$TPL/template-c
   "$TPL/template-ci/azure-py/azure-pipelines.yml")
 for v in ts py; do
   for f in protect-files block-no-verify post-edit-typecheck post-edit-comment-check stop-checks subagent-stop; do
-    cp "$TPL/template-$v/.claude/hooks/$f.sh" "$KIT/$f.$v.sh" 2>/dev/null
+    # The kit is flat, so each stack's lib-json.sh is renamed lib-json.<stack>.sh and the hook's source line follows it.
+    sed "s/lib-json\\.sh/lib-json.$v.sh/g" "$TPL/template-$v/.claude/hooks/$f.sh" > "$KIT/$f.$v.sh" 2>/dev/null
   done
+  cp "$TPL/template-$v/.claude/hooks/lib-json.sh" "$KIT/lib-json.$v.sh" 2>/dev/null
 done
+cp "$TPL/template/.claude/hooks/lib-stdin.sh" "$KIT/lib-stdin.sh" 2>/dev/null
 cp "$TPL/template-ts/.claude/hooks/user-prompt-guard.cjs" "$KIT/user-prompt-guard.cjs" 2>/dev/null
 cp "$TPL/template-py/.claude/hooks/user-prompt-guard.py" "$KIT/user-prompt-guard.py" 2>/dev/null
 cp "$TPL/template/.claude/hooks/session-context.sh" "$TPL/template/.claude/hooks/skill-usage-log.sh" \
@@ -238,7 +241,7 @@ json_has() {
 # ── Twin drift ────────────────────────────────────────────────────────────────
 
 # strip_json <file>: the hook without its JSON-extraction statement (one node line in the TS twin, several python3 lines in the FastAPI twin).
-strip_json() { awk '/^(cmd|in_cwd|file|parsed)=\$\(printf .%s. "\$input" \| (node -e|python3 -I -c)/ { skip = 1 } skip { if ($0 ~ /2>\/dev\/null\)( \|\| .*)?$/) skip = 0; next } /^  (node -e|python3 -I -c) / { next } { print }' "$1"; }
+strip_json() { awk '/^(cmd|in_cwd|file|parsed)=\$\(printf .%s. "\$input" \| (node -e|python3 -I -c)/ { skip = 1 } skip { if ($0 ~ /2>\/dev\/null\)( \|\| .*)?$/) skip = 0; next } /^  (node -e|python3 -I -c) / { next } /needs (node|python3) to read the hook input/ { next } { print }' "$1"; }
 # drift_ok <ts file> <py file>: same text once the JSON extraction is stripped, and the strip kept at least 90% of the lines.
 drift_ok() {
   local a b total kept
@@ -249,13 +252,13 @@ drift_ok() {
 # block-no-verify.sh and protect-files.sh must match across stacks apart from their JSON-extraction statements. The
 # others differ by design: subagent-stop.sh (stack tooling in the logic), post-edit-comment-check.sh (TS/JSX scanner),
 # stop-checks.sh and post-edit-typecheck.sh (different toolchains).
-check yes "$(ok_if drift_ok "$KIT/block-no-verify.ts.sh" "$KIT/block-no-verify.py.sh")" "block-no-verify.sh twins differ only in the JSON extraction statement"
-check yes "$(ok_if drift_ok "$KIT/protect-files.ts.sh" "$KIT/protect-files.py.sh")" "protect-files.sh twins differ only in the JSON extraction statements"
+check yes "$(ok_if drift_ok "$TPL/template-ts/.claude/hooks/block-no-verify.sh" "$TPL/template-py/.claude/hooks/block-no-verify.sh")" "block-no-verify.sh twins differ only in the JSON extraction statement"
+check yes "$(ok_if drift_ok "$TPL/template-ts/.claude/hooks/protect-files.sh" "$TPL/template-py/.claude/hooks/protect-files.sh")" "protect-files.sh twins differ only in the JSON extraction statements"
 for side in ts py; do
-  cp "$KIT/block-no-verify.ts.sh" "$T/nv.ts.sh"; cp "$KIT/block-no-verify.py.sh" "$T/nv.py.sh"
+  cp "$TPL/template-ts/.claude/hooks/block-no-verify.sh" "$T/nv.ts.sh"; cp "$TPL/template-py/.claude/hooks/block-no-verify.sh" "$T/nv.py.sh"
   awk '{ sub(/^deny\(\) \{ echo "BLOCKED: /, "deny() { echo \"BLOCKED. "); print }' "$T/nv.$side.sh" > "$T/nv.mut"; mv "$T/nv.mut" "$T/nv.$side.sh"
   check no "$(ok_if drift_ok "$T/nv.ts.sh" "$T/nv.py.sh")" "block-no-verify.sh drift check fails when only the $side twin changes"
-  cp "$KIT/protect-files.ts.sh" "$T/pf.ts.sh"; cp "$KIT/protect-files.py.sh" "$T/pf.py.sh"
+  cp "$TPL/template-ts/.claude/hooks/protect-files.sh" "$T/pf.ts.sh"; cp "$TPL/template-py/.claude/hooks/protect-files.sh" "$T/pf.py.sh"
   awk '/gate script or runner the ratchet guards/ { sub(/runner the ratchet guards/, "runner") } { print }' "$T/pf.$side.sh" > "$T/pf.mut"; mv "$T/pf.mut" "$T/pf.$side.sh"
   check no "$(ok_if drift_ok "$T/pf.ts.sh" "$T/pf.py.sh")" "protect-files.sh drift check fails when only the $side twin changes"
 done

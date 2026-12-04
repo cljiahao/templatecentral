@@ -10,9 +10,9 @@ FX="$REPO_ROOT/tests/fixtures/gate-ratchet"
 
 PASS=0
 FAIL=0
-check() { # check <want> <got> <description>
-  if [[ "$1" == "$2" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — expected [$1], got [$2]"; fi
-}
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "gate-ratchet.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "gate-ratchet.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 has() { # has <needle> <haystack> <description>
   if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi
 }
@@ -55,7 +55,7 @@ seed() {
     for sc in check-supply-chain check-workflows check-env-example check-dockerfile; do cp "$SH/template/scripts/$sc.sh" "$R/scripts/$sc.sh"; done
     cp "$SH/template-ci/github-ts/.github/workflows/ci.yml" "$R/.github/workflows/ci.yml"
     mkdir -p "$R/.claude/hooks" "$R/azure-pipelines"
-    cp "$SH/template-ts/.claude/hooks/protect-files.sh" "$R/.claude/hooks/protect-files.sh"
+    cp "$SH"/template-ts/.claude/hooks/protect-files.sh "$SH"/template-ts/.claude/hooks/lib-json.sh "$SH"/template/.claude/hooks/lib-stdin.sh "$R/.claude/hooks/"
     cp "$SH/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$R/azure-pipelines/templatecentral-gates.yml"
     cp "$SH/template-ci/azure-ts/azure-pipelines.yml" "$R/azure-pipelines.yml"
     python3 - "$R/vitest.config.ts" <<'PY'

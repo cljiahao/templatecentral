@@ -859,6 +859,8 @@ fi
 
 # ---- hook messages (D2): each block says what is wrong and the next step.
 HK="$REPO_ROOT/skills/scaffold/shared"
+# The hooks source lib-stdin.sh / lib-json.sh from their own directory, so run them from a merged copy as tc-copy lays them out.
+for st in ts py; do mkdir -p "$T/hk-$st"; cp "$HK/template/.claude/hooks/"* "$HK/template-$st/.claude/hooks/"* "$T/hk-$st/"; done
 hookrepo="$T/hooks"
 mkdir -p "$hookrepo"
 git -C "$hookrepo" init -q -b main
@@ -872,7 +874,7 @@ hook() { # hook <script> <json>: stderr and stdout together in $OUT, status in $
 bash_msg() { # bash_msg <stack> <command> <expected text> <label>
   local j
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"command": sys.argv[1]}}))' "$2")
-  hook "$HK/template-$1/.claude/hooks/block-no-verify.sh" "$j"
+  hook "$T/hk-$1/block-no-verify.sh" "$j"
   check 2 "$RC" "[$1] $4 is blocked"
   has "$3" "$OUT" "[$1] $4 message"
 }
@@ -882,14 +884,14 @@ for st in ts py; do
   bash_msg $st 'LEFTHOOK=0 git commit -m x' 'Fix the failure instead' 'LEFTHOOK=0'
   bash_msg $st 'git -c core.hooksPath=/dev/null commit -m x' 'Fix the failure instead' 'core.hooksPath override'
   j=$(python3 -c 'import json; print(json.dumps({"tool_input": {"command": "git status"}}))')
-  hook "$HK/template-$st/.claude/hooks/block-no-verify.sh" "$j"
+  hook "$T/hk-$st/block-no-verify.sh" "$j"
   check 0 "$RC" "[$st] a plain git command passes"
 done
 
 prot_msg() { # prot_msg <stack> <path> <expected text> <label>
   local j
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$hookrepo/$2")
-  hook "$HK/template-$1/.claude/hooks/protect-files.sh" "$j"
+  hook "$T/hk-$1/protect-files.sh" "$j"
   has "$3" "$OUT" "[$1] $4 message"
 }
 mkdir -p "$hookrepo/scripts" "$hookrepo/.claude"
@@ -908,7 +910,7 @@ for st in ts py; do
   prot_msg $st "$ENVF" 'Add placeholders to .env.example' 'env file write'
   prot_msg $st secrets/x.txt 'secrets directory' 'secrets directory write'
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$hookrepo/src/ok.ts")
-  hook "$HK/template-$st/.claude/hooks/protect-files.sh" "$j"
+  hook "$T/hk-$st/protect-files.sh" "$j"
   check 0 "$RC" "[$st] an ordinary source file passes protect-files"
 done
 
@@ -982,7 +984,7 @@ for st in ts py; do
     seen=$((seen + 1))
     if printf '%s\n' "$LISTED_PATHS" | grep -qx -- "$f"; then ok; else bad "[$st] gate-read file $f is missing from the guarded set"; fi
     j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/$f")
-    OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+    OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
     if [ -n "$OUT" ]; then ok; else bad "[$st] protect-files does not cover guarded file $f"; fi
   done
   if [ "$seen" -ge 12 ]; then ok; else bad "[$st] guarded-set test saw only $seen gate-read files"; fi
@@ -998,10 +1000,10 @@ for st in ts py; do
   LISTED=$(cd "$R" && clean bash scripts/gate-ratchet.sh --list-guarded HEAD 2>&1)
   has "scripts/check-extra.sh" "$LISTED" "[$st] ratchet lists the new gate script"
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/check-extra.sh")
-  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
   has "gate script or runner the ratchet guards" "$OUT" "[$st] protect-files guards the new gate script"
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/not-a-gate.sh")
-  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
   check "" "$OUT" "[$st] protect-files lets an unrelated script through"
   base=$(g rev-parse HEAD)
   printf 'exit 0\n' >> "$R/scripts/check-extra.sh"
@@ -1017,10 +1019,10 @@ for st in ts py; do
   R="$T/guard-$st"
   mkdir -p "$R/pkg"
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/check-extra.sh")
-  OUT=$(cd "$R/pkg" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R/pkg" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+  OUT=$(cd "$R/pkg" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R/pkg" bash "$T/hk-$st/protect-files.sh" 2>&1)
   has "gate script or runner the ratchet guards" "$OUT" "[$st] protect-files from a subdirectory guards the gate script"
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/not-a-gate.sh")
-  OUT=$(cd "$R/pkg" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R/pkg" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+  OUT=$(cd "$R/pkg" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R/pkg" bash "$T/hk-$st/protect-files.sh" 2>&1)
   check "" "$OUT" "[$st] protect-files from a subdirectory lets an unrelated script through"
 done
 
@@ -1028,10 +1030,10 @@ done
 for st in ts py; do
   R="$T/guard-$st"
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/.husky/pre-commit")
-  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
   has "git-hook script" "$OUT" "[$st] protect-files asks before editing a hook-manager file"
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/src/app.ts")
-  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$HK/template-$st/.claude/hooks/protect-files.sh" 2>&1)
+  OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
   check "" "$OUT" "[$st] protect-files lets a source file through next to a hook-manager folder"
 done
 
