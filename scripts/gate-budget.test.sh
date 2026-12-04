@@ -55,7 +55,7 @@ newproj() {
   P="$T/p$N"
   mkdir -p "$P/.claude" "$P/scripts"
   cp "$SH/.claude/gate-budget.sh" "$SH/.claude/gate-budget.conf" "$SH/.claude/gates.txt" "$SH/.claude/ci-gates.sh" "$P/.claude/"
-  cp "$SH/.claude/hooks/session-context.sh" "$P/.claude/"
+  cp "$SH/.claude/hooks/session-context.sh" "$SH/.claude/hooks/lib-stdin.sh" "$P/.claude/"
   cp "$SH/scripts/gate-baseline.sh" "$SH/scripts/gate-baselined.sh" "$P/scripts/"
   cp "$REPO_ROOT/skills/scaffold/nestjs/template/.gitignore" "$P/.gitignore"
 }
@@ -415,7 +415,7 @@ probe_protect_script() {
   command -v node >/dev/null 2>&1 || return 0
   local a k
   # The hook alone, in a folder without the ratchet, so its own list is what answers.
-  mkdir -p "$P/pf/.claude/hooks"; cp "$P/.claude/hooks/protect-files.sh" "$P/pf/.claude/hooks/"
+  mkdir -p "$P/pf/.claude/hooks"; cp "$P/.claude/hooks/protect-files.sh" "$P/.claude/hooks/lib-json.sh" "$P/.claude/hooks/lib-stdin.sh" "$P/pf/.claude/hooks/"
   a=$(cd "$P/pf" && printf '{"tool_input":{"file_path":"%s/pf/.claude/gate-budget.sh"}}' "$P" | CLAUDE_PROJECT_DIR="$P/pf" bash .claude/hooks/protect-files.sh 2>&1)
   k=$(cd "$P" && bash scripts/gate-ratchet.sh --list-guarded HEAD)
   [[ "$a" == *'"permissionDecision":"ask"'* ]] && [[ "$a" == *"gate-budget.sh"* ]] && [[ "$k" == *$'guard\t.claude/gate-budget.sh\t1'* ]]
