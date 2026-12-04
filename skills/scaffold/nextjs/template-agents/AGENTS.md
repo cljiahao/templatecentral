@@ -12,15 +12,16 @@ Next.js 16 App Router · TypeScript strict · shadcn/ui · TanStack Query v5 · 
 ## Layout
 - `src/app/` routes and API handlers; `src/features/<name>/` (api/, components/, hooks/, types.ts)
 - `src/components/widgets/` shared components; shadcn primitives in src/components/ui (see `.claude/rules/nextjs.md`)
-- `src/lib/constants/env.ts` env access. Path-specific guidance: `.claude/rules/`
+- `src/lib/constants/env.ts` env access.
 - Binding invariants (win on conflict): `docs/CONSTITUTION.md`
 
 ## Rules
-- No `any`, no `@ts-ignore`; Zod-validate all input at every boundary; DB writes only through the repository layer
+- No `any`, no `@ts-ignore`; Zod-validate all input; DB writes only through the repository layer
 - No secrets in `NEXT_PUBLIC_*`
-- Comments: default none; at most one short why-line above the code
+- Comments: default none; at most one short why-line
 - Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
-- New-code gate: 0 new issues, coverage ≥80%, duplication ≤3%, cognitive complexity ≤15, every security hotspot reviewed; fix the code, never exclude or suppress
+- Local gates: lint, types, coverage floor, duplication ≤3%; CI only: complexity, hotspots, dependency audit (needs network)
+- Gate fails: fix the code, never exclude or suppress; baselines move only via `scripts/gate-baseline.sh`, `scripts/set-coverage-floor.sh` or `scripts/record-review.sh`; never weaken or skip a gate. See `docs/harness.md`
 
 ## Skills
 Plugin: `templatecentral:add` (auth, database, feature, endpoint), `templatecentral:migrate`, `templatecentral:standards`. Project: `/next-verify`, `/next-migrate`.
