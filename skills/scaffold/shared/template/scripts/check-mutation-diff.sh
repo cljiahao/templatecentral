@@ -22,16 +22,8 @@ die() {
   printf 'check-mutation-diff: %s\n' "$1" >&2
   exit 2
 }
-
-# True in GitHub Actions, Azure Pipelines or any run that sets CI.
-is_ci() {
-  case "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" in
-    '') return 1 ;;
-  esac
-  case "${CI:-}" in [Ff][Aa][Ll][Ss][Ee] | 0) ;; *[!\ ]*) return 0 ;; esac
-  case "${GITHUB_ACTIONS:-}${TF_BUILD:-}" in *[Tt][Rr][Uu][Ee]*) return 0 ;; esac
-  return 1
-}
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-mutation-diff: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null || { echo "check-mutation-diff: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 failed=0
 # Prints a failure line and marks the run failed, so every broken rule shows in one run.
@@ -44,7 +36,7 @@ cap=${MUTATION_DIFF_CPU_SECONDS:-$CAP_DEFAULT}
 case "$cap" in
   '' | *[!0-9]* | 0) die "MUTATION_DIFF_CPU_SECONDS must be a whole number above 0 (got '$cap')" ;;
 esac
-if is_ci && [ "$cap" -gt "$CAP_DEFAULT" ]; then
+if in_ci && [ "$cap" -gt "$CAP_DEFAULT" ]; then
   die "MUTATION_DIFF_CPU_SECONDS=$cap is above the default $CAP_DEFAULT, which can widen the gate. It is not allowed in CI."
 fi
 
@@ -57,15 +49,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 base=${1:-${GATE_BASE:-origin/main}}
 mb=
-bref=$base
-case "$base" in
-  origin/main | origin/master) bref=refs/remotes/$base ;;
-esac
+bref=$(full_ref "$base")
 if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
   mb=$(git merge-base "$bref" HEAD 2> /dev/null) || mb=
 fi
 if [ -z "$mb" ]; then
-  if is_ci; then
+  if in_ci; then
     die "base ref '$base' not found or has no merge base with HEAD, so the changed files are unknown. Fetch it (git fetch origin main with full history) or pass another base ref."
   fi
   echo "check-mutation-diff: nothing checked: base ref '$base' not found. Fetch it or pass a base ref."
@@ -534,7 +523,7 @@ judge_root() {
   n=$(wc -l < "$tmp/runs.txt" | tr -d ' ')
   if [ "$n" -eq 0 ]; then return; fi
   if ! tool_present "$root" "$([ "$tool" = stryker ] && echo stryker || echo mutmut)"; then
-    if is_ci; then
+    if in_ci; then
       fail "$label: the mutation config is present and the tool is not installed. Install it in the project ($ADD_HINT)."
     else
       echo "check-mutation-diff: not set up: $label has a mutation config and no $([ "$tool" = stryker ] && echo stryker || echo mutmut) tool installed. To add it, $ADD_HINT."

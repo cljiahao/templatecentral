@@ -1407,6 +1407,7 @@ echo x > "$V/.claude/hooks/a.sh"
 cp "$KIT/gates.txt" "$V/.claude/gates.txt"
 mkdir -p "$V/scripts"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"
+cp "$TPL/template/scripts/lib.sh" "$V/scripts/lib.sh"
 git -C "$V" init -q
 # vcommit <dir>: commit the whole fixture so verify-harness.sh lists its guarded files from HEAD.
 vcommit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty --no-verify -m fixture; }
@@ -1438,7 +1439,9 @@ gate_entries() {
         printf ',"%s":{"path":"%s","origin_hash":"%s"}' "g-$gid" "$gp" "$(sha "$d/$gp")"
         ;;
     esac
-    for gp in $(gate_support "$gid"); do
+    # Every scripts/ gate sources scripts/lib.sh, so verify-harness requires it as a hashed entry too (R4).
+    case "$lh" in scripts/*) gate_support_extra="scripts/lib.sh" ;; *) gate_support_extra="" ;; esac
+    for gp in $gate_support_extra $(gate_support "$gid"); do
       mkdir -p "$d/$(dirname "$gp")"
       [[ -f "$d/$gp" ]] || echo "$gp" > "$d/$gp"
       printf ',"%s":{"path":"%s","origin_hash":"%s"}' "s-$gid-${gp//[^A-Za-z0-9]/_}" "$gp" "$(sha "$d/$gp")"
@@ -1603,6 +1606,7 @@ GV=$(mktemp -d "$T/gv.XXXX")
 mkdir -p "$GV/.claude" "$GV/.github/workflows" "$GV/azure-pipelines"
 mkdir -p "$GV/scripts"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"
+cp "$TPL/template/scripts/lib.sh" "$GV/scripts/lib.sh"
 git -C "$GV" init -q
 cp "$KIT/gates.txt" "$GV/.claude/gates.txt"
 printf '%s' "$GOOD" > "$GV/.claude/harness.json"

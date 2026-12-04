@@ -3,6 +3,8 @@
 # The static rules need no network; hadolint also runs when installed (CI installs it in ci-gates.sh).
 # Usage: bash scripts/check-dockerfile.sh [Dockerfile ...]   (default: every Dockerfile under the project)
 set -uo pipefail
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-dockerfile: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null || { echo "check-dockerfile: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 if [ "$#" -gt 0 ]; then
   files=("$@")
@@ -15,17 +17,6 @@ if [ "${#files[@]}" -eq 0 ]; then
   echo "check-dockerfile: no Dockerfile found, nothing to check"
   exit 0
 fi
-
-in_ci() {
-  local v
-  for v in "${CI:-}" "${TF_BUILD:-}" "${GITHUB_ACTIONS:-}"; do
-    case "$(printf '%s' "$v" | tr '[:upper:]' '[:lower:]')" in
-      "" | false | 0 | no) ;;
-      *) return 0 ;;
-    esac
-  done
-  return 1
-}
 
 lint_static() {
   awk -v file="$1" '

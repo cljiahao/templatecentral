@@ -159,6 +159,8 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
   # A gate whose lefthook needle is a seeded path, and the config files its script reads, must be hashed entries of harness.json, so removing an entry cannot hide the file.
   need=''
   case "$lh" in scripts/*|.claude/*) need=${lh%% *} ;; esac
+  # Every scripts/ gate sources scripts/lib.sh, so it must be a hashed entry too: a deleted lib.sh then fails here, not only in the gate.
+  case "$need" in scripts/*) need="$need scripts/lib.sh" ;; esac
   case "$gid" in
     licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
     sbom) need="$need scripts/py-env.py" ;;
