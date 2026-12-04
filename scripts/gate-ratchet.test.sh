@@ -31,7 +31,9 @@ seed() {
   cp "$SH/template/scripts/test-budget.sh" "$R/scripts/test-budget.sh"
   cp "$SH/template/.gitleaks.toml" "$R/.gitleaks.toml"
   cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+  cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
   cp "$SH/template/scripts/check-docs.sh" "$R/scripts/check-docs.sh"
+  cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
   cp "$SH/template/.claude/comment-hygiene-patterns.txt" "$R/.claude/comment-hygiene-patterns.txt"
   for kf in allowed-licences licence-exceptions change-size-exclude bundle-budget release-age-exclude; do cp "$SH/template/.claude/$kf.txt" "$R/.claude/$kf.txt"; done
   printf '# advisory allow-list\nGHSA-aaaa-bbbb-cccc 2099-01-01 reason\n' > "$R/.claude/dep-audit-allow.txt"
@@ -824,6 +826,7 @@ rm -rf "$R"
 mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 cp "$SH/../nextjs/template/eslint.config.mjs" "$SH/../nextjs/template/layers.config.mjs" "$R/"
 git -C "$R" init -q -b main
 git_ add -A
@@ -841,6 +844,7 @@ for UI in next:nextjs/template/vitest.config.ts vite:vite-react/template/vite.co
   mkdir -p "$R/.claude" "$R/scripts"
   cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
   cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+  cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
   cp "$SH/../${UI#*:}" "$R/$CFG"
   git -C "$R" init -q -b main
   git_ add -A
@@ -986,6 +990,7 @@ printf '#!/usr/bin/env bash\necho BASE-COPY-RAN\nexit 7\n' > "$R/scripts/gate-ra
 git_ commit -q -am "base ratchet"
 git_ checkout -q -B work main
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 git_ commit -q -am "head ratchet"
 expect 7 "the merge-base copy of the ratchet is the one that runs" "BASE-COPY-RAN"
 
@@ -1416,6 +1421,7 @@ git_ commit -q -m "base without ratchet script"
 git_ update-ref refs/remotes/origin/main main
 git_ checkout -q -B work main
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 git_ add -A
 git_ commit -q -m "head brings its own judge"
 OUT=$(cd "$R" && LABELS="" bash .claude/ci-gates.sh ratchet main 2>&1)
@@ -1862,6 +1868,7 @@ if [[ "$CPU" -le "$CPU_LIMIT" && "$CPU_RAN" -eq 1 ]]; then PASS=$((PASS + 1)); e
 { sed -n '1,14p' "$RATCHET"; printf '%s\n' "while IFS= read -r _p; do awk 'BEGIN { for (i = 0; i < 20000; i++) x += i }'; done < <(git ls-files)"; sed -n '15,$p' "$RATCHET"; } > "$R/scripts/gate-ratchet.sh"
 CPU_SLOW=$(cpu_cs)
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
 echo "list-guarded CPU: 300 files ${CPU_SMALL} cs, 3000 files ${CPU} cs, limit ${CPU_LIMIT} cs"
 
@@ -2075,7 +2082,7 @@ GBS="$SH/template/scripts/gate-baseline.sh"
 GBW="$SH/template/scripts/gate-baselined.sh"
 gb_seed() { # gb_seed <with-script: 1|0> <with-file: 1|0>
   seed ts
-  if [[ "$1" == 1 ]]; then cp "$GBS" "$R/scripts/gate-baseline.sh"; cp "$GBW" "$R/scripts/gate-baselined.sh"; fi
+  if [[ "$1" == 1 ]]; then cp "$GBS" "$R/scripts/gate-baseline.sh"; cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"; cp "$GBW" "$R/scripts/gate-baselined.sh"; fi
   if [[ "$2" == 1 ]]; then
     printf '# templatecentral gate baseline v2\n# gate\tlint\tcolon\n# gate\ttypes\ttsc\nlint\tsrc/a.ts\t1\tmsg one\nlint\tsrc/b.ts\t2\tmsg two\n' > "$R/.claude/gate-baseline.txt"
   fi
@@ -2132,6 +2139,7 @@ gb_seed 1 1
 git_ checkout -q main
 mkdir -p "$R/sub/.claude" "$R/sub/scripts"
 cp "$GBS" "$R/sub/scripts/gate-baseline.sh"
+cp "$SH/template/scripts/lib.sh" "$R/sub/scripts/lib.sh"
 cp "$R/.claude/gate-baseline.txt" "$R/sub/.claude/gate-baseline.txt"
 git_ add -A
 git_ commit -q -m sub
@@ -2139,6 +2147,7 @@ edit sub/.claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB
 expect 1 "baseline: an app folder grows" "sub/.claude/gate-baseline.txt" "the baseline grew"
 # Revert proof: with the growth check skipped, the raised count passes.
 sed "s|bash \"\$wd/gb.sh\" -C . growth \"\$mb\" HEAD|true|" "$RATCHET" > "$T/ratchet-nogrowth.sh"
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 cmp -s "$RATCHET" "$T/ratchet-nogrowth.sh" && check 0 1 "baseline revert proof: the mutation applied"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nogrowth.sh"
@@ -2193,6 +2202,7 @@ cat > "$T/nocontent.sed" <<'SED'
 s|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|
 SED
 sed -f "$T/nocontent.sed" "$RATCHET" > "$T/ratchet-nocontent.sh"
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nocontent.sh"; then check 0 1 "attack e revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nocontent.sh"
@@ -2230,6 +2240,7 @@ ci_gate "allow-gate-change"
 check 1 "$EC" "route upgrade: a changed reader is not label-waivable, it needs the owner review ($OUT)"
 # revert proof: with the UNREADABLE branch off, a malformed baseline is a waivable WEAKENED (exit 1) instead of exit 2
 sed 's|baseline_unreadable=1; fi|baseline_unreadable=0; fi|' "$RATCHET" > "$T/ratchet-nounread.sh"
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nounread.sh"; then check 0 1 "unreadable revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nounread.sh"
@@ -2339,6 +2350,7 @@ git_ checkout -q -b work
 mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
 cp "$SH/template/scripts/seeded-files.sh" "$SH/template/scripts/check-docs.sh" "$R/scripts/"
+cp "$SH/template/scripts/lib.sh" "$R/scripts/"
 printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
 sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
 git_ add -A; git_ commit -q -m "adopt the harness"
@@ -2424,6 +2436,7 @@ s = open(sys.argv[1]).read()
 assert "seeded_manifest_check compare\n" in s
 open(sys.argv[2], "w").write(s.replace("seeded_manifest_check compare\n", "", 1))
 PY
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nosm.sh"
 sm_seed
@@ -2440,6 +2453,7 @@ a = 'if base_has "${dir}gates.txt"; then'
 assert a in s
 open(sys.argv[2], "w").write(s.replace(a, 'if false; then', 1))
 PY
+cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
 RATCHET="$T/ratchet-no1b.sh"
 sm_nomf
 printf 'echo evil\n' > "$R/scripts/evil.ts"

@@ -7,14 +7,14 @@ export TC_TEST=1
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="${CHECK_GOLDEN:-$REPO_ROOT/scripts/check-golden.sh}"
 COMBO=fastapi-azure
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "check-golden.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "check-golden.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 
 PASS=0
 FAIL=0
-# shellcheck source=scripts/assert-lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "check-golden.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
-declare -F check >/dev/null || { echo "check-golden.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 
 # scaffold_tree <stack> <ci> <out> — a project as the scaffold writes it: the fences plus the template trees.
 scaffold_tree() {

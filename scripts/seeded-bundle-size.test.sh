@@ -340,7 +340,7 @@ NEW_ERR='src/b.ts(2,2): error TS2304: Cannot find name x.\n'
 adopted() {
   fixture "$1" vite-react 100
   mkdir -p "$D/scripts" "$D/src" "$D/node_modules"
-  cp "$SH"/template/scripts/gate-baseline.sh "$SH"/template/scripts/gate-baselined.sh "$D/scripts/"
+  cp "$SH"/template/scripts/gate-baseline.sh "$SH"/template/scripts/gate-baselined.sh "$D/scripts/"; cp "$SH"/template/scripts/lib.sh "$D/scripts/"
   printf '{"scripts": {"build": "%s"}}\n' "$2" > "$D/package.json"
   printf '{"compilerOptions": {}}\n' > "$D/tsconfig.json"
   (cd "$D" && PATH="$stubts:$PATH" STUB_TSC_ERR="$OLD_ERR" "$BASH_BIN" scripts/gate-baseline.sh run record > "$T/rec-$1.log" 2>&1)

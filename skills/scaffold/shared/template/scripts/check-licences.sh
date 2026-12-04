@@ -23,6 +23,8 @@ die() {
   printf 'check-licences: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2
 }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-licences: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null || { echo "check-licences: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 # Refuses an environment override that could widen the gate when the run is in CI.
 refuse_in_ci() {
@@ -39,13 +41,6 @@ if [ -n "${LICENCE_EXCEPTIONS_FILE:-}" ]; then refuse_in_ci LICENCE_EXCEPTIONS_F
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-licences.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$tmp"' EXIT
 
-# Dies unless $1 is a real virtual environment (pyvenv.cfg beside bin/, a regular-file bin/python, sys.prefix differing from sys.base_prefix); the callers already test that bin/python is executable.
-require_real_venv() {
-  local dir=$1 p=$1/bin/python
-  if [ ! -f "$p" ]; then die "'$p' is not a regular file, so '$dir' is not a usable Python environment. Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi
-  if [ ! -f "$dir/pyvenv.cfg" ]; then die "'$dir' has no pyvenv.cfg, so it is not a real virtual environment and its python is not trusted. Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi
-  if ! "$p" -I -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' > /dev/null 2>&1; then die "'$p' does not run as a virtual environment interpreter (sys.prefix equals sys.base_prefix, or it failed to start). Recreate it: uv venv && uv pip install --require-hashes -r requirements.txt"; fi
-}
 
 # Prints "name@version<TAB>licence" for each installed package of a pnpm project.
 list_pnpm() {
@@ -63,31 +58,11 @@ list_pnpm() {
   ' < "$tmp/pnpm.json" || die "cannot read the pnpm licence report"
 }
 
-# Refuses a Python environment that git tracks: a committed .venv can carry .pth files or fake package metadata that run or lie inside the gate.
-refuse_tracked_env() {
-  local d tracked
-  for d in .venv "${VIRTUAL_ENV:-}"; do
-    if [ -z "$d" ]; then continue; fi
-    tracked=$(git ls-files -- "$d" 2> /dev/null) || tracked=''
-    tracked=${tracked%%$'\n'*}
-    if [ -n "$tracked" ]; then die "the Python environment '$d' is tracked by git ($tracked is committed). Remove it from git (git rm -r --cached $d) and add it to .gitignore; a committed environment cannot be trusted."; fi
-  done
-}
 
 # Prints "name@version<TAB>licence" for each package installed in the project's Python environment.
 list_python() {
-  local py='' req='' env=''
-  if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
-    py=$VIRTUAL_ENV/bin/python
-    env=$VIRTUAL_ENV
-  elif [ -x .venv/bin/python ]; then
-    py=.venv/bin/python
-    env=.venv
-  else
-    die "no project Python environment (VIRTUAL_ENV or .venv). Create the environment and install first: uv venv && uv pip install --require-hashes -r requirements.txt"
-  fi
-  refuse_tracked_env
-  require_real_venv "$env"
+  local py='' req=''
+  select_project_python
   if [ -f requirements.txt ]; then req=requirements.txt; fi
   "$py" -I "$helper" licences "$req" "$scope" 2> "$tmp/py.err" || die "cannot read the installed Python packages: $(head -n 3 "$tmp/py.err" | tr '\n' ' ')"
 }

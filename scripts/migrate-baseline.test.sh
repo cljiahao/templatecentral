@@ -587,7 +587,7 @@ sed 's/reportUndefinedVariable/reportOther/' "$T/pyr2.txt" >"$T/pyr3.txt"; cp "$
 out=$(runp check); check "pyright: a changed rule fails" 1 $?
 HD=$(newproj hado)
 mkdir -p "$HD/scripts" "$HD/.claude" "$T/hadobin"
-cp "$ROOT/skills/scaffold/shared/template/scripts/check-dockerfile.sh" "$HD/scripts/check-dockerfile.sh"
+cp "$ROOT/skills/scaffold/shared/template/scripts/check-dockerfile.sh" "$HD/scripts/check-dockerfile.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$HD/scripts/lib.sh"
 printf 'FROM node:22@sha256:%064d\nUSER 1000\n' 0 >"$HD/Dockerfile"
 cat >"$T/hadobin/hadolint" <<'STUB'
 #!/usr/bin/env bash
@@ -620,7 +620,7 @@ out=$(bash "$G" -C "$SG" run check 2>&1); check "script gate: a silent script fa
 contains "script gate: the silence is explained" "did not run" "$out"
 out=$(bash "$G" -C "$SG" run prune 2>&1); check "script gate: a silent script fails run prune" 1 $?
 SG2=$(newproj silent2)
-mkdir -p "$SG2/scripts"; printf 'FROM scratch\n' >"$SG2/Dockerfile"; cp "$SG/scripts/check-dockerfile.sh" "$SG2/scripts/"
+mkdir -p "$SG2/scripts"; printf 'FROM scratch\n' >"$SG2/Dockerfile"; cp "$SG/scripts/check-dockerfile.sh" "$SG2/scripts/"; cp "$SG/scripts/lib.sh" "$SG2/scripts/"
 out=$(bash "$G" -C "$SG2" run record 2>&1); check "script gate: a silent script fails run record" 1 $?
 exists=no; [ -f "$SG2/$BL" ] && exists=yes; check "script gate: nothing was written" no "$exists"
 printf '#!/usr/bin/env bash\necho "check-dockerfile: ok (1 file)"\n' >"$SG2/scripts/check-dockerfile.sh"
@@ -817,7 +817,7 @@ WRAP="$ROOT/skills/scaffold/shared/template/scripts/gate-baselined.sh"
 mkwp() {
   local d; d=$(newproj "$1")
   mkdir -p "$d/scripts" "$d/.claude" "$d/.github/workflows"
-  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"
+  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"; cp "$(dirname "$G")/lib.sh" "$d/scripts/lib.sh"
   : >"$d/.github/workflows/ci.yml"
   printf '#!/usr/bin/env bash\necho ".github/workflows/ci.yml:3: Pin the action to a SHA" >&2\necho ".github/workflows/ci.yml:9: Add a permissions block" >&2\nexit 1\n' >"$d/scripts/check-workflows.sh"
   echo "$d"
@@ -882,7 +882,7 @@ ln -s "$T/reader.sh" "$WD/scripts/gate-baseline.sh"
 out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e: a linked reader script is exit 2" 2 $?
 rm -f "${WD:?}/scripts/gate-baseline.sh"; : >"$WD/scripts/gate-baseline.sh"
 out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e: an empty reader script is exit 2" 2 $?
-rm -f "${WD:?}/scripts/gate-baseline.sh"; cp "$G" "$WD/scripts/gate-baseline.sh"
+rm -f "${WD:?}/scripts/gate-baseline.sh"; cp "$G" "$WD/scripts/gate-baseline.sh"; cp "$(dirname "$G")/lib.sh" "$WD/scripts/lib.sh"
 out=$(cd "$WD" && bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh 2>&1); check "attack e control: the restored reader passes" 0 $?
 out=$(wr nonsense -- bash scripts/check-workflows.sh); check "wrapper: an unknown gate is exit 2" 2 $?
 out=$(wr workflows); check "wrapper: a missing command is exit 2" 2 $?
@@ -927,7 +927,7 @@ out=$(bash "$G" -C "$DE" run dry nonsense 2>&1); check "run: an unknown gate is 
 mkgp() {
   local d; d=$(cd "$(newproj "$1")" && pwd)
   mkdir -p "$d/scripts" "$d/.claude" "$d/bin"
-  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$d/scripts/seeded-files.sh"
+  cp "$G" "$d/scripts/gate-baseline.sh"; cp "$WRAP" "$d/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$d/scripts/seeded-files.sh"; cp "$(dirname "$G")/lib.sh" "$d/scripts/lib.sh"
   cat >"$d/bin/stub" <<'STUB'
 #!/bin/sh
 echo "$RUFF_OUTPUT_FORMAT|$*" >>"$STUBLOG"
@@ -1043,7 +1043,7 @@ tw "$KE" lint 1 "$T/k-es-bad.txt" eslint .; check "stdout: eslint output with a 
 KRR=$(newproj runapply)
 mkdir -p "$KRR/node_modules" "$KRR/scripts"
 printf '{}\n' >"$KRR/package.json"; printf '{}\n' >"$KRR/tsconfig.json"
-cp "$G" "$KRR/scripts/gate-baseline.sh"; cp "$WRAP" "$KRR/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$KRR/scripts/"
+cp "$G" "$KRR/scripts/gate-baseline.sh"; cp "$WRAP" "$KRR/scripts/gate-baselined.sh"; cp "$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh" "$KRR/scripts/"; cp "$(dirname "$G")/lib.sh" "$KRR/scripts/lib.sh"
 cat >"$T/stubbin/pnpm" <<'STUB'
 #!/usr/bin/env bash
 case "$2" in
@@ -1562,7 +1562,7 @@ setloc() {
 mkbp() {
   local d; d=$(newproj "$1")
   mkdir -p "$d/scripts" "$d/.claude" "$d/src" "$d/test"
-  cp "$TPLS/test-budget.sh" "$TPLS/gate-baseline.sh" "$TPLS/gate-baselined.sh" "$d/scripts/"
+  cp "$TPLS/test-budget.sh" "$TPLS/gate-baseline.sh" "$TPLS/gate-baselined.sh" "$d/scripts/"; cp "$TPLS/lib.sh" "$d/scripts/"
   : >"$d/next.config.mjs"
   setloc "$d" "$2" "$3"
   gitc -C "$d" init -q 2>/dev/null

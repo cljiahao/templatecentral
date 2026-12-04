@@ -209,17 +209,20 @@ case "$gate" in
     # A PR may not weaken gate config versus its merge base; the merge-base copy of the checker runs, so a PR cannot rewrite the script that judges it.
     runner=scripts/gate-ratchet.sh
     mbase=$(git merge-base "$bref" HEAD) || fail "no merge base with $base — check out with full history (fetch-depth 0)"
-    runner_tmp=$(mktemp "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gate-ratchet.XXXXXX") || fail "cannot create a temporary file"
+    runner_dir=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gate-ratchet.XXXXXX") || fail "cannot create a temporary folder"
+    runner_tmp="$runner_dir/gate-ratchet.sh"
     if git show "$mbase:scripts/gate-ratchet.sh" > "$runner_tmp" 2>/dev/null; then
+      git show "$mbase:scripts/lib.sh" > "$runner_dir/lib.sh" 2>/dev/null || { rm -rf "$runner_dir"; fail "the merge base has scripts/gate-ratchet.sh but no scripts/lib.sh, so its checker cannot run; restore scripts/lib.sh at the base"; }
       runner=$runner_tmp
     else
-      if git cat-file -e "$mbase:.claude/gates.txt" 2>/dev/null; then rm -f "$runner_tmp"; fail "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"; fi
+      rm -rf "$runner_dir"
+      if git cat-file -e "$mbase:.claude/gates.txt" 2>/dev/null; then fail "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"; fi
       [ -f "$runner" ] || fail "scripts/gate-ratchet.sh is missing"
     fi
     findings=$(GATE_RATCHET_REEXEC=1 bash "$runner" "$base" 2>&1)
     rc=$?
     guarded_list=$(bash "$runner" --list-guarded "$mbase"); list_rc=$?
-    rm -f "$runner_tmp"
+    rm -rf "$runner_dir"
     if [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
       fail "gate-ratchet.sh --list-guarded $mbase failed or listed nothing (output above), so the files that enforce the gates are unknown; fix the checker."
     fi

@@ -1,0 +1,1 @@
+- Seeded harness reference: a line on project own guards in `.claude/hooks/local/` (never overwritten by re-sync); the PostToolUse type-check wording matches the AGENTS.md tail. Test scripts `check-golden.test.sh` and `extract-fences.test.sh` source the shared assertion helper and check it before creating their scratch folder.
