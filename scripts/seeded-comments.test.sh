@@ -154,6 +154,11 @@ inline_clean() {
 # an ambient declare const, let or var is a top-level declaration
 inline_clean a.ts '// The ambient version string.\ndeclare const VERSION: string;\n'
 inline_clean a.ts '// The ambient counter.\ndeclare let counter: number;\n'
+# shared probe rows: the reason: directive is judged as placed prose in both readers
+inline_rule a.ts placement 3 'export function f() {\n  const v = 1;\n  // reason: keep the value stable\n  return v;\n}\n'
+inline_clean a.ts '// reason: keep the value stable\nexport const v = 1;\n'
+inline_rule a.py placement 3 'def f():\n    v = 1\n    # reason: keep the value stable\n    return v\n'
+inline_clean a.py '# reason: keep the value stable\nA = 1\n'
 inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nconst b = 2;\n'
 # directive lookalikes are prose and stay judged
 inline_rule a.ts aside 1 '// eslint-disable-line -- see (note) essay prose here\nexport const a = 1;\n'
