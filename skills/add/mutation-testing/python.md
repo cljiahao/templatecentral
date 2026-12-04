@@ -71,43 +71,14 @@ If `.github/workflows/` exists, add a `mutation` job to the primary workflow. It
       - run: mutmut results
 ```
 
-#### Step 4 — Copy the gate script
+Wire the gate. Run `TC_PART=leaf TC_LEAF=add/mutation-testing/python bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `scripts/check-mutation-diff.sh` and the `mutation-wiring/` folder (both listed in `<skill-dir>/mutation-testing/python/template.manifest`). It writes nothing, ending with a `STOP:` line, when a path is in the way.
 
-Run `TC_PART=leaf TC_LEAF=add/mutation-testing/python bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `<skill-dir>/mutation-testing/python/template/` (listed in `<skill-dir>/mutation-testing/python/template.manifest`) into the project: `scripts/check-mutation-diff.sh`. It writes nothing, ending with a `STOP:` line, when a path is in the way.
+Then splice the three fragments in `mutation-wiring/`:
+1. `lefthook.yml`: insert `mutation-wiring/lefthook-job.yml` under `pre-push:` `commands:`, after the `comment-shape` job.
+2. `.claude/gates.txt`: append the line in `mutation-wiring/gates-row.txt`.
+3. `.claude/ci-gates.sh`: add `mutation` to the gate-name list in the header comment, to the `case` pattern that calls `gate_listed`, and to the usage line; insert `mutation-wiring/ci-gates-case.txt` next to the other gate cases.
 
-#### Step 5 — Wire the gate into lefthook
-
-In `lefthook.yml`, add this job under `pre-push:` `commands:`:
-
-```yaml
-    mutation:
-      # Runs the seeded mutation tool on the whole source files this branch touches and fails on a surviving mutant; prints a not-set-up line when templatecentral:add mutation-testing has not run.
-      run: bash scripts/check-mutation-diff.sh
-```
-
-#### Step 6 — Add the gate row
-
-Append to `.claude/gates.txt`:
-
-```
-mutation|scripts/check-mutation-diff.sh|ci-gates.sh mutation
-```
-
-#### Step 7 — Wire the CI mirror
-
-In `.claude/ci-gates.sh`:
-1. Add `mutation` to the gate-name list in the header comment, to the `case` pattern that calls `gate_listed`, and to the usage line.
-2. Add this case block next to the other gate cases:
-
-```bash
-  mutation)
-    pr_only
-    gate_script scripts/check-mutation-diff.sh
-    bash scripts/check-mutation-diff.sh "$base" || fail "a mutant in a line this change touches survived, a mutation config was weakened, or the gate could not run (output above). Add a test that kills the mutant; never loosen the mutation config."
-    ;;
-```
-
-Then add a CI step after the diff-coverage step of the primary workflow: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: mutmut runs the test suite.
+Then remove `mutation-wiring/` from the project. The CI step: add a step after the diff-coverage step of the primary workflow: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: mutmut runs the test suite.
 
 ### Validate
 

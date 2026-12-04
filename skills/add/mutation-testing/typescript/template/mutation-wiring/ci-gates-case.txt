@@ -1,0 +1,5 @@
+  mutation)
+    pr_only
+    gate_script scripts/check-mutation-diff.sh
+    bash scripts/check-mutation-diff.sh "$base" || fail "a mutant in a line this change touches survived, a mutation config was weakened, or the gate could not run (output above). Add a test that kills the mutant; never loosen the mutation config."
+    ;;
