@@ -628,6 +628,8 @@ a = "fp_struct() {\n"
 assert a in s
 open(sys.argv[2], "w").write(s.replace(a, a + "  return 0\n", 1))
 PYEND
+# The copy sources lib.sh beside itself, so $T needs its own copy (a missing one fails closed, exit 2).
+cp "$SHARED/template/scripts/lib.sh" "$T/lib.sh"
 if unit_on s00; then
 punit_wait
 ( P0=$PASS; F0=$FAIL; EC=0; d=""
