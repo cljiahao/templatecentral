@@ -356,6 +356,18 @@ const noEmpty = { rules: { 'no-empty': 'error' } };" "holes: a ternary branch ho
   # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
   edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst s = `x ${ {a:1}.a }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
   expect 2 "holes: a nested object substitution stays unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst x = 1;\nconst s = `x ${ x /* } */ + {a:1}.a }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a } inside a block comment in a substitution is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst x = "a";\nconst s = `x ${ /}/.test(x) ? {a:1} : 2 }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a } inside a regex literal in a substitution is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst x = 1;\nconst s = `x ${ x // }\n + {a:1}.a }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a } inside a line comment in a substitution is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst d = 2;\nconst s = `x ${'"'*/'"'.repeat(d)}`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 0 "holes: a quoted / inside a substitution passes"
   edit eslint.config.mjs "// @ts-check" "$(ck "[c && 'no-empty']: 'off'")"
   expect 2 "holes: an && computed key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ck "[\`no-\${'empty'}\`]: 'off'")"
