@@ -393,14 +393,14 @@ ea4f39addd280acc520ff27afa06b19d265c93d37f4b47b9fc9519440e4c9960	skills/add/logg
 7dcae74f91c8858cfe5a39a882b8261bafd5beb1c93d2b13d02fc9d97a8f3edf	skills/add/logging/vite-react.md	4. Add router navigation breadcrumbs	1	tsx
 ee6caf0c8e9b4a0a2e03cafbf471fde45aecabb51c325794e7dde2df6df1d03b	skills/add/logging/vite-react.md	5. Export from `src/lib/logging/index.ts`	0	ts
 d4215fbedeb2233765a4498380598229b8ac2cc65a30e8df98d9ea1928743d33	skills/add/logging/vite-react.md	5. Export from `src/lib/logging/index.ts`	1	ts
-425a5f5171f1f324984095db6f40c2ceecabfca3988f75b61ea0be57cc2db0c1	skills/add/mutation-testing/python.md	Dependencies	0	-
+92461e7df350b80cdab7ec19ffc3a6f8136b61182a1ba92b1af34ee9a44c7e20	skills/add/mutation-testing/python.md	Dependencies	0	-
 fa72d6cbbce95a0c4211c2445ea879fa6d9f70429c8b1bd2f89e69f8991c3b0a	skills/add/mutation-testing/python.md	Step 1 — Add mutmut configuration	0	toml
 ecc80fa931d674f2929143c554b395f482585738f632809e857191cc189c7c46	skills/add/mutation-testing/python.md	Step 2 — Update .gitignore	0	-
-a625886d39511c4c846eb2e00f52e3d8f137196f680b58efca350ea72815c0bf	skills/add/mutation-testing/python.md	Step 3 — Add CI job	0	yaml
-2427fc193ebe7d0f965377fce42cf05e363b5a63bf2d4652e90aabd5373d2eb9	skills/add/mutation-testing/typescript.md	Step 1 — Create StrykerJS config	0	javascript
+d2598c1c6822f00af3469e894410b2fd6b9176d3a9b1c7637d413c1b54e2bda0	skills/add/mutation-testing/python.md	Step 3 — Add CI job	0	yaml
+d1fb635dd5e9362e0e25881107b790c7438e57d24131c325847c5c561e7ab41d	skills/add/mutation-testing/typescript.md	Step 1 — Create StrykerJS config	0	javascript
 4d637aa74c22a0ed221e3733518e818c398aa3c125a0de1b84ae3d45e64fa782	skills/add/mutation-testing/typescript.md	Step 2 — Add npm script	0	json
 2555ff5b99a042bf9bd918bf87ac9b6a1e3c39ebb1de037b31555825eceed69b	skills/add/mutation-testing/typescript.md	Step 3 — Update .gitignore	0	-
-7c274e6359ede0b6f3b9693f75c64921255c7ca5d29cf7f1b076aeec1484f949	skills/add/mutation-testing/typescript.md	Step 4 — Add CI job	0	yaml
+f8e2bb9d31f1419a12ed0e76a237059d2666e637a6f4ae08a519d2b3929d75b1	skills/add/mutation-testing/typescript.md	Step 4 — Add CI job	0	yaml
 6914448cccf3c7e03e197959eb6377f34bfffdaec44f42a6e11f2c553a785921	skills/add/page/nextjs.md	2. Create the Page File	0	tsx
 d330d790c3b405436d0e7a11e601859b466b4d0fd82230bb72829d2f82fec6c0	skills/add/page/nextjs.md	3. Add a Loading State (Required for Data-Fetching Pages)	0	tsx
 b9a5524e50e45081e39f763fe92dd9f52d78bd7b88c08672f3621d0554db7894	skills/add/page/nextjs.md	4. Add Error Handling (Optional)	0	tsx

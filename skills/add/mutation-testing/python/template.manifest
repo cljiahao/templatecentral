@@ -6,4 +6,3 @@
 template/scripts/check-mutation-diff.sh 755 - -
 template/mutation-wiring/lefthook-job.yml 644 - -
 template/mutation-wiring/gates-row.txt 644 - -
-template/mutation-wiring/ci-gates-case.txt 644 - -

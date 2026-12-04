@@ -12,8 +12,10 @@ Opt-in mutation gate: mutmut, run by `scripts/check-mutation-diff.sh` on the who
 Add to `requirements-dev.txt` (create the file if absent):
 
 ```
-mutmut>=3.6.0
+mutmut
 ```
+
+> Pin it to the exact `mutmut` version in `<skill-dir>/../scaffold/shared/versions.txt`, the same one the seeded mutation gate runs.
 
 > The floor and why it is there: the plugin's `<skill-dir>/../../.claude/rules/fastapi.md`.
 
@@ -24,10 +26,6 @@ pip install -r requirements-dev.txt
 ```
 
 ### Steps
-
-#### Step 0 — Verify context
-
-Need `<!-- templateCentral: fastapi@` on `AGENTS.md` line 1; if absent, run `templatecentral:migrate`, and if still absent, stop without writing files.
 
 #### Step 1 — Add mutmut configuration
 
@@ -59,26 +57,33 @@ If `.github/workflows/` exists, add a `mutation` job to the primary workflow. It
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: "pip"
       # Runtime deps first — mutmut executes the test suite, which imports
       # fastapi/pydantic/structlog; requirements-dev.txt alone is not enough.
-      - run: pip install -r requirements.txt
+      - run: pip install --require-hashes -r requirements.txt
       - run: pip install -r requirements-dev.txt
       - run: mutmut run
       - run: mutmut results
 ```
 
-Wire the gate. Run `TC_PART=leaf TC_LEAF=add/mutation-testing/python bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `scripts/check-mutation-diff.sh` and the `mutation-wiring/` folder (both listed in `<skill-dir>/mutation-testing/python/template.manifest`). It writes nothing, ending with a `STOP:` line, when a path is in the way.
+#### Step 4 — Copy the gate script and wiring fragments
 
-Then splice the three fragments in `mutation-wiring/`:
-1. `lefthook.yml`: insert `mutation-wiring/lefthook-job.yml` under `pre-push:` `commands:`, after the `comment-shape` job.
-2. `.claude/gates.txt`: append the line in `mutation-wiring/gates-row.txt`.
-3. `.claude/ci-gates.sh`: add `mutation` to the gate-name list in the header comment, to the `case` pattern that calls `gate_listed`, and to the usage line; insert `mutation-wiring/ci-gates-case.txt` next to the other gate cases.
+Run `TC_PART=leaf TC_LEAF=add/mutation-testing/python bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `scripts/check-mutation-diff.sh` and the `mutation-wiring/` folder, both listed in `<skill-dir>/mutation-testing/python/template.manifest`. It writes nothing, ending with a `STOP:` line, when a path is in the way.
 
-Then remove `mutation-wiring/` from the project. The CI step: add a step after the diff-coverage step of the primary workflow: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: mutmut runs the test suite.
+#### Step 5 — Wire the gate into lefthook
+
+In `lefthook.yml`, add the job in `mutation-wiring/lefthook-job.yml` under `pre-push:` `commands:`, after the `comment-shape` job.
+
+#### Step 6 — Add the gate row
+
+Append the line in `mutation-wiring/gates-row.txt` to `.claude/gates.txt`. Then delete the `mutation-wiring/` folder from the project.
+
+#### Step 7 — Enable the CI mirror
+
+The `mutation)` case in `.claude/ci-gates.sh` on main calls `scripts/check-mutation-diff.sh` and needs no new case here. Refer to it in the CI step: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`, after the diff-coverage step; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: mutmut runs the test suite.
 
 ### Validate
 
@@ -86,7 +91,3 @@ Then remove `mutation-wiring/` from the project. The CI step: add a step after t
 mutmut run       # paths come from pyproject.toml; prints the killed/survived/no-tests tally when done
 mutmut results   # lists surviving (and untested) mutants — `mutmut show <name>` prints the diff
 ```
-
-### After Writing Code
-
-Then run the stack check command from AGENTS.md (confirm no errors after config addition), then `cat "<skill-dir>/../review/SKILL.md"` (check config correctness).
