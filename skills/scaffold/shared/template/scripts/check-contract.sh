@@ -21,13 +21,8 @@ die() {
   printf 'check-contract: %s\n' "$1" >&2
   exit 2
 }
-
-# True in GitHub Actions, Azure Pipelines or any run that sets CI.
-is_ci() {
-  case "${CI:-}" in '' | [Ff][Aa][Ll][Ss][Ee] | 0) ;; *) return 0 ;; esac
-  case "${GITHUB_ACTIONS:-}${TF_BUILD:-}" in *[Tt][Rr][Uu][Ee]*) return 0 ;; esac
-  return 1
-}
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-contract: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null || { echo "check-contract: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 failed=0
 checked=0
@@ -45,15 +40,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 base=${1:-${GATE_BASE:-origin/main}}
 mb=
-bref=$base
-case "$base" in
-  origin/main | origin/master) bref=refs/remotes/$base ;;
-esac
+bref=$(full_ref "$base")
 if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
   mb=$(git merge-base "$bref" HEAD 2> /dev/null) || mb=
 fi
 if [ -z "$mb" ]; then
-  if is_ci; then
+  if in_ci; then
     die "base ref '$base' not found or has no merge base with HEAD, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history), or pass another base ref as the argument or in GATE_BASE."
   fi
   if [ -n "${1:-}${GATE_BASE:-}" ]; then

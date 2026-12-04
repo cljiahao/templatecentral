@@ -503,6 +503,7 @@ repo() {
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
   cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$1/scripts/"
+  cp "$SHARED/template/scripts/lib.sh" "$1/scripts/"
   mkdir -p "$1/.claude"
   printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"
 }
@@ -906,6 +907,7 @@ lacks "check-comments: ok" "$OUT" "deleted and binary files: no green ok line"
 d=$T/utf8loc
 repo "$d"
 cp "$SHARED/template/scripts/check-workarounds.sh" "$d/scripts/"
+cp "$SHARED/template/scripts/lib.sh" "$d/scripts/"
 mkdir -p "$d/src"
 printf 'export const a = 1;\n' > "$d/src/a.ts"
 (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
@@ -930,6 +932,7 @@ done
 d=$T/utf8hit
 repo "$d"
 cp "$SHARED/template/scripts/check-workarounds.sh" "$d/scripts/"
+cp "$SHARED/template/scripts/lib.sh" "$d/scripts/"
 mkdir -p "$d/src"
 printf 'export const a = 1;\n' > "$d/src/b.ts"
 printf 'a = 1\n' > "$d/src/b.py"
@@ -961,6 +964,7 @@ lacks "paths: .." "$OUT" "symlink only: no doubled period"
 d=$T/attip
 repo "$d"
 cp "$SHARED/template/scripts/check-workarounds.sh" "$d/scripts/"
+cp "$SHARED/template/scripts/lib.sh" "$d/scripts/"
 mkdir -p "$d/src"
 printf 'export const a = 1 as any; // @ts-ignore\n' > "$d/src/a.ts"
 (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
@@ -1123,6 +1127,7 @@ for variant in missing empty noids noexc; do
   d=$T/dat/$variant
   mkdir -p "$d/gate" "$d/proj"
   cp "$SHARED/template/scripts/"check-comments.* "$d/gate/"
+  cp "$SHARED/template/scripts/lib.sh" "$d/gate/"
   data=$d/gate/check-comments.licences.txt
   case "$variant" in
     missing) rm -f "$data"; want="check-comments.licences.txt is missing" ;;
