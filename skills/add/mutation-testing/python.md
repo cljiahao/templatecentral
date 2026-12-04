@@ -12,10 +12,8 @@ Opt-in mutation gate: mutmut, run by `scripts/check-mutation-diff.sh` on the who
 Add to `requirements-dev.txt` (create the file if absent):
 
 ```
-mutmut
+mutmut>=3.6.0
 ```
-
-> Pin it to the exact `mutmut` version in `<skill-dir>/../scaffold/shared/versions.txt`, the same one the seeded mutation gate runs.
 
 > The floor and why it is there: the plugin's `<skill-dir>/../../.claude/rules/fastapi.md`.
 
@@ -27,11 +25,11 @@ pip install -r requirements-dev.txt
 
 ### Steps
 
-#### Step 1 — Copy the gate script
+#### Step 0 — Verify context
 
-Run `TC_PART=leaf TC_LEAF=add/mutation-testing/python bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `<skill-dir>/mutation-testing/python/template/` (listed in `<skill-dir>/mutation-testing/python/template.manifest`) into the project: `scripts/check-mutation-diff.sh`. It writes nothing, ending with a `STOP:` line, when a path is in the way.
+Need `<!-- templateCentral: fastapi@` on `AGENTS.md` line 1; if absent, run `templatecentral:migrate`, and if still absent, stop without writing files.
 
-#### Step 2 — Add mutmut configuration
+#### Step 1 — Add mutmut configuration
 
 Add to `pyproject.toml`. Create the file at the project root if it does not exist:
 
@@ -41,7 +39,7 @@ source_paths = ["src/"]
 pytest_add_cli_args_test_selection = ["test/"]
 ```
 
-#### Step 3 — Update .gitignore
+#### Step 2 — Update .gitignore
 
 Append to `.gitignore`:
 
@@ -50,9 +48,36 @@ Append to `.gitignore`:
 mutants/
 ```
 
-#### Step 4 — Wire the gate into lefthook
+#### Step 3 — Add CI job
 
-In `lefthook.yml`, add this job under `pre-push:` `commands:`, after the `comment-shape` job:
+If `.github/workflows/` exists, add a `mutation` job to the primary workflow. It runs after tests pass and never fails the build:
+
+```yaml
+  mutation:
+    runs-on: ubuntu-latest
+    needs: [test]
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+          cache: "pip"
+      # Runtime deps first — mutmut executes the test suite, which imports
+      # fastapi/pydantic/structlog; requirements-dev.txt alone is not enough.
+      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - run: mutmut run
+      - run: mutmut results
+```
+
+#### Step 4 — Copy the gate script
+
+Run `TC_PART=leaf TC_LEAF=add/mutation-testing/python bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `<skill-dir>/mutation-testing/python/template/` (listed in `<skill-dir>/mutation-testing/python/template.manifest`) into the project: `scripts/check-mutation-diff.sh`. It writes nothing, ending with a `STOP:` line, when a path is in the way.
+
+#### Step 5 — Wire the gate into lefthook
+
+In `lefthook.yml`, add this job under `pre-push:` `commands:`:
 
 ```yaml
     mutation:
@@ -60,7 +85,7 @@ In `lefthook.yml`, add this job under `pre-push:` `commands:`, after the `commen
       run: bash scripts/check-mutation-diff.sh
 ```
 
-#### Step 5 — Add the gate row
+#### Step 6 — Add the gate row
 
 Append to `.claude/gates.txt`:
 
@@ -68,7 +93,7 @@ Append to `.claude/gates.txt`:
 mutation|scripts/check-mutation-diff.sh|ci-gates.sh mutation
 ```
 
-#### Step 6 — Wire the CI mirror
+#### Step 7 — Wire the CI mirror
 
 In `.claude/ci-gates.sh`:
 1. Add `mutation` to the gate-name list in the header comment, to the `case` pattern that calls `gate_listed`, and to the usage line.
@@ -87,7 +112,10 @@ Then add a CI step after the diff-coverage step of the primary workflow: GitHub 
 ### Validate
 
 ```bash
-bash scripts/check-mutation-diff.sh   # on a branch with a changed source file: prints ok, or the surviving mutant
-mutmut run                            # paths come from pyproject.toml; prints the killed/survived/no-tests tally when done
-mutmut results                        # lists surviving (and untested) mutants — `mutmut show <name>` prints the diff
+mutmut run       # paths come from pyproject.toml; prints the killed/survived/no-tests tally when done
+mutmut results   # lists surviving (and untested) mutants — `mutmut show <name>` prints the diff
 ```
+
+### After Writing Code
+
+Then run the stack check command from AGENTS.md (confirm no errors after config addition), then `cat "<skill-dir>/../review/SKILL.md"` (check config correctness).
