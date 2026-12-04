@@ -1,0 +1,1 @@
+- Repo test scripts share one `check()` assertion helper, `scripts/assert-lib.sh`, instead of 46 identical copies. Test behaviour, output and exit codes are unchanged.

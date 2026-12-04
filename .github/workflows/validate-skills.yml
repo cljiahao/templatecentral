@@ -824,6 +824,20 @@ jobs:
       - name: Migrate defect report tests
         run: bash scripts/defect-report.test.sh
 
+  assert-lib-tests:
+    name: Assert helper fails closed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Assert helper fails closed
+        run: bash scripts/assert-lib.test.sh
+
   migrate-baseline-tests:
     name: Migrate gate baseline tests
     runs-on: ubuntu-24.04
@@ -998,6 +1012,7 @@ jobs:
       - refresh-adopt-route-tests
       - sonar-parity-tests
       - defect-report-tests
+      - assert-lib-tests
       - migrate-baseline-tests
       - adopt-docs-baseline-tests
       - lint-negative-tests

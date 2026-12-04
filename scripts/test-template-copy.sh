@@ -20,9 +20,9 @@ PASS=0
 FAIL=0
 # snap <dir> — every path under <dir> of any type (files, directories, symlinks), sorted; a refusal test compares it before and after
 snap() { (cd "$1" && find . 2>/dev/null | LC_ALL=C sort); }
-check() { # check <want> <got> <description>
-  if [[ "$1" == "$2" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — expected [$1], got [$2]"; fi
-}
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "test-template-copy.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "test-template-copy.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 
 # snippet <file> <heading regex> <n> — the nth ```bash fence after the first heading that matches.
 snippet() {
