@@ -667,13 +667,14 @@ function checkFile(rel, rangesSpec, report) {
       topChanged = topChanged || counted.some((it) => touches(it.startLine, it.endLine));
     }
     const startLine = counted[0].startLine;
-    const reasonItem = chain.find((it) => it.reasonDir);
-    if (reasonItem && touches(reasonItem.startLine, reasonItem.endLine)) {
+    const chainEnd = chain[chain.length - 1];
+    const nx = chainEnd.next;
+    const above =
+      nx !== null && lineOf(nx.start) === chainEnd.endLine + 1 && targetStarts.has(nx.start);
+    for (const reasonItem of chain.filter(
+      (it) => it.reasonDir && touches(it.startLine, it.endLine)
+    )) {
       const inBody = bodies.some((b) => reasonItem.c.pos >= b.start && reasonItem.c.end <= b.end);
-      const chainEnd = chain[chain.length - 1];
-      const nx = chainEnd.next;
-      const above =
-        nx !== null && lineOf(nx.start) === chainEnd.endLine + 1 && targetStarts.has(nx.start);
       if (inBody)
         report(
           rel,

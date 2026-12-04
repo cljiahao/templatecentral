@@ -151,6 +151,29 @@ inline_clean() {
   check 0 "$EC" "$1: clean control exits 0 ($OUT)"
 }
 
+# diff_probe <file> <range> <rule> <content> — the reader alone, judging only <range>; sets OUT and EC.
+# Inline rows run --full, so only this sees a changed line below an untouched one.
+diff_probe() {
+  local d
+  d=$(mktemp -d "$T/dif.XXXXXX")
+  printf '%b' "$4" > "$d/$1"
+  if [[ "$1" == *.py ]]; then
+    OUT=$(cd "$d" && printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" python3 -I "$SHARED/template/scripts/check-comments.py" --max 3 --max-line 120 --max-reason 60 2>&1)
+  else
+    mkdir -p "$d/ts/node_modules"
+    ln -s "$TSPKG" "$d/ts/node_modules/typescript"
+    OUT=$(printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" node "$SHARED/template/scripts/check-comments.mjs" --max 3 --max-line 120 --max-reason 60 --max-tags 10 --root "$d" --ts-from "$d/ts" 2>&1)
+  fi
+  EC=$?
+}
+# a changed reason: line below an untouched one is still judged (both readers; the Python reader names the first line of the chain)
+diff_probe a.ts 3-3 placement 'export function h() {\n  // reason: old note kept\n  // reason: added new note\n  return 1;\n}\n'
+check 1 "$EC" "diff probe a.ts: exits 1 ($OUT)"
+has "a.ts:3: comments/placement:" "$OUT" "diff probe a.ts: names the changed reason line"
+diff_probe a.py 3-3 placement 'def h():\n    # reason: old note kept\n    # reason: added new note\n    return 1\n'
+check 1 "$EC" "diff probe a.py: exits 1 ($OUT)"
+has "comments/placement:" "$OUT" "diff probe a.py: names the placement rule"
+
 # an ambient declare const, let or var is a top-level declaration
 inline_clean a.ts '// The ambient version string.\ndeclare const VERSION: string;\n'
 inline_clean a.ts '// The ambient counter.\ndeclare let counter: number;\n'
