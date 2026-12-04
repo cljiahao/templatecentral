@@ -3,9 +3,11 @@
      prereq: Stack identified as Next.js, NestJS, or Vite+React. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
 ## TypeScript Stacks — Mutation Testing (StrykerJS)
 
-Report-only mutation testing with StrykerJS + the Vitest runner.
+Opt-in mutation gate: StrykerJS with the Vitest runner, run by `scripts/check-mutation-diff.sh` on the whole source files a branch touches. It fails when a mutant on a changed line survives.
 
-> **Report-only by default.** `thresholds.break` is `null` — results appear in CI output and `stryker-report.html` without failing the build. To enforce a floor, change `break` to a number (e.g., `70`).
+> **Opt-in, with an accepted gap.** A seeded project does not run mutation testing by default: a full mutation run does not fit the pre-push budget (under 2 minutes). This guide adds the gate. The gap is accepted: until this guide runs, no mutation check protects the project.
+
+> **Stryker's own threshold stays report-only.** `thresholds.break` in `stryker.config.mjs` is `null`. The gate's pass or fail comes from the script, not from that field.
 
 ### Prerequisites
 
@@ -25,13 +27,11 @@ Both packages stay on one version: the one in `<skill-dir>/../scaffold/shared/ve
 
 ### Steps
 
-#### Step 1 — Create StrykerJS config
+#### Step 1 — Copy the config and the gate script
 
-Run `TC_PART=leaf TC_LEAF=add/mutation-testing/typescript bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies every file in `<skill-dir>/mutation-testing/typescript/template/` (listed in `<skill-dir>/mutation-testing/typescript/template.manifest`) into the project, and writes nothing, ending with a `STOP:` line, when a path is in the way. A later step that names one of those files only explains it.
+Run `TC_PART=leaf TC_LEAF=add/mutation-testing/typescript bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies every file in `<skill-dir>/mutation-testing/typescript/template/` (listed in `<skill-dir>/mutation-testing/typescript/template.manifest`) into the project: `stryker.config.mjs` at the project root and `scripts/check-mutation-diff.sh`. It writes nothing, ending with a `STOP:` line, when a path is in the way. A later step that names one of those files only explains it.
 
-`stryker.config.mjs` at the project root (copied above).
-
-Set `mutate` to match what your stack's test policy covers:
+Set `mutate` in `stryker.config.mjs` to match what your stack's test policy covers:
 
 | Stack | `mutate` |
 |---|---|
@@ -58,29 +58,43 @@ stryker-report.html
 stryker-report.json
 ```
 
-#### Step 4 — Add CI job
+#### Step 4 — Wire the gate into lefthook
 
-If `.github/workflows/` exists, add a `mutation` job to the primary workflow. It runs after tests pass and never fails the build:
+In `lefthook.yml`, add this job under `pre-push:` `commands:`, after the `comment-shape` job:
 
 ```yaml
-  mutation:
-    runs-on: ubuntu-latest
-    needs: [test]
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # No `version:` — reads packageManager from package.json, matching the scaffold's CI.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm mutation
+    mutation:
+      # Runs the seeded mutation tool on the whole source files this branch touches and fails on a surviving mutant; prints a not-set-up line when templatecentral:add mutation-testing has not run.
+      run: bash scripts/check-mutation-diff.sh
 ```
+
+#### Step 5 — Add the gate row
+
+Append to `.claude/gates.txt`:
+
+```
+mutation|scripts/check-mutation-diff.sh|ci-gates.sh mutation
+```
+
+#### Step 6 — Wire the CI mirror
+
+In `.claude/ci-gates.sh`:
+1. Add `mutation` to the gate-name list in the header comment, to the `case` pattern that calls `gate_listed`, and to the usage line.
+2. Add this case block next to the other gate cases:
+
+```bash
+  mutation)
+    pr_only
+    gate_script scripts/check-mutation-diff.sh
+    bash scripts/check-mutation-diff.sh "$base" || fail "a mutant in a line this change touches survived, a mutation config was weakened, or the gate could not run (output above). Add a test that kills the mutant; never loosen the mutation config."
+    ;;
+```
+
+Then add a CI step after the import-layers step of the primary workflow: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`.
 
 ### Validate
 
 ```bash
-pnpm mutation    # runs StrykerJS; kill-rate score in terminal; HTML report at stryker-report.html
+bash scripts/check-mutation-diff.sh    # on a branch with a changed source file: prints ok, or the surviving mutant
+pnpm mutation                          # StrykerJS on its own; kill-rate score in the terminal, HTML report at stryker-report.html
 ```

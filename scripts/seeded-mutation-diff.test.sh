@@ -8,7 +8,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GATE="${GATE:-$REPO_ROOT/skills/scaffold/shared/template/scripts/check-mutation-diff.sh}"
+GATE="${GATE:-$REPO_ROOT/skills/add/mutation-testing/typescript/template/scripts/check-mutation-diff.sh}"
 FIX="$REPO_ROOT/tests/fixtures/mutation-diff"
 SEEDED_CFG="$REPO_ROOT/skills/add/mutation-testing/typescript/template/stryker.config.mjs"
 
@@ -26,6 +26,12 @@ hasnt() { # hasnt <needle> <haystack> <description>
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-mut.XXXXXX") || exit 2
 trap 'chmod -R u+rwx "$T" 2> /dev/null; rm -rf "$T"' EXIT
+# The gate sources lib.sh from its own directory. In a seeded project that is scripts/lib.sh, so stage the gate beside the shared lib.sh.
+GATE_SRC="$GATE"
+mkdir -p "$T/stage/scripts"
+cp "$GATE_SRC" "$T/stage/scripts/check-mutation-diff.sh"
+cp "$REPO_ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$T/stage/scripts/lib.sh"
+GATE="$T/stage/scripts/check-mutation-diff.sh"
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test

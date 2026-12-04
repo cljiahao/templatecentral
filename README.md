@@ -62,6 +62,8 @@ Every stack also gets the harness, an integrity manifest (`.claude/harness.json`
 
 `auth` · `database` · `page` · `feature` · `endpoint` · `form` · `integration` · `test` · `logging` · `error-handling` · `pagination` · `mutation-testing` · `ai-security` · `documentation` · `redaction`
 
+Mutation testing is opt-in. A new project does not run it by default: a full mutation run does not fit the pre-push budget (under 2 minutes), so that is an accepted gap until you run `templatecentral:add mutation-testing`, which seeds the gate script, its lefthook job, its `gates.txt` row and its CI step.
+
 ## Why a harness
 
 A `CLAUDE.md` asks the agent to follow rules; nothing makes it comply. Under pressure an agent runs `git commit --no-verify`, sets `HUSKY=0`, or edits the hook that blocked it. After a long session compacts, it forgets the project's invariants. Starter templates ship authentication but no authorization, no dependency audit, and secrets one `Write` away. templatecentral replaces the written rules with enforced ones.
