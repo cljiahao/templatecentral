@@ -82,7 +82,6 @@ template/scripts/check-workflows.sh 755 - -
 template/scripts/check-env-example.sh 755 - -
 template/scripts/check-dockerfile.sh 755 - -
 template/scripts/check-review-record.sh 755 - -
-template/scripts/check-secret-scanner.sh 755 - -
 template/scripts/lib.sh 755 - -
 template/scripts/record-review.sh 755 - -
 template/scripts/remove-harness.sh 755 - -

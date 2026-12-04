@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/seeded-precommit-speed.test.sh — the seeded TypeScript pre-commit hooks that scan every file (comment-hygiene, env-example) must not start a process per comment line or per source file.
+# scripts/seeded-precommit-speed.test.sh — the seeded env-example pre-commit check must not start a process per source file.
 # A first commit stages every file, so a per-line or per-file process turns a 10 s budget into minutes on a loaded machine. The test counts processes through PATH shims, so it does not depend on the speed of the machine.
 # Each case also proves the check still works: the control passes, and a seeded fault is still reported.
 # Usage: bash scripts/seeded-precommit-speed.test.sh
@@ -7,9 +7,7 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHARED="$REPO_ROOT/skills/scaffold/shared"
-LEFTHOOK="$SHARED/template-ts/lefthook.yml"
 ENVCHECK="$SHARED/template/scripts/check-env-example.sh"
-PATTERNS="$SHARED/template/.claude/comment-hygiene-patterns.txt"
 
 PASS=0
 FAIL=0
@@ -49,94 +47,13 @@ spawns() { if [[ -f "$SPAWNLOG" ]]; then wc -l < "$SPAWNLOG" | tr -d ' '; else e
 
 g() { git -C "$P" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 
-# hook_block: the run script of the comment-hygiene command in the TypeScript lefthook.yml, de-indented.
-hook_block() {
-  awk '
-    /^    comment-hygiene:/ { cmd = 1; next }
-    cmd && /^      run: [|]$/ { run = 1; next }
-    run && /^ {8}/ { sub(/^ {8}/, ""); print; next }
-    run && /^$/ { print; next }
-    run { exit }
-  ' "$LEFTHOOK"
-}
-hook_block > "$T/hygiene.sh"
-[[ -s "$T/hygiene.sh" ]] || { echo "FAIL: cannot read the comment-hygiene run block from $LEFTHOOK"; exit 1; }
-
-# newproject <name>: an empty repository with the seeded comment patterns; sets P.
+# newproject <name>: an empty repository; sets P.
 newproject() {
   P="$T/$1"
   mkdir -p "$P/.claude" "$P/src"
   git -C "$P" init -q -b main
-  cp "$PATTERNS" "$P/.claude/comment-hygiene-patterns.txt"
 }
 
-# run_hook: runs the block in $P through sh with the shims; sets OUT, RC and SPAWNS.
-run_hook() {
-  SPAWNLOG="$T/spawn.log"
-  : > "$SPAWNLOG"
-  OUT=$(cd "$P" && SPAWNLOG="$SPAWNLOG" PATH="${EXTRA:+$EXTRA:}$SHIMS:$PATH" sh "$T/hygiene.sh" 2>&1)
-  RC=$?
-  SPAWNS=$(spawns)
-}
-
-# --- comment-hygiene
-# Control: 12 files of 60 plain comment lines each stage, nothing is reported, and the work is bounded per file.
-newproject hygiene-control
-for i in $(seq 1 12); do
-  { for n in $(seq 1 60); do printf '// plain explanation %s\nconst v%s = %s;\n' "$n" "$n" "$n"; done; } > "$P/src/f$i.ts"
-done
-g add -A
-run_hook
-check 0 "$RC" "hygiene control exits 0"
-check "" "$OUT" "hygiene control reports nothing"
-atmost 25 "$SPAWNS" "hygiene control: processes for 12 files with 720 comment lines (a process per file is over 60, per comment line over 2000)"
-
-# Probe: a marker comment, a date and an oversized block in staged files are still reported, with the old text.
-newproject hygiene-probe
-{
-  printf '// Added a helper for the old flow\nconst a = 1;\n'
-  printf '// 2024-01-01 follow-up\nconst b = 2;\n'
-  printf '// one\n// two\n// three\n// four\n// five\n// six\nconst c = 3;\n'
-  printf '// fine and plain\nconst d = 4;\n'
-} > "$P/src/a.ts"
-printf '# removed the retry\n# a\n# b\n# c\n# d\n# e\n# f\n' > "$P/src/b.py"
-printf '// Moved the thing\n' > "$P/src/sp ace.mjs"
-printf '// Added but never staged\n' > "$P/src/unstaged.ts"
-g add src/a.ts src/b.py "src/sp ace.mjs"
-run_hook
-check 0 "$RC" "hygiene probe still exits 0 (warn-only)"
-has "comment hygiene (commit still proceeds):" "$OUT" "hygiene probe prints the warning header"
-has "  - src/a.ts: Added a helper for the old flow" "$OUT" "hygiene probe flags a marker comment"
-has "  - src/a.ts: 2024-01-01 follow-up" "$OUT" "hygiene probe flags a date comment"
-has "  - src/a.ts: oversized comment block (6 lines)" "$OUT" "hygiene probe flags an oversized block"
-has "  - src/b.py: removed the retry" "$OUT" "hygiene probe flags a python marker"
-has "  - src/b.py: oversized comment block (7 lines, end of file)" "$OUT" "hygiene probe flags a block at the end of a file"
-has "  - src/sp ace.mjs: Moved the thing" "$OUT" "hygiene probe flags a file with a space in its name"
-lacks "fine and plain" "$OUT" "hygiene probe leaves a plain comment alone"
-lacks "unstaged.ts" "$OUT" "hygiene probe reads staged files only"
-
-# Names that were once skipped or mis-read: an = sign (awk takes NAME=value as an assignment), a newline, a \034 byte.
-newproject hygiene-names
-printf '// Added one\n' > "$P/src/plain.ts"
-printf '// Added two\n' > "$P/a=b.ts"
-printf '// Added three\n' > "$P/FOO=bar.ts"
-printf '// Added four\n' > "$P/src/$(printf 'new\nline').ts"
-printf '// Added five\n' > "$P/src/$(printf 'a\034b').ts"
-g add -A
-run_hook
-check 0 "$RC" "hygiene names exits 0"
-has "  - src/plain.ts: Added one" "$OUT" "hygiene names control: a plain name is flagged"
-has "  - a=b.ts: Added two" "$OUT" "hygiene names: a file named a=b.ts is read"
-has "  - FOO=bar.ts: Added three" "$OUT" "hygiene names: a file named FOO=bar.ts is read"
-mkdir -p "$P/dir=x"
-printf '// Added six\n' > "$P/dir=x/c.ts"
-g add -A
-run_hook
-has "  - dir=x/c.ts: Added six" "$OUT" "hygiene names: a file in a folder named dir=x is read"
-has "  - src/new?line.ts: Added four" "$OUT" "hygiene names: a file name with a newline is read and shown with ?"
-has "  - src/a?b.ts: Added five" "$OUT" "hygiene names: a file name with a \\034 byte is read and shown with ?"
-
-# Many files: more than one xargs batch holds. A hit in a later batch must carry its own file name, in both scans.
 bigdir() { # bigdir <root>: 12000 empty files under a long directory name (paths of about 130 bytes, three or more xargs batches).
   local d i
   d="$1/$(printf 'long-directory-name-%.0s' 1 2 3 4 5)"
@@ -145,48 +62,6 @@ bigdir() { # bigdir <root>: 12000 empty files under a long directory name (paths
   while [[ "$i" -lt 12000 ]]; do printf "const v = 1;\n" > "$d/f$i.ts"; i=$((i + 1)); done
   BIGDIR="$d"
 }
-newproject hygiene-big
-bigdir "$P/src"
-printf '// Added mid\n' > "$BIGDIR/f6000.ts"
-g add -A
-run_hook
-check 0 "$RC" "hygiene big exits 0"
-has "  - ${BIGDIR#"$P"/}/f6000.ts: Added mid" "$OUT" "hygiene big: a hit in a later batch is reported with its own file name"
-lacks "f1500.ts" "$OUT" "hygiene big: no hit is credited to a file of another batch"
-awkruns=$(runs_of awk)
-atmost 40 "$awkruns" "hygiene big: awk runs (a batch per few thousand files, never a run per file)"
-atleast 4 "$awkruns" "hygiene big control: the fixture spans more than one xargs batch (awk runs)"
-
-# Fail closed: a file that cannot be read, a batch that fails and a missing temp directory stop the scan with an error; the same input read cleanly reports every file.
-newproject hygiene-fail
-printf '// Added early\n' > "$P/src/a1.ts"
-printf '// Added unreadable\n' > "$P/src/a2.ts"
-printf '// Added late\n' > "$P/src/z9.ts"
-g add -A
-run_hook
-check 0 "$RC" "hygiene fail control exits 0"
-has "  - src/a1.ts: Added early" "$OUT" "hygiene fail control: first file flagged"
-has "  - src/z9.ts: Added late" "$OUT" "hygiene fail control: last file flagged"
-mkdir -p "$T/failshims"
-printf '#!/bin/sh\nexit 3\n' > "$T/failshims/awk"
-chmod +x "$T/failshims/awk"
-EXTRA="$T/failshims" run_hook
-check 1 "$RC" "hygiene failed batch exits 1"
-has "scan incomplete" "$OUT" "hygiene failed batch says the scan is incomplete"
-lacks "Added late" "$OUT" "hygiene failed batch reports no partial result"
-printf '#!/bin/sh\nexit 1\n' > "$T/failshims/mktemp"
-chmod +x "$T/failshims/mktemp"
-EXTRA="$T/failshims" run_hook
-check 1 "$RC" "hygiene mktemp failure exits 1"
-has "mktemp failed" "$OUT" "hygiene mktemp failure is reported"
-if [[ "$(id -u)" != 0 ]]; then
-  chmod 000 "$P/src/a2.ts"
-  run_hook
-  chmod 644 "$P/src/a2.ts"
-  check 1 "$RC" "hygiene unreadable file exits 1"
-  has "scan incomplete: cannot read src/a2.ts" "$OUT" "hygiene unreadable file is named"
-  lacks "Added late" "$OUT" "hygiene unreadable file reports no partial result"
-fi
 
 # --- env-example
 # Control: 25 source files that each destructure one variable, all listed in .env.example; the work is bounded.

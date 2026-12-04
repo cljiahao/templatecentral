@@ -1,6 +1,6 @@
 # Git-hook layer. Install once with pnpm exec lefthook install; the prepare script runs it automatically.
 pre-commit:
-  # Sequential: the lockfile step's pnpm install rewrites node_modules and would race tsc/eslint/prettier.
+  # Sequential: the lockfile step's pnpm install rewrites node_modules and would race eslint/prettier.
   parallel: false
   commands:
     format-lint:
@@ -10,18 +10,13 @@ pre-commit:
         - .claude/.harness-base/**
       run: bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}
       stage_fixed: true
-    typecheck:
-      run: bash scripts/gate-baselined.sh types -- pnpm exec tsc --noEmit --incremental
     lockfile:
       glob: "package.json"
       run: pnpm install --frozen-lockfile
     secret-scan:
-      # Scans staged changes when the scanner is installed; the next command warns or fails when it is not.
-      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; fi
+      # Scans staged changes; a missing scanner warns with the install command, never a silent skip. The CI secret scan is the hard gate.
+      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; else echo "WARNING secret-scan - gitleaks is not installed, so this commit was NOT scanned for secrets. Install it with brew install gitleaks or from https://github.com/gitleaks/gitleaks/releases"; fi
       fail_text: Secret found (file, line and rule above, value hidden). Remove it and read it from the environment instead; if it was ever committed or pushed, treat it as exposed and replace it where it was issued.
-    scanner-present:
-      # Never a silent skip: warns with the install command locally and fails in CI.
-      run: bash scripts/check-secret-scanner.sh
     docs-check:
       # Fails on a broken link or path in staged docs; CI and pre-push run the full check.
       glob: "*.md"
@@ -30,91 +25,6 @@ pre-commit:
       # Fails when the variables the code reads and .env.example disagree; reads source files and .env.example only.
       glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*,backend/src/**,backend/app/**,backend/lib/**,backend/.env.example,backend/next.config.*,backend/vite.config.*,frontend/src/**,frontend/app/**,frontend/lib/**,frontend/.env.example,frontend/next.config.*,frontend/vite.config.*}"
       run: bash scripts/check-env-example.sh
-    workflow-lint:
-      glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
-      run: bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh
-    dockerfile-lint:
-      glob: "{Dockerfile,Dockerfile.*}"
-      run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
-    supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
-      run: bash scripts/check-supply-chain.sh
-    comment-hygiene:
-      # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.
-      run: |
-        patterns=".claude/comment-hygiene-patterns.txt"
-        [ -f "$patterns" ] || exit 0
-        # A first commit stages every file, so the scan starts a fixed number of processes, never one per file or per comment line.
-        tmp=$(mktemp -d)
-        if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then
-          echo "comment hygiene: scan incomplete: mktemp failed, nothing was scanned." >&2
-          exit 1
-        fi
-        incomplete() {
-          echo "comment hygiene: scan incomplete: $1" >&2
-          rm -rf "$tmp"
-          exit 1
-        }
-        : > "$tmp/bad"
-        : > "$tmp/strip"
-        : > "$tmp/meta"
-        : > "$tmp/hits"
-        : > "$tmp/flagged"
-        git diff --cached --name-only -z > "$tmp/staged" || incomplete "git could not list the staged files."
-        # Names stay NUL-separated and get a ./ prefix, so a name such as a=b.ts is never taken for an awk assignment.
-        BAD="$tmp/bad" xargs -0 sh -c 'for f; do
-          case "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac
-          [ -f "./$f" ] || continue
-          if [ -r "./$f" ]; then printf "./%s\0" "$f"; else printf "%s\n" "$f" >> "$BAD"; fi
-        done' sh < "$tmp/staged" > "$tmp/list" || incomplete "the staged file filter failed."
-        if [ -s "$tmp/bad" ]; then
-          incomplete "cannot read $(tr '\n' ' ' < "$tmp/bad")"
-        fi
-        if [ -s "$tmp/list" ]; then
-          # Pass 1: each comment line becomes one meta record (file name, line number, kind, stripped text) and one stripped line. The name is in every record, so no state crosses an xargs batch boundary.
-          STRIP="$tmp/strip" xargs -0 awk '
-            BEGIN { sep = "\034"; strip = ENVIRON["STRIP"] }
-            FNR == 1 { nm = FILENAME; sub(/^[.]\//, "", nm); gsub(/[\n\034]/, "?", nm) }
-            /^[[:space:]]*(#|\/\/|\*|"""|\/\*\*?)/ {
-              st = $0; sub(/^[[:space:]]*(#|\/\/|\*|"""|\/\*\*?)[[:space:]]?/, "", st)
-              kind = ($0 ~ /^[[:space:]]*(#|\/\/)/) ? 1 : 0
-              print nm sep FNR sep kind sep st
-              print st >> strip
-            }
-          ' < "$tmp/list" > "$tmp/meta" || incomplete "reading the staged files failed part way."
-          grep -nEf "$patterns" "$tmp/strip" > "$tmp/grep.out"
-          [ "$?" -le 1 ] || incomplete "the pattern search failed."
-          cut -d: -f1 < "$tmp/grep.out" > "$tmp/hits" || incomplete "the pattern search output could not be read."
-          # Pass 2: a marker pattern hit is flagged; a run of more than 5 // or # lines is an oversized block.
-          HITS="$tmp/hits" awk '
-            BEGIN { sep = "\034"; hf = ENVIRON["HITS"]; cur = ""; prev = 0; bl = 0; idx = 0 }
-            function flush(eof) {
-              if (bl > 5) print "  - " cur ": oversized comment block (" bl (eof ? " lines, end of file)" : " lines)")
-              bl = 0
-            }
-            FILENAME == hf { hit[$0 + 0] = 1; next }
-            {
-              idx++
-              n = index($0, sep); file = substr($0, 1, n - 1); rest = substr($0, n + 1)
-              n = index(rest, sep); ln = substr(rest, 1, n - 1) + 0; rest = substr(rest, n + 1)
-              n = index(rest, sep); kind = substr(rest, 1, n - 1) + 0; st = substr(rest, n + 1)
-              if (file != cur) { if (cur != "") flush(1); cur = file; prev = 0; bl = 0 }
-              if (prev != 0 && ln != prev + 1) flush(0)
-              if (st != "" && (idx in hit)) print "  - " file ": " st
-              if (kind) bl++
-              else flush(0)
-              prev = ln
-            }
-            END { if (cur != "") flush(1) }
-          ' "$tmp/hits" "$tmp/meta" > "$tmp/flagged" || incomplete "the report step failed."
-        fi
-        flagged=$(cat "$tmp/flagged")
-        rm -rf "$tmp"
-        if [ -n "$flagged" ]; then
-          echo "⚠ comment hygiene (commit still proceeds):"
-          printf '\n%s\n' "$flagged"
-        fi
-        exit 0
 
 commit-msg:
   commands:
@@ -138,12 +48,6 @@ pre-push:
     review-record:
       # Fails when HEAD has no passing in-session review record; run scripts/record-review.sh to make one. Records are local, so CI skips it.
       run: bash scripts/check-review-record.sh
-    licences:
-      # Fails when an installed dependency has a licence that .claude/allowed-licences.txt does not list. Install the dependencies first.
-      run: bash scripts/check-licences.sh
-    sbom:
-      # Writes the CycloneDX bill of materials to dist/sbom and fails when it does not match the lockfile.
-      run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
       run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
@@ -171,9 +75,6 @@ pre-push:
     change-size:
       # Fails when the branch changes more lines or files than the change-size budget, so reviews stay small.
       run: bash scripts/check-change-size.sh
-    bundle-size:
-      # Deletes the old build output, builds, then fails when the gzip size of the emitted JS and CSS is over .claude/bundle-budget.txt. Only Next.js and Vite projects emit a bundle, other stacks skip the build.
-      run: bash scripts/check-bundle-size.sh --build
     verify:
       # Runs the tests that import a changed file: test:ci with its 80% line floor, limited by vitest to the changed files. The full test:ci runs instead when a changed file is a config, lockfile, setup file or anything outside src/ and the test files, when the remote default branch cannot be read, when the test config names setupFiles and a source file changed, or when the related run fails. The base is the remote's own commit, not a local branch. CI always runs the full suite.
       run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}

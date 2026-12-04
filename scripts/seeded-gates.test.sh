@@ -1190,6 +1190,27 @@ OUT2=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh commen
 RC2=$?
 check 0 "$RC2" "comments gate passes a 200 KB comment with no marker ($OUT2)"
 
+# The comments gate carries the change-narration check the pre-commit comment-hygiene block used to warn about.
+newrepo cg-narration
+g checkout -q main
+cp "$SH/.claude/comment-hygiene-patterns.txt" "$R/.claude/"
+g add -A
+g commit -q -m patterns
+g checkout -q -B work main
+mkdir -p "$R/src"
+printf '// Added a helper for the old flow\n// fine and plain\n' > "$R/src/a.ts"
+printf '# removed the retry\n' > "$R/src/b.py"
+printf '// Moved the thing\n' > "$R/src/sp ace.mjs"
+g add -A
+g commit -q -m work
+g update-ref refs/remotes/origin/main main
+OUT=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh comments main 2>&1)
+check 1 "$?" "comments gate fails on change-narration comments"
+has "  - src/a.ts: Added a helper for the old flow" "$OUT" "comments gate flags a marker comment"
+has "  - src/b.py: removed the retry" "$OUT" "comments gate flags a python marker"
+has "  - src/sp ace.mjs: Moved the thing" "$OUT" "comments gate flags a file with a space in its name"
+lacks "fine and plain" "$OUT" "comments gate leaves a plain comment alone"
+
 # ---- ci-gates ratchet: an unreadable-config finding past one pipe buffer cannot be waived by the label.
 # stub_ratchet <first line>: a repo whose merge-base ratchet prints that line, then 12,000 detail lines, and exits 1.
 stub_ratchet() {

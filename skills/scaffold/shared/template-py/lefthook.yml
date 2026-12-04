@@ -1,5 +1,5 @@
 pre-commit:
-  # Sequential on purpose: format-lint rewrites staged files that pyright reads.
+  # Sequential on purpose: format-lint rewrites the staged files the later commands read.
   parallel: false
   commands:
     hook-shim:
@@ -12,15 +12,10 @@ pre-commit:
         - .claude/.harness-base/**
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}'
       stage_fixed: true
-    typecheck:
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh types -- python -I -m pyright src/'
     secret-scan:
-      # Scans staged changes when the scanner is installed; the next command warns or fails when it is not.
-      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; fi
+      # Scans staged changes; a missing scanner warns with the install command, never a silent skip. The CI secret scan is the hard gate.
+      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; else echo "WARNING secret-scan - gitleaks is not installed, so this commit was NOT scanned for secrets. Install it with brew install gitleaks or from https://github.com/gitleaks/gitleaks/releases"; fi
       fail_text: Secret found (file, line and rule above, value hidden). Remove it and read it from the environment instead; if it was ever committed or pushed, treat it as exposed and replace it where it was issued.
-    scanner-present:
-      # Never a silent skip: warns with the install command locally and fails in CI.
-      run: bash scripts/check-secret-scanner.sh
     docs-check:
       # Fails on a broken link or path in staged docs; CI and pre-push run the full check.
       glob: "*.md"
@@ -29,60 +24,6 @@ pre-commit:
       # Fails when the variables the code reads and .env.example disagree; reads source files and .env.example only.
       glob: "{src/**,app/**,lib/**,.env.example,next.config.*,vite.config.*,backend/src/**,backend/app/**,backend/lib/**,backend/.env.example,backend/next.config.*,backend/vite.config.*,frontend/src/**,frontend/app/**,frontend/lib/**,frontend/.env.example,frontend/next.config.*,frontend/vite.config.*}"
       run: bash scripts/check-env-example.sh
-    workflow-lint:
-      glob: "{.github/workflows/*,azure-pipelines.yml,azure-pipelines/*}"
-      run: bash scripts/gate-baselined.sh workflows -- bash scripts/check-workflows.sh
-    dockerfile-lint:
-      glob: "{Dockerfile,Dockerfile.*}"
-      run: bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh
-    supply-chain:
-      glob: "{pnpm-workspace.yaml,pnpm-lock.yaml,.npmrc,requirements*.txt,uv.lock,.github/dependabot.yml,.claude/registry-hosts.txt,.claude/release-age-exclude.txt}"
-      run: bash scripts/check-supply-chain.sh
-    comment-hygiene:
-      # Warn-only, never blocks. Patterns come from .claude/comment-hygiene-patterns.txt.
-      run: |
-        patterns=".claude/comment-hygiene-patterns.txt"
-        [ -f "$patterns" ] || exit 0
-        nl=$(printf '\nx'); nl=${nl%x}
-        flagged=""
-        # sh has no `read -d ''`: stage the NUL-separated list in a temp file so paths with spaces survive.
-        staged=$(mktemp)
-        git diff --cached --name-only -z | tr '\0' '\n' > "$staged"
-        while IFS= read -r f <&3; do
-          case "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac
-          [ -f "$f" ] || continue
-          block_len=0
-          prev_lineno=0
-          candidates=$(mktemp)
-          grep -nE '^[[:space:]]*(#|//|\*|"""|/\*\*?)' "$f" > "$candidates" || true
-          while IFS= read -r cline; do
-            lineno="${cline%%:*}"
-            content="${cline#*:}"
-            if [ "$prev_lineno" -ne 0 ] && [ "$lineno" -ne $((prev_lineno + 1)) ]; then
-              [ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"
-              block_len=0
-            fi
-            stripped=$(printf '%s' "$content" | sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@')
-            if [ -n "$stripped" ] && printf '%s' "$stripped" | grep -qEf "$patterns"; then
-              flagged="$flagged$nl  - $f: $stripped"
-            fi
-            if printf '%s' "$content" | grep -qE '^[[:space:]]*(#|//)'; then
-              block_len=$((block_len + 1))
-            else
-              [ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines)"
-              block_len=0
-            fi
-            prev_lineno="$lineno"
-          done < "$candidates"
-          rm -f "$candidates"
-          [ "$block_len" -gt 5 ] && flagged="$flagged$nl  - $f: oversized comment block ($block_len lines, end of file)"
-        done 3< "$staged"
-        rm -f "$staged"
-        if [ -n "$flagged" ]; then
-          echo "⚠ comment hygiene (commit still proceeds):"
-          printf '%s\n' "$flagged"
-        fi
-        exit 0
 
 commit-msg:
   commands:
@@ -108,12 +49,6 @@ pre-push:
     review-record:
       # Fails when HEAD has no passing in-session review record; run scripts/record-review.sh to make one. Records are local, so CI skips it.
       run: bash scripts/check-review-record.sh
-    licences:
-      # Fails when an installed dependency has a licence that .claude/allowed-licences.txt does not list. Install the dependencies first.
-      run: bash scripts/check-licences.sh
-    sbom:
-      # Writes the CycloneDX bill of materials to dist/sbom and fails when it does not match the lockfile.
-      run: bash scripts/generate-sbom.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
       run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
@@ -141,9 +76,6 @@ pre-push:
     change-size:
       # Fails when the branch changes more lines or files than the change-size budget, so reviews stay small.
       run: bash scripts/check-change-size.sh
-    bundle-size:
-      # A Python project emits no browser bundle, so this reports a skip; it stays listed so the manifest is one list for every stack.
-      run: bash scripts/check-bundle-size.sh
     verify:
       # Runs only the changed test files when the push changes nothing else, and the full pytest run in every other case, with --cov applying the 80% line floor set as fail_under in pyproject.toml. A failed partial run is followed by the full run. scripts/py-test-dirs.sh resolves test/ and tests/ and fails when a folder holds no tests. CI always runs the full suite.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; d=$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ $d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py {1}'

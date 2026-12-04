@@ -371,6 +371,10 @@ RH
 gl_ok() { gl_variant "$T/$1" "$2" "${3:-0}"; out=$(run "$T/$1"); check "gitleaks form passes: $2 jobs=${3:-0}" 0 $?; }
 gl_no() { gl_variant "$T/$1" "$2" "${3:-0}"; out=$(run "$T/$1"); check "gitleaks form fails: $2 jobs=${3:-0}" 1 $?; contains "non-scanning gitleaks named: $2" "FAIL lefthook.yml gitleaks" "$out"; }
 gl_ok r1 'npx gitleaks git --pre-commit --staged'
+gl_no h1 'if command -v gitleaks & rm -rf x; then gitleaks git --pre-commit --staged; fi'
+gl_no h2 'if command -v gitleaks; then gitleaks git --pre-commit --staged > /tmp/x; fi'
+gl_ok h3 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged; fi'
+gl_ok h4 'if command -v gitleaks 2>&1; then gitleaks git --pre-commit --staged; fi'
 gl_ok r2 'pnpm exec gitleaks git --pre-commit --staged'
 gl_ok r3 'pnpm dlx gitleaks git --pre-commit --staged'
 # shellcheck disable=SC2016  # the run line is literal text for the fixture
