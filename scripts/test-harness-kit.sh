@@ -1691,7 +1691,8 @@ done <<< "$gate_lines"
 cp "$GV/.claude/gates.full" "$GV/.claude/gates.txt"
 out=$(gate_verify); check 0 "$?" "verify-harness passes again once the rows are restored ($out)"
 req=$(sed -n 's/^required_gates="\(.*\)"$/\1/p' "$KIT/verify-harness.sh")
-want=$(cut -d'|' -f1 <<<"$gate_lines" | tr '\n' ' ' | sed 's/ $//')
+# A gate id can have one row per stack block (contract, importlinter): the required list names each id once.
+want=$(cut -d'|' -f1 <<<"$gate_lines" | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//')
 check "$want" "$req" "verify-harness required_gates lists exactly the seeded gate ids"
 # A blank or symlinked gate script is refused by name.
 cp "$GV/scripts/check-comments.sh" "$T/cc.keep"

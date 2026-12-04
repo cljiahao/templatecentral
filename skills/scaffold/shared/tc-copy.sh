@@ -35,6 +35,12 @@ NL='
 TAB=$(printf '\t')
 CR=$(printf '\r')
 stop() { printf 'Refusing to %s: %s\nSTOP: do not rm or overwrite anything; report this to the user.\n' "$WHAT" "$1"; exit 1; }
+# has_tc_only <template>: true when the template holds a tc-only marker line (see strip-stack-blocks.sh).
+has_tc_only() { grep -q '^[[:space:]]*#[[:space:]]*tc-only:' -- "$1"; }
+# resolve_tc_only <template> <out>: writes the template as STACK sees it. A file with no marker is copied byte for byte; a file with markers goes through strip-stack-blocks.sh, which exits non-zero on a bad marker (the caller then writes nothing).
+resolve_tc_only() {
+  if has_tc_only "$1"; then bash "$SH/strip-stack-blocks.sh" "$STACK" "$1" > "$2"; else cp -- "$1" "$2"; fi
+}
 # tmpnew <file>: creates a new empty file; fails when the name already exists, even as a dangling symlink, so a planted link is never written through.
 tmpnew() { [ ! -e "$1" ] && [ ! -L "$1" ] && ( set -C; : > "$1" ) 2>/dev/null; }
 src=${BASH_SOURCE[0]:-$0}
@@ -250,6 +256,8 @@ if [ "$PART" = manifest ]; then
     fi
   fi
   sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+  # tpl_sha <template>: the hash of the template as STACK receives it (tc-only blocks resolved), so a marker file compares with the copy the project holds.
+  tpl_sha() { local t r; t=$(mktemp "${TMPDIR:-/tmp}/tc-copy.XXXXXX") || return 1; if resolve_tc_only "$1" "$t"; then sha "$t"; r=$?; else r=1; fi; rm -f -- "$t"; return $r; }
   # Core seeded files, then every hook, in fixed order; absent files are left out.
   list=$(
     printf '%s\n' AGENTS.md CLAUDE.md .claude/settings.json
@@ -305,7 +313,7 @@ if [ "$PART" = manifest ]; then
         case "$ht" in *-py) [ "$STACK" = fastapi ] || continue ;; *-ts) [ "$STACK" != fastapi ] || continue ;; esac
         [ -f "$ht/$p" ] || continue
         if ! grep -q '__TC_' "$ht/$p"; then
-          have=1; th=$(sha "$ht/$p"); cand="$cand $th"
+          have=1; th=$(tpl_sha "$ht/$p") || stop "cannot resolve the tc-only blocks in $ht/$p"; cand="$cand $th"
           if [ "$th" = "$h" ]; then ok=1; fi
         elif [ "$inscope" -eq 1 ]; then
           # A placeholder template of a harness file the kit never edits: equal once the placeholder lines are dropped from both. AGENTS.md and CLAUDE.md are the project's own text and are not compared.
@@ -589,10 +597,14 @@ clash=$(printf '%s\n' "$found" | while IFS= read -r p; do
 done | LC_ALL=C sort -u)
 [ -z "$clash" ] || stop "these paths already exist, are symlinks or are not directories in $TGT:$NL$clash"
 if [ "$PART" = ci ] || [ "$PART" = settings ] || [ "$PART" = late ]; then
-  cmp -s -- "$TGT/lefthook.yml" "$SH/template-$V/lefthook.yml" || stop "$TGT/lefthook.yml is not the one Step 0 copied for STACK=$STACK, so this STACK does not match Step 0 (or Step 0 has not run)"
+  lhr=$(mktemp "${TMPDIR:-/tmp}/tc-copy.XXXXXX") || stop "cannot make a temp file for the lefthook check"
+  if ! resolve_tc_only "$SH/template-$V/lefthook.yml" "$lhr"; then rm -f -- "$lhr"; stop "the lefthook template does not resolve its tc-only blocks for STACK=$STACK"; fi
+  cmp -s -- "$TGT/lefthook.yml" "$lhr"; lhc=$?; rm -f -- "$lhr"
+  [ "$lhc" -eq 0 ] || stop "$TGT/lefthook.yml is not the one Step 0 copied for STACK=$STACK, so this STACK does not match Step 0 (or Step 0 has not run)"
 fi
 bad=$(printf '%s\n' "$plan" | while IFS="$TAB" read -r mode t p; do
   [ -r "$SK/$t/$p" ] || echo "$SK/$t/$p (unreadable)"
+  if has_tc_only "$SK/$t/$p" && ! msg=$(bash "$SH/strip-stack-blocks.sh" "$STACK" "$SK/$t/$p" 2>&1 >/dev/null); then echo "$SK/$t/$p: $msg"; fi
   d=${p%.tmpl}
   if [ "${d%/*}" != "$d" ]; then d=${d%/*}; else d=; fi
   while [ -n "$d" ] && [ ! -d "$TGT/$d" ]; do
@@ -609,7 +621,14 @@ while IFS="$TAB" read -r mode t p; do
   if [ "$d" != "$dest" ]; then
     mkdir -p -- "$TGT/$d" || stop "mkdir failed for $d; the copy may have created parent directories and files may be partly written in $TGT.${NL}Files already written:$copied"
   fi
-  cp -- "$SK/$t/$p" "$TGT/$dest" || stop "copy failed for $dest; the copy may also have written a partial $dest or created parent directories, so files may be partly written in $TGT.${NL}Files already written:$copied"
+  if has_tc_only "$SK/$t/$p"; then
+    rs=$(mktemp "${TMPDIR:-/tmp}/tc-copy.XXXXXX") || stop "cannot make a temp file for $dest; files may be partly written in $TGT.${NL}Files already written:$copied"
+    if ! resolve_tc_only "$SK/$t/$p" "$rs"; then rm -f -- "$rs"; stop "the tc-only blocks in $dest do not resolve for STACK=$STACK; files may be partly written in $TGT.${NL}Files already written:$copied"; fi
+    cp -- "$rs" "$TGT/$dest"; rcp=$?; rm -f -- "$rs"
+    [ "$rcp" -eq 0 ] || stop "copy failed for $dest; the copy may also have written a partial $dest or created parent directories, so files may be partly written in $TGT.${NL}Files already written:$copied"
+  else
+    cp -- "$SK/$t/$p" "$TGT/$dest" || stop "copy failed for $dest; the copy may also have written a partial $dest or created parent directories, so files may be partly written in $TGT.${NL}Files already written:$copied"
+  fi
   copied="$copied$NL$dest"
   chmod -- "$mode" "$TGT/$dest" || stop "chmod failed for $dest; files may be partly written in $TGT.${NL}Files already written:$copied"
 done <<TC_PLAN
