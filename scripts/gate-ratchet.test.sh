@@ -345,6 +345,15 @@ const noEmpty = { rules: { 'no-empty': 'error' } };" "holes: a ternary branch ho
   # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
   edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst name = "a";\nconst s = `hello ${name}`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
   expect 0 "holes: an ordinary template literal passes"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst k = "a";\nconst s = `x ${ "}" + { [k]: 1 } }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a double-quoted } inside a substitution does not end the scan" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst k = "a";\nconst s = `x ${ '"'}'"' + { [k]: 1 } }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a single-quoted } inside a substitution does not end the scan" "UNREADABLE eslint.config.mjs" "fail closed"
+  # shellcheck disable=SC2016 # the ${...} is test input text, not shell expansion
+  edit eslint.config.mjs "// @ts-check" "$(printf '// @ts-check\nconst s = `x ${ {a:1}.a }`;\nconst noEmpty = { rules: { "no-empty": "error" } };')"
+  expect 2 "holes: a nested object substitution stays unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ck "[c && 'no-empty']: 'off'")"
   expect 2 "holes: an && computed key is unreadable" "UNREADABLE eslint.config.mjs" "fail closed"
   edit eslint.config.mjs "// @ts-check" "$(ck "[\`no-\${'empty'}\`]: 'off'")"
