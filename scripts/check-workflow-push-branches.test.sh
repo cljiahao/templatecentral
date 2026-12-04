@@ -14,7 +14,8 @@ trap 'rm -rf "${T:?}"' EXIT
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "check-workflow-push-branches.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "check-workflow-push-branches.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 
 # run <name> — the workflow on stdin goes to a scratch dir; sets RC and OUT.
 run() {

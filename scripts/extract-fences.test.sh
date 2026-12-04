@@ -11,7 +11,8 @@ trap 'rm -rf "$T"' EXIT
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "extract-fences.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "extract-fences.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 
 ok_if() { # ok_if <description> <command...> — pass when the command succeeds
   local desc="$1"; shift

@@ -12,7 +12,8 @@ COPY="$SH/tc-copy.sh"
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "seeded-exec-bits.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "seeded-exec-bits.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-exec.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT

@@ -11,7 +11,8 @@ trap 'chmod -R u+rw "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" # shared check() helper
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "measure-outcomes.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "measure-outcomes.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 has() { # has <haystack> <needle> <description>
   case "$1" in *"$2"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: $3 — missing [$2]"; esac
 }
