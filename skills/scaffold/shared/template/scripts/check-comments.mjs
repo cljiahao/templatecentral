@@ -538,7 +538,12 @@ function checkFile(rel, rangesSpec, report) {
       startLine: lines[0].line,
       endLine: lines[lines.length - 1].line,
       directive: dir.is,
-      reasonDir: /^reason:/.test(lines.map((l) => l.text).join(' ').replace(/^[\s*!/]+/, '')),
+      reasonDir: /^reason:/.test(
+        lines
+          .map((l) => l.text)
+          .join(' ')
+          .replace(/^[\s*!/]+/, '')
+      ),
       reason: dir.reason,
       bad: dir.bad,
       top: c.end <= firstTok,
