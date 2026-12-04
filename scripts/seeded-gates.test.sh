@@ -1529,5 +1529,21 @@ check 0 "$RC" "r6 control: a GitHub Actions run with its event file skips the at
 runwa_env TF_BUILD=True BUILD_BUILDID=123
 check 0 "$RC" "r6 control: an Azure Pipelines run with a numeric build id skips the at-tip check ($OUT)"
 
+# ---- ci-gates.sh mutation (D1): dormant until the project lists the gate row and seeds its script.
+newrepo mutation-dormant
+printf 'export const mul = 1;\n' > "$R/src/mul.ts"
+g add -A
+g commit -q -m work
+g update-ref refs/remotes/origin/main main
+OUT=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh mutation main 2>&1)
+check 1 "$?" "mutation gate refuses to run while gates.txt does not list it ($OUT)"
+has "not listed" "$OUT" "mutation gate says it is not listed"
+printf 'mutation|scripts/check-mutation-diff.sh|ci-gates.sh mutation\n' >> "$R/.claude/gates.txt"
+g add -A
+g commit -q -m "list the gate"
+OUT=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh mutation main 2>&1)
+check 1 "$?" "mutation gate fails when the listed gate has no script ($OUT)"
+has "scripts/check-mutation-diff.sh is missing" "$OUT" "mutation gate names the missing script"
+
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]
