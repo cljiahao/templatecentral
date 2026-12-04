@@ -6,7 +6,7 @@ Reference detail for the rules in `AGENTS.md` (`## AI Harness`, `## Skills Secur
 
 **PreToolUse (Edit/Write/NotebookEdit):** blocks secrets only (exit 2): `.env*` (except `.env.example`), `secrets` folders, cert files (`.pem`/`.key`/`.secret`), `credentials.json`/`.netrc`. It asks for human approval before editing CI/CD definitions (the `.github` and `.azuredevops` folders, the `azure-pipelines` folder, `azure-pipelines*.y[a]ml`, `.gitlab-ci.yml`, `Jenkinsfile`) and governance files (AGENTS.md, CLAUDE.md, `.claude/settings.json`, `.claude/hooks/`). Project-specific guards live in a `local` folder under `.claude/hooks`, which re-sync never overwrites. A second Bash guard blocks `git commit`/`git push` with `--no-verify`, `-n` on commit, hook-layer bypasses (`LEFTHOOK=0`, `git -c core.hooksPath=…`, `git config core.hooksPath`). It is an accident tripwire: quoted text, aliases, `sh -c`, eval and heredocs are not judged. Skills, specs and all app code are unrestricted.
 
-**Own guards:** a project's own hooks live in `.claude/hooks/local/`; re-sync never overwrites that folder.
+**Own guards:** a project's own hooks live in a local folder inside the hooks folder; re-sync never overwrites it.
 
 **SessionStart (startup/resume/clear/compact):** `AGENTS.md` is already loaded, so the hook prints only what it cannot say: a line when the checkout is on `main`/`uat`/`develop`, and on compact three invariant lines that point at `docs/CONSTITUTION.md`. The CONSTITUTION itself is read on demand, not injected.
 
