@@ -1,0 +1,1 @@
+- Seeded comment gate: the TypeScript reader now refuses a `reason:` line inside a function body, matching the Python gate.
