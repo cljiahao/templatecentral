@@ -1,0 +1,1 @@
+- Seeded `AGENTS.md` now states only what the local gates enforce (coverage floor, duplication, lint, types), names the CI-only checks (complexity, hotspots, dependency audit), and adds a "when a gate fails" rule pointing at `docs/harness.md`; the fastapi Commands line lists the pre-push gates and the review record. README CI row now names the changelog and comment skip labels.
