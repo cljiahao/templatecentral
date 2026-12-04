@@ -1,0 +1,1 @@
+- A `/` outside quotes inside a template-literal `${...}` substitution (a comment, regex literal or division) now makes the gate ratchet fail closed (exit 2 UNREADABLE); a `}` inside one no longer ends the scan early and hides a computed key or rules object after it.
