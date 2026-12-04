@@ -1,1 +1,1 @@
-- The seeded ratchet reader now fails closed on a template-string substitution that holds a brace, bracket or backtick, so a computed key or rules object inside it is judged. The seeded comment gate now treats a `declare` const, `let` or `var` as a top-level declaration.
+- The seeded ratchet reader now fails closed on a template-string substitution that holds a brace, bracket or backtick, so a computed key or rules object inside it is judged. The seeded comment gate now treats a `declare const`, `let` or `var` as a top-level declaration.
