@@ -3,21 +3,14 @@
 # Threat model: an agent editing a protected file by accident, not a person working around the guard. The path is matched as written,
 # with doubled slashes, a leading ./ and the project root cut off. Not caught: a path that reaches a protected file around its name (src/../secrets/k.txt,
 # src/../.github/workflows/x.yml, or a symlinked parent directory); a basename match (.env, *.pem) still holds for those.
+_hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
+. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { echo "BLOCKED: protect-files.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh) — refusing the write." >&2; exit 2; }
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || { echo "BLOCKED: protect-files.sh cannot cd to the project root — refusing the write." >&2; exit 2; }
-# One bounded read of 64 KiB (the shell builtin, so a missing binary cannot turn into an empty payload); the C locale makes -n count bytes.
-LC_ALL=C IFS= read -r -d '' -n 65536 input
+# Bounded read (lib-stdin.sh): a payload that is late, cut short or holds a NUL byte is refused.
+tc_read_stdin || { echo "BLOCKED: protect-files.sh did not receive its complete input (each chunk within 5 s, all of it within the cap of $TC_STDIN_CAP s) — refusing the write." >&2; exit 2; }
 # Empty input (no payload at all) is allowed, without the parser, so a missing parser cannot turn it into a block.
 [ -z "$input" ] && exit 0
-file=$(printf '%s' "$input" | python3 -I -c "import json,sys
-try:
-    s=sys.stdin.read()
-    ti=(json.loads(s).get('tool_input') if s.strip() else None) or {}
-    print(ti.get('file_path') or ti.get('notebook_path') or ti.get('path') or '')
-except Exception:
-    sys.exit(3)" 2>/dev/null)
-_prc=$?
-# A payload cut at 64 KiB (a big Write) does not parse; its file path comes first, so read that. Any other failure (no parser, crash) is refused.
-if [ "$_prc" -eq 3 ] && [[ "$input" =~ \"(file_path|notebook_path|path)\"[[:space:]]*:[[:space:]]*\"([^\"\\]*)\" ]]; then file=${BASH_REMATCH[2]}; _prc=0; fi
+file=$(tc_tool_field file_path notebook_path path); _prc=$?
 [ "$_prc" -ne 0 ] && { echo "BLOCKED: protect-files.sh could not read its input (it does not parse, or the parser is missing or failed) — refusing the write." >&2; exit 2; }
 [ -z "$file" ] && exit 0
 # Case-insensitive: macOS treats .ENV and .env as one file.

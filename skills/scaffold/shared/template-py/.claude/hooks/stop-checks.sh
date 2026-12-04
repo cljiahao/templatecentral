@@ -8,23 +8,13 @@
 # Change detection never fails open: a missing project dir, a missing git, a broken repository or an unreadable index exits 2, not 0.
 # Only positive evidence (no .git entry here or in any parent, git itself working) lets the hook exit 0 as "not a repository".
 # A GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE inherited from the hook environment must not redirect change detection.
+_hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; exit 2; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
-# Bounded stdin: read in 64 KiB chunks, each waiting at most 5 s, so a hook started without a writer exits instead of hanging and a big payload is not cut by a slow pipe.
-# A timed-out read returns above 128 on bash 4 and later; bash 3.2 returns 1, so the elapsed time decides there.
-# A chunk read that returns status 0 but short means a raw NUL byte ended it, so the payload is incomplete. The C locale makes -n and ${#} count bytes on every bash.
-_lcs=${LC_ALL+x}; _lcv=${LC_ALL-}; LC_ALL=C; input=''; _t0=$SECONDS
-while :; do
-  _c0=$SECONDS; IFS= read -r -d '' -t 5 -n 65536 _chunk; _rc=$?; input+=$_chunk
-  if [ "$_rc" -ne 0 ]; then { [ "$_rc" -gt 128 ] || [ $((SECONDS - _c0)) -ge 5 ]; } && exit 0; break; fi
-  [ ${#_chunk} -lt 65536 ] && exit 0
-  [ $((SECONDS - _t0)) -ge 60 ] && exit 0
-done
-if [ -n "$_lcs" ]; then LC_ALL=$_lcv; else unset LC_ALL; fi
-active=$(printf '%s' "$input" | python3 -I -c "import json,sys
-try: print('true' if json.loads(sys.stdin.read() or '{}').get('stop_hook_active') is True else 'false')
-except Exception: print('false')" 2>/dev/null)
+. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { IFS= read -r -t 5 -n 65536 _in; case "$_in" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; exit 2; }
+tc_read_stdin || exit 0
+meta=$(tc_hook_meta); active=${meta%% *}
 [ "$active" = "true" ] && exit 0
 if ! cd "$PROJ" 2>/dev/null; then
   [ -n "${CLAUDE_PROJECT_DIR:-}" ] && gate_git_fail "cannot enter project directory $PROJ"
