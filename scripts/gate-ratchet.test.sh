@@ -32,8 +32,8 @@ seed() {
   cp "$SH/template/.gitleaks.toml" "$R/.gitleaks.toml"
   cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
   cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
+  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
   cp "$SH/template/scripts/check-docs.sh" "$R/scripts/check-docs.sh"
-  cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
   cp "$SH/template/.claude/comment-hygiene-patterns.txt" "$R/.claude/comment-hygiene-patterns.txt"
   for kf in allowed-licences licence-exceptions change-size-exclude bundle-budget release-age-exclude; do cp "$SH/template/.claude/$kf.txt" "$R/.claude/$kf.txt"; done
   printf '# advisory allow-list\nGHSA-aaaa-bbbb-cccc 2099-01-01 reason\n' > "$R/.claude/dep-audit-allow.txt"
@@ -43,7 +43,6 @@ seed() {
   if [[ "$1" == ts ]]; then
     cp "$SH/../nestjs/template/eslint.config.mjs" "$SH/../nestjs/template/layers.config.mjs" "$R/" && cp "$SH/../nestjs/template/vitest.config.mts" "$R/vitest.config.ts"
     cp "$SH/template-ts/.jscpd.json" "$R/.jscpd.json"
-    cp "$FX/sonar-ts.properties" "$R/sonar-project.properties"
     cp "$SH/../nestjs/template/package.json" "$R/package.json"
     cp "$SH/../nestjs/template/tsconfig.json" "$R/tsconfig.json"
     cp "$SH/../nestjs/template/pnpm-workspace.yaml" "$R/pnpm-workspace.yaml"
@@ -69,7 +68,6 @@ PY
     cp "$SH/../fastapi/template/pyproject.toml" "$R/pyproject.toml"
     cp "$SH/../fastapi/template/pyrightconfig.json" "$R/pyrightconfig.json"
     cp "$SH/template-py/.jscpd.json" "$R/.jscpd.json"
-    cp "$FX/sonar-py.properties" "$R/sonar-project.properties"
     cp "$SH/template-ci/github-py/.github/workflows/ci.yml" "$R/.github/workflows/ci.yml"
     printf '\n[tool.coverage.report]\nfail_under = 80\n' >> "$R/pyproject.toml"
   fi
@@ -848,6 +846,7 @@ mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 cp "$SH/../nextjs/template/eslint.config.mjs" "$SH/../nextjs/template/layers.config.mjs" "$R/"
 git -C "$R" init -q -b main
 git_ add -A
@@ -866,6 +865,7 @@ for UI in next:nextjs/template/vitest.config.ts vite:vite-react/template/vite.co
   cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
   cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
   cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
+  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
   cp "$SH/../${UI#*:}" "$R/$CFG"
   git -C "$R" init -q -b main
   git_ add -A
@@ -1012,6 +1012,7 @@ git_ commit -q -am "base ratchet"
 git_ checkout -q -B work main
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 git_ commit -q -am "head ratchet"
 expect 7 "the merge-base copy of the ratchet is the one that runs" "BASE-COPY-RAN"
 
@@ -1023,44 +1024,6 @@ OUT=$(cd "$T" && bash "$RATCHET" main 2>&1)
 check 2 "$?" "outside a git repository: exits 2 ($OUT)"
 
 seed ts
-# Sonar scope: exclusions may only shrink, inclusions only grow, the file may not go or be shadowed.
-weakens sonar-project.properties "**/*.d.ts,src/components/ui/**" "**/*.d.ts,src/components/ui/**,src/**" "sonar exclusions widened" "src/**" "sonar.exclusions"
-passes sonar-project.properties "**/*.d.ts,src/components/ui/**" "**/*.d.ts" "sonar exclusions shrunk"
-weakens sonar-project.properties "sonar.exclusions=" "sonar.coverage.exclusions=src/**
-sonar.exclusions=" "sonar coverage exclusions added" "src/**" "sonar.coverage.exclusions"
-weakens sonar-project.properties "sonar.exclusions=" "sonar.cpd.exclusions=src/**
-sonar.exclusions=" "sonar cpd exclusions added" "sonar.cpd.exclusions"
-weakens sonar-project.properties "sonar.exclusions=" "sonar.issue.ignore.multicriteria=e1
-sonar.exclusions=" "sonar issue ignore added" "sonar.issue.ignore.multicriteria"
-weakens sonar-project.properties "sonar.exclusions=" "sonar.inclusions=src/only/**
-sonar.exclusions=" "sonar inclusions added narrows the scan" "sonar-inclusions"
-weakens sonar-project.properties "**/*.test.ts,**/*.test.tsx" "**/*.test.ts,**/*.test.tsx,**" "sonar test inclusions widened" "sonar.test.inclusions"
-weakens sonar-project.properties "sonar.exclusions=" "sonar.projectBaseDir=src
-sonar.exclusions=" "sonar unknown key added" "sonar.projectBaseDir"
-passes sonar-project.properties "sonar.exclusions=" "sonar.projectKey=demo
-sonar.exclusions=" "sonar neutral key added"
-weakens sonar-project.properties "sonar.exclusions=**/node_modules/**,**/.next/**," "sonar.exclusions=**/node_modules/**,\
-  **/.next/**,\
-  src/**,\
-  " "sonar widened through a continuation line" "src/**"
-passes sonar-project.properties "sonar.exclusions=**/node_modules/**,**/.next/**," "sonar.exclusions=**/node_modules/**,\
-  **/.next/**,\
-  " "sonar same items re-flowed through a continuation line"
-drop sonar-project.properties
-expect 1 "sonar file deleted" "sonar-project.properties" "now removed"
-add_file a/sonar-project.properties "sonar.exclusions=**"
-expect 1 "nested sonar file shadows the root one" "a/sonar-project.properties" "competes"
-add_file .sonarcloud.properties "sonar.exclusions=**"
-expect 1 ".sonarcloud.properties shadows sonar-project.properties" ".sonarcloud.properties" "competes"
-edit sonar-project.properties "sonar.exclusions=" "sonar.exclusions=src/**
-sonar.exclusions="
-expect 2 "sonar repeated key cannot be read" "given twice"
-edit sonar-project.properties "sonar.exclusions=**/node_modules/**" "sonar.exclusions=**/node_modules/**,\\,x"
-expect 2 "sonar value with an escape cannot be read" "escape sequence"
-edit sonar-project.properties "sonar.exclusions=**/node_modules/**" "sonar.exclusions=\${EXTRA},**/node_modules/**"
-expect 2 "sonar value with interpolation cannot be read" "interpolation"
-add_file docs/sonar-project.properties.md "not a sonar file"
-expect 0 "a file that only starts like the sonar file is not a shadow"
 
 # Coverage arrays: bare literals of strings, nothing chained, no repeated key; anything else is unreadable.
 EXC="exclude: ['**/*.{test,spec}.ts', '**/*.d.ts'],"
@@ -1266,8 +1229,6 @@ edit pyproject.toml "[tool.coverage.report]" "[tool.pytest.ini_options]
 addopts = \"--cov-fail-under=abc\"
 [tool.coverage.report]"
 expect 2 "addopts --cov-fail-under not a number" "--cov-fail-under"
-weakens sonar-project.properties "sonar.sources=src" "sonar.sources=" "sonar sources emptied" "sonar.sources" "was present"
-passes sonar-project.properties "sonar.sources=src" "sonar.sources=src,lib" "sonar sources grown"
 for f in pytest.ini tox.ini setup.cfg; do
   add_file "$f" "[pytest]"
   expect 1 "$f shadows pyproject" "$f" "competes"
@@ -1443,6 +1404,7 @@ git_ update-ref refs/remotes/origin/main main
 git_ checkout -q -B work main
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 git_ add -A
 git_ commit -q -m "head brings its own judge"
 OUT=$(cd "$R" && LABELS="" bash .claude/ci-gates.sh ratchet main 2>&1)
@@ -1474,52 +1436,6 @@ passes vitest.config.ts "globals: false," "globals: false,
     clearMocks: true," "vitest neutral test key"
 passes vitest.config.ts "environment: 'node'," "environment: 'jsdom'," "vitest environment"
 
-# pytest collection hooks in conftest files.
-seed py
-mkdir -p "$R/test" "$R/src"
-printf 'import pytest\n\n\n@pytest.fixture\ndef one():\n    return 1\n\n\ndef pytest_collection_modifyitems(config, items):\n    pass\n' > "$R/test/conftest.py"
-git_ add -A
-git_ commit -q -m "conftest at base"
-git_ checkout -q -B work main
-python3 - "$R/test/conftest.py" <<'PY2'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-open(p, "w").write(s.replace("    pass\n", "    items.clear()\n", 1))
-PY2
-git_ commit -q -am "edit hook body"
-expect 1 "existing conftest hook body edited" "test/conftest.py" "collection hook"
-git_ checkout -q -B work main
-printf '\n\n@pytest.fixture\ndef two():\n    return 2\n' >> "$R/test/conftest.py"
-git_ commit -q -am "add fixture"
-expect 0 "existing conftest gains a fixture"
-git_ checkout -q -B work main
-printf 'collect_ignore_glob = ["*"]\n' >> "$R/test/conftest.py"
-git_ commit -q -am "ignore all"
-expect 1 "existing conftest gains collect_ignore_glob" "test/conftest.py" "collection hook"
-add_file conftest.py 'def pytest_collection_modifyitems(config, items):
-    items[:] = []'
-expect 1 "new root conftest with a hook" "conftest.py" "collection hook"
-add_file test/unit/conftest.py 'collect_ignore_glob = ["*.py"]'
-expect 1 "new nested conftest with collect_ignore_glob" "test/unit/conftest.py" "collection hook"
-add_file test/unit/conftest.py 'collect_ignore = ["a.py"]'
-expect 1 "new nested conftest with collect_ignore" "test/unit/conftest.py" "collection hook"
-add_file test/unit/conftest.py 'def pytest_configure(config):
-    config.option.keyword = "zzz"'
-expect 1 "new conftest with pytest_configure" "test/unit/conftest.py" "collection hook"
-add_file test/unit/conftest.py 'pytest_plugins = ["x"]'
-expect 1 "new conftest with pytest_plugins" "test/unit/conftest.py" "collection hook"
-add_file test/unit/conftest.py 'import pytest
-
-
-@pytest.fixture
-def three():
-    return 3
-
-
-def helper():
-    return 4'
-expect 0 "new fixture-only conftest"
 
 # a shadow config file at any depth.
 seed py
@@ -1667,94 +1583,12 @@ git_ commit -q -am "edit dev script"
 expect 0 "control: a script named only by a dev script"
 check "" "$(listed scripts/run-dev.sh)" "dev-only script is not listed as guarded"
 
-# conftest code that can hide tests is a finding, the rest is not.
-conftest_cases() {
-  local tag=$1
-  seed py
-  add_file test/unit/conftest.py 'import pytest
-
-
-@pytest.fixture(autouse=True)
-def _gate():
-    pytest.skip("always")'
-  expect 1 "$tag autouse fixture that skips" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import pytest
-
-
-@pytest.fixture(autouse=True)
-def _quiet():
-    return 1'
-  expect 1 "$tag autouse fixture with no skip" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import pytest
-
-pytestmark = pytest.mark.skip'
-  expect 1 "$tag pytestmark" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import pytest
-
-
-def check():
-    pytest.xfail("x")'
-  expect 1 "$tag pytest.xfail" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import pytest
-
-dep = pytest.importorskip("nothing_here")'
-  expect 1 "$tag importorskip" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import pytest
-
-
-def check():
-    pytest.exit("stop")'
-  expect 1 "$tag pytest.exit" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import sys
-
-sys.exit(0)'
-  expect 1 "$tag sys.exit" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'import os
-
-os._exit(0)'
-  expect 1 "$tag os._exit" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'pytest_plugins = ["pytest_asyncio", "evil_plugin"]'
-  expect 1 "$tag pytest_plugins with a plugin outside the list" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py 'def pytest_configure(config):
-    config.option.keyword = "zzz"'
-  expect 1 "$tag pytest_configure that sets an option" "test/unit/conftest.py" "collection hook"
-  add_file test/unit/conftest.py '"""Notes on pytest_collection_modifyitems and autouse fixtures."""
-import pytest
-
-
-@pytest.fixture
-def one():
-    # pytest_collection_modifyitems is not used here
-    return 1'
-  expect 0 "$tag hook name inside a docstring and a comment"
-  add_file test/unit/conftest.py 'pytest_plugins = ["pytest_asyncio"]'
-  expect 0 "$tag pytest_plugins with a neutral plugin"
-  add_file test/unit/conftest.py 'def pytest_configure(config):
-    config.addinivalue_line("markers", "slow: slow tests")'
-  expect 0 "$tag pytest_configure that only registers a marker"
-  add_file test/unit/conftest.py 'def pytest_addoption(parser):
-    parser.addoption("--runslow", action="store_true", default=False)'
-  expect 0 "$tag pytest_addoption that only adds an option"
-  add_file test/unit/conftest.py 'import pytest
-
-
-@pytest.fixture
-def client():
-    return object()
-
-
-def build(n):
-    return [n, n]'
-  expect 0 "$tag plain fixtures and helpers"
-}
-conftest_cases "[awk]"
 MAWK=$(command -v mawk || true)
 if [[ -n "$MAWK" ]]; then
   mkdir -p "$T/mawkbin"
   ln -sf "$MAWK" "$T/mawkbin/awk"
   OLDPATH=$PATH
   PATH="$T/mawkbin:$PATH"
-  conftest_cases "[mawk]"
   seed py
   passes pyproject.toml "fail_under = 80" "fail_under = 80
 plugins = ['']" "[mawk] coverage setting with only quotes"
@@ -1890,6 +1724,7 @@ if [[ "$CPU" -le "$CPU_LIMIT" && "$CPU_RAN" -eq 1 ]]; then PASS=$((PASS + 1)); e
 CPU_SLOW=$(cpu_cs)
 cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
 echo "list-guarded CPU: 300 files ${CPU_SMALL} cs, 3000 files ${CPU} cs, limit ${CPU_LIMIT} cs"
 
@@ -2161,6 +1996,7 @@ git_ checkout -q main
 mkdir -p "$R/sub/.claude" "$R/sub/scripts"
 cp "$GBS" "$R/sub/scripts/gate-baseline.sh"
 cp "$SH/template/scripts/lib.sh" "$R/sub/scripts/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/sub/scripts/gate-ratchet-readers.sh"
 cp "$R/.claude/gate-baseline.txt" "$R/sub/.claude/gate-baseline.txt"
 git_ add -A
 git_ commit -q -m sub
@@ -2169,6 +2005,7 @@ expect 1 "baseline: an app folder grows" "sub/.claude/gate-baseline.txt" "the ba
 # Revert proof: with the growth check skipped, the raised count passes.
 sed "s|bash \"\$wd/gb.sh\" -C . growth \"\$mb\" HEAD|true|" "$RATCHET" > "$T/ratchet-nogrowth.sh"
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
 cmp -s "$RATCHET" "$T/ratchet-nogrowth.sh" && check 0 1 "baseline revert proof: the mutation applied"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nogrowth.sh"
@@ -2224,6 +2061,7 @@ s|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|
 SED
 sed -f "$T/nocontent.sed" "$RATCHET" > "$T/ratchet-nocontent.sh"
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nocontent.sh"; then check 0 1 "attack e revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nocontent.sh"
@@ -2262,6 +2100,7 @@ check 1 "$EC" "route upgrade: a changed reader is not label-waivable, it needs t
 # revert proof: with the UNREADABLE branch off, a malformed baseline is a waivable WEAKENED (exit 1) instead of exit 2
 sed 's|baseline_unreadable=1; fi|baseline_unreadable=0; fi|' "$RATCHET" > "$T/ratchet-nounread.sh"
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
 if cmp -s "$RATCHET" "$T/ratchet-nounread.sh"; then check 0 1 "unreadable revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nounread.sh"
@@ -2372,6 +2211,7 @@ mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
 cp "$SH/template/scripts/seeded-files.sh" "$SH/template/scripts/check-docs.sh" "$R/scripts/"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/"
 printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
 sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
 git_ add -A; git_ commit -q -m "adopt the harness"
@@ -2458,6 +2298,7 @@ assert "seeded_manifest_check compare\n" in s
 open(sys.argv[2], "w").write(s.replace("seeded_manifest_check compare\n", "", 1))
 PY
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nosm.sh"
 sm_seed
@@ -2475,6 +2316,7 @@ assert a in s
 open(sys.argv[2], "w").write(s.replace(a, 'if false; then', 1))
 PY
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
 RATCHET="$T/ratchet-no1b.sh"
 sm_nomf
 printf 'echo evil\n' > "$R/scripts/evil.ts"
@@ -2484,6 +2326,40 @@ git_ add -A; git_ commit -q -m "add a self-hashed manifest"
 ratchet
 check 0 "$EC" "first manifest revert proof: without the 1b branch the self-hashed manifest passes ($OUT)"
 RATCHET=$RATCHET_REAL
+seed ts
+
+# R10 probes: the kept kinds still block a weakening, the removed kinds are accepted, the ratchet fails closed without its readers lib, and the first-push output is unchanged.
+# probe a: a kept kind is still flagged (a coverage threshold lowered in the TypeScript and Python configs).
+seed ts
+weakens vitest.config.ts "thresholds: { lines: 80, branches: 70 }" "thresholds: { lines: 50, branches: 70 }" "R10 probe a: vitest threshold lowered" "vitest.config.ts"
+seed py
+weakens pyproject.toml "fail_under = 80" "fail_under = 50" "R10 probe a: python coverage threshold lowered" "pyproject.toml"
+# probe b: the removed kinds are accepted: a new sonar config and a conftest collection hook on a branch exit 0.
+seed ts
+add_file sonar-project.properties "sonar.coverage.exclusions=**"
+expect 0 "R10 probe b: a new sonar config is no longer judged"
+seed py
+add_file tests/conftest.py "def pytest_ignore_collect(collection_path, config):
+    return True"
+expect 0 "R10 probe b: a conftest collection hook is no longer judged"
+# probe c: fail closed when the readers lib is missing or empty; the message names the file and the run exits 2.
+seed ts
+mkdir -p "$T/nolib/scripts"
+cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"
+cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
+OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+check 2 "$EC" "R10 probe c: missing readers lib exits 2 ($OUT)"
+has "gate-ratchet-readers.sh is missing or unreadable" "$OUT" "R10 probe c: missing readers lib is named"
+: > "$T/nolib/scripts/gate-ratchet-readers.sh"
+OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+check 2 "$EC" "R10 probe c: empty readers lib exits 2 ($OUT)"
+has "gate-ratchet-readers.sh is empty or incomplete" "$OUT" "R10 probe c: empty readers lib is named"
+# probe d: the first-push output matches the captured baseline (the ratchet fails on the first push with the same messages).
+for st in ts py; do
+  seed "$st"
+  OUT=$(cd "$R" && bash "$R/scripts/gate-ratchet.sh" auto 2>&1; echo "exit $?")
+  if [[ "$OUT" == "$(cat "$FX/first-push-$st.out")" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: R10 probe d: first-push output for $st differs from the captured baseline"; fi
+done
 seed ts
 
 echo "gate-ratchet.test: $PASS passed, $FAIL failed"

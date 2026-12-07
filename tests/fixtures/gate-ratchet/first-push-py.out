@@ -1,0 +1,7 @@
+WEAKENED .claude/harness.json: not tracked at HEAD, so the harness cannot be proved to be the seeded one
+WEAKENED .claude/seeded-paths.txt: not tracked at HEAD, so the harness cannot be proved to be the seeded one
+WEAKENED scripts/seeded-files.sh: not tracked at HEAD, so the harness cannot be proved to be the seeded one
+gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with
+Fix: restore each WEAKENED file above from the plugin, or commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step to that push.
+A pinned file you changed on purpose: commit the scaffold first, then change it in a later commit (the normal path judges it against that base), or run bash .claude/regen-harness.sh after a reviewed edit. A narrower or weaker setting that cannot be told from a weakening (for example a new pyright include) goes in a later commit, where a maintainer applies the allow-gate-change step to that push.
+exit 1

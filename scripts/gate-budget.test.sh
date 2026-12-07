@@ -122,7 +122,7 @@ probe_runner_list() { local out; out=$(cd "$P" && bash .claude/ci-gates.sh list 
 RG() { git -C "$P" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 ratchet_proj() {
   newproj
-  cp "$SH/scripts/gate-ratchet.sh" "$P/scripts/"; cp "$SH/scripts/lib.sh" "$P/scripts/"
+  cp "$SH/scripts/gate-ratchet.sh" "$P/scripts/"; cp "$SH/scripts/lib.sh" "$P/scripts/"; cp "$SH/scripts/gate-ratchet-readers.sh" "$P/scripts/"
   mkdir -p "$P/.claude/hooks"
   cp "$REPO_ROOT"/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh "$REPO_ROOT"/skills/scaffold/shared/template-ts/.claude/hooks/lib-json.sh "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh "$P/.claude/hooks/"
   if [ -n "${NOCONF:-}" ]; then rm -f "$P/.claude/gate-budget.conf"; fi
