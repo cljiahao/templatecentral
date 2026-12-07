@@ -53,14 +53,14 @@ steps:
     displayName: Duplicate tests (no two cases with the same body and context)
   - bash: bash .claude/ci-gates.sh exclusions
     displayName: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)
-  - bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-    displayName: Comment shape (added comments sit on their own line, short, at top level, never a bare disable)
 # tc-only: nestjs
   - bash: |
       set -euo pipefail
       if [ -f nest-cli.json ]; then pnpm run build; fi
     displayName: Build for the contract gate (NestJS only; it reads dist/)
 # tc-end
+  - bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+    displayName: Comment shape (added comments sit on their own line, short, at top level, never a bare disable)
 # tc-only: nestjs fastapi
   - bash: bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
     displayName: API contract (the OpenAPI document made from the code equals the committed openapi.json)
