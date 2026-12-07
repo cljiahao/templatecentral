@@ -21,7 +21,7 @@
 # Exit 0 clean, 1 findings, 2 cannot run (missing runtime or package, no base, unreadable file), always with one line naming the cause.
 # Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; files in a language this gate does not list.
 # Not caught: comment-like text inside string or template literals; lines left unchanged in base-ref mode, which are never judged; languages not listed above.
-# A Python project needs TypeScript (its node_modules or --ts-from) to judge the seeded .mjs helpers, so the gate exits 2 there without it rather than skipping them.
+# The .mjs reader is needed only when the scan holds TypeScript or JavaScript, the .py reader only when it holds Python; a language with no file in the scan is skipped, and a missing reader for a language that has files exits 2.
 set -uo pipefail
 
 MAX_COMMENT_LINES=3
@@ -85,7 +85,7 @@ if [ -n "$ts_from" ]; then ts_from=$(abs_dir "$ts_from") || die "--ts-from folde
 for tool in awk sort mktemp rm find; do
   command -v "$tool" > /dev/null 2>&1 || die "missing tool: $tool"
 done
-for helper in check-comments.mjs check-comments.py check-comments.licences.txt; do need_helper "$here/$helper"; done
+need_helper "$here/check-comments.licences.txt"
 wd=$(mktemp -d "${TMPDIR:-/tmp}/check-comments.XXXXXX") || die "cannot create a temp folder"
 trap 'rm -rf "$wd"' EXIT
 specs=$wd/specs
@@ -295,6 +295,7 @@ if [ -d docs/adr ] || [ -d docs/decisions ]; then adr=--adr; fi
 : > "$wd/out"
 
 if [ -s "$wd/spec.ts" ]; then
+  need_helper "$here/check-comments.mjs"
   command -v node > /dev/null 2>&1 || die "node is missing, so TypeScript and JavaScript comments cannot be read. Fix: install Node.js and re-run."
   set -- --max "$MAX_COMMENT_LINES" --max-line "$MAX_LINE_CHARS" --max-reason "$MAX_REASON_CHARS" --max-tags "$MAX_TAG_LINES" --root "$root"
   [ -z "$adr" ] || set -- "$@" "$adr"
@@ -307,6 +308,7 @@ if [ -s "$wd/spec.ts" ]; then
   cat "$wd/out.ts" >> "$wd/out"
 fi
 if [ -s "$wd/spec.py" ]; then
+  need_helper "$here/check-comments.py"
   py=python3
   command -v "$py" > /dev/null 2>&1 || die "python3 is missing, so Python comments cannot be read. Fix: install Python 3 and re-run."
   set -- --max "$MAX_COMMENT_LINES" --max-line "$MAX_LINE_CHARS" --max-reason "$MAX_REASON_CHARS"

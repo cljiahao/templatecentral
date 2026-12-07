@@ -23,6 +23,12 @@ die() {
   printf 'check-licences: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2
 }
+# The Python reader is needed only when requirements.txt or pyproject.toml is present (the same test that starts the Python pass); a link or an empty reader passes nothing.
+need_helper() {
+  [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
+  [ -f "$1" ] || die "$1 is missing"
+  grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
+}
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-licences: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-licences: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
@@ -167,6 +173,7 @@ if [ -f package.json ]; then
   list_pnpm >> "$tmp/all.tsv" || exit 2
 fi
 if [ -f requirements.txt ] || [ -f pyproject.toml ]; then
+  need_helper "$helper"
   stacks="${stacks:+$stacks+}python"
   list_python >> "$tmp/all.tsv" || exit 2
 fi

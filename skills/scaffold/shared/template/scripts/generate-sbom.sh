@@ -26,6 +26,12 @@ fail() {
   printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 1
 }
+# The Python reader is needed only when requirements.txt or pyproject.toml is present (the same test that starts the Python SBOM); a link or an empty reader passes nothing.
+need_helper() {
+  [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
+  [ -f "$1" ] || die "$1 is missing"
+  grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
+}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/generate-sbom.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$tmp"' EXIT
@@ -106,6 +112,7 @@ if [ -f requirements.txt ] || [ -f pyproject.toml ]; then has_py=1; fi
 if [ "$has_pnpm" -eq 0 ] && [ "$has_py" -eq 0 ]; then
   die "no package.json, requirements.txt or pyproject.toml here. Run it from the project root."
 fi
+if [ "$has_py" -eq 1 ]; then need_helper "$helper"; fi
 
 pnpm_out=$out
 py_out=$out
