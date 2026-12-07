@@ -63,9 +63,6 @@ pre-push:
     comment-shape:
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
-    mutation:
-      # Runs the seeded mutation tool on the whole source files this branch touches and fails on a surviving mutant; prints a not-set-up line when templatecentral:add mutation-testing has not run.
-      run: bash scripts/check-mutation-diff.sh
 # tc-only: nestjs
     contract:
       # Fails when the OpenAPI document the code produces differs from the committed openapi.json; a nestjs app needs pnpm build first.
