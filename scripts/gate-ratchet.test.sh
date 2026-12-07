@@ -2347,11 +2347,11 @@ seed ts
 mkdir -p "$T/nolib/scripts"
 cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"; rm -f "$T/nolib/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
-OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+OUT=$(cd "$R" && GATE_RATCHET_REEXEC=1 bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c: missing readers lib exits 2 ($OUT)"
 has "gate-ratchet-readers.sh is missing or unreadable" "$OUT" "R10 probe c: missing readers lib is named"
 : > "$T/nolib/scripts/gate-ratchet-readers.sh"
-OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+OUT=$(cd "$R" && GATE_RATCHET_REEXEC=1 bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c: empty readers lib exits 2 ($OUT)"
 has "gate-ratchet-readers.sh is empty or incomplete" "$OUT" "R10 probe c: empty readers lib is named"
 # probe c2: an emptied compare.awk heredoc body (markers kept) fails closed: exit 2 names the file, never a silent pass.
@@ -2359,7 +2359,7 @@ seed ts
 cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/gate-ratchet-readers.sh"
 awk 'index($0, "compare.awk\" <<") { print; skip = 1; next } skip && $0 == "AWK" { skip = 0 } !skip' "$T/nolib/scripts/gate-ratchet-readers.sh" > "$T/nolib/scripts/readers.new" && mv "$T/nolib/scripts/readers.new" "$T/nolib/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
-OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+OUT=$(cd "$R" && GATE_RATCHET_REEXEC=1 bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c2: emptied compare.awk exits 2 ($OUT)"
 has "gate-ratchet-readers.sh wrote an empty compare.awk" "$OUT" "R10 probe c2: emptied compare.awk is named"
 # probe d: the first-push output matches the captured baseline (the ratchet fails on the first push with the same messages).
