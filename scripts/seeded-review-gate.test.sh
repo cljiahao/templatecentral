@@ -27,7 +27,7 @@ fixture() {
   D="$T/$1"
   rm -rf "$D"
   mkdir -p "$D/scripts"
-  cp "$SC/check-review-record.sh" "$SC/record-review.sh" "$SC/gate-ratchet.sh" "$D/scripts/"
+  cp "$SC/check-review-record.sh" "$SC/record-review.sh" "$SC/gate-ratchet.sh" "$SC/gate-ratchet-readers.sh" "$D/scripts/"
   cp "$SC/lib.sh" "$D/scripts/"
   mkdir -p "$D/.claude"
   printf '{\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"

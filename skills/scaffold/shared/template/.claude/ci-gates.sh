@@ -213,6 +213,8 @@ case "$gate" in
     runner_tmp="$runner_dir/gate-ratchet.sh"
     if git show "$mbase:scripts/gate-ratchet.sh" > "$runner_tmp" 2>/dev/null; then
       git show "$mbase:scripts/lib.sh" > "$runner_dir/lib.sh" 2>/dev/null || { rm -rf "$runner_dir"; fail "the merge base has scripts/gate-ratchet.sh but no scripts/lib.sh, so its checker cannot run; restore scripts/lib.sh at the base"; }
+      # The merge-base checker sources its readers beside itself. A base from before the split has none and reads its own awk; a base that sources one and lacks it fails closed in the child.
+      git show "$mbase:scripts/gate-ratchet-readers.sh" > "$runner_dir/gate-ratchet-readers.sh" 2>/dev/null || rm -f "$runner_dir/gate-ratchet-readers.sh"
       runner=$runner_tmp
     else
       rm -rf "$runner_dir"
