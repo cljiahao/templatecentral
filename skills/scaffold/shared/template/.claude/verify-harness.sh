@@ -64,6 +64,17 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
+# The stack this project was seeded for (harness.json "stack"). A missing, unreadable or unknown value is "unknown", which keeps the all-stack need list, so no per-stack gate is skipped by accident.
+read_stack() {
+  local s=""
+  if command -v jq >/dev/null 2>&1; then s=$(jq -r '.stack // empty' "$manifest" 2>/dev/null)
+  elif command -v node >/dev/null 2>&1; then s=$(node -e 'const m=JSON.parse(require("fs").readFileSync(".claude/harness.json","utf8"));process.stdout.write(typeof m.stack==="string"?m.stack:"")' 2>/dev/null)
+  elif command -v python3 >/dev/null 2>&1; then s=$(python3 -I -c 'import json;m=json.load(open(".claude/harness.json"));print(m.get("stack",""))' 2>/dev/null)
+  fi
+  case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
+}
+stack=$(read_stack)
+
 # harness-refresh.sh records "refresh": "partial" when files still wait or were not written: the version stamp then proves nothing, so say so (report only: a file the project keeps edited holds the record open until it is merged).
 flat=$(tr -d '\r\n' < "$manifest")
 if [[ $flat =~ \"refresh\"[[:space:]]*:[[:space:]]*\"partial\" ]]; then
@@ -171,7 +182,9 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
       xh=scripts/check-exclude
       xn="$xh-rules.sh $xh-reasons.awk $xh-reasons.mjs $xh-reasons.py"
       need="$need $xn $(printf '%s\n' "$guarded" | awk -v self="${lh%% *}" -v named=" $xn " 'index($0, "scripts/check-exclude-") == 1 && $0 != self && index(named, " " $0 " ") == 0')" ;;
-    contract) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;;
+    contract)
+      # The contract gate runs on nestjs and fastapi only: nextjs and vite-react carry its gates.txt row as `-`, so they need no export helper. An unknown stack keeps the helper in the list.
+      case "$stack" in nextjs | vite-react) ;; *) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;; esac ;;
     commentshape) need="$need scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
     changesize) need="$need .claude/change-size-exclude.txt" ;;
   esac

@@ -1,0 +1,1 @@
+- Azure gate pipeline: the NestJS build step now runs before the comment-shape gate, so the contract step's tc-only markers are no longer a two-line comment run.

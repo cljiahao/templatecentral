@@ -30,7 +30,7 @@ READERS=$(dirname "$RATCHET")/gate-ratchet-readers.sh
 [ -f "$READERS" ] || { echo "seeded-facts: $READERS is missing" >&2; exit 2; }
 awk '/^  cat > "\$1\/facts.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$READERS" > "$T/facts.awk"
 [ -s "$T/facts.awk" ] || { echo "seeded-facts: cannot find the facts.awk heredoc in $READERS" >&2; exit 2; }
-# hashes_of <stack>: the sha256 of each seeded gate wiring file of one stack, carriage returns removed as the ratchet removes them, as "hash<TAB>path" lines.
+# hashes_of <stack>: the sha256 of each seeded gate wiring file of one stack (tc-only blocks resolved for that stack), carriage returns removed as the ratchet removes them, as "hash<TAB>path" lines.
 hashes_of() {
   local st=$1 v=ts p src h
   [ "$st" = fastapi ] && v=py
@@ -42,7 +42,8 @@ hashes_of() {
       *) src=$R/shared/template-ci/azure/azure-pipelines/templatecentral-gates.yml ;;
     esac
     [ -f "$src" ] || return 1
-    h=$(tr -d '\r' < "$src" | { if command -v shasum > /dev/null 2>&1; then shasum -a 256; else sha256sum; fi; } | cut -d' ' -f1) || return 1
+    # The file a project of this stack gets: its tc-only blocks resolved, as tc-copy writes it.
+    h=$(bash "$R/shared/strip-stack-blocks.sh" "$st" "$src" | tr -d '\r' | { if command -v shasum > /dev/null 2>&1; then shasum -a 256; else sha256sum; fi; } | cut -d' ' -f1) || return 1
     [ "${#h}" -eq 64 ] || return 1
     printf '%s\t%s\n' "$h" "$p"
   done

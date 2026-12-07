@@ -458,7 +458,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('contract build', 'quality', 'run',
                            'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
-                         ('import layers', 'quality', 'run', 'bash .claude/ci-gates.sh importlinter'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
                          ('gate-time note', 'quality', 'run', 'bash .claude/gate-budget.sh check'),
                          ('tests',
@@ -556,7 +555,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
               'needs': {'plan': [], 'quality': [], 'test': ['plan'], 'coverage': ['plan', 'test']},
               'gates': [('shard plan', 'plan', 'bash', AZ_PLAN),
                         ('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
-                        ('import layers', 'quality', 'bash', 'bash .claude/ci-gates.sh importlinter'),
                         ('jscpd', 'quality', 'bash', 'pnpm exec jscpd'),
                         ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
                         ('tests',
@@ -736,7 +734,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh importlinter'},
                                      {'run': 'bash .claude/ci-gates.sh bundle'},
                                      {'run': 'bash .claude/gate-budget.sh check'}],
                          'test': [{'uses': 'actions/checkout', 'with': {'persist-credentials': False}},
@@ -816,7 +813,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                     {'bash': 'pnpm install --frozen-lockfile'},
                                     {'template': 'azure-pipelines/templatecentral-gates.yml'},
                                     {'bash': 'pnpm run check'},
-                                    {'bash': 'bash .claude/ci-gates.sh importlinter'},
                                     {'bash': 'pnpm exec jscpd'}],
                         'test': [{'checkout': 'self'},
                                  {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
@@ -1004,9 +1000,9 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh duptests'},
                                                {'bash': 'bash .claude/ci-gates.sh exclusions'},
+                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
                                                {'bash': 'bash .claude/ci-gates.sh commentshape '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
-                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh bundle'},
@@ -1558,7 +1554,10 @@ SHARED="$REPO_ROOT/skills/scaffold/shared"
 gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
   local d="$1" st="$2" host="$3" h
   rm -rf "$d" && mkdir -p "$d/.claude/hooks"
-  cp "$SHARED/template/.claude/gates.txt" "$SHARED/template/.claude/verify-harness.sh" "$d/.claude/"
+  cp "$SHARED/template/.claude/verify-harness.sh" "$d/.claude/"
+  # The manifest a project of this stack gets: its tc-only blocks resolved, so a TS project has no import-layers row.
+  local tcst=nestjs; [[ "$st" == py ]] && tcst=fastapi
+  bash "$SHARED/strip-stack-blocks.sh" "$tcst" "$SHARED/template/.claude/gates.txt" > "$d/.claude/gates.txt" || { echo "gate_fixture: cannot strip gates.txt for $st" >&2; exit 1; }
   mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
   cp "$SHARED/template-$st/lefthook.yml" "$d/lefthook.yml"
   if [[ "$host" == github ]]; then
@@ -1613,7 +1612,7 @@ for st in ts py; do
         sed -i.bak "s#$want#removed-gate#g" "$T/gmm/$f"
         if out=$(gate_verify "$T/gmm"); then bad "mutation not caught: $st/$host $f drops gate $gid"; else ok "mutation caught: $st/$host $f drops gate $gid"; fi
       done
-    done < "$SHARED/template/.claude/gates.txt"
+    done < "$T/gm/.claude/gates.txt"
     # Dropping a keyless gate's manifest row while CI still calls it is drift: the row is the only thing that lists it.
     for g in licences sbom changesize bundle; do
       grep -q "^$g|" "$SHARED/template/.claude/gates.txt" || { bad "gate manifest: $g has no row in gates.txt"; continue; }
