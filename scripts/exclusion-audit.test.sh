@@ -16,6 +16,8 @@ REPORT=skills/migrate/general/defect-report.sh
 AUDIT=skills/migrate/general/defects/exclusion-audit.sh
 AUDITDIR=skills/migrate/general/defects/exclusion-audit
 GATEDIR=skills/scaffold/shared/template/scripts
+# The TypeScript reader (check-exclude-reasons.mjs) ships with the TypeScript stacks only, so it lives in template-ts.
+TSGATEDIR=skills/scaffold/shared/template-ts/scripts
 FIX=$root/tests/fixtures/exclusions
 BUDGET=${AUDIT_CPU_BUDGET:-30}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/exclusion-audit-test.XXXXXX") || exit 2
@@ -251,7 +253,7 @@ OUT=$(PATH="$NB" /bin/bash "$root/$REPORT" "$d" 2>&1)
 if printf '%s\n' "$OUT" | grep -q '^.jscpd.json:1 cannot be read: node is not installed' && ! printf '%s\n' "$OUT" | grep -qi 'command not found'; then ok "d15: no node is reported for a .jscpd.json"; else nok "d15: no node should be reported for a .jscpd.json" "$OUT"; fi
 
 # helpers.mjs is a copy of the helper lines in the gate scanner, which cannot import it because the gate scanner is a seeded standalone file.
-hsrc=$(awk '/^\/\/ Reduce an entry/ { on = 1 } on { print } /^const emit = / { exit }' "$root/$GATEDIR/check-exclude-reasons.mjs")
+hsrc=$(awk '/^\/\/ Reduce an entry/ { on = 1 } on { print } /^const emit = / { exit }' "$root/$TSGATEDIR/check-exclude-reasons.mjs")
 hcpy=$(sed '1d; s/^export //' "$root/skills/migrate/general/defects/exclusion-audit/helpers.mjs")
 if [ -n "$hsrc" ] && [ "$hsrc" = "$hcpy" ]; then ok "helpers.mjs matches the helper lines of check-exclude-reasons.mjs"; else nok "helpers.mjs drifted from check-exclude-reasons.mjs" "$(diff <(printf '%s\n' "$hsrc") <(printf '%s\n' "$hcpy") | head -8)"; fi
 
@@ -261,7 +263,7 @@ ln -s "$TS" "$PAR/ts/node_modules/typescript"
 parity() { # parity <label> <file content, printf form>
   local a b
   printf '%b' "$2" >"$PAR/ts/.jscpd.json"; printf '%b' "$2" >"$PAR/plain/.jscpd.json"
-  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$GATEDIR/check-exclude-reasons.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
+  a=$(cd "$PAR/ts" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$TSGATEDIR/check-exclude-reasons.mjs" --root "$PAR/ts" .jscpd.json 2>&1)
   b=$(cd "$PAR/plain" && TC_EXCLUDE_DEFAULTS=$(cat "$root/$AUDITDIR_REL/defaults.txt") TC_REASON_PLACEHOLDERS=$(cat "$root/$AUDITDIR_REL/placeholders.txt") node "$root/$AUDITDIR_REL/jscpd-plain.mjs" --root "$PAR/plain" .jscpd.json 2>&1)
   if [ "$a" = "$b" ] && [ -n "$a" ]; then ok "parity: $1"; else nok "parity: $1" "ts: $a | plain: $b"; fi
 }
@@ -345,7 +347,7 @@ want stryker-ignore-bad "stryker ignorePatterns" "no reason$"
 
 # A mutant tree: the migrate folder and the scaffold scripts it reads (the audit finds the scanners relative to itself), at their repo paths.
 mut_copy() { # mut_copy DIR
-  cp -R "$root/skills/migrate/general" "$1/skills/migrate/general" && cp -R "$root/$GATEDIR/." "$1/$GATEDIR/"
+  mkdir -p "$1/$GATEDIR" "$1/$TSGATEDIR" && cp -R "$root/skills/migrate/general" "$1/skills/migrate/general" && cp -R "$root/$GATEDIR/." "$1/$GATEDIR/" && cp -R "$root/$TSGATEDIR/." "$1/$TSGATEDIR/"
 }
 
 # ---- Revert proofs for the first set of fixes --------------------------------------------
@@ -671,9 +673,10 @@ if [ "$(printf '%s\n' "$ALL" | grep -c 'the audit exit code stays 0 by design, s
 for g in scan.awk scan.py scan.mjs rules.sh; do
   if [ -e "$AUDITDIR/$g" ]; then nok "the migrate audit folder has no copy of $g"; else ok "the migrate audit folder has no copy of $g"; fi
 done
-for g in check-exclude-reasons.awk check-exclude-reasons.py check-exclude-reasons.mjs check-exclude-rules.sh; do
+for g in check-exclude-reasons.awk check-exclude-reasons.py check-exclude-rules.sh; do
   if [ -r "$GATEDIR/$g" ]; then ok "the audit's scanner $g exists in the scaffold template"; else nok "the audit's scanner $g is missing from the scaffold template"; fi
 done
+if [ -r "$TSGATEDIR/check-exclude-reasons.mjs" ]; then ok "the audit's scanner check-exclude-reasons.mjs exists in the template-ts scripts"; else nok "the audit's scanner check-exclude-reasons.mjs is missing from template-ts"; fi
 sed -n "s/^dflt '\([^']*\)'.*/\1/p" "$GATEDIR/check-exclude-reasons.sh" > "$WORK/gate-defaults.txt"
 if cmp -s "$WORK/gate-defaults.txt" "$AUDITDIR/defaults.txt" && [ -s "$AUDITDIR/defaults.txt" ]; then ok "defaults.txt equals the gate's default entries"; else nok "defaults.txt differs from the gate's default entries"; fi
 awk "/^PLACEHOLDERS='/ { f = 1; sub(/^PLACEHOLDERS='/, \"\") } f { if (\$0 ~ /'\$/) { sub(/'\$/, \"\"); print; exit } print }" "$GATEDIR/check-exclude-reasons.sh" > "$WORK/gate-words.txt"
@@ -683,7 +686,7 @@ report nextjs-none
 if [ ! -e "$STAGE/nextjs-none/scripts" ] && printf '%s\n' "$AUD" | grep -q 'no reason$'; then ok "audit needs no seeded file in the project"; else nok "audit depended on a seeded file" "$OUT"; fi
 
 # Secrets: no code line in the audit or its scanners names a dotenv file.
-hits=$(for f in "$AUDIT" "$GATEDIR"/check-exclude-reasons.awk "$GATEDIR"/check-exclude-reasons.py "$GATEDIR"/check-exclude-reasons.mjs "$GATEDIR"/check-exclude-rules.sh "$AUDITDIR"/scan-pnpm.awk "$AUDITDIR"/helpers.mjs "$AUDITDIR"/jscpd-plain.mjs; do
+hits=$(for f in "$AUDIT" "$GATEDIR"/check-exclude-reasons.awk "$GATEDIR"/check-exclude-reasons.py "$TSGATEDIR"/check-exclude-reasons.mjs "$GATEDIR"/check-exclude-rules.sh "$AUDITDIR"/scan-pnpm.awk "$AUDITDIR"/helpers.mjs "$AUDITDIR"/jscpd-plain.mjs; do
   grep -v '^[[:space:]]*\(#\|//\)' "$f" | grep -nE '(^|[^A-Za-z0-9_.])\.env' | sed "s|^|$f:|"
 done)
 if [ -z "$hits" ]; then ok "no code line names a dotenv file"; else nok "a code line names a dotenv file" "$hits"; fi
