@@ -2481,31 +2481,31 @@ fp_wholefile() {
 3ce1e5505244fcef1d7aad4c1c9f3fcfea3871872af484dde4a5bf6e1484eec3	lefthook.yml
 99de0d6b05cc748554d12b11c6700f64cc0ba04e2bfd5a5f287aba708a4bdf1c	.github/workflows/ci.yml
 fa3764f7e2fb195c506d2734c69dded913db5497388f1f4ddbf0860467f1e52f	azure-pipelines.yml
-ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
+7f433d08e298270f0d7ed37cf2689eac315d1d0ca4b7162587ae3e2a73234c34	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
-a746eea00b712acaaed0671627ebb642fc8e77ce7a343233d3fd3dee9c8fda0c	lefthook.yml
-543773d5c550ee18f8158f60987e561eeef3721e3133e5091a4e44994930b866	.github/workflows/ci.yml
+b55592f3cdb40de9c8e363b80bf59b71e13228bab8362de7d3eb9cc57d190e3e	lefthook.yml
+6116bef62e72a42f16206cd08263de18bb056f5f24fb1b77ae550533ba66065b	.github/workflows/ci.yml
 eb0eb36ba5ff0a6f20b1e6a3dc6246887a562086f4e1c48650d83efe2ee38e89	azure-pipelines.yml
-ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
+e19db695ff537de7cff143c062e1498a586f8609c000f589371b13bf6f8618d4	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
-a746eea00b712acaaed0671627ebb642fc8e77ce7a343233d3fd3dee9c8fda0c	lefthook.yml
-543773d5c550ee18f8158f60987e561eeef3721e3133e5091a4e44994930b866	.github/workflows/ci.yml
+b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
+501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.github/workflows/ci.yml
 eb0eb36ba5ff0a6f20b1e6a3dc6246887a562086f4e1c48650d83efe2ee38e89	azure-pipelines.yml
-ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
+4f50dd14e1186bd9b093b5fe2c6289c09a34d89ef0b2697eb731e4b7045684ec	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
-a746eea00b712acaaed0671627ebb642fc8e77ce7a343233d3fd3dee9c8fda0c	lefthook.yml
-543773d5c550ee18f8158f60987e561eeef3721e3133e5091a4e44994930b866	.github/workflows/ci.yml
+b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
+501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.github/workflows/ci.yml
 eb0eb36ba5ff0a6f20b1e6a3dc6246887a562086f4e1c48650d83efe2ee38e89	azure-pipelines.yml
-ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
+4f50dd14e1186bd9b093b5fe2c6289c09a34d89ef0b2697eb731e4b7045684ec	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
   esac

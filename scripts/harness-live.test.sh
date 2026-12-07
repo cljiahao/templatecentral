@@ -36,11 +36,13 @@ seed() {
   cp "$SH/template/.claude/review-checklist.txt" "$SH/template-ts/.claude/review-checklist-stack.txt" "$d/.claude/"
   cp "$SH/template/.claude/agents/code-reviewer.md" "$d/.claude/agents/"
   cp -p "$SH"/template/.claude/hooks/* "$SH"/template-ts/.claude/hooks/* "$d/.claude/hooks/"
-  cp -p "$SH"/template/.claude/ci-gates.sh "$SH"/template/.claude/gates.txt "$SH"/template/.claude/verify-harness.sh "$d/.claude/"
+  cp -p "$SH"/template/.claude/ci-gates.sh "$SH"/template/.claude/verify-harness.sh "$d/.claude/"
+  # The seeded gate files as a nestjs project gets them: tc-only blocks resolved for that stack (tc-copy writes the same bytes).
+  bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template/.claude/gates.txt" > "$d/.claude/gates.txt"
   cp "$SH/template-settings-ts/.claude/settings.json" "$d/.claude/settings.json"
-  cp "$SH/template-ts/lefthook.yml" "$d/lefthook.yml"
+  bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template-ts/lefthook.yml" > "$d/lefthook.yml"
   cp "$SH/template/.gitleaks.toml" "$d/.gitleaks.toml"
-  cp "$SH/template-ci/github-ts/.github/workflows/ci.yml" "$d/.github/workflows/ci.yml"
+  bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template-ci/github-ts/.github/workflows/ci.yml" > "$d/.github/workflows/ci.yml"
   # manifest of the enforcement layer, hashed from the seeded files
   (cd "$d" && python3 - <<'MAN'
 import hashlib, json, os
