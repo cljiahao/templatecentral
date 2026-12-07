@@ -44,8 +44,8 @@
 # except node_modules, .git and virtualenv folders. Config discovery, command lines and the marker scan all use that one list.
 # Exit 0 when every exclude has a reason or is a framework default, 1 on a finding or an unreadable config, 2 on bad usage.
 # Needs bash 3.2+, find, awk, grep; node for JS, TS and JSON configs; python3 for TOML and INI configs.
-# Helpers beside this script: check-exclude-reasons.mjs (JS, TS, JSON), .py (TOML, INI), .awk (Sonar properties and inline markers) and
-# check-exclude-rules.sh (which entries hide source). Each scanner prints tab separated records: E file line kind entry status (status
+# Helpers beside this script: check-exclude-reasons.mjs (JS, TS, JSON; needed only when a JS, TS or JSON config is read), .py (TOML, INI; needed only when one is read),
+# .awk (Sonar properties and inline markers) and check-exclude-rules.sh (which entries hide source; the last two are always needed). Each scanner prints tab separated records: E file line kind entry status (status
 # reason, none, shared or default), I file line kind entries status for an allow-list, T file line key value for a coverage threshold,
 # X file line message for a config that cannot be read, M file line marker text status for an inline marker.
 # Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; tools the plugin does not seed (c8 command-line flags, mvn, Sonar scan action args); an exclude one tool reads from the union of several configs; configs in other folders reached through root or workspaces.
@@ -176,11 +176,13 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2> /dev/null && pwd) || die "cann
 TARGET=${TARGET:-.}
 [ -d "$TARGET" ] || die "not a folder: $TARGET"
 cd "$TARGET" 2> /dev/null || die "cannot enter $TARGET"
-for helper in check-exclude-rules.sh check-exclude-reasons.awk check-exclude-reasons.mjs check-exclude-reasons.py; do
-  [ ! -L "$here/$helper" ] || die "$here/$helper is a symlink; restore the file itself"
-  [ -f "$here/$helper" ] || die "$here/$helper is missing"
-  grep '[^[:space:]]' "$here/$helper" > /dev/null || die "$here/$helper holds no content or cannot be read"
-done
+# A helper must be a regular file with content: a link can point anywhere and an empty scanner reads nothing.
+need_helper() {
+  [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
+  [ -f "$1" ] || die "$1 is missing"
+  grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
+}
+for helper in check-exclude-rules.sh check-exclude-reasons.awk; do need_helper "$here/$helper"; done
 for tool in find awk; do
   command -v "$tool" > /dev/null 2>&1 || die "missing tool: $tool"
 done
@@ -377,6 +379,7 @@ $props_out"
 fi
 
 if [ "${#js_files[@]}" -gt 0 ]; then
+  need_helper "$here/check-exclude-reasons.mjs"
   if command -v node > /dev/null 2>&1; then
     jargs=()
     ji=0
@@ -392,6 +395,7 @@ $out"
   fi
 fi
 if [ "${#py_files[@]}" -gt 0 ]; then
+  need_helper "$here/check-exclude-reasons.py"
   if [ -z "$PY" ] && command -v python3 > /dev/null 2>&1; then PY=python3; fi
   if [ -n "$PY" ]; then
     out=$("$PY" -I "$here/check-exclude-reasons.py" "${py_files[@]}" 2>&1) || bad "the TOML and INI scanner failed: ${out%%$'\n'*}. It needs Python (3.11 or newer) or the tomli package. Interpreters tried: $RULES_PY_TRIED. $SUPPORTED"
