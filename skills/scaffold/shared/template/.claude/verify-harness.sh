@@ -64,12 +64,11 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for (harness.json "stack"). A missing, unreadable or unknown value is "unknown", which keeps the all-stack need list, so no per-stack gate is skipped by accident.
+# The stack this project was seeded for, read from HEAD's harness.json (not the working tree, which is unhashed and seedmf-exempt, so an edit there must not drop a need). Not a git repo, no HEAD, or an absent, unreadable or unknown value is "unknown", which keeps the all-stack need lists: no per-stack gate is skipped by accident.
 read_stack() {
   local s=""
-  if command -v jq >/dev/null 2>&1; then s=$(jq -r '.stack // empty' "$manifest" 2>/dev/null)
-  elif command -v node >/dev/null 2>&1; then s=$(node -e 'const m=JSON.parse(require("fs").readFileSync(".claude/harness.json","utf8"));process.stdout.write(typeof m.stack==="string"?m.stack:"")' 2>/dev/null)
-  elif command -v python3 >/dev/null 2>&1; then s=$(python3 -I -c 'import json;m=json.load(open(".claude/harness.json"));print(m.get("stack",""))' 2>/dev/null)
+  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+    s=$(git show "HEAD:$manifest" 2>/dev/null | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
   fi
   case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
 }
@@ -155,10 +154,8 @@ hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
 az_text=$(code_of azure-pipelines.yml azure-pipelines/templatecentral-gates.yml)
 listed=0
-# The language helpers a stack ships are fixed by its stack: fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
-stack_id=$(sed -n 's/^[[:space:]]*"stack": *"\([a-z-]*\)".*/\1/p' "$manifest")
-stack_id=${stack_id%%$'\n'*}
-case "$stack_id" in
+# The language helpers a stack ships are fixed by its stack (the same HEAD-read value as above): fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
+case "$stack" in
   fastapi) lang_py=py; lang_ts= ;;
   nestjs|nextjs|vite-react) lang_py=; lang_ts=ts ;;
   # A missing or unknown stack requires every reader, as before the per-stack split: the stricter list is never narrowed by a bad value.
