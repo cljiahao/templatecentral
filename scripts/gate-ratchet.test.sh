@@ -2365,8 +2365,9 @@ has "gate-ratchet-readers.sh wrote an empty compare.awk" "$OUT" "R10 probe c2: e
 # probe d: the first-push output matches the captured baseline (the ratchet fails on the first push with the same messages).
 for st in ts py; do
   seed "$st"
-  OUT=$(cd "$R" && bash "$R/scripts/gate-ratchet.sh" auto 2>&1; echo "exit $?")
-  if [[ "$OUT" == "$(cat "$FX/first-push-$st.out")" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: R10 probe d: first-push output for $st differs from the captured baseline"; fi
+  # The CI variables are scrubbed: on a CI runner the ratchet dies "no base branch found" instead of taking the first-push path this baseline records.
+  OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u CI bash "$R/scripts/gate-ratchet.sh" auto 2>&1; echo "exit $?")
+  if [[ "$OUT" == "$(cat "$FX/first-push-$st.out")" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: R10 probe d: first-push output for $st differs from the captured baseline"; printf '%s\n' "$OUT" > "$T/probe-d-$st.actual"; diff "$FX/first-push-$st.out" "$T/probe-d-$st.actual" | sed 's/^/  diff: /'; fi
 done
 seed ts
 
