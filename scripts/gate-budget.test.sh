@@ -122,12 +122,13 @@ probe_runner_list() { local out; out=$(cd "$P" && bash .claude/ci-gates.sh list 
 RG() { git -C "$P" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 ratchet_proj() {
   newproj
-  cp "$SH/scripts/gate-ratchet.sh" "$P/scripts/"; cp "$SH/scripts/lib.sh" "$P/scripts/"
+  cp "$SH/scripts/gate-ratchet.sh" "$P/scripts/"; cp "$SH/scripts/lib.sh" "$P/scripts/"; cp "$SH/scripts/gate-ratchet-readers.sh" "$P/scripts/"
   mkdir -p "$P/.claude/hooks"
   cp "$REPO_ROOT"/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh "$REPO_ROOT"/skills/scaffold/shared/template-ts/.claude/hooks/lib-json.sh "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh "$P/.claude/hooks/"
   if [ -n "${NOCONF:-}" ]; then rm -f "$P/.claude/gate-budget.conf"; fi
   if [ -n "${PMUT:-}" ]; then sed -i.bak "$PMUT" "$P/.claude/hooks/protect-files.sh" && rm -f "$P/.claude/hooks/protect-files.sh.bak"; fi
-  if [ -n "${RMUT:-}" ]; then sed -i.bak "$RMUT" "$P/scripts/gate-ratchet.sh" && rm -f "$P/scripts/gate-ratchet.sh.bak"; fi
+  # The gatetime emit lives in the readers file; the ratchet itself keeps the seeded-facts guard, so both are mutable.
+  if [ -n "${RMUT:-}" ]; then for rf in gate-ratchet.sh gate-ratchet-readers.sh; do sed -i.bak "$RMUT" "$P/scripts/$rf" && rm -f "$P/scripts/$rf.bak"; done; fi
   git -C "$P" init -q -b main
   RG add -A
   RG commit -q -m base
@@ -423,11 +424,14 @@ probe_protect_script() {
 
 # rguard <probe> <sed> <name>: like guard, but the ratchet is mutated before the base commit so the edit is not itself flagged.
 rguard() {
-  local setup=${4:-ratchet_proj}
+  local setup=${4:-ratchet_proj} before after
   RMUT=""
   run_probe "$setup" "$1" || bad "$3: probe fails on the real ratchet"
+  before=$(cat "$P/scripts/gate-ratchet.sh" "$P/scripts/gate-ratchet-readers.sh")
   RMUT=$2
   "$setup"
+  after=$(cat "$P/scripts/gate-ratchet.sh" "$P/scripts/gate-ratchet-readers.sh")
+  if [ "$after" = "$before" ]; then bad "$3: the mutation changed nothing"; RMUT=""; return; fi
   MUTATING=1
   if "$1"; then bad "$3: probe still passes with the guard removed"; else ok; fi
   MUTATING=
@@ -436,8 +440,12 @@ rguard() {
 # pguard <probe> <sed> <name>: like rguard, but the protect-files hook is the mutated file.
 pguard() {
   run_probe ratchet_proj "$1" || bad "$3: probe fails on the real hook"
+  local before after
+  before=$(cat "$P/.claude/hooks/protect-files.sh")
   PMUT=$2
   ratchet_proj
+  after=$(cat "$P/.claude/hooks/protect-files.sh")
+  if [ "$after" = "$before" ]; then bad "$3: the mutation changed nothing"; PMUT=""; return; fi
   MUTATING=1
   if "$1"; then bad "$3: probe still passes with the guard removed"; else ok; fi
   MUTATING=

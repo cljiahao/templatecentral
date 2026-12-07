@@ -8,7 +8,7 @@
 #
 # Why: on a first push there is no base commit, so a project-owned config (pyproject.toml, eslint.config.mjs, vitest config,
 # tsconfig.json, package.json, ...) has no seeded copy to be compared with. The ratchet carries the facts the seeded config of
-# each stack yields, read with the same facts.awk it embeds, and judges the project's config against them with the same
+# each stack yields, read with the same facts.awk gate-ratchet-readers.sh holds, and judges the project's config against them with the same
 # compare.awk the merge-base path uses. The table comes from this repo's templates, never from the project, so a harness
 # refresh cannot launder a weakened config into it.
 #
@@ -25,8 +25,11 @@ TAB=$(printf '\t')
 [ -f "$RATCHET" ] || { echo "seeded-facts: $RATCHET is missing" >&2; exit 2; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-facts.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
-awk '/^cat > "\$wd\/facts.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$RATCHET" > "$T/facts.awk"
-[ -s "$T/facts.awk" ] || { echo "seeded-facts: cannot find the embedded facts.awk in $RATCHET" >&2; exit 2; }
+# facts.awk lives in gate-ratchet-readers.sh beside the ratchet (ratchet_write_awk writes it); the ratchet and its readers are read from the same folder.
+READERS=$(dirname "$RATCHET")/gate-ratchet-readers.sh
+[ -f "$READERS" ] || { echo "seeded-facts: $READERS is missing" >&2; exit 2; }
+awk '/^  cat > "\$1\/facts.awk" <<.AWK.$/ { f = 1; next } f && /^AWK$/ { exit } f' "$READERS" > "$T/facts.awk"
+[ -s "$T/facts.awk" ] || { echo "seeded-facts: cannot find the facts.awk heredoc in $READERS" >&2; exit 2; }
 # hashes_of <stack>: the sha256 of each seeded gate wiring file of one stack (tc-only blocks resolved for that stack), carriage returns removed as the ratchet removes them, as "hash<TAB>path" lines.
 hashes_of() {
   local st=$1 v=ts p src h

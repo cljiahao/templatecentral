@@ -530,7 +530,7 @@ repo() {
   printf 'node_modules\n' > "$1/.gitignore"
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
-  cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$1/scripts/"
+  cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$1/scripts/"
   mkdir -p "$1/.claude"
   printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"

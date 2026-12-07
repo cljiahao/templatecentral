@@ -79,6 +79,8 @@ cache_put() { # cache_put <dir> <cache dir>: publishes a scaffold to the cache i
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-adopt.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
+# The revert-proof mutants of gate-ratchet.sh are written into $T; they source the readers file beside themselves.
+cp "$TPL/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
 PB="$T/pb"
 mkdir -p "$PB"
 punit_wait() { while [ "$(jobs -rp | wc -l | tr -d ' ')" -ge "$JOBS" ]; do sleep 0.1; done; }
@@ -1036,6 +1038,7 @@ SF="$T/sf"; mkdir -p "$SF"
 SFR=$SHARED/template/scripts/gate-ratchet.sh
 check 0 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: the table in gate-ratchet.sh is current"
 cp "$SFR" "$SF/stale.sh"
+cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SF/gate-ratchet-readers.sh"
 python3 - "$SF/stale.sh" <<'PY'
 import sys
 p = sys.argv[1]

@@ -29,7 +29,8 @@ LIVEPATH="$T/bin:$NODEDIR:/usr/bin:/bin"
 seed() {
   local d=$1
   mkdir -p "$d/.claude/hooks" "$d/.lefthook" "$d/.github/workflows" "$d/scripts"
-  cp "$SH/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"
+  cp "$SH/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SH/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"
+  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"
   cp -p "$SH"/template/scripts/* "$d/scripts/"
   cp "$SH"/template/.claude/allowed-licences.txt "$SH"/template/.claude/release-age-exclude.txt "$SH"/template/.claude/licence-exceptions.txt "$SH"/template/.claude/change-size-exclude.txt "$SH"/template/.claude/bundle-budget.txt "$d/.claude/"
   mkdir -p "$d/.claude/agents"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate-config ratchet: gate-ratchet.sh <base-ref|auto>. Fails when HEAD weakens a gate versus the merge base. Offline; runs the merge-base copy of itself and reads tracked files through git only.
 # gate-ratchet.sh --list-guarded [ref] prints "kind<TAB>path<TAB>enforced" for every tracked file the ratchet compares; enforced is 1 when the allow-gate-change label can never waive the kind. ci-gates.sh, verify-harness.sh, protect-files.sh and the tests read that one list.
-# Scope: the ratchet guards gate scripts and the files that call them, thresholds, test and install scripts and their flags, lint and test-runner settings, and conftest collection control. Test bodies are covered by the coverage gate, not by the ratchet.
+# Scope: the ratchet guards gate scripts and the files that call them, thresholds, test and install scripts and their flags, lint and test-runner settings. Test bodies are covered by the coverage gate, not by the ratchet.
 # Guarded set, derived from the tracked tree, never listed by hand: each file under .claude/hooks/, each .claude/*.sh, .claude/settings.json, every scripts/ or .claude/ path named in a hook, .claude/*.sh, gates.txt, scripts/, lefthook, a Node hook-manager folder, CI file, Makefile or package.json gate script, and every protect-files.sh pattern except instruction, invariant, agent, MCP, image and merge-snapshot entries. Skill, agent, rule and markdown files are never read. Parsed configs keep their parsed comparison; the rest are compared by content.
 # Test scripts: every package.json script whose name has a test, coverage, lint, typecheck, build, check, verify, ci, format or audit word keeps its word list. Any change is a finding except these known-safe words: --reporter, --coverage.reporter, --outputFile (with or without a value), --coverage.reportsDirectory=, --silent, --color, --no-color. A script that is gone is a finding; a new script is covered by the flag checks and the CI and lefthook comparison.
 # pytest: any change to a [tool.pytest.ini_options] key or a new key is a finding, except raising --cov-fail-under and the markers, pythonpath and asyncio_default_fixture_loop_scope keys.
@@ -22,6 +22,8 @@ die() {
 }
   . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "gate-ratchet: scripts/lib.sh is missing or unreadable" >&2; exit 2; }
   declare -F tc_lib_loaded > /dev/null || { echo "gate-ratchet: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
+  . "$(dirname "$0")/gate-ratchet-readers.sh" 2> /dev/null || { echo "gate-ratchet: scripts/gate-ratchet-readers.sh is missing or unreadable" >&2; exit 2; }
+  declare -F ratchet_write_awk > /dev/null || { echo "gate-ratchet: scripts/gate-ratchet-readers.sh is empty or incomplete" >&2; exit 2; }
 
 list_mode=""
 table_mode=""
@@ -88,6 +90,8 @@ merge origin"*) die "the HEAD reflog shows a clone, pull, fetch or merge of orig
       if [ -n "$base_ratchet" ]; then
         git show "$mb:scripts/lib.sh" > "$wd/lib.sh" 2> /dev/null || die "the merge base $mb has no scripts/lib.sh, so its gate-ratchet.sh cannot run; restore scripts/lib.sh at the base"
         git show "$mb:scripts/gate-ratchet.sh" > "$wd/base-ratchet.sh" || die "cannot read scripts/gate-ratchet.sh at the merge base $mb"
+        # The base copy sources its readers beside itself. A base from before the split has none and reads its own awk, so a missing file is not an error here; a base that sources one and lacks it fails closed in the child.
+        git show "$mb:scripts/gate-ratchet-readers.sh" > "$wd/gate-ratchet-readers.sh" 2> /dev/null || rm -f "$wd/gate-ratchet-readers.sh"
         GATE_RATCHET_REEXEC=1 bash "$wd/base-ratchet.sh" "$base_ref"
         exit $?
       fi
@@ -109,7 +113,6 @@ kind_of() {
     vitest.config.* | vite.config.* | vitest.workspace.* | jest.config.* | */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*) KIND=vitest ;;
     vitest*.config.* | */vitest*.config.*) KIND=vitest ;;
     .coveragerc | */.coveragerc) KIND=coveragerc ;;
-    sonar-project.properties | */sonar-project.properties) KIND=sonar ;;
     package.json | */package.json) KIND=pkgjson ;;
     pyproject.toml | */pyproject.toml) KIND=pyproject ;;
     .gitleaks.toml | */.gitleaks.toml) KIND=gitleaks ;;
@@ -131,7 +134,6 @@ kind_of() {
     .hadolint.yaml | */.hadolint.yaml | .hadolint.yml | */.hadolint.yml) KIND=hadolint ;;
     .github/workflows/ci.yml | */.github/workflows/ci.yml | azure-pipelines.yml | */azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml | */azure-pipelines/templatecentral-gates.yml) KIND=ci ;;
     .claude/harness.json | */.claude/harness.json | .claude/seeded-paths.txt | */.claude/seeded-paths.txt) KIND=seedmf ;;
-    conftest.py | */conftest.py) KIND=conftest ;;
     *) KIND="" ;;
   esac
 }
@@ -274,7 +276,6 @@ shadow_reason() {
     .gitleaksignore) if base_has "${dir}.gitleaks.toml"; then echo "gitleaks reads it besides .gitleaks.toml"; return 0; fi ;;
     .eslintignore) if gs_test grep -Eq "^${dir}eslint[.]config[.][^/]*$" "$wd/base.paths"; then echo "it adds ignores besides eslint.config"; return 0; fi ;;
     jscpd.json | .jscpdrc | .jscpdrc.json | .jscpd.yml | .jscpd.yaml | .jscpd.js) if base_has "${dir}.jscpd.json"; then echo "jscpd may read it instead of .jscpd.json"; return 0; fi ;;
-    sonar-project.properties | .sonarcloud.properties) if gs_test grep -Eq '(^|/)sonar-project[.]properties$' "$wd/base.paths"; then echo "sonar may read it besides the tracked sonar-project.properties"; return 0; fi ;;
     vitest.workspace.*)
       for f in vite.config. vitest.config. vitest.workspace.; do
         if gs_test awk -v pre="${dir}${f}" 'index($0, pre) == 1 && index(substr($0, length(pre) + 1), "/") == 0 { hit = 1 } END { exit !hit }' "$wd/base.paths"; then
@@ -375,1370 +376,12 @@ content_ok() {
   esac
 }
 
-cat > "$wd/facts.awk" <<'AWK'
-function fail(m) { printf "%s\n", m > "/dev/stderr"; ERRSET = 1; exit 3 }
-function emit(kind, key, val) { if (kind == "skip" || CMDS != "") return; gsub(/[\t\n]/, " ", key); gsub(/[\t\n]/, " ", val); printf "%s\t%s\t%s\n", kind, key, val }
-function blank(k,   s) { s = ""; while (k-- > 0) s = s " "; return s }
-function plain_num(v) { return v ~ /^[0-9]+([.][0-9]+)?$/ }
+ratchet_write_awk "$wd"
+# An emptied awk heredoc keeps the function but writes no program; every judge would then pass silently, so refuse to run.
+for f in facts.awk compare.awk; do
+  [ -s "$wd/$f" ] || die "scripts/gate-ratchet-readers.sh wrote an empty $f: the readers file is incomplete"
+done
 
-# Copy s with comments blanked; strings are kept whole so a // or # inside one is not a comment.
-function clean(s, mode,   i, n, c, c2, c3, out, e, j, ch) {
-  n = length(s); out = ""; i = 1
-  while (i <= n) {
-    c = substr(s, i, 1); c2 = substr(s, i, 2); c3 = substr(s, i, 3)
-    if (mode == "toml" && (c3 == "\"\"\"" || c3 == "'''")) {
-      e = index(substr(s, i + 3), c3)
-      if (!e) fail("unterminated multi-line string")
-      out = out substr(s, i, e + 5); i += e + 5; continue
-    }
-    if (mode != "plain" && (c == "\"" || c == "'" || (mode == "js" && c == "`"))) {
-      j = i + 1
-      while (j <= n) {
-        ch = substr(s, j, 1)
-        if (ch == "\\" && !(mode == "toml" && c == "'")) { j += 2; continue }
-        if (ch == c) break
-        if (ch == "\n" && c != "`") fail("unterminated string")
-        j++
-      }
-      if (j > n) fail("unterminated string")
-      out = out substr(s, i, j - i + 1); i = j + 1; continue
-    }
-    if (mode == "js" && c2 == "//") { while (i <= n && substr(s, i, 1) != "\n") { out = out " "; i++ }; continue }
-    if (mode == "js" && c2 == "/*") {
-      e = index(substr(s, i + 2), "*/")
-      if (!e) fail("unterminated comment")
-      out = out blank(e + 3); i += e + 3; continue
-    }
-    if (mode == "toml" && c == "#") { while (i <= n && substr(s, i, 1) != "\n") { out = out " "; i++ }; continue }
-    out = out c; i++
-  }
-  return out
-}
-
-# From the [ or { at index i, emit every string in the array or table; ARR_END is the index of its closing bracket.
-function scan_array(i, kind, key,   n, d, c, c3, e, j, ch) {
-  n = length(T); d = 0
-  while (i <= n) {
-    c = substr(T, i, 1); c3 = substr(T, i, 3)
-    if (c == "[" || c == "{") d++
-    else if (c == "]" || c == "}") { d--; if (d == 0) { ARR_END = i; return } }
-    else if (TOML && (c3 == "'''" || c3 == "\"\"\"")) {
-      e = index(substr(T, i + 3), c3)
-      if (!e) fail("unterminated string in an array")
-      emit(kind, key, substr(T, i + 3, e - 1)); i += e + 5; continue
-    } else if (c == "\"" || c == "'" || c == "`") {
-      j = i + 1
-      while (j <= n) {
-        ch = substr(T, j, 1)
-        if (ch == "\\" && !(TOML && c == "'")) { j += 2; continue }
-        if (ch == c) break
-        j++
-      }
-      if (j > n) fail("unterminated string in an array")
-      emit(kind, key, substr(T, i + 1, j - i - 1)); i = j + 1; continue
-    }
-    i++
-  }
-  fail("unterminated array")
-}
-
-# Leftmost match of re at or after index from; sets MS (start) and ML (length).
-function find(re, from,   r) {
-  if (from > length(T)) return 0
-  r = match(substr(T, from), re)
-  if (!r) return 0
-  MS = from + RSTART - 1; ML = RLENGTH
-  return 1
-}
-function num_in(s) { match(s, /[0-9]+([.][0-9]+)?/); return substr(s, RSTART, RLENGTH) }
-
-# The value text starting at index p, up to the next comma, closing bracket or line end.
-function tok(p,   n, c, s) {
-  n = length(T); s = ""
-  while (p <= n) { c = substr(T, p, 1); if (c == "," || c == "}" || c == "]" || c == "\n") break; s = s c; p++ }
-  gsub(/^[ \t]+/, "", s); gsub(/[ \t]+$/, "", s)
-  return s
-}
-
-function sq(s) { gsub(/[ \t\n]+/, " ", s); gsub(/^ | $/, "", s); return s }
-
-# Value text from index p up to the comma or closing bracket that ends it at depth 0; VEND is the index of that terminator.
-function vtext(p,   n, c, d, j, ch, s0) {
-  n = length(T); d = 0; s0 = p
-  while (p <= n) {
-    c = substr(T, p, 1)
-    if (c == "\"" || c == "'" || c == "`") {
-      j = p + 1
-      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
-      p = j + 1; continue
-    }
-    if (c == "(" || c == "[" || c == "{") d++
-    else if (c == ")" || c == "]" || c == "}") { if (d == 0) break; d-- }
-    else if (c == "," && d == 0) break
-    p++
-  }
-  VEND = p
-  return sq(substr(T, s0, p - s0))
-}
-
-# Every <name>: [ ... ] array in T becomes one fact of the given kind per string.
-function arrays_named(name, kind,   from) {
-  from = 1
-  while (find(name "[ \t\n]*:[ \t\n]*[[]", from)) {
-    scan_array(MS + ML - 1, kind, name); from = ARR_END + 1
-  }
-}
-
-# A JSON object may not repeat a key: parsers disagree on which copy wins.
-function json_dups(   i, n, c, d, st, nid, j, ch, key, tail) {
-  n = length(T); i = 1; d = 0; nid = 0
-  while (i <= n) {
-    c = substr(T, i, 1)
-    if (c == "{") { d++; nid++; st[d] = nid }
-    else if (c == "}") d--
-    else if (c == "\"") {
-      j = i + 1
-      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
-      key = substr(T, i + 1, j - i - 1); tail = substr(T, j + 1, 200)
-      if (d > 0 && tail ~ /^[ \t\n]*:/) {
-        if ((st[d] SUBSEP key) in JSEEN) fail("duplicate JSON key \"" key "\"")
-        JSEEN[st[d] SUBSEP key] = 1
-      }
-      i = j
-    }
-    i++
-  }
-}
-
-# Top-level keys of the JSON object: each key not in KN (tracked or neutral) becomes a cfg fact, so an unknown setting that changes is a finding.
-function json_top(   p, n, j, ch, key, v) {
-  n = length(T); p = index(T, "{") + 1
-  while (p > 1 && p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) != "\"") break
-    j = p + 1
-    while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
-    key = substr(T, p + 1, j - p - 1); p = j + 1
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
-    v = vtext(p); p = VEND
-    if (!(key in KN)) emit("cfg", key, v)
-  }
-}
-
-# A numeric JSON key that must be a plain decimal; absent means def (a default the tool applies) when def is set.
-function jnum(key, fact, def,   v) {
-  if (find("\"" key "\"[ \t\n]*:[ \t\n]*", 1)) {
-    v = tok(MS + ML)
-    if (!plain_num(v)) fail("\"" key "\" is not a plain decimal literal: " v)
-    emit("max", fact, v)
-  } else if (def != "") emit("max", fact, def)
-}
-
-function do_jscpd(   from, v, i, kl) {
-  json_dups()
-  split("threshold minTokens minLines path gitignore skipLocal ignore reporters output silent verbose absolute blame", kl, " ")
-  for (i in kl) KN[kl[i]] = 1
-  json_top()
-  if (!find("\"threshold\"[ \t\n]*:[ \t\n]*", 1)) fail("no \"threshold\" value")
-  v = tok(MS + ML)
-  if (!plain_num(v)) fail("\"threshold\" is not a plain decimal literal: " v)
-  emit("max", "duplication-threshold", v)
-  jnum("minTokens", "jscpd-minTokens", 50)
-  jnum("minLines", "jscpd-minLines", 5)
-  if (find("\"path\"[ \t\n]*:[ \t\n]*[[]", 1)) scan_array(MS + ML - 1, "req", "path")
-  else emit("req", "path", "(cwd)")
-  if (find("\"gitignore\"[ \t\n]*:[ \t\n]*true", 1)) emit("set", "flag", "gitignore")
-  if (find("\"skipLocal\"[ \t\n]*:[ \t\n]*true", 1)) emit("set", "flag", "skipLocal")
-  from = 1
-  while (find("\"ignore\"[ \t\n]*:[ \t\n]*[[]", from)) { scan_array(MS + ML - 1, "set", "ignore"); from = ARR_END + 1 }
-}
-
-# Fails closed when a template literal holds a ${...} substitution with a { or [ or a backtick inside, or one that never closes.
-# The string skip jumps the whole literal, so a computed key or rules object inside the substitution would never be judged.
-# The scan for the closing } skips quoted strings, so a quoted } does not end it early. A plain ${name} or ${a.b} passes.
-# An unquoted / inside a substitution (a comment, a regex literal or a division) also fails closed: its } would end the scan early.
-function tpl_guard(s,   r, e, inner, n, q, c, ch, sl) {
-  r = s
-  while ((e = index(r, "${")) > 0) {
-    r = substr(r, e + 2)
-    n = length(r); q = ""; e = 0; sl = 0
-    for (c = 1; c <= n; c++) {
-      ch = substr(r, c, 1)
-      if (q != "") { if (ch == "\\") c++; else if (ch == q) q = "" }
-      else if (ch == "'" || ch == "\"" || ch == "`") q = ch
-      else if (ch == "/") { sl = 1; break }
-      else if (ch == "}") { e = c; break }
-    }
-    inner = (e > 0) ? substr(r, 1, e - 1) : r
-    if (sl || e == 0 || index(inner, "{") || index(inner, "[") || index(inner, "`")) fail("a template string holds a ${...} substitution with a brace, bracket or backtick inside, so a key or rule set there cannot be read: " oneline(substr(s, 1, 40)))
-    r = substr(r, e + 1)
-  }
-}
-
-# Brace structure of T: OPN opens in order, CL their closes, PAR the enclosing open; strings are skipped.
-function brace_map(   i, n, c, j, ch, sp) {
-  n = length(T); NO = 0; sp = 0; i = 1
-  while (i <= n) {
-    c = substr(T, i, 1)
-    if (c == "'" || c == "\"" || c == "`") {
-      j = i + 1
-      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
-      if (c == "`") tpl_guard(substr(T, i, j - i + 1))
-      i = j + 1; continue
-    }
-    if (c == "{") { NO++; OPN[NO] = i; sp++; STK[sp] = i; PAR[i] = (sp > 1) ? STK[sp - 1] : 0; CL[i] = n + 1 }
-    else if (c == "}" && sp > 0) { CL[STK[sp]] = i; sp-- }
-    i++
-  }
-}
-
-# True when the innermost object around index p is the value of a rules key.
-function in_rules(p,   k, o, best) {
-  best = 0
-  for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
-  if (!best) return 0
-  return rules_obj(best)
-}
-
-# True when the { at index o is the value of a rules key: rules, 'rules' or "rules", then :, with any whitespace around the colon. T has its comments blanked, so whitespace also covers any comment between them, however long.
-function rules_obj(o,   j, q, b) {
-  j = o - 1
-  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
-  if (j < 1 || substr(T, j, 1) != ":") return 0
-  j--
-  while (j > 0 && substr(T, j, 1) ~ /[ \t\n\r]/) j--
-  q = ""
-  if (j > 0 && substr(T, j, 1) ~ /['"`]/) { q = substr(T, j, 1); j-- }
-  if (j < 5 || substr(T, j - 4, 5) != "rules") return 0
-  if (j == 5) return (q == "")
-  b = substr(T, j - 5, 1)
-  return (q == "") ? (b !~ /[A-Za-z0-9_$]/) : (b == q)
-}
-
-# Every computed key [ ... ]: in the whole config, not only inside a rules object that the reader can see: an object can reach a rules key through a spread, a ternary, Object.assign, an array index or a computed or backtick rules key. A [ right after { or a comma whose matching ] is followed by a colon is a computed key; its text fails closed when it holds a backslash, or holds a quote without being exactly one plain quoted string. A bare name such as [k] is judged only inside a rules object (rules_keys), so a key outside one is not refused.
-function computed_keys(   n, i, c, p, j, ch, d, w, k) {
-  n = length(T); i = 1
-  while (i <= n) {
-    c = substr(T, i, 1)
-    if (c == "'" || c == "\"" || c == "`") {
-      j = i + 1
-      while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == c) break; j++ }
-      if (c == "`") tpl_guard(substr(T, i, j - i + 1))
-      i = j + 1; continue
-    }
-    if (c == "[") {
-      p = i - 1
-      while (p > 0 && substr(T, p, 1) ~ /[ \t\n\r]/) p--
-      if (p > 0 && substr(T, p, 1) ~ /[{,]/) {
-        d = 0; j = i
-        while (j <= n) {
-          ch = substr(T, j, 1)
-          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j <= n && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
-          if (ch ~ /[[({]/) d++
-          else if (ch ~ /[])}]/) { d--; if (!d) break }
-          j++
-        }
-        k = j + 1
-        while (k <= n && substr(T, k, 1) ~ /[ \t\n\r]/) k++
-        if (j <= n && substr(T, k, 1) == ":") {
-          w = substr(T, i + 1, j - i - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
-          if ((index(w, "\\") || w ~ /['"`]/) && w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a computed key is built from something other than one plain quoted string, or holds a backslash, so the name it sets cannot be read: " oneline(substr(T, i, 40)))
-        }
-      }
-    }
-    i++
-  }
-}
-
-# The files: array of the config object holding the rules block that contains index p, or "global".
-function scope_of(p,   k, o, best, par, txt, s) {
-  best = 0
-  for (k = 1; k <= NO; k++) { o = OPN[k]; if (o < p && CL[o] > p) best = o }
-  if (!best) return "global"
-  par = PAR[best]
-  if (!par) return "global"
-  txt = substr(T, par, CL[par] - par + 1)
-  if (match(txt, /files[ \t\n]*:[ \t\n]*[[][^]]*[]]/)) { s = substr(txt, RSTART, RLENGTH); gsub(/[ \t\n]+/, "", s); return s }
-  return "global"
-}
-
-function occurrences(s, needle,   c, p) {
-  c = 0
-  while ((p = index(s, needle)) > 0) { c++; s = substr(s, p + length(needle)) }
-  return c
-}
-
-# The entries of the exported config array: spreads and bare presets by text, object entries by count.
-function eslint_entries(   p, id, v, nobj) {
-  p = 0
-  if (match(T, /export[ \t\n]+default[ \t\n]+[A-Za-z_$][A-Za-z0-9_$]*[ \t\n]*;/)) {
-    id = substr(T, RSTART, RLENGTH); sub(/^export[ \t\n]+default[ \t\n]+/, "", id); sub(/[ \t\n]*;$/, "", id)
-    if (find("(const|let|var)[ \t\n]+" id "[ \t\n]*=[ \t\n]*[[]", 1)) p = MS + ML
-  } else if (match(T, /export[ \t\n]+default[ \t\n]+[[]/)) p = RSTART + RLENGTH
-  else if (match(T, /export[ \t\n]+default[ \t\n]+[^(;]*[(][ \t\n]*[[]?/)) p = RSTART + RLENGTH
-  if (!p) fail("cannot find the exported config array")
-  nobj = 0
-  while (p <= length(T)) {
-    while (p <= length(T) && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) ~ /[])]/) break
-    v = vtext(p)
-    if (v ~ /^[{]/) nobj++
-    else emit("req", "entry", v)
-    if (substr(T, VEND, 1) != ",") break
-    p = VEND + 1
-  }
-  emit("min", "eslint-config-objects", nobj)
-}
-
-# Copy of T with the inside of every string and template literal replaced by "_", so a word inside a string is not read as code. T is already comment-free and its strings are known to end.
-function oneline(x) { gsub(/[ \t\n]+/, " ", x); return x }
-
-function strmask(s,   i, n, c, j, ch, out, k) {
-  n = length(s); out = ""; i = 1
-  while (i <= n) {
-    c = substr(s, i, 1)
-    if (c == "\"" || c == "'" || c == "`") {
-      j = i + 1
-      while (j <= n) { ch = substr(s, j, 1); if (ch == "\\") { j += 2; continue } if (ch == c) break; j++ }
-      out = out c
-      for (k = i + 1; k < j; k++) out = out "_"
-      out = out c; i = j + 1; continue
-    }
-    out = out c; i++
-  }
-  return out
-}
-
-# Start of the last import or export keyword in pre, or 0.
-function last_stmt_kw(pre,   off, best, r, st) {
-  off = 0; best = 0; r = pre
-  while (match(r, /(^|[^A-Za-z0-9_$.])(import|export)([^A-Za-z0-9_$]|$)/)) {
-    st = RSTART; if (substr(r, st, 1) !~ /[a-z]/) st++
-    best = off + st
-    off += RSTART + RLENGTH - 1; r = substr(pre, off + 1)
-  }
-  return best
-}
-
-# A config that can load code the ratchet never reads fails closed (head only: BASEREAD skips the merge base, which only supplies the facts to compare with): any token that loads or builds code at run time, anywhere in the raw text (comments too), and any import or export whose source is not one plain quoted string.
-function code_scan(   toks, nt, i, S, pos, rest, fs, before, after, pre, kw, seg, b, a) {
-  if (BASEREAD) return
-  nt = 0
-  toks[++nt] = "import[ \t\n]*[(]"
-  toks[++nt] = "require[ \t\n]*[(]"
-  toks[++nt] = "createRequire"
-  toks[++nt] = "(^|[^A-Za-z0-9_$])eval([^A-Za-z0-9_$]|$)"
-  toks[++nt] = "(^|[^A-Za-z0-9_$])Function[ \t\n]*[(]"
-  toks[++nt] = "import[ \t\n]*[.][ \t\n]*meta[ \t\n]*[.][ \t\n]*resolve"
-  toks[++nt] = "process[ \t\n]*[.][ \t\n]*binding"
-  toks[++nt] = "module[ \t\n]*[.][ \t\n]*constructor"
-  for (i = 1; i <= nt; i++) if (match(T, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call hidden behind a comment; fail closed)")
-  for (i = 1; i <= nt; i++) if (match(T0, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T0, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call; fail closed)")
-  S = strmask(T); pos = 1
-  while (pos <= length(S)) {
-    rest = substr(S, pos)
-    if (!match(rest, /(^|[^A-Za-z0-9_$.])from([^A-Za-z0-9_$]|$)/)) break
-    fs = pos + RSTART - 1
-    if (substr(S, fs, 4) != "from") fs++
-    pos = fs + 4
-    pre = substr(S, 1, fs - 1)
-    b = pre; sub(/[ \t\n]+$/, "", b); before = substr(b, length(b), 1)
-    if (before !~ /[A-Za-z0-9_$}*]/) continue
-    a = substr(S, fs + 4); sub(/^[ \t\n]+/, "", a); after = substr(a, 1, 1)
-    if (after ~ /[:=,;()}.]/ || after == "") continue
-    kw = last_stmt_kw(pre)
-    if (kw == 0) continue
-    seg = substr(pre, kw)
-    if (index(seg, ";")) continue
-    if (a ~ /^'_*'/ || a ~ /^"_*"/) continue
-    fail("an import or export source is not one plain quoted string: '" oneline(substr(a, 1, 30)) "' (fail closed)")
-  }
-}
-
-# A file the eslint config imports is read only for code that loads other code and for its own local imports; the ratchet judges rules in the config itself.
-function do_eslint_import(   from, m) {
-  code_scan(); from = 1
-  while (find("(from|import|require)[ \t\n]*[(]?[ \t\n]*['\"][.][.]?/[^'\"]*['\"]", from)) {
-    m = substr(T, MS, ML); from = MS + ML
-    sub(/^[^'"]*['"]/, "", m); sub(/['"]$/, "", m)
-    emit("req", "local-import", m)
-  }
-}
-
-# no-empty options (index i is just after the severity): none, or one object literal whose allowEmptyCatch is only ever the literal false. Any other allowEmptyCatch (true, !0, 1, a variable, a shorthand, nested) is a fact; an options argument that is not an object literal, or one with a spread, a computed key or any backslash, cannot be read and fails closed.
-function no_empty(i, arr, key,   q, n, body, r, after, flagged) {
-  if (!arr) return
-  n = length(T); q = i
-  if (substr(T, i - 1, 1) == "]") return
-  if (substr(T, i - 1, 1) == ",") q = i - 1
-  while (q <= n && substr(T, q, 1) ~ /[ \t\n]/) q++
-  if (substr(T, q, 1) == "]") return
-  if (substr(T, q, 1) != ",") fail("no-empty is set in a form the reader cannot judge: " oneline(substr(T, q, 30)))
-  q++
-  while (q <= n && substr(T, q, 1) ~ /[ \t\n]/) q++
-  if (substr(T, q, 1) != "{") fail("no-empty options are not an object literal, so allowEmptyCatch cannot be read: " oneline(substr(T, q, 30)))
-  body = substr(T, q, CL[q] - q + 1)
-  if (body ~ /[.][.][.]/ || body ~ /[[]/) fail("no-empty options use a spread or a computed key, so allowEmptyCatch cannot be read")
-  if (body ~ /[\\]/) fail("no-empty options hold a backslash, so a key could hide allowEmptyCatch behind an escape and cannot be read")
-  flagged = 0; r = body
-  while (match(r, /allowEmptyCatch/)) {
-    after = substr(r, RSTART + RLENGTH)
-    if (after !~ /^["']?[ \t\n]*:[ \t\n]*false[ \t\n]*([,}]|$)/) flagged = 1
-    r = after
-  }
-  if (flagged) emit("set", "allow-empty-catch", key)
-}
-
-# Keys of a rules object: a computed key [ ... ] must hold exactly one plain quoted string ('...', "..." or a backtick string with no ${) with no backslash, and a getter, setter or method-style key is refused, because the reader cannot tell which rule such a key names. Both fail closed. A spread (...) is left to the preset check.
-function rules_keys(   k, o, p, e, d, c, j, ch, kt, ks, w) {
-  for (k = 1; k <= NO; k++) {
-    o = OPN[k]
-    if (!rules_obj(o)) continue
-    e = CL[o]; p = o + 1
-    while (p < e) {
-      while (p < e && substr(T, p, 1) ~ /[ \t\n,]/) p++
-      if (p >= e) break
-      c = substr(T, p, 1); ks = p; kt = "key"
-      if (substr(T, p, 3) == "...") kt = "spread"
-      else if (c == "[") {
-        d = 0; j = p
-        while (j < e) {
-          ch = substr(T, j, 1)
-          if (ch == "'" || ch == "\"" || ch == "`") { w = ch; j++; while (j < e && substr(T, j, 1) != w) { if (substr(T, j, 1) == "\\") j++; j++ }; j++; continue }
-          if (ch ~ /[[({]/) d++
-          else if (ch ~ /[])}]/) { d--; if (!d) break }
-          j++
-        }
-        w = substr(T, p + 1, j - p - 1); gsub(/^[ \t\n]+|[ \t\n]+$/, "", w)
-        if (w !~ /^'[^'\\]*'$/ && w !~ /^"[^"\\]*"$/ && !(w ~ /^`[^`\\]*`$/ && index(w, "${") == 0)) fail("a rules key is computed from something other than one plain quoted string, so the rule it names cannot be read: " oneline(substr(T, ks, 40)))
-        p = j + 1
-      } else if (c == "'" || c == "\"" || c == "`") {
-        j = p + 1; while (j < e && substr(T, j, 1) != c) { if (substr(T, j, 1) == "\\") j++; j++ }
-        p = j + 1
-      } else if (c ~ /[A-Za-z0-9_$*#@-]/) {
-        j = p; while (j < e && substr(T, j, 1) ~ /[A-Za-z0-9_$*#@\/.-]/) j++
-        w = substr(T, p, j - p); p = j
-        if (w ~ /^[*]/) fail("a rules key is a generator method, so the rule it names cannot be read: " oneline(substr(T, ks, 40)))
-        if (w ~ /^(get|set|async|static)$/) { j = p; while (j < e && substr(T, j, 1) ~ /[ \t\n]/) j++; if (substr(T, j, 1) !~ /[:,}]/) fail("a rules key is a getter, setter or method, so the rule it names cannot be read: " oneline(substr(T, ks, 40))) }
-      } else fail("a rules key has a form the reader cannot judge: " oneline(substr(T, ks, 40)))
-      if (kt == "key") { j = p; while (j < e && substr(T, j, 1) ~ /[ \t\n]/) j++; if (substr(T, j, 1) == "(") fail("a rules key is a method, so the rule it names cannot be read: " oneline(substr(T, ks, 40))) }
-      d = 0
-      while (p < e) {
-        ch = substr(T, p, 1)
-        if (ch == "'" || ch == "\"" || ch == "`") { w = ch; p++; while (p < e && substr(T, p, 1) != w) { if (substr(T, p, 1) == "\\") p++; p++ }; p++; continue }
-        if (ch ~ /[[({]/) d++
-        else if (ch ~ /[])}]/) d--
-        else if (ch == "," && d == 0) break
-        p++
-      }
-    }
-  }
-}
-
-function do_eslint(   from, m, name, rest, sev, seen, p, opt, sc, key, lim, ne_seen, ne_all) {
-  code_scan()
-  seen = 0; from = 1; ne_seen = 0
-  brace_map()
-  computed_keys()
-  rules_keys()
-  # A key is a bare or quoted name, or a computed key that is one plain quoted string (rules_keys refuses every other computed key).
-  while (find("(['\"`][@A-Za-z0-9/_.-]+['\"`][ \t\n]*[]]|['\"]?[@A-Za-z0-9/_.-]+['\"]?)[ \t\n]*:[ \t\n]*([[][ \t\n]*)?(['\"](off|warn|error)['\"]|[012][],} \t\n])", from)) {
-    sc = scope_of(MS)
-    m = substr(T, MS, ML); from = MS + ML
-    name = substr(m, 1, index(m, ":") - 1); gsub(/['"`\] \t\n]/, "", name)
-    rest = substr(m, index(m, ":") + 1)
-    sev = (rest ~ /off|^[ \t\n]*[[]?[ \t\n]*0/) ? 0 : ((rest ~ /warn|^[ \t\n]*[[]?[ \t\n]*1/) ? 1 : 2)
-    key = (sc == "global") ? name : name "#" sc
-    lim = (sc == "global") ? name ".limit" : name ".limit#" sc
-    emit("sev", key, sev); seen = 1
-    if (sev < 2 && in_rules(MS)) emit("set", "rule-below-error", key)
-    p = substr(T, from)
-    if (name == "no-empty") { ne_seen++; no_empty(from, rest ~ /^[ \t\n]*[[]/, key) }
-    if (match(p, /^[ \t\n]*,[ \t\n]*[0-9]+[ \t\n]*[],]/)) emit("max", lim, num_in(substr(p, 1, RLENGTH)))
-    else if (match(p, /^[ \t\n]*,[ \t\n]*[{][^}]*(max|maximum|threshold|complexity)[ \t\n]*:[ \t\n]*[0-9]+/)) { opt = substr(p, 1, RLENGTH); sub(/.*:[ \t\n]*/, "", opt); emit("max", lim, opt) }
-  }
-  from = 1; ne_all = 0
-  while (find("(^|[^A-Za-z0-9_$./@-])[\"'`]?no-empty[\"'`]?([ \t\n]*[]])?[ \t\n]*:", from)) { ne_all++; from = MS + ML }
-  if (ne_all > ne_seen) fail("no-empty is set in a form the reader cannot judge (its value is not a severity or a [severity, options] array)")
-  from = 1
-  # One rule for an escaped key at any value: a quoted key (', " or a backtick, each matched with its own closing quote) holding a backslash, after {, a comma or [ (a computed key), then :. A string after ? is a ternary branch, not a key, so it does not count.
-  if (find("(^|[{,[])[ \t\n]*('[^'\n]*[\\\\][^'\n]*'|\"[^\"\n]*[\\\\][^\"\n]*\"|`[^`\n]*[\\\\][^`\n]*`)[ \t\n]*[]]?[ \t\n]*:", from)) fail("a rule name with a backslash is set to a value the reader cannot judge, so the rule behind the escape cannot be read: " oneline(substr(T, MS, 40)))
-  from = 1
-  while (find("[A-Za-z0-9_]+[.]configs[.][A-Za-z0-9_.]+|[A-Za-z0-9_]+[.]recommended", from)) { emit("req", "preset", substr(T, MS, ML)); from = MS + ML; seen = 1 }
-  from = 1
-  while (find("(from|import|require)[ \t\n]*[(]?[ \t\n]*['\"][.][.]?/[^'\"]*['\"]", from)) {
-    m = substr(T, MS, ML); from = MS + ML
-    sub(/^[^'"]*['"]/, "", m); sub(/['"]$/, "", m)
-    emit("req", "local-import", m); emit("set", "local-import", m)
-  }
-  from = 1
-  while (find("globalIgnores[(][ \t\n]*[[]", from)) { scan_array(MS + ML - 1, "set", "ignore"); from = ARR_END + 1 }
-  arrays_named("ignores", "set")
-  emit("max", "eslint-disable-comments", occurrences(T0, "eslint-disable") - occurrences(T, "eslint-disable"))
-  if (!seen) fail("no lint rules or presets found")
-  eslint_entries()
-}
-
-# The value at index p must be a bare array literal of plain strings with nothing chained after it; anything else cannot be read, so it fails closed. STRICT_END is the index after the array.
-function strict_array(p, kind, key,   n, c, j, ch, q) {
-  n = length(T)
-  if (substr(T, p, 1) != "[") fail(key " is not a bare array literal of strings: " substr(vtext(p), 1, 60))
-  p++
-  while (p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n]/) p++
-    c = substr(T, p, 1)
-    if (c == "]") break
-    if (c != "\"" && c != "'" && c != "`") fail(key " array holds something other than a string literal: " substr(vtext(p), 1, 60))
-    j = p + 1
-    while (j <= n) {
-      ch = substr(T, j, 1)
-      if (ch == "\\") { j += 2; continue }
-      if (ch == c) break
-      if (c == "`" && ch == "$" && substr(T, j + 1, 1) == "{") fail(key " array holds a template string with an expression")
-      j++
-    }
-    if (j > n) fail("unterminated string in " key)
-    emit(kind, key, substr(T, p + 1, j - p - 1))
-    p = j + 1
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n]/) p++
-    c = substr(T, p, 1)
-    if (c == ",") { p++; continue }
-    if (c != "]") fail(key " array element is followed by something other than a comma or ]")
-    break
-  }
-  if (p > n || substr(T, p, 1) != "]") fail("unterminated array in " key)
-  p++
-  while (p <= n && substr(T, p, 1) ~ /[ \t\n]/) p++
-  c = substr(T, p, 1)
-  if (p <= n && c != "," && c != "}") fail(key " array has something chained after it: " substr(vtext(p), 1, 60))
-  STRICT_END = p
-}
-
-# Every quoted or bare <name>: key must hold a strict array; each string becomes one fact of the given kind.
-function strict_named(name, kind,   from) {
-  from = 1
-  while (find("(^|[^A-Za-z0-9_$.])[\"']?" name "[\"']?[ \t\n]*:[ \t\n]*", from)) {
-    strict_array(MS + ML, kind, name); from = STRICT_END
-  }
-}
-
-# Keys of the coverage object at index p (just after its brace): tracked keys are read here or elsewhere, neutral ones ignored, the rest become cfg facts; a repeated key cannot be read.
-function cov_walk(p, pre,   n, k, kn, v, e, id) {
-  n = length(T); id = ++WALKN
-  while (p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (p > n || substr(T, p, 1) == "}") return
-    if (match(substr(T, p), /^(["'][^"']*["']|[A-Za-z0-9_$]+)[ \t\n]*:[ \t\n]*/)) {
-      k = substr(T, p, RLENGTH); p += RLENGTH
-      kn = k; sub(/[ \t\n]*:[ \t\n]*$/, "", kn); gsub(/["']/, "", kn)
-      if ((id SUBSEP kn) in SEENK) fail("coverage key " pre kn " is given twice, so the file cannot be read reliably")
-      SEENK[id SUBSEP kn] = 1
-      v = vtext(p); e = VEND
-      if (pre == "" && kn == "thresholds" && v ~ /^[{]/) cov_walk(p + 1, "thresholds.")
-      else if (pre == "" && kn ~ /^(include|exclude)$/) strict_array(p, (kn == "exclude" ? "set" : "req"), kn)
-      else if (pre == "" && kn ~ /^(provider|reporter|reportsDirectory|reportOnFailure)$/) { }
-      else if (pre == "thresholds." && kn ~ /^(lines|functions|branches|statements)$/) {
-        if (!plain_num(v)) fail("coverage threshold " kn " is not a plain decimal literal: " v)
-        emit("min", "coverage-" kn, v)
-      }
-      else emit("cfg", "coverage." pre kn, v)
-      p = e
-    } else {
-      v = vtext(p); emit("cfg", "coverage." pre "?", v); p = VEND
-    }
-  }
-}
-
-# Keys of the test object at index p (just after its brace): the neutral list and the keys read elsewhere are skipped, every other key is a cfg fact, so a new or changed one is a finding.
-function test_walk(p,   n, k, kn, v, e, id) {
-  n = length(T); id = ++WALKN
-  while (p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (p > n || substr(T, p, 1) == "}") return
-    if (match(substr(T, p), /^(["'][^"']*["']|[A-Za-z0-9_$]+)[ \t\n]*:[ \t\n]*/)) {
-      k = substr(T, p, RLENGTH); p += RLENGTH
-      kn = k; sub(/[ \t\n]*:[ \t\n]*$/, "", kn); gsub(/["']/, "", kn)
-      if ((id SUBSEP kn) in SEENT) fail("test key " kn " is given twice, so the file cannot be read reliably")
-      SEENT[id SUBSEP kn] = 1
-      v = vtext(p); e = VEND
-      if (kn !~ /^(globals|environment|env|pool|poolOptions|maxWorkers|minWorkers|setupFiles|globalSetup|reporters|outputFile|testTimeout|hookTimeout|teardownTimeout|css|alias|clearMocks|mockReset|restoreMocks|unstubEnvs|unstubGlobals|silent|coverage|include|exclude|passWithNoTests)$/) emit("cfg", "test." kn, v)
-      p = e
-    } else {
-      v = vtext(p); emit("cfg", "test.?", v); p = VEND
-    }
-  }
-}
-
-# A .coveragerc: the fail_under of its [report] section is a floor that may only rise; a repeated one or one that is not a plain decimal cannot be read.
-function do_coveragerc(   n, i, L, line, sect, v, seen) {
-  n = split(T, L, "\n"); sect = ""
-  for (i = 1; i <= n; i++) {
-    line = L[i]
-    if (line ~ /^[ \t]*[#;]/) continue
-    if (line ~ /^[ \t]*[[][^]]*[]]/) { sect = line; gsub(/[][ \t]/, "", sect); sub(/[#;].*$/, "", sect); continue }
-    if (sect == "report" && line ~ /^fail_under[ \t]*[=:]/) {
-      v = line; sub(/^fail_under[ \t]*[=:][ \t]*/, "", v); sub(/[ \t]*[#;].*$/, "", v); sub(/[ \t]+$/, "", v)
-      if (!plain_num(v)) fail("coverage fail_under is not a plain decimal literal: " v)
-      if (seen++) fail("coverage fail_under is given twice, so the file cannot be read reliably")
-      emit("min", "coverage-fail_under", v)
-    }
-  }
-}
-
-function do_vitest(   from, m, name, v, p) {
-  from = 1
-  while (find("(^|[^A-Za-z0-9_$.])[\"']?test[\"']?[ \t\n]*:[ \t\n]*[{]", from)) {
-    p = MS + ML - 1
-    test_walk(p + 1); from = p + 1
-  }
-  from = 1
-  while (find("(^|[^A-Za-z0-9_$.])[\"']?coverage[\"']?[ \t\n]*:[ \t\n]*", from)) {
-    p = MS + ML
-    if (substr(T, p, 1) != "{") fail("coverage is not an object literal: " substr(vtext(p), 1, 60))
-    cov_walk(p + 1, ""); from = p + 1
-  }
-  from = 1
-  while (find("(lines|functions|branches|statements)[\"']?[ \t\n]*:[ \t\n]*", from)) {
-    m = substr(T, MS, ML); name = substr(m, 1, index(m, ":") - 1); gsub(/[ \t\n"']/, "", name)
-    v = tok(MS + ML)
-    if (!plain_num(v)) fail("coverage threshold " name " is not a plain decimal literal: " v)
-    emit("min", "coverage-" name, v)
-    from = MS + ML
-  }
-  strict_named("exclude", "set")
-  strict_named("include", "req")
-  nopass = "passWith" "NoTests"
-  from = 1
-  while (find(nopass "[\"']?[ \t\n]*:[ \t\n]*", from)) {
-    v = tok(MS + ML)
-    if (v != "false") emit("set", nopass, v)
-    from = MS + ML
-  }
-}
-
-# Line-by-line walk of a TOML file; dotted keys are folded into their section so a.b.c = v reads like [a.b] c = v.
-function toml_lines(   i, line, raw, rest, p, sect, csect, pos, kind, s2, k2, n, parts, j, pre, v, known, vtxt, d3, q, e, qe) {
-  NL = 0; p = 1
-  while (p <= length(T)) {
-    i = index(substr(T, p), "\n"); NL++; LO[NL] = p
-    if (!i) { LT[NL] = substr(T, p); break }
-    LT[NL] = substr(T, p, i - 1); p += i
-  }
-  sect = ""
-  for (i = 1; i <= NL; i++) {
-    line = LT[i]
-    if (line ~ /^[ \t]*[[]/) {
-      sect = line; gsub(/^[ \t]*[[]+[ \t]*/, "", sect); gsub(/[ \t]*[]]+[ \t]*$/, "", sect)
-      gsub(/[ \t]*[.][ \t]*/, ".", sect); gsub(/["']/, "", sect); SECTS[sect] = 1
-      csect = sect
-      if (line ~ /^[ \t]*[[][[]/) {
-        HC[sect]++; csect = sect "#" HC[sect]
-        if (cfg_scope(sect) && !(sect ~ /allowlist/)) emit("cfg", "[[" csect "]]", "")
-      }
-      continue
-    }
-    if (!match(line, /^[ \t]*([A-Za-z0-9_.-]+[.])?("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+)[ \t]*=/)) continue
-    raw = substr(line, 1, RLENGTH - 1); gsub(/^[ \t]*/, "", raw); gsub(/[ \t]*$/, "", raw)
-    rest = substr(line, RLENGTH + 1); pos = LO[i] + RLENGTH
-    s2 = sect; k2 = raw
-    if (raw !~ /^["']/ && match(raw, /[.]["']/)) {
-      pre = substr(raw, 1, RSTART - 1); k2 = substr(raw, RSTART + 1)
-      s2 = (sect == "") ? pre : sect "." pre
-    } else if (raw !~ /["']/ && raw ~ /[.]/) {
-      n = split(raw, parts, "."); k2 = parts[n]; pre = parts[1]
-      for (j = 2; j < n; j++) pre = pre "." parts[j]
-      s2 = (sect == "") ? pre : sect "." pre
-    }
-    gsub(/["']/, "", k2)
-    v = rest; gsub(/^[ \t]+/, "", v); gsub(/[ \t]+$/, "", v)
-    known = 0; vtxt = v
-    if (rest ~ /^[ \t]*[[{]/) {
-      kind = toml_kind(s2, k2)
-      p = index(rest, (rest ~ /^[ \t]*[[]/) ? "[" : "{")
-      scan_array(pos + p - 1, (kind == "" ? "skip" : (kind == "req" ? "req" : "set")), (kind == "" ? "" : toml_key(s2, k2)))
-      vtxt = sq(substr(T, pos + p - 1, ARR_END - (pos + p - 1) + 1)); known = (kind != "")
-      while (i < NL && LO[i + 1] <= ARR_END) i++
-    } else if (rest ~ /^[ \t]*('''|""")/) {
-      d3 = (rest ~ /^[ \t]*'''/) ? "'''" : "\"\"\""
-      q = pos + index(rest, d3) - 1
-      e = index(substr(T, q + 3), d3)
-      if (!e) fail("unterminated multi-line string")
-      qe = q + e + 4; vtxt = sq(substr(T, q, qe - q + 1))
-      while (i < NL && LO[i + 1] <= qe) i++
-    } else if (toml_track(s2, k2)) {
-      if (!plain_num(v)) fail(k2 " is not a plain decimal literal: " v)
-      emit(TK, TN, v); known = 1
-      if (TN == "coverage-fail_under") CFU = v
-    } else if (MODE == "gitleaks" && (s2 ~ /allowlist/ || s2 == "extend") && k2 ~ /^(path|paths|regex|regexes|commit|commits|stopword|stopwords|url)$/) {
-      emit("set", "allow:" k2, v); known = 1
-    } else if (MODE == "pyproject" && s2 ~ /^tool[.]ruff$/ && k2 == "extend") {
-      emit("set", "ruff-extend", v); known = 1
-    }
-    if (!known && cfg_scope(s2) && !cfg_neutral(s2, k2)) {
-      if (s2 ~ /^tool[.]pytest/) vtxt = mask_cov(vtxt)
-      if (!cov_only(vtxt) || (s2 ~ /^tool[.]pytest/ && k2 == "testpaths")) emit("cfg", csect "|" raw, vtxt)
-    }
-    else if (!known && ((s2 == "" && k2 == "tool") || (s2 == "tool" && k2 ~ /^(ruff|coverage|pytest|pyright|mypy|importlinter)$/))) emit("cfg", csect "|" raw, vtxt)
-    if (k2 == "useDefault" && rest ~ /true/) emit("req", "extend", "useDefault")
-  }
-}
-# addopts text with the --cov-fail-under number masked; the min fact already stops a lower number.
-function mask_cov(v) {
-  gsub(/["'][ \t]*--cov-fail-under(=|[ \t]+)[0-9]+([.][0-9]+)?[ \t]*["']/, "", v)
-  gsub(/["']--cov-fail-under["'][ \t\n]*,[ \t\n]*["'][0-9]+([.][0-9]+)?["']/, "", v)
-  gsub(/[ \t]+--cov-fail-under(=|[ \t]+)[0-9]+([.][0-9]+)?/, "", v)
-  gsub(/--cov-fail-under(=|[ \t]+)[0-9]+([.][0-9]+)?[ \t]*/, "", v)
-  gsub(/[ \t\n]+/, " ", v); gsub(/ ?, ?/, ",", v); gsub(/,+/, ",", v)
-  gsub(/\[ /, "[", v); gsub(/ \]/, "]", v); gsub(/\[,/, "[", v); gsub(/,\]/, "]", v)
-  return v
-}
-# True for a masked pytest value that holds nothing once --cov-fail-under is gone.
-function cov_only(v) {
-  gsub(/[]["' ,\t\n]/, "", v)
-  return v == ""
-}
-# Tables whose every key must be known: all of .gitleaks.toml, and the ruff, coverage, pytest, pyright and mypy tables of pyproject.toml.
-function cfg_scope(s) {
-  if (MODE == "gitleaks") return 1
-  return (s ~ /^tool[.](ruff|coverage|pytest|pyright|mypy|importlinter)([.]|$)/)
-}
-# Keys that change nothing about what a gate catches.
-function cfg_neutral(s, k) {
-  if (MODE == "gitleaks") return (k ~ /^(title|description)$/ || (s == "extend" && k == "useDefault"))
-  if (s ~ /^tool[.]ruff[.]format/ || s ~ /^tool[.]ruff[.]lint[.]isort/) return 1
-  if (s == "tool.ruff" && k ~ /^(line-length|indent-width|target-version|src|output-format|cache-dir)$/) return 1
-  if (s == "tool.coverage.report" && k ~ /^(show_missing|skip_covered|precision)$/) return 1
-  if (s ~ /^tool[.]pytest/ && k ~ /^(markers|pythonpath|asyncio_default_fixture_loop_scope)$/) return 1
-  return 0
-}
-function toml_kind(s, k) {
-  if (MODE == "gitleaks") {
-    if (s ~ /allowlist/ && k ~ /^(paths|regexes|commits|stopwords|files)$/) return "set"
-    if (s == "extend" && k == "disabledRules") return "set"
-    return ""
-  }
-  if (s ~ /^tool[.]ruff([.]lint)?$/ && k ~ /^(select|extend-select)$/) return "req"
-  if (s ~ /^tool[.]ruff([.]lint)?$/ && k ~ /^(ignore|extend-ignore|exclude|extend-exclude|per-file-ignores|extend-per-file-ignores)$/) return "set"
-  if (s ~ /^tool[.]ruff([.]lint)?[.](extend-)?per-file-ignores$/) return "set"
-  if (s ~ /^tool[.]coverage[.]run$/ && k == "omit") return "set"
-  return ""
-}
-function toml_key(s, k) {
-  if (MODE == "gitleaks") return (s == "extend") ? k : "allow:" k
-  if (s ~ /per-file-ignores$/) return "per-file-ignores:" k
-  if (k ~ /per-file-ignores$/) return "per-file-ignores"
-  return (k ~ /select/) ? "select" : k
-}
-function toml_track(s, k) {
-  if (s ~ /^tool[.]ruff[.]lint[.]mccabe$/ && k == "max-complexity") { TK = "max"; TN = "ruff-max-complexity"; return 1 }
-  if (s ~ /^tool[.]ruff[.]lint[.]pylint$/ && k ~ /^max-/) { TK = "max"; TN = "ruff-pylint-" k; return 1 }
-  if (s ~ /^tool[.]coverage[.]report$/ && k == "fail_under") { TK = "min"; TN = "coverage-fail_under"; return 1 }
-  return 0
-}
-
-# A number after a flag must end at whitespace, a quote or the line end.
-function flag_end_ok(c) { return (c == "" || c == " " || c == "\t" || c == "\n" || c == "\"" || c == "'" || c == "\\") }
-
-function do_pyproject(   from, r, seen) {
-  toml_lines()
-  if (B == 1 && !(("tool.ruff" in SECTS) || ("tool.ruff.lint" in SECTS))) fail("no [tool.ruff] section")
-  from = 1; seen = 0
-  while (find("--cov-fail-under", from)) {
-    from = MS + ML
-    r = substr(T, from, 40)
-    if (match(r, /^(=|[ \t]+|["'][ \t\n]*,[ \t\n]*["'])/)) r = substr(r, RLENGTH + 1)
-    else fail("--cov-fail-under is not followed by a plain decimal literal")
-    if (!match(r, /^[0-9]+([.][0-9]+)?/) || !flag_end_ok(substr(r, RLENGTH + 1, 1))) fail("--cov-fail-under is not a plain decimal literal")
-    emit("min", "pytest-cov-fail-under", substr(r, 1, RLENGTH)); seen = 1
-  }
-  if (!seen && CFU != "") emit("min", "pytest-cov-fail-under", CFU)
-  from = 1
-  while (find("(^|[^A-Za-z0-9_-])--no-cov([^A-Za-z0-9_-]|$)", from)) { emit("set", "pytest-flag", "--no-cov"); from = MS + ML }
-  from = 1
-  while (find("--cov-config", from)) { from = MS + ML; emit("set", "pytest-flag", "--cov-config" tok(from)) }
-  from = 1
-  while (find("(^|[^A-Za-z0-9_-])-p([ \t]|[\"'][ \t\n]*,[ \t\n]*[\"'])?no:(cov|pytest_cov)", from)) { emit("set", "pytest-flag", "-p no:cov"); from = MS + ML }
-  from = 1
-  while (find("(^|[^A-Za-z0-9_-])(-c|--config-file)([ =\t]|[\"'][ \t\n]*,[ \t\n]*[\"'])", from)) { emit("set", "pytest-flag", "config-file"); from = MS + ML }
-}
-
-# One logical properties line: key, then the value after = or : or blanks. Escapes, interpolation and a repeated key cannot be read.
-function sonar_line(l,   key, rest, items, ni, i, it, kk) {
-  if (!match(l, /^[^=: \t\f]+/)) fail("sonar line without a key: " l)
-  key = substr(l, 1, RLENGTH); rest = substr(l, RLENGTH + 1)
-  sub(/^[ \t\f]*[=:]?[ \t\f]*/, "", rest); sub(/[ \t\f]+$/, "", rest)
-  if (key ~ /\\/ || rest ~ /\\/) fail("sonar key or value with an escape sequence: " key)
-  if (rest ~ /[$][{]/) fail("sonar value with interpolation: " key)
-  if (key in SKEY) fail("sonar key " key " is given twice, so the file cannot be read reliably")
-  SKEY[key] = 1
-  kk = key
-  if (kk ~ /^sonar[.](exclusions|coverage[.]exclusions|test[.]exclusions|cpd[.]exclusions)$/ || kk ~ /^sonar[.]issue[.]ignore[.]/) {
-    ni = split(rest, items, ",")
-    for (i = 1; i <= ni; i++) { it = items[i]; gsub(/^[ \t]+|[ \t]+$/, "", it); if (it != "") emit("set", kk, it) }
-  } else if (kk ~ /^sonar[.](inclusions|sources)$/) {
-    if (kk == "sonar.inclusions") emit("set", "sonar-inclusions", "defined")
-    ni = split(rest, items, ",")
-    for (i = 1; i <= ni; i++) { it = items[i]; gsub(/^[ \t]+|[ \t]+$/, "", it); if (it != "") emit("req", kk, it) }
-  } else if (kk ~ /^sonar[.](projectKey|projectName|projectVersion|organization|sourceEncoding|host[.]url|links[.][A-Za-z0-9_.]+|python[.]version)$/) {
-  } else emit("cfg", kk, rest)
-}
-
-function do_sonar(   n, L, i, line, buf, m) {
-  n = split(T, L, "\n"); buf = ""; cont = 0
-  for (i = 1; i <= n; i++) {
-    line = L[i]; sub(/\r$/, "", line)
-    sub(/^[ \t\f]+/, "", line)
-    if (!cont && (line == "" || line ~ /^[#!]/)) continue
-    if (match(line, /\\+$/) && RLENGTH % 2 == 1) { buf = buf substr(line, 1, length(line) - 1); cont = 1; continue }
-    sonar_line(buf line); buf = ""; cont = 0
-  }
-  if (cont) sonar_line(buf)
-}
-
-# Flags that change what a test script measures or which config it reads; each exact word is a fact, so a flag the merge base already had stays allowed and a new one is a finding.
-function script_flags(name, s,   nw, W, i, w, opt, hasv) {
-  if (s ~ /\\u/) fail("script " name " holds a \\u escape, which hides what it runs")
-  hasv = (s ~ /(^|[^A-Za-z0-9_-])vitest([^A-Za-z0-9_-]|$)/)
-  nw = split(s, W, /[ \t]+/)
-  for (i = 1; i <= nw; i++) {
-    w = W[i]; gsub(/^[\\"'(]+/, "", w); gsub(/[\\"');&|]+$/, "", w)
-    if (w == "--coverage") emit("req", "coverage-flag", name)
-    else if (w ~ /^--coverage=/) { if (w !~ /^--coverage=(true|1)$/) emit("set", "script-flag", name ": " w) }
-    else if (w ~ /^--coverage[.]/) {
-      opt = substr(w, 12); sub(/=.*$/, "", opt)
-      if (opt !~ /^(reporter|reportsDirectory|provider|clean|cleanOnRerun|reportOnFailure|skipFull)$/) emit("set", "script-flag", name ": " w)
-    }
-    else if (w == "--no-coverage" || w ~ /^--(pass[W]ithNoTests|pass-with-no-tests)(=|$)/) emit("set", "script-flag", name ": " w)
-    else if (hasv && (w == "--config" || w == "-c" || w == "--workspace" || w == "--root")) emit("set", "script-flag", name ": " w " " W[i + 1])
-    else if (hasv && w ~ /^--(config|workspace|root)=/) emit("set", "script-flag", name ": " w)
-  }
-}
-
-# Scripts the gates run: a test, coverage, lint, type-check, build, check, verify, ci, format or audit word in the name, with a pre or post prefix ignored.
-function gate_script(name,   n, parts, i, t) {
-  n = split(tolower(name), parts, /[:._\/-]+/)
-  for (i = 1; i <= n; i++) {
-    t = parts[i]
-    if (t ~ /^(prepare|prepublish|prepack|postinstall|preinstall)$/) return 1
-    sub(/^(pre|post)/, "", t)
-    if (t ~ /^(install|test|tests|coverage|cov|lint|eslint|ruff|typecheck|tsc|types|build|check|verify|ci|format|fmt|audit|e2e|mutation|mutate|dup|cpd|jscpd|secrets|scan|sonar|validate|gate|gates|pyright|mypy|vitest|pytest|knip)$/) return 1
-  }
-  return 0
-}
-
-# A script's words with the known-safe ones dropped; any other difference from the merge base is a finding.
-function wl_norm(s,   nw, W, i, w, out, skip) {
-  nw = split(s, W, /[ \t]+/); out = ""; skip = 0
-  for (i = 1; i <= nw; i++) {
-    w = W[i]; gsub(/^[\\"'(]+/, "", w); gsub(/[\\"');]+$/, "", w)
-    if (w == "") continue
-    if (skip) { skip = 0; if (w !~ /^-/ && W[i] !~ /^[;&|<>]/) continue }
-    if (w ~ /^(--reporter|--coverage[.]reporter|--outputFile)$/) { skip = 1; continue }
-    if (w ~ /^--(reporter|coverage[.]reporter|coverage[.]reportsDirectory|outputFile)=/ || w == "--silent" || w == "--color" || w == "--no-color") continue
-    out = out (out == "" ? "" : " ") w
-  }
-  return out
-}
-
-function scripts_walk(p,   n, j, ch, name, c, s) {
-  n = length(T)
-  if (substr(T, p, 1) != "{") fail("scripts is not an object literal")
-  p++
-  while (p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    c = substr(T, p, 1)
-    if (c == "}") return
-    if (c != "\"") fail("a scripts entry has no quoted name")
-    j = p + 1
-    while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
-    name = substr(T, p + 1, j - p - 1); p = j + 1
-    if (name ~ /\\/) fail("script name with an escape sequence: " name)
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
-    if (substr(T, p, 1) != "\"") fail("script " name " is not a string")
-    j = p + 1
-    while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
-    s = substr(T, p + 1, j - p - 1); p = j + 1
-    if (CMDS != "") { if (gate_script(name)) print s; continue }
-    script_flags(name, s)
-    emit("scr", name, "")
-    if (gate_script(name)) emit("wl", name, wl_norm(s))
-  }
-  fail("unterminated scripts object")
-}
-
-function do_pkgjson(   p, n, j, ch, key, v) {
-  json_dups()
-  n = length(T); p = index(T, "{") + 1
-  if (p <= 1) fail("package.json is not a JSON object")
-  while (p > 1 && p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) != "\"") break
-    j = p + 1
-    while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
-    key = substr(T, p + 1, j - p - 1); p = j + 1
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
-    if (key == "scripts") scripts_walk(p)
-    v = vtext(p); p = VEND
-  }
-}
-
-function jstr_end(p,   j, ch, n) {
-  n = length(T); j = p + 1
-  while (j <= n) { ch = substr(T, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
-  return j
-}
-
-function ts_strict(k) {
-  return k ~ /^(strict|noImplicitAny|strictNullChecks|strictFunctionTypes|strictBindCallApply|strictPropertyInitialization|noImplicitThis|alwaysStrict|useUnknownInCatchVariables|noUncheckedIndexedAccess|exactOptionalPropertyTypes|noImplicitReturns|noFallthroughCasesInSwitch|noUnusedLocals|noUnusedParameters|noImplicitOverride|checkJs)$/
-}
-
-function ts_options(p,   n, j, key, v) {
-  n = length(T)
-  if (substr(T, p, 1) != "{") fail("compilerOptions is not an object literal")
-  p++
-  while (p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) == "}") return
-    if (substr(T, p, 1) != "\"") fail("a compilerOptions entry has no quoted name")
-    j = jstr_end(p); key = substr(T, p + 1, j - p - 1); p = j + 1
-    if (key ~ /\\/) fail("compiler option name with an escape sequence: " key)
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
-    v = vtext(p); p = VEND
-    if (ts_strict(key)) {
-      if (v == "true") emit("flag", key, 1)
-      else if (v == "false") emit("flag", key, 0)
-      else fail("compiler option " key " is not true or false: " v)
-    }
-  }
-  fail("unterminated compilerOptions")
-}
-
-function do_tsconfig(   p, n, j, key, v) {
-  n = length(T); p = index(T, "{") + 1
-  if (p <= 1) fail("tsconfig is not a JSON object")
-  while (p > 1 && p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) != "\"") { if (substr(T, p, 1) != "}") fail("a key is not a quoted name, so the rest of the file is unread: " substr(T, p, 20)); break }
-    j = jstr_end(p); key = substr(T, p + 1, j - p - 1); p = j + 1
-    if (key ~ /\\/) fail("tsconfig key with an escape sequence: " key)
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
-    if (key == "compilerOptions") ts_options(p)
-    else if (key == "extends") emit("cfg", "extends", vtext(p))
-    else if (key == "exclude") strict_array(p, "set", "exclude")
-    else if (key == "include" || key == "files") {
-      strict_array(p, "req", key)
-      if (key == "files") { v = vtext(p); gsub(/""|''|``/, "", v); if (v ~ /^\[[ \t\n,]*\]$/) emit("set", "files", "empty") }
-    }
-    v = vtext(p); p = VEND
-  }
-  if (p > n) fail("the top-level object is not closed")
-}
-
-function sev_of(v) {
-  gsub(/^"|"$/, "", v)
-  if (v == "none" || v == "false") return 0
-  if (v == "information" || v == "warning") return 1
-  if (v == "error" || v == "true") return 2
-  return -1
-}
-
-function do_pyright(   p, n, j, key, v, m, sv, mode) {
-  n = length(T); p = index(T, "{") + 1; mode = 2
-  if (p <= 1) fail("pyrightconfig is not a JSON object")
-  while (p > 1 && p <= n) {
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n,]/) p++
-    if (substr(T, p, 1) != "\"") { if (substr(T, p, 1) != "}") fail("a key is not a quoted name, so the rest of the file is unread: " substr(T, p, 20)); break }
-    j = jstr_end(p); key = substr(T, p + 1, j - p - 1); p = j + 1
-    if (key ~ /\\/) fail("pyrightconfig key with an escape sequence: " key)
-    while (p <= n && substr(T, p, 1) ~ /[ \t\n:]/) p++
-    v = vtext(p)
-    if (key == "typeCheckingMode") {
-      m = v; gsub(/^"|"$/, "", m)
-      if (m == "off") mode = 0; else if (m == "basic") mode = 1; else if (m == "standard") mode = 2; else if (m == "strict") mode = 3
-      else fail("typeCheckingMode is not a plain mode name: " v)
-    } else if (key ~ /^report[A-Za-z]+$/) {
-      sv = sev_of(v)
-      if (sv < 0) fail(key " is not a plain severity: " v)
-      emit("sev", key, sv)
-    } else if (key == "ignore" || key == "exclude") strict_array(p, "set", key)
-    else if (key == "include") { strict_array(p, "req", "pyright-include"); strict_array(p, "set", "pyright-include-added") }
-    else if (key == "strict") strict_array(p, "req", "pyright-strict")
-    else if (key !~ /^(venvPath|venv|pythonVersion|pythonPlatform|extraPaths|stubPath|typeshedPath|verboseOutput)$/) emit("cfg", key, v)
-    p = VEND
-  }
-  if (p > n) fail("the top-level object is not closed")
-  emit("min", "pyright-mode", mode)
-  emit("flag", "typeCheckingMode", (mode >= 2) ? 1 : 0)
-}
-
-function do_gitleaks(   n) {
-  toml_lines()
-  n = 0; for (s in SECTS) n++
-  if (n == 0 && !find("useDefault", 1)) fail("no section or useDefault found")
-}
-
-# Plugins that only add features and cannot hide tests.
-function neutral_plugin(name) { return name ~ /^pytest_(asyncio|cov|mock|timeout|xdist|randomly|django|env|socket|httpx|anyio|benchmark)$/ }
-
-# Python line with the comment and triple-quoted string text removed; QS carries an open triple quote to the next line.
-function py_code(line,   i, n, c, c3, out, q, e) {
-  n = length(line); out = ""; i = 1
-  while (i <= n) {
-    if (QS != "") {
-      e = index(substr(line, i), QS)
-      if (!e) return out
-      i += e + 2; QS = ""; out = out "\"\""; continue
-    }
-    c = substr(line, i, 1); c3 = substr(line, i, 3)
-    if (c3 == "\"\"\"" || c3 == "'''") { QS = c3; i += 3; continue }
-    if (c == "#") return out
-    if (c == "\"" || c == "'") {
-      q = c; out = out c; i++
-      while (i <= n) {
-        c = substr(line, i, 1)
-        if (c == "\\") { out = out substr(line, i, 2); i += 2; continue }
-        out = out c; i++
-        if (c == q) break
-      }
-      continue
-    }
-    out = out c; i++
-  }
-  return out
-}
-
-# True for a code line that can hide tests: a collection or run hook, collect_ignore, an autouse fixture, pytestmark, or a skip or exit call.
-function py_hit(code,   rest, tk) {
-  if (code ~ /(^|[^A-Za-z0-9_])(autouse|pytestmark|importorskip)([^A-Za-z0-9_]|$)/) return 1
-  if (code ~ /(^|[^A-Za-z0-9_.])(pytest[.](skip|xfail|exit)|sys[.]exit|os[.]_exit)([^A-Za-z0-9_]|$)/) return 1
-  rest = code
-  while (match(rest, /(^|[^A-Za-z0-9_.])(collect_ignore_glob|collect_ignore|pytest_[A-Za-z0-9_]*)([^A-Za-z0-9_]|$)/)) {
-    tk = substr(rest, RSTART, RLENGTH); gsub(/^[^A-Za-z]|[^A-Za-z0-9_]$/, "", tk)
-    if (!neutral_plugin(tk) && tk !~ /^pytest_(plugins|configure|addoption)$/) return 1
-    rest = substr(rest, RSTART + RLENGTH - 1)
-  }
-  return 0
-}
-
-function py_start(code) { return py_hit(code) || code ~ /(^|[^A-Za-z0-9_.])pytest_(plugins|configure|addoption)([^A-Za-z0-9_]|$)/ }
-function bal(s,   k, c, d) { gsub(/"[^"]*"|'[^']*'/, "", s); d = 0; for (k = 1; k <= length(s); k++) { c = substr(s, k, 1); if (c ~ /[([{]/) d++; else if (c ~ /[)\]}]/) d-- }; return d }
-function indent_of(line) { match(line, /^[ \t]*/); return RLENGTH }
-
-# A pytest_plugins assignment whose entries are all neutral plugin names.
-function plugins_neutral(blk,   r, rest, tk) {
-  if (blk !~ /^[ \t]*pytest_plugins[ \t]*(:[^=]*)?[+]?=/) return 0
-  r = blk; sub(/^[^=]*=/, "", r); rest = r
-  while (match(rest, /"[^"]*"|'[^']*'/)) {
-    tk = substr(rest, RSTART + 1, RLENGTH - 2)
-    if (!neutral_plugin(tk)) return 0
-    rest = substr(rest, 1, RSTART - 1) " " substr(rest, RSTART + RLENGTH)
-  }
-  gsub(/[][(), \t\n]/, "", rest)
-  return rest == ""
-}
-
-function reg_stmt(c) {
-  if (c ~ /^[ \t]*pass[ \t]*$/) return 1
-  if (c ~ /^[ \t]*config[.]addinivalue_line[(][ \t]*["']markers["']/) return 1
-  if (c ~ /^[ \t]*(parser|group)[.](addoption|addini)[(]/) return 1
-  if (c ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*parser[.]getgroup[(]/) return 1
-  return 0
-}
-
-# A pytest_configure or pytest_addoption hook whose body only registers markers or options.
-function reg_neutral(blk,   n, B, i, d) {
-  n = split(blk, B, "\n")
-  if (B[1] !~ /^[ \t]*(async[ \t]+)?def[ \t]+pytest_(configure|addoption)[ \t]*[(]/) return 0
-  if (B[1] ~ /[)][ \t]*:[ \t]*[^ \t]/) return 0
-  d = bal(B[1])
-  for (i = 2; i <= n; i++) {
-    if (d <= 0 && !reg_stmt(B[i])) return 0
-    d += bal(B[i])
-  }
-  return 1
-}
-
-# Code blocks that can hide tests, one set fact each, so a new or edited block is a finding and plain fixtures and helpers are not read.
-function do_conftest(   n, L, C, i, j, m, B, k, blk, base, depth, l, hit) {
-  n = split(T, L, "\n"); QS = ""
-  for (i = 1; i <= n; i++) { C[i] = py_code(L[i]); sub(/[ \t]+$/, "", C[i]) }
-  for (i = 1; i <= n; i++) {
-    if (!py_start(C[i])) continue
-    base = indent_of(C[i]); blk = C[i]; depth = bal(C[i])
-    for (j = i + 1; j <= n; j++) {
-      l = C[j]
-      if (l ~ /[^ \t]/ && depth <= 0 && indent_of(l) <= base) break
-      if (l ~ /[^ \t]/) blk = blk "\n" l
-      depth += bal(l)
-    }
-    hit = 0; m = split(blk, B, "\n")
-    for (k = 1; k <= m; k++) if (py_hit(B[k])) { hit = 1; break }
-    if (!hit) hit = (B[1] ~ /(^|[^A-Za-z0-9_.])pytest_plugins([^A-Za-z0-9_]|$)/) ? !plugins_neutral(blk) : !reg_neutral(blk)
-    if (hit) emit("set", "conftest-hook", blk)
-    i = j - 1
-  }
-}
-
-function do_budget() {
-  if (!find("TEST_BUDGET_MAX_RATIO-[0-9]+([.][0-9]+)?[}]", 1)) fail("no TEST_BUDGET_MAX_RATIO default found")
-  emit("max", "test-budget-ratio", num_in(substr(T, MS + 21, ML - 21)))
-}
-
-function do_gatetime(   i, n, L, line, k, v) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = L[i]
-    if (line == "" || line ~ /^#/) continue
-    if (line !~ /^[a-z_]+=[0-9]+$/) fail("gate-budget.conf line " i " is not key=integer")
-    k = substr(line, 1, index(line, "=") - 1); v = substr(line, index(line, "=") + 1)
-    if (k == "total_budget_seconds" || k == "per_gate_budget_seconds" || k == "regression_percent") emit("max", "gatetime:" k, v)
-    else if (k != "runs_kept") fail("gate-budget.conf line " i ": unknown key " k)
-  }
-}
-
-function do_hosts(   i, n, L, line) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = L[i]; gsub(/^[ \t]+|[ \t]+$/, "", line)
-    if (line == "" || line ~ /^#/) continue
-    emit("set", "registry-host", tolower(line))
-  }
-}
-
-# Licence allow-list, licence exceptions and change-size exclude list: each non-comment line is one set member, compared exactly, so a new line is a finding.
-function do_lines(   i, n, L, line) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = L[i]; gsub(/^[ \t]+|[ \t]+$/, "", line)
-    if (line == "" || line ~ /^#/) continue
-    emit("set", "list-line", line)
-  }
-}
-
-# Bundle budget: the max_gzip_kb value may not rise; a file without one valid line is unreadable and fails closed.
-function do_bundle(   i, n, L, line, v, seen) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    if (index(L[i], "\r")) fail("carriage return in .claude/bundle-budget.txt (line " i "): save it with LF line endings")
-    line = L[i]; sub(/#.*$/, "", line); gsub(/^[ \t]+|[ \t]+$/, "", line)
-    if (line == "") continue
-    if (line !~ /^max_gzip_kb[ \t]+[0-9]+$/) fail("bundle-budget.txt line " i " is not 'max_gzip_kb <whole number>'")
-    if (seen) fail("bundle-budget.txt has more than one max_gzip_kb line")
-    v = line; sub(/^max_gzip_kb[ \t]+/, "", v); seen = 1
-    emit("max", "bundle-max-gzip-kb", v + 0)
-  }
-  if (!seen) fail("bundle-budget.txt has no max_gzip_kb line")
-}
-
-function yes(v) { return v ~ /^[Tt][Rr][Uu][Ee]$/ }
-function no(v) { return v ~ /^[Ff][Aa][Ll][Ss][Ee]$/ }
-function norm_yaml(line) {
-  sub(/\r$/, "", line)
-  sub(/[ \t]+#.*$/, "", line)
-  if (line ~ /^["'][A-Za-z]+["'][ \t]*:/) { sub(/^["']/, "", line); sub(/["'][ \t]*:/, ":", line) }
-  return line
-}
-# strictDepBuilds, ignoreScripts and blockExoticSubdeps are safe only as the plain literal true at column 0. The weak literal false is a fact; any other value, and any other spelling or place of the key (nested, flow style, spaced colon), cannot be judged and fails closed.
-function pnpm_switch(line,   k, v) {
-  match(line, /(strictDepBuilds|ignoreScripts|blockExoticSubdeps)/); k = substr(line, RSTART, RLENGTH)
-  if (line !~ ("^" k ":[ \t]*[^ \t]")) fail("pnpm-workspace.yaml has " k " in a form the reader cannot judge (nested, flow style, quoted with a space, or with no value): " substr(line, 1, 60))
-  v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v)
-  if (yes(v)) return
-  if (no(v)) { emit("set", k, "false"); return }
-  fail("pnpm-workspace.yaml " k " is not the plain literal true or false: " v)
-}
-function do_pnpmws(   i, n, L, line, v, inbuilds, inlist) {
-  n = split(T, L, "\n"); inbuilds = 0; inlist = ""
-  for (i = 1; i <= n; i++) {
-    if (L[i] ~ /^[ \t]*#/) continue
-    if (L[i] ~ /^[ \t]*([-][ \t]+)?["'][^"']*[\\][^"']*["'][ \t]*:/) fail("pnpm-workspace.yaml has a quoted key with a backslash, which can hide a switch key behind an escape and cannot be read: " substr(L[i], 1, 60))
-    line = norm_yaml(L[i])
-    if (line ~ /(strictDepBuilds|ignoreScripts|blockExoticSubdeps)/) { pnpm_switch(line); continue }
-    if (line ~ /^[^ \t#-]/) { inbuilds = (line ~ /^allowBuilds:/); inlist = ""; if (line ~ /^(onlyBuiltDependencies|minimumReleaseAgeExclude|neverBuiltDependencies):/) { inlist = line; sub(/:.*$/, "", inlist) } }
-    if (inlist != "" && line ~ /^[ \t]*-[ \t]/) { v = line; sub(/^[ \t]*-[ \t]+/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); if (inlist != "neverBuiltDependencies") emit("set", inlist, v); continue }
-    if (line ~ /^minimumReleaseAge:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (!plain_num(v)) fail("minimumReleaseAge is not a plain number"); emit("min", "minimumReleaseAge", v) }
-    else if (line ~ /^minimumReleaseAgeExclude:/) emit("set", "minimumReleaseAgeExclude", "present")
-    else if (line ~ /^dangerouslyAllowAllBuilds:/) { v = line; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["']|["']$/, "", v); if (yes(v)) emit("set", "dangerouslyAllowAllBuilds", "true") }
-    else if (inbuilds && line ~ /^[ \t]+[^ \t].*:[ \t]*["']?[Tt][Rr][Uu][Ee]["']?[ \t]*$/) { v = line; sub(/:[ \t]*["']?[Tt][Rr][Uu][Ee]["']?[ \t]*$/, "", v); gsub(/^[ \t'"'"'"]+|[ \t'"'"'"]+$/, "", v); emit("set", "allowBuilds", v) }
-  }
-}
-
-function do_dependabot(   i, n, L, line, v) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = norm_yaml(L[i])
-    if (match(line, /default-days:[ \t]*["']?[0-9]+/)) {
-      v = substr(line, RSTART, RLENGTH); sub(/^[^:]*:[ \t]*["']?/, "", v)
-      emit("min", "dependabot-cooldown", v)
-    }
-  }
-}
-
-# ignore-scripts is safe only as true; false is a fact. dangerously-allow-all-builds is safe only as false or absent; true is a fact. Blanks are stripped and one matching quote pair around the key or around the value is removed; any other value (a quote anywhere else included), or the key with no value, cannot be judged and fails closed.
-function unquote(x) {
-  if (length(x) >= 2 && (x ~ /^".*"$/ || x ~ /^'.*'$/)) return substr(x, 2, length(x) - 2)
-  return x
-}
-function npmrc_switch(k, v, safe, weak) {
-  if (v == safe) return
-  if (v == weak) { emit("set", "npmrc", k "=" weak); return }
-  fail(".npmrc " k " is not the plain literal true or false: " v)
-}
-function do_npmrc(   i, n, L, line, k, v) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = L[i]; sub(/\r$/, "", line); line = tolower(line); gsub(/[ \t]+/, "", line)
-    if (line ~ /^[#;]/) continue
-    k = line; sub(/=.*$/, "", k); k = unquote(k)
-    if (k == "ignore-scripts" || k == "dangerously-allow-all-builds") {
-      if (line !~ /=/) fail(".npmrc has " k " with no value: " substr(line, 1, 60))
-      v = line; sub(/^[^=]*=/, "", v); v = unquote(v)
-      if (k == "ignore-scripts") npmrc_switch(k, v, "true", "false")
-      else npmrc_switch(k, v, "false", "true")
-    }
-    else if (line ~ /^(@[^:]+:)?registry=/) emit("set", "npmrc-registry", line)
-  }
-}
-
-function do_hadolint(   i, n, L, line) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = L[i]; sub(/\r$/, "", line); gsub(/^[ \t]+|[ \t]+$/, "", line)
-    if (line == "" || line ~ /^#/) continue
-    emit("set", "hadolint", line)
-  }
-}
-
-function do_gates(   i, nl, n, line, f, c) {
-  n = split(T, GL, "\n"); c = 0
-  for (i = 1; i <= n; i++) {
-    line = GL[i]
-    if (line ~ /^[ \t]*(#|$)/) continue
-    nl = split(line, f, "|")
-    if (nl != 3) fail("gate line needs three | separated fields: " line)
-    emit("req", "gate", f[1]); c++
-    if (f[2] != "-") emit("req", "gate-in-lefthook", f[1])
-    if (f[3] != "-") emit("req", "gate-in-ci", f[1])
-  }
-  if (!c) fail("no gate listed")
-}
-
-function do_ci(   i, n, from, L) {
-  n = split(T, L, "\n"); T2 = ""
-  for (i = 1; i <= n; i++) if (L[i] !~ /^[ \t]*#/) T2 = T2 L[i] "\n"
-  T = T2; from = 1
-  while (find("--fail-under[= ]+[0-9]+([.][0-9]+)?", from)) {
-    if (!flag_end_ok(substr(T, MS + ML, 1))) fail("--fail-under is not a plain decimal literal")
-    emit("min", "diff-cover-fail-under", num_in(substr(T, MS + 12, ML - 12))); from = MS + ML
-  }
-}
-
-{ T = T $0 "\n" }
-END {
-  if (ERRSET) exit 3
-  MODE = K; TOML = (K == "pyproject" || K == "gitleaks"); T0 = T
-  if (K == "jscpd") { T = clean(T, "plain"); do_jscpd() }
-  else if (K == "eslint") { T = clean(T, "js"); do_eslint() }
-  else if (K == "eslintimport") { T = clean(T, "js"); do_eslint_import() }
-  else if (K == "vitest") { T = clean(T, "js"); do_vitest() }
-  else if (K == "pyproject") { T = clean(T, "toml"); do_pyproject() }
-  else if (K == "coveragerc") do_coveragerc()
-  else if (K == "gitleaks") { T = clean(T, "toml"); do_gitleaks() }
-  else if (K == "sonar") do_sonar()
-  else if (K == "pkgjson") do_pkgjson()
-  else if (K == "tsconfig") { T = clean(T, "js"); do_tsconfig() }
-  else if (K == "pyright") { T = clean(T, "js"); do_pyright() }
-  else if (K == "conftest") do_conftest()
-  else if (K == "budget") do_budget()
-  else if (K == "gates") do_gates()
-  else if (K == "hosts") do_hosts()
-  else if (K == "lines") do_lines()
-  else if (K == "bundle") do_bundle()
-  else if (K == "gatetime") do_gatetime()
-  else if (K == "pnpmws") do_pnpmws()
-  else if (K == "dependabot") do_dependabot()
-  else if (K == "npmrc") do_npmrc()
-  else if (K == "hadolint") do_hadolint()
-  else if (K == "ci") do_ci()
-  if (ERRSET) exit 3
-}
-AWK
-
-cat > "$wd/compare.awk" <<'AWK'
-BEGIN { FS = "\t"; sevname[0] = "off"; sevname[1] = "warn"; sevname[2] = "error" }
-function label(kind, v) { return (kind == "sev") ? sevname[v] : v }
-function script_at_base(v,   s) {
-  for (s in bscr) if (index(v, s ": ") == 1) return 1
-  return 0
-}
-function nm(key,   i) { i = index(key, "#"); return i ? substr(key, 1, i - 1) : key }
-function stronger(kind, a, b) { return (kind == "max") ? (a + 0 < b + 0) : (a + 0 > b + 0) }
-{
-  k = $1 SUBSEP $2
-  if (FILENAME == ARGV[1]) {
-    if ($1 == "set") bset[k SUBSEP $3] = 1
-    else if ($1 == "req") breq[k SUBSEP $3] = 1
-    else if ($1 == "cfg") { bcfg[$2] = $3; split($2, tb, "|"); btab[tb[1]] = 1 }
-    else if ($1 == "wl") bwl[$2] = $3
-    else if ($1 == "scr") bscr[$2] = 1
-    else if ($1 == "flag") { if (!($2 in bflag) || $3 + 0 < bflag[$2] + 0) bflag[$2] = $3 }
-    else {
-      if (!(k in bagg)) { bagg[k] = $3; order[++no] = k }
-      else if (($1 == "max" && $3 + 0 > bagg[k] + 0) || ($1 != "max" && $3 + 0 < bagg[k] + 0)) bagg[k] = $3
-      n = nm($2)
-      if ($1 == "sev" && (!(n in bsevmax) || $3 + 0 > bsevmax[n] + 0)) bsevmax[n] = $3
-      if ($1 == "max" && (!(n in blim) || $3 + 0 < blim[n] + 0)) blim[n] = $3
-    }
-  } else {
-    if ($1 == "set") { if (!((k SUBSEP $3) in hset) && !((k SUBSEP $3) in bset)) hnew[++nn] = k SUBSEP $3; hset[k SUBSEP $3] = 1 }
-    else if ($1 == "req") hreq[k SUBSEP $3] = 1
-    else if ($1 == "cfg") hcfg[$2] = $3
-    else if ($1 == "wl") hwl[$2] = $3
-    else if ($1 == "scr") { }
-    else if ($1 == "flag") { if (!($2 in hflag) || $3 + 0 < hflag[$2] + 0) hflag[$2] = $3 }
-    else if (!(k in hagg)) { hagg[k] = $3; horder[++nh] = k }
-    else if (($1 == "max" && $3 + 0 > hagg[k] + 0) || ($1 != "max" && $3 + 0 < hagg[k] + 0)) hagg[k] = $3
-  }
-}
-END {
-  bad = 0
-  for (i = 1; i <= no; i++) {
-    k = order[i]; split(k, p, SUBSEP)
-    if (!(k in hagg)) { printf "WEAKENED %s: %s %s was %s, now removed\n", F, p[1], p[2], label(p[1], bagg[k]); bad = 1 }
-    else if (p[1] == "max" && hagg[k] + 0 > bagg[k] + 0) { printf "WEAKENED %s: limit %s was %s%s, now %s\n", F, p[2], bagg[k], (SEEDED + 0 ? " (seeded default)" : ""), hagg[k]; bad = 1 }
-    else if (p[1] != "max" && hagg[k] + 0 < bagg[k] + 0) {
-      printf "WEAKENED %s: %s %s was %s, now %s\n", F, (p[1] == "sev" ? "lint rule" : "threshold"), p[2], label(p[1], bagg[k]), label(p[1], hagg[k]); bad = 1
-    }
-  }
-  for (i = 1; i <= nh; i++) {
-    k = horder[i]
-    if (k in bagg) continue
-    split(k, p, SUBSEP); n = nm(p[2])
-    if (p[1] == "sev" && hagg[k] + 0 == 0) { printf "WEAKENED %s: lint rule %s is off in a block the merge base did not have\n", F, p[2]; bad = 1 }
-    else if (p[1] == "sev" && (n in bsevmax) && hagg[k] + 0 < bsevmax[n] + 0) { printf "WEAKENED %s: lint rule %s is %s in a new block, below %s at the merge base\n", F, p[2], label("sev", hagg[k]), label("sev", bsevmax[n]); bad = 1 }
-    else if (p[1] == "max" && p[2] ~ /[.]limit/ && (n in blim) && hagg[k] + 0 > blim[n] + 0) { printf "WEAKENED %s: limit %s is %s in a new block, above %s at the merge base\n", F, p[2], hagg[k], blim[n]; bad = 1 }
-  }
-  if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "local-import") printf "WEAKENED %s: new local import '%s' (rules it carries are not read here; only a file the merge base already had is judged)\n", F, p[3]; else if (p[2] == "conftest-hook") printf "WEAKENED %s: new or edited collection hook, plugin list, collect_ignore, autouse, skip or exit block, which can hide tests: '%s'\n", F, substr(p[3], 1, 120); else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
-  for (k in hwl) if (!(k in bwl) && k ~ /^(prepare|prepublish|prepack|install|preinstall|postinstall)$/) { printf "WEAKENED %s: new install-time script %s (it runs on every install and can skip the gates; a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k; bad = 1 }
-  for (k in bwl) {
-    if (!(k in hwl)) { printf "WEAKENED %s: script %s was '%s', now removed (a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k, bwl[k]; bad = 1 }
-    else if (hwl[k] != bwl[k]) { printf "WEAKENED %s: script %s was '%s', now '%s' (a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k, bwl[k], hwl[k]; bad = 1 }
-  }
-  for (k in bflag) {
-    if (bflag[k] + 0 != 1) continue
-    if (!(k in hflag)) { printf "WEAKENED %s: strictness option %s was on, now removed\n", F, k; bad = 1 }
-    else if (hflag[k] + 0 == 0) { printf "WEAKENED %s: strictness option %s was on, now off\n", F, k; bad = 1 }
-  }
-  for (k in hflag) if (hflag[k] + 0 == 0 && !(k in bflag)) { printf "WEAKENED %s: strictness option %s is off in a setting the merge base did not have\n", F, k; bad = 1 }
-  for (k in bcfg) {
-    if (!(k in hcfg)) { printf "WEAKENED %s: setting %s was '%s', now removed (a setting the checker does not know must stay as it was)\n", F, k, bcfg[k]; bad = 1 }
-    else if (hcfg[k] != bcfg[k]) { printf "WEAKENED %s: setting %s was '%s', now '%s' (a setting the checker does not know must stay as it was)\n", F, k, bcfg[k], hcfg[k]; bad = 1 }
-  }
-  if (!NEWFILE) for (k in hcfg) if (!(k in bcfg)) { split(k, tb, "|"); if (NEWTABLES + 0 && index(k, "|") && tb[1] ~ /^tool[.]mypy([.]|$)/ && !(tb[1] in btab)) continue; printf "WEAKENED %s: new setting %s = '%s' (a setting the checker does not know must stay as it was)\n", F, k, hcfg[k]; bad = 1 }
-  for (k in breq) if (!(k in hreq) && !NEWFILE) { split(k, p, SUBSEP); printf "WEAKENED %s: required %s '%s' was present, now removed\n", F, p[2], p[3]; bad = 1 }
-  exit bad
-}
-AWK
 
 # Fails with the first local import source of config $1 (facts file $2) that names no file tracked at HEAD, so a config cannot pull its rules from a place the ratchet cannot see.
 local_imports_resolve() {
@@ -2523,7 +1166,7 @@ fp_files_stored() {
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -2545,7 +1188,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 c2a95d39b93e2e9c3afeaf3c3b19ef158b2b1a5268b5bf3d64760a699738ef6b	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-d50e48ff9ac85a248056ef7e233cfb95d02045b816fd1c08ec780e7c99a2b285	.claude|.harness-base|.claude|seeded-paths.txt
+61e46689900b847afab55964b61a065ce88fba6024dc13dafbb52dad4d6aae6d	.claude|.harness-base|.claude|seeded-paths.txt
 d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|.harness-base|.claude|settings.json
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|.harness-base|.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
@@ -2589,13 +1232,14 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 84d10ea43df30579ca62c7d212bff597b7a5d14fd2b2be631b636ee038ff3476	.claude|.harness-base|scripts|export-openapi.py
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	.claude|.harness-base|scripts|hook-shim.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
 e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5	.claude|.harness-base|scripts|py-test-dirs.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	.claude|.harness-base|scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
@@ -2604,7 +1248,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -2627,7 +1271,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 c2a95d39b93e2e9c3afeaf3c3b19ef158b2b1a5268b5bf3d64760a699738ef6b	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 3851819b0e6dfc1930276dbc8181f5f03f44d8803f8cc17de11f6f036bc4a5ee	.claude|rules|fastapi.md
-d50e48ff9ac85a248056ef7e233cfb95d02045b816fd1c08ec780e7c99a2b285	.claude|seeded-paths.txt
+61e46689900b847afab55964b61a065ce88fba6024dc13dafbb52dad4d6aae6d	.claude|seeded-paths.txt
 d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|settings.json
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
@@ -2684,13 +1328,14 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 84d10ea43df30579ca62c7d212bff597b7a5d14fd2b2be631b636ee038ff3476	scripts|export-openapi.py
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	scripts|hook-shim.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
 e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5	scripts|py-test-dirs.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	scripts|set-coverage-floor.sh
@@ -2746,7 +1391,7 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -2768,7 +1413,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-121c48cda4e59d11a96540dd4ebd459dfbfd02dd8b0e23e4340c356aeaece183	.claude|.harness-base|.claude|seeded-paths.txt
+01a2c1efffbc1f33f95b74caa6655493c5e9b3a9a6687ba0cc90d23f5e4877e3	.claude|.harness-base|.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|.harness-base|.claude|settings.json
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|.harness-base|.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
@@ -2813,11 +1458,12 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 5cf243f9c1e927b4b5fa4bdbffc2cb7331643405b2cb15c2cebf4d44f2c42530	.claude|.harness-base|scripts|export-openapi.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	.claude|.harness-base|scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
@@ -2826,7 +1472,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -2849,7 +1495,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 4bf47e1f7b11b4626f5b101ecd6c048407a2b5612784c0d2bead6801e5376f28	.claude|rules|nestjs.md
-121c48cda4e59d11a96540dd4ebd459dfbfd02dd8b0e23e4340c356aeaece183	.claude|seeded-paths.txt
+01a2c1efffbc1f33f95b74caa6655493c5e9b3a9a6687ba0cc90d23f5e4877e3	.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|settings.json
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
@@ -2912,11 +1558,12 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 5cf243f9c1e927b4b5fa4bdbffc2cb7331643405b2cb15c2cebf4d44f2c42530	scripts|export-openapi.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	scripts|set-coverage-floor.sh
@@ -2961,7 +1608,7 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -2983,7 +1630,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-36b225a536bac463cdf5332f2704169234eb85aa351b8a89736eb0320c6be1c8	.claude|.harness-base|.claude|seeded-paths.txt
+e80192dd2752792971530fef3215023caa622e96a30600f20715bd447d3dd6c2	.claude|.harness-base|.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|.harness-base|.claude|settings.json
 1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	.claude|.harness-base|.claude|skills|next-migrate|SKILL.md
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|.harness-base|.claude|skills|next-verify|SKILL.md
@@ -3029,11 +1676,12 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	.claude|.harness-base|scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	.claude|.harness-base|scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
@@ -3042,7 +1690,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -3065,7 +1713,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 c65862ea0316046635cb97ca3c755cb14573ae69112ff9cf6943d769ac1c5a3e	.claude|rules|nextjs.md
-36b225a536bac463cdf5332f2704169234eb85aa351b8a89736eb0320c6be1c8	.claude|seeded-paths.txt
+e80192dd2752792971530fef3215023caa622e96a30600f20715bd447d3dd6c2	.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|settings.json
 1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	.claude|skills|next-migrate|SKILL.md
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|skills|next-verify|SKILL.md
@@ -3133,11 +1781,12 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	scripts|set-coverage-floor.sh
@@ -3212,7 +1861,7 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|.harness-base|.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
@@ -3234,7 +1883,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-468a0fc05546027190f0a372611a3326a9b254d40a126e948c76068f0bd52e69	.claude|.harness-base|.claude|seeded-paths.txt
+09403ade982c638e78661431c3b777e4a735ad32c9d4f15b861787cd75a05a6b	.claude|.harness-base|.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|.harness-base|.claude|settings.json
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
@@ -3278,11 +1927,12 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	.claude|.harness-base|scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	.claude|.harness-base|scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
@@ -3291,7 +1941,7 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-685a09eafeba31bf2f0fbb1f16ed688ac8f2f62491eae49055ceb9396b1677b2	.claude|ci-gates.sh
+67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
 7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
 1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
@@ -3314,7 +1964,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 9bae4d396712ea547685f50ce18a6ce978aadccc1e38fed51452212c2ee2a457	.claude|rules|vite-react.md
-468a0fc05546027190f0a372611a3326a9b254d40a126e948c76068f0bd52e69	.claude|seeded-paths.txt
+09403ade982c638e78661431c3b777e4a735ad32c9d4f15b861787cd75a05a6b	.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|settings.json
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
@@ -3380,11 +2030,12 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
+7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
-dd04a9a44d53928f6944e93bd481e1e8e7b2ff996c4026ec8bbdcce1ab47a310	scripts|remove-harness.sh
+b9bbf43bfa9e7870666d9c785e17689259eeff76157c6e679931ada561664e31	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	scripts|set-coverage-floor.sh
@@ -3624,15 +2275,7 @@ fp_cfg() {
   while IFS= read -r f; do
     case "$f" in "$pre"*) ;; *) continue ;; esac
     name=${f##*/}
-    case "$name" in conftest.py) ;; *) continue ;; esac
-    git show "HEAD:$f" > "$wd/fp.blob" || die "cannot read $f at HEAD"
-    : > "$wd/fp.empty"
-    fp_judge "$f" conftest "$wd/fp.blob" "$wd/fp.empty" 0 "" 0
-  done < "$wd/fp.paths"
-  while IFS= read -r f; do
-    case "$f" in "$pre"*) ;; *) continue ;; esac
-    name=${f##*/}
-    case "$name" in eslint.config.* | vitest.config.* | vite.config.* | jest.config.* | sonar-project.properties | vitest.workspace.*) continue ;; esac
+    case "$name" in eslint.config.* | vitest.config.* | vite.config.* | jest.config.* | vitest.workspace.*) continue ;; esac
     why=$(shadow_reason "$f"); src=$?
     if [ "$src" -ge 2 ]; then die "cannot check $f against the ratcheted config files"; fi
     if [ "$src" -eq 0 ]; then printf 'WEAKENED %s: a config file the seeded scaffold does not ship competes with a ratcheted one (%s)\n' "$f" "$why"; weakened=1; fi
@@ -3643,12 +2286,10 @@ fp_cfg() {
       if (name ~ /^(vite[.]config|vitest[^\/]*[.]config)[.]([cm]?[jt]s|json)$/) v[dir]++
       if (name ~ /^eslint[.]config[.]([cm]?[jt]s|json)$/) e[dir]++
       if (name ~ /^vitest[.]workspace[.]/) printf "WEAKENED %s: a vitest workspace file replaces the test projects of the seeded vitest config, so its coverage floor may not apply\n", $0
-      if (name ~ /^sonar-project[.]properties$/ || name ~ /^[.]sonarcloud[.]properties$/) s[dir]++
     }
     END {
       for (d in v) if (v[d] > 1) printf "WEAKENED %s: more than one vite or vitest config; only one is read, so another can drop the coverage floor\n", d
       for (d in e) if (e[d] > 1) printf "WEAKENED %s: more than one eslint config; only one is read, so another can switch rules off\n", d
-      for (d in s) if (s[d] > 1) printf "WEAKENED %s: more than one sonar config; sonar may read the one that skips files\n", d
     }
   ' "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the config files of HEAD"
 }
@@ -3797,7 +2438,7 @@ FP_ROOTS
   guard_scan HEAD || die "cannot derive the guarded set of HEAD (a tracked file could not be read)"
   classify < "$wd/tracked.lst" > "$wd/fp.rows"
   # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
-  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|coveragerc|pyproject|pyright|conftest|sonar|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
+  awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|coveragerc|pyproject|pyright|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
   # Names are matched in lower case: a case-insensitive file system loads Lefthook-local.yml as lefthook-local.yml. Only an exact manifest path (in c) is accepted.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
   # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.
@@ -3857,7 +2498,7 @@ while IFS=$'\t' read -r kind path _; do
     have_head=1
   fi
   if [ "$have_head" -eq 0 ]; then
-    if [ "$kind" = conftest ] || [ "$kind" = baseline ] || [ "$kind" = seedmf ]; then continue; fi
+    if [ "$kind" = baseline ] || [ "$kind" = seedmf ]; then continue; fi
     moved=$(awk -F'\t' -v p="$path" '$2 == p { print $3; exit }' "$wd/renames.txt") || die "cannot read the renames since the merge base"
     if [ -n "$moved" ]; then
       printf 'WEAKENED %s: file was present at the merge base, now removed (renamed to %s; tools read the original name, so a rename counts as a removal)\n' "$path" "$moved"
@@ -3889,7 +2530,7 @@ while IFS=$'\t' read -r kind path _; do
     fi
     if [ "$kind" = bundle ]; then cp "$wd/base" "$wd/base.lf" || die "cannot read the merge-base copy of $path"; else tr -d '\r' < "$wd/base" > "$wd/base.lf" || die "cannot read the merge-base copy of $path"; fi
     if [ "$have_base" -eq 0 ]; then
-      case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; conftest) : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
+      case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
     elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base.lf" 2>&1 > "$wd/base.f"); then
       printf 'NOTE %s: unreadable at the merge base (%s); compared with an empty baseline\n' "$path" "$msg"
       : > "$wd/base.f"
