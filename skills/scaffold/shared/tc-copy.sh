@@ -35,8 +35,8 @@ NL='
 TAB=$(printf '\t')
 CR=$(printf '\r')
 stop() { printf 'Refusing to %s: %s\nSTOP: do not rm or overwrite anything; report this to the user.\n' "$WHAT" "$1"; exit 1; }
-# has_tc_only <template>: true when the template holds a tc-only marker line (see strip-stack-blocks.sh).
-has_tc_only() { grep -q '^[[:space:]]*#[[:space:]]*tc-only:' -- "$1"; }
+# has_tc_only <template>: true when the template holds any tc-only or tc-end marker-like line (see strip-stack-blocks.sh), so a stray marker is never copied through with plain cp.
+has_tc_only() { grep -qE '^[[:space:]]*#[[:space:]]*tc-(only|end)' -- "$1"; }
 # resolve_tc_only <template> <out>: writes the template as STACK sees it. A file with no marker is copied byte for byte; a file with markers goes through strip-stack-blocks.sh, which exits non-zero on a bad marker (the caller then writes nothing).
 resolve_tc_only() {
   if has_tc_only "$1"; then bash "$SH/strip-stack-blocks.sh" "$STACK" "$1" > "$2"; else cp -- "$1" "$2"; fi

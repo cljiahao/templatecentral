@@ -2431,6 +2431,21 @@ check 0 "$ec" "r6b_stack_need: nextjs with stack passes with a planted export-op
 python3 -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); j.pop("stack", None); json.dump(j, open(p, "w"), indent=2)' "$d/.claude/harness.json"
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$vh" == *"scripts/export-openapi.mjs"* ]] && echo 1 || echo 0)" "r6b_stack_need: without stack the all-stack need names the planted helper ($vh)"
+# (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp
+r6b_bad() { # <label> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse and write nothing
+  local label=$1 rel=$2 alt tgt out ec; shift 2
+  alt="$T/r6b-bad-$label"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
+  printf '%s\n' "$@" >> "$alt/shared/$rel"
+  tgt="$T/r6b-bad-$label-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
+  out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
+  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_marker[$label]: tc-copy refuses ($out)"
+  check "" "$(ls -A "$tgt")" "r6b_marker[$label]: the target holds no file"
+}
+r6b_bad stray_end template/.claude/verify-harness.sh '# tc-end'
+r6b_bad trailing_end template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '# tc-end' '# tc-end trailing'
+r6b_bad open_spacing template/.claude/verify-harness.sh '#tc-only:nestjs' 'N' '# tc-end'
+r6b_bad close_spacing template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '#  tc-end'
+r6b_bad open_no_colon template/.claude/verify-harness.sh '# tc-only nestjs' 'N' '# tc-end'
 
 echo "test-template-copy: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
