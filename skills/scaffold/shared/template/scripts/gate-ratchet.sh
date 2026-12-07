@@ -2481,7 +2481,7 @@ fp_wholefile() {
 47bd69b69e244065b33320dc0db6c494f93b4c9d98c55a91c650515eec067b66	lefthook.yml
 65aeeac42604ed4075c6110d99889f7e6272bb6ef49d727d54cba6971295fdc9	.github/workflows/ci.yml
 f56dfbf5c46f2579c50953cb4c739a7323be4ff6ceda41007389861892e0d2d4	azure-pipelines.yml
-c15a0e8dac2972ed756323aff4412ea4b07619c3617cbbda472b396c62ff7117	azure-pipelines/templatecentral-gates.yml
+ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nestjs)
@@ -2489,7 +2489,7 @@ SEEDED_HASHES
 6c9ff89a5a63035d2f90723c64bbc0f9699b5cb8412404e6cb6a663f4d2c3f03	lefthook.yml
 91f191eb21c6671244a013226367eb4f463aeaf536134b95f6e68cc9ca97c77e	.github/workflows/ci.yml
 251bc69a7f8b4d98741aea6aa5eb2675523962384a48c9349ee984d93a2b63bd	azure-pipelines.yml
-c15a0e8dac2972ed756323aff4412ea4b07619c3617cbbda472b396c62ff7117	azure-pipelines/templatecentral-gates.yml
+ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nextjs)
@@ -2497,7 +2497,7 @@ SEEDED_HASHES
 6c9ff89a5a63035d2f90723c64bbc0f9699b5cb8412404e6cb6a663f4d2c3f03	lefthook.yml
 91f191eb21c6671244a013226367eb4f463aeaf536134b95f6e68cc9ca97c77e	.github/workflows/ci.yml
 251bc69a7f8b4d98741aea6aa5eb2675523962384a48c9349ee984d93a2b63bd	azure-pipelines.yml
-c15a0e8dac2972ed756323aff4412ea4b07619c3617cbbda472b396c62ff7117	azure-pipelines/templatecentral-gates.yml
+ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     vite-react)
@@ -2505,7 +2505,7 @@ SEEDED_HASHES
 6c9ff89a5a63035d2f90723c64bbc0f9699b5cb8412404e6cb6a663f4d2c3f03	lefthook.yml
 91f191eb21c6671244a013226367eb4f463aeaf536134b95f6e68cc9ca97c77e	.github/workflows/ci.yml
 251bc69a7f8b4d98741aea6aa5eb2675523962384a48c9349ee984d93a2b63bd	azure-pipelines.yml
-c15a0e8dac2972ed756323aff4412ea4b07619c3617cbbda472b396c62ff7117	azure-pipelines/templatecentral-gates.yml
+ee432e42af0f02417b01917f6b05cfcea99613c7c1501aee1e7ff7d489797667	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
   esac
