@@ -97,7 +97,7 @@ jobs:
         run: bash .claude/ci-gates.sh duptests
       - name: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)
         run: bash .claude/ci-gates.sh exclusions
-      - name: Comment shape (added comments are short and top level, never a bare disable)
+      - name: Comment shape (added comments sit on their own line, short, at top level, never a bare disable)
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh commentshape "$BASE_REF"
