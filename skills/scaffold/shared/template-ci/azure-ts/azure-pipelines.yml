@@ -31,8 +31,6 @@ jobs:
       # format:check + lint + typecheck
       - bash: pnpm run check
         displayName: Format, lint and typecheck
-      - bash: bash .claude/ci-gates.sh importlinter
-        displayName: Import layers (nothing to run in a TypeScript project)
       - bash: pnpm exec jscpd
         displayName: Duplication (production source <= 3%, per .jscpd.json)
   - job: plan

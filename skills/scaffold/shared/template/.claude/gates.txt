@@ -10,8 +10,18 @@ comments|-|ci-gates.sh comments
 commentshape|scripts/check-comments.sh|ci-gates.sh commentshape
 duptests|scripts/check-duplicate-tests.sh|ci-gates.sh duptests
 exclusions|scripts/check-exclude-reasons.sh|ci-gates.sh exclusions
+# tc-only: nestjs fastapi
 contract|scripts/check-contract.sh|ci-gates.sh contract
+# tc-end
+# tc-only: nextjs vite-react
+contract|-|-
+# tc-end
+# tc-only: fastapi
 importlinter|scripts/check-import-layers.sh|ci-gates.sh importlinter
+# tc-end
+# tc-only: nestjs nextjs vite-react
+importlinter|-|-
+# tc-end
 ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet
 supplychain|-|ci-gates.sh supplychain
 workflows|-|ci-gates.sh workflows

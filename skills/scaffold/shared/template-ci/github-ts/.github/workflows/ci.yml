@@ -101,6 +101,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh commentshape "$BASE_REF"
+# tc-only: nestjs
       - name: Build for the contract gate (NestJS only; it reads dist/)
         run: |
           set -euo pipefail
@@ -109,8 +110,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh contract "$BASE_REF"
-      - name: Import layers (nothing to run in a TypeScript project)
-        run: bash .claude/ci-gates.sh importlinter
+# tc-end
       - name: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
         run: bash .claude/ci-gates.sh bundle
       # Prints the gate-time note for the gates this job ran. Exits 0 when over budget and 2 when the budget file, gate list or timing record is broken. Skipped when an earlier step fails.
