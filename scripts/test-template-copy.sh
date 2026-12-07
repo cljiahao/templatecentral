@@ -178,6 +178,11 @@ for combo in $COMBOS; do
   check 0 "$ec" "copy_keeps_dotfiles[$combo]: copy exits 0 ($out)"
   ci_file=.github/workflows/ci.yml; [[ $h == azure ]] && ci_file="azure-pipelines/templatecentral-gates.yml azure-pipelines.yml"
   want=".claude/ci-gates.sh .claude/comment-hygiene-patterns.txt .claude/hooks/session-context.sh .claude/hooks/skill-usage-log.sh .claude/hooks/protect-files.sh .claude/verify-harness.sh .claude/regen-harness.sh .gitleaks.toml .lefthook/commit-msg.sh scripts/check-docs.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh .claude/registry-hosts.txt .claude/release-age-exclude.txt scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt lefthook.yml $ci_file"
+  # Language helpers ship per stack: drop the other language's helpers from the expected set.
+  case "$v" in
+    ts) want=$(printf '%s\n' $want | grep -vE '(check-comments\.py|duplicate_tests_py\.py|assertless_tests_py\.py|py-env\.py)$' | tr '\n' ' ') ;;
+    py) want=$(printf '%s\n' $want | grep -vE '(check-comments\.mjs|duplicate-tests-ts\.mjs|check-exclude-reasons\.mjs)$' | tr '\n' ' ') ;;
+  esac
   missing=""
   for p in $want; do [[ -f "$tgt/$p" ]] || missing+=" $p"; done
   check "" "$missing" "copy_keeps_dotfiles[$combo]: dotfiles and CI file arrived"
@@ -1291,6 +1296,11 @@ for st in nextjs fastapi; do
   check 0 "$ec" "part_manifest[$st]: verify-harness passes on the written manifest ($vh)"
   # Each keyless gate file is hashed into harness.json, and losing any one of them is drift.
   for kf in scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt; do
+    # Language helpers ship per stack: skip the other language's helpers for this stack.
+    case "$st:$kf" in
+      fastapi:*check-comments.mjs|fastapi:*duplicate-tests-ts.mjs|fastapi:*check-exclude-reasons.mjs) continue ;;
+      nextjs:*check-comments.py|nextjs:*duplicate_tests_py.py|nextjs:*assertless_tests_py.py|nextjs:*py-env.py) continue ;;
+    esac
     got=$(python3 -c 'import json, sys; print(sys.argv[2] in json.load(open(sys.argv[1]))["seeded_files"])' "$tgt/.claude/harness.json" "$kf" 2>&1)
     check "True" "$got" "part_manifest[$st]: harness.json hashes $kf"
     pr="$T/manifest-probe-$st"; rm -rf "$pr"; cp -R "$tgt" "$pr"; rm -f "$pr/$kf"

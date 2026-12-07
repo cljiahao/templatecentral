@@ -144,6 +144,15 @@ hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
 az_text=$(code_of azure-pipelines.yml azure-pipelines/templatecentral-gates.yml)
 listed=0
+# The language helpers a stack ships are fixed by its stack: fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
+stack_id=$(sed -n 's/^[[:space:]]*"stack": *"\([a-z-]*\)".*/\1/p' "$manifest")
+stack_id=${stack_id%%$'\n'*}
+case "$stack_id" in
+  fastapi) lang_py=py; lang_ts= ;;
+  nestjs|nextjs|vite-react) lang_py=; lang_ts=ts ;;
+  # A missing or unknown stack requires every reader, as before the per-stack split: the stricter list is never narrowed by a bad value.
+  *) lang_py=py; lang_ts=ts ;;
+esac
 # One awk reads the gate ids once; a start per gate id is the cost. The ids list also answers the GATE UNLISTED check below.
 gate_ids_rc=0
 gate_ids=$(awk -F'|' '{ print $1 }' "$gates") || gate_ids_rc=$?
@@ -162,17 +171,24 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
   # Every scripts/ gate sources scripts/lib.sh, so it must be a hashed entry too: a deleted lib.sh then fails here, not only in the gate.
   case "$need" in scripts/*) need="$need scripts/lib.sh" ;; esac
   case "$gid" in
-    licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
-    sbom) need="$need scripts/py-env.py" ;;
+    licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt"; [ -z "$lang_py" ] || need="$need scripts/py-env.py" ;;
+    sbom) [ -z "$lang_py" ] || need="$need scripts/py-env.py" ;;
     bundle) need="$need .claude/bundle-budget.txt" ;;
-    duptests) need="$need scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
+    duptests)
+      [ -z "$lang_ts" ] || need="$need scripts/duplicate-tests-ts.mjs"
+      [ -z "$lang_py" ] || need="$need scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
     exclusions)
       # The four exclusion helpers are named here, so a guarded list that shrank cannot drop one (the prefix is split so no guarded path is spelled out whole).
       xh=scripts/check-exclude
-      xn="$xh-rules.sh $xh-reasons.awk $xh-reasons.mjs $xh-reasons.py"
+      # The .py reader also reads TOML, INI and .jscpd.json, which every stack ships, so it is always needed; only the .mjs reader follows the stack.
+      xn="$xh-rules.sh $xh-reasons.awk $xh-reasons.py"
+      [ -z "$lang_ts" ] || xn="$xn $xh-reasons.mjs"
       need="$need $xn $(printf '%s\n' "$guarded" | awk -v self="${lh%% *}" -v named=" $xn " 'index($0, "scripts/check-exclude-") == 1 && $0 != self && index(named, " " $0 " ") == 0')" ;;
     contract) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;;
-    commentshape) need="$need scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
+    commentshape)
+      need="$need scripts/check-comments.licences.txt"
+      [ -z "$lang_ts" ] || need="$need scripts/check-comments.mjs"
+      [ -z "$lang_py" ] || need="$need scripts/check-comments.py" ;;
     changesize) need="$need .claude/change-size-exclude.txt" ;;
   esac
   for nf in $need; do

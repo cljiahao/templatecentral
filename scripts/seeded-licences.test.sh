@@ -25,6 +25,11 @@ hasnt() { # hasnt <needle> <haystack> <description>
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-lic.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
+# The gate runs from a folder that holds every seeded helper beside it, as a project does: the stack folders hold the readers.
+RUN_SCRIPTS="$T/run/scripts"
+mkdir -p "$RUN_SCRIPTS"
+cp "$SH/template/scripts/"* "$SH/template-py/scripts/"* "$SH/template-ts/scripts/"* "$RUN_SCRIPTS/"
+GATE="$RUN_SCRIPTS/check-licences.sh"
 
 # run <dir> [VAR=value ...]: sets OUT and EC from running the gate inside a fixture directory.
 run() {
@@ -863,7 +868,7 @@ fi
 
 # Helper probes: py-env.py is needed only for a project with requirements.txt or pyproject.toml; lib.sh is needed in every project.
 # probe_tree <name>: a copy of the real scripts folder that a probe may change; sets PT.
-probe_tree() { PT="$T/probe-$1"; rm -rf "$PT"; mkdir -p "$PT"; cp -R "$SH/template/scripts" "$PT/scripts"; }
+probe_tree() { PT="$T/probe-$1"; rm -rf "$PT"; mkdir -p "$PT"; cp -R "$SH/template/scripts" "$PT/scripts"; cp "$SH/template-py/scripts/"* "$SH/template-ts/scripts/"* "$PT/scripts/"; }
 # probe_run <dir>: runs the copied gate in <dir>; sets OUT and EC.
 probe_run() {
   OUT=$(cd "$1" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u VIRTUAL_ENV -u LICENCES_SCOPE -u ALLOWED_LICENCES_FILE -u LICENCE_EXCEPTIONS_FILE PATH="$1/stub:$PATH" bash "$PT/scripts/check-licences.sh" 2>&1)
@@ -879,7 +884,7 @@ probe_run "$D"; check 2 "$EC" "probe c: Python project with py-env.py missing ex
 py_fixture probe-py-empty 'fastapi@0.1	MIT'; probe_tree d; : > "$PT/scripts/py-env.py"
 probe_run "$D"; check 2 "$EC" "probe d: Python project with an empty py-env.py exits 2 ($OUT)"; has "py-env.py holds no content" "$OUT" "probe d: the message names the empty reader"
 # d2: a Python project with py-env.py as a symlink exits 2 and says so.
-py_fixture probe-py-link 'fastapi@0.1	MIT'; probe_tree d2; rm -f "$PT/scripts/py-env.py"; ln -s "$SH/template/scripts/py-env.py" "$PT/scripts/py-env.py"
+py_fixture probe-py-link 'fastapi@0.1	MIT'; probe_tree d2; rm -f "$PT/scripts/py-env.py"; ln -s "$SH/template-py/scripts/py-env.py" "$PT/scripts/py-env.py"
 probe_run "$D"; check 2 "$EC" "probe d2: Python project with py-env.py as a symlink exits 2 ($OUT)"; has "is a symlink" "$OUT" "probe d2: the message names the symlink"
 # e: a mixed project (package.json and requirements.txt) with py-env.py missing exits 2.
 py_fixture probe-mixed-py 'fastapi@0.1	MIT'; pnpm_fixture probe-mixed "$(report MIT left-pad)"; cp -R "$T/probe-mixed-py/.venv" "$D/"; : > "$D/requirements.txt"; probe_tree e; rm -f "$PT/scripts/py-env.py"

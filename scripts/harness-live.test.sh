@@ -30,7 +30,7 @@ seed() {
   local d=$1
   mkdir -p "$d/.claude/hooks" "$d/.lefthook" "$d/.github/workflows" "$d/scripts"
   cp "$SH/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"
-  cp -p "$SH"/template/scripts/* "$d/scripts/"
+  cp -p "$SH"/template/scripts/* "$SH"/template-ts/scripts/* "$SH"/template-py/scripts/* "$d/scripts/"
   cp "$SH"/template/.claude/allowed-licences.txt "$SH"/template/.claude/release-age-exclude.txt "$SH"/template/.claude/licence-exceptions.txt "$SH"/template/.claude/change-size-exclude.txt "$SH"/template/.claude/bundle-budget.txt "$d/.claude/"
   mkdir -p "$d/.claude/agents"
   cp "$SH/template/.claude/review-checklist.txt" "$SH/template-ts/.claude/review-checklist-stack.txt" "$d/.claude/"

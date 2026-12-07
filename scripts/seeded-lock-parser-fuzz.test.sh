@@ -6,7 +6,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HELPER=${PY_ENV_HELPER:-$REPO_ROOT/skills/scaffold/shared/template/scripts/py-env.py}
+HELPER=${PY_ENV_HELPER:-$REPO_ROOT/skills/scaffold/shared/template-py/scripts/py-env.py}
 COUNT=${FUZZ_COUNT:-4000}
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-lock-fuzz.XXXXXX") || exit 2

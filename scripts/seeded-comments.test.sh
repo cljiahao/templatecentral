@@ -63,13 +63,21 @@ fi
 mkdir -p "$T/tsroot/node_modules"
 ln -s "$TSPKG" "$T/tsroot/node_modules/typescript"
 
+# The gate reads its language readers from its own folder: the run copy holds the gate with both per-stack readers beside it, as a project does.
+RUN_GATE="$T/run/scripts/check-comments.sh"
+mkdir -p "$T/run/scripts"
+cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/check-comments.licences.txt" "$SHARED/template/scripts/lib.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$SHARED/template-py/scripts/check-comments.py" "$T/run/scripts/"
+# The characterisation driver runs every seeded helper of all three folders: one union folder, so each helper and its readers sit together.
+CHAR_SRC="$T/char-src"
+mkdir -p "$CHAR_SRC"
+cp "$SHARED/template/scripts"/* "$SHARED/template-ts/scripts"/* "$SHARED/template-py/scripts"/* "$CHAR_SRC/"
 CLEAN_ENV=(env -u CI -u GITHUB_ACTIONS -u GITHUB_EVENT_PATH -u TF_BUILD -u BUILD_BUILDID -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME -u NODE_PATH)
 
 # gate <dir> [args...] — runs the gate with no CI markers over a folder in --all mode; sets OUT and EC.
 gate_all() {
   local d=$1
   shift
-  OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" --ts-from "$T/tsroot" "$@" --all . 2>&1)
+  OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d" --ts-from "$T/tsroot" "$@" --all . 2>&1)
   EC=$?
 }
 
@@ -158,11 +166,11 @@ diff_probe() {
   d=$(mktemp -d "$T/dif.XXXXXX")
   printf '%b' "$4" > "$d/$1"
   if [[ "$1" == *.py ]]; then
-    OUT=$(cd "$d" && printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" python3 -I "$SHARED/template/scripts/check-comments.py" --max 3 --max-line 120 --max-reason 60 2>&1)
+    OUT=$(cd "$d" && printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" python3 -I "$T/run/scripts/check-comments.py" --max 3 --max-line 120 --max-reason 60 2>&1)
   else
     mkdir -p "$d/ts/node_modules"
     ln -s "$TSPKG" "$d/ts/node_modules/typescript"
-    OUT=$(printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" node "$SHARED/template/scripts/check-comments.mjs" --max 3 --max-line 120 --max-reason 60 --max-tags 10 --root "$d" --ts-from "$d/ts" 2>&1)
+    OUT=$(printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" node "$T/run/scripts/check-comments.mjs" --max 3 --max-line 120 --max-reason 60 --max-tags 10 --root "$d" --ts-from "$d/ts" 2>&1)
   fi
   EC=$?
 }
@@ -530,6 +538,8 @@ repo() {
   printf 'node_modules\n' > "$1/.gitignore"
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
+  # Both readers are copied so each gate case can name its own reader; a stack-specific project is set up by its test.
+  cp "$SHARED/template-ts/scripts/check-comments."* "$SHARED/template-py/scripts/check-comments."* "$1/scripts/"
   cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$1/scripts/"
   mkdir -p "$1/.claude"
@@ -580,6 +590,7 @@ has "ok (" "$OUT" "first push: the clean file was judged"
 # Seeded files on a first push: a Python-only project (no typescript package) holds the seeded .mjs helpers and passes; an edited seeded file, a file under another path and a planted violation are judged.
 pyonly() { # pyonly <dir>: a fastapi-stack first-push project with no typescript package
   repo "$1" fastapi
+  rm -f "$1/scripts/check-comments.mjs"
   rm -f "$1/node_modules/typescript"
   mkdir -p "$1/src"
   (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
@@ -589,12 +600,13 @@ d=$T/fp-pyonly
 pyonly "$d"
 commit_all "$d" first
 fpush "$d"
-check 0 "$EC" "first push: a Python-only project with the seeded .mjs helpers passes ($OUT)"
+check 0 "$EC" "first push: a Python-only project (no typescript package, no .mjs reader) passes ($OUT)"
 has "equal their seeded copy and are left out" "$OUT" "first push: the left-out count is printed"
 has "source files are judged" "$OUT" "first push: the judged count is printed"
 lacks "typescript package is missing" "$OUT" "first push: the seeded helpers need no typescript"
 d=$T/fp-pyedit
 pyonly "$d"
+cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/scripts/"
 printf ' ' >> "$d/scripts/check-comments.mjs"
 commit_all "$d" first
 fpush "$d"
@@ -602,6 +614,7 @@ check 2 "$EC" "first push: a seeded helper edited by one byte is judged ($OUT)"
 has "typescript package is missing" "$OUT" "first push: the edited helper needed typescript"
 d=$T/fp-pycopy
 pyonly "$d"
+cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/scripts/"
 cp "$d/scripts/check-comments.mjs" "$d/src/copy.mjs"
 commit_all "$d" first
 fpush "$d"
@@ -729,36 +742,36 @@ done
 mkdir -p "$d/tsproj" "$d/pyproj"
 cp "$FIX/ts/trailing.bad.ts" "$d/tsproj/"
 cp "$FIX/py/trailing.bad.py" "$d/pyproj/"
-OUT=$(env PATH="$d/bin" /bin/bash "$GATE" --root "$d/tsproj" --ts-from "$T/tsroot" --all . 2>&1)
+OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --ts-from "$T/tsroot" --all . 2>&1)
 check 2 "$?" "no node: exits 2"
 has "node is missing" "$OUT" "no node: message names the cause"
 has "Fix:" "$OUT" "no node: message names the fix"
 ln -s "$(command -v node)" "$d/bin/node"
-OUT=$(env PATH="$d/bin" /bin/bash "$GATE" --root "$d/pyproj" --all . 2>&1)
+OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/pyproj" --all . 2>&1)
 check 2 "$?" "no python3: exits 2"
 has "python3 is missing" "$OUT" "no python3: message names the cause"
 mkdir -p "$d/node_modules"
 ln -s "$TSPKG" "$d/node_modules/typescript"
-OUT=$(env -u NODE_PATH PATH="$d/bin" /bin/bash "$GATE" --root "$d/tsproj" --all . 2>&1)
+OUT=$(env -u NODE_PATH PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --all . 2>&1)
 check 2 "$?" "no typescript package: exits 2 even with a typescript in a parent folder"
 has "typescript package is missing" "$OUT" "no typescript package: message names the cause"
 has "pnpm install" "$OUT" "no typescript package: message names the fix"
 lacks "check-comments: check-comments:" "$OUT" "no typescript package: the message carries one prefix"
-OUT=$(env NODE_PATH="$T/tsroot/node_modules" PATH="$d/bin" /bin/bash "$GATE" --root "$d/tsproj" --all . 2>&1)
+OUT=$(env NODE_PATH="$T/tsroot/node_modules" PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --all . 2>&1)
 check 2 "$?" "no typescript package: NODE_PATH does not supply one"
 rm "$d/node_modules/typescript"
-OUT=$(env PATH="$d/bin" /bin/bash "$GATE" --root "$d/pyproj" --all nonexistent 2>&1)
+OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/pyproj" --all nonexistent 2>&1)
 check 2 "$?" "a path that does not exist fails closed ($OUT)"
 has "path does not exist: nonexistent" "$OUT" "missing path: message names the path"
-OUT=$(env PATH="$d/bin" /bin/bash "$GATE" --root "$d/pyproj" --all . nonexistent 2>&1)
+OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/pyproj" --all . nonexistent 2>&1)
 check 2 "$?" "a missing path after a valid one still fails closed"
 mkdir -p "$d/pyproj/docs-only"
-OUT=$(env PATH="$d/bin" /bin/bash "$GATE" --root "$d/pyproj/docs-only" --all . 2>&1)
+OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/pyproj/docs-only" --all . 2>&1)
 check 2 "$?" "a folder with no source files fails closed ($OUT)"
 has "no source file under the given paths" "$OUT" "no source files: names the cause"
 lacks "check-comments: ok" "$OUT" "no source files: no green ok line"
 mkdir -p "$d/empty"
-OUT=$("${CLEAN_ENV[@]}" /bin/bash "$GATE" --root "$d/empty" 2>&1)
+OUT=$("${CLEAN_ENV[@]}" /bin/bash "$RUN_GATE" --root "$d/empty" 2>&1)
 check 2 "$?" "outside a git work tree: exits 2"
 has "not a git work tree" "$OUT" "outside a git work tree: message names the cause"
 
@@ -766,11 +779,11 @@ has "not a git work tree" "$OUT" "outside a git work tree: message names the cau
 mkdir -p "$d/fakeroot/node_modules/typescript"
 printf '{"name":"typescript","version":"9.9.9","main":"index.js"}\n' > "$d/fakeroot/node_modules/typescript/package.json"
 printf 'module.exports = { version: "9.9.9" };\n' > "$d/fakeroot/node_modules/typescript/index.js"
-OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d/tsproj" --ts-from "$d/fakeroot" --all . 2>&1)
+OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d/tsproj" --ts-from "$d/fakeroot" --all . 2>&1)
 check 2 "$?" "typescript without the scanner API: exits 2"
 has "typescript 9.9.9 lacks the compiler API" "$OUT" "typescript without the scanner API: names the version"
 has "ScriptTarget" "$OUT" "typescript without the scanner API: names the missing member"
-OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d/tsproj" --ts-from "$T/tsroot" --all . 2>&1)
+OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d/tsproj" --ts-from "$T/tsroot" --all . 2>&1)
 check 1 "$?" "typescript with the scanner API: the control run judges the file"
 
 # CI refuses a BASE_REF override that is not the pipeline target branch
@@ -825,7 +838,7 @@ has "base ref not found" "$OUT" "ci: missing base message"
 rm -rf "$T/push"
 git clone -q --branch main "$T/origin.git" "$T/push" 2> /dev/null
 run_push() { # run_push <env assignments...> — the gate over a clean clone whose HEAD is the base.
-  OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME "$@" bash "$GATE" --root "$T/push" 2>&1)
+  OUT=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME "$@" bash "$RUN_GATE" --root "$T/push" 2>&1)
   EC=$?
 }
 run_push CI=true GITHUB_ACTIONS=true
@@ -1154,7 +1167,7 @@ mkdir -p "$T/dat"
 for variant in missing empty noids noexc; do
   d=$T/dat/$variant
   mkdir -p "$d/gate" "$d/proj"
-  cp "$SHARED/template/scripts/"check-comments.* "$d/gate/"
+  cp "$SHARED/template/scripts/"check-comments.* "$SHARED/template-ts/scripts/"check-comments.* "$SHARED/template-py/scripts/"check-comments.* "$d/gate/"
   cp "$SHARED/template/scripts/lib.sh" "$d/gate/"
   data=$d/gate/check-comments.licences.txt
   case "$variant" in
@@ -1257,14 +1270,14 @@ git -c init.defaultBranch=main init -q --bare "$T/hist-origin.git"
 (cd "$d" && "${GIT[@]}" push -q "$T/hist-origin.git" main topic 2> /dev/null)
 git clone -q --depth 1 --branch topic "file://$T/hist-origin.git" "$T/shallow" 2> /dev/null
 git -C "$T/shallow" fetch -q --depth 1 origin main:refs/remotes/origin/main 2> /dev/null
-OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$T/shallow" origin/main 2>&1)
+OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$T/shallow" origin/main 2>&1)
 check 2 "$?" "shallow clone: no merge base exits 2 ($OUT)"
 has "no merge base" "$OUT" "shallow clone: message names the cause"
 has "fetch-depth: 0" "$OUT" "shallow clone: message names the fix"
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main~1)
 mkdir -p "$d/node_modules"
 ln -s "$TSPKG" "$d/node_modules/typescript"
-OUT=$("${CLEAN_ENV[@]}" bash "$GATE" --root "$d" origin/main 2>&1)
+OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d" origin/main 2>&1)
 check 0 "$?" "full history control: the same refs run ($OUT)"
 
 # a non-CI BASE_REF other than main is honoured
@@ -1330,7 +1343,7 @@ char_left() { # prints how many entries the driver left in its scratch location
   find "$CHAR_TMP" -mindepth 1 -maxdepth 1 | grep -c . || true
 }
 if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
-  char_run "$SHARED/template/scripts" "$CHAR/expected.json" 30
+  char_run "$CHAR_SRC" "$CHAR/expected.json" 30
   [[ "$EC" -eq 0 ]] || printf '%s\n' "$OUT"
   check 0 "$EC" "characterisation: the driver exits clean"
   RAN=$(printf '%s\n' "$OUT" | sed -n 's/^ran \([0-9]*\), skipped [0-9]* for root$/\1/p')
@@ -1346,12 +1359,12 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
     check "" "$GOT_SKIPPED" "characterisation: as a normal user no case is skipped"
   fi
   check 0 "$(char_left)" "characterisation: the driver leaves no scratch folder behind"
-  has "repair the syntax error, " "$(cat "$SHARED/template/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, first half"
-  has "or put a newer python3 first on the path" "$(cat "$SHARED/template/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, second half"
+  has "repair the syntax error, " "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, first half"
+  has "or put a newer python3 first on the path" "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, second half"
   # a helper that prints before the same crash must now differ, since stdout is compared whole
   mkdir -p "$T/char-out"
-  cp "$SHARED/template/scripts"/* "$T/char-out/"
-  awk '{ print } /^def cmd_sbom\(req, out\):$/ { print "    print(\"extra\")" }' "$SHARED/template/scripts/py-env.py" > "$T/char-out/py-env.py"
+  cp "$CHAR_SRC"/* "$T/char-out/"
+  awk '{ print } /^def cmd_sbom\(req, out\):$/ { print "    print(\"extra\")" }' "$SHARED/template-py/scripts/py-env.py" > "$T/char-out/py-env.py"
   has 'print("extra")' "$(cat "$T/char-out/py-env.py")" "characterisation: the stdout mutant is planted"
   char_run "$T/char-out" "$CHAR/expected.json" 30
   check 1 "$EC" "characterisation: extra stdout before a crash fails the driver"
@@ -1360,7 +1373,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   ONE="duplicate_tests_py.py|block|plain"
   mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the duplicate-test helper replaced
     mkdir -p "$T/$1"
-    cp "$SHARED/template/scripts"/* "$T/$1/"
+    cp "$CHAR_SRC"/* "$T/$1/"
     printf '%b' "$2" > "$T/$1/duplicate_tests_py.py"
   }
   # a helper that never returns fails within the per-case bound
@@ -1408,11 +1421,11 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check gone "$CHILD_STATE" "characterisation: SIGTERM leaves the subprocess-mode child process gone"
   check 0 "$(char_left)" "characterisation: a terminated run leaves no scratch folder behind"
   # the driver refuses a dangling or unknown --only instead of running nothing and passing
-  OUT=$(TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" check "$SHARED/template/scripts" "$CHAR/expected.json" --only 2>&1 < /dev/null)
+  OUT=$(TMPDIR=$CHAR_TMP python3 -I "$CHAR/characterise.py" check "$CHAR_SRC" "$CHAR/expected.json" --only 2>&1 < /dev/null)
   EC=$?
   check 1 "$EC" "characterisation: --only without a key exits non-zero"
   has "--only needs a case key" "$OUT" "characterisation: --only without a key says so"
-  char_run "$SHARED/template/scripts" "$CHAR/expected.json" 30 --only "no such helper|block|nothing"
+  char_run "$CHAR_SRC" "$CHAR/expected.json" 30 --only "no such helper|block|nothing"
   check 1 "$EC" "characterisation: --only naming no case exits non-zero"
   has "--only names no case: no such helper|block|nothing" "$OUT" "characterisation: --only naming no case names the key"
   # the alarm handler present before a case is the one present after it
@@ -1435,11 +1448,11 @@ except SystemExit:
     pass
 print("restored" if signal.getsignal(signal.SIGALRM) is sentinel else "changed")
 PROBE
-  PROBE_OUT=$(TMPDIR=$CHAR_TMP python3 -I "$T/alarm-probe.py" "$CHAR/characterise.py" "$ONE" "$SHARED/template/scripts" "$CHAR/expected.json" 2>&1 < /dev/null | tail -n 1)
+  PROBE_OUT=$(TMPDIR=$CHAR_TMP python3 -I "$T/alarm-probe.py" "$CHAR/characterise.py" "$ONE" "$CHAR_SRC" "$CHAR/expected.json" 2>&1 < /dev/null | tail -n 1)
   check restored "$PROBE_OUT" "characterisation: the alarm handler after a case is the one from before it"
   # the scratch folder, which holds unreadable files, is removed when the run crashes
   printf '{bad\n' > "$T/char-bad.json"
-  char_run "$SHARED/template/scripts" "$T/char-bad.json" 30
+  char_run "$CHAR_SRC" "$T/char-bad.json" 30
   check 1 "$EC" "characterisation: an unreadable stored file fails the driver"
   check 0 "$(char_left)" "characterisation: a crashed run leaves no scratch folder behind"
 else
@@ -1668,7 +1681,7 @@ r4run -- origin/main
 check 0 "$EC" "r5 control: an argument at a real older base judges only the new commit ($OUT)"
 
 # Helper probes: a reader is needed only when the --all paths or the diff hold a file of its language; a missing, empty or linked reader that a scan needs exits 2.
-cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$CPT/scripts/"; }
+cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$SHARED/template-ts/scripts/check-comments."* "$SHARED/template-py/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$CPT/scripts/"; }
 cc_run() { COUT=$(cd "$CPT/proj" && bash "$CPT/scripts/check-comments.sh" --root "$CPT/proj" --all "$@" 2>&1); CEC=$?; }
 cc_proj() { rm -rf "$CPT/proj"; mkdir -p "$CPT/proj/node_modules"; ln -s "$TSPKG" "$CPT/proj/node_modules/typescript"; }
 # a: a Python-only scan passes without the TypeScript reader.
@@ -1682,7 +1695,7 @@ cc_tree c; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$C
 check 2 "$CEC" "probe c: TypeScript scan with check-comments.mjs missing exits 2 ($COUT)"; has "check-comments.mjs is missing" "$COUT" "probe c: the message names the missing reader"
 cc_tree c2; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; : > "$CPT/scripts/check-comments.mjs"; cc_run a.ts
 check 2 "$CEC" "probe c2: TypeScript scan with an empty check-comments.mjs exits 2 ($COUT)"; has "holds no content" "$COUT" "probe c2: the message names the empty reader"
-cc_tree c3; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$CPT/scripts/check-comments.mjs"; ln -s "$SHARED/template/scripts/check-comments.mjs" "$CPT/scripts/check-comments.mjs"; cc_run a.ts
+cc_tree c3; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$CPT/scripts/check-comments.mjs"; ln -s "$SHARED/template-ts/scripts/check-comments.mjs" "$CPT/scripts/check-comments.mjs"; cc_run a.ts
 check 2 "$CEC" "probe c3: TypeScript scan with check-comments.mjs as a symlink exits 2 ($COUT)"; has "is a symlink" "$COUT" "probe c3: the message names the symlink"
 # d: a Python scan with its reader missing exits 2 and names it.
 cc_tree d; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.py
