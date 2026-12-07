@@ -1667,5 +1667,37 @@ commit_all "$d" second
 r4run -- origin/main
 check 0 "$EC" "r5 control: an argument at a real older base judges only the new commit ($OUT)"
 
+# Helper probes: a reader is needed only when the --all paths or the diff hold a file of its language; a missing, empty or linked reader that a scan needs exits 2.
+cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$CPT/scripts/"; }
+cc_run() { COUT=$(cd "$CPT/proj" && bash "$CPT/scripts/check-comments.sh" --root "$CPT/proj" --all "$@" 2>&1); CEC=$?; }
+cc_proj() { rm -rf "$CPT/proj"; mkdir -p "$CPT/proj/node_modules"; ln -s "$TSPKG" "$CPT/proj/node_modules/typescript"; }
+# a: a Python-only scan passes without the TypeScript reader.
+cc_tree a; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.mjs"; cc_run a.py
+check 0 "$CEC" "probe a: Python-only scan passes with check-comments.mjs removed ($COUT)"
+# b: a TypeScript-only scan passes without the Python reader.
+cc_tree b; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.ts
+check 0 "$CEC" "probe b: TypeScript-only scan passes with check-comments.py removed ($COUT)"
+# c: a TypeScript scan with its reader missing, empty or linked exits 2 and names it.
+cc_tree c; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$CPT/scripts/check-comments.mjs"; cc_run a.ts
+check 2 "$CEC" "probe c: TypeScript scan with check-comments.mjs missing exits 2 ($COUT)"; has "check-comments.mjs is missing" "$COUT" "probe c: the message names the missing reader"
+cc_tree c2; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; : > "$CPT/scripts/check-comments.mjs"; cc_run a.ts
+check 2 "$CEC" "probe c2: TypeScript scan with an empty check-comments.mjs exits 2 ($COUT)"; has "holds no content" "$COUT" "probe c2: the message names the empty reader"
+cc_tree c3; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$CPT/scripts/check-comments.mjs"; ln -s "$SHARED/template/scripts/check-comments.mjs" "$CPT/scripts/check-comments.mjs"; cc_run a.ts
+check 2 "$CEC" "probe c3: TypeScript scan with check-comments.mjs as a symlink exits 2 ($COUT)"; has "is a symlink" "$COUT" "probe c3: the message names the symlink"
+# d: a Python scan with its reader missing exits 2 and names it.
+cc_tree d; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.py
+check 2 "$CEC" "probe d: Python scan with check-comments.py missing exits 2 ($COUT)"; has "check-comments.py is missing" "$COUT" "probe d: the message names the missing reader"
+# e: a mixed scan with either reader missing exits 2.
+cc_tree e; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.mjs"; cc_run a.ts a.py
+check 2 "$CEC" "probe e: mixed scan with check-comments.mjs missing exits 2 ($COUT)"
+cc_tree e2; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.ts a.py
+check 2 "$CEC" "probe e2: mixed scan with check-comments.py missing exits 2 ($COUT)"
+# f: a TypeScript scan with one Python file in a nested folder and the Python reader missing exits 2.
+cc_tree f; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; mkdir -p "$CPT/proj/pkg/tool"; printf 'A = 1\n' > "$CPT/proj/pkg/tool/b.py"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.ts pkg/tool/b.py
+check 2 "$CEC" "probe f: TypeScript scan with a nested Python file and check-comments.py missing exits 2 ($COUT)"; has "check-comments.py is missing" "$COUT" "probe f: the message names the missing reader"
+# g: the neutral licence list is always required, even for a Python-only scan.
+cc_tree g; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.licences.txt"; cc_run a.py
+check 2 "$CEC" "probe g: a Python-only scan with check-comments.licences.txt missing exits 2 ($COUT)"; has "check-comments.licences.txt is missing" "$COUT" "probe g: the message names the missing list"
+
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

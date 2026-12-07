@@ -1,0 +1,1 @@
+- Seeded gate wrappers (check-comments, check-duplicate-tests, check-exclude-reasons, check-licences, generate-sbom) require a language helper only when the gate's own scan holds files of that language. A missing, empty or symlinked helper for a language in the scan exits 2 with the helper's name. Neutral helpers stay always required.

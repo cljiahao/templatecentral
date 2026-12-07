@@ -1222,5 +1222,45 @@ OUT=$(PATH="$WORK/nopy:$PATH" bash "$root/$GATE" "$d" 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] && has_text "$OUT" 'OK.'; then ok "python without tomllib: a TypeScript-only project still passes"; else nok "python without tomllib should still pass a TypeScript-only project (exit $RC)" "$OUT"; fi
 
+# Helper probes: a config reader is needed only when the scan holds a config of its kind; a missing, empty or linked reader that a scan needs exits 2.
+xr_tree() { XPT="$WORK/pt-$1"; rm -rf "$XPT"; mkdir -p "$XPT"; cp -R "$root/skills/scaffold/shared/template/scripts" "$XPT/scripts"; }
+xr_proj() { XP="$WORK/proj-$1"; rm -rf "$XP"; mkdir -p "$XP/src"; }
+xr_run() { XOUT=$(bash "$XPT/scripts/check-exclude-reasons.sh" "$1" 2>&1); XEC=$?; }
+# a: a Python-only project with a config and no exclude passes without the JS reader.
+xr_proj a; printf 'x = 1\n' > "$XP/src/app.py"; printf '[tool.coverage.run]\nbranch = true\n' > "$XP/pyproject.toml"
+xr_tree a; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
+if [ "$XEC" -eq 0 ]; then ok "probe a: Python-only project passes with check-exclude-reasons.mjs removed"; else nok "probe a: Python-only project should pass without the JS reader (exit $XEC)" "$XOUT"; fi
+# b: a JS-only project with a config and no exclude passes without the Python reader.
+xr_proj b; printf 'export default {};\n' > "$XP/vitest.config.mjs"; printf 'export const a = 1;\n' > "$XP/src/app.ts"
+mkdir -p "$XP/node_modules"; ln -s "$TS" "$XP/node_modules/typescript"
+xr_tree b; rm -f "$XPT/scripts/check-exclude-reasons.py"; xr_run "$XP"
+if [ "$XEC" -eq 0 ]; then ok "probe b: JS-only project passes with check-exclude-reasons.py removed"; else nok "probe b: JS-only project should pass without the Python reader (exit $XEC)" "$XOUT"; fi
+# c: a JS-only project with its JS reader missing, empty or linked exits 2 and names the file.
+xr_proj c; printf 'export default {};\n' > "$XP/vitest.config.mjs"
+xr_tree c; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
+if [ "$XEC" -eq 2 ] && has_text "$XOUT" "check-exclude-reasons.mjs is missing"; then ok "probe c: JS project with check-exclude-reasons.mjs missing exits 2"; else nok "probe c: JS project with the JS reader missing should exit 2 (exit $XEC)" "$XOUT"; fi
+xr_tree c2; : > "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
+if [ "$XEC" -eq 2 ] && has_text "$XOUT" "holds no content"; then ok "probe c2: JS project with an empty JS reader exits 2"; else nok "probe c2: empty JS reader should exit 2 (exit $XEC)" "$XOUT"; fi
+xr_tree c3; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; ln -s "$root/skills/scaffold/shared/template/scripts/check-exclude-reasons.mjs" "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
+if [ "$XEC" -eq 2 ] && has_text "$XOUT" "is a symlink"; then ok "probe c3: JS project with the JS reader as a symlink exits 2"; else nok "probe c3: symlinked JS reader should exit 2 (exit $XEC)" "$XOUT"; fi
+# d: a Python project with its Python reader missing exits 2 and names the file.
+xr_proj d; printf '[tool.coverage.run]\nbranch = true\n' > "$XP/pyproject.toml"; printf 'x = 1\n' > "$XP/src/app.py"
+xr_tree d; rm -f "$XPT/scripts/check-exclude-reasons.py"; xr_run "$XP"
+if [ "$XEC" -eq 2 ] && has_text "$XOUT" "check-exclude-reasons.py is missing"; then ok "probe d: Python project with check-exclude-reasons.py missing exits 2"; else nok "probe d: Python project with the Python reader missing should exit 2 (exit $XEC)" "$XOUT"; fi
+# e: a mixed project with either reader missing exits 2.
+xr_proj e; printf 'export default {};\n' > "$XP/vitest.config.mjs"; printf '[tool.coverage.run]\nbranch = true\n' > "$XP/pyproject.toml"
+xr_tree e; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
+if [ "$XEC" -eq 2 ]; then ok "probe e: mixed project with the JS reader missing exits 2"; else nok "probe e: mixed project with the JS reader missing should exit 2 (exit $XEC)" "$XOUT"; fi
+xr_tree e2; rm -f "$XPT/scripts/check-exclude-reasons.py"; xr_run "$XP"
+if [ "$XEC" -eq 2 ]; then ok "probe e2: mixed project with the Python reader missing exits 2"; else nok "probe e2: mixed project with the Python reader missing should exit 2 (exit $XEC)" "$XOUT"; fi
+# f: a JS-only project with a nested Python config and the Python reader missing exits 2.
+xr_proj f; printf 'export default {};\n' > "$XP/vitest.config.mjs"; mkdir -p "$XP/packages/tool"; printf '[tool.coverage.run]\nbranch = true\n' > "$XP/packages/tool/pyproject.toml"
+xr_tree f; rm -f "$XPT/scripts/check-exclude-reasons.py"; xr_run "$XP"
+if [ "$XEC" -eq 2 ] && has_text "$XOUT" "check-exclude-reasons.py is missing"; then ok "probe f: JS project with a nested Python config and the Python reader missing exits 2"; else nok "probe f: nested Python config should need the Python reader (exit $XEC)" "$XOUT"; fi
+# g: a neutral helper is always required, even in a project with no config at all.
+xr_proj g; printf 'x = 1\n' > "$XP/src/app.py"
+xr_tree g; rm -f "$XPT/scripts/check-exclude-reasons.awk"; xr_run "$XP"
+if [ "$XEC" -eq 2 ] && has_text "$XOUT" "check-exclude-reasons.awk is missing"; then ok "probe g: a missing neutral helper exits 2 with no config present"; else nok "probe g: missing neutral helper should exit 2 (exit $XEC)" "$XOUT"; fi
+
 printf '%d passed, %d failed\n' "$pass" "$failed"
 [ "$failed" -eq 0 ]

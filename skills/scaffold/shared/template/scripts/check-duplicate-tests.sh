@@ -80,9 +80,6 @@ file_has() {
 
 [ "$#" -le 1 ] || die "one project folder at most"
 HERE=$(cd "$(dirname "$0")" 2> /dev/null && pwd) || die "cannot find the script folder"
-need_helper "$HERE/duplicate-tests-ts.mjs"
-need_helper "$HERE/duplicate_tests_py.py"
-need_helper "$HERE/assertless_tests_py.py"
 TARGET=${1:-$HERE/..}
 [ -d "$TARGET" ] || die "not a folder: $TARGET"
 root=$(cd "$TARGET" 2> /dev/null && pwd -P) || die "cannot enter $TARGET"
@@ -268,10 +265,13 @@ if [ ! -s "$wd/ts.list" ] && [ ! -s "$wd/py.list" ]; then
 fi
 
 if [ -s "$wd/ts.list" ]; then
+  need_helper "$HERE/duplicate-tests-ts.mjs"
   command -v node > /dev/null 2>&1 || die "node is missing but the project has TS/JS test files: install Node.js (see .nvmrc or package.json engines) and run again"
   node "$HERE/duplicate-tests-ts.mjs" "$root" "$wd/ts.list" >> "$wd/records" || die "the TypeScript scan failed (see above); fix that first"
 fi
 if [ -s "$wd/py.list" ]; then
+  need_helper "$HERE/duplicate_tests_py.py"
+  need_helper "$HERE/assertless_tests_py.py"
   py=python3
   command -v "$py" > /dev/null 2>&1 || die "python3 is missing but the project has Python test files: install Python 3 and run again"
   "$py" -I "$HERE/duplicate_tests_py.py" "$root" "$wd/py.list" >> "$wd/records" || die "the Python scan failed (see above); fix that first"
