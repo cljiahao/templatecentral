@@ -295,6 +295,8 @@ mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
 RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
 
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+# resolved_sha <template>: the hash of the template as a nestjs project receives it (tc-only blocks resolved).
+resolved_sha() { bash "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" nestjs "$1" > "$T/resolved.tmp" && sha "$T/resolved.tmp"; }
 # treehash <dir>: one hash over every file path, mode-independent content and symlink target, .git excluded
 treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
   if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
@@ -744,7 +746,7 @@ for f in .claude/settings.json lefthook.yml .claude/ci-gates.sh; do
   check "customised $f is byte-identical after apply" "$(sha "$T/bk-before/$f")" "$(sha "$T/bk/$f")"
 done
 check "customised settings.json: sidecar written" 1 "$(find "$T/bk/.claude" -name 'settings.json.templatecentral-new' | wc -l | tr -d ' ')"
-check "customised lefthook.yml: sidecar equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/lefthook.yml")" "$(sha "$T/bk/lefthook.yml.templatecentral-new")"
+check "customised lefthook.yml: sidecar equals the template" "$(resolved_sha "$ROOT/skills/scaffold/shared/template-ts/lefthook.yml")" "$(sha "$T/bk/lefthook.yml.templatecentral-new")"
 check "customised ci-gates.sh: sidecar equals the template" "$(sha "$ROOT/skills/scaffold/shared/template/.claude/ci-gates.sh")" "$(sha "$T/bk/.claude/ci-gates.sh.templatecentral-new")"
 # control: the same project with the files left as seeded and aged to a released version is replaced
 seed "$T/bkc" nestjs
@@ -752,7 +754,7 @@ age "$T/bkc" lefthook.yml
 age "$T/bkc" .claude/ci-gates.sh
 commit "$T/bkc" aged
 out=$(run "$T/bkc" --apply); check "control, released files: apply exits 0" 0 $?
-check "control: lefthook.yml replaced" "$(sha "$ROOT/skills/scaffold/shared/template-ts/lefthook.yml")" "$(sha "$T/bkc/lefthook.yml")"
+check "control: lefthook.yml replaced" "$(resolved_sha "$ROOT/skills/scaffold/shared/template-ts/lefthook.yml")" "$(sha "$T/bkc/lefthook.yml")"
 # fail closed: no list, nothing is proven
 mv "$PRIST" "$PRIST.off"
 out=$(run "$T/rec")

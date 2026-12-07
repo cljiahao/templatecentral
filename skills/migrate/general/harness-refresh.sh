@@ -215,7 +215,8 @@ mode_of() { if stat -f %Lp -- "$1" >/dev/null 2>&1; then stat -f %Lp -- "$1"; el
 
 # Result lines: class, path, source file, mode, note.
 RES=$(mktemp "${TMPDIR:-/tmp}/hrefresh.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$RES"' EXIT
+RESD=$(mktemp -d "${TMPDIR:-/tmp}/hrefresh-tpl.XXXXXX") || die "cannot create a temp directory"
+trap 'rm -rf "$RES" "$RESD"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 add() { printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >>"$RES"; }
@@ -227,6 +228,12 @@ while IFS="$TAB" read -r tree rel mode ph; do
   managed="$managed$NL$dest"
   [ -r "$srcf" ] || die "template file $srcf is unreadable"
   if unsafe_path "$dest"; then add MODIFIED "$dest" "$srcf" "$mode" "path is or sits under a symlink; left alone"; continue; fi
+  # A template with tc-only markers is compared as STACK receives it, the same resolution tc-copy.sh writes.
+  if grep -qE '^[[:space:]]*#[[:space:]]*tc-(only|end)' -- "$srcf"; then
+    rsf=$RESD/$(printf '%s' "$tree/$rel" | tr '/' '_')
+    if bash "$SHARED/strip-stack-blocks.sh" "$STACK" "$srcf" >"$rsf" 2>/dev/null; then srcf=$rsf
+    else add MODIFIED "$dest" "$srcf" "$mode" "tc-only blocks do not resolve for $STACK"; continue; fi
+  fi
   if [ ! -e "$P/$dest" ]; then
     add ADD "$dest" "$srcf" "$mode" ""; continue
   fi
@@ -525,7 +532,7 @@ if [ "$NEED" -eq 1 ]; then
   if [ -e "$P/$SPF" ] && [ ! -f "$P/$SPF" ]; then die "refusing: $SPF is not a regular file"; fi
   # The manifest is validated whenever the refresh will write records, whatever its layout; only a layout that is not one-line is rewritten.
   NEWHJ=$(mktemp "${TMPDIR:-/tmp}/hrefresh-hj.XXXXXX") || die "cannot create a temp file"
-  trap 'rm -f "$RES" "$NEWHJ"' EXIT
+  trap 'rm -rf "$RES" "$RESD" "$NEWHJ"' EXIT
   manifest_prepare "$NEWHJ"
   if hj_oneline; then rm -f -- "$NEWHJ"; NEWHJ=; fi
 fi
@@ -568,7 +575,7 @@ if [ -n "$BASEDIR" ]; then
 fi
 
 TMPF=
-trap 'rm -f "$RES" "$TMPF" "$NEWHJ"' EXIT
+trap 'rm -rf "$RES" "$RESD" "$TMPF" "$NEWHJ"' EXIT
 write_file() {
   local srcf=$1 out=$2 mode=$3 d
   d=$(dirname -- "$out")
@@ -582,7 +589,7 @@ write_file() {
 WROTE=$(mktemp "${TMPDIR:-/tmp}/hrefresh-wrote.XXXXXX") || die "cannot create a temp file"
 GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a temp file"
 KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$RES" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$NEWHJ"' EXIT
+trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$NEWHJ"' EXIT
 NEWFILES=
 FAILED=0
 WLIST=

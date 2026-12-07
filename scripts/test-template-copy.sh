@@ -2396,5 +2396,66 @@ for s in py ts; do
   check 2 "$?" "guard_fail_closed[$s/block-no-verify]: no parser on PATH, a benign command is blocked"
 done
 
+# --- per-stack gate and CI shape: each copy carries only the checks its stack runs ---
+# Threat model: a copy that keeps a marker line, a no-op gate step or a missing gate row misleads the CI and the harness; a harness.json without its stack must not drop a gate silently.
+# Probes: (a) no tc-only or tc-end line in any copy; (b) the exact contract and importlinter steps, rows and hooks per stack; (c) an unclosed marker stops tc-copy with nothing written; (d) a nextjs project with a planted export-openapi helper passes with stack and fails without it.
+r6b_copy() { # <stack> <dir> — the copy the docs give: every part, then the CI host and the manifest
+  local st=$1 d=$2 part
+  mkdir -p "$d"
+  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1; done
+  TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1
+  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1
+}
+r6b_n() { grep -cF -- "$2" "$1" 2>/dev/null; } # <file> <fixed text> — the count of matching lines
+for st in nestjs nextjs vite-react fastapi; do
+  d="$T/r6b-$st"; rm -rf "$d"
+  r6b_copy "$st" "$d"; ec=$?
+  check 0 "$ec" "r6b_shape[$st]: the copy completes"
+  check "" "$(grep -rlE '^[[:space:]]*#[[:space:]]*tc-(only|end)' "$d" 2>/dev/null)" "r6b_shape[$st]: no tc-only or tc-end line in the copy"
+done
+# (b) each stack's exact steps, rows and hooks
+ci_of() { echo "$1/.github/workflows/ci.yml"; }
+got="$(r6b_n "$(ci_of "$T/r6b-nestjs")" 'API contract') $(r6b_n "$(ci_of "$T/r6b-nestjs")" 'Build for the contract gate') $(r6b_n "$(ci_of "$T/r6b-nestjs")" 'Import layers') $(r6b_n "$T/r6b-nestjs/lefthook.yml" '    contract:') $(r6b_n "$T/r6b-nestjs/lefthook.yml" 'importlinter:')"
+check "1 1 0 1 0" "$got" "r6b_steps[nestjs]: contract step and build step present, no Import layers step; lefthook has contract and no importlinter"
+got="$(r6b_n "$(ci_of "$T/r6b-nextjs")" 'API contract') $(r6b_n "$(ci_of "$T/r6b-nextjs")" 'Build for the contract gate') $(r6b_n "$(ci_of "$T/r6b-nextjs")" 'Import layers') $(r6b_n "$T/r6b-nextjs/lefthook.yml" '    contract:') $(r6b_n "$T/r6b-nextjs/lefthook.yml" 'importlinter:')"
+check "0 0 0 0 0" "$got" "r6b_steps[nextjs]: no contract, build or Import layers step; lefthook has neither contract nor importlinter"
+got="$(r6b_n "$(ci_of "$T/r6b-vite-react")" 'API contract') $(r6b_n "$(ci_of "$T/r6b-vite-react")" 'Build for the contract gate') $(r6b_n "$(ci_of "$T/r6b-vite-react")" 'Import layers') $(r6b_n "$T/r6b-vite-react/lefthook.yml" '    contract:') $(r6b_n "$T/r6b-vite-react/lefthook.yml" 'importlinter:')"
+check "0 0 0 0 0" "$got" "r6b_steps[vite-react]: no contract, build or Import layers step; lefthook has neither contract nor importlinter"
+got="$(r6b_n "$(ci_of "$T/r6b-fastapi")" 'ci-gates.sh contract') $(r6b_n "$(ci_of "$T/r6b-fastapi")" 'ci-gates.sh importlinter') $(r6b_n "$T/r6b-fastapi/.claude/gates.txt" 'importlinter|scripts/check-import-layers.sh|ci-gates.sh importlinter') $(r6b_n "$T/r6b-fastapi/.claude/gates.txt" 'contract|scripts/check-contract.sh|ci-gates.sh contract')"
+check "1 1 1 1" "$got" "r6b_steps[fastapi]: contract and importlinter CI steps run, gates.txt keeps both real rows"
+got="$(r6b_n "$T/r6b-nextjs/.claude/gates.txt" 'contract|-|-') $(r6b_n "$T/r6b-nextjs/.claude/gates.txt" 'importlinter|-|-') $(r6b_n "$T/r6b-nestjs/.claude/gates.txt" 'importlinter|-|-')"
+check "1 1 1" "$got" "r6b_steps: nextjs gates.txt marks contract and importlinter as not needed; nestjs marks importlinter as not needed"
+# (c) an unclosed marker in the copied tree stops tc-copy before any file is written
+alt="$T/r6b-unclosed"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
+printf '%s\n' '# tc-only: nestjs' >> "$alt/shared/template/.claude/gates.txt"
+tgt="$T/r6b-unclosed-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
+out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_unclosed: tc-copy exits non-zero on an unclosed marker ($out)"
+check "" "$(ls -A "$tgt")" "r6b_unclosed: the target holds no file"
+# (d) a planted export-openapi helper in a nextjs project: the contract need comes from the stack, so it is checked only without a stack
+d="$T/r6b-d"; rm -rf "$d"; r6b_copy nextjs "$d"; ec=$?
+check 0 "$ec" "r6b_stack_need: nextjs copy completes for the stack probe"
+git -C "$d" init -q -b main && mkdir -p "$d/scripts" && printf '%s\n' '// planted helper' > "$d/scripts/export-openapi.mjs" && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold" >/dev/null 2>&1
+vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
+check 0 "$ec" "r6b_stack_need: nextjs with stack passes with a planted export-openapi helper ($vh)"
+python3 -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); j.pop("stack", None); json.dump(j, open(p, "w"), indent=2)' "$d/.claude/harness.json"
+vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 && "$vh" == *"scripts/export-openapi.mjs"* ]] && echo 1 || echo 0)" "r6b_stack_need: without stack the all-stack need names the planted helper ($vh)"
+# (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp
+r6b_bad() { # <label> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse and write nothing
+  local label=$1 rel=$2 alt tgt out ec; shift 2
+  alt="$T/r6b-bad-$label"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
+  printf '%s\n' "$@" >> "$alt/shared/$rel"
+  tgt="$T/r6b-bad-$label-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
+  out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
+  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_marker[$label]: tc-copy refuses ($out)"
+  check "" "$(ls -A "$tgt")" "r6b_marker[$label]: the target holds no file"
+}
+r6b_bad stray_end template/.claude/verify-harness.sh '# tc-end'
+r6b_bad trailing_end template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '# tc-end' '# tc-end trailing'
+r6b_bad open_spacing template/.claude/verify-harness.sh '#tc-only:nestjs' 'N' '# tc-end'
+r6b_bad close_spacing template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '#  tc-end'
+r6b_bad open_no_colon template/.claude/verify-harness.sh '# tc-only nestjs' 'N' '# tc-end'
+
 echo "test-template-copy: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
