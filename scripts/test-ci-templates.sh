@@ -1559,7 +1559,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
   local d="$1" st="$2" host="$3" h
   rm -rf "$d" && mkdir -p "$d/.claude/hooks"
   cp "$SHARED/template/.claude/gates.txt" "$SHARED/template/.claude/verify-harness.sh" "$d/.claude/"
-  mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
+  mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
   cp "$SHARED/template-$st/lefthook.yml" "$d/lefthook.yml"
   if [[ "$host" == github ]]; then
     mkdir -p "$d/.github/workflows" && cp "$CI_DIR/github-$st/.github/workflows/ci.yml" "$d/.github/workflows/ci.yml"

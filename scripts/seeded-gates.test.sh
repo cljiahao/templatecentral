@@ -895,7 +895,7 @@ prot_msg() { # prot_msg <stack> <path> <expected text> <label>
   has "$3" "$OUT" "[$1] $4 message"
 }
 mkdir -p "$hookrepo/scripts" "$hookrepo/.claude"
-cp "$HK/template/scripts/gate-ratchet.sh" "$hookrepo/scripts/gate-ratchet.sh"
+cp "$HK/template/scripts/gate-ratchet.sh" "$hookrepo/scripts/gate-ratchet.sh"; cp "$HK/template/scripts/gate-ratchet-readers.sh" "$hookrepo/scripts/gate-ratchet-readers.sh"
 cp "$HK/template/scripts/lib.sh" "$hookrepo/scripts/lib.sh"
 printf '#!/usr/bin/env bash\n' > "$hookrepo/scripts/check-workarounds.sh"
 printf 'workarounds|-|scripts/check-workarounds.sh\n' > "$hookrepo/.claude/gates.txt"

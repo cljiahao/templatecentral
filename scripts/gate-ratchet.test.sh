@@ -30,7 +30,7 @@ seed() {
   cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
   cp "$SH/template/scripts/test-budget.sh" "$R/scripts/test-budget.sh"
   cp "$SH/template/.gitleaks.toml" "$R/.gitleaks.toml"
-  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
   cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
   cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
   cp "$SH/template/scripts/check-docs.sh" "$R/scripts/check-docs.sh"
@@ -844,7 +844,7 @@ R="$T/next"
 rm -rf "$R"
 mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 cp "$SH/../nextjs/template/eslint.config.mjs" "$SH/../nextjs/template/layers.config.mjs" "$R/"
@@ -863,7 +863,7 @@ for UI in next:nextjs/template/vitest.config.ts vite:vite-react/template/vite.co
   rm -rf "$R"
   mkdir -p "$R/.claude" "$R/scripts"
   cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
-  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
   cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
   cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
   cp "$SH/../${UI#*:}" "$R/$CFG"
@@ -1010,7 +1010,7 @@ git_ checkout -q -B main main
 printf '#!/usr/bin/env bash\necho BASE-COPY-RAN\nexit 7\n' > "$R/scripts/gate-ratchet.sh"
 git_ commit -q -am "base ratchet"
 git_ checkout -q -B work main
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 git_ commit -q -am "head ratchet"
@@ -1402,7 +1402,7 @@ git_ rm -q scripts/gate-ratchet.sh
 git_ commit -q -m "base without ratchet script"
 git_ update-ref refs/remotes/origin/main main
 git_ checkout -q -B work main
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 git_ add -A
@@ -1722,7 +1722,7 @@ check 1 "$CPU_RAN" "list-guarded exits 0 on 300 and on 3000 files, so the CPU nu
 if [[ "$CPU" -le "$CPU_LIMIT" && "$CPU_RAN" -eq 1 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: list-guarded on 3000 files used ${CPU} centiseconds of CPU, limit ${CPU_LIMIT} (300 files used ${CPU_SMALL})"; fi
 { sed -n '1,14p' "$RATCHET"; printf '%s\n' "while IFS= read -r _p; do awk 'BEGIN { for (i = 0; i < 20000; i++) x += i }'; done < <(git ls-files)"; sed -n '15,$p' "$RATCHET"; } > "$R/scripts/gate-ratchet.sh"
 CPU_SLOW=$(cpu_cs)
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
 cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
 if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
@@ -2345,7 +2345,7 @@ expect 0 "R10 probe b: a conftest collection hook is no longer judged"
 # probe c: fail closed when the readers lib is missing or empty; the message names the file and the run exits 2.
 seed ts
 mkdir -p "$T/nolib/scripts"
-cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"
+cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
 OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c: missing readers lib exits 2 ($OUT)"
@@ -2354,6 +2354,14 @@ has "gate-ratchet-readers.sh is missing or unreadable" "$OUT" "R10 probe c: miss
 OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c: empty readers lib exits 2 ($OUT)"
 has "gate-ratchet-readers.sh is empty or incomplete" "$OUT" "R10 probe c: empty readers lib is named"
+# probe c2: an emptied compare.awk heredoc body (markers kept) fails closed: exit 2 names the file, never a silent pass.
+seed ts
+cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/gate-ratchet-readers.sh"
+awk 'index($0, "compare.awk\" <<") { print; skip = 1; next } skip && $0 == "AWK" { skip = 0 } !skip' "$T/nolib/scripts/gate-ratchet-readers.sh" > "$T/nolib/scripts/readers.new" && mv "$T/nolib/scripts/readers.new" "$T/nolib/scripts/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
+OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+check 2 "$EC" "R10 probe c2: emptied compare.awk exits 2 ($OUT)"
+has "gate-ratchet-readers.sh wrote an empty compare.awk" "$OUT" "R10 probe c2: emptied compare.awk is named"
 # probe d: the first-push output matches the captured baseline (the ratchet fails on the first push with the same messages).
 for st in ts py; do
   seed "$st"
