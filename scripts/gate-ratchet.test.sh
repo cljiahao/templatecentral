@@ -2345,7 +2345,7 @@ expect 0 "R10 probe b: a conftest collection hook is no longer judged"
 # probe c: fail closed when the readers lib is missing or empty; the message names the file and the run exits 2.
 seed ts
 mkdir -p "$T/nolib/scripts"
-cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/gate-ratchet-readers.sh"
+cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"; rm -f "$T/nolib/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
 OUT=$(cd "$R" && bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c: missing readers lib exits 2 ($OUT)"
