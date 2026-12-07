@@ -281,7 +281,7 @@ no_hooks() { rm -rf "$SH"/template/.claude/hooks "$SH"/template-ts/.claude/hooks
 # Every templated stack; the empty-match helpers below empty all of them, so a check that scans the
 # stacks still sees nothing.
 TEMPLATED_TREES=(nextjs vite-react fastapi nestjs)
-no_yaml() { local d; find "$SH"/template* \( -name '*.yml' -o -name '*.yaml' \) -delete; for d in "${TEMPLATED_TREES[@]}"; do find "$S/scaffold/$d/template" "$S/scaffold/$d/template-agents" \( -name '*.yml' -o -name '*.yaml' \) -delete; done; }
+no_yaml() { local d; find "$SH"/template* "$S/add" \( -name '*.yml' -o -name '*.yaml' \) -delete; for d in "${TEMPLATED_TREES[@]}"; do find "$S/scaffold/$d/template" "$S/scaffold/$d/template-agents" \( -name '*.yml' -o -name '*.yaml' \) -delete; done; }
 no_scannable() { local d; find "$SH"/template* -type f \( -name '*.sh' -o -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.py' -o -name '*.cjs' \) -delete; for d in "${TEMPLATED_TREES[@]}"; do find "$S/scaffold/$d/template" "$S/scaffold/$d/template-agents" -type f \( -name '*.sh' -o -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.py' -o -name '*.cjs' \) -delete; done; find "$S" -path "$S/scaffold" -prune -o -type d -name 'template*' -prune -exec find {} -type f \( -name '*.sh' -o -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.py' -o -name '*.cjs' \) -delete \; ; }
 no_patterns() { rm -f "$SH/template/.claude/comment-hygiene-patterns.txt"; }
 no_ts_overlay() { rm -rf "$SH/template-ts"; }

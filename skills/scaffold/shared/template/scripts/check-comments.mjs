@@ -538,6 +538,12 @@ function checkFile(rel, rangesSpec, report) {
       startLine: lines[0].line,
       endLine: lines[lines.length - 1].line,
       directive: dir.is,
+      reasonDir: /^reason:/.test(
+        lines
+          .map((l) => l.text)
+          .join(' ')
+          .replace(/^[\s*!/]+/, '')
+      ),
       reason: dir.reason,
       bad: dir.bad,
       top: c.end <= firstTok,
@@ -666,6 +672,29 @@ function checkFile(rel, rangesSpec, report) {
       topChanged = topChanged || counted.some((it) => touches(it.startLine, it.endLine));
     }
     const startLine = counted[0].startLine;
+    const chainEnd = chain[chain.length - 1];
+    const nx = chainEnd.next;
+    const above =
+      nx !== null && lineOf(nx.start) === chainEnd.endLine + 1 && targetStarts.has(nx.start);
+    for (const reasonItem of chain.filter(
+      (it) => it.reasonDir && touches(it.startLine, it.endLine)
+    )) {
+      const inBody = bodies.some((b) => reasonItem.c.pos >= b.start && reasonItem.c.end <= b.end);
+      if (inBody)
+        report(
+          rel,
+          reasonItem.startLine,
+          'comments/placement',
+          'comment inside a function body. Fix: delete it, or move the note on its own line directly above the function.'
+        );
+      else if (!reasonItem.top && !above)
+        report(
+          rel,
+          reasonItem.startLine,
+          'comments/placement',
+          'comment is not at top level: it must sit in the top-of-file block or on its own line directly above a top-level function, class, interface, type, enum, namespace, exported const, let or var, or export default. Fix: move it there, or delete it.'
+        );
+    }
     const proseChanged = prose.some((it) => touches(it.startLine, it.endLine));
     const anyChanged = counted.some((it) => touches(it.startLine, it.endLine));
     if (proseChanged) {
