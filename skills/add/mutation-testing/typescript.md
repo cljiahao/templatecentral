@@ -3,9 +3,9 @@
      prereq: Stack identified as Next.js, NestJS, or Vite+React. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
 ## TypeScript Stacks — Mutation Testing (StrykerJS)
 
-Report-only mutation testing with StrykerJS + the Vitest runner.
+Opt-in mutation gate: StrykerJS with the Vitest runner, run by `scripts/check-mutation-diff.sh` on the whole source files a branch touches. It fails when a mutant on a changed line survives.
 
-> **Report-only by default.** `thresholds.break` is `null` — results appear in CI output and `stryker-report.html` without failing the build. To enforce a floor, change `break` to a number (e.g., `70`).
+> **Opt-in, with an accepted gap.** A seeded project does not run mutation testing by default: a full mutation run does not fit the pre-push budget (under 2 minutes). This guide adds the gate. The gap is accepted: until this guide runs, no mutation check protects the project.
 
 ### Prerequisites
 
@@ -78,6 +78,22 @@ If `.github/workflows/` exists, add a `mutation` job to the primary workflow. It
       - run: pnpm install --frozen-lockfile
       - run: pnpm mutation
 ```
+
+#### Step 4 — Copy the gate script and wiring fragments
+
+Run `TC_PART=leaf TC_LEAF=add/mutation-testing/typescript bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies `scripts/check-mutation-diff.sh` and the `mutation-wiring/` folder, both listed in `<skill-dir>/mutation-testing/typescript/template.manifest`. It writes nothing, ending with a `STOP:` line, when a path is in the way.
+
+#### Step 5 — Wire the gate into lefthook
+
+In `lefthook.yml`, add the job in `mutation-wiring/lefthook-job.yml` under `pre-push:` `commands:`, after the `comment-shape` job.
+
+#### Step 6 — Add the gate row
+
+Append the line in `mutation-wiring/gates-row.txt` to `.claude/gates.txt`. Then delete the `mutation-wiring/` folder from the project.
+
+#### Step 7 — Enable the CI mirror
+
+The `mutation)` case in `.claude/ci-gates.sh` on main calls `scripts/check-mutation-diff.sh` and needs no new case here. Refer to it in the CI step: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`, after the diff-coverage step; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: StrykerJS runs the test suite.
 
 ### Validate
 
