@@ -1120,5 +1120,37 @@ has "ok, 5000 test cases compared" "$(cat "$T/time.out")" "5000 py cases in one 
 check yes "$(under 10 "$CPU")" "5000 py cases in one file take under 10 seconds of CPU time (user+sys: $CPU)"
 echo "5000 py cases, one file, CPU time (user sys): $CPU"
 
+# Helper probes: each reader is needed only when the scan holds files of its language; a missing, empty or linked reader for a language that has files exits 2.
+# probe_tree <name>: a copy of the real scripts folder that a probe may change; sets PT.
+probe_tree() { PT="$T/probe-$1"; rm -rf "$PT"; mkdir -p "$PT"; cp -R "$SCRIPTS" "$PT/scripts"; }
+# probe_run <project>: runs the copied gate on <project>; sets OUT and EC.
+probe_run() { OUT=$(bash "$PT/scripts/check-duplicate-tests.sh" "$1" 2>&1); EC=$?; }
+# a: a TypeScript-only project passes without the Python readers.
+newp; ts_case "$P/src/a.test.ts" "" 1; ts_case "$P/src/b.test.ts" "" 2; probe_tree a; rm -f "$PT/scripts/duplicate_tests_py.py" "$PT/scripts/assertless_tests_py.py"
+probe_run "$P"; check 0 "$EC" "probe a: TypeScript-only project passes with the Python readers removed ($OUT)"
+# b: a Python-only project passes without the TypeScript reader.
+newp; py_case "$P/tests/test_a.py" "" 1; py_case "$P/tests/test_b.py" "" 2; probe_tree b; rm -f "$PT/scripts/duplicate-tests-ts.mjs"
+probe_run "$P"; check 0 "$EC" "probe b: Python-only project passes with duplicate-tests-ts.mjs removed ($OUT)"
+# c: a TypeScript project with its reader missing, empty or linked exits 2 and says so.
+newp; ts_case "$P/src/a.test.ts" "" 1; probe_tree c; rm -f "$PT/scripts/duplicate-tests-ts.mjs"
+probe_run "$P"; check 2 "$EC" "probe c: TypeScript project with duplicate-tests-ts.mjs missing exits 2 ($OUT)"; has "duplicate-tests-ts.mjs is missing" "$OUT" "probe c: the message names the missing reader"
+probe_tree c2; : > "$PT/scripts/duplicate-tests-ts.mjs"
+probe_run "$P"; check 2 "$EC" "probe c2: TypeScript project with an empty duplicate-tests-ts.mjs exits 2 ($OUT)"; has "holds no content" "$OUT" "probe c2: the message names the empty reader"
+probe_tree c3; rm -f "$PT/scripts/duplicate-tests-ts.mjs"; ln -s "$SCRIPTS/duplicate-tests-ts.mjs" "$PT/scripts/duplicate-tests-ts.mjs"
+probe_run "$P"; check 2 "$EC" "probe c3: TypeScript project with duplicate-tests-ts.mjs as a symlink exits 2 ($OUT)"; has "is a symlink" "$OUT" "probe c3: the message names the symlink"
+# d: a Python project with a Python reader missing exits 2 and says so.
+newp; py_case "$P/tests/test_a.py" "" 1; probe_tree d; rm -f "$PT/scripts/duplicate_tests_py.py"
+probe_run "$P"; check 2 "$EC" "probe d: Python project with duplicate_tests_py.py missing exits 2 ($OUT)"; has "duplicate_tests_py.py is missing" "$OUT" "probe d: the message names the missing reader"
+probe_tree d2; rm -f "$PT/scripts/assertless_tests_py.py"
+probe_run "$P"; check 2 "$EC" "probe d2: Python project with assertless_tests_py.py missing exits 2 ($OUT)"; has "assertless_tests_py.py is missing" "$OUT" "probe d2: the message names the missing reader"
+# e: a mixed project with either reader missing exits 2.
+newp; ts_case "$P/src/a.test.ts" "" 1; py_case "$P/tests/test_a.py" "" 1; probe_tree e; rm -f "$PT/scripts/duplicate-tests-ts.mjs"
+probe_run "$P"; check 2 "$EC" "probe e: mixed project with duplicate-tests-ts.mjs missing exits 2 ($OUT)"
+probe_tree e2; rm -f "$PT/scripts/duplicate_tests_py.py"
+probe_run "$P"; check 2 "$EC" "probe e2: mixed project with duplicate_tests_py.py missing exits 2 ($OUT)"
+# f: a TypeScript-only project with one Python file in a nested folder and the Python reader missing exits 2.
+newp; ts_case "$P/src/a.test.ts" "" 1; py_case "$P/packages/tool/tests/test_nested.py" "" 1; probe_tree f; rm -f "$PT/scripts/duplicate_tests_py.py"
+probe_run "$P"; check 2 "$EC" "probe f: TypeScript project with a nested Python test and duplicate_tests_py.py missing exits 2 ($OUT)"; has "duplicate_tests_py.py is missing" "$OUT" "probe f: the message names the missing reader"
+
 echo "seeded-duplicate-tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
