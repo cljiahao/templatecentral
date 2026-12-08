@@ -201,13 +201,11 @@ PY
   [[ -n "$lines" && "$lines" -le 12 && "${longest:-999}" -le 175 ]] || fail "$stack: post-edit-comment-check.sh emitted ${lines:-no} lines, longest ${longest:-?} chars (cap 10 findings of 160 plus a count line)"
   [[ "$out" == *"more findings"* ]] || fail "$stack: post-edit-comment-check.sh did not name the dropped findings"
 
-  local hook err
-  for hook in stop-checks; do
-    err=$(printf '{"agent_type":"general-purpose"}' | (cd / && "${env[@]}" bash "$hooks/$hook.sh") 2>&1 >/dev/null); ec=$?
-    [[ "$ec" -eq 2 ]] || fail "$stack: $hook.sh exited $ec on a failing check (want 2)"
-    [[ "${#err}" -le 2000 ]] || fail "$stack: $hook.sh printed ${#err} chars (cap 2000)"
-    [[ "$err" == *"more lines not shown"* ]] || fail "$stack: $hook.sh did not name the dropped lines"
-  done
+  local err
+  err=$(printf '{"agent_type":"general-purpose"}' | (cd / && "${env[@]}" bash "$hooks/stop-checks.sh") 2>&1 >/dev/null); ec=$?
+  [[ "$ec" -eq 2 ]] || fail "$stack: stop-checks.sh exited $ec on a failing check (want 2)"
+  [[ "${#err}" -le 2000 ]] || fail "$stack: stop-checks.sh printed ${#err} chars (cap 2000)"
+  [[ "$err" == *"more lines not shown"* ]] || fail "$stack: stop-checks.sh did not name the dropped lines"
 
   local deep
   deep=$(printf 'd%.0s' $(seq 1 120))

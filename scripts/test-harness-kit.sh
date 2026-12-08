@@ -526,17 +526,15 @@ for v in ts py; do
   check "2 yes yes" "$EC $(ok_if test "$(wc -c < "$T/err" | tr -d ' ')" -le 2000) $(ok_if grep -q 'more lines not shown' "$T/err")" "stop-checks.$v caps output at 2000 chars, names the dropped lines, keeps exit 2"
 done
 for v in ts py; do
-  for hk in stop-checks; do
-    MOCK_MANY=1 run_hook "$KIT/$hk.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
-    check "yes" "$(python3 - "$T/err" <<'PYT' && echo yes || echo no
+  MOCK_MANY=1 run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
+  check "yes" "$(python3 - "$T/err" <<'PYT' && echo yes || echo no
 import re, sys
 L = open(sys.argv[1]).read().rstrip("\n").split("\n")
 m = [i for i, l in enumerate(L) if "more lines not shown" in l]
 ok = len(m) == 1 and 0 < m[0] < len(L) - 1 and re.search(r" line 1 ", L[0]) and re.search(r" line 60 ", L[-1])
 sys.exit(0 if ok else 1)
 PYT
-)" "$hk.$v keeps the first line and the tail, with the dropped count between" "$(head -c 300 "$T/err")"
-  done
+)" "stop-checks.$v keeps the first line and the tail, with the dropped count between" "$(head -c 300 "$T/err")"
 done
 for v in ts py; do
   if [ "$v" = ts ]; then bc='//'; else bc='#'; fi
