@@ -243,6 +243,7 @@ scripts/gate-baselined-paths.test.sh	bash scripts/gate-baselined-paths.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh
 scripts/seeded-sbom.test.sh	bash scripts/seeded-sbom.test.sh
 scripts/seeded-bundle-size.test.sh	bash scripts/seeded-bundle-size.test.sh
+scripts/seeded-test-count.test.sh	bash scripts/seeded-test-count.test.sh
 scripts/seeded-smoke.test.sh	bash scripts/seeded-smoke.test.sh
 scripts/seeded-format.test.sh	bash scripts/seeded-format.test.sh
 scripts/seeded-exec-bits.test.sh	bash scripts/seeded-exec-bits.test.sh

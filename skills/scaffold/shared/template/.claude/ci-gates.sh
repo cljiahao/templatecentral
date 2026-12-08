@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -86,7 +86,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke)
+  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -522,13 +522,22 @@ JS
     # --build deletes dist and .next in the frontend folder (BUNDLE_DIR, else the current one) and builds there, then measures; a project with no Next.js or Vite config skips with a reason. The pre-push hook runs the same command.
     bash scripts/check-bundle-size.sh --build || fail "bundle size check failed (output above). Lazy-load heavy routes or drop the large dependency; raise .claude/bundle-budget.txt only after a human decision."
     ;;
+  testcount)
+    gate_script scripts/check-test-count.sh
+    # A TypeScript CI job that already wrote the merged vitest report passes it in, so the suite does not run twice; otherwise the gate runs the runner once. CI never writes the baseline.
+    if [ -f report/merged.json ]; then
+      bash scripts/check-test-count.sh --no-write --report report/merged.json || fail "test count is below .claude/test-count.txt or could not be measured (output above). Restore the removed, skipped or renamed tests; lower min_tests only in the same commit that removes a test on purpose."
+    else
+      bash scripts/check-test-count.sh --no-write || fail "test count is below .claude/test-count.txt or could not be measured (output above). Restore the removed, skipped or renamed tests; lower min_tests only in the same commit that removes a test on purpose."
+    fi
+    ;;
   smoke)
     gate_script scripts/smoke.sh
     # Builds the app, starts it on 127.0.0.1 and needs a 2xx from its health route (the root page for vite-react) within SMOKE_TIMEOUT seconds; the app is stopped on every exit.
     bash scripts/smoke.sh || fail "the app did not build, start and answer 2xx (output above). Fix what the log shows; do not raise SMOKE_TIMEOUT to hide a slow or broken start."
     ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke|list> [base-branch]" >&2
     exit 2
     ;;
 esac

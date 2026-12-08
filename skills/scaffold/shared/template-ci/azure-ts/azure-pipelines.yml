@@ -157,6 +157,8 @@ jobs:
           process.exit(ok ? 0 : 1);
           '
         displayName: Require the merged test count to equal the unsharded count
+      - bash: bash .claude/ci-gates.sh testcount
+        displayName: Test count (the suite runs at least the tests in .claude/test-count.txt)
       - bash: |
           set -euo pipefail
           target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}

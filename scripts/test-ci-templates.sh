@@ -759,6 +759,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                       {'run': "pnpm exec vitest run -t '^$' --reporter=json "
                                               '--outputFile.json=report/collected.json'},
                                       {'run': COUNT_CHECK},
+                                      {'run': 'bash .claude/ci-gates.sh testcount'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                        'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" '
                                               'coverage/cobertura-coverage.xml '
@@ -846,6 +847,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'bash': "pnpm exec vitest run -t '^$' --reporter=json "
                                               '--outputFile.json=report/collected.json'},
                                      {'bash': COUNT_CHECK},
+                                     {'bash': 'bash .claude/ci-gates.sh testcount'},
                                      {'bash': 'set -euo pipefail\n'
                                               'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                                               'pipx run "diff-cover==$(diffCoverVersion)" '
@@ -908,6 +910,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'bash .claude/ci-gates.sh importlinter'},
                                      {'run': 'bash .claude/ci-gates.sh deadcode'},
                                      {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
+                                     {'run': 'bash .claude/ci-gates.sh testcount'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml '
                                              '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
@@ -957,6 +960,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                     {'bash': 'bash .claude/ci-gates.sh importlinter'},
                                     {'bash': 'bash .claude/ci-gates.sh deadcode'},
                                     {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
+                                    {'bash': 'bash .claude/ci-gates.sh testcount'},
                                     {'bash': 'set -euo pipefail\n'
                                              'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                                              'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml '
@@ -1579,7 +1583,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
     esac
   done < "$d/.claude/gates.txt"
   # verify-harness also needs the config files each gate reads registered (GATE FILE UNREGISTERED)
-  for gp in .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/lib.sh scripts/py-env.py .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
+  for gp in scripts/check-test-count.sh .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/lib.sh scripts/py-env.py .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
     mkdir -p "$d/$(dirname "$gp")"
     [[ -f "$d/$gp" ]] || echo "$gp" > "$d/$gp"
     entries="$entries,$(printf '"%s":{"path":"%s","origin_hash":"%s"}' "$gp" "$gp" "$(shasum -a 256 "$d/$gp" | cut -d' ' -f1)")"

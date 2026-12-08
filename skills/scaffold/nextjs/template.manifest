@@ -14,6 +14,7 @@ template-tail/task-management.md 644 - -
 template/.claude/rules/nextjs.md 644 - -
 template/.claude/skills/next-migrate/SKILL.md.tmpl 644 - -
 template/.claude/skills/next-verify/SKILL.md.tmpl 644 - -
+template/.claude/test-count.txt 644 - -
 template/.dockerignore 644 - -
 template/.env.example 644 - -
 template/.gitignore 644 - -

@@ -37,6 +37,7 @@ seed() {
   cp "$SH/template/.claude/comment-hygiene-patterns.txt" "$R/.claude/comment-hygiene-patterns.txt"
   for kf in allowed-licences licence-exceptions change-size-exclude bundle-budget release-age-exclude; do cp "$SH/template/.claude/$kf.txt" "$R/.claude/$kf.txt"; done
   printf '# advisory allow-list\nGHSA-aaaa-bbbb-cccc 2099-01-01 reason\n' > "$R/.claude/dep-audit-allow.txt"
+  printf '# test-count floor\nmin_tests 38\n' > "$R/.claude/test-count.txt"
   printf '{}\n' > "$R/.claude/settings.json"
   cp "$SH/template/.claude/ci-gates.sh" "$SH/template/.claude/verify-harness.sh" "$R/.claude/"
   cp "$SH/template-$1/lefthook.yml" "$R/lefthook.yml"
@@ -1351,6 +1352,19 @@ add_file tsconfig.spec.json '{"extends": "./tsconfig.json", "compilerOptions": {
 expect 1 "new tsconfig with strict off" "tsconfig.spec.json" "strictness option strict is off"
 add_file tsconfig.spec.json '{"extends": "./tsconfig.json", "compilerOptions": {"strict": true}}'
 expect 0 "new tsconfig with strict on"
+# The test-count floor: raising min_tests is free; lowering it with no test removed fails and only the allow-gate-change label waives it; untouched passes.
+for st in ts py; do
+  seed "$st"
+  git_ checkout -q -B work main
+  ratchet
+  check 0 "$EC" "[$st] test-count floor untouched passes ($OUT)"
+  passes .claude/test-count.txt "min_tests 38" "min_tests 60" "[$st] test-count floor raised"
+  weakens .claude/test-count.txt "min_tests 38" "min_tests 2" "[$st] test-count floor lowered" ".claude/test-count.txt" "lower than at the merge base"
+  weakens .claude/test-count.txt "min_tests 38" "min_tests 37" "[$st] test-count floor lowered by one" ".claude/test-count.txt"
+  weakens .claude/test-count.txt "min_tests 38" "min_tests lots" "[$st] test-count floor made unreadable" ".claude/test-count.txt"
+  passes .claude/test-count.txt "# test-count floor" "# test-count floor, reviewed" "[$st] test-count floor comment edit"
+done
+
 seed py
 weakens pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "off"' "pyright mode off" "pyrightconfig.json" "typeCheckingMode"
 weakens pyrightconfig.json '"typeCheckingMode": "strict"' '"typeCheckingMode": "standard"' "pyright strict lowered to standard" "pyrightconfig.json" "pyright-mode"
