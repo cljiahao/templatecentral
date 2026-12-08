@@ -25,6 +25,10 @@ lacks() { # lacks <needle> <haystack> <description>
 }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/dupt.XXXXXX") || exit 2
+# The helpers live in the per-stack trees: a union folder holds every reader, so a probe can remove one from a copy.
+UNION="$T/scripts-union"; mkdir -p "$UNION"; cp "$SCRIPTS"/* "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/"* "$REPO_ROOT/skills/scaffold/shared/template-py/scripts/"* "$UNION/" || exit 2
+SCRIPTS=$UNION
+CHECK="$SCRIPTS/check-duplicate-tests.sh"
 trap 'rm -rf "$T"' EXIT
 
 find_typescript() {

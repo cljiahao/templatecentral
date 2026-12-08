@@ -1,0 +1,1 @@
+- Pristine list: a released template with `# tc-only` blocks is now listed once per stack it is stripped for, instead of by its raw bytes, so a fresh scaffold's copy of such a file is recognised as unmodified and refreshed.

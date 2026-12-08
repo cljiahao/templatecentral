@@ -64,13 +64,15 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for (harness.json "stack"). A missing, unreadable or unknown value is "unknown", which keeps the all-stack need list, so no per-stack gate is skipped by accident.
+# The stack this project was seeded for. When HEAD holds the manifest, HEAD's copy is authoritative: the working tree is unhashed and seedmf-exempt, so an edit there must not drop a need. Only when HEAD holds no manifest yet (no HEAD, or a fresh project before its first commit that touches it) does the working-tree copy stand in. An absent, unreadable or unknown value is "unknown", which keeps the all-stack need lists: no per-stack gate is skipped by accident.
 read_stack() {
-  local s=""
-  if command -v jq >/dev/null 2>&1; then s=$(jq -r '.stack // empty' "$manifest" 2>/dev/null)
-  elif command -v node >/dev/null 2>&1; then s=$(node -e 'const m=JSON.parse(require("fs").readFileSync(".claude/harness.json","utf8"));process.stdout.write(typeof m.stack==="string"?m.stack:"")' 2>/dev/null)
-  elif command -v python3 >/dev/null 2>&1; then s=$(python3 -I -c 'import json;m=json.load(open(".claude/harness.json"));print(m.get("stack",""))' 2>/dev/null)
+  local s="" text=""
+  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
+    text=$(git show "HEAD:$manifest" 2>/dev/null) || text=""
+  elif [ -r "$manifest" ]; then
+    text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
+  s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
   case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
 }
 stack=$(read_stack)
@@ -155,6 +157,13 @@ hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
 az_text=$(code_of azure-pipelines.yml azure-pipelines/templatecentral-gates.yml)
 listed=0
+# The language helpers a stack ships are fixed by its stack (the same HEAD-read value as above): fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
+case "$stack" in
+  fastapi) lang_py=py; lang_ts= ;;
+  nestjs|nextjs|vite-react) lang_py=; lang_ts=ts ;;
+  # A missing or unknown stack requires every reader, as before the per-stack split: the stricter list is never narrowed by a bad value.
+  *) lang_py=py; lang_ts=ts ;;
+esac
 # One awk reads the gate ids once; a start per gate id is the cost. The ids list also answers the GATE UNLISTED check below.
 gate_ids_rc=0
 gate_ids=$(awk -F'|' '{ print $1 }' "$gates") || gate_ids_rc=$?
@@ -173,19 +182,26 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
   # Every scripts/ gate sources scripts/lib.sh, so it must be a hashed entry too: a deleted lib.sh then fails here, not only in the gate.
   case "$need" in scripts/*) need="$need scripts/lib.sh" ;; esac
   case "$gid" in
-    licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
-    sbom) need="$need scripts/py-env.py" ;;
+    licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt"; [ -z "$lang_py" ] || need="$need scripts/py-env.py" ;;
+    sbom) [ -z "$lang_py" ] || need="$need scripts/py-env.py" ;;
     bundle) need="$need .claude/bundle-budget.txt" ;;
-    duptests) need="$need scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
+    duptests)
+      [ -z "$lang_ts" ] || need="$need scripts/duplicate-tests-ts.mjs"
+      [ -z "$lang_py" ] || need="$need scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
     exclusions)
       # The four exclusion helpers are named here, so a guarded list that shrank cannot drop one (the prefix is split so no guarded path is spelled out whole).
       xh=scripts/check-exclude
-      xn="$xh-rules.sh $xh-reasons.awk $xh-reasons.mjs $xh-reasons.py"
+      # The .py reader also reads TOML, INI and .jscpd.json, which every stack ships, so it is always needed; only the .mjs reader follows the stack.
+      xn="$xh-rules.sh $xh-reasons.awk $xh-reasons.py"
+      [ -z "$lang_ts" ] || xn="$xn $xh-reasons.mjs"
       need="$need $xn $(printf '%s\n' "$guarded" | awk -v self="${lh%% *}" -v named=" $xn " 'index($0, "scripts/check-exclude-") == 1 && $0 != self && index(named, " " $0 " ") == 0')" ;;
     contract)
       # The contract gate runs on nestjs and fastapi only: nextjs and vite-react carry its gates.txt row as `-`, so they need no export helper. An unknown stack keeps the helper in the list.
       case "$stack" in nextjs | vite-react) ;; *) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;; esac ;;
-    commentshape) need="$need scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
+    commentshape)
+      need="$need scripts/check-comments.licences.txt"
+      [ -z "$lang_ts" ] || need="$need scripts/check-comments.mjs"
+      [ -z "$lang_py" ] || need="$need scripts/check-comments.py" ;;
     changesize) need="$need .claude/change-size-exclude.txt" ;;
   esac
   for nf in $need; do

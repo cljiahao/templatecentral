@@ -276,10 +276,12 @@ printf '%s\t7.0.0\tdocs/never-used.md\n' "$(printf 'x' | { shasum -a 256 2>/dev/
 # oneline.py: writes harness.json in the one-line entry shape tc-copy.sh writes, which is the only shape the seeded readers accept.
 mkdir -p "$T/py"
 cat >"$T/py/oneline.py" <<'PYMOD'
+import json
 def dump(j, path):
+    # Every top-level key but seeded_files is kept (stack, seeded_at, route, ...); a dropped "stack" would make verify-harness.sh read the stack as unknown.
     ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
-    route = '  "route": "%s",\n' % j["route"] if "route" in j else ""
-    open(path, "w").write('{\n  "templatecentral_version": "%s",\n%s  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], route, ents))
+    head = "".join('  %s: %s,\n' % (json.dumps(k), json.dumps(v)) for k, v in j.items() if k != "seeded_files")
+    open(path, "w").write('{\n%s  "seeded_files": {\n%s\n  }\n}\n' % (head, ents))
 PYMOD
 export PYTHONPATH="$T/py"
 fail=0
@@ -843,6 +845,7 @@ GENS="$ROOT/skills/migrate/general/gen-pristine-hashes.sh"
 G="$T/gen"
 mkdir -p "$G/skills/migrate/general" "$G/skills/scaffold/shared/template-ci/github-ts/.github/workflows" "$G/skills/scaffold/shared/template-ci/azure/azure-pipelines" "$G/skills/scaffold/shared/template-ci/azure-ts" "$G/skills/scaffold/shared/template-late/docs" "$G/skills/scaffold/shared/template/.claude"
 cp "$GENS" "$G/skills/migrate/general/gen-pristine-hashes.sh"
+cp "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" "$G/skills/scaffold/shared/strip-stack-blocks.sh"
 SH_G="$G/skills/scaffold/shared"
 printf 'old ci\n' >"$SH_G/template-ci/github-ts/.github/workflows/ci.yml"
 printf 'old gates\n' >"$SH_G/template-ci/azure/azure-pipelines/gates.yml"
@@ -1053,6 +1056,65 @@ check "control: same-version recovery stamps the current version" "$CURVER" "$(v
 check "control: same-version recovery has no marker" 0 "$(grep -c '"refresh"' "$T/m2-rc2/.claude/harness.json")"
 # the recovered, pretty-printed or partial manifest is accepted by refresh
 out=$(run "$T/m2-rc"); contains "recovered partial manifest is read by refresh" "summary:" "$out"
+
+# tc-only templates: a released file with tc-only blocks is listed once per distinct stripped form (one per stack), never raw.
+TS_TAB=$(printf '\t')
+TS_G="$T/gen-tc"
+mkdir -p "$TS_G/skills/migrate/general" "$TS_G/skills/scaffold/shared/template/.claude"
+cp "$GENS" "$TS_G/skills/migrate/general/gen-pristine-hashes.sh"
+cp "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" "$TS_G/skills/scaffold/shared/strip-stack-blocks.sh"
+cp "$ROOT/skills/scaffold/shared/template/.claude/gates.txt" "$TS_G/skills/scaffold/shared/template/.claude/gates.txt"
+printf '#!/usr/bin/env bash\necho plain\n' >"$TS_G/skills/scaffold/shared/template/.claude/plain.sh"
+printf '%s\n' 'template/.claude/gates.txt 644 - -' 'template/.claude/plain.sh 755 - -' >"$TS_G/skills/scaffold/shared/template.manifest"
+# the released version: the current gates.txt plus one line outside every tc-only block, so the current template differs from it
+printf '# released wording\n' >>"$TS_G/skills/scaffold/shared/template/.claude/gates.txt"
+(cd "$TS_G" && git init -q -b main && git add -A && git -c user.email=t@t -c user.name=t commit -qm released && git tag v8.0.0)
+out=$(bash "$TS_G/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); check "tc-only generator: runs on a tagged fixture" 0 $?
+TS_GL="$TS_G/skills/migrate/general/pristine-hashes.txt"
+TS_REL="$TS_G/skills/scaffold/shared/template/.claude/gates.txt"
+TS_STACKS="nestjs nextjs vite-react fastapi"
+for ts_st in $TS_STACKS; do bash "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" "$ts_st" "$TS_REL" >"$T/ts-rel-$ts_st.txt"; done
+# probe 3: a file without tc-only blocks keeps exactly one row
+check "plain file without tc-only blocks: exactly one row" 1 "$(cut -f3 "$TS_GL" | grep -cx '.claude/plain.sh')"
+# probe 1 (list): every stripped form of the released file is listed for its path, the raw bytes are not
+for ts_st in $TS_STACKS; do
+  ts_h=$(sha "$T/ts-rel-$ts_st.txt")
+  check "tc-only list: the $ts_st stripped form of gates.txt is listed" 1 "$(awk -F "$TS_TAB" -v h="$ts_h" '$1 == h && $3 == ".claude/gates.txt"' "$TS_GL" | wc -l | tr -d ' ')"
+done
+ts_raw=$(sha "$TS_REL")
+check "tc-only list: the raw gates.txt bytes are not listed" 0 "$(awk -F "$TS_TAB" -v h="$ts_raw" '$1 == h' "$TS_GL" | wc -l | tr -d ' ')"
+ts_nd=$({ for ts_st in $TS_STACKS; do sha "$T/ts-rel-$ts_st.txt"; done; } | sort -u | wc -l | tr -d ' ')
+check "tc-only list: one row per distinct stripped form" "$ts_nd" "$(awk -F "$TS_TAB" '$3 == ".claude/gates.txt"' "$TS_GL" | wc -l | tr -d ' ')"
+# the refresh plugin: the current templates, with the generated list as its pristine list
+TS_P=$T/plug-tc
+mkdir -p "$TS_P/skills/migrate" "$TS_P/skills/scaffold"
+cp -R "$ROOT/skills/migrate/general" "$TS_P/skills/migrate/general"
+cp -R "$ROOT/skills/scaffold/shared" "$TS_P/skills/scaffold/shared"
+cp -R "$ROOT/.claude-plugin" "$TS_P/.claude-plugin"
+for ts_st in nestjs nextjs vite-react; do mkdir -p "$TS_P/skills/scaffold/$ts_st/template"; cp "$ROOT/skills/scaffold/$ts_st/template/.prettierignore" "$TS_P/skills/scaffold/$ts_st/template/.prettierignore"; done
+cp "$TS_GL" "$TS_P/skills/migrate/general/pristine-hashes.txt"
+TS_S=$TS_P/skills/migrate/general/harness-refresh.sh
+# probes 1 and 2, per stack: a fresh project holding the released stripped form is REPLACE; an edited copy of it is MODIFIED
+for ts_st in $TS_STACKS; do
+  ts_d=$T/ts-$ts_st
+  seed "$ts_d" "$ts_st"
+  cp "$T/ts-rel-$ts_st.txt" "$ts_d/.claude/gates.txt"
+  ts_out=$(PATH="$RUNPATH" bash "$TS_S" "$ts_d" 2>&1)
+  contains "fresh $ts_st scaffold: stripped gates.txt is pristine (REPLACE)" "REPLACE   .claude/gates.txt  (identical to the file released in 8.0.0)" "$ts_out"
+  printf '# local edit\n' >>"$ts_d/.claude/gates.txt"
+  ts_out=$(PATH="$RUNPATH" bash "$TS_S" "$ts_d" 2>&1)
+  contains "edited $ts_st copy of the stripped gates.txt: MODIFIED" "MODIFIED  .claude/gates.txt  (not identical to any released template; treated as edited)" "$ts_out"
+  absent "edited $ts_st copy: not REPLACE" "REPLACE   .claude/gates.txt" "$ts_out"
+done
+# probe 4: a tc-only block that does not resolve is MODIFIED with the failure note, never REPLACE
+TS_BAD=$T/plug-tc-bad
+cp -R "$TS_P" "$TS_BAD"
+printf '# tc-only: nestjs\n' >>"$TS_BAD/skills/scaffold/shared/template/.claude/gates.txt"
+ts_d=$T/ts-nestjs
+cp "$T/ts-rel-nestjs.txt" "$ts_d/.claude/gates.txt"
+ts_out=$(PATH="$RUNPATH" bash "$TS_BAD/skills/migrate/general/harness-refresh.sh" "$ts_d" 2>&1)
+contains "tc-only blocks do not resolve: MODIFIED with the failure note" "MODIFIED  .claude/gates.txt  (tc-only blocks do not resolve for nestjs)" "$ts_out"
+absent "tc-only blocks do not resolve: not REPLACE" "REPLACE   .claude/gates.txt" "$ts_out"
 
 fi # shard-end pristine-manifest
 if shard_run "recovery"; then

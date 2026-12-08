@@ -1506,6 +1506,37 @@ for hn in scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scrip
 done
 # vrun: run verify-harness on the fixture as it stands (nothing committed), printing its output then its exit code.
 vrun() { local o rc; o=$(cd "$V" && bash "$KIT/verify-harness.sh" 2>&1); rc=$?; printf '%s\nRC=%s\n' "$o" "$rc"; }
+# The stack is read from HEAD's harness.json. withstack <stack> <manifest>: the manifest with a "stack" key first.
+withstack() { printf '{\n  "stack": "%s",\n%s' "$1" "${2:1}"; }
+# export-openapi.mjs is a guarded file only when a guard file mentions it (here the CI gate script), so the stub and the mention are committed before the stack probes.
+echo export > "$V/scripts/export-openapi.mjs"; echo 'node scripts/export-openapi.mjs' > "$V/.claude/ci-gates.sh"
+printf '%s' "$(withstack nestjs "$(regood)")" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD nestjs without export-openapi registered exits 1 (drift)"
+# Working-tree edit to nextjs (uncommitted) must not drop the export-openapi need: the stack is read from HEAD.
+printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: working-tree stack edited to nextjs still requires export-openapi"
+# HEAD nextjs does not need export-openapi: the same manifest passes.
+printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 0 "$(vrc "$out")" "stack probe: HEAD nextjs needs no export-openapi"
+# HEAD holds harness.json with no stack key: HEAD is authoritative once it holds the manifest, so a working-tree nextjs must not stand in; the all-stack list applies and export-openapi is required.
+printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD manifest without stack, working-tree nextjs: strict, exit 1"
+# A manifest with no stack key keeps the strict need list.
+printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: absent stack keeps strict (export-openapi required)"
+# A fixture with no HEAD at all reads the stack as unknown: strict.
+NOHEAD=$(mktemp -d "$T/nohead.XXXX"); mkdir -p "$NOHEAD/.claude"; cp "$V/.claude/harness.json" "$NOHEAD/.claude/"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$NOHEAD/.claude/harness.json"
+(cd "$NOHEAD" && bash "$KIT/verify-harness.sh" >/dev/null 2>&1); check 2 "$?" "stack probe: no git repo or HEAD fails closed (exit 2: the guarded list cannot be read, so the stack is never trusted)"
+# Happy paths: fastapi and nestjs keep the export-openapi need; vite-react is nextjs-like and needs none.
+printf '%s' "$(withstack vite-react "$(regood)")" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 0 "$(vrc "$out")" "stack probe: HEAD vite-react needs no export-openapi"
+printf '%s' "$(withstack fastapi "$(regood)")" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD fastapi still requires export-openapi"
+# Drop the stub and mention again so the probes below see the plain fixture.
+rm -f "$V/.claude/ci-gates.sh" "$V/scripts/export-openapi.mjs"; printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
+
 # A gate script holding only whitespace and NUL bytes does nothing (bash drops the NULs and exits 0), so it is blank; real content with a NUL inside stays content (the control). git hands the guarded list from HEAD, so the working file changes after the commit.
 echo docs > "$V/scripts/check-docs.sh"
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"

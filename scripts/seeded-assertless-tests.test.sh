@@ -8,7 +8,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPTS="$REPO_ROOT/skills/scaffold/shared/template/scripts"
 CHECK="$SCRIPTS/check-duplicate-tests.sh"
-HELPER="$SCRIPTS/assertless_tests_py.py"
+HELPER="$REPO_ROOT/skills/scaffold/shared/template-py/scripts/assertless_tests_py.py"
 SCAFFOLD="$REPO_ROOT/skills/scaffold"
 
 PASS=0
@@ -31,7 +31,7 @@ N=0
 project() {
   local d="$T/$1"
   mkdir -p "$d/scripts" "$d/src/utils" "$d/test"
-  cp "$CHECK" "$SCRIPTS/duplicate-tests-ts.mjs" "$SCRIPTS/duplicate_tests_py.py" "$HELPER" "$d/scripts/"
+  cp "$CHECK" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$REPO_ROOT/skills/scaffold/shared/template-py/scripts/duplicate_tests_py.py" "$HELPER" "$d/scripts/"
   printf 'def probe(a: int) -> int:\n    return a + 1\n' > "$d/src/utils/probe.py"
   printf 'from utils.probe import probe\n\n\ndef test_control():\n    assert probe(1) == 2\n' > "$d/test/test_control.py"
   printf '%b' "$2" > "$d/test/test_case.py"
