@@ -208,8 +208,6 @@ scripts/build-agents-dist.sh	bash scripts/test-template-copy.sh
 scripts/validate-scaffold-configs.sh	bash scripts/test-template-copy.sh
 scripts/validate-scaffold-configs.sh	bash scripts/validate-scaffold-configs.sh
 scripts/test-budget.test.sh	bash scripts/test-budget.test.sh
-scripts/gate-budget.test.sh	bash scripts/gate-budget.test.sh
-scripts/gate-budget.test.sh	bash scripts/test-harness-kit.sh
 scripts/remove-example.test.sh	bash scripts/remove-example.test.sh
 scripts/remove-example.test.sh	bash scripts/remove-example-edge.test.sh
 scripts/remove-example-edge.test.sh	bash scripts/remove-example.test.sh

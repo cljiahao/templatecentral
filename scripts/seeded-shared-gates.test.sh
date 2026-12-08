@@ -116,7 +116,7 @@ run() {
 repo() {
   D="$T/$1"
   mkdir -p "$D/.claude" "$D/src" "$D/scripts"
-  cp "$SH/template/.claude/ci-gates.sh" "$SH/template/.claude/gate-budget.sh" "$SH/template/.claude/gate-budget.conf" "$D/.claude/"
+  cp "$SH/template/.claude/ci-gates.sh" "$D/.claude/"
   cp "$SH/template/.claude/gates.txt" "$D/.claude/gates.txt"
   mkdir -p "$D/.github/workflows"
   printf '%s\n' "$CI_GH" > "$D/.github/workflows/ci.yml"

@@ -105,11 +105,11 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 - A job over its limit is a defect. Fix it by sharding or caching. Never raise the limit and never drop a check. Reason: the limit is how a slow test is noticed.
 - Every local check also runs in CI. Reason: a check that only runs locally is skipped by the next contributor.
 - Record the wall time of the slowest jobs in the PR when it changes test volume. Reason: growth shows up before a job hits its limit.
-- Budgets for seeded projects stay as documented: the gate-time budget ("Gate time" paragraph) and the test budget in `skills/scaffold/shared/template-late/docs/harness.md`, and the seeded `.claude/gate-budget.conf`. Reason: this repo measures against them and does not change them here.
+- Budgets for seeded projects stay as documented: the test budget in `skills/scaffold/shared/template-late/docs/harness.md`, and the seeded threshold files. Reason: this repo measures against them and does not change them here.
 
 ### Release and proofs
 
-- Before a version bump, scaffold all four stacks on both CI hosts and run the migration proof. Measure the seeded load with `bash scripts/measure-seeded-load.sh` (always-loaded bytes and hook output caps only). Measure the gate time by running the seeded gates in a real scaffold and then `bash .claude/gate-budget.sh check` there; it reads the record that `ci-gates.sh` writes, prints a note when a budget is exceeded and never blocks. Reason: the release is what users install, and no script in this repo runs the gate-time half.
+- Before a version bump, scaffold all four stacks on both CI hosts and run the migration proof. Measure the seeded load with `bash scripts/measure-seeded-load.sh` (always-loaded bytes and hook output caps only). Reason: the release is what users install.
 - Write proof reports outside any folder that is cleaned up afterwards, and read them before cleanup. Reason: a cleaned report cannot back a release decision.
 - Add a changelog fragment under `changelog.d/`. A PR does not edit `CHANGELOG.md`. Format and release steps: `changelog.d/README.md`. Reason: fragments avoid merge conflicts and `scripts/changelog-check.sh` replays them at release.
 
@@ -137,7 +137,7 @@ State today. "Enforced" names the script. "Cheap" says how one could enforce it.
 | Every job has a limit; no limit raised | Enforced | `scripts/process-rule-checks.sh timeouts`: every job needs one plain job-level `timeout-minutes`; an existing job may not exceed its base value; a new job may not exceed the highest base value; a job that calls a local reusable workflow (`uses: ./.github/workflows/...`) is exempt (GitHub allows no job-level limit there) and the called file's own jobs are checked; a limit is 1 to 6 digits; any other workflow shape (odd indent, a CR byte, an odd column-0 line inside `jobs:`, remote or self `uses:`, a `jobs:` with no job) is refused |
 | Every local check also runs in CI | Partly enforced | `scripts/check-tests-wired.sh` covers only `scripts/*.test.sh`, `scripts/test-*.sh` and `adapters/*/*.test.mjs`; `scripts/run-gates.test.sh` checks that every workflow command has a row in `scripts/run-gates.map`. Other local checks stay written |
 | Wall time of the slowest jobs recorded | Written | Read from the Actions run page |
-| Release proofs before a bump | Partly enforced | `scripts/day-one.test.sh` and `scripts/harness-refresh.test.sh` cover scaffold and migration; `scripts/measure-seeded-load.sh` covers always-loaded bytes and hook output caps only. Not scripted: seeded gate time against the budgets (cheap: a script that scaffolds, runs the gates and then `.claude/gate-budget.sh check`), and that all of it ran for this release |
+| Release proofs before a bump | Partly enforced | `scripts/day-one.test.sh` and `scripts/harness-refresh.test.sh` cover scaffold and migration; `scripts/measure-seeded-load.sh` covers always-loaded bytes and hook output caps only. Not scripted: that all of it ran for this release |
 | Proof reports outside cleaned folders, read before cleanup | Written | Review judgment |
 | Changelog fragments; `CHANGELOG.md` untouched | Enforced | `scripts/changelog-check.sh`, `.github/workflows/changelog-fragment.yml` |
 

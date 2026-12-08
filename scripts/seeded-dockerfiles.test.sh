@@ -24,7 +24,7 @@ obtain_hadolint() {
   local fr="$T/fetch-repo"
   mkdir -p "$fr/.claude" "$fr/scripts" "$T/hl"
   git -C "$fr" init -q -b main > /dev/null 2>&1
-  cp "$SH/template/.claude/ci-gates.sh" "$SH/template/.claude/gates.txt" "$SH/template/.claude/gate-budget.sh" "$SH/template/.claude/gate-budget.conf" "$fr/.claude/"
+  cp "$SH/template/.claude/ci-gates.sh" "$SH/template/.claude/gates.txt" "$fr/.claude/"
   cp "$SH/template/scripts/gate-baselined.sh" "$SH/template/scripts/gate-baseline.sh" "$fr/scripts/"; cp "$SH/template/scripts/lib.sh" "$fr/scripts/"
   cat > "$fr/scripts/check-dockerfile.sh" << 'EOS'
 #!/usr/bin/env bash
