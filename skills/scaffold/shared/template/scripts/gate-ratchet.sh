@@ -8,7 +8,6 @@
 # import-linter: every key of [tool.importlinter] and its contracts must stay as it was (layers, root_packages, ignore_imports); a new .importlinter or setup.cfg competes with it.
 # Type checkers: tsconfig and pyright strictness may tighten, never loosen; a new tsconfig or pyright config may not switch strictness off.
 # Closed list of config keys the ratchet reads beyond the above: pnpm-workspace.yaml strictDepBuilds, ignoreScripts and blockExoticSubdeps (allow-list: only the literal safe value true passes, false is a fact, any other value or key form the reader cannot judge is UNREADABLE), tsconfig files (an empty list, or one holding only empty strings, is a fact), eslint no-empty (any allowEmptyCatch other than literal false is a fact; options, or any key written with a backslash (no-empty options, a quoted pnpm-workspace.yaml key, a tsconfig or pyright key, an eslint rule name), cannot be read and are UNREADABLE), .npmrc ignore-scripts (true safe, false a fact) and dangerously-allow-all-builds (false safe, true a fact; blanks stripped and one matching quote pair removed, any other value UNREADABLE), and every vitest*.config.* file (an existing one is compared by its facts; a new one beside a vite or vitest config is WEAKENED). A value the readers cannot parse fails closed; nothing they read is skipped.
-# Gate-time budget: .claude/gate-budget.conf may not be deleted, and its three limits may not rise; a conf with no merge-base copy is held to the seeded defaults (600, 180, 25) and may not set a higher limit or leave one out. The kind is not enforced, so a human applying the allow-gate-change label can waive a raise or a deletion, by design.
 # Allow-lists: dep-audit-allow.txt may only lose lines; comment-hygiene-patterns.txt may only gain lines at the end.
 # Seeded-file exemptions: when the merge base has .claude/harness.json, a new entry, a changed origin_hash or a path added to .claude/seeded-paths.txt is WEAKENED, a dropped manifest is WEAKENED, an entry or list line removed is fine, and an unreadable or duplicated manifest is UNREADABLE. The seedmf kind is not enforced, so the human-applied allow-gate-change label waives WEAKENED (the bless, upgrade and refresh routes change hashes and entries and need it); UNREADABLE is never waived. When the merge base has .claude/gates.txt but no manifest, a manifest added in this change is WEAKENED (human waiver only). Without any harness at the merge base (adoption) one NOTE counts the exempt files.
 # First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files by their whole content (each must equal the seeded file of the stack, carriage returns aside, so an extra step, job or hook is refused too), and the .claude/.harness-base/ mirror by the manifest hashes; the project-owned test, coverage, lint, type, duplication, package and workspace configs by their facts (the same facts.awk and compare.awk as a merge-base file) against the facts of the seeded config, held in fp_seeded and generated in the plugin repository by scripts/seeded-facts.sh, with any new config file a tool would read instead of them WEAKENED. A weakened pinned file names how to change it legitimately: after the first push through the normal path, or with .claude/regen-harness.sh. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
@@ -121,7 +120,6 @@ kind_of() {
     .claude/registry-hosts.txt | */.claude/registry-hosts.txt) KIND=hosts ;;
     .claude/dep-audit-allow.txt | */.claude/dep-audit-allow.txt) KIND=allow ;;
     .claude/comment-hygiene-patterns.txt | */.claude/comment-hygiene-patterns.txt) KIND=patterns ;;
-    .claude/gate-budget.conf | */.claude/gate-budget.conf) KIND=gatetime ;;
     .claude/gate-baseline.txt | */.claude/gate-baseline.txt) KIND=baseline ;;
     scripts/gate-baseline.sh | */scripts/gate-baseline.sh | scripts/gate-baselined.sh | */scripts/gate-baselined.sh) KIND=guard ;;
     .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | .claude/release-age-exclude.txt | */.claude/release-age-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
@@ -684,14 +682,13 @@ fp_sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1"; el
 # Class of a seeded manifest entry at a first push, by its path inside the harness folder. This is the one table: a path that no row names is pinned to its manifest hash, so a new seeded file fails closed until it is classed here.
 #   text: project text the ratchet never reads; it must stay tracked and not blank.
 #   struct: lefthook.yml and the CI files; each must equal the seeded file of the stack (fp_struct).
-#   gatetime, dependabot: read by the same facts.awk reader as at a merge base and held to the seeded value.
+#   dependabot: read by the same facts.awk reader as at a merge base and held to the seeded value.
 #   append: lines may only be added at the end; judged against the first commit.
 #   pinned: gate scripts, hooks, settings, scanner config, lists and every other file, equal to the manifest hash.
 fp_class() {
   case "$1" in
     AGENTS.md | CLAUDE.md | docs/* | .claude/skills/* | .claude/agents/* | .claude/review-checklist.txt | .claude/review-checklist-stack.txt) echo text ;;
     lefthook.yml | .github/workflows/ci.yml | azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml) echo struct ;;
-    .claude/gate-budget.conf) echo gatetime ;;
     .github/dependabot.yml) echo dependabot ;;
     .claude/comment-hygiene-patterns.txt) echo append ;;
     *) echo pinned ;;
@@ -1122,33 +1119,33 @@ fp_wholefile() {
     fastapi)
       cat <<'SEEDED_HASHES'
 3ce1e5505244fcef1d7aad4c1c9f3fcfea3871872af484dde4a5bf6e1484eec3	lefthook.yml
-99de0d6b05cc748554d12b11c6700f64cc0ba04e2bfd5a5f287aba708a4bdf1c	.github/workflows/ci.yml
+b031fc04faacc957932ded15dd98df24d1707389dfcddb77694487d85cdae397	.github/workflows/ci.yml
 fa3764f7e2fb195c506d2734c69dded913db5497388f1f4ddbf0860467f1e52f	azure-pipelines.yml
-7f433d08e298270f0d7ed37cf2689eac315d1d0ca4b7162587ae3e2a73234c34	azure-pipelines/templatecentral-gates.yml
+796a940097f54c577cd9f48078696a41304f7819a1a9b2e5afeaf36cbc2a96c1	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nestjs)
       cat <<'SEEDED_HASHES'
 b55592f3cdb40de9c8e363b80bf59b71e13228bab8362de7d3eb9cc57d190e3e	lefthook.yml
-6116bef62e72a42f16206cd08263de18bb056f5f24fb1b77ae550533ba66065b	.github/workflows/ci.yml
+b00175dc42099e9be194959bd023b943dcd6a98e08444c90e05a4f2452618177	.github/workflows/ci.yml
 eb0eb36ba5ff0a6f20b1e6a3dc6246887a562086f4e1c48650d83efe2ee38e89	azure-pipelines.yml
-e19db695ff537de7cff143c062e1498a586f8609c000f589371b13bf6f8618d4	azure-pipelines/templatecentral-gates.yml
+40feaba913acd00385dd2dda0d9cfa7bb660822f4b5760cb77c719ff4ec9200f	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     nextjs)
       cat <<'SEEDED_HASHES'
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
-501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.github/workflows/ci.yml
+e2288670c2997f26d54197031b5516161cbf2758512acf86c5a6baeda86be0af	.github/workflows/ci.yml
 eb0eb36ba5ff0a6f20b1e6a3dc6246887a562086f4e1c48650d83efe2ee38e89	azure-pipelines.yml
-4f50dd14e1186bd9b093b5fe2c6289c09a34d89ef0b2697eb731e4b7045684ec	azure-pipelines/templatecentral-gates.yml
+c7c0fb9658344e9a70b5134163a24e3a8911294eb229d67f227ef458f3c5b231	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
     vite-react)
       cat <<'SEEDED_HASHES'
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
-501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.github/workflows/ci.yml
+e2288670c2997f26d54197031b5516161cbf2758512acf86c5a6baeda86be0af	.github/workflows/ci.yml
 eb0eb36ba5ff0a6f20b1e6a3dc6246887a562086f4e1c48650d83efe2ee38e89	azure-pipelines.yml
-4f50dd14e1186bd9b093b5fe2c6289c09a34d89ef0b2697eb731e4b7045684ec	azure-pipelines/templatecentral-gates.yml
+c7c0fb9658344e9a70b5134163a24e3a8911294eb229d67f227ef458f3c5b231	azure-pipelines/templatecentral-gates.yml
 SEEDED_HASHES
       ;;
   esac
@@ -1166,18 +1163,16 @@ fp_files_stored() {
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 aebba0ec93bcb6c5a548549e944f4df8e23d82b992b118cef5c72aac25bcef18	.claude|.harness-base|.claude|gates.txt
 d4391df44c3eb55917446ae16262b45d70953694e6b14f37504249073ccf98ba	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 69939f2a7ce6744cef50a89706731415c48f8745a5188f1d6d090659fd7ac926	.claude|.harness-base|.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|.harness-base|.claude|hooks|lib-stdin.sh
 ef86fab9f94788f3b7cc4387aa0d7fd3084e9fca5e5fbf8f8a74bbd9c54318a3	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 ec82a61a1d391f4359fd18a00b8273b73a4b46ec8bbe49fc51e3731c55a25b39	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
-85440c0a19216ca1d5f66a1831b76a28fed5aebb08231958b326e36542e6ea2d	.claude|.harness-base|.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|.harness-base|.claude|hooks|session-context.sh
+e152b86a21e8fe26a63e0544ffaf775556226e188354674b9328887461a88837	.claude|.harness-base|.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|.harness-base|.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|.harness-base|.claude|hooks|skill-usage-log.sh
 ad07d51d016694210a6146f8208a37a79b5b11b2bf6eb6dfdf21675f8278d6f1	.claude|.harness-base|.claude|hooks|stop-checks.sh
 f8a0608b5ba89c6f5beef7eced1c43f83c21c3344262f8fcb6240dd6422e29bb	.claude|.harness-base|.claude|hooks|subagent-stop.sh
@@ -1188,19 +1183,19 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 c2a95d39b93e2e9c3afeaf3c3b19ef158b2b1a5268b5bf3d64760a699738ef6b	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-1bd9965802a736f5d2fb143807f35209a7493823f94f5f6c6b76a798097117e4	.claude|.harness-base|.claude|seeded-paths.txt
+857baa1e100ecf6e59631d11e1069627c2763c478efeff63fbf4f3859e21989c	.claude|.harness-base|.claude|seeded-paths.txt
 d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|.harness-base|.claude|settings.json
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|.harness-base|.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 52972ff74b3cbdceb323c79e7110cd4abbbc0321cb662df495f91ed9e2b47ac9	.claude|.harness-base|.claude|verify-harness.sh
 c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.claude|.harness-base|.github|dependabot.yml
-99de0d6b05cc748554d12b11c6700f64cc0ba04e2bfd5a5f287aba708a4bdf1c	.claude|.harness-base|.github|workflows|ci.yml
+b031fc04faacc957932ded15dd98df24d1707389dfcddb77694487d85cdae397	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 d45d29e2a0f5d9e125fde033698fed60897e89b3f76e4d237143ec40d2b8a460	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	.claude|.harness-base|docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	.claude|.harness-base|docs|harness.md
 3ce1e5505244fcef1d7aad4c1c9f3fcfea3871872af484dde4a5bf6e1484eec3	.claude|.harness-base|lefthook.yml
 f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harness-base|scripts|assertless_tests_py.py
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
@@ -1229,7 +1224,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 84d10ea43df30579ca62c7d212bff597b7a5d14fd2b2be631b636ee038ff3476	.claude|.harness-base|scripts|export-openapi.py
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	.claude|.harness-base|scripts|hook-shim.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
@@ -1245,18 +1240,16 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 aebba0ec93bcb6c5a548549e944f4df8e23d82b992b118cef5c72aac25bcef18	.claude|gates.txt
 d4391df44c3eb55917446ae16262b45d70953694e6b14f37504249073ccf98ba	.claude|hooks|block-no-verify.sh
 69939f2a7ce6744cef50a89706731415c48f8745a5188f1d6d090659fd7ac926	.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|hooks|lib-stdin.sh
 ef86fab9f94788f3b7cc4387aa0d7fd3084e9fca5e5fbf8f8a74bbd9c54318a3	.claude|hooks|post-edit-comment-check.sh
 ec82a61a1d391f4359fd18a00b8273b73a4b46ec8bbe49fc51e3731c55a25b39	.claude|hooks|post-edit-typecheck.sh
-85440c0a19216ca1d5f66a1831b76a28fed5aebb08231958b326e36542e6ea2d	.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|hooks|session-context.sh
+e152b86a21e8fe26a63e0544ffaf775556226e188354674b9328887461a88837	.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|hooks|skill-usage-log.sh
 ad07d51d016694210a6146f8208a37a79b5b11b2bf6eb6dfdf21675f8278d6f1	.claude|hooks|stop-checks.sh
 f8a0608b5ba89c6f5beef7eced1c43f83c21c3344262f8fcb6240dd6422e29bb	.claude|hooks|subagent-stop.sh
@@ -1268,7 +1261,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 c2a95d39b93e2e9c3afeaf3c3b19ef158b2b1a5268b5bf3d64760a699738ef6b	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 3851819b0e6dfc1930276dbc8181f5f03f44d8803f8cc17de11f6f036bc4a5ee	.claude|rules|fastapi.md
-1bd9965802a736f5d2fb143807f35209a7493823f94f5f6c6b76a798097117e4	.claude|seeded-paths.txt
+857baa1e100ecf6e59631d11e1069627c2763c478efeff63fbf4f3859e21989c	.claude|seeded-paths.txt
 d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|settings.json
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
@@ -1277,8 +1270,8 @@ d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|setting
 f653017b648f781dcb87349a24e97dffeb70609921c093f860cc7f021a58df41	.dockerignore
 55cc958e854659ca6addaa8c12a3954f3c7afd78710d7cfbcb0bfaf10f038fd3	.env.example
 c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.github|dependabot.yml
-99de0d6b05cc748554d12b11c6700f64cc0ba04e2bfd5a5f287aba708a4bdf1c	.github|workflows|ci.yml
-43b8d0938f205f63e03ef9bf24b77899b52dc91383dcae0c65672683f7ffbb1c	.gitignore
+b031fc04faacc957932ded15dd98df24d1707389dfcddb77694487d85cdae397	.github|workflows|ci.yml
+da97bb566c048586caa1b67c610f2d8c6129fb50d51638fad843859a1f32ba40	.gitignore
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.gitleaks.toml
 dad71493182865313b83c70f7651196346669c78409784a0274d86fdb47ff8aa	.jscpd.json
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.lefthook|commit-msg.sh
@@ -1290,7 +1283,7 @@ d4a44fe67b98b29a691d075a2c499773a555a3799bbccac1b0572dce9156030a	CHANGELOG.md
 1983f9772efec802a4ed120049212cdcda57cd8be696bf6f630bf7cd97ac1c3c	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 981d5626d83b7e231fb3c7f3b7fab1ca15c79152aea54a047f7d336313eee449	docs|architecture.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
 3ce1e5505244fcef1d7aad4c1c9f3fcfea3871872af484dde4a5bf6e1484eec3	lefthook.yml
 88581548a0a89a9ea4759b9de9261cd27bcf1083551b8c5726c7bb289c3d2609	pyproject.toml
 504251a5eeb938827d4ae4189ac3d39d30ba4c4651acdbf602f691bc1964f16e	pyrightconfig.json
@@ -1322,7 +1315,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 84d10ea43df30579ca62c7d212bff597b7a5d14fd2b2be631b636ee038ff3476	scripts|export-openapi.py
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	scripts|hook-shim.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
@@ -1385,18 +1378,16 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 85b42bf4a41bbb1817b8336a41bf5561983c0aebfa308db0b2c74f44220db79f	.claude|.harness-base|.claude|gates.txt
 b7fcf080af0a5704d962ef63a2bf5293c90bbb929ce4248aa57bc95b25c5e169	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 fef492e205c0d63ed55533bfb6eff66b332e600e2623fdf159171b920a0af9ea	.claude|.harness-base|.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|.harness-base|.claude|hooks|lib-stdin.sh
 fa86f3af9968369c22b1361983e3c46dcebc299b73920596de44d4ab9038f410	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 c56d809839ac6a986cc476971bf0ccc808c84d22e49112d7146401275a51b9d4	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
-5daf82908bb7ca95db20e8fb195ffc478e419b6066967cb52d6fe0940d378f81	.claude|.harness-base|.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|.harness-base|.claude|hooks|session-context.sh
+e5e2c43504efca32756a74a8c0817bf45677afc972afd518a09779a805fe5749	.claude|.harness-base|.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|.harness-base|.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|.harness-base|.claude|hooks|skill-usage-log.sh
 c94218d0cddb734cda11fcc73a89704ca1c666e78dad16400b4abf088c36faad	.claude|.harness-base|.claude|hooks|stop-checks.sh
 29f0534dcf497e986a21d693da69fa5653416ab625d185aeabea047ee32f867e	.claude|.harness-base|.claude|hooks|subagent-stop.sh
@@ -1407,19 +1398,19 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-ff414f36088329d279afe076b53ffef1c6f457dbb4f83e7c802b7d33512edaff	.claude|.harness-base|.claude|seeded-paths.txt
+2ecdffa0d8a8cb0ee73cea57edc4ad3a99794d15aa61d1757c4f56cb9e8e68bd	.claude|.harness-base|.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|.harness-base|.claude|settings.json
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|.harness-base|.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 52972ff74b3cbdceb323c79e7110cd4abbbc0321cb662df495f91ed9e2b47ac9	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
-6116bef62e72a42f16206cd08263de18bb056f5f24fb1b77ae550533ba66065b	.claude|.harness-base|.github|workflows|ci.yml
+b00175dc42099e9be194959bd023b943dcd6a98e08444c90e05a4f2452618177	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 8be53ce96b7b274b5c99f6f932a3d8a464d0d30b26906eedec7284a38dc45aab	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	.claude|.harness-base|docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	.claude|.harness-base|docs|harness.md
 b55592f3cdb40de9c8e363b80bf59b71e13228bab8362de7d3eb9cc57d190e3e	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1449,7 +1440,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 5cf243f9c1e927b4b5fa4bdbffc2cb7331643405b2cb15c2cebf4d44f2c42530	.claude|.harness-base|scripts|export-openapi.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
@@ -1462,18 +1453,16 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 85b42bf4a41bbb1817b8336a41bf5561983c0aebfa308db0b2c74f44220db79f	.claude|gates.txt
 b7fcf080af0a5704d962ef63a2bf5293c90bbb929ce4248aa57bc95b25c5e169	.claude|hooks|block-no-verify.sh
 fef492e205c0d63ed55533bfb6eff66b332e600e2623fdf159171b920a0af9ea	.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|hooks|lib-stdin.sh
 fa86f3af9968369c22b1361983e3c46dcebc299b73920596de44d4ab9038f410	.claude|hooks|post-edit-comment-check.sh
 c56d809839ac6a986cc476971bf0ccc808c84d22e49112d7146401275a51b9d4	.claude|hooks|post-edit-typecheck.sh
-5daf82908bb7ca95db20e8fb195ffc478e419b6066967cb52d6fe0940d378f81	.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|hooks|session-context.sh
+e5e2c43504efca32756a74a8c0817bf45677afc972afd518a09779a805fe5749	.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|hooks|skill-usage-log.sh
 c94218d0cddb734cda11fcc73a89704ca1c666e78dad16400b4abf088c36faad	.claude|hooks|stop-checks.sh
 29f0534dcf497e986a21d693da69fa5653416ab625d185aeabea047ee32f867e	.claude|hooks|subagent-stop.sh
@@ -1485,7 +1474,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 4bf47e1f7b11b4626f5b101ecd6c048407a2b5612784c0d2bead6801e5376f28	.claude|rules|nestjs.md
-ff414f36088329d279afe076b53ffef1c6f457dbb4f83e7c802b7d33512edaff	.claude|seeded-paths.txt
+2ecdffa0d8a8cb0ee73cea57edc4ad3a99794d15aa61d1757c4f56cb9e8e68bd	.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|settings.json
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
@@ -1494,8 +1483,8 @@ ff414f36088329d279afe076b53ffef1c6f457dbb4f83e7c802b7d33512edaff	.claude|seeded-
 dcf7f166300f51b18591329d7cc911f03e75ece443605995d7ecc856d0956d2b	.dockerignore
 1432114e78428530f7e3bb3a8718f48cfa2a97abbe722a18da14dc9c058355f7	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
-6116bef62e72a42f16206cd08263de18bb056f5f24fb1b77ae550533ba66065b	.github|workflows|ci.yml
-010415f0a833c83d4007f002162ff7af3c6dca3b94ad15ecefe34d1c23228026	.gitignore
+b00175dc42099e9be194959bd023b943dcd6a98e08444c90e05a4f2452618177	.github|workflows|ci.yml
+691d8c089576683652fbbd978c54cf9b3ef586a17aa80583438dbba71e4afccd	.gitignore
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.gitleaks.toml
 79532a2683b753ca54cca9b7ab4e53c7b2631fcd7ee221fa60e7a1a694b9d029	.jscpd.json
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.lefthook|commit-msg.sh
@@ -1510,7 +1499,7 @@ a8843001d6694f8f4fe4a4756872feaa0c2c0c4a0d769414454a23d11b7cdb4b	docker-entrypoi
 1983f9772efec802a4ed120049212cdcda57cd8be696bf6f630bf7cd97ac1c3c	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
 61e90cf5615f3b53a20059f0e65c8848341e6fe742e06b435fd80970bd6a0dc2	eslint.config.mjs
 a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
 b55592f3cdb40de9c8e363b80bf59b71e13228bab8362de7d3eb9cc57d190e3e	lefthook.yml
@@ -1545,7 +1534,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 5cf243f9c1e927b4b5fa4bdbffc2cb7331643405b2cb15c2cebf4d44f2c42530	scripts|export-openapi.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
@@ -1594,18 +1583,16 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 c36b9371f3d140ffd56f8627163fdd3ff3d66aec0ec334874703a1e2e84856e7	.claude|.harness-base|.claude|gates.txt
 b7fcf080af0a5704d962ef63a2bf5293c90bbb929ce4248aa57bc95b25c5e169	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 fef492e205c0d63ed55533bfb6eff66b332e600e2623fdf159171b920a0af9ea	.claude|.harness-base|.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|.harness-base|.claude|hooks|lib-stdin.sh
 fa86f3af9968369c22b1361983e3c46dcebc299b73920596de44d4ab9038f410	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 c56d809839ac6a986cc476971bf0ccc808c84d22e49112d7146401275a51b9d4	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
-5daf82908bb7ca95db20e8fb195ffc478e419b6066967cb52d6fe0940d378f81	.claude|.harness-base|.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|.harness-base|.claude|hooks|session-context.sh
+e5e2c43504efca32756a74a8c0817bf45677afc972afd518a09779a805fe5749	.claude|.harness-base|.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|.harness-base|.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|.harness-base|.claude|hooks|skill-usage-log.sh
 c94218d0cddb734cda11fcc73a89704ca1c666e78dad16400b4abf088c36faad	.claude|.harness-base|.claude|hooks|stop-checks.sh
 29f0534dcf497e986a21d693da69fa5653416ab625d185aeabea047ee32f867e	.claude|.harness-base|.claude|hooks|subagent-stop.sh
@@ -1616,7 +1603,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-8fcc5d2b858962e7004674cf9a49f1e3d6a2f7b5145aa738eefeb5ab6c741a2e	.claude|.harness-base|.claude|seeded-paths.txt
+3797637ba50f2ab155ad2793ff2e9e6d881451afe09c98e2916126fa1069136c	.claude|.harness-base|.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|.harness-base|.claude|settings.json
 1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	.claude|.harness-base|.claude|skills|next-migrate|SKILL.md
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|.harness-base|.claude|skills|next-verify|SKILL.md
@@ -1624,12 +1611,12 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harnes
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 52972ff74b3cbdceb323c79e7110cd4abbbc0321cb662df495f91ed9e2b47ac9	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
-501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.claude|.harness-base|.github|workflows|ci.yml
+e2288670c2997f26d54197031b5516161cbf2758512acf86c5a6baeda86be0af	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 51020788e8f53d637a18a5513067fe04434b3e14b579fa40b4649fe3096cbaec	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	.claude|.harness-base|docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	.claude|.harness-base|docs|harness.md
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1659,7 +1646,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	.claude|.harness-base|scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
@@ -1672,18 +1659,16 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 c36b9371f3d140ffd56f8627163fdd3ff3d66aec0ec334874703a1e2e84856e7	.claude|gates.txt
 b7fcf080af0a5704d962ef63a2bf5293c90bbb929ce4248aa57bc95b25c5e169	.claude|hooks|block-no-verify.sh
 fef492e205c0d63ed55533bfb6eff66b332e600e2623fdf159171b920a0af9ea	.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|hooks|lib-stdin.sh
 fa86f3af9968369c22b1361983e3c46dcebc299b73920596de44d4ab9038f410	.claude|hooks|post-edit-comment-check.sh
 c56d809839ac6a986cc476971bf0ccc808c84d22e49112d7146401275a51b9d4	.claude|hooks|post-edit-typecheck.sh
-5daf82908bb7ca95db20e8fb195ffc478e419b6066967cb52d6fe0940d378f81	.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|hooks|session-context.sh
+e5e2c43504efca32756a74a8c0817bf45677afc972afd518a09779a805fe5749	.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|hooks|skill-usage-log.sh
 c94218d0cddb734cda11fcc73a89704ca1c666e78dad16400b4abf088c36faad	.claude|hooks|stop-checks.sh
 29f0534dcf497e986a21d693da69fa5653416ab625d185aeabea047ee32f867e	.claude|hooks|subagent-stop.sh
@@ -1695,7 +1680,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 c65862ea0316046635cb97ca3c755cb14573ae69112ff9cf6943d769ac1c5a3e	.claude|rules|nextjs.md
-8fcc5d2b858962e7004674cf9a49f1e3d6a2f7b5145aa738eefeb5ab6c741a2e	.claude|seeded-paths.txt
+3797637ba50f2ab155ad2793ff2e9e6d881451afe09c98e2916126fa1069136c	.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|settings.json
 1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	.claude|skills|next-migrate|SKILL.md
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|skills|next-verify|SKILL.md
@@ -1705,8 +1690,8 @@ c65862ea0316046635cb97ca3c755cb14573ae69112ff9cf6943d769ac1c5a3e	.claude|rules|n
 ec0e64c9102bf53f381a2a32c68fcb3f479a8ac0ae5c8463299b21f3f98a53c5	.dockerignore
 53f406abef7e392fb497f48b1447e09f66cfd1171df63747667cec0ff7bd0e4a	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
-501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.github|workflows|ci.yml
-9287aefb10c73fdfe04b5cd79951b3cef3dd17a3bb28b82531629afe03c7d46e	.gitignore
+e2288670c2997f26d54197031b5516161cbf2758512acf86c5a6baeda86be0af	.github|workflows|ci.yml
+79f31307f8cc83310596a2059674e87dab23920c10c0ad13c8cf0bb27bfe1a73	.gitignore
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.gitleaks.toml
 79532a2683b753ca54cca9b7ab4e53c7b2631fcd7ee221fa60e7a1a694b9d029	.jscpd.json
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.lefthook|commit-msg.sh
@@ -1722,7 +1707,7 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113	docker-entrypoi
 1983f9772efec802a4ed120049212cdcda57cd8be696bf6f630bf7cd97ac1c3c	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
 ddf04e7feabe9c3d85e23fbcb00271dda2ab7176448c52482c8409af40b5b874	eslint.config.mjs
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
@@ -1760,7 +1745,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
@@ -1839,18 +1824,16 @@ SEEDED_FILES
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|.harness-base|.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|.harness-base|.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|.harness-base|.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|.harness-base|.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|.harness-base|.claude|gate-budget.sh
 c36b9371f3d140ffd56f8627163fdd3ff3d66aec0ec334874703a1e2e84856e7	.claude|.harness-base|.claude|gates.txt
 b7fcf080af0a5704d962ef63a2bf5293c90bbb929ce4248aa57bc95b25c5e169	.claude|.harness-base|.claude|hooks|block-no-verify.sh
 fef492e205c0d63ed55533bfb6eff66b332e600e2623fdf159171b920a0af9ea	.claude|.harness-base|.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|.harness-base|.claude|hooks|lib-stdin.sh
 fa86f3af9968369c22b1361983e3c46dcebc299b73920596de44d4ab9038f410	.claude|.harness-base|.claude|hooks|post-edit-comment-check.sh
 c56d809839ac6a986cc476971bf0ccc808c84d22e49112d7146401275a51b9d4	.claude|.harness-base|.claude|hooks|post-edit-typecheck.sh
-5daf82908bb7ca95db20e8fb195ffc478e419b6066967cb52d6fe0940d378f81	.claude|.harness-base|.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|.harness-base|.claude|hooks|session-context.sh
+e5e2c43504efca32756a74a8c0817bf45677afc972afd518a09779a805fe5749	.claude|.harness-base|.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|.harness-base|.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|.harness-base|.claude|hooks|skill-usage-log.sh
 c94218d0cddb734cda11fcc73a89704ca1c666e78dad16400b4abf088c36faad	.claude|.harness-base|.claude|hooks|stop-checks.sh
 29f0534dcf497e986a21d693da69fa5653416ab625d185aeabea047ee32f867e	.claude|.harness-base|.claude|hooks|subagent-stop.sh
@@ -1861,19 +1844,19 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harnes
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
-0f3fadf60df3b4411526eb52c49427b2f70700dcf5857d0da72f253f09b28cf5	.claude|.harness-base|.claude|seeded-paths.txt
+7d15d74693f6dc84e97fa3abdd448641121032e0edb0d9bbd86df8f4962b37a0	.claude|.harness-base|.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|.harness-base|.claude|settings.json
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|.harness-base|.claude|skills|vite-verify|SKILL.md
 52972ff74b3cbdceb323c79e7110cd4abbbc0321cb662df495f91ed9e2b47ac9	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
-501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.claude|.harness-base|.github|workflows|ci.yml
+e2288670c2997f26d54197031b5516161cbf2758512acf86c5a6baeda86be0af	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 ef77f4ee659f25ef2a1c11b60ea2cb316c7c2e044a6a76afa76f163cc840467b	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	.claude|.harness-base|docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	.claude|.harness-base|docs|harness.md
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1902,7 +1885,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	.claude|.harness-base|scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	.claude|.harness-base|scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	.claude|.harness-base|scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	.claude|.harness-base|scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
@@ -1915,18 +1898,16 @@ b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harnes
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
-67445ad66307ff0d985c03c3c84d150c7ee3df60bb573daa5562dba054bc83dc	.claude|ci-gates.sh
+a95666f9271160b820613be782544c2ee4a593c54907e6d09d0bb92a2aba7d5b	.claude|ci-gates.sh
 493e60c9326a091f17b62a1ddc088696825546f77f8214915360dd3616e3f392	.claude|comment-hygiene-patterns.txt
-7f468ec04debaa70989ed1c65771d06d89a5ab7a61b9becb6fbc3b77e4f6f0d0	.claude|gate-budget.conf
-1f21807fe7ec1e090a62ff067b952115f15a415163c233aa69be5556619cbda1	.claude|gate-budget.sh
 c36b9371f3d140ffd56f8627163fdd3ff3d66aec0ec334874703a1e2e84856e7	.claude|gates.txt
 b7fcf080af0a5704d962ef63a2bf5293c90bbb929ce4248aa57bc95b25c5e169	.claude|hooks|block-no-verify.sh
 fef492e205c0d63ed55533bfb6eff66b332e600e2623fdf159171b920a0af9ea	.claude|hooks|lib-json.sh
 fb0c2df04a44ddb2d003b562230f78d76c6a72d2e1c2eee0a074cff92f9ac020	.claude|hooks|lib-stdin.sh
 fa86f3af9968369c22b1361983e3c46dcebc299b73920596de44d4ab9038f410	.claude|hooks|post-edit-comment-check.sh
 c56d809839ac6a986cc476971bf0ccc808c84d22e49112d7146401275a51b9d4	.claude|hooks|post-edit-typecheck.sh
-5daf82908bb7ca95db20e8fb195ffc478e419b6066967cb52d6fe0940d378f81	.claude|hooks|protect-files.sh
-27ddadc62ab6bda57b25cc29103cc827390f5013a0620599b1c1b929d3da47e0	.claude|hooks|session-context.sh
+e5e2c43504efca32756a74a8c0817bf45677afc972afd518a09779a805fe5749	.claude|hooks|protect-files.sh
+9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|hooks|session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|hooks|skill-usage-log.sh
 c94218d0cddb734cda11fcc73a89704ca1c666e78dad16400b4abf088c36faad	.claude|hooks|stop-checks.sh
 29f0534dcf497e986a21d693da69fa5653416ab625d185aeabea047ee32f867e	.claude|hooks|subagent-stop.sh
@@ -1938,7 +1919,7 @@ bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registr
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
 fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
 9bae4d396712ea547685f50ce18a6ce978aadccc1e38fed51452212c2ee2a457	.claude|rules|vite-react.md
-0f3fadf60df3b4411526eb52c49427b2f70700dcf5857d0da72f253f09b28cf5	.claude|seeded-paths.txt
+7d15d74693f6dc84e97fa3abdd448641121032e0edb0d9bbd86df8f4962b37a0	.claude|seeded-paths.txt
 6dd80b02208d66b2acfaf55f20bc875fcd003a476fb0cab8fc6d20f90e48af12	.claude|settings.json
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
@@ -1947,8 +1928,8 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-
 bd94a2fe74c8ec8e562e462ac8a87dc2571a98110ccff8bd6cb1f97873d35671	.dockerignore
 5707cdbef3c210a1b4fbe6a1c7168a39ab23affd7283edda80559fde83b8e843	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
-501f330e191e6cef8f5559140553f33a27a9254740b05e8a8418c0936c0aa110	.github|workflows|ci.yml
-c133b621a08f15125bfbc8ec28ad7bf4d25f3a086fcae8e96074bd0330a51a1f	.gitignore
+e2288670c2997f26d54197031b5516161cbf2758512acf86c5a6baeda86be0af	.github|workflows|ci.yml
+9e5d654293b99081b010e747b2809fe02879c8faa80788da2f521a0bd64800d2	.gitignore
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.gitleaks.toml
 79532a2683b753ca54cca9b7ab4e53c7b2631fcd7ee221fa60e7a1a694b9d029	.jscpd.json
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.lefthook|commit-msg.sh
@@ -1965,7 +1946,7 @@ ecdcb4c6824889733f39872883083d9d8afc2c8f6f4fe41434570f2f30763e22	docker|15-frame
 1983f9772efec802a4ed120049212cdcda57cd8be696bf6f630bf7cd97ac1c3c	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
-bb6058d48b963448dac346772dcd4e94d9ced1c078f3e6f979af931c7b1bd7f4	docs|harness.md
+93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
 23ea29a1005ac8386deaa63bd39d81728c2405d93397fb9cb2e55d930d81d2eb	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 a6a011ea91bc27d23aa45eb6dafd752ec0e0ab4bc65169b6e121cea43a604053	layers.config.mjs
@@ -2001,7 +1982,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 32a4c641ed3fa587143c2638c02c8ee86dc7a57119ef87f7dfd435487c531144	scripts|eslint-effective.mjs
 74053d56338a7dcbc0d08a5958d759bc85057c69c8fc42e91cd461c85f7533bf	scripts|gate-baseline.sh
 7567a3181d6d4fd875011d680d2fb082eedffaa814bfebfccc6d5c754742be7d	scripts|gate-baselined.sh
-7e75e3d2201b851e7c6af1796bb7c6e4c1dd86b3ed504be563c5fd8a32619ebd	scripts|gate-ratchet-readers.sh
+6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
@@ -2310,10 +2291,6 @@ fp_root() {
         if [ "$n" -eq 0 ]; then printf 'WEAKENED %s: is blank; the harness expects it to hold the text the scaffold wrote\n' "$full"; weakened=1; fi
         ;;
       struct) ;;
-      gatetime)
-        printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/fp.seed"
-        fp_judge "$full" gatetime "$wd/fp.blob" "$wd/fp.seed" 1 "" 1
-        ;;
       dependabot)
         printf 'min\tdependabot-cooldown\t7\n' > "$wd/fp.seed"
         fp_judge "$full" dependabot "$wd/fp.blob" "$wd/fp.seed" 0 "" 1
@@ -2362,7 +2339,7 @@ fp_root() {
 }
 
 # Paths only a templateCentral harness ships. With none of the anchor files (manifest, list, gates.txt, the ratchet, seeded-files.sh) but one of these tracked, the harness was stripped of what could judge it; a lefthook.yml or CI file alone is no sign, since a project may have its own before adoption.
-fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|gate-budget|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|release-age-exclude|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]claude/gate-budget[.]conf|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
+fp_harness_re='(^|/)([.]claude/(verify-harness|ci-gates|regen-harness)[.]sh|[.]claude/hooks/[^/]+|[.]claude/(comment-hygiene-patterns|registry-hosts|release-age-exclude|allowed-licences|licence-exceptions|change-size-exclude|review-checklist|review-checklist-stack|bundle-budget)[.]txt|[.]lefthook/commit-msg[.]sh|scripts/(check-[^/]+|test-budget[.]sh|scan-secrets[.]sh|record-review[.]sh|remove-harness[.]sh|py-env[.]py|generate-sbom[.]sh|eslint-effective[.]mjs|duplicate-tests-ts[.]mjs|duplicate_tests_py[.]py|export-openapi[.][a-z]+|gate-baseline[.]sh))$'
 
 # No base at all (a first push): passes only when every harness file at HEAD is the seeded one or a project edit the class of the file allows, the project-owned configs hold the seeded floors, and no file outside the manifest can change a gate. The manifest cannot vouch for itself: after more than one commit it must equal the first commit's; a single commit that rewrites files and manifest together cannot be told from a pristine scaffold by anything in the repository, so a human reads that push.
 first_push_check() {
@@ -2500,7 +2477,7 @@ while IFS=$'\t' read -r kind path _; do
     fi
     if [ "$kind" = bundle ]; then cp "$wd/base" "$wd/base.lf" || die "cannot read the merge-base copy of $path"; else tr -d '\r' < "$wd/base" > "$wd/base.lf" || die "cannot read the merge-base copy of $path"; fi
     if [ "$have_base" -eq 0 ]; then
-      case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; gatetime) seeded=1; printf 'max\tgatetime:total_budget_seconds\t600\nmax\tgatetime:per_gate_budget_seconds\t180\nmax\tgatetime:regression_percent\t25\n' > "$wd/base.f" ;; *) continue ;; esac
+      case "$kind" in tsconfig | pyright) newfile=1; : > "$wd/base.f" ;; *) continue ;; esac
     elif ! msg=$(awk -v K="$kind" -v B="$have_base" -v BASEREAD=1 -f "$wd/facts.awk" "$wd/base.lf" 2>&1 > "$wd/base.f"); then
       printf 'NOTE %s: unreadable at the merge base (%s); compared with an empty baseline\n' "$path" "$msg"
       : > "$wd/base.f"

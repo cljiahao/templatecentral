@@ -216,8 +216,6 @@ jobs:
         run: bash scripts/test-harness-kit.sh
       - name: Seeded workaround detector, secret scan, nosonar and diff-coverage gates and hook messages
         run: bash scripts/seeded-gates.test.sh
-      - name: Seeded gate-time budget, record, check, hook and ratchet guards
-        run: bash scripts/gate-budget.test.sh
       - name: Seeded gate wrapper path-word tests
         run: bash scripts/gate-baselined-paths.test.sh
 

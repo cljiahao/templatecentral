@@ -459,7 +459,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
-                         ('gate-time note', 'quality', 'run', 'bash .claude/gate-budget.sh check'),
                          ('tests',
                           'test',
                           'run',
@@ -533,7 +532,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
-                         ('gate-time note', 'quality', 'run', 'bash .claude/gate-budget.sh check'),
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
@@ -668,11 +666,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
                              'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
-                           ('Gate-time budget note',
-                            '(gates include)',
-                            'bash',
-                            'bash .claude/gate-budget.sh check')]}}
+                           ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle')]}}
 
 # Full pin of every job and step: for each job the exact non-step keys (runs-on, timeout, strategy, outputs, needs, if,
 # permissions, defaults, env, container) and the full ordered list of steps with every key except name/displayName; a
@@ -734,8 +728,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh bundle'},
-                                     {'run': 'bash .claude/gate-budget.sh check'}],
+                                     {'run': 'bash .claude/ci-gates.sh bundle'}],
                          'test': [{'uses': 'actions/checkout', 'with': {'persist-credentials': False}},
                                   {'uses': 'pnpm/action-setup'},
                                   {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
@@ -913,8 +906,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                       'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml '
                                              '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'},
-                                     {'run': 'bash .claude/gate-budget.sh check'}],
+                                       'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
                          'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                                        {'env': {'BASE_REF': '${{ github.base_ref }}',
                                                 'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') "
@@ -1005,8 +997,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
-                                               {'bash': 'bash .claude/ci-gates.sh bundle'},
-                                               {'bash': 'bash .claude/gate-budget.sh check'}]}}}
+                                               {'bash': 'bash .claude/ci-gates.sh bundle'}]}}}
 
 for _h, _p in PINNED.items():
     MANIFEST[_h]["pins"] = _p
