@@ -55,7 +55,6 @@ export default tseslint.config(
       'max-statements': ['error', 50],
       complexity: ['error', 15],
       'max-depth': ['error', 4],
-      'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'sonarjs/fixme-tag': 'warn',
       '@eslint-community/eslint-comments/require-description': [

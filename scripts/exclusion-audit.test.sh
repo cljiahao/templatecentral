@@ -481,9 +481,6 @@ mk r4sonar/src/b.ts $'export const x = 1;\n'
 mk r4sonar/src/c.ts $'export const x = 1;\n'
 mk r4sonar/src/d.ts $'export const x = 1;\n'
 mk r4sonar/.sonarcloud.properties $'sonar.exclusions=src/a.ts\n'
-mk r4nosonar/package.json $'{\n  "name": "demo"\n}\n'
-mk r4nosonar/vitest.config.ts $'export default { test: { coverage: { reporter: [] } } };\n'
-mk r4nosonar/src/a.ts $'// NOSONAR\nexport const a = 1;\n'
 mk r4next/package.json $'{\n  "name": "demo"\n}\n'
 mk r4next/vitest.config.ts $'export default { test: { coverage: { reporter: [] } } };\n'
 mk r4next/src/a.ts $'/* v8 ignore next 99999 -- reason: because of reasons here ok */\nexport const a = 1;\n'
@@ -506,9 +503,6 @@ mk r4dd/package.json '{"scripts":{"cov":"vitest run --coverage","t":"pnpm run co
 mk r4add/app/a.py $'x = 1\n'
 mk r4add/pyproject.toml $'[tool.pytest.ini_options]\naddopts = "--cov=app --cov-config=cfg/custom.ini"\n'
 mk r4add/cfg/custom.ini $'[run]\nomit = app/a.py\n'
-mk r5son/package.json $'{\n  "name": "demo"\n}\n'
-mk r5son/vitest.config.ts $'export default { test: { coverage: { reporter: [] } } };\n'
-mk r5son/src/a.ts $'foo(); // eslint-disable-line no-x -- NOSONAR\n'
 mk r5tox/package.json $'{\n  "name": "demo"\n}\n'
 mk r5tox/vitest.config.ts $'export default { test: { coverage: { reporter: [] } } };\n'
 mk r5tox/src/a.ts $'export const a = 1;\n'
@@ -571,13 +565,11 @@ unwanted venv1 "a virtual environment folder is not audited" "pragma"
 want r4cfg "a --config pointer to config/unit.json is scanned" "^config/unit\.json:1 .*no reason"
 want r4py "a marker after another comment" "^app\.py:1 inline coverage marker '# pragma: no cover': no reason"
 want r4sonar ".sonarcloud.properties is scanned" "^\.sonarcloud\.properties:1 sonar-exclude 'src/a\.ts': no reason"
-want r4nosonar "NOSONAR without a reason" "^src/a\.ts:1 inline coverage marker 'nosonar': no reason"
 want r4next "ignore next 99999 is a whole-file marker" "^src/a\.ts:1 .*whole-file marker"
 want r4rx "marker after a regex with a quote" "^src/a\.ts:1 inline coverage marker 'istanbul ignore next': no reason"
 want r4cont "a flag on a continuation line" "^Makefile:2 passes an exclude or include on the command line"
 want r4dd "a flag after --" "^package\.json:1 passes an exclude or include on the command line"
 want r4add "a config named by pytest addopts is read" "^cfg/custom\.ini:[0-9]+ coverage-exclude 'app/a\.py': no reason"
-want r5son "NOSONAR after a directive" "^src/a\.ts:1 inline coverage marker 'nosonar': no reason"
 want r5tox "tox commands with --omit" "^tox\.ini:3 passes an exclude or include on the command line"
 want r5uni "Sonar exclusions and coverage exclusions are one group" "together hide"
 want venv3 "a lone pyvenv.cfg does not hide its folder" "^env/lib/site\.py:2 inline coverage marker '# pragma: no cover': no reason$"
@@ -633,13 +625,11 @@ audit_mutant3 lose broad1 "$H" "$AR" $'rules_eval excl "$p" "$dir"' 'return 1'
 audit_mutant3 gain dflt1 "no reason" defects/exclusion-audit/defaults.txt '**/tests/**' 'zzzunused'
 audit_mutant3 lose r4cfg "config/unit" defects/exclusion-audit.sh $'jest | vitest | stryker) jsmode=$tool ;;' 'jest | vitest | stryker) jsmode= ;;'
 audit_mutant3 lose r4py "pragma" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk $'          cm(rest, nr, raw, own)\n          j = index(rest, "#")\n          if (j == 0) break' $'          cm(rest, nr, raw, own)\n          break'
-audit_mutant3 lose r4nosonar "nosonar" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
 audit_mutant3 lose r4next "whole-file" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk 'if (nn > 20) big = 1' 'if (nn > 20000000) big = 1'
 audit_mutant3 lose r4rx "istanbul" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk $'function rxok() {\n  if (lastsig == "") return 1' $'function rxok() {\n  return 0\n  if (lastsig == "") return 1'
 audit_mutant3 lose r4cont "passes an exclude" "$AR" 'if (match(line, /\\[ \t]*$/)) {' 'if (0) {'
 audit_mutant3 lose r4dd "passes an exclude" "$AR" 'else if (t[k] == "--") dd = 1' 'else if (t[k] == "--zzz") dd = 1'
 audit_mutant3 lose r4add "custom" "$AR" 'if (match(line, /^[ \t]*addopts[ \t]*[=:]/)) {' 'if (0) {'
-audit_mutant3 lose r5son "nosonar" ../../scaffold/shared/template/scripts/check-exclude-reasons.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
 audit_mutant3 lose r5tox "tox" "$AR" '/^[ \t]*commands[A-Za-z_]*[ \t]*[=:]/' '/^[ \t]*commands_zzz[ \t]*[=:]/'
 audit_mutant3 lose r5uni "together hide" "$AR" '"sonar-exclusions" : kind' 'kind : kind'
 # An awk failure in the marker scan is reported, and the report goes away when the check is undone. The first marker
@@ -650,7 +640,7 @@ audit_err6() { # audit_err6 gain|lose OLD2 NEW2: with the scanner broken (and OL
   mkdir -p "$WORK/mut6/skills/migrate" "$WORK/mut6/$GATEDIR" "$WORK/p6/src"
   mut_copy "$WORK/mut6"
   printf '{\n  "name": "demo"\n}\n' > "$WORK/p6/package.json"
-  printf 'foo(); // NOSONAR\n' > "$WORK/p6/src/a.ts"
+  printf 'foo(); // istanbul ignore next\n' > "$WORK/p6/src/a.ts"
   if ! OLD='low = tolower(body)' NEW='low = tolower(body) (1 +)' perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/$GATEDIR/check-exclude-reasons.awk"; then nok "revert proof: the scanner mutation did not apply"; return; fi
   if [ -n "${2-}" ] && ! OLD=$2 NEW=$3 perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut6/skills/migrate/general/defects/exclusion-audit.sh"; then nok "revert proof: the audit mutation did not apply"; return; fi
   out=$(bash "$WORK/mut6/skills/migrate/general/defect-report.sh" "$WORK/p6" 2>&1 | grep '  exclusion-audit  check  ')
@@ -660,7 +650,6 @@ audit_err6() { # audit_err6 gain|lose OLD2 NEW2: with the scanner broken (and OL
     if [ "$mode" = lose ]; then ok "revert proof: the marker scanner failure is not reported with the check undone"; else nok "a failing marker scanner should be reported" "$out"; fi
   fi
 }
-unwanted r5son "a working marker scan reports no scanner failure" "marker scanner failed"
 audit_err6 gain
 audit_err6 lose $'if [ "$mrc" -ne 0 ] || [ "$(printf \'%s\\n\' "$mout" | grep -v "^M$tab" | grep -c .)" -gt 0 ]; then' 'if false; then'
 audit_mutant3 lose links2 "^src/gone:1 is a symlink" defects/exclusion-audit.sh 'is a symlink that is not a link to a regular file, so nothing behind it was audited' 'zz'

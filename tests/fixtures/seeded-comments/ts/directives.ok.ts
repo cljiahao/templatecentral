@@ -10,7 +10,7 @@ export const a: number = "x"; // eslint-disable-line no-console -- logs once at 
 // Wraps a call.
 export function g() {
   // @ts-ignore stale typings from the vendor
-  return 1; // NOSONAR -- reviewed by the owner
+  return 1;
 }
 
 /* istanbul ignore next -- guarded by the caller */

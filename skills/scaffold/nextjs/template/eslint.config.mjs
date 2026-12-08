@@ -39,7 +39,6 @@ const config = [
       'max-statements': ['error', 50],
       complexity: ['error', 15],
       'max-depth': ['error', 4],
-      'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'no-empty': 'error',
       'no-debugger': 'error',

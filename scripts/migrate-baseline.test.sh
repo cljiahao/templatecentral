@@ -1381,7 +1381,7 @@ DUPBODY='    x = [1, 2, 3, 4, 5, 6, 7, 8]
     assert sum(x) == 36
     assert len(x) == 8
 '
-# mkdx <name>: a python project with two duplicate tests, an exclude without a reason and a NOSONAR without a reason; the seeded scripts, no baseline.
+# mkdx <name>: a python project with two duplicate tests, an exclude without a reason and a pragma: no cover without a reason; the seeded scripts, no baseline.
 mkdx() {
   local d; d=$(newproj "$1")
   mkdir -p "$d/scripts" "$d/.claude" "$d/tests"
@@ -1389,7 +1389,7 @@ mkdx() {
   cp "$ROOT/skills/scaffold/shared/template-py/scripts"/duplicate_tests_py.py "$ROOT/skills/scaffold/shared/template-py/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
   printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$d/tests/test_a.py"
   printf '[tool.coverage.run]\nomit = ["src/x.py"]\n' >"$d/pyproject.toml"
-  printf 'x=1  # NOSONAR\n' >"$d/m.py"
+  printf 'x=1  # pragma: no cover\n' >"$d/m.py"
   gitc -C "$d" init -q 2>/dev/null
   echo "$d"
 }
@@ -1418,7 +1418,7 @@ printf 'def test_three():\n%s\ndef test_four():\n%s' "$DUPBODY" "$DUPBODY" >"$XP
 out=$(wx duplicate-tests); check "duplicate-tests, adopted: a new finding in a new file is refused" 1 $?
 contains "duplicate-tests: the new file is named" "tests/test_b.py" "$out"
 rm "$XP/tests/test_b.py"
-printf 'y=2  # NOSONAR\n' >"$XP/n.py"
+printf 'y=2  # pragma: no cover\n' >"$XP/n.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a new finding in a new file is refused" 1 $?
 contains "exclude-reasons: the new file is named" "n.py" "$out"
 rm "$XP/n.py"
@@ -1427,11 +1427,11 @@ printf '\ndef test_five():\n%s' "$DUPBODY" >>"$XP/tests/test_a.py"
 out=$(wx duplicate-tests); check "duplicate-tests, adopted: one more copy in a file with baselined ones is refused" 1 $?
 printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
 out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, back to the recorded state passes" 0 $?
-printf 'z=3  # NOSONAR\n' >>"$XP/m.py"
+printf 'z=3  # pragma: no cover\n' >>"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a second finding in a file with a baselined one is refused" 1 $?
 sed -i.bak '$d' "$XP/m.py"; rm -f "$XP/m.py.bak"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, back to the recorded state passes" 0 $?
-# a rewritten body or a moved NOSONAR behind the same message is new: the fingerprint holds a content hash
+# a rewritten body or a moved marker behind the same message is new: the fingerprint holds a content hash
 SWAPBODY='    y = [9, 8, 7, 6, 5, 4, 3, 2]
     assert sum(y) == 44
     assert len(y) == 8
@@ -1440,15 +1440,15 @@ printf 'def test_one():\n%s\ndef test_two():\n%s' "$SWAPBODY" "$SWAPBODY" >"$XP/
 out=$(wx duplicate-tests); check "duplicate-tests, adopted: a baselined pair rewritten with another body is refused" 1 $?
 printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
 out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, the recorded pair passes again" 0 $?
-printf 'x=1\ny=2  # NOSONAR\n' >"$XP/m.py"
-out=$(wx exclude-reasons); check "exclude-reasons, adopted: a baselined NOSONAR moved to another line of code is refused" 1 $?
-printf 'x=1  # NOSONAR\n' >"$XP/m.py"
+printf 'x=1\ny=2  # pragma: no cover\n' >"$XP/m.py"
+out=$(wx exclude-reasons); check "exclude-reasons, adopted: a baselined marker moved to another line of code is refused" 1 $?
+printf 'x=1  # pragma: no cover\n' >"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, the recorded line passes again" 0 $?
 printf 'x=1\n' >"$XP/m.py"
 out=$(gb "$XP" run prune); check "exclude-reasons, adopted: a removed finding is pruned" 0 $?
 absent "the pruned exclude-reasons entry for m.py is gone" "m.py" "$(grep '^exclude-reasons' "$XP/$BL")"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: the other recorded finding still passes after the prune" 0 $?
-printf 'x=1  # NOSONAR\n' >"$XP/m.py"
+printf 'x=1  # pragma: no cover\n' >"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a pruned finding that returns is refused" 1 $?
 printf 'x=1\n' >"$XP/m.py"
 # one-line bodies, the "Cases:" message and unreadable sources, through the dup adapter with the scanner output given on stdin
@@ -1510,7 +1510,7 @@ shape tabs src/s6.py 1 3 'def test_a():\n\tassert 1 == 1\ndef test_b():\n\tasser
 shape mixed-tabs-spaces src/s7.py 1 3 '  def test_a():\n\tassert 1 == 1\n  def test_b():\n\tassert 1 == 1\n' '' 1
 # the baseline cannot grow without a human step: the existing growth guard refuses it
 gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
-printf 'exclude-reasons\tn.py\t1\t%s\n' "'nosonar' has no reason. Fix: add a reason." >>"$XP/$BL"
+printf 'exclude-reasons\tn.py\t1\t%s\n' "'# pragma: no cover' has no reason. Fix: add a reason." >>"$XP/$BL"
 { head -n 3 "$XP/$BL"; tail -n +4 "$XP/$BL" | LC_ALL=C sort -t "$tab" -k1,1 -k2,2 -k4; } >"$T/sorted" && cp "$T/sorted" "$XP/$BL"
 gitc -C "$XP" commit -q -am grow >/dev/null 2>&1
 out=$(gb "$XP" growth HEAD~1); check "a hand-added exclude-reasons entry is refused by the growth guard" 1 $?

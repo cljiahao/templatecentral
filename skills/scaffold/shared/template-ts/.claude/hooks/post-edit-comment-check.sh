@@ -7,8 +7,8 @@ function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function note(n, m) { if (emit == "find") printf "%s\t%d\t%s\n", curfile, n, m }
 function txt(n, t) { if (emit == "text") printf "%s\t%d\t%s\n", curfile, n, t }
 function isdir(t) {
-  if (lang == "ts") return t ~ /^(eslint-|@ts-|prettier-|istanbul |c8 |v8 |NOSONAR|@vitest-environment|@jest-environment)/
-  return t ~ /^(noqa|type:|pyright:|pragma|ruff:|fmt:|pylint:|isort:|mypy:|NOSONAR|-\*-)/
+  if (lang == "ts") return t ~ /^(eslint-|@ts-|prettier-|istanbul |c8 |v8 |@vitest-environment|@jest-environment)/
+  return t ~ /^(noqa|type:|pyright:|pragma|ruff:|fmt:|pylint:|isort:|mypy:|-\*-)/
 }
 function pinned(code,   s) {
   if (!match(code, /@[0-9a-f]+["']?[ \t]*$/)) return 0
