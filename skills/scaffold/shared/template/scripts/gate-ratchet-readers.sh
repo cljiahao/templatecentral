@@ -976,18 +976,6 @@ function do_budget() {
   emit("max", "test-budget-ratio", num_in(substr(T, MS + 21, ML - 21)))
 }
 
-function do_gatetime(   i, n, L, line, k, v) {
-  n = split(T, L, "\n")
-  for (i = 1; i <= n; i++) {
-    line = L[i]
-    if (line == "" || line ~ /^#/) continue
-    if (line !~ /^[a-z_]+=[0-9]+$/) fail("gate-budget.conf line " i " is not key=integer")
-    k = substr(line, 1, index(line, "=") - 1); v = substr(line, index(line, "=") + 1)
-    if (k == "total_budget_seconds" || k == "per_gate_budget_seconds" || k == "regression_percent") emit("max", "gatetime:" k, v)
-    else if (k != "runs_kept") fail("gate-budget.conf line " i ": unknown key " k)
-  }
-}
-
 function do_hosts(   i, n, L, line) {
   n = split(T, L, "\n")
   for (i = 1; i <= n; i++) {
@@ -1144,7 +1132,6 @@ END {
   else if (K == "hosts") do_hosts()
   else if (K == "lines") do_lines()
   else if (K == "bundle") do_bundle()
-  else if (K == "gatetime") do_gatetime()
   else if (K == "pnpmws") do_pnpmws()
   else if (K == "dependabot") do_dependabot()
   else if (K == "npmrc") do_npmrc()
