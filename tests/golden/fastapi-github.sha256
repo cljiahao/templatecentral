@@ -2,7 +2,7 @@
 # Source: commit 0c436ab, skills/scaffold, via scripts/extract-fences.py.
 # Exception to the source commit: the seeded AGENTS.md, rules, tail, hooks and session-context.sh were trimmed to cap the per-session load (scripts/measure-seeded-load.sh).
 # Format: <sha256>  <path>
-1029a45ca118fdb8e440928413a5cb8f86f74fd6dc81b269e82690ee36318320  .claude/agents/code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1  .claude/agents/code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d  .claude/allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c  .claude/bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6  .claude/change-size-exclude.txt
@@ -49,7 +49,7 @@ d4a44fe67b98b29a691d075a2c499773a555a3799bbccac1b0572dce9156030a  CHANGELOG.md
 3da8fc8bc164f8d1063397800dbf6e9f008c3af8fa5e5e762de68a139a5f0bdf  docs/CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142  docs/adr/0001-test-each-behaviour-once.md
 981d5626d83b7e231fb3c7f3b7fab1ca15c79152aea54a047f7d336313eee449  docs/architecture.md
-24239418e3534226e5539a7aca584d5054a0a0f2fd078c255213fe5324741dbf  docs/harness.md
+d0b3f5afa98bb053f4e38637f74ecf5c3b4b530c68e1124fe6867fb1fe67039f  docs/harness.md
 7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2  lefthook.yml
 d20739971f5d76342c6dedafe44d20338328f10555e16f358182ccc7e8551419  pyproject.toml
 504251a5eeb938827d4ae4189ac3d39d30ba4c4651acdbf602f691bc1964f16e  pyrightconfig.json
@@ -83,13 +83,13 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7  scripts/check-
 0df23b1b2dd1831be4e328488b8a54b98c7420d14c9e3a6407343f10387f9181  scripts/gate-baseline.sh
 5b614986b454313894d1d02f84bce6b810db4882f3b598c2908ba5e828a495cb  scripts/gate-baselined.sh
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481  scripts/gate-ratchet-readers.sh
-ffc9bcf8b0c44ed48a69973ab9ffaed8764760e1c80f489fa0f80fbae872838b  scripts/gate-ratchet.sh
+3e46fc027889bce09b2d8d273c8dcfee1b96fedbf3aa190c164e039c07a09e7b  scripts/gate-ratchet.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef  scripts/generate-sbom.sh
 55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748  scripts/hook-shim.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d  scripts/lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e  scripts/py-env.py
 e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5  scripts/py-test-dirs.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac  scripts/record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771  scripts/record-review.sh
 a3ce5c315b66d640b9ee24b2d0b29fbcbb2a728dd5c973b5fd54b3a2b7cb6298  scripts/remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee  scripts/scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9  scripts/seeded-files.sh

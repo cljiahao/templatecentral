@@ -48,6 +48,10 @@ fixture() {
     git add -A
     git commit -q -m change
   ) || exit 2
+  if [ "${2:-}" != noignore ]; then
+    mkdir -p "$D/.claude/review"
+    printf 'b.txt exists\n' > "$D/.claude/review/criteria.md"
+  fi
 }
 
 # run <script> [args]: runs a seeded script in $D under the current mode; sets OUT and EC. Stdin comes from $IN when set.
@@ -451,6 +455,27 @@ STUB
   reply "$T/x.txt" "VERDICT: fail"
   run record-review.sh "$T/x.txt"
   check 0 "$EC" "a fail verdict needs no FINDINGS line ($OUT)"
+
+  fixture nocriteria
+  rm -f "$D/.claude/review/criteria.md"
+  prep
+  check 0 "$EC" "prepare without criteria.md still writes the diff ($OUT)"
+  has "criteria.md is missing" "$OUT" "prepare warns when criteria.md is missing"
+  reply "$T/pass.txt" "FINDINGS: none" "VERDICT: pass"
+  run record-review.sh "$T/pass.txt"
+  check 1 "$EC" "a pass without criteria.md is refused"
+  has "no pass without the task criteria" "$OUT" "missing criteria message"
+  check no "$(ls "$D/.claude/review/"*.record > /dev/null 2>&1 && echo yes || echo no)" "no record is written without criteria.md"
+  : > "$D/.claude/review/criteria.md"
+  run record-review.sh "$T/pass.txt"
+  check 1 "$EC" "a pass with an empty criteria.md is refused"
+  reply "$T/fail.txt" "b.txt:1 | major | criteria: x | y" "VERDICT: fail"
+  run record-review.sh "$T/fail.txt"
+  check 0 "$EC" "a fail verdict needs no criteria.md ($OUT)"
+  rm -f "$D/.claude/review/"*.record
+  printf 'b.txt exists\n' > "$D/$(printf .claude/review/criteria.md)"
+  run record-review.sh "$T/pass.txt"
+  check 0 "$EC" "a pass with criteria.md succeeds (control) ($OUT)"
 
   fixture stalediff
   record_pass

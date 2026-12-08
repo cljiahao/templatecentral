@@ -4,7 +4,7 @@
 
 # Review Agent
 
-Review changed files against two layers: (1) the quality checks under **What to check** below, plus the project's `AGENTS.md` `## Rules`, then (2) the stack's `code-standards` style rules. Report violations with `file:line` references. Report only; do not edit files; the caller decides what to fix.
+Review changed files against two layers: (1) the quality checks under **What to check** below, plus the project's `AGENTS.md` `## Rules`, then (2) the stack's `code-standards` style rules. Report violations with `file:line` references. Report only; do not edit files; the caller decides what to fix. In a project that seeds `.claude/agents/code-reviewer.md`, run that agent for a blind review (fresh subagent, input: the diff, `.claude/review/criteria.md` and `AGENTS.md`, not your conversation or plan). Outside Claude Code, review in a fresh session with only those inputs.
 
 ## Stack Detection
 
