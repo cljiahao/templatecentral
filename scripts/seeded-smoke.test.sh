@@ -75,7 +75,7 @@ mkdir -p "$T/plain"
 run "$T/plain" SMOKE_START="$STUB" SMOKE_PATH=/ STUB_PATH=/ STUB_CODE=200 SMOKE_TIMEOUT=10
 check 0 "$EC" "control: an app that answers 200 passes ($OUT)"
 has "smoke: ok" "$OUT" "pass says ok"
-answers && check stopped running "the app is stopped after a pass" || check stopped stopped "the app is stopped after a pass"
+if answers; then check stopped running "the app is stopped after a pass"; else check stopped stopped "the app is stopped after a pass"; fi
 
 run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/ STUB_CODE=204 SMOKE_TIMEOUT=10
 check 0 "$EC" "a 2xx other than 200 passes ($OUT)"
@@ -83,7 +83,7 @@ check 0 "$EC" "a 2xx other than 200 passes ($OUT)"
 run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/ STUB_CODE=500 SMOKE_TIMEOUT=2
 check 1 "$EC" "an app that answers 500 fails ($OUT)"
 has "answered 500, not 2xx" "$OUT" "500 failure names the status"
-answers && check stopped running "the app is stopped after a 500" || check stopped stopped "the app is stopped after a 500"
+if answers; then check stopped running "the app is stopped after a 500"; else check stopped stopped "the app is stopped after a 500"; fi
 
 run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/other STUB_CODE=200 SMOKE_TIMEOUT=2
 check 1 "$EC" "a 404 on the checked route fails ($OUT)"
