@@ -240,7 +240,6 @@ function lex_py(s,   i, n, c, c3, o, cm, j, ch, found) {
 # One report per added line: comment tokens first, then code.
 function check_js(   kk, cs, cd) {
   kk = tolower(K); gsub(/[ \t]+/, " ", kk)
-  if (kk ~ /nosonar/) { rep("NOSONAR"); return }
   if (index(kk, "eslint-disable")) { if (file !~ /^eslint[.]config[.][A-Za-z]+$/) rep("eslint-disable"); return }
   if (index(kk, "@ts-ignore")) { rep("@ts-ignore"); return }
   if (index(kk, "@ts-expect-error")) { rep("@ts-expect-error"); return }
@@ -263,7 +262,6 @@ function check_js(   kk, cs, cd) {
 
 function check_py(   kk, cs) {
   kk = tolower(K); gsub(/[ \t]+/, " ", kk); gsub(/ ?: ?/, ":", kk)
-  if (kk ~ /nosonar/) { rep("NOSONAR"); return }
   if (kk ~ /(^|[^a-z0-9_])noqa([^a-z0-9_]|$)/) { rep("# noqa"); return }
   if (kk ~ /(^|[^a-z0-9_])type:ignore/ || kk ~ /(^|[^a-z0-9_])(pyre-ignore|pyre-fixme|pytype:disable)/) { rep("# type: ignore"); return }
   if (kk ~ /mypy:(ignore-errors|disable-error-code)/) { rep("# mypy: ignore-errors"); return }

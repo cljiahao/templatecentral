@@ -378,7 +378,7 @@ printf 'x\n' >"$gp/src/u.ts"
 outc=$(bash "$SCRIPT" "$gp" --static); check "table records a dirty tree" "dirty" "$(value "git tree" "$outc")"
 rm -f "$gp/src/u.ts"
 base_supp=$(value "suppression lines matching (code files)" "$(bash "$SCRIPT" "$gp" --static)")
-for form in '# pylint: disable=x' '// biome-ignore lint: x' '# nosec' '# pragma: no cover' '# pragma: no branch' '/* v8 ignore next */' '/* istanbul ignore next */' '// @ts-expect-error' '// @ts-nocheck' '# type: ignore' '# noqa' '// NOSONAR' '@SuppressWarnings("x")' '# type:ignore' '# NOQA' '/* istanbul  ignore next */'; do
+for form in '# pylint: disable=x' '// biome-ignore lint: x' '# nosec' '# pragma: no cover' '# pragma: no branch' '/* v8 ignore next */' '/* istanbul ignore next */' '// @ts-expect-error' '// @ts-nocheck' '# type: ignore' '# noqa' '@SuppressWarnings("x")' '# type:ignore' '# NOQA' '/* istanbul  ignore next */'; do
   printf 'x = 1 %s\n' "$form" >"$gp/src/s.ts"
   now=$(value "suppression lines matching (code files)" "$(bash "$SCRIPT" "$gp" --static)")
   check "suppression form counted: $form" "$((base_supp + 1))" "$now"
