@@ -2,6 +2,7 @@
 # scripts/seeded-test-count.test.sh — the seeded check-test-count gate: it fails when fewer tests run than the baseline and fails closed when it cannot count.
 # Report probes use fixture reports. Real probes install vitest and pytest from the public registry (no key), change a real suite and run the real runner.
 # A missing tool for the real run fails the test; ALLOW_SKIP_REAL=1 skips it with a SKIPPED: line.
+# SEEDED_TC_FIXTURE_ONLY=1 runs only the fixture-report probes (no install, no real runner).
 # Usage: bash scripts/seeded-test-count.test.sh
 set -uo pipefail
 
@@ -126,10 +127,43 @@ project args nextjs $'min_tests 5\n'
 run "$D" --bogus
 check 2 "$EC" "an unknown option fails closed"
 
+# legit routes, fixture reports with named tests in named files
+# named_report <file> <test-spec>...: each spec is "path::title" and counts as a passed test.
+named_report() {
+  node -e '
+    const [file, ...specs] = process.argv.slice(1);
+    const byFile = {};
+    for (const s of specs) { const [p, t] = s.split("::"); (byFile[p] ||= []).push({ title: t, status: "passed" }); }
+    const testResults = Object.entries(byFile).map(([name, assertionResults]) => ({ name, assertionResults }));
+    require("node:fs").writeFileSync(file, JSON.stringify({ testResults }));
+  ' "$@"
+}
+project legit nextjs $'min_tests 3\n'
+named_report "$T/l-base.json" "src/a.test.ts::one" "src/a.test.ts::two" "src/b.test.ts::three"
+run "$D" --no-write --report "$T/l-base.json"
+check 0 "$EC" "control: three named tests pass a baseline of 3"
+named_report "$T/l-retitle.json" "src/a.test.ts::first" "src/a.test.ts::two" "src/b.test.ts::three"
+run "$D" --no-write --report "$T/l-retitle.json"
+check 0 "$EC" "a test renamed by title keeps the count and passes"
+named_report "$T/l-split.json" "src/a.test.ts::one" "src/a.test.ts::two" "src/b.test.ts::three-a" "src/b.test.ts::three-b"
+run "$D" --report "$T/l-split.json"
+check 0 "$EC" "one test split into two passes"
+check "min_tests 4" "$(base)" "the split raises the baseline"
+project legit2 nextjs $'min_tests 3\n'
+named_report "$T/l-move.json" "src/a.test.ts::one" "src/a.test.ts::two" "src/sub/b.test.ts::three"
+run "$D" --no-write --report "$T/l-move.json"
+check 0 "$EC" "a test file moved inside a collected folder keeps the count and passes"
+
+project nested nextjs $'min_tests 5\n'
+printf '{\n  "files": {\n    "stack": "fastapi"\n  },\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"
+run "$D" --report "$T/r5.json"
+check 0 "$EC" "only the top-level stack key counts, a nested one is ignored ($OUT)"
+
 # ---- real runners ----
 real_ok=1
+[ "${SEEDED_TC_FIXTURE_ONLY:-}" != 1 ] || real_ok=0
 for tool in pnpm node python3; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
+  if [ "${SEEDED_TC_FIXTURE_ONLY:-}" != 1 ] && ! command -v "$tool" >/dev/null 2>&1; then
     real_ok=0
     if [ "${ALLOW_SKIP_REAL:-}" = 1 ]; then echo "SKIPPED: real runs need $tool"; else FAIL=$((FAIL + 1)); echo "FAIL: real runs need $tool (set ALLOW_SKIP_REAL=1 to skip)"; fi
   fi
@@ -170,13 +204,18 @@ if [ "$real_ok" -eq 1 ]; then
 
   probe ts-same ts 0 ':' "real vitest: unchanged suite passes"
   probe ts-add ts 0 'printf "it(\"three\", () => {});\n" >> src/a.test.ts' "real vitest: one added test passes"
+  has "4 -> 5" "$OUT" "real vitest: the gate reports the raise from 4 to 5"
   check "min_tests 5" "$(base)" "real vitest: the added test raises the baseline"
   probe ts-delfile ts 1 'rm src/b.test.ts' "real vitest: a deleted test file fails"
   probe ts-delcase ts 1 'printf "import { it } from \"vitest\";\nit(\"one\", () => {});\n" > src/b.test.ts' "real vitest: a deleted test case fails"
   probe ts-skip ts 1 'sed -i.bak "s/^it(\"two\"/it.skip(\"two\"/" src/b.test.ts' "real vitest: it.skip fails"
   probe ts-xit ts 1 'sed -i.bak "s/^it(\"two\"/xit(\"two\"/; s/import { it,/import { it, xit,/" src/b.test.ts' "real vitest: xit fails"
   probe ts-todo ts 1 'sed -i.bak "s/^it(\"two\".*/it.todo(\"two\");/" src/b.test.ts' "real vitest: it.todo fails"
-  probe ts-rename ts 1 'mv src/b.test.ts src/b.ts' "real vitest: foo.test.ts renamed to foo.ts fails"
+  probe ts-rename ts 1 'mv src/b.test.ts src/b.ts' "real vitest: foo.test.ts renamed to foo.ts, which the runner no longer collects, fails"
+  probe ts-retitle ts 0 'sed -i.bak "s/^it(\"two\"/it(\"second\"/" src/b.test.ts' "real vitest: a test renamed by title passes"
+  probe ts-split ts 0 'printf "import { it, expect } from \"vitest\";\nit(\"one\", () => { expect(1).toBe(1); });\nit(\"two-a\", () => { expect(2).toBe(2); });\nit(\"two-b\", () => { expect(2).toBe(2); });\n" > src/b.test.ts' "real vitest: one test split into two passes"
+  check "min_tests 5" "$(base)" "real vitest: the split raises the baseline"
+  probe ts-move ts 0 'mkdir src/sub && mv src/b.test.ts src/sub/b.test.ts' "real vitest: a test file moved inside a collected folder passes"
   probe ts-lowered ts 0 'rm src/b.test.ts; printf "min_tests 2\n" > .claude/test-count.txt' "real vitest: baseline lowered in the same change as the removal passes"
 
   probe py-same py 0 ':' "real pytest: unchanged suite passes"
@@ -186,7 +225,9 @@ if [ "$real_ok" -eq 1 ]; then
   probe py-mark py 1 'printf "import pytest\n\n\n@pytest.mark.skip\ndef test_one():\n    assert 1 == 1\n\n\ndef test_two():\n    assert 2 == 2\n" > test/test_b.py' "real pytest: @pytest.mark.skip fails"
   probe py-call py 1 'printf "import pytest\n\n\ndef test_one():\n    pytest.skip(\"x\")\n\n\ndef test_two():\n    assert 2 == 2\n" > test/test_b.py' "real pytest: pytest.skip() fails"
   probe py-xfail py 1 'printf "import pytest\n\n\n@pytest.mark.xfail\ndef test_one():\n    assert False\n\n\ndef test_two():\n    assert 2 == 2\n" > test/test_b.py' "real pytest: xfail fails"
-  probe py-rename py 1 'sed -i.bak "s/def test_one/def check_one/" test/test_b.py' "real pytest: test_x renamed to check_x fails"
+  probe py-rename py 1 'sed -i.bak "s/def test_one/def check_one/" test/test_b.py' "real pytest: a function no longer named test_* is no longer collected, a removal, and fails"
+  probe py-retitle py 0 'sed -i.bak "s/def test_one/def test_uno/" test/test_b.py' "real pytest: a test renamed and still named test_* passes"
+  probe py-move py 0 'mkdir test/sub && mv test/test_b.py test/sub/test_b.py' "real pytest: a test file moved inside a collected folder passes"
   probe py-lowered py 0 'rm test/test_b.py; printf "min_tests 2\n" > .claude/test-count.txt' "real pytest: baseline lowered in the same change as the removal passes"
 fi
 

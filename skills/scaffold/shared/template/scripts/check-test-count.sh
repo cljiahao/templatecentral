@@ -6,7 +6,7 @@
 # A count above the baseline passes. Run locally the gate raises min_tests to the new count; with --no-write (CI) it only reports, so a CI run never edits a tracked file.
 # Fails closed (exit 2): an unknown stack, a missing or malformed baseline, a runner that wrote no report, an unparseable report, a count of zero, an unknown option.
 # --report FILE reads the vitest JSON report (--reporter=json) or the pytest junit XML a CI job already wrote, instead of running the suite. Without it the gate runs the runner once.
-# The stack comes from .claude/harness.json (a frozen file), never from guessing: vitest for nextjs, vite-react and nestjs, pytest for fastapi. Run it from the project root.
+# The stack is the top-level "stack" key (two-space indent) of .claude/harness.json (a frozen file), never a guess: vitest for nextjs, vite-react and nestjs, pytest for fastapi. Run it from the project root.
 # Will not catch: a test whose body asserts nothing (the assertless and duplicate-test gates), a test moved into a folder the default runner config does not collect and the baseline edited to match (the diff shows the edit).
 # Exit: 0 at or above the baseline, 1 below it, 2 it could not measure.
 set -uo pipefail
@@ -34,7 +34,7 @@ done
 
 baseline_file=.claude/test-count.txt
 [ -f .claude/harness.json ] || die ".claude/harness.json is missing, so the stack is unknown. Run from the project root, or restore it with the harness refresh (templatecentral:migrate)."
-stack=$(sed -n '/"stack"[[:space:]]*:/{s/^.*"stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' .claude/harness.json) || die "cannot read .claude/harness.json"
+stack=$(sed -n '/^  "stack"[[:space:]]*:/{s/^  "stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' .claude/harness.json) || die "cannot read .claude/harness.json"
 case "$stack" in
   nextjs | vite-react | nestjs) runner=vitest ;;
   fastapi) runner=pytest ;;
@@ -62,8 +62,11 @@ if [ -z "$report" ]; then
     py=python
     command -v python > /dev/null 2>&1 || py=python3
     report=$tmp/report.xml
-    # shellcheck disable=SC2206
-    dir_args=($dirs)
+    printf '%s\n' "$dirs" > "$tmp/dirs.txt"
+    dir_args=()
+    while IFS= read -r line; do
+      [ -z "$line" ] || dir_args+=("$line")
+    done < "$tmp/dirs.txt"
     "$py" -m pytest "${dir_args[@]}" -q -p no:cacheprovider --junitxml="$report" > "$tmp/run.log" 2>&1 || true
   fi
 fi
@@ -101,7 +104,7 @@ esac
 
 if [ "$count" -lt "$baseline" ]; then
   printf 'check-test-count: %s tests ran, baseline %s in %s: %s fewer.\n' "$count" "$baseline" "$baseline_file" "$((baseline - count))" >&2
-  printf 'check-test-count: a deleted, skipped, todo or renamed-out-of-collection test lowers the count. Restore it. If the removal is intended, lower min_tests to %s in %s in the same commit, so review sees it.\n' "$count" "$baseline_file" >&2
+  printf 'check-test-count: a deleted, skipped or todo test, a pytest function no longer named test_*, or a file that no longer matches the test pattern of the runner lowers the count. Restore it. If the removal is intended, lower min_tests to %s in %s in the same commit, so review sees it.\n' "$count" "$baseline_file" >&2
   exit 1
 fi
 if [ "$count" -gt "$baseline" ]; then
