@@ -51,6 +51,11 @@ const CASE_MODIFIERS = new Set([
   'runIf',
 ]);
 const PARAM_MODIFIERS = new Set(['each', 'for']);
+// Rule 3 evidence: a call whose chain starts at one of these roots, holds one of these names, or ends in a name that starts
+// with expect or assert (expectValid, assertOk). A same-file function holding such a call is credited, one level deep.
+const EVIDENCE_ROOTS = new Set(['expect', 'assert', 'expectTypeOf', 'assertType', 'fail']);
+const EVIDENCE_NAMES = new Set(['assert', 'expect', 'should']);
+const EVIDENCE_PREFIX = /^(expect|assert)([A-Z_0-9]|$)/;
 const DEFAULT_IMPORT_MODULES = new Set(['node:test', 'bun:test']);
 
 const hash = (text) => createHash('sha1').update(text).digest('hex');
@@ -567,6 +572,50 @@ const analyse = (file, text, ts) => {
     return parts.filter(Boolean).join('\n\u0003\n');
   };
 
+  const calleeNames = (expr) => {
+    const names = [];
+    for (let node = expr; node;) {
+      if (ts.isIdentifier(node)) {
+        names.push(node.text);
+        break;
+      }
+      if (ts.isPropertyAccessExpression(node)) {
+        names.push(node.name.text);
+        node = node.expression;
+      } else if (ts.isElementAccessExpression(node) || ts.isNonNullExpression(node)) node = node.expression;
+      else if (ts.isCallExpression(node)) node = node.expression;
+      else if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node)) node = node.expression;
+      else break;
+    }
+    return names;
+  };
+  const isEvidenceCall = (call) => {
+    const names = calleeNames(call.expression);
+    if (names.length === 0) return false;
+    return (
+      EVIDENCE_ROOTS.has(names[names.length - 1]) ||
+      names.some((n) => EVIDENCE_NAMES.has(n)) ||
+      EVIDENCE_PREFIX.test(names[0])
+    );
+  };
+  // Rule 3: true when the body holds an evidence call, or (credit true) a call to a same-file function that does.
+  const holdsEvidence = (body, credit) => {
+    let found = false;
+    const visit = (n) => {
+      if (found) return;
+      if (ts.isCallExpression(n)) {
+        if (isEvidenceCall(n)) found = true;
+        else if (credit && ts.isIdentifier(n.expression) && functions.has(n.expression.text)) {
+          const helper = functions.get(n.expression.text);
+          if (helper.body && holdsEvidence(helper.body, false)) found = true;
+        }
+      }
+      if (!found) ts.forEachChild(n, visit);
+    };
+    visit(body);
+    return found;
+  };
+
   const records = [];
   const line = (call) => sf.getLineAndCharacterOfPosition(call.getStart(sf)).line + 1;
   for (const c of cases) {
@@ -574,6 +623,7 @@ const analyse = (file, text, ts) => {
       records.push([c.kind, rel, line(c.call), 0, '-', '-']);
       continue;
     }
+    if (c.fn.body && !holdsEvidence(c.fn.body, true)) records.push(['A', rel, line(c.call), 0, '-', '-']);
     const chain = [];
     for (let p = c.call.parent; p; p = p.parent) chain.unshift(p);
     const refs = new Set();
