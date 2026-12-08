@@ -2,7 +2,7 @@
 # Source: commit 0c436ab, skills/scaffold, via scripts/extract-fences.py.
 # Exception to the source commit: the seeded AGENTS.md, rules, tail, hooks and session-context.sh were trimmed to cap the per-session load (scripts/measure-seeded-load.sh).
 # Format: <sha256>  <path>
-1029a45ca118fdb8e440928413a5cb8f86f74fd6dc81b269e82690ee36318320  .claude/agents/code-reviewer.md
+a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800  .claude/agents/code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d  .claude/allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c  .claude/bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6  .claude/change-size-exclude.txt
@@ -54,7 +54,7 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113  docker-entrypo
 9d04f6b3972b82a5956cf3e24be40d0c7db687f8dadbff86a69a7e00f596572f  docs/CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142  docs/adr/0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe  docs/architecture.md
-b56b1eaa5cc77cd71bb4dba2ff46b131981cf34944aaa29ccc1db1bebc6e3554  docs/harness.md
+4d95b3dafb24a5b1bfec61cf2d40ebe01a552bbba3e69d55dd99f085b4958e5c  docs/harness.md
 ddf04e7feabe9c3d85e23fbcb00271dda2ab7176448c52482c8409af40b5b874  eslint.config.mjs
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89  layers.config.mjs
 a746eea00b712acaaed0671627ebb642fc8e77ce7a343233d3fd3dee9c8fda0c  lefthook.yml
