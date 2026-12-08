@@ -753,6 +753,8 @@ jobs:
         run: bash scripts/seeded-contract.test.sh
       - name: Import-layer gate tests
         run: bash scripts/seeded-import-layers.test.sh
+      - name: Dead-code gate tests
+        run: bash scripts/seeded-dead-code.test.sh
 
   seeded-boundaries-nextjs:
     name: Import-boundary gate tests, nextjs

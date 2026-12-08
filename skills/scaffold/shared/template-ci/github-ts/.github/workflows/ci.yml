@@ -111,6 +111,8 @@ jobs:
 # tc-end
       - name: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
         run: bash .claude/ci-gates.sh bundle
+      - name: Dead code (knip finds unused files, exports and dependencies)
+        run: bash .claude/ci-gates.sh deadcode
   test:
     needs: plan
     runs-on: ubuntu-latest
