@@ -1,5 +1,10 @@
 # Seeded files a later release replaced under another name. Closed list: harness-refresh.sh removes a project file only when its sha256 is on a row for that exact path.
-# Columns (tab separated): sha256, superseded path, replacement path (must be in the plan and unmodified), released versions that seeded it.
+# Columns (tab separated): sha256, superseded path, replacement path (must be in the plan and unmodified; "-" marks a retired file that nothing replaces), released versions that seeded it.
 # user-prompt-guard.js was the TypeScript guard body in the stack guides and the harness kit until it became user-prompt-guard.cjs. Two bodies were ever shipped: the first in v4.5.0 to v5.8.0, the second (adds credential-URL detection) in v5.9.0 only. Both were found by reading the fenced block under the file name in every release tag (v4.5.0 and later; no tag after v5.9.0 has a .js body); recompute them with the extraction in the pull request that added this file.
 d164a2c1861a78f9f2e888761934fbc49cca8ad2035bdac33af09fe6d93328c2	.claude/hooks/user-prompt-guard.js	.claude/hooks/user-prompt-guard.cjs	v4.5.0 to v5.8.0
 430c7fd52a6f53e1ed3c3e57ecf95054ade848ccb07c6134e77177185cd21551	.claude/hooks/user-prompt-guard.js	.claude/hooks/user-prompt-guard.cjs	v5.9.0
+# post-edit-typecheck.sh and subagent-stop.sh were seeded hooks (TypeScript and Python body each) until the templates dropped them; nothing replaces them. The hashes are the two bodies of each file as released in v7.0.0 (the same rows as pristine-hashes.txt). A project that still wires one in an edited settings.json keeps the file.
+16acefc36f812e098ac9a3f17821ba0978a06491092653abeda1740bfa08aafc	.claude/hooks/post-edit-typecheck.sh	-	7.0.0
+c69f6097a629aa85f321c8c08b61d6dee62d75b82f8647e7034fd0cc08a8172e	.claude/hooks/post-edit-typecheck.sh	-	7.0.0
+48d0784d1cca1174cb9877d7b9d8579f3585ca53dc927d3e463ca1fdde24922d	.claude/hooks/subagent-stop.sh	-	7.0.0
+5d78b8182662883b34d6cf1384b60443aa6577f2236e217d42ea0a8a3ea6d2cd	.claude/hooks/subagent-stop.sh	-	7.0.0

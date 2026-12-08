@@ -651,11 +651,10 @@ check_scaffold_seeds_complete_harness() {
   )
   local kit_tokens=(
     '"PreToolUse"' '"UserPromptSubmit"' '"PostToolUse"'
-    '"Stop"' '"SubagentStop"' '"SessionStart"'
+    '"Stop"' '"SessionStart"'
     'skillListingBudgetFraction' '"Read(.env)"' '"Read(**/.env)"'
     'protect-files.sh' 'block-no-verify.sh' 'user-prompt-guard'
-    'post-edit-typecheck.sh' 'stop-checks.sh'
-    'subagent-stop.sh' 'session-context.sh'
+    'stop-checks.sh' 'session-context.sh'
     # Content-authoring token, not just a path reference: every consumer (settings.json,
     # harness.json, protect-files.sh) can point at comment-hygiene-patterns.txt while the kit never
     # authors it, and verify-harness.sh then hard-fails on MISSING for every fresh scaffold.
@@ -665,11 +664,10 @@ check_scaffold_seeds_complete_harness() {
   # loads exactly one variant, so a token present only in the other variant never reaches it.
   local variant_tokens=(
     '"PreToolUse"' '"UserPromptSubmit"' '"PostToolUse"'
-    '"Stop"' '"SubagentStop"' '"SessionStart"'
+    '"Stop"' '"SessionStart"'
     'skillListingBudgetFraction' '"Read(.env)"'
     '.claude/hooks/protect-files.sh' '.claude/hooks/block-no-verify.sh' '.claude/hooks/user-prompt-guard.'
-    '.claude/hooks/post-edit-typecheck.sh' '.claude/hooks/post-edit-comment-check.sh'
-    '.claude/hooks/stop-checks.sh' '.claude/hooks/subagent-stop.sh'
+    '.claude/hooks/post-edit-comment-check.sh' '.claude/hooks/stop-checks.sh'
     'lefthook.yml'
   )
   # Body tokens are read from the one file that must carry them, not from a haystack of every file:
@@ -677,7 +675,6 @@ check_scaffold_seeds_complete_harness() {
   local file_tokens=(
     "template-ts/.claude/hooks/user-prompt-guard.cjs|AKIA" "template-py/.claude/hooks/user-prompt-guard.py|AKIA"
     "template-ts/.claude/hooks/stop-checks.sh|stop_hook_active" "template-py/.claude/hooks/stop-checks.sh|stop_hook_active"
-    "template-ts/.claude/hooks/subagent-stop.sh|stop_hook_active" "template-py/.claude/hooks/subagent-stop.sh|stop_hook_active"
     "template-ts/.claude/hooks/block-no-verify.sh|--no-verify" "template-py/.claude/hooks/block-no-verify.sh|--no-verify"
     "template-ts/.claude/hooks/lib-json.sh|node -e" "template-py/.claude/hooks/lib-json.sh|python3 -I -c"
     "template/.claude/hooks/session-context.sh|CONSTITUTION"
@@ -693,8 +690,8 @@ check_scaffold_seeds_complete_harness() {
     .lefthook/commit-msg.sh .gitleaks.toml scripts/check-docs.sh
   )
   local variant_files=(
-    .claude/hooks/protect-files.sh .claude/hooks/block-no-verify.sh .claude/hooks/post-edit-typecheck.sh
-    .claude/hooks/post-edit-comment-check.sh .claude/hooks/stop-checks.sh .claude/hooks/subagent-stop.sh lefthook.yml
+    .claude/hooks/protect-files.sh .claude/hooks/block-no-verify.sh
+    .claude/hooks/post-edit-comment-check.sh .claude/hooks/stop-checks.sh lefthook.yml
   )
   for p in "${shared_files[@]}"; do
     [[ -f "$kit_dir/template/$p" ]] || missing+="$kit_dir/template/$p — template file not found"$'\n'

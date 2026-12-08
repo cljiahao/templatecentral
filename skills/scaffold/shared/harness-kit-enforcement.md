@@ -10,7 +10,7 @@ Stack-agnostic half of Steps A, B, B2, plus all of B3–B5. Per-stack bodies: th
 
 ## Step A. Create `.claude/settings.json`
 
-Create `.claude/settings.json` at the project root plus the `.claude/hooks/` scripts it references (Step 0 copies them). `TC_PART=settings` stops when `.claude/settings.json` exists: report it, do not overwrite. Merging is `migrate`-only: merge all hook entries (PreToolUse, UserPromptSubmit, PostToolUse, Stop, SubagentStop, SessionStart) and `permissions.deny` into the existing object. Keep hooks already present, but **replace** any entry for these `.claude/hooks/` scripts whose `"command"` is a JSON array or whose path lacks `${CLAUDE_PROJECT_DIR}` (those never ran), and drop any leftover `PostToolUseFailure` → `post-tool-failure.sh` entry (no longer shipped).
+Create `.claude/settings.json` at the project root plus the `.claude/hooks/` scripts it references (Step 0 copies them). `TC_PART=settings` stops when `.claude/settings.json` exists: report it, do not overwrite. Merging is `migrate`-only: merge all hook entries (PreToolUse, UserPromptSubmit, PostToolUse, Stop, SessionStart) and `permissions.deny` into the existing object. Keep hooks already present, but **replace** any entry for these `.claude/hooks/` scripts whose `"command"` is a JSON array or whose path lacks `${CLAUDE_PROJECT_DIR}` (those never ran), and drop any leftover `PostToolUseFailure` → `post-tool-failure.sh` entry (no longer shipped).
 
 **`.claude/settings.json`** — run `tc-copy.sh` with `TC_PART=settings` (it copies the variant's body from `template-settings-ts/.claude/settings.json` or `template-settings-py/.claude/settings.json` under `<skill-dir>/shared/`), then apply the rules below.
 
@@ -30,7 +30,7 @@ Hook logic lives in self-contained `.claude/hooks/` scripts (Step 0 copies them)
 
 ## Step B. Create hook scripts
 
-Step 0 already copied the 7 per-stack scripts and the stack-agnostic hooks (`session-context.sh`, `skill-usage-log.sh`), `.claude/comment-hygiene-patterns.txt`, `.lefthook/commit-msg.sh` and `.gitleaks.toml`. Nothing is left to create here.
+Step 0 already copied the 5 per-stack scripts and the stack-agnostic hooks (`session-context.sh`, `skill-usage-log.sh`), `.claude/comment-hygiene-patterns.txt`, `.lefthook/commit-msg.sh` and `.gitleaks.toml`. Nothing is left to create here.
 
 `.claude/comment-hygiene-patterns.txt` is the one pattern list the hook and the CI job read. Use `grep -Ef`/`grep -qEf` on it, never `-Eif` (`-i` with the last two patterns matches text like `exit-2`). The first 10 lines are the CI hard gate; the last 3 (date, ticket, issue) are lower precision and warn only.
 

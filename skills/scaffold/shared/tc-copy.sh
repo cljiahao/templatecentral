@@ -489,7 +489,7 @@ TC_PATS
         printf 'Appended to %s:\n%s' "$rd" "$add"
       fi
     else
-      echo "No requirements-dev.txt in $TGT: add pyright, pytest-cov and lefthook to the project's dev dependencies yourself (post-edit-typecheck and the lefthook hooks need them)."
+      echo "No requirements-dev.txt in $TGT: add pyright, pytest-cov and lefthook to the project's dev dependencies yourself (the Stop hook, pre-push and the lefthook hooks need them)."
     fi
   fi
   exit 0

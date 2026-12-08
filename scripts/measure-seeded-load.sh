@@ -11,7 +11,7 @@
 #     AGENTS_MAX_BYTES (3100: about 2,400 for the stack file plus 700 for the shared tail);
 #   - session-context.sh prints more than three lines on compact (the branch line aside) or more than one elsewhere;
 #   - a sentence of 8 or more words appears in two always-loaded files;
-#   - a hook fixture exceeds its cap: type-check, Stop and SubagentStop output 2,000 chars; comment-check 10 findings
+#   - a hook fixture exceeds its cap: Stop output 2,000 chars; comment-check 10 findings
 #     of 160 chars plus one "more" line; PreToolUse deny/ask message 200 chars; a silent hook prints anything.
 # MEASURE_STACKS="nextjs ..." limits the stacks and MEASURE_HOOKS=0 skips the hook fixtures (the test script uses both to stay fast); the defaults check everything.
 # Needs git, node, python3. No network, no keys.
@@ -193,11 +193,6 @@ PY
   local stubs="$W/stubs"; make_stubs "$stubs"
   local hooks="$proj/.claude/hooks" env=(env "PATH=$stubs:$PATH" "CLAUDE_PROJECT_DIR=$proj")
 
-  out=$(printf '{"tool_input":{"file_path":"%s"}}' "$file" | (cd / && "${env[@]}" bash "$hooks/post-edit-typecheck.sh") 2>/dev/null)
-  n=$(printf '%s' "$out" | json_field additionalContext)
-  [[ -n "$n" && "$n" -le 2000 ]] || fail "$stack: post-edit-typecheck.sh emitted ${n:-no} chars (cap 2000)"
-  [[ "$out" == *"more lines not shown"* ]] || fail "$stack: post-edit-typecheck.sh did not name the dropped lines"
-
   out=$(printf '{"tool_input":{"file_path":"%s"}}' "$file" | (cd / && "${env[@]}" bash "$hooks/post-edit-comment-check.sh") 2>/dev/null)
   n=$(printf '%s' "$out" | json_field additionalContext)
   local lines longest
@@ -206,13 +201,11 @@ PY
   [[ -n "$lines" && "$lines" -le 12 && "${longest:-999}" -le 175 ]] || fail "$stack: post-edit-comment-check.sh emitted ${lines:-no} lines, longest ${longest:-?} chars (cap 10 findings of 160 plus a count line)"
   [[ "$out" == *"more findings"* ]] || fail "$stack: post-edit-comment-check.sh did not name the dropped findings"
 
-  local hook err
-  for hook in stop-checks subagent-stop; do
-    err=$(printf '{"agent_type":"general-purpose"}' | (cd / && "${env[@]}" bash "$hooks/$hook.sh") 2>&1 >/dev/null); ec=$?
-    [[ "$ec" -eq 2 ]] || fail "$stack: $hook.sh exited $ec on a failing check (want 2)"
-    [[ "${#err}" -le 2000 ]] || fail "$stack: $hook.sh printed ${#err} chars (cap 2000)"
-    [[ "$err" == *"more lines not shown"* ]] || fail "$stack: $hook.sh did not name the dropped lines"
-  done
+  local err
+  err=$(printf '{"agent_type":"general-purpose"}' | (cd / && "${env[@]}" bash "$hooks/stop-checks.sh") 2>&1 >/dev/null); ec=$?
+  [[ "$ec" -eq 2 ]] || fail "$stack: stop-checks.sh exited $ec on a failing check (want 2)"
+  [[ "${#err}" -le 2000 ]] || fail "$stack: stop-checks.sh printed ${#err} chars (cap 2000)"
+  [[ "$err" == *"more lines not shown"* ]] || fail "$stack: stop-checks.sh did not name the dropped lines"
 
   local deep
   deep=$(printf 'd%.0s' $(seq 1 120))
@@ -230,8 +223,6 @@ PY
   git -C "$proj" checkout -q -- . 2>/dev/null; rm -f "$proj/$file"
   err=$(printf '{}' | (cd / && "${env[@]}" bash "$hooks/stop-checks.sh") 2>&1); ec=$?
   [[ "$ec" -eq 0 && -z "$err" ]] || fail "$stack: stop-checks.sh is not silent on a clean tree (exit $ec)"
-  out=$(printf '{"tool_input":{"file_path":"README.md"}}' | (cd / && "${env[@]}" bash "$hooks/post-edit-typecheck.sh") 2>&1)
-  [[ -z "$out" ]] || fail "$stack: post-edit-typecheck.sh is not silent on an unrelated file"
 }
 
 for stack in ${MEASURE_STACKS:-nextjs vite-react fastapi nestjs}; do

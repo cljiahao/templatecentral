@@ -74,7 +74,7 @@ A `CLAUDE.md` asks the agent to follow rules; nothing makes it comply. Under pre
 flowchart LR
     P["1 · Prompt<br/>UserPromptSubmit"] --> T["2 · Before tool<br/>PreToolUse"]
     T --> E["3 · After edit<br/>PostToolUse"]
-    E --> S["4 · Before stop<br/>Stop, SubagentStop"]
+    E --> S["4 · Before stop<br/>Stop"]
     S --> G["5 · Commit and push<br/>git hooks"]
     G --> C["6 · Pull request<br/>CI gates"]
     R(["SessionStart<br/>context recovery"]) -.-> P
@@ -84,8 +84,8 @@ flowchart LR
 |:-:|:---|:---|
 | 1 | **Prompt** (`UserPromptSubmit`) | Blocks pasted credentials before the model sees them |
 | 2 | **Before each tool** (`PreToolUse`) | Secrets hard-blocked · CI and governance edits ask a human · git hook bypasses blocked |
-| 3 | **After each edit** (`PostToolUse`) | Type-check and comment-hygiene feedback straight back to the agent |
-| 4 | **Before the agent stops** (`Stop`, `SubagentStop`) | Typecheck and the change's tests must pass before a turn ends (pre-push and CI stay authoritative); types must pass before a subagent returns |
+| 3 | **After each edit** (`PostToolUse`) | Comment-hygiene feedback straight back to the agent (type checking runs at the Stop hook, pre-push and CI) |
+| 4 | **Before the agent stops** (`Stop`) | Typecheck and the change's tests must pass before a turn ends (pre-push and CI stay authoritative) |
 | 5 | **Commit and push** (git hooks) | Commit-message format and pre-commit checks; pre-push re-checks the harness hashes |
 | 6 | **Pull request** (CI gates) | Secret scan, dependency audit, harness integrity; the dependency audit has no label bypass, and `skip-changelog` and `skip-comment-check` skip only their own gate (`allow-gate-change` likewise waives only the gate-change check) |
 
@@ -144,7 +144,7 @@ Optional: [caveman](https://github.com/JuliusBrussee/caveman) cuts output tokens
 | Hook bypass | Usually only `--no-verify` | All known bypass spellings, judged by the folder the command runs in |
 | Hook tampering | Agent can edit the hook | Edits ask a human; hash drift fails push and CI |
 | Secrets | `.gitignore` | Writes hard-blocked; reads denied in `permissions.deny` |
-| Done check | The agent's word | Typecheck + the change's tests on `Stop` (pre-push and CI stay authoritative), types on `SubagentStop` |
+| Done check | The agent's word | Typecheck + the change's tests on `Stop` (pre-push and CI stay authoritative) |
 | Dependency audit | Optional, skippable by label | Blocking, every ecosystem, expiring allowlist only |
 | Authorization | Left to each developer | Deny-by-default helpers with tests, 404 on ownership |
 | Upgrades | Copy and paste, local edits lost | Three-way re-sync; local guards kept |

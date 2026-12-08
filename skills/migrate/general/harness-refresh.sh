@@ -266,19 +266,37 @@ stale_wired() {
   done
   return 1
 }
+# retired_wired <rel>: for a retired file (no replacement), succeeds when a settings file will still name it after this refresh. The shipped
+# .claude/settings.json counts as not naming it when the plan replaces it (SAME, REPLACE or ADD); settings.local.json is always read as it is.
+retired_wired() {
+  local b=${1##*/} f scls
+  scls=$(awk -F "$TAB" '$2 == ".claude/settings.json" { print $1; exit }' "$RES")
+  for f in "$P/.claude/settings.json" "$P/.claude/settings.local.json"; do
+    case "$f:$scls" in "$P/.claude/settings.json:SAME" | "$P/.claude/settings.json:REPLACE" | "$P/.claude/settings.json:ADD") continue ;; esac
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then return 0; fi
+    grep -qF -- "$b" "$f"
+    case $? in 0 | 2) return 0 ;; esac
+  done
+  return 1
+}
 # STALE and SHADOW: a closed list of files an older release seeded under another name. A file is STALE only when it is a regular, readable,
 # non-symlinked file whose sha256 is on a row for that exact path, its replacement is in the plan unmodified, and no settings file names it.
+# A row whose replacement column is "-" is a retired file: nothing replaces it, so the replacement proof is skipped and the settings proof reads the shipped settings.json as the plan will leave it.
 stale_paths=
 if [ -s "$SUPERSEDED" ]; then
   sup_rows=$(awk -F "$TAB" 'NF >= 3 && $1 !~ /^#/' "$SUPERSEDED")
   while IFS="$TAB" read -r sh_ old new vers; do
     case "$sh_" in ''|'#'*) continue ;; esac
-    case "$managed$NL" in *"$NL$new$NL"*) ;; *) continue ;; esac
+    if [ "$new" != "-" ]; then case "$managed$NL" in *"$NL$new$NL"*) ;; *) continue ;; esac; fi
     case "$stale_paths$NL" in *"$NL$old$NL"*) continue ;; esac
     if [ ! -e "$P/$old" ] && [ ! -L "$P/$old" ]; then continue; fi
     stale_paths="$stale_paths$NL$old"
-    ncls=$(awk -F "$TAB" -v p="$new" '$2 == p { print $1; exit }' "$RES")
-    nsrc=$(awk -F "$TAB" -v p="$new" '$2 == p { print $3; exit }' "$RES")
+    ncls=SAME nsrc=-
+    if [ "$new" != "-" ]; then
+      ncls=$(awk -F "$TAB" -v p="$new" '$2 == p { print $1; exit }' "$RES")
+      nsrc=$(awk -F "$TAB" -v p="$new" '$2 == p { print $3; exit }' "$RES")
+    fi
     if unsafe_path "$old"; then add SHADOW "$old" - - "it is a symlink or sits under one; left alone. Check where it points, delete the link yourself, then run the refresh again"; continue; fi
     if [ ! -f "$P/$old" ]; then add SHADOW "$old" - - "it is not a regular file; left alone. Remove it yourself, then run the refresh again"; continue; fi
     if [ ! -r "$P/$old" ]; then add SHADOW "$old" - - "it cannot be read, so it cannot be proven to be a shipped file; left alone. Fix its permissions, then run the refresh again"; continue; fi
@@ -288,8 +306,9 @@ if [ -s "$SUPERSEDED" ]; then
       continue
     fi
     case "$ncls" in SAME | REPLACE | ADD) ;; *) add SHADOW "$old" - - "a shipped file, but $new is not in place yet; merge $new first, then run the refresh again"; continue ;; esac
-    if stale_wired "$old"; then add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue; fi
-    add STALE "$old" "$nsrc" "$new" "identical to the file released in ${vers:-an older version}; replaced by $new"
+    if { [ "$new" = "-" ] && retired_wired "$old"; } || { [ "$new" != "-" ] && stale_wired "$old"; }; then add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue; fi
+    if [ "$new" = "-" ]; then add STALE "$old" - - "identical to the file released in ${vers:-an older version}; no longer shipped"
+    else add STALE "$old" "$nsrc" "$new" "identical to the file released in ${vers:-an older version}; replaced by $new"; fi
   done <<TC_SUP
 $sup_rows
 TC_SUP
@@ -626,7 +645,7 @@ still_stale() {
   if unsafe_path "$old"; then return 1; fi
   if ! h=$(sha "$P/$old" 2>/dev/null) || [ -z "$h" ]; then return 1; fi
   awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED" || return 1
-  if [ -z "$newsrc" ] || [ ! -f "$P/$new" ] || [ -L "$P/$new" ] || ! cmp -s -- "$newsrc" "$P/$new"; then return 1; fi
+  if [ "$new" != "-" ] && { [ -z "$newsrc" ] || [ ! -f "$P/$new" ] || [ -L "$P/$new" ] || ! cmp -s -- "$newsrc" "$P/$new"; }; then return 1; fi
   if stale_wired "$old"; then return 1; fi
   return 0
 }

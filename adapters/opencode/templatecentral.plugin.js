@@ -3,7 +3,6 @@
 // Ports the cleanly-mappable Claude Code hooks (scaffold/shared/template*/.claude/hooks) to OpenCode's plugin API:
 //   • bash-command guard   ← adapter bash guard (analogue of the seeded hook, broader)       — hard-block, throws
 //   • protected-file guard ← protect-files.sh        (PreToolUse Edit|Write) — hard-block, throws
-//   • typecheck-on-edit    ← post-edit-typecheck.sh  (PostToolUse)           — feedback only
 // What is not ported, and why, is in adapters/opencode/README.md. Tool-arg key names are read
 // defensively because OpenCode's tool-arg shape can shift between versions.
 //
@@ -315,22 +314,6 @@ async function bashCommandReason(rawCmd, cwd, env) {
   return null;
 }
 
-async function fileExists($, p) {
-  return $`test -f ${p}`.then(() => true).catch(() => false);
-}
-
-// Mirrors post-edit-typecheck.sh: only source edits of the project's language trigger a check.
-async function typecheckCommand($, root, file) {
-  if (/\.(ts|tsx|mts|cts)$/.test(file) && await fileExists($, `${root}/package.json`)) {
-    return ["pnpm", "exec", "tsc", "--noEmit", "--incremental"];
-  }
-  if (/\.pyi?$/.test(file) &&
-      (await fileExists($, `${root}/pyproject.toml`) || await fileExists($, `${root}/requirements.txt`))) {
-    return ["python", "-m", "pyright", "src/"];
-  }
-  return null;
-}
-
 const argsOf = (input, output) => output?.args || input?.args || {};
 const fileArg = (args) => args.filePath || args.path || args.file_path;
 
@@ -359,23 +342,6 @@ export default async ({ directory, $ }) => {
       if (typeof file === "string" && file) {
         const reason = protectedFileReason(file, root);
         if (reason) throw new Error(`[templatecentral] BLOCKED: ${reason}`);
-      }
-    },
-    // Feedback only — never throws. Appending to the tool result is what reaches the model;
-    // console output is the fallback when the result shape isn't a string.
-    "tool.execute.after": async (input, output) => {
-      const file = fileArg(argsOf(input, output));
-      if (typeof file !== "string" || !file) return;
-      const cmd = await typecheckCommand($, root, file);
-      if (!cmd) return;
-      try {
-        await $`${cmd}`.cwd(root).quiet();
-      } catch (e) {
-        const errs = (e?.stdout || e?.stderr || e?.message || "").toString().slice(0, 4000);
-        if (!errs) return;
-        const note = `\n\n[templatecentral] typecheck reports errors after this edit — fix them before moving on:\n${errs}`;
-        if (output && typeof output.output === "string") output.output += note;
-        else console.error(note);
       }
     },
   };
