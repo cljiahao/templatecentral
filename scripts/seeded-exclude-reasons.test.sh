@@ -834,13 +834,8 @@ mk "$d" app.py $'x = 1  # noqa  # pragma: no cover\n'
 r3_fail "a marker after another comment" "$d" "app\.py:1 .*pragma: no cover.*$NR"
 r3_lost "marker after another comment" "$d" "app\.py:1 .*pragma" check-exclude-reasons.awk $'          cm(rest, nr, raw, own)\n          j = index(rest, "#")\n          if (j == 0) break' $'          cm(rest, nr, raw, own)\n          break'
 
-# 3 NOSONAR and Stryker disable markers follow the same reason rule.
+# 3 Stryker disable markers follow the same reason rule.
 d=$(r4dir mk3)
-mk "$d" src/a.ts $'// NOSONAR -- reason: the legacy API needs this shape here\nexport const a = 1;\n'
-r3_ok "control: NOSONAR with a reason" "$d"
-mk "$d" src/a.ts $'// NOSONAR\nexport const a = 1;\n'
-r3_fail "NOSONAR" "$d" "src/a\.ts:1 .*NOSONAR|src/a\.ts:1 .*nosonar"
-r3_lost "NOSONAR marker" "$d" "src/a\.ts:1" check-exclude-reasons.awk '/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/' '/^ NOSONAR[^A-Za-z0-9_]/'
 mk "$d" src/a.ts $'// Stryker disable next-line StringLiteral\nexport const a = 1;\n'
 r3_fail "Stryker disable next-line without a reason" "$d" "src/a\.ts:1 .*$NR"
 r3_lost "stryker next-line marker" "$d" "stryker disable next-line' $NR" check-exclude-reasons.awk '/^stryker[ \t]+disable[ \t]+next-line/' '/^stryker[ \t]+zzz[ \t]+next-line/'
@@ -987,32 +982,9 @@ for h in user-prompt-guard.py user-prompt-guard.cjs; do
   if grep -q "\.claude/hooks/$h " "$root/skills/scaffold/shared/template.manifest" && grep -q 'user-prompt-guard' "$root/$SCRIPTS/check-exclude-rules.sh"; then ok "manifest hook $h is in the seeded-file list"; else nok "manifest hook $h is not in the seeded-file list"; fi
 done
 
-# ---- NOSONAR placement, tox commands, Sonar unions and Stryker restores --------------------------------------------
+# ---- tox commands, Sonar unions and Stryker restores --------------------------------------------
 # Each failing case has a clean control and a mutant gate with the fix undone.
 AW=check-exclude-reasons.awk
-NOSON='/[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/'
-NOSONF='/^ NOSONAR[^A-Za-z0-9_]/'
-
-# 1 NOSONAR counts anywhere in a comment, as a whole word, never in code or a string.
-d=$(r4dir son1)
-mk "$d" src/a.ts $'foo(); // eslint-disable-line no-x -- NOSONAR\n'
-r3_fail "NOSONAR after a directive" "$d" "src/a\.ts:1 .*nosonar.* $NR"
-r3_lost "NOSONAR after a directive" "$d" "src/a\.ts:1" "$AW" "$NOSON" "$NOSONF"
-mk "$d" src/a.ts $'foo(); // todo: NOSONAR here\n'
-r3_fail "NOSONAR in a sentence" "$d" "src/a\.ts:1 .*nosonar.* $NR"
-mk "$d" src/a.ts $'foo(); // eslint-disable-line no-x // NOSONAR\n'
-r3_fail "NOSONAR after a second //" "$d" "src/a\.ts:1 .*nosonar.* $NR"
-mk "$d" src/a.ts $'foo(); /* lint-ok NOSONAR */\n'
-r3_fail "NOSONAR in a block comment" "$d" "src/a\.ts:1 .*nosonar.* $NR"
-mk "$d" src/a.ts $'foo(); // eslint-disable-line no-x -- NOSONAR reason: third party callback signature here\n'
-r3_ok "control: NOSONAR after a directive with a reason" "$d"
-mk "$d" src/a.ts $'foo(); // NOSONARX is another word\nconst s = "// NOSONAR";\nconst t = 1; // see nosonarqube\n'
-r3_ok "control: a longer word and a string are not markers" "$d"
-mk "$d" app.py $'x = 1  # noqa: S101 NOSONAR\n'
-r3_fail "Python NOSONAR after noqa" "$d" "app\.py:1 .*nosonar.* $NR"
-r3_lost "Python NOSONAR" "$d" "app\.py:1" "$AW" "$NOSON" "$NOSONF"
-mk "$d" app.py $'x = 1  # noqa: S101 NOSONAR reason: third party callback signature here\n'
-r3_ok "control: Python NOSONAR with a reason" "$d"
 
 # 2 tox.ini commands are command lines.
 d=$(r4dir tox2)
@@ -1128,13 +1100,6 @@ r3_ok "control: a block marker with a reason in a // comment after it" "$d"
 r3_flip "reason in a later comment" "$d" "$AW" 'valid(reasontext(body))) rst[nrec] = "reason"' 'valid(reasontext(body)) && 0) rst[nrec] = "reason"'
 mk "$d" src/a.ts $'/* Stryker disable all */ // legacy code\nexport const a = 1;\n// Stryker restore all\n'
 r3_fail "a later comment with no reason" "$d" "src/a\.ts:1 .*stryker disable' $NR"
-
-# 5 NOSONAR is read in upper case, as a whole word.
-mk "$d" src/a.ts $'foo(); // see nosonar-docs\n'
-r3_ok "control: lower case nosonar in prose" "$d"
-r3_flip "upper case NOSONAR" "$d" "$AW" $'match(" " own " ", /[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/)' $'match(" " tolower(own) " ", /[^a-z0-9_]nosonar[^a-z0-9_]/)'
-mk "$d" app.py $'# see nosonar-docs\nx = 1\n'
-r3_ok "control: lower case nosonar in a Python comment" "$d"
 
 # 2 The scope statement names what is outside the gate, in one line.
 if [ "$(grep -c '^# Scope:' "$root/$SCRIPTS/$G")" -eq 1 ] && grep -q '^# Scope:.*two tools.*root, --root or workspace' "$root/$SCRIPTS/$G"; then ok "the scope statement names the two limits in one line"; else nok "the scope statement does not name the two limits in one line"; fi

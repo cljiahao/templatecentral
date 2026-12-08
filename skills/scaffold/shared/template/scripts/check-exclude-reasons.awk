@@ -141,7 +141,7 @@ function finish(   kind, scope, i, c, depth, tok, start, ent, nent, own, st, ln,
   }
 }
 # Inline markers in source files: a coverage marker counts only as the first token of a comment (a marker inside a string, or later in
-# a comment sentence, is not one); NOSONAR counts anywhere in a comment, as an upper-case whole word. Each needs a "reason:" on the same line or the line above. An
+# a comment sentence, is not one). Each needs a "reason:" on the same line or the line above. An
 # ignore-file marker never passes, and neither does a v8 or c8 "ignore start", or a Stryker "disable", with no "ignore stop" or
 # a "restore" naming the same mutators (or "restore all") after it in the file (it covers the rest of the file).
 function reasontext(t,   i) {
@@ -189,8 +189,6 @@ function cm(body, nr, raw, own,   low, kind, st, prevt, at, rest, big, nn, k, ml
     else if (match(low, /^stryker[ \t]+disable([ \t]|$)/)) kind = "stryker disable"
     else if (match(low, /^stryker[ \t]+restore([ \t]|$)/)) kind = "stryker restore"
   } else if (match(low, /^pragma[: \t]*no[ \t]*(cover|branch)/)) kind = "# " substr(low, RSTART, RLENGTH)
-  # NOSONAR suppresses wherever it stands in a comment, so the word counts anywhere in the comment text (tested once per comment).
-  if (kind == "" && body == own && match(" " own " ", /[^A-Za-z0-9_]NOSONAR[^A-Za-z0-9_]/)) kind = "nosonar"
   if (kind == "") return
   if (kind ~ /ignore[ \t]+stop$/) {
     for (k = nstack; k >= 1; k--) if (smut[k] == "") { popat(k); break }

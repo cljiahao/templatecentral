@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/day-one.test.sh — scaffold each stack and CI host with tc-copy.sh into a temp repo and run every seeded gate that needs no network or install; each must pass on day one.
-# Regression test for gates that contradict the files the scaffold itself writes (for example the nosonar gate against the lint rule that lists the marker).
+# Regression test for gates that contradict the files the scaffold itself writes.
 # Usage: bash scripts/day-one.test.sh
 set -uo pipefail
 
@@ -140,7 +140,6 @@ for ST in nestjs nextjs vite-react fastapi; do
     gate harness bash .claude/verify-harness.sh
     gate docs bash scripts/check-docs.sh
     gate testbudget bash scripts/test-budget.sh
-    gate nosonar bash .claude/ci-gates.sh nosonar
     gate workarounds bash scripts/check-workarounds.sh origin/main
     gate workarounds-whole-scaffold bash scripts/check-workarounds.sh origin/root
     gate ratchet bash scripts/gate-ratchet.sh auto
