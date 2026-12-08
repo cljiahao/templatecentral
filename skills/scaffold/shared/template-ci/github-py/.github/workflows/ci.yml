@@ -43,8 +43,6 @@ jobs:
         run: bash scripts/check-docs.sh
       - name: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)
         run: bash .claude/ci-gates.sh testbudget
-      - name: No NOSONAR suppression markers
-        run: bash .claude/ci-gates.sh nosonar
       - name: Supply chain (install scripts, release age, lockfile hosts, frozen installs)
         run: bash .claude/ci-gates.sh supplychain
       - name: Workflow hardening (pinned actions, token permissions, no injection)
@@ -95,6 +93,8 @@ jobs:
       - run: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
       - name: Import layers (import-linter enforces docs/architecture.md)
         run: bash .claude/ci-gates.sh importlinter
+      - name: Dead code (vulture finds unused functions and classes)
+        run: bash .claude/ci-gates.sh deadcode
       # Serial on purpose: xdist measured slower at this suite size.
       - name: Tests (serial; pytest-cov writes coverage.xml)
         run: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q

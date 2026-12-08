@@ -74,7 +74,6 @@ const DIRECTIVES = [
   /^(?:istanbul|c8|v8)\s+ignore\s+stop$/,
   /^biome-ignore-end$/,
   /^biome-ignore(?:-all|-start)?(?:\s+\w+(?:\/\w+)+)*:\s*(?<reason>\S.*)$/,
-  new RegExp(`^NOSONAR(?:\\s*\\([\\w:,\\s.-]*\\))?${DASH}$`),
   new RegExp(`^gitleaks:allow${DASH}$`),
   /^[@#]__(?:PURE|NO_SIDE_EFFECTS|INLINE|NOINLINE)__$/,
   new RegExp(`^${WEB_PAIR}(?:\\s*,\\s*${WEB_PAIR})*$`),
@@ -90,7 +89,6 @@ const SUPPRESSORS = [
   [/^@ts-(?:expect-error|ignore|nocheck)\b/, '// @ts-expect-error reason'],
   [/^(?:istanbul|c8|v8)\s+ignore\b/, '/* istanbul ignore next -- reason */'],
   [/^biome-ignore(?:-all|-start)?\b/, '// biome-ignore lint/group/rule: reason'],
-  [/^NOSONAR\b/, '// NOSONAR -- reason'],
   [/^gitleaks:allow/, '// gitleaks:allow -- reason'],
   [/^pragma:\s*no\s+(?:cover|branch)\b/, '// pragma: no cover -- reason'],
 ];

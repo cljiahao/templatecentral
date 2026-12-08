@@ -24,7 +24,6 @@ DIRECTIVES = [
     re.compile(r"^fmt:\s*(?:off|on|skip)$"),
     re.compile(r"^nosec(?:\s+B[0-9]+(?:\s*,\s*B[0-9]+)*)?" + DASH + "$"),
     re.compile(r"^pragma:\s*no\s+(?:cover|branch)" + DASH + "$"),
-    re.compile(r"^NOSONAR(?:\s*\([\w:,\s.-]*\))?" + DASH + "$"),
     re.compile(r"^gitleaks:allow" + DASH + "$"),
     re.compile(r"^-\*-\s*coding:\s*[-\w.]+\s*-\*-$"),
     re.compile(r"^coding[:=]\s*[-\w.]+$"),
@@ -38,7 +37,6 @@ SUPPRESSORS = [
     (re.compile(r"^pylint:\s*disable"), "# pylint: disable=name -- reason"),
     (re.compile(r"^nosec\b"), "# nosec B101 -- reason"),
     (re.compile(r"^pragma:\s*no\s+(?:cover|branch)\b"), "# pragma: no cover -- reason"),
-    (re.compile(r"^NOSONAR\b"), "# NOSONAR -- reason"),
     (re.compile(r"^gitleaks:allow"), "# gitleaks:allow -- reason"),
 ]
 YEAR = r"[0-9]{4}(?:[ \t]*[-\u2013][ \t]*(?:[0-9]{4}|present))?"

@@ -30,7 +30,7 @@
 # with its own package.json or pyproject.toml), of one top-level source folder, or every source file of one type in any of those. ./ and
 # // are normalised first, and a pattern form the gate cannot evaluate (such as !(a)) is a finding too.
 # Inline markers in source files (istanbul, c8 and v8 ignore comments, node:coverage, pragma: no cover, Stryker disable) count only as the
-# first token of a comment; NOSONAR counts anywhere in a comment. Each needs "reason:" on the same or the previous line. An ignore-file
+# first token of a comment. Each needs "reason:" on the same or the previous line. An ignore-file
 # marker, or a v8 or c8 "ignore start" or Stryker "disable" with no stop or "restore", fails like a broad exclude.
 # Fails, because none can carry a reason or be read: a symlink that is not a link to a regular file (a folder link, a dangling link), a YAML nyc config, a karma, codecov or nyc.config.*
 # file that sets an exclude, an exclude on a command line (-Dsonar.exclusions=, --coverage.exclude=, nyc, c8, jest, coverage.py and

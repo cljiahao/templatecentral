@@ -270,7 +270,7 @@ has "2 test cases have the same body (test_x.py:10, test_y.py:10)" "$OUT" "py po
 P=$(mktemp -d "$T/p.XXXXXX")
 mkdir -p "$P/a" "$P/b" "$P/node_modules"
 ln -s "$TSDIR" "$P/node_modules/typescript"
-printf "import { it } from 'vitest';\nimport { f } from './f';\nit('x', () => {\n  const r = f();\n  r.go(1);\n  r.go(2);\n});\n" > "$P/a/x.test.ts"
+printf "import { expect, it } from 'vitest';\nimport { f } from './f';\nit('x', () => {\n  const r = f();\n  r.go(1);\n  expect(r.go(2)).toBe(2);\n});\n" > "$P/a/x.test.ts"
 cp "$P/a/x.test.ts" "$P/b/x.test.ts"
 OUT=$(bash "$CHECK" "$P" 2>&1)
 check 0 "$?" "ts same relative import in two folders is two modules: exit"

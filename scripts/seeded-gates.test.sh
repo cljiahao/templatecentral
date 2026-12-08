@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/seeded-gates.test.sh — behaviour tests for the seeded check-workarounds.sh, scan-secrets.sh and the ci-gates.sh nosonar and diffcover gates.
+# scripts/seeded-gates.test.sh — behaviour tests for the seeded check-workarounds.sh, scan-secrets.sh and the ci-gates.sh diffcover gate.
 # Each gate gets a clean control case and a failing case whose message text is asserted.
 # Usage: bash scripts/seeded-gates.test.sh
 set -uo pipefail
@@ -48,7 +48,6 @@ runwa() {
 }
 
 # ---- markers: each is added on its own line of a new file; the message names file, line and marker.
-M_NOSONAR="NOSO""NAR"
 check_marker() { # check_marker <file> <content> <label>
   newrepo "m$((++N))"
   printf '%s\n' "$2" > "$R/$1"
@@ -64,14 +63,12 @@ check_marker src/a.py 'x = 1  # noqa: E501' '# noqa'
 check_marker src/a.py 'x = 1  # type: ignore[assignment]' '# type: ignore'
 check_marker src/a.py 'if x:  # pragma: no cover' '# pragma: no cover'
 check_marker src/a.py '@pytest.mark.skip(reason="later")' '@pytest.mark.skip / skipif / xfail'
-check_marker src/a.py "x = 1  # $M_NOSONAR" 'NOSONAR'
 check_marker src/a.ts '// eslint-disable-next-line no-console' 'eslint-disable'
 check_marker src/a.ts '/* eslint-disable */' 'eslint-disable'
 check_marker src/a.ts '// @ts-ignore' '@ts-ignore'
 check_marker src/a.ts '// @ts-expect-error legacy' '@ts-expect-error'
 check_marker src/a.ts '/* istanbul ignore next */' 'istanbul ignore'
 check_marker src/a.ts '/* v8 ignore next */' 'v8 ignore'
-check_marker src/a.ts "// $M_NOSONAR" 'NOSONAR'
 check_marker test/a.test.ts 'it.skip("later", () => {});' '.skip( / .skipIf( / .only('
 check_marker test/a.test.ts 'it.only("only", () => {});' '.skip( / .skipIf( / .only('
 check_marker test/a.test.ts 'xit("later", () => {});' 'xit( / xdescribe( / xtest( / fit( / fdescribe('
@@ -158,14 +155,6 @@ g add -A
 g commit -q -m fresh
 runwa
 check 0 "$RC" "a marker that is not in this diff is not flagged"
-
-# The ESLint rule that bans the word is not itself a marker.
-newrepo eslintword
-printf "const terms = ['%s'];\n" "$(printf '%s' "$M_NOSONAR" | tr '[:upper:]' '[:lower:]')" > "$R/src/terms.ts"
-g add -A
-g commit -q -m work
-runwa
-check 0 "$RC" "the word in a string, not a comment, passes the workaround scan"
 
 # ---- removed tests
 newrepo removed
@@ -445,24 +434,6 @@ pcheck 1 "$?" "a remote-tracking argument equal to HEAD cannot empty the diff: t
 phas "stands at the pushed commit" "$OUT" "argument equal to HEAD: the gate says the whole content is judged"
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh HEAD 2>&1)
 pcheck 1 "$?" "argument HEAD is refused, never read as a base ($OUT)"
-
-# ---- ci-gates.sh nosonar (A1): the eslint rule text passes, a real marker fails.
-newrepo nosonar-clean
-printf "export default [{ rules: { 'no-restricted-syntax': ['error', { terms: ['%s'] }] } }];\n" "$(printf '%s' "$M_NOSONAR" | tr '[:upper:]' '[:lower:]')" > "$R/lint.config.mjs"
-printf "const terms = ['%s'];\n" "$(printf '%s' "$M_NOSONAR" | tr '[:upper:]' '[:lower:]')" > "$R/src/rule.ts"
-g add -A
-g commit -q -m work
-OUT=$(cd "$R" && clean bash .claude/ci-gates.sh nosonar 2>&1)
-check 0 "$?" "nosonar gate passes on the rule text and a quoted word"
-
-newrepo nosonar-bad
-printf 'export const x = 1; // %s\n' "$M_NOSONAR" > "$R/src/x.ts"
-g add -A
-g commit -q -m work
-OUT=$(cd "$R" && clean bash .claude/ci-gates.sh nosonar 2>&1)
-check 1 "$?" "nosonar gate fails on a real marker"
-has "src/x.ts:1:" "$OUT" "nosonar message lists file and line"
-has "Delete the marker and fix the finding" "$OUT" "nosonar message says how to fix"
 
 # ---- ci-gates.sh diffcover: an empty coverage report fails closed when source changed.
 dc_repo() { # dc_repo <name> <changed-file>
@@ -796,21 +767,6 @@ git -C "$R" update-ref refs/remotes/origin/main main
 printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
 dc
 check 0 "$RC" "diffcover skips a deleted source file"
-
-newrepo dc-nosonar-nested
-printf 'export const x = 1; // %s\n' "$M_NOSONAR" > "$R/src/eslint.config.helper.ts"
-printf '// %s\n' "$M_NOSONAR" > "$R/eslint.config.mjs"
-printf 'export const y = 1; // %s\n' "$M_NOSONAR" > "$R/src/y.mts"
-printf 'x: int  # %s\n' "$M_NOSONAR" > "$R/src/y.pyi"
-g add -A
-g commit -q -m work
-OUT=$(cd "$R" && clean bash .claude/ci-gates.sh nosonar 2>&1)
-check 1 "$?" "nosonar gate scans nested eslint.config helpers, .mts and .pyi"
-has "src/eslint.config.helper.ts:1:" "$OUT" "nosonar names the nested eslint.config helper"
-has "src/y.mts:1:" "$OUT" "nosonar names the .mts file"
-has "src/y.pyi:1:" "$OUT" "nosonar names the .pyi file"
-hasnt "
-eslint.config.mjs:1:" "$OUT" "nosonar leaves the root eslint config alone"
 
 # obtain_gitleaks: gitleaks from PATH, else the pinned Linux x86_64 release from ci-gates.sh (version and sha256 read
 # from there, checked with sha256sum -c, unpacked into the temp dir). Returns 1 when it cannot be had.

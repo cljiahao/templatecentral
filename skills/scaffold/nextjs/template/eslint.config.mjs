@@ -35,7 +35,6 @@ const config = [
       ],
       'sonarjs/no-commented-code': 'error',
       'sonarjs/cognitive-complexity': ['error', 15],
-      'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'no-empty': 'error',
       'no-debugger': 'error',

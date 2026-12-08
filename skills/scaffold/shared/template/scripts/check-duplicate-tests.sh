@@ -13,7 +13,11 @@
 # Rule 2 (fails at SHAPE_GROUP_MIN or more, NOTE below that): cases of one file whose bodies match once every string,
 #   number and boolean is replaced by a placeholder, with the same context. Fix: one parameterised test (it.each,
 #   test.each, pytest.mark.parametrize). Bodies under MIN_BODY_TOKENS tokens are skipped here, never for rule 1.
-# Rule 3 (fails, Python only): every pytest or unittest test needs accepted assertion evidence in its body. Tests are: a def or
+# Rule 3, TS/JS (fails): every Vitest/Jest-style test with a body needs an expect(...), assert or should call: a call whose chain starts at
+#   expect, assert, expectTypeOf, assertType or fail, holds assert, expect or should, or ends in a name starting expect or assert (expectValid,
+#   assertOk, supertest .expect); expect.assertions counts. A call to a function of the same file holding such a call counts, one level deep;
+#   an imported helper counts only by that name rule. it.todo and tests without a body are skipped; skipped tests with a body are checked.
+# Rule 3 (fails, Python): every pytest or unittest test needs accepted assertion evidence in its body. Tests are: a def or
 #   async def named test*, at module level, in a Test* class or in a class with a base named *TestCase (a same-file class that has
 #   one counts), also under if, try, with, for, while or match blocks; a test* name bound by a lambda, a call or another name, or
 #   imported, is refused as unverifiable. Fix: assert on the result. The closed list of evidence: an assert statement that is not
@@ -285,7 +289,7 @@ if [ "$ncases" -eq 0 ]; then
   die "test files exist but hold no test case the check recognises: the check would pass without reading anything"
 fi
 
-# Records are: kind (C compared, R repeated table row, U unresolved handler, T no body), file, line, tokens, exact key, shape key.
+# Records are: kind (C compared, A no assertion, R repeated table row, U unresolved handler, T no body), file, line, tokens, exact key, shape key.
 # Findings go to stdout, FAIL lines first.
 awk -F '\t' -v min="$MIN_BODY_TOKENS" -v group="$SHAPE_GROUP_MIN" '
   function loc(i) { return F[i] ":" L[i] }
@@ -297,6 +301,11 @@ awk -F '\t' -v min="$MIN_BODY_TOKENS" -v group="$SHAPE_GROUP_MIN" '
     if ($1 == "U") {
       unresolved++
       printf "NOTE %s:%s: the case passes a named handler that is not defined in this file; counted, not compared.\n", $2, $3
+      next
+    }
+    if ($1 == "A") {
+      printf "FAIL %s:%s: test has no assertion on a result. Fix: assert on the result (expect(...), assert.*, expect.assertions), or call a same-file helper that does.\n", $2, $3
+      noassert++
       next
     }
     if ($1 == "R") {
@@ -313,7 +322,7 @@ awk -F '\t' -v min="$MIN_BODY_TOKENS" -v group="$SHAPE_GROUP_MIN" '
     EL[$5, EC[$5]] = n
   }
   END {
-    fails = rows + 0
+    fails = rows + noassert + 0
     for (k = 1; k <= ne; k++) {
       e = Eorder[k]
       if (EC[e] < 2) continue
