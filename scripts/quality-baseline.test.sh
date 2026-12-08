@@ -810,7 +810,7 @@ sg_new() { # sg_new <name>: a project with one source file, committed
   printf 'def a():\n    return 1\n' >"$SP/src/a.py"
   (cd "$SP" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init)
 }
-REALPE="$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/py-env.py"
+REALPE="$(dirname "$SCRIPT")/../../scaffold/shared/template-py/scripts/py-env.py"
 sg_seed() { # sg_seed <yes|no|fake>: yes = the plugin's own py-env.py, recorded; no = a file with a suppression, not recorded; fake = that file, recorded with its own hash
   if [ "$1" = yes ]; then cp "$REALPE" "$SP/scripts/py-env.py"; else printf 'import os  # noqa\nx = 1\ny = 2\nz = 3\n' >"$SP/scripts/py-env.py"; fi
   if [ "$1" != no ]; then
@@ -870,11 +870,11 @@ check "a mirror copy of agent code is counted too" 10 "$(sg_row 'source LOC')"
 PLUG2="$T/plug2"; rm -rf "$PLUG2"; mkdir -p "$PLUG2/skills/migrate/general" "$PLUG2/skills/scaffold/shared/template/scripts"
 cp "$SCRIPT" "$PLUG2/skills/migrate/general/quality-baseline.sh"
 cp "$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/seeded-files.sh" "$PLUG2/skills/scaffold/shared/template/scripts/seeded-files.sh"
-printf 'template/scripts/py-env.py 644 - -\n' >"$PLUG2/skills/scaffold/shared/template.manifest"
+printf 'template-py/scripts/py-env.py 644 - -\n' >"$PLUG2/skills/scaffold/shared/template.manifest"
 sg_new sg12; sg_seed yes
 bash "$PLUG2/skills/migrate/general/quality-baseline.sh" "$SP" --static >/dev/null 2>&1; check "a shipped file the plugin cannot read exits 2" 2 $?
-printf 'template/scripts/py-env.py 644 __TC_X__ -\n' >"$PLUG2/skills/scaffold/shared/template.manifest"
-cp "$REALPE" "$PLUG2/skills/scaffold/shared/template/scripts/py-env.py"
+printf 'template-py/scripts/py-env.py 644 __TC_X__ -\n' >"$PLUG2/skills/scaffold/shared/template.manifest"
+cp "$REALPE" "$PLUG2/skills/scaffold/shared/template-py/scripts/py-env.py"
 check "an entry whose shipped file has placeholders exempts nothing" $((PL + 2)) "$(bash "$PLUG2/skills/migrate/general/quality-baseline.sh" "$SP" --static | awk -F'|' '{ m=$2; gsub(/^ +| +$/, "", m); if (m == "source LOC") { v=$3; gsub(/^ +| +$/, "", v); print v } }')"
 
 # --- tsc and mypy lines

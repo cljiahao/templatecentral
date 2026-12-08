@@ -14,6 +14,10 @@ GATE=skills/scaffold/shared/template/scripts/check-exclude-reasons.sh
 FIX=$root/tests/fixtures/exclusions
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/exclude-reasons-test.XXXXXX") || exit 2
 trap 'rm -rf "$WORK"' EXIT
+# The gate runs from a folder that holds every seeded helper beside it, as a project does: the stack folders hold the .mjs reader.
+XG="$WORK/run/scripts/check-exclude-reasons.sh"
+mkdir -p "$WORK/run/scripts"
+cp "$root/$GATE" "$root/skills/scaffold/shared/template/scripts/"* "$root/skills/scaffold/shared/template-py/scripts/"* "$root/skills/scaffold/shared/template-ts/scripts/"* "$WORK/run/scripts/"
 
 pass=0
 failed=0
@@ -111,7 +115,7 @@ stage() {
 OUT=
 RC=0
 run_gate() {
-  OUT=$(bash "$root/$GATE" "$1" 2>&1)
+  OUT=$(bash "$XG" "$1" 2>&1)
   RC=$?
 }
 
@@ -224,7 +228,7 @@ if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'typescript is not installed'
 
 # Nothing switches the gate off.
 d=$(stage nextjs-none)
-OUT=$(CI=true GITHUB_ACTIONS=true TC_SKIP=1 SKIP=1 SKIP_EXCLUDE_REASONS=1 TC_SKIP_EXCLUDE_REASONS=1 CHECK_EXCLUDE_REASONS=0 bash "$root/$GATE" "$d" 2>&1)
+OUT=$(CI=true GITHUB_ACTIONS=true TC_SKIP=1 SKIP=1 SKIP_EXCLUDE_REASONS=1 TC_SKIP_EXCLUDE_REASONS=1 CHECK_EXCLUDE_REASONS=0 bash "$XG" "$d" 2>&1)
 RC=$?
 if [ "$RC" -eq 1 ]; then ok "no environment variable skips the gate"; else nok "an environment variable changed the result (exit $RC)" "$OUT"; fi
 d=$(stage nextjs-none)
@@ -235,14 +239,14 @@ if [ "$RC" -eq 1 ]; then ok "no inline marker switches the gate off"; else nok "
 # The default list lives in one place.
 n=$(grep -c '^DEFAULTS=' "$GATE")
 if [ "$n" -eq 1 ]; then ok "one DEFAULTS list in the gate"; else nok "expected one DEFAULTS list, found $n"; fi
-leak=$(grep -l "node_modules/\*\*" skills/scaffold/shared/template/scripts/check-exclude-reasons.mjs skills/scaffold/shared/template/scripts/check-exclude-reasons.py skills/scaffold/shared/template/scripts/check-exclude-reasons.awk 2> /dev/null || true)
+leak=$(grep -l "node_modules/\*\*" skills/scaffold/shared/template-ts/scripts/check-exclude-reasons.mjs skills/scaffold/shared/template/scripts/check-exclude-reasons.py skills/scaffold/shared/template/scripts/check-exclude-reasons.awk 2> /dev/null || true)
 if [ -z "$leak" ]; then ok "no scanner carries its own default list"; else nok "a scanner repeats the default list" "$leak"; fi
 
 # Usage errors exit 2.
 usage_case() {
   local label=$1
   shift
-  OUT=$(bash "$root/$GATE" "$@" 2>&1)
+  OUT=$(bash "$XG" "$@" 2>&1)
   RC=$?
   if [ "$RC" -eq 2 ]; then ok "usage error ($label) exits 2"; else nok "usage error ($label) should exit 2 (got $RC)" "$OUT"; fi
 }
@@ -253,7 +257,7 @@ usage_case "missing folder" "$WORK/no-such-folder"
 # Sensitivity: weaken the 3-word rule in a copy of the gate; the short-reason fixture must then pass, which shows the real test bites.
 mut=$WORK/mutant
 mkdir -p "$mut"
-cp skills/scaffold/shared/template/scripts/check-exclude-reasons.* skills/scaffold/shared/template/scripts/check-exclude-rules.sh "$mut/"
+cp skills/scaffold/shared/template/scripts/check-exclude-reasons.* skills/scaffold/shared/template-ts/scripts/check-exclude-reasons.mjs skills/scaffold/shared/template/scripts/check-exclude-rules.sh "$mut/"
 sed -e 's/{2,}/{0,}/' -e 's/size >= 3/size >= 0/' "$mut/check-exclude-reasons.mjs" > "$mut/m.tmp" && mv "$mut/m.tmp" "$mut/check-exclude-reasons.mjs"
 d=$(stage nextjs-short)
 OUT=$(bash "$mut/check-exclude-reasons.sh" "$d" 2>&1)
@@ -367,7 +371,7 @@ PYEND
   printf $'#!/bin/sh\nif [ "$1" = -I ]; then shift; fi\nexec "%s" -I "%s" "$@"\n' "$realpy" "$shim/blocked.py" > "$shim/python3"
   chmod +x "$shim/python3"
   d=$(stage fastapi-omit-ok)
-  OUT=$(PATH="$shim" bash "$root/$GATE" "$d" 2>&1)
+  OUT=$(PATH="$shim" bash "$XG" "$d" 2>&1)
   RC=$?
   n=$(printf '%s\n' "$OUT" | grep -c 'needs 3\.11 or newer (tomllib), or the tomli package')
   if [ "$n" -eq 1 ] && [ "$RC" -eq 1 ]; then ok "a Python without tomllib or tomli fails, names the version needed and what was tried"; else nok "expected one tomllib failure (exit 1), found $n (exit $RC)" "$OUT"; fi
@@ -401,7 +405,7 @@ PYEND
   printf $'#!/bin/sh\nif [ "$1" = -I ]; then shift; fi\nexec "%s" -I "%s" "$@"\n' "$(command -v "$PYBIN")" "$shim2/fallback.py" > "$shim2/python3"
   chmod +x "$shim2/python3"
   d=$(stage defaults-py-ok)
-  OUT=$(PATH="$shim2" bash "$root/$GATE" "$d" 2>&1)
+  OUT=$(PATH="$shim2" bash "$XG" "$d" 2>&1)
   RC=$?
   if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'OK\.'; then ok "a Python with only the tomli fallback still reads the TOML and passes"; else nok "tomli fallback should pass (exit $RC)" "$OUT"; fi
 fi
@@ -437,7 +441,7 @@ mutant_run() { # mutant_run NAME FILE OLD NEW: copy the gate, undo one fix, run 
   local name=$1 file=$2 old=$3 new=$4 d
   rm -rf "$WORK/mut2"
   mkdir -p "$WORK/mut2"
-  cp "$root/$SCRIPTS"/check-exclude-reasons.* "$root/$SCRIPTS"/check-exclude-rules.sh "$WORK/mut2/"
+  cp "$root/$SCRIPTS"/check-exclude-reasons.* "$root/skills/scaffold/shared/template-ts/scripts/check-exclude-reasons.mjs" "$root/$SCRIPTS"/check-exclude-rules.sh "$WORK/mut2/"
   if ! OLD=$old NEW=$new perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut2/$file"; then
     MOUT="the mutation '$old' did not apply to $file"
     MRC=99
@@ -607,7 +611,7 @@ mutant_dir() { # mutant_dir DIR FILE OLD NEW [OLD2 NEW2 [FILE2]]: run a mutant g
   local dir=$1 file=$2 old=$3 new=$4
   rm -rf "$WORK/mut3"
   mkdir -p "$WORK/mut3"
-  cp "$root/$SCRIPTS"/check-exclude-reasons.* "$root/$SCRIPTS"/check-exclude-rules.sh "$WORK/mut3/"
+  cp "$root/$SCRIPTS"/check-exclude-reasons.* "$root/skills/scaffold/shared/template-ts/scripts/check-exclude-reasons.mjs" "$root/$SCRIPTS"/check-exclude-rules.sh "$WORK/mut3/"
   if ! OLD=$old NEW=$new perl -0pi -e '$c += s/\Q$ENV{OLD}\E/$ENV{NEW}/g; END { $? = $c ? 0 : 3 }' "$WORK/mut3/$file"; then
     MOUT="the mutation '$old' did not apply to $file"
     MRC=99
@@ -973,9 +977,10 @@ r3_ok "seeded helper .mjs and .py scripts are not project source" "$d"
 r3_flip "guarded script list" "$d" "$RL" 'p ~ /^scripts\/(check-exclude-reasons\.(mjs|py)|check-comments\.(mjs|py)|duplicate-tests-ts\.mjs|duplicate_tests_py\.py|assertless_tests_py\.py|py-env\.py)$/ ||' ''
 # Drift: every source-type file the manifest seeds from the shared scripts or the hooks is named by the embedded list.
 drift=
-for f in "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py; do
+for f in "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py "$root/skills/scaffold/shared/template-ts/scripts"/*.mjs "$root/skills/scaffold/shared/template-py/scripts"/*.py; do
+  [ -f "$f" ] || continue
   b=${f##*/}
-  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | assertless_tests_py.py | py-env.py) ;; *) drift="$drift $b" ;; esac
+  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | assertless_tests_py.py | py-env.py | eslint-effective.mjs) ;; *) drift="$drift $b" ;; esac
 done
 if [ -z "$drift" ]; then ok "no other shared script is source-typed"; else nok "shared scripts not named in the seeded-file list:$drift"; fi
 for h in user-prompt-guard.py user-prompt-guard.cjs; do
@@ -1194,15 +1199,15 @@ for row in 'srcls|function issrc|reading the source file list' 'pkgls|package.js
   awk_stub "$name" "$pat"
   tgt=$d
   if [ "$name" = first ]; then tgt=$nc; fi
-  OUT=$(PATH="$WORK/awkstub-$name:$PATH" bash "$root/$GATE" "$tgt" 2>&1)
+  OUT=$(PATH="$WORK/awkstub-$name:$PATH" bash "$XG" "$tgt" 2>&1)
   RC=$?
   if [ "$RC" -ne 0 ] && has_text "$OUT" "$msg"; then ok "awk failure ($name) stops the gate and says why"; else nok "awk failure ($name) should stop the gate with '$msg' (exit $RC)" "$OUT"; fi
 done
 awk_stub control 'no-such-text-in-any-awk-program'
-OUT=$(PATH="$WORK/awkstub-control:$PATH" bash "$root/$GATE" "$nc" 2>&1)
+OUT=$(PATH="$WORK/awkstub-control:$PATH" bash "$XG" "$nc" 2>&1)
 RC=$?
 if [ "$RC" -eq 1 ] && has_text "$OUT" 'no coverage, Sonar or mutation config found'; then ok "awk failure control: a pass-through awk reports the missing config"; else nok "awk failure control (no config) should report the missing config (exit $RC)" "$OUT"; fi
-OUT=$(PATH="$WORK/awkstub-control:$PATH" bash "$root/$GATE" "$d" 2>&1)
+OUT=$(PATH="$WORK/awkstub-control:$PATH" bash "$XG" "$d" 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] && has_text "$OUT" 'OK.'; then ok "awk failure control: a pass-through awk passes"; else nok "awk failure control should pass (exit $RC)" "$OUT"; fi
 
@@ -1214,16 +1219,16 @@ for n in python3 $(compgen -c python3. 2> /dev/null | grep -E '^python3\.[0-9]+$
 done
 d=$(r3dir notoml)
 mk "$d" pyproject.toml $'[tool.coverage.run]\nomit = ["src/gen/*"]\n'
-OUT=$(PATH="$WORK/nopy:$PATH" bash "$root/$GATE" "$d" 2>&1)
+OUT=$(PATH="$WORK/nopy:$PATH" bash "$XG" "$d" 2>&1)
 RC=$?
 if [ "$RC" -ne 0 ] && has_text "$OUT" 'or the tomli package'; then ok "python without tomllib: a pyproject.toml fails closed and names the missing reader"; else nok "python without tomllib should fail closed naming the tomli package (exit $RC)" "$OUT"; fi
 d=$(r3dir tsonly)
-OUT=$(PATH="$WORK/nopy:$PATH" bash "$root/$GATE" "$d" 2>&1)
+OUT=$(PATH="$WORK/nopy:$PATH" bash "$XG" "$d" 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] && has_text "$OUT" 'OK.'; then ok "python without tomllib: a TypeScript-only project still passes"; else nok "python without tomllib should still pass a TypeScript-only project (exit $RC)" "$OUT"; fi
 
 # Helper probes: a config reader is needed only when the scan holds a config of its kind; a missing, empty or linked reader that a scan needs exits 2.
-xr_tree() { XPT="$WORK/pt-$1"; rm -rf "$XPT"; mkdir -p "$XPT"; cp -R "$root/skills/scaffold/shared/template/scripts" "$XPT/scripts"; }
+xr_tree() { XPT="$WORK/pt-$1"; rm -rf "$XPT"; mkdir -p "$XPT"; cp -R "$root/skills/scaffold/shared/template/scripts" "$XPT/scripts"; cp "$root/skills/scaffold/shared/template-py/scripts/"* "$root/skills/scaffold/shared/template-ts/scripts/"* "$XPT/scripts/"; }
 xr_proj() { XP="$WORK/proj-$1"; rm -rf "$XP"; mkdir -p "$XP/src"; }
 xr_run() { XOUT=$(bash "$XPT/scripts/check-exclude-reasons.sh" "$1" 2>&1); XEC=$?; }
 # a: a Python-only project with a config and no exclude passes without the JS reader.
@@ -1241,7 +1246,7 @@ xr_tree c; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
 if [ "$XEC" -eq 2 ] && has_text "$XOUT" "check-exclude-reasons.mjs is missing"; then ok "probe c: JS project with check-exclude-reasons.mjs missing exits 2"; else nok "probe c: JS project with the JS reader missing should exit 2 (exit $XEC)" "$XOUT"; fi
 xr_tree c2; : > "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
 if [ "$XEC" -eq 2 ] && has_text "$XOUT" "holds no content"; then ok "probe c2: JS project with an empty JS reader exits 2"; else nok "probe c2: empty JS reader should exit 2 (exit $XEC)" "$XOUT"; fi
-xr_tree c3; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; ln -s "$root/skills/scaffold/shared/template/scripts/check-exclude-reasons.mjs" "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
+xr_tree c3; rm -f "$XPT/scripts/check-exclude-reasons.mjs"; ln -s "$root/skills/scaffold/shared/template-ts/scripts/check-exclude-reasons.mjs" "$XPT/scripts/check-exclude-reasons.mjs"; xr_run "$XP"
 if [ "$XEC" -eq 2 ] && has_text "$XOUT" "is a symlink"; then ok "probe c3: JS project with the JS reader as a symlink exits 2"; else nok "probe c3: symlinked JS reader should exit 2 (exit $XEC)" "$XOUT"; fi
 # d: a Python project with its Python reader missing exits 2 and names the file.
 xr_proj d; printf '[tool.coverage.run]\nbranch = true\n' > "$XP/pyproject.toml"; printf 'x = 1\n' > "$XP/src/app.py"
