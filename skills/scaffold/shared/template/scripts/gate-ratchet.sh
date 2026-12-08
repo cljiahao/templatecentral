@@ -784,6 +784,10 @@ eslint	sev	max-params	2
 eslint	max	max-params.limit	7
 eslint	sev	max-statements	2
 eslint	max	max-statements.limit	50
+eslint	sev	complexity	2
+eslint	max	complexity.limit	15
+eslint	sev	max-depth	2
+eslint	max	max-depth.limit	4
 eslint	sev	no-warning-comments	2
 eslint	sev	sonarjs/todo-tag	1
 eslint	set	rule-below-error	sonarjs/todo-tag
@@ -907,6 +911,10 @@ eslint	sev	max-params	2
 eslint	max	max-params.limit	7
 eslint	sev	max-statements	2
 eslint	max	max-statements.limit	50
+eslint	sev	complexity	2
+eslint	max	complexity.limit	15
+eslint	sev	max-depth	2
+eslint	max	max-depth.limit	4
 eslint	sev	no-warning-comments	2
 eslint	sev	sonarjs/todo-tag	1
 eslint	set	rule-below-error	sonarjs/todo-tag
@@ -1028,6 +1036,10 @@ eslint	sev	max-params#files:['**/*.{ts,tsx}']	2
 eslint	max	max-params.limit#files:['**/*.{ts,tsx}']	7
 eslint	sev	max-statements#files:['**/*.{ts,tsx}']	2
 eslint	max	max-statements.limit#files:['**/*.{ts,tsx}']	50
+eslint	sev	complexity#files:['**/*.{ts,tsx}']	2
+eslint	max	complexity.limit#files:['**/*.{ts,tsx}']	15
+eslint	sev	max-depth#files:['**/*.{ts,tsx}']	2
+eslint	max	max-depth.limit#files:['**/*.{ts,tsx}']	4
 eslint	sev	no-warning-comments#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/todo-tag#files:['**/*.{ts,tsx}']	1
 eslint	set	rule-below-error	sonarjs/todo-tag#files:['**/*.{ts,tsx}']
@@ -1522,7 +1534,7 @@ a8843001d6694f8f4fe4a4756872feaa0c2c0c4a0d769414454a23d11b7cdb4b	docker-entrypoi
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
 93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
-ca1a0b60fc81ff20d8d907448420d598b263dc193622fbf158e18098269e59b1	eslint.config.mjs
+7d90c4799fc0d0427d2ce0939cabc7fda3208be65d505efecc2809fc1663622b	eslint.config.mjs
 a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
 b55592f3cdb40de9c8e363b80bf59b71e13228bab8362de7d3eb9cc57d190e3e	lefthook.yml
 bcb15e3049ff5d131762d2bfe3a6f917c3c64c83ac772467a4073975cd423b5b	nest-cli.json
@@ -1730,7 +1742,7 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113	docker-entrypoi
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
 93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
-f344313bf4ff26a982f816776195d594988f4c240714ec97dc19f01db5d38a35	eslint.config.mjs
+0953e4b06b63e2a3a56ee9f78973b4a51c71c8ac7e59452c177c390c19b36947	eslint.config.mjs
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
 0e137bc9d7040c5fd29e15e7469a2e42df371d1364d911ad14151a2828d6574b	next.config.ts
@@ -1969,7 +1981,7 @@ ecdcb4c6824889733f39872883083d9d8afc2c8f6f4fe41434570f2f30763e22	docker|15-frame
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
 93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
-a6fe2de71fe3cd5d9c48b76575e51ef0424ef6415868d9f6ae66958112b6e429	eslint.config.mjs
+34feb046d72dd7e1fc601c641656cb6c3c1e60d710ba385bcd00f3ac3a203888	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 a6a011ea91bc27d23aa45eb6dafd752ec0e0ab4bc65169b6e121cea43a604053	layers.config.mjs
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml

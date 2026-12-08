@@ -37,6 +37,8 @@ const config = [
       'sonarjs/cognitive-complexity': ['error', 15],
       'max-params': ['error', 7],
       'max-statements': ['error', 50],
+      complexity: ['error', 15],
+      'max-depth': ['error', 4],
       'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'no-empty': 'error',
