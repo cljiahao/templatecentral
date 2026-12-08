@@ -54,6 +54,9 @@ pre-push:
     exclude-reasons:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
       run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
+    dead-code:
+      # Fails on an unused file, export or dependency (knip) or an unused Python function (vulture); a baseline forgives what an adopted project already had.
+      run: bash scripts/gate-baselined.sh deadcode -- bash scripts/check-dead-code.sh
     changelog:
       # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog

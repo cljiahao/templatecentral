@@ -77,3 +77,12 @@ name = "Layer rule (docs/architecture.md): a layer imports only the layers below
 type = "layers"
 # Highest first; a package may import only layers listed after it.
 layers = ["api", "logic", "models", "core", "utils", "constants"]
+
+[tool.vulture]
+# Dead-code gate (scripts/check-dead-code.sh). Reads src and test, so a helper only a test calls still counts as used.
+paths = ["src", "test"]
+min_confidence = 60
+# reason: FastAPI and pydantic call these through decorators, so no import names them
+ignore_decorators = ["@router.*", "@app.*", "@field_validator", "@model_validator", "@pytest.fixture"]
+# reason: pydantic and logging read these attributes by name, and the scaffold keeps the example enum member and directory helper for the first feature
+ignore_names = ["model_config", "cls", "namer", "INFRASTRUCTURE", "create_subdirectories"]

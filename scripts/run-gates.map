@@ -227,6 +227,7 @@ scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack
 scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack nestjs
 scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack fastapi
 scripts/seeded-import-layers.test.sh	bash scripts/seeded-import-layers.test.sh
+scripts/seeded-dead-code.test.sh	bash scripts/seeded-dead-code.test.sh
 tests/fixtures/mutation-diff/*	bash scripts/seeded-mutation-diff.test.sh
 tests/fixtures/contract/*	bash scripts/seeded-contract.test.sh
 tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh

@@ -10,6 +10,7 @@ comments|-|ci-gates.sh comments
 commentshape|scripts/check-comments.sh|ci-gates.sh commentshape
 duptests|scripts/check-duplicate-tests.sh|ci-gates.sh duptests
 exclusions|scripts/check-exclude-reasons.sh|ci-gates.sh exclusions
+deadcode|scripts/check-dead-code.sh|ci-gates.sh deadcode
 # tc-only: nestjs fastapi
 contract|scripts/check-contract.sh|ci-gates.sh contract
 # tc-end
