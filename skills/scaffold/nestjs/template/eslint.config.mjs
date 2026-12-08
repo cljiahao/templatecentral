@@ -57,6 +57,8 @@ export default tseslint.config(
       'no-inline-comments': ['error', { ignorePattern: 'eslint-|@ts-|prettier-|c8 |istanbul ' }],
       'sonarjs/no-commented-code': 'error',
       'sonarjs/cognitive-complexity': ['error', 15],
+      'max-params': ['error', 7],
+      'max-statements': ['error', 50],
       'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'sonarjs/fixme-tag': 'warn',
@@ -101,6 +103,7 @@ export default tseslint.config(
     files: ['test/**/*.{spec,test}.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
     plugins: { sonarjs: sonarjsPlugin },
     rules: {
+      'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',
     },

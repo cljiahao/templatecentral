@@ -1,0 +1,1 @@
+- Seeded TypeScript stacks match the FastAPI limits: ESLint `max-params` 7 and `max-statements` 50 (off in test files) in nextjs, nestjs and vite-react, `noUnusedLocals` and `noUnusedParameters` in the nextjs and nestjs `tsconfig.json`, and NestJS `strictPropertyInitialization` on (it was off). The gate ratchet holds each new rule, limit and flag.

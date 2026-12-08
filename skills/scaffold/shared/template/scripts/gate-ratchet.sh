@@ -780,6 +780,10 @@ eslint	sev	no-inline-comments	2
 eslint	sev	sonarjs/no-commented-code	2
 eslint	sev	sonarjs/cognitive-complexity	2
 eslint	max	sonarjs/cognitive-complexity.limit	15
+eslint	sev	max-params	2
+eslint	max	max-params.limit	7
+eslint	sev	max-statements	2
+eslint	max	max-statements.limit	50
 eslint	sev	no-warning-comments	2
 eslint	sev	sonarjs/todo-tag	1
 eslint	set	rule-below-error	sonarjs/todo-tag
@@ -860,7 +864,9 @@ tsconfig	flag	strict	1
 tsconfig	flag	noUncheckedIndexedAccess	1
 tsconfig	flag	noImplicitOverride	1
 tsconfig	flag	exactOptionalPropertyTypes	1
-tsconfig	flag	strictPropertyInitialization	0
+tsconfig	flag	strictPropertyInitialization	1
+tsconfig	flag	noUnusedLocals	1
+tsconfig	flag	noUnusedParameters	1
 tsconfig	req	include	src/**/*
 tsconfig	req	include	test/**/*
 tsconfig	req	include	src/common/types/**/*.d.ts
@@ -895,6 +901,10 @@ eslint	sev	no-inline-comments	2
 eslint	sev	sonarjs/no-commented-code	2
 eslint	sev	sonarjs/cognitive-complexity	2
 eslint	max	sonarjs/cognitive-complexity.limit	15
+eslint	sev	max-params	2
+eslint	max	max-params.limit	7
+eslint	sev	max-statements	2
+eslint	max	max-statements.limit	50
 eslint	sev	no-warning-comments	2
 eslint	sev	sonarjs/todo-tag	1
 eslint	set	rule-below-error	sonarjs/todo-tag
@@ -966,6 +976,8 @@ pnpmws	min	minimumReleaseAge	10080
 pnpmws	set	allowBuilds	sharp
 pnpmws	set	allowBuilds	unrs-resolver
 tsconfig	flag	strict	1
+tsconfig	flag	noUnusedLocals	1
+tsconfig	flag	noUnusedParameters	1
 tsconfig	flag	noUncheckedIndexedAccess	1
 tsconfig	flag	noImplicitOverride	1
 tsconfig	req	include	next-env.d.ts
@@ -1008,6 +1020,10 @@ eslint	sev	no-inline-comments#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/no-commented-code#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/cognitive-complexity#files:['**/*.{ts,tsx}']	2
 eslint	max	sonarjs/cognitive-complexity.limit#files:['**/*.{ts,tsx}']	15
+eslint	sev	max-params#files:['**/*.{ts,tsx}']	2
+eslint	max	max-params.limit#files:['**/*.{ts,tsx}']	7
+eslint	sev	max-statements#files:['**/*.{ts,tsx}']	2
+eslint	max	max-statements.limit#files:['**/*.{ts,tsx}']	50
 eslint	sev	no-warning-comments#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/todo-tag#files:['**/*.{ts,tsx}']	1
 eslint	set	rule-below-error	sonarjs/todo-tag#files:['**/*.{ts,tsx}']

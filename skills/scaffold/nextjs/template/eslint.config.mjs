@@ -35,6 +35,8 @@ const config = [
       ],
       'sonarjs/no-commented-code': 'error',
       'sonarjs/cognitive-complexity': ['error', 15],
+      'max-params': ['error', 7],
+      'max-statements': ['error', 50],
       'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'no-empty': 'error',
@@ -76,6 +78,7 @@ const config = [
     files: ['test/**/*.{test,spec}.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
     plugins: { sonarjs: sonarjsPlugin },
     rules: {
+      'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',
     },
