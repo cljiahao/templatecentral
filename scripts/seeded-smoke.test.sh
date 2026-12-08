@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# scripts/seeded-smoke.test.sh — the seeded smoke check: it passes on a 2xx answer, and it fails on a port that never opens, on a 500, on an app that exits, on a failed build, on a busy port and on a bad setting.
+# Fixtures use a stub server (python3 http.server) and stand-in pnpm, node and python commands that start the stub, so no install, no network and no key is needed. The per-stack start command and route are proven with the stand-ins: a wrong route answers 404 and fails.
+# Usage: bash scripts/seeded-smoke.test.sh
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT="$REPO_ROOT/skills/scaffold/shared/template/scripts/smoke.sh"
+PORT=${SMOKE_TEST_PORT:-18931}
+
+PASS=0
+FAIL=0
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "seeded-smoke.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+declare -F check >/dev/null || { echo "seeded-smoke.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
+has() { # has <needle> <haystack> <description>
+  if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi
+}
+command -v python3 > /dev/null 2>&1 || { echo "seeded-smoke.test.sh: python3 is required for the stub server" >&2; exit 2; }
+command -v curl > /dev/null 2>&1 || { echo "seeded-smoke.test.sh: curl is required" >&2; exit 2; }
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-smoke.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT
+BASH_BIN=$(command -v bash)
+
+# The stub answers STUB_CODE on STUB_PATH and 404 elsewhere, on the port in PORT.
+cat > "$T/stub.py" << 'PY'
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        code = int(os.environ.get("STUB_CODE", "200")) if self.path == os.environ.get("STUB_PATH", "/") else 404
+        self.send_response(code)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
+PY
+STUB="python3 $T/stub.py"
+
+# Stand-ins: pnpm succeeds on "run build" and starts the stub on "exec"; node and python start the stub.
+mkdir -p "$T/bin"
+cat > "$T/bin/pnpm" << SH
+#!/bin/sh
+if [ "\$1" = run ] && [ "\$2" = build ]; then [ -z "\${FAKE_BUILD_FAIL:-}" ] || { echo "build broke" >&2; exit 1; }; exit 0; fi
+exec python3 $T/stub.py
+SH
+for n in node python; do printf '#!/bin/sh\nexec python3 %s/stub.py\n' "$T" > "$T/bin/$n"; done
+chmod +x "$T/bin/pnpm" "$T/bin/node" "$T/bin/python"
+
+# run <dir> [VAR=value ...]: sets OUT and EC from one run of the script inside a folder.
+run() {
+  local d=$1
+  shift
+  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u SMOKE_START -u SMOKE_PATH -u SMOKE_TIMEOUT -u SMOKE_PORT PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" "$@" "$BASH_BIN" "$SCRIPT" 2>&1)
+  EC=$?
+}
+# stack <name> <stack>: a project folder whose harness.json records the stack; sets D.
+stack() {
+  D="$T/$1"
+  mkdir -p "$D/.claude"
+  printf '{\n  "stack": "%s"\n}\n' "$2" > "$D/.claude/harness.json"
+  : > "$D/nest-cli.json"
+}
+# answers: 0 when something still answers on the test port.
+answers() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:$PORT/" 2> /dev/null || true)" != 000 ]; }
+
+mkdir -p "$T/plain"
+
+run "$T/plain" SMOKE_START="$STUB" SMOKE_PATH=/ STUB_PATH=/ STUB_CODE=200 SMOKE_TIMEOUT=10
+check 0 "$EC" "control: an app that answers 200 passes ($OUT)"
+has "smoke: ok" "$OUT" "pass says ok"
+answers && check stopped running "the app is stopped after a pass" || check stopped stopped "the app is stopped after a pass"
+
+run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/ STUB_CODE=204 SMOKE_TIMEOUT=10
+check 0 "$EC" "a 2xx other than 200 passes ($OUT)"
+
+run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/ STUB_CODE=500 SMOKE_TIMEOUT=2
+check 1 "$EC" "an app that answers 500 fails ($OUT)"
+has "answered 500, not 2xx" "$OUT" "500 failure names the status"
+answers && check stopped running "the app is stopped after a 500" || check stopped stopped "the app is stopped after a 500"
+
+run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/other STUB_CODE=200 SMOKE_TIMEOUT=2
+check 1 "$EC" "a 404 on the checked route fails ($OUT)"
+
+run "$T/plain" SMOKE_START="sleep 30" SMOKE_TIMEOUT=2
+check 1 "$EC" "a port that never opens fails ($OUT)"
+has "nothing answered" "$OUT" "never-up failure says nothing answered"
+
+run "$T/plain" SMOKE_START="echo boom; exit 3" SMOKE_TIMEOUT=10
+check 1 "$EC" "an app that exits at once fails ($OUT)"
+has "exited before it answered" "$OUT" "early exit is named"
+has "boom" "$OUT" "the end of the app log is printed"
+
+run "$T/plain" SMOKE_START="exec sleep 30" SMOKE_TIMEOUT=1
+check 1 "$EC" "a one second timeout is honoured ($OUT)"
+if pgrep -f "sleep 30" > /dev/null 2>&1; then check gone alive "the app process is killed after a timeout"; else check gone gone "the app process is killed after a timeout"; fi
+
+# A busy port: the stub of an earlier run stands in for a stale server.
+PORT=$PORT STUB_PATH=/ python3 "$T/stub.py" &
+busy=$!
+sleep 1
+run "$T/plain" SMOKE_START="$STUB" SMOKE_TIMEOUT=2
+check 2 "$EC" "a port that already answers is refused ($OUT)"
+has "already answers" "$OUT" "busy port is named"
+kill "$busy" 2> /dev/null
+wait "$busy" 2> /dev/null
+
+run "$T/plain" SMOKE_START="$STUB" SMOKE_TIMEOUT=abc
+check 2 "$EC" "a non-numeric timeout is refused"
+run "$T/plain" SMOKE_START="$STUB" SMOKE_TIMEOUT=0
+check 2 "$EC" "a zero timeout is refused"
+run "$T/plain" SMOKE_START="$STUB" SMOKE_TIMEOUT=9999
+check 2 "$EC" "a timeout over 300 is refused"
+run "$T/plain" SMOKE_START="$STUB" SMOKE_PORT=99999
+check 2 "$EC" "a port over 65535 is refused"
+run "$T/plain" SMOKE_PATH=/health
+check 2 "$EC" "SMOKE_PATH without SMOKE_START is refused"
+run "$T/plain" GITHUB_ACTIONS=true SMOKE_START="$STUB"
+check 2 "$EC" "SMOKE_START is refused in GitHub Actions ($OUT)"
+run "$T/plain" TF_BUILD=True SMOKE_START="$STUB"
+check 2 "$EC" "SMOKE_START is refused in Azure Pipelines ($OUT)"
+run "$T/plain"
+check 2 "$EC" "no harness.json and no start command is refused ($OUT)"
+has "harness.json is missing" "$OUT" "missing harness.json is named"
+
+stack bad-stack rails
+run "$D" STUB_PATH=/
+check 2 "$EC" "an unknown stack is refused ($OUT)"
+
+# Each stack starts its own command and checks its own route; the stub answers only that route.
+for pair in nextjs:/api/health vite-react:/ nestjs:/health fastapi:/health; do
+  s=${pair%%:*}
+  r=${pair#*:}
+  stack "stack-$s" "$s"
+  run "$D" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 0 "$EC" "$s passes when $r answers 2xx ($OUT)"
+  has "http://127.0.0.1:$PORT$r" "$OUT" "$s checks $r"
+  run "$D" STUB_PATH=/wrong SMOKE_TIMEOUT=2
+  check 1 "$EC" "$s fails when $r does not answer ($OUT)"
+done
+
+stack build-fail nextjs
+run "$D" FAKE_BUILD_FAIL=1 STUB_PATH=/api/health SMOKE_TIMEOUT=5
+check 2 "$EC" "a failed build stops the check ($OUT)"
+has "build failed" "$OUT" "build failure is named"
+has "build broke" "$OUT" "build output is printed"
+
+stack no-pnpm nextjs
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="/usr/bin:/bin" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
+EC=$?
+if command -v pnpm > /dev/null 2>&1 && [ "$(command -v pnpm)" = /usr/bin/pnpm ]; then
+  :
+else
+  check 2 "$EC" "a missing pnpm is refused ($OUT)"
+fi
+
+stack no-nestcli nestjs
+rm "$D/nest-cli.json"
+run "$D" STUB_PATH=/health
+check 2 "$EC" "nestjs without nest-cli.json is refused ($OUT)"
+
+echo "seeded-smoke.test: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

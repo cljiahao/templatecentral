@@ -35,3 +35,4 @@ changesize|scripts/check-change-size.sh|ci-gates.sh changesize
 bundle|-|ci-gates.sh bundle
 diffcover|scripts/check-shared-gates.sh coverage|ci-gates.sh diffcover
 duplication|scripts/check-shared-gates.sh duplication|jscpd
+smoke|-|ci-gates.sh smoke

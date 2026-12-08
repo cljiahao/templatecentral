@@ -297,7 +297,7 @@ def condition_errors(rel, doc, tmpl):
                 if not (("ci-gates.sh licences" in before and "ci-gates.sh sbom" in before) or GATES_INCLUDE in before):
                     errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the licence and SBOM gates have read the hash-pinned environment")
                 # Every gate that does not need the dev tools runs before the unhashed install, which can run code (setup.py, a build backend, a .pth file) and rewrite scripts/ and .claude/ci-gates.sh.
-                for gate in ("secrets", "changesize", "duptests", "exclusions", "commentshape", "bundle"):
+                for gate in ("secrets", "changesize", "duptests", "exclusions", "commentshape", "bundle", "smoke"):
                     if f"ci-gates.sh {gate}" not in before and GATES_INCLUDE not in before:
                         errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the {gate} gate, so the install can rewrite the gate or its inputs")
                 if "jscpd" not in before:
@@ -459,6 +459,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
+                         ('smoke', 'quality', 'run', 'bash .claude/ci-gates.sh smoke'),
                          ('tests',
                           'test',
                           'run',
@@ -532,6 +533,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
+                         ('smoke', 'quality', 'run', 'bash .claude/ci-gates.sh smoke'),
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
@@ -666,7 +668,8 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
                              'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle')]}}
+                           ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
+                           ('Smoke (the app builds, starts and answers 2xx on its health route or root page)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
 
 # Full pin of every job and step: for each job the exact non-step keys (runs-on, timeout, strategy, outputs, needs, if,
 # permissions, defaults, env, container) and the full ordered list of steps with every key except name/displayName; a
@@ -728,7 +731,8 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh bundle'}],
+                                     {'run': 'bash .claude/ci-gates.sh bundle'},
+                                     {'run': 'bash .claude/ci-gates.sh smoke'}],
                          'test': [{'uses': 'actions/checkout', 'with': {'persist-credentials': False}},
                                   {'uses': 'pnpm/action-setup'},
                                   {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
@@ -896,6 +900,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
                                      {'run': 'bash .claude/ci-gates.sh bundle'},
+                                     {'run': 'bash .claude/ci-gates.sh smoke'},
                                      {'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
                                      {'run': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
                                      {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
@@ -997,7 +1002,8 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
-                                               {'bash': 'bash .claude/ci-gates.sh bundle'}]}}}
+                                               {'bash': 'bash .claude/ci-gates.sh bundle'},
+                                               {'bash': 'bash .claude/ci-gates.sh smoke'}]}}}
 
 for _h, _p in PINNED.items():
     MANIFEST[_h]["pins"] = _p
@@ -1605,7 +1611,7 @@ for st in ts py; do
       done
     done < "$T/gm/.claude/gates.txt"
     # Dropping a keyless gate's manifest row while CI still calls it is drift: the row is the only thing that lists it.
-    for g in licences sbom changesize bundle; do
+    for g in licences sbom changesize bundle smoke; do
       grep -q "^$g|" "$SHARED/template/.claude/gates.txt" || { bad "gate manifest: $g has no row in gates.txt"; continue; }
       gate_fixture "$T/gmr" "$st" "$host"
       sed -i.bak "/^$g|/d" "$T/gmr/.claude/gates.txt"

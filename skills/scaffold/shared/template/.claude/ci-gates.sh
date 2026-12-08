@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -86,7 +86,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle)
+  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -528,8 +528,13 @@ JS
     # --build deletes dist and .next in the frontend folder (BUNDLE_DIR, else the current one) and builds there, then measures; a project with no Next.js or Vite config skips with a reason. The pre-push hook runs the same command.
     bash scripts/check-bundle-size.sh --build || fail "bundle size check failed (output above). Lazy-load heavy routes or drop the large dependency; raise .claude/bundle-budget.txt only after a human decision."
     ;;
+  smoke)
+    gate_script scripts/smoke.sh
+    # Builds the app, starts it on 127.0.0.1 and needs a 2xx from its health route (the root page for vite-react) within SMOKE_TIMEOUT seconds; the app is stopped on every exit.
+    bash scripts/smoke.sh || fail "the app did not build, start and answer 2xx (output above). Fix what the log shows; do not raise SMOKE_TIMEOUT to hide a slow or broken start."
+    ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]" >&2
     exit 2
     ;;
 esac

@@ -113,6 +113,8 @@ jobs:
 # tc-end
       - name: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
         run: bash .claude/ci-gates.sh bundle
+      - name: Smoke (the app builds, starts and answers 2xx on its health route or root page)
+        run: bash .claude/ci-gates.sh smoke
   test:
     needs: plan
     runs-on: ubuntu-latest

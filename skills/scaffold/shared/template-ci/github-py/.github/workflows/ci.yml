@@ -80,6 +80,8 @@ jobs:
         run: bash .claude/ci-gates.sh contract "$BASE_REF"
       - name: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
         run: bash .claude/ci-gates.sh bundle
+      - name: Smoke (the app builds, starts and answers 2xx on its health route or root page)
+        run: bash .claude/ci-gates.sh smoke
       - name: Duplication (production source <= 3%, per .jscpd.json)
         # Pinned by JSCPD_VERSION; bump it deliberately.
         run: npx --yes "jscpd@${JSCPD_VERSION}"
