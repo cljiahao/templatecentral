@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // reason: the harness scripts and the hook run from lefthook, CI and Claude Code, never from an import
+  "entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"],
+  // reason: loaded by name at runtime (pino transport), by the e2e tests added later, and by the duplication gate
+  "ignoreDependencies": ["pino-pretty", "@nestjs/testing", "jscpd"],
+  // reason: shared helpers and factory functions the project builds on and the tests reach later
+  "ignoreIssues": {
+    "src/common/utils/date.utils.ts": ["files"],
+    "src/common/utils/string.utils.ts": ["files"],
+    "src/app.factory.ts": ["exports"],
+    "src/config/setups/swagger.setup.ts": ["exports"]
+  }
+}

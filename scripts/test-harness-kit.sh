@@ -1751,15 +1751,15 @@ out=$(gate_verify); check 2 "$?" "verify-harness fails when gates.txt is missing
 cp "$KIT/gates.txt" "$GV/.claude/gates.txt"; printf 'broken\n' >> "$GV/.claude/gates.txt"
 out=$(gate_verify); check 2 "$?" "verify-harness fails on a malformed manifest line"
 bash "$KIT/ci-gates.sh" list > "$T/gl.txt" 2>&1
-check "testbudget nosonar secrets deps changelog comments commentshape duptests exclusions contract importlinter ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle diffcover" "$(tr '\n' ' ' < "$T/gl.txt" | sed 's/ $//')" "ci-gates list prints only the gates ci-gates.sh runs, in manifest order"
+check "testbudget secrets deps changelog comments commentshape duptests exclusions deadcode contract importlinter ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle diffcover" "$(tr '\n' ' ' < "$T/gl.txt" | sed 's/ $//')" "ci-gates list prints only the gates ci-gates.sh runs, in manifest order"
 bash "$KIT/ci-gates.sh" harness > "$T/gu.txt" 2>&1
 check 2 "$?" "ci-gates harness is a usage error (the control for the list check below)"
 while IFS= read -r lg; do
   if grep -qE "^  $lg\\)" "$KIT/ci-gates.sh"; then has_arm=1; else has_arm=0; fi
   check 1 "$has_arm" "ci-gates list prints $lg and ci-gates.sh has a handler for it"
 done < "$T/gl.txt"
-KG=$(mktemp -d "$T/kg.XXXX"); cp "$KIT/ci-gates.sh" "$KG/"; grep -v '^nosonar|' "$KIT/gates.txt" > "$KG/gates.txt"
-bash "$KG/ci-gates.sh" nosonar >/dev/null 2>&1
+KG=$(mktemp -d "$T/kg.XXXX"); cp "$KIT/ci-gates.sh" "$KG/"; grep -v '^testbudget|' "$KIT/gates.txt" > "$KG/gates.txt"
+bash "$KG/ci-gates.sh" testbudget >/dev/null 2>&1
 check 1 "$?" "ci-gates refuses a gate the manifest does not list"
 
 # ── commit-msg.sh ─────────────────────────────────────────────────────────────
@@ -1828,22 +1828,6 @@ bash "$KIT/ci-gates.sh" nope >/dev/null 2>&1
 check 2 "$?" "ci-gates rejects an unknown gate"
 bash "$KIT/ci-gates.sh" readme >/dev/null 2>&1
 check 2 "$?" "ci-gates no longer has a readme gate"
-NSR=$(new_repo nosonar)
-(cd "$NSR" && bash "$KIT/ci-gates.sh" nosonar >/dev/null 2>&1)
-check 0 "$?" "ci-gates nosonar passes on clean source"
-mkdir -p "$NSR/src"; printf 'x = 1  # NOSONAR\n' > "$NSR/src/a.py"; git -C "$NSR" add src/a.py
-(cd "$NSR" && bash "$KIT/ci-gates.sh" nosonar >/dev/null 2>&1)
-check 1 "$?" "ci-gates nosonar fails on a NOSONAR marker in Python"
-printf 'const x = 1; // nosonar\n' > "$NSR/src/b.ts"; git -C "$NSR" rm -qf --cached src/a.py; git -C "$NSR" add src/b.ts
-(cd "$NSR" && bash "$KIT/ci-gates.sh" nosonar >/dev/null 2>&1)
-check 1 "$?" "ci-gates nosonar fails on a lower-case marker in TypeScript"
-for ext in js jsx mjs cjs; do
-  git -C "$NSR" rm -qf --cached src/b.ts 2>/dev/null || true
-  printf 'const x = 1; // NOSONAR\n' > "$NSR/src/c.$ext"; git -C "$NSR" add "src/c.$ext"
-  (cd "$NSR" && bash "$KIT/ci-gates.sh" nosonar >/dev/null 2>&1)
-  check 1 "$?" "ci-gates nosonar fails on a NOSONAR marker in .$ext"
-  git -C "$NSR" rm -qf --cached "src/c.$ext"
-done
 for g in changelog comments ratchet; do
   (cd "$FEAT" && bash "$KIT/ci-gates.sh" "$g" "") >/dev/null 2>&1
   check 0 "$?" "ci-gates $g skips off-PR"

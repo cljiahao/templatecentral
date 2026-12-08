@@ -50,6 +50,8 @@ jobs:
         displayName: Typecheck
       - bash: bash .claude/ci-gates.sh importlinter
         displayName: Import layers (import-linter enforces docs/architecture.md)
+      - bash: bash .claude/ci-gates.sh deadcode
+        displayName: Dead code (vulture finds unused functions and classes)
       # Serial on purpose: xdist measured slower at this suite size.
       - bash: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q
         displayName: Tests with coverage

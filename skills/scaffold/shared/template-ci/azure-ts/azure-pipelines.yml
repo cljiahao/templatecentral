@@ -33,6 +33,8 @@ jobs:
         displayName: Format, lint and typecheck
       - bash: pnpm exec jscpd
         displayName: Duplication (production source <= 3%, per .jscpd.json)
+      - bash: bash .claude/ci-gates.sh deadcode
+        displayName: Dead code (knip finds unused files, exports and dependencies)
   - job: plan
     timeoutInMinutes: 5
     steps:
