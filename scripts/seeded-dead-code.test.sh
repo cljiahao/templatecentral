@@ -58,6 +58,7 @@ new_ts() {
   git -C "$D" init -q -b main
   printf '{"name":"web","dependencies":{"next":"16.0.0"}}\n' > "$A/package.json"
   printf '{ "entry": ["scripts/*.mjs"] }\n' > "$A/knip.jsonc"
+  # shellcheck disable=SC2016 # the shim body is a script written out verbatim, so its variables stay unexpanded here
   printf '#!/usr/bin/env bash\nif [ -n "${KNIP_REPORT:-}" ]; then cat "$KNIP_REPORT"; else echo "{\\"issues\\":[]}"; fi\nexit "${KNIP_RC:-0}"\n' > "$A/node_modules/.bin/knip"
   chmod 755 "$A/node_modules/.bin/knip"
 }
