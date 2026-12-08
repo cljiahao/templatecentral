@@ -91,7 +91,7 @@ knip_lines() {
 
 # Checks the TypeScript app folder $1.
 check_ts() {
-  local dir=$1 label=$1 cfg= out rc
+  local dir=$1 label=$1 cfg='' out rc
   [ "$dir" = . ] && label='the repository root'
   if [ -f "$dir/knip.json" ] && [ ! -L "$dir/knip.json" ]; then cfg=knip.json; fi
   if [ -f "$dir/knip.jsonc" ] && [ ! -L "$dir/knip.jsonc" ]; then cfg=knip.jsonc; fi
