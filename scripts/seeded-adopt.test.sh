@@ -1355,9 +1355,9 @@ dot = "l ~ /(^|\\/)[.]lefthook/ ||"
 assert lines[cfg].count(dot) == 1
 nolh = list(lines); nolh[cfg] = lines[cfg].replace(dot, "l ~ /(^|\\/)[.]lefthook[^\\/]*\\// || l ~ /(^|\\/)[.]lefthook[^\\/]*[.](ya?ml|json|toml)$/ ||")
 open(sys.argv[6], "w").write("\n".join(nolh))
-ex = "$0 !~ /(^|\\/)[.]claude\\/(harness[.]json|dep-audit-allow[.]txt)$/"
+ex = "$0 !~ /(^|\\/)[.]claude\\/(harness[.]json|dep-audit-allow[.]txt|test-count[.]txt)$/"
 assert lines[cfg].count(ex) == 1
-lowex = list(lines); lowex[cfg] = lines[cfg].replace(ex, "l !~ /(^|\\/)[.]claude\\/(harness[.]json|dep-audit-allow[.]txt)$/")
+lowex = list(lines); lowex[cfg] = lines[cfg].replace(ex, "l !~ /(^|\\/)[.]claude\\/(harness[.]json|dep-audit-allow[.]txt|test-count[.]txt)$/")
 open(sys.argv[7], "w").write("\n".join(lowex))
 PYEND
 # bypx <stack> <ci> <name> <revert copy> <path>...: the paths are added as tracked files; the first push is refused naming each one, and passes with the fix reverted (an empty revert copy skips that proof, for paths an older rule already refused).
