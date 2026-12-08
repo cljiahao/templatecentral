@@ -2439,6 +2439,7 @@ git -C "$d" init -q -b main && mkdir -p "$d/scripts" && printf '%s\n' '// plante
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
 check 0 "$ec" "r6b_stack_need: nextjs with stack passes with a planted export-openapi helper ($vh)"
 python3 -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); j.pop("stack", None); json.dump(j, open(p, "w"), indent=2)' "$d/.claude/harness.json"
+git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: drop stack" >/dev/null 2>&1
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$vh" == *"scripts/export-openapi.mjs"* ]] && echo 1 || echo 0)" "r6b_stack_need: without stack the all-stack need names the planted helper ($vh)"
 # (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp

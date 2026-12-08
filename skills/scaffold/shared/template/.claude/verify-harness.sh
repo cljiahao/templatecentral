@@ -64,12 +64,15 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for, read from HEAD's harness.json (not the working tree, which is unhashed and seedmf-exempt, so an edit there must not drop a need). Not a git repo, no HEAD, or an absent, unreadable or unknown value is "unknown", which keeps the all-stack need lists: no per-stack gate is skipped by accident.
+# The stack this project was seeded for. When HEAD holds the manifest, HEAD's copy is authoritative: the working tree is unhashed and seedmf-exempt, so an edit there must not drop a need. Only when HEAD holds no manifest yet (no HEAD, or a fresh project before its first commit that touches it) does the working-tree copy stand in. An absent, unreadable or unknown value is "unknown", which keeps the all-stack need lists: no per-stack gate is skipped by accident.
 read_stack() {
-  local s=""
-  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1; then
-    s=$(git show "HEAD:$manifest" 2>/dev/null | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
+  local s="" text=""
+  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
+    text=$(git show "HEAD:$manifest" 2>/dev/null) || text=""
+  elif [ -r "$manifest" ]; then
+    text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
+  s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
   case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
 }
 stack=$(read_stack)

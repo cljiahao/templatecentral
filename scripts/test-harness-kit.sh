@@ -1519,6 +1519,10 @@ out=$(vrun); check 1 "$(vrc "$out")" "stack probe: working-tree stack edited to 
 # HEAD nextjs does not need export-openapi: the same manifest passes.
 printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 0 "$(vrc "$out")" "stack probe: HEAD nextjs needs no export-openapi"
+# HEAD holds harness.json with no stack key: HEAD is authoritative once it holds the manifest, so a working-tree nextjs must not stand in; the all-stack list applies and export-openapi is required.
+printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD manifest without stack, working-tree nextjs: strict, exit 1"
 # A manifest with no stack key keeps the strict need list.
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: absent stack keeps strict (export-openapi required)"
