@@ -66,8 +66,6 @@ jobs:
         run: bash scripts/check-docs.sh
       - name: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)
         run: bash .claude/ci-gates.sh testbudget
-      - name: No NOSONAR suppression markers
-        run: bash .claude/ci-gates.sh nosonar
       - name: Supply chain (install scripts, release age, lockfile hosts, frozen installs)
         run: bash .claude/ci-gates.sh supplychain
       - name: Workflow hardening (pinned actions, token permissions, no injection)
@@ -113,6 +111,8 @@ jobs:
 # tc-end
       - name: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
         run: bash .claude/ci-gates.sh bundle
+      - name: Dead code (knip finds unused files, exports and dependencies)
+        run: bash .claude/ci-gates.sh deadcode
       - name: Smoke (the app builds, starts and answers 2xx on its health route or root page)
         run: bash .claude/ci-gates.sh smoke
   test:

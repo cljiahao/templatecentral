@@ -10,8 +10,6 @@ steps:
     displayName: Secret scan (gitleaks CLI, checksum-verified)
   - bash: bash .claude/ci-gates.sh deps
     displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)
-  - bash: bash .claude/ci-gates.sh nosonar
-    displayName: No NOSONAR suppression markers
   - bash: bash .claude/ci-gates.sh supplychain
     displayName: Supply chain (install scripts, release age, lockfile hosts, frozen installs)
   - bash: bash .claude/ci-gates.sh workflows

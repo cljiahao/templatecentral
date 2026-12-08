@@ -64,6 +64,9 @@ pre-push:
     comment-shape:
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
+    dead-code:
+      # Fails on an unused Python function found by vulture; a baseline forgives what an adopted project already had.
+      run: bash scripts/gate-baselined.sh deadcode -- bash scripts/check-dead-code.sh
     importlinter:
       # Fails when a fastapi layer imports a layer it must not, per docs/architecture.md; the TypeScript stacks print a nothing-checked line.
       run: bash scripts/check-import-layers.sh

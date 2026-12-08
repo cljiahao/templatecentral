@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // reason: the harness scripts and the hook run from lefthook, CI and Claude Code, never from an import
+  "entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"],
+  // reason: shadcn primitives are added later with npx shadcn@latest add
+  "ignoreUnresolved": ["@/components/ui/.*"],
+  // reason: used by the shadcn primitives, the forms and the duplication gate that are added or run outside an import
+  "ignoreDependencies": ["class-variance-authority", "lucide-react", "zod", "jscpd"],
+  // reason: the example feature, the barrels and the shared constants are the starting point the project builds on
+  "ignoreIssues": {
+    "src/components/layout/index.ts": ["exports"],
+    "src/components/widgets/index.ts": ["exports", "types"],
+    "src/components/widgets/brand-text.tsx": ["exports"],
+    "src/components/widgets/link-list.tsx": ["types"],
+    "src/features/auth/index.ts": ["types"],
+    "src/features/auth/types.ts": ["types"],
+    "src/features/example/index.ts": ["types"],
+    "src/features/example/components/index.ts": ["exports"],
+    "src/features/example/schemas/index.ts": ["files"],
+    "src/lib/constants/env.ts": ["exports"],
+    "src/lib/constants/routes.ts": ["exports"],
+    "src/lib/constants/index.ts": ["files"],
+    "src/hooks/index.ts": ["files"],
+    "src/pages/index.ts": ["files"]
+  }
+}

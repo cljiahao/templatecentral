@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -86,7 +86,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke)
+  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -196,16 +196,6 @@ case "$gate" in
     # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh.
     gate_script scripts/test-budget.sh
     bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
-    ;;
-  nosonar)
-    # Matches a marker inside a comment only, so the ESLint rule that bans the word (terms: ['nosonar']) never trips it.
-    # The comment gate helpers name the marker in their own messages and are protected gate files.
-    if hits=$(git grep -nIiE '(#|//|/[*]|^[[:space:]]*[*]).*NOSONAR' -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' ':(exclude,top).claude' ':(exclude,top)eslint.config.*' ':(exclude,top)scripts/check-comments.mjs' ':(exclude,top)scripts/check-comments.py'); then rc=0; else rc=$?; fi
-    [ "$rc" -le 1 ] || fail "git grep failed while scanning for NOSONAR markers"
-    if [ -n "$hits" ]; then
-      printf '%s\n' "$hits" >&2
-      fail "NOSONAR markers found (file:line above). Delete the marker and fix the finding it hides; if the rule is wrong for the whole project, change it in config in its own reviewed change."
-    fi
     ;;
   deps)
     # pip-audit release run through pipx; bump deliberately, it decides what fails the build
@@ -510,6 +500,10 @@ JS
     gate_script scripts/check-import-layers.sh
     bash scripts/check-import-layers.sh || fail "a layer imports one it must not, or import-linter could not run (output above). Fix the import, or restore the [tool.importlinter] contract."
     ;;
+  deadcode)
+    gate_script scripts/check-dead-code.sh
+    bash scripts/gate-baselined.sh deadcode -- bash scripts/check-dead-code.sh || fail "dead code found, or knip or vulture could not run (output above). Delete the unused file, export, dependency or function; add a config entry with a reason only for a name the tool cannot see used."
+    ;;
   contract)
     gate_script scripts/check-contract.sh
     bash scripts/check-contract.sh ${branch:+"$base"} || fail "the OpenAPI document the code produces differs from the committed openapi.json, or the gate could not run (output above). Regenerate the contract with the command shown and commit it, or revert the route change."
@@ -534,7 +528,7 @@ JS
     bash scripts/smoke.sh || fail "the app did not build, start and answer 2xx (output above). Fix what the log shows; do not raise SMOKE_TIMEOUT to hide a slow or broken start."
     ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|smoke|list> [base-branch]" >&2
     exit 2
     ;;
 esac
