@@ -52,6 +52,7 @@ for st in $STACKS; do
   done
   if [ "$(printf '%s\n' "$tsout" | grep -c 'src/probe.ts.*TS6133')" -ge 2 ]; then ok "$st: tsc reports both the unused local and the unused parameter"; else bad "$st: tsc reports fewer than two TS6133 on the probe"; fi
   # revert proof: raising one limit in the seeded config must silence that rule, so a rule that regresses fails the checks above
+  # The sed below relies on the exact "'error', N]" formatting of each rule line in eslint.config.mjs; a reformatted line fails the cmp check below, not silently.
   for r in $RULES; do
     cp "$d/eslint.config.mjs" "$T/eslint.config.bak"
     sed -i.bak -E "s/('?$r'?: \['error', )[0-9]+\]/\19999]/" "$d/eslint.config.mjs" && rm -f "$d/eslint.config.mjs.bak"

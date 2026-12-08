@@ -1,4 +1,4 @@
-// Probe for scripts/ts-size-rules.real.test.sh: each construct below must trip exactly one seeded rule.
+// Probe for scripts/ts-size-rules.real.test.sh: each construct below must trip at least one seeded rule (unusedLocalAndParam also trips no-unused-vars).
 // It is copied into a fresh scaffold as src/probe.ts and is never part of a seeded project.
 
 export function tooManyParams(a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number): number {
