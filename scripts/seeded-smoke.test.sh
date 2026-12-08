@@ -88,7 +88,7 @@ if answers; then check stopped running "the app is stopped after a 500"; else ch
 run "$T/plain" SMOKE_START="$STUB" STUB_PATH=/other STUB_CODE=200 SMOKE_TIMEOUT=2
 check 1 "$EC" "a 404 on the checked route fails ($OUT)"
 
-run "$T/plain" SMOKE_START="sleep 30" SMOKE_TIMEOUT=2
+run "$T/plain" SMOKE_START="sleep 3017" SMOKE_TIMEOUT=2
 check 1 "$EC" "a port that never opens fails ($OUT)"
 has "nothing answered" "$OUT" "never-up failure says nothing answered"
 
@@ -97,9 +97,9 @@ check 1 "$EC" "an app that exits at once fails ($OUT)"
 has "exited before it answered" "$OUT" "early exit is named"
 has "boom" "$OUT" "the end of the app log is printed"
 
-run "$T/plain" SMOKE_START="exec sleep 30" SMOKE_TIMEOUT=1
+run "$T/plain" SMOKE_START="exec sleep 3017" SMOKE_TIMEOUT=1
 check 1 "$EC" "a one second timeout is honoured ($OUT)"
-if pgrep -f "sleep 30" > /dev/null 2>&1; then check gone alive "the app process is killed after a timeout"; else check gone gone "the app process is killed after a timeout"; fi
+if pgrep -f "sleep 3017" > /dev/null 2>&1; then check gone alive "the app process is killed after a timeout"; else check gone gone "the app process is killed after a timeout"; fi
 
 # A busy port: the stub of an earlier run stands in for a stale server.
 PORT=$PORT STUB_PATH=/ python3 "$T/stub.py" &
