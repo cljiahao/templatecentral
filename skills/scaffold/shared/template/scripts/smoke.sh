@@ -2,7 +2,8 @@
 # Smoke check for every stack: build the app, start it on a local port, and require a 2xx answer from its health route (nestjs /health, fastapi /health, nextjs /api/health) or its root page (vite-react /) within a timeout.
 # The stack comes from .claude/harness.json, which the gate ratchet freezes: a missing file, or one with no parsable "stack", is refused, so the stack is never guessed.
 # The app runs on 127.0.0.1 only and needs no database, key or service. The app process group is stopped on every exit path, a failure prints the end of the app log, and a port that already answers before the start is refused so a stale server cannot pass for the app.
-# Will not catch: a route that answers 2xx and is wrong, a failure that only shows under load or with a database, or a health route that returns 2xx without checking anything.
+# The fastapi app runs with .venv/bin/python when that exists (uv and the CI install put the dependencies there), else with python on PATH.
+# Will not catch: a route that answers 2xx and is wrong, a vite-react root page that any SPA shell answers with 2xx, a failure that only shows under load or with a database, or a health route that returns 2xx without checking anything.
 # Exit: 0 the app answered 2xx, 1 it did not come up or did not answer 2xx in time, 2 it could not run the check (no stack, no curl, no pnpm or python, a bad setting, a failed build, a busy port).
 # Usage: bash scripts/smoke.sh        Env: SMOKE_TIMEOUT seconds to wait (default 60, 1 to 300), SMOKE_PORT local port (default 18080).
 # SMOKE_START (the start command) and SMOKE_PATH (the route) replace the stack defaults and skip the build; both are refused in GitHub Actions and Azure Pipelines, where they could point the gate at a stub.
@@ -54,11 +55,14 @@ else
       route=/health
       ;;
     fastapi)
-      start="python -m uvicorn app:app --app-dir src --host 127.0.0.1 --port $port"
+      py=python
+      [ ! -x .venv/bin/python ] || py=.venv/bin/python
+      start="$py -m uvicorn app:app --app-dir src --host 127.0.0.1 --port $port"
       route=/health
       ;;
     *) die ".claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$stack'), so the start command is unknown." ;;
   esac
+  [ "$stack" != fastapi ] || [ -x .venv/bin/python ] || command -v python > /dev/null 2>&1 || die "python is not installed and there is no .venv/bin/python, so the fastapi app cannot be started."
   case "$stack" in
     nextjs | vite-react | nestjs) command -v pnpm > /dev/null 2>&1 || die "pnpm is not installed, so the $stack app cannot be built or started." ;;
   esac

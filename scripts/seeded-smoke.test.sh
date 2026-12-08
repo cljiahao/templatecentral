@@ -6,7 +6,9 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO_ROOT/skills/scaffold/shared/template/scripts/smoke.sh"
-PORT=${SMOKE_TEST_PORT:-18931}
+# A free port per run, so two runs on one machine never share a listener; SMOKE_TEST_PORT pins one.
+PORT=${SMOKE_TEST_PORT:-$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])' 2> /dev/null)}
+[ -n "$PORT" ] || { echo "seeded-smoke.test.sh: no free port" >&2; exit 2; }
 
 PASS=0
 FAIL=0
@@ -53,12 +55,22 @@ SH
 for n in node python; do printf '#!/bin/sh\nexec python3 %s/stub.py\n' "$T" > "$T/bin/$n"; done
 chmod +x "$T/bin/pnpm" "$T/bin/node" "$T/bin/python"
 
+# settle: wait up to 10 s until nothing answers on the test port, so one case never starts on a listener the last one left.
+settle() {
+  for _ in $(seq 1 50); do
+    answers || return 0
+    sleep 0.2
+  done
+  echo "FAIL: a listener is still on port $PORT after a run"
+  FAIL=$((FAIL + 1))
+}
 # run <dir> [VAR=value ...]: sets OUT and EC from one run of the script inside a folder.
 run() {
   local d=$1
   shift
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u SMOKE_START -u SMOKE_PATH -u SMOKE_TIMEOUT -u SMOKE_PORT PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" "$@" "$BASH_BIN" "$SCRIPT" 2>&1)
   EC=$?
+  settle
 }
 # stack <name> <stack>: a project folder whose harness.json records the stack; sets D.
 stack() {
@@ -104,12 +116,17 @@ if pgrep -f "sleep 3017" > /dev/null 2>&1; then check gone alive "the app proces
 # A busy port: the stub of an earlier run stands in for a stale server.
 PORT=$PORT STUB_PATH=/ python3 "$T/stub.py" &
 busy=$!
-sleep 1
-run "$T/plain" SMOKE_START="$STUB" SMOKE_TIMEOUT=2
+for _ in $(seq 1 50); do
+  answers && break
+  sleep 0.2
+done
+OUT=$(cd "$T/plain" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u SMOKE_PATH -u SMOKE_TIMEOUT PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" SMOKE_START="$STUB" SMOKE_TIMEOUT=2 "$BASH_BIN" "$SCRIPT" 2>&1)
+EC=$?
 check 2 "$EC" "a port that already answers is refused ($OUT)"
 has "already answers" "$OUT" "busy port is named"
 kill "$busy" 2> /dev/null
 wait "$busy" 2> /dev/null
+settle
 
 run "$T/plain" SMOKE_START="$STUB" SMOKE_TIMEOUT=abc
 check 2 "$EC" "a non-numeric timeout is refused"
@@ -159,6 +176,23 @@ if command -v pnpm > /dev/null 2>&1 && [ "$(command -v pnpm)" = /usr/bin/pnpm ];
 else
   check 2 "$EC" "a missing pnpm is refused ($OUT)"
 fi
+
+# fastapi: .venv/bin/python is preferred; with neither it nor python, the check cannot run.
+mkdir -p "$T/min"
+for n in curl sed mktemp rm tail sleep seq bash python3; do ln -sf "$(command -v "$n")" "$T/min/$n"; done
+stack no-python fastapi
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/min" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
+EC=$?
+check 2 "$EC" "fastapi without python is refused ($OUT)"
+has "python is not installed" "$OUT" "missing python is named"
+stack venv-python fastapi
+mkdir -p "$D/.venv/bin"
+printf '#!/bin/sh\nexec python3 %s/stub.py\n' "$T" > "$D/.venv/bin/python"
+chmod +x "$D/.venv/bin/python"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/min" SMOKE_PORT="$PORT" STUB_PATH=/health PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
+EC=$?
+check 0 "$EC" "fastapi starts with .venv/bin/python when python is not on PATH ($OUT)"
+settle
 
 stack no-nestcli nestjs
 rm "$D/nest-cli.json"
