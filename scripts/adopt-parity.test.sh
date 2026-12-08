@@ -30,6 +30,7 @@ for f in strict noUncheckedIndexedAccess noImplicitOverride; do
   has "$DOC" "\`$f\`" "doc names the strict flag $f"
 done
 has "$SK/scaffold/nestjs/template/tsconfig.json" '"exactOptionalPropertyTypes": true' "nestjs template sets exactOptionalPropertyTypes"
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" 'nestjs also `exactOptionalPropertyTypes`' "doc names it for nestjs only"
 for st in nextjs vite-react nestjs; do
   has "$SK/scaffold/$st/template/layers.config.mjs" "LAYERS" "$st has layers.config.mjs"
@@ -47,6 +48,7 @@ has "$DOC" 'A nestjs project gets no a11y plugin and no a11y rule.' "doc says ne
 has "$SK/scaffold/fastapi/template/pyproject.toml" '"TID252"' "fastapi template selects TID252"
 has "$SK/scaffold/fastapi/template/pyproject.toml" 'max-args = 7' "fastapi template sets max-args"
 has "$SK/scaffold/fastapi/template/pyrightconfig.json" '"typeCheckingMode": "strict"' "fastapi template pyright is strict"
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" '`select` in `[tool.ruff.lint]`' "doc seeds the ruff select list"
 has "$DOC" 'typeCheckingMode: "strict"' "doc seeds strict pyright"
 has "$DOC" 'scripts/export-openapi.py' "doc covers the fastapi contract entry"
@@ -56,7 +58,7 @@ has "$DOC" 'both together in the adoption commit' "doc commits entry point and c
 # --- Part 2: the baseline is the only allow-list ---
 # probe <gate> <adapter> <tool> <rc> <legacy-file> <new-file>: records the legacy output, then checks it, a touched file with a new finding, and a clean file with one.
 probe() {
-  local gate=$1 ad=$2 tool=$3 rc=$4 legacy=$5 plus=$6 label=$7 d="$T/$7" out got
+  local gate=$1 ad=$2 tool=$3 rc=$4 legacy=$5 plus=$6 label=$7 d="$T/$7"
   mkdir -p "$d/.claude"
   bash "$GB" -C "$d" record "$gate" "$ad" --tool "$tool" --rc "$rc" < "$legacy" > /dev/null 2>&1
   check 0 $? "$label: recording the legacy findings succeeds"
