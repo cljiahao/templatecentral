@@ -42,6 +42,8 @@ export fix="give each exclude a one-line comment above it that starts with reaso
 
 # The scanners and rules are the seeded gate's own files in the scaffold template, the single copy (no byte copies are kept here).
 GATE=$DEFECTS/../../../scaffold/shared/template/scripts
+# The JS reader ships with the TypeScript stacks only, so it is read from template-ts.
+TS_GATE=$DEFECTS/../../../scaffold/shared/template-ts/scripts
 # The rules that decide which entries hide source: the seeded gate's check-exclude-rules.sh.
 # shellcheck source=/dev/null
 . "$GATE/check-exclude-rules.sh" || die "cannot read $GATE/check-exclude-rules.sh"
@@ -328,7 +330,7 @@ js_audit() {
   done
   : > "$cache"
   if [ "${#jargs[@]}" -gt 0 ]; then
-    TC_EXCLUDE_DEFAULTS=$(cat "$DEFECTS/exclusion-audit/defaults.txt") TC_REASON_PLACEHOLDERS=$words node "$GATE/check-exclude-reasons.mjs" --root "$P" "${jargs[@]}" >> "$cache" 2>&1 || printf 'X\t%s\t1\tthe JS config scanner failed\n' "${jargs[1]}" >> "$cache"
+    TC_EXCLUDE_DEFAULTS=$(cat "$DEFECTS/exclusion-audit/defaults.txt") TC_REASON_PLACEHOLDERS=$words node "$TS_GATE/check-exclude-reasons.mjs" --root "$P" "${jargs[@]}" >> "$cache" 2>&1 || printf 'X\t%s\t1\tthe JS config scanner failed\n' "${jargs[1]}" >> "$cache"
   fi
   if [ "${#plain[@]}" -gt 0 ]; then
     TC_EXCLUDE_DEFAULTS=$(cat "$DEFECTS/exclusion-audit/defaults.txt") TC_REASON_PLACEHOLDERS=$words node "$DEFECTS/exclusion-audit/jscpd-plain.mjs" --root "$P" "${plain[@]}" >> "$cache" 2>&1 || printf 'X\t%s\t1\tthe JS config scanner failed\n' "${plain[0]}" >> "$cache"

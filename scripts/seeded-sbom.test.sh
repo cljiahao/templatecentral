@@ -24,6 +24,11 @@ hasnt() { # hasnt <needle> <haystack> <description>
 }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-sbom.XXXXXX") || exit 2
+# The gate runs from a folder that holds every seeded helper beside it, as a project does: the stack folders hold the readers.
+RUN_SCRIPTS="$T/run/scripts"
+mkdir -p "$RUN_SCRIPTS"
+cp "$SH/template/scripts/"* "$SH/template-py/scripts/"* "$SH/template-ts/scripts/"* "$RUN_SCRIPTS/"
+GATE="$RUN_SCRIPTS/generate-sbom.sh"
 trap 'rm -rf "$T"' EXIT
 
 BASH_BIN=$(command -v bash)
@@ -558,7 +563,7 @@ fi
 
 # Helper probes: py-env.py is needed only for a project with requirements.txt or pyproject.toml; lib.sh is needed in every project.
 # probe_tree <name>: a copy of the real scripts folder that a probe may change; sets PT.
-probe_tree() { PT="$T/probe-$1"; rm -rf "$PT"; mkdir -p "$PT"; cp -R "$SH/template/scripts" "$PT/scripts"; }
+probe_tree() { PT="$T/probe-$1"; rm -rf "$PT"; mkdir -p "$PT"; cp -R "$SH/template/scripts" "$PT/scripts"; cp "$SH/template-py/scripts/"* "$SH/template-ts/scripts/"* "$PT/scripts/"; }
 # probe_run <dir>: runs the copied generator in <dir>; sets OUT and EC.
 probe_run() {
   OUT=$(cd "$1" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u VIRTUAL_ENV -u SBOM_OUT PATH="$1/stub:$PATH" "$BASH_BIN" "$PT/scripts/generate-sbom.sh" 2>&1)
@@ -574,7 +579,7 @@ probe_run "$D"; check 2 "$EC" "probe c: Python project with py-env.py missing ex
 env_fixture probe-py-empty $'okpkg==1.0\n'; dist okpkg 1.0 'License-Expression: MIT'; probe_tree d; : > "$PT/scripts/py-env.py"
 probe_run "$D"; check 2 "$EC" "probe d: Python project with an empty py-env.py exits 2 ($OUT)"; has "py-env.py holds no content" "$OUT" "probe d: the message names the empty reader"
 # d2: a Python project with py-env.py as a symlink exits 2 and says so.
-env_fixture probe-py-link $'okpkg==1.0\n'; dist okpkg 1.0 'License-Expression: MIT'; probe_tree d2; rm -f "$PT/scripts/py-env.py"; ln -s "$SH/template/scripts/py-env.py" "$PT/scripts/py-env.py"
+env_fixture probe-py-link $'okpkg==1.0\n'; dist okpkg 1.0 'License-Expression: MIT'; probe_tree d2; rm -f "$PT/scripts/py-env.py"; ln -s "$SH/template-py/scripts/py-env.py" "$PT/scripts/py-env.py"
 probe_run "$D"; check 2 "$EC" "probe d2: Python project with py-env.py as a symlink exits 2 ($OUT)"; has "is a symlink" "$OUT" "probe d2: the message names the symlink"
 # e: a mixed project (package.json and requirements.txt) with py-env.py missing exits 2.
 pnpm_fixture probe-mixed-ts; env_fixture probe-mixed $'okpkg==1.0\n'; dist okpkg 1.0 'License-Expression: MIT'

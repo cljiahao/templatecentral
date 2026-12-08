@@ -127,24 +127,24 @@ run "the same config file under src/ is refused (root-anchored)" "$d" "" 1
 d=$(newts ts-unicode 'RULE error 15'); echo 'export const u = 1;' >"$d/src/lib/café.ts"; gitc "$d" add -A
 run "ts non-ASCII file name is probed" "$d" "" 0
 d=$(newts ts-seeded 'RULE error 15
-IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template/scripts/check-comments.mjs
+IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template-ts/scripts/check-comments.mjs
 run "ts seeded helper ignored by the config passes (the template config shape)" "$d" "" 0; contains "ts seeded helper is named" "scripts/check-comments.mjs" "$out"
 d=$(newts ts-seeded-edit 'RULE error 15
-IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template/scripts/check-comments.mjs; echo '// edited' >>"$d/scripts/check-comments.mjs"; gitc "$d" add -A
+IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template-ts/scripts/check-comments.mjs; echo '// edited' >>"$d/scripts/check-comments.mjs"; gitc "$d" add -A
 run "ts seeded helper edited after seeding is refused" "$d" "" 1; contains "ts edited helper named" "scripts/check-comments.mjs" "$out"
 d=$(newts ts-unseeded 'RULE error 15
-IGNORE:scripts'); mkdir "$d/scripts"; cp "$ROOT/skills/scaffold/shared/template/scripts/check-comments.mjs" "$d/scripts/"; gitc "$d" add -A
+IGNORE:scripts'); mkdir "$d/scripts"; cp "$ROOT/skills/scaffold/shared/template-ts/scripts/check-comments.mjs" "$d/scripts/"; gitc "$d" add -A
 run "ts helper that is not recorded as seeded is refused" "$d" "" 1
 d=$(newts ts-otherseed 'RULE error 15
-IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template/scripts/check-comments.mjs; echo 'export const x = 1;' >"$d/scripts/other.mjs"; gitc "$d" add -A
+IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template-ts/scripts/check-comments.mjs; echo 'export const x = 1;' >"$d/scripts/other.mjs"; gitc "$d" add -A
 run "ts a second, unrecorded file next to a seeded helper is refused" "$d" "" 1; contains "ts only the extra file is named" "ignores project code in: scripts/other.mjs" "$out"
-d=$(newts ts-mirror 'RULE error 15'); seedfile "$d" scripts/check-comments.py template/scripts/check-comments.py
+d=$(newts ts-mirror 'RULE error 15'); seedfile "$d" scripts/check-comments.py template-py/scripts/check-comments.py
 mkdir -p "$d/.claude/.harness-base/scripts"; cp "$d/scripts/check-comments.py" "$d/.claude/.harness-base/scripts/"; gitc "$d" add -A
 run "ts seeded .py helper plus its .harness-base mirror does not run the Python check" "$d" "" 0; case "$out" in *ruff*) echo "FAIL ts mirror triggers ruff"; fail=1 ;; *) echo "ok   ts mirror does not trigger ruff" ;; esac
-d=$(newts ts-mirror-edit 'RULE error 15'); seedfile "$d" scripts/check-comments.py template/scripts/check-comments.py
+d=$(newts ts-mirror-edit 'RULE error 15'); seedfile "$d" scripts/check-comments.py template-py/scripts/check-comments.py
 mkdir -p "$d/.claude/.harness-base/scripts"; echo '# changed' >"$d/.claude/.harness-base/scripts/check-comments.py"; gitc "$d" add -A
 run "control: a .harness-base copy that no longer matches the record is project code (ruff needed)" "$d" "" 1; contains "ts changed mirror needs ruff" "ruff" "$out"
-d=$(newts ts-seedpy 'RULE error 15'); seedfile "$d" scripts/check-comments.py template/scripts/check-comments.py
+d=$(newts ts-seedpy 'RULE error 15'); seedfile "$d" scripts/check-comments.py template-py/scripts/check-comments.py
 run "ts project with only a seeded .py helper does not run the Python check" "$d" "" 0; case "$out" in *ruff*) echo "FAIL ts seeded .py triggers ruff"; fail=1 ;; *) echo "ok   ts seeded .py does not trigger ruff" ;; esac
 d=$(newts ts-allign 'RULE error 15
 IGNOREALL'); run "ts every directory ignored" "$d" "" 1; contains "ts all-ignored named" "every tracked source directory is ignored" "$out"
@@ -191,11 +191,11 @@ max-complexity = 15
 run "py excluded nested src/build is refused (allow-list is root-anchored)" "$d" "" 1; contains "py nested build named" "src/build/c.py" "$out"
 d=$(newpy py-seeded '# SELECT C901
 max-complexity = 15
-# EXCLUDE:scripts'); seedfile "$d" scripts/check-comments.py template/scripts/check-comments.py
+# EXCLUDE:scripts'); seedfile "$d" scripts/check-comments.py template-py/scripts/check-comments.py
 run "py seeded helper excluded by ruff passes (the template config shape)" "$d" "" 0; contains "py seeded helper is named" "scripts/check-comments.py" "$out"
 d=$(newpy py-seeded-edit '# SELECT C901
 max-complexity = 15
-# EXCLUDE:scripts'); seedfile "$d" scripts/check-comments.py template/scripts/check-comments.py; echo '# edited' >>"$d/scripts/check-comments.py"; gitc "$d" add -A
+# EXCLUDE:scripts'); seedfile "$d" scripts/check-comments.py template-py/scripts/check-comments.py; echo '# edited' >>"$d/scripts/check-comments.py"; gitc "$d" add -A
 run "py seeded helper edited after seeding is refused" "$d" "" 1
 d=$(newpy py-noconf 'x = 1'); rm "$d/requirements.txt" "$d/pyproject.toml"; gitc "$d" add -A
 run "py tracked .py with none of the known project files is still checked (refused, no C901)" "$d" "" 1; contains "py no-marker check ran" "complexity rule (ruff C901)" "$out"
@@ -219,7 +219,7 @@ run "mutant that never judges accepts a missing rule (revert proof)" "$(newts ts
 sed 's/^SEEDED=$(seeded_exempt)/SEEDED=/' "$SCRIPT" >"$T/mut-seed.sh"
 check "seed mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-seed.sh"; echo $?)"
 d=$(newts ts-seeded2 'RULE error 15
-IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template/scripts/check-comments.mjs
+IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template-ts/scripts/check-comments.mjs
 run "revert proof: without the seeded exemption the seeded helper is refused " "$d" "$T/mut-seed.sh" 1
 sed 's|(f.includes("/") && allow.has(f.split("/")\[0\]))|f.split("/").some((x) => allow.has(x))|' "$SCRIPT" >"$T/mut-anchor.sh"
 check "anchor mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-anchor.sh"; echo $?)"

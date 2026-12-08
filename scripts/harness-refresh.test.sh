@@ -276,10 +276,12 @@ printf '%s\t7.0.0\tdocs/never-used.md\n' "$(printf 'x' | { shasum -a 256 2>/dev/
 # oneline.py: writes harness.json in the one-line entry shape tc-copy.sh writes, which is the only shape the seeded readers accept.
 mkdir -p "$T/py"
 cat >"$T/py/oneline.py" <<'PYMOD'
+import json
 def dump(j, path):
+    # Every top-level key but seeded_files is kept (stack, seeded_at, route, ...); a dropped "stack" would make verify-harness.sh read the stack as unknown.
     ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
-    route = '  "route": "%s",\n' % j["route"] if "route" in j else ""
-    open(path, "w").write('{\n  "templatecentral_version": "%s",\n%s  "seeded_files": {\n%s\n  }\n}\n' % (j["templatecentral_version"], route, ents))
+    head = "".join('  %s: %s,\n' % (json.dumps(k), json.dumps(v)) for k, v in j.items() if k != "seeded_files")
+    open(path, "w").write('{\n%s  "seeded_files": {\n%s\n  }\n}\n' % (head, ents))
 PYMOD
 export PYTHONPATH="$T/py"
 fail=0
