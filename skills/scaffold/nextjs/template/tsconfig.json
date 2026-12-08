@@ -5,6 +5,8 @@
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     // exactOptionalPropertyTypes stays off: shadcn's generated sonner.tsx and the NextConfig, Response and vitest option bags pass undefined (6 errors).
