@@ -793,6 +793,8 @@ eslint	sev	@eslint-community/eslint-comments/require-description	2
 eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
+eslint	sev	max-statements#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
+eslint	set	rule-below-error	max-statements#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
 eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
@@ -919,6 +921,8 @@ eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,tsx}']	2
 eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']	0
 eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']
+eslint	sev	max-statements#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
+eslint	set	rule-below-error	max-statements#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
 eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
@@ -1039,6 +1043,8 @@ eslint	sev	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.
 eslint	set	rule-below-error	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']
 eslint	sev	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']	0
 eslint	set	rule-below-error	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']
+eslint	sev	max-statements#files:['src/**/*.{test,spec}.{ts,tsx}']	0
+eslint	set	rule-below-error	max-statements#files:['src/**/*.{test,spec}.{ts,tsx}']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']	0
 eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['src/**/*.{test,spec}.{ts,tsx}']	0
@@ -1516,7 +1522,7 @@ a8843001d6694f8f4fe4a4756872feaa0c2c0c4a0d769414454a23d11b7cdb4b	docker-entrypoi
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
 93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
-61e90cf5615f3b53a20059f0e65c8848341e6fe742e06b435fd80970bd6a0dc2	eslint.config.mjs
+ca1a0b60fc81ff20d8d907448420d598b263dc193622fbf158e18098269e59b1	eslint.config.mjs
 a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
 b55592f3cdb40de9c8e363b80bf59b71e13228bab8362de7d3eb9cc57d190e3e	lefthook.yml
 bcb15e3049ff5d131762d2bfe3a6f917c3c64c83ac772467a4073975cd423b5b	nest-cli.json
@@ -1588,7 +1594,7 @@ b4ef12832e3ee386d269732142e25986a7956f06dfd6ca9a04e1c4c1a86703d1	test|bootstrap.
 75ac98544b8a65c4de6ec22e39b5a9f3b2cb6331fa2658ee7c7f0ac40247e85b	test|config|security.setup.spec.ts
 40bcc69dd1f8d8dbb623121eb949de50186658887b7cd63f12621176473774a9	test|main.spec.ts
 800a895e585e1f211f75762c1bd4c200044bd9a7f84bf5d3f241ff1ad979b206	tsconfig.build.json
-8fb1e3f877ed71e60d9e8bff319e3799ecfdd56d5d470539702fbb2583480ad7	tsconfig.json
+049284cfe9ab3f5f55ceb2278186a8e382e0a8969f018769e7580df84810d505	tsconfig.json
 2040bd4160b2adc4ff59ed9099fb994e7c22f6a54b6642cd422fcee2ac94c0ba	vitest.config.e2e.mts
 d2a1547469ed687add8b309003b38e947cce5aca9b4301187c6d1fc9d09ecb9f	vitest.config.mts
 SEEDED_FILES
@@ -1724,7 +1730,7 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113	docker-entrypoi
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
 93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
-ddf04e7feabe9c3d85e23fbcb00271dda2ab7176448c52482c8409af40b5b874	eslint.config.mjs
+f344313bf4ff26a982f816776195d594988f4c240714ec97dc19f01db5d38a35	eslint.config.mjs
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
 0e137bc9d7040c5fd29e15e7469a2e42df371d1364d911ad14151a2828d6574b	next.config.ts
@@ -1830,7 +1836,7 @@ a0f6862e7a5e608dce98bc8c7f33f8211299a372c16272d8bc6d3cf7f274b459	test|api|with-l
 d99fcd6caff08874d243eee6f992636c69b4762afc0ca7fbb33adb4ecfe3b7ba	test|integrations|clients.test.ts
 30a466d987770abb446babb94293e9e1e7dc5730fca6eb98c4d7209030ef9dd6	test|lib|errors.test.ts
 4d4dbacfe3c09484e20ee4b98c53f1a77e6679e0f53ea78697605e0b97861e8b	test|lib|frame-protection.test.ts
-74159179676b3ff608f01ed41938ec546fdde34c79ccdfff14b400261d5fcafc	tsconfig.json
+abcc09557e81e86610146fb0e4f3c26d540bb750fd9d19061973d40296e23a63	tsconfig.json
 4e667bf1bad95899048df2231687a2f8da9e5581a912f245ec539e2d2da36cac	vitest.config.ts
 SEEDED_FILES
       ;;
@@ -1963,7 +1969,7 @@ ecdcb4c6824889733f39872883083d9d8afc2c8f6f4fe41434570f2f30763e22	docker|15-frame
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
 93886c4f5bc103e5a633725deaf216bcc280304bdade7d7a541943c9815d222e	docs|harness.md
-23ea29a1005ac8386deaa63bd39d81728c2405d93397fb9cb2e55d930d81d2eb	eslint.config.mjs
+a6fe2de71fe3cd5d9c48b76575e51ef0424ef6415868d9f6ae66958112b6e429	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 a6a011ea91bc27d23aa45eb6dafd752ec0e0ab4bc65169b6e121cea43a604053	layers.config.mjs
 b6552e4ef3c8c2d560e7c445320c4ce4ef4c78e7ed9642e3630951feae35bbd4	lefthook.yml
