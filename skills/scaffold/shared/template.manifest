@@ -58,8 +58,6 @@ template/.claude/agents/code-reviewer.md 644 - -
 template/.claude/ci-gates.sh 755 - -
 template/.claude/comment-hygiene-patterns.txt 644 - -
 template/.claude/gates.txt 644 - -
-template/.claude/gate-budget.sh 755 - -
-template/.claude/gate-budget.conf 644 - -
 template/.claude/allowed-licences.txt 644 - -
 template/.claude/bundle-budget.txt 644 - -
 template/.claude/change-size-exclude.txt 644 - -

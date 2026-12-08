@@ -6,6 +6,7 @@
 # can be replaced and every other file is kept. Source: template.manifest and the files it names, read from every git tag vN.N.N.
 # A tag without a template.manifest (before 7.0.0) adds nothing: projects seeded by it get a .templatecentral-new file for every changed file.
 # Files that carry a __TC_ placeholder are left out; harness-refresh.sh never replaces them.
+# A file with # tc-only blocks is listed once per distinct stripped form (strip-stack-blocks.sh, one run per stack), never raw; a file without them is listed once.
 # Run it after each release tag exists (the tag carries the files to hash) and commit the result. --check exits 1 when the committed list is out of date.
 # Needs bash 3.2+, git, awk, sort, and shasum or sha256sum.
 set -u
@@ -30,8 +31,14 @@ SHARED=skills/scaffold/shared
 # The destination is the manifest path minus its tree, as in both of them.
 TREES="template template-ts template-py template-settings-ts template-settings-py template-late template-ci/github-ts template-ci/github-py template-ci/azure template-ci/azure-ts template-ci/azure-py"
 
+# The stacks a template is stripped for, the same list strip-stack-blocks.sh accepts. Every stripped form a project can hold is pristine.
+STACKS="nestjs nextjs vite-react fastapi"
+# The strip tc-copy.sh runs, taken from this checkout: a tag's file without tc markers passes through unchanged, so old tags are unaffected.
+STRIP=$REPO/$SHARED/strip-stack-blocks.sh
+[ -f "$STRIP" ] || die "strip-stack-blocks.sh is missing at $STRIP"
+
 TMP=$(mktemp "${TMPDIR:-/tmp}/pristine.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$TMP" "$TMP.out" "$TMP.dests"' EXIT
+trap 'rm -f "$TMP" "$TMP.out" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed"' EXIT
 
 for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort); do
   ver=${tag#v}
@@ -44,9 +51,21 @@ for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort);
   ' | while IFS="$TAB" read -r path rel; do
     dest=${rel%.tmpl}
     git -C "$REPO" cat-file -e "$tag:$SHARED/$path" 2>/dev/null || continue
-    h=$(git -C "$REPO" show "$tag:$SHARED/$path" | sha)
-    printf '%s\t%s\t%s\n' "$h" "$ver" "$dest"
+    git -C "$REPO" show "$tag:$SHARED/$path" >"$TMP.src" 2>/dev/null || { : >"$TMP.failed"; break; }
+    if grep -qE '^[[:space:]]*#[[:space:]]*tc-(only|end)' -- "$TMP.src"; then
+      # A file with tc-only blocks ships stripped: one row per distinct stripped form, one per stack. The raw bytes never reach a project.
+      for st in $STACKS; do
+        if ! bash "$STRIP" "$st" "$TMP.src" >"$TMP.strip" 2>/dev/null; then
+          echo "gen-pristine-hashes: $tag:$SHARED/$path: tc-only blocks do not resolve for $st" >&2
+          : >"$TMP.failed"; break 2
+        fi
+        printf '%s\t%s\t%s\n' "$(sha <"$TMP.strip")" "$ver" "$dest"
+      done
+    else
+      printf '%s\t%s\t%s\n' "$(sha <"$TMP.src")" "$ver" "$dest"
+    fi
   done >>"$TMP"
+  [ -e "$TMP.failed" ] && die "a released template does not resolve; no list written"
 done
 
 # Every path a covered tag's manifest can produce, for --check.
