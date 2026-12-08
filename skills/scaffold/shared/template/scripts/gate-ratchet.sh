@@ -1219,7 +1219,7 @@ d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|.harnes
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|.harness-base|.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|.harness-base|.claude|verify-harness.sh
 c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.claude|.harness-base|.github|dependabot.yml
 920625ba1508c7d01ca263030e90021faa8637ff620c7415340ce8646e013e47	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -1299,7 +1299,7 @@ d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|setting
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|verify-harness.sh
 f653017b648f781dcb87349a24e97dffeb70609921c093f860cc7f021a58df41	.dockerignore
 55cc958e854659ca6addaa8c12a3954f3c7afd78710d7cfbcb0bfaf10f038fd3	.env.example
 c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.github|dependabot.yml
@@ -1438,7 +1438,7 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harnes
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|.harness-base|.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 674785daab49aaf3151bbda946633e8a1c5d7f3c46809553985609948df6ac2c	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -1516,7 +1516,7 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|verify-harness.sh
 dcf7f166300f51b18591329d7cc911f03e75ece443605995d7ecc856d0956d2b	.dockerignore
 1432114e78428530f7e3bb3a8718f48cfa2a97abbe722a18da14dc9c058355f7	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -1649,7 +1649,7 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harnes
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|.harness-base|.claude|skills|next-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 7f930c7f98d8e15812df09d3276bf1b4aa2531d6f32f538e020b629d2aa85c28	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -1728,7 +1728,7 @@ c65862ea0316046635cb97ca3c755cb14573ae69112ff9cf6943d769ac1c5a3e	.claude|rules|n
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|skills|next-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|verify-harness.sh
 ec0e64c9102bf53f381a2a32c68fcb3f479a8ac0ae5c8463299b21f3f98a53c5	.dockerignore
 53f406abef7e392fb497f48b1447e09f66cfd1171df63747667cec0ff7bd0e4a	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -1894,7 +1894,7 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harnes
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|.harness-base|.claude|skills|vite-verify|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 7f930c7f98d8e15812df09d3276bf1b4aa2531d6f32f538e020b629d2aa85c28	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -1971,7 +1971,7 @@ fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|skills|vite-verify|SKILL.md
-d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
+2ddabddf84097c4142642bec81cef2b5149604457057b85c65a1d3e225f66d32	.claude|verify-harness.sh
 bd94a2fe74c8ec8e562e462ac8a87dc2571a98110ccff8bd6cb1f97873d35671	.dockerignore
 5707cdbef3c210a1b4fbe6a1c7168a39ab23affd7283edda80559fde83b8e843	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
