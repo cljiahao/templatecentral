@@ -2421,6 +2421,17 @@ got="$(r6b_n "$(ci_of "$T/r6b-fastapi")" 'ci-gates.sh contract') $(r6b_n "$(ci_o
 check "1 1 1 1" "$got" "r6b_steps[fastapi]: contract and importlinter CI steps run, gates.txt keeps both real rows"
 got="$(r6b_n "$T/r6b-nextjs/.claude/gates.txt" 'contract|-|-') $(r6b_n "$T/r6b-nextjs/.claude/gates.txt" 'importlinter|-|-') $(r6b_n "$T/r6b-nestjs/.claude/gates.txt" 'importlinter|-|-')"
 check "1 1 1" "$got" "r6b_steps: nextjs gates.txt marks contract and importlinter as not needed; nestjs marks importlinter as not needed"
+# the dead-code gate: every stack runs it in CI and pre-push, and only the stack that uses a tool ships its config
+for st in nestjs nextjs vite-react fastapi; do
+  got="$(r6b_n "$(ci_of "$T/r6b-$st")" 'ci-gates.sh deadcode') $(r6b_n "$T/r6b-$st/lefthook.yml" '    dead-code:') $(r6b_n "$T/r6b-$st/.claude/gates.txt" 'deadcode|scripts/check-dead-code.sh|ci-gates.sh deadcode')"
+  check "1 1 1" "$got" "r6b_deadcode[$st]: one CI step, one lefthook job and the real gates.txt row"
+  check "1" "$([[ -x "$T/r6b-$st/scripts/check-dead-code.sh" ]] && echo 1 || echo 0)" "r6b_deadcode[$st]: the gate script is copied and executable"
+  if [[ "$st" == fastapi ]]; then
+    check "0 1" "$([[ -e "$T/r6b-$st/knip.jsonc" ]] && echo 1 || echo 0) $(r6b_n "$T/r6b-$st/pyproject.toml" '[tool.vulture]')" "r6b_deadcode[$st]: no knip.jsonc, the vulture config is in pyproject.toml"
+  else
+    check "1 0" "$([[ -f "$T/r6b-$st/knip.jsonc" ]] && echo 1 || echo 0) $([[ -e "$T/r6b-$st/pyproject.toml" ]] && echo 1 || echo 0)" "r6b_deadcode[$st]: knip.jsonc is copied and there is no vulture config"
+  fi
+done
 # (c) an unclosed marker in the copied tree stops tc-copy before any file is written
 alt="$T/r6b-unclosed"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
 printf '%s\n' '# tc-only: nestjs' >> "$alt/shared/template/.claude/gates.txt"

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // reason: the harness scripts and the hook run from lefthook, CI and Claude Code, never from an import
+  "entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"],
+  // reason: shadcn primitives are added later with npx shadcn@latest add
+  "ignoreUnresolved": ["@/components/ui/.*"],
+  "ignoreDependencies": ["@hookform/resolvers", "class-variance-authority", "zod", "eslint-plugin-react-hooks", "jscpd", "pino-pretty"],
+  "ignoreIssues": {
+    "src/features/example/index.ts": ["types"],
+    "src/features/example/components/index.ts": ["exports"],
+    "src/features/example/hooks/index.ts": ["exports"],
+    "src/integrations/clients/base/https-agent.ts": ["exports"],
+    "src/integrations/error.ts": ["exports"],
+    "src/lib/constants/routes.ts": ["exports"],
+    "src/lib/errors/index.ts": ["exports"],
+    "src/features/example/api/index.ts": ["files"],
+    "src/features/example/schemas/index.ts": ["files"],
+    "src/hooks/index.ts": ["files"],
+    "src/integrations/factories.ts": ["files"],
+    "src/lib/constants/env.ts": ["files"],
+    "src/lib/constants/index.ts": ["files"]
+  }
+}

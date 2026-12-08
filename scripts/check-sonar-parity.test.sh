@@ -72,7 +72,7 @@ prepend() {
 # control table: every row passes against the real configs.
 control() {
   row ts typescript:S3776 "code smell" covered sonarjs/cognitive-complexity ""
-  row ts typescript:CTRL1 "code smell" covered no-warning-comments ""
+  row ts typescript:CTRL1 "code smell" covered no-inline-comments ""
   row ts typescript:CTRL2 "code smell" not-covered - "needs type information"
   row ts typescript:S4144 "code smell" covered sonarjs/no-identical-functions ""
   row ts typescript:CTRLTS "code smell" covered @typescript-eslint/no-namespace ""
@@ -121,7 +121,7 @@ run "$T/dup.tsv"
 check 1 "$EC" "duplicate key fails"
 has "duplicate of line" "$OUT" "duplicate key message"
 
-{ control; row ts typescript:CTRL3 "code smell" partial no-warning-comments ""; } > "$T/noreason.tsv"
+{ control; row ts typescript:CTRL3 "code smell" partial no-inline-comments ""; } > "$T/noreason.tsv"
 run "$T/noreason.tsv"
 check 1 "$EC" "partial row without reason fails"
 has "typescript:CTRL3" "$OUT" "missing reason names the row"
@@ -136,13 +136,13 @@ run "$T/nolocal.tsv"
 check 1 "$EC" "covered row without a local rule fails"
 has "needs a local rule id" "$OUT" "missing local rule message"
 
-{ control; row ts typescript:CTRL6 "code smell" maybe no-warning-comments ""; } > "$T/badstatus.tsv"
+{ control; row ts typescript:CTRL6 "code smell" maybe no-inline-comments ""; } > "$T/badstatus.tsv"
 run "$T/badstatus.tsv"
 check 1 "$EC" "invalid status fails"
 
 # --- a covered row whose rule is absent from one stack's config
 fresh_root absent
-edit "$SC/vite-react/template/eslint.config.mjs" "''.join(l for l in s.splitlines(True) if 'no-warning-comments' not in l)"
+edit "$SC/vite-react/template/eslint.config.mjs" "''.join(l for l in s.splitlines(True) if 'no-inline-comments' not in l)"
 run "$T/control.tsv"
 check 1 "$EC" "rule missing from one stack fails"
 has "typescript:CTRL1" "$OUT" "absent rule names the row"
@@ -150,21 +150,21 @@ has "not set in vite-react" "$OUT" "absent rule names the stack"
 
 # --- a rule set to warn instead of error
 fresh_root warn
-edit "$SC/nestjs/template/eslint.config.mjs" "s.replace(\"'no-warning-comments': ['error'\", \"'no-warning-comments': ['warn'\")"
+edit "$SC/nestjs/template/eslint.config.mjs" "s.replace(\"'no-inline-comments': ['error'\", \"'no-inline-comments': ['warn'\")"
 run "$T/control.tsv"
 check 1 "$EC" "rule at warn fails"
 has "is warn in nestjs" "$OUT" "warn names the stack"
 
 # --- a preset rule turned off by the config
 fresh_root off
-edit "$NEXT" "s.replace(\"'sonarjs/cognitive-complexity': ['error', 15]\", \"'sonarjs/cognitive-complexity': 'off'\")"
+edit "$NEXT" "s.replace(\"'no-inline-comments': [\\n        'error',\", \"'no-inline-comments': [\\n        'off',\")"
 run "$T/control.tsv"
 check 1 "$EC" "preset rule turned off fails"
 has "is off in nextjs" "$OUT" "off names the stack"
 
 # --- a config form the reader cannot resolve fails the row that needs it
 fresh_root unresolved
-edit "$NEXT" "s.replace(\"'no-warning-comments': ['error'\", \"'no-warning-comments': [level\")"
+edit "$NEXT" "s.replace(\"'no-inline-comments': [\\n        'error',\", \"'no-inline-comments': [\\n        level,\")"
 run "$T/control.tsv"
 check 1 "$EC" "unresolvable config fails closed"
 has "cannot resolve nextjs eslint config statically" "$OUT" "unresolved message names the stack"
@@ -179,32 +179,32 @@ has "nextjs/template/eslint.config.mjs:1: unsupported template literal" "$OUT" "
 
 # --- file scoping: a block that is not provably about every source file or only test files must not pass quietly
 fresh_root scope_control
-inject nextjs "  { files: ['**/*.test.ts'], rules: { 'no-warning-comments': 'off' } },"
+inject nextjs "  { files: ['**/*.test.ts'], rules: { 'no-inline-comments': 'off' } },"
 run "$T/control.tsv"
 check 0 "$EC" "a rule turned off for test files only still counts as error"
-has "no-warning-comments set to off for test files only" "$OUT" "test-only block is reported as a note"
+has "no-inline-comments set to off for test files only" "$OUT" "test-only block is reported as a note"
 
 fresh_root scope_all
-inject nextjs "  { files: ['**/*.{ts,tsx}'], rules: { 'no-warning-comments': 'error' } },"
+inject nextjs "  { files: ['**/*.{ts,tsx}'], rules: { 'no-inline-comments': 'error' } },"
 run "$T/control.tsv"
 check 0 "$EC" "a block over all source extensions is understood"
 
 fresh_root scope_test_on_after_off
-inject nextjs "  { rules: { 'no-warning-comments': 'off' } },
-  { files: ['**/*.test.ts'], rules: { 'no-warning-comments': 'error' } },"
+inject nextjs "  { rules: { 'no-inline-comments': 'off' } },
+  { files: ['**/*.test.ts'], rules: { 'no-inline-comments': 'error' } },"
 run "$T/control.tsv"
 check 1 "$EC" "a test-glob block turning the rule on after it was turned off does not hide the off"
 has "is off in nextjs" "$OUT" "source files stay off"
 
 fresh_root scope_ignores
-inject nextjs "  { rules: { 'no-warning-comments': 'off' } },
-  { ignores: ['src/**'], rules: { 'no-warning-comments': 'error' } },"
+inject nextjs "  { rules: { 'no-inline-comments': 'off' } },
+  { ignores: ['src/**'], rules: { 'no-inline-comments': 'error' } },"
 run "$T/control.tsv"
 check 1 "$EC" "a block that ignores source folders fails closed"
 has "cannot resolve nextjs eslint config statically" "$OUT" "ignores block is unresolved"
 
 fresh_root scope_partial_files
-inject nextjs "  { files: ['src/**/*.{ts,tsx}', 'app/**'], rules: { 'no-warning-comments': 'off' } },"
+inject nextjs "  { files: ['src/**/*.{ts,tsx}', 'app/**'], rules: { 'no-inline-comments': 'off' } },"
 run "$T/control.tsv"
 check 1 "$EC" "a block over only some source folders fails closed"
 has "cannot prove it covers all source files or only tests" "$OUT" "files glob is unresolved"
@@ -265,7 +265,7 @@ check 1 "$EC" "spread of an unknown object in rules fails closed"
 has "someObj, which is not a known config preset" "$OUT" "rules spread names the reference"
 
 fresh_root unknown_call
-inject nextjs "  someHelper({ rules: { 'no-warning-comments': 'off' } }),"
+inject nextjs "  someHelper({ rules: { 'no-inline-comments': 'off' } }),"
 run "$T/control.tsv"
 check 1 "$EC" "a helper call as a config element fails closed"
 has "call to someHelper in the config is not read" "$OUT" "call message names the helper"
@@ -533,7 +533,7 @@ check 1 "$EC" "a rules key without the preset's rules spread drops the preset ru
 has "sonarjs/no-identical-functions is not set in nextjs" "$OUT" "preset-only rule is gone after the rules key replaced it"
 
 fresh_root obj_rules_spread_after
-inject nextjs "  { rules: { 'no-warning-comments': 'off' }, ...sonarjs.configs.recommended },"
+inject nextjs "  { rules: { 'no-inline-comments': 'off' }, ...sonarjs.configs.recommended },"
 run "$T/control.tsv"
 check 0 "$EC" "a later spread replaces an earlier rules key, so the block no longer turns the rule off"
 
@@ -899,7 +899,7 @@ check 1 "$EC" "a global ignore that climbs out of a tooling folder fails closed"
 has "global ignores entry 'dist/../src/**' is not a build or tooling path" "$OUT" "dotdot ignore message"
 
 fresh_root dotdot_files
-inject nextjs "  { files: ['test/../src/**/*.ts'], rules: { 'no-warning-comments': 'off' } },"
+inject nextjs "  { files: ['test/../src/**/*.ts'], rules: { 'no-inline-comments': 'off' } },"
 run "$T/control.tsv"
 check 1 "$EC" "a files glob that climbs out of a test folder is not a test block"
 has "cannot prove it covers all source files or only tests" "$OUT" "dotdot files message"
@@ -924,14 +924,14 @@ check 0 "$EC" "a global ignore of root config files is fine"
 
 # --- a later block over all source files hides an earlier partial block
 fresh_root partial_then_all
-inject nextjs "  { files: ['src/**/*.ts'], rules: { 'no-warning-comments': 'off' } },
-  { rules: { 'no-warning-comments': 'error' } },"
+inject nextjs "  { files: ['src/**/*.ts'], rules: { 'no-inline-comments': 'off' } },
+  { rules: { 'no-inline-comments': 'error' } },"
 run "$T/control.tsv"
 check 0 "$EC" "a partial off block followed by an all-files block that enables the rule passes"
 
 fresh_root all_then_partial
-inject nextjs "  { rules: { 'no-warning-comments': 'error' } },
-  { files: ['src/**/*.ts'], rules: { 'no-warning-comments': 'off' } },"
+inject nextjs "  { rules: { 'no-inline-comments': 'error' } },
+  { files: ['src/**/*.ts'], rules: { 'no-inline-comments': 'off' } },"
 run "$T/control.tsv"
 check 1 "$EC" "an all-files block followed by a partial off block still fails closed"
 has "cannot prove it covers all source files or only tests" "$OUT" "partial later block is unresolved"

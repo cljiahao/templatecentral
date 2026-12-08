@@ -35,11 +35,11 @@ has "$DOC" 'nestjs also `exactOptionalPropertyTypes`' "doc names it for nestjs o
 for st in nextjs vite-react nestjs; do
   has "$SK/scaffold/$st/template/layers.config.mjs" "LAYERS" "$st has layers.config.mjs"
   has "$SK/scaffold/$st/template/eslint.config.mjs" "...layers" "$st eslint config spreads the layers"
-  for r in no-inline-comments sonarjs/no-commented-code no-warning-comments require-description disable-enable-pair '@typescript-eslint/naming-convention'; do
+  for r in no-inline-comments sonarjs/no-commented-code require-description disable-enable-pair '@typescript-eslint/naming-convention'; do
     has "$SK/scaffold/$st/template/eslint.config.mjs" "$r" "$st eslint config has $r"
   done
 done
-for r in no-inline-comments sonarjs/no-commented-code no-warning-comments require-description disable-enable-pair '@typescript-eslint/naming-convention' layers.config.mjs; do has "$DOC" "$r" "doc names $r"; done
+for r in no-inline-comments sonarjs/no-commented-code require-description disable-enable-pair '@typescript-eslint/naming-convention' layers.config.mjs; do has "$DOC" "$r" "doc names $r"; done
 for st in nextjs vite-react; do has "$SK/scaffold/$st/template/eslint.config.mjs" "jsx-a11y" "$st template has a11y"; done
 lacks "$SK/scaffold/nestjs/template/eslint.config.mjs" "jsx-a11y" "nestjs template has no a11y"
 has "$DOC" '**nextjs and vite-react only**' "doc limits the a11y plugin to the React stacks"
