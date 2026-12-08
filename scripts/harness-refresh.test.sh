@@ -1399,6 +1399,61 @@ TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/bcr" >/dev/null 2>&1; rc=$?
 check "bare-CR .gitignore: the copy step succeeds" 0 $rc
 contains "bare-CR .gitignore: the existing entries survive" "node_modules" "$(tr '\r' '\n' <"$T/bcr/.gitignore")"
 
+# retired hooks: post-edit-typecheck.sh and subagent-stop.sh are no longer shipped and nothing replaces them (replacement "-" in superseded-seeded.txt).
+# The two released bodies are not in the repository, so a stand-in body gets its own row in the plugin copy of the list; the rule is what is under test.
+RTLIST="$PLUG/skills/migrate/general/superseded-seeded.txt"
+for RT in post-edit-typecheck subagent-stop; do
+RTP=.claude/hooks/$RT.sh
+RTBODY="$T/retired-$RT.body"
+printf '#!/usr/bin/env bash\n# stand-in for the retired %s hook\nexit 0\n' "$RT" >"$RTBODY"
+printf '%s\t%s\t-\tstand-in\n' "$(sha "$RTBODY")" "$RTP" >>"$RTLIST"
+# rt_fix <dir> <settings line or empty>: a seeded nestjs project that still has the retired hook on disk, recorded as seeded
+rt_fix() {
+  local d=$1
+  seed "$d" nestjs || return 1
+  mkdir -p "$d/.claude/.harness-base/.claude/hooks"
+  cp "$RTBODY" "$d/$RTP"; chmod +x "$d/$RTP"; cp "$RTBODY" "$d/.claude/.harness-base/$RTP"
+  (cd "$d" && python3 - "$RTP" "$(sha "$RTBODY")" <<'PY'
+import json, sys
+import oneline
+j = json.load(open(".claude/harness.json"))
+j["seeded_files"][sys.argv[1]] = {"origin_hash": sys.argv[2], "path": sys.argv[1]}
+oneline.dump(j, ".claude/harness.json")
+PY
+  )
+}
+echo "-- retired hook $RT"
+# the major case: an old, unedited settings.json still wires the hook; the same run replaces it, so the hook is removed
+rt_fix "$T/rt-a-$RT" && {
+  printf '// wires %s\n' "$RT.sh" >>"$T/rt-a-$RT/.claude/settings.json"; age "$T/rt-a-$RT" .claude/settings.json; commit "$T/rt-a-$RT" retired
+  out=$(run "$T/rt-a-$RT"); contains "$RT: an unedited retired hook is STALE in the plan" "STALE     $RTP" "$out"
+  contains "$RT: the dry run counts it" "superseded files: 1 to remove, 0 kept" "$out"
+  check "$RT: the dry run leaves the file" yes "$(test -e "$T/rt-a-$RT/$RTP" && echo yes || echo no)"
+  out=$(run "$T/rt-a-$RT" --apply); contains "$RT: apply removes the unedited retired hook" "removed  $RTP" "$out"
+  check "$RT: the retired hook is gone" no "$(test -e "$T/rt-a-$RT/$RTP" && echo yes || echo no)"
+  check "$RT: the settings entry is gone with it" 0 "$(grep -c "$RT.sh" "$T/rt-a-$RT/.claude/settings.json")"
+  check "$RT: its record is dropped" 0 "$(grep -c "\"path\": \"$RTP\"" "$T/rt-a-$RT/.claude/harness.json")"
+}
+# an unedited hook with current settings is removed too
+rt_fix "$T/rt-b-$RT" && { commit "$T/rt-b-$RT" retired; out=$(run "$T/rt-b-$RT" --apply); check "$RT: current settings, unedited hook, removed" no "$(test -e "$T/rt-b-$RT/$RTP" && echo yes || echo no)"; }
+# an edited hook is project content: kept and reported
+rt_fix "$T/rt-c-$RT" && {
+  printf '# my own check\n' >>"$T/rt-c-$RT/$RTP"; commit "$T/rt-c-$RT" retired
+  out=$(run "$T/rt-c-$RT" --apply); check "$RT: an edited retired hook is kept" yes "$(test -e "$T/rt-c-$RT/$RTP" && echo yes || echo no)"
+  contains "$RT: the kept hook is reported" "$RTP" "$(printf '%s\n' "$out" | grep -i 'needs you\|kept\|SHADOW')"
+}
+# a hand-edited settings.json that still wires the hook keeps the file
+rt_fix "$T/rt-d-$RT" && {
+  printf '// my edit, wires %s\n' "$RT.sh" >>"$T/rt-d-$RT/.claude/settings.json"; commit "$T/rt-d-$RT" retired
+  out=$(run "$T/rt-d-$RT" --apply); check "$RT: an edited settings.json that names the hook keeps it" yes "$(test -e "$T/rt-d-$RT/$RTP" && echo yes || echo no)"
+}
+# settings.local.json that names the hook keeps the file
+rt_fix "$T/rt-e-$RT" && {
+  printf '{"hooks":{"x":"%s"}}\n' "$RT.sh" >"$T/rt-e-$RT/.claude/settings.local.json"; commit "$T/rt-e-$RT" retired
+  out=$(run "$T/rt-e-$RT" --apply); check "$RT: settings.local.json that names the hook keeps it" yes "$(test -e "$T/rt-e-$RT/$RTP" && echo yes || echo no)"
+}
+done
+
 fi # shard-end recovery
 echo "shard ${SHARD_SEL:-all}: ran groups:$SHARD_RAN"
 exit $fail
