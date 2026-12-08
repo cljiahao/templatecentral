@@ -581,9 +581,11 @@ const analyse = (file, text, ts) => {
       if (ts.isPropertyAccessExpression(node)) {
         names.push(node.name.text);
         node = node.expression;
-      } else if (ts.isElementAccessExpression(node) || ts.isNonNullExpression(node)) node = node.expression;
+      } else if (ts.isElementAccessExpression(node) || ts.isNonNullExpression(node))
+        node = node.expression;
       else if (ts.isCallExpression(node)) node = node.expression;
-      else if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node)) node = node.expression;
+      else if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node))
+        node = node.expression;
       else break;
     }
     return names;
@@ -622,7 +624,8 @@ const analyse = (file, text, ts) => {
       records.push([c.kind, rel, line(c.call), 0, '-', '-']);
       continue;
     }
-    if (c.fn.body && !holdsEvidence(c.fn.body, true)) records.push(['A', rel, line(c.call), 0, '-', '-']);
+    if (c.fn.body && !holdsEvidence(c.fn.body, true))
+      records.push(['A', rel, line(c.call), 0, '-', '-']);
     const chain = [];
     for (let p = c.call.parent; p; p = p.parent) chain.unshift(p);
     const refs = new Set();
