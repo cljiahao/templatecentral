@@ -166,6 +166,8 @@ jobs:
         run: bash scripts/supply-chain.test.sh
       - name: Seeded Dockerfiles pass the dockerfile gate with real hadolint
         run: bash scripts/seeded-dockerfiles.test.sh
+      - name: Lefthook commands and gates.txt agree
+        run: bash scripts/check-lefthook-gates.test.sh
       - name: Every scripts/*.test.sh file is run by a workflow step
         run: bash scripts/check-tests-wired.sh
       - name: Wiring check tests
