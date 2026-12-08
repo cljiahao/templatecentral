@@ -39,7 +39,7 @@ TKIT_SETUP='Template files|Helpers|Twin drift'
 tkit_titles() {
   case $1 in
     bnv) echo 'block-no-verify.sh' ;;
-    tsrel) echo 'TS: changed code files|Typecheck / stop|Python: a test-files-only' ;;
+    tsrel) echo 'TS: changed code files|Stop hook|Python: a test-files-only' ;;
     pf) echo 'protect-files.sh|user-prompt-guard' ;;
     *) echo '' ;;
   esac
