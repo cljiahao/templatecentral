@@ -639,6 +639,8 @@ jobs:
         run: bash scripts/check-complexity-rule.test.sh
       - name: Real eslint and ruff against each stack's scaffolded config (a skip fails under CI)
         run: bash scripts/check-complexity-rule.real.test.sh
+      - name: Seeded TypeScript size, complexity and unused-code rules trip on the probe (a skip fails under CI)
+        run: bash scripts/ts-size-rules.real.test.sh
 
   harness-refresh-tests-1:
     name: Harness refresh tests, shard 1/2
