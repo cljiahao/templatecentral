@@ -1190,7 +1190,7 @@ fp_files_stored() {
   case "$1" in
     fastapi)
       cat <<'SEEDED_FILES'
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|.harness-base|.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -1226,7 +1226,7 @@ a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harnes
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 d45d29e2a0f5d9e125fde033698fed60897e89b3f76e4d237143ec40d2b8a460	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	.claude|.harness-base|docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	.claude|.harness-base|docs|harness.md
 7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	.claude|.harness-base|lefthook.yml
 f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harness-base|scripts|assertless_tests_py.py
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
@@ -1262,13 +1262,13 @@ abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harnes
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
 e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5	.claude|.harness-base|scripts|py-test-dirs.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	.claude|.harness-base|scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
 b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -1315,7 +1315,7 @@ d4a44fe67b98b29a691d075a2c499773a555a3799bbccac1b0572dce9156030a	CHANGELOG.md
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 981d5626d83b7e231fb3c7f3b7fab1ca15c79152aea54a047f7d336313eee449	docs|architecture.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	docs|harness.md
 7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	lefthook.yml
 d20739971f5d76342c6dedafe44d20338328f10555e16f358182ccc7e8551419	pyproject.toml
 504251a5eeb938827d4ae4189ac3d39d30ba4c4651acdbf602f691bc1964f16e	pyrightconfig.json
@@ -1354,7 +1354,7 @@ abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generat
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
 e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5	scripts|py-test-dirs.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
@@ -1407,7 +1407,7 @@ SEEDED_FILES
       ;;
     nestjs)
       cat <<'SEEDED_FILES'
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|.harness-base|.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -1443,7 +1443,7 @@ a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harnes
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 8be53ce96b7b274b5c99f6f932a3d8a464d0d30b26906eedec7284a38dc45aab	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	.claude|.harness-base|docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	.claude|.harness-base|docs|harness.md
 ae01c16680de28cdf3809b8eb07970e7e5c45995e3684a0227ed4ccc5e9c1f23	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1477,13 +1477,13 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	.claude|.harness-base|scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
 b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -1533,7 +1533,7 @@ a8843001d6694f8f4fe4a4756872feaa0c2c0c4a0d769414454a23d11b7cdb4b	docker-entrypoi
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	docs|harness.md
 3b2719f53aca97614a29d80fae1f1a15013fafd024d77a7de5674a12c670b6d4	eslint.config.mjs
 95f5c27888f67b77b941542a8df80db95526ec894e85ed2e464368702ef8d581	knip.jsonc
 a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
@@ -1573,7 +1573,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
@@ -1615,7 +1615,7 @@ SEEDED_FILES
       ;;
     nextjs)
       cat <<'SEEDED_FILES'
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|.harness-base|.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -1652,7 +1652,7 @@ a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harnes
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 51020788e8f53d637a18a5513067fe04434b3e14b579fa40b4649fe3096cbaec	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	.claude|.harness-base|docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	.claude|.harness-base|docs|harness.md
 2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1686,13 +1686,13 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	.claude|.harness-base|scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
 b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -1744,7 +1744,7 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113	docker-entrypoi
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	docs|harness.md
 adededdf0b3894f5c10eb8da3e8897323e36a60a48ac910a1639833abd3c65a6	eslint.config.mjs
 c8cb799497d42729c59ce1594a9312f98fdae1bb00565a46c1f5f3b07cb403f6	knip.jsonc
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
@@ -1787,7 +1787,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
@@ -1859,7 +1859,7 @@ SEEDED_FILES
       ;;
     vite-react)
       cat <<'SEEDED_FILES'
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|.harness-base|.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -1895,7 +1895,7 @@ a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harnes
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 ef77f4ee659f25ef2a1c11b60ea2cb316c7c2e044a6a76afa76f163cc840467b	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	.claude|.harness-base|docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	.claude|.harness-base|docs|harness.md
 2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1928,13 +1928,13 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harnes
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	.claude|.harness-base|scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	.claude|.harness-base|scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	.claude|.harness-base|scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	.claude|.harness-base|scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.claude|.harness-base|scripts|seeded-files.sh
 330ce7e4aca5db5e074d021cb6b5580c17464679c6fee83732c918aac1c8d230	.claude|.harness-base|scripts|set-coverage-floor.sh
 b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-a1743786bbc315d624fff8b7a28d7b0d82b0bd1bba22c90e3fb06d4431257800	.claude|agents|code-reviewer.md
+2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -1986,7 +1986,7 @@ ecdcb4c6824889733f39872883083d9d8afc2c8f6f4fe41434570f2f30763e22	docker|15-frame
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
-00fa0f2a87322b867ede1ebb3e44d29b21e1e27053a2d7a61bffe4fb0f1edea4	docs|harness.md
+bedc4ad21885dbd886fbaf11fe2944893e7ff734b1e797d4afcdc4f2953bd8d5	docs|harness.md
 b42aadacc398ac510fbe0fed1b17ec377e6c0c69dbd96d84bd6a397f46ecfc56	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 ac60ee2d29e4b07e3c8ccf4a256e58c5dcec4753112f5bfc2d7d0445dd73199a	knip.jsonc
@@ -2027,7 +2027,7 @@ ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-w
 6e50437437e21f0657043d7e5ca9c1fd91416506c2c733f5546659cb3ef00481	scripts|gate-ratchet-readers.sh
 abf11b5c09c525649c639f01ab92cd27e84e9201aa2a06f552b0079e6cac40ef	scripts|generate-sbom.sh
 d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
-ff24e2d2b39700e7434a461746fadfcd285814185f1ac297e3f6f0517f4479ac	scripts|record-review.sh
+13fc7163df1411b5ac63e4b9f7ba18ff7515ec92ef7cc88d08b48eced984d771	scripts|record-review.sh
 9ae1acb667c9a6f23d67ec996cb0e94eaaf11bfa8a17a6513641fc47240a6fdd	scripts|remove-harness.sh
 4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
 09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	scripts|seeded-files.sh
