@@ -780,6 +780,14 @@ eslint	sev	no-inline-comments	2
 eslint	sev	sonarjs/no-commented-code	2
 eslint	sev	sonarjs/cognitive-complexity	2
 eslint	max	sonarjs/cognitive-complexity.limit	15
+eslint	sev	max-params	2
+eslint	max	max-params.limit	7
+eslint	sev	max-statements	2
+eslint	max	max-statements.limit	50
+eslint	sev	complexity	2
+eslint	max	complexity.limit	15
+eslint	sev	max-depth	2
+eslint	max	max-depth.limit	4
 eslint	sev	sonarjs/todo-tag	1
 eslint	set	rule-below-error	sonarjs/todo-tag
 eslint	sev	sonarjs/fixme-tag	1
@@ -788,6 +796,8 @@ eslint	sev	@eslint-community/eslint-comments/require-description	2
 eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
 eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
+eslint	sev	max-statements#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
+eslint	set	rule-below-error	max-statements#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
 eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
@@ -859,7 +869,9 @@ tsconfig	flag	strict	1
 tsconfig	flag	noUncheckedIndexedAccess	1
 tsconfig	flag	noImplicitOverride	1
 tsconfig	flag	exactOptionalPropertyTypes	1
-tsconfig	flag	strictPropertyInitialization	0
+tsconfig	flag	strictPropertyInitialization	1
+tsconfig	flag	noUnusedLocals	1
+tsconfig	flag	noUnusedParameters	1
 tsconfig	req	include	src/**/*
 tsconfig	req	include	test/**/*
 tsconfig	req	include	src/common/types/**/*.d.ts
@@ -894,6 +906,14 @@ eslint	sev	no-inline-comments	2
 eslint	sev	sonarjs/no-commented-code	2
 eslint	sev	sonarjs/cognitive-complexity	2
 eslint	max	sonarjs/cognitive-complexity.limit	15
+eslint	sev	max-params	2
+eslint	max	max-params.limit	7
+eslint	sev	max-statements	2
+eslint	max	max-statements.limit	50
+eslint	sev	complexity	2
+eslint	max	complexity.limit	15
+eslint	sev	max-depth	2
+eslint	max	max-depth.limit	4
 eslint	sev	sonarjs/todo-tag	1
 eslint	set	rule-below-error	sonarjs/todo-tag
 eslint	sev	no-empty	2
@@ -907,6 +927,8 @@ eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,tsx}']	2
 eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']	0
 eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']
+eslint	sev	max-statements#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
+eslint	set	rule-below-error	max-statements#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
 eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
@@ -964,6 +986,8 @@ pnpmws	min	minimumReleaseAge	10080
 pnpmws	set	allowBuilds	sharp
 pnpmws	set	allowBuilds	unrs-resolver
 tsconfig	flag	strict	1
+tsconfig	flag	noUnusedLocals	1
+tsconfig	flag	noUnusedParameters	1
 tsconfig	flag	noUncheckedIndexedAccess	1
 tsconfig	flag	noImplicitOverride	1
 tsconfig	req	include	next-env.d.ts
@@ -1006,6 +1030,14 @@ eslint	sev	no-inline-comments#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/no-commented-code#files:['**/*.{ts,tsx}']	2
 eslint	sev	sonarjs/cognitive-complexity#files:['**/*.{ts,tsx}']	2
 eslint	max	sonarjs/cognitive-complexity.limit#files:['**/*.{ts,tsx}']	15
+eslint	sev	max-params#files:['**/*.{ts,tsx}']	2
+eslint	max	max-params.limit#files:['**/*.{ts,tsx}']	7
+eslint	sev	max-statements#files:['**/*.{ts,tsx}']	2
+eslint	max	max-statements.limit#files:['**/*.{ts,tsx}']	50
+eslint	sev	complexity#files:['**/*.{ts,tsx}']	2
+eslint	max	complexity.limit#files:['**/*.{ts,tsx}']	15
+eslint	sev	max-depth#files:['**/*.{ts,tsx}']	2
+eslint	max	max-depth.limit#files:['**/*.{ts,tsx}']	4
 eslint	sev	sonarjs/todo-tag#files:['**/*.{ts,tsx}']	1
 eslint	set	rule-below-error	sonarjs/todo-tag#files:['**/*.{ts,tsx}']
 eslint	sev	sonarjs/fixme-tag#files:['**/*.{ts,tsx}']	1
@@ -1020,6 +1052,8 @@ eslint	sev	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.
 eslint	set	rule-below-error	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']
 eslint	sev	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']	0
 eslint	set	rule-below-error	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']
+eslint	sev	max-statements#files:['src/**/*.{test,spec}.{ts,tsx}']	0
+eslint	set	rule-below-error	max-statements#files:['src/**/*.{test,spec}.{ts,tsx}']
 eslint	sev	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']	0
 eslint	set	rule-below-error	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']
 eslint	sev	sonarjs/no-clear-text-protocols#files:['src/**/*.{test,spec}.{ts,tsx}']	0
@@ -1492,7 +1526,7 @@ e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTI
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
 679023cc4c06b417263a241c665b9398e35185502b2fb096a2ca82acdd2e8302	docs|harness.md
-63840e013316deaacb2876bf8d039d5d10c0e4f0e26a0b0ba60bf266712f2b15	eslint.config.mjs
+3b2719f53aca97614a29d80fae1f1a15013fafd024d77a7de5674a12c670b6d4	eslint.config.mjs
 95f5c27888f67b77b941542a8df80db95526ec894e85ed2e464368702ef8d581	knip.jsonc
 a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
 ae01c16680de28cdf3809b8eb07970e7e5c45995e3684a0227ed4ccc5e9c1f23	lefthook.yml
@@ -1566,7 +1600,7 @@ b4ef12832e3ee386d269732142e25986a7956f06dfd6ca9a04e1c4c1a86703d1	test|bootstrap.
 75ac98544b8a65c4de6ec22e39b5a9f3b2cb6331fa2658ee7c7f0ac40247e85b	test|config|security.setup.spec.ts
 40bcc69dd1f8d8dbb623121eb949de50186658887b7cd63f12621176473774a9	test|main.spec.ts
 800a895e585e1f211f75762c1bd4c200044bd9a7f84bf5d3f241ff1ad979b206	tsconfig.build.json
-8fb1e3f877ed71e60d9e8bff319e3799ecfdd56d5d470539702fbb2583480ad7	tsconfig.json
+049284cfe9ab3f5f55ceb2278186a8e382e0a8969f018769e7580df84810d505	tsconfig.json
 2040bd4160b2adc4ff59ed9099fb994e7c22f6a54b6642cd422fcee2ac94c0ba	vitest.config.e2e.mts
 d2a1547469ed687add8b309003b38e947cce5aca9b4301187c6d1fc9d09ecb9f	vitest.config.mts
 SEEDED_FILES
@@ -1699,7 +1733,7 @@ e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTI
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
 679023cc4c06b417263a241c665b9398e35185502b2fb096a2ca82acdd2e8302	docs|harness.md
-d7640ea4154e60ed4340dffe6b42b7d7c43cdf7fdd238e37183795d6d1ee9590	eslint.config.mjs
+adededdf0b3894f5c10eb8da3e8897323e36a60a48ac910a1639833abd3c65a6	eslint.config.mjs
 c8cb799497d42729c59ce1594a9312f98fdae1bb00565a46c1f5f3b07cb403f6	knip.jsonc
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
 2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	lefthook.yml
@@ -1807,7 +1841,7 @@ a0f6862e7a5e608dce98bc8c7f33f8211299a372c16272d8bc6d3cf7f274b459	test|api|with-l
 d99fcd6caff08874d243eee6f992636c69b4762afc0ca7fbb33adb4ecfe3b7ba	test|integrations|clients.test.ts
 30a466d987770abb446babb94293e9e1e7dc5730fca6eb98c4d7209030ef9dd6	test|lib|errors.test.ts
 4d4dbacfe3c09484e20ee4b98c53f1a77e6679e0f53ea78697605e0b97861e8b	test|lib|frame-protection.test.ts
-74159179676b3ff608f01ed41938ec546fdde34c79ccdfff14b400261d5fcafc	tsconfig.json
+abcc09557e81e86610146fb0e4f3c26d540bb750fd9d19061973d40296e23a63	tsconfig.json
 4e667bf1bad95899048df2231687a2f8da9e5581a912f245ec539e2d2da36cac	vitest.config.ts
 SEEDED_FILES
       ;;
@@ -1937,7 +1971,7 @@ e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTI
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
 679023cc4c06b417263a241c665b9398e35185502b2fb096a2ca82acdd2e8302	docs|harness.md
-baf9258fc1e79a073334ce6ea36e4c5f2fb460e67759640e9b4206f522a82e53	eslint.config.mjs
+b42aadacc398ac510fbe0fed1b17ec377e6c0c69dbd96d84bd6a397f46ecfc56	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 ac60ee2d29e4b07e3c8ccf4a256e58c5dcec4753112f5bfc2d7d0445dd73199a	knip.jsonc
 a6a011ea91bc27d23aa45eb6dafd752ec0e0ab4bc65169b6e121cea43a604053	layers.config.mjs
