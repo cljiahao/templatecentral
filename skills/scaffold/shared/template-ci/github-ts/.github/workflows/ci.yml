@@ -113,6 +113,8 @@ jobs:
         run: bash .claude/ci-gates.sh bundle
       - name: Dead code (knip finds unused files, exports and dependencies)
         run: bash .claude/ci-gates.sh deadcode
+      - name: Smoke (the app builds, starts and answers 2xx on its health route or root page)
+        run: bash .claude/ci-gates.sh smoke
   test:
     needs: plan
     runs-on: ubuntu-latest
