@@ -441,7 +441,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('harness integrity', 'quality', 'run', 'bash .claude/verify-harness.sh'),
                          ('docs check', 'quality', 'run', 'bash scripts/check-docs.sh'),
                          ('test budget', 'quality', 'run', 'bash .claude/ci-gates.sh testbudget'),
-                         ('nosonar', 'quality', 'run', 'bash .claude/ci-gates.sh nosonar'),
                          ('supplychain', 'quality', 'run', 'bash .claude/ci-gates.sh supplychain'),
                          ('workflows', 'quality', 'run', 'bash .claude/ci-gates.sh workflows'),
                          ('envexample', 'quality', 'run', 'bash .claude/ci-gates.sh envexample'),
@@ -508,7 +507,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('harness integrity', 'quality', 'run', 'bash .claude/verify-harness.sh'),
                          ('docs check', 'quality', 'run', 'bash scripts/check-docs.sh'),
                          ('test budget', 'quality', 'run', 'bash .claude/ci-gates.sh testbudget'),
-                         ('nosonar', 'quality', 'run', 'bash .claude/ci-gates.sh nosonar'),
                          ('supplychain', 'quality', 'run', 'bash .claude/ci-gates.sh supplychain'),
                          ('workflows', 'quality', 'run', 'bash .claude/ci-gates.sh workflows'),
                          ('envexample', 'quality', 'run', 'bash .claude/ci-gates.sh envexample'),
@@ -632,7 +630,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             '(gates include)',
                             'bash',
                             'bash .claude/ci-gates.sh deps'),
-                           ('No NOSONAR suppression markers', '(gates include)', 'bash', 'bash .claude/ci-gates.sh nosonar'),
                            ('Supply chain (install scripts, release age, lockfile hosts, frozen installs)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh supplychain'),
                            ('Workflow hardening (pinned actions, token permissions, no injection)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh workflows'),
                            ('.env.example matches the variables the code reads', '(gates include)', 'bash', 'bash .claude/ci-gates.sh envexample'),
@@ -711,7 +708,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'bash .claude/verify-harness.sh'},
                                      {'run': 'bash scripts/check-docs.sh'},
                                      {'run': 'bash .claude/ci-gates.sh testbudget'},
-                                     {'run': 'bash .claude/ci-gates.sh nosonar'},
                                      {'run': 'bash .claude/ci-gates.sh supplychain'},
                                      {'run': 'bash .claude/ci-gates.sh workflows'},
                                      {'run': 'bash .claude/ci-gates.sh envexample'},
@@ -883,7 +879,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'bash .claude/verify-harness.sh'},
                                      {'run': 'bash scripts/check-docs.sh'},
                                      {'run': 'bash .claude/ci-gates.sh testbudget'},
-                                     {'run': 'bash .claude/ci-gates.sh nosonar'},
                                      {'run': 'bash .claude/ci-gates.sh supplychain'},
                                      {'run': 'bash .claude/ci-gates.sh workflows'},
                                      {'run': 'bash .claude/ci-gates.sh envexample'},
@@ -968,7 +963,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                {'bash': 'bash .claude/ci-gates.sh secrets '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh deps'},
-                                               {'bash': 'bash .claude/ci-gates.sh nosonar'},
                                                {'bash': 'bash .claude/ci-gates.sh supplychain'},
                                                {'bash': 'bash .claude/ci-gates.sh workflows'},
                                                {'bash': 'bash .claude/ci-gates.sh envexample'},
@@ -1190,11 +1184,11 @@ mutate "merge command removed (github-ts)" github-ts/.github/workflows/ci.yml '-
 mutate "job-level if: always() on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    if: always()\n    needs: [plan, test]\n' static
 mutate "|| true inside the Azure merge script (azure-ts)" azure-ts/azure-pipelines.yml 'vitest run --merge-reports=blob --coverage' 'vitest run --merge-reports=blob --coverage || true' static
 mutate "GitHub shard assertion replaced by a no-op" github-ts/.github/workflows/ci.yml "found=\$(find blob -name \"*.json\" | wc -l | tr -d ' ')" "found=\$SHARD_COUNT" github
-mutate "|| true mid-command before a following command (github-ts nosonar)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh nosonar' 'run: bash .claude/ci-gates.sh nosonar || true; echo done' static
-mutate "|| : mid-command (azure gates nosonar)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh nosonar' 'bash .claude/ci-gates.sh nosonar || : ; echo done' static
+mutate "|| true mid-command before a following command (github-ts supplychain)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: bash .claude/ci-gates.sh supplychain || true; echo done' static
+mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
 mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: pnpm exec jscpd || exit 0' static
 mutate "|| echo after diff-cover (azure-py)" azure-py/azure-pipelines.yml '--fail-under=80' '--fail-under=80 || echo ignored' static
-mutate "|| exit 0 after nosonar (azure gates)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh nosonar' 'bash .claude/ci-gates.sh nosonar || exit 0' static
+mutate "|| exit 0 after supplychain (azure gates)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || exit 0' static
 mutate "|| echo after the merge command (github-py pytest is the merge) " github-py/.github/workflows/ci.yml '--cov-report=xml -q' '--cov-report=xml -q || echo ignored' static
 gh_venv_line=$(cat <<'EOF'
           if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n
@@ -1293,11 +1287,9 @@ for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml
   done
 done
 mutate "if: false on the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' '      - if: false\n        name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' static
-mutate "if: false on the nosonar step (github-py)" github-py/.github/workflows/ci.yml '      - name: No NOSONAR suppression markers' '      - if: false\n        name: No NOSONAR suppression markers' static
 mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Merge shard reports (writes coverage/cobertura-coverage.xml)' '      - if: false\n        name: Merge shard reports (writes coverage/cobertura-coverage.xml)' static
 mutate "if: false on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: false\n        name: Changed-line coverage (>= 80%)' static
 mutate "condition: false on the jscpd step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Duplication (production source <= 3%, per .jscpd.json)' '        condition: false\n        displayName: Duplication (production source <= 3%, per .jscpd.json)' static
-mutate "condition: false on the nosonar step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: No NOSONAR suppression markers' '    condition: false\n    displayName: No NOSONAR suppression markers' static
 mutate "job-level if != pull_request on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' "  coverage:\n    if: github.event_name != 'pull_request'\n    needs: [plan, test]\n" static
 mutate "job-level if != pull_request on the quality job (github-py)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' "  quality:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-latest\n" static
 mutate "job-level if: false on a PR-only job (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" '  changelog:\n    if: false' static
@@ -1389,8 +1381,8 @@ mutate "unpinned diff-cover (azure-py)" azure-py/azure-pipelines.yml "pipx run \
 mutate "diff-cover version range instead of exact (github-py)" github-py/.github/workflows/ci.yml 'DIFF_COVER_VERSION: "11.0.3"' 'DIFF_COVER_VERSION: ">=11"' static
 mutate "diff-cover version variable removed (azure-ts)" azure-ts/azure-pipelines.yml '  diffCoverVersion: "11.0.3"' '  unusedVar: "1"' static
 mutate "jscpd version range instead of exact (azure-py)" azure-py/azure-pipelines.yml 'JSCPD_VERSION: "5.4.3"' 'JSCPD_VERSION: "^5"' static
-mutate "nosonar step removed (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh nosonar' 'run: echo skipped' static
-mutate "nosonar step removed (azure gates, used by azure-ts and azure-py)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh nosonar' 'echo skipped' static
+mutate "supplychain step removed (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: echo skipped' static
+mutate "supplychain step removed (azure gates, used by azure-ts and azure-py)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'echo skipped' static
 
 # 6b. pinned step options, defaults, step order, shard matrix, gate-include parameters
 mutate "working-directory on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)\n        env:' '      - name: Changed-line coverage (>= 80%)\n        working-directory: docs\n        env:' static "differ from the pinned ordered list"
@@ -1434,7 +1426,7 @@ mutate "azure pr branches narrowed (azure-ts)" azure-ts/azure-pipelines.yml 'bra
 mutate "azure pr switched off (azure-py)" azure-py/azure-pipelines.yml 'pr:\n  branches: { include: [main, uat, develop] }' 'pr: none' static "pr must be exactly"
 mutate "azure trigger paths exclude added (azure-ts)" azure-ts/azure-pipelines.yml 'trigger:\n  branches: { include: [main] }' 'trigger:\n  branches: { include: [main] }\n  paths: { exclude: [src] }' static "trigger must be exactly"
 mutate "pull_request_target trigger (github-ts)" github-ts/.github/workflows/ci.yml '  pull_request: { branches: [main, uat, develop] }' '  pull_request_target: { branches: [main, uat, develop] }' static "pull_request_target"
-mutate "secret echoed in a run step (github-py)" "github-py/.github/workflows/ci.yml" "        run: bash .claude/ci-gates.sh nosonar" "        run: bash .claude/ci-gates.sh nosonar && echo \"\${{ secrets.DEPLOY_TOKEN }}\"" "static" "secret in run"
+mutate "secret echoed in a run step (github-py)" "github-py/.github/workflows/ci.yml" "        run: bash .claude/ci-gates.sh supplychain" "        run: bash .claude/ci-gates.sh supplychain && echo \"\${{ secrets.DEPLOY_TOKEN }}\"" "static" "secret in run"
 mutate "dependency-review job removed (github-ts)" github-ts/.github/workflows/ci.yml '  dependency-review:\n    if: github.event_name == '"'"'pull_request'"'"'\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      # fails the PR when it adds a dependency with a high or critical advisory\n      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0\n        with: { fail-on-severity: high }\n' '' static "required job dependency-review is missing"
 mutate "dependency-review threshold lowered to critical (github-py)" github-py/.github/workflows/ci.yml 'fail-on-severity: high' 'fail-on-severity: critical' static "differ from the pinned ordered list"
 mutate "dependency-review warn-only (github-ts)" github-ts/.github/workflows/ci.yml 'with: { fail-on-severity: high }' 'with: { fail-on-severity: high, warn-only: true }' static "differ from the pinned ordered list"

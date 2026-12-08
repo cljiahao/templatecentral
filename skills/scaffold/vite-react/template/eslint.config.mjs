@@ -51,7 +51,6 @@ export default tseslint.config(
       'no-inline-comments': ['error', { ignorePattern: 'eslint-|@ts-|prettier-|c8 |istanbul ' }],
       'sonarjs/no-commented-code': 'error',
       'sonarjs/cognitive-complexity': ['error', 15],
-      'no-warning-comments': ['error', { terms: ['nosonar'], location: 'anywhere' }],
       'sonarjs/todo-tag': 'warn',
       'sonarjs/fixme-tag': 'warn',
       '@eslint-community/eslint-comments/require-description': [

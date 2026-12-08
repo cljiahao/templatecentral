@@ -216,7 +216,7 @@ jobs:
           fetch-tags: true
       - name: Seeded harness-kit hook regression tests
         run: bash scripts/test-harness-kit.sh
-      - name: Seeded workaround detector, secret scan, nosonar and diff-coverage gates and hook messages
+      - name: Seeded workaround detector, secret scan and diff-coverage gates and hook messages
         run: bash scripts/seeded-gates.test.sh
       - name: Seeded gate wrapper path-word tests
         run: bash scripts/gate-baselined-paths.test.sh

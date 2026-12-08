@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -86,7 +86,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle)
+  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -196,16 +196,6 @@ case "$gate" in
     # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh.
     gate_script scripts/test-budget.sh
     bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
-    ;;
-  nosonar)
-    # Matches a marker inside a comment only, so the ESLint rule that bans the word (terms: ['nosonar']) never trips it.
-    # The comment gate helpers name the marker in their own messages and are protected gate files.
-    if hits=$(git grep -nIiE '(#|//|/[*]|^[[:space:]]*[*]).*NOSONAR' -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' ':(exclude,top).claude' ':(exclude,top)eslint.config.*' ':(exclude,top)scripts/check-comments.mjs' ':(exclude,top)scripts/check-comments.py'); then rc=0; else rc=$?; fi
-    [ "$rc" -le 1 ] || fail "git grep failed while scanning for NOSONAR markers"
-    if [ -n "$hits" ]; then
-      printf '%s\n' "$hits" >&2
-      fail "NOSONAR markers found (file:line above). Delete the marker and fix the finding it hides; if the rule is wrong for the whole project, change it in config in its own reviewed change."
-    fi
     ;;
   deps)
     # pip-audit release run through pipx; bump deliberately, it decides what fails the build
@@ -533,7 +523,7 @@ JS
     bash scripts/check-bundle-size.sh --build || fail "bundle size check failed (output above). Lazy-load heavy routes or drop the large dependency; raise .claude/bundle-budget.txt only after a human decision."
     ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|nosonar|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|list> [base-branch]" >&2
     exit 2
     ;;
 esac

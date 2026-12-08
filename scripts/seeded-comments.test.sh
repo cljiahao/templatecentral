@@ -220,7 +220,6 @@ inline_rule a.py directive 1 'x: int = "a"  # type: ignore[assignment]\n'
 inline_rule a.py directive 1 'x: int = "a"  # pyright: ignore[reportAssignmentType]\n'
 inline_rule a.py directive 2 'def f():\n    return 1  # pragma: no cover\n'
 inline_rule a.py directive 1 'x = 1  # nosec B101\n'
-inline_rule a.py directive 1 'x = 1  # NOSONAR\n'
 inline_rule a.py directive 1 'key = "k"  # gitleaks:allow\n'
 inline_rule a.ts directive 1 '// @ts-ignore\nexport const a: number = "x";\n'
 inline_rule a.ts directive 1 '// @ts-expect-error\nexport const a: number = "x";\n'
@@ -229,15 +228,17 @@ inline_rule a.ts directive 1 'export const a = 1; // eslint-disable-line no-cons
 inline_rule a.ts directive 1 '// eslint-disable-next-line\nexport const a = 1;\n'
 inline_rule a.ts directive 1 '/* istanbul ignore next */\nexport const h = 1;\n'
 inline_rule a.ts directive 1 '// c8 ignore next\nexport const h = 1;\n'
-inline_rule a.ts directive 1 'export const a = 1; // NOSONAR\n'
 inline_rule a.ts directive 1 "export const k = 'k'; // gitleaks:allow\n"
+# NOSONAR is no longer a directive: with or without a reason it is judged as an ordinary comment
+inline_rule a.ts trailing 1 'export const a = 1; // NOSONAR\n'
+inline_rule a.ts trailing 1 'export const a = 1; // NOSONAR -- reviewed by the owner\n'
+inline_rule a.py trailing 1 'x = 1  # NOSONAR -- reviewed by the owner\n'
 inline_rule a.ts directive 1 '// biome-ignore lint/suspicious/noExplicitAny\nexport const a = 1;\n'
 inline_clean a.py 'x: int = "a"  # type: ignore[assignment]  # legacy shape of the data\n'
 inline_clean a.py 'x: int = "a"  # pyright: ignore[reportAssignmentType]  # legacy shape of the data\n'
 inline_clean a.py 'def f():\n    return 1  # pragma: no cover -- exercised by the e2e run\n'
 inline_clean a.ts '// @ts-nocheck legacy file from the vendor\nexport const a = 1;\n'
 inline_clean a.ts '/* istanbul ignore next -- guarded by the caller */\nexport const h = 1;\n'
-inline_clean a.ts 'export function g() {\n  return 1; // NOSONAR -- reviewed by the owner\n}\n'
 inline_clean a.ts '/* eslint-enable no-console */\n// prettier-ignore\nexport const m = [1, 0, 0, 1];\n'
 inline_clean a.py 'x = 1  # fmt: skip\n'
 
@@ -278,7 +279,6 @@ inline_clean a.ts '// @ts-ignore stale vendor typings\nexport const a: number = 
 r79=$rlong
 r59=$rok
 inline_rule a.py length 2 "def f():\n    return 1  # pragma: no cover -- $r79\n"
-inline_rule a.ts length 2 "export function f() {\n  return 1; // NOSONAR -- $r79\n}\n"
 inline_clean a.py "def f():\n    return 1  # pragma: no cover -- $r59\n"
 
 # stubs are judged like other Python
