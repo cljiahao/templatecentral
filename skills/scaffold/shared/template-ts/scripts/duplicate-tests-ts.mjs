@@ -51,8 +51,7 @@ const CASE_MODIFIERS = new Set([
   'runIf',
 ]);
 const PARAM_MODIFIERS = new Set(['each', 'for']);
-// Rule 3 evidence: a call whose chain starts at one of these roots, holds one of these names, or ends in a name that starts
-// with expect or assert (expectValid, assertOk). A same-file function holding such a call is credited, one level deep.
+// Rule 3 evidence: a call rooted at one of these, named one of these, or whose callee starts with expect or assert.
 const EVIDENCE_ROOTS = new Set(['expect', 'assert', 'expectTypeOf', 'assertType', 'fail']);
 const EVIDENCE_NAMES = new Set(['assert', 'expect', 'should']);
 const EVIDENCE_PREFIX = /^(expect|assert)([A-Z_0-9]|$)/;
@@ -598,7 +597,7 @@ const analyse = (file, text, ts) => {
       EVIDENCE_PREFIX.test(names[0])
     );
   };
-  // Rule 3: true when the body holds an evidence call, or (credit true) a call to a same-file function that does.
+  // Rule 3: true when the body holds an evidence call, or with credit a call to a same-file function that does.
   const holdsEvidence = (body, credit) => {
     let found = false;
     const visit = (n) => {
