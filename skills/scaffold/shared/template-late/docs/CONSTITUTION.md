@@ -58,6 +58,12 @@ a `## Protected File Changes` heading. Agents edit them only with that approval.
 - Do not use `--no-verify` on commits; it bypasses the pre-commit hooks.
 - Work on a feature branch. Do not commit directly to `main`, `uat` or `develop`.
 
+### Agent working rules
+
+- **Honest completion.** Report only what you did and verified. Name each skipped step. Show output for every check you call passed.
+- **Criteria map to named tests.** The final report lists criterion -> test and names criteria with no test.
+- **3 failed fixes: stop.** List each hypothesis and what it showed, then ask. No 4th blind try.
+
 ## 7. Check Invariants
 
 Apply these whenever you write or change a check, guard, validator, hook or gate script.

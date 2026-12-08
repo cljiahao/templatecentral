@@ -870,6 +870,20 @@ jobs:
       - name: Adopted docs baseline tests
         run: bash scripts/adopt-docs-baseline.test.sh
 
+  adopt-parity-tests:
+    name: Adopt parity tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Adopt parity tests
+        run: bash scripts/adopt-parity.test.sh
+
   lint-negative-tests:
     name: Lint check negative tests
     runs-on: ubuntu-24.04
@@ -1017,6 +1031,7 @@ jobs:
       - assert-lib-tests
       - migrate-baseline-tests
       - adopt-docs-baseline-tests
+      - adopt-parity-tests
       - lint-negative-tests
       - fence-snapshot-frozen
       - line-budget-frozen
