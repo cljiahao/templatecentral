@@ -60,9 +60,9 @@ a `## Protected File Changes` heading. Agents edit them only with that approval.
 
 ### Agent working rules
 
-- **Honest completion.** Report only what you did and verified. Name every skipped or unverified step. Never say a check passed without showing the command and its output.
-- **Acceptance criteria map to named tests.** Map each acceptance criterion of a task to a named test. The final report lists criterion -> test name and says which criteria have no test.
-- **Stop after 3 failed fixes.** After 3 failed attempts at the same failure, stop. List the hypotheses you tried and what each showed, then ask the user. Do not make a 4th blind attempt.
+- **Honest completion.** Report only what you did and verified. Name each skipped step. Show output for every check you call passed.
+- **Criteria map to named tests.** The final report lists criterion -> test and names criteria with no test.
+- **3 failed fixes: stop.** List each hypothesis and what it showed, then ask. No 4th blind try.
 
 ## 7. Check Invariants
 
