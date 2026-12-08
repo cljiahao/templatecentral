@@ -159,6 +159,35 @@ printf '{\n  "files": {\n    "stack": "fastapi"\n  },\n  "stack": "nextjs"\n}\n'
 run "$D" --report "$T/r5.json"
 check 0 "$EC" "only the top-level stack key counts, a nested one is ignored ($OUT)"
 
+# pytest folders: py-test-dirs.sh prints "test/ tests/" on one line when both exist; each must reach pytest as its own argument.
+project twodirs fastapi $'min_tests 2\n'
+mkdir -p "$D/test" "$D/tests" "$D/shim"
+printf 'def test_a():\n    assert True\n' > "$D/test/test_a.py"
+printf 'def test_b():\n    assert True\n' > "$D/tests/test_b.py"
+cat > "$D/shim/python" <<'SHIM'
+#!/usr/bin/env bash
+# stands in for python -m pytest: records its arguments, writes a junit report with one case per folder argument
+[ "${1:-}" = -m ] || exec python3 "$@"
+args=("$@")
+: > "$PWD/shim/args.txt"
+xml=""
+for a in "${args[@]}"; do
+  printf '%s\n' "$a" >> "$PWD/shim/args.txt"
+  case "$a" in --junitxml=*) xml=${a#--junitxml=} ;; esac
+done
+for a in "${args[@]}"; do
+  case "$a" in -* | pytest | no:cacheprovider) ;; *) [ -d "$a" ] || exit 4 ;; esac
+done
+n=0
+for a in "${args[@]}"; do [ -d "$a" ] && n=$((n + 1)); done
+{ printf '<testsuites><testsuite>'; for i in $(seq 1 "$n"); do printf '<testcase name="t%s"/>' "$i"; done; printf '</testsuite></testsuites>'; } > "$xml"
+SHIM
+chmod +x "$D/shim/python"
+OUT=$(cd "$D" && PATH="$D/shim:$PATH" "$BASH_BIN" "$GATE" --no-write 2>&1)
+EC=$?
+check 0 "$EC" "a project with test/ and tests/ passes each folder to pytest as its own argument ($OUT)"
+has "tests/" "$(cat "$D/shim/args.txt")" "pytest got the tests/ folder as an argument"
+
 # ---- real runners ----
 real_ok=1
 [ "${SEEDED_TC_FIXTURE_ONLY:-}" != 1 ] || real_ok=0
@@ -226,6 +255,7 @@ if [ "$real_ok" -eq 1 ]; then
   probe py-call py 1 'printf "import pytest\n\n\ndef test_one():\n    pytest.skip(\"x\")\n\n\ndef test_two():\n    assert 2 == 2\n" > test/test_b.py' "real pytest: pytest.skip() fails"
   probe py-xfail py 1 'printf "import pytest\n\n\n@pytest.mark.xfail\ndef test_one():\n    assert False\n\n\ndef test_two():\n    assert 2 == 2\n" > test/test_b.py' "real pytest: xfail fails"
   probe py-rename py 1 'sed -i.bak "s/def test_one/def check_one/" test/test_b.py' "real pytest: a function no longer named test_* is no longer collected, a removal, and fails"
+  probe py-twodirs py 0 'mkdir tests && cp test/test_a.py tests/test_c.py && printf "min_tests 6\n" > .claude/test-count.txt' "real pytest: a project with test/ and tests/ counts both folders"
   probe py-retitle py 0 'sed -i.bak "s/def test_one/def test_uno/" test/test_b.py' "real pytest: a test renamed and still named test_* passes"
   probe py-move py 0 'mkdir test/sub && mv test/test_b.py test/sub/test_b.py' "real pytest: a test file moved inside a collected folder passes"
   probe py-lowered py 0 'rm test/test_b.py; printf "min_tests 2\n" > .claude/test-count.txt' "real pytest: baseline lowered in the same change as the removal passes"
