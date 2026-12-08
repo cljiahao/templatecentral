@@ -131,7 +131,7 @@ kind_of() {
     .npmrc | */.npmrc) KIND=npmrc ;;
     .hadolint.yaml | */.hadolint.yaml | .hadolint.yml | */.hadolint.yml) KIND=hadolint ;;
     .github/workflows/ci.yml | */.github/workflows/ci.yml | azure-pipelines.yml | */azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml | */azure-pipelines/templatecentral-gates.yml) KIND=ci ;;
-    .claude/harness.json | */.claude/harness.json | .claude/seeded-paths.txt | */.claude/seeded-paths.txt) KIND=seedmf ;;
+    .claude/harness.json | */.claude/harness.json | .claude/seeded-paths.txt | */.claude/seeded-paths.txt | .claude/test-count.txt | */.claude/test-count.txt) KIND=seedmf ;;
     *) KIND="" ;;
   esac
 }
@@ -1219,14 +1219,14 @@ d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|.harnes
 51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|.harness-base|.claude|skills|api-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|.harness-base|.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
 c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.claude|.harness-base|.github|dependabot.yml
 d1c16162d74cbd82b55fb1accf98b77f352de080b2715bac8fcfeec1fc4256af	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 d45d29e2a0f5d9e125fde033698fed60897e89b3f76e4d237143ec40d2b8a460	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	.claude|.harness-base|docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	.claude|.harness-base|docs|harness.md
 7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	.claude|.harness-base|lefthook.yml
 f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harness-base|scripts|assertless_tests_py.py
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
@@ -1300,7 +1300,7 @@ d2a2904080c7c3f345b70beaecf5b0ae9b2371a87748e9610769080efd27640a	.claude|setting
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 ba068708dce4a642fb5ccc3ade283221ef7ce163bda864df4d7cc51e4924e3e9	.claude|test-count.txt
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
 f653017b648f781dcb87349a24e97dffeb70609921c093f860cc7f021a58df41	.dockerignore
 55cc958e854659ca6addaa8c12a3954f3c7afd78710d7cfbcb0bfaf10f038fd3	.env.example
 c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.github|dependabot.yml
@@ -1317,7 +1317,7 @@ d4a44fe67b98b29a691d075a2c499773a555a3799bbccac1b0572dce9156030a	CHANGELOG.md
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 981d5626d83b7e231fb3c7f3b7fab1ca15c79152aea54a047f7d336313eee449	docs|architecture.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	docs|harness.md
 7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	lefthook.yml
 d20739971f5d76342c6dedafe44d20338328f10555e16f358182ccc7e8551419	pyproject.toml
 504251a5eeb938827d4ae4189ac3d39d30ba4c4651acdbf602f691bc1964f16e	pyrightconfig.json
@@ -1439,14 +1439,14 @@ b53495dce898b5b18e311211fb273b7499ba39f4bfb4a90486e31e7681b241d8	.claude|.harnes
 66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|.harness-base|.claude|skills|nest-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|.harness-base|.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 b1e12a26a6fe66d76b47db13035fcece8621f74b55cd50c3e956c6a17107632a	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 8be53ce96b7b274b5c99f6f932a3d8a464d0d30b26906eedec7284a38dc45aab	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	.claude|.harness-base|docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	.claude|.harness-base|docs|harness.md
 ae01c16680de28cdf3809b8eb07970e7e5c45995e3684a0227ed4ccc5e9c1f23	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1518,7 +1518,7 @@ b53495dce898b5b18e311211fb273b7499ba39f4bfb4a90486e31e7681b241d8	.claude|seeded-
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 9dcd8765c93e8620f407490fed25d4fe4d8a6483475d989d505bc24c7a60df37	.claude|test-count.txt
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
 dcf7f166300f51b18591329d7cc911f03e75ece443605995d7ecc856d0956d2b	.dockerignore
 1432114e78428530f7e3bb3a8718f48cfa2a97abbe722a18da14dc9c058355f7	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -1538,7 +1538,7 @@ a8843001d6694f8f4fe4a4756872feaa0c2c0c4a0d769414454a23d11b7cdb4b	docker-entrypoi
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	docs|harness.md
 3b2719f53aca97614a29d80fae1f1a15013fafd024d77a7de5674a12c670b6d4	eslint.config.mjs
 95f5c27888f67b77b941542a8df80db95526ec894e85ed2e464368702ef8d581	knip.jsonc
 a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
@@ -1651,14 +1651,14 @@ b3f676ea31d25860539ca1b694bc732a76b60b62816acd6cbac98aa8adb712a4	.claude|.harnes
 6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|.harness-base|.claude|skills|next-verify|SKILL.md
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|.harness-base|.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 91a064512493b8a70f095660e89e2eb9f683e85b2c85d5934239a2412f6a775d	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 51020788e8f53d637a18a5513067fe04434b3e14b579fa40b4649fe3096cbaec	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	.claude|.harness-base|docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	.claude|.harness-base|docs|harness.md
 2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1731,7 +1731,7 @@ b3f676ea31d25860539ca1b694bc732a76b60b62816acd6cbac98aa8adb712a4	.claude|seeded-
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 e1514b249d0ac304f7319026d9b0f5cf2d4ff2459d33fff5ff11a7dd884d148b	.claude|test-count.txt
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
 ec0e64c9102bf53f381a2a32c68fcb3f479a8ac0ae5c8463299b21f3f98a53c5	.dockerignore
 53f406abef7e392fb497f48b1447e09f66cfd1171df63747667cec0ff7bd0e4a	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -1752,7 +1752,7 @@ c587baf49bdcd12005ef8c42d49269e6c53f51e46e8999097573b7e26897a113	docker-entrypoi
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	docs|harness.md
 adededdf0b3894f5c10eb8da3e8897323e36a60a48ac910a1639833abd3c65a6	eslint.config.mjs
 c8cb799497d42729c59ce1594a9312f98fdae1bb00565a46c1f5f3b07cb403f6	knip.jsonc
 ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
@@ -1897,14 +1897,14 @@ b0a89f5c9cb5bc1c4c374ca50a347fa9f7fe0d42765d04f5ef7b4591c34a2b20	.claude|.harnes
 8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|.harness-base|.claude|skills|vite-verify|SKILL.md
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|.harness-base|.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|.harness-base|.claude|verify-harness.sh
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 91a064512493b8a70f095660e89e2eb9f683e85b2c85d5934239a2412f6a775d	.claude|.harness-base|.github|workflows|ci.yml
 a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
 143fa3d4218dd82360a68b69a00ac6f5f26e81453f05842c80a67e8b12fab40f	.claude|.harness-base|.lefthook|commit-msg.sh
 ef77f4ee659f25ef2a1c11b60ea2cb316c7c2e044a6a76afa76f163cc840467b	.claude|.harness-base|AGENTS.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	.claude|.harness-base|docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	.claude|.harness-base|docs|harness.md
 2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	.claude|.harness-base|lefthook.yml
 21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
@@ -1975,7 +1975,7 @@ b0a89f5c9cb5bc1c4c374ca50a347fa9f7fe0d42765d04f5ef7b4591c34a2b20	.claude|seeded-
 805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|skills|vite-verify|SKILL.md
 e57c9b1c189c2df91d709b26155c9e0e30b851aa7439a47188b3111494bd8aa3	.claude|test-count.txt
-6e4fe3323d11fa0dc22610edc69084e7d1825d565f4e0b865a62cebcd715c9b8	.claude|verify-harness.sh
+d75b35c0673b6b122599dc11c582e396eea7503eac4b7e065edab17846e56f27	.claude|verify-harness.sh
 bd94a2fe74c8ec8e562e462ac8a87dc2571a98110ccff8bd6cb1f97873d35671	.dockerignore
 5707cdbef3c210a1b4fbe6a1c7168a39ab23affd7283edda80559fde83b8e843	.env.example
 0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -1997,7 +1997,7 @@ ecdcb4c6824889733f39872883083d9d8afc2c8f6f4fe41434570f2f30763e22	docker|15-frame
 e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	docs|CONSTITUTION.md
 f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
-a2f16491bf2f351749fc321049206735a0a090bd4045ec051108af2cbe88e7a1	docs|harness.md
+6edbb43cc81290f589c8a0fbc42d50f40cb55c9b7cfe62de62bf89c14c5ab8e4	docs|harness.md
 b42aadacc398ac510fbe0fed1b17ec377e6c0c69dbd96d84bd6a397f46ecfc56	eslint.config.mjs
 aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 ac60ee2d29e4b07e3c8ccf4a256e58c5dcec4753112f5bfc2d7d0445dd73199a	knip.jsonc
@@ -2441,7 +2441,7 @@ FP_ROOTS
   # Project-owned kinds a root's configs are judged for (fp_cfg); every other guarded file must be one the manifest records.
   awk -F'\t' 'NR == FNR { c[$0] = 1; next } !($2 in c) && $1 !~ /^(jscpd|npmrc|eslint|pkgjson|pnpmws|tsconfig|vitest|coveragerc|pyproject|pyright|hadolint|seedmf|allow)$/ { printf "WEAKENED %s: a guarded %s file the seeded manifest does not record\n", $2, $1 }' "$wd/fp.covered" "$wd/fp.rows" >> "$wd/fp.extra" || die "cannot compare the guarded files with the manifest"
   # Names are matched in lower case: a case-insensitive file system loads Lefthook-local.yml as lefthook-local.yml. Only an exact manifest path (in c) is accepted.
-  awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
+  awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)lefthook[^\/]*[.](ya?ml|json|toml)$/ || l ~ /(^|\/)[.]lefthook/ || l ~ /(^|\/)[.]eslintrc/ || (l ~ /(^|\/)[.]claude\// && l !~ /(^|\/)[.]claude\/(rules|skills|commands)\// && $0 !~ /(^|\/)[.]claude\/(harness[.]json|dep-audit-allow[.]txt|test-count[.]txt)$/)) { printf "WEAKENED %s: a config or hook file the seeded manifest does not record, and it can override a gate\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the harness folders with the manifest"
   # Only the seeded CI files may exist: any other azure-pipelines yaml or azure-pipelines folder, any gitlab CI yaml, and any case variant of the workflows folder is refused.
   awk 'NR == FNR { c[$0] = 1; next } { l = tolower($0) } !($0 in c) && (l ~ /(^|\/)[.]?azure-pipelines[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]?azure-pipelines\// || l ~ /(^|\/)[.]gitlab-ci[^\/]*[.]ya?ml$/ || l ~ /(^|\/)[.]gitlab\// || (l ~ /(^|\/)[.]github\/workflows\// && $0 !~ /(^|\/)[.]github\/workflows\//)) { printf "WEAKENED %s: a CI file the seeded manifest does not record\n", $0 }' "$wd/fp.covered" "$wd/fp.paths" >> "$wd/fp.extra" || die "cannot compare the CI files with the manifest"
   if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
