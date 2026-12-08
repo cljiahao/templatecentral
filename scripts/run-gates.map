@@ -236,6 +236,8 @@ tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.s
 tests/fixtures/exclusions/*	bash scripts/exclusion-audit.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh
+scripts/check-lefthook-gates.test.sh	bash scripts/check-lefthook-gates.test.sh
+scripts/check-lefthook-gates.py	bash scripts/check-lefthook-gates.test.sh
 scripts/gate-baselined-paths.test.sh	bash scripts/gate-baselined-paths.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh
 scripts/seeded-sbom.test.sh	bash scripts/seeded-sbom.test.sh

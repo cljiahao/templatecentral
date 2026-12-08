@@ -4,7 +4,7 @@
 
 # Quality baseline
 
-**Target.** Sonar way on new code: 0 new issues, 100% security hotspots reviewed, coverage >= 80%, duplication <= 3%. Cognitive complexity 15 is the rule threshold behind "0 new issues".
+**Target.** Sonar way on new code: 0 new issues, 100% security hotspots reviewed, coverage >= 80%, duplication <= 3%. The script and the seeded gates measure only a local proxy: lint and type findings, tests, coverage, duplication and complexity (threshold 15). They do not run Sonar, so "0 new issues" and hotspot review are the target, not something a pass proves.
 
 ## Modes
 

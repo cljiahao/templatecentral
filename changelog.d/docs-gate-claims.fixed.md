@@ -1,0 +1,1 @@
+- Seeded `AGENTS.md`: the gates line now says complexity runs in lint locally and that no gate checks security hotspots; the fastapi Commands line lists the pytest `--cov` run and lints `test/`. `quality-baseline.md` no longer claims "0 new issues" is proven. `docs/harness.md` states the Stop-hook limits once.
