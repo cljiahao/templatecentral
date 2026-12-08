@@ -6,8 +6,9 @@ Usage: python3 -I scripts/check-lefthook-gates.py [--root DIR]
               [--extra-job FILE --extra-row FILE ...] [--ci FILE ...]
 
 Checks, all fail closed:
-1. Unlisted gate: every lefthook `run:` command holds the lefthook needle of a gates.txt row, or its job name is on ALLOW below.
-2. Neutralised gate: no `run:` command (allow-listed ones too) ends in `|| true`, `|| :`, `|| exit 0` or `; true`, which makes the job pass whatever the gate says.
+1. Unlisted gate: every lefthook `run:` command holds the lefthook needle of a gates.txt row, or its exact (job name, command) pair is on ALLOW below.
+2. Neutralised gate: no `run:` command holds `|| true`, `|| :`, `|| exit 0` or `; true`, and after the gate command a gate job has no `||`, `;`, `|` or `&` except `|| exit 1`, so nothing can make the job pass whatever the gate says.
+   Job keys outside JOB_KEYS (skip and only above all) and hook blocks outside HOOKS fail too.
 3. Live needles: every lefthook needle in gates.txt appears in a lefthook config, and every CI needle appears in a CI file (a mutation row's CI step is added by the add skill, so only its lefthook needle is read), so a renamed command cannot leave a dead row.
 A `run: |` or `run: >` block cannot be read, so it fails as well.
 
@@ -19,14 +20,27 @@ import re
 import sys
 from pathlib import Path
 
-# Lefthook jobs that are not merge gates. Anything not named here needs a gates.txt row.
+# Exact (job name, command) pairs that need no gates.txt row, each with its reason. A job with the same name and any other command is an unlisted gate.
+GATE_BASELINED_FORMAT_TS = "bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}"
+GATE_BASELINED_FORMAT_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}"
+VERIFY_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; d=$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ $d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py {1}"
+SECRET_SCAN = 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; else echo "WARNING secret-scan - gitleaks is not installed, so this commit was NOT scanned for secrets. Install it with brew install gitleaks or from https://github.com/gitleaks/gitleaks/releases"; fi'
 ALLOW = {
-    "format-lint": "formats and lints staged files; the lint gate itself runs through gate-baselined.sh in CI",
-    "lockfile": "keeps the lockfile in step with package.json; not a gate",
-    "conventional": "commit-message format helper",
-    "hook-shim": "checks the installed git hooks still call lefthook; local housekeeping",
-    "verify": "pre-push build, type and test run; CI runs the full suite as its own steps, not a gate id",
+    ("format-lint", GATE_BASELINED_FORMAT_TS): "formats and lints staged files; the lint gate itself runs through gate-baselined.sh in CI",
+    ("format-lint", GATE_BASELINED_FORMAT_PY): "formats and lints staged files; the lint gate itself runs through gate-baselined.sh in CI",
+    ("lockfile", "pnpm install --frozen-lockfile"): "keeps the lockfile in step with package.json; not a gate",
+    ("conventional", "bash .lefthook/commit-msg.sh {1}"): "commit-message format helper",
+    ("hook-shim", "bash scripts/hook-shim.sh check"): "checks the installed git hooks still call lefthook; local housekeeping",
+    ("verify", "pnpm run check && bash scripts/check-affected-tests.sh ts {1}"): "pre-push build, type and test run; CI runs the full suite as its own steps, not a gate id",
+    ("verify", VERIFY_PY): "pre-push lint, type and test run; CI runs the full suite as its own steps, not a gate id",
+    ("secret-scan", SECRET_SCAN): "if/else form: a missing scanner prints an install line instead of failing; the CI secret scan is the hard gate",
 }
+
+# Keys a job may hold: lefthook's own job options, none of which skips or disables the job. skip and only are not here.
+JOB_KEYS = {"run", "glob", "exclude", "files", "root", "env", "tags", "fail_text", "piped", "stage_fixed", "priority", "interactive", "use_stdin"}
+# Keys of a hook block and the hook names a config may define.
+HOOK_KEYS = {"commands", "parallel"}
+HOOKS = {"pre-commit", "commit-msg", "pre-push"}
 
 NEUTRALISERS = re.compile(r"\|\|\s*(?:true|:|/bin/true|exit\s+0)(?![\w-])|;\s*(?:true|:|exit\s+0)(?![\w-])")
 
@@ -48,22 +62,46 @@ def code_lines(path):
 
 
 def jobs(path):
-    """Yield (job name, run text) for each job in a lefthook config or job fragment."""
+    """Yield (job name, run text or None for a block, job keys) for each job in a lefthook config or job fragment; hook-level problems come back as (None, message, None)."""
     name = None
+    keys = None
+    cur = None
+    hook = False
+    out = []
     for ln in code_lines(path):
-        m = re.match(r"^\s{4}([\w-]+):\s*$", ln)
-        if m:
-            name = m.group(1)
+        if not ln.strip():
             continue
-        m = re.match(r"^\s+run:\s*(.*)$", ln)
-        if m:
-            run = m.group(1).strip()
-            if run in ("|", ">", "|-", ">-", "|+", ">+"):
-                yield name, None
-                continue
-            if len(run) >= 2 and run[0] == run[-1] and run[0] in "'\"":
-                run = run[1:-1]
-            yield name, run
+        ind = len(ln) - len(ln.lstrip())
+        m = re.match(r"^\s*([\w-]+):(.*)$", ln)
+        if ind == 0 and m:
+            hook = True
+            if m.group(1) not in HOOKS:
+                out.append((None, f"hook '{m.group(1)}' is not one of {sorted(HOOKS)}", None))
+            continue
+        if hook and ind == 2 and m and m.group(1) not in HOOK_KEYS:
+            out.append((None, f"hook key '{m.group(1)}' is not one of {sorted(HOOK_KEYS)}", None))
+        if ind == 4 and m and not m.group(2).strip():
+            name = m.group(1)
+            keys = []
+            cur = {"name": name, "run": None, "keys": keys}
+            out.append(cur)
+            continue
+        if ind == 6 and m and cur is not None:
+            keys.append(m.group(1))
+            if m.group(1) == "run":
+                run = m.group(2).strip()
+                if run in ("|", ">", "|-", ">-", "|+", ">+"):
+                    cur["run"] = None
+                    cur["block"] = True
+                    continue
+                if len(run) >= 2 and run[0] == run[-1] and run[0] in "'\"":
+                    run = run[1:-1]
+                cur["run"] = run
+    for o in out:
+        if isinstance(o, tuple):
+            yield o
+        else:
+            yield o["name"], None if o.get("block") else (o["run"] if o["run"] is not None else ""), o["keys"]
 
 
 def has(text, needle):
@@ -78,16 +116,27 @@ def check(gates, lefthooks, extra_jobs, extra_rows, ci_files):
     texts = {}
     for f in list(lefthooks) + list(extra_jobs):
         texts[f] = "\n".join(code_lines(f))
-        for name, run in jobs(f):
+        for name, run, keys in jobs(f):
+            if name is None:
+                errs.append(f"BAD HOOK: {f}: {run}")
+                continue
+            for k in keys:
+                if k not in JOB_KEYS:
+                    errs.append(f"BAD KEY: {f} job '{name}' has key '{k}', which is not on the job key list (skip and only would switch the gate off)")
             if run is None:
                 errs.append(f"UNREADABLE: {f} job '{name}' uses a run block; write the command on one line")
                 continue
             if NEUTRALISERS.search(run):
                 errs.append(f"NEUTRALISED: {f} job '{name}' ends in || true, || :, || exit 0 or ; true, so it passes whatever the gate says")
-            if name in ALLOW:
+            if (name, run) in ALLOW:
                 continue
-            if not any(has(run, n) for n in needles):
-                errs.append(f"UNLISTED: {f} job '{name}' runs a command no gates.txt row names; add a row to {gates}")
+            ends = [m.end() for n in needles for m in [re.search(re.escape(n) + r"(?![\w-])", run)] if m]
+            if not ends:
+                errs.append(f"UNLISTED: {f} job '{name}' runs a command no gates.txt row names (and is not an allowed job and command pair); add a row to {gates}")
+                continue
+            tail = run[min(ends):].replace("|| exit 1", "").replace("&&", "")
+            if re.search(r"[|;&]", tail):
+                errs.append(f"TAIL: {f} job '{name}' has a || , ; , | or & after the gate command; only '|| exit 1' and '&&' may follow it")
     lh_all = "\n".join(texts.values())
     for gid, lh, ci in rows:
         if lh != "-" and not has(lh_all, lh):

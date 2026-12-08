@@ -66,6 +66,49 @@ for suffix in ' || true' ' || :' '; true' ' || exit 0' ' ; true' ' ||true' ' || 
   sed "s#^\(      run: bash .lefthook/commit-msg.sh {1}\)\$#\1$suffix#" "$TS" > "$T/neutc$i.yml"
   base 1 "NEUTRALISED" "allow-listed job suffix [$suffix] fails" --lefthook "$T/neutc$i.yml"
 done
+# sub <src> <dst> <old text> <new text>: copy a config with one exact substring replaced (exit 1 when the text is not there).
+sub() { python3 -I -c 'import sys; s = open(sys.argv[1]).read(); assert sys.argv[3] in s; open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4], 1))' "$@"; }
+GATE_RUN='      run: bash scripts/check-comments.sh'
+
+# Tail shapes: after the gate command a gate job may hold only '|| exit 1' or '&&'.
+i=0
+for suffix in ' || /usr/bin/true' ' || (true)' ' || bash -c true' ' ; true' ' || :' ' | cat' ' &' ' || echo skipped' ' || exit 0 # x'; do
+  i=$((i + 1))
+  sub "$TS" "$T/tail$i.yml" "$GATE_RUN"$'\n' "$GATE_RUN$suffix"$'\n' || bad "tail probe [$suffix] did not edit the config"
+  base 1 "job 'comment-shape'" "gate tail [$suffix] fails" --lefthook "$T/tail$i.yml"
+done
+sub "$TS" "$T/quoted1.yml" "$GATE_RUN"$'\n' "      run: 'bash scripts/check-comments.sh || true'"$'\n'
+base 1 "NEUTRALISED" "single-quoted || true fails" --lefthook "$T/quoted1.yml"
+sub "$TS" "$T/quoted2.yml" "$GATE_RUN"$'\n' '      run: "bash scripts/check-comments.sh || true"'$'\n'
+base 1 "NEUTRALISED" "double-quoted || true fails" --lefthook "$T/quoted2.yml"
+sub "$TS" "$T/comment.yml" "$GATE_RUN"$'\n' "$GATE_RUN || true # fine"$'\n'
+base 1 "NEUTRALISED" "|| true before a trailing comment fails" --lefthook "$T/comment.yml"
+sub "$TS" "$T/exit1.yml" "$GATE_RUN"$'\n' "$GATE_RUN || exit 1 && echo done"$'\n'
+base 0 - "|| exit 1 and && after a gate pass" --lefthook "$T/exit1.yml"
+
+# The allow-list is by exact (job, command) pair.
+sub "$TS" "$T/lock.yml" '      run: pnpm install --frozen-lockfile' '      run: bash scripts/evil.sh'
+base 1 "job 'lockfile'" "lockfile with another command fails" --lefthook "$T/lock.yml"
+sub "$TS" "$T/verify.yml" '      run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}' '      run: bash scripts/evil.sh'
+base 1 "job 'verify'" "verify with an arbitrary command fails" --lefthook "$T/verify.yml"
+sub "$TS" "$T/conv.yml" '      run: bash .lefthook/commit-msg.sh {1}' '      run: bash .lefthook/commit-msg.sh {1} && bash scripts/evil.sh'
+base 1 "job 'conventional'" "an allowed job with an extra command fails" --lefthook "$T/conv.yml"
+printf '    lockfile:\n      run: bash scripts/evil.sh\n' > "$T/frag-lock.yml"
+lint 1 "job 'lockfile'" "an allowed name in an extra job file fails" --gates "$GATES" --lefthook "$TS" --lefthook "$PY" --extra-job "$T/frag-lock.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
+
+# Job keys: only the lefthook option list; skip and only fail under any job.
+for key in 'skip: true' 'only: true' 'skip: [merge]' 'only: [ref: main]' 'enabled: false' 'group: x'; do
+  k=${key%%:*}
+  sub "$TS" "$T/key-$k.yml" "$GATE_RUN"$'\n' "$GATE_RUN"$'\n'"      $key"$'\n' || bad "key probe [$key] did not edit the config"
+  base 1 "BAD KEY: $T/key-$k.yml job 'comment-shape' has key '$k'" "job key [$key] fails" --lefthook "$T/key-$k.yml"
+done
+sub "$TS" "$T/key-allowed-job.yml" '      run: pnpm install --frozen-lockfile' $'      run: pnpm install --frozen-lockfile\n      skip: true'
+base 1 "BAD KEY" "skip under an allow-listed job fails" --lefthook "$T/key-allowed-job.yml"
+printf 'pre-push:\n  skip: true\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookskip.yml"
+base 1 "BAD HOOK" "skip on a hook block fails" --lefthook "$T/hookskip.yml"
+printf 'pre-rebase:\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookname.yml"
+base 1 "BAD HOOK" "an unknown hook name fails" --lefthook "$T/hookname.yml"
+
 # 'exit 1' and an ordinary 'true' word are not neutralisers.
 sed 's#^\(      run: bash scripts/check-comments.sh\)$#\1 --note true-positive || exit 1#' "$TS" > "$T/okexit.yml"
 base 0 - "|| exit 1 is not flagged" --lefthook "$T/okexit.yml"
