@@ -14,8 +14,8 @@ The loader cats this index plus exactly three part files — the stack's **one**
 
 | File | Holds | Load for |
 |---|---|---|
-| `harness-kit-ts.md` | Notes for Steps A, B, B2 (the TS `settings.json` in `template-settings-ts/`, the 7 per-stack hooks incl. `user-prompt-guard.cjs`, and `lefthook.yml`, which live in `template-ts/`) | nestjs · nextjs · vite-react |
-| `harness-kit-fastapi.md` | Notes for Steps A, B, B2, B3 (the FastAPI `settings.json` in `template-settings-py/`, the 7 per-stack hooks incl. `user-prompt-guard.py`, `lefthook.yml` and the CI `quality` job, which live in `template-py/` and `template-ci/github-py/`) | fastapi |
+| `harness-kit-ts.md` | Notes for Steps A, B, B2 (the TS `settings.json` in `template-settings-ts/`, the 5 per-stack hooks incl. `user-prompt-guard.cjs`, and `lefthook.yml`, which live in `template-ts/`) | nestjs · nextjs · vite-react |
+| `harness-kit-fastapi.md` | Notes for Steps A, B, B2, B3 (the FastAPI `settings.json` in `template-settings-py/`, the 5 per-stack hooks incl. `user-prompt-guard.py`, `lefthook.yml` and the CI `quality` job, which live in `template-py/` and `template-ci/github-py/`) | fastapi |
 | `harness-kit-enforcement.md` | Step A/B/B2 shared rules + notes on the stack-agnostic files (`comment-hygiene-patterns.txt`, `session-context.sh`, `skill-usage-log.sh`, `.lefthook/commit-msg.sh`, `.gitleaks.toml`, held in `template/`); Steps B3 (CI host pick, `ci-gates.sh`, Azure template), B4, B5 | every stack |
 | `harness-kit-finalize.md` | Steps C, D, E, E2, E3, F, G, H (the AGENTS.md tail is `template-tail/AGENTS-tail.md`, appended in Step G) | every stack |
 
@@ -25,7 +25,7 @@ The loader cats this index plus exactly three part files — the stack's **one**
 |---|---|---|
 | 0 | (`tc-copy.sh`) every template file below that is a real file: the 9 `.claude/hooks/` scripts, `.claude/ci-gates.sh`, `.claude/verify-harness.sh`, `.claude/regen-harness.sh`, `.claude/comment-hygiene-patterns.txt`, `lefthook.yml`, `.lefthook/commit-msg.sh`, `.gitleaks.toml` | this file — scaffold only; migrate diffs and merges instead |
 | A | `.claude/settings.json` (copied here with `TC_PART=settings`) | enforcement (merge rules, deny lists, hook inventory) + variant notes |
-| B | `.claude/hooks/` scripts (copied in Step 0) | notes in the variant (`protect-files`, `block-no-verify`, `user-prompt-guard`, `post-edit-typecheck`, `post-edit-comment-check`, `stop-checks`, `subagent-stop`) + enforcement (`comment-hygiene-patterns.txt`, `session-context`, `skill-usage-log`, `chmod`) |
+| B | `.claude/hooks/` scripts (copied in Step 0) | notes in the variant (`protect-files`, `block-no-verify`, `user-prompt-guard`, `post-edit-comment-check`, `stop-checks`) + enforcement (`comment-hygiene-patterns.txt`, `session-context`, `skill-usage-log`, `chmod`) |
 | B2 | git-hook layer (files copied in Step 0) | notes in the variant (`lefthook.yml`) + enforcement (`.lefthook/commit-msg.sh`, `.gitleaks.toml`, install wiring) |
 | B3 | CI quality gates incl. dependency audit (`.claude/ci-gates.sh` from Step 0, plus the CI file copied here: `.github/workflows/ci.yml` on GitHub, or `azure-pipelines/templatecentral-gates.yml` plus the `azure-pipelines.yml` starter that includes it on Azure DevOps) | enforcement (CI host pick and copy; the `deps` dependency-audit gate lives in `ci-gates.sh`) + fastapi variant (notes on the FastAPI `quality` job) |
 | B4 | harness integrity verifier (`verify-harness.sh`, `regen-harness.sh`, copied in Step 0) | enforcement |

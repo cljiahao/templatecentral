@@ -39,7 +39,7 @@ TKIT_SETUP='Template files|Helpers|Twin drift'
 tkit_titles() {
   case $1 in
     bnv) echo 'block-no-verify.sh' ;;
-    tsrel) echo 'TS: changed code files|Typecheck / stop|Python: a test-files-only' ;;
+    tsrel) echo 'TS: changed code files|Stop hook|Python: a test-files-only' ;;
     pf) echo 'protect-files.sh|user-prompt-guard' ;;
     *) echo '' ;;
   esac
@@ -157,7 +157,7 @@ CI_FILES=("$TPL/template-ci/github-ts/.github/workflows/ci.yml" "$TPL/template-c
   "$TPL/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$TPL/template-ci/azure-ts/azure-pipelines.yml"
   "$TPL/template-ci/azure-py/azure-pipelines.yml")
 for v in ts py; do
-  for f in protect-files block-no-verify post-edit-typecheck post-edit-comment-check stop-checks subagent-stop; do
+  for f in protect-files block-no-verify post-edit-comment-check stop-checks; do
     # The kit is flat, so each stack's lib-json.sh is renamed lib-json.<stack>.sh and the hook's source line follows it.
     sed "s/lib-json\\.sh/lib-json.$v.sh/g" "$TPL/template-$v/.claude/hooks/$f.sh" > "$KIT/$f.$v.sh" 2>/dev/null
   done
@@ -171,9 +171,9 @@ cp "$TPL/template/.claude/hooks/session-context.sh" "$TPL/template/.claude/hooks
 cp "$TPL/template/.lefthook/commit-msg.sh" "$KIT/commit-msg.sh" 2>/dev/null
 
 EXPECTED="protect-files.ts.sh protect-files.py.sh block-no-verify.ts.sh block-no-verify.py.sh
-user-prompt-guard.cjs user-prompt-guard.py post-edit-typecheck.ts.sh post-edit-typecheck.py.sh
+user-prompt-guard.cjs user-prompt-guard.py
 post-edit-comment-check.ts.sh post-edit-comment-check.py.sh stop-checks.ts.sh stop-checks.py.sh
-subagent-stop.ts.sh subagent-stop.py.sh session-context.sh skill-usage-log.sh commit-msg.sh
+session-context.sh skill-usage-log.sh commit-msg.sh
 verify-harness.sh ci-gates.sh gates.txt"
 missing=""
 for f in $EXPECTED; do [[ -s "$KIT/$f" ]] || missing+=" $f"; done
@@ -250,8 +250,7 @@ drift_ok() {
   [ -n "$a" ] && [ "$a" = "$b" ] && [ $((kept * 10)) -ge $((total * 9)) ]
 }
 # block-no-verify.sh and protect-files.sh must match across stacks apart from their JSON-extraction statements. The
-# others differ by design: subagent-stop.sh (stack tooling in the logic), post-edit-comment-check.sh (TS/JSX scanner),
-# stop-checks.sh and post-edit-typecheck.sh (different toolchains).
+# others differ by design: post-edit-comment-check.sh (TS/JSX scanner) and stop-checks.sh (different toolchains).
 check yes "$(ok_if drift_ok "$TPL/template-ts/.claude/hooks/block-no-verify.sh" "$TPL/template-py/.claude/hooks/block-no-verify.sh")" "block-no-verify.sh twins differ only in the JSON extraction statement"
 check yes "$(ok_if drift_ok "$TPL/template-ts/.claude/hooks/protect-files.sh" "$TPL/template-py/.claude/hooks/protect-files.sh")" "protect-files.sh twins differ only in the JSON extraction statements"
 for side in ts py; do
@@ -458,7 +457,7 @@ printf 'not json' > "$T/stdin"
 node "$KIT/user-prompt-guard.cjs" < "$T/stdin" >/dev/null 2>&1; check 0 "$?" "user-prompt-guard [node] malformed JSON"
 python3 "$KIT/user-prompt-guard.py" < "$T/stdin" >/dev/null 2>&1; check 0 "$?" "user-prompt-guard [python3] malformed JSON"
 
-# ── Typecheck / stop / subagent hooks (against mocked pnpm + python) ──────────
+# ── Stop hook (against mocked pnpm + python) ──────────
 
 PROJ=$(new_repo feat)
 MOCK="$T/mock"
@@ -506,57 +505,8 @@ chmod +x "$MOCK"/*
 ORIG_PATH=$PATH
 export PATH="$MOCK:$PATH" MOCK_LOG MOCK_TSC_OK
 
-run_hook "$KIT/post-edit-typecheck.ts.sh" "$PROJ" '{"tool_input":{"file_path":"src/a.ts"}}'
-check "0 yes" "$EC $(ok_if json_has "d['hookEventName'] == 'PostToolUse' and 'TS2322' in d['additionalContext'] and '\"string\"' in d['additionalContext']")" \
-  "post-edit-typecheck.ts surfaces tsc errors as additionalContext JSON" "$OUT"
-check yes "$(ok_if grep -qE "cwd=($(cd "$PROJ" && pwd -P)|$(cd "$PROJ" && pwd)|$PROJ)\$" "$MOCK_LOG")" "post-edit-typecheck.ts runs tsc in the project dir"
-run_hook "$KIT/post-edit-typecheck.ts.sh" "$PROJ" '{"tool_input":{"file_path":"README.md"}}'
-check "0:" "$EC:$OUT" "post-edit-typecheck.ts ignores non-TS files"
-touch "$MOCK_TSC_OK"
-run_hook "$KIT/post-edit-typecheck.ts.sh" "$PROJ" '{"tool_input":{"file_path":"src/a.ts"}}'
-check "0:" "$EC:$OUT" "post-edit-typecheck.ts silent on a clean typecheck"
-rm -f "$MOCK_TSC_OK"
-run_hook "$KIT/post-edit-typecheck.py.sh" "$PROJ" '{"tool_input":{"file_path":"src/a.py"}}'
-check "0 yes" "$EC $(ok_if json_has "d['hookEventName'] == 'PostToolUse' and 'reportUndefinedVariable' in d['additionalContext']")" \
-  "post-edit-typecheck.py surfaces pyright errors as additionalContext JSON" "$OUT"
-# The typecheck hook has no deadline of its own, so the settings.json timeout must bound it.
-for v in ts py; do
-  tmo=$(python3 -c '
-import json, sys
-for e in json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]:
-    for h in e["hooks"]:
-        if "post-edit-typecheck.sh" in json.dumps(h):
-            print(h.get("timeout", "none"))' "$TPL/template-settings-$v/.claude/settings.json")
-  check yes "$(ok_if test "$tmo" -ge 1 -a "$tmo" -le 60)" "post-edit-typecheck.$v is bounded by a settings.json timeout of at most 60s" "timeout=$tmo"
-done
-# Its own deadline: a hung typecheck returns within the limit, exit 0, with a message that no result came back.
-touch "$MOCK_TSC_OK"
-for v in ts py; do
-  start=$SECONDS
-  if [ "$v" = ts ]; then hf=src/a.ts; else hf=src/a.py; fi
-  TYPECHECK_LIMIT=3 MOCK_HANG=1 MOCK_HANG_PYRIGHT=1 run_hook "$KIT/post-edit-typecheck.$v.sh" "$PROJ" "{\"tool_input\":{\"file_path\":\"$hf\"}}"
-  check "0 yes yes" "$EC $(ok_if json_has "'timed out after 3s' in d['additionalContext']") $(ok_if test $((SECONDS - start)) -le 10)" "post-edit-typecheck.$v stops a hung typecheck at its own deadline" "$OUT"
-done
-rm -f "$MOCK_TSC_OK"
-
-for v in ts py; do
-  run_hook "$KIT/subagent-stop.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
-  check 0 "$EC" "subagent-stop.$v clean tree"
-done
 echo 'const x: number = 1' > "$PROJ/a.ts"
 echo 'x = 1' > "$PROJ/a.py"
-run_hook "$KIT/subagent-stop.ts.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
-check "2 yes" "$EC $(ok_if grep -q TS2322 "$T/err")" "subagent-stop.ts dirty tree blocks with tsc output"
-run_hook "$KIT/subagent-stop.py.sh" "$PROJ" '{"agent_type":"general-purpose"}'
-check 2 "$EC" "subagent-stop.py dirty tree blocks"
-for v in ts py; do
-  for input in '{"agent_type":"general-purpose","stop_hook_active":true}' '{"agent_type":"Explore"}' '{"agent_type":"Plan"}'; do
-    run_hook "$KIT/subagent-stop.$v.sh" "$PROJ" "$input"
-    check 0 "$EC" "subagent-stop.$v $input"
-  done
-done
-PATH=/usr/bin:/bin run_hook "$KIT/subagent-stop.ts.sh" "$PROJ" '{}'
-check 0 "$EC" "subagent-stop.ts without pnpm on PATH"
 
 for v in ts py; do
   run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":false}'
@@ -572,26 +522,19 @@ cp "$TPL/template/.claude/comment-hygiene-patterns.txt" "$CCM/.claude/comment-hy
 printf '# Batched to stay under the API rate limit\na = 1\n' > "$CCM/clean.py"
 printf '// Retries because the upstream drops idle sockets\nconst a = 1\n' > "$CCM/clean.ts"
 for v in ts py; do
-  if [ "$v" = ts ]; then tcfile=src/a.ts; else tcfile=src/a.py; fi
-  MOCK_MANY=1 run_hook "$KIT/post-edit-typecheck.$v.sh" "$PROJ" "{\"tool_input\":{\"file_path\":\"$tcfile\"}}"
-  check "0 yes yes" "$EC $(ok_if json_has "len(d['additionalContext']) <= 2000") $(ok_if json_has "'more lines not shown' in d['additionalContext']")" "post-edit-typecheck.$v caps output at 2000 chars and names the dropped lines"
   MOCK_MANY=1 run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":false}'
   check "2 yes yes" "$EC $(ok_if test "$(wc -c < "$T/err" | tr -d ' ')" -le 2000) $(ok_if grep -q 'more lines not shown' "$T/err")" "stop-checks.$v caps output at 2000 chars, names the dropped lines, keeps exit 2"
-  MOCK_MANY=1 run_hook "$KIT/subagent-stop.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
-  check "2 yes yes" "$EC $(ok_if test "$(wc -c < "$T/err" | tr -d ' ')" -le 2000) $(ok_if grep -q 'more lines not shown' "$T/err")" "subagent-stop.$v caps output at 2000 chars, names the dropped lines, keeps exit 2"
 done
 for v in ts py; do
-  for hk in stop-checks subagent-stop; do
-    MOCK_MANY=1 run_hook "$KIT/$hk.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
-    check "yes" "$(python3 - "$T/err" <<'PYT' && echo yes || echo no
+  MOCK_MANY=1 run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
+  check "yes" "$(python3 - "$T/err" <<'PYT' && echo yes || echo no
 import re, sys
 L = open(sys.argv[1]).read().rstrip("\n").split("\n")
 m = [i for i, l in enumerate(L) if "more lines not shown" in l]
 ok = len(m) == 1 and 0 < m[0] < len(L) - 1 and re.search(r" line 1 ", L[0]) and re.search(r" line 60 ", L[-1])
 sys.exit(0 if ok else 1)
 PYT
-)" "$hk.$v keeps the first line and the tail, with the dropped count between" "$(head -c 300 "$T/err")"
-  done
+)" "stop-checks.$v keeps the first line and the tail, with the dropped count between" "$(head -c 300 "$T/err")"
 done
 for v in ts py; do
   if [ "$v" = ts ]; then bc='//'; else bc='#'; fi
@@ -634,16 +577,12 @@ mkdir -p "$CCU/.claude"
 cp "$TPL/template/.claude/comment-hygiene-patterns.txt" "$CCU/.claude/comment-hygiene-patterns.txt"
 wide=$(python3 -c 'print("日" * 100)')
 for v in ts py; do
-  if [ "$v" = ts ]; then tcfile=src/a.ts; bc='//'; else tcfile=src/a.py; bc='#'; fi
+  if [ "$v" = ts ]; then bc='//'; else bc='#'; fi
   for i in $(seq 1 12); do printf '%s Added \303\251 retry loop %d for \346\227\245\346\234\254\350\252\236 feature %s\nx = 1\n' "$bc" "$i" "$wide"; done > "$CCU/m.$v"
   for L in C "$UTF8L"; do
     tag="$v [$L]"
     MOCK_MANY=1 MOCK_UNI=1 run_hook_loc "$L" "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":false}'
     check "2 yes yes yes" "$EC $(ok_if utf8_file "$T/err") $(ok_if test "$(bytes_of "$T/err")" -le 2000) $(ok_if grep -q 'more lines not shown' "$T/err")" "stop-checks $tag: UTF-8 stderr within the cap, exit 2 kept"
-    MOCK_MANY=1 MOCK_UNI=1 run_hook_loc "$L" "$KIT/subagent-stop.$v.sh" "$PROJ" '{"agent_type":"general-purpose","stop_hook_active":false}'
-    check "2 yes yes yes" "$EC $(ok_if utf8_file "$T/err") $(ok_if test "$(bytes_of "$T/err")" -le 2000) $(ok_if grep -q 'more lines not shown' "$T/err")" "subagent-stop $tag: UTF-8 stderr within the cap, exit 2 kept"
-    MOCK_MANY=1 MOCK_UNI=1 run_hook_loc "$L" "$KIT/post-edit-typecheck.$v.sh" "$PROJ" "{\"tool_input\":{\"file_path\":\"$tcfile\"}}"
-    check "0 yes yes yes" "$EC $(ok_if json_has "d['additionalContext'].encode('utf-8')") $(ok_if json_has "len(d['additionalContext'].encode('utf-8')) <= 2000") $(ok_if json_has "'more lines not shown' in d['additionalContext']")" "post-edit-typecheck $tag: JSON re-encodes to UTF-8 within the cap, decision kept"
     run_hook_loc "$L" "$KIT/post-edit-comment-check.$v.sh" "$CCU" "{\"tool_input\":{\"file_path\":\"m.$v\"}}"
     check "0 yes yes yes yes" "$EC $(ok_if json_has "d['additionalContext'].encode('utf-8')") $(ok_if json_has "max(len(l.encode('utf-8')) for l in d['additionalContext'].split('\n')[1:]) <= 175") $(ok_if json_has "'and 2 more findings' in d['additionalContext']") $(ok_if json_has "d['additionalContext'].count('line ') >= 10")" "post-edit-comment-check $tag: JSON re-encodes to UTF-8 within the cap, findings kept"
     emo=$(python3 -c 'print("日" * 3000)')
@@ -658,9 +597,6 @@ check 0 "$(grep -c 'lazy per directory' "$TPL/template-late/docs/harness.md")" "
 # Silence on success: a passing check and an unrelated file print nothing.
 touch "$MOCK_TSC_OK"
 for v in ts py; do
-  if [ "$v" = ts ]; then tcfile=src/a.ts; else tcfile=src/a.py; fi
-  run_hook "$KIT/post-edit-typecheck.$v.sh" "$PROJ" "{\"tool_input\":{\"file_path\":\"$tcfile\"}}"
-  check "0:" "$EC:$OUT$(cat "$T/err")" "post-edit-typecheck.$v is silent when the check passes"
   run_hook "$KIT/post-edit-comment-check.$v.sh" "$CCM" "{\"tool_input\":{\"file_path\":\"clean.$v\"}}"
   check "0:" "$EC:$OUT$(cat "$T/err")" "post-edit-comment-check.$v is silent on a clean file"
   run_hook "$KIT/protect-files.$v.sh" "$PROJ" "$(tool_json Edit file_path src/ok.$v)"

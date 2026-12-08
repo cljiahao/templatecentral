@@ -338,7 +338,6 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-boundaries.test.sh --stack fastapi	scripts/day-one.test.sh
 @noread	bash scripts/seeded-review-gate.test.sh	README.md
 @noread	bash scripts/test-budget.test.sh	README.md
-@noread	bash scripts/measure-seeded-load.sh	README.md
 @noread	bash scripts/post-edit-lint.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-harness-kit.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-template-copy.sh	README.md FUTURE.md
