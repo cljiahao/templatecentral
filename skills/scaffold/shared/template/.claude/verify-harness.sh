@@ -185,6 +185,7 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
     licences) need="$need .claude/allowed-licences.txt .claude/licence-exceptions.txt"; [ -z "$lang_py" ] || need="$need scripts/py-env.py" ;;
     sbom) [ -z "$lang_py" ] || need="$need scripts/py-env.py" ;;
     bundle) need="$need .claude/bundle-budget.txt" ;;
+    testcount) need="$need scripts/check-test-count.sh" ;;
     duptests)
       [ -z "$lang_ts" ] || need="$need scripts/duplicate-tests-ts.mjs"
       [ -z "$lang_py" ] || need="$need scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;

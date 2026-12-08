@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Test-count guard: check-test-count.sh [--no-write] [--report FILE]. Fails when fewer tests run than the committed baseline, so a suite cannot go green by losing tests.
+# The count is what the runner itself reports as run: vitest passed plus failed, pytest testcases without a skipped child. Skipped, todo, xfail-as-skip and filtered tests never count; a failing test still does, the test steps own pass or fail. No source is grepped.
+# The baseline is .claude/test-count.txt, one line "min_tests <whole number above 0>", an optional trailing '# comment' on that line, and any other line a comment. The file must be a regular file with LF line endings and exactly one min_tests line.
+# A count below the baseline fails (exit 1) and prints both numbers. Lowering the baseline is a deliberate edit of that file in the same commit that removes the test; the gate never lowers it.
+# A count above the baseline passes. Run locally the gate raises min_tests to the new count; with --no-write (CI) it only reports, so a CI run never edits a tracked file.
+# Fails closed (exit 2): an unknown stack, a missing or malformed baseline, a runner that wrote no report, an unparseable report, a count of zero, an unknown option.
+# --report FILE reads the vitest JSON report (--reporter=json) or the pytest junit XML a CI job already wrote, instead of running the suite. Without it the gate runs the runner once.
+# The stack comes from .claude/harness.json (a frozen file), never from guessing: vitest for nextjs, vite-react and nestjs, pytest for fastapi. Run it from the project root.
+# Will not catch: a test whose body asserts nothing (the assertless and duplicate-test gates), a test moved into a folder the default runner config does not collect and the baseline edited to match (the diff shows the edit).
+# Exit: 0 at or above the baseline, 1 below it, 2 it could not measure.
+set -uo pipefail
+export LC_ALL=C
+
+die() {
+  printf 'check-test-count: %s\n' "$1" >&2
+  exit 2
+}
+
+write=1
+report=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --no-write) write=0 ;;
+    --report)
+      [ "$#" -ge 2 ] || die "--report needs a file"
+      report=$2
+      shift
+      ;;
+    *) die "unknown argument '$1'. Usage: check-test-count.sh [--no-write] [--report FILE]" ;;
+  esac
+  shift
+done
+
+baseline_file=.claude/test-count.txt
+[ -f .claude/harness.json ] || die ".claude/harness.json is missing, so the stack is unknown. Run from the project root, or restore it with the harness refresh (templatecentral:migrate)."
+stack=$(sed -n '/"stack"[[:space:]]*:/{s/^.*"stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' .claude/harness.json) || die "cannot read .claude/harness.json"
+case "$stack" in
+  nextjs | vite-react | nestjs) runner=vitest ;;
+  fastapi) runner=pytest ;;
+  *) die ".claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$stack')." ;;
+esac
+
+[ -f "$baseline_file" ] && [ ! -L "$baseline_file" ] || die "$baseline_file is missing or not a regular file. Restore it from git; to start one, create it with the single line 'min_tests <count of tests your suite runs>'."
+if grep -q "$(printf '\r')" "$baseline_file"; then die "carriage return in $baseline_file: save it with LF line endings."; fi
+if [ "$(awk '$1 == "min_tests" { n++ } END { print n + 0 }' "$baseline_file")" -ne 1 ]; then die "$baseline_file needs exactly one 'min_tests <number>' line."; fi
+awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ || $1 == "min_tests" { next } { bad = 1 } END { exit bad ? 1 : 0 }' "$baseline_file" || die "$baseline_file holds a line that is neither a comment nor 'min_tests <number>'."
+baseline=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$baseline_file") || die "cannot read $baseline_file"
+case "$baseline" in
+  '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) die "$baseline_file needs 'min_tests <whole number above 0, 7 digits at most, no leading zeros>' (got '$baseline')." ;;
+esac
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-test-count.XXXXXX") || die "cannot create a temporary folder"
+trap 'rm -rf "$tmp"' EXIT
+
+if [ -z "$report" ]; then
+  if [ "$runner" = vitest ]; then
+    report=$tmp/report.json
+    pnpm exec vitest run --reporter=json --outputFile.json="$report" > "$tmp/run.log" 2>&1 || true
+  else
+    dirs=$(bash scripts/py-test-dirs.sh) || die "no test folder to run (py-test-dirs.sh above)"
+    py=python
+    command -v python > /dev/null 2>&1 || py=python3
+    report=$tmp/report.xml
+    # shellcheck disable=SC2206
+    dir_args=($dirs)
+    "$py" -m pytest "${dir_args[@]}" -q -p no:cacheprovider --junitxml="$report" > "$tmp/run.log" 2>&1 || true
+  fi
+fi
+if [ ! -s "$report" ]; then
+  [ ! -s "$tmp/run.log" ] || tail -n 15 "$tmp/run.log" >&2
+  die "the runner wrote no test report ($report), so the tests could not be counted."
+fi
+
+if [ "$runner" = vitest ]; then
+  count=$(node -e '
+    const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (!r || !Array.isArray(r.testResults)) throw new Error("no testResults array");
+    let n = 0;
+    for (const f of r.testResults) {
+      if (!Array.isArray(f.assertionResults)) throw new Error("a file result has no assertionResults");
+      for (const t of f.assertionResults) if (t.status === "passed" || t.status === "failed") n++;
+    }
+    console.log(n);
+  ' "$report" 2> "$tmp/err.txt") || die "cannot read the vitest JSON report $report: $(head -n 1 "$tmp/err.txt")"
+else
+  py=python
+  command -v python > /dev/null 2>&1 || py=python3
+  count=$("$py" -I -c '
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+cases = list(root.iter("testcase"))
+print(sum(1 for c in cases if c.find("skipped") is None))
+' "$report" 2> "$tmp/err.txt") || die "cannot read the pytest junit report $report: $(tail -n 1 "$tmp/err.txt")"
+fi
+case "$count" in
+  '' | *[!0-9]*) die "the report $report gave no test count (got '$count')." ;;
+esac
+[ "$count" -gt 0 ] || die "the runner ran 0 tests (skipped and todo tests do not count). Baseline is $baseline."
+
+if [ "$count" -lt "$baseline" ]; then
+  printf 'check-test-count: %s tests ran, baseline %s in %s: %s fewer.\n' "$count" "$baseline" "$baseline_file" "$((baseline - count))" >&2
+  printf 'check-test-count: a deleted, skipped, todo or renamed-out-of-collection test lowers the count. Restore it. If the removal is intended, lower min_tests to %s in %s in the same commit, so review sees it.\n' "$count" "$baseline_file" >&2
+  exit 1
+fi
+if [ "$count" -gt "$baseline" ]; then
+  if [ "$write" = 1 ]; then
+    awk -v n="$count" '$1 == "min_tests" { print "min_tests " n; next } { print }' "$baseline_file" > "$tmp/baseline.new" || die "cannot prepare the new $baseline_file"
+    cat "$tmp/baseline.new" > "$baseline_file" || die "cannot write $baseline_file"
+    echo "check-test-count: ok, $count tests ran; baseline raised $baseline -> $count in $baseline_file (commit it)."
+  else
+    echo "check-test-count: ok, $count tests ran, baseline $baseline in $baseline_file (a local run raises it)."
+  fi
+  exit 0
+fi
+echo "check-test-count: ok, $count tests ran, baseline $baseline."

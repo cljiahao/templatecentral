@@ -201,6 +201,8 @@ jobs:
           const ok = merged.numTotalTests === collected.numTotalTests && merged.numTotalTests > 0 && merged.numFailedTests === 0 && merged.success === true;
           process.exit(ok ? 0 : 1);
           '
+      - name: Test count (the suite runs at least the tests in .claude/test-count.txt)
+        run: bash .claude/ci-gates.sh testcount
       - name: Changed-line coverage (>= 80%)
         env:
           BASE_REF: ${{ github.base_ref }}

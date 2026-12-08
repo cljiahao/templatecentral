@@ -33,5 +33,6 @@ licences|-|ci-gates.sh licences
 sbom|-|ci-gates.sh sbom
 changesize|scripts/check-change-size.sh|ci-gates.sh changesize
 bundle|-|ci-gates.sh bundle
+testcount|-|ci-gates.sh testcount
 diffcover|scripts/check-shared-gates.sh coverage|ci-gates.sh diffcover
 duplication|scripts/check-shared-gates.sh duplication|jscpd

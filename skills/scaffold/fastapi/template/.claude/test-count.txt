@@ -1,0 +1,2 @@
+# Fewest tests the suite may run (check-test-count.sh). A local run raises it; lower it only in the commit that removes a test on purpose.
+min_tests 25

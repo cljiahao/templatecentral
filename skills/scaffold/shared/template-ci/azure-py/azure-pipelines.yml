@@ -53,6 +53,8 @@ jobs:
       # Serial on purpose: xdist measured slower at this suite size.
       - bash: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q
         displayName: Tests with coverage
+      - bash: bash .claude/ci-gates.sh testcount
+        displayName: Test count (the suite runs at least the tests in .claude/test-count.txt)
       - bash: |
           set -euo pipefail
           target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}

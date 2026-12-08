@@ -424,6 +424,8 @@ jobs:
         run: bash scripts/seeded-sbom.test.sh
       - name: Seeded bundle size gate and its real scaffold builds
         run: bash scripts/seeded-bundle-size.test.sh
+      - name: Seeded test count gate and its real runner probes
+        run: bash scripts/seeded-test-count.test.sh
       - name: Seeded files are prettier-clean on a real scaffold
         run: bash scripts/seeded-format.test.sh
       - name: Seeded files keep their executable bit through the scaffold copy
