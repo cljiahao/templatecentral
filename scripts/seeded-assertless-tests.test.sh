@@ -331,6 +331,65 @@ for word in SKIP IGNORE noqa 'environ' 'getenv' 'argv\[3'; do
   lacks "$word" "$(grep -v 'sys.argv' "$HELPER" | grep -i "$word" | grep -v '^"""' | grep -v 'noqa: tc')" "helper reads no $word switch"
 done
 
+# TypeScript rule 3: the same check, run through the TS helper. Needs typescript: TC_TEST_TYPESCRIPT_DIR, or the pinned version installed once.
+VERSIONS="$REPO_ROOT/skills/scaffold/shared/versions.txt"
+TSDIR=${TC_TEST_TYPESCRIPT_DIR:-}
+if [ -z "$TSDIR" ]; then
+  want=$(awk '$1 == "npm" && $2 == "typescript" { v = $3; sub(/^[^0-9]*/, "", v); print v; exit }' "$VERSIONS")
+  cache="${TMPDIR:-/tmp}/tc-test-typescript-$want"
+  if ! grep -q "\"version\": \"$want\"" "$cache/node_modules/typescript/package.json" 2> /dev/null; then
+    mkdir -p "$cache"
+    printf '{"name":"tc-test-typescript","private":true}\n' > "$cache/package.json"
+    (cd "$cache" && npm install --no-audit --no-fund --silent --cache "$cache/npmcache" "typescript@$want" > /dev/null 2>&1)
+  fi
+  TSDIR="$cache/node_modules/typescript"
+fi
+[ -f "$TSDIR/package.json" ] || { echo "FAIL: no typescript package: set TC_TEST_TYPESCRIPT_DIR" ; exit 1; }
+
+# ts_case <name> <want exit> <body> [finding line]: one test file holding <body>, plus a control that asserts.
+ts_case() {
+  local d out rc
+  N=$((N + 1))
+  d="$T/ts$N"
+  mkdir -p "$d/scripts" "$d/node_modules"
+  cp "$CHECK" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$d/scripts/"
+  ln -s "$TSDIR" "$d/node_modules/typescript"
+  git init -q "$d"
+  printf "import { expect, it } from 'vitest';\n\nit('control', () => {\n  expect(1 + 1).toBe(2);\n});\n" > "$d/control.test.ts"
+  printf '%b' "$3" > "$d/case.test.ts"
+  out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
+  rc=$?
+  check "$2" "$rc" "ts $1: exit code"
+  if [ "$2" -eq 1 ]; then
+    has "FAIL case.test.ts:${4:-3}: test has no assertion on a result" "$out" "ts $1: names the file and line"
+    has "Fix: assert on the result (expect(...), assert.*, expect.assertions)" "$out" "ts $1: carries the fix line"
+  else
+    lacks "has no assertion" "$out" "ts $1: no finding"
+  fi
+}
+
+TIMP="import { assert, describe, expect, it, test } from 'vitest';\n\nfunction probe(a: number) {\n  return a + 1;\n}\n\n"
+ts_case "empty test" 1 "${TIMP}it('a', () => {});\n" 7
+ts_case "only setup" 1 "${TIMP}it('a', () => {\n  const x = probe(1);\n  console.log(x);\n});\n" 7
+ts_case "bare call" 1 "${TIMP}test('a', async () => {\n  await probe(1);\n});\n" 7
+ts_case "skip with body" 1 "${TIMP}it.skip('a', () => {\n  probe(1);\n});\n" 7
+ts_case "assertless inside describe" 1 "${TIMP}describe('d', () => {\n  it('a', () => {\n    probe(1);\n  });\n});\n" 8
+ts_case "todo" 0 "${TIMP}it.todo('a');\nit('b', () => {\n  expect(probe(1)).toBe(2);\n});\n"
+ts_case "expect" 0 "${TIMP}it('a', () => {\n  expect(probe(1)).toBe(2);\n});\n"
+ts_case "expect arrow expression" 0 "${TIMP}it('a', () => expect(probe(1)).toBe(2));\n"
+ts_case "expect.assertions" 0 "${TIMP}it('a', () => {\n  expect.assertions(1);\n});\n"
+ts_case "snapshot" 0 "${TIMP}it('a', () => {\n  expect(probe(1)).toMatchSnapshot();\n});\n"
+ts_case "rejects" 0 "${TIMP}it('a', async () => {\n  await expect(Promise.reject(new Error('x'))).rejects.toThrow();\n});\n"
+ts_case "assert" 0 "${TIMP}it('a', () => {\n  assert.equal(probe(1), 2);\n});\n"
+ts_case "expect in callback" 0 "${TIMP}it('a', async () => {\n  await Promise.resolve().then(() => {\n    expect(probe(1)).toBe(2);\n  });\n});\n"
+ts_case "same-file helper" 0 "${TIMP}function check(v: number) {\n  expect(v).toBe(2);\n}\n\nit('a', () => {\n  check(probe(1));\n});\n"
+ts_case "same-file arrow helper" 0 "${TIMP}const check = (v: number) => {\n  expect(v).toBe(2);\n};\n\nit('a', () => {\n  check(probe(1));\n});\n"
+ts_case "helper named expect*" 0 "${TIMP}it('a', () => {\n  expectProbe(probe(1));\n});\n"
+ts_case "helper of helper not credited" 1 "${TIMP}function inner(v: number) {\n  expect(v).toBe(2);\n}\n\nfunction outer(v: number) {\n  inner(v);\n}\n\nit('a', () => {\n  outer(probe(1));\n});\n" 15
+ts_case "helper without evidence" 1 "${TIMP}function check(v: number) {\n  console.log(v);\n}\n\nit('a', () => {\n  check(probe(1));\n});\n" 11
+ts_case "it.each with expect" 0 "${TIMP}it.each([1, 2])('a %s', (n) => {\n  expect(probe(n)).toBeGreaterThan(n);\n});\n"
+ts_case "it.each without expect" 1 "${TIMP}it.each([1, 2])('a %s', (n) => {\n  probe(n);\n});\n" 7
+
 # The untouched fastapi template: zero findings.
 list="$T/fastapi.list"
 (cd "$SCAFFOLD/fastapi/template" && find test -name 'test*.py' -print0 > "$list")
