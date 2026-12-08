@@ -497,7 +497,7 @@ if [ -f "$P/.claude/settings.json" ]; then
   if [ "$reg" = FAILED ]; then fail ".claude/settings.json" "unreadable, or neither python3 nor node is available" "make .claude/settings.json valid JSON and install python3 or node"; reg=; fi
   if printf '%s\n' "$reg" | grep -q '^__disable__ true'; then fail "settings.json disableAllHooks" "true turns every hook off" "remove disableAllHooks from .claude/settings.json"; fi
   if printf '%s\n' "$reg" | grep -q ' ARRAY '; then fail "settings.json hooks" "an array-valued command never runs" "write each hook in exec form: command plus args"; fi
-  for pair in protect-files:PreToolUse block-no-verify:PreToolUse user-prompt-guard:UserPromptSubmit post-edit-typecheck:PostToolUse post-edit-comment-check:PostToolUse stop-checks:Stop subagent-stop:SubagentStop session-context:SessionStart skill-usage-log:PostToolUse; do
+  for pair in protect-files:PreToolUse block-no-verify:PreToolUse user-prompt-guard:UserPromptSubmit post-edit-comment-check:PostToolUse stop-checks:Stop session-context:SessionStart skill-usage-log:PostToolUse; do
     name=${pair%%:*}; event=${pair#*:}
     file=$(hook_file "$name")
     if [ -z "$file" ]; then fail "hook $name" "script missing under .claude/hooks" "run harness-refresh.sh <project> --apply to add it"; continue; fi

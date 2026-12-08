@@ -2192,9 +2192,7 @@ for s, d in (("py", "template-py"), ("ts", "template-ts")):
         "protect-files": {"tool_input": {"file_path": ".env"}},
         "protect-files+allow": {"tool_input": {"file_path": "src/a.py"}},
         "post-edit-comment-check": {"tool_input": {"file_path": "a.txt"}},
-        "post-edit-typecheck": {"tool_input": {"file_path": "a.txt"}},
         "stop-checks": {"stop_hook_active": True},
-        "subagent-stop": {"stop_hook_active": True, "agent_type": "x"},
     }.items():
         H[f"{s}/{n}"] = (["bash", f"{work}/hk-{s}/{n.split('+')[0]}.sh"], p, proj)
 for n, p in {"session-context": {"source": "compact"}, "skill-usage-log": {"tool_input": {"skill": "demo"}}}.items():
@@ -2294,7 +2292,7 @@ done
 for name in py/protect-files py/protect-files+allow ts/protect-files ts/protect-files+allow; do
   check 2 "$(hsb "$name" bad 3)" "hook_stdin_bound[$name]: a non-empty payload that does not parse is refused"
 done
-for name in py/post-edit-comment-check py/post-edit-typecheck py/stop-checks py/subagent-stop ts/post-edit-comment-check ts/post-edit-typecheck ts/stop-checks ts/subagent-stop shared/session-context shared/skill-usage-log; do
+for name in py/post-edit-comment-check py/stop-checks ts/post-edit-comment-check ts/stop-checks shared/session-context shared/skill-usage-log; do
   check 0 "$(hsb "$name" nul 3)" "hook_stdin_bound[$name]: a payload holding a raw NUL exits quietly"
 done
 for probe in small big slow exact65536 exact65537; do
@@ -2381,8 +2379,6 @@ for s in py ts; do
     check 2 "$?" "lib_probe[$s/stop-checks]: $lib emptied, a first stop is blocked"
     printf '{"stop_hook_active": true}' | "$BASH" "$GFC/emptylib/stop-checks.sh" >/dev/null 2>&1
     check 0 "$?" "lib_probe[$s/stop-checks]: $lib emptied, a re-entry payload exits 0 (no loop)"
-    printf '{}' | "$BASH" "$GFC/emptylib/subagent-stop.sh" >/dev/null 2>&1
-    check 2 "$?" "lib_probe[$s/subagent-stop]: $lib emptied, the hook is blocked"
   done
   printf '{"tool_input": {"file_path": ".env"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
   check 2 "$?" "lib_probe[$s/protect-files]: an .env write is still blocked"

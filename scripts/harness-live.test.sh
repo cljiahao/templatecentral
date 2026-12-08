@@ -121,9 +121,9 @@ seed "$T/m3"; chmod -x "$T/m3/.claude/hooks/stop-checks.sh"
 out=$(run "$T/m3"); check "non-executable hook exits 1" 1 $?
 contains "non-executable hook named" "FAIL hook stop-checks" "$out"
 
-seed "$T/m4"; rm "$T/m4/.claude/hooks/subagent-stop.sh"
+seed "$T/m4"; rm "$T/m4/.claude/hooks/stop-checks.sh"
 out=$(run "$T/m4"); check "missing hook exits 1" 1 $?
-contains "missing hook named" "FAIL hook subagent-stop: script missing" "$out"
+contains "missing hook named" "FAIL hook stop-checks: script missing" "$out"
 
 seed "$T/m5"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/m5/.claude/settings.json"; rm "$T/m5/.claude/settings.json.bak"
 out=$(run "$T/m5"); check "unregistered hook exits 1" 1 $?
@@ -193,7 +193,7 @@ seed "$T/b6"; rm "$T/b6/.claude/verify-harness.sh"
 out=$(run "$T/b6"); check "missing verify-harness.sh exits 1" 1 $?
 contains "missing verify-harness.sh named" "FAIL .claude/verify-harness.sh: missing" "$out"
 
-seed "$T/b7"; printf '#!/usr/bin/env bash\n# edited\n' >>"$T/b7/.claude/hooks/subagent-stop.sh"
+seed "$T/b7"; printf '#!/usr/bin/env bash\n# edited\n' >>"$T/b7/.claude/hooks/stop-checks.sh"
 out=$(run "$T/b7"); check "edited guard layer exits 1" 1 $?
 contains "edited guard layer named" "FAIL verify-harness.sh" "$out"
 
@@ -578,14 +578,14 @@ gl_ok rn3 'bunx gitleaks git --staged'
 gl_ok rn4 'pnpx gitleaks git --staged'
 gl_ok rn5 'npm exec -- gitleaks git --staged'
 # Item 2: only the real hook file counts; a .templatecentral-new beside a missing hook is not the hook.
-seed "$T/sc1"; rm "$T/sc1/.claude/hooks/subagent-stop.sh"
-cp "$SH/template-ts/.claude/hooks/subagent-stop.sh" "$T/sc1/.claude/hooks/subagent-stop.sh.templatecentral-new" 2>/dev/null || cp "$SH/template/.claude/hooks/subagent-stop.sh" "$T/sc1/.claude/hooks/subagent-stop.sh.templatecentral-new"
-chmod +x "$T/sc1/.claude/hooks/subagent-stop.sh.templatecentral-new"
+seed "$T/sc1"; rm "$T/sc1/.claude/hooks/stop-checks.sh"
+cp "$SH/template-ts/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new" 2>/dev/null || cp "$SH/template/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
+chmod +x "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
 out=$(run "$T/sc1"); check "sidecar beside a missing hook: exits 1" 1 $?
-contains "sidecar beside a missing hook: reported missing" "FAIL hook subagent-stop: script missing" "$out"
-seed "$T/sc2"; cp "$T/sc2/.claude/hooks/subagent-stop.sh" "$T/sc2/.claude/hooks/subagent-stop.sh.templatecentral-new"
+contains "sidecar beside a missing hook: reported missing" "FAIL hook stop-checks: script missing" "$out"
+seed "$T/sc2"; cp "$T/sc2/.claude/hooks/stop-checks.sh" "$T/sc2/.claude/hooks/stop-checks.sh.templatecentral-new"
 out=$(run "$T/sc2"); check "control, real hook plus a sidecar: exits 0" 0 $?
-contains "control: the real hook is the one registered" "PASS hook subagent-stop executable and registered" "$out"
+contains "control: the real hook is the one registered" "PASS hook stop-checks executable and registered" "$out"
 
 # D3: a TS project whose lefthook.yml runs prettier fails with the install command when prettier is absent.
 seed "$T/pt1"; tpl_pkg vite-react "$T/pt1"

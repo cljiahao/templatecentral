@@ -2,15 +2,11 @@
 // exported (OpenCode would load named exports as plugins). Run: node adapters/opencode/hooks.test.mjs
 import plugin from "./templatecentral.plugin.js";
 
-// Mock of OpenCode's `$` tagged-template shell. `branch` is what `git rev-parse` returns; `files`
-// are the paths `test -f` finds; `typeErrors` is what a failing typecheck prints (null = passes).
-const mkShell = ({ branch = "feat/x", files = [], typeErrors = null, calls = [] } = {}) => (strings, ...values) => {
+// Mock of OpenCode's `$` tagged-template shell. `branch` is what `git rev-parse` returns.
+const mkShell = ({ branch = "feat/x", calls = [] } = {}) => (strings, ...values) => {
   const text = strings.reduce((acc, s, i) => acc + s + (i < values.length ? [].concat(values[i]).join(" ") : ""), "");
   calls.push(text);
-  let p;
-  if (text.startsWith("test -f ")) p = files.includes(text.slice(8)) ? Promise.resolve("") : Promise.reject(new Error("missing"));
-  else if (/tsc|pyright/.test(text) && typeErrors) p = Promise.reject(Object.assign(new Error("exit 2"), { stdout: typeErrors }));
-  else p = Promise.resolve("");
+  const p = Promise.resolve("");
   p.catch(() => {});
   p.text = async () => branch;
   p.cwd = () => p;
@@ -223,37 +219,6 @@ await allows(".env.default",           beforeFeature, { filePath: "/proj/.env.de
 await allows("src/app.ts",             beforeFeature, { filePath: "/proj/src/app.ts" });
 await allows("README.md",              beforeFeature, { filePath: "/proj/README.md" });
 await allows("no args",                beforeFeature, {});
-
-// ── typecheck-on-edit (feedback only) ──
-const runAfter = async ({ files, typeErrors, file, result = "ok" }) => {
-  const calls = [];
-  const hooks = await plugin({ directory: "/proj", $: mkShell({ files, typeErrors, calls }) });
-  const output = { args: { filePath: file }, output: result };
-  await hooks["tool.execute.after"]({}, output);
-  return { calls, output };
-};
-{
-  const { output } = await runAfter({ files: ["/proj/package.json"], typeErrors: "error TS2322: bad", file: "/proj/src/a.ts" });
-  check("TS error appended to tool output", output.output.includes("error TS2322"));
-}
-{
-  const { calls } = await runAfter({ files: ["/proj/package.json"], typeErrors: "error TS1", file: "/proj/README.md" });
-  check("non-source edit skips typecheck", !calls.some((c) => c.includes("tsc")));
-}
-{
-  const { calls, output } = await runAfter({ files: ["/proj/pyproject.toml"], typeErrors: "1 error", file: "/proj/src/app/main.py" });
-  check("Python edit runs pyright", calls.some((c) => c.includes("pyright")) && output.output.includes("1 error"));
-}
-{
-  const { output } = await runAfter({ files: ["/proj/package.json"], typeErrors: null, file: "/proj/src/a.ts" });
-  check("clean typecheck leaves output untouched", output.output === "ok");
-}
-{
-  const hooks = await plugin({ directory: "/proj", $: mkShell() });
-  let threw = false;
-  try { await hooks["tool.execute.after"]({}, {}); } catch { threw = true; }
-  check("after hook with no args never throws", !threw);
-}
 
 console.log(`\nHook matrix: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

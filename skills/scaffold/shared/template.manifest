@@ -29,10 +29,8 @@ template-late/docs/harness.md 644 - -
 template-py/.claude/hooks/block-no-verify.sh 755 - -
 template-py/.claude/hooks/lib-json.sh 755 - -
 template-py/.claude/hooks/post-edit-comment-check.sh 755 - -
-template-py/.claude/hooks/post-edit-typecheck.sh 755 - -
 template-py/.claude/hooks/protect-files.sh 755 - -
 template-py/.claude/hooks/stop-checks.sh 755 - -
-template-py/.claude/hooks/subagent-stop.sh 755 - -
 template-py/.claude/hooks/user-prompt-guard.py 644 - -
 template-py/.claude/review-checklist-stack.txt 644 - -
 template-py/.jscpd.json 644 - -
@@ -45,10 +43,8 @@ template-tail/AGENTS-tail.md 644 - -
 template-ts/.claude/hooks/block-no-verify.sh 755 - -
 template-ts/.claude/hooks/lib-json.sh 755 - -
 template-ts/.claude/hooks/post-edit-comment-check.sh 755 - -
-template-ts/.claude/hooks/post-edit-typecheck.sh 755 - -
 template-ts/.claude/hooks/protect-files.sh 755 - -
 template-ts/.claude/hooks/stop-checks.sh 755 - -
-template-ts/.claude/hooks/subagent-stop.sh 755 - -
 template-ts/.claude/hooks/user-prompt-guard.cjs 644 - -
 template-ts/.claude/review-checklist-stack.txt 644 - -
 template-ts/.jscpd.json 644 - -

@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
-UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-typecheck-hooks:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-first-push:300 adopt-first-push-proof:110"
+UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-first-push:300 adopt-first-push-proof:110"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; SHARD_SET=0; ONLY=""; ONLY_SET=0
@@ -485,36 +485,6 @@ for g in supplychain workflows dockerfile licences sbom bundle; do
   check "-" "$(awk -F'|' -v g="$g" '$1 == g { print $2 }' "$SHARED/template/.claude/gates.txt")" "gates.txt gives $g no lefthook needle"
   check "yes" "$(awk -F'|' -v g="$g" '$1 == g && $3 != "-" { print "yes" }' "$SHARED/template/.claude/gates.txt")" "gates.txt keeps a CI needle for $g"
 done
-fi
-
-if unit_on seq-typecheck-hooks; then
-# ---- typecheck hooks report what they cannot run ----
-HK="$T/hookproj"
-mkdir -p "$HK/src" "$HK/bin"
-for st in ts py; do mkdir -p "$T/hk-$st"; cp "$SHARED/template/.claude/hooks/"* "$SHARED/template-$st/.claude/hooks/"* "$T/hk-$st/"; done
-printf 'x = 1\n' > "$HK/src/a.py"
-printf 'const a = 1\n' > "$HK/src/a.ts"
-run_hook() { # run_hook <script> <file> -> prints "<exit> <output>"
-  local out rc
-  out=$(cd "$HK" && printf '{"tool_input":{"file_path":"%s"}}' "$2" | CLAUDE_PROJECT_DIR="$HK" PATH="$HK/bin:$PATH" TYPECHECK_LIMIT=10 bash "$1" 2> /dev/null)
-  rc=$?
-  printf '%s %s' "$rc" "$out"
-}
-printf '#!/bin/sh\necho "No module named pyright"\nexit 1\n' > "$HK/bin/python" && chmod +x "$HK/bin/python"
-out=$(run_hook "$T/hk-py/post-edit-typecheck.sh" src/a.py)
-has "0 {" "$out" "py hook exits 0 and prints JSON when pyright is missing"
-has "did not run" "$out" "py hook says the type check did not run when pyright is missing"
-printf '#!/bin/sh\nexit 3\n' > "$HK/bin/pnpm" && chmod +x "$HK/bin/pnpm"
-out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" src/a.ts)
-has "did not run" "$out" "ts hook says the type check did not run when tsc fails to start"
-printf '#!/bin/sh\ncase "$*" in *--version*) echo 6.0.0; exit 0 ;; esac\nexit 2\n' > "$HK/bin/pnpm"
-out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" src/a.ts)
-has "exited 2 with no output" "$out" "ts hook reports a tsc run that fails with no output"
-printf '#!/bin/sh\nexit 0\n' > "$HK/bin/pnpm"
-out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" src/a.ts)
-check "0 " "$out" "control: a clean tsc run stays silent"
-out=$(run_hook "$T/hk-ts/post-edit-typecheck.sh" notes.txt)
-check "0 " "$out" "control: a non-TypeScript file is ignored"
 fi
 
 if unit_on seq-shards; then

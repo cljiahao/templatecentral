@@ -409,7 +409,7 @@ seed "$T/p" nestjs
 age "$T/p" .claude/hooks/stop-checks.sh
 printf '# my rule\n' >>"$T/p/.claude/hooks/protect-files.sh"
 age "$T/p" lefthook.yml
-rm "$T/p/.claude/hooks/subagent-stop.sh"
+rm "$T/p/.claude/hooks/post-edit-comment-check.sh"
 printf '# old\n' >>"$T/p/.claude/comment-hygiene-patterns.txt"
 python3 - "$T/p" <<'PY'
 import json, sys
@@ -436,7 +436,7 @@ contains "REPLACE class (aged lefthook)" "REPLACE   lefthook.yml" "$out"
 contains "REPLACE class (mode only)" "REPLACE   .claude/hooks/block-no-verify.sh  (content identical; mode set to 755)" "$out"
 contains "MODIFIED class (edited)" "MODIFIED  .claude/hooks/protect-files.sh  (not identical to any released template; treated as edited)" "$out"
 contains "MODIFIED class (no proof: record not updated)" "MODIFIED  .claude/comment-hygiene-patterns.txt" "$out"
-contains "ADD class" "ADD       .claude/hooks/subagent-stop.sh" "$out"
+contains "ADD class" "ADD       .claude/hooks/post-edit-comment-check.sh" "$out"
 contains "GONE class" "GONE      .claude/hooks/post-tool-failure.sh  (no longer seeded; still on disk, left alone)" "$out"
 case "$out" in *"GONE      .claude/seeded-paths.txt"*) echo "FAIL the seeding script's own list is reported GONE"; fail=1 ;; *) echo "ok   the recorded seeded-paths list is not reported GONE" ;; esac
 contains "placeholder file with a real title is SAME" "SAME      docs/CONSTITUTION.md  (placeholder file)" "$out"
@@ -454,8 +454,8 @@ check "apply never touches an unproven file" "$mod2_hash" "$(sha "$T/p/.claude/c
 check "apply never deletes a GONE file" "$gone_hash" "$(sha "$T/p/.claude/hooks/post-tool-failure.sh")"
 check "modified file gets the new version beside it" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh")" "$(sha "$T/p/.claude/hooks/protect-files.sh.templatecentral-new")"
 check "replaced file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/stop-checks.sh")" "$(sha "$T/p/.claude/hooks/stop-checks.sh")"
-check "added file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/subagent-stop.sh")" "$(sha "$T/p/.claude/hooks/subagent-stop.sh")"
-if [ -x "$T/p/.claude/hooks/subagent-stop.sh" ]; then isx=1; else isx=0; fi
+check "added file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/post-edit-comment-check.sh")" "$(sha "$T/p/.claude/hooks/post-edit-comment-check.sh")"
+if [ -x "$T/p/.claude/hooks/post-edit-comment-check.sh" ]; then isx=1; else isx=0; fi
 check "added hook is executable" 1 "$isx"
 if [ -x "$T/p/.claude/hooks/block-no-verify.sh" ]; then isx=1; else isx=0; fi
 check "mode-only fix applied" 1 "$isx"
@@ -468,7 +468,7 @@ contains "apply runs the live check" "live check:" "$out"
 rec=$(python3 -c "import json;print(json.load(open('$T/p/.claude/harness.json'))['seeded_files']['.claude/hooks/stop-checks.sh']['origin_hash'])")
 check "record refreshed for a replaced file" "$(sha "$T/p/.claude/hooks/stop-checks.sh")" "$rec"
 check "base refreshed for a replaced file" "$(sha "$T/p/.claude/hooks/stop-checks.sh")" "$(sha "$T/p/.claude/.harness-base/.claude/hooks/stop-checks.sh")"
-check "record added for an added file" 1 "$(grep -c '"path": ".claude/hooks/subagent-stop.sh"' "$T/p/.claude/harness.json")"
+check "record added for an added file" 1 "$(grep -c '"path": ".claude/hooks/post-edit-comment-check.sh"' "$T/p/.claude/harness.json")"
 out=$(run "$T/p" --allow-dirty)
 contains "second dry run: replaced file is SAME" "SAME      .claude/hooks/stop-checks.sh" "$out"
 contains "second dry run: modified file still MODIFIED" "MODIFIED  .claude/hooks/protect-files.sh" "$out"
@@ -476,7 +476,7 @@ contains "second dry run: modified file still MODIFIED" "MODIFIED  .claude/hooks
 # nothing needs the user: a clean apply exits 0
 seed "$T/c" nestjs
 age "$T/c" .claude/hooks/stop-checks.sh
-rm "$T/c/.claude/hooks/subagent-stop.sh"
+rm "$T/c/.claude/hooks/post-edit-comment-check.sh"
 commit "$T/c" aged
 out=$(run "$T/c" --apply); rc=$?
 check "clean apply exits 0" 0 $rc
@@ -486,7 +486,7 @@ check "clean apply: only harness paths changed" 0 "$(git -C "$T/c" status --porc
 check "refresh keeps one entry per line" "$(grep -c '"path":' "$T/c/.claude/harness.json")" "$(grep -c '^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "[^"]*" },\{0,1\}$' "$T/c/.claude/harness.json")"
 out=$(cd "$T/c" && bash scripts/seeded-files.sh list >/dev/null 2>&1; echo "rc=$?")
 check "refresh: seeded-files.sh list reads the refreshed manifest" "rc=0" "$out"
-check "refresh: the shipped-path list has the added hook" 1 "$(grep -cxF .claude/hooks/subagent-stop.sh "$T/c/.claude/seeded-paths.txt")"
+check "refresh: the shipped-path list has the added hook" 1 "$(grep -cxF .claude/hooks/post-edit-comment-check.sh "$T/c/.claude/seeded-paths.txt")"
 check "refresh: the refreshed manifest is still valid JSON" 0 "$(python3 -c "import json;json.load(open('$T/c/.claude/harness.json'))" >/dev/null 2>&1; echo $?)"
 rm -rf "$T/cr"; cp -R "$T/c" "$T/cr"
 (cd "$T/cr" && git checkout -q -b work && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm refreshed)
@@ -573,7 +573,7 @@ run "$T/nl" --apply >/dev/null; check "new-version symlink: target untouched" "k
 # a symlinked .claude/.harness-base is refused before any write, nothing lands outside
 seed "$T/hb" nestjs
 age "$T/hb" .claude/hooks/stop-checks.sh
-rm "$T/hb/.claude/hooks/subagent-stop.sh"
+rm "$T/hb/.claude/hooks/post-edit-comment-check.sh"
 mv "$T/hb/.claude/.harness-base" "$T/hb-outside" && ln -s "$T/hb-outside" "$T/hb/.claude/.harness-base"
 commit "$T/hb" basesymlink
 before=$(treehash "$T/hb"); outside_before=$(treehash "$T/hb-outside")
@@ -597,7 +597,7 @@ check "symlinked harness.json: outside file untouched" "$outside_before" "$(sha 
 seed "$T/sd" nestjs
 printf 'edit\n' >>"$T/sd/.claude/hooks/protect-files.sh"
 age "$T/sd" .claude/hooks/stop-checks.sh
-rm "$T/sd/.claude/hooks/subagent-stop.sh"
+rm "$T/sd/.claude/hooks/post-edit-comment-check.sh"
 mkdir "$T/sd/.claude/hooks/protect-files.sh.templatecentral-new"
 commit "$T/sd" sidecardir
 out=$(run "$T/sd" --apply); check "sidecar is a directory: exits 1" 1 $?
