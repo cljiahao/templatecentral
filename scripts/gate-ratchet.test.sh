@@ -1332,7 +1332,7 @@ bundle_text "carriage return on a comment line" '# note\r\nmax_gzip_kb 400\n' 2 
 drop .claude/bundle-budget.txt
 expect 1 "bundle budget deleted" ".claude/bundle-budget.txt"
 # Each keyless gate row is frozen in the manifest, so removing one fails the ratchet.
-for g in licences sbom changesize bundle; do
+for g in licences sbom changesize bundle smoke; do
   row=$(grep "^$g|" "$SH/template/.claude/gates.txt")
   weakens .claude/gates.txt "$row
 " "" "keyless gate $g removed from the manifest" "gate '$g'" "now removed"

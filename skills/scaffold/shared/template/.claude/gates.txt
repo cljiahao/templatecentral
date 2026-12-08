@@ -36,3 +36,4 @@ bundle|-|ci-gates.sh bundle
 testcount|-|ci-gates.sh testcount
 diffcover|scripts/check-shared-gates.sh coverage|ci-gates.sh diffcover
 duplication|scripts/check-shared-gates.sh duplication|jscpd
+smoke|-|ci-gates.sh smoke
