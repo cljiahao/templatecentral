@@ -210,6 +210,9 @@ printf '{"dependencies":{"@nestjs/core":"1"}}\n' >"$A/package.json"; printf '{}\
 printf 'export default []\n' >"$A/eslint.config.mjs"; printf '{}\n' >"$A/tsconfig.json"; mkdir -p "$A/node_modules" "$A/src with space"
 echo 'x' >"$A/src with space/f.ts"
 printf 'node_modules\n' >"$A/.gitignore"
+# an adopted nestjs project has the knip config and the tool that the adopt steps install, so the dead-code gate has a rule to run
+printf '{ "entry": ["scripts/*.mjs"] }\n' >"$A/knip.jsonc"; mkdir -p "$A/node_modules/.bin"
+printf '#!/usr/bin/env bash\necho "{\\"issues\\":[]}"\n' >"$A/node_modules/.bin/knip"; chmod 755 "$A/node_modules/.bin/knip"
 (cd "$A" && git init -q -b main && git add -A && gitc commit -qm init) >/dev/null 2>&1
 refresh() { STUB_LINT="$T/lint.txt" STUB_TSC="$T/tsc.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$REFRESH" "$A" "$@" 2>&1; }
 h0=$(treehash "$A")
