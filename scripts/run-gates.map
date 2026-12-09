@@ -90,6 +90,7 @@ CHANGELOG.md	bash scripts/measure-seeded-load.test.sh
 CHANGELOG.md	bash scripts/lint-skills.test.sh --shard 1/3
 CHANGELOG.md	bash scripts/lint-skills.test.sh --shard 2/3
 CHANGELOG.md	bash scripts/lint-skills.test.sh --shard 3/3
+CHANGELOG.md	bash scripts/lint-skills-shard.test.sh
 CHANGELOG.md	bash scripts/lint-skills-pool.test.sh
 
 # Scripts: the gate itself, its test and the gates that call it.
