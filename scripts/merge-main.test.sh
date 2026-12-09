@@ -71,6 +71,7 @@ check 0 "$EC" "generated_conflict: exits 0 ($OUT)"
 check "hash two" "$(sed -n 2p "$T/gen/tests/golden/a.sha256")" "generated_conflict: golden is main's, regenerated"
 check "row two" "$(sed -n 3p "$T/gen/$RATCHET")" "generated_conflict: table is main's, regenerated"
 check 0 "$(grep -c '^<<<<<<<\|^>>>>>>>' "$T/gen/$RATCHET")" "generated_conflict: no marker left in the ratchet"
+check 1 "$(printf '%s\n' "$OUT" | grep -c "$RATCHET conflicted inside the seeded-facts table")" "generated_conflict: notice names the ratchet ($OUT)"
 
 # 2b a conflict in the ratchet outside the table is a real conflict and keeps the markers
 mk logic
@@ -109,6 +110,17 @@ before=$(git -C "$T/same" rev-parse HEAD)
 run "$T/same"
 check 0 "$EC" "up_to_date: exits 0 ($OUT)"
 check "$before" "$(git -C "$T/same" rev-parse HEAD)" "up_to_date: no commit"
+
+# 6 refused merge with no conflict (unrelated histories): exit 1, HEAD unchanged
+mk unrel
+rm -rf "$T/unrel.o2"; git init -q -b main "$T/unrel.o2"
+(cd "$T/unrel.o2" && printf 'q\n' > other.txt && git add -A && git commit -q -m other)
+git -C "$T/unrel" remote set-url origin "$T/unrel.o2"
+before=$(git -C "$T/unrel" rev-parse HEAD)
+run "$T/unrel"
+check 1 "$EC" "unrelated_histories: exits 1 ($OUT)"
+check "$before" "$(git -C "$T/unrel" rev-parse HEAD)" "unrelated_histories: HEAD unchanged"
+check 0 "$(printf '%s\n' "$OUT" | grep -c 'already up to date')" "unrelated_histories: not reported as up to date ($OUT)"
 
 echo "merge-main.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

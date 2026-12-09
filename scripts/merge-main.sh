@@ -24,7 +24,13 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 git fetch origin || { echo "merge-main: git fetch origin failed" >&2; exit 1; }
-git merge --no-commit --no-ff origin/main > /dev/null 2>&1
+merge_out=$(git merge --no-commit --no-ff origin/main 2>&1)
+merge_rc=$?
+if [ "$merge_rc" -ne 0 ] && ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
+  printf '%s\n' "$merge_out" >&2
+  echo "merge-main: git merge origin/main failed with no merge in progress" >&2
+  exit 1
+fi
 conflicted=$(git diff --name-only --diff-filter=U)
 
 # resolve_ratchet: keeps main's side of every conflict hunk of the ratchet; fails when a hunk is outside the seeded-facts table.
@@ -49,7 +55,7 @@ for f in $conflicted; do
     tests/golden/*.sha256)
       if git checkout --theirs -- "$f" 2> /dev/null && git add -- "$f"; then :; else real="$real $f"; fi ;;
     "$RATCHET")
-      if grep -q '^<<<<<<< ' "$f" && resolve_ratchet "$f" && git add -- "$f"; then :; else real="$real $f"; git checkout -m -- "$f" 2> /dev/null; fi ;;
+      if grep -q '^<<<<<<< ' "$f" && resolve_ratchet "$f" && git add -- "$f"; then echo "merge-main: $f conflicted inside the seeded-facts table; took main's side (edits of this branch there are regenerated)";  else real="$real $f"; git checkout -m -- "$f" 2> /dev/null; fi ;;
     *) real="$real $f" ;;
   esac
 done
