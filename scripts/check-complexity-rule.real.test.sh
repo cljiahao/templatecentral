@@ -32,6 +32,7 @@ scaffold() { # scaffold <stack> <dir>
 runcheck() { # runcheck <dir>: sets out and rc
   out=$(bash "$CHECK" "$1" 2>&1); rc=$?
 }
+# The sed patterns match the exact seeded formatting ("'error', 15]" and "max-complexity = 15"). A reformatted config leaves the file unchanged, the weakened run then still passes the check, and the revert-proof case below fails: update the pattern with the config.
 weaken() { # weaken <stack> <dir>: raises the limit to 25 in the stack's own config
   case "$1" in
     fastapi) sed -i.bak 's/^max-complexity = 15$/max-complexity = 25/' "$2/pyproject.toml" && rm -f "$2/pyproject.toml.bak" ;;

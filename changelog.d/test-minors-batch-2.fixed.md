@@ -1,0 +1,1 @@
+- Test fixes: the protect-files subdirectory probe uses the physical path so it passes on macOS, the harness-refresh fixture copies the hook libs and runs the merged hook, and a comment says what the complexity revert proof relies on.

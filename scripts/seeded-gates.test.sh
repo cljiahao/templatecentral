@@ -974,10 +974,12 @@ done
 for st in ts py; do
   R="$T/guard-$st"
   mkdir -p "$R/pkg"
-  j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/check-extra.sh")
+  # The hook resolves the git top level with pwd -P; a file path outside the project folder is matched as written. macOS puts $TMPDIR under the /var symlink, so hand the hook the physical path.
+  RP=$(cd "$R" && pwd -P)
+  j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$RP/scripts/check-extra.sh")
   OUT=$(cd "$R/pkg" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R/pkg" bash "$T/hk-$st/protect-files.sh" 2>&1)
   has "gate script or runner the ratchet guards" "$OUT" "[$st] protect-files from a subdirectory guards the gate script"
-  j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/not-a-gate.sh")
+  j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$RP/scripts/not-a-gate.sh")
   OUT=$(cd "$R/pkg" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R/pkg" bash "$T/hk-$st/protect-files.sh" 2>&1)
   check "" "$OUT" "[$st] protect-files from a subdirectory lets an unrelated script through"
 done
