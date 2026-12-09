@@ -681,7 +681,7 @@ drop() { # drop <path> <gate>: --check the real repo with the map row <path><TAB
 }
 check 2 "$(drop CHANGELOG.md 'bash scripts/measure-seeded-load.test.sh')" "real_changelog_row_for_measure_seeded_load_exit"
 has "$(out)" 'audit: gate [bash scripts/measure-seeded-load.test.sh] names "CHANGELOG.md"' "real_changelog_row_for_measure_seeded_load_message"
-check 2 "$(drop CHANGELOG.md 'bash scripts/lint-skills.test.sh')" "real_changelog_row_for_lint_skills_test_exit"
+check 2 "$(drop CHANGELOG.md 'bash scripts/lint-skills.test.sh --shard 1/3')" "real_changelog_row_for_lint_skills_test_exit"
 check 2 "$(drop 'changelog.d/*' 'bash scripts/measure-seeded-load.test.sh')" "real_fragment_row_for_measure_seeded_load_exit"
 has "$(out)" 'audit: gate [bash scripts/measure-seeded-load.test.sh] names "changelog.d"' "real_fragment_row_for_measure_seeded_load_message"
 check 2 "$(drop 'changelog.d/*' 'bash scripts/changelog-check.sh {BASE}')" "real_fragment_row_for_changelog_check_exit"
