@@ -2,12 +2,16 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   // reason: the harness scripts and the hook run from lefthook, CI and Claude Code, never from an import
   "entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"],
+  // reason: .claude/.harness-base/ is the byte copy of the seeded files that migrate merges against; it is never imported or run
+  "ignore": [".claude/.harness-base/**"],
   // reason: shadcn primitives are added later with npx shadcn@latest add
   "ignoreUnresolved": ["@/components/ui/.*"],
   // reason: used by the shadcn primitives, the forms and the duplication gate that are added or run outside an import
-  "ignoreDependencies": ["class-variance-authority", "lucide-react", "zod", "jscpd"],
+  "ignoreDependencies": ["class-variance-authority", "lucide-react", "next-themes", "@hookform/resolvers", "zod", "jscpd"],
   // reason: the example feature, the barrels and the shared constants are the starting point the project builds on
   "ignoreIssues": {
+    // reason: shadcn primitives are generated whole by npx shadcn@latest add, so the files and exports the app does not use yet stay
+    "src/components/ui/**": ["files", "exports", "types"],
     "src/components/layout/index.ts": ["exports"],
     "src/components/widgets/index.ts": ["exports", "types"],
     "src/components/widgets/brand-text.tsx": ["exports"],

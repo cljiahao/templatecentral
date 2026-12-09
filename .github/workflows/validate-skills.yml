@@ -599,6 +599,8 @@ jobs:
         run: bash scripts/seeded-bundle-size.test.sh
       - name: Seeded test count gate and its real runner probes
         run: bash scripts/seeded-test-count.test.sh
+      - name: Seeded test count baselines equal the real scaffold test counts
+        run: bash scripts/seeded-test-baseline.test.sh
       - name: Seeded smoke check (stub app, pass, never up, 500)
         run: bash scripts/seeded-smoke.test.sh
       - name: Seeded files are prettier-clean on a real scaffold
