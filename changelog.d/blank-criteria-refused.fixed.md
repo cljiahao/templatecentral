@@ -1,0 +1,1 @@
+- The seeded `record-review.sh` treats a whitespace-only `.claude/review/criteria.md` as missing: `--prepare` warns and a pass is refused.
