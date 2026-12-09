@@ -188,6 +188,24 @@ EC=$?
 check 0 "$EC" "a project with test/ and tests/ passes each folder to pytest as its own argument ($OUT)"
 has "tests/" "$(cat "$D/shim/args.txt")" "pytest got the tests/ folder as an argument"
 
+# python resolution: a pyenv shim named python that fails ("pyenv: python: command not found") must not stop the gate when a working python3 exists, and with none working the gate says what to do.
+project pyshim fastapi $'min_tests 2\n'
+mkdir -p "$D/shim" "$D/test"
+printf 'def test_a():\n    assert True\n' > "$D/test/test_a.py"
+printf '<testsuites><testsuite><testcase name="t1"/><testcase name="t2"/></testsuite></testsuites>' > "$D/report.xml"
+printf '#!/usr/bin/env bash\necho "pyenv: python: command not found" >&2\nexit 127\n' > "$D/shim/python"
+chmod +x "$D/shim/python"
+OUT=$(cd "$D" && env -u VIRTUAL_ENV PATH="$D/shim:$PATH" "$BASH_BIN" "$GATE" --no-write --report report.xml 2>&1)
+EC=$?
+check 0 "$EC" "a failing python shim falls back to python3 and passes ($OUT)"
+cp "$D/shim/python" "$D/shim/python3"
+OUT=$(cd "$D" && env -u VIRTUAL_ENV PATH="$D/shim:$PATH" "$BASH_BIN" "$GATE" --no-write --report report.xml 2>&1)
+EC=$?
+check 2 "$EC" "no working python exits 2 ($OUT)"
+has "no working python" "$OUT" "no working python: the message says so"
+has "uv venv" "$OUT" "no working python: the message says how to create the environment"
+rm -f "$D/shim/python" "$D/shim/python3"
+
 # ---- real runners ----
 real_ok=1
 [ "${SEEDED_TC_FIXTURE_ONLY:-}" != 1 ] || real_ok=0

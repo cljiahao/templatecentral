@@ -396,7 +396,9 @@ contains "switch: the tool change is named" "ran with 'ruff'" "$out"
 out=$(runs "$T/stubbin" check); check "switch: renamed config with no ruff fails" 1 $?
 contains "switch: the recorded gate cannot run" "cannot run here" "$out"
 out=$(runs "$T/ruffbin:$T/stubbin" prune); check "switch: prune with another tool fails" 1 $?
+contains "switch: prune names the tool change, not another failure" "ran with 'ruff'" "$out"
 out=$(runs "$T/stubbin" prune); check "switch: prune with no tool fails" 1 $?
+contains "switch: prune with no tool says the recorded gate cannot run" "cannot run here" "$out"
 mv "$RS/eslint-cfg.mjs" "$RS/eslint.config.mjs"
 out=$(runs "$T/stubbin" check); check "switch: control passes again with the config back" 0 $?
 RS2=$(newproj neverhad)
