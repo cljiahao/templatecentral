@@ -131,7 +131,7 @@ bash "$READER" "$T/missing.yml" > /dev/null 2>&1; check 2 "$?" "a missing file e
 repo_ids=$(bash "$READER" "$ROOT/.github/workflows/validate-skills.yml" | grep -vx all-checks | sort | tr '\n' ' ')
 needs=$(awk '/^  all-checks:/ { a = 1 } a && /^    needs:/ { n = 1; next } n && /^      - / { sub(/^      - /, ""); print; next } n { exit }' "$ROOT/.github/workflows/validate-skills.yml" | sort | tr '\n' ' ')
 check "$needs" "$repo_ids" "this repo: the job ids of validate-skills.yml equal the needs of all-checks"
-check yes "$(has "$repo_ids" "validate")" "this repo: the reader found jobs"
+check yes "$(has "$repo_ids" "quick-checks")" "this repo: the reader found jobs"
 
 echo "workflow-job-ids.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

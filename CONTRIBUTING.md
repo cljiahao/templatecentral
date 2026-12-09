@@ -61,7 +61,7 @@ Each gate gets a time limit (`RUN_GATES_TIMEOUT` seconds, default 3600); a gate 
 - [ ] `bash scripts/run-gates.sh --changed` passes locally (a new CI gate also gets a row in `scripts/run-gates.map`)
 - [ ] README updated if the skill count, capability list, or stack list changed
 - [ ] A changelog fragment `changelog.d/<slug>.<added|changed|removed|fixed|security>.md` is added; `CHANGELOG.md` is not edited (`bash scripts/changelog-check.sh origin/main` passes; format in `changelog.d/README.md`)
-- [ ] CI passes (frontmatter validation + `lint-patterns` job run automatically)
+- [ ] CI passes (frontmatter validation + `quick-checks` job run automatically)
 
 ## Process rules
 
