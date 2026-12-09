@@ -1,0 +1,1 @@
+- `check-licences.sh` and `generate-sbom.sh` now say why `py-env.py` is needed when it is missing (a `pyproject.toml` or `requirements.txt` was found) and what to do (remove the stray file or add `py-env.py` back); the check still fails closed with exit 2. The long header comment in `check-exclude-reasons.sh` is wrapped.
