@@ -1,0 +1,1 @@
+- The seeded `scripts/gate-ratchet-readers.sh` template-string refusal now names the slash along with brace, bracket and backtick, and new probe rows cover an escaped `}` in a regex literal, a nested template, a `/` outside any substitution and a template with no substitution.
