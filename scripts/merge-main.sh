@@ -9,7 +9,8 @@
 # file or facts file; take main's gate-ratchet.sh when the branch changed it only inside the old seeded-facts block that
 # main no longer has (a branch cut before the facts file existed); stop with exit 1 and list any other conflicted file,
 # leaving the merge for a human; then run seeded-facts.sh --write and regen-golden.sh --write (in that order: the facts
-# file is a manifest file, so the goldens must see it), git add the results and commit. Prints the new HEAD. Exit 0 ok, 1 dirty tree, real conflict or a failed step, 2 usage error.
+# file is a manifest file, so the goldens must see it), git add the results and commit. Prints the new HEAD.
+# Exit 0 ok, 1 dirty tree, real conflict or a failed step, 2 usage error.
 # No other file is generated: tests/golden/fences/ is a deliberate snapshot and stays a human decision.
 set -uo pipefail
 
@@ -34,7 +35,8 @@ if [ "$merge_rc" -ne 0 ] && ! git rev-parse -q --verify MERGE_HEAD > /dev/null; 
 fi
 conflicted=$(git diff --name-only --diff-filter=U)
 
-# legacy_only: true when the branch changed the ratchet only inside the old seeded-facts block (the block main moved to the facts file) and main's copy has no such block.
+# legacy_only: true when the branch changed the ratchet only inside the old seeded-facts block
+# (the block main moved to the facts file) and main's copy has no such block.
 legacy_only() {
   local base theirs strip='/^# BEGIN seeded-facts/ { skip = 1 } !skip { print } /^# END seeded-facts$/ { skip = 0 }'
   base=$(git merge-base HEAD MERGE_HEAD) || return 1
@@ -51,7 +53,12 @@ for f in $conflicted; do
     "$FACTS")
       if git checkout --theirs -- "$f" 2> /dev/null && git add -- "$f"; then :; else real="$real $f"; fi ;;
     "$RATCHET")
-      if legacy_only && git checkout --theirs -- "$f" 2> /dev/null && git add -- "$f"; then echo "merge-main: $f was changed here only inside the old seeded-facts block; took main's copy (the facts are regenerated)"; else real="$real $f"; git checkout -m -- "$f" 2> /dev/null; fi ;;
+      if legacy_only && git checkout --theirs -- "$f" 2> /dev/null && git add -- "$f"; then
+        echo "merge-main: $f was changed here only inside the old seeded-facts block; took main's copy (the facts are regenerated)"
+      else
+        real="$real $f"
+        git checkout -m -- "$f" 2> /dev/null
+      fi ;;
     *) real="$real $f" ;;
   esac
 done
