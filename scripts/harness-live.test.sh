@@ -377,6 +377,10 @@ gl_no h1 'if command -v gitleaks & rm -rf x; then gitleaks git --pre-commit --st
 gl_no h2 'if command -v gitleaks; then gitleaks git --pre-commit --staged > /tmp/x; fi'
 gl_ok h3 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged; fi'
 gl_ok h4 'if command -v gitleaks 2>&1; then gitleaks git --pre-commit --staged; fi'
+gl_no h5 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged 2>&1; fi'
+gl_no h6 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged >/dev/null; fi'
+gl_no h7 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged 2>/tmp/x; fi'
+gl_no h8 'gitleaks git --pre-commit --staged 2>&1'
 gl_ok r2 'pnpm exec gitleaks git --pre-commit --staged'
 gl_ok r3 'pnpm dlx gitleaks git --pre-commit --staged'
 # shellcheck disable=SC2016  # the run line is literal text for the fixture
