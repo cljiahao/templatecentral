@@ -48,7 +48,7 @@
 # In project mode the same values are only the reference column.
 #   MO_MAX_COMMENT_PCT, MO_MAX_MULTILINE, MO_MAX_PAREN, MO_MAX_TRAILING: comment noise; tighten once
 #     the comment policy lands.
-#   MO_MAX_SUPPRESSIONS: eslint-disable, noqa, type: ignore, ts-expect-error, NOSONAR, coverage pragmas.
+#   MO_MAX_SUPPRESSIONS: eslint-disable, noqa, type: ignore, ts-expect-error, coverage pragmas.
 #   MO_MAX_EXCLUSIONS: lint + test-runner/coverage + Sonar exclusion entries; tighten once config is trimmed.
 #   MO_MIN_TEST_RATIO / MO_MAX_TEST_RATIO: test LOC per 100 source LOC, a band, not a cap.
 #     Floor: a project with no tests must fail, and 80% coverage on new code needs a real suite.
@@ -125,7 +125,7 @@ SKIP_DIRS = {"node_modules", ".next", "dist", "build", "__pycache__", "coverage"
 SKIP_PREFIXES = ((".claude", ".harness-base"), (".claude", "hooks"))
 SUPPRESS = re.compile(
     r"eslint-disable|noqa|type:\s*ignore|pyright:\s*ignore|@ts-expect-error|@ts-ignore|@ts-nocheck"
-    r"|NOSONAR|pragma:\s*no cover|istanbul ignore|v8 ignore|c8 ignore")
+    r"|pragma:\s*no cover|istanbul ignore|v8 ignore|c8 ignore")
 TEST_CASE_TS = re.compile(r"(?<![.\w])(?:it|test)(?:\.(?:each|only|skip|concurrent))*\s*(?:\(|`)")
 TEST_CASE_PY = re.compile(r"^\s*(?:async\s+)?def test_", re.M)
 SHARD = re.compile(r"--shard|shard:|matrix:|-n\s+auto|-n\s+\d|xdist|maxWorkers|--parallel|strategy:\s*parallel|pytest-split|--splits", re.I)

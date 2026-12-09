@@ -1,0 +1,1 @@
+- `scripts/merge-main.sh` merges `origin/main` into the current branch, takes main's side of the generated golden hash files and the seeded-facts table, regenerates both and commits. It stops and lists any other conflicted file.
