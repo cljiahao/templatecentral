@@ -162,6 +162,14 @@ run "$T/control.tsv"
 check 1 "$EC" "preset rule turned off fails"
 has "is off in nextjs" "$OUT" "off names the stack"
 
+# --- a sonarjs preset rule the config sets to off (the control row S3776 reads sonarjs/cognitive-complexity)
+fresh_root off_sonarjs
+edit "$NEXT" "s.replace(\"'sonarjs/cognitive-complexity': ['error', 15]\", \"'sonarjs/cognitive-complexity': 'off'\")"
+run "$T/control.tsv"
+check 1 "$EC" "sonarjs preset rule turned off fails"
+has "is off in nextjs" "$OUT" "sonarjs off names the stack"
+has "typescript:S3776" "$OUT" "sonarjs off names the row"
+
 # --- a config form the reader cannot resolve fails the row that needs it
 fresh_root unresolved
 edit "$NEXT" "s.replace(\"'no-inline-comments': [\\n        'error',\", \"'no-inline-comments': [\\n        level,\")"

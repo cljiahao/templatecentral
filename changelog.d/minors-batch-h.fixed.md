@@ -1,0 +1,4 @@
+- `CONTRIBUTING.md` names the seeded threshold files, and `skills/CONVENTIONS.md` records that `# tc-only` and `# tc-end` are reserved marker lines.
+- The mutation-testing Step 7 wording names the GitHub Actions and Azure Pipelines call separately.
+- `scripts/measure-outcomes.sh` and the exclusion fixtures README no longer mention the retired `NOSONAR` marker.
+- Test probes added for a malformed marker with a tab or trailing space, an empty `lib.sh`, the `sonarjs` preset turned off and a failing `gen-pristine-hashes.sh` run; `seeded-gates.test.sh` no longer calls an undefined helper.

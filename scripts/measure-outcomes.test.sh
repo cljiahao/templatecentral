@@ -47,11 +47,11 @@ has "$out" "Sonar: no sonar-project.properties found" "missing Sonar file is sta
 
 # suppressions: counted in code files, not in docs/config text
 mk "$TMP/supp"
-printf '// @ts-expect-error x\n// eslint-disable-next-line\nconst b = 1; // NOSONAR\n' >> "$TMP/supp/skills/scaffold/nestjs/template/src/a.ts"
-out=$(MO_REPO_ROOT="$TMP/supp" MO_MAX_SUPPRESSIONS=2 bash "$MEASURE" 2>&1); check 1 $? "suppressions over limit fail"
+printf '// @ts-expect-error x\n// eslint-disable-next-line\nconst b = 1;\n' >> "$TMP/supp/skills/scaffold/nestjs/template/src/a.ts"
+out=$(MO_REPO_ROOT="$TMP/supp" MO_MAX_SUPPRESSIONS=1 bash "$MEASURE" 2>&1); check 1 $? "suppressions over limit fail"
 has "$out" "nestjs: suppressions" "names the stack and metric"
 mk "$TMP/supp2"
-printf '# noqa eslint-disable NOSONAR\n' > "$TMP/supp2/skills/scaffold/nestjs/template/NOTES.md"
+printf '# noqa eslint-disable\n' > "$TMP/supp2/skills/scaffold/nestjs/template/NOTES.md"
 out=$(MO_REPO_ROOT="$TMP/supp2" MO_MAX_SUPPRESSIONS=0 bash "$MEASURE" 2>&1); check 0 $? "suppression words in non-code files are ignored"
 
 # comments: multi-line runs, parenthetical, trailing, blank line resets the run

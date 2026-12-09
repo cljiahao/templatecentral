@@ -2450,20 +2450,23 @@ git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 && "$vh" == *"scripts/export-openapi.mjs"* ]] && echo 1 || echo 0)" "r6b_stack_need: without stack the all-stack need names the planted helper ($vh)"
 # (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp
-r6b_bad() { # <label> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse and write nothing
-  local label=$1 rel=$2 alt tgt out ec; shift 2
+r6b_bad() { # <label> <expected message> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse, say why and write nothing
+  local label=$1 want=$2 rel=$3 alt tgt out ec; shift 3
   alt="$T/r6b-bad-$label"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
   printf '%s\n' "$@" >> "$alt/shared/$rel"
   tgt="$T/r6b-bad-$label-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
   out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
   check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_marker[$label]: tc-copy refuses ($out)"
+  check 1 "$([[ $out == *"$want"* ]] && echo 1 || echo 0)" "r6b_marker[$label]: the refusal says [$want], so an unrelated failure cannot pass ($out)"
   check "" "$(ls -A "$tgt")" "r6b_marker[$label]: the target holds no file"
 }
-r6b_bad stray_end template/.claude/verify-harness.sh '# tc-end'
-r6b_bad trailing_end template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '# tc-end' '# tc-end trailing'
-r6b_bad open_spacing template/.claude/verify-harness.sh '#tc-only:nestjs' 'N' '# tc-end'
-r6b_bad close_spacing template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '#  tc-end'
-r6b_bad open_no_colon template/.claude/verify-harness.sh '# tc-only nestjs' 'N' '# tc-end'
+r6b_bad stray_end 'tc-end with no open tc-only block' template/.claude/verify-harness.sh '# tc-end'
+r6b_bad trailing_end 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '# tc-end' '# tc-end trailing'
+r6b_bad open_spacing 'malformed tc marker' template/.claude/verify-harness.sh '#tc-only:nestjs' 'N' '# tc-end'
+r6b_bad close_spacing 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '#  tc-end'
+r6b_bad open_no_colon 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only nestjs' 'N' '# tc-end'
+r6b_bad close_tab 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' "$(printf '#\ttc-end')"
+r6b_bad open_trailing_space 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs ' 'N' '# tc-end'
 
 echo "test-template-copy: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
