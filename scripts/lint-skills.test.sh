@@ -31,11 +31,11 @@ LIST=; SHARD_K=; SHARD_N=; UNITS_REQ=; UNIT_HIT=,; ORD=0; SEEN_NAMES=" "; DUP_CH
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --list) LIST=1; shift ;;
-    --shard) [ "$#" -ge 2 ] && [ -z "$SHARD_N" ] || usage; SHARD_K=${2%%/*}; SHARD_N=${2#*/}
+    --shard) if [ "$#" -lt 2 ] || [ -n "$SHARD_N" ]; then usage; fi; SHARD_K=${2%%/*}; SHARD_N=${2#*/}
       [[ "$2" == */* && "$SHARD_K" =~ ^[1-9][0-9]*$ && "$SHARD_N" =~ ^[1-9][0-9]*$ ]] || { echo "lint-skills.test: bad shard [$2], want K/N as whole numbers without a leading zero" >&2; exit 2; }
       (( ${#SHARD_K} <= 3 && ${#SHARD_N} <= 3 && SHARD_K <= SHARD_N )) || { echo "lint-skills.test: shard $2 is out of range" >&2; exit 2; }
       shift 2 ;;
-    --unit) [ "$#" -ge 2 ] && [ -n "$2" ] && [ -z "$UNITS_REQ" ] || usage; UNITS_REQ=$2; shift 2 ;;
+    --unit) if [ "$#" -lt 2 ] || [ -z "$2" ] || [ -n "$UNITS_REQ" ]; then usage; fi; UNITS_REQ=$2; shift 2 ;;
     *) usage ;;
   esac
 done
