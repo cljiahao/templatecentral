@@ -2,6 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   // reason: the harness scripts and the hook run from lefthook, CI and Claude Code, never from an import
   "entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"],
+  // reason: .claude/.harness-base/ is the byte copy of the seeded files that migrate merges against; it is never imported or run
+  "ignore": [".claude/.harness-base/**"],
   // reason: loaded by name at runtime (pino transport), by the e2e tests added later, and by the duplication gate
   "ignoreDependencies": ["pino-pretty", "@nestjs/testing", "jscpd"],
   // reason: shared helpers and factory functions the project builds on and the tests reach later
