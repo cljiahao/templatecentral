@@ -1,0 +1,1 @@
+- The seeded `docs/harness.md` says the first push of a fresh scaffold fails the `review-record` gate by design and shows the steps: `record-review.sh --prepare`, the reviewer, then `record-review.sh <reply-file>`.
