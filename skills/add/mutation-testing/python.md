@@ -83,7 +83,7 @@ Append the line in `mutation-wiring/gates-row.txt` to `.claude/gates.txt`. Then 
 
 #### Step 7 — Enable the CI mirror
 
-The `mutation)` case in `.claude/ci-gates.sh` on main calls `scripts/check-mutation-diff.sh` and needs no new case here. Refer to it in the CI step: GitHub Actions `.github/workflows/ci.yml` runs `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`, after the diff-coverage step; Azure Pipelines `azure-pipelines.yml` runs `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: mutmut runs the test suite.
+The `mutation)` case in `.claude/ci-gates.sh` on main calls `scripts/check-mutation-diff.sh` and needs no new case here. Add this step to the CI file. In GitHub Actions `.github/workflows/ci.yml`, run `bash .claude/ci-gates.sh mutation "$BASE_REF"` with `env: BASE_REF: ${{ github.base_ref }}`, after the 'Changed source has covered lines' step. In Azure Pipelines `azure-pipelines.yml`, run `bash .claude/ci-gates.sh mutation "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"`. The CI job installs the runtime dependencies first: mutmut runs the test suite.
 
 ### Validate
 

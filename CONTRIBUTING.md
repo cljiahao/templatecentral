@@ -105,7 +105,7 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 - A job over its limit is a defect. Fix it by sharding or caching. Never raise the limit and never drop a check. Reason: the limit is how a slow test is noticed.
 - Every local check also runs in CI. Reason: a check that only runs locally is skipped by the next contributor.
 - Record the wall time of the slowest jobs in the PR when it changes test volume. Reason: growth shows up before a job hits its limit.
-- Budgets for seeded projects stay as documented: the test budget in `skills/scaffold/shared/template-late/docs/harness.md`, and the seeded threshold files. Reason: this repo measures against them and does not change them here.
+- Budgets for seeded projects stay as documented: the test budget in `skills/scaffold/shared/template-late/docs/harness.md`, and the seeded threshold files `.claude/bundle-budget.txt`, `.claude/test-count.txt` and `.jscpd.json`. Reason: this repo measures against them and does not change them here.
 
 ### Release and proofs
 
@@ -124,7 +124,7 @@ State today. "Enforced" names the script. "Cheap" says how one could enforce it.
 | Threat model, allow-list design, probe list in the PR description | Enforced | `scripts/process-rule-checks.sh sections`: when the diff touches `scripts/*.sh`, `scripts/*.py` (not `*.test.sh`), `scripts/run-gates.map` or `.github/workflows/`, the description needs the headings `## Threat model`, `## Allow-list design` and `## Probe list`, each with text; `.github/pull_request_template.md` carries them. Fenced headings, a repeated heading and text with under 20 letters or digits are refused. The check runs on `opened`, `synchronize`, `reopened`, `labeled` and `unlabeled`, not on `edited` (an edit would restart the whole workflow and, through `cancel-in-progress`, replace a finished run by one whose jobs may skip): after editing the description, push a commit or toggle a label to re-run it; an edit that removes the sections after a green run is caught only by that re-run. Whether the text is any good stays review |
 | Allow-lists, never deny-lists; fail closed | Written | Review judgment |
 | Both halves: probes refused and legitimate routes pass | Written | Review judgment |
-| No threshold, canary, budget or timeout moved | Partly enforced | `scripts/check-line-budget-frozen.sh` (line-budget rows), `scripts/check-fences-frozen.sh` (fence snapshot) and `scripts/process-rule-checks.sh timeouts` (`timeout-minutes`). Gate-budget and canary values stay written |
+| No threshold, canary, budget or timeout moved | Partly enforced | `scripts/check-line-budget-frozen.sh` (line-budget rows), `scripts/check-fences-frozen.sh` (fence snapshot) and `scripts/process-rule-checks.sh timeouts` (`timeout-minutes`). Canary values stay written |
 | Real-scaffold proof before first review | Partly enforced | `scripts/day-one.test.sh` runs every stack and CI host offline; `.github/workflows/scaffold-verify.yml` scaffolds monthly. Whether a given gate PR ran it stays written |
 | Clean control and revert proof | Written | A revert proof needs a human or a mutation run |
 | Fixtures built by the real copy sequence | Cheap | One shared fixture helper that runs the real copy sequence (as `scripts/harness-refresh.test.sh` and `scripts/day-one.test.sh` do), and a lint that rejects other fixture builders in `scripts/*.test.sh` |
