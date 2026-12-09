@@ -1,5 +1,4 @@
-- Seeded `check-licences.sh` and `generate-sbom.sh` now say that `py-env.py` is needed whenever `requirements.txt` or `pyproject.toml` exists, so a TypeScript project with a `pyproject.toml` needs it too.
-- Seeded `check-exclude-reasons.sh` header lines are re-wrapped; `check-test-count.sh` and `verify-harness.sh` carry comments on the space split and on a minified `harness.json` falling back to the strict all-stack list.
 - `CONTRIBUTING.md` names the seeded threshold files, and `skills/CONVENTIONS.md` records that `# tc-only` and `# tc-end` are reserved marker lines.
 - The mutation-testing Step 7 wording names the GitHub Actions and Azure Pipelines call separately.
-- Test probes added for a malformed marker with a tab or trailing space, an empty `lib.sh`, the `sonarjs` preset turned off, a failing `gen-pristine-hashes.sh` run and a commit with no committed `harness.json`.
+- `scripts/measure-outcomes.sh` and the exclusion fixtures README no longer mention the retired `NOSONAR` marker.
+- Test probes added for a malformed marker with a tab or trailing space, an empty `lib.sh`, the `sonarjs` preset turned off and a failing `gen-pristine-hashes.sh` run; `seeded-gates.test.sh` no longer calls an undefined helper.

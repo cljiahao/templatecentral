@@ -29,7 +29,7 @@ fail() {
 # The Python reader is needed only when requirements.txt or pyproject.toml is present (the same test that starts the Python SBOM); a link or an empty reader passes nothing.
 need_helper() {
   [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
-  [ -f "$1" ] || die "$1 is missing; it is needed whenever requirements.txt or pyproject.toml exists, so a TypeScript project with a pyproject.toml needs it too"
+  [ -f "$1" ] || die "$1 is missing"
   grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
 }
 

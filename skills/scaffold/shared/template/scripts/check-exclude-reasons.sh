@@ -25,39 +25,30 @@
 # every vitest*.config.*, jest*.config.*, stryker*.conf*, .nycrc* and .c8rc* file, package.json keys jest, nyc, c8, stryker and jscpd,
 # and .jscpd.json ignore. A config imported from a relative file is followed one level. Any depth is scanned: a folder named build or
 # coverage inside src is read like any other.
-# Scope: the gate covers vitest, jest, pytest-cov and coverage.py, Sonar properties files, Stryker, mutmut and inline markers; c8 and
-# nyc on the command line, mvn, a Sonar scan action, excludes of two tools that hide different halves, and a root, --root or workspace
-# that hides source in another folder are outside it.
-# Broad means judged from the files on disk (one list is judged as the union of its non-default entries, so splitting a broad pattern
-# does not help): a pattern that matches every non-test source file of the project, of one package (a folder
+# Scope: the gate covers vitest, jest, pytest-cov and coverage.py, Sonar properties files, Stryker, mutmut and inline markers; c8 and nyc on the command line, mvn, a Sonar scan action, excludes of two tools that hide different halves, and a root, --root or workspace that hides source in another folder are outside it.
+# Broad means judged from the files on disk (one list is judged as the union of its non-default entries, so splitting a broad pattern does not help): a pattern that matches every non-test source file of the project, of one package (a folder
 # with its own package.json or pyproject.toml), of one top-level source folder, or every source file of one type in any of those. ./ and
 # // are normalised first, and a pattern form the gate cannot evaluate (such as !(a)) is a finding too.
 # Inline markers in source files (istanbul, c8 and v8 ignore comments, node:coverage, pragma: no cover, Stryker disable) count only as the
 # first token of a comment. Each needs "reason:" on the same or the previous line. An ignore-file
 # marker, or a v8 or c8 "ignore start" or Stryker "disable" with no stop or "restore", fails like a broad exclude.
-# Fails, because none can carry a reason or be read: a symlink that is not a link to a regular file (a folder link, a dangling link), a
-# YAML nyc config, a karma, codecov or nyc.config.*
+# Fails, because none can carry a reason or be read: a symlink that is not a link to a regular file (a folder link, a dangling link), a YAML nyc config, a karma, codecov or nyc.config.*
 # file that sets an exclude, an exclude on a command line (-Dsonar.exclusions=, --coverage.exclude=, nyc, c8, jest, coverage.py and
 # mutation flags in package.json scripts, CI workflows, lefthook, Makefile), a --config, --cov-config or --rcfile that points at a file the
 # gate did not read, and a Sonar file with a NUL byte. A project with source files and no coverage config fails.
 # Supported forms: JS, TS and JSON configs are read as syntax trees with the project's own typescript (never run) and the
 # lists must be literal arrays of strings, with no spread, variable or call. TOML and INI lists must be literal strings. TOML needs
-# Python (3.11 or newer) or the tomli package (the gate picks the highest python3.N, then python3, never a project .venv), to cross-
-# check the reader; without one a config with coverage or mutation settings fails.
+# Python (3.11 or newer) or the tomli package (the gate picks the highest python3.N, then python3, never a project .venv), to cross-check the reader; without one a config with coverage or mutation settings fails.
 # A config that cannot be read in these forms fails the gate. Nothing switches the gate off: no inline marker, no variable.
 # Reads every project file once: inside a git work tree the files git tracks or sees untracked and does not ignore, outside one every file
 # except node_modules, .git and virtualenv folders. Config discovery, command lines and the marker scan all use that one list.
 # Exit 0 when every exclude has a reason or is a framework default, 1 on a finding or an unreadable config, 2 on bad usage.
 # Needs bash 3.2+, find, awk, grep; node for JS, TS and JSON configs; python3 for TOML and INI configs.
-# Helpers beside this script: check-exclude-reasons.mjs (JS, TS, JSON; needed only when a JS, TS or JSON config is read), .py (TOML,
-# INI; needed only when one is read),
-# .awk (Sonar properties and inline markers) and check-exclude-rules.sh (which entries hide source; the last two are always needed).
-# Each scanner prints tab separated records: E file line kind entry status (status
+# Helpers beside this script: check-exclude-reasons.mjs (JS, TS, JSON; needed only when a JS, TS or JSON config is read), .py (TOML, INI; needed only when one is read),
+# .awk (Sonar properties and inline markers) and check-exclude-rules.sh (which entries hide source; the last two are always needed). Each scanner prints tab separated records: E file line kind entry status (status
 # reason, none, shared or default), I file line kind entries status for an allow-list, T file line key value for a coverage threshold,
 # X file line message for a config that cannot be read, M file line marker text status for an inline marker.
-# Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify
-# locally; a hand-made push to a host with no CI; tools the plugin does not seed (c8 command-line flags, mvn, Sonar scan action args);
-# an exclude one tool reads from the union of several configs; configs in other folders reached through root or workspaces.
+# Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; tools the plugin does not seed (c8 command-line flags, mvn, Sonar scan action args); an exclude one tool reads from the union of several configs; configs in other folders reached through root or workspaces.
 set -uo pipefail
 export LC_ALL=C
 
