@@ -1085,6 +1085,17 @@ ts_raw=$(sha "$TS_REL")
 check "tc-only list: the raw gates.txt bytes are not listed" 0 "$(awk -F "$TS_TAB" -v h="$ts_raw" '$1 == h' "$TS_GL" | wc -l | tr -d ' ')"
 ts_nd=$({ for ts_st in $TS_STACKS; do sha "$T/ts-rel-$ts_st.txt"; done; } | sort -u | wc -l | tr -d ' ')
 check "tc-only list: one row per distinct stripped form" "$ts_nd" "$(awk -F "$TS_TAB" '$3 == ".claude/gates.txt"' "$TS_GL" | wc -l | tr -d ' ')"
+# failure path: a released template whose tc-only block does not resolve stops the generator with exit 2 and writes no list
+TS_F="$T/gen-tc-fail"
+cp -R "$TS_G" "$TS_F"
+rm -f "$TS_F/skills/migrate/general/pristine-hashes.txt"
+printf '# tc-only: nestjs\n' >>"$TS_F/skills/scaffold/shared/template/.claude/gates.txt"
+(cd "$TS_F" && git add -A && git -c user.email=t@t -c user.name=t commit -qm unclosed && git tag v8.0.1)
+out=$(bash "$TS_F/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); ts_rc=$?
+check "tc-only generator: an unresolvable released block exits 2" 2 "$ts_rc"
+contains "tc-only generator: the failure names the tag, file and stack" "v8.0.1:skills/scaffold/shared/template/.claude/gates.txt: tc-only blocks do not resolve for nestjs" "$out"
+contains "tc-only generator: the failure says no list was written" "a released template does not resolve; no list written" "$out"
+check "tc-only generator: no list file is left behind" 0 "$([ -e "$TS_F/skills/migrate/general/pristine-hashes.txt" ] && echo 1 || echo 0)"
 # the refresh plugin: the current templates, with the generated list as its pristine list
 TS_P=$T/plug-tc
 mkdir -p "$TS_P/skills/migrate" "$TS_P/skills/scaffold"

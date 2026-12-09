@@ -7,6 +7,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO_ROOT/skills/scaffold/shared/template/scripts/smoke.sh"
 # A free port per run, so two runs on one machine never share a listener; SMOKE_TEST_PORT pins one.
+# Small race: the probe socket is closed before the app binds, so another process could take the port in between; SMOKE_TEST_PORT pins one when that matters.
 PORT=${SMOKE_TEST_PORT:-$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])' 2> /dev/null)}
 [ -n "$PORT" ] || { echo "seeded-smoke.test.sh: no free port" >&2; exit 2; }
 

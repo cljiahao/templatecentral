@@ -479,5 +479,15 @@ has "src/a.ts line 3" "$OUT" "a tag named origin/main: the changed file is mutat
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE -u MUTATION_DIFF_CPU_SECONDS PATH="$FIX/bin:$PYBIN:$PATH" STUB_STATUS=Survived bash "$GATE" origin/main 2>&1)
 check 1 "$?" "a tag named origin/main as the base argument: the surviving mutant is found ($OUT)"
 
+# --- leaf case: an empty lib.sh beside the gate stops it with exit 2 (the review-gate caller list no longer covers this gate)
+mkdir -p "$T/stage-empty/scripts"
+cp "$GATE" "$T/stage-empty/scripts/check-mutation-diff.sh"
+: > "$T/stage-empty/scripts/lib.sh"
+new_repo emptylib
+touch_src src/a.ts
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE -u MUTATION_DIFF_CPU_SECONDS PATH="$FIX/bin:$PYBIN:$PATH" bash "$T/stage-empty/scripts/check-mutation-diff.sh" main 2>&1)
+check 2 "$?" "an empty lib.sh stops the gate with exit 2 ($OUT)"
+has "scripts/lib.sh is empty or incomplete" "$OUT" "an empty lib.sh: the gate says so"
+
 echo "seeded-mutation-diff: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
