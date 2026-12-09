@@ -70,6 +70,7 @@ template/scripts/check-docs.sh 755 - -
 template/scripts/test-budget.sh 755 - -
 template/scripts/gate-ratchet.sh 755 - -
 template/scripts/gate-ratchet-readers.sh 755 - -
+template/scripts/gate-ratchet.facts 644 - -
 template/scripts/gate-baseline.sh 755 - -
 template/scripts/gate-baselined.sh 755 - -
 template/scripts/check-supply-chain.sh 755 - -

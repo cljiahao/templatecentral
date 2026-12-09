@@ -1558,7 +1558,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
   # The manifest a project of this stack gets: its tc-only blocks resolved, so a TS project has no import-layers row.
   local tcst=nestjs; [[ "$st" == py ]] && tcst=fastapi
   bash "$SHARED/strip-stack-blocks.sh" "$tcst" "$SHARED/template/.claude/gates.txt" > "$d/.claude/gates.txt" || { echo "gate_fixture: cannot strip gates.txt for $st" >&2; exit 1; }
-  mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
+  mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/gate-ratchet.facts" "$d/scripts/gate-ratchet.facts"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
   cp "$SHARED/template-$st/lefthook.yml" "$d/lefthook.yml"
   if [[ "$host" == github ]]; then
     mkdir -p "$d/.github/workflows" && cp "$CI_DIR/github-$st/.github/workflows/ci.yml" "$d/.github/workflows/ci.yml"

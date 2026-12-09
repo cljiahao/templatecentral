@@ -375,7 +375,7 @@ ratchet_repo() { # ratchet_repo <file> <text>: a repo whose base commit holds th
   n=$((n + 1))
   D="$T/r$n"
   mkdir -p "$D/scripts" "$D/.claude"
-  cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$D/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
+  cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$D/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$D/scripts/gate-ratchet.facts"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
   cp "$SH/template/.claude/gates.txt" "$D/.claude/gates.txt"
   printf '%s' "$2" > "$D/$1"
   git -C "$D" init -q -b main
@@ -450,7 +450,7 @@ section "ratchet: the floor the script writes is the floor the ratchet reads"
 fx ts "$VT_COV"
 run FAKE_PCT=62.7
 mkdir -p "$D/.claude"
-cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$D/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
+cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$D/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$D/scripts/gate-ratchet.facts"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
 cp "$SH/template/.claude/gates.txt" "$D/.claude/gates.txt"
 git -C "$D" init -q -b main
 git -C "$D" add -A
