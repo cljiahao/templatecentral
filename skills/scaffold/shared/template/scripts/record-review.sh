@@ -9,7 +9,7 @@
 # A pass needs no blocker or major line, and either a finding line or "FINDINGS: none". The diff the reviewer read
 # (.claude/review/current.diff) must equal the diff of HEAD now.
 # The reviewer also reads .claude/review/criteria.md, the task's acceptance criteria, one per line, written before the review.
-# --prepare warns when it is missing or empty; a pass is refused until it exists (a fail verdict needs no criteria).
+# --prepare warns when it is missing or blank (whitespace only); a pass is refused until it exists (a fail verdict needs no criteria).
 # --prepare on a branch with nothing beyond its base prints that, removes any old current.diff and exits 0: no review is owed.
 # No record can follow, because recording refuses an empty diff, and the push gate also fails on one.
 set -uo pipefail
@@ -59,7 +59,7 @@ if [ "${1:-}" = "--prepare" ]; then
   mkdir -p "$dir" || die "cannot create $dir"
   bash "$gate" --print-diff "$base" > "$dir/current.diff" || die "cannot write the diff."
   printf 'record-review: wrote %s/current.diff (base %s, commit %s). Ask Claude to run the code-reviewer agent on it.\n' "$dir" "$base" "$sha"
-  [ -s "$dir/criteria.md" ] || printf 'record-review: WARNING: %s/criteria.md is missing or empty. Write the task acceptance criteria there, one per line, before the review: a pass cannot be recorded without it.\n' "$dir"
+  grep -q '[^[:space:]]' "$dir/criteria.md" 2> /dev/null || printf 'record-review: WARNING: %s/criteria.md is missing or blank. Write the task acceptance criteria there, one per line, before the review: a pass cannot be recorded without it.\n' "$dir"
   exit 0
 fi
 
@@ -93,7 +93,7 @@ if [ "$verdict" = pass ] && [ "$findings" -eq 0 ] && [ "$none_lines" -eq 0 ]; th
   die "refused: a pass with no finding lines needs the line 'FINDINGS: none'. Ask the reviewer to state it."
 fi
 
-if [ "$verdict" = pass ] && [ ! -s "$dir/criteria.md" ]; then
+if [ "$verdict" = pass ] && ! grep -q '[^[:space:]]' "$dir/criteria.md" 2> /dev/null; then
   die "refused: no pass without the task criteria. Write the acceptance criteria, one per line, to $dir/criteria.md, then review again."
 fi
 
