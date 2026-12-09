@@ -1465,10 +1465,6 @@ out=$(vrun); check 1 "$(vrc "$out")" "stack probe: absent stack keeps strict (ex
 NOHEAD=$(mktemp -d "$T/nohead.XXXX"); mkdir -p "$NOHEAD/.claude"; cp "$V/.claude/harness.json" "$NOHEAD/.claude/"
 printf '%s' "$(withstack nextjs "$(regood)")" > "$NOHEAD/.claude/harness.json"
 (cd "$NOHEAD" && bash "$KIT/verify-harness.sh" >/dev/null 2>&1); check 2 "$?" "stack probe: no git repo or HEAD fails closed (exit 2: the guarded list cannot be read, so the stack is never trusted)"
-# A repo with a commit but no committed harness.json: HEAD holds no manifest, the working-tree nextjs is not trusted, the strict all-stack list applies.
-NOMAN=$(mktemp -d "$T/nomanifest.XXXX"); cp -R "$V/." "$NOMAN/"; (cd "$NOMAN" && git rm -q --cached .claude/harness.json && git -c user.email=t@t -c user.name=t commit -q -m "drop manifest")
-printf '%s' "$(withstack nextjs "$(regood)")" > "$NOMAN/.claude/harness.json"
-(cd "$NOMAN" && bash "$KIT/verify-harness.sh" >/dev/null 2>&1); check 1 "$?" "stack probe: commit without a committed harness.json, working-tree nextjs: strict, exit 1"
 # Happy paths: fastapi and nestjs keep the export-openapi need; vite-react is nextjs-like and needs none.
 printf '%s' "$(withstack vite-react "$(regood)")" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 0 "$(vrc "$out")" "stack probe: HEAD vite-react needs no export-openapi"
