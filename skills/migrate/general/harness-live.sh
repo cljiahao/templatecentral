@@ -61,7 +61,7 @@ gitleaks_state() {
   local r out d root pd p plain=0 valid=0 firstbad=""
   out=$(awk '
     BEGIN {
-      guard = "^if[ \t]+command[ \t]+-v[ \t]+gitleaks([^;&|()`]|2>&1)*;[ \t]*then[ \t]+([^;&|()<>`]|2>&1)*;([ \t]*else[ \t]+echo[ \t]+\"[^\"$`\\\\;&|()<>]*\";)?[ \t]*fi$"
+      guard = "^if[ \t]+command[ \t]+-v[ \t]+gitleaks([^;&|()`]|2>&1)*;[ \t]*then[ \t]+[^;&|()<>`]*;([ \t]*else[ \t]+echo[ \t]+\"[^\"$`\\\\;&|()<>]*\";)?[ \t]*fi$"
       run = "((npx|pnpx|bunx)[ \t]+(-[-A-Za-z]+[ \t]+)*|(pnpm|yarn|npm|bun)[ \t]+(exec|dlx)[ \t]+(--[ \t]+)?)?"
       sub_ = "[ \t]+(git|detect|protect|dir|stdin)([ \t]|$)"
       loose = "(^|[;&|(]|then|do|else)[ \t]*([A-Za-z_][A-Za-z0-9_]*=[^ \t]+[ \t]+)*"
