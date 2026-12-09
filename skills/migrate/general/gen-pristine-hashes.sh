@@ -74,10 +74,16 @@ awk -F "$TAB" '{ print $3 }' "$TMP" | LC_ALL=C sort -u >"$TMP.dests"
 
 # One line per hash and path, keeping the earliest version that shipped it.
 # A retired file ("-" in superseded-seeded.txt: no replacement) is dropped by that list, so a pristine row for the same hash and path is dead weight.
+# No superseded-seeded.txt means no retired rows (a checkout or fixture without the list). A file that exists must be readable and well formed: a data line is sha256, path, replacement, versions, tab separated.
 SUPERSEDED=$GEN/superseded-seeded.txt
-[ -f "$SUPERSEDED" ] || die "superseded-seeded.txt is missing at $SUPERSEDED"
+if [ -e "$SUPERSEDED" ]; then
+  [ -f "$SUPERSEDED" ] && [ -r "$SUPERSEDED" ] || die "$SUPERSEDED is not a readable file"
+  awk -F "$TAB" '/^#/ || NF == 0 { next } NF != 4 || $1 !~ /^[0-9a-f]{64}$/ { bad = 1 } END { exit bad }' "$SUPERSEDED" || die "$SUPERSEDED has a line that is not 'sha256<TAB>path<TAB>replacement<TAB>versions'"
+else
+  SUPERSEDED=/dev/null
+fi
 awk -F "$TAB" '!seen[$1 FS $3]++' "$TMP" | LC_ALL=C sort -t "$TAB" -k3,3 -k1,1 >"$TMP.all"
-awk -F "$TAB" 'NR == FNR { if ($0 !~ /^#/ && $3 == "-") retired[$1 FS $2] = 1; next } !(($1 FS $3) in retired)' "$SUPERSEDED" "$TMP.all" >"$TMP.out"
+awk -F "$TAB" 'FILENAME == ARGV[1] { if ($0 !~ /^#/ && $3 == "-") retired[$1 FS $2] = 1; next } !(($1 FS $3) in retired)' "$SUPERSEDED" "$TMP.all" >"$TMP.out"
 bad=$(awk -F "$TAB" '$3 ~ /^(template(-[a-z]+)?|template-ci\/.*|github-(ts|py)|azure(-ts|-py)?)\// { print $3 }' "$TMP.out" | head -n 3)
 if [ -n "$bad" ]; then die "a listed path still carries its tree name: $bad"; fi
 if [ ! -s "$TMP.out" ]; then die "no tagged release with a template.manifest found; fetch the tags first"; fi
