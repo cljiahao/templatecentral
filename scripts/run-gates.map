@@ -22,12 +22,16 @@ skills/*	@all
 
 # Frozen data, fixtures, adapters and repo-level files.
 tests/golden/line-budget.txt	bash scripts/lint-skills.sh skills/
-tests/golden/line-budget.txt	bash scripts/lint-skills.test.sh
+tests/golden/line-budget.txt	bash scripts/lint-skills.test.sh --shard 1/3
+tests/golden/line-budget.txt	bash scripts/lint-skills.test.sh --shard 2/3
+tests/golden/line-budget.txt	bash scripts/lint-skills.test.sh --shard 3/3
 tests/golden/line-budget.txt	bash scripts/lint-skills-pool.test.sh
 tests/golden/line-budget.txt	bash scripts/check-line-budget-frozen.test.sh
 tests/golden/line-budget.txt	bash scripts/check-line-budget-frozen.sh {BASE}
 tests/golden/fences/*	bash scripts/lint-skills.sh skills/
-tests/golden/fences/*	bash scripts/lint-skills.test.sh
+tests/golden/fences/*	bash scripts/lint-skills.test.sh --shard 1/3
+tests/golden/fences/*	bash scripts/lint-skills.test.sh --shard 2/3
+tests/golden/fences/*	bash scripts/lint-skills.test.sh --shard 3/3
 tests/golden/fences/*	bash scripts/lint-skills-pool.test.sh
 tests/golden/fences/*	bash scripts/check-fences.sh
 tests/golden/fences/*	bash scripts/check-fences.sh --from-templates
@@ -83,12 +87,17 @@ CHANGELOG.md	bash scripts/check-versions.sh
 CHANGELOG.md	bash scripts/count-load.sh --base origin/main
 CHANGELOG.md	bash scripts/count-load.sh --summary all --base origin/main
 CHANGELOG.md	bash scripts/measure-seeded-load.test.sh
-CHANGELOG.md	bash scripts/lint-skills.test.sh
+CHANGELOG.md	bash scripts/lint-skills.test.sh --shard 1/3
+CHANGELOG.md	bash scripts/lint-skills.test.sh --shard 2/3
+CHANGELOG.md	bash scripts/lint-skills.test.sh --shard 3/3
+CHANGELOG.md	bash scripts/lint-skills-shard.test.sh
 CHANGELOG.md	bash scripts/lint-skills-pool.test.sh
 
 # Scripts: the gate itself, its test and the gates that call it.
 scripts/lint-skills.sh	bash scripts/lint-skills.sh skills/
-scripts/lint-skills.sh	bash scripts/lint-skills.test.sh
+scripts/lint-skills.sh	bash scripts/lint-skills.test.sh --shard 1/3
+scripts/lint-skills.sh	bash scripts/lint-skills.test.sh --shard 2/3
+scripts/lint-skills.sh	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/lint-skills.sh	bash scripts/lint-skills-pool.test.sh
 scripts/lint-skills.sh	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 scripts/lint-skills.sh	bash scripts/check-doc-sync.sh
@@ -96,14 +105,20 @@ scripts/lint-skills.sh	bash scripts/check-golden.sh
 scripts/lint-skills.sh	bash scripts/check-golden.sh --from-templates
 scripts/lint-skills.sh	bash scripts/post-edit-lint.test.sh
 scripts/lint-skills.sh	bash scripts/check-line-budget-frozen.test.sh
-scripts/lint-skills.test.sh	bash scripts/lint-skills.test.sh
+scripts/lint-skills.test.sh	bash scripts/lint-skills.test.sh --shard 1/3
+scripts/lint-skills.test.sh	bash scripts/lint-skills.test.sh --shard 2/3
+scripts/lint-skills.test.sh	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/lint-skills.test.sh	bash scripts/lint-skills-pool.test.sh
+scripts/lint-skills.test.sh	bash scripts/lint-skills-shard.test.sh
+scripts/lint-skills-shard.test.sh	bash scripts/lint-skills-shard.test.sh
 scripts/lint-skills-pool.test.sh	bash scripts/lint-skills-pool.test.sh
 scripts/check-fences.py	bash scripts/check-fences.sh
 scripts/check-fences.py	bash scripts/check-fences.sh --from-templates
 scripts/check-fences.py	bash scripts/check-fences.test.sh
 scripts/check-fences.py	bash scripts/lint-skills.sh skills/
-scripts/check-fences.py	bash scripts/lint-skills.test.sh
+scripts/check-fences.py	bash scripts/lint-skills.test.sh --shard 1/3
+scripts/check-fences.py	bash scripts/lint-skills.test.sh --shard 2/3
+scripts/check-fences.py	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/check-fences.py	bash scripts/lint-skills-pool.test.sh
 scripts/check-fences.py	bash scripts/regen-golden.test.sh
 scripts/check-fences.py	bash scripts/post-edit-lint.test.sh
@@ -118,7 +133,9 @@ scripts/check-fences-frozen.test.sh	bash scripts/check-fences-frozen.test.sh
 scripts/check-line-budget-frozen.sh	bash scripts/check-line-budget-frozen.sh {BASE}
 scripts/check-line-budget-frozen.sh	bash scripts/check-line-budget-frozen.test.sh
 scripts/check-line-budget-frozen.sh	bash scripts/lint-skills.sh skills/
-scripts/check-line-budget-frozen.sh	bash scripts/lint-skills.test.sh
+scripts/check-line-budget-frozen.sh	bash scripts/lint-skills.test.sh --shard 1/3
+scripts/check-line-budget-frozen.sh	bash scripts/lint-skills.test.sh --shard 2/3
+scripts/check-line-budget-frozen.sh	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/check-line-budget-frozen.test.sh	bash scripts/check-line-budget-frozen.test.sh
 scripts/check-golden.sh	bash scripts/check-golden.sh
 scripts/check-golden.sh	bash scripts/check-golden.sh --from-templates
@@ -151,11 +168,15 @@ scripts/validate-manifest.sh	bash scripts/check-doc-sync.test.sh
 scripts/check-versions.py	bash scripts/check-versions.sh
 scripts/check-versions.py	bash scripts/check-versions.test.sh
 scripts/check-versions.py	bash scripts/lint-skills.sh skills/
-scripts/check-versions.py	bash scripts/lint-skills.test.sh
+scripts/check-versions.py	bash scripts/lint-skills.test.sh --shard 1/3
+scripts/check-versions.py	bash scripts/lint-skills.test.sh --shard 2/3
+scripts/check-versions.py	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/check-versions.sh	bash scripts/check-versions.sh
 scripts/check-versions.sh	bash scripts/check-versions.test.sh
 scripts/check-versions.sh	bash scripts/lint-skills.sh skills/
-scripts/check-versions.sh	bash scripts/lint-skills.test.sh
+scripts/check-versions.sh	bash scripts/lint-skills.test.sh --shard 1/3
+scripts/check-versions.sh	bash scripts/lint-skills.test.sh --shard 2/3
+scripts/check-versions.sh	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/check-versions.test.sh	bash scripts/check-versions.test.sh
 scripts/deploy-smoke.sh	bash scripts/check-versions.sh
 scripts/deploy-smoke.sh	bash scripts/check-versions.test.sh
@@ -347,7 +368,9 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/post-edit-lint.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-harness-kit.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-template-copy.sh	README.md FUTURE.md
-@noread	bash scripts/lint-skills.test.sh	FUTURE.md
+@noread	bash scripts/lint-skills.test.sh --shard 1/3	FUTURE.md
+@noread	bash scripts/lint-skills.test.sh --shard 2/3	FUTURE.md
+@noread	bash scripts/lint-skills.test.sh --shard 3/3	FUTURE.md
 @noread	bash scripts/seeded-adopt.test.sh --shard 1/10	README.md FUTURE.md
 @noread	bash scripts/seeded-adopt.test.sh --shard 2/10	README.md FUTURE.md
 @noread	bash scripts/seeded-adopt.test.sh --shard 3/10	README.md FUTURE.md

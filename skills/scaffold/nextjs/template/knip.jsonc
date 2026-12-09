@@ -2,10 +2,14 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   // reason: the harness scripts and the hook run from lefthook, CI and Claude Code, never from an import
   "entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"],
+  // reason: .claude/.harness-base/ is the byte copy of the seeded files that migrate merges against; it is never imported or run
+  "ignore": [".claude/.harness-base/**"],
   // reason: shadcn primitives are added later with npx shadcn@latest add
   "ignoreUnresolved": ["@/components/ui/.*"],
   "ignoreDependencies": ["@hookform/resolvers", "class-variance-authority", "zod", "eslint-plugin-react-hooks", "jscpd", "pino-pretty"],
   "ignoreIssues": {
+    // reason: shadcn primitives are generated whole by npx shadcn@latest add, so the files and exports the app does not use yet stay
+    "src/components/ui/**": ["files", "exports", "types"],
     "src/features/example/index.ts": ["types"],
     "src/features/example/components/index.ts": ["exports"],
     "src/features/example/hooks/index.ts": ["exports"],

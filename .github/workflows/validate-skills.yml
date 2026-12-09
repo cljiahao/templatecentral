@@ -28,427 +28,6 @@ on:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
-  validate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Validate SKILL.md frontmatter
-        run: |
-          failed=0
-          for skill_file in skills/*/SKILL.md; do
-            first_line=$(head -1 "$skill_file")
-            if [ "$first_line" != "---" ]; then
-              echo "SKIP: $skill_file (no YAML frontmatter — internal utility)"
-              continue
-            fi
-
-            name=$(grep -m1 '^name:' "$skill_file" | sed 's/name:[[:space:]]*//' | tr -d '"')
-            description=$(grep -m1 '^description:' "$skill_file" | sed 's/description:[[:space:]]*//' | tr -d '"')
-
-            file_ok=1
-            if [ -z "$name" ]; then
-              echo "FAIL: $skill_file — missing 'name' in frontmatter"
-              failed=1
-              file_ok=0
-            fi
-            if [ -z "$description" ]; then
-              echo "FAIL: $skill_file — missing 'description' in frontmatter"
-              failed=1
-              file_ok=0
-            fi
-            if [ $file_ok -eq 1 ]; then
-              echo "OK:   $skill_file"
-            fi
-          done
-
-          if [ $failed -ne 0 ]; then
-            echo ""
-            echo "One or more skills have invalid frontmatter. Fix before merging."
-            exit 1
-          fi
-
-      - name: Check all skill directories have a SKILL.md
-        run: |
-          failed=0
-          for skill_dir in skills/*/; do
-            skill_name=$(basename "$skill_dir")
-            skill_file="${skill_dir}SKILL.md"
-            if [ ! -f "$skill_file" ]; then
-              echo "FAIL: skills/$skill_name/ exists but has no SKILL.md"
-              failed=1
-            fi
-          done
-          if [ $failed -ne 0 ]; then
-            exit 1
-          fi
-          echo "All skill directories have a SKILL.md"
-
-  lint-patterns:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
-      - name: Run skill lint checks
-        run: bash scripts/lint-skills.sh skills/
-
-  plugin-validate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Validate manifest files
-        env:
-          STRICT_DOC_SYNC: "1"
-        run: bash scripts/validate-manifest.sh .claude-plugin
-
-  shell-lint:
-    name: Shellcheck repo scripts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Install PyYAML for the test wiring check
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
-      - name: shellcheck + bash -n
-        run: |
-          shellcheck scripts/*.sh
-          for f in scripts/*.sh; do bash -n "$f"; done
-      - name: Scaffold copy script is present, parses and passes shellcheck
-        run: |
-          set -euo pipefail
-          f=skills/scaffold/shared/tc-copy.sh
-          [ -x "$f" ] || { echo "$f is missing or not executable"; exit 1; }
-          [ "$(find skills -name 'tc-copy*.sh' | wc -l)" -eq 1 ] || { echo "skills/ must hold exactly one copy script"; exit 1; }
-          bash -n "$f"
-          shellcheck "$f"
-      - name: Scaffold template scripts parse and pass shellcheck
-        run: |
-          set -euo pipefail
-          t=skills/scaffold
-          [ "$(find "$t" -path "$t/*/template*" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no template scripts found"; exit 1; }
-          [ "$(find "$t" -path "$t/*/template*" -name '*.py' | wc -l)" -gt 0 ] || { echo "no template python files found"; exit 1; }
-          [ "$(find "$t" -path "$t/*/template*" -name '*.cjs' | wc -l)" -gt 0 ] || { echo "no template cjs files found"; exit 1; }
-          [ "$(find "$t/nextjs/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no nextjs template scripts found"; exit 1; }
-          [ "$(find "$t/nextjs/template" -name '*.mjs' | wc -l)" -gt 0 ] || { echo "no nextjs template mjs files found"; exit 1; }
-          [ "$(find "$t/nestjs/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no nestjs template scripts found"; exit 1; }
-          [ "$(find "$t/nestjs/template" -name '*.mjs' | wc -l)" -gt 0 ] || { echo "no nestjs template mjs files found"; exit 1; }
-          [ "$(find "$t/fastapi/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no fastapi template scripts found"; exit 1; }
-          [ "$(find "$t/fastapi/template" -name '*.py' | wc -l)" -gt 0 ] || { echo "no fastapi template python files found"; exit 1; }
-          [ "$(find "$t/vite-react/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no vite-react template scripts found"; exit 1; }
-          [ "$(find "$t/vite-react/template" -name '*.mjs' | wc -l)" -gt 0 ] || { echo "no vite-react template mjs files found"; exit 1; }
-          [ "$(find "$t/vite-react/template" -name '*.envsh' | wc -l)" -gt 0 ] || { echo "no vite-react template envsh files found"; exit 1; }
-          find "$t" -path "$t/*/template*" \( -name '*.sh' -o -name '*.envsh' \) -print0 | xargs -0 -r -n1 bash -n
-          find "$t" -path "$t/*/template*" \( -name '*.sh' -o -name '*.envsh' \) -print0 | xargs -0 -r shellcheck --severity=warning
-          find "$t" -path "$t/*/template*" -name '*.py' -print0 | xargs -0 -r -n1 python3 -c 'import os, py_compile, sys, tempfile; py_compile.compile(sys.argv[1], cfile=os.path.join(tempfile.mkdtemp(), "x.pyc"), doraise=True)'
-          find "$t" -path "$t/*/template*" \( -name '*.cjs' -o -name '*.mjs' \) -print0 | xargs -0 -r -n1 node --check
-      - name: pre-guard.sh behavioral test
-        run: bash scripts/pre-guard.test.sh
-      - name: Seeded test budget script tests
-        run: bash scripts/test-budget.test.sh
-      - name: Seeded supply-chain, workflow, env-example and Dockerfile checks
-        run: bash scripts/supply-chain.test.sh
-      - name: Seeded Dockerfiles pass the dockerfile gate with real hadolint
-        run: bash scripts/seeded-dockerfiles.test.sh
-      - name: Lefthook commands and gates.txt agree
-        run: bash scripts/check-lefthook-gates.test.sh
-      - name: Every scripts/*.test.sh file is run by a workflow step
-        run: bash scripts/check-tests-wired.sh
-      - name: Wiring check tests
-        run: bash scripts/check-tests-wired.test.sh
-      - name: Workflow job id reader tests
-        run: bash scripts/workflow-job-ids.test.sh
-      - name: No workflow runs on push without a branch filter
-        run: bash scripts/check-workflow-push-branches.sh
-      - name: Push branch filter check tests
-        run: bash scripts/check-workflow-push-branches.test.sh
-      - name: Local changed-gates runner tests
-        run: bash scripts/run-gates.test.sh
-      - name: Local preflight script tests
-        run: bash scripts/preflight.test.sh
-
-  workflow-lint:
-    name: Workflow lint (actionlint)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Run actionlint 1.7.12 over the workflows
-        run: |
-          set -euo pipefail
-          version=1.7.12
-          sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-          tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/actionlint.XXXXXX")
-          curl -fsSL -o "$tmp/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
-          got=$(sha256sum "$tmp/actionlint.tar.gz" | awk '{ print $1 }')
-          [ "$got" = "$sha" ] || { echo "actionlint checksum mismatch: expected ${sha}, got ${got}. The download was not run."; exit 1; }
-          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
-          "$tmp/actionlint" -color .github/workflows/*.yml
-
-  seeded-gate-tests:
-    name: Seeded gate tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded harness-kit hook regression tests
-        run: bash scripts/test-harness-kit.sh
-      - name: Seeded workaround detector, secret scan and diff-coverage gates and hook messages
-        run: bash scripts/seeded-gates.test.sh
-      - name: Seeded gate wrapper path-word tests
-        run: bash scripts/gate-baselined-paths.test.sh
-
-  seeded-gate-ci-tests:
-    name: Seeded gate tests, day-one and CI templates
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded review gate, its wiring probes and the harness removal script
-        run: |
-          bash scripts/seeded-review-gate.test.sh
-          bash scripts/seeded-remove-harness.test.sh
-      - name: Day-one proof, every stack and CI host passes its offline seeded gates
-        run: bash scripts/day-one.test.sh
-
-  seeded-ci-template-tests:
-    name: Seeded CI template tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Install PyYAML for the CI template guard
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ci-templates-venv"
-          "$RUNNER_TEMP/ci-templates-venv/bin/pip" install "pyyaml==6.0.3"
-          echo "$RUNNER_TEMP/ci-templates-venv/bin" >> "$GITHUB_PATH"
-      - name: Seeded CI template tests
-        run: bash scripts/test-ci-templates.sh
-
-  seeded-adopt-shard-1:
-    name: Seeded adopt test, shard 1/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 1 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 1/10
-
-  seeded-adopt-shard-2:
-    name: Seeded adopt test, shard 2/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 2 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 2/10
-
-  seeded-adopt-shard-3:
-    name: Seeded adopt test, shard 3/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 3 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 3/10
-
-  seeded-adopt-shard-4:
-    name: Seeded adopt test, shard 4/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 4 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 4/10
-
-  seeded-adopt-shard-5:
-    name: Seeded adopt test, shard 5/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 5 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 5/10
-
-  seeded-adopt-shard-6:
-    name: Seeded adopt test, shard 6/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 6 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 6/10
-
-  seeded-adopt-shard-7:
-    name: Seeded adopt test, shard 7/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 7 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 7/10
-
-  seeded-adopt-shard-8:
-    name: Seeded adopt test, shard 8/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 8 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 8/10
-
-  seeded-adopt-shard-9:
-    name: Seeded adopt test, shard 9/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 9 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 9/10
-
-  seeded-adopt-shard-10:
-    name: Seeded adopt test, shard 10/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 10 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 10/10
-
-  keyless-gate-tests:
-    name: Keyless gate tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version: '26'
-      - name: Enable the pnpm that each scaffold pins
-        run: corepack enable
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: '3.14'
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:
-          version: '0.13.7'
-      - name: Seeded licence gate and its real scaffold runs
-        run: bash scripts/seeded-licences.test.sh
-      - name: Seeded SBOM gate and its real scaffold runs
-        run: bash scripts/seeded-sbom.test.sh
-      - name: Seeded bundle size gate and its real scaffold builds
-        run: bash scripts/seeded-bundle-size.test.sh
-      - name: Seeded test count gate and its real runner probes
-        run: bash scripts/seeded-test-count.test.sh
-      - name: Seeded test count baselines equal the real scaffold test counts
-        run: bash scripts/seeded-test-baseline.test.sh
-      - name: Seeded smoke check (stub app, pass, never up, 500)
-        run: bash scripts/seeded-smoke.test.sh
-      - name: Seeded files are prettier-clean on a real scaffold
-        run: bash scripts/seeded-format.test.sh
-      - name: Seeded files keep their executable bit through the scaffold copy
-        run: bash scripts/seeded-exec-bits.test.sh
-      - name: Seeded change size gate
-        run: bash scripts/seeded-change-size.test.sh
-      - name: Seeded Python test folder resolver
-        run: bash scripts/seeded-py-test-dirs.test.sh
-      - name: Seeded pre-push changelog, coverage and duplication checks
-        run: bash scripts/seeded-shared-gates.test.sh
-      - name: Seeded pre-push related test run
-        run: bash scripts/seeded-affected-tests.test.sh
-      - name: Seeded adoption coverage floor
-        run: bash scripts/seeded-coverage-floor.test.sh
-      - name: Seeded lock file parser fuzz against pip
-        run: bash scripts/seeded-lock-parser-fuzz.test.sh
-
   ratchet-gate-tests:
     name: Seeded gate ratchet tests
     runs-on: ubuntu-24.04
@@ -474,36 +53,47 @@ jobs:
       - name: Seeded gate ratchet tests
         run: bash scripts/gate-ratchet.test.sh
 
-  golden-tests:
-    name: Golden scaffold tree tests
+  lint-negative-tests-1:
+    name: Lint check negative tests, shard 1/3
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Golden regeneration script tests
-        run: bash scripts/regen-golden.test.sh
-      - name: Merge-main script tests
-        run: bash scripts/merge-main.test.sh
-      - name: Research content guard tests
-        run: bash scripts/check-research-content.test.sh
-      - name: Fence extractor tests
-        run: bash scripts/extract-fences.test.sh
-      - name: Golden scaffold tree tests
-        run: bash scripts/check-golden.test.sh
-      - name: Golden scaffold tree check
-        run: bash scripts/check-golden.sh
-      - name: Golden scaffold tree check (template trees)
-        run: bash scripts/check-golden.sh --from-templates
-      - name: Template and guide comment policy
-        run: bash scripts/check-template-comments.sh
+      - name: Install PyYAML for the yaml checks
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Each lint check fails on an empty match and on a deleted anchor, shard 1 of 3
+        run: bash scripts/lint-skills.test.sh --shard 1/3
 
-  template-copy-tests:
-    name: Template copy tests
+  lint-negative-tests-2:
+    name: Lint check negative tests, shard 2/3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install PyYAML for the yaml checks
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Each lint check fails on an empty match and on a deleted anchor, shard 2 of 3
+        run: bash scripts/lint-skills.test.sh --shard 2/3
+
+  lint-negative-tests-3:
+    name: Lint check negative tests, shard 3/3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install PyYAML for the yaml checks
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Each lint check fails on an empty match and on a deleted anchor, shard 3 of 3
+        run: bash scripts/lint-skills.test.sh --shard 3/3
+
+  harness-tests:
+    name: Harness live check tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -513,10 +103,134 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Install zsh for the copy-guard shell tests
-        run: sudo apt-get update && sudo apt-get install -y zsh
-      - name: Template copy tests
-        run: bash scripts/test-template-copy.sh
+      - name: Harness live check tests
+        run: bash scripts/harness-live.test.sh
+      - name: Effective eslint helper tests
+        run: bash scripts/eslint-effective.test.sh
+
+  harness-refresh-tests-1:
+    name: Harness refresh tests, shard 1/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Shard layout, every case group runs in exactly one shard
+        run: bash scripts/harness-refresh.test.sh --check-shards
+      - name: Shard layout checks refuse each breakage
+        run: bash scripts/harness-refresh.test.sh --check-shards-selftest
+      - name: Harness refresh tests, shard 1 of 2
+        run: bash scripts/harness-refresh.test.sh --shard 1/2
+      - name: Unsupported stack stop tests
+        run: bash scripts/adopt-unsupported-stack.test.sh
+      - name: Harness merge tests
+        run: bash scripts/harness-merge.test.sh
+      - name: Harness refresh manifest key tests
+        run: bash scripts/harness-refresh-keys.test.sh
+
+  harness-refresh-tests-2:
+    name: Harness refresh tests, shard 2/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Shard layout, every case group runs in exactly one shard
+        run: bash scripts/harness-refresh.test.sh --check-shards
+      - name: Shard layout checks refuse each breakage
+        run: bash scripts/harness-refresh.test.sh --check-shards-selftest
+      - name: Harness refresh tests, shard 2 of 2
+        run: bash scripts/harness-refresh.test.sh --shard 2/2
+      - name: Harness refresh superseded-file tests
+        run: bash scripts/harness-refresh-stale-guard.test.sh
+
+  seeded-boundaries-nextjs:
+    name: Import-boundary gate tests, nextjs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, nextjs
+        run: bash scripts/seeded-boundaries.test.sh --stack nextjs
+
+  seeded-boundaries-vite-react:
+    name: Import-boundary gate tests, vite-react
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, vite-react
+        run: bash scripts/seeded-boundaries.test.sh --stack vite-react
+
+  seeded-boundaries-nestjs:
+    name: Import-boundary gate tests, nestjs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Import-boundary gate tests, nestjs
+        run: bash scripts/seeded-boundaries.test.sh --stack nestjs
+
+  seeded-adopt-shard-1:
+    name: Seeded adopt test, shard 1/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 1 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 1/10
+
+  seeded-gate-helper-tests:
+    name: Seeded gate helper tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Comment gate tests
+        run: bash scripts/seeded-comments.test.sh
+      - name: Duplicate-test gate tests
+        run: bash scripts/seeded-duplicate-tests.test.sh
+      - name: Assertion-free test gate tests
+        run: bash scripts/seeded-assertless-tests.test.sh
+      - name: Seeded pre-commit speed tests
+        run: bash scripts/seeded-precommit-speed.test.sh
+      - name: Exclusion reason gate tests
+        run: bash scripts/seeded-exclude-reasons.test.sh
+      - name: Exclusion audit tests
+        run: bash scripts/exclusion-audit.test.sh
 
   version-docs-tests:
     name: Version, docs and load tests
@@ -592,6 +306,227 @@ jobs:
             exit "$rc"
           fi
 
+  seeded-adopt-shard-2:
+    name: Seeded adopt test, shard 2/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 2 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 2/10
+
+  seeded-adopt-shard-7:
+    name: Seeded adopt test, shard 7/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 7 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 7/10
+
+  seeded-ci-template-tests:
+    name: Seeded CI template tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install PyYAML for the CI template guard
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ci-templates-venv"
+          "$RUNNER_TEMP/ci-templates-venv/bin/pip" install "pyyaml==6.0.3"
+          echo "$RUNNER_TEMP/ci-templates-venv/bin" >> "$GITHUB_PATH"
+      - name: Seeded CI template tests
+        run: bash scripts/test-ci-templates.sh
+
+  template-copy-tests:
+    name: Template copy tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install zsh for the copy-guard shell tests
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      - name: Template copy tests
+        run: bash scripts/test-template-copy.sh
+
+  seeded-adopt-shard-5:
+    name: Seeded adopt test, shard 5/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 5 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 5/10
+
+  shell-lint:
+    name: Shellcheck repo scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install PyYAML for the test wiring check
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: shellcheck + bash -n
+        run: |
+          shellcheck scripts/*.sh
+          for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Scaffold copy script is present, parses and passes shellcheck
+        run: |
+          set -euo pipefail
+          f=skills/scaffold/shared/tc-copy.sh
+          [ -x "$f" ] || { echo "$f is missing or not executable"; exit 1; }
+          [ "$(find skills -name 'tc-copy*.sh' | wc -l)" -eq 1 ] || { echo "skills/ must hold exactly one copy script"; exit 1; }
+          bash -n "$f"
+          shellcheck "$f"
+      - name: Scaffold template scripts parse and pass shellcheck
+        run: |
+          set -euo pipefail
+          t=skills/scaffold
+          [ "$(find "$t" -path "$t/*/template*" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no template scripts found"; exit 1; }
+          [ "$(find "$t" -path "$t/*/template*" -name '*.py' | wc -l)" -gt 0 ] || { echo "no template python files found"; exit 1; }
+          [ "$(find "$t" -path "$t/*/template*" -name '*.cjs' | wc -l)" -gt 0 ] || { echo "no template cjs files found"; exit 1; }
+          [ "$(find "$t/nextjs/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no nextjs template scripts found"; exit 1; }
+          [ "$(find "$t/nextjs/template" -name '*.mjs' | wc -l)" -gt 0 ] || { echo "no nextjs template mjs files found"; exit 1; }
+          [ "$(find "$t/nestjs/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no nestjs template scripts found"; exit 1; }
+          [ "$(find "$t/nestjs/template" -name '*.mjs' | wc -l)" -gt 0 ] || { echo "no nestjs template mjs files found"; exit 1; }
+          [ "$(find "$t/fastapi/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no fastapi template scripts found"; exit 1; }
+          [ "$(find "$t/fastapi/template" -name '*.py' | wc -l)" -gt 0 ] || { echo "no fastapi template python files found"; exit 1; }
+          [ "$(find "$t/vite-react/template" -name '*.sh' | wc -l)" -gt 0 ] || { echo "no vite-react template scripts found"; exit 1; }
+          [ "$(find "$t/vite-react/template" -name '*.mjs' | wc -l)" -gt 0 ] || { echo "no vite-react template mjs files found"; exit 1; }
+          [ "$(find "$t/vite-react/template" -name '*.envsh' | wc -l)" -gt 0 ] || { echo "no vite-react template envsh files found"; exit 1; }
+          find "$t" -path "$t/*/template*" \( -name '*.sh' -o -name '*.envsh' \) -print0 | xargs -0 -r -n1 bash -n
+          find "$t" -path "$t/*/template*" \( -name '*.sh' -o -name '*.envsh' \) -print0 | xargs -0 -r shellcheck --severity=warning
+          find "$t" -path "$t/*/template*" -name '*.py' -print0 | xargs -0 -r -n1 python3 -c 'import os, py_compile, sys, tempfile; py_compile.compile(sys.argv[1], cfile=os.path.join(tempfile.mkdtemp(), "x.pyc"), doraise=True)'
+          find "$t" -path "$t/*/template*" \( -name '*.cjs' -o -name '*.mjs' \) -print0 | xargs -0 -r -n1 node --check
+      - name: pre-guard.sh behavioral test
+        run: bash scripts/pre-guard.test.sh
+      - name: Seeded test budget script tests
+        run: bash scripts/test-budget.test.sh
+      - name: Seeded supply-chain, workflow, env-example and Dockerfile checks
+        run: bash scripts/supply-chain.test.sh
+      - name: Seeded Dockerfiles pass the dockerfile gate with real hadolint
+        run: bash scripts/seeded-dockerfiles.test.sh
+      - name: Lefthook commands and gates.txt agree
+        run: bash scripts/check-lefthook-gates.test.sh
+      - name: Every scripts/*.test.sh file is run by a workflow step
+        run: bash scripts/check-tests-wired.sh
+      - name: Wiring check tests
+        run: bash scripts/check-tests-wired.test.sh
+      - name: Workflow job id reader tests
+        run: bash scripts/workflow-job-ids.test.sh
+      - name: No workflow runs on push without a branch filter
+        run: bash scripts/check-workflow-push-branches.sh
+      - name: Push branch filter check tests
+        run: bash scripts/check-workflow-push-branches.test.sh
+      - name: Local changed-gates runner tests
+        run: bash scripts/run-gates.test.sh
+      - name: Local preflight script tests
+        run: bash scripts/preflight.test.sh
+
+  seeded-adopt-shard-4:
+    name: Seeded adopt test, shard 4/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 4 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 4/10
+
+  seeded-adopt-shard-3:
+    name: Seeded adopt test, shard 3/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 3 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 3/10
+
+  seeded-adopt-shard-6:
+    name: Seeded adopt test, shard 6/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 6 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 6/10
+
+  seeded-adopt-shard-10:
+    name: Seeded adopt test, shard 10/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 10 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 10/10
+
+  seeded-gate-ci-tests:
+    name: Seeded gate tests, day-one and CI templates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded review gate, its wiring probes and the harness removal script
+        run: |
+          bash scripts/seeded-review-gate.test.sh
+          bash scripts/seeded-remove-harness.test.sh
+      - name: Day-one proof, every stack and CI host passes its offline seeded gates
+        run: bash scripts/day-one.test.sh
+
   version-check-tests:
     name: Version check tests (planted drift)
     runs-on: ubuntu-24.04
@@ -606,8 +541,8 @@ jobs:
       - name: Version check tests (planted drift)
         run: bash scripts/check-versions.test.sh
 
-  harness-tests:
-    name: Harness live check tests
+  seeded-adopt-shard-8:
+    name: Seeded adopt test, shard 8/10
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -617,10 +552,192 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Harness live check tests
-        run: bash scripts/harness-live.test.sh
-      - name: Effective eslint helper tests
-        run: bash scripts/eslint-effective.test.sh
+      - name: Seeded adopt test, shard 8 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 8/10
+
+  seeded-adopt-shard-9:
+    name: Seeded adopt test, shard 9/10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded adopt test, shard 9 of 10
+        run: bash scripts/seeded-adopt.test.sh --shard 9/10
+
+  keyless-gate-tests:
+    name: Keyless gate tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '26'
+      - name: Enable the pnpm that each scaffold pins
+        run: corepack enable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: '0.13.7'
+      - name: Seeded licence gate and its real scaffold runs
+        run: bash scripts/seeded-licences.test.sh
+      - name: Seeded SBOM gate and its real scaffold runs
+        run: bash scripts/seeded-sbom.test.sh
+      - name: Seeded bundle size gate and its real scaffold builds
+        run: bash scripts/seeded-bundle-size.test.sh
+      - name: Seeded test count gate and its real runner probes
+        run: bash scripts/seeded-test-count.test.sh
+      - name: Seeded test count baselines equal the real scaffold test counts
+        run: bash scripts/seeded-test-baseline.test.sh
+      - name: Seeded smoke check (stub app, pass, never up, 500)
+        run: bash scripts/seeded-smoke.test.sh
+      - name: Seeded files are prettier-clean on a real scaffold
+        run: bash scripts/seeded-format.test.sh
+      - name: Seeded files keep their executable bit through the scaffold copy
+        run: bash scripts/seeded-exec-bits.test.sh
+      - name: Seeded change size gate
+        run: bash scripts/seeded-change-size.test.sh
+      - name: Seeded Python test folder resolver
+        run: bash scripts/seeded-py-test-dirs.test.sh
+      - name: Seeded pre-push changelog, coverage and duplication checks
+        run: bash scripts/seeded-shared-gates.test.sh
+      - name: Seeded pre-push related test run
+        run: bash scripts/seeded-affected-tests.test.sh
+      - name: Seeded adoption coverage floor
+        run: bash scripts/seeded-coverage-floor.test.sh
+      - name: Seeded lock file parser fuzz against pip
+        run: bash scripts/seeded-lock-parser-fuzz.test.sh
+
+  quick-checks:
+    name: Quick checks (frontmatter, lint, manifest, actionlint, adapter, small gate tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      # Each step is one former job and keeps its name, so a failure still names the check. A step has no `if`: check-tests-wired.sh counts a test as wired only when its step has none, so the first failing step ends the job.
+      - name: Validate SKILL.md frontmatter
+        run: |
+          failed=0
+          for skill_file in skills/*/SKILL.md; do
+            first_line=$(head -1 "$skill_file")
+            if [ "$first_line" != "---" ]; then
+              echo "SKIP: $skill_file (no YAML frontmatter — internal utility)"
+              continue
+            fi
+
+            name=$(grep -m1 '^name:' "$skill_file" | sed 's/name:[[:space:]]*//' | tr -d '"')
+            description=$(grep -m1 '^description:' "$skill_file" | sed 's/description:[[:space:]]*//' | tr -d '"')
+
+            file_ok=1
+            if [ -z "$name" ]; then
+              echo "FAIL: $skill_file — missing 'name' in frontmatter"
+              failed=1
+              file_ok=0
+            fi
+            if [ -z "$description" ]; then
+              echo "FAIL: $skill_file — missing 'description' in frontmatter"
+              failed=1
+              file_ok=0
+            fi
+            if [ $file_ok -eq 1 ]; then
+              echo "OK:   $skill_file"
+            fi
+          done
+
+          if [ $failed -ne 0 ]; then
+            echo ""
+            echo "One or more skills have invalid frontmatter. Fix before merging."
+            exit 1
+          fi
+      - name: Check all skill directories have a SKILL.md
+        run: |
+          failed=0
+          for skill_dir in skills/*/; do
+            skill_name=$(basename "$skill_dir")
+            skill_file="${skill_dir}SKILL.md"
+            if [ ! -f "$skill_file" ]; then
+              echo "FAIL: skills/$skill_name/ exists but has no SKILL.md"
+              failed=1
+            fi
+          done
+          if [ $failed -ne 0 ]; then
+            exit 1
+          fi
+          echo "All skill directories have a SKILL.md"
+      - name: Install PyYAML for the yaml checks
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Run skill lint checks
+        run: bash scripts/lint-skills.sh skills/
+      - name: Validate manifest files
+        env:
+          STRICT_DOC_SYNC: "1"
+        run: bash scripts/validate-manifest.sh .claude-plugin
+      - name: Run actionlint 1.7.12 over the workflows
+        run: |
+          set -euo pipefail
+          version=1.7.12
+          sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/actionlint.XXXXXX")
+          curl -fsSL -o "$tmp/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
+          got=$(sha256sum "$tmp/actionlint.tar.gz" | awk '{ print $1 }')
+          [ "$got" = "$sha" ] || { echo "actionlint checksum mismatch: expected ${sha}, got ${got}. The download was not run."; exit 1; }
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          "$tmp/actionlint" -color .github/workflows/*.yml
+      - name: Run hooks.test.mjs
+        run: node adapters/opencode/hooks.test.mjs
+      - name: Sonar parity of the seeded lint configs
+        run: bash scripts/check-sonar-parity.sh
+      - name: Sonar parity check tests
+        run: bash scripts/check-sonar-parity.test.sh
+      - name: Migrate defect report tests
+        run: bash scripts/defect-report.test.sh
+      - name: Assert helper fails closed
+        run: bash scripts/assert-lib.test.sh
+      - name: Migrate gate baseline tests
+        run: bash scripts/migrate-baseline.test.sh
+      - name: Pristine hashes are current
+        run: bash skills/migrate/general/gen-pristine-hashes.sh --check
+      - name: Adopted docs baseline tests
+        run: bash scripts/adopt-docs-baseline.test.sh
+      - name: Adopt parity tests
+        run: bash scripts/adopt-parity.test.sh
+      - name: Import-boundary gate tests, fastapi
+        run: bash scripts/seeded-boundaries.test.sh --stack fastapi
+
+  seeded-gate-tests:
+    name: Seeded gate tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Seeded harness-kit hook regression tests
+        run: bash scripts/test-harness-kit.sh
+      - name: Seeded workaround detector, secret scan and diff-coverage gates and hook messages
+        run: bash scripts/seeded-gates.test.sh
+      - name: Seeded gate wrapper path-word tests
+        run: bash scripts/gate-baselined-paths.test.sh
 
   complexity-real-tests:
     name: Complexity rule real-tool tests
@@ -648,8 +765,8 @@ jobs:
       - name: Seeded TypeScript size, complexity and unused-code rules trip on the probe (a skip fails under CI)
         run: bash scripts/ts-size-rules.real.test.sh
 
-  harness-refresh-tests-1:
-    name: Harness refresh tests, shard 1/2
+  golden-tests:
+    name: Golden scaffold tree tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -659,38 +776,22 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Shard layout, every case group runs in exactly one shard
-        run: bash scripts/harness-refresh.test.sh --check-shards
-      - name: Shard layout checks refuse each breakage
-        run: bash scripts/harness-refresh.test.sh --check-shards-selftest
-      - name: Harness refresh tests, shard 1 of 2
-        run: bash scripts/harness-refresh.test.sh --shard 1/2
-      - name: Unsupported stack stop tests
-        run: bash scripts/adopt-unsupported-stack.test.sh
-      - name: Harness merge tests
-        run: bash scripts/harness-merge.test.sh
-      - name: Harness refresh manifest key tests
-        run: bash scripts/harness-refresh-keys.test.sh
-
-  harness-refresh-tests-2:
-    name: Harness refresh tests, shard 2/2
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Shard layout, every case group runs in exactly one shard
-        run: bash scripts/harness-refresh.test.sh --check-shards
-      - name: Shard layout checks refuse each breakage
-        run: bash scripts/harness-refresh.test.sh --check-shards-selftest
-      - name: Harness refresh tests, shard 2 of 2
-        run: bash scripts/harness-refresh.test.sh --shard 2/2
-      - name: Harness refresh superseded-file tests
-        run: bash scripts/harness-refresh-stale-guard.test.sh
+      - name: Golden regeneration script tests
+        run: bash scripts/regen-golden.test.sh
+      - name: Merge-main script tests
+        run: bash scripts/merge-main.test.sh
+      - name: Research content guard tests
+        run: bash scripts/check-research-content.test.sh
+      - name: Fence extractor tests
+        run: bash scripts/extract-fences.test.sh
+      - name: Golden scaffold tree tests
+        run: bash scripts/check-golden.test.sh
+      - name: Golden scaffold tree check
+        run: bash scripts/check-golden.sh
+      - name: Golden scaffold tree check (template trees)
+        run: bash scripts/check-golden.sh --from-templates
+      - name: Template and guide comment policy
+        run: bash scripts/check-template-comments.sh
 
   refresh-adopt-route-tests:
     name: Refresh adopt-route tests
@@ -706,45 +807,20 @@ jobs:
       - name: Refresh adopt-route tests
         run: bash scripts/refresh-adopt-route.test.sh
 
-  sonar-parity-tests:
-    name: Sonar parity tests
+  lint-negative-pool-tests:
+    name: Lint check negative tests, probe pool and shard coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Sonar parity of the seeded lint configs
-        run: bash scripts/check-sonar-parity.sh
-      - name: Sonar parity check tests
-        run: bash scripts/check-sonar-parity.test.sh
-
-  seeded-gate-helper-tests:
-    name: Seeded gate helper tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Comment gate tests
-        run: bash scripts/seeded-comments.test.sh
-      - name: Duplicate-test gate tests
-        run: bash scripts/seeded-duplicate-tests.test.sh
-      - name: Assertion-free test gate tests
-        run: bash scripts/seeded-assertless-tests.test.sh
-      - name: Seeded pre-commit speed tests
-        run: bash scripts/seeded-precommit-speed.test.sh
-      - name: Exclusion reason gate tests
-        run: bash scripts/seeded-exclude-reasons.test.sh
-      - name: Exclusion audit tests
-        run: bash scripts/exclusion-audit.test.sh
+      - name: Install PyYAML for the yaml checks
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: The shards cover every unit once and the workflow runs every shard
+        run: bash scripts/lint-skills-shard.test.sh
+      - name: The probe pool of that test reports crashed, truncated and missing probes
+        run: bash scripts/lint-skills-pool.test.sh
 
   seeded-gate-wiring-tests:
     name: Seeded mutation, contract, boundary and import-layer gate tests
@@ -765,149 +841,6 @@ jobs:
         run: bash scripts/seeded-import-layers.test.sh
       - name: Dead-code gate tests
         run: bash scripts/seeded-dead-code.test.sh
-
-  seeded-boundaries-nextjs:
-    name: Import-boundary gate tests, nextjs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Import-boundary gate tests, nextjs
-        run: bash scripts/seeded-boundaries.test.sh --stack nextjs
-
-  seeded-boundaries-vite-react:
-    name: Import-boundary gate tests, vite-react
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Import-boundary gate tests, vite-react
-        run: bash scripts/seeded-boundaries.test.sh --stack vite-react
-
-  seeded-boundaries-nestjs:
-    name: Import-boundary gate tests, nestjs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Import-boundary gate tests, nestjs
-        run: bash scripts/seeded-boundaries.test.sh --stack nestjs
-
-  seeded-boundaries-fastapi:
-    name: Import-boundary gate tests, fastapi
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Import-boundary gate tests, fastapi
-        run: bash scripts/seeded-boundaries.test.sh --stack fastapi
-
-  defect-report-tests:
-    name: Migrate defect report tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Migrate defect report tests
-        run: bash scripts/defect-report.test.sh
-
-  assert-lib-tests:
-    name: Assert helper fails closed
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Assert helper fails closed
-        run: bash scripts/assert-lib.test.sh
-
-  migrate-baseline-tests:
-    name: Migrate gate baseline tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Migrate gate baseline tests
-        run: bash scripts/migrate-baseline.test.sh
-      - name: Pristine hashes are current
-        run: bash skills/migrate/general/gen-pristine-hashes.sh --check
-
-  adopt-docs-baseline-tests:
-    name: Adopted docs baseline tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Adopted docs baseline tests
-        run: bash scripts/adopt-docs-baseline.test.sh
-
-  adopt-parity-tests:
-    name: Adopt parity tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Adopt parity tests
-        run: bash scripts/adopt-parity.test.sh
-
-  lint-negative-tests:
-    name: Lint check negative tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
-      - name: Each lint check fails on an empty match and on a deleted anchor
-        run: bash scripts/lint-skills.test.sh
-      - name: The probe pool of that test reports crashed, truncated and missing probes
-        run: bash scripts/lint-skills-pool.test.sh
 
   fence-snapshot-frozen:
     name: Fence snapshot unchanged
@@ -980,17 +913,6 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  opencode-adapter-tests:
-    name: OpenCode adapter hook tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Run hooks.test.mjs
-        run: node adapters/opencode/hooks.test.mjs
-
   # The one check to require in branch protection. It runs even when a job failed or was cancelled
   # (if: always()) and fails unless every job in `needs` finished with result success. The only jobs
   # that may be skipped are fence-snapshot-frozen and line-budget-frozen, and only on a push, where
@@ -1001,11 +923,7 @@ jobs:
     name: All checks
     if: always()
     needs:
-      - validate
-      - lint-patterns
-      - plugin-validate
       - shell-lint
-      - workflow-lint
       - seeded-gate-tests
       - seeded-gate-ci-tests
       - seeded-adopt-shard-1
@@ -1023,7 +941,6 @@ jobs:
       - seeded-boundaries-nextjs
       - seeded-boundaries-vite-react
       - seeded-boundaries-nestjs
-      - seeded-boundaries-fastapi
       - ratchet-gate-tests
       - version-check-tests
       - seeded-ci-template-tests
@@ -1036,17 +953,14 @@ jobs:
       - harness-refresh-tests-2
       - complexity-real-tests
       - refresh-adopt-route-tests
-      - sonar-parity-tests
-      - defect-report-tests
-      - assert-lib-tests
-      - migrate-baseline-tests
-      - adopt-docs-baseline-tests
-      - adopt-parity-tests
-      - lint-negative-tests
+      - lint-negative-tests-1
+      - lint-negative-tests-2
+      - lint-negative-tests-3
+      - lint-negative-pool-tests
       - fence-snapshot-frozen
       - line-budget-frozen
       - token-count
-      - opencode-adapter-tests
+      - quick-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
