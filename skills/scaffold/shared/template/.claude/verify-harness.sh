@@ -64,15 +64,16 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for. When HEAD holds the manifest, HEAD's copy is authoritative: the working tree is unhashed and seedmf-exempt, so an edit there must not drop a need. Only when HEAD holds no manifest yet (no HEAD, or a fresh project before its first commit that touches it) does the working-tree copy stand in. An absent, unreadable or unknown value is "unknown", which keeps the all-stack need lists: no per-stack gate is skipped by accident.
+# The stack this project was seeded for, read from HEAD's manifest only (as gate-ratchet.sh reads it). The working tree is unhashed and seedmf-exempt, so neither an edit there nor a committed deletion of the manifest may narrow the need lists: with no HEAD, no committed manifest, or not exactly one "stack" key at HEAD, the value is "unknown", which keeps the all-stack (strict) lists. The key is read from a line of its own, so a minified committed harness.json reads as unknown and goes strict.
 read_stack() {
-  local s="" text=""
+  local s="" text="" n=0
   if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
     text=$(git show "HEAD:$manifest" 2>/dev/null) || text=""
-  elif [ -r "$manifest" ]; then
-    text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
-  s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
+  n=$(printf '%s\n' "$text" | grep -o '"stack"[[:space:]]*:' | wc -l | tr -d '[:space:]') || n=0
+  if [ "$n" = 1 ]; then
+    s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
+  fi
   case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
 }
 stack=$(read_stack)

@@ -1458,6 +1458,23 @@ out=$(vrun); check 0 "$(vrc "$out")" "stack probe: HEAD nextjs needs no export-o
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD manifest without stack, working-tree nextjs: strict, exit 1"
+# Probe: two "stack" keys at HEAD (first nextjs) must not pick the first: strict, exit 1.
+printf '%s' "$(withstack nextjs "$(withstack fastapi "$(regood)")")" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: two stack keys at HEAD go strict, exit 1"
+# Probe: a minified committed manifest reads as unknown: strict, exit 1.
+mini=$(regood); printf '{"stack":"nextjs",%s' "${mini:1}" > "$V/.claude/harness.json"
+vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: minified committed manifest goes strict, exit 1"
+# Probe: committed deletion of harness.json plus a working-tree nextjs manifest: strict, exit 1.
+git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" commit -q -m "drop manifest"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: committed manifest deleted, working-tree nextjs: strict, exit 1"
+# Probe: a repo whose commit never held a manifest, working-tree nextjs: strict, exit 1.
+NOMF=$(mktemp -d "$T/nomf.XXXX"); cp -R "$V/." "$NOMF/"; rm -rf "$NOMF/.git"; git -C "$NOMF" init -q
+git -C "$NOMF" add -A; git -C "$NOMF" reset -q .claude/harness.json; git -C "$NOMF" -c user.email=t@t -c user.name=t commit -q -m c
+printf '%s' "$(withstack nextjs "$(regood)")" > "$NOMF/.claude/harness.json"
+out=$(cd "$NOMF" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); check 1 "$(vrc "$out")" "stack probe: no committed manifest, working-tree nextjs: strict, exit 1"
+printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 # A manifest with no stack key keeps the strict need list.
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: absent stack keeps strict (export-openapi required)"
