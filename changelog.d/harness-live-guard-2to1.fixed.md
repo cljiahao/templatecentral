@@ -1,0 +1,1 @@
+- The harness-live check no longer lets a `2>&1` inside the then-part of the seeded gitleaks guard pass the guard pattern and then get refused by the command check with a mismatched message; such a line now reads as not the guard and gets the normal result. The seeded form, which puts `2>&1` only in the `command -v` part, is unchanged.

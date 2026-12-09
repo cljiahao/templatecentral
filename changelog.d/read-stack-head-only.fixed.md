@@ -1,0 +1,1 @@
+- `verify-harness.sh` now reads the project stack from HEAD's `harness.json` only, and only when it holds exactly one `"stack"` key: a committed deletion of the manifest plus a working-tree `"stack":"nextjs"`, two `"stack"` keys, or a minified manifest now use the strict all-stack need list instead of dropping `export-openapi`

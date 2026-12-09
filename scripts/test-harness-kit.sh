@@ -1458,6 +1458,39 @@ out=$(vrun); check 0 "$(vrc "$out")" "stack probe: HEAD nextjs needs no export-o
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD manifest without stack, working-tree nextjs: strict, exit 1"
+# Probe: two "stack" keys at HEAD (first nextjs) must not pick the first: strict, exit 1.
+printf '%s' "$(withstack nextjs "$(withstack fastapi "$(regood)")")" > "$V/.claude/harness.json"; vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: two stack keys at HEAD go strict, exit 1"
+# Probe: a minified committed manifest reads as unknown: strict, exit 1.
+mini=$(regood); printf '{"stack":"nextjs",%s' "${mini:1}" > "$V/.claude/harness.json"
+vcommit "$V"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: minified committed manifest goes strict, exit 1"
+# Probe: committed deletion of harness.json plus a working-tree nextjs manifest: strict, exit 1.
+git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" commit -q -m "drop manifest"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
+out=$(vrun); check 1 "$(vrc "$out")" "stack probe: committed manifest deleted, working-tree nextjs: strict, exit 1"
+# Probe: a repo whose commit never held a manifest, working-tree nextjs: strict, exit 1.
+NOMF=$(mktemp -d "$T/nomf.XXXX"); cp -R "$V/." "$NOMF/"; rm -rf "$NOMF/.git"; git -C "$NOMF" init -q
+git -C "$NOMF" add -A; git -C "$NOMF" reset -q .claude/harness.json; git -C "$NOMF" -c user.email=t@t -c user.name=t commit -q -m c
+printf '%s' "$(withstack nextjs "$(regood)")" > "$NOMF/.claude/harness.json"
+out=$(cd "$NOMF" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); check 1 "$(vrc "$out")" "stack probe: no committed manifest, working-tree nextjs: strict, exit 1"
+# rstack <dir>: what read_stack prints for the repo in <dir> (the function body is lifted from verify-harness.sh, so the probe reads the shipped code).
+rstack() { (cd "$1" && manifest=.claude/harness.json && eval "$(sed -n '/^read_stack() {$/,/^}$/p' "$KIT/verify-harness.sh")" && read_stack); }
+# Probe: seed commit, then a commit that removes every seeded file and the manifest, then a working-tree fastapi manifest: history held seeded files, so read_stack must print unknown.
+NOALL=$(mktemp -d "$T/noall.XXXX"); cp -R "$V/." "$NOALL/"; rm -rf "$NOALL/.git"; git -C "$NOALL" init -q
+printf '%s' "$(withstack fastapi "$(regood)")" > "$NOALL/.claude/harness.json"; vcommit "$NOALL"
+git -C "$NOALL" rm -q -r -f . && git -C "$NOALL" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "remove everything"
+mkdir -p "$NOALL/.claude"; printf '%s' "$(withstack fastapi "$(regood)")" > "$NOALL/.claude/harness.json"
+check unknown "$(rstack "$NOALL")" "stack probe: every seeded file deleted in a later commit, working-tree fastapi: read_stack prints unknown"
+# Probe: HEAD holds only .claude/verify-harness.sh (a seeded file) and no manifest: not pre-adoption, unknown.
+VONLY=$(mktemp -d "$T/vonly.XXXX"); mkdir -p "$VONLY/.claude"; git -C "$VONLY" init -q; cp "$KIT/verify-harness.sh" "$VONLY/.claude/verify-harness.sh"; vcommit "$VONLY"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$VONLY/.claude/harness.json"
+check unknown "$(rstack "$VONLY")" "stack probe: HEAD holds only verify-harness.sh and no manifest, working-tree nextjs: read_stack prints unknown"
+# Control: a repo with no seeded file in its history reads the working-tree stack.
+PRE=$(mktemp -d "$T/pre.XXXX"); mkdir -p "$PRE/.claude"; git -C "$PRE" init -q; echo x > "$PRE/notes.txt"; vcommit "$PRE"
+printf '%s' "$(withstack nextjs "$(regood)")" > "$PRE/.claude/harness.json"
+check nextjs "$(rstack "$PRE")" "stack probe: control: no seeded file ever committed, working-tree nextjs is read"
+printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 # A manifest with no stack key keeps the strict need list.
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: absent stack keeps strict (export-openapi required)"

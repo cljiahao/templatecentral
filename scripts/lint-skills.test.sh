@@ -2,7 +2,12 @@
 # scripts/lint-skills.test.sh — negative tests for the lint checks that read the template trees
 # (skills/**/template*/, CONVENTIONS.md §1) and the guards that stop a check passing on nothing.
 #
-# Usage: bash scripts/lint-skills.test.sh   (run from anywhere; needs python3)
+# Usage: bash scripts/lint-skills.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]]   (run from anywhere; needs python3)
+#   Every test name is a unit. --list prints the selected unit names and runs nothing. --shard K/N runs the K-th of N
+#   shards: the units are taken in the order they are registered, unit i goes to shard ((i-1) mod N)+1, so
+#   the heavy and the light probes spread evenly and every unit lands in exactly one shard. --unit runs the
+#   named units. A bad K/N (not whole, leading zero, K outside 1..N), an unknown or doubled unit name, and
+#   --shard with --unit all exit 2 before anything runs. No argument runs every unit.
 #   ONLY=<regex> runs just the tests whose name matches; LINT_TEST_JOBS=<n> sets how many run at once
 #   (a whole number from 1 to 256, default: the CPU count; 1 runs them strictly one after another,
 #   the parent-side checks included; anything else, empty included, exits 2 before a temp dir exists);
@@ -21,6 +26,20 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 2
+usage() { echo "usage: bash scripts/lint-skills.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]]" >&2; exit 2; }
+LIST=; SHARD_K=; SHARD_N=; UNITS_REQ=; UNIT_HIT=,; ORD=0; SEEN_NAMES=" "; DUP_CHECK=1
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --list) LIST=1; shift ;;
+    --shard) if [ "$#" -lt 2 ] || [ -n "$SHARD_N" ]; then usage; fi; SHARD_K=${2%%/*}; SHARD_N=${2#*/}
+      [[ "$2" == */* && "$SHARD_K" =~ ^[1-9][0-9]*$ && "$SHARD_N" =~ ^[1-9][0-9]*$ ]] || { echo "lint-skills.test: bad shard [$2], want K/N as whole numbers without a leading zero" >&2; exit 2; }
+      (( ${#SHARD_K} <= 3 && ${#SHARD_N} <= 3 && SHARD_K <= SHARD_N )) || { echo "lint-skills.test: shard $2 is out of range" >&2; exit 2; }
+      shift 2 ;;
+    --unit) if [ "$#" -lt 2 ] || [ -z "$2" ] || [ -n "$UNITS_REQ" ]; then usage; fi; UNITS_REQ=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+if [[ -n "$SHARD_N" && -n "$UNITS_REQ" ]]; then echo "lint-skills.test: use --shard or --unit, not both" >&2; exit 2; fi
 LINT="${LINT:-scripts/lint-skills.sh}"
 MAX_JOBS=256
 CPUS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)
@@ -114,11 +133,34 @@ pool_serial_point() {
   if (( JOBS == 1 )); then pool_drain; fi
 }
 
+# want <test name> — every test registers its name here. The name is a unit: its place in the registration order
+# decides its shard. True when this run should run it. Run in the main script, a name given twice exits 2
+# (DUP_CHECK), so a unit is in exactly one shard and --unit means one test. With LIST set it prints the name
+# when it is selected and runs nothing; with UNITS_REQ set only the named units run (UNIT_HIT records which were registered);
+# with SHARD_N set only the units of shard SHARD_K run; ONLY=<regex> narrows any of them.
+want() {
+  local n=$1
+  if [[ -n "${DUP_CHECK:-}" ]]; then
+    case "${SEEN_NAMES:- }" in *" $n "*) echo "lint-skills.test: test name [$n] is registered twice" >&2; exit 2 ;; esac
+    SEEN_NAMES="${SEEN_NAMES:- }$n "
+  fi
+  ORD=$(( ${ORD:-0} + 1 ))
+  if [[ -n "${UNITS_REQ:-}" ]]; then
+    [[ ",$UNITS_REQ," == *",$n,"* ]] || return 1
+    UNIT_HIT="${UNIT_HIT:-,}$n,"
+  elif [[ -n "${SHARD_N:-}" ]]; then
+    (( (ORD - 1) % SHARD_N == SHARD_K - 1 )) || return 1
+  fi
+  if [[ -n "${ONLY:-}" && ! "$n" =~ $ONLY ]]; then return 1; fi
+  if [[ -n "${LIST:-}" ]]; then printf '%s\n' "$n"; return 1; fi
+  return 0
+}
+
 # pool_start <test name> <probe function> <args...> — run the probe in the background once a slot is free.
 # The probe reads /dev/null as stdin: under set -m a background job keeps the terminal, and a probe that
 # read stdin would stop on SIGTTIN and hang wait.
 pool_start() {
-  if [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]]; then return 0; fi
+  want "$1" || return 0
   while (( NJOB - REAPED >= JOBS )); do pool_reap_one; done
   NJOB=$((NJOB + 1))
   PNAME[NJOB]=$1
@@ -1212,7 +1254,7 @@ fails scaffold_seeds_fails_when_tail_file_deleted "Scaffold/migrate templates se
 # ── nesting depth: the same answer with and without a trailing slash, templates skipped ──
 fails nesting_depth_fails_on_a_deep_file "Nesting depth" deep_skill_file "c.md"
 depth_slash_forms_agree() {
-  [[ -n "${ONLY:-}" && ! "depth_slash_forms_agree" =~ $ONLY ]] && return 0
+  want depth_slash_forms_agree || return 0
   local w="$T/wdepth" f a b
   rm -rf "$w"; mkdir -p "$w"; cp -R skills "$w/skills"
   for f in .claude .claude-plugin CHANGELOG.md; do ln -s "$REPO_ROOT/$f" "$w/$f"; done
@@ -1605,7 +1647,7 @@ PFD_NAMES=()
 PFD_FNS=()
 PFD_WANT=()
 pfd() {
-  if [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]]; then return 0; fi
+  want "$1" || return 0
   PFD_NAMES+=("$1"); PFD_FNS+=("$2"); PFD_WANT+=("$3")
 }
 pfd pipefail_reader_grep_Eq pf_grep_Eq "3: pipe into grep"
@@ -1735,7 +1777,7 @@ H_HS="Seeded pipefail scripts and hooks use no here-string"
 HSD_NAMES=()
 HSD_FILES=()
 HSD_WANT=()
-hsd() { HSD_NAMES+=("$1"); HSD_FILES+=("$2"); HSD_WANT+=("$3"); }
+hsd() { want "$1" || return 0; HSD_NAMES+=("$1"); HSD_FILES+=("$2"); HSD_WANT+=("$3"); }
 HS_PF=$'#!/usr/bin/env bash\nset -uo pipefail\n'
 hsd here_string_match_test "${HS_PF}"$'if grep -q x <<< "$v"; then :; fi\n' "3"
 hsd here_string_read_array "${HS_PF}"$'read -ra t <<< "$seg"\n' "3"
@@ -1786,6 +1828,7 @@ hsd tab_indented_comment_after_a_finished_line_is_clean "${HS_PF}"$'y=1\n\t# gre
 hsd yml_run_block_comment_is_clean $'jobs:\n  x:\n    steps:\n      - run: |\n          set -o pipefail\n          # grep -q x <<< "$v"\n' clean
 run_hsd() {
   local d="$T/hsd" py i f out want got
+  [[ ${#HSD_NAMES[@]} -gt 0 || -n "$HSD_STALE" ]] || return 0
   py=$(awk '/^check_seeded_here_strings\(\)/ { f = 1 } f && /read -r -d .. py <<.PY. \|\| true/ { on = 1; next } on && /^PY$/ { exit } on { print }' "$LINT")
   [[ -n "$py" ]] || { FAIL=$((FAIL + 1)); echo "FAIL: hsd — could not extract the scanner from $LINT"; return 0; }
   rm -rf "$d"; mkdir -p "$d/hooks"
@@ -1808,9 +1851,11 @@ run_hsd() {
       check yes "$got" "${HSD_NAMES[$i]} reports line $want"
     fi
   done
-  got=no
-  if grep -qE '^HIT stale_allow_row_file_is_clean.sh: HERE_STRING_ALLOW row matches no line' <<<"$out"; then got=yes; fi
-  check yes "$got" "a stale allow row is reported"
+  if [[ -n "$HSD_STALE" ]]; then
+    got=no
+    if grep -qE '^HIT stale_allow_row_file_is_clean.sh: HERE_STRING_ALLOW row matches no line' <<<"$out"; then got=yes; fi
+    check yes "$got" "a stale allow row is reported"
+  fi
 }
 hs_pipefail_fixture() { pf_script 'set -uo pipefail' $'grep -q x <<< "$v"'; }
 fails here_string_in_seeded_pipefail_script_fails_the_lint "$H_HS" hs_pipefail_fixture "zz-pipefail-fixture.sh:3: <<< is a here-string"
@@ -1861,7 +1906,7 @@ lb_base() {
 }
 lb_run() { bash -c "$LB_SH" _ "$LBD/skills$1" 2>&1 || true; }
 lb_probe() { # lb_probe <name> <mutation function> <want text>
-  if [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]]; then return 0; fi
+  want "$1" || return 0
   local out
   lb_base
   out=$(lb_run "")
@@ -1872,7 +1917,7 @@ lb_probe() { # lb_probe <name> <mutation function> <want text>
   if ! grep -q '^FAIL' <<<"$out" || [[ "$out" != *"$3"* ]]; then FAIL=$((FAIL + 1)); echo "FAIL: $1 — expected FAIL with [$3], got [$out]"; else PASS=$((PASS + 1)); fi
 }
 lb_clean() { # lb_clean <name> <mutation function>: the mutated tree still passes
-  if [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]]; then return 0; fi
+  want "$1" || return 0
   local out
   lb_base
   "$2"
@@ -2003,7 +2048,7 @@ lb_probe line_budget_r3_last_line_without_newline_151_fails lb_no_final_newline_
 lb_probe line_budget_r3_crlf_frontmatter_with_name lb_crlf_fm_name "add/SKILL.md: contains a carriage return"
 LB_DESC_SH="$LB_HEAD"$'\n'"$LB_FN"$'\n''check_skillmd_description_length'
 lb_desc() { # lb_desc <name> <FAIL|OK> <file prefix lines, \n-escaped> <description length>: the description check alone
-  if [[ -n "${ONLY:-}" && ! "$1" =~ $ONLY ]]; then return 0; fi
+  want "$1" || return 0
   local out d
   lb_base
   d=$(awk -v n="$4" 'BEGIN { for (i = 0; i < n; i++) printf "d" }')
@@ -2032,7 +2077,7 @@ lb_probe line_budget_r4_mdx_file lb_mdx_file "other/x2.mdx: markdown files under
 lb_probe line_budget_r4_symlink_named_template_is_not_a_root lb_template_symlink "add/template: is a symbolic link"
 lb_desc line_budget_r4_desc_over_cap_frontmatter_still_checked FAIL '---\nname: add\ndescription: @D@\n'"$(awk 'BEGIN { for (i = 1; i <= 20; i++) printf "k%d: v\\n", i }')"'---\nbody\n' 151
 lb_slash_agrees() {
-  [[ -n "${ONLY:-}" && ! "line_budget_slash_agrees" =~ $ONLY ]] && return 0
+  want line_budget_slash_agrees || return 0
   lb_base; lb_over_other
   check "$(lb_run "")" "$(lb_run "/")" "line_budget_slash_and_no_slash_agree"
 }
@@ -2097,6 +2142,16 @@ fails fragment_template_copy_fails "Fragment templates: the step says Merge" fra
 fails fragment_template_no_destination_fails "Fragment templates: the step says Merge" fragment_no_destination "must name the destination"
 passes fragment_template_clean_control "Fragment templates: the step says Merge" fragment_untouched
 
+HSD_STALE=
+want hsd_stale_allow_row_is_reported && HSD_STALE=1
+if [[ -n "$LIST" ]]; then exit 0; fi
+if [[ -n "$UNITS_REQ" ]]; then
+  IFS=, read -r -a REQ_UNITS <<<"$UNITS_REQ"
+  for u in "${REQ_UNITS[@]}"; do
+    [[ "$UNIT_HIT" == *",$u,"* ]] || { echo "lint-skills.test: unknown unit [$u] (bash scripts/lint-skills.test.sh --list names them)" >&2; exit 2; }
+  done
+fi
+if [[ "$ORD" -eq 0 ]]; then echo "lint-skills.test: no unit registered" >&2; exit 2; fi
 run_pfd
 run_hsd
 collect

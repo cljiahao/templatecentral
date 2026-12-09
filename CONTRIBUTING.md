@@ -61,7 +61,7 @@ Each gate gets a time limit (`RUN_GATES_TIMEOUT` seconds, default 3600); a gate 
 - [ ] `bash scripts/run-gates.sh --changed` passes locally (a new CI gate also gets a row in `scripts/run-gates.map`)
 - [ ] README updated if the skill count, capability list, or stack list changed
 - [ ] A changelog fragment `changelog.d/<slug>.<added|changed|removed|fixed|security>.md` is added; `CHANGELOG.md` is not edited (`bash scripts/changelog-check.sh origin/main` passes; format in `changelog.d/README.md`)
-- [ ] CI passes (frontmatter validation + `lint-patterns` job run automatically)
+- [ ] CI passes (frontmatter validation + `quick-checks` job run automatically)
 
 ## Process rules
 
@@ -102,7 +102,7 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 
 ### CI and timing
 
-- Every job in `.github/workflows/` sets `timeout-minutes`. Current limits: 10 for most jobs (19 of the 24 jobs in `validate-skills.yml`, the `ecosystem-refresh.yml` publish job, and the jobs of `changelog-fragment.yml`, `dist-build.yml`, `scaffold-parse.yml` and `tag-release.yml`); 20 for `seeded-gate-helper-tests` and `seeded-gate-wiring-tests`; 30 for `keyless-gate-tests`, `lint-negative-tests` and the `ecosystem-refresh.yml` research job; 15 for the `ai-review.yml` job; 45 for the `scaffold-verify.yml` verify job; 5 for the `all-checks` job and the `scaffold-verify.yml` setup job. Re-read the workflow files for the current values. Reason: a limit on every job is what makes a slow job visible.
+- Every job in `.github/workflows/` sets `timeout-minutes`. Current limits: 10 for most jobs (29 of the 38 jobs besides `all-checks` in `validate-skills.yml`, the `ecosystem-refresh.yml` publish job, and the jobs of `changelog-fragment.yml`, `dist-build.yml`, `scaffold-parse.yml` and `tag-release.yml`); 20 for `seeded-boundaries-nextjs`, `seeded-boundaries-vite-react`, `seeded-boundaries-nestjs`, `seeded-gate-helper-tests`, `refresh-adopt-route-tests` and `seeded-gate-wiring-tests`; 25 for `complexity-real-tests`; 30 for `ratchet-gate-tests`, `keyless-gate-tests` and the `ecosystem-refresh.yml` research job; 15 for the `ai-review.yml` job; 45 for the `scaffold-verify.yml` verify job; 5 for the `all-checks` job and the `scaffold-verify.yml` setup job. Re-read the workflow files for the current values. Reason: a limit on every job is what makes a slow job visible.
 - A job over its limit is a defect. Fix it by sharding or caching. Never raise the limit and never drop a check. Reason: the limit is how a slow test is noticed.
 - Every local check also runs in CI. Reason: a check that only runs locally is skipped by the next contributor.
 - Record the wall time of the slowest jobs in the PR when it changes test volume. Reason: growth shows up before a job hits its limit.
