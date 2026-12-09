@@ -1341,7 +1341,7 @@ mkdir -p "$V/.claude/hooks"
 echo x > "$V/.claude/hooks/a.sh"
 cp "$KIT/gates.txt" "$V/.claude/gates.txt"
 mkdir -p "$V/scripts"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 cp "$TPL/template/scripts/lib.sh" "$V/scripts/lib.sh"
 git -C "$V" init -q
 # vcommit <dir>: commit the whole fixture so verify-harness.sh lists its guarded files from HEAD.
@@ -1354,6 +1354,7 @@ gate_support() {
     licences) echo ".claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
     sbom) echo "scripts/py-env.py" ;;
     bundle) echo ".claude/bundle-budget.txt" ;;
+    ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
     exclusions) echo "scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py" ;;
@@ -1529,7 +1530,7 @@ echo docs > "$V/scripts/check-docs.sh"
 NOAWK=$(regood | sed 's/,"[^"]*":{"path":"scripts\/check-exclude-reasons\.awk","origin_hash":"[0-9a-f]*"}//')
 out=$(vout "$NOAWK"); check 1 "$(grep -c 'GATE FILE UNREGISTERED: exclusions reads scripts/check-exclude-reasons.awk' <<< "$out")" "verify-harness requires check-exclude-reasons.awk although the guarded list lost it"
 rm -f "$V/scripts/gate-ratchet.orig.sh"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 echo docs > "$V/scripts/check-docs.sh"
 # A guarded path holding a backslash: shasum marks the line with a leading backslash, which must not read as a changed file. git quotes such a path, so a wrapper adds it to the guarded list.
 cp "$V/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.orig.sh"
@@ -1546,7 +1547,7 @@ echo changed >> "$V/.claude/hooks/b\c.sh"
 out=$(vout "$(regood "$BSE")"); check 1 "$(vrc "$out")" "verify-harness control: an edited backslash-path file is still flagged"
 check 1 "$(grep -c 'MODIFIED: .claude/hooks/b\\c.sh' <<< "$out")" "verify-harness names the edited backslash-path file"
 rm -f "$V/.claude/hooks/b\\c.sh" "$V/scripts/gate-ratchet.orig.sh"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 # A newline in a manifest path still fails closed (exit non-zero), never passes.
 NLE=",\"nl\":{\"path\":\".claude/hooks/n\\nl.sh\",\"origin_hash\":\"$(sha "$V/.claude/hooks/a.sh")\"}"
 out=$(vout "$(regood "$NLE")"); nlrc=$(vrc "$out"); if [[ "$nlrc" != 0 ]]; then nlfail=1; else nlfail=0; fi
@@ -1604,7 +1605,7 @@ check 1 "$(grep -c 'MODIFIED: .claude/hooks/a.sh' <<<"$out")" "verify-harness na
 GV=$(mktemp -d "$T/gv.XXXX")
 mkdir -p "$GV/.claude" "$GV/.github/workflows" "$GV/azure-pipelines"
 mkdir -p "$GV/scripts"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$GV/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$GV/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$GV/scripts/gate-ratchet.facts"
 cp "$TPL/template/scripts/lib.sh" "$GV/scripts/lib.sh"
 git -C "$GV" init -q
 cp "$KIT/gates.txt" "$GV/.claude/gates.txt"

@@ -1558,7 +1558,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
   # The manifest a project of this stack gets: its tc-only blocks resolved, so a TS project has no import-layers row.
   local tcst=nestjs; [[ "$st" == py ]] && tcst=fastapi
   bash "$SHARED/strip-stack-blocks.sh" "$tcst" "$SHARED/template/.claude/gates.txt" > "$d/.claude/gates.txt" || { echo "gate_fixture: cannot strip gates.txt for $st" >&2; exit 1; }
-  mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
+  mkdir -p "$d/scripts" && cp "$SHARED/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/gate-ratchet.facts" "$d/scripts/gate-ratchet.facts"; cp "$SHARED/template/scripts/lib.sh" "$d/scripts/lib.sh"
   cp "$SHARED/template-$st/lefthook.yml" "$d/lefthook.yml"
   if [[ "$host" == github ]]; then
     mkdir -p "$d/.github/workflows" && cp "$CI_DIR/github-$st/.github/workflows/ci.yml" "$d/.github/workflows/ci.yml"
@@ -1583,7 +1583,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
     esac
   done < "$d/.claude/gates.txt"
   # verify-harness also needs the config files each gate reads registered (GATE FILE UNREGISTERED)
-  for gp in scripts/check-test-count.sh .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/lib.sh scripts/py-env.py .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
+  for gp in scripts/check-test-count.sh .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/lib.sh scripts/py-env.py scripts/gate-ratchet.facts .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
     mkdir -p "$d/$(dirname "$gp")"
     [[ -f "$d/$gp" ]] || echo "$gp" > "$d/$gp"
     entries="$entries,$(printf '"%s":{"path":"%s","origin_hash":"%s"}' "$gp" "$gp" "$(shasum -a 256 "$d/$gp" | cut -d' ' -f1)")"
