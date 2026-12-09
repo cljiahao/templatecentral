@@ -72,6 +72,7 @@ read_stack() {
   elif [ -r "$manifest" ]; then
     text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
+  # The sed needs "stack" at the start of its own line, as in the template's two-space JSON. A minified harness.json reads "unknown" and so keeps the strict all-stack lists: it fails safe.
   s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
   case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
 }

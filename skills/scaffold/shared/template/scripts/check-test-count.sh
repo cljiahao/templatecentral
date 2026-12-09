@@ -63,6 +63,7 @@ if [ -z "$report" ]; then
     command -v python > /dev/null 2>&1 || py=python3
     report=$tmp/report.xml
     printf '%s\n' "$dirs" > "$tmp/dirs.txt"
+    # Splitting on spaces is safe because py-test-dirs.sh prints a closed list of folders (test/ and tests/), never a name with a space.
     IFS=' ' read -r -a dir_args < "$tmp/dirs.txt"
     "$py" -m pytest "${dir_args[@]}" -q -p no:cacheprovider --junitxml="$report" > "$tmp/run.log" 2>&1 || true
   fi
