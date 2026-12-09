@@ -469,6 +469,16 @@ STUB
   : > "$D/.claude/review/criteria.md"
   run record-review.sh "$T/pass.txt"
   check 1 "$EC" "a pass with an empty criteria.md is refused"
+  for blank in '   ' '\n\n\n' '\t\t' '\r\n\r\n' ' \t\r\n \n'; do
+    printf '%b' "$blank" >"$D/.claude/review/criteria.md"
+    run record-review.sh "$T/pass.txt"
+    check 1 "$EC" "a pass with a whitespace-only criteria.md is refused ($(printf '%s' "$blank" | od -An -c | tr -s ' '))"
+    has "no pass without the task criteria" "$OUT" "blank criteria.md gets the missing-criteria message"
+  done
+  check no "$(ls "$D/.claude/review/"*.record > /dev/null 2>&1 && echo yes || echo no)" "no record is written for a blank criteria.md"
+  printf '   \n' > "$D/.claude/review/criteria.md"
+  prep
+  has "criteria.md is missing or blank" "$OUT" "prepare warns when criteria.md is whitespace only"
   reply "$T/fail.txt" "b.txt:1 | major | criteria: x | y" "VERDICT: fail"
   run record-review.sh "$T/fail.txt"
   check 0 "$EC" "a fail verdict needs no criteria.md ($OUT)"
