@@ -634,7 +634,12 @@ absent "second apply: no FAILED" "FAILED" "$out"
 absent "second apply: no PARTIAL" "PARTIAL" "$out"
 contains "second apply: exit message says merges are pending" "Exit 1: 1 file(s) wait for a merge" "$out"
 rm "$T/sp/.claude/hooks/protect-files.sh.templatecentral-new"
+# the hook sources lib-stdin.sh and lib-json.sh from its own folder, so the merged copy needs them to run at all
 cp "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh" "$T/sp/.claude/hooks/protect-files.sh"
+cp "$ROOT/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh" "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/lib-json.sh" "$T/sp/.claude/hooks/"
+hout=$(cd "$T/sp" && printf '{"tool_input":{"file_path":"%s/.env"}}' "$T/sp" | CLAUDE_PROJECT_DIR="$T/sp" bash .claude/hooks/protect-files.sh 2>&1); hrc=$?
+check "merged hook with its libs runs and blocks a .env write: exits 2" 2 "$hrc"
+contains "merged hook with its libs runs and blocks a .env write: says so" "BLOCKED: writing .env is not allowed" "$hout"
 commit "$T/sp" merged
 out=$(run "$T/sp" --apply); check "control, merged and sidecar removed: exits 0" 0 $?
 absent "control: nothing pending" "pending " "$out"
