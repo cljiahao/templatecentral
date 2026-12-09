@@ -135,7 +135,10 @@ scripts/regen-golden.sh	bash scripts/regen-golden.test.sh
 scripts/regen-golden.sh	bash scripts/check-golden.sh
 scripts/regen-golden.sh	bash scripts/check-golden.sh --from-templates
 scripts/regen-golden.sh	bash scripts/check-golden.test.sh
+scripts/regen-golden.sh	bash scripts/merge-main.test.sh
 scripts/regen-golden.test.sh	bash scripts/regen-golden.test.sh
+scripts/merge-main.sh	bash scripts/merge-main.test.sh
+scripts/merge-main.test.sh	bash scripts/merge-main.test.sh
 scripts/check-research-content.py	bash scripts/check-research-content.test.sh
 scripts/check-research-content.test.sh	bash scripts/check-research-content.test.sh
 scripts/check-doc-sync.sh	bash scripts/check-doc-sync.sh

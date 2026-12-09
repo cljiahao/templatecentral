@@ -485,6 +485,8 @@ jobs:
           fetch-tags: true
       - name: Golden regeneration script tests
         run: bash scripts/regen-golden.test.sh
+      - name: Merge-main script tests
+        run: bash scripts/merge-main.test.sh
       - name: Research content guard tests
         run: bash scripts/check-research-content.test.sh
       - name: Fence extractor tests
