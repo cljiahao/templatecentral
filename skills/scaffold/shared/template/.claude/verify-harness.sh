@@ -64,15 +64,21 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for. When HEAD holds the manifest, HEAD's copy is authoritative: the working tree is unhashed and seedmf-exempt, so an edit there must not drop a need. Only when HEAD holds no manifest yet (no HEAD, or a fresh project before its first commit that touches it) does the working-tree copy stand in. An absent, unreadable or unknown value is "unknown", which keeps the all-stack need lists: no per-stack gate is skipped by accident.
+# The stack this project was seeded for. Once HEAD, or any commit before it, held a seeded harness file, HEAD's manifest is the only source (as gate-ratchet.sh reads it): the working tree is unhashed and seedmf-exempt, so neither an edit there nor a committed deletion of the manifest may narrow the need lists. A project with no HEAD, or whose history never held a seeded harness file (before the adoption commit; a commit that deletes every seeded file is not before it), has nothing committed to trust, so the working-tree copy stands in. With seeded files at HEAD but no manifest, or not exactly one "stack" key, the value is "unknown", which keeps the all-stack (strict) lists. The key is read from a line of its own, so a minified committed harness.json reads as unknown and goes strict.
 read_stack() {
-  local s="" text=""
-  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
+  local s="" text="" n=0 have_head=0
+  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1; then have_head=1; fi
+  if [ "$have_head" = 1 ] && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
     text=$(git show "HEAD:$manifest" 2>/dev/null) || text=""
+  elif [ "$have_head" = 1 ] && git log -m --no-renames --name-only --format= HEAD -- '*.claude/*' '*gate-ratchet.sh' 2>/dev/null | grep -E '^(.*/)?([.]claude/(gates[.]txt|seeded-paths[.]txt|harness[.]json|verify-harness[.]sh|hooks/)|scripts/gate-ratchet[.]sh)' >/dev/null; then
+    text=""
   elif [ -r "$manifest" ]; then
     text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
-  s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
+  n=$(printf '%s\n' "$text" | grep -o '"stack"[[:space:]]*:' | wc -l | tr -d '[:space:]') || n=0
+  if [ "$n" = 1 ]; then
+    s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
+  fi
   case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
 }
 stack=$(read_stack)
