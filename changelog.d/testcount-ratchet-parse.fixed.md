@@ -1,0 +1,1 @@
+- The seeded gate ratchet reads `min_tests` with the same rules as `check-test-count.sh`: a leading zero, a carriage return, 8 or more digits, a second `min_tests` line or a stray line in `.claude/test-count.txt` now report WEAKENED locally instead of passing until CI.
