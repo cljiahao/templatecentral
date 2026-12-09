@@ -80,7 +80,7 @@ cache_put() { # cache_put <dir> <cache dir>: publishes a scaffold to the cache i
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-adopt.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 # The revert-proof mutants of gate-ratchet.sh are written into $T; they source the readers file beside themselves.
-cp "$TPL/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
+cp "$TPL/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"; cp "$TPL/gate-ratchet.facts" "$T/gate-ratchet.facts"
 PB="$T/pb"
 mkdir -p "$PB"
 punit_wait() { while [ "$(jobs -rp | wc -l | tr -d ' ')" -ge "$JOBS" ]; do sleep 0.1; done; }
@@ -1003,28 +1003,28 @@ done
 echo "@@counts $((PASS - P0)) $((FAIL - F0))" ) > "$PB/res-s22" 2>&1 &
 fi
 if unit_on facts; then
-# the seeded facts table in gate-ratchet.sh must match the stack templates, and a stale table is caught.
+# the seeded facts file beside gate-ratchet.sh must match the stack templates, and a stale or missing file is caught.
 SF="$T/sf"; mkdir -p "$SF"
 SFR=$SHARED/template/scripts/gate-ratchet.sh
-check 0 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: the table in gate-ratchet.sh is current"
+check 0 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: the file beside gate-ratchet.sh is current"
+check 0 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" --check > /dev/null 2>&1; echo $?)" "seeded facts: --check is the same check"
 cp "$SFR" "$SF/stale.sh"
-cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SF/gate-ratchet-readers.sh"
-python3 - "$SF/stale.sh" <<'PY'
+cp "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SF/gate-ratchet-readers.sh"; cp "$SHARED/template/scripts/gate-ratchet.facts" "$SF/gate-ratchet.facts"
+python3 - "$SF/gate-ratchet.facts" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-i = s.index("# BEGIN seeded-facts")
-j = s.index("\tmin\t", i)
+j = s.index("\tmin\t")
 k = s.index("\n", j)
 s = s[:k - 1] + "9" + s[k:]
 open(p, "w").write(s)
 PY
-check 1 "$(SEEDED_FACTS_RATCHET=$SF/stale.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: an edited fact line in the table fails the check"
-cp "$SF/stale.sh" "$SF/fixed.sh"
-SEEDED_FACTS_RATCHET=$SF/fixed.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" --write > /dev/null 2>&1
-check 0 "$(SEEDED_FACTS_RATCHET=$SF/fixed.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: --write repairs a stale table"
-grep -v '^# BEGIN seeded-facts' "$SFR" > "$SF/nomark.sh"
-check 2 "$(SEEDED_FACTS_RATCHET=$SF/nomark.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" --write > /dev/null 2>&1; echo $?)" "seeded facts: --write without markers is refused"
+check 1 "$(SEEDED_FACTS_RATCHET=$SF/stale.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: an edited fact line in the facts file fails the check"
+SEEDED_FACTS_RATCHET=$SF/stale.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" --write > /dev/null 2>&1
+check 0 "$(SEEDED_FACTS_RATCHET=$SF/stale.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: --write repairs a stale file"
+rm -f "$SF/gate-ratchet.facts"
+check 1 "$(SEEDED_FACTS_RATCHET=$SF/stale.sh bash "$REPO_ROOT/scripts/seeded-facts.sh" > /dev/null 2>&1; echo $?)" "seeded facts: a missing facts file fails the check"
+check 2 "$(bash "$REPO_ROOT/scripts/seeded-facts.sh" --bogus > /dev/null 2>&1; echo $?)" "seeded facts: an unknown option is refused"
 fi
 # every probe runs on the first push and on the merge-base path; each edit weakens one thing the seeded config sets, or is a legitimate day-one edit.
 # pbx <name> <stack> <want> <description> <mutator> [args]: the mutator edits a copy of the committed scaffold in its last argument; the copy is judged as a first commit and as a second commit on top of the scaffold.

@@ -460,7 +460,8 @@ for combo in "${COMBOS[@]}"; do
   while IFS= read -r line; do
     path="${line#*  }"
     P="$path" awk '{ s=$0; sub(/^[^ ]+  /, "", s); if (s == ENVIRON["P"]) found=1 } END { exit !found }' "$T/want-$combo" && continue
-    excepted "$combo" "$path" && continue
+    # A tree file with no golden line that exceptions.txt lists (the generated facts file) is still a templated file, so it counts toward the manifest count.
+    excepted "$combo" "$path" && { covered=$((covered + 1)); continue; }
     echo "EXTRA $combo $path"; bad=1
   done < "$T/actual-$combo"
   if [[ $FROM_TEMPLATES -eq 1 ]]; then
