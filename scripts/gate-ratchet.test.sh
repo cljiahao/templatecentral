@@ -1363,6 +1363,18 @@ for st in ts py; do
   weakens .claude/test-count.txt "min_tests 38" "min_tests 37" "[$st] test-count floor lowered by one" ".claude/test-count.txt"
   weakens .claude/test-count.txt "min_tests 38" "min_tests lots" "[$st] test-count floor made unreadable" ".claude/test-count.txt"
   passes .claude/test-count.txt "# test-count floor" "# test-count floor, reviewed" "[$st] test-count floor comment edit"
+  passes .claude/test-count.txt "min_tests 38" "min_tests 39  # raised" "[$st] test-count floor raised with a trailing comment"
+  weakens .claude/test-count.txt "min_tests 38" "min_tests 038" "[$st] test-count floor with a leading zero" ".claude/test-count.txt" "unreadable"
+  weakens .claude/test-count.txt "min_tests 38" "min_tests 38"$'\r' "[$st] test-count floor with CRLF" ".claude/test-count.txt" "unreadable"
+  weakens .claude/test-count.txt "min_tests 38" "min_tests 12345678" "[$st] test-count floor with 8 digits" ".claude/test-count.txt" "unreadable"
+  weakens .claude/test-count.txt "min_tests 38" $'min_tests 60\nmin_tests 2' "[$st] test-count floor with a duplicate lower line" ".claude/test-count.txt" "unreadable"
+  weakens .claude/test-count.txt "min_tests 38" $'min_tests 38\nstray' "[$st] test-count floor with a stray line" ".claude/test-count.txt" "unreadable"
+  drop .claude/test-count.txt
+  expect 1 "[$st] test-count floor deleted" ".claude/test-count.txt" "now removed"
+  git_ checkout -q -B work main
+  git_ mv .claude/test-count.txt .claude/test-count.moved
+  git_ commit -q -m rename
+  expect 1 "[$st] test-count floor renamed" ".claude/test-count.txt" "renamed to"
 done
 
 seed py

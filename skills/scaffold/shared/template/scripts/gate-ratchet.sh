@@ -314,19 +314,30 @@ mask_ci() {
     -e 's/(task:[[:space:]]*[^@[:space:]]+)@[0-9]+[[:space:]]*$/\1@V/'
 }
 
+# Prints the min_tests value of a test-count file when check-test-count.sh would accept the file, else returns 1. Keep in step with that script.
+testcount_floor() {
+  local f=$1 v
+  if grep -q "$(printf '\r')" "$f"; then return 1; fi
+  [ "$(awk '$1 == "min_tests" { n++ } END { print n + 0 }' "$f")" -eq 1 ] || return 1
+  awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ || $1 == "min_tests" { next } { bad = 1 } END { exit bad ? 1 : 0 }' "$f" || return 1
+  v=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$f") || return 1
+  case "$v" in
+    '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) return 1 ;;
+  esac
+  printf '%s\n' "$v"
+}
+
 # Content check for files whose behaviour is not a parsed value; tracked numbers are masked because the parsed comparison covers them.
 content_ok() {
   case "$1" in
     guard) cmp -s "$wd/base" "$wd/head" ;;
     seedmf) return 0 ;;
     testcount)
-      # The floor may rise freely; a lower or unreadable min_tests than the merge base is a weakening. Same parse as check-test-count.sh.
+      # The floor may rise freely; a lower or unreadable min_tests than the merge base is a weakening. Same rules as check-test-count.sh: no carriage return, exactly one min_tests line, no other non-comment line, a whole number of 1 to 7 digits with no leading zero.
       local tb th
-      tb=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$wd/base")
-      th=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$wd/head")
-      case "$tb" in '' | *[!0-9]*) return 0 ;; esac
-      case "$th" in '' | *[!0-9]*) return 1 ;; esac
-      [ "$((10#$th))" -ge "$((10#$tb))" ]
+      th=$(testcount_floor "$wd/head") || return 1
+      tb=$(testcount_floor "$wd/base") || return 0
+      [ "$th" -ge "$tb" ]
       ;;
     budget)
       sed -E 's/TEST_BUDGET_MAX_RATIO-[0-9]+([.][0-9]+)?\}/TEST_BUDGET_MAX_RATIO-N}/' "$wd/base" > "$wd/base.m"
