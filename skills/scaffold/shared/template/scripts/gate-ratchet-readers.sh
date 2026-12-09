@@ -183,7 +183,8 @@ function do_jscpd(   from, v, i, kl) {
 # Fails closed when a template literal holds a ${...} substitution with a { or [ or a backtick inside, or one that never closes.
 # The string skip jumps the whole literal, so a computed key or rules object inside the substitution would never be judged.
 # The scan for the closing } skips quoted strings, so a quoted } does not end it early. A plain ${name} or ${a.b} passes.
-# An unquoted / inside a substitution (a comment, a regex literal or a division) also fails closed: its } would end the scan early.
+# An unquoted / inside a substitution (a comment, a regex literal or a division) also fails closed:
+# its } would end the scan early.
 function tpl_guard(s,   r, e, inner, n, q, c, ch, sl) {
   r = s
   while ((e = index(r, "${")) > 0) {
@@ -197,7 +198,7 @@ function tpl_guard(s,   r, e, inner, n, q, c, ch, sl) {
       else if (ch == "}") { e = c; break }
     }
     inner = (e > 0) ? substr(r, 1, e - 1) : r
-    if (sl || e == 0 || index(inner, "{") || index(inner, "[") || index(inner, "`")) fail("a template string holds a ${...} substitution with a brace, bracket or backtick inside, so a key or rule set there cannot be read: " oneline(substr(s, 1, 40)))
+    if (sl || e == 0 || index(inner, "{") || index(inner, "[") || index(inner, "`")) fail("a template string holds a ${...} substitution with a brace, bracket, backtick or slash inside, so a key or rule set there cannot be read: " oneline(substr(s, 1, 40)))
     r = substr(r, e + 1)
   }
 }
