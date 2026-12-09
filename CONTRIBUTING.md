@@ -98,6 +98,7 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 - Run one review sweep per fix round, scoped to the diff of that round. The reviewer is read-only and ends with a merge or fix-round verdict. Reason: a full re-review each round repeats work and moves the target.
 - Allow three rounds per branch. A major finding at the cap goes to the repository maintainer, and the default answer is to split the PR. Reason: a branch that needs a fourth round holds more than one concern.
 - Majors block the merge. Minors and nits go on a running list, kept as one pinned GitHub issue titled "Minors and nits", and are fixed in a periodic batch PR. The list is empty before a release. Reason: small findings must not hold up a merge or pile up.
+- Before the head PR of the merge queue merges, run `bash scripts/merge-main.sh` on it. It merges `origin/main`, takes main's side of the generated golden hashes and seeded-facts table, regenerates them and commits; it stops and lists any other conflicted file. Reason: each merge to main otherwise stales every open PR's generated files by hand.
 
 ### CI and timing
 
