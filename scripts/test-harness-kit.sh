@@ -1475,6 +1475,10 @@ NOMF=$(mktemp -d "$T/nomf.XXXX"); cp -R "$V/." "$NOMF/"; rm -rf "$NOMF/.git"; gi
 git -C "$NOMF" add -A; git -C "$NOMF" reset -q .claude/harness.json; git -C "$NOMF" -c user.email=t@t -c user.name=t commit -q -m c
 printf '%s' "$(withstack nextjs "$(regood)")" > "$NOMF/.claude/harness.json"
 out=$(cd "$NOMF" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); check 1 "$(vrc "$out")" "stack probe: no committed manifest, working-tree nextjs: strict, exit 1"
+# Probe: a fresh project before its first commit (git init, no HEAD), working-tree nextjs: the working-tree manifest stands in (nothing is committed to trust), so the gate must not fail for the stack: exit 0 with no export-openapi need.
+FRESH=$(mktemp -d "$T/fresh.XXXX"); cp -R "$V/." "$FRESH/"; rm -rf "$FRESH/.git"; git -C "$FRESH" init -q
+printf '%s' "$(withstack nextjs "$(regood)")" > "$FRESH/.claude/harness.json"
+out=$(cd "$FRESH" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); check 0 "$(vrc "$out")" "stack probe: fresh project before its first commit, working-tree nextjs: no export-openapi need, exit 0 ($(printf '%s' "$out" | tail -n 3 | tr '\n' ' '))"
 # rstack <dir>: what read_stack prints for the repo in <dir> (the function body is lifted from verify-harness.sh, so the probe reads the shipped code).
 rstack() { (cd "$1" && manifest=.claude/harness.json && eval "$(sed -n '/^read_stack() {$/,/^}$/p' "$KIT/verify-harness.sh")" && read_stack); }
 # Probe: seed commit, then a commit that removes every seeded file and the manifest, then a working-tree fastapi manifest: history held seeded files, so read_stack must print unknown.

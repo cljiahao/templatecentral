@@ -103,8 +103,9 @@ LEG
 probe types pyright pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
 
 # a clean tool run after adoption fails the recorded-gate rule only when the tool changes: a different tool is refused
-bash "$GB" -C "$T/fastapi-ruff" check lint colon --tool eslint --rc 1 < "$T/ruff-legacy.txt" > /dev/null 2>&1
+out=$(bash "$GB" -C "$T/fastapi-ruff" check lint colon --tool eslint --rc 1 < "$T/ruff-legacy.txt" 2>&1)
 check 1 $? "a gate recorded with ruff refuses another tool's output"
+case "$out" in *"recorded with the tool 'ruff' but ran with 'eslint'"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: the refusal names the tool change, got: $out" ;; esac
 
 echo "adopt-parity.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

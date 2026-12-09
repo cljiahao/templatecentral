@@ -879,6 +879,16 @@ printf 'deadbeef\t7.0.0\tdocs/in-no-manifest.md\n' >>"$GL"
 out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" --check 2>&1); check "generator: --check fails on a path no tagged manifest can produce" 1 $?
 contains "generator: the failure names the path" "docs/in-no-manifest.md" "$out"
 bash "$G/skills/migrate/general/gen-pristine-hashes.sh" >/dev/null 2>&1
+# A missing superseded-seeded.txt means no retired rows (the fixture has none: the runs above); a malformed one fails closed, and a retired row for a listed hash and path is dropped.
+SG="$G/skills/migrate/general/superseded-seeded.txt"
+printf 'not a row\n' >"$SG"
+out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); check "generator: a malformed superseded-seeded.txt fails closed" 2 $?
+gate_hash=$(awk -F'\t' '$3 == ".claude/gate.sh" { print $1; exit }' "$GL")
+printf '%s\t.claude/gate.sh\t-\t7.0.0\n' "$gate_hash" >"$SG"
+out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); check "generator: a retired row drops its pristine row" 0 $?
+check "generator: the retired path is no longer listed" 0 "$(cut -f3 "$GL" | grep -cx -- .claude/gate.sh)"
+rm -f "$SG"
+bash "$G/skills/migrate/general/gen-pristine-hashes.sh" >/dev/null 2>&1
 # the real list: every CI path it holds is a path tc-copy.sh writes
 mkdir -p "$T/cpaths/g" "$T/cpaths/a"
 TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/cpaths/g" >/dev/null 2>&1; TC_STACK=nestjs TC_PART=ci TC_CI=github bash "$COPY" "$T/cpaths/g" >/dev/null 2>&1

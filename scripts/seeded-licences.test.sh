@@ -891,7 +891,7 @@ py_fixture probe-mixed-py 'fastapi@0.1	MIT'; pnpm_fixture probe-mixed "$(report 
 probe_run "$D"; check 2 "$EC" "probe e: mixed project with py-env.py missing exits 2 ($OUT)"
 # f: a project with only pyproject.toml (no requirements.txt) and py-env.py missing exits 2.
 py_fixture probe-pyproject 'fastapi@0.1	MIT'; rm -f "$D/requirements.txt"; : > "$D/pyproject.toml"; probe_tree f; rm -f "$PT/scripts/py-env.py"
-probe_run "$D"; check 2 "$EC" "probe f: pyproject-only project with py-env.py missing exits 2 ($OUT)"; has "Remove the stray file, or add" "$OUT" "probe f: the message says why and what to do"
+probe_run "$D"; check 2 "$EC" "probe f: pyproject-only project with py-env.py missing exits 2 ($OUT)"; has "Remove pyproject.toml or requirements.txt if it is stray, or restore" "$OUT" "probe f: the message says why and what to do"
 # g: lib.sh missing exits 2 in every stack.
 pnpm_fixture probe-g-ts "$(report MIT left-pad)"; probe_tree g; rm -f "$PT/scripts/lib.sh"
 probe_run "$D"; check 2 "$EC" "probe g: TypeScript-only project with lib.sh missing exits 2 ($OUT)"
