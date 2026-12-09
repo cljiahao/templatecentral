@@ -64,11 +64,16 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for, read from HEAD's manifest only (as gate-ratchet.sh reads it). The working tree is unhashed and seedmf-exempt, so neither an edit there nor a committed deletion of the manifest may narrow the need lists: with no HEAD, no committed manifest, or not exactly one "stack" key at HEAD, the value is "unknown", which keeps the all-stack (strict) lists. The key is read from a line of its own, so a minified committed harness.json reads as unknown and goes strict.
+# The stack this project was seeded for. Once HEAD holds seeded harness files, HEAD's manifest is the only source (as gate-ratchet.sh reads it): the working tree is unhashed and seedmf-exempt, so neither an edit there nor a committed deletion of the manifest may narrow the need lists. A project with no HEAD, or whose HEAD holds no seeded harness file yet (before the adoption commit), has nothing committed to trust, so the working-tree copy stands in. With seeded files at HEAD but no manifest, or not exactly one "stack" key, the value is "unknown", which keeps the all-stack (strict) lists. The key is read from a line of its own, so a minified committed harness.json reads as unknown and goes strict.
 read_stack() {
-  local s="" text="" n=0
-  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
+  local s="" text="" n=0 have_head=0
+  if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1; then have_head=1; fi
+  if [ "$have_head" = 1 ] && git cat-file -e "HEAD:$manifest" 2>/dev/null; then
     text=$(git show "HEAD:$manifest" 2>/dev/null) || text=""
+  elif [ "$have_head" = 1 ] && git ls-tree -r --name-only HEAD 2>/dev/null | grep -E '^(.*/)?([.]claude/(gates[.]txt|seeded-paths[.]txt|hooks/)|scripts/gate-ratchet[.]sh)' >/dev/null; then
+    text=""
+  elif [ -r "$manifest" ]; then
+    text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
   n=$(printf '%s\n' "$text" | grep -o '"stack"[[:space:]]*:' | wc -l | tr -d '[:space:]') || n=0
   if [ "$n" = 1 ]; then
