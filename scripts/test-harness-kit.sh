@@ -1341,7 +1341,7 @@ mkdir -p "$V/.claude/hooks"
 echo x > "$V/.claude/hooks/a.sh"
 cp "$KIT/gates.txt" "$V/.claude/gates.txt"
 mkdir -p "$V/scripts"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 cp "$TPL/template/scripts/lib.sh" "$V/scripts/lib.sh"
 git -C "$V" init -q
 # vcommit <dir>: commit the whole fixture so verify-harness.sh lists its guarded files from HEAD.
@@ -1354,6 +1354,7 @@ gate_support() {
     licences) echo ".claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
     sbom) echo "scripts/py-env.py" ;;
     bundle) echo ".claude/bundle-budget.txt" ;;
+    ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
     exclusions) echo "scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py" ;;
@@ -1474,6 +1475,10 @@ NOMF=$(mktemp -d "$T/nomf.XXXX"); cp -R "$V/." "$NOMF/"; rm -rf "$NOMF/.git"; gi
 git -C "$NOMF" add -A; git -C "$NOMF" reset -q .claude/harness.json; git -C "$NOMF" -c user.email=t@t -c user.name=t commit -q -m c
 printf '%s' "$(withstack nextjs "$(regood)")" > "$NOMF/.claude/harness.json"
 out=$(cd "$NOMF" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); check 1 "$(vrc "$out")" "stack probe: no committed manifest, working-tree nextjs: strict, exit 1"
+# Probe: a fresh project before its first commit (git init, no HEAD), working-tree nextjs: the working-tree manifest stands in (nothing is committed to trust), so the gate must not fail for the stack: exit 0 with no export-openapi need.
+FRESH=$(mktemp -d "$T/fresh.XXXX"); cp -R "$V/." "$FRESH/"; rm -rf "$FRESH/.git"; git -C "$FRESH" init -q
+printf '%s' "$(withstack nextjs "$(regood)")" > "$FRESH/.claude/harness.json"
+out=$(cd "$FRESH" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); check 0 "$(vrc "$out")" "stack probe: fresh project before its first commit, working-tree nextjs: no export-openapi need, exit 0 ($(printf '%s' "$out" | tail -n 3 | tr '\n' ' '))"
 # rstack <dir>: what read_stack prints for the repo in <dir> (the function body is lifted from verify-harness.sh, so the probe reads the shipped code).
 rstack() { (cd "$1" && manifest=.claude/harness.json && eval "$(sed -n '/^read_stack() {$/,/^}$/p' "$KIT/verify-harness.sh")" && read_stack); }
 # Probe: seed commit, then a commit that removes every seeded file and the manifest, then a working-tree fastapi manifest: history held seeded files, so read_stack must print unknown.
@@ -1529,7 +1534,7 @@ echo docs > "$V/scripts/check-docs.sh"
 NOAWK=$(regood | sed 's/,"[^"]*":{"path":"scripts\/check-exclude-reasons\.awk","origin_hash":"[0-9a-f]*"}//')
 out=$(vout "$NOAWK"); check 1 "$(grep -c 'GATE FILE UNREGISTERED: exclusions reads scripts/check-exclude-reasons.awk' <<< "$out")" "verify-harness requires check-exclude-reasons.awk although the guarded list lost it"
 rm -f "$V/scripts/gate-ratchet.orig.sh"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 echo docs > "$V/scripts/check-docs.sh"
 # A guarded path holding a backslash: shasum marks the line with a leading backslash, which must not read as a changed file. git quotes such a path, so a wrapper adds it to the guarded list.
 cp "$V/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.orig.sh"
@@ -1546,7 +1551,7 @@ echo changed >> "$V/.claude/hooks/b\c.sh"
 out=$(vout "$(regood "$BSE")"); check 1 "$(vrc "$out")" "verify-harness control: an edited backslash-path file is still flagged"
 check 1 "$(grep -c 'MODIFIED: .claude/hooks/b\\c.sh' <<< "$out")" "verify-harness names the edited backslash-path file"
 rm -f "$V/.claude/hooks/b\\c.sh" "$V/scripts/gate-ratchet.orig.sh"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 # A newline in a manifest path still fails closed (exit non-zero), never passes.
 NLE=",\"nl\":{\"path\":\".claude/hooks/n\\nl.sh\",\"origin_hash\":\"$(sha "$V/.claude/hooks/a.sh")\"}"
 out=$(vout "$(regood "$NLE")"); nlrc=$(vrc "$out"); if [[ "$nlrc" != 0 ]]; then nlfail=1; else nlfail=0; fi
@@ -1604,7 +1609,7 @@ check 1 "$(grep -c 'MODIFIED: .claude/hooks/a.sh' <<<"$out")" "verify-harness na
 GV=$(mktemp -d "$T/gv.XXXX")
 mkdir -p "$GV/.claude" "$GV/.github/workflows" "$GV/azure-pipelines"
 mkdir -p "$GV/scripts"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$GV/scripts/gate-ratchet-readers.sh"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$GV/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$GV/scripts/gate-ratchet.facts"
 cp "$TPL/template/scripts/lib.sh" "$GV/scripts/lib.sh"
 git -C "$GV" init -q
 cp "$KIT/gates.txt" "$GV/.claude/gates.txt"

@@ -403,6 +403,12 @@ want=$(python3 - "$MANIFEST" "$REPO_ROOT/tests/golden/nextjs-github.sha256" <<'P
 import sys
 manifest, golden = sys.argv[1:]
 gold = {l.split("  ", 1)[1].strip() for l in open(golden) if l.strip() and not l.startswith("#")}
+# Paths exceptions.txt lists for every combo (the generated facts file) are templated files with no golden line.
+exc = golden.rsplit("/", 1)[0] + "/exceptions.txt"
+for l in open(exc):
+    f = l.split("#", 1)[0].split()
+    if len(f) >= 2 and f[0] == "*":
+        gold.add(f[1])
 out = set()
 for l in open(manifest):
     if l.strip() and not l.startswith("#"):

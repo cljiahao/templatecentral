@@ -6,6 +6,7 @@
 # can be replaced and every other file is kept. Source: template.manifest and the files it names, read from every git tag vN.N.N.
 # A tag without a template.manifest (before 7.0.0) adds nothing: projects seeded by it get a .templatecentral-new file for every changed file.
 # Files that carry a __TC_ placeholder are left out; harness-refresh.sh never replaces them.
+# A retired file (a "-" row in superseded-seeded.txt) is left out too: that list removes it, so a pristine row would never be read.
 # A file with # tc-only blocks is listed once per distinct stripped form (strip-stack-blocks.sh, one run per stack), never raw; a file without them is listed once.
 # Run it after each release tag exists (the tag carries the files to hash) and commit the result. --check exits 1 when the committed list is out of date.
 # Needs bash 3.2+, git, awk, sort, and shasum or sha256sum.
@@ -38,7 +39,7 @@ STRIP=$REPO/$SHARED/strip-stack-blocks.sh
 [ -f "$STRIP" ] || die "strip-stack-blocks.sh is missing at $STRIP"
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/pristine.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$TMP" "$TMP.out" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed"' EXIT
+trap 'rm -f "$TMP" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed"' EXIT
 
 for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort); do
   ver=${tag#v}
@@ -72,7 +73,17 @@ done
 awk -F "$TAB" '{ print $3 }' "$TMP" | LC_ALL=C sort -u >"$TMP.dests"
 
 # One line per hash and path, keeping the earliest version that shipped it.
-awk -F "$TAB" '!seen[$1 FS $3]++' "$TMP" | LC_ALL=C sort -t "$TAB" -k3,3 -k1,1 >"$TMP.out"
+# A retired file ("-" in superseded-seeded.txt: no replacement) is dropped by that list, so a pristine row for the same hash and path is dead weight.
+# No superseded-seeded.txt means no retired rows (a checkout or fixture without the list). A file that exists must be readable and well formed: a data line is sha256, path, replacement, versions, tab separated.
+SUPERSEDED=$GEN/superseded-seeded.txt
+if [ -e "$SUPERSEDED" ]; then
+  [ -f "$SUPERSEDED" ] && [ -r "$SUPERSEDED" ] || die "$SUPERSEDED is not a readable file"
+  awk -F "$TAB" '/^#/ || NF == 0 { next } NF != 4 || $1 !~ /^[0-9a-f]{64}$/ { bad = 1 } END { exit bad }' "$SUPERSEDED" || die "$SUPERSEDED has a line that is not 'sha256<TAB>path<TAB>replacement<TAB>versions'"
+else
+  SUPERSEDED=/dev/null
+fi
+awk -F "$TAB" '!seen[$1 FS $3]++' "$TMP" | LC_ALL=C sort -t "$TAB" -k3,3 -k1,1 >"$TMP.all"
+awk -F "$TAB" 'FILENAME == ARGV[1] { if ($0 !~ /^#/ && $3 == "-") retired[$1 FS $2] = 1; next } !(($1 FS $3) in retired)' "$SUPERSEDED" "$TMP.all" >"$TMP.out"
 bad=$(awk -F "$TAB" '$3 ~ /^(template(-[a-z]+)?|template-ci\/.*|github-(ts|py)|azure(-ts|-py)?)\// { print $3 }' "$TMP.out" | head -n 3)
 if [ -n "$bad" ]; then die "a listed path still carries its tree name: $bad"; fi
 if [ ! -s "$TMP.out" ]; then die "no tagged release with a template.manifest found; fetch the tags first"; fi

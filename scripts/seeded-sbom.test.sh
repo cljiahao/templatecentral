@@ -587,7 +587,7 @@ cp -R "$T/probe-mixed-ts/stub" "$T/probe-mixed-ts/package.json" "$T/probe-mixed-
 probe_run "$D"; check 2 "$EC" "probe e: mixed project with py-env.py missing exits 2 ($OUT)"; has "py-env.py is missing" "$OUT" "probe e: the message names the missing reader"
 # f: a project with only pyproject.toml (no requirements.txt) and py-env.py missing exits 2.
 env_fixture probe-pyproject $'okpkg==1.0\n'; dist okpkg 1.0 'License-Expression: MIT'; rm -f "$D/requirements.txt"; : > "$D/pyproject.toml"; probe_tree f; rm -f "$PT/scripts/py-env.py"
-probe_run "$D"; check 2 "$EC" "probe f: pyproject-only project with py-env.py missing exits 2 ($OUT)"; has "Remove the stray file, or add" "$OUT" "probe f: the message says why and what to do"; has "py-env.py is missing" "$OUT" "probe f: the message names the missing reader"
+probe_run "$D"; check 2 "$EC" "probe f: pyproject-only project with py-env.py missing exits 2 ($OUT)"; has "Remove pyproject.toml or requirements.txt if it is stray, or restore" "$OUT" "probe f: the message says why and what to do"; has "py-env.py is missing" "$OUT" "probe f: the message names the missing reader"
 # g: lib.sh missing exits 2 in every stack.
 pnpm_fixture probe-g-ts; probe_tree g; rm -f "$PT/scripts/lib.sh"
 probe_run "$D"; check 2 "$EC" "probe g: TypeScript-only project with lib.sh missing exits 2 ($OUT)"

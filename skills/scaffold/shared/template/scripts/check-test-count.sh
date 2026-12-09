@@ -50,6 +50,16 @@ case "$baseline" in
   '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) die "$baseline_file needs 'min_tests <whole number above 0, 7 digits at most, no leading zeros>' (got '$baseline')." ;;
 esac
 
+# pick_py: the project environment's python first, then python, then python3; a candidate counts only if it starts (a pyenv shim with no version set is on PATH but fails with "python: command not found").
+pick_py() {
+  local c
+  for c in "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}" .venv/bin/python python python3; do
+    [ -n "$c" ] || continue
+    if "$c" -I -c 'pass' > /dev/null 2>&1; then py=$c; return 0; fi
+  done
+  die "no working python to run pytest or read the report. Activate the project environment (source .venv/bin/activate) or create it: uv venv && uv pip install --require-hashes -r requirements.txt"
+}
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-test-count.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -59,8 +69,7 @@ if [ -z "$report" ]; then
     pnpm exec vitest run --reporter=json --outputFile.json="$report" > "$tmp/run.log" 2>&1 || true
   else
     dirs=$(bash scripts/py-test-dirs.sh) || die "no test folder to run (py-test-dirs.sh above)"
-    py=python
-    command -v python > /dev/null 2>&1 || py=python3
+    pick_py
     report=$tmp/report.xml
     printf '%s\n' "$dirs" > "$tmp/dirs.txt"
     IFS=' ' read -r -a dir_args < "$tmp/dirs.txt"
@@ -84,8 +93,7 @@ if [ "$runner" = vitest ]; then
     console.log(n);
   ' "$report" 2> "$tmp/err.txt") || die "cannot read the vitest JSON report $report: $(head -n 1 "$tmp/err.txt")"
 else
-  py=python
-  command -v python > /dev/null 2>&1 || py=python3
+  pick_py
   count=$("$py" -I -c '
 import sys
 import xml.etree.ElementTree as ET

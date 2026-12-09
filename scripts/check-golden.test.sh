@@ -81,7 +81,9 @@ check "MISMATCH $COMBO $target" "$(grep '^MISMATCH' <<< "$out" | head -1)" "chan
 printf '%s %s # test\n' "$COMBO" "$target" >> "$g/exceptions.txt"
 out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
 check 0 "$ec" "exception_suppresses: exit"
-printf '* %s # test\n' "$target" > "$g/exceptions.txt"
+# Start from the real exceptions (it lists the generated facts file, which has no golden line), then add only the wildcard line.
+cp "$REPO_ROOT/tests/golden/exceptions.txt" "$g/exceptions.txt"
+printf '* %s # test\n' "$target" >> "$g/exceptions.txt"
 bash "$CHECK" --golden-dir "$g" "$COMBO" > /dev/null; check 0 $? "exception_suppresses: wildcard combo"
 
 # missing_file_fails (golden lists a path the tree does not produce)

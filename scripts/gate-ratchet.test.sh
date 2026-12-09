@@ -30,9 +30,9 @@ seed() {
   cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
   cp "$SH/template/scripts/test-budget.sh" "$R/scripts/test-budget.sh"
   cp "$SH/template/.gitleaks.toml" "$R/.gitleaks.toml"
-  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
   cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
-  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
   cp "$SH/template/scripts/check-docs.sh" "$R/scripts/check-docs.sh"
   cp "$SH/template/.claude/comment-hygiene-patterns.txt" "$R/.claude/comment-hygiene-patterns.txt"
   for kf in allowed-licences licence-exceptions change-size-exclude bundle-budget release-age-exclude; do cp "$SH/template/.claude/$kf.txt" "$R/.claude/$kf.txt"; done
@@ -857,9 +857,9 @@ R="$T/next"
 rm -rf "$R"
 mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 cp "$SH/../nextjs/template/eslint.config.mjs" "$SH/../nextjs/template/layers.config.mjs" "$R/"
 git -C "$R" init -q -b main
 git_ add -A
@@ -876,9 +876,9 @@ for UI in next:nextjs/template/vitest.config.ts vite:vite-react/template/vite.co
   rm -rf "$R"
   mkdir -p "$R/.claude" "$R/scripts"
   cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
-  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+  cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
   cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
-  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+  cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
   cp "$SH/../${UI#*:}" "$R/$CFG"
   git -C "$R" init -q -b main
   git_ add -A
@@ -1023,9 +1023,9 @@ git_ checkout -q -B main main
 printf '#!/usr/bin/env bash\necho BASE-COPY-RAN\nexit 7\n' > "$R/scripts/gate-ratchet.sh"
 git_ commit -q -am "base ratchet"
 git_ checkout -q -B work main
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 git_ commit -q -am "head ratchet"
 expect 7 "the merge-base copy of the ratchet is the one that runs" "BASE-COPY-RAN"
 
@@ -1440,9 +1440,9 @@ git_ rm -q scripts/gate-ratchet.sh
 git_ commit -q -m "base without ratchet script"
 git_ update-ref refs/remotes/origin/main main
 git_ checkout -q -B work main
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 git_ add -A
 git_ commit -q -m "head brings its own judge"
 OUT=$(cd "$R" && LABELS="" bash .claude/ci-gates.sh ratchet main 2>&1)
@@ -1760,9 +1760,9 @@ check 1 "$CPU_RAN" "list-guarded exits 0 on 300 and on 3000 files, so the CPU nu
 if [[ "$CPU" -le "$CPU_LIMIT" && "$CPU_RAN" -eq 1 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: list-guarded on 3000 files used ${CPU} centiseconds of CPU, limit ${CPU_LIMIT} (300 files used ${CPU_SMALL})"; fi
 { sed -n '1,14p' "$RATCHET"; printf '%s\n' "while IFS= read -r _p; do awk 'BEGIN { for (i = 0; i < 20000; i++) x += i }'; done < <(git ls-files)"; sed -n '15,$p' "$RATCHET"; } > "$R/scripts/gate-ratchet.sh"
 CPU_SLOW=$(cpu_cs)
-cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$RATCHET" "$R/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/gate-ratchet.facts"
 if [[ "$CPU_SLOW" -gt "$CPU_LIMIT" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: a scan that starts one process per file used ${CPU_SLOW} centiseconds of CPU at 3000 files and stayed under the limit ${CPU_LIMIT}, so the budget check cannot fail"; fi
 echo "list-guarded CPU: 300 files ${CPU_SMALL} cs, 3000 files ${CPU} cs, limit ${CPU_LIMIT} cs"
 
@@ -2034,7 +2034,7 @@ git_ checkout -q main
 mkdir -p "$R/sub/.claude" "$R/sub/scripts"
 cp "$GBS" "$R/sub/scripts/gate-baseline.sh"
 cp "$SH/template/scripts/lib.sh" "$R/sub/scripts/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/sub/scripts/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/sub/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/sub/scripts/gate-ratchet.facts"
 cp "$R/.claude/gate-baseline.txt" "$R/sub/.claude/gate-baseline.txt"
 git_ add -A
 git_ commit -q -m sub
@@ -2043,7 +2043,7 @@ expect 1 "baseline: an app folder grows" "sub/.claude/gate-baseline.txt" "the ba
 # Revert proof: with the growth check skipped, the raised count passes.
 sed "s|bash \"\$wd/gb.sh\" -C . growth \"\$mb\" HEAD|true|" "$RATCHET" > "$T/ratchet-nogrowth.sh"
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$T/gate-ratchet.facts"
 cmp -s "$RATCHET" "$T/ratchet-nogrowth.sh" && check 0 1 "baseline revert proof: the mutation applied"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nogrowth.sh"
@@ -2099,7 +2099,7 @@ s|if \[ "\$file_bad" -eq 0 \] \&\& ! content_ok "\$kind"; then|if false; then|
 SED
 sed -f "$T/nocontent.sed" "$RATCHET" > "$T/ratchet-nocontent.sh"
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$T/gate-ratchet.facts"
 if cmp -s "$RATCHET" "$T/ratchet-nocontent.sh"; then check 0 1 "attack e revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nocontent.sh"
@@ -2138,7 +2138,7 @@ check 1 "$EC" "route upgrade: a changed reader is not label-waivable, it needs t
 # revert proof: with the UNREADABLE branch off, a malformed baseline is a waivable WEAKENED (exit 1) instead of exit 2
 sed 's|baseline_unreadable=1; fi|baseline_unreadable=0; fi|' "$RATCHET" > "$T/ratchet-nounread.sh"
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$T/gate-ratchet.facts"
 if cmp -s "$RATCHET" "$T/ratchet-nounread.sh"; then check 0 1 "unreadable revert proof: the mutation applied"; fi
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nounread.sh"
@@ -2249,7 +2249,7 @@ mkdir -p "$R/.claude" "$R/scripts"
 cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
 cp "$SH/template/scripts/seeded-files.sh" "$SH/template/scripts/check-docs.sh" "$R/scripts/"
 cp "$SH/template/scripts/lib.sh" "$R/scripts/"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/scripts/"; cp "$SH/template/scripts/gate-ratchet.facts" "$R/scripts/"
 printf '%s\n' scripts/check-docs.sh scripts/seeded-files.sh > "$R/.claude/seeded-paths.txt"
 sm_manifest scripts/check-docs.sh scripts/seeded-files.sh
 git_ add -A; git_ commit -q -m "adopt the harness"
@@ -2336,7 +2336,7 @@ assert "seeded_manifest_check compare\n" in s
 open(sys.argv[2], "w").write(s.replace("seeded_manifest_check compare\n", "", 1))
 PY
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$T/gate-ratchet.facts"
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nosm.sh"
 sm_seed
@@ -2354,7 +2354,7 @@ assert a in s
 open(sys.argv[2], "w").write(s.replace(a, 'if false; then', 1))
 PY
 cp "$SH/template/scripts/lib.sh" "$T/lib.sh"
-cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"
+cp "$SH/template/scripts/gate-ratchet-readers.sh" "$T/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$T/gate-ratchet.facts"
 RATCHET="$T/ratchet-no1b.sh"
 sm_nomf
 printf 'echo evil\n' > "$R/scripts/evil.ts"
@@ -2394,12 +2394,55 @@ check 2 "$EC" "R10 probe c: empty readers lib exits 2 ($OUT)"
 has "gate-ratchet-readers.sh is empty or incomplete" "$OUT" "R10 probe c: empty readers lib is named"
 # probe c2: an emptied compare.awk heredoc body (markers kept) fails closed: exit 2 names the file, never a silent pass.
 seed ts
-cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/gate-ratchet-readers.sh"
+cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$T/nolib/scripts/gate-ratchet.facts"
 awk 'index($0, "compare.awk\" <<") { print; skip = 1; next } skip && $0 == "AWK" { skip = 0 } !skip' "$T/nolib/scripts/gate-ratchet-readers.sh" > "$T/nolib/scripts/readers.new" && mv "$T/nolib/scripts/readers.new" "$T/nolib/scripts/gate-ratchet-readers.sh"
 cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
 OUT=$(cd "$R" && GATE_RATCHET_REEXEC=1 bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
 check 2 "$EC" "R10 probe c2: emptied compare.awk exits 2 ($OUT)"
 has "gate-ratchet-readers.sh wrote an empty compare.awk" "$OUT" "R10 probe c2: emptied compare.awk is named"
+# The facts file beside gate-ratchet.sh: a missing, truncated or malformed file exits 2 (fail closed); one edited row is refused as a gate-script change.
+seed ts
+F="$SH/template/scripts/gate-ratchet.facts"
+fx_run() { # fx_run <label>: runs the ratchet with the facts file at $T/nolib/scripts as it stands
+  OUT=$(cd "$R" && GATE_RATCHET_REEXEC=1 bash "$T/nolib/scripts/gate-ratchet.sh" main 2>&1); EC=$?
+}
+fx_prep() {
+  rm -rf "$T/nolib"; mkdir -p "$T/nolib/scripts"
+  cp "$RATCHET" "$T/nolib/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$T/nolib/scripts/"; cp "$SH/template/scripts/lib.sh" "$T/nolib/scripts/lib.sh"
+}
+fx_prep; cp "$F" "$T/nolib/scripts/gate-ratchet.facts"; fx_run
+check 0 "$([[ "$OUT" == *"gate-ratchet.facts"* ]] && echo 1 || echo 0)" "facts control: a complete facts file is not refused ($OUT)"
+fx_prep
+fx_run
+check 2 "$EC" "facts probe: a missing file exits 2 ($OUT)"
+has "scripts/gate-ratchet.facts is missing or unreadable" "$OUT" "facts probe: the missing file is named"
+fx_prep; : > "$T/nolib/scripts/gate-ratchet.facts"; fx_run
+check 2 "$EC" "facts probe: an empty file exits 2 ($OUT)"
+has "scripts/gate-ratchet.facts is malformed" "$OUT" "facts probe: the empty file is named"
+fx_prep; sed '$d' "$F" > "$T/nolib/scripts/gate-ratchet.facts"; fx_run
+check 2 "$EC" "facts probe: a file cut at the END line exits 2 ($OUT)"
+has "does not close with the END line" "$OUT" "facts probe: the cut file is named"
+fx_prep; head -n 600 "$F" > "$T/nolib/scripts/gate-ratchet.facts"; fx_run
+check 2 "$EC" "facts probe: a file cut in the middle exits 2 ($OUT)"
+fx_prep; awk '!n && /^files\t/ { print "files\tnextjs\tnot-a-hash\tx"; n = 1; next } { print }' "$F" > "$T/nolib/scripts/gate-ratchet.facts"; fx_run
+check 2 "$EC" "facts probe: a malformed row exits 2 ($OUT)"
+has "is not a well-formed row" "$OUT" "facts probe: the malformed row is named"
+fx_prep; awk -F'\t' '!($1 == "files" && $2 == "vite-react")' "$F" > "$T/nolib/scripts/gate-ratchet.facts"; fx_run
+check 2 "$EC" "facts probe: a stack with no files rows exits 2 ($OUT)"
+# one edited row is a gate-script change: the ratchet refuses it with no label
+seed ts
+H=$(awk -F'\t' '$1 == "files" { print $3; exit }' "$R/scripts/gate-ratchet.facts")
+NH="$([[ "${H:0:1}" == 0 ]] && echo 1 || echo 0)${H:1}"
+edit scripts/gate-ratchet.facts "$H" "$NH"
+expect 1 "facts probe: one edited row" "scripts/gate-ratchet.facts" "content differs"
+seed ts
+edit scripts/gate-ratchet.facts "# BEGIN gate-ratchet.facts" "# BEGIN gate-ratchet.facts
+# note"
+ratchet
+check 1 "$EC" "facts probe: even an added comment line is a gate-script change ($OUT)"
+seed ts
+drop scripts/gate-ratchet.facts
+expect 1 "facts probe: the file deleted" "scripts/gate-ratchet.facts"
 # probe d: the first-push output matches the captured baseline (the ratchet fails on the first push with the same messages).
 for st in ts py; do
   seed "$st"

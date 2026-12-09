@@ -37,6 +37,7 @@ ALLOW = {
 }
 
 # Keys a job may hold: lefthook's own job options, none of which skips or disables the job. skip and only are not here.
+# Accepted: glob, exclude and files narrow the staged files a job sees, so a glob that matches nothing leaves the job idle. They are lefthook's scope keys, the seeded jobs use glob, and the CI gates run the same checks on the whole tree, so this lint does not pin them.
 JOB_KEYS = {"run", "glob", "exclude", "files", "root", "env", "tags", "fail_text", "piped", "stage_fixed", "priority", "interactive", "use_stdin"}
 # Keys of a hook block and the hook names a config may define.
 HOOK_KEYS = {"commands", "parallel"}
