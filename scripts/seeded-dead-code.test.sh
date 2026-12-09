@@ -205,6 +205,8 @@ for s in nextjs vite-react nestjs; do
   KNIP_CFGS=$((KNIP_CFGS + 1))
   has '"scripts/*.mjs"' "$(cat "$cfg")" "$s: the harness scripts are entry points"
   has '".claude/hooks/*.cjs"' "$(cat "$cfg")" "$s: the hook is an entry point"
+  has '"ignore": [".claude/.harness-base/**"]' "$(cat "$cfg")" "$s: the mirrored harness copy is not reported as unused files (real scaffold: knip flagged it on the first push)"
+  [[ "$s" == nestjs ]] || has '"src/components/ui/**": ["files", "exports", "types"]' "$(cat "$cfg")" "$s: the shadcn primitives are not reported as unused"
 done
 check 3 "$KNIP_CFGS" "all three TypeScript stacks ship a knip.jsonc"
 has '"@router.*"' "$(cat "$PYPROJECT")" "the vulture config skips route decorators"
