@@ -39,6 +39,7 @@ proj() {
       link:*) mkdir -p "$D/real"; printf 'def test_a():\n    assert 1\n' > "$D/real/test_a.py"; ln -s "$D/real" "$D/${s#link:}" ;;
       deep:*) mkdir -p "$D/${s#deep:}"; printf 'def test_a():\n    assert 1\n' > "$D/${s#deep:}/test_a.py" ;;
       srclink) mkdir -p "$D/realsrc/tests"; printf 'def test_a():\n    assert 1\n' > "$D/realsrc/tests/test_a.py"; rm -rf "$D/src"; ln -s realsrc "$D/src" ;;
+      srcplain) mkdir -p "$D/realsrc"; printf 'x = 1\n' > "$D/realsrc/app.py"; rm -rf "$D/src"; ln -s realsrc "$D/src" ;;
       file:*) printf 'x\n' > "$D/${s#file:}" ;;
     esac
   done
@@ -69,9 +70,11 @@ check 1 "$EC" "a file named tests beside a real test/ fails closed"
 proj linked_file tests; rm -f "$D/tests/unit/test_a.py"; ln -s ../../src/app.py "$D/tests/unit/test_a.py"; resolve
 check 1 "$EC" "a symlinked test file does not count"
 
-# src/tests (probes T1-T5): one more exact root, nothing broader.
+# src/tests (probes T1-T7; T6 is every probe above this block): one more exact root, nothing broader.
 proj src_tests src/tests; resolve
 check 0 "$EC" "T1 src/tests/ only passes"; check "src/tests/" "$OUT" "T1 prints src/tests/"
+proj t2 tests; resolve
+check 0 "$EC" "T2 tests/ passes as today"; check "tests/" "$OUT" "T2 prints tests/"
 proj t3 deep:src/app/tests; resolve
 check 1 "$EC" "T3 src/app/tests/ alone is not a root and fails as today"; has "no test/, tests/ or src/tests/ folder" "$OUT" "T3 names the fix"
 proj t3b tests deep:src/app/tests; resolve
@@ -79,9 +82,11 @@ check 0 "$EC" "T3 src/app/tests/ beside tests/ passes on tests/ only"; check "te
 proj t4 link:src/tests; resolve
 check 1 "$EC" "T4 symlinked src/tests fails closed"; has "symlink" "$OUT" "T4 names the cause"
 proj t4b srclink; resolve
-check 1 "$EC" "a symlinked src with tests inside fails closed"; has "src is a symlink" "$OUT" "src symlink names the cause"
+check 1 "$EC" "T4 a symlinked src with src/tests inside fails closed"; has "src is a symlink" "$OUT" "src symlink names the cause"
 proj t5 tests src/tests; resolve
 check 0 "$EC" "T5 tests/ and src/tests/ both pass"; check "tests/ src/tests/" "$OUT" "T5 prints both, tests/ first"
+proj t7 test srcplain; resolve
+check 0 "$EC" "T7 test/ beside a symlinked src with no src/tests passes"; check "test/" "$OUT" "T7 prints test/"
 proj t5b src/tests empty:tests; resolve
 check 1 "$EC" "an empty tests/ beside src/tests/ still fails"
 proj t7 empty:src/tests; resolve

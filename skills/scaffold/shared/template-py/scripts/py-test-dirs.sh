@@ -9,15 +9,15 @@ export LC_ALL=C
 
 out=
 for d in test tests src/tests; do
-  if [ "${d#src/}" != "$d" ] && [ -L src ]; then
-    echo "py-test-dirs: src is a symlink; replace it with a real folder." >&2
-    exit 1
-  fi
   if [ -L "$d" ]; then
     echo "py-test-dirs: $d is a symlink; replace it with a real folder of tests." >&2
     exit 1
   fi
   if [ ! -e "$d" ]; then continue; fi
+  if [ "${d#src/}" != "$d" ] && [ -L src ]; then
+    echo "py-test-dirs: src is a symlink; replace it with a real folder." >&2
+    exit 1
+  fi
   if [ ! -d "$d" ]; then
     echo "py-test-dirs: $d is not a folder; rename it and keep the tests in test/, tests/ or src/tests/." >&2
     exit 1
