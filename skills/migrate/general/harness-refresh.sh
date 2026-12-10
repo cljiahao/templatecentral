@@ -391,8 +391,6 @@ while IFS="$TAB" read -r cls path _; do
       [ -z "$OWNCI" ] || echo "note: $path will be added next to the project's own CI (${OWNCI# }); review it before you commit." ;;
     lefthook.yml)
       [ -z "$OTHERHK" ] || echo "note: lefthook.yml will be added but the project already uses another git-hook manager (${OTHERHK# }); two managers can fight over .git/hooks, so choose one." ;;
-    scripts/record-review.sh)
-      grep -qx '\.claude\/review\/\{0,1\}' "$P/.gitignore" 2>/dev/null || echo "note: the review gate is added but the refresh never edits .gitignore; add the line .claude/review/ to .gitignore, or scripts/record-review.sh refuses to record." ;;
   esac
 done <"$RES"
 

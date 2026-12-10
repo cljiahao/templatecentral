@@ -543,7 +543,7 @@ repo() {
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
   # Both readers are copied so each gate case can name its own reader; a stack-specific project is set up by its test.
   cp "$SHARED/template-ts/scripts/check-comments."* "$1/scripts/"
-  cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SHARED/template/scripts/gate-ratchet.facts" "$1/scripts/"
+  cp "$SHARED/template/scripts/seeded-diff.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SHARED/template/scripts/gate-ratchet.facts" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$1/scripts/"
   mkdir -p "$1/.claude"
   printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"
@@ -1531,12 +1531,6 @@ for stack in nextjs nestjs vite-react fastapi; do
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF bash scripts/check-comments.sh 2>&1)
   check 0 "$?" "real $stack scaffold, first push: the comments gate passes ($OUT)"
   has "first push: " "$OUT" "real $stack scaffold: the comments gate names the first-push route"
-  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_REVIEW_BASE bash scripts/record-review.sh --prepare 2>&1)
-  check 0 "$?" "real $stack scaffold, first push: the review gate prepares the diff ($OUT)"
-  has "base empty-tree" "$OUT" "real $stack scaffold: the review base is the empty tree"
-  judged=$(printf '%s\n' "$OUT" | sed -n 's/.*left out; \([0-9][0-9]*\) are judged.*/\1/p' | head -n 1)
-  [[ -n "$judged" && "$judged" -le 8 ]] && got=few || got="$judged"
-  check few "$got" "real $stack scaffold: only the circular and filled-in files are judged"
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE bash scripts/check-contract.sh 2>&1)
   ec=$?
   [[ "$ec" -le 1 ]] && got=ran || got="exit $ec"
@@ -1544,17 +1538,17 @@ for stack in nextjs nestjs vite-react fastapi; do
   has "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate names the first-push route"
 done
 
-# --seeded-paths reads the stack from the committed .claude/harness.json, the source the review gate uses, so an edited or deleted working copy cannot change it.
+# --seeded-paths reads the stack from the committed .claude/harness.json, the source --seeded-head uses, so an edited or deleted working copy cannot change it.
 d=$T/real-nextjs
 echo "progress: seeded-paths stack source"
-n_head=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+n_head=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 [[ "$n_head" -gt 100 ]] && got=many || got="$n_head"
 check many "$got" "seeded-paths on a clean scaffold lists the seeded files ($n_head)"
 printf '{\n  "stack": "fastapi"\n}\n' > "$d/.claude/harness.json"
-n_edit=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+n_edit=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 check "$n_head" "$n_edit" "seeded-paths with the working harness.json edited to another stack still uses the committed stack"
 rm -f "$d/.claude/harness.json"
-n_gone=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+n_gone=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
 (cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
 
