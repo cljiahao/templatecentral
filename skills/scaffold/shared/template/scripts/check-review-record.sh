@@ -8,7 +8,8 @@
 # Limit: only the record for HEAD is checked, so a push of another branch or ref is not covered (a pre-push hook gets the pushed refs on stdin).
 # Also used by record-review.sh: --emit [base] prints base, HEAD sha and diff hash; --print-diff <base> prints the diff.
 # First push: when no remote base exists and nothing hints at one, the base is the empty tree, so the whole pushed content is reviewed, never nothing. --first-push exits 0 for that case, 1 when a base exists, 2 when one may exist but cannot be read (upstream configured, remote-tracking refs, shallow clone, CI); check-comments.sh and check-contract.sh ask it too. An explicit TC_REVIEW_BASE never gets the empty tree: it must name a real ref, and a ref equal to HEAD still leaves nothing to review.
-# Seeded files on a first push: a tracked file is left out of the first-push diff only when its path and its sha256 equal a row of the seeded file table (gate-ratchet.sh --seeded-table <stack>, stack from .claude/harness.json); a file edited by one byte, a substituted file and every file not in the table stay in the diff. A missing, unreadable or empty table exits 2. The counts left out and judged go to stderr. --seeded-paths prints those paths for the work tree (check-comments.sh uses it).
+# Seeded files: a file committed at HEAD is left out of the reviewed diff (first push or not) only when its path and the sha256 of its HEAD blob equal a row of the seeded file table (gate-ratchet.sh --seeded-table <stack>, stack from .claude/harness.json); a file edited by one byte, a substituted file, a seeded file copied to another path, a table row naming a path outside the tree and every file not in the table stay in the diff. The hashes are never read from the project's manifest (.claude/harness.json gives the stack only). When the merge base already has scripts/gate-ratchet.facts, a row counts only if the merge base holds the same row, so a push cannot add its own row. A project with no committed .claude/harness.json leaves nothing out; a harness file or table that is missing, unreadable or empty exits 2. When only seeded files changed, nothing is owed for review and the gate passes. The counts left out and judged go to stderr. --seeded-paths prints those paths for the work tree (check-comments.sh uses it); --seeded-head [merge-base] prints the left-out paths of HEAD relative to the top of the repository (check-change-size.sh uses it).
+# Limit: the table is read from scripts/ at HEAD (the first push) or from the merge base (later pushes). A seeded file that templateCentral itself ships with a bug is left out too.
 # The record is an honesty aid inside one session, not a security boundary.
 set -uo pipefail
 
@@ -55,9 +56,8 @@ safe_ref() {
   return 0
 }
 
-# Prints the base ref: the explicit argument must exist; otherwise origin/main, then origin/master (never @{upstream} or origin/HEAD).
+# Prints the base ref: the explicit argument must exist; otherwise resolve_base (lib.sh): the git config key templatecentral.base, @{upstream}, origin/HEAD, origin/main, origin/master. A key that is set but unusable fails here and never falls to a first push.
 review_base() {
-  local c
   if [ -n "$1" ]; then
     safe_ref "$1" || fail "base ref '$1' is not a plain branch name."
     [ "$1" != empty-tree ] || fail "base ref 'empty-tree' is reserved for a first push and cannot be set by hand."
@@ -65,38 +65,58 @@ review_base() {
     printf '%s\n' "$1"
     return 0
   fi
-  # Only origin/main then origin/master: no upstream and no origin/HEAD, unlike the other gates' base order.
-  if c=$(resolve_base refs/remotes/origin/main refs/remotes/origin/master); then
-    printf '%s\n' "$c"
+  if resolve_base; then
     return 0
+  fi
+  if git config --local --get templatecentral.base > /dev/null 2>&1; then
+    fail "git config templatecentral.base is set but names no usable base (see the message above): fix or unset it."
   fi
   if first_push; then
     printf 'empty-tree\n'
     return 0
   fi
-  fail "no base ref found (looked for origin/main and origin/master) and this is not a first push, so a base may exist. Fix: fetch it (git fetch origin main), or name the base yourself with TC_REVIEW_BASE=<branch>, for example TC_REVIEW_BASE=origin/main bash scripts/record-review.sh --prepare."
+  fail "no base ref found (looked for the templatecentral.base key, the upstream, origin/HEAD, origin/main and origin/master) and this is not a first push, so a base may exist. Fix: fetch it (git fetch origin main), set the base with git config templatecentral.base origin/<branch>, or name it with TC_REVIEW_BASE=<branch>, for example TC_REVIEW_BASE=origin/main bash scripts/record-review.sh --prepare."
 }
 
 mb_out=""
+seeded_n=0
+seeded_m=0
 pargs=(.)
 
-# Sets pargs to the pathspecs of the first-push diff: the project folder minus every committed file that equals its seeded copy (exact path and exact sha256 row of the table). Prints the counts to stderr. Dies (exit 2) when the stack or the table cannot be read.
-exclude_seeded_head() {
-  local st f n m
+# Writes to $sd/seeded.lst the committed files of this project folder that equal their seeded copy (exact path, exact sha256 of the HEAD blob, a row of the seeded table). $1 is required (a missing harness file exits 2, the first push) or optional (a missing harness file leaves nothing out); $2 is the merge base, or empty on a first push, and a row counts only when the merge base table holds it too. Sets seeded_n and seeded_m (files left out, committed files). Dies (exit 2) when the stack or the table cannot be read.
+seeded_head() {
+  local st f
+  : > "$sd/seeded.lst"
+  seeded_n=0
+  seeded_m=0
+  if [ "$1" = optional ] && ! git cat-file -e 'HEAD:./.claude/harness.json' 2> /dev/null; then return 0; fi
   mkdir "$sd/head" || die "cannot create a temporary folder"
   git show 'HEAD:./.claude/harness.json' > "$sd/harness.json" 2> "$sd/show.err" || die "a first push needs .claude/harness.json committed, to know the stack of the seeded file table: $(head -n 1 "$sd/show.err")"
   st=$(stack_of "$sd/harness.json") || exit 2
-  git archive HEAD > "$sd/head.tar" 2> "$sd/archive.err" || die "cannot read the committed files: $(head -n 1 "$sd/archive.err")"
-  tar -xf "$sd/head.tar" -C "$sd/head" 2> "$sd/tar.err" || die "cannot unpack the committed files: $(head -n 1 "$sd/tar.err")"
-  ( cd "$sd/head" && find . -type f -print0 > "$sd/all.z" && filter_regular "$sd/all.z" "$sd/cand.z" ) || exit 2
-  ( cd "$sd/head" && seeded_core "$st" "$sd/cand.z" ) > "$sd/seeded.lst" || exit 2
-  n=0
+  bash "$here/gate-ratchet.sh" --seeded-table "$st" > "$sd/table" 2> "$sd/table.err" || die "the seeded file table of $st cannot be read: $(head -n 1 "$sd/table.err")"
+  [ -s "$sd/table" ] || die "the seeded file table of $st is empty"
+  git -c core.quotepath=false ls-tree -r HEAD -- . > "$sd/tree.txt" 2> "$sd/ls.err" || die "cannot list the committed files: $(head -n 1 "$sd/ls.err")"
+  seeded_m=$(wc -l < "$sd/tree.txt" | tr -d ' ')
+  # The files that are regular blobs and have a path in the table: the only ones worth hashing.
+  LC_ALL=C awk -F'\t' 'NR == FNR { t[$2] = 1; next } { split($1, m, " "); if ((m[1] == "100644" || m[1] == "100755") && ($2 in t)) print $2 }' "$sd/table" "$sd/tree.txt" > "$sd/cand.lst" || die "cannot pick the seeded candidates"
+  if [ -s "$sd/cand.lst" ]; then
+    tr '\n' '\0' < "$sd/cand.lst" > "$sd/cand.z" || die "cannot write a temporary file"
+    GIT_LITERAL_PATHSPECS=1 xargs -0 git archive HEAD -- < "$sd/cand.z" > "$sd/head.tar" 2> "$sd/archive.err" || die "cannot read the committed files: $(head -n 1 "$sd/archive.err")"
+    tar -xf "$sd/head.tar" -C "$sd/head" 2> "$sd/tar.err" || die "cannot unpack the committed files: $(head -n 1 "$sd/tar.err")"
+    ( cd "$sd/head" && filter_regular "$sd/cand.z" "$sd/cand2.z" && seeded_core "$st" "$sd/cand2.z" ) > "$sd/seeded.lst" || exit 2
+  fi
+  if [ -n "$2" ] && git cat-file -e "$2:./scripts/gate-ratchet.facts" 2> /dev/null; then
+    git show "$2:./scripts/gate-ratchet.facts" 2> "$sd/show.err" | LC_ALL=C awk -F'\t' -v st="$st" '$1 == "files" && $2 == st { p = $4; gsub(/[|]/, "/", p); print $3 "\t" p }' > "$sd/mbtable" || die "cannot read the seeded table at the merge base"
+    LC_ALL=C awk -F'\t' 'FILENAME == ARGV[1] { mb[$2] = $1; next } FILENAME == ARGV[2] { t[$2] = $1; next } ($0 in t) && mb[$0] == t[$0]' "$sd/mbtable" "$sd/table" "$sd/seeded.lst" > "$sd/seeded2.lst" || die "cannot compare the seeded table with the merge base"
+    mv "$sd/seeded2.lst" "$sd/seeded.lst" || die "cannot update the seeded list"
+  fi
   while IFS= read -r f; do
     pargs+=(":(exclude,literal)$f")
-    n=$((n + 1))
+    seeded_n=$((seeded_n + 1))
   done < "$sd/seeded.lst"
-  m=$(tr -cd '\0' < "$sd/cand.z" | wc -c | tr -d ' ') || die "cannot count the committed files"
-  printf 'check-review-record: first push: %s of %s committed files equal their seeded copy (stack %s) and are left out; %s are judged.\n' "$n" "$m" "$st" "$((m - n))" >&2
+  if [ "$seeded_n" -gt 0 ]; then
+    printf 'check-review-record: %s of %s committed files equal their seeded copy (stack %s) and are left out; %s are judged.\n' "$seeded_n" "$seeded_m" "$st" "$((seeded_m - seeded_n))" >&2
+  fi
 }
 
 # Writes the committed diff of this project from the merge base of $1 to HEAD into file $2; fails closed on every problem.
@@ -106,19 +126,26 @@ write_diff() {
   if [ "$1" = empty-tree ]; then
     first_push || fail "base 'empty-tree' is only for a first push, and a base may exist: fetch origin, then review again."
     mb=$(git hash-object -t tree /dev/null) || fail "cannot name the empty tree."
-    exclude_seeded_head
+    seeded_head required ""
   else
     bref=$(full_ref "$1")
     bsha=$(git rev-parse --verify --quiet "$bref^{commit}" 2> /dev/null) || fail "base ref '$1' does not exist here."
     [ "$bsha" != "$hsha" ] || nothing "base ref '$1' is HEAD itself: there is nothing to review."
     mb=$(git merge-base "$bref" HEAD 2> /dev/null) || fail "no merge base between '$1' and HEAD (shallow clone or unrelated history): fetch more history, for example git fetch --unshallow, or name another base with TC_REVIEW_BASE=<branch>."
     [ "$mb" != "$hsha" ] || nothing "HEAD has no commit beyond '$1': there is nothing to review."
+    seeded_head optional "$mb"
   fi
   mb_out=$mb
   if ! gerr=$(git -c core.quotepath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false diff \
     --no-ext-diff --no-textconv --text --no-color --no-renames --full-index \
     --src-prefix=a/ --dst-prefix=b/ -U3 --diff-algorithm=myers "$mb" HEAD -- "${pargs[@]}" 2>&1 > "$2"); then
     fail "git diff failed against '$1': ${gerr%%$'\n'*}"
+  fi
+  if [ ! -s "$2" ] && [ "$seeded_n" -gt 0 ] && ! git diff --quiet "$mb" HEAD -- . 2> /dev/null; then
+    # Only seeded files changed: every one equals its seeded copy, so no review is owed and the gate passes.
+    printf 'check-review-record: the diff against %s holds only seeded files, each equal to its seeded copy: nothing is owed for review.\n' "$1" >&2
+    [ "$nothing_rc" -ne 1 ] || exit 0
+    exit "$nothing_rc"
   fi
   [ -s "$2" ] || nothing "the diff against '$1' is empty: there is nothing to review."
 }
@@ -213,6 +240,13 @@ case "$mode" in
     seeded_core "$st" "$sd/cand.z"
     exit 0
     ;;
+  --seeded-head)
+    case "${2:-}" in *[!0-9a-f]*) die "usage: --seeded-head [merge-base sha]" ;; esac
+    seeded_head optional "${2:-}"
+    prefix=$(git rev-parse --show-prefix 2> /dev/null) || die "cannot read the project folder inside the repository"
+    while IFS= read -r f; do printf '%s%s\n' "$prefix" "$f"; done < "$sd/seeded.lst"
+    exit 0
+    ;;
   '') ;;
   *) die "usage: check-review-record.sh" ;;
 esac
@@ -225,6 +259,14 @@ fi
 sha=$(git rev-parse HEAD 2> /dev/null) || fail "no commit yet: commit first, then review."
 require_clean
 rec="$dir/$sha.record"
+if [ ! -f "$rec" ]; then
+  # With no record, a diff of seeded files only owes no review: write_diff exits 0 then; every other outcome (exit 1 below) goes on to the missing-record failure.
+  ( want=$(review_base "${TC_REVIEW_BASE:-}") && write_diff "$want" "$tmpf" && exit 1 ) > /dev/null 2> "$sd/early.err"
+  if [ $? -eq 0 ]; then
+    cat "$sd/early.err" >&2
+    exit 0
+  fi
+fi
 [ -f "$rec" ] || fail "no review record for commit $sha."
 
 r_sha=""

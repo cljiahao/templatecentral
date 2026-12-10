@@ -483,7 +483,7 @@ files	fastapi	7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	.
 files	fastapi	f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harness-base|scripts|assertless_tests_py.py
 files	fastapi	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 files	fastapi	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
-files	fastapi	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	.claude|.harness-base|scripts|check-change-size.sh
+files	fastapi	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	.claude|.harness-base|scripts|check-change-size.sh
 files	fastapi	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
 files	fastapi	e0c4cc0a4c7bf825d4d2f277837bf3392a68953d6af711b8401f0b10713d01a2	.claude|.harness-base|scripts|check-comments.py
 files	fastapi	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	.claude|.harness-base|scripts|check-comments.sh
@@ -499,7 +499,7 @@ files	fastapi	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a5	.
 files	fastapi	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	.claude|.harness-base|scripts|check-exclude-rules.sh
 files	fastapi	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
 files	fastapi	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.claude|.harness-base|scripts|check-licences.sh
-files	fastapi	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	.claude|.harness-base|scripts|check-review-record.sh
+files	fastapi	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	fastapi	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	fastapi	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
 files	fastapi	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
@@ -512,7 +512,7 @@ files	fastapi	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	.
 files	fastapi	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 files	fastapi	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	.claude|.harness-base|scripts|generate-sbom.sh
 files	fastapi	55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	.claude|.harness-base|scripts|hook-shim.sh
-files	fastapi	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
+files	fastapi	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	.claude|.harness-base|scripts|lib.sh
 files	fastapi	70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
 files	fastapi	54dd321a74be2a6888ab4cd253a8dce8ce7813381f3b26633c26ecf6317c83ac	.claude|.harness-base|scripts|py-test-dirs.sh
 files	fastapi	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	.claude|.harness-base|scripts|record-review.sh
@@ -576,7 +576,7 @@ files	fastapi	2468841fe1d7dc4e23d6e35257f898c8b93834581fff8a2198a65561ac2cac29	r
 files	fastapi	f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertless_tests_py.py
 files	fastapi	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
 files	fastapi	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
-files	fastapi	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	scripts|check-change-size.sh
+files	fastapi	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	scripts|check-change-size.sh
 files	fastapi	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
 files	fastapi	e0c4cc0a4c7bf825d4d2f277837bf3392a68953d6af711b8401f0b10713d01a2	scripts|check-comments.py
 files	fastapi	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	scripts|check-comments.sh
@@ -592,7 +592,7 @@ files	fastapi	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a5	s
 files	fastapi	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	scripts|check-exclude-rules.sh
 files	fastapi	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
 files	fastapi	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	scripts|check-licences.sh
-files	fastapi	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	scripts|check-review-record.sh
+files	fastapi	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	fastapi	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	fastapi	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
 files	fastapi	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
@@ -605,7 +605,7 @@ files	fastapi	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	s
 files	fastapi	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	scripts|gate-ratchet-readers.sh
 files	fastapi	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	scripts|generate-sbom.sh
 files	fastapi	55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	scripts|hook-shim.sh
-files	fastapi	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
+files	fastapi	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	scripts|lib.sh
 files	fastapi	70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
 files	fastapi	54dd321a74be2a6888ab4cd253a8dce8ce7813381f3b26633c26ecf6317c83ac	scripts|py-test-dirs.sh
 files	fastapi	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	scripts|record-review.sh
@@ -696,7 +696,7 @@ files	nestjs	56faa2c548c1c015cfa9e6c31045a5b293b43dac0a6996cc521b55dd0cba7395	.c
 files	nestjs	ae01c16680de28cdf3809b8eb07970e7e5c45995e3684a0227ed4ccc5e9c1f23	.claude|.harness-base|lefthook.yml
 files	nestjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 files	nestjs	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
-files	nestjs	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	.claude|.harness-base|scripts|check-change-size.sh
+files	nestjs	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	.claude|.harness-base|scripts|check-change-size.sh
 files	nestjs	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
 files	nestjs	baebb0d4ad261a647f194cc30c8b992bfc98af46a63989f34201d2af8c4fb987	.claude|.harness-base|scripts|check-comments.mjs
 files	nestjs	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	.claude|.harness-base|scripts|check-comments.sh
@@ -713,7 +713,7 @@ files	nestjs	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a5	.c
 files	nestjs	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	.claude|.harness-base|scripts|check-exclude-rules.sh
 files	nestjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
 files	nestjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.claude|.harness-base|scripts|check-licences.sh
-files	nestjs	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	.claude|.harness-base|scripts|check-review-record.sh
+files	nestjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	nestjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	nestjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
 files	nestjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
@@ -726,7 +726,7 @@ files	nestjs	3e386398c100d56284dff1c75a3e8c7d5b6c150d46198fe20d5cf5239a70b9ec	.c
 files	nestjs	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	.claude|.harness-base|scripts|gate-baselined.sh
 files	nestjs	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 files	nestjs	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	.claude|.harness-base|scripts|generate-sbom.sh
-files	nestjs	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
+files	nestjs	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	.claude|.harness-base|scripts|lib.sh
 files	nestjs	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	.claude|.harness-base|scripts|record-review.sh
 files	nestjs	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	.claude|.harness-base|scripts|remove-harness.sh
 files	nestjs	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
@@ -793,7 +793,7 @@ files	nestjs	80bd5c9762f3d9504393b1a9d8957e175434f624bff8d521989dbb78e4847193	pa
 files	nestjs	10e8d5deb855633c52bc5ae40fcf4c91db3b18cb6573af5b08b704b77c97fe1c	pnpm-workspace.yaml
 files	nestjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
 files	nestjs	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
-files	nestjs	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	scripts|check-change-size.sh
+files	nestjs	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	scripts|check-change-size.sh
 files	nestjs	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
 files	nestjs	baebb0d4ad261a647f194cc30c8b992bfc98af46a63989f34201d2af8c4fb987	scripts|check-comments.mjs
 files	nestjs	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	scripts|check-comments.sh
@@ -810,7 +810,7 @@ files	nestjs	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a5	sc
 files	nestjs	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	scripts|check-exclude-rules.sh
 files	nestjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
 files	nestjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	scripts|check-licences.sh
-files	nestjs	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	scripts|check-review-record.sh
+files	nestjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	nestjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	nestjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
 files	nestjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
@@ -823,7 +823,7 @@ files	nestjs	3e386398c100d56284dff1c75a3e8c7d5b6c150d46198fe20d5cf5239a70b9ec	sc
 files	nestjs	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	scripts|gate-baselined.sh
 files	nestjs	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	scripts|gate-ratchet-readers.sh
 files	nestjs	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	scripts|generate-sbom.sh
-files	nestjs	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
+files	nestjs	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	scripts|lib.sh
 files	nestjs	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	scripts|record-review.sh
 files	nestjs	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	scripts|remove-harness.sh
 files	nestjs	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
@@ -902,7 +902,7 @@ files	nextjs	56faa2c548c1c015cfa9e6c31045a5b293b43dac0a6996cc521b55dd0cba7395	.c
 files	nextjs	2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	.claude|.harness-base|lefthook.yml
 files	nextjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 files	nextjs	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
-files	nextjs	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	.claude|.harness-base|scripts|check-change-size.sh
+files	nextjs	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	.claude|.harness-base|scripts|check-change-size.sh
 files	nextjs	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
 files	nextjs	baebb0d4ad261a647f194cc30c8b992bfc98af46a63989f34201d2af8c4fb987	.claude|.harness-base|scripts|check-comments.mjs
 files	nextjs	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	.claude|.harness-base|scripts|check-comments.sh
@@ -919,7 +919,7 @@ files	nextjs	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a5	.c
 files	nextjs	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	.claude|.harness-base|scripts|check-exclude-rules.sh
 files	nextjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
 files	nextjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.claude|.harness-base|scripts|check-licences.sh
-files	nextjs	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	.claude|.harness-base|scripts|check-review-record.sh
+files	nextjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	nextjs	619a2154a5c12bae6e2f997f1b90255cd2ee5578d6a0fa87b82cfa44a0d5e977	.claude|.harness-base|scripts|check-route-logging.mjs
 files	nextjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	nextjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
@@ -932,7 +932,7 @@ files	nextjs	3e386398c100d56284dff1c75a3e8c7d5b6c150d46198fe20d5cf5239a70b9ec	.c
 files	nextjs	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	.claude|.harness-base|scripts|gate-baselined.sh
 files	nextjs	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 files	nextjs	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	.claude|.harness-base|scripts|generate-sbom.sh
-files	nextjs	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
+files	nextjs	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	.claude|.harness-base|scripts|lib.sh
 files	nextjs	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	.claude|.harness-base|scripts|record-review.sh
 files	nextjs	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	.claude|.harness-base|scripts|remove-harness.sh
 files	nextjs	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
@@ -1004,7 +1004,7 @@ files	nextjs	ce6bcee1376163e3c8adb1495cf7f70810b474bbf071fe7ca50ee2eb2a1f8a5a	pu
 files	nextjs	7f364931e0cf19f7308563f479cae21677d6f1318b065d13856b36caf60c1517	public|image_assets|logo.svg
 files	nextjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
 files	nextjs	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
-files	nextjs	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	scripts|check-change-size.sh
+files	nextjs	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	scripts|check-change-size.sh
 files	nextjs	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
 files	nextjs	baebb0d4ad261a647f194cc30c8b992bfc98af46a63989f34201d2af8c4fb987	scripts|check-comments.mjs
 files	nextjs	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	scripts|check-comments.sh
@@ -1021,7 +1021,7 @@ files	nextjs	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a5	sc
 files	nextjs	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	scripts|check-exclude-rules.sh
 files	nextjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
 files	nextjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	scripts|check-licences.sh
-files	nextjs	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	scripts|check-review-record.sh
+files	nextjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	nextjs	619a2154a5c12bae6e2f997f1b90255cd2ee5578d6a0fa87b82cfa44a0d5e977	scripts|check-route-logging.mjs
 files	nextjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	nextjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
@@ -1034,7 +1034,7 @@ files	nextjs	3e386398c100d56284dff1c75a3e8c7d5b6c150d46198fe20d5cf5239a70b9ec	sc
 files	nextjs	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	scripts|gate-baselined.sh
 files	nextjs	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	scripts|gate-ratchet-readers.sh
 files	nextjs	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	scripts|generate-sbom.sh
-files	nextjs	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
+files	nextjs	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	scripts|lib.sh
 files	nextjs	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	scripts|record-review.sh
 files	nextjs	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	scripts|remove-harness.sh
 files	nextjs	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
@@ -1142,7 +1142,7 @@ files	vite-react	56faa2c548c1c015cfa9e6c31045a5b293b43dac0a6996cc521b55dd0cba739
 files	vite-react	2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd1	.claude|.harness-base|lefthook.yml
 files	vite-react	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 files	vite-react	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
-files	vite-react	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	.claude|.harness-base|scripts|check-change-size.sh
+files	vite-react	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	.claude|.harness-base|scripts|check-change-size.sh
 files	vite-react	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	.claude|.harness-base|scripts|check-comments.licences.txt
 files	vite-react	baebb0d4ad261a647f194cc30c8b992bfc98af46a63989f34201d2af8c4fb987	.claude|.harness-base|scripts|check-comments.mjs
 files	vite-react	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	.claude|.harness-base|scripts|check-comments.sh
@@ -1159,7 +1159,7 @@ files	vite-react	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a
 files	vite-react	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	.claude|.harness-base|scripts|check-exclude-rules.sh
 files	vite-react	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
 files	vite-react	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.claude|.harness-base|scripts|check-licences.sh
-files	vite-react	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	.claude|.harness-base|scripts|check-review-record.sh
+files	vite-react	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	vite-react	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	vite-react	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
 files	vite-react	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
@@ -1171,7 +1171,7 @@ files	vite-react	3e386398c100d56284dff1c75a3e8c7d5b6c150d46198fe20d5cf5239a70b9e
 files	vite-react	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	.claude|.harness-base|scripts|gate-baselined.sh
 files	vite-react	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	.claude|.harness-base|scripts|gate-ratchet-readers.sh
 files	vite-react	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	.claude|.harness-base|scripts|generate-sbom.sh
-files	vite-react	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
+files	vite-react	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	.claude|.harness-base|scripts|lib.sh
 files	vite-react	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	.claude|.harness-base|scripts|record-review.sh
 files	vite-react	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	.claude|.harness-base|scripts|remove-harness.sh
 files	vite-react	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
@@ -1242,7 +1242,7 @@ files	vite-react	50301a4b562ef6fc48a48c85326c659414e74d308734c5b1943bc67e0199f60
 files	vite-react	4cae941be9bc3bee9a6905e47ea7a51aee216d587d34a8cc4ae48f78fd6d8159	postcss.config.mjs
 files	vite-react	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
 files	vite-react	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
-files	vite-react	b82e18d6357c55faa00be6cad16345696de362378760e276fa5e4d73ca51a086	scripts|check-change-size.sh
+files	vite-react	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	scripts|check-change-size.sh
 files	vite-react	46821202801e1a1c4869a1b8a60ce50d568a05ea7fce2d9e57f24eb4366f0274	scripts|check-comments.licences.txt
 files	vite-react	baebb0d4ad261a647f194cc30c8b992bfc98af46a63989f34201d2af8c4fb987	scripts|check-comments.mjs
 files	vite-react	dbdd68cd79836a82a6402cd2e19c4d5414327aaf34a5292da1d36defc5da64c0	scripts|check-comments.sh
@@ -1259,7 +1259,7 @@ files	vite-react	0c4972a056a40b9e10e88f1e9a62290a859250f641325dac6f704b96c2c0b4a
 files	vite-react	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	scripts|check-exclude-rules.sh
 files	vite-react	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
 files	vite-react	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	scripts|check-licences.sh
-files	vite-react	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	scripts|check-review-record.sh
+files	vite-react	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	vite-react	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	vite-react	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
 files	vite-react	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
@@ -1271,7 +1271,7 @@ files	vite-react	3e386398c100d56284dff1c75a3e8c7d5b6c150d46198fe20d5cf5239a70b9e
 files	vite-react	f1616f6415f1a10c754a5e6d8c410b84deb97d777fb7efe775714f4ab13e6347	scripts|gate-baselined.sh
 files	vite-react	7d14edc7c5f73c962307f6afcea89bf53c78a726c537f47b7f48fba7f2a2c2f9	scripts|gate-ratchet-readers.sh
 files	vite-react	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	scripts|generate-sbom.sh
-files	vite-react	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
+files	vite-react	559c6f513a337136dfd7e4c02e63dd9ac1216df261e0f1d84fe621cfbee6a1ac	scripts|lib.sh
 files	vite-react	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	scripts|record-review.sh
 files	vite-react	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	scripts|remove-harness.sh
 files	vite-react	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
