@@ -50,7 +50,7 @@ case "$baseline" in
   '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) die "$baseline_file needs 'min_tests <whole number above 0, 7 digits at most, no leading zeros>' (got '$baseline')." ;;
 esac
 
-# pick_py: the project environment's python first, then python, then python3; a candidate counts only if it starts (a pyenv shim with no version set is on PATH but fails with "python: command not found").
+# pick_py: the project environment's python first ($VIRTUAL_ENV/bin/python when set, then .venv/bin/python), then python, then python3; a candidate counts only if it starts (a pyenv shim with no version set is on PATH but fails with "python: command not found").
 pick_py() {
   local c
   for c in "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}" .venv/bin/python python python3; do
@@ -71,6 +71,7 @@ if [ -z "$report" ]; then
     dirs=$(bash scripts/py-test-dirs.sh) || die "no test folder to run (py-test-dirs.sh above)"
     pick_py
     report=$tmp/report.xml
+    # Splitting on spaces is safe only because py-test-dirs.sh prints a closed list (test/, tests/) with no space in any name.
     printf '%s\n' "$dirs" > "$tmp/dirs.txt"
     IFS=' ' read -r -a dir_args < "$tmp/dirs.txt"
     "$py" -m pytest "${dir_args[@]}" -q -p no:cacheprovider --junitxml="$report" > "$tmp/run.log" 2>&1 || true
