@@ -76,7 +76,7 @@ mk() {
   printf 'name: C\non:\n  pull_request:\n    paths:\n      - "skills/**"\n      - "scripts/x.sh"\njobs: {}\n' > "$FIX/wf/paths.yml"
   printf 'name: D\non:\n  schedule:\n    - cron: "0 2 1 * *"\njobs: {}\n' > "$FIX/wf/cron.yml"
   printf '%s\n' "$MAIN" > "$FIX/main.txt"
-  printf 'README.md\n' > "$FIX/files.txt"
+  printf 'other.dat\n' > "$FIX/files.txt"
   jq -n -c --arg h "$H" '{state:"open", base:{ref:"main"}, head:{sha:$h}}' > "$FIX/pr.json"
   setruns "$(run 101 ci.yml 5 completed success "$MAIN")" "$(run 102 lint.yml 5 completed success "$MAIN")"
   jobs 101 "build:completed:success" "test:completed:success"
