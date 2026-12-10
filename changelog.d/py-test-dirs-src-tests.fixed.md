@@ -1,0 +1,1 @@
+- An adopted fastapi project whose tests live in `src/tests/` is no longer blocked by `scripts/py-test-dirs.sh`: `src/tests/` joins `test/` and `tests/` as the third exact test root (printed last). A symlinked `src/tests` or a symlinked `src` still fails, and a deeper folder such as `src/app/tests/` is not a root. Covered by `scripts/seeded-py-test-dirs.test.sh`.
