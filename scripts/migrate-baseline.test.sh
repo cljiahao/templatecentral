@@ -486,6 +486,34 @@ printf '#!/usr/bin/env bash\nexit 1\n' >"$GO/scripts/check-workflows.sh"; : >"$G
 printf '%s\n' "$HEADER_LINE" >"$GO/$BL"
 out=$(bash "$G" -C "$GO" run check 2>&1); check "control: a yml file outside the workflow folders does not count" 0 $?
 
+# ruff summary forms (0.16 and earlier): read by shape, an unknown summary never reads as clean
+RS1=$(newproj ruffsum)
+BT='\140'
+FIND='app/m.py:1:8: F401 [*] os imported but unused
+app/m.py:3:1: E402 Module level import not at top of file'
+ruff_sum() { printf '%s\n%b\n' "$FIND" "$1" | gb "$RS1" "$2" lint colon --rc 1 >/dev/null; echo $?; }
+SUM_OK=(
+  'Found 2 errors.'
+  "Found 2 errors.\n[*] 2 fixable with the ${BT}--fix${BT} option."
+  "Found 2 errors.\n[*] 1 fixable with the ${BT}--fix${BT} option (1 hidden fix can be enabled with the ${BT}--unsafe-fixes${BT} option)."
+  "Found 2 errors.\n[*] 1 fixable with the ${BT}--fix${BT} option (2 hidden fixes can be enabled with the ${BT}--unsafe-fixes${BT} option)."
+  "Found 2 errors.\nNo fixes available (1 hidden fix can be enabled with the ${BT}--unsafe-fixes${BT} option)."
+  'Found 2 errors.\nNo fixes available.'
+  'Found 2 errors (0 fixed, 2 remaining).'
+  "Found 2 errors.\n[*] 2 potentially fixable with the ${BT}--fix${BT} option."
+)
+i=0
+for f in "${SUM_OK[@]}"; do
+  i=$((i + 1))
+  check "ruff summary form $i records" 0 "$(ruff_sum "$f" record)"
+  check "ruff summary form $i checks" 0 "$(ruff_sum "$f" check)"
+done
+check "ruff one-error summary reads" 0 "$(printf 'app/m.py:1:8: F401 [*] os imported but unused\nFound 1 error.\n' | gb "$RS1" check lint colon --rc 1 >/dev/null; echo $?)"
+check "ruff all checks passed, rc 0, is clean" 0 "$(printf 'All checks passed!\n' | gb "$RS1" check lint colon --rc 0 >/dev/null; echo $?)"
+check "ruff unknown summary shape fails" 1 "$(printf '%s\nFound 2 errors, all of them fine.\n' "$FIND" | gb "$RS1" check lint colon --rc 1 >/dev/null; echo $?)"
+check "ruff unknown summary alone at rc 0 is not clean" 1 "$(printf 'Everything looks great\n' | gb "$RS1" check lint colon --rc 0 >/dev/null; echo $?)"
+check "ruff unknown fix-hint shape fails" 1 "$(printf '%s\nFound 2 errors.\n[*] 2 can be repaired with magic.\n' "$FIND" | gb "$RS1" check lint colon --rc 1 >/dev/null; echo $?)"
+
 # the ruff, pyright and hadolint paths with stubs on PATH
 RF=$(newproj ruffproj)
 mkdir -p "$RF/.claude"
@@ -1391,7 +1419,7 @@ mkdx() {
   local d; d=$(newproj "$1")
   mkdir -p "$d/scripts" "$d/.claude" "$d/tests"
   cp -R "$TPLS"/. "$d/scripts/"
-  cp "$ROOT/skills/scaffold/shared/template-py/scripts"/duplicate_tests_py.py "$ROOT/skills/scaffold/shared/template-py/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
+  cp "$ROOT/skills/scaffold/shared/template-py/scripts"/duplicate_tests_py.py "$ROOT/skills/scaffold/shared/template/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
   printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$d/tests/test_a.py"
   printf '[tool.coverage.run]\nomit = ["src/x.py"]\n' >"$d/pyproject.toml"
   printf 'x=1  # pragma: no cover\n' >"$d/m.py"
