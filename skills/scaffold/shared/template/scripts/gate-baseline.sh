@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
 # Gate baseline: let a gate fail only on NEW findings. Findings that existed at adoption are recorded once in .claude/gate-baseline.txt and may only shrink.
-# Scope is closed: nine gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-docs.sh --raw, check-duplicate-tests.sh, check-exclude-reasons.sh, check-dead-code.sh and test-budget.sh.
+# Scope is closed: ten gates only, lint (eslint or ruff), types (tsc or pyright), check-workflows.sh, check-dockerfile.sh (with its hadolint output), check-docs.sh --raw, check-duplicate-tests.sh, check-exclude-reasons.sh, check-dead-code.sh, test-budget.sh and check-route-logging.mjs.
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Writes the gate's findings and one gate line (the tool that ran) into the file, even with zero findings. A recorded gate must match exactly (use prune to shrink).
 #   check  <gate> <adapter> [--tool NAME] [--rc N] [--strict-stale]   stdin = the gate's output. Exit 1 on a finding that is not in the file, on a different tool than the recorded one, on output it cannot parse, or on a tool that failed without findings. Prints REMOVABLE for entries that match nothing now.
 #   prune  <gate> <adapter> [--tool NAME] [--rc N]   stdin = the gate's output. Removes entries that match nothing and lowers counts; never adds.
 #   validate                           Format only: exit 1 when the file is missing, an older version, unsorted, duplicated, has a carriage return or is unparsable. It does not compare with an earlier version; growth does that.
 #   growth <base-ref> [<head-ref>]     Exit 1 when the file at head (default HEAD) has an entry or count that the file at <base-ref> lacks, or lacks or changes a gate line the base has; prints WEAKENED/UNREADABLE lines in the format gate-ratchet.sh uses.
-#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget).
+#   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
 # dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed plus a content hash of each listed test body, so a moved test matches, a further copy (a changed count or case list) is new, and a body rewritten behind the same message is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line plus a content hash of that source line, and the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
 #   Both are strict: any line that is not a finding, a NOTE or a known summary line is output the adapter cannot read, so the gate fails and nothing is recorded, with or without findings next to it. A scanner that failed prints such a line, so it fails closed too.
 # budget adapter (test-budget.sh, the ratio gate): one breach line "<app>: test LOC T vs source LOC S: R per 100 source LOC, limit L (TEST_BUDGET_MAX_RATIO)" per app over the limit. An entry is the app label, count T0 (test LOC) and fingerprint "src=S0" (source LOC) at adoption; the limit is read from the breach line itself, so it is the one the gate used.
 #   Integer arithmetic only, T, S, T0 and S0 of at most 7 digits, S and S0 above 0, the limit at most 5 integer digits and 3 decimals (cut down); anything else is output or an entry that cannot be read.
-#   With S >= S0 the app passes only when (T - T0) * 100 <= limit * (S - S0): the recorded debt is frozen and new work meets the normal limit. With S < S0 it passes only when T * S0 <= T0 * S: the ratio may not rise above the recorded one. An app under the limit passes with or without an entry.
+#   With S > S0 the app passes only when (T - T0) * 100 <= limit * (S - S0): the recorded debt is frozen and new work meets the normal limit. An app under the limit passes with or without an entry.
 #   An entry for an app that no longer breaches is only a REMOVABLE notice; prune drops it, and lowers T0 when the app holds fewer test lines at the same or more source. A raised T0 or a changed S0 is a new key or a higher count, so growth refuses it. A line the adapter cannot read, such as the "... and N more" line of a long list, fails the gate.
+#   With S <= S0 the source did not grow, so the app passes whatever T is (this replaces the older rule that a shrunk source may not raise the ratio): day-two tests for existing code are never refused. Limit: that allowance banks nothing, so a later change that adds source is measured against the baseline T0 and must carry the tests added before it too; the gate has no history to tell them apart. Not caught: tests that exist but assert nothing, and source deleted to make room for tests (other gates own both).
+# routelog adapter (check-route-logging.mjs, Next.js only): one finding line "<file>:<line>: <METHOD>: <message>" per API route handler that is not wrapped in withLogging(). An entry is the file, a count and the message, which names the handler (GET, POST ...); the line number is never recorded, so a moved handler matches and a second unlogged handler in the same file is new. Parsing is the colon adapter's; the pass and failure header lines of the script are the known summary lines.
+#   The growth guard is the one every entry has: a new entry or a higher count is growth. A new handler without logging fails in a recorded file and in a new file alike, because only the recorded (file, handler) pairs are forgiven.
+#   Not caught: a logging call that exists but logs nothing useful, a handler wrapped in withLogging() that does nothing with it, and a route handler outside src/app/api (the script's own scope).
 # Adapters (what each gate prints today): colon = "path:line[:col]: message" (eslint -f json converted to this form, ruff --output-format concise, check-workflows.sh, check-dockerfile.sh) and the hadolint form "path:line CODE level: message";
 #   tsc = "path(line,col): error TSnnnn: message" (tsc --pretty false); pyright = "  path:line:col - error: message (rule)".
 # --rc N is the tool's exit code (default 1). A line is a finding first; only a line that is not a finding and matches one known full-line summary is a summary.
@@ -64,7 +68,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 valid_gate() { case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac; return 0; }
-valid_adapter() { case "$1" in colon|tsc|pyright|dup|excl|budget) return 0 ;; esac; return 1; }
+valid_adapter() { case "$1" in colon|tsc|pyright|dup|excl|budget|routelog) return 0 ;; esac; return 1; }
 
 # abs_roots: the absolute project roots to strip from a message, one per line; a relative or root-only path is never one.
 abs_roots() {
@@ -175,6 +179,7 @@ norm() {
       if (l ~ /^\[\*\] [0-9]+ (potentially )?fixable with the `--fix` option( \([0-9]+ hidden (fix|fixes) can be enabled with the `--unsafe-fixes` option\))?\.$/) return 1
       if (l ~ /^No fixes available( \([0-9]+ hidden (fix|fixes) can be enabled with the `--unsafe-fixes` option\))?\.$/) return 1
       if (l ~ /^All checks passed!?$/) return 1
+      if (ad == "routelog" && (l ~ /^Route logging check passed \([0-9]+ route file\(s\)\)\.$/ || l ~ /^Route logging check failed — every API handler must be wrapped in withLogging\(\):$/)) return 1
       if (l ~ /^check-dead-code: (ok \([0-9]+ app\(s\), no dead code\)|nothing checked: .+)$/) return 1
       if (l ~ /^check-(workflows|dockerfile): ok \([0-9]+ files?\)$/) return 1
       if (l ~ /^check-dockerfile: no Dockerfile found, nothing to check$/) return 1
@@ -325,7 +330,7 @@ take_gate_args() {
   GATE=$1; ADAPTER=$2; shift 2
   TOOL=$ADAPTER
   valid_gate "$GATE" || die "bad gate name '$GATE'"
-  valid_adapter "$ADAPTER" || die "unknown adapter '$ADAPTER' (colon, tsc, pyright, dup, excl, budget)"
+  valid_adapter "$ADAPTER" || die "unknown adapter '$ADAPTER' (colon, tsc, pyright, dup, excl, budget, routelog)"
   while [ $# -gt 0 ]; do
     case "$1" in
       --rc) shift; [ $# -gt 0 ] || die "--rc needs a number"; RC=$1; case "$RC" in ''|*[!0-9]*) die "--rc needs a number" ;; esac ;;
@@ -397,9 +402,8 @@ budget_compare() {
       for (i = 1; i <= n; i++) {
         l = lab[i]; t = ct[i]; s = cs[i]
         if (!(l in T0)) { printf "NEW %s: %s: test LOC %d vs source LOC %d, over the limit and not in the baseline\n", g, l, t, s; nn++; continue }
-        if (s >= S0[l]) {
-          if ((t - T0[l]) * 100000 > L[l] * (s - S0[l])) { printf "NEW %s: %s: test LOC %d (baseline %d), source LOC %d (baseline %d): new test code exceeds the limit per 100 new source LOC\n", g, l, t, T0[l], s, S0[l]; nn++ }
-        } else if (t * S0[l] > T0[l] * s) { printf "NEW %s: %s: test LOC %d (baseline %d), source LOC %d (baseline %d): source shrank and the ratio rose above the recorded one\n", g, l, t, T0[l], s, S0[l]; nn++ }
+        if (s <= S0[l]) continue
+        if ((t - T0[l]) * 100000 > L[l] * (s - S0[l])) { printf "NEW %s: %s: test LOC %d (baseline %d), source LOC %d (baseline %d): new test code exceeds the limit per 100 new source LOC\n", g, l, t, T0[l], s, S0[l]; nn++ }
       }
       for (l in T0) if (!(l in seen)) { printf "REMOVABLE %s: %s: no longer over the limit (baseline test LOC %d, source LOC %d)\n", g, l, T0[l], S0[l]; nr++ }
       print nn + 0, nr + 0 > sum
@@ -621,7 +625,7 @@ cmd_growth() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget"
+GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging"
 SKIP=
 SKIPKIND=
 RCV=0
@@ -727,6 +731,10 @@ gate_run() {
     test-budget)
       [ -f "$ROOT/scripts/test-budget.sh" ] || { SKIP="scripts/test-budget.sh is missing"; return 1; }
       ADAPTER=budget; TOOL=script; (cd "$ROOT" && bash scripts/test-budget.sh) >"$W/out.txt" 2>&1; RCV=$? ;;
+    route-logging)
+      [ -f "$ROOT/scripts/check-route-logging.mjs" ] || { SKIP="scripts/check-route-logging.mjs is missing"; return 1; }
+      command -v node >/dev/null 2>&1 || { SKIP="node not found"; SKIPKIND=cannot; return 1; }
+      ADAPTER=routelog; TOOL=script; (cd "$ROOT" && node scripts/check-route-logging.mjs) >"$W/out.txt" 2>&1; RCV=$? ;;
     workflows|dockerfile)
       [ -f "$ROOT/scripts/check-$g.sh" ] || { SKIP="scripts/check-$g.sh is missing"; return 1; }
       found=0
@@ -849,7 +857,7 @@ cmd_apply() {
   validate_file "$BPATH" "$BREL" || exit 2
   ad=$(adapter_for "$t")
   if [ "$t" = script ]; then
-    case "$g" in duplicate-tests) ad=dup ;; exclude-reasons) ad=excl ;; test-budget) ad=budget ;; esac
+    case "$g" in duplicate-tests) ad=dup ;; exclude-reasons) ad=excl ;; test-budget) ad=budget ;; route-logging) ad=routelog ;; esac
   fi
   if [ -z "$ad" ]; then echo "gate-baseline: $g: the tool '$t' is not one this gate knows, so the command is not judged and fails." >&2; exit 2; fi
   rtool=$(gate_tool "$g")
