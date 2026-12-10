@@ -1468,7 +1468,7 @@ mini=$(regood); printf '{"stack":"nextjs",%s' "${mini:1}" > "$V/.claude/harness.
 vcommit "$V"
 out=$(vrun); check 0 "$(vrc "$out")" "stack probe: minified committed manifest reads its recorded nextjs, exit 0"
 # Probe: committed deletion of harness.json plus a working-tree nextjs manifest: strict, exit 1.
-git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" commit -q -m "drop manifest"
+git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m "drop manifest"
 printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: committed manifest deleted, working-tree nextjs: strict, exit 1"
 # Probe: a repo whose commit never held a manifest, working-tree nextjs: strict, exit 1.
