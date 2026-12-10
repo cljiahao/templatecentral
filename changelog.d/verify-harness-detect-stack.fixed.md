@@ -1,0 +1,1 @@
+- `verify-harness.sh` reads the stack from the project's own files (`next.config.*`, `vite.config.*` with react, `requirements.txt` with fastapi, `nest-cli.json` or `@nestjs/core`) in `./`, `backend/` and `frontend/` when `.claude/harness.json` records none. No match, or two stacks, now fails and says what it looked for.

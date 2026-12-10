@@ -83,6 +83,29 @@ read_stack() {
 }
 stack=$(read_stack)
 
+# A manifest that records no stack (an adopted project) falls back to the project's own files: the root, then backend/ and frontend/ (the folders AGENTS.md names for a split project). One stack must match; none, or two, fails and names what was looked for.
+detect_stack() {
+  local d f found=""
+  for d in . backend frontend; do
+    [ -d "$d" ] || continue
+    for f in "$d"/next.config.*; do [ -e "$f" ] && found="$found nextjs"; done
+    if [ -f "$d/nest-cli.json" ] || { [ -f "$d/package.json" ] && grep -q '"@nestjs/core"' "$d/package.json"; }; then found="$found nestjs"; fi
+    if [ -f "$d/package.json" ] && grep -q '"react"' "$d/package.json"; then
+      for f in "$d"/vite.config.*; do [ -e "$f" ] && found="$found vite-react"; done
+    fi
+    if [ -f "$d/requirements.txt" ] && grep -qi 'fastapi' "$d/requirements.txt"; then found="$found fastapi"; fi
+  done
+  printf '%s\n' "$found" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ $//'
+}
+if [ "$stack" = unknown ]; then
+  detected=$(detect_stack)
+  case "$detected" in
+    "") echo "verify-harness: the stack is unknown: $manifest records no \"stack\", and none of next.config.*, vite.config.* with react in package.json, requirements.txt with fastapi, nest-cli.json or @nestjs/core in package.json was found in ./, backend/ or frontend/. Add a \"stack\" line to $manifest or fix the project layout." >&2; exit 1 ;;
+    *" "*) echo "verify-harness: two stacks found ($detected): $manifest records no \"stack\" to choose between them. Record the stack in $manifest." >&2; exit 1 ;;
+    *) stack=$detected ;;
+  esac
+fi
+
 # harness-refresh.sh records "refresh": "partial" when files still wait or were not written: the version stamp then proves nothing, so say so (report only: a file the project keeps edited holds the record open until it is merged).
 flat=$(tr -d '\r\n' < "$manifest")
 if [[ $flat =~ \"refresh\"[[:space:]]*:[[:space:]]*\"partial\" ]]; then
