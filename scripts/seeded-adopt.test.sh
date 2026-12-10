@@ -23,7 +23,7 @@ lacks() { # lacks <needle> <haystack> <description>
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
 # UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
-UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-first-push:300 adopt-first-push-proof:110"
+UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-routes-vite-react:17 seq-routes-fastapi:18 seq-routes-nestjs:16 seq-routes-nextjs:17 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-shards:3 s00:105 s01:5 s-raexcl:14 s02:7 s03:5 s04:10 s05:22 s06:18 s07:28 s08:69 s09:17 s10:22 s11:5 s12:62 s13:58 s14:33 s15:45 s16:71 s17:15 s18:58 s19:82 s20:90 s21:87 s22:93 facts:3 p-fastapi:252 p-ts-e-nextjs:91 p-ts-tj-nextjs:107 p-ts-pw-nextjs:104 p-ts-e-nestjs:128 p-ts-tj-nestjs:130 p-ts-pw-nestjs:146 p-ts-e-vite-react:124 p-ts-tj-vite-react:146 p-ts-pw-vite-react:141 p-ts-v:199 p-gates:106 p-legit-nextjs:150 p-legit-nestjs:123 p-legit-vite-react:156 p-legit-fastapi:141 p-mirror:268 p-byp-fastapi-lefthook:130 p-byp-fastapi-github:190 p-byp-fastapi-azure:133 p-byp-nextjs-lefthook:130 p-byp-nextjs-github:190 p-byp-nextjs-azure:133 p-names-fastapi:60 p-names-nextjs:60 tail-first-push:46 tail-nofp-proof:2 adopt-prescribed:40 adopt-first-push:300 adopt-first-push-proof:110"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; SHARD_SET=0; ONLY=""; ONLY_SET=0
@@ -1521,6 +1521,123 @@ adfetch() {
   git_ "$d" remote remove origin
   git_ "$d" for-each-ref --format='%(refname)' refs/remotes | while read -r r; do git_ "$d" update-ref -d "$r"; done
 }
+# The edits adopt-install.md prescribes (step 7 chain of check and test:ci, step 8 complexity limit, step 8b layers import and rule blocks) pass in exactly that form; each one with one more change is refused.
+# adq <name> [chain-extra] [project-line] [eslint-extra]: nestjs project with its own package.json lines, its own eslint config without layers and a coverage floor of 60 as the legacy commit; the adoption commit holds the harness, the step 7 chain, and the seeded eslint config with the step 8/8b rules.
+adq() {
+  local name=$1 extra=${2:-} pline=${3:-} eextra=${4:-}
+  fps "$name" nestjs github
+  python3 -I - "$d" "$extra" "$pline" "$eextra" <<'ADQPY'
+import json, os, re, sys
+p, extra, pline, eextra = sys.argv[1:5]
+os.makedirs(p + "/.git/adopted", exist_ok=True)
+for f in ("package.json", "eslint.config.mjs", "layers.config.mjs"):
+    open(p + "/.git/adopted/" + f, "w").write(open(p + "/" + f).read())
+pj = json.load(open(p + "/package.json"))
+pj["scripts"]["check"] = "tsc --noEmit"
+pj["scripts"]["test:ci"] = "vitest --run --coverage --reporter=dot"
+open(p + "/package.json", "w").write(json.dumps(pj, indent=2) + "\n")
+os.remove(p + "/layers.config.mjs")
+open(p + "/eslint.config.mjs", "w").write("""import eslint from '@eslint/js';
+import sonarjs from 'eslint-plugin-sonarjs';
+import tseslint from 'typescript-eslint';
+
+export default tseslint.config(eslint.configs.recommended, ...tseslint.configs.recommended, {
+  plugins: { sonarjs },
+  rules: {
+    'no-console': 'warn',
+    'sonarjs/code-eval': 'error',
+    'sonarjs/cognitive-complexity': ['error', 30],
+  },
+});
+""")
+ADQPY
+  # legacy commit: every file that is not the harness; the project's own old configs
+  python3 -I - "$d" <<'ADQPY'
+import json, os, sys
+p = sys.argv[1]
+hs = set(json.load(open(p + "/.claude/harness.json"))["seeded_files"])
+top_skip = (".claude", ".github", "scripts", ".lefthook")
+named = ("lefthook.yml", "AGENTS.md", "FUTURE.md", "docs/CONSTITUTION.md", "docs/harness.md")
+out = []
+for r, ds, fs in os.walk(p):
+    ds[:] = [x for x in ds if x not in (".git", "node_modules")]
+    for f in fs:
+        rel = os.path.relpath(os.path.join(r, f), p)
+        if rel in hs or rel.split("/")[0] in top_skip or rel in named: continue
+        out.append(rel)
+s = open(p + "/vitest.config.mts").read().replace("lines: 80", "lines: 60")
+open(p + "/vitest.config.mts", "w").write(s)
+open(p + "/.git/legacy.lst", "w").write("\n".join(out) + "\n")
+ADQPY
+  git -C "$d" init -q -b main
+  while IFS= read -r f; do git_ "$d" add -- "$f"; done < "$d/.git/legacy.lst"
+  git_ "$d" commit -q -m legacy
+  python3 -I - "$d" "$extra" "$pline" "$eextra" <<'ADQPY'
+import json, sys
+p, extra, pline, eextra = sys.argv[1:5]
+a = p + "/.git/adopted/"
+pj = json.load(open(p + "/package.json"))
+seed = json.load(open(a + "package.json"))["scripts"]
+old = pj["scripts"]
+pj["scripts"]["check:project"] = pline or old["check"]
+pj["scripts"]["test:ci:project"] = old["test:ci"]
+pj["scripts"]["check"] = seed["check"] + " && pnpm run check:project" + extra
+pj["scripts"]["test:ci"] = seed["test:ci"] + " && pnpm run test:ci:project"
+open(p + "/package.json", "w").write(json.dumps(pj, indent=2) + "\n")
+open(p + "/layers.config.mjs", "w").write(open(a + "layers.config.mjs").read())
+open(p + "/eslint.config.mjs", "w").write("""import eslintComments from '@eslint-community/eslint-plugin-eslint-comments/configs';
+import eslint from '@eslint/js';
+import sonarjs from 'eslint-plugin-sonarjs';
+import tseslint from 'typescript-eslint';
+import layers from './layers.config.mjs';
+
+export default tseslint.config(
+  eslint.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
+      reportUnusedInlineConfigs: 'error',
+    },
+  },
+  eslintComments.recommended,
+  ...layers,
+  {
+    plugins: { sonarjs },
+    rules: {
+      'no-console': 'warn',
+      'sonarjs/code-eval': 'error',
+      'sonarjs/cognitive-complexity': ['error', 15],
+      'sonarjs/no-commented-code': 'error',
+      '@eslint-community/eslint-comments/require-description': ['error', { ignore: ['eslint-enable'] }],
+      '@eslint-community/eslint-comments/disable-enable-pair': ['error', { allowWholeFile: true }],
+""" + eextra + """    },
+  },
+  {
+    files: ['**/*.ts'],
+    rules: {
+      '@typescript-eslint/naming-convention': [
+        'error',
+        { selector: 'typeLike', format: ['PascalCase'] },
+      ],
+    },
+  },
+);
+""")
+ADQPY
+  adnext "$d" "chore: adopt"
+}
+if unit_on adopt-prescribed; then
+adq aq1 "" "" ""; fpe "$d" 0 "adopted: the step 7, 8 and 8b edits in the prescribed form pass"
+adq aq2 "" "" "      'no-debugger': 'off',
+"; fpe "$d" 1 "adopted: the prescribed eslint edits plus one more rule turned off are refused"
+has "no-debugger" "$OUT" "adopted: names the extra rule that is off"
+adq aq3 " || true" "" ""; fpe "$d" 1 "adopted: the step 7 chain with an extra tail is refused"
+has "script check" "$OUT" "adopted: names the changed check script"
+adq aq4 "" "tsc --noEmit --skipLibCheck" ""; fpe "$d" 1 "adopted: the project line moved to check:project in a different form is refused"
+adq aq5 "" "" ""; printf '\n// local edit\n' >> "$d/layers.config.mjs"; adnext "$d" edit
+fpe "$d" 1 "adopted: an edited layers.config.mjs is refused"
+fi
 if unit_on adopt-first-push; then
 # Control: a scaffold in one commit with a weakened config is still refused.
 fpw ad0 vite-react .jscpd.json 's/"threshold": *[0-9]*/"threshold": 10/' "adopt control: a scaffold in one commit with duplication threshold 10 is refused"

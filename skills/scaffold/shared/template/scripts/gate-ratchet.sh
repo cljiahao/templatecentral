@@ -13,6 +13,8 @@
 # First push: with no base ref at all, every manifest entry is judged by its class (fp_class): gate scripts, hooks and lists by hash; project text by presence; lefthook.yml and the CI files by their whole content (each must equal the seeded file of the stack, carriage returns aside, so an extra step, job or hook is refused too), and the .claude/.harness-base/ mirror by the manifest hashes; the project-owned test, coverage, lint, type, duplication, package and workspace configs by their facts (the same facts.awk and compare.awk as a merge-base file) against the facts of the seeded config, held in fp_seeded and generated in the plugin repository by scripts/seeded-facts.sh, with any new config file a tool would read instead of them WEAKENED. A weakened pinned file names how to change it legitimately: after the first push through the normal path, or with .claude/regen-harness.sh. No harness file may sit outside the manifest, and a history of several commits is held to its root commit's manifest. A missing, malformed or unreadable manifest, harness files with every anchor file gone, a shallow clone or a remote-tracking ref that is not the base fails closed; a single commit has no in-repo anchor, so a self-consistent forged manifest in one commit cannot be told from the scaffold.
 # Effective eslint config (TypeScript stacks, needs installed dependencies): scripts/eslint-effective.mjs of the merge base prints, for the merge-base tree and for HEAD, every error-severity rule with its options, the processor, parser, parser options and linter options per lintable file. A rule that was an error and no longer is with the same options, a file that was linted and is now ignored, a new processor, a changed parser or parser options, or a lower report-unused or inline-config setting is a finding; so is a new eslint.config.* in a folder that had none at the merge base. A helper failure, missing node or missing node_modules fails closed. It runs when a tracked script, config, JSON, ignore or eslint.config.* file changed, and is skipped when the merge base has no helper.
 # Documented limits of that check: a config that behaves differently when it detects the ratchet (environment sniffing), changes inside node_modules, and rule options that embed an absolute path (the two trees live in different folders).
+# Adoption: a first adoption (the merge base has no .claude/gates.txt) compares each adopted config with the merge base copy, and holds a kind the base lacked to the seeded floor. Edits the adopt guide prescribes pass only in their exact form: the step 7 check and test:ci chain (seeded line, then ` && pnpm run <name>:project`, with the old line kept as <name>:project) and the step 8b import of the unchanged seeded layers.config.mjs spread as ...layers. Anything more is judged as before.
+# Does not catch: a config weakened through a plugin the reader cannot load.
 set -uo pipefail
 
 die() {
@@ -829,6 +831,7 @@ fp_collect() {
     kind_of "$rel"; kind=$KIND
     case "$kind" in pyproject | pyright | tsconfig | vitest | jscpd | eslint | pnpmws | pkgjson | npmrc) ;; *) continue ;; esac
     case "$rel" in vitest.workspace.* | jest.config.*) continue ;; esac
+    if [ "$rel" = layers.config.mjs ] && [ -z "$tag" ] && [ "${fp_skip_layers:-0}" -eq 1 ]; then continue; fi
     if [ "$loud" -eq 1 ]; then git show "$rev:$f" > "$wd/fp.blob" || die "cannot read $f at $rev"; else git show "$rev:$f" > "$wd/fp.blob" 2> /dev/null || { bad="$bad $kind"; continue; }; fi
     tr -d '\r' < "$wd/fp.blob" > "$wd/fp.blob.lf" || die "cannot read $f"
     if ! why=$(awk -v K="$kind" -v B=1 -f "$wd/facts.awk" "$wd/fp.blob.lf" 2>&1 > "$wd/fp.head.f"); then
@@ -865,13 +868,24 @@ fp_release_age_allowed() {
     : > "$lf"
   fi
   awk -F'\t' -v re='^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?)?$' '
-    NR == FNR { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); if (l != "" && l !~ /^#/ && l ~ re) ok[l] = 1; next }
+    FILENAME == ARGV[1] { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l); if (l != "" && l !~ /^#/ && l ~ re) ok[l] = 1; next }
     $1 == "set" && $2 == "minimumReleaseAgeExclude" && $3 != "present" { if (($3 in ok)) { dropped++; next } kept++ }
     $1 == "set" && $2 == "minimumReleaseAgeExclude" && $3 == "present" { pres = NR; held[NR] = $0; next }
     { out[++n] = $0; at[n] = NR }
     END { for (i = 1; i <= n; i++) print out[i]; if (pres && !(dropped > 0 && kept == 0)) print held[pres] }
   ' "$lf" "$wd/fp.head.f" > "$wd/fp.head.g" || die "cannot read the release-age allow-list"
   mv "$wd/fp.head.g" "$wd/fp.head.f" || die "cannot replace the pnpm facts"
+}
+
+# Succeeds when layers.config.mjs of the harness folder <pre> at HEAD is byte for byte the seeded file of <stack> (adopt-install step 8b copies it unchanged); only then may compare.awk take the new './layers.config.mjs' import of eslint.config.mjs as that step.
+fp_layers_ok() {
+  local want have
+  want=$(fp_files "$1" | awk -F'\t' '$2 == "layers.config.mjs" { w = $1 } END { print w }') || return 1
+  [ -n "$want" ] || return 1
+  git cat-file -e "HEAD:${2}layers.config.mjs" 2> /dev/null || return 1
+  git show "HEAD:${2}layers.config.mjs" > "$wd/fp.layers" 2> /dev/null || return 1
+  have=$(fp_sha "$wd/fp.layers") || return 1
+  [ "$have" = "$want" ]
 }
 
 fp_cfg() {
@@ -884,6 +898,10 @@ fp_cfg() {
   esac
   py_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]py$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
   ts_fam=$(awk -v p="${pre}src/" 'index($0, p) == 1 && $0 ~ /[.]tsx?$/ { print 1; exit }' "$wd/fp.paths") || die "cannot read the tracked files of HEAD"
+  # Adopt-install step 8b copies layers.config.mjs unchanged into a project that had none. Its facts are then the seeded ones and are left out of the legacy comparison (the import and the spread in eslint.config.mjs are still read), because a file the legacy lacked would otherwise read as new rules switched off.
+  layers_ok=0; fp_layers_ok "$stack" "$pre" && layers_ok=1
+  fp_skip_layers=0
+  if [ "$layers_ok" -eq 1 ] && [ -n "$fp_b" ] && ! git cat-file -e "$fp_b:${pre}layers.config.mjs" 2> /dev/null; then fp_skip_layers=1; fi
   fp_collect HEAD "$pre" "$wd/fp.paths" "" 1
   # An adopted project's own configs are held to what the legacy history had (the commit before the adoption commit, read as B): a kind B had is compared with B, never weaker; a kind B lacked is held to the seeded floors. A legacy value below the seeded floor is accepted at its old value and listed in fp.legacy, because a forged legacy commit cannot be told from a real one.
   if [ -n "$fp_b" ]; then
@@ -907,7 +925,7 @@ fp_cfg() {
         leg_rc=0
         awk -v F="$(sed 's/ *$//' "$wd/fp.fB.$k")" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.kB.$k" > "$wd/fp.leg" 2>&1 || leg_rc=$?
         if [ "$leg_rc" -ne 0 ]; then sed 's/^WEAKENED /  /' "$wd/fp.leg" >> "$wd/fp.legacy"; fi
-        awk -v F="${pre}$k config" -v NEWFILE= -v SEEDED=0 -f "$wd/compare.awk" "$wd/fp.kB.$k" "$wd/fp.k.$k" || weakened=1
+        awk -v F="${pre}$k config" -v NEWFILE= -v SEEDED=0 -v SEEDFILE="$wd/fp.seed" -v LAYERS_OK="$layers_ok" -f "$wd/compare.awk" "$wd/fp.kB.$k" "$wd/fp.k.$k" || weakened=1
         continue
       fi
       awk -v F="${pre}$k config" -v NEWFILE=0 -v NEWTABLES=1 -v SEEDED=1 -f "$wd/compare.awk" "$wd/fp.seed" "$wd/fp.k.$k" || weakened=1
@@ -1088,6 +1106,7 @@ FP_ROOTS
   if [ "$weakened" -eq 1 ]; then
     echo "gate-ratchet: FAIL, the harness at HEAD is not the seeded one and there is no base branch to compare with"
     echo "Fix: restore each WEAKENED file above from the plugin, or commit the scaffold first, then make this change in a later commit and apply the allow-gate-change step to that push."
+    echo "An adopted project: commit the adoption as its own commit after the existing history, or run: bash scripts/gate-ratchet.sh <commit before the adoption commit> (the configs that commit had are then the floor)."
     echo "A pinned file you changed on purpose: commit the scaffold first, then change it in a later commit (the normal path judges it against that base), or run bash .claude/regen-harness.sh after a reviewed edit. A narrower or weaker setting that cannot be told from a weakening (for example a new pyright include) goes in a later commit, where a maintainer applies the allow-gate-change step to that push."
     exit 1
   fi
@@ -1112,6 +1131,27 @@ if ! gs_test grep -Eq '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths"; then
   echo "gate-ratchet: first adoption: the merge base has no .claude/gates.txt, nothing to compare"
   unreadable=0
   seeded_manifest_check adopt
+  [ "$unreadable" -eq 0 ] || exit 2
+  # The merge base has no harness, but the project's own configs there are the legacy ones: a kind the base had may not get weaker, a kind it lacked is held to the seeded floors (the same judgement a first push makes, with the merge base as the legacy commit).
+  weakened=0
+  : > "$wd/fp.legacy"; : > "$wd/fp.extra"
+  cp "$wd/head.paths" "$wd/fp.paths"
+  git -c core.quotepath=false ls-tree -r HEAD > "$wd/fp.tree" || die "cannot list the tracked files of HEAD"
+  fp_b=$(git rev-parse "$mb^{commit}") || die "cannot resolve the merge base $mb"
+  while IFS= read -r mpath; do
+    [ -n "$mpath" ] || continue
+    fp_cfg "${mpath%.claude/harness.json}"
+  done < <(grep -E '(^|/)[.]claude/harness[.]json$' "$wd/head.paths" || true)
+  if [ -s "$wd/fp.extra" ]; then LC_ALL=C sort -u "$wd/fp.extra"; weakened=1; fi
+  if [ -s "$wd/fp.legacy" ]; then
+    echo "NOTE first adoption: these configs existed at the merge base and are accepted at their old value, which is below the seeded floor; a human must read them (each line: the value the seeded floor holds, then the old value):"
+    LC_ALL=C sort -u "$wd/fp.legacy"
+  fi
+  if [ "$weakened" -eq 1 ]; then
+    echo "gate-ratchet: FAIL, an adopted config is weaker than the merge base had it, or below the seeded floor"
+    echo "Fix: restore each WEAKENED setting above to its value at the merge base (or to the seeded floor for a config the merge base lacked), then push again."
+    exit 1
+  fi
   [ "$unreadable" -eq 0 ] || exit 2
   exit 0
 fi

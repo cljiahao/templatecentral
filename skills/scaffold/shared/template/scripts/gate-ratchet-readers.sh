@@ -348,8 +348,20 @@ function last_stmt_kw(pre,   off, best, r, st) {
   return best
 }
 
+# Copy of x with every quoted string that is shaped like an ESLint rule name (lower-case letters, digits, "@", "/" and "-" only, such as 'sonarjs/code-eval' or "no-eval") reduced to "_". Only the eval token is read on this copy, so a rule name is not the eval call. The bare string 'eval' is kept (globalThis['eval'] is a call), and so is any string with a space, a paren or another character that code needs.
+function rulemask(x,   out, r, m, q) {
+  out = ""; r = x
+  while (match(r, "[\"'][a-z@][a-z0-9@/-]*[\"']")) {
+    m = substr(r, RSTART, RLENGTH); q = substr(m, 1, 1)
+    if (substr(m, RLENGTH, 1) == q && substr(m, 2, RLENGTH - 2) != "eval") out = out substr(r, 1, RSTART - 1) q "_" q
+    else out = out substr(r, 1, RSTART - 1) m
+    r = substr(r, RSTART + RLENGTH)
+  }
+  return out r
+}
+
 # A config that can load code the ratchet never reads fails closed (head only: BASEREAD skips the merge base, which only supplies the facts to compare with): any token that loads or builds code at run time, anywhere in the raw text (comments too), and any import or export whose source is not one plain quoted string.
-function code_scan(   toks, nt, i, S, pos, rest, fs, before, after, pre, kw, seg, b, a) {
+function code_scan(   toks, nt, i, S, pos, rest, fs, before, after, pre, kw, seg, b, a, Tm, T0m) {
   if (BASEREAD) return
   nt = 0
   toks[++nt] = "import[ \t\n]*[(]"
@@ -360,8 +372,9 @@ function code_scan(   toks, nt, i, S, pos, rest, fs, before, after, pre, kw, seg
   toks[++nt] = "import[ \t\n]*[.][ \t\n]*meta[ \t\n]*[.][ \t\n]*resolve"
   toks[++nt] = "process[ \t\n]*[.][ \t\n]*binding"
   toks[++nt] = "module[ \t\n]*[.][ \t\n]*constructor"
-  for (i = 1; i <= nt; i++) if (match(T, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call hidden behind a comment; fail closed)")
-  for (i = 1; i <= nt; i++) if (match(T0, toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr(T0, RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call; fail closed)")
+  Tm = rulemask(T); T0m = rulemask(T0)
+  for (i = 1; i <= nt; i++) if (match((toks[i] ~ /eval/ ? Tm : T), toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr((toks[i] ~ /eval/ ? Tm : T), RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call hidden behind a comment; fail closed)")
+  for (i = 1; i <= nt; i++) if (match((toks[i] ~ /eval/ ? T0m : T0), toks[i])) fail("it can load code the ratchet does not read: '" oneline(substr((toks[i] ~ /eval/ ? T0m : T0), RSTART, RLENGTH > 40 ? 40 : RLENGTH)) "' (an import, require, eval, Function or module-internals call; fail closed)")
   S = strmask(T); pos = 1
   while (pos <= length(S)) {
     rest = substr(S, pos)
@@ -1142,7 +1155,22 @@ END {
 }
 AWK
   cat > "$1/compare.awk" <<'AWK'
-BEGIN { FS = "\t"; sevname[0] = "off"; sevname[1] = "warn"; sevname[2] = "error" }
+BEGIN {
+  FS = "\t"; sevname[0] = "off"; sevname[1] = "warn"; sevname[2] = "error"
+  # SEEDFILE (an adopted project only): the seeded facts of the kind, to hold the two edits adopt-install steps 7 and 8b prescribe to their exact form.
+  if (SEEDFILE != "") {
+    while ((getline sl < SEEDFILE) > 0) {
+      split(sl, sp, "\t")
+      if (sp[1] == "wl") swl[sp[2]] = sp[3]
+      else if (sp[1] == "set" && sp[2] == "local-import" && sp[3] == "./layers.config.mjs") sloc = 1
+    }
+    close(SEEDFILE)
+  }
+}
+# Adopt-install step 7: the seeded check or test:ci line, then " && pnpm run <name>:project", where the project's own old line moved unchanged to <name>:project. Any other change is judged as a change.
+function adopt_chain(k) {
+  return (SEEDFILE != "" && (k == "check" || k == "test:ci") && (k in swl) && hwl[k] == swl[k] " && pnpm run " k ":project" && (k ":project") in hwl && hwl[k ":project"] == bwl[k])
+}
 function label(kind, v) { return (kind == "sev") ? sevname[v] : v }
 function script_at_base(v,   s) {
   for (s in bscr) if (index(v, s ": ") == 1) return 1
@@ -1195,11 +1223,11 @@ END {
     else if (p[1] == "sev" && (n in bsevmax) && hagg[k] + 0 < bsevmax[n] + 0) { printf "WEAKENED %s: lint rule %s is %s in a new block, below %s at the merge base\n", F, p[2], label("sev", hagg[k]), label("sev", bsevmax[n]); bad = 1 }
     else if (p[1] == "max" && p[2] ~ /[.]limit/ && (n in blim) && hagg[k] + 0 > blim[n] + 0) { printf "WEAKENED %s: limit %s is %s in a new block, above %s at the merge base\n", F, p[2], hagg[k], blim[n]; bad = 1 }
   }
-  if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "local-import") printf "WEAKENED %s: new local import '%s' (rules it carries are not read here; only a file the merge base already had is judged)\n", F, p[3]; else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
+  if (!NEWFILE) for (i = 1; i <= nn; i++) { split(hnew[i], p, SUBSEP); if (p[2] == "script-flag" && p[3] ~ /: (--config|-c|--workspace|--root)([ =]|$)/ && !script_at_base(p[3])) continue; if (p[2] == "local-import" && sloc && LAYERS_OK + 0 && p[3] == "./layers.config.mjs" && (("req" SUBSEP "entry" SUBSEP "...layers") in hreq)) continue; if (p[2] == "local-import") printf "WEAKENED %s: new local import '%s' (rules it carries are not read here; only a file the merge base already had is judged)\n", F, p[3]; else printf "WEAKENED %s: new ignore or exclude in %s was absent, now '%s'\n", F, p[2], p[3]; bad = 1 }
   for (k in hwl) if (!(k in bwl) && k ~ /^(prepare|prepublish|prepack|install|preinstall|postinstall)$/) { printf "WEAKENED %s: new install-time script %s (it runs on every install and can skip the gates; a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k; bad = 1 }
   for (k in bwl) {
     if (!(k in hwl)) { printf "WEAKENED %s: script %s was '%s', now removed (a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k, bwl[k]; bad = 1 }
-    else if (hwl[k] != bwl[k]) { printf "WEAKENED %s: script %s was '%s', now '%s' (a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k, bwl[k], hwl[k]; bad = 1 }
+    else if (hwl[k] != bwl[k] && !adopt_chain(k)) { printf "WEAKENED %s: script %s was '%s', now '%s' (a gate script may only change by the known-safe words in the gate-ratchet.sh header)\n", F, k, bwl[k], hwl[k]; bad = 1 }
   }
   for (k in bflag) {
     if (bflag[k] + 0 != 1) continue

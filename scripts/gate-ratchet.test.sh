@@ -591,6 +591,16 @@ passes eslint.config.mjs "// @ts-check" "// @ts-check
 const e = 'import x from y';" "from inside a string is not an import source"
 passes eslint.config.mjs "// @ts-check" "// @ts-check
 export * from './layers.config.mjs';" "export star from a plain quoted source"
+# R1: a rule name that holds the word eval is a quoted key, not the eval call.
+passes eslint.config.mjs "      'sonarjs/no-commented-code': 'error'," "      'sonarjs/no-commented-code': 'error',
+      'sonarjs/code-eval': 'error',
+      'no-eval': 'error',
+      \"@scope/plugin/no-implied-eval\": 'error'," "R1: rule names holding eval are not the eval call"
+# R2: a real eval call or a quoted 'eval' used as a property stays UNREADABLE, even beside a rule name.
+probe "R2 eval beside a rule name" "const k = 'sonarjs/code-eval'; eval(\"1\");"
+probe "R2 eval after a quoted word" "const k = 'a'; const v = eval ('1');"
+probe "R2 bracket eval" "globalThis['eval']('1');"
+probe "R2 minus eval call" "const n = 1-eval('1');"
 MAIN0=$(git_ rev-parse main)
 git_ checkout -q -B work main
 printf 'export const extra = 1;\n' > "$R/helper.mjs"
@@ -912,6 +922,43 @@ echo "src" > "$R/.eslintignore"
 git_ add -A
 git_ commit -q -m "adopt the harness"
 expect 0 "first adoption: base without gates.txt" "first adoption"
+
+# R5: a first adoption (the merge base has no gates.txt) holds the project's own configs to what the merge base had, or to the seeded floor when it had none.
+# adopt_floor <name> <base floor or none> <head floor>: base commit with the project's own configs, a branch that adds the harness record and sets the coverage floor.
+adopt_floor() {
+  R="$T/$1"
+  rm -rf "$R"
+  mkdir -p "$R/src" "$R/.claude" "$R/scripts"
+  echo 'export const a = 1;' > "$R/src/a.ts"
+  cp "$SH/../nestjs/template/eslint.config.mjs" "$SH/../nestjs/template/layers.config.mjs" "$SH/../nestjs/template/package.json" "$SH/../nestjs/template/tsconfig.json" "$SH/../nestjs/template/pnpm-workspace.yaml" "$R/"
+  cp "$SH/template-ts/.jscpd.json" "$R/.jscpd.json"
+  printf '# note\n' > "$R/.npmrc"
+  if [[ "$2" != none ]]; then sed "s/lines: 80/lines: $2/" "$SH/../nestjs/template/vitest.config.mts" > "$R/vitest.config.ts"; cp "$SH/../nestjs/template/vitest.config.e2e.mts" "$R/"; fi
+  git -C "$R" init -q -b main
+  git_ add -A
+  git_ commit -q -m "plain project"
+  git_ checkout -q -b work
+  cp "$SH/template/.claude/gates.txt" "$R/.claude/gates.txt"
+  printf '{\n  "stack": "nestjs",\n  "seeded_files": {}\n}\n' > "$R/.claude/harness.json"
+  sed "s/lines: 80/lines: $3/" "$SH/../nestjs/template/vitest.config.mts" > "$R/vitest.config.ts"
+  cp "$SH/../nestjs/template/vitest.config.e2e.mts" "$R/"
+  git_ add -A
+  git_ commit -q -m "adopt the harness"
+  ratchet
+}
+adopt_floor adopt5a 80 80
+check 0 "$EC" "R5: a floor left at the seeded 80 passes on a first adoption ($OUT)"
+adopt_floor adopt5b 80 79
+check 1 "$EC" "R5: a floor lowered from 80 to 79 is refused on a first adoption ($OUT)"
+has "WEAKENED" "$OUT" "R5: names the weakening"
+adopt_floor adopt5c none 80
+check 0 "$EC" "R5: a floor of 80 in a config the base lacked passes ($OUT)"
+adopt_floor adopt5d none 79
+check 1 "$EC" "R5: a floor of 79 in a config the base lacked is refused ($OUT)"
+adopt_floor adopt5e 60 60
+check 0 "$EC" "R5: a floor the base already held at 60 is kept, not raised, and passes ($OUT)"
+adopt_floor adopt5f 60 59
+check 1 "$EC" "R5: a floor lowered below the one the base held is refused ($OUT)"
 
 seed ts
 git_ checkout -q -B work main
