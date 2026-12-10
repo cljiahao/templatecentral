@@ -90,7 +90,7 @@ check "H2 after you settle it: exits 0" 0 "$rc"
 contains "H2 after you settle it: state current" "state: current" "$out"
 check "H2 after you settle it: version stamped" "$PLUGVER" "$(recorded "$T/h2")"
 check "H2 your edit still there" 1 "$(grep -c 'every change has a ticket' "$T/h2/docs/CONSTITUTION.md")"
-commit "$T/h2" done; th=$(treehash "$T/h2")
+commit "$T/h2" "done"; th=$(treehash "$T/h2")
 out=$(run "$T/h2" --apply); rc=$?
 check "H2 the run after that exits 0" 0 "$rc"
 check "H2 the run after that changes no byte" "$th" "$(treehash "$T/h2")"
@@ -118,7 +118,7 @@ commit "$T/h3" merged
 out=$(run "$T/h3" --apply); rc=$?
 check "H3 after the merge: exits 0" 0 "$rc"
 contains "H3 after the merge: state current" "state: current" "$out"
-commit "$T/h3" done; th=$(treehash "$T/h3")
+commit "$T/h3" "done"; th=$(treehash "$T/h3")
 out=$(run "$T/h3" --apply); rc=$?
 check "H3 the next run exits 0" 0 "$rc"
 check "H3 the next run changes no byte" "$th" "$(treehash "$T/h3")"
