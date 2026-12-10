@@ -780,6 +780,8 @@ jobs:
         run: bash scripts/regen-golden.test.sh
       - name: Merge-main script tests
         run: bash scripts/merge-main.test.sh
+      - name: Merge-ready script tests
+        run: bash scripts/merge-ready.test.sh
       - name: Research content guard tests
         run: bash scripts/check-research-content.test.sh
       - name: Fence extractor tests
