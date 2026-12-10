@@ -113,6 +113,7 @@ WRAP='bash scripts/gate-baselined.sh lint -- eslint .'
 has "$DOC" "$WRAP" "doc wires the plain lint script through the baseline wrapper (nextjs, vite-react)"
 has "$DOC" 'bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"' "doc wires the plain lint script through the baseline wrapper (nestjs)"
 has "$DOC" 'do not turn it on' "doc keeps noImplicitOverride off on adoption"
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" 'New scaffolds keep it `true`' "doc keeps it on for new scaffolds"
 D="$T/plain"
 mkdir -p "$D/bin" "$D/src" "$D/scripts" "$D/.claude"
