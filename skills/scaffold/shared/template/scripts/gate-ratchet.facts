@@ -514,7 +514,7 @@ files	fastapi	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	.
 files	fastapi	55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	.claude|.harness-base|scripts|hook-shim.sh
 files	fastapi	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	.claude|.harness-base|scripts|lib.sh
 files	fastapi	70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	.claude|.harness-base|scripts|py-env.py
-files	fastapi	e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5	.claude|.harness-base|scripts|py-test-dirs.sh
+files	fastapi	328892072112ce2ff1853b82eb53c8b57117f751b83a79c36b44d3c143ab79b9	.claude|.harness-base|scripts|py-test-dirs.sh
 files	fastapi	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	.claude|.harness-base|scripts|record-review.sh
 files	fastapi	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	.claude|.harness-base|scripts|remove-harness.sh
 files	fastapi	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	.claude|.harness-base|scripts|scan-secrets.sh
@@ -607,7 +607,7 @@ files	fastapi	8daea2bed5cb4f7986879b6dae7f1614573c499b7540d5588e1e20cb6a8cc96a	s
 files	fastapi	55604fae082ab98f07e6b263221a614e5399f46c1dbbf89aad5351eb68531748	scripts|hook-shim.sh
 files	fastapi	d252f87091d003acbd273c49d226f1dfe15d6ff030478825ec88ab9c983b472d	scripts|lib.sh
 files	fastapi	70edb543475618e2dddc2954a0b9f24309a312cb114cfe3596ff9ebe91db6d7e	scripts|py-env.py
-files	fastapi	e0064665b086fb07593a255667c69dcc2080618666df6b6e1d14f8451d5ca5f5	scripts|py-test-dirs.sh
+files	fastapi	328892072112ce2ff1853b82eb53c8b57117f751b83a79c36b44d3c143ab79b9	scripts|py-test-dirs.sh
 files	fastapi	254375ff898ecc453265dbd445386c29406660ebf042b365c173142944b15355	scripts|record-review.sh
 files	fastapi	6802777cebb71cfa9c408c2acbdc8342aea0594c9c27b5cfbc786cd16db4535c	scripts|remove-harness.sh
 files	fastapi	4063966fec5a5021ed09906289f89c2e5935dd4dc680ae6625affb3aecfd2dee	scripts|scan-secrets.sh
