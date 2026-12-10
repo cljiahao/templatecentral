@@ -1541,7 +1541,7 @@ for stack in nextjs nestjs vite-react fastapi; do
   ec=$?
   [[ "$ec" -le 1 ]] && got=ran || got="exit $ec"
   check ran "$got" "real $stack scaffold, first push: the contract gate reaches its own judgement ($OUT)"
-  has "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate names the first-push route"
+  lacks "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate prints no first-push note"
 done
 
 # --seeded-paths reads the stack from the committed .claude/harness.json, the source the review gate uses, so an edited or deleted working copy cannot change it.
