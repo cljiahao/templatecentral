@@ -32,7 +32,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 # A private PATH: the system tools the script needs, linked one by one, plus the two stubs.
 SYS="$T/sys"
 mkdir -p "$SYS"
-for tool in git bash sh sed awk grep head tail tr wc cat rm mkdir date dirname basename mktemp ls touch env expr sort uniq cut cp mv find; do
+for tool in git bash sh sed awk grep head tail tr wc cat rm mkdir date dirname basename mktemp ls touch env expr sort uniq cut cp mv find node; do
   p=$(command -v "$tool" 2>/dev/null) || continue
   case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
 done
@@ -49,12 +49,16 @@ case "${FAKE_MODE:-ok}" in
   fail) echo "1 test failed"; exit 1 ;;
   none) exit 0 ;;
   garbage) mkdir -p "$dir"; echo '{"total":{"lines":{"pct":"Unknown"}}}' > "$dir/coverage-summary.json"; exit 0 ;;
+  nopct) mkdir -p "$dir"; echo '{"total":{"statements":{"total":1,"covered":1,"skipped":0,"pct":100}}}' > "$dir/coverage-summary.json"; exit 0 ;;
+  notjson) mkdir -p "$dir"; echo 'not json at all' > "$dir/coverage-summary.json"; exit 0 ;;
+  pretty) mkdir -p "$dir"; printf '{\n  "total": {\n    "lines": {\n      "total": 100,\n      "covered": 50,\n      "skipped": 0,\n      "pct": %s\n    },\n    "statements": {\n      "total": 100,\n      "covered": 50,\n      "skipped": 0,\n      "pct": 12\n    }\n  },\n  "/src/a.ts": {\n    "lines": {\n      "total": 1,\n      "covered": 1,\n      "skipped": 0,\n      "pct": 100\n    }\n  }\n}\n' "${FAKE_PCT:-70}" > "$dir/coverage-summary.json"; exit 0 ;;
 esac
 mkdir -p "$dir"
 printf '{"total":{"lines":{"total":100,"covered":50,"skipped":0,"pct":%s},"statements":{"total":100,"covered":50,"skipped":0,"pct":%s}}}\n' "${FAKE_PCT:-70}" "${FAKE_PCT:-70}" > "$dir/coverage-summary.json"
 STUB
 cat > "$STUBS/python" << 'STUB'
 #!/usr/bin/env bash
+if [ "${1:-}" = -I ]; then exec python3 "$@"; fi
 echo "python $*" >> "${FAKE_LOG:-/dev/null}"
 out=""
 for a in "$@"; do case "$a" in --cov-report=json:*) out=${a#--cov-report=json:} ;; esac; done
@@ -62,9 +66,12 @@ case "${FAKE_MODE:-ok}" in
   fail) echo "1 failed"; exit 1 ;;
   none) exit 0 ;;
   garbage) echo '{"totals": {"percent_covered": "Unknown"}}' > "$out"; exit 0 ;;
+  nopct) echo '{"totals": {"covered_lines": 5}}' > "$out"; exit 0 ;;
+  pretty) printf '{\n  "meta": {\n    "version": "7"\n  },\n  "files": {},\n  "totals": {\n    "covered_lines": 5,\n    "percent_covered": %s,\n    "missing_lines": 4\n  }\n}\n' "${FAKE_PCT:-70}" > "$out"; exit 0 ;;
 esac
 printf '{"meta": {"version": "7"}, "files": {}, "totals": {"covered_lines": 5, "num_statements": 9, "percent_covered": %s, "missing_lines": 4}}\n' "${FAKE_PCT:-70}" > "$out"
 STUB
+sed -i.bak "s|exec python3|exec $(command -v python3)|" "$STUBS/python" && rm -f "$STUBS/python.bak"
 chmod +x "$STUBS/pnpm" "$STUBS/python"
 
 n=0
@@ -246,8 +253,19 @@ rm "$D/vitest.config.ts"
 run FAKE_PCT=62
 check 2 "$RC" "a jest config file only"
 
+section "vitest: the json-summary is read by structure, not by one byte layout"
+fx ts "$VT_COV"
+run FAKE_PCT=62.7
+check 0 "$RC" "P1: a minified summary is read"
+has "measured 62.7" "$OUT" "P1: the minified pct is read"
+fx ts "$VT_COV"
+run FAKE_PCT=62.7 FAKE_MODE=pretty
+check 0 "$RC" "P2: a pretty-printed multi-line summary is read"
+has "measured 62.7" "$OUT" "P2: the same pct from the pretty summary, not another section's"
+has "thresholds: { lines: 62 }" "$(cfg)" "P2: the floor is written"
+
 section "vitest: a failed or unreadable measurement exits 2 and writes nothing"
-for mode in fail none garbage; do
+for mode in fail none garbage nopct notjson; do
   fx ts "$VT_COV"
   before=$(cfg)
   run FAKE_PCT=62 FAKE_MODE=$mode
@@ -280,6 +298,13 @@ first=$(cfg pyproject.toml)
 run FAKE_PCT=66.6
 check "$first" "$(cfg pyproject.toml)" "second run is idempotent"
 has "pytest" "$(cat "$T/log$n")" "pytest was run through python"
+fx py
+run FAKE_PCT=66.6 FAKE_MODE=pretty
+check 0 "$RC" "a pretty-printed coverage json is read"
+has "measured 66.6" "$OUT" "the pretty json pct is read"
+fx py
+run FAKE_PCT=66.6 FAKE_MODE=nopct
+check 2 "$RC" "P3: a coverage json with no totals.percent_covered exits 2"
 has "--cov-fail-under=0" "$(cat "$T/log$n")" "the run does not trip over an existing floor"
 fx py '[tool.coverage.report]
 omit = ["x"]
