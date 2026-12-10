@@ -809,10 +809,10 @@ svx vite-react; set_pkg "$T/svx" opt-dep; out=$(run "$T/svx"); check "control, p
 # every seeded part is required exactly once, extras included
 svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP"; out=$(run "$T/svx"); check "nextjs check without the seeded route-logging part: exits 1" 1 $?
 contains "nextjs check without the route-logging part: refused" "FAIL package.json script check" "$out"
-svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && node scripts/check-route-logging.mjs"; svx_accepted 'control, nextjs check with the route-logging part' check
-svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && node scripts/check-route-logging.mjs && node scripts/check-route-logging.mjs"; out=$(run "$T/svx"); check "nextjs check with the route-logging part twice: exits 1" 1 $?
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs"; svx_accepted 'control, nextjs check with the route-logging part' check
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs"; out=$(run "$T/svx"); check "nextjs check with the route-logging part twice: exits 1" 1 $?
 # exactly one stack table, chosen from the project's stack dependency; no signal fails closed
-NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs'
+NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs'
 VT_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit'
 NS_CHECK='prettier --check "src/**/*.ts" "test/**/*.ts" && bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}" && bash scripts/gate-baselined.sh types -- tsc --noEmit'
 NX_TEST='vitest run --coverage'; VT_TEST='vitest --run --coverage --reporter=dot'; NS_TEST='vitest --run --coverage'
