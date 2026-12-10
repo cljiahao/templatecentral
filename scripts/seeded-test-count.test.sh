@@ -107,7 +107,7 @@ vitest_report "$T/r0.json" 0 0 3 2
 run "$D" --report "$T/r0.json"
 check 2 "$EC" "a run of zero counted tests fails closed"
 
-for bad in '' $'min_tests\n' $'min_tests abc\n' $'min_tests 0\n' $'min_tests 05\n' $'min_tests -3\n' $'min_tests 5\nmin_tests 6\n' $'min_tests 5\nmax 7\n' $'min_tests 5\r\n'; do
+for bad in '' $'min_tests\n' $'min_tests abc\n' $'min_tests 0\n' $'min_tests 05\n' $'min_tests -3\n' $'min_tests 5\nmin_tests 6\n' $'min_tests 5\nmax 7\n' $'min_tests 5\r\n' $'min_tests 12345678\n'; do
   project bad nextjs "$bad"
   run "$D" --report "$T/r5.json"
   check 2 "$EC" "malformed baseline $(printf %q "$bad") fails closed"

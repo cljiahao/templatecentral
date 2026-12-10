@@ -243,6 +243,10 @@ else
     mb=$(git merge-base "$ref_full" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
   fi
   head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
+  # A base diff also leaves out seeded files equal to their table row; with no readable table nothing is left out, so every file is judged.
+  if [ "$first" = 0 ]; then
+    seeded=$(bash "$here/check-review-record.sh" --seeded-paths 2> /dev/null) || seeded=""
+  fi
   git -c core.quotePath=false diff --relative --src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff --no-textconv --text -U0 -M --diff-filter=AMR "$mb" -- . > "$wd/diff" 2> "$wd/diff.err" || die "git diff failed: $(head -n 1 "$wd/diff.err")"
   LC_ALL=C awk '
     /^diff --git / { hdr = 1; f = ""; next }

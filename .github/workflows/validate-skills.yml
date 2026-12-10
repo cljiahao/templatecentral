@@ -131,6 +131,8 @@ jobs:
         run: bash scripts/harness-merge.test.sh
       - name: Harness refresh manifest key tests
         run: bash scripts/harness-refresh-keys.test.sh
+      - name: Harness refresh convergence tests
+        run: bash scripts/harness-refresh-converge.test.sh
 
   harness-refresh-tests-2:
     name: Harness refresh tests, shard 2/2
@@ -780,6 +782,8 @@ jobs:
         run: bash scripts/regen-golden.test.sh
       - name: Merge-main script tests
         run: bash scripts/merge-main.test.sh
+      - name: Merge-ready script tests
+        run: bash scripts/merge-ready.test.sh
       - name: Research content guard tests
         run: bash scripts/check-research-content.test.sh
       - name: Fence extractor tests
