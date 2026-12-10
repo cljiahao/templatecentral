@@ -122,7 +122,8 @@ misc_cases() {
 
 echo "== route unreadable fails closed"
 seed "$T/leg" nestjs adopt
-(cd "$T/leg" && sed -i.bak '/"route":/d' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm legacy)
+# no stack guide and no adoption record: the evidence names neither route (a seeded .claude/rules/<stack>.md would be read as a scaffold, see harness-refresh-converge.test.sh)
+(cd "$T/leg" && rm -f .claude/rules/nestjs.md && sed -i.bak '/"route":/d' .claude/harness.json && rm -f .claude/harness.json.bak && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm legacy)
 th=$(treehash "$T/leg")
 out=$(run "$T/leg"); eq "1" "$?" "legacy manifest: dry run exits 1"
 contains "legacy manifest: dry run names the fix" "--route adopt" "$out"

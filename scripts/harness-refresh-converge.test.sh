@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Behavioural test: harness-refresh.sh --apply converges on an adopted project in at most two runs, infers the route when the evidence is clear, and a settled file stays settled.
+# Builds its own fixtures from the plugin's templates; no release tags are needed. One ok/FAIL line per assertion. Run from the repo root; foreground only.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
+T=$(mktemp -d "${TMPDIR:-/tmp}/refreshconv.XXXXXX") || exit 1
+trap '[ -d "$T" ] && rm -rf "$T"' EXIT
+fail=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
+contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in output"; fail=1 ;; esac; }
+absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in output"; fail=1 ;; *) echo "ok   $1" ;; esac; }
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
+  if [ -L "$f" ]; then printf '%s L %s\n' "$f" "$(readlink "$f")"; else printf '%s %s\n' "$f" "$(sha "$f")"; fi; done | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1); }
+mkdir -p "$T/bin"
+for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
+mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
+RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
+
+# The plugin copy: the live check needs an installed project (node_modules, lefthook hooks), which a fixture has not, so it is stubbed to pass; the released-hash list starts empty and each case adds what it needs.
+mkdir -p "$T/plug/skills/migrate" "$T/plug/skills/scaffold"
+cp -R "$ROOT/skills/migrate/general" "$T/plug/skills/migrate/general"
+cp -R "$ROOT/skills/scaffold/." "$T/plug/skills/scaffold/"
+cp -R "$ROOT/.claude-plugin" "$T/plug/.claude-plugin"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$T/plug/skills/migrate/general/harness-live.sh"
+GEN="$T/plug/skills/migrate/general"
+: >"$GEN/pristine-hashes.txt"
+run() { local d=$1; shift; PATH="$RUNPATH" bash "$GEN/harness-refresh.sh" "$d" "$@" 2>&1; }
+PLUGVER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
+recorded() { sed -n 's/.*"templatecentral_version": *"\([^"]*\)".*/\1/p' "$1/.claude/harness.json" | head -1; }
+commit() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2" >/dev/null 2>&1; true); }
+
+# seed <dir>: a nestjs project adopted at route adopt, committed, the project title filled in and the recorded version old
+seed() {
+  local d=$1 p
+  mkdir -p "$d"
+  for p in base stack agents settings late; do TC_STACK=nestjs TC_PART=$p bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed part $p"; fail=1; return 1; }; done
+  TC_STACK=nestjs TC_PART=ci TC_CI=github bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed ci"; fail=1; return 1; }
+  TC_STACK=nestjs TC_PART=adopt bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed adopt"; fail=1; return 1; }
+  echo '{"dependencies":{"@nestjs/core":"1"}}' >"$d/package.json"
+  printf '@AGENTS.md\n' >"$d/CLAUDE.md"
+  mkdir -p "$d/.claude/skills/nest-verify"; printf -- '---\nname: nest-verify\n---\n' >"$d/.claude/skills/nest-verify/SKILL.md"
+  TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed manifest"; fail=1; return 1; }
+  sed -i.bak 's/__TC_PROJECT_TITLE__/Demo App/' "$d/docs/CONSTITUTION.md" && rm -f "$d/docs/CONSTITUTION.md.bak"
+  (cd "$d" && git init -q -b main && mkdir -p .claude/.harness-base)
+  commit "$d" seed
+}
+# old_constitution <dir>: the project's CONSTITUTION.md as an earlier release wrote it (one line fewer, the title filled in), and that release's masked hash added to the plugin copy's released list
+old_constitution() {
+  local d=$1 h
+  sed '$d' "$d/docs/CONSTITUTION.md" >"$d/docs/CONSTITUTION.md.old" && mv "$d/docs/CONSTITUTION.md.old" "$d/docs/CONSTITUTION.md"
+  h=$(awk 'NR != 5' "$d/docs/CONSTITUTION.md" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
+  printf '%s\t%s\t%s\t%s\n' "$h" 0.0.9 docs/CONSTITUTION.md masked >>"$GEN/pristine-hashes.txt"
+}
+set_old_version() { sed -i.bak 's/"templatecentral_version": *"[^"]*"/"templatecentral_version": "0.0.9"/' "$1/.claude/harness.json" && rm -f "$1/.claude/harness.json.bak"; }
+
+echo "== H1 an unedited adopted project converges in two runs"
+seed "$T/h1" || exit 1
+old_constitution "$T/h1"; set_old_version "$T/h1"; commit "$T/h1" old
+out=$(run "$T/h1" --apply); rc=$?
+check "H1 first run exits 0" 0 "$rc"
+contains "H1 first run: the older release text is replaced" "unedited release text of 0.0.9" "$out"
+contains "H1 first run: state current" "state: current" "$out"
+check "H1 first run: version stamped" "$PLUGVER" "$(recorded "$T/h1")"
+check "H1 your placeholder value is kept" 1 "$(grep -c 'invariants for \*\*Demo App\*\*' "$T/h1/docs/CONSTITUTION.md")"
+check "H1 the file is the current template text" "$(wc -l <"$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" | tr -d ' ')" "$(wc -l <"$T/h1/docs/CONSTITUTION.md" | tr -d ' ')"
+commit "$T/h1" refreshed; th=$(treehash "$T/h1")
+out=$(run "$T/h1" --apply); rc=$?
+check "H1 second run exits 0" 0 "$rc"
+check "H1 second run changes no byte" "$th" "$(treehash "$T/h1")"
+absent "H1 second run writes no sidecar" "templatecentral-new" "$out"
+
+echo "== H2 a file you edited gets a sidecar; settled by you, the next run is done"
+seed "$T/h2" || exit 1
+old_constitution "$T/h2"; printf 'Our own rule: every change has a ticket.\n' >>"$T/h2/docs/CONSTITUTION.md"; set_old_version "$T/h2"; commit "$T/h2" edited
+out=$(run "$T/h2" --apply); rc=$?
+check "H2 first run exits 1" 1 "$rc"
+check "H2 sidecar written" yes "$([ -f "$T/h2/docs/CONSTITUTION.md.templatecentral-new" ] && echo yes || echo no)"
+contains "H2 first run: state partial" "state: partial" "$out"
+check "H2 version not stamped" 0.0.9 "$(recorded "$T/h2")"
+check "H2 your edit is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h2/docs/CONSTITUTION.md")"
+commit "$T/h2" sidecar
+out=$(run "$T/h2" --apply); rc=$?
+check "H2 a rerun with the sidecar still pending exits 1" 1 "$rc"
+contains "H2 the pending sidecar is named, not rewritten" "pending" "$out"
+rm -f "$T/h2/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h2" settled
+out=$(run "$T/h2" --apply); rc=$?
+check "H2 after you settle it: exits 0" 0 "$rc"
+contains "H2 after you settle it: state current" "state: current" "$out"
+check "H2 after you settle it: version stamped" "$PLUGVER" "$(recorded "$T/h2")"
+check "H2 your edit still there" 1 "$(grep -c 'every change has a ticket' "$T/h2/docs/CONSTITUTION.md")"
+commit "$T/h2" done; th=$(treehash "$T/h2")
+out=$(run "$T/h2" --apply); rc=$?
+check "H2 the run after that exits 0" 0 "$rc"
+check "H2 the run after that changes no byte" "$th" "$(treehash "$T/h2")"
+# a newer release re-opens the settled file
+printf '\nA line the next release adds.\n' >>"$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
+out=$(run "$T/h2" --apply); rc=$?
+check "H2 a newer template re-opens the settled file" 1 "$rc"
+contains "H2 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
+
+echo "== H3 settings.json with the project's own allow entries merges and converges"
+seed "$T/h3" || exit 1
+python3 -I - "$T/h3/.claude/settings.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["permissions"].setdefault("allow", []).append("Bash(make test)")
+json.dump(d, open(p, "w"), indent=2)
+PY
+commit "$T/h3" own-allow
+out=$(run "$T/h3" --apply); rc=$?
+check "H3 first run exits 1" 1 "$rc"
+check "H3 settings sidecar written" yes "$([ -f "$T/h3/.claude/settings.json.templatecentral-new" ] && echo yes || echo no)"
+PATH="$RUNPATH" bash "$GEN/harness-merge.sh" "$T/h3" .claude/settings.json >/dev/null 2>&1; check "H3 harness-merge merges it" 0 $?
+check "H3 your allow entry is kept" 1 "$(grep -c 'Bash(make test)' "$T/h3/.claude/settings.json")"
+commit "$T/h3" merged
+out=$(run "$T/h3" --apply); rc=$?
+check "H3 after the merge: exits 0" 0 "$rc"
+contains "H3 after the merge: state current" "state: current" "$out"
+commit "$T/h3" done; th=$(treehash "$T/h3")
+out=$(run "$T/h3" --apply); rc=$?
+check "H3 the next run exits 0" 0 "$rc"
+check "H3 the next run changes no byte" "$th" "$(treehash "$T/h3")"
+
+echo "== H4 a manifest without a route"
+noroute() { sed -i.bak '/"route"/d' "$1/.claude/harness.json" && rm -f "$1/.claude/harness.json.bak"; commit "$1" noroute; }
+seed "$T/h4a" || exit 1; noroute "$T/h4a"
+mkdir -p "$T/h4a/.claude/rules"; echo '# rules' >"$T/h4a/.claude/rules/nestjs.md"; commit "$T/h4a" evidence
+out=$(run "$T/h4a"); rc=$?
+check "H4 scaffold evidence: dry run exits 0" 0 "$rc"
+contains "H4 scaffold evidence: route inferred" "route scaffold inferred" "$out"
+# an adoption does not seed the stack guide (.claude/rules/<stack>.md); a scaffold does
+seed "$T/h4b" || exit 1; rm -f "$T/h4b/.claude/rules/nestjs.md"; noroute "$T/h4b"
+mkdir -p "$T/h4b/docs"; echo '# baseline' >"$T/h4b/docs/quality-baseline.md"; commit "$T/h4b" evidence
+out=$(run "$T/h4b"); rc=$?
+check "H4 adoption evidence: dry run exits 0" 0 "$rc"
+contains "H4 adoption evidence: route inferred" "route adopt inferred" "$out"
+seed "$T/h4c" || exit 1; rm -f "$T/h4c/.claude/rules/nestjs.md"; noroute "$T/h4c"
+out=$(run "$T/h4c"); rc=$?
+check "H4 no evidence: dry run exits 1" 1 "$rc"
+contains "H4 no evidence: the adopt command is printed" "/h4c\" --route adopt " "$out"
+contains "H4 no evidence: the scaffold command is printed" "/h4c\" --route scaffold;" "$out"
+seed "$T/h4d" || exit 1; noroute "$T/h4d"
+mkdir -p "$T/h4d/.claude/rules" "$T/h4d/docs"; echo '# rules' >"$T/h4d/.claude/rules/nestjs.md"; echo '# baseline' >"$T/h4d/docs/quality-baseline.md"; commit "$T/h4d" both
+out=$(run "$T/h4d"); rc=$?
+check "H4 both kinds of evidence: dry run exits 1" 1 "$rc"
+contains "H4 both kinds of evidence: both commands printed" "--route scaffold" "$out"
+
+exit "$fail"
