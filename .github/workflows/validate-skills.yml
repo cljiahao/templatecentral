@@ -712,6 +712,8 @@ jobs:
         run: bash scripts/assert-lib.test.sh
       - name: Migrate gate baseline tests
         run: bash scripts/migrate-baseline.test.sh
+      - name: Day-two gates on an adopted project
+        run: bash scripts/day-two-gates.test.sh
       - name: Pristine hashes are current
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
       - name: Adopted docs baseline tests

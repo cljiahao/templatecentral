@@ -1,4 +1,6 @@
 // Fails the build if an App Router API handler is not wrapped in withLogging().
+// Each finding is one line "<file>:<line>: <METHOD>: <message>", so scripts/gate-baseline.sh can record existing gaps per file and handler (never per line) in an adopted project.
+// Not caught: a logging call that exists but logs nothing useful, and a route handler outside src/app/api.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,8 +8,9 @@ const ROOT = 'src/app/api';
 const METHODS = 'GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS';
 const ROUTE_FILE = /^route\.m?[jt]sx?$/;
 
-const bareFn = new RegExp(`export\\s+(?:async\\s+)?function\\s+(?:${METHODS})\\b`, 'g');
-const unwrapped = new RegExp(`export\\s+const\\s+(?:${METHODS})\\b\\s*=(?!\\s*withLogging\\b)`, 'g');
+const bareFn = new RegExp(`export\\s+(?:async\\s+)?function\\s+(${METHODS})\\b`, 'g');
+const unwrapped = new RegExp(`export\\s+const\\s+(${METHODS})\\b\\s*=(?!\\s*withLogging\\b)`, 'g');
+const methodName = new RegExp(`\\b(?:${METHODS})\\b`, 'g');
 const indirect = new RegExp(`export\\s+(?:const\\s+)?\\{[^}]*\\b(?:${METHODS})\\b[^}]*\\}`, 'g');
 
 function walk(dir) {
@@ -34,13 +37,15 @@ const violations = [];
 for (const file of files) {
   const src = stripComments(readFileSync(file, 'utf8'));
   for (const m of src.matchAll(bareFn)) {
-    violations.push(`${file}:${lineOf(src, m.index)} — bare handler export; wrap it in withLogging()`);
+    violations.push(`${file}:${lineOf(src, m.index)}: ${m[1]}: bare handler export; wrap it in withLogging()`);
   }
   for (const m of src.matchAll(unwrapped)) {
-    violations.push(`${file}:${lineOf(src, m.index)} — handler not wrapped in withLogging()`);
+    violations.push(`${file}:${lineOf(src, m.index)}: ${m[1]}: handler not wrapped in withLogging()`);
   }
   for (const m of src.matchAll(indirect)) {
-    violations.push(`${file}:${lineOf(src, m.index)} — destructured/re-exported handler; export each one as withLogging(...)`);
+    for (const name of m[0].match(methodName) ?? []) {
+      violations.push(`${file}:${lineOf(src, m.index)}: ${name}: destructured/re-exported handler; export each one as withLogging(...)`);
+    }
   }
 }
 

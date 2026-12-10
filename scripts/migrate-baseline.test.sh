@@ -1626,14 +1626,12 @@ contains "test-budget, adopted: the verdict is printed" "test-budget ok (no new 
 setloc "$TP" 120 67; out=$(tbw); check "test-budget, adopted: +20 source +7 tests (exactly 35 per 100) passes" 0 $?
 setloc "$TP" 120 68; out=$(tbw); check "test-budget, adopted: +20 source +8 tests (one line over) fails" 1 $?
 contains "test-budget, adopted: the app is named" "NEW test-budget: nextjs (.)" "$out"
-setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: one test line and no new source fails" 1 $?
+setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: one test line and no new source passes (day-two tests for existing code)" 0 $?
 setloc "$TP" 100 60; out=$(tbw); check "test-budget, adopted: control, back to the recorded state passes" 0 $?
 setloc "$TP" 100 40; out=$(tbw); check "test-budget, adopted: fewer test lines than recorded passes" 0 $?
-# Shrinking source: the ratio may not rise above the recorded one (60 per 100).
+# Source that did not grow is never refused for its tests: the limit applies to new source only.
 setloc "$TP" 50 30; out=$(tbw); check "test-budget, adopted: source and tests deleted in proportion passes" 0 $?
-setloc "$TP" 50 31; out=$(tbw); check "test-budget, adopted: tests one line above the recorded ratio fails" 1 $?
-contains "test-budget, adopted: the shrunk case says why" "source shrank and the ratio rose" "$out"
-setloc "$TP" 50 60; out=$(tbw); check "test-budget, adopted: source deleted and its tests kept fails" 1 $?
+setloc "$TP" 50 60; out=$(tbw); check "test-budget, adopted: source that shrank passes whatever the tests" 0 $?
 # The limit comes from the environment the gate runs in, never from the baseline.
 setloc "$TP" 120 70; out=$(tbl 50); check "test-budget, limit 50: +20 source +10 tests passes" 0 $?
 setloc "$TP" 120 71; out=$(tbl 50); check "test-budget, limit 50: +11 tests fails" 1 $?

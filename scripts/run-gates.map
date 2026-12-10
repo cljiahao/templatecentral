@@ -311,6 +311,7 @@ scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/assert-lib.test.sh	bash scripts/assert-lib.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
+scripts/day-two-gates.test.sh	bash scripts/day-two-gates.test.sh
 scripts/adopt-docs-baseline.test.sh	bash scripts/adopt-docs-baseline.test.sh
 scripts/adopt-parity.test.sh	bash scripts/adopt-parity.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
