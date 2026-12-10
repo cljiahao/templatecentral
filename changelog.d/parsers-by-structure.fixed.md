@@ -1,0 +1,1 @@
+- `set-coverage-floor.sh` reads the line coverage from the coverage JSON with node or python (`total.lines.pct`, `totals.percent_covered`) instead of one exact byte layout, so a pretty-printed vitest summary works. `gate-baseline.sh` reads the ruff 0.16 summary lines (hidden unsafe fixes, "No fixes available", "N fixed, M remaining"); an unknown summary line still fails.

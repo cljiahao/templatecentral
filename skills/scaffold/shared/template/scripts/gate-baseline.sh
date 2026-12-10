@@ -171,8 +171,9 @@ norm() {
     function is_summary(l) {
       if (ad == "budget") return (l ~ /^test-budget: FAIL, [0-9]+ breach\(es\); fix per ADR-0001 \(test each behaviour once\)$/ || l ~ /^test-budget: ok\. / || l == "test-budget: ok, no source or test files")
       if (l ~ /^[0-9]+ problems?$/) return 1
-      if (l ~ /^Found [0-9]+ errors?\.?$/ || l ~ /^Found [0-9]+ errors? in .+$/) return 1
-      if (l ~ /^\[\*\] [0-9]+ fixable with the `--fix` option\.$/) return 1
+      if (l ~ /^Found [0-9]+ errors?\.?$/ || l ~ /^Found [0-9]+ errors? in .+$/ || l ~ /^Found [0-9]+ errors? \([0-9]+ fixed, [0-9]+ remaining\)\.?$/) return 1
+      if (l ~ /^\[\*\] [0-9]+ (potentially )?fixable with the `--fix` option( \([0-9]+ hidden (fix|fixes) can be enabled with the `--unsafe-fixes` option\))?\.$/) return 1
+      if (l ~ /^No fixes available( \([0-9]+ hidden (fix|fixes) can be enabled with the `--unsafe-fixes` option\))?\.$/) return 1
       if (l ~ /^All checks passed!?$/) return 1
       if (l ~ /^check-dead-code: (ok \([0-9]+ app\(s\), no dead code\)|nothing checked: .+)$/) return 1
       if (l ~ /^check-(workflows|dockerfile): ok \([0-9]+ files?\)$/) return 1
