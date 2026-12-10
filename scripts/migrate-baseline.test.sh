@@ -1653,7 +1653,7 @@ out=$(tbw); check "test-budget, adopted: control, one app again passes" 0 $?
 # Stale entries: a notice, never a failure; prune removes them; a later breach is judged against no entry.
 setloc "$TP" 100 30; out=$(tbw); check "test-budget, adopted: back under the limit passes" 0 $?
 contains "test-budget, adopted: the stale entry is a notice" "REMOVABLE test-budget: nextjs (.)" "$out"
-setloc "$TP" 100 61; out=$(tbw); check "test-budget, adopted: a stale entry does not forgive more than the recorded debt" 1 $?
+setloc "$TP" 120 68; out=$(tbw); check "test-budget, adopted: a stale entry does not forgive more than the recorded debt" 1 $?
 setloc "$TP" 100 30
 out=$(gb "$TP" run prune test-budget); check "test-budget: prune runs on a stale entry" 0 $?
 contains "test-budget: prune reports the removal" "1 entr(ies) removed" "$out"
@@ -1665,7 +1665,7 @@ tbsetent 60 src=100
 setloc "$TP" 100 50
 out=$(gb "$TP" run prune test-budget); check "test-budget: prune lowers a count" 0 $?
 check "test-budget: the lowered entry" "test-budget${tab}nextjs (.)${tab}50${tab}src=100" "$(sed -n 3p "$TP/$BL")"
-setloc "$TP" 100 60; out=$(tbw); check "test-budget, after a lowering: the old debt no longer passes" 1 $?
+setloc "$TP" 120 58; out=$(tbw); check "test-budget, after a lowering: the old debt no longer passes" 1 $?
 tbsetent 60 src=100
 setloc "$TP" 50 45
 out=$(gb "$TP" run prune test-budget); check "test-budget: prune on a shrunk app" 0 $?
