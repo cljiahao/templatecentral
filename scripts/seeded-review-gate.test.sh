@@ -332,6 +332,61 @@ suite() {
     (cd "$D" && printf 'seeded linf\n' > seed-probe.txt && git add -A && git commit -q -m "one byte")
     prep
     has "+seeded linf" "$(cat "$D/.claude/review/current.diff")" "seeded: a seeded file changed by one byte is judged"
+    # Seeded files when a base exists (an adoption push): left out on an exact path and exact bytes row that the merge base table already holds.
+    # main_seed <file>: puts a seeded file's row on main (and origin/main) so the merge base table holds it, then returns to feature with the file added.
+    main_seed() {
+      (cd "$D" && git checkout -q main && printf 'seeded line %s\n' "$1" > "$1" && seed_row "$1" && git add scripts/gate-ratchet.facts && git commit -q -m "table row" && git update-ref refs/remotes/origin/main main && git checkout -q feature && git rebase -q main && printf 'seeded line %s\n' "$1" > "$1" && git add -A && git commit -q -m "adopt $1")
+    }
+    fixture adoptbase
+    main_seed adopted.txt
+    prep
+    check 0 "$EC" "adoption: a seeded file beside a project change prepares ($OUT)"
+    has "b.txt" "$(cat "$D/.claude/review/current.diff")" "adoption: the project change is reviewed"
+    hasnt "adopted.txt" "$(cat "$D/.claude/review/current.diff")" "adoption: the seeded file is left out of the review scope"
+    has "left out" "$OUT" "adoption: the count of left-out files is printed"
+    # A copy of the seeded bytes at another path, and a seeded file edited by one byte, are reviewed.
+    (cd "$D" && cp adopted.txt copy-of-adopted.txt && printf 'seeded line adopted.txt!\n' > adopted.txt && git add -A && git commit -q -m "copy and edit")
+    prep
+    has "copy-of-adopted.txt" "$(cat "$D/.claude/review/current.diff")" "adoption: a copy at another path is reviewed"
+    has "adopted.txt!" "$(cat "$D/.claude/review/current.diff")" "adoption: a seeded file edited by one byte is reviewed"
+    # A row added in the same push is not trusted: the merge base table lacks it.
+    fixture adoptforged
+    (cd "$D" && printf 'forged\n' > forged.txt && seed_row forged.txt && git add -A && git commit -q -m "forged row")
+    prep
+    has "forged.txt" "$(cat "$D/.claude/review/current.diff")" "adoption: a row added in this push does not hide its file"
+    # Nothing but seeded files: no review is owed, and the gate passes with no record.
+    fixture adoptonly
+    main_seed only.txt
+    (cd "$D" && git rm -q b.txt && git commit -q -m "only seeded")
+    run check-review-record.sh
+    check 0 "$EC" "adoption: a push of seeded files only needs no record ($OUT)"
+    has "only seeded files" "$OUT" "adoption: the message says only seeded files changed"
+    prep
+    check 0 "$EC" "adoption: preparing a seeded-only push is not an error ($OUT)"
+    has "nothing to review" "$OUT" "adoption: preparing says nothing is owed"
+    # A harness.json that is missing leaves nothing out when a base exists, and a broken table exits 2 only when the file is there.
+    fixture adoptnoharness
+    (cd "$D" && git rm -q .claude/harness.json && git commit -q -m "no manifest")
+    prep
+    check 0 "$EC" "adoption: with no manifest at HEAD and a base, nothing is left out and the review is prepared ($OUT)"
+    # A8: the only base is origin/develop (the upstream); the old origin/main-or-master list found none.
+    fixture upstreamdevelop
+    (cd "$D" && git update-ref refs/remotes/origin/develop main && git update-ref -d refs/remotes/origin/main && git config branch.feature.remote origin && git config branch.feature.merge refs/heads/develop && git config remote.origin.url . && git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*')
+    prep
+    check 0 "$EC" "A8: --prepare finds origin/develop as the upstream ($OUT)"
+    has "base origin/develop" "$OUT" "A8: the base is origin/develop"
+    # A7: the git config key is the first candidate and must name a remote-tracking ref of origin.
+    fixture cfgbase
+    (cd "$D" && git update-ref refs/remotes/origin/develop main && git config --local templatecentral.base origin/develop)
+    prep
+    check 0 "$EC" "A7: templatecentral.base origin/develop is used ($OUT)"
+    has "base origin/develop" "$OUT" "A7: the key wins over origin/main"
+    for bad in HEAD~1 refs/heads/main main origin/nope refs/tags/v1 -x; do
+      (cd "$D" && git tag -f v1 > /dev/null 2>&1; git config --local templatecentral.base "$bad")
+      prep
+      check yes "$([ "$EC" != 0 ] && echo yes || echo no)" "A7: templatecentral.base '$bad' fails closed ($OUT)"
+      hasnt "empty-tree" "$OUT" "A7: templatecentral.base '$bad' never becomes a first push"
+    done
     fixture fpnotable
     (cd "$D" && git update-ref -d refs/remotes/origin/main && printf 'exit 3\n' > scripts/gate-ratchet.sh && git add -A && git commit -q -m "broken ratchet")
     prep
@@ -385,10 +440,10 @@ STUB
 
   fixture config
   run check-review-record.sh --emit
-  h1=$(printf '%s\n' "$OUT" | sed -n 3p)
+  h1=$(printf '%s\n' "$OUT" | grep -v '^check-review-record:' | sed -n 3p)
   (cd "$D" && git config core.abbrev 4 && git config diff.noprefix true && git config diff.mnemonicPrefix true && git config diff.algorithm patience && git config color.ui always && git config diff.context 9)
   run check-review-record.sh --emit
-  h2=$(printf '%s\n' "$OUT" | sed -n 3p)
+  h2=$(printf '%s\n' "$OUT" | grep -v '^check-review-record:' | sed -n 3p)
   check "$h1" "$h2" "diff hash ignores user git config"
   check 64 "${#h1}" "diff hash is 64 hex characters"
 
@@ -540,7 +595,7 @@ STUB
 
   fixture nohash
   mkdir -p "$T/nohash-bin"
-  for t in git bash sed cut cat rm mktemp dirname tr cmp grep head wc env awk sort; do
+  for t in git bash sed cut cat rm mktemp mkdir dirname tr cmp grep head wc env awk sort xargs tar; do
     printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v "$t")" > "$T/nohash-bin/$t"
     chmod +x "$T/nohash-bin/$t"
   done
@@ -746,14 +801,16 @@ for ROW in template/.claude/agents/code-reviewer.md template/.claude/review-chec
 done
 check ok "$(wf_status nextjs "$SHARED" "$T/alt-full")" "wiring: (d) control, the unmodified manifest copies"
 
-# Base order (R4 review): review_base takes only origin/main, then origin/master. An upstream or origin/HEAD that is
-# not one of them must not be chosen. Runs the real review_base from check-review-record.sh.
-fixture base-upstream-ignored
+# Base order: review_base uses resolve_base from lib.sh, the order of the other gates: the templatecentral.base key, @{upstream},
+# origin/HEAD, origin/main, origin/master. Runs the real review_base from check-review-record.sh.
+fixture base-order
 (
   cd "$D" || exit 2
   git update-ref refs/remotes/origin/main main
   git update-ref refs/remotes/origin/feature feature
   git update-ref refs/remotes/origin/HEAD refs/remotes/origin/feature
+  git config remote.origin.url .
+  git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
   git branch -q --set-upstream-to=origin/feature feature
 )
 RB_FN="$T/review_base.fn"
@@ -773,7 +830,17 @@ rb_run() {
     ' _ "$RB_FN" 2>&1
   )
 }
-check "origin/main" "$(rb_run)" "review_base: origin/main wins over origin/feature (upstream) and origin/HEAD"
+check "origin/feature" "$(rb_run)" "review_base: the upstream (origin/feature) wins over origin/HEAD and origin/main"
+(
+  cd "$D" || exit 2
+  git branch -q --unset-upstream feature
+)
+check "origin/HEAD" "$(rb_run)" "review_base: origin/HEAD is the next candidate"
+(
+  cd "$D" || exit 2
+  git update-ref -d refs/remotes/origin/HEAD
+)
+check "origin/main" "$(rb_run)" "review_base: origin/main is the next candidate"
 (
   cd "$D" || exit 2
   git update-ref -d refs/remotes/origin/main
@@ -781,8 +848,9 @@ check "origin/main" "$(rb_run)" "review_base: origin/main wins over origin/featu
 )
 case "$(rb_run)" in
   *"no base ref found"*) PASS=$((PASS + 1)) ;;
-  *) FAIL=$((FAIL + 1)); echo "FAIL: review_base: with no origin/main or origin/master it does not pick upstream or origin/HEAD" ;;
+  *) FAIL=$((FAIL + 1)); echo "FAIL: review_base: with no candidate at all it finds no base" ;;
 esac
+
 # Emptied lib.sh (R4 review): an empty or truncated lib.sh still sources without error, so every caller that sources it
 # must test the tc_lib_loaded sentinel and exit 2 at once. Runs each caller beside an empty lib.sh; the check comes
 # before any gate work, so the run needs no tool and no git state.

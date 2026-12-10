@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Change-size guard: fails when the branch changes more lines or files than the budget, so reviews stay small.
-# Compares the working tree with the merge base of <base-ref> (argument, BASE_REF, else origin/main). Local git only, no network.
+# Compares the working tree with the merge base of <base-ref> (argument, BASE_REF, else the git config key templatecentral.base, else origin/main). Local git only, no network.
+# templatecentral.base (git config --local) must name a remote-tracking ref of origin (origin/<branch> or refs/remotes/origin/<branch>) that exists here; any other value, or a missing ref, exits 2 and never falls back to origin/main. It is how a pre-push hook, which cannot take an argument, gets the base the adopt guide names.
 # First push: with no base ref named, no CI, a full history on a branch and no sign that a remote ever existed (no remote-tracking ref, upstream, FETCH_HEAD or clone, pull or fetch in the reflog), a missing origin/main prints a note and exits 0; any git failure or sign of a remote still fails closed. An agent that deletes the reflog and FETCH_HEAD files too is not caught.
 # Counts committed and uncommitted changes to tracked files, plus untracked files that are not ignored.
 # Budgets (env overrides): CHANGE_SIZE_MAX_LINES lines added plus deleted, CHANGE_SIZE_MAX_FILES files changed.
 # Not counted: paths matching .claude/change-size-exclude.txt (lockfiles), and files marked linguist-generated in .gitattributes. Both are read at the merge base, so a change cannot exclude itself; this needs git 2.40 or newer. A rename counts as a delete plus an add.
 # A file that git does not diff as text (binary, a NUL byte, an attribute) and every untracked file weighs max(its newline count, one line per 4 KB rounded up), so no content trick or attribute can make a file weigh less than its lines: a text file with one NUL byte, or a -diff line in .gitattributes or .git/info/attributes, still weighs every line. A changed binary adds the newline count of its old content. A tracked text file weighs max(the lines git reports as added plus deleted, one line per 4 KB rounded up of the bytes on those added and deleted lines), so one huge line, a file with only CR line ends, a huge deleted file and a huge line added to an existing file all weigh their size. The size term counts the changed lines only, never the whole file: a one-line edit to a large existing file weighs what git reports. Replacing a huge line with another huge line counts both (old plus new bytes), because a reviewer must read both.
+# Seeded files: a path that is committed at HEAD, unchanged in the working tree, and whose HEAD blob has the sha256 of its row in the seeded file table is not counted (check-review-record.sh --seeded-head holds the rule: the table, not .claude/harness.json, gives the hashes, and a row the merge base table lacks is not trusted). An edited seeded file, a copy at another path, a row naming a path outside the tree and every other file count as before. An unreadable table or harness file exits 2. A seeded file that templateCentral itself ships with a bug is not counted either.
 # Limits: bytes weigh 1 line per 4 KB, so a diff of many short lines and no huge line weighs its git line count; a change that git reports as zero lines and zero bytes (a mode change) weighs 0.
 # linguist-generated is read at the merge base from a scratch git directory that shares the object store but has no info/attributes, with core.attributesFile off, so neither a changed .gitattributes nor a local .git/info/attributes line can drop a file from the count.
 # Every git call reads a changed file's name literally (GIT_LITERAL_PATHSPECS=1), so a name that looks like pathspec magic is a plain file name; a changed path whose own diff has no hunk although git counted lines is an exit 2.
@@ -65,6 +67,9 @@ for v in "$MAX_CHANGED_LINES" "$MAX_CHANGED_FILES"; do
   esac
 done
 git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
+if [ -z "$base_given" ] && git config --local --get templatecentral.base > /dev/null 2>&1; then
+  base=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+fi
 # Every path below is relative to the top of the repository, so work from there whatever folder the run started in; an exclude-file override is made absolute first.
 case "${CHANGE_SIZE_EXCLUDE_FILE:-}" in '' | /*) ;; *) CHANGE_SIZE_EXCLUDE_FILE=$PWD/$CHANGE_SIZE_EXCLUDE_FILE ;; esac
 top=$(git rev-parse --show-toplevel 2> /dev/null) || die "cannot find the top of the repository (a bare repository has none)"
@@ -149,6 +154,21 @@ while IFS= read -r -d '' path; do
   fi
   printf '%s\t%s\n' "$n" "$path" >> "$tmp/counted.txt"
 done < "$tmp/untracked.z"
+
+# Seeded files left out: committed at HEAD, clean in the working tree, equal to their row of the seeded table. The rule lives in check-review-record.sh, so the review gate and this one cannot disagree. Only a gate that sits in the repository it measures is asked.
+here=$(cd "$(dirname "$0")" && pwd) || die "cannot find the scripts folder"
+if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
+  [ -f "$here/check-review-record.sh" ] || die "scripts/check-review-record.sh is missing, so the seeded files cannot be told apart; restore it with templatecentral:migrate"
+  bash "$here/check-review-record.sh" --seeded-head "$mb" > "$tmp/seeded.txt" 2> "$tmp/seeded.err" || die "cannot read the seeded file table: $(head -n 1 "$tmp/seeded.err")"
+  if [ -s "$tmp/seeded.txt" ]; then
+    git diff --name-only -z HEAD > "$tmp/dirty.z" 2> "$tmp/err.txt" || die "git diff failed: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
+    tr '\0' '\n' < "$tmp/dirty.z" > "$tmp/dirty.txt"
+    awk -F '\t' 'FILENAME == ARGV[1] { d[$0] = 1; next } FILENAME == ARGV[2] { if (!($0 in d)) s[$0] = 1; next } { p = $0; sub(/^[^\t]*\t/, "", p); if (p in s) next; print }' "$tmp/dirty.txt" "$tmp/seeded.txt" "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot drop the seeded files"
+    left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
+    mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
+    printf 'check-change-size: %s seeded files equal to their seeded copy are not counted.\n' "$left" >&2
+  fi
+fi
 
 # A scratch git directory that shares the object store but has no info/attributes, so a local attributes line cannot mark a file generated.
 git init -q --bare "$tmp/attr.git" > /dev/null 2> "$tmp/err.txt" || die "cannot create a scratch git directory: $(head -n 1 "$tmp/err.txt")"

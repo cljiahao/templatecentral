@@ -88,7 +88,7 @@ template/scripts/check-test-count.sh 755 - -
 template/scripts/smoke.sh 755 - -
 template/scripts/check-comments.licences.txt 644 - -
 template-ts/scripts/check-comments.mjs 644 - -
-template-py/scripts/check-comments.py 644 - -
+template/scripts/check-comments.py 644 - -
 template/scripts/check-comments.sh 755 - -
 template/scripts/check-duplicate-tests.sh 755 - -
 template/scripts/check-exclude-reasons.awk 644 - -
