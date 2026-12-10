@@ -230,5 +230,34 @@ out=$(PATH="$T/bin:$PATH" run "$d" .claude/verify-harness.sh); check "unremovabl
 contains "unremovable sidecar: warns" "could not remove" "$out"
 case "$out" in *"and removed"*) echo "FAIL unremovable sidecar: claims it removed the file"; fail=1 ;; *) echo "ok   unremovable sidecar: no false removal claim" ;; esac
 
+# ---- an unedited older verify-harness.sh (it holds a line the new version dropped) is replaced; an edited one is not
+# The script reads the released-hash list beside itself, so the case runs a copy of it with its own lists.
+mkdir -p "$T/gen"; cp "$SCRIPT" "$T/gen/harness-merge.sh"
+{ printf '%s\n' 'echo "a check an older release had"'; cat "$TPL_VH"; } >"$T/vh-old.sh"
+printf '%s\t%s\t%s\n' "$(sha "$T/vh-old.sh")" 0.0.9 .claude/verify-harness.sh >"$T/gen/pristine-hashes.txt"
+: >"$T/gen/superseded-seeded.txt"
+runcopy() { bash "$T/gen/harness-merge.sh" "$@" 2>&1; }
+d=$(fixture h5a .claude/verify-harness.sh "$T/vh-old.sh" "$TPL_VH")
+out=$(runcopy "$d" .claude/verify-harness.sh); check "H5 unedited older release: replaced, exits 0" 0 $?
+check "H5 unedited older release: the file is the new version" "$(sha "$TPL_VH")" "$(sha "$d/.claude/verify-harness.sh")"
+check "H5 unedited older release: sidecar removed" no "$([ -e "$d/.claude/verify-harness.sh.templatecentral-new" ] && echo yes || echo no)"
+{ cat "$T/vh-old.sh"; printf '%s\n' 'echo "guard=project-extra"'; } >"$T/vh-old-edited.sh"
+d=$(fixture h5b .claude/verify-harness.sh "$T/vh-old-edited.sh" "$TPL_VH")
+out=$(runcopy "$d" .claude/verify-harness.sh); check "H5 edited older release: refused exits 1" 1 $?
+check "H5 edited older release: file untouched" "$(sha "$T/vh-old-edited.sh")" "$(sha "$d/.claude/verify-harness.sh")"
+check "H5 edited older release: sidecar kept" yes "$([ -e "$d/.claude/verify-harness.sh.templatecentral-new" ] && echo yes || echo no)"
+# the same older copy with no list entry is refused: the hash list is the only proof
+: >"$T/gen/pristine-hashes.txt"
+d=$(fixture h5c .claude/verify-harness.sh "$T/vh-old.sh" "$TPL_VH")
+out=$(runcopy "$d" .claude/verify-harness.sh); check "H5 older copy not on any list: refused exits 1" 1 $?
+# a row of the superseded list proves it too
+printf '%s\t%s\t%s\t%s\n' "$(sha "$T/vh-old.sh")" .claude/verify-harness.sh - 0.0.9 >"$T/gen/superseded-seeded.txt"
+d=$(fixture h5d .claude/verify-harness.sh "$T/vh-old.sh" "$TPL_VH")
+out=$(runcopy "$d" .claude/verify-harness.sh); check "H5 older copy on the superseded list: replaced" 0 $?
+# a placeholder-file row (masked) is never proof for a plain file
+printf '%s\t%s\t%s\t%s\n' "$(sha "$T/vh-old.sh")" 0.0.9 .claude/verify-harness.sh masked >"$T/gen/pristine-hashes.txt"; : >"$T/gen/superseded-seeded.txt"
+d=$(fixture h5e .claude/verify-harness.sh "$T/vh-old.sh" "$TPL_VH")
+out=$(runcopy "$d" .claude/verify-harness.sh); check "H5 masked row is no proof: refused exits 1" 1 $?
+
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"
