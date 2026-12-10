@@ -1,5 +1,6 @@
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import js from '@eslint/js';
+import vitest from '@vitest/eslint-plugin';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import noUnsanitized from 'eslint-plugin-no-unsanitized';
 import reactHooks from 'eslint-plugin-react-hooks';
@@ -93,8 +94,9 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{test,spec}.{ts,tsx}'],
-    plugins: { sonarjs: sonarjsPlugin },
+    plugins: { sonarjs: sonarjsPlugin, vitest },
     rules: {
+      'vitest/expect-expect': 'error',
       'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',

@@ -1,6 +1,7 @@
 // @ts-check
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import eslint from '@eslint/js';
+import vitest from '@vitest/eslint-plugin';
 import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
 import sonarjs from 'eslint-plugin-sonarjs';
 import globals from 'globals';
@@ -102,8 +103,9 @@ export default tseslint.config(
   },
   {
     files: ['test/**/*.{spec,test}.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
-    plugins: { sonarjs: sonarjsPlugin },
+    plugins: { sonarjs: sonarjsPlugin, vitest },
     rules: {
+      'vitest/expect-expect': 'error',
       'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',
