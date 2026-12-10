@@ -975,7 +975,7 @@ drift=
 for f in "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py "$root/skills/scaffold/shared/template-ts/scripts"/*.mjs "$root/skills/scaffold/shared/template-py/scripts"/*.py; do
   [ -f "$f" ] || continue
   b=${f##*/}
-  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | assertless_tests_py.py | py-env.py | eslint-effective.mjs) ;; *) drift="$drift $b" ;; esac
+  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | assertless_tests_py.py | py-env.py) ;; *) drift="$drift $b" ;; esac
 done
 if [ -z "$drift" ]; then ok "no other shared script is source-typed"; else nok "shared scripts not named in the seeded-file list:$drift"; fi
 for h in user-prompt-guard.py user-prompt-guard.cjs; do

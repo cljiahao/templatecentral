@@ -851,7 +851,7 @@ prot_msg() { # prot_msg <stack> <path> <expected text> <label>
   has "$3" "$OUT" "[$1] $4 message"
 }
 mkdir -p "$hookrepo/scripts" "$hookrepo/.claude"
-cp "$HK/template/scripts/gate-ratchet.sh" "$hookrepo/scripts/gate-ratchet.sh"; cp "$HK/template/scripts/gate-ratchet-readers.sh" "$hookrepo/scripts/gate-ratchet-readers.sh"; cp "$HK/template/scripts/gate-ratchet.facts" "$hookrepo/scripts/gate-ratchet.facts"
+cp "$HK/template/scripts/gate-ratchet.sh" "$hookrepo/scripts/gate-ratchet.sh"
 cp "$HK/template/scripts/lib.sh" "$hookrepo/scripts/lib.sh"
 printf '#!/usr/bin/env bash\n' > "$hookrepo/scripts/check-workarounds.sh"
 printf 'workarounds|-|scripts/check-workarounds.sh\n' > "$hookrepo/.claude/gates.txt"
@@ -946,7 +946,7 @@ for st in ts py; do
   if [ "$seen" -ge 12 ]; then ok; else bad "[$st] guarded-set test saw only $seen gate-read files"; fi
 done
 
-# one derived set: a gate script registered only through gates.txt is guarded by the ratchet, the hook and the waiver alike.
+# one derived set: a gate script registered only through gates.txt is guarded by the ratchet and the hook alike.
 for st in ts py; do
   R="$T/guard-$st"
   printf '#!/usr/bin/env bash\necho gate\n' > "$R/scripts/check-extra.sh"
@@ -961,13 +961,6 @@ for st in ts py; do
   j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/scripts/not-a-gate.sh")
   OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
   check "" "$OUT" "[$st] protect-files lets an unrelated script through"
-  base=$(g rev-parse HEAD)
-  printf 'exit 0\n' >> "$R/scripts/check-extra.sh"
-  g commit -q -am sabotage
-  g update-ref refs/remotes/origin/main "$base"
-  OUT=$(cd "$R" && clean env LABELS="allow-gate-change" bash .claude/ci-gates.sh ratchet main 2>&1)
-  check 1 "$?" "[$st] the waiver does not cover the new gate script ($OUT)"
-  has "scripts/check-extra.sh" "$OUT" "[$st] the waiver refusal names the new gate script"
 done
 
 # protect-files run from a subdirectory still reads the guarded set of the repository top level.

@@ -27,7 +27,7 @@ fixture() {
   D="$T/$1"
   rm -rf "$D"
   mkdir -p "$D/scripts"
-  cp "$SC/check-review-record.sh" "$SC/record-review.sh" "$SC/gate-ratchet.sh" "$SC/gate-ratchet-readers.sh" "$SC/gate-ratchet.facts" "$D/scripts/"
+  cp "$SC/check-review-record.sh" "$SC/record-review.sh" "$SC/gate-ratchet.sh" "$D/scripts/"
   cp "$SC/lib.sh" "$D/scripts/"
   mkdir -p "$D/.claude"
   printf '{\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"
@@ -318,7 +318,7 @@ suite() {
     seed_row() {
       local h
       h=$(shasum -a 256 "$D/$1" | cut -d' ' -f1)
-      awk -F'\t' -v row="files\tnextjs\t$h\t$(printf '%s' "$1" | tr / '|')" '!f && $1 == "files" && $2 == "nextjs" { print row; f = 1 } { print }' "$D/scripts/gate-ratchet.facts" > "$D/gr.new" && mv "$D/gr.new" "$D/scripts/gate-ratchet.facts"
+      awk -F'\t' -v row="files\tnextjs\t$h\t$(printf '%s' "$1" | tr / '|')" '!f && $1 == "files" && $2 == "nextjs" { print row; f = 1 } { print }' > "$D/gr.new" && mv "$D/gr.new" "$D/scripts/gate-ratchet.facts"
     }
     fixture fpseed
     (cd "$D" && git update-ref -d refs/remotes/origin/main && printf 'seeded line\n' > seed-probe.txt && seed_row seed-probe.txt && cp seed-probe.txt other-name.txt && git add -A && git commit -q -m seeds)
@@ -717,13 +717,13 @@ for ST in nextjs nestjs vite-react fastapi; do
   wf_ratchet
   hasnt "scripts/gate-ratchet.facts" "$OUT" "wiring[$ST]: (t) control, the first-push ratchet does not name the unedited facts file"
   wf_reset
-  awk -F'\t' -v st="$ST" '!f && $1 == "files" && $2 == st { printf "files\t%s\t0000000000000000000000000000000000000000000000000000000000000000\tevil.txt\n", st; f = 1 } { print }' "$W/scripts/gate-ratchet.facts" > "$W/gr.new" && mv "$W/gr.new" "$W/scripts/gate-ratchet.facts"
+  awk -F'\t' -v st="$ST" '!f && $1 == "files" && $2 == st { printf "files\t%s\t0000000000000000000000000000000000000000000000000000000000000000\tevil.txt\n", st; f = 1 } { print }' > "$W/gr.new" && mv "$W/gr.new" "$W/scripts/gate-ratchet.facts"
   check yes "$(yn grep -q 'evil.txt' "$W/scripts/gate-ratchet.facts")" "wiring[$ST]: (t) the probe added a table line"
   wf_commit "add a table line"
   wf_ratchet; check 1 "$EC" "wiring[$ST]: (t) an added table line is refused on a first push ($OUT)"
   has "scripts/gate-ratchet.facts" "$OUT" "wiring[$ST]: (t) the refusal names the ratchet script"
   wf_reset
-  awk -F'\t' -v OFS='\t' -v st="$ST" '!n && $1 == "files" && $2 == st { c = (substr($3, 1, 1) == "0") ? "1" : "0"; $3 = c substr($3, 2); n = 1 } { print }' "$W/scripts/gate-ratchet.facts" > "$W/gr.new" && mv "$W/gr.new" "$W/scripts/gate-ratchet.facts"
+  awk -F'\t' -v OFS='\t' -v st="$ST" '!n && $1 == "files" && $2 == st { c = (substr($3, 1, 1) == "0") ? "1" : "0"; $3 = c substr($3, 2); n = 1 } { print }' > "$W/gr.new" && mv "$W/gr.new" "$W/scripts/gate-ratchet.facts"
   wf_commit "change a table line"
   wf_ratchet; check 1 "$EC" "wiring[$ST]: (t) a changed table line is refused on a first push ($OUT)"
   has "scripts/gate-ratchet.facts" "$OUT" "wiring[$ST]: (t) the changed table line names the ratchet script"

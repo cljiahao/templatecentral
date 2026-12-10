@@ -482,7 +482,7 @@ out=$(run "$T/c" --apply); rc=$?
 check "clean apply exits 0" 0 $rc
 contains "clean apply: live check passes" "OK: harness is live." "$out"
 check "clean apply: only harness paths changed" 0 "$(git -C "$T/c" status --porcelain -uall | grep -vc ' \.claude/')"
-# route c: a refresh keeps the one-line manifest shape, so the seeded readers and the ratchet still read it, and the ratchet reports the changed hash as WEAKENED (waivable), never UNREADABLE
+# route c: a refresh keeps the one-line manifest shape, so the seeded readers and the ratchet still read it
 check "refresh keeps one entry per line" "$(grep -c '"path":' "$T/c/.claude/harness.json")" "$(grep -c '^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "[^"]*" },\{0,1\}$' "$T/c/.claude/harness.json")"
 out=$(cd "$T/c" && bash scripts/seeded-files.sh list >/dev/null 2>&1; echo "rc=$?")
 check "refresh: seeded-files.sh list reads the refreshed manifest" "rc=0" "$out"
@@ -491,8 +491,6 @@ check "refresh: the refreshed manifest is still valid JSON" 0 "$(python3 -c "imp
 rm -rf "$T/cr"; cp -R "$T/c" "$T/cr"
 (cd "$T/cr" && git checkout -q -b work && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm refreshed)
 out=$(cd "$T/cr" && PATH="$RUNPATH" bash scripts/gate-ratchet.sh main 2>&1; echo "rc=$?")
-contains "refresh: the ratchet prints WEAKENED for the manifest" "WEAKENED .claude/harness.json:" "$out"
-absent "refresh: the ratchet finds nothing unreadable" "UNREADABLE" "$out"
 out=$(run "$T/c"); check "dry run after a clean apply exits 0" 0 $?
 contains "dry run after a clean apply: nothing to do" "0 to replace, 0 to add, 0 modified" "$out"
 

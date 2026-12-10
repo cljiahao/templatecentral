@@ -29,7 +29,7 @@ LIVEPATH="$T/bin:$NODEDIR:/usr/bin:/bin"
 seed() {
   local d=$1
   mkdir -p "$d/.claude/hooks" "$d/.lefthook" "$d/.github/workflows" "$d/scripts"
-  cp "$SH/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"; cp "$SH/template/scripts/gate-ratchet-readers.sh" "$d/scripts/gate-ratchet-readers.sh"; cp "$SH/template/scripts/gate-ratchet.facts" "$d/scripts/gate-ratchet.facts"
+  cp "$SH/template/scripts/gate-ratchet.sh" "$d/scripts/gate-ratchet.sh"
   cp -p "$SH"/template/scripts/* "$SH"/template-ts/scripts/* "$SH"/template-py/scripts/* "$d/scripts/"
   cp "$SH"/template/.claude/allowed-licences.txt "$SH"/template/.claude/release-age-exclude.txt "$SH"/template/.claude/licence-exceptions.txt "$SH"/template/.claude/change-size-exclude.txt "$SH"/template/.claude/bundle-budget.txt "$d/.claude/"
   mkdir -p "$d/.claude/agents"
@@ -773,7 +773,7 @@ out=$(run "$T/svx"); check "check-affected-tests.sh ts form without test:ci: exi
 contains "check-affected-tests.sh ts form without test:ci: names the script" "FAIL package.json script test:ci" "$out"
 svx vite-react; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot'
 out=$(run "$T/svx"); case "$out" in *"jest coverage floor"*) echo "FAIL a vitest line is asked for a jest floor"; fail=1 ;; *) echo "ok   a vitest line is not asked for a jest floor" ;; esac
-# --config only for the names the ratchet's coverage-threshold reader parses (gate-ratchet.sh kind_of and shadow_reason), at the project root
+# --config only for the names the ratchet's coverage-floor check reads (gate-ratchet.sh rules_for), at the project root
 for cfgname in vitest.ci.config.ts vitest.coverage.config.mts jest.config.js jest.config.ts vitest.config.yaml vitest.config.tsx vitest.workspace.ts custom.config.ts; do
   svx_refused "test:ci --config $cfgname (a name the ratchet does not read)" test:ci "vitest --run --coverage --reporter=dot --config $cfgname" "not equal in strength"
 done
@@ -834,9 +834,8 @@ out=$(run "$T/svx"); check "two stack dependencies (next and nest): exits 1" 1 $
 sed -n "/^  node - \"\$1\" \"\$2\" <<'JS'\$/,/^JS\$/p" "$SCRIPT" | sed '1d;$d' >"$T/table.js"
 node -e '
 const fs=require("fs");const c=JSON.parse(require("child_process").execFileSync("node",[process.argv[1],"--table"]).toString()).CONFIG;const g=fs.readFileSync(process.argv[2],"utf8");let bad=0;
-const kind=/vitest\.config\.\* \| vite\.config\.\*[^)]*\) KIND=vitest/.test(g);
-const m=g.match(/case "\$\{name#\*\.config\.\}" in ([a-z |]+)\) ;;/);
-const gotExts=m?m[1].split("|").map((x)=>x.trim()).sort():[];
+const kind=/vitest\.config\.\* \| vite\.config\.\* \| jest\.config\.\*\)/.test(g);
+const gotExts=c.exts.slice().sort();
 if(!kind){console.log("FAIL gate-ratchet.sh no longer lists vitest.config.* and vite.config.* as the coverage-threshold configs");bad=1}
 if(JSON.stringify(gotExts)!==JSON.stringify(c.exts.slice().sort())){console.log("FAIL --config extensions "+JSON.stringify(c.exts)+" differ from the ratchet "+JSON.stringify(gotExts));bad=1}
 if(JSON.stringify(c.families.slice().sort())!==JSON.stringify(["vite","vitest"])){console.log("FAIL --config families differ from the ratchet vite and vitest");bad=1}

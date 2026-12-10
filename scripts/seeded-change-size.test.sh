@@ -880,14 +880,14 @@ own_row() {
   local h
   h=$(shasum -a 256 "$2" | cut -d' ' -f1)
   printf 'files\tnextjs\t%s\t%s\n' "$h" "$(printf '%s' "$1" | tr / '|')" > "$T/own-row"
-  awk -F'\t' 'NR == FNR { r = $0; next } !f && $1 == "files" && $2 == "nextjs" { print r; f = 1 } { print }' "$T/own-row" "$D/scripts/gate-ratchet.facts" > "$D/facts.new" && mv "$D/facts.new" "$D/scripts/gate-ratchet.facts"
+  awk -F'\t' 'NR == FNR { r = $0; next } !f && $1 == "files" && $2 == "nextjs" { print r; f = 1 } { print }' "$T/own-row" > "$D/facts.new" && mv "$D/facts.new" "$D/scripts/gate-ratchet.facts"
 }
 # adopt <name> <nfiles> <nlines>: main holds the project, the gate scripts and a seeded table that lists nfiles files; the work branch adds those files byte for byte (the adoption). Sets D.
 adopt() {
   local i rows="" h
   repo "$1"
   mkdir -p "$D/scripts" "$D/.claude" "$T/src-$1"
-  cp "$SC/check-change-size.sh" "$SC/check-review-record.sh" "$SC/gate-ratchet.sh" "$SC/gate-ratchet-readers.sh" "$SC/gate-ratchet.facts" "$SC/lib.sh" "$D/scripts/"
+  cp "$SC/check-change-size.sh" "$SC/check-review-record.sh" "$SC/gate-ratchet.sh" "$SC/lib.sh" "$D/scripts/"
   printf '{\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"
   for i in $(seq 1 "$2"); do
     seq 1 "$3" | sed "s/^/f$i /" > "$T/src-$1/seed$i.md"
@@ -895,7 +895,7 @@ adopt() {
     rows="$rows"$(printf 'files\tnextjs\t%s\tdocs|seed%s.md' "$h" "$i")$'\n'
   done
   printf '%s' "$rows" > "$T/rows-$1"
-  awk -F'\t' 'NR == FNR { r = r $0 "\n"; next } !f && $1 == "files" && $2 == "nextjs" { printf "%s", r; f = 1 } { print }' "$T/rows-$1" "$D/scripts/gate-ratchet.facts" > "$D/facts.new" && mv "$D/facts.new" "$D/scripts/gate-ratchet.facts"
+  awk -F'\t' 'NR == FNR { r = r $0 "\n"; next } !f && $1 == "files" && $2 == "nextjs" { printf "%s", r; f = 1 } { print }' "$T/rows-$1" > "$D/facts.new" && mv "$D/facts.new" "$D/scripts/gate-ratchet.facts"
   (cd "$D" && git add -A && git commit -q -m "project and harness scripts" && git checkout -q main && git merge -q --ff-only work && git checkout -q work)
   mkdir -p "$D/docs"
   for i in $(seq 1 "$2"); do cp "$T/src-$1/seed$i.md" "$D/docs/seed$i.md"; done

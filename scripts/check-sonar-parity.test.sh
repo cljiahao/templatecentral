@@ -239,7 +239,7 @@ run "$T/control.tsv"
 check 0 "$EC" "a brace group of exact seeded gate helpers is fine"
 
 fresh_root global_ignores_route_logging
-inject nextjs "  { ignores: ['scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,eslint-effective,check-route-logging}.mjs'] },"
+inject nextjs "  { ignores: ['scripts/{check-comments,check-exclude-reasons,duplicate-tests-ts,check-route-logging}.mjs'] },"
 run "$T/control.tsv"
 check 0 "$EC" "the exact brace group the nextjs scaffold ignores, route-logging helper included, is fine"
 

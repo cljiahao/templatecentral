@@ -344,7 +344,7 @@ const TABLE = {
     vitest: ['vitest --run --coverage'],
   },
 };
-// Config names the ratchet's coverage-threshold reader parses (gate-ratchet.sh kind_of vitest.config.* and vite.config.*, extensions as in its awk); the test ties both lists to gate-ratchet.sh.
+// Config names the ratchet reads for a coverage floor (gate-ratchet.sh rules_for vitest.config.* and vite.config.*); the test ties the families to gate-ratchet.sh.
 const CONFIG = { families: ["vitest", "vite"], exts: ["js", "mjs", "cjs", "ts", "mts", "cts", "json"] };
 const JEST = ["jest --coverage", "jest --ci --coverage", "jest --coverage --runInBand", "jest --ci --coverage --runInBand"];
 if (process.argv[2] === "--table") { console.log(JSON.stringify({ TABLE, JEST, CONFIG })); process.exit(0); }
