@@ -66,7 +66,7 @@ ln -s "$TSPKG" "$T/tsroot/node_modules/typescript"
 # The gate reads its language readers from its own folder: the run copy holds the gate with both per-stack readers beside it, as a project does.
 RUN_GATE="$T/run/scripts/check-comments.sh"
 mkdir -p "$T/run/scripts"
-cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/check-comments.licences.txt" "$SHARED/template/scripts/lib.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$SHARED/template-py/scripts/check-comments.py" "$T/run/scripts/"
+cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/check-comments.licences.txt" "$SHARED/template/scripts/lib.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$SHARED/template/scripts/check-comments.py" "$T/run/scripts/"
 # The characterisation driver runs every seeded helper of all three folders: one union folder, so each helper and its readers sit together.
 CHAR_SRC="$T/char-src"
 mkdir -p "$CHAR_SRC"
@@ -539,7 +539,7 @@ repo() {
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
   # Both readers are copied so each gate case can name its own reader; a stack-specific project is set up by its test.
-  cp "$SHARED/template-ts/scripts/check-comments."* "$SHARED/template-py/scripts/check-comments."* "$1/scripts/"
+  cp "$SHARED/template-ts/scripts/check-comments."* "$1/scripts/"
   cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SHARED/template/scripts/gate-ratchet.facts" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$1/scripts/"
   mkdir -p "$1/.claude"
@@ -1681,7 +1681,7 @@ r4run -- origin/main
 check 0 "$EC" "r5 control: an argument at a real older base judges only the new commit ($OUT)"
 
 # Helper probes: a reader is needed only when the --all paths or the diff hold a file of its language; a missing, empty or linked reader that a scan needs exits 2.
-cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$SHARED/template-ts/scripts/check-comments."* "$SHARED/template-py/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$CPT/scripts/"; }
+cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$SHARED/template-ts/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$CPT/scripts/"; }
 cc_run() { COUT=$(cd "$CPT/proj" && bash "$CPT/scripts/check-comments.sh" --root "$CPT/proj" --all "$@" 2>&1); CEC=$?; }
 cc_proj() { rm -rf "$CPT/proj"; mkdir -p "$CPT/proj/node_modules"; ln -s "$TSPKG" "$CPT/proj/node_modules/typescript"; }
 # a: a Python-only scan passes without the TypeScript reader.
@@ -1711,6 +1711,50 @@ check 2 "$CEC" "probe f: TypeScript scan with a nested Python file and check-com
 # g: the neutral licence list is always required, even for a Python-only scan.
 cc_tree g; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.licences.txt"; cc_run a.py
 check 2 "$CEC" "probe g: a Python-only scan with check-comments.licences.txt missing exits 2 ($COUT)"; has "check-comments.licences.txt is missing" "$COUT" "probe g: the message names the missing list"
+
+# Base-diff probes: the Python reader ships on every stack, and a seeded file equal to its table row is left out of a base diff.
+bd_repo() { # bd_repo <dir> <stack> — a base commit with only .gitignore, then the seeded scripts on top
+  repo "$1" "$2"
+  cp "$SHARED/template/scripts/check-comments.py" "$1/scripts/"
+  mkdir -p "$1/src"
+  (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main && "${GIT[@]}" add .gitignore && "${GIT[@]}" commit -q -m base && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+}
+for st in nextjs vite-react nestjs; do
+  d=$T/bd-c1-$st
+  bd_repo "$d" "$st"
+  printf 'A = 1\n' > "$d/scripts/tool.py"
+  commit_all "$d" head
+  gate_diff "$d" origin/main
+  check 0 "$EC" "c1/c2 $st: a Python file under scripts/ is judged with no missing reader ($OUT)"
+  lacks "is missing" "$OUT" "c1/c2 $st: no missing-reader message"
+done
+d=$T/bd-c3
+bd_repo "$d" fastapi
+printf 'def f():\n    return 1  # trailing note\n' > "$d/src/bad.py"
+commit_all "$d" head
+gate_diff "$d" origin/main
+check 1 "$EC" "c3 fastapi base diff: a bad project file fails ($OUT)"
+has "src/bad.py" "$OUT" "c3: the project file is named"
+lacks "scripts/check-comments.py" "$OUT" "c3: the pristine seeded script is not judged"
+d=$T/bd-c3ok
+bd_repo "$d" fastapi
+commit_all "$d" head
+gate_diff "$d" origin/main
+lacks "scripts/check-comments.py" "$OUT" "c3 control: no finding names the pristine seeded script ($OUT)"
+d=$T/bd-c4
+bd_repo "$d" fastapi
+printf 'x = 1\n' >> "$d/scripts/check-comments.py"
+commit_all "$d" head
+gate_diff "$d" origin/main
+has "scripts/check-comments.py" "$OUT" "c4: a seeded script edited by one byte is judged ($OUT)"
+d=$T/bd-c5
+bd_repo "$d" nextjs
+printf 'A = 1\n' > "$d/scripts/tool.py"
+rm -f "$d/scripts/check-comments.py"
+commit_all "$d" head
+gate_diff "$d" origin/main
+check 2 "$EC" "c5 nextjs: Python file in the diff and the reader deleted exits 2 ($OUT)"
+has "check-comments.py is missing" "$OUT" "c5: the message names the missing reader"
 
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

@@ -1,0 +1,1 @@
+- The comment gate runs on every stack: `check-comments.py` now ships with the shared scripts, so a Python file in a TypeScript project no longer fails with a missing reader. A base diff also leaves out seeded scripts equal to their table row, so adopted projects are no longer judged on the harness files.

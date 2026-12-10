@@ -1391,7 +1391,7 @@ mkdx() {
   local d; d=$(newproj "$1")
   mkdir -p "$d/scripts" "$d/.claude" "$d/tests"
   cp -R "$TPLS"/. "$d/scripts/"
-  cp "$ROOT/skills/scaffold/shared/template-py/scripts"/duplicate_tests_py.py "$ROOT/skills/scaffold/shared/template-py/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
+  cp "$ROOT/skills/scaffold/shared/template-py/scripts"/duplicate_tests_py.py "$ROOT/skills/scaffold/shared/template/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
   printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$d/tests/test_a.py"
   printf '[tool.coverage.run]\nomit = ["src/x.py"]\n' >"$d/pyproject.toml"
   printf 'x=1  # pragma: no cover\n' >"$d/m.py"
