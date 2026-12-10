@@ -471,7 +471,7 @@ files	fastapi	386dfc616667d67587e3acac1e770e71f0c980fd618aed329aa16f42e283e761	.
 files	fastapi	51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|.harness-base|.claude|skills|api-verify|SKILL.md
 files	fastapi	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 files	fastapi	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-files	fastapi	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|.harness-base|.claude|verify-harness.sh
+files	fastapi	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|.harness-base|.claude|verify-harness.sh
 files	fastapi	c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.claude|.harness-base|.github|dependabot.yml
 files	fastapi	80a2137125bb126fa39b6bf9b8a820c172849952c39dc84662e5bbcadc082883	.claude|.harness-base|.github|workflows|ci.yml
 files	fastapi	a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -551,7 +551,7 @@ files	fastapi	51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.
 files	fastapi	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 files	fastapi	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 files	fastapi	ba068708dce4a642fb5ccc3ade283221ef7ce163bda864df4d7cc51e4924e3e9	.claude|test-count.txt
-files	fastapi	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|verify-harness.sh
+files	fastapi	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|verify-harness.sh
 files	fastapi	f653017b648f781dcb87349a24e97dffeb70609921c093f860cc7f021a58df41	.dockerignore
 files	fastapi	55cc958e854659ca6addaa8c12a3954f3c7afd78710d7cfbcb0bfaf10f038fd3	.env.example
 files	fastapi	c34439d3ec8e70df23ecea08ffb63e5d750313cd5269a5c656a87a68a7c49629	.github|dependabot.yml
@@ -685,7 +685,7 @@ files	nestjs	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.c
 files	nestjs	66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|.harness-base|.claude|skills|nest-verify|SKILL.md
 files	nestjs	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 files	nestjs	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-files	nestjs	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|.harness-base|.claude|verify-harness.sh
+files	nestjs	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|.harness-base|.claude|verify-harness.sh
 files	nestjs	0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 files	nestjs	0b915d565b43bc3debb59784e50ce291b60b48311437a391da0f6fd674dc78e6	.claude|.harness-base|.github|workflows|ci.yml
 files	nestjs	a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -763,7 +763,7 @@ files	nestjs	66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.c
 files	nestjs	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 files	nestjs	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 files	nestjs	9dcd8765c93e8620f407490fed25d4fe4d8a6483475d989d505bc24c7a60df37	.claude|test-count.txt
-files	nestjs	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|verify-harness.sh
+files	nestjs	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|verify-harness.sh
 files	nestjs	dcf7f166300f51b18591329d7cc911f03e75ece443605995d7ecc856d0956d2b	.dockerignore
 files	nestjs	1432114e78428530f7e3bb3a8718f48cfa2a97abbe722a18da14dc9c058355f7	.env.example
 files	nestjs	0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -891,7 +891,7 @@ files	nextjs	1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	.c
 files	nextjs	6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.claude|.harness-base|.claude|skills|next-verify|SKILL.md
 files	nextjs	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 files	nextjs	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
-files	nextjs	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|.harness-base|.claude|verify-harness.sh
+files	nextjs	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|.harness-base|.claude|verify-harness.sh
 files	nextjs	0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 files	nextjs	eb356546915a6d5fb0e5f900feeb26c7e096ed0b4c7c40434ee9e10eef4afb13	.claude|.harness-base|.github|workflows|ci.yml
 files	nextjs	a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -970,7 +970,7 @@ files	nextjs	6a34b8d1287b7ea4e1c51f0e7dc16a671e4f678dd980fc0681436dc0406073f5	.c
 files	nextjs	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|skills|skill-audit|SKILL.md
 files	nextjs	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 files	nextjs	9987634d4202cbd8835306c9cb0c66ea8f2153f7bb3d8a2bd683a2cec8e30fa7	.claude|test-count.txt
-files	nextjs	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|verify-harness.sh
+files	nextjs	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|verify-harness.sh
 files	nextjs	ec0e64c9102bf53f381a2a32c68fcb3f479a8ac0ae5c8463299b21f3f98a53c5	.dockerignore
 files	nextjs	53f406abef7e392fb497f48b1447e09f66cfd1171df63747667cec0ff7bd0e4a	.env.example
 files	nextjs	0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml
@@ -1131,7 +1131,7 @@ files	vite-react	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa85
 files	vite-react	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
 files	vite-react	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|.harness-base|.claude|skills|test-consolidate|SKILL.md
 files	vite-react	5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|.harness-base|.claude|skills|vite-verify|SKILL.md
-files	vite-react	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|.harness-base|.claude|verify-harness.sh
+files	vite-react	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|.harness-base|.claude|verify-harness.sh
 files	vite-react	0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.claude|.harness-base|.github|dependabot.yml
 files	vite-react	eb356546915a6d5fb0e5f900feeb26c7e096ed0b4c7c40434ee9e10eef4afb13	.claude|.harness-base|.github|workflows|ci.yml
 files	vite-react	a1978b7a1e366072692ed55ab372a83b62908ccf6eaa5e2e261906c92c704e43	.claude|.harness-base|.gitleaks.toml
@@ -1208,7 +1208,7 @@ files	vite-react	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b
 files	vite-react	805c987b975e0a4c66019d6de553ffcf1503c3f78c459bec67ff4fa5b9251bd5	.claude|skills|test-consolidate|SKILL.md
 files	vite-react	5fe482a02e0ff020cc0286654dcceba1c893b693cfe3d0c7919d44bd34ba45b7	.claude|skills|vite-verify|SKILL.md
 files	vite-react	9dcd8765c93e8620f407490fed25d4fe4d8a6483475d989d505bc24c7a60df37	.claude|test-count.txt
-files	vite-react	04c0c9bdbe148ff4947b6369da95d78d62967d81c9fc158831681c4ced80ed3c	.claude|verify-harness.sh
+files	vite-react	21e668d0c394d5180aae1ff4f2560ec0ed5bccdac01e9c2e9839b7a5e39561f0	.claude|verify-harness.sh
 files	vite-react	bd94a2fe74c8ec8e562e462ac8a87dc2571a98110ccff8bd6cb1f97873d35671	.dockerignore
 files	vite-react	5707cdbef3c210a1b4fbe6a1c7168a39ab23affd7283edda80559fde83b8e843	.env.example
 files	vite-react	0472a1ed6b700e1548cc16a5cc8357b73f0df7e3e38d30f35d617548c3cd0b9b	.github|dependabot.yml

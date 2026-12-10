@@ -64,7 +64,7 @@ read_manifest() {
 # Capture first: a parse failure must fail the run, not silently yield zero entries.
 entries=$(read_manifest) || { echo "verify-harness: cannot parse $manifest" >&2; exit 2; }
 
-# The stack this project was seeded for. Once HEAD, or any commit before it, held a seeded harness file, HEAD's manifest is the only source (as gate-ratchet.sh reads it): the working tree is unhashed and seedmf-exempt, so neither an edit there nor a committed deletion of the manifest may narrow the need lists. A project with no HEAD, or whose history never held a seeded harness file (before the adoption commit; a commit that deletes every seeded file is not before it), has nothing committed to trust, so the working-tree copy stands in. With seeded files at HEAD but no manifest, or not exactly one "stack" key, the value is "unknown", which keeps the all-stack (strict) lists. The key is read from a line of its own, so a minified committed harness.json reads as unknown and goes strict.
+# The stack this project was seeded for. Once HEAD, or any commit before it, held a seeded harness file, HEAD's manifest is the only source (as gate-ratchet.sh reads it): the working tree is unhashed and seedmf-exempt, so neither an edit there nor a committed deletion of the manifest may narrow the need lists. A project with no HEAD, or whose history never held a seeded harness file (before the adoption commit; a commit that deletes every seeded file is not before it), has nothing committed to trust, so the working-tree copy stands in. With seeded files at HEAD but no manifest, or no "stack" key, the value is "unknown" and the project's own files decide (below). A key that is repeated, not a string or not an allowed stack is "invalid": the run fails closed and never detects. The key is read from the flattened text, so a minified manifest reads like a pretty one.
 read_stack() {
   local s="" text="" n=0 have_head=0
   if command -v git >/dev/null 2>&1 && git rev-parse --verify -q HEAD >/dev/null 2>&1; then have_head=1; fi
@@ -75,11 +75,14 @@ read_stack() {
   elif [ -r "$manifest" ]; then
     text=$(cat "$manifest" 2>/dev/null) || text=""
   fi
-  n=$(printf '%s\n' "$text" | grep -o '"stack"[[:space:]]*:' | wc -l | tr -d '[:space:]') || n=0
+  # Any JSON layout reads: the text is flattened, so a one-line manifest and a pretty one give the same answer. No key at all is "unknown" (detection may run); a key that is repeated, not a string or not an allowed stack is "invalid" (the run fails closed, no detection).
+  flat_text=$(printf '%s' "$text" | tr -d '\r\n')
+  n=$(printf '%s\n' "$flat_text" | grep -o '"stack"[[:space:]]*:' | wc -l | tr -d '[:space:]') || n=0
+  if [ "$n" = 0 ]; then printf '%s\n' unknown; return; fi
   if [ "$n" = 1 ]; then
-    s=$(printf '%s\n' "$text" | tr -d '\r' | sed -n 's/^[[:space:]]*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p' | awk 'NR == 1') || true
+    s=$(printf '%s\n' "$flat_text" | sed -n 's/.*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p') || true
   fi
-  case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' unknown ;; esac
+  case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' invalid ;; esac
 }
 stack=$(read_stack)
 
@@ -97,6 +100,9 @@ detect_stack() {
   done
   printf '%s\n' "$found" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ $//'
 }
+if [ "$stack" = invalid ]; then
+  echo "verify-harness: $manifest has a \"stack\" key that is repeated, not a string or not one of nestjs, nextjs, vite-react, fastapi. Fix the key; the stack is not guessed from the files when one is recorded." >&2; exit 1
+fi
 if [ "$stack" = unknown ]; then
   detected=$(detect_stack)
   case "$detected" in

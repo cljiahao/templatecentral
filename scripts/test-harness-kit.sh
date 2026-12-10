@@ -1463,10 +1463,10 @@ out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD manifest without stack, 
 # Probe: two "stack" keys at HEAD (first nextjs) must not pick the first: strict, exit 1.
 printf '%s' "$(withstack nextjs "$(withstack fastapi "$(regood)")")" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: two stack keys at HEAD go strict, exit 1"
-# Probe: a minified committed manifest reads as unknown: strict, exit 1.
+# Probe: a minified committed manifest reads like a pretty one: nextjs, which needs no export-openapi, exit 0.
 mini=$(regood); printf '{"stack":"nextjs",%s' "${mini:1}" > "$V/.claude/harness.json"
 vcommit "$V"
-out=$(vrun); check 1 "$(vrc "$out")" "stack probe: minified committed manifest goes strict, exit 1"
+out=$(vrun); check 0 "$(vrc "$out")" "stack probe: minified committed manifest reads its recorded nextjs, exit 0"
 # Probe: committed deletion of harness.json plus a working-tree nextjs manifest: strict, exit 1.
 git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" commit -q -m "drop manifest"
 printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
@@ -1539,6 +1539,17 @@ check 1 "$(grep -c 'next.config.\*, vite.config.\* with react in package.json, r
 d=$(vfix two); : > "$d/next.config.js"; printf 'fastapi\n' > "$d/requirements.txt"; out=$(vdet "$d")
 check 1 "$(vrc "$out")" "V5 stack detection: two stacks fail"
 check 1 "$(grep -c 'two stacks found (nextjs fastapi)' <<< "$out")" "V5 stack detection: the message names both stacks"
+# A recorded stack reads the same in any JSON layout and always wins; a key that cannot be read fails closed and never detects (V7).
+rline() { local m; m=$(regood); printf '{"stack":"%s",%s' "$1" "${m:1}"; }
+d=$(vfix one); : > "$d/next.config.js"; printf '%s' "$(rline fastapi)" > "$d/.claude/harness.json"; git -C "$d" add -A; git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty --no-verify -m m
+check fastapi "$(rstack "$d")" "V7 stack key: a one-line manifest reads fastapi"
+d=$(vfix pretty); : > "$d/next.config.js"; printf '%s' "$(withstack fastapi "$(regood)")" > "$d/.claude/harness.json"; git -C "$d" add -A; git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty --no-verify -m m
+check fastapi "$(rstack "$d")" "V7 stack key: a pretty manifest reads fastapi"
+for bad in '""' '5' '"Next JS"' 'null'; do
+  d=$(vfix bad); : > "$d/next.config.js"; m=$(regood); printf '{"stack":%s,%s' "$bad" "${m:1}" > "$d/.claude/harness.json"; out=$(vdet "$d")
+  check 1 "$(vrc "$out")" "V7 stack key $bad: fails closed"
+  check 1 "$(grep -c 'has a "stack" key that is repeated, not a string' <<< "$out")" "V7 stack key $bad: says the key is unreadable, no detection"
+done
 
 # A gate script holding only whitespace and NUL bytes does nothing (bash drops the NULs and exits 0), so it is blank; real content with a NUL inside stays content (the control). git hands the guarded list from HEAD, so the working file changes after the commit.
 echo docs > "$V/scripts/check-docs.sh"
