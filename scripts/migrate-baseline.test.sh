@@ -494,13 +494,13 @@ app/m.py:3:1: E402 Module level import not at top of file'
 ruff_sum() { printf '%s\n%b\n' "$FIND" "$1" | gb "$RS1" "$2" lint colon --rc 1 >/dev/null; echo $?; }
 SUM_OK=(
   'Found 2 errors.'
-  'Found 2 errors.\n[*] 2 fixable with the '$BT'--fix'$BT' option.'
-  'Found 2 errors.\n[*] 1 fixable with the '$BT'--fix'$BT' option (1 hidden fix can be enabled with the '$BT'--unsafe-fixes'$BT' option).'
-  'Found 2 errors.\n[*] 1 fixable with the '$BT'--fix'$BT' option (2 hidden fixes can be enabled with the '$BT'--unsafe-fixes'$BT' option).'
-  'Found 2 errors.\nNo fixes available (1 hidden fix can be enabled with the '$BT'--unsafe-fixes'$BT' option).'
+  "Found 2 errors.\n[*] 2 fixable with the ${BT}--fix${BT} option."
+  "Found 2 errors.\n[*] 1 fixable with the ${BT}--fix${BT} option (1 hidden fix can be enabled with the ${BT}--unsafe-fixes${BT} option)."
+  "Found 2 errors.\n[*] 1 fixable with the ${BT}--fix${BT} option (2 hidden fixes can be enabled with the ${BT}--unsafe-fixes${BT} option)."
+  "Found 2 errors.\nNo fixes available (1 hidden fix can be enabled with the ${BT}--unsafe-fixes${BT} option)."
   'Found 2 errors.\nNo fixes available.'
   'Found 2 errors (0 fixed, 2 remaining).'
-  'Found 2 errors.\n[*] 2 potentially fixable with the '$BT'--fix'$BT' option.'
+  "Found 2 errors.\n[*] 2 potentially fixable with the ${BT}--fix${BT} option."
 )
 i=0
 for f in "${SUM_OK[@]}"; do
