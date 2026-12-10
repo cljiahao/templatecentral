@@ -16,7 +16,7 @@ mkdir -p "$T/py"
 cat >"$T/py/oneline.py" <<'PYMOD'
 def dump(j, path):
     ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
-    open(path, "w").write('{\n  "seeded_files": {\n%s\n  }\n}\n' % ents)
+    open(path, "w").write('{\n  "stack": "nestjs",\n  "seeded_files": {\n%s\n  }\n}\n' % ents)
 PYMOD
 export PYTHONPATH="$T/py"
 mkdir -p "$T/bin"
@@ -54,7 +54,7 @@ paths += [".claude/ci-gates.sh", ".claude/gates.txt", ".claude/verify-harness.sh
 seeded = {p: {"path": p, "origin_hash": hashlib.sha256(open(p, "rb").read()).hexdigest()} for p in sorted(paths)}
 # one entry per line, the shape the scaffold writes and seeded-files.sh reads
 rows = ",\n".join('    %s: { "origin_hash": "%s", "path": %s }' % (json.dumps(k), v["origin_hash"], json.dumps(k)) for k, v in seeded.items())
-open(".claude/harness.json", "w").write('{\n  "seeded_files": {\n' + rows + '\n  }\n}\n')
+open(".claude/harness.json", "w").write('{\n  "stack": "nestjs",\n  "seeded_files": {\n' + rows + '\n  }\n}\n')
 open(".claude/seeded-paths.txt", "w").write("\n".join(sorted(seeded)) + "\n")  # the scaffold writes this list; the complexity check reads it to tell seeded helpers from project code
 MAN
   )
