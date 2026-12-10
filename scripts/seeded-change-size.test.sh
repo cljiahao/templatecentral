@@ -873,5 +873,150 @@ has "900 changed lines (budget 800)" "$OUT" "a tag named origin/main: the count 
 run "$D" BASE_REF=origin/main
 check 1 "$EC" "a tag named origin/main as BASE_REF: the 900 changed lines still fail ($OUT)"
 
+# ---- adoption diff: a path whose HEAD bytes equal its row of the seeded file table is not counted (probes A1-A7) ----
+SC="$SH/template/scripts"
+# own_row <path> <file>: appends a table row for <file>'s bytes under <path> to the fixture's seeded table (a project author's forged row) and commits nothing.
+own_row() {
+  local h
+  h=$(shasum -a 256 "$2" | cut -d' ' -f1)
+  printf 'files\tnextjs\t%s\t%s\n' "$h" "$(printf '%s' "$1" | tr / '|')" > "$T/own-row"
+  awk -F'\t' 'NR == FNR { r = $0; next } !f && $1 == "files" && $2 == "nextjs" { print r; f = 1 } { print }' "$T/own-row" "$D/scripts/gate-ratchet.facts" > "$D/facts.new" && mv "$D/facts.new" "$D/scripts/gate-ratchet.facts"
+}
+# adopt <name> <nfiles> <nlines>: main holds the project, the gate scripts and a seeded table that lists nfiles files; the work branch adds those files byte for byte (the adoption). Sets D.
+adopt() {
+  local i rows="" h
+  repo "$1"
+  mkdir -p "$D/scripts" "$D/.claude" "$T/src-$1"
+  cp "$SC/check-change-size.sh" "$SC/check-review-record.sh" "$SC/gate-ratchet.sh" "$SC/gate-ratchet-readers.sh" "$SC/gate-ratchet.facts" "$SC/lib.sh" "$D/scripts/"
+  printf '{\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"
+  for i in $(seq 1 "$2"); do
+    seq 1 "$3" | sed "s/^/f$i /" > "$T/src-$1/seed$i.md"
+    h=$(shasum -a 256 "$T/src-$1/seed$i.md" | cut -d' ' -f1)
+    rows="$rows"$(printf 'files\tnextjs\t%s\tdocs|seed%s.md' "$h" "$i")$'\n'
+  done
+  printf '%s' "$rows" > "$T/rows-$1"
+  awk -F'\t' 'NR == FNR { r = r $0 "\n"; next } !f && $1 == "files" && $2 == "nextjs" { printf "%s", r; f = 1 } { print }' "$T/rows-$1" "$D/scripts/gate-ratchet.facts" > "$D/facts.new" && mv "$D/facts.new" "$D/scripts/gate-ratchet.facts"
+  (cd "$D" && git add -A && git commit -q -m "project and harness scripts" && git checkout -q main && git merge -q --ff-only work && git checkout -q work)
+  mkdir -p "$D/docs"
+  for i in $(seq 1 "$2"); do cp "$T/src-$1/seed$i.md" "$D/docs/seed$i.md"; done
+}
+# gate [env...]: runs the fixture's own copy of the gate; sets OUT and EC.
+gate() {
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$@" "$BASH_BIN" scripts/check-change-size.sh 2>&1)
+  EC=$?
+}
+
+adopt a1 37 1000
+lines 50 "$D/src-app.txt"
+commit_all
+gate BASE_REF=main
+check 0 "$EC" "A1: a pristine adoption of 37000 seeded lines plus 50 project lines passes ($OUT)"
+has "ok (50 lines in 1 files" "$OUT" "A1: only the project file is counted"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/check-review-record.sh --print-diff main 2> /dev/null)
+has "src-app.txt" "$OUT" "A1: the review scope holds the project file"
+check 0 "$(printf '%s\n' "$OUT" | grep -c 'a/docs/seed')" "A1: the review scope holds no seeded file"
+
+adopt a2 4 900
+lines 900 "$D/src-app.txt"
+commit_all
+gate BASE_REF=main
+check 1 "$EC" "A2: seeded lines plus 900 project lines fail ($OUT)"
+has "900 changed lines" "$OUT" "A2: the message counts only the project lines"
+
+adopt a3 4 900
+printf 'x\n' >> "$D/docs/seed3.md"
+commit_all
+gate BASE_REF=main
+check 1 "$EC" "A3: one seeded file edited by one line counts in full ($OUT)"
+has "901 changed lines (budget 800) in 1 files" "$OUT" "A3: the edited seeded file counts all of its lines"
+
+adopt a4 4 900
+cp "$D/docs/seed4.md" "$D/src-copy.md"
+commit_all
+gate BASE_REF=main
+check 1 "$EC" "A4: a seeded file copied to another path counts ($OUT)"
+has "900 changed lines" "$OUT" "A4: the copy is counted in full"
+
+adopt a5 4 900
+seq 1 900 > "$D/src-own.md"
+own_row src-own.md "$D/src-own.md"
+commit_all
+gate BASE_REF=main
+check 1 "$EC" "A5: the project's own file listed in the table at HEAD still counts ($OUT)"
+has "900 lines  src-own.md" "$OUT" "A5: the file counts in full"
+
+# A table row added in the same push (the merge base already has a table) is not trusted.
+adopt a5c 3 100
+seq 1 900 > "$D/src-own2.md"
+own_row src-own2.md "$D/src-own2.md"
+commit_all
+gate BASE_REF=main
+check 1 "$EC" "A5: a row added in this push does not exempt its file ($OUT)"
+
+# The manifest at HEAD (harness.json) is not where hashes come from: a forged entry for the project's file changes nothing.
+adopt a5d 3 100
+seq 1 900 > "$D/src-own3.md"
+h=$(shasum -a 256 "$D/src-own3.md" | cut -d' ' -f1)
+printf '{\n  "stack": "nextjs",\n  "files": {\n    "x": { "origin_hash": "%s", "path": "src-own3.md" }\n  }\n}\n' "$h" > "$D/.claude/harness.json"
+commit_all
+gate BASE_REF=main
+check 1 "$EC" "A5: a forged harness.json entry does not exempt the project's file ($OUT)"
+
+# A6: a manifest that is missing or cannot be read exits 2.
+adopt a6a 3 100
+rm "$D/scripts/gate-ratchet.facts"
+commit_all
+gate BASE_REF=main
+check 2 "$EC" "A6: a missing seeded table exits 2 ($OUT)"
+adopt a6b 3 100
+printf 'garbage\n' > "$D/scripts/gate-ratchet.facts"
+commit_all
+gate BASE_REF=main
+check 2 "$EC" "A6: an unreadable seeded table exits 2 ($OUT)"
+adopt a6c 3 100
+printf '{\n  "stack": "nope"\n}\n' > "$D/.claude/harness.json"
+commit_all
+gate BASE_REF=main
+check 2 "$EC" "A6: a manifest with an unknown stack exits 2 ($OUT)"
+
+# A table row that points outside the tree never exempts anything and does not crash the gate.
+adopt a6d 3 100
+printf 'x' > "$T/escape.md"
+own_row ../escape.md "$T/escape.md"
+(cd "$D" && git add -A && git commit -q -m "row outside the tree" && git checkout -q main && git merge -q --ff-only work && git checkout -q work)
+mkdir -p "$D/docs"
+printf 'x' > "$D/escape.md"
+commit_all
+gate BASE_REF=main
+check 0 "$EC" "A5: a table row pointing outside the tree is ignored ($OUT)"
+has "ok (1 lines in 1 files" "$OUT" "A5: the file named by that row counts"
+
+# A seeded path with an uncommitted edit counts the edit.
+adopt a8 3 100
+commit_all
+printf 'more\n' >> "$D/docs/seed2.md"
+gate BASE_REF=main
+check 0 "$EC" "dirty seeded file: a one-line edit is within budget ($OUT)"
+has "ok (101 lines in 1 files" "$OUT" "dirty seeded file: the edited file counts in full"
+
+# A7: git config templatecentral.base names the base the pre-push hook cannot take as an argument.
+adopt a7 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/develop main && git config --local templatecentral.base origin/develop)
+gate
+check 0 "$EC" "A7: templatecentral.base origin/develop is the base ($OUT)"
+has "ok (10 lines in 1 files" "$OUT" "A7: the diff is measured against origin/develop"
+(cd "$D" && git config --local templatecentral.base refs/remotes/origin/develop)
+gate
+check 0 "$EC" "A7: the full ref name is accepted ($OUT)"
+(cd "$D" && git tag v1)
+for bad in HEAD~1 refs/heads/main main origin/nope refs/tags/v1 -x 'origin/develop;x'; do
+  (cd "$D" && git config --local templatecentral.base "$bad")
+  gate
+  check 2 "$EC" "A7: templatecentral.base '$bad' fails closed ($OUT)"
+done
+(cd "$D" && git config --local --unset templatecentral.base)
+
 echo "seeded-change-size.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -314,7 +314,8 @@ if [ "$KIND" = ts ] || [ "$KIND" = jest ]; then
     refuse "the tests failed or did not run with coverage (exit $rc, tail above); fix them and run again. Install @vitest/coverage-v8 at the installed vitest version when it is missing"
   fi
   [ -f "$tmp/cov/coverage-summary.json" ] || refuse "the test run wrote no coverage-summary.json, so the line coverage cannot be read"
-  measured=$(sed -n 's/^{"total":{"lines":{"total":[0-9]*,"covered":[0-9]*,"skipped":[0-9]*,"pct":\([0-9.]*\)}.*/\1/p' "$tmp/cov/coverage-summary.json")
+  command -v node > /dev/null 2>&1 || refuse "node is not installed, so the coverage summary cannot be read"
+  measured=$(node -e 'try { const t = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).total; const p = t.lines.pct; if (typeof p === "number" && Number.isFinite(p) && p >= 0) console.log(String(p)); } catch (e) {}' "$tmp/cov/coverage-summary.json")
 else
   if [ -f .venv/bin/activate ]; then
     set +u
@@ -335,7 +336,13 @@ else
     refuse "pytest failed or did not run with coverage (exit $rc, tail above); fix the tests and run again. pytest-cov must be installed"
   fi
   [ -f "$tmp/cov.json" ] || refuse "pytest wrote no coverage JSON, so the line coverage cannot be read"
-  measured=$(sed -n 's/.*"totals": *{[^}]*"percent_covered": *\([0-9.]*\).*/\1/p' "$tmp/cov.json")
+  measured=$(python -I -c 'import json, sys
+try:
+    p = json.load(open(sys.argv[1]))["totals"]["percent_covered"]
+    if isinstance(p, (int, float)) and not isinstance(p, bool) and p >= 0:
+        print(repr(float(p)) if isinstance(p, float) else p)
+except Exception:
+    pass' "$tmp/cov.json")
 fi
 plain_num "$measured" || refuse "the measured coverage is not a plain number ($measured), so no floor is written"
 

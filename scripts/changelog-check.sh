@@ -6,10 +6,16 @@
 #   a missing base ref or merge base is an error.
 #   Every PR: "## [Unreleased]" in CHANGELOG.md at HEAD has no entry. Entries live in fragments.
 #   Normal PR (CHANGELOG.md not in the diff): adds at least one valid fragment under changelog.d/
-#   and no invalid entry there. It deletes no fragment and does not change the version value in
+#   and no invalid entry there. It may also modify and delete existing fragments (each must be a
+#   regular-file fragment at the merge base; a modified one must pass cl_content_ok at HEAD; a
+#   rename is a delete plus an add, and the add must be valid). It does not change the version value in
 #   .claude-plugin/plugin.json or .claude/harness.json (other edits are fine). Those two files
 #   may only be modified or added: deleted or type-changed fails. Each copy needs exactly one
 #   version line; minified JSON or a repeated key fails closed.
+#   Maintenance PR: no fragment added, at least one existing fragment modified or deleted, and
+#   every path in the diff is under changelog.d/ (any path outside it, CHANGELOG.md and the
+#   version files included, fails). Same per-fragment rules as above; README.md may not be deleted.
+#   The output lists each modified and deleted fragment so a reviewer sees them.
 #   Migration PR (the only CHANGELOG.md change empties "## [Unreleased]"): the same as a normal
 #   PR, and every entry removed from CHANGELOG.md is a line of an added fragment (backticks and *
 #   are ignored in that comparison, so a fragment may wrap a stray < in backticks or drop bold).
@@ -51,15 +57,18 @@
 #   line break and every code span; symlink, submodule or type-changed fragment; subdirectory;
 #   name outside the pattern (incl. spaces, newlines); fragment added then deleted in the same PR;
 #   README.md counted as a fragment; missing base ref or merge base; entries left under "##
-#   [Unreleased]"; in a normal PR a fragment deleted or modified (policy: a fragment belongs to
-#   the PR that added it), a changed, deleted or type-changed version file, a version value
+#   [Unreleased]"; a modified fragment with invalid new content; a deleted or modified path that
+#   is not a regular-file fragment at the merge base; changelog.d/README.md deleted; a PR with no
+#   fragment added and no fragment modified or deleted; a maintenance PR that touches a path
+#   outside changelog.d/; a changed, deleted or type-changed version file, a version value
 #   change, a minified or duplicate-key version file; a normal PR that edits CHANGELOG.md (it must
 #   then pass the replay, so free edits, history rewrites and fake release headings fail); a
 #   release PR with a fragment left or added, a path off the allow-list (this includes the
 #   assemble script, the lib, this check and the workflow), an extra or duplicate key in a version
 #   file, a version that is not greater; CHANGELOG.md deleted or type-changed; a malformed
 #   heading.
-# Does not catch: a fragment whose text is wrong or meaningless; inline Markdown inside a valid
+# Does not catch: a reworded fragment whose meaning changed; deleting a fragment a reviewer wanted
+#   kept (the output lists each one; the reviewer decides); a fragment whose text is wrong or meaningless; inline Markdown inside a valid
 #   line that cannot open a block or hide a backtick: emphasis, entity references (&lt;), bare
 #   URLs of any scheme (javascript: too), "www." hosts and email addresses (some renderers link
 #   them), look-alike letters (homoglyphs) and combining marks, a task box ([ ] x), a
@@ -99,7 +108,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/clcheck.XXXXXX") || die "mktemp failed"
 trap 'rm -rf "$work"' EXIT
 git diff --raw -z --no-renames --no-abbrev "$mb" HEAD > "$work/raw" || die "git diff failed"
 
-n_bad=0 n_rel=0 n_added=0 n_del=0 cl_status="" cl_mode="" cl_seen=0
+n_bad=0 n_rel=0 n_added=0 n_del=0 n_other=0 cl_status="" cl_mode="" cl_seen=0
+# Existing fragments the PR deletes or modifies; checked in the normal-PR block only, so a release
+# PR keeps its own rule 2 text.
+del_name=() del_om=() mod_name=() mod_om=() mod_nm=() mod_sha=()
 : > "$work/deleted"
 : > "$work/verfiles"
 : > "$work/verbad"
@@ -108,14 +120,16 @@ n_bad=0 n_rel=0 n_added=0 n_del=0 cl_status="" cl_mode="" cl_seen=0
 : > "$work/fragpairs"
 while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
   read -r _om nm _osha nsha st <<< "$meta"
+  _om=${_om#:}
   label=$(printable "$path")
   if [[ $path == CHANGELOG.md ]]; then
-    cl_seen=1; cl_status=$st; cl_mode=$nm; continue
+    cl_seen=1; cl_status=$st; cl_mode=$nm; n_other=$((n_other + 1)); continue
   fi
   if [[ $path == "$CL_DIR"/* ]]; then
     rest=${path#"$CL_DIR"/}
     if [[ $st == D ]]; then
       n_del=$((n_del + 1))
+      del_name+=("$rest") del_om+=("$_om")
       if [[ $rest != */* ]] && cl_name_category "$rest" >/dev/null; then
         printf '%s\n' "$rest" >> "$work/deleted"
       else
@@ -125,8 +139,11 @@ while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
     fi
     relq 2 "$label: nothing under $CL_DIR/ may be added or modified in a release PR"
     if [[ $rest == README.md ]]; then continue; fi
+    if [[ $st == M ]]; then
+      mod_name+=("$rest") mod_om+=("$_om") mod_nm+=("$nm") mod_sha+=("$nsha"); continue
+    fi
     if [[ $st != A ]]; then
-      bad "$label: only adding a fragment is allowed here (status $st)"; continue
+      bad "$label: only adding, modifying or deleting a fragment is allowed here (status $st)"; continue
     fi
     if [[ $rest == */* ]]; then bad "$label: fragments cannot live in a subdirectory"; continue; fi
     if ! cl_name_category "$rest" >/dev/null; then
@@ -145,6 +162,7 @@ while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
     n_added=$((n_added + 1))
     continue
   fi
+  n_other=$((n_other + 1))
   case $path in
     .claude-plugin/plugin.json|.claude/harness.json)
       if [[ $st == M || $st == A ]]; then
@@ -265,9 +283,37 @@ ver_same() {
 }
 
 if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
-  if [[ $n_del -gt 0 ]]; then
-    bad "$n_del fragment deletion(s): only the release PR deletes fragments"
-  fi
+  # Deleted and modified fragments: each must be a regular-file fragment at the merge base.
+  i=0
+  for rest in ${del_name[@]+"${del_name[@]}"}; do
+    label=$(printable "$CL_DIR/$rest")
+    if [[ $rest == */* ]] || ! cl_name_category "$rest" >/dev/null; then
+      bad "$label: only a fragment may be deleted (README.md and other paths stay)"
+    elif [[ ${del_om[i]} != 100644 && ${del_om[i]} != 100755 ]]; then
+      bad "$label: the deleted fragment is not a regular file at the merge base (mode ${del_om[i]})"
+    else
+      echo "changelog-check: deleted: $rest"
+    fi
+    i=$((i + 1))
+  done
+  i=0
+  for rest in ${mod_name[@]+"${mod_name[@]}"}; do
+    label=$(printable "$CL_DIR/$rest")
+    if ! cl_name_category "$rest" >/dev/null; then
+      bad "$label: name must be <slug>.<${CL_CATEGORIES// /|}>.md"
+    elif [[ ${mod_om[i]} != 100644 && ${mod_om[i]} != 100755 ]]; then
+      bad "$label: the modified fragment is not a regular file at the merge base (mode ${mod_om[i]})"
+    elif [[ ${mod_nm[i]} != 100644 && ${mod_nm[i]} != 100755 ]]; then
+      bad "$label: must be a regular file (mode ${mod_nm[i]})"
+    elif ! git cat-file blob "${mod_sha[i]}" > "$work/frag"; then
+      bad "$label: cannot read blob"
+    elif ! why=$(cl_content_ok "$work/frag"); then
+      bad "$label: $why"
+    else
+      echo "changelog-check: modified: $rest"
+    fi
+    i=$((i + 1))
+  done
   while IFS=$'\t' read -r p st; do
     bad "$p: status $st; a version file may only be modified or added in a normal PR"
   done < "$work/verbad"
@@ -277,10 +323,18 @@ if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
     ver_same "$p" "$key" || bad "$p: the \"$key\" value changes only in a release PR"
   done < "$work/verfiles"
   [[ $n_bad -eq 0 ]] || die "$n_bad invalid entry(ies)"
-  [[ $n_added -ge 1 ]] \
-    || die "no fragment added: create $CL_DIR/<slug>.<${CL_CATEGORIES// /|}>.md ($CL_DIR/README.md)"
-  echo "changelog-check: ok ($n_added fragment(s) added)"
-  exit 0
+  n_mod=${#mod_name[@]}
+  if [[ $n_added -ge 1 ]]; then
+    echo "changelog-check: ok ($n_added fragment(s) added, $n_mod modified, $n_del deleted)"
+    exit 0
+  fi
+  if [[ $n_mod -ge 1 || $n_del -ge 1 ]]; then
+    [[ $n_other -eq 0 ]] \
+      || die "no fragment added, and not a maintenance PR: $n_other path(s) changed outside $CL_DIR/"
+    echo "changelog-check: ok (maintenance PR: $n_mod fragment(s) modified, $n_del deleted)"
+    exit 0
+  fi
+  die "no fragment added: create $CL_DIR/<slug>.<${CL_CATEGORIES// /|}>.md ($CL_DIR/README.md)"
 fi
 
 echo "changelog-check: CHANGELOG.md is in the diff, so this PR must be a release PR" >&2
