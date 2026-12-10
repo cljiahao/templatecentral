@@ -22,7 +22,10 @@ bad() { echo "FAIL $1"; fail=1; }
 skip() { # skip <stack> <why>: a failure when a skip is not allowed
   if [ "$REQUIRE" = 1 ]; then bad "$1: $2 (a skip is a failure under CI)"; else echo "SKIPPED: $1: $2"; fi
 }
-[ -f "$FIX/assertless.test.ts" ] && [ -f "$FIX/asserting.test.ts" ] || { echo "FAIL probe fixtures missing in $FIX"; exit 1; }
+if [ ! -f "$FIX/assertless.test.ts" ] || [ ! -f "$FIX/asserting.test.ts" ]; then
+  echo "FAIL probe fixtures missing in $FIX"
+  exit 1
+fi
 scaffold() { # scaffold <stack> <dir>
   local st=$1 p=$2 part
   mkdir -p "$p"
