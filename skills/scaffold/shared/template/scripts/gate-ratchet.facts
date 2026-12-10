@@ -502,7 +502,7 @@ files	fastapi	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.
 files	fastapi	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	fastapi	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	fastapi	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-files	fastapi	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
+files	fastapi	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	.claude|.harness-base|scripts|check-test-count.sh
 files	fastapi	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	.claude|.harness-base|scripts|check-workarounds.sh
 files	fastapi	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 files	fastapi	8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	.claude|.harness-base|scripts|duplicate_tests_py.py
@@ -595,7 +595,7 @@ files	fastapi	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	s
 files	fastapi	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	fastapi	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	fastapi	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-files	fastapi	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
+files	fastapi	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	scripts|check-test-count.sh
 files	fastapi	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	scripts|check-workarounds.sh
 files	fastapi	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 files	fastapi	8aab7e87a42fa451fdddc2b3939b72e8d07bd3c3080f0e8abde6af8c043d910b	scripts|duplicate_tests_py.py
@@ -717,7 +717,7 @@ files	nestjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.c
 files	nestjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	nestjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	nestjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-files	nestjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
+files	nestjs	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	.claude|.harness-base|scripts|check-test-count.sh
 files	nestjs	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	.claude|.harness-base|scripts|check-workarounds.sh
 files	nestjs	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 files	nestjs	74533419873b70c91ad230148fa7195d0e095de13f8054de5ec6344797ea6da2	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
@@ -815,7 +815,7 @@ files	nestjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	sc
 files	nestjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	nestjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	nestjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-files	nestjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
+files	nestjs	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	scripts|check-test-count.sh
 files	nestjs	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	scripts|check-workarounds.sh
 files	nestjs	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 files	nestjs	74533419873b70c91ad230148fa7195d0e095de13f8054de5ec6344797ea6da2	scripts|duplicate-tests-ts.mjs
@@ -926,7 +926,7 @@ files	nextjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.c
 files	nextjs	c0a3b7f131a8d202ff90af2f7dcae4ee710c9624e84127e67676c75b1f230373	.claude|.harness-base|scripts|check-route-logging.mjs
 files	nextjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	nextjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-files	nextjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
+files	nextjs	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	.claude|.harness-base|scripts|check-test-count.sh
 files	nextjs	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	.claude|.harness-base|scripts|check-workarounds.sh
 files	nextjs	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 files	nextjs	74533419873b70c91ad230148fa7195d0e095de13f8054de5ec6344797ea6da2	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
@@ -1029,7 +1029,7 @@ files	nextjs	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	sc
 files	nextjs	c0a3b7f131a8d202ff90af2f7dcae4ee710c9624e84127e67676c75b1f230373	scripts|check-route-logging.mjs
 files	nextjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	nextjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-files	nextjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
+files	nextjs	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	scripts|check-test-count.sh
 files	nextjs	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	scripts|check-workarounds.sh
 files	nextjs	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 files	nextjs	74533419873b70c91ad230148fa7195d0e095de13f8054de5ec6344797ea6da2	scripts|duplicate-tests-ts.mjs
@@ -1167,7 +1167,7 @@ files	vite-react	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a8
 files	vite-react	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	.claude|.harness-base|scripts|check-review-record.sh
 files	vite-react	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	vite-react	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
-files	vite-react	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
+files	vite-react	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	.claude|.harness-base|scripts|check-test-count.sh
 files	vite-react	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	.claude|.harness-base|scripts|check-workarounds.sh
 files	vite-react	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	.claude|.harness-base|scripts|check-workflows.sh
 files	vite-react	74533419873b70c91ad230148fa7195d0e095de13f8054de5ec6344797ea6da2	.claude|.harness-base|scripts|duplicate-tests-ts.mjs
@@ -1268,7 +1268,7 @@ files	vite-react	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a8
 files	vite-react	4ebb3f408660f7bbe88f02ff369eab8c7093906e993e72bc599f7872e4ab9b59	scripts|check-review-record.sh
 files	vite-react	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	vite-react	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
-files	vite-react	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
+files	vite-react	c2669e1a5a66c669ced4099b693dfee193458353fd1a613020c0405962bea852	scripts|check-test-count.sh
 files	vite-react	4d2bae31df97313558d8aa86ed155087067e6f293467734ca426fd1453f2604a	scripts|check-workarounds.sh
 files	vite-react	ab80c3ab9f8ac2eeab4c5a0f0004f1e26fd6adacbc75469fd4bfe00e791070e7	scripts|check-workflows.sh
 files	vite-react	74533419873b70c91ad230148fa7195d0e095de13f8054de5ec6344797ea6da2	scripts|duplicate-tests-ts.mjs
