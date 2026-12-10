@@ -75,7 +75,7 @@ is_removable() {
     azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml | lefthook.yml) return 0 ;;
     docs/harness.md | docs/adr/0001-test-each-behaviour-once.md) return 0 ;;
     scripts/check-dockerfile.sh | scripts/check-dead-code.sh | scripts/check-docs.sh | scripts/check-env-example.sh | scripts/check-review-record.sh) return 0 ;;
-    scripts/check-comments.sh | scripts/check-comments.mjs | scripts/check-comments.py | scripts/check-comments.licences.txt) return 0 ;;
+    scripts/check-comments.sh | scripts/check-comments.mjs | scripts/check-comments.py) return 0 ;;
     scripts/check-duplicate-tests.sh | scripts/duplicate-tests-ts.mjs | scripts/duplicate_tests_py.py | scripts/assertless_tests_py.py) return 0 ;;
     scripts/check-exclude-reasons.sh | scripts/check-exclude-rules.sh | scripts/check-exclude-reasons.awk) return 0 ;;
     scripts/check-exclude-reasons.mjs | scripts/check-exclude-reasons.py | scripts/eslint-effective.mjs) return 0 ;;
