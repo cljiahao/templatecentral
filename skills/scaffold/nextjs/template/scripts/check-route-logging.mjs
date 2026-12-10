@@ -1,6 +1,4 @@
 // Fails the build if an App Router API handler is not wrapped in withLogging().
-// Each finding is one line "<file>:<line>: <METHOD>: <message>", so scripts/gate-baseline.sh can record existing gaps per file and handler (never per line) in an adopted project.
-// Not caught: a logging call that exists but logs nothing useful, and a route handler outside src/app/api.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

@@ -920,7 +920,7 @@ files	nextjs	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	.c
 files	nextjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
 files	nextjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	.claude|.harness-base|scripts|check-licences.sh
 files	nextjs	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	.claude|.harness-base|scripts|check-review-record.sh
-files	nextjs	04e064a68c7f76054adbd832acec8fcdd617332e7c220a348c2652b3984fd19b	.claude|.harness-base|scripts|check-route-logging.mjs
+files	nextjs	619a2154a5c12bae6e2f997f1b90255cd2ee5578d6a0fa87b82cfa44a0d5e977	.claude|.harness-base|scripts|check-route-logging.mjs
 files	nextjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	.claude|.harness-base|scripts|check-shared-gates.sh
 files	nextjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	.claude|.harness-base|scripts|check-supply-chain.sh
 files	nextjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	.claude|.harness-base|scripts|check-test-count.sh
@@ -1022,7 +1022,7 @@ files	nextjs	e1ecedf8d056fd430b53ff83245d07c5f563086ea1a0c6bf28bf3467105989ff	sc
 files	nextjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
 files	nextjs	520fe674e89d7765881c9a3d60860ad0e483018b7ea77e26a044053155194a81	scripts|check-licences.sh
 files	nextjs	1e82a9cd55338a2c6042e793de8244c7490c119a065c43c2626edef08678e716	scripts|check-review-record.sh
-files	nextjs	04e064a68c7f76054adbd832acec8fcdd617332e7c220a348c2652b3984fd19b	scripts|check-route-logging.mjs
+files	nextjs	619a2154a5c12bae6e2f997f1b90255cd2ee5578d6a0fa87b82cfa44a0d5e977	scripts|check-route-logging.mjs
 files	nextjs	16fda2dd3032e94ab8e746fda4f31b3f8a4bf052200c506e5e112b1b76f01883	scripts|check-shared-gates.sh
 files	nextjs	e871f3dd5850309717e8556d30d0126f771c3a880093b6079dd8edfa937a7c6c	scripts|check-supply-chain.sh
 files	nextjs	fef29bd66850c1835c76b928ac90c737877b8db802bec114606f2a67457e0eae	scripts|check-test-count.sh
