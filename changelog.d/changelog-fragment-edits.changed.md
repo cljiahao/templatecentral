@@ -1,0 +1,1 @@
+- `scripts/changelog-check.sh`: a normal PR may now also edit or delete existing fragments under `changelog.d/` (each must be a valid regular-file fragment), and a maintenance PR that touches only `changelog.d/` may edit or delete fragments with none added. The output lists every edited and deleted fragment.

@@ -276,13 +276,13 @@ mk q-readme; frag a.added.md; echo "- x" > "$R/changelog.d/README.md"; commit f
 runq "normal PR adding a fragment and editing changelog.d/README.md prints no release rule text" 0
 mk q-del; git -C "$R" checkout -q main; frag old.added.md; commit old; git -C "$R" checkout -q -b pr2
 git -C "$R" rm -q changelog.d/old.added.md; frag a.added.md; commit f
-runq "normal PR deleting another PR's fragment is refused" 1 "only the release PR deletes fragments"
+runq "normal PR deleting an existing fragment beside an added one passes (P2)" 0 "deleted: old.added.md"
 mk q-del-ctl; git -C "$R" checkout -q main; frag old.added.md; commit old; git -C "$R" checkout -q -b pr2
 frag a.added.md; commit f
 runq "control: normal PR adding a fragment beside an existing one" 0
 mk q-del-only; git -C "$R" checkout -q main; frag old.added.md; commit old; git -C "$R" checkout -q -b pr2
 git -C "$R" rm -q changelog.d/old.added.md; commit f
-runq "normal PR that only deletes a fragment" 1 "only the release PR deletes fragments"
+runq "maintenance PR that only deletes a fragment passes" 0 "maintenance PR"
 PJN=.claude-plugin/plugin.json; HJN=.claude/harness.json
 mk v-ctl; frag a.added.md; printf '{\n  "name": "x",\n  "description": "d",\n  "version": "1.0.0"\n}\n' > "$R/$PJN"; commit f
 runq "control: normal PR edits plugin.json but not the version" 0
@@ -350,7 +350,94 @@ run "README.md edit beside a fragment is tolerated" 0
 
 mk modfrag; git -C "$R" checkout -q main; frag old.added.md; commit old; git -C "$R" checkout -q -b pr2
 echo "- more" >> "$R/changelog.d/old.added.md"; commit mod
-BASE=main run "modifying an existing fragment is not an add" 1 "only adding"
+BASE=main run "maintenance PR that only modifies a fragment passes" 0 "modified: old.added.md"
+
+# Fragment edits (G0). A normal PR adds a fragment and may also modify or delete existing ones; a
+# maintenance PR touches only changelog.d/ and modifies or deletes at least one existing fragment.
+# fbase <name> <slug>...: scratch repo whose main holds the fragments <slug>.fixed.md, then branch pr2.
+fbase() {
+  mk "$1"; shift; git -C "$R" checkout -q main
+  local s; for s in "$@"; do printf -- '- old %s\n' "$s" > "$R/changelog.d/$s.fixed.md"; done
+  commit old; git -C "$R" checkout -q -b pr2
+}
+fedit() { printf -- '- new %s\n' "$1" > "$R/changelog.d/$1.fixed.md"; }
+
+fbase g-p1 a b; frag n.added.md; fedit a; commit f
+runq "P1: normal PR adds one fragment and edits another" 0 "modified: a.fixed.md"
+fbase g-p2 a b; frag n.added.md; git -C "$R" rm -q changelog.d/b.fixed.md; commit f
+runq "P2: normal PR adds one fragment and deletes another" 0 "deleted: b.fixed.md"
+fbase g-p3 a b c d e f g h; for s in a b c d e; do fedit $s; done
+git -C "$R" rm -q changelog.d/f.fixed.md changelog.d/g.fixed.md; commit f
+out=$(cd "$R" && bash "$CHECK" main 2>&1); rc=$?; ok=1
+for s in a b c d e; do [[ $out == *"modified: $s.fixed.md"* ]] || ok=0; done
+for s in f g; do [[ $out == *"deleted: $s.fixed.md"* ]] || ok=0; done
+if [[ $rc -eq 0 && $ok -eq 1 && $out != *"release rule"* ]]; then PASS=$((PASS + 1)); else
+  FAIL=$((FAIL + 1)); echo "FAIL: P3: maintenance PR edits 5 and deletes 2 and lists all 7: rc $rc: $out"; fi
+fbase g-p4 a; fedit a; echo "v1.0.1" > "$R/README.md"; commit f
+runq "P4: maintenance PR that also changes a root file" 1 "no fragment added"
+fbase g-p4b a; fedit a; echo x > "$R/scripts-new.sh"; commit f
+runq "P4b: maintenance PR that also adds an unrelated file" 1 "no fragment added"
+fbase g-p4c a; fedit a; printf '{\n  "name": "x",\n  "k": 1,\n  "version": "1.0.0"\n}\n' > "$R/.claude-plugin/plugin.json"; commit f
+runq "P4c: maintenance PR that also edits plugin.json" 1 "no fragment added"
+fbase g-p5 a; printf -- '- ok\n\n- two\n' > "$R/changelog.d/a.fixed.md"; commit f
+runq "P5: maintenance PR edit makes the content invalid (blank line)" 1 "a.fixed.md"
+fbase g-p5b a b; fedit b; printf -- '- bad `tick\n' > "$R/changelog.d/a.fixed.md"; commit f
+runq "P5b: one valid edit and one invalid edit" 1 "a.fixed.md"
+fbase g-p5c a; : > "$R/changelog.d/a.fixed.md"; commit f
+runq "P5c: edit empties a fragment" 1 "a.fixed.md"
+fbase g-p6 a; rm "$R/changelog.d/a.fixed.md"; ln -s -- "- real" "$R/changelog.d/a.fixed.md"; commit f
+runq "P6: edit turns a fragment into a symlink" 1 "status T"
+fbase g-p6b a; frag n.added.md; rm "$R/changelog.d/a.fixed.md"; ln -s -- "- real" "$R/changelog.d/a.fixed.md"; commit f
+runq "P6b: same beside an added fragment" 1 "status T"
+fbase g-p6c a; printf '%s\n' "- new" > "$R/real.md"; git -C "$R" rm -q changelog.d/a.fixed.md
+ln -s -- ../real.md "$R/changelog.d/a.fixed.md"; commit f
+runq "P6c: delete plus symlink at the same path" 1 "status T"
+# A symlink at the merge base: modify and delete both fail.
+mk g-p6d; git -C "$R" checkout -q main; ln -s -- "- x" "$R/changelog.d/s.fixed.md"; commit old
+git -C "$R" checkout -q -b pr2; rm "$R/changelog.d/s.fixed.md"; printf -- '- reg\n' > "$R/changelog.d/s.fixed.md"; commit f
+runq "P6d: base symlink replaced by a regular file" 1 "status T"
+mk g-p6e; git -C "$R" checkout -q main; ln -s -- "- x" "$R/changelog.d/s.fixed.md"; commit old
+git -C "$R" checkout -q -b pr2; git -C "$R" rm -q changelog.d/s.fixed.md; commit f
+runq "P6e: base symlink deleted" 1 "regular file"
+mk g-p6f; git -C "$R" checkout -q main; git -C "$R" update-index --add --cacheinfo "160000,$(git -C "$R" rev-parse HEAD),changelog.d/m.fixed.md"; git -C "$R" commit -qm sm
+git -C "$R" checkout -q -b pr2; git -C "$R" rm -q --cached changelog.d/m.fixed.md; git -C "$R" commit -qm f
+runq "P6f: base submodule deleted" 1 "regular file"
+fbase g-p7 a; git -C "$R" mv changelog.d/a.fixed.md changelog.d/b.fixed.md; commit f
+runq "P7: rename to a valid name is delete plus valid add" 0 "deleted: a.fixed.md"
+fbase g-p7b a; git -C "$R" mv changelog.d/a.fixed.md changelog.d/b.fixed.txt; commit f
+runq "P7b: rename to a bad name" 1 "name must be"
+fbase g-p7c a; mkdir "$R/changelog.d/sub"; git -C "$R" mv changelog.d/a.fixed.md changelog.d/sub/a.fixed.md; commit f
+runq "P7c: rename into a subdirectory" 1 "subdirectory"
+fbase g-p8 a; git -C "$R" rm -q changelog.d/README.md; commit f
+runq "P8: delete changelog.d/README.md alone" 1 "README.md"
+fbase g-p8b a; frag n.added.md; git -C "$R" rm -q changelog.d/README.md; commit f
+runq "P8b: delete changelog.d/README.md beside an added fragment" 1 "README.md"
+fbase g-p8c a; fedit a; git -C "$R" rm -q changelog.d/README.md; commit f
+runq "P8c: maintenance PR deletes README.md" 1 "README.md"
+fbase g-p9; echo x > "$R/scripts-x.sh"; commit f
+runq "P9: PR touches only scripts with no fragment change" 1 "no fragment added"
+fbase g-p9b a; commit nothing 2>/dev/null; git -C "$R" commit -q --allow-empty -m e
+runq "P9b: empty PR" 1 "no fragment added"
+fbase g-p9c a; echo "- x" > "$R/changelog.d/README.md"; commit f
+runq "P9c: README.md edit alone is no fragment change" 1 "no fragment added"
+fbase g-p10 a; fedit a; frag n.added.md; commit f
+runq "P10: maintenance PR that also adds a fragment is a normal PR" 0 "modified: a.fixed.md"
+fbase g-m1 a; fedit a; commit f
+runq "maintenance PR output names the form" 0 "maintenance PR"
+fbase g-m2 a b; git -C "$R" rm -q changelog.d/a.fixed.md changelog.d/b.fixed.md; commit f
+runq "maintenance PR that deletes every fragment" 0 "deleted: b.fixed.md"
+fbase g-m3 a; fedit a; echo "- x" >> "$R/CHANGELOG.md"; commit f
+run "CHANGELOG.md edit beside a fragment edit is still a release PR" 1 "release rule"
+fbase g-m4 a; fedit a; commit f
+run "maintenance PR passes the whole check once" 0 "ok"
+fbase g-m5 a; : > "$R/x"; printf -- '- same old a\n' > "$R/changelog.d/a.fixed.md"; commit f
+runq "maintenance PR whose only other path is a new untracked-like file" 1 "no fragment added"
+fbase g-m6 a; frag n.bogus.md; fedit a; commit f
+runq "bad added name beside a valid edit" 1 "name must be"
+fbase g-m7 a; printf -- '- old a\n' > "$R/changelog.d/a.fixed.md"; chmod +x "$R/changelog.d/a.fixed.md"; commit f
+runq "mode-only change 100644 to 100755 of a fragment passes as a modification" 0 "modified: a.fixed.md"
+fbase g-m8 a; rm "$R/changelog.d/a.fixed.md"; mkdir "$R/changelog.d/a.fixed.md"; echo "- x" > "$R/changelog.d/a.fixed.md/f"; commit f
+runq "fragment replaced by a directory" 1 "changelog.d/a.fixed.md"
 
 mk nobase; frag a.added.md; commit f
 BASE=nope run "missing base ref" 1 "not found"
