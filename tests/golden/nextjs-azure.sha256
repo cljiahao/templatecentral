@@ -2,7 +2,7 @@
 # Source: commit 0c436ab, skills/scaffold, via scripts/extract-fences.py.
 # Exception to the source commit: the seeded AGENTS.md, rules, tail, hooks and session-context.sh were trimmed to cap the per-session load (scripts/measure-seeded-load.sh).
 # Format: <sha256>  <path>
-2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1  .claude/agents/code-reviewer.md
+4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5  .claude/agents/code-reviewer.md
 af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d  .claude/allowed-licences.txt
 4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c  .claude/bundle-budget.txt
 eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6  .claude/change-size-exclude.txt
@@ -23,7 +23,7 @@ e8f19a996f5e512fa8f22ab4ea3f7f55827020f6bff7c596c2b087f00f2adb91  .claude/licenc
 bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22  .claude/registry-hosts.txt
 41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e  .claude/release-age-exclude.txt
 ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0  .claude/review-checklist-stack.txt
-fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1  .claude/review-checklist.txt
+29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e  .claude/review-checklist.txt
 c65862ea0316046635cb97ca3c755cb14573ae69112ff9cf6943d769ac1c5a3e  .claude/rules/nextjs.md
 4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859  .claude/settings.json
 1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f  .claude/skills/next-migrate/SKILL.md

@@ -444,7 +444,7 @@ whole	vite-react	2923a725bd4f84fc920f19c4a45f8307bd426bc6a60928007e9c38faabda5bd
 whole	vite-react	eb356546915a6d5fb0e5f900feeb26c7e096ed0b4c7c40434ee9e10eef4afb13	.github/workflows/ci.yml
 whole	vite-react	58696e8c8e8f0cfdaee90b559b46c96047f777999ed0f1c8b4c4332aac28d1b3	azure-pipelines.yml
 whole	vite-react	f6c9c57bdf56938b201dc01e53647a95819f9be58e2dd1da7613f55605d70a0d	azure-pipelines/templatecentral-gates.yml
-files	fastapi	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
+files	fastapi	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|.harness-base|.claude|agents|code-reviewer.md
 files	fastapi	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 files	fastapi	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 files	fastapi	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -465,7 +465,7 @@ files	fastapi	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.
 files	fastapi	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harness-base|.claude|registry-hosts.txt
 files	fastapi	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 files	fastapi	c2a95d39b93e2e9c3afeaf3c3b19ef158b2b1a5268b5bf3d64760a699738ef6b	.claude|.harness-base|.claude|review-checklist-stack.txt
-files	fastapi	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
+files	fastapi	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|.harness-base|.claude|review-checklist.txt
 files	fastapi	e7dc03b23fd052672dd6b9b3a28676bc2a92ef6dcafb5d4c167e67533102dba9	.claude|.harness-base|.claude|seeded-paths.txt
 files	fastapi	386dfc616667d67587e3acac1e770e71f0c980fd618aed329aa16f42e283e761	.claude|.harness-base|.claude|settings.json
 files	fastapi	51283eeb6d52ffc88f66a852cb5dca2a93655f5456fdc43d27dee927ed336888	.claude|.harness-base|.claude|skills|api-verify|SKILL.md
@@ -522,7 +522,7 @@ files	fastapi	09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.
 files	fastapi	16d4d8db6f23ffe13f199127a6fb7fc0c3214763b9bca4977f492852dafba040	.claude|.harness-base|scripts|set-coverage-floor.sh
 files	fastapi	85bb690b1d045dec135edf5224ad86dd17a276216061bc9d86eb5ddacd457ac8	.claude|.harness-base|scripts|smoke.sh
 files	fastapi	b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-files	fastapi	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
+files	fastapi	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|agents|code-reviewer.md
 files	fastapi	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 files	fastapi	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 files	fastapi	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -543,7 +543,7 @@ files	fastapi	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.
 files	fastapi	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registry-hosts.txt
 files	fastapi	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|release-age-exclude.txt
 files	fastapi	c2a95d39b93e2e9c3afeaf3c3b19ef158b2b1a5268b5bf3d64760a699738ef6b	.claude|review-checklist-stack.txt
-files	fastapi	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
+files	fastapi	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|review-checklist.txt
 files	fastapi	3851819b0e6dfc1930276dbc8181f5f03f44d8803f8cc17de11f6f036bc4a5ee	.claude|rules|fastapi.md
 files	fastapi	e7dc03b23fd052672dd6b9b3a28676bc2a92ef6dcafb5d4c167e67533102dba9	.claude|seeded-paths.txt
 files	fastapi	386dfc616667d67587e3acac1e770e71f0c980fd618aed329aa16f42e283e761	.claude|settings.json
@@ -658,7 +658,7 @@ files	fastapi	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	t
 files	fastapi	87e299879b4012134d4ab1c034bc9a6440b098c58e044456895fdf813385d204	test|test_utils|test_date.py
 files	fastapi	596cde394ac3506a78725eabc1e0500b73d0ba482762b60815e754668526b81e	test|test_utils|test_logging.py
 files	fastapi	6e061edaf34fa025a8236bc411649ce79029e3474da23289030e8c617de4fcc0	test|test_utils|test_security_headers.py
-files	nestjs	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
+files	nestjs	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|.harness-base|.claude|agents|code-reviewer.md
 files	nestjs	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 files	nestjs	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 files	nestjs	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -679,7 +679,7 @@ files	nestjs	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.c
 files	nestjs	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harness-base|.claude|registry-hosts.txt
 files	nestjs	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 files	nestjs	ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
-files	nestjs	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
+files	nestjs	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|.harness-base|.claude|review-checklist.txt
 files	nestjs	07b095cc19f8bfcbc550362338138f17a14e0859ffa43efc9dee1ca9982e9c46	.claude|.harness-base|.claude|seeded-paths.txt
 files	nestjs	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.claude|.harness-base|.claude|settings.json
 files	nestjs	66eaf32dab2335f6a69c5f51e8155cacbe2bb9d85cc4701de0225e675d4032c2	.claude|.harness-base|.claude|skills|nest-verify|SKILL.md
@@ -735,7 +735,7 @@ files	nestjs	09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.c
 files	nestjs	16d4d8db6f23ffe13f199127a6fb7fc0c3214763b9bca4977f492852dafba040	.claude|.harness-base|scripts|set-coverage-floor.sh
 files	nestjs	85bb690b1d045dec135edf5224ad86dd17a276216061bc9d86eb5ddacd457ac8	.claude|.harness-base|scripts|smoke.sh
 files	nestjs	b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-files	nestjs	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
+files	nestjs	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|agents|code-reviewer.md
 files	nestjs	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 files	nestjs	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 files	nestjs	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -756,7 +756,7 @@ files	nestjs	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.c
 files	nestjs	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registry-hosts.txt
 files	nestjs	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|release-age-exclude.txt
 files	nestjs	ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
-files	nestjs	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
+files	nestjs	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|review-checklist.txt
 files	nestjs	4bf47e1f7b11b4626f5b101ecd6c048407a2b5612784c0d2bead6801e5376f28	.claude|rules|nestjs.md
 files	nestjs	07b095cc19f8bfcbc550362338138f17a14e0859ffa43efc9dee1ca9982e9c46	.claude|seeded-paths.txt
 files	nestjs	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.claude|settings.json
@@ -865,7 +865,7 @@ files	nestjs	800a895e585e1f211f75762c1bd4c200044bd9a7f84bf5d3f241ff1ad979b206	ts
 files	nestjs	049284cfe9ab3f5f55ceb2278186a8e382e0a8969f018769e7580df84810d505	tsconfig.json
 files	nestjs	2040bd4160b2adc4ff59ed9099fb994e7c22f6a54b6642cd422fcee2ac94c0ba	vitest.config.e2e.mts
 files	nestjs	d2a1547469ed687add8b309003b38e947cce5aca9b4301187c6d1fc9d09ecb9f	vitest.config.mts
-files	nextjs	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
+files	nextjs	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|.harness-base|.claude|agents|code-reviewer.md
 files	nextjs	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 files	nextjs	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 files	nextjs	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -886,7 +886,7 @@ files	nextjs	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.c
 files	nextjs	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harness-base|.claude|registry-hosts.txt
 files	nextjs	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 files	nextjs	ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
-files	nextjs	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
+files	nextjs	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|.harness-base|.claude|review-checklist.txt
 files	nextjs	a8808e7536edbd54da3b9159bf56c6d5bf279877906f437cdc35f470e4fd9842	.claude|.harness-base|.claude|seeded-paths.txt
 files	nextjs	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.claude|.harness-base|.claude|settings.json
 files	nextjs	1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	.claude|.harness-base|.claude|skills|next-migrate|SKILL.md
@@ -943,7 +943,7 @@ files	nextjs	09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa9	.c
 files	nextjs	16d4d8db6f23ffe13f199127a6fb7fc0c3214763b9bca4977f492852dafba040	.claude|.harness-base|scripts|set-coverage-floor.sh
 files	nextjs	85bb690b1d045dec135edf5224ad86dd17a276216061bc9d86eb5ddacd457ac8	.claude|.harness-base|scripts|smoke.sh
 files	nextjs	b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-files	nextjs	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
+files	nextjs	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|agents|code-reviewer.md
 files	nextjs	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 files	nextjs	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 files	nextjs	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -964,7 +964,7 @@ files	nextjs	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.c
 files	nextjs	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registry-hosts.txt
 files	nextjs	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|release-age-exclude.txt
 files	nextjs	ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
-files	nextjs	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
+files	nextjs	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|review-checklist.txt
 files	nextjs	c65862ea0316046635cb97ca3c755cb14573ae69112ff9cf6943d769ac1c5a3e	.claude|rules|nextjs.md
 files	nextjs	a8808e7536edbd54da3b9159bf56c6d5bf279877906f437cdc35f470e4fd9842	.claude|seeded-paths.txt
 files	nextjs	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.claude|settings.json
@@ -1108,7 +1108,7 @@ files	nextjs	30a466d987770abb446babb94293e9e1e7dc5730fca6eb98c4d7209030ef9dd6	te
 files	nextjs	4d4dbacfe3c09484e20ee4b98c53f1a77e6679e0f53ea78697605e0b97861e8b	test|lib|frame-protection.test.ts
 files	nextjs	abcc09557e81e86610146fb0e4f3c26d540bb750fd9d19061973d40296e23a63	tsconfig.json
 files	nextjs	4e667bf1bad95899048df2231687a2f8da9e5581a912f245ec539e2d2da36cac	vitest.config.ts
-files	vite-react	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|.harness-base|.claude|agents|code-reviewer.md
+files	vite-react	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|.harness-base|.claude|agents|code-reviewer.md
 files	vite-react	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|.harness-base|.claude|allowed-licences.txt
 files	vite-react	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|.harness-base|.claude|bundle-budget.txt
 files	vite-react	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|.harness-base|.claude|change-size-exclude.txt
@@ -1129,7 +1129,7 @@ files	vite-react	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0
 files	vite-react	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|.harness-base|.claude|registry-hosts.txt
 files	vite-react	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|.harness-base|.claude|release-age-exclude.txt
 files	vite-react	ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|.harness-base|.claude|review-checklist-stack.txt
-files	vite-react	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|.harness-base|.claude|review-checklist.txt
+files	vite-react	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|.harness-base|.claude|review-checklist.txt
 files	vite-react	df014da4c7114d228a5a74a8ad3a62870209c1874f69228873aa7bfbad75e97f	.claude|.harness-base|.claude|seeded-paths.txt
 files	vite-react	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.claude|.harness-base|.claude|settings.json
 files	vite-react	8436a463b24cffbcfcbba9e6f9d88e1aee3048957c54424deef018d0b024a5b4	.claude|.harness-base|.claude|skills|skill-audit|SKILL.md
@@ -1184,7 +1184,7 @@ files	vite-react	09bbb6dc4d1be61544a0cd8b8344ac4f6f1a3b04c0dbb986fea090a702b8faa
 files	vite-react	16d4d8db6f23ffe13f199127a6fb7fc0c3214763b9bca4977f492852dafba040	.claude|.harness-base|scripts|set-coverage-floor.sh
 files	vite-react	85bb690b1d045dec135edf5224ad86dd17a276216061bc9d86eb5ddacd457ac8	.claude|.harness-base|scripts|smoke.sh
 files	vite-react	b78a9ae43f5b9ad0b5d6c92c1f986b1e0005ed1313b01e8e8fc4ca09c5e5f65b	.claude|.harness-base|scripts|test-budget.sh
-files	vite-react	2de7c67b2cd02ca6e3302e52da89cbe1c5e1f1cd6e964a55e2e2894e9cba69e1	.claude|agents|code-reviewer.md
+files	vite-react	4943189b9428d53d17d7f7040d633f9d718d93ec2c0324f6c5deb9e2ea1f35e5	.claude|agents|code-reviewer.md
 files	vite-react	af4cc4a30768a329da916b21de9960dce48bae8bfea1b0237e20be678af3683d	.claude|allowed-licences.txt
 files	vite-react	4237aa3d384bf3d2e27e7163149a0d7f3a4e12ccb5ab66bbaecb04d78b79cc5c	.claude|bundle-budget.txt
 files	vite-react	eb8cf70089062a9c297309be2b2e20f0240223feff1fe1eb5e188b371539f1b6	.claude|change-size-exclude.txt
@@ -1205,7 +1205,7 @@ files	vite-react	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0
 files	vite-react	bdaa785c95e21e9dc4ef70a8c376784784344426858620fd2b4d4c04f5daef22	.claude|registry-hosts.txt
 files	vite-react	41777b1a66bc13a7ff72eaaffcc82af7413206f1a06596d0789e3d441434da3e	.claude|release-age-exclude.txt
 files	vite-react	ed29d2aebe2e3f5c852c1b9bd29aea87c0fa07b176c0de4823ce54f16af85de0	.claude|review-checklist-stack.txt
-files	vite-react	fdf9fca2a99ae6f1a9efd417807c64847b65c07613cd02d47053b3bc71894cb1	.claude|review-checklist.txt
+files	vite-react	29b8d4a2e616782823b9b644c5cbfa706e39005ca1556ab1468334e24c66701e	.claude|review-checklist.txt
 files	vite-react	9bae4d396712ea547685f50ce18a6ce978aadccc1e38fed51452212c2ee2a457	.claude|rules|vite-react.md
 files	vite-react	df014da4c7114d228a5a74a8ad3a62870209c1874f69228873aa7bfbad75e97f	.claude|seeded-paths.txt
 files	vite-react	4139060add3e641c855a8faf9280da0e4e121f6a39c5be9d01e7a6ec4b4aa859	.claude|settings.json
