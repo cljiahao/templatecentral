@@ -159,6 +159,24 @@ while IFS= read -r p; do
   esac
 done < "$wd/base.paths"
 
+# (d) the gate baseline may only shrink: the merge-base copy of gate-baseline.sh judges growth. A new file, a missing base helper or an unreadable file fails closed.
+while IFS= read -r b; do
+  pre=${b%.claude/gate-baseline.txt}
+  if ! grep -Fxq -- "$b" "$wd/base.paths"; then finding WEAKENED "$b" "a new baseline file (every recorded count is growth)"; continue; fi
+  show "$mb" "$b" > "$wd/bl.base"; show HEAD "$b" > "$wd/bl.head"
+  cmp -s "$wd/bl.base" "$wd/bl.head" && continue
+  if ! grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/base.paths" || ! grep -Fxq -- "${pre}scripts/lib.sh" "$wd/base.paths"; then
+    finding UNREADABLE "$b" "the merge base has no ${pre}scripts/gate-baseline.sh and lib.sh to judge growth with (fail closed)"; continue
+  fi
+  mkdir -p "$wd/gb"
+  git show "$mb:${pre}scripts/gate-baseline.sh" > "$wd/gb/gate-baseline.sh" 2> /dev/null && git show "$mb:${pre}scripts/lib.sh" > "$wd/gb/lib.sh" 2> /dev/null || die "cannot read the baseline helper at the merge base"
+  grc=0
+  (cd "${pre:-.}" && bash "$wd/gb/gate-baseline.sh" -C . growth "$mb" HEAD > "$wd/gb.out" 2>&1) || grc=$?
+  [ "$grc" -eq 0 ] && continue
+  if [ "$grc" -ge 2 ]; then finding UNREADABLE "$b" "the baseline cannot be read: $(tr '\n' ' ' < "$wd/gb.out" | cut -c1-300)"
+  else while IFS= read -r l; do case "$l" in WEAKENED*) printf '%s\n' "$l" ;; esac; done < "$wd/gb.out"; weak=1; fi
+done < <(grep -E '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
+
 if [ "$weak" -ne 0 ]; then
   echo "gate-ratchet: a gate is weaker than at the merge base (findings above)." >&2
   exit 1

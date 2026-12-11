@@ -108,6 +108,46 @@ for f in .claude/hooks/pre.sh .claude/gates.txt lefthook.yml scripts/check-lint.
 done
 check 0 "$(printf '%s\n' "$LIST" | grep -c 'notes\|vitest.config')" "list-guarded: an ordinary file is not listed"
 
+# (d) gate baseline: growth is judged by the merge-base copy of gate-baseline.sh; shrinking passes; anything unreadable fails closed.
+TAB=$(printf '\t')
+mkb() {
+  mk "$1"
+  local w="$T/$1"
+  cp "$SEED/gate-baseline.sh" "$w/scripts/"
+  git -C "$w" checkout -q main
+  printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1\nlint\tsrc/b.ts\t2\ntypes\tsrc/t.ts\t1\n' > "$w/.claude/gate-baseline.txt"
+  git -C "$w" add -A && git -C "$w" commit -q -m baseline
+  git -C "$w" checkout -q feat && git -C "$w" merge -q --ff-only main
+}
+bprobe() {
+  local name=$1 ec=$2 want=$3; shift 3
+  mkb "$name"
+  edit "$T/$name" "$@"
+  run "$T/$name"
+  check "$ec" "$EC" "baseline $name: exit code ($OUT)"
+  [ -z "$want" ] || check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "baseline $name: output names '$want' ($OUT)"
+}
+mkb bl_control; edit "$T/bl_control" bash -c 'echo x > notes.txt'; run "$T/bl_control"
+check 0 "$EC" "baseline control: no baseline change passes ($OUT)"
+bprobe bl_raised 1 "the baseline grew" sed -i.b "s/^lint${TAB}src\/a.ts${TAB}1/lint${TAB}src\/a.ts${TAB}2/" .claude/gate-baseline.txt
+bprobe bl_new_entry 1 "the baseline grew" bash -c "printf 'types${TAB}src/u.ts${TAB}1\n' >> .claude/gate-baseline.txt"
+bprobe bl_lowered 0 "ok, no gate is weaker" sed -i.b "s/^lint${TAB}src\/b.ts${TAB}2/lint${TAB}src\/b.ts${TAB}1/" .claude/gate-baseline.txt
+bprobe bl_removed 0 "ok, no gate is weaker" sed -i.b "/^types/d" .claude/gate-baseline.txt
+bprobe bl_malformed 1 "UNREADABLE .claude/gate-baseline.txt" bash -c "printf 'lint${TAB}src/z.ts\n' >> .claude/gate-baseline.txt"
+bprobe bl_helper_deleted 1 "the baseline grew" bash -c "git rm -q scripts/gate-baseline.sh 2>/dev/null; rm -f scripts/gate-baseline.sh; sed -i.b 's/^lint${TAB}src\/a.ts${TAB}1/lint${TAB}src\/a.ts${TAB}9/' .claude/gate-baseline.txt"
+mk bl_nohelper_base; (cd "$T/bl_nohelper_base" && git checkout -q main && printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1\n' > .claude/gate-baseline.txt && git add -A && git commit -q -m b && git checkout -q feat && git merge -q --ff-only main)
+edit "$T/bl_nohelper_base" sed -i.b "s/^lint${TAB}src\/a.ts${TAB}1/lint${TAB}src\/a.ts${TAB}2/" .claude/gate-baseline.txt; run "$T/bl_nohelper_base"
+check 1 "$EC" "baseline: no helper at the merge base fails closed ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'fail closed')" "baseline: says fail closed"
+mk bl_new; edit "$T/bl_new" bash -c "printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1\n' > .claude/gate-baseline.txt"; run "$T/bl_new"
+check 1 "$EC" "baseline: a new file is WEAKENED ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'new baseline file')" "baseline: names the new file"
+mkb bl_rebase
+edit "$T/bl_rebase" bash -c "printf 'src/a.ts:1:1: m\nsrc/a.ts:2:1: m\nsrc/a.ts:3:1: m\n' | bash scripts/gate-baseline.sh rebaseline lint colon > /dev/null"
+run "$T/bl_rebase"
+check 1 "$EC" "baseline: the rebaseline output is still flagged ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'the baseline grew')" "baseline: rebaseline names the growth"
+
 # Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
 mk pinned
 (cd "$T/pinned" && mkdir -p .claude/skills/skill-audit .claude/skills/test-consolidate \
