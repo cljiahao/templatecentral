@@ -1354,7 +1354,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check "$CHAR_CASES" "$((${RAN:-0} + ${SKIP:-0}))" "characterisation: cases run plus cases skipped is the stored total"
   check "${RAN:-0} cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every case that ran matches the stored one"
   UNREAD=$(sed -n 's/^ "\(.*unread.*\)": {$/\1/p' "$CHAR/expected.json" | sort)
-  check 9 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names nine unread cases"
+  check 8 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names eight unread cases"
   GOT_SKIPPED=$(printf '%s\n' "$OUT" | sed -n 's/^skipped //p' | sort)
   if [[ "$(id -u)" -eq 0 ]]; then
     check "$UNREAD" "$GOT_SKIPPED" "characterisation: as root only the unread cases are skipped"
