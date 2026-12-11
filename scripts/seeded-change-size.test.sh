@@ -881,7 +881,7 @@ mf_entry() {
 }
 # adopt <name> <nfiles> <nlines>: main holds the project, the gate scripts and a manifest that lists nfiles seeded files; the work branch adds those files byte for byte (the adoption). Sets D.
 adopt() {
-  local i body="" h
+  local i body=""
   repo "$1"
   mkdir -p "$D/scripts" "$D/.claude" "$T/src-$1"
   cp "$SC/check-change-size.sh" "$SC/seeded-diff.sh" "$SC/lib.sh" "$D/scripts/"

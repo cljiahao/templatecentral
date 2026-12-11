@@ -344,8 +344,6 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/check-docs.test.sh	README.md
 @noread	bash scripts/adopt-docs-baseline.test.sh	README.md
 @noread	bash scripts/day-one.test.sh	README.md CHANGELOG.md
-@noread	bash scripts/gate-ratchet.test.sh	README.md
-@noread	bash scripts/seeded-adopt.test.sh	README.md FUTURE.md
 @noread	bash scripts/seeded-gates.test.sh	README.md
 @noread	bash scripts/seeded-change-size.test.sh	README.md
 @noread	bash scripts/seeded-shared-gates.test.sh	README.md CHANGELOG.md

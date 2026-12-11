@@ -27,6 +27,7 @@ mk() {
   printf '{ "typeCheckingMode": "strict" }\n' > "$w/pyrightconfig.json"
   printf 'min_tests 10\n' > "$w/test-count.txt"
   printf 'max_gzip_kb 200\n' > "$w/.claude/bundle-budget.txt"
+  # shellcheck disable=SC2016
   printf 'MAX=${CHANGE_SIZE_MAX_LINES:-800}\n' > "$w/scripts/check-change-size.sh"
   printf 'export default [{ rules: { semi: "error" } }]\n' > "$w/eslint.config.mjs"
   printf '{}\n' > "$w/knip.json"
@@ -88,12 +89,12 @@ check 2 "$(printf '%s\n' "$OUT" | grep -c '^WEAKENED')" "multi: both findings li
 
 # no base: a genuine first push passes, CI or a named missing base fails closed
 mk first
-(cd "$T/first" && OUT=$(bash scripts/gate-ratchet.sh auto 2>&1); EC=$?; echo "$EC|$OUT" > "$T/first.res")
-check 0 "$(cut -d'|' -f1 "$T/first.res")" "first push: exit code"
-check 1 "$(grep -c 'first push' "$T/first.res")" "first push: says so"
+run "$T/first" auto
+check 0 "$EC" "first push: exit code"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'first push')" "first push: says so"
 run "$T/first" no-such-branch
 check 2 "$EC" "missing base ref: fails closed ($OUT)"
-(cd "$T/first" && CI=true OUT=$(bash scripts/gate-ratchet.sh 2>&1); echo "$?" > "$T/usage.res")
+(cd "$T/first" && CI=true bash scripts/gate-ratchet.sh > /dev/null 2>&1; echo "$?" > "$T/usage.res")
 check 2 "$(cat "$T/usage.res")" "no argument: usage error"
 
 # --list-guarded: hooks, hook wiring, gate list and every script they name, all enforced
