@@ -6,7 +6,8 @@
 #                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
 #                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
 #   CHANGELOG.md             refused when the project has one: its history is never replaced by the template
-#   .claude/verify-harness.sh  replaced only when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
+#   .claude/verify-harness.sh  replaced when it is an unedited older release (its sha256 is on pristine-hashes.txt or superseded-seeded.txt for this path),
+#                            or when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
 #                            (a CRLF file is refused with that cause named: convert it to LF first)
 # Any other path is refused: merge it by hand. A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
 # The kept top-level settings keys can act: "env" sets environment variables for the tools Claude Code starts, and "statusLine" names a command Claude Code runs. They stay on the closed list
@@ -56,6 +57,7 @@ trap 'exit 143' TERM
 dir=$(dirname -- "$P/$REL")
 TMPF=$(mktemp "$dir/.tc-merge.XXXXXX") || die "cannot create a temp file in $dir"
 
+sha_of() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 mode_of() { if stat -f %Lp -- "$1" >/dev/null 2>&1; then stat -f %Lp -- "$1"; else stat -c %a -- "$1"; fi; }
 
 finish() {
@@ -83,6 +85,16 @@ case "$REL" in
     for f in "$REL" "$SC"; do
       if grep -q -- "$cr" "$P/$f"; then refuse "$f has CRLF line endings, so every line would differ; convert it to LF (tr -d '\\r' < $f > $f.lf && mv $f.lf $f), then run this again"; fi
     done
+    # An unedited older seeded copy is the template with nothing of the project's in it: its sha256 is on the released list (or the superseded list) for this path.
+    # It is replaced without the line check, because an older release may hold lines the new version dropped.
+    GEN=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    if have_sha=$(sha_of "$P/$REL") && awk -F '\t' -v h="$have_sha" -v p="$REL" '
+        FILENAME ~ /pristine-hashes[.]txt$/ && $1 == h && $3 == p && $4 != "masked" { f = 1 }
+        FILENAME ~ /superseded-seeded[.]txt$/ && $1 == h && $2 == p { f = 1 }
+        END { exit !f }' "$GEN/pristine-hashes.txt" "$GEN/superseded-seeded.txt" 2>/dev/null; then
+      cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
+      finish "replaced $REL: your file is an unedited older release of it. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh."
+    else
     # Every line of the project's file must be a line of the new version, in the same order and no more often (an ordered subsequence): a line that
     # exists in the new version but sits elsewhere, or is repeated, is the project's own change and is refused too. The new version is read in full first.
     only=$(awk '
@@ -101,7 +113,8 @@ case "$REL" in
       exit 1
     fi
     cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
-    finish "merged $REL: every line of your file is in the new version, in order. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh." ;;
+    finish "merged $REL: every line of your file is in the new version, in order. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh."
+    fi ;;
 
   .claude/settings.json)
     command -v python3 >/dev/null 2>&1 || refuse "python3 is not installed; the settings merge needs it. Install python3, or merge $SC into $REL by hand."

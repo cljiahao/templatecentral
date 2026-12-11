@@ -1,6 +1,0 @@
-{
-  "name": "demo",
-  "pnpm": {
-    "minimumReleaseAgeExclude": ["next"]
-  }
-}
