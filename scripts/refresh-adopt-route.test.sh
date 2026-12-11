@@ -244,7 +244,7 @@ contains "fastapi unknown shape: manual step printed" "select C901 and set max-c
 # fastapi: dotted and inline lint keys are never turned into a duplicate table; each fixture stays untouched with the manual step
 for fx in 'dot|[tool.ruff]\nlint.select = ["E"]\n' 'dotm|[tool.ruff]\nlint.mccabe.max-complexity = 8\nlint.select = ["C901"]\n' 'inl|[tool.ruff]\nlint = { select = ["E"] }\n' 'sub|[tool.ruff.lint]\nselect = ["C901"]\nmccabe.max-complexity = 8\n'; do
   n=${fx%%|*}; seed "$T/pd-$n" fastapi adopt
-  printf "${fx#*|}" >"$T/pd-$n/pyproject.toml"; commit_all "$T/pd-$n" pyproject
+  printf '%b' "${fx#*|}" >"$T/pd-$n/pyproject.toml"; commit_all "$T/pd-$n" pyproject
   h0=$(sha "$T/pd-$n/pyproject.toml"); out=$(run "$T/pd-$n" --apply)
   eq "$h0" "$(sha "$T/pd-$n/pyproject.toml")" "fastapi $n keys: pyproject.toml untouched"
   contains "fastapi $n keys: manual step printed" "select C901 and set max-complexity = 15" "$out"
