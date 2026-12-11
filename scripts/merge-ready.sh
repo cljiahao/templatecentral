@@ -36,13 +36,14 @@
 # Test seams (read only when TC_TEST=1): TC_GH (command replacing gh), TC_GIT (command replacing git), TC_REPO.
 set -uo pipefail
 
-REPO="cljiahao/templatecentral"
+# The repository comes from the current checkout (gh, else the origin remote); TC_REPO overrides it in tests.
+REPO=""
 GH=gh
 GIT=git
 if [[ "${TC_TEST:-}" == 1 ]]; then
   GH="${TC_GH:-gh}"
   GIT="${TC_GIT:-git}"
-  REPO="${TC_REPO:-$REPO}"
+  REPO="${TC_REPO:-}"
 fi
 # Job names a pull request may skip by design. Empty on purpose: add a name only with the workflow line that skips it.
 SKIP_ALLOWED=()
@@ -57,6 +58,13 @@ HEAD_SHA="$2"
 [[ "$PR" =~ ^[0-9]+$ ]] || usage
 [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || usage
 command -v jq > /dev/null 2>&1 || unknown "jq missing"
+if [[ -z "$REPO" ]]; then
+  REPO=$($GH repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null) || REPO=""
+fi
+if [[ -z "$REPO" ]]; then
+  REPO=$($GIT remote get-url origin 2> /dev/null | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##') || REPO=""
+fi
+[[ "$REPO" =~ ^[^/]+/[^/]+$ ]] || unknown "cannot work out the repository (gh repo view and the origin remote both failed)"
 PY=""
 for cand in python3 /usr/bin/python3; do
   if command -v "$cand" > /dev/null 2>&1 && "$cand" -c "import yaml" > /dev/null 2>&1; then PY="$cand"; break; fi

@@ -80,7 +80,8 @@ awk -F "$TAB" '{ print $3 }' "$TMP" | LC_ALL=C sort -u >"$TMP.dests"
 # A retired file ("-" in superseded-seeded.txt: no replacement) is dropped by that list, so a pristine row for the same hash and path is dead weight.
 # No superseded-seeded.txt means no retired rows (a checkout or fixture without the list). A file that exists must be readable and well formed: a data line is sha256, path, replacement, versions, tab separated.
 SUPERSEDED=$GEN/superseded-seeded.txt
-if [ -e "$SUPERSEDED" ]; then
+# -e is false for a dangling symlink; -L catches it so the readable-file check below fails instead of the list being read as absent.
+if [ -e "$SUPERSEDED" ] || [ -L "$SUPERSEDED" ]; then
   [ -f "$SUPERSEDED" ] && [ -r "$SUPERSEDED" ] || die "$SUPERSEDED is not a readable file"
   awk -F "$TAB" '/^#/ || NF == 0 { next } NF != 4 || $1 !~ /^[0-9a-f]{64}$/ { bad = 1 } END { exit bad }' "$SUPERSEDED" || die "$SUPERSEDED has a line that is not 'sha256<TAB>path<TAB>replacement<TAB>versions'"
 else

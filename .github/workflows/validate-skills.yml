@@ -31,7 +31,7 @@ jobs:
   ratchet-gate-tests:
     name: Seeded gate ratchet tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -39,17 +39,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version: '26'
-      - name: Enable the pnpm that each scaffold pins
-        run: corepack enable
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: '3.14'
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:
-          version: '0.13.7'
       - name: Seeded gate ratchet tests
         run: bash scripts/gate-ratchet.test.sh
 
@@ -105,8 +94,6 @@ jobs:
           fetch-tags: true
       - name: Harness live check tests
         run: bash scripts/harness-live.test.sh
-      - name: Effective eslint helper tests
-        run: bash scripts/eslint-effective.test.sh
 
   harness-refresh-tests-1:
     name: Harness refresh tests, shard 1/2
@@ -196,8 +183,8 @@ jobs:
       - name: Import-boundary gate tests, nestjs
         run: bash scripts/seeded-boundaries.test.sh --stack nestjs
 
-  seeded-adopt-shard-1:
-    name: Seeded adopt test, shard 1/10
+  seeded-adopt-tests:
+    name: Seeded adopt tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -207,8 +194,8 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Seeded adopt test, shard 1 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 1/10
+      - name: Seeded adopt tests
+        run: bash scripts/seeded-adopt.test.sh
 
   seeded-gate-helper-tests:
     name: Seeded gate helper tests
@@ -306,34 +293,6 @@ jobs:
             exit "$rc"
           fi
 
-  seeded-adopt-shard-2:
-    name: Seeded adopt test, shard 2/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 2 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 2/10
-
-  seeded-adopt-shard-7:
-    name: Seeded adopt test, shard 7/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 7 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 7/10
-
   seeded-ci-template-tests:
     name: Seeded CI template tests
     runs-on: ubuntu-24.04
@@ -368,20 +327,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y zsh
       - name: Template copy tests
         run: bash scripts/test-template-copy.sh
-
-  seeded-adopt-shard-5:
-    name: Seeded adopt test, shard 5/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 5 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 5/10
 
   shell-lint:
     name: Shellcheck repo scripts
@@ -453,62 +398,6 @@ jobs:
       - name: Local preflight script tests
         run: bash scripts/preflight.test.sh
 
-  seeded-adopt-shard-4:
-    name: Seeded adopt test, shard 4/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 4 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 4/10
-
-  seeded-adopt-shard-3:
-    name: Seeded adopt test, shard 3/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 3 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 3/10
-
-  seeded-adopt-shard-6:
-    name: Seeded adopt test, shard 6/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 6 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 6/10
-
-  seeded-adopt-shard-10:
-    name: Seeded adopt test, shard 10/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 10 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 10/10
-
   seeded-gate-ci-tests:
     name: Seeded gate tests, day-one and CI templates
     runs-on: ubuntu-24.04
@@ -539,34 +428,6 @@ jobs:
           fetch-tags: true
       - name: Version check tests (planted drift)
         run: bash scripts/check-versions.test.sh
-
-  seeded-adopt-shard-8:
-    name: Seeded adopt test, shard 8/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 8 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 8/10
-
-  seeded-adopt-shard-9:
-    name: Seeded adopt test, shard 9/10
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt test, shard 9 of 10
-        run: bash scripts/seeded-adopt.test.sh --shard 9/10
 
   keyless-gate-tests:
     name: Keyless gate tests
@@ -945,16 +806,7 @@ jobs:
       - shell-lint
       - seeded-gate-tests
       - seeded-gate-ci-tests
-      - seeded-adopt-shard-1
-      - seeded-adopt-shard-2
-      - seeded-adopt-shard-3
-      - seeded-adopt-shard-4
-      - seeded-adopt-shard-5
-      - seeded-adopt-shard-6
-      - seeded-adopt-shard-7
-      - seeded-adopt-shard-8
-      - seeded-adopt-shard-9
-      - seeded-adopt-shard-10
+      - seeded-adopt-tests
       - seeded-gate-helper-tests
       - seeded-gate-wiring-tests
       - seeded-src-tests-lint-tests

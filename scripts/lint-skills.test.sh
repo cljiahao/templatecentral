@@ -2111,10 +2111,10 @@ fails migrate_marker_literal_dollar_form_fails "Migrate docs: schema marker lite
 
 # Seeded AGENTS.md: a missing file fails, a path only another language's shared tree seeds fails, a path word inside a command is checked.
 agents_file_missing() { rm -f "$S/scaffold/nextjs/template-agents/AGENTS.md"; }
-agents_path_other_language() { strip_token "ruff check src/" "ruff check scripts/eslint-effective.mjs" "$S/scaffold/fastapi/template-agents/AGENTS.md"; }
+agents_path_other_language() { strip_token "ruff check src/" "ruff check scripts/check-comments.mjs" "$S/scaffold/fastapi/template-agents/AGENTS.md"; }
 agents_path_in_command() { strip_token "ruff check src/" "ruff check zz-gone/" "$S/scaffold/fastapi/template-agents/AGENTS.md"; }
 fails seeded_agents_file_missing_fails "Seeded AGENTS.md: every path" agents_file_missing "nextjs: template-agents/AGENTS.md is missing"
-fails seeded_agents_path_from_other_language_tree_fails "Seeded AGENTS.md: every path" agents_path_other_language "fastapi: scripts/eslint-effective.mjs"
+fails seeded_agents_path_from_other_language_tree_fails "Seeded AGENTS.md: every path" agents_path_other_language "fastapi: scripts/check-comments.mjs"
 fails seeded_agents_path_word_in_command_fails "Seeded AGENTS.md: every path" agents_path_in_command "fastapi: zz-gone/"
 
 # Fragment templates: a step that copies a fragment, or names no destination, must fail; the unchanged tree is the clean control.

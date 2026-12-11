@@ -275,20 +275,11 @@ scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-py-test-dirs.test.sh	bash scripts/seeded-py-test-dirs.test.sh
 skills/scaffold/shared/template-py/*	bash scripts/seeded-py-test-dirs.test.sh
 scripts/seeded-shared-gates.test.sh	bash scripts/seeded-shared-gates.test.sh
+scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
 scripts/seeded-affected-tests.test.sh	bash scripts/seeded-affected-tests.test.sh
 scripts/seeded-coverage-floor.test.sh	bash scripts/seeded-coverage-floor.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 1/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 2/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 3/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 4/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 5/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 6/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 7/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 8/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 9/10
-scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 10/10
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
@@ -297,7 +288,6 @@ scripts/ts-size-rules.real.test.sh	bash scripts/ts-size-rules.real.test.sh
 tests/fixtures/ts-size-probe/*	bash scripts/ts-size-rules.real.test.sh
 scripts/expect-expect.real.test.sh	bash scripts/expect-expect.real.test.sh
 tests/fixtures/expect-expect-probe/*	bash scripts/expect-expect.real.test.sh
-scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards-selftest
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 1/2
@@ -353,7 +343,6 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/check-docs.test.sh	README.md
 @noread	bash scripts/adopt-docs-baseline.test.sh	README.md
 @noread	bash scripts/day-one.test.sh	README.md CHANGELOG.md
-@noread	bash scripts/gate-ratchet.test.sh	README.md
 @noread	bash scripts/seeded-gates.test.sh	README.md
 @noread	bash scripts/seeded-change-size.test.sh	README.md
 @noread	bash scripts/seeded-shared-gates.test.sh	README.md CHANGELOG.md
@@ -371,16 +360,6 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/lint-skills.test.sh --shard 1/3	FUTURE.md
 @noread	bash scripts/lint-skills.test.sh --shard 2/3	FUTURE.md
 @noread	bash scripts/lint-skills.test.sh --shard 3/3	FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 1/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 2/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 3/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 4/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 5/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 6/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 7/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 8/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 9/10	README.md FUTURE.md
-@noread	bash scripts/seeded-adopt.test.sh --shard 10/10	README.md FUTURE.md
 # A prose or hook-payload mention of a document, not a read:
 @noread	bash scripts/test-ci-templates.sh	README.md
 @noread	node adapters/opencode/hooks.test.mjs	README.md
