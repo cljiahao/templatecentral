@@ -1353,7 +1353,7 @@ gate_support() {
     bundle) echo ".claude/bundle-budget.txt" ;;
     ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
-    duptests) echo "scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
+    duptests) echo "scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py" ;;
     commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
   esac
 }

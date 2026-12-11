@@ -1,0 +1,1 @@
+- `harness-refresh.sh --apply` on an adopted project now adds the complexity rule: `eslint-plugin-sonarjs` and `sonarjs/cognitive-complexity` at 15 on the TypeScript stacks, ruff `C901` and `max-complexity = 15` on fastapi. It edits only a closed config shape and prints the manual step otherwise.
