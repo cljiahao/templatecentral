@@ -1,0 +1,1 @@
+- Adoption keeps the project's plain `pnpm lint`, `pnpm build` and `pnpm typecheck` green: the adopt route wires the plain `lint` script through the gate baseline and no longer turns on `noImplicitOverride` (TS4114 on legacy classes). New scaffolds keep both as before.

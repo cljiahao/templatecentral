@@ -413,7 +413,7 @@ ratchet_repo() { # ratchet_repo <file> <text>: a repo whose base commit holds th
   n=$((n + 1))
   D="$T/r$n"
   mkdir -p "$D/scripts" "$D/.claude"
-  cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$D/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$D/scripts/gate-ratchet.facts"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
+  cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
   cp "$SH/template/.claude/gates.txt" "$D/.claude/gates.txt"
   printf '%s' "$2" > "$D/$1"
   git -C "$D" init -q -b main
@@ -439,13 +439,13 @@ for f in vitest.config.ts vite.config.ts vitest.config.mts; do
   ratchet
   check 1 "$RC" "$f: a hand-lowered floor fails the ratchet"
   has "WEAKENED" "$OUT" "$f: lowered is WEAKENED"
-  has "was 62, now 50" "$OUT" "$f: the message names both values"
+  has "from 62 to 50" "$OUT" "$f: the message names both values"
   ratchet_repo "$f" 'export default { test: { coverage: { thresholds: { lines: 62 } } } }
 '
   edit_commit "$f" 's/thresholds: { lines: 62 }/provider: "v8"/'
   ratchet
   check 1 "$RC" "$f: a removed floor fails the ratchet"
-  has "WEAKENED" "$OUT" "$f: removed is WEAKENED"
+  has "UNREADABLE" "$OUT" "$f: removed is UNREADABLE"
   ratchet_repo "$f" 'export default { test: { coverage: { thresholds: { lines: 62 } } } }
 '
   edit_commit "$f" 's/lines: 62/lines: 70/'
@@ -473,7 +473,7 @@ fail_under = 66
 edit_commit pyproject.toml '/fail_under/d'
 ratchet
 check 1 "$RC" "pyproject: a removed floor fails the ratchet"
-has "WEAKENED" "$OUT" "pyproject: removed is WEAKENED"
+has "UNREADABLE" "$OUT" "pyproject: removed is UNREADABLE"
 ratchet_repo pyproject.toml '[tool.ruff]
 line-length = 100
 
@@ -488,7 +488,7 @@ section "ratchet: the floor the script writes is the floor the ratchet reads"
 fx ts "$VT_COV"
 run FAKE_PCT=62.7
 mkdir -p "$D/.claude"
-cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/gate-ratchet-readers.sh" "$D/scripts/gate-ratchet-readers.sh"; cp "$(dirname "$RATCHET")/gate-ratchet.facts" "$D/scripts/gate-ratchet.facts"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
+cp "$RATCHET" "$D/scripts/gate-ratchet.sh"; cp "$(dirname "$RATCHET")/lib.sh" "$D/scripts/lib.sh"
 cp "$SH/template/.claude/gates.txt" "$D/.claude/gates.txt"
 git -C "$D" init -q -b main
 git -C "$D" add -A
@@ -497,7 +497,7 @@ git -C "$D" branch base
 edit_commit vitest.config.ts 's/lines: 62/lines: 61/'
 ratchet
 check 1 "$RC" "a floor written by the script, then hand-lowered, fails the ratchet"
-has "was 62, now 61" "$OUT" "the ratchet read the written value"
+has "from 62 to 61" "$OUT" "the ratchet read the written value"
 
 section "item 1: a floor in a comment or a string is no floor (--check, run and read-back)"
 VT_P1='export default defineConfig({
@@ -691,7 +691,7 @@ edit_commit jest.config.js 's/lines: 62/lines: 50/'
 ratchet
 check 1 "$RC" "jest: a hand-lowered floor fails the ratchet"
 has "WEAKENED" "$OUT" "jest: lowered is WEAKENED"
-has "was 62, now 50" "$OUT" "jest: the message names both values"
+has "from 62 to 50" "$OUT" "jest: the message names both values"
 ratchet_repo jest.config.js "module.exports = {
   coverageThreshold: { global: { lines: 62 } },
 };
@@ -699,7 +699,7 @@ ratchet_repo jest.config.js "module.exports = {
 edit_commit jest.config.js 's/coverageThreshold: { global: { lines: 62 } },//'
 ratchet
 check 1 "$RC" "jest: a removed floor fails the ratchet"
-has "WEAKENED" "$OUT" "jest: removed is WEAKENED"
+has "UNREADABLE" "$OUT" "jest: removed is UNREADABLE"
 ratchet_repo jest.config.js "module.exports = {
   coverageThreshold: { global: { lines: 62 } },
 };
@@ -724,7 +724,7 @@ edit_commit .coveragerc 's/fail_under = 66/fail_under = 40/'
 ratchet
 check 1 "$RC" ".coveragerc: a hand-lowered floor fails the ratchet"
 has "WEAKENED" "$OUT" ".coveragerc: lowered is WEAKENED"
-has "was 66, now 40" "$OUT" ".coveragerc: the message names both values"
+has "from 66 to 40" "$OUT" ".coveragerc: the message names both values"
 ratchet_repo .coveragerc '[report]
 fail_under = 66
 '

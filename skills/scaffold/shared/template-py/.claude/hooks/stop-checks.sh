@@ -52,7 +52,7 @@ while IFS= read -r f; do
     *) case "$f" in *.md|LICENSE*|CHANGELOG*) continue ;; esac ;;
   esac
   case "$f" in
-    test/*|tests/*)
+    test/*|tests/*|src/tests/*)
       case "${f##*/}" in
         # A deleted test-pattern file may be a helper other tests import: run everything.
         test_*.py|*_test.py) if [ -f "$f" ]; then tests="$tests
@@ -113,13 +113,16 @@ if [ -n "$src_changed" ]; then
   [ "$EC" -eq 0 ] || fail pyright
 fi
 if [ -n "$full" ]; then
-  tdirs=""
-  [ -d test ] && tdirs="test"
-  [ -d tests ] && tdirs="$tdirs tests"
+  # The folders come from py-test-dirs.sh (test/, tests/, src/tests/), the list the lint step and CI use. Without the helper, or when it refuses, the same closed list is checked here and pytest takes the folders that exist.
+  tdirs=$(bash scripts/py-test-dirs.sh 2>/dev/null) || {
+    tdirs=""
+    for d in test tests src/tests; do [ -d "$d" ] && tdirs="$tdirs $d"; done
+    tdirs=${tdirs# }
+  }
   # shellcheck disable=SC2086
   run python -m pytest -q $tdirs
-  # With no test/ or tests/ directory pytest uses the configured testpaths; collecting nothing there is a failure, not a pass.
-  if [ "$EC" -eq 5 ]; then echo "Stop gate: pytest collected no tests (no test/ or tests/ directory and no testpaths); add tests or configure testpaths." >&2; exit 2; fi
+  # With no test/, tests/ or src/tests/ directory pytest uses the configured testpaths; collecting nothing there is a failure, not a pass.
+  if [ "$EC" -eq 5 ]; then echo "Stop gate: pytest collected no tests (no test/, tests/ or src/tests/ directory and no testpaths); add tests or configure testpaths." >&2; exit 2; fi
 else
   set --
   while IFS= read -r t; do [ -n "$t" ] && set -- "$@" "$t"; done <<EOF2

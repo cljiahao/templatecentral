@@ -260,7 +260,7 @@ if [ "$PART" = manifest ]; then
   tpl_sha() { local t r; t=$(mktemp "${TMPDIR:-/tmp}/tc-copy.XXXXXX") || return 1; if resolve_tc_only "$1" "$t"; then sha "$t"; r=$?; else r=1; fi; rm -f -- "$t"; return $r; }
   # Core seeded files, then every hook, in fixed order; absent files are left out.
   list=$(
-    printf '%s\n' AGENTS.md CLAUDE.md .claude/settings.json
+    printf '%s\n' AGENTS.md CLAUDE.md .claude/settings.json vitest.config.ts vitest.config.mts vite.config.ts
     for s in $skills; do printf '.claude/skills/%s/SKILL.md\n' "$s"; done
     printf '%s\n' .claude/skills/skill-audit/SKILL.md
     # Only hooks the plugin ships: a user's own hook in .claude/hooks is never recorded as seeded.
@@ -271,8 +271,8 @@ if [ "$PART" = manifest ]; then
     done
     printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt \
-      .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh scripts/gate-ratchet-readers.sh scripts/gate-ratchet.facts \
-      scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/smoke.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-dead-code.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/lib.sh scripts/seeded-diff.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-test-count.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/seeded-files.sh scripts/eslint-effective.mjs scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/py-test-dirs.sh scripts/hook-shim.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
+      .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
+      scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/smoke.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-dead-code.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/lib.sh scripts/seeded-diff.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-test-count.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/seeded-files.sh scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/py-test-dirs.sh scripts/hook-shim.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
       .claude/skills/test-consolidate/SKILL.md docs/adr/0001-test-each-behaviour-once.md docs/harness.md .github/dependabot.yml
   )
   # The exact paths the plugin ships under scripts/, .lefthook/ and .claude/: the only ones seeded-files.sh may exempt. The ratchet freezes this file.
@@ -424,7 +424,7 @@ TC_PATS
       echo "Wrote $TGT/.prettierignore from the stack template."
     else
       am_note="seeded files prettier must not reformat"
-      append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/eslint-effective.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
+      append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
       am_note=""
     fi
     # The seeded CI step and the pre-push duplication check run `pnpm exec jscpd`, which fails with "command not found" when the project does not declare it. Declare it at the version the stack template pins; the install itself stays the user's `pnpm install`.

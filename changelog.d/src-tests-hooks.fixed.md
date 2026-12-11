@@ -1,0 +1,1 @@
+- The seeded Python stop hook and pre-push affected-tests run now know the `src/tests/` layout (via `scripts/py-test-dirs.sh`): a changed test file there runs alone; an unknown layout still runs the full suite.
