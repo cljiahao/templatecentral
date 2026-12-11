@@ -10,6 +10,6 @@ No hook enforces these. Authenticate every route that reads or changes user data
 ## Git Workflow
 Branch from fresh `main` (`git fetch -p`, `git pull --ff-only`).
 Fix stale docs in the same change; `scripts/check-docs.sh` checks them.
-Before a push: `scripts/record-review.sh`.
+Before a push: run the `code-reviewer` agent on the diff.
 
 A failing gate: fix its cause, never suppress it; change a gate or rule only in its own reviewed change.

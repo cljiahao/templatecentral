@@ -96,7 +96,7 @@ whole_content() {
   wclabel="first push"
   ref="the empty tree"
   decision=$1
-  bash "$here/check-review-record.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so whole content cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
+  bash "$here/seeded-diff.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so whole content cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
   seeded=$(cat "$wd/seeded.lst") || die "cannot read the seeded file list"
 }
 
@@ -172,7 +172,7 @@ else
       decision="BASE_REF from the environment, accepted because it names the pipeline target branch ($target)"
       env_base=origin/$target
     else
-      if bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1; then
+      if first_push > /dev/null 2>&1; then
         die "BASE_REF from the environment is refused on a first push: no base exists, so a base set by hand could only empty the diff. Fix: unset BASE_REF."
       fi
       decision="BASE_REF from the environment (not CI)"
@@ -185,7 +185,7 @@ else
     decision="pipeline target branch ($target)"
   elif [ "$ci" = 1 ]; then
     die "in CI the base ref is never guessed and no pull-request target variable is set (GITHUB_BASE_REF or SYSTEM_PULLREQUEST_TARGETBRANCH). Fix: pass the base ref as an argument in the pipeline step."
-  elif bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1; then
+  elif first_push > /dev/null 2>&1; then
     whole_content "first push, no base branch: every tracked source file is judged as new, except files equal to their seeded copy"
   else
     head_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD 2> /dev/null || true)
@@ -206,7 +206,7 @@ else
       whole_content "every remote-tracking base stands at HEAD, so none can be told from a ref written by hand: every tracked source file is judged as new, except files equal to their seeded copy"
       wclabel="whole content"
     elif [ -z "$ref" ]; then
-      bash "$here/check-review-record.sh" --first-push > /dev/null 2>&1
+      first_push > /dev/null 2>&1
       [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, and a local branch is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
       die "no default branch found to diff against. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
     fi
@@ -230,7 +230,7 @@ else
   head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
   # A base diff also leaves out seeded files equal to their table row; with no readable table nothing is left out, so every file is judged.
   if [ "$first" = 0 ]; then
-    seeded=$(bash "$here/check-review-record.sh" --seeded-paths 2> /dev/null) || seeded=""
+    seeded=$(bash "$here/seeded-diff.sh" --seeded-paths 2> /dev/null) || seeded=""
   fi
   git -c core.quotePath=false diff --relative --src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff --no-textconv --text -U0 -M --diff-filter=AMR "$mb" -- . > "$wd/diff" 2> "$wd/diff.err" || die "git diff failed: $(head -n 1 "$wd/diff.err")"
   LC_ALL=C awk '
