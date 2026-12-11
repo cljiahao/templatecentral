@@ -1504,7 +1504,8 @@ out=$(dupchk check "$TSOUT"); check "one-line ts bodies: control, the recorded t
 printf 'it("a", () => { foo(2); });\n' >"$HP/src/t.test.ts"
 out=$(dupchk check "$TSOUT"); check "one-line ts bodies: a different body on the same line is refused" 1 $?
 printf 'def test_c1():\n    f(1)\n' >"$HP/src/c.py"
-rm -f "$HP/$BL"
+printf 'def test_one(): sum([1, 2])\n' >"$HP/src/t.py"
+rm -f "$HP/$BL"; out=$(dupchk record "$PYOUT"); check "unreadable-source setup: a baseline exists" 0 $?
 # a source that cannot be read or a line outside it is an unreadable line: it fails and records nothing
 out=$(dupchk check 'FAIL src/gone.py:1: test test_a has no assertion on a result. Fix: assert on the result.'); check "an unreadable source file fails closed" 1 $?
 out=$(dupchk check 'FAIL src/c.py:99: test test_a has no assertion on a result. Fix: assert on the result.'); check "a line outside the source fails closed" 1 $?

@@ -1,5 +1,4 @@
-// Helper of check-duplicate-tests.sh (the gate keeps its name; it now enforces assertions only): prints one record per TS/JS test case.
-// Record kinds: C case with a body and an assertion, A case with no assertion, U named handler not defined in the file, T no body.
+// Helper of check-duplicate-tests.sh: one record per TS/JS test case, for the assertion check.
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
