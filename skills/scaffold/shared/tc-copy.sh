@@ -430,11 +430,11 @@ TC_PATS
     # The seeded CI step and the pre-push duplication check run `pnpm exec jscpd`, which fails with "command not found" when the project does not declare it. Declare it at the version the stack template pins; the install itself stays the user's `pnpm install`.
     pj="$TGT/package.json"
     if [ -f "$pj" ] && [ ! -L "$pj" ]; then
-      pins=""
+      pins=()
       for dep in jscpd eslint-plugin-sonarjs; do
         jv=$(sed -n "/^[[:space:]]*\"$dep\":/{s/^[[:space:]]*\"$dep\":[[:space:]]*\"\([^\"]*\)\".*/\1/;p;q;}" "$SK/template/package.json")
         [ -n "$jv" ] || stop "$SK/template/package.json has no $dep version"
-        pins="$pins $dep@$jv"
+        pins+=("$dep@$jv")
       done
       # eslint-plugin-sonarjs carries the complexity rule the live check probes; the config edit below needs it declared.
       node -e '
@@ -451,7 +451,7 @@ TC_PATS
         const m = /^[ \t]+/m.exec(text);
         fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
         console.log("Declared " + added.join(", ") + " in devDependencies of " + f + ": run pnpm install to fetch it.");
-      ' "$pj" $pins || stop "cannot declare jscpd and eslint-plugin-sonarjs in $pj (is it valid JSON?)"
+      ' "$pj" "${pins[@]}" || stop "cannot declare jscpd and eslint-plugin-sonarjs in $pj (is it valid JSON?)"
     else
       echo "No package.json in $TGT: declare jscpd (the version in the stack template) in the project's dev dependencies yourself."
     fi
