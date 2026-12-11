@@ -491,7 +491,7 @@ JS
     ;;
   exclusions)
     gate_script scripts/check-exclude-reasons.sh
-    bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh || fail "a coverage, Sonar or mutation exclude has no reason, hides a whole source scope, or could not be read (output above). Write a reason: line above it, or remove the exclude."
+    bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh || fail "an exclude or inline ignore has no reason, or an exclude hides a whole source root (output above). Write a reason: line above it, or remove the exclude."
     ;;
   mutation)
     pr_only

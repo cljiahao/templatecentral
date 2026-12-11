@@ -905,7 +905,7 @@ done
 
 # characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
 CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
-CHAR_CASES=706
+CHAR_CASES=287
 CHAR_TMP=$T/char-tmp
 mkdir -p "$CHAR_TMP"
 char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
@@ -924,7 +924,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check "$CHAR_CASES" "$((${RAN:-0} + ${SKIP:-0}))" "characterisation: cases run plus cases skipped is the stored total"
   check "${RAN:-0} cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every case that ran matches the stored one"
   UNREAD=$(sed -n 's/^ "\(.*unread.*\)": {$/\1/p' "$CHAR/expected.json" | sort)
-  check 4 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names four unread cases"
+  check 3 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names three unread cases"
   GOT_SKIPPED=$(printf '%s\n' "$OUT" | sed -n 's/^skipped //p' | sort)
   if [[ "$(id -u)" -eq 0 ]]; then
     check "$UNREAD" "$GOT_SKIPPED" "characterisation: as root only the unread cases are skipped"
@@ -1281,10 +1281,9 @@ cc_tree f; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; mkdir -p 
 check 2 "$CEC" "probe f: TypeScript scan with a nested Python file and check-comments.py missing exits 2 ($COUT)"; has "check-comments.py is missing" "$COUT" "probe f: the message names the missing reader"
 
 # Base-diff probes: the Python reader ships on every stack, and a seeded file equal to its table row is left out of a base diff.
-# check-exclude-reasons.py ships on every stack and holds real comment-shape findings (docstrings below top level), so a gate that judges it fails these probes.
 bd_repo() { # bd_repo <dir> <stack> — a base commit with only .gitignore, then the seeded scripts on top
   repo "$1" "$2"
-  cp "$PYREADER" "$SHARED/template/scripts/check-exclude-reasons.py" "$1/scripts/"
+  cp "$PYREADER" "$1/scripts/"
   mkdir -p "$1/src"
   (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main && "${GIT[@]}" add .gitignore && "${GIT[@]}" commit -q -m base && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
 }
@@ -1296,7 +1295,7 @@ for st in nextjs vite-react nestjs; do
   gate_diff "$d" origin/main
   check 0 "$EC" "c1/c2 $st: a pristine seeded Python script and a clean project script pass ($OUT)"
   lacks "is missing" "$OUT" "c1/c2 $st: no missing-reader message"
-  lacks "check-exclude-reasons.py" "$OUT" "c1/c2 $st: the pristine seeded script is not judged"
+  lacks "scripts/check-comments.py" "$OUT" "c1/c2 $st: the pristine seeded script is not judged"
 done
 d=$T/bd-c3
 bd_repo "$d" fastapi
@@ -1305,14 +1304,14 @@ commit_all "$d" head
 gate_diff "$d" origin/main
 check 1 "$EC" "c3 fastapi base diff: a bad project file fails ($OUT)"
 has "src/bad.py" "$OUT" "c3: the project file is named"
-lacks "check-exclude-reasons.py" "$OUT" "c3: the pristine seeded script is not judged"
+lacks "scripts/check-comments.py" "$OUT" "c3: the pristine seeded script is not judged"
 d=$T/bd-c4
 bd_repo "$d" fastapi
-printf 'x = 1  # trailing note\n' >> "$d/scripts/check-exclude-reasons.py"
+printf 'x = 1  # trailing note\n' >> "$d/scripts/check-comments.py"
 commit_all "$d" head
 gate_diff "$d" origin/main
 check 1 "$EC" "c4: a seeded script edited by one line fails ($OUT)"
-has "scripts/check-exclude-reasons.py:" "$OUT" "c4: the edited seeded script is judged in full"
+has "scripts/check-comments.py:" "$OUT" "c4: the edited seeded script is judged in full"
 d=$T/bd-c5
 bd_repo "$d" nextjs
 printf 'A = 1\n' > "$d/scripts/tool.py"
