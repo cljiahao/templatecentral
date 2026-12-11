@@ -1,0 +1,1 @@
+- Seeded `duplicate-tests` gate now checks only that every test asserts something. The detectors for duplicate and near-duplicate tests (`duplicate_tests_py.py` and the duplicate part of `duplicate-tests-ts.mjs` and `check-duplicate-tests.sh`) are removed. The gate keeps its name, so existing baselines and hook entries still work.

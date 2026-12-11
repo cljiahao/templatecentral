@@ -70,7 +70,7 @@ check 1 "$EC" "a file named tests beside a real test/ fails closed"
 proj linked_file tests; rm -f "$D/tests/unit/test_a.py"; ln -s ../../src/app.py "$D/tests/unit/test_a.py"; resolve
 check 1 "$EC" "a symlinked test file does not count"
 
-# src/tests (probes T1-T7; T6 is every probe above this block): one more exact root, nothing broader.
+# src/tests (probes T1-T5 and T7; the probes above this block are the earlier, unlabelled set): one more exact root, nothing broader.
 proj src_tests src/tests; resolve
 check 0 "$EC" "T1 src/tests/ only passes"; check "src/tests/" "$OUT" "T1 prints src/tests/"
 proj t2 tests; resolve
@@ -89,8 +89,8 @@ proj t7 test srcplain; resolve
 check 0 "$EC" "T7 test/ beside a symlinked src with no src/tests passes"; check "test/" "$OUT" "T7 prints test/"
 proj t5b src/tests empty:tests; resolve
 check 1 "$EC" "an empty tests/ beside src/tests/ still fails"
-proj t7 empty:src/tests; resolve
-check 1 "$EC" "empty src/tests/ fails"
+proj t7c empty:src/tests; resolve
+check 1 "$EC" "T7c empty src/tests/ fails"
 proj t8 file:src/tests; resolve
 check 1 "$EC" "a file named src/tests fails closed"
 

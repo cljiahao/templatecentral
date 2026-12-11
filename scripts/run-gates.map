@@ -241,8 +241,8 @@ scripts/remove-example-edge.test.sh	bash scripts/remove-example-edge.test.sh
 scripts/gate-ratchet.test.sh	bash scripts/gate-ratchet.test.sh
 scripts/supply-chain.test.sh	bash scripts/supply-chain.test.sh
 scripts/seeded-comments.test.sh	bash scripts/seeded-comments.test.sh
-scripts/seeded-duplicate-tests.test.sh	bash scripts/seeded-duplicate-tests.test.sh
 scripts/seeded-assertless-tests.test.sh	bash scripts/seeded-assertless-tests.test.sh
+scripts/seeded-gate-plumbing.test.sh	bash scripts/seeded-gate-plumbing.test.sh
 scripts/seeded-precommit-speed.test.sh	bash scripts/seeded-precommit-speed.test.sh
 scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.sh
 scripts/seeded-mutation-diff.test.sh	bash scripts/seeded-mutation-diff.test.sh
@@ -256,13 +256,11 @@ scripts/seeded-dead-code.test.sh	bash scripts/seeded-dead-code.test.sh
 tests/fixtures/mutation-diff/*	bash scripts/seeded-mutation-diff.test.sh
 tests/fixtures/contract/*	bash scripts/seeded-contract.test.sh
 tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh
-tests/fixtures/seeded-duplicate-tests/*	bash scripts/seeded-duplicate-tests.test.sh
 tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh
 scripts/check-lefthook-gates.test.sh	bash scripts/check-lefthook-gates.test.sh
 scripts/check-lefthook-gates.py	bash scripts/check-lefthook-gates.test.sh
-scripts/gate-baselined-paths.test.sh	bash scripts/gate-baselined-paths.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh
 scripts/seeded-sbom.test.sh	bash scripts/seeded-sbom.test.sh
 scripts/seeded-bundle-size.test.sh	bash scripts/seeded-bundle-size.test.sh

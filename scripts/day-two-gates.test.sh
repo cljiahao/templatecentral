@@ -82,7 +82,6 @@ D=$(mk rl 10 1)
 i=1; while [ "$i" -le 55 ]; do route "$D" "r$i" "$BARE"; i=$((i + 1)); done
 rl "$D"; check 1 "$RC" "control: 55 unlogged handlers with no baseline fail"
 base "$D" run record route-logging > /dev/null; check 0 "$?" "the 55 existing handlers are recorded"
-has "route-logging	script" "$(cat "$D/.claude/gate-baseline.txt")" "the gate line names the script tool"
 case "$(cat "$D/.claude/gate-baseline.txt")" in *src/app/api/r1/route.ts:[0-9]*) FAIL=$((FAIL + 1)); echo "FAIL: no line number in the baseline" ;; *) PASS=$((PASS + 1)) ;; esac
 rl "$D"; check 0 "$RC" "P4: the recorded handlers pass ($OUT)"
 echo 'export const unrelated = 1;' >> "$D/src/a.ts"; rl "$D"
@@ -99,9 +98,6 @@ route "$D" fresh "$BARE"; rl "$D"
 check 1 "$RC" "P6: an unlogged handler in a new file fails"
 has "fresh/route.ts" "$OUT" "P6: the new file is named"
 rm -rf "${D:?}/src/app/api/fresh"
-printf 'export { GET } from "./impl";\n' > "$D/src/app/api/r9/route.ts"; rl "$D"
-check 1 "$RC" "a re-exported handler replacing a recorded one fails (a different shape)"
-route "$D" r9 "$BARE"
 rl "$D"; check 0 "$RC" "control: back to the recorded state passes"
 
 # P7: growth. The base commit holds the baseline; the head adds a handler and records it in the same change.
@@ -111,7 +107,7 @@ git_ -C "$D" checkout -qb change
 route "$D" fresh "$BARE"
 base "$D" run record route-logging > /dev/null; nonzero "$?" "P7: the recorder itself refuses to add an entry to a recorded gate"
 B=$D/.claude/gate-baseline.txt
-{ head -n 2 "$B"; { tail -n +3 "$B"; printf 'route-logging\tsrc/app/api/fresh/route.ts\t1\tGET: bare handler export; wrap it in withLogging()\n'; } | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2 -k4; } > "$B.new" && mv "$B.new" "$B"
+{ head -n 1 "$B"; { tail -n +2 "$B"; printf 'route-logging\tsrc/app/api/fresh/route.ts\t1\n'; } | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2; } > "$B.new" && mv "$B.new" "$B"
 base "$D" validate > /dev/null; check 0 "$?" "P7: the hand-edited baseline is a valid file"
 rl "$D"; check 0 "$RC" "P7: the loosened baseline lets the new handler pass the wrapper alone"
 git_ -C "$D" add -A && git_ -C "$D" commit -qm head

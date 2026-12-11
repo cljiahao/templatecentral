@@ -56,15 +56,15 @@ has "$DOC" 'scripts/export-openapi.mjs' "doc covers the nestjs contract entry"
 has "$DOC" 'both together in the adoption commit' "doc commits entry point and contract together"
 
 # --- Part 2: the baseline is the only allow-list ---
-# probe <gate> <adapter> <tool> <rc> <legacy-file> <new-file>: records the legacy output, then checks it, a touched file with a new finding, and a clean file with one.
+# probe <gate> <adapter> <rc> <legacy-file> <new-file>: records the legacy output, then checks it, a touched file with a new finding, and a clean file with one.
 probe() {
-  local gate=$1 ad=$2 tool=$3 rc=$4 legacy=$5 plus=$6 label=$7 d="$T/$7"
+  local gate=$1 ad=$2 rc=$3 legacy=$4 plus=$5 label=$6 d="$T/$6"
   mkdir -p "$d/.claude"
-  bash "$GB" -C "$d" record "$gate" "$ad" --tool "$tool" --rc "$rc" < "$legacy" > /dev/null 2>&1
+  bash "$GB" -C "$d" record "$gate" "$ad" --rc "$rc" < "$legacy" > /dev/null 2>&1
   check 0 $? "$label: recording the legacy findings succeeds"
-  bash "$GB" -C "$d" check "$gate" "$ad" --tool "$tool" --rc "$rc" < "$legacy" > /dev/null 2>&1
+  bash "$GB" -C "$d" check "$gate" "$ad" --rc "$rc" < "$legacy" > /dev/null 2>&1
   check 0 $? "$label: adopted legacy code with recorded debt passes"
-  bash "$GB" -C "$d" check "$gate" "$ad" --tool "$tool" --rc "$rc" < "$plus" > /dev/null 2>&1
+  bash "$GB" -C "$d" check "$gate" "$ad" --rc "$rc" < "$plus" > /dev/null 2>&1
   check 1 $? "$label: a new violation in a touched file fails"
 }
 
@@ -75,17 +75,17 @@ src/legacy.ts:9:1: Unexpected inline comment (no-inline-comments)
 src/Form.tsx:12:5: A form label must be associated with a control (jsx-a11y/label-has-associated-control)
 LEG
 { cat "$T/eslint-legacy.txt"; echo "src/legacy.ts:40:1: Unexpected inline comment (no-inline-comments)"; } > "$T/eslint-new.txt"
-probe lint colon eslint 1 "$T/eslint-legacy.txt" "$T/eslint-new.txt" ts-eslint
+probe lint colon 1 "$T/eslint-legacy.txt" "$T/eslint-new.txt" ts-eslint
 
 cat > "$T/tsc-legacy.txt" <<'LEG'
 src/legacy.ts(4,9): error TS2532: Object is possibly 'undefined'.
 LEG
 { cat "$T/tsc-legacy.txt"; echo "src/legacy.ts(30,3): error TS4114: This member must have an 'override' modifier because it overrides a member in the base class 'Base'."; } > "$T/tsc-new.txt"
-probe types tsc tsc 2 "$T/tsc-legacy.txt" "$T/tsc-new.txt" ts-strict-tsc
+probe types tsc 2 "$T/tsc-legacy.txt" "$T/tsc-new.txt" ts-strict-tsc
 
 # a new a11y finding in a React file passes only when it is the recorded one; a second copy is new
 { cat "$T/eslint-legacy.txt"; echo "src/Form.tsx:12:5: A form label must be associated with a control (jsx-a11y/label-has-associated-control)"; } > "$T/eslint-dup.txt"
-bash "$GB" -C "$T/ts-eslint" check lint colon --tool eslint --rc 1 < "$T/eslint-dup.txt" > /dev/null 2>&1
+bash "$GB" -C "$T/ts-eslint" check lint colon --rc 1 < "$T/eslint-dup.txt" > /dev/null 2>&1
 check 1 $? "a second copy of a recorded a11y finding is new and fails"
 
 # fastapi: the full ruff set and strict pyright
@@ -94,18 +94,72 @@ src/legacy.py:5:1: TID252 Prefer absolute imports over relative imports from par
 src/legacy.py:20:5: S101 Use of `assert` detected
 LEG
 { cat "$T/ruff-legacy.txt"; echo "src/legacy.py:44:9: PLR0913 Too many arguments in function definition (9 > 7)"; } > "$T/ruff-new.txt"
-probe lint colon ruff 1 "$T/ruff-legacy.txt" "$T/ruff-new.txt" fastapi-ruff
+probe lint colon 1 "$T/ruff-legacy.txt" "$T/ruff-new.txt" fastapi-ruff
 
 cat > "$T/pyright-legacy.txt" <<'LEG'
   src/legacy.py:7:5 - error: Type of "x" is unknown (reportUnknownVariableType)
 LEG
 { cat "$T/pyright-legacy.txt"; echo '  src/legacy.py:30:9 - error: Return type is unknown (reportUnknownParameterType)'; } > "$T/pyright-new.txt"
-probe types pyright pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
+probe types pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
 
-# a clean tool run after adoption fails the recorded-gate rule only when the tool changes: a different tool is refused
-out=$(bash "$GB" -C "$T/fastapi-ruff" check lint colon --tool eslint --rc 1 < "$T/ruff-legacy.txt" 2>&1)
-check 1 $? "a gate recorded with ruff refuses another tool's output"
-case "$out" in *"recorded with the tool 'ruff' but ran with 'eslint'"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: the refusal names the tool change, got: $out" ;; esac
+# --- Part 3: adoption leaves the project's plain lint, build and typecheck as green as before ---
+# Fixture: legacy code with a lint violation and a class member that overrides without `override`. Fake eslint and tsc stand in for the tools (none is installed here); the fake tsc raises TS4114 only when tsconfig turns noImplicitOverride on.
+WRAP='bash scripts/gate-baselined.sh lint -- eslint .'
+has "$DOC" "$WRAP" "doc wires the plain lint script through the baseline wrapper (nextjs, vite-react)"
+has "$DOC" 'bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"' "doc wires the plain lint script through the baseline wrapper (nestjs)"
+has "$DOC" 'do not turn it on' "doc keeps noImplicitOverride off on adoption"
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
+has "$DOC" 'New scaffolds keep it `true`' "doc keeps it on for new scaffolds"
+D="$T/plain"
+mkdir -p "$D/bin" "$D/src" "$D/scripts" "$D/.claude"
+cp "$SK/scaffold/shared/template/scripts/gate-baselined.sh" "$SK/scaffold/shared/template/scripts/gate-baseline.sh" "$SK/scaffold/shared/template/scripts/lib.sh" "$D/scripts/"
+cat > "$D/bin/eslint" <<'FAKE'
+#!/usr/bin/env bash
+# prints eslint --format json: one no-var message per `var ` line under src/
+node -e '
+const fs = require("fs");
+const out = [];
+for (const f of fs.readdirSync("src")) {
+  const msgs = [];
+  fs.readFileSync("src/" + f, "utf8").split("\n").forEach((l, i) => { if (/^var /.test(l)) msgs.push({ ruleId: "no-var", severity: 2, message: "Unexpected var, use let or const instead.", line: i + 1, column: 1 }); });
+  if (msgs.length) out.push({ filePath: "src/" + f, messages: msgs });
+}
+console.log(JSON.stringify(out));
+process.exit(out.length ? 1 : 0);
+'
+FAKE
+cat > "$D/bin/tsc" <<'FAKE'
+#!/usr/bin/env bash
+if grep -q '"noImplicitOverride": true' tsconfig.json && grep -q 'extends' src/sub.ts && ! grep -q 'override ' src/sub.ts; then
+  echo "src/sub.ts(1,40): error TS4114: This member must have an 'override' modifier because it overrides a member in the base class 'Base'."
+  exit 2
+fi
+exit 0
+FAKE
+chmod +x "$D/bin/eslint" "$D/bin/tsc"
+printf 'var legacy = 1;\nexport { legacy };\n' > "$D/src/legacy.ts"
+printf 'class Base { run(): void {} }\nexport class Sub extends Base { run(): void {} }\n' > "$D/src/sub.ts"
+# adopted tsconfig as the doc says: strict flags on, noImplicitOverride left as the project had it (absent)
+printf '{ "compilerOptions": { "strict": true, "noUncheckedIndexedAccess": true } }\n' > "$D/tsconfig.json"
+cat > "$D/package.json" <<PKG
+{ "scripts": { "lint": "$WRAP", "typecheck": "tsc --noEmit", "build": "tsc --noEmit" } }
+PKG
+runs() { (cd "$D" && PATH="$D/bin:$PATH" sh -c "$(node -p "require('./package.json').scripts['$1']")" > /dev/null 2>&1); }
+# the legacy violation is recorded at adoption
+printf 'src/legacy.ts:1:1: Unexpected var, use let or const instead. [Error/no-var]\n' | bash "$GB" -C "$D" record lint colon --rc 1 > /dev/null 2>&1
+check 0 $? "plain lint: recording the legacy finding succeeds"
+runs lint; check 0 $? "plain lint exits 0 on baselined legacy findings"
+runs typecheck; check 0 $? "plain typecheck exits 0 with noImplicitOverride left off"
+runs build; check 0 $? "plain build exits 0 with noImplicitOverride left off"
+printf 'var added = 2;\nexport { added };\n' > "$D/src/added.ts"
+runs lint; check 1 $? "plain lint still fails on a newly added violation"
+rm "$D/src/added.ts"
+# control: the unwrapped script fails on the legacy finding, and the flag turned on breaks typecheck (the bugs this step prevents)
+(cd "$D" && PATH="$D/bin:$PATH" eslint . > /dev/null 2>&1); check 1 $? "control: a bare eslint run fails on the legacy finding"
+printf '{ "compilerOptions": { "strict": true, "noImplicitOverride": true } }\n' > "$D/tsconfig.json"
+runs typecheck; check 2 $? "control: noImplicitOverride turned on fails typecheck with TS4114"
+# greenfield: every stack template keeps noImplicitOverride on
+for st in nextjs vite-react nestjs; do has "$SK/scaffold/$st/template/tsconfig.json" '"noImplicitOverride": true' "greenfield $st keeps noImplicitOverride on"; done
 
 echo "adopt-parity.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

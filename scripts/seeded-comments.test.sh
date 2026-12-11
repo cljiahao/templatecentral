@@ -883,7 +883,7 @@ done
 
 # characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
 CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
-CHAR_CASES=287
+CHAR_CASES=194
 CHAR_TMP=$T/char-tmp
 mkdir -p "$CHAR_TMP"
 char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
@@ -902,7 +902,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check "$CHAR_CASES" "$((${RAN:-0} + ${SKIP:-0}))" "characterisation: cases run plus cases skipped is the stored total"
   check "${RAN:-0} cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every case that ran matches the stored one"
   UNREAD=$(sed -n 's/^ "\(.*unread.*\)": {$/\1/p' "$CHAR/expected.json" | sort)
-  check 3 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names three unread cases"
+  check 2 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names two unread cases"
   GOT_SKIPPED=$(printf '%s\n' "$OUT" | sed -n 's/^skipped //p' | sort)
   if [[ "$(id -u)" -eq 0 ]]; then
     check "$UNREAD" "$GOT_SKIPPED" "characterisation: as root only the unread cases are skipped"
@@ -910,8 +910,6 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
     check "" "$GOT_SKIPPED" "characterisation: as a normal user no case is skipped"
   fi
   check 0 "$(char_left)" "characterisation: the driver leaves no scratch folder behind"
-  has "repair the syntax error, " "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, first half"
-  has "or put a newer python3 first on the path" "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, second half"
   # a helper that prints before the same crash must now differ, since stdout is compared whole
   mkdir -p "$T/char-out"
   cp "$CHAR_SRC"/* "$T/char-out/"
@@ -921,11 +919,11 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check 1 "$EC" "characterisation: extra stdout before a crash fails the driver"
   has "DIFF py-env.py|block|('sbom'" "$OUT" "characterisation: the stdout mutant is named"
   # the cases below run one named case, so they do not depend on how fast the other cases run
-  ONE="duplicate_tests_py.py|block|plain"
-  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the duplicate-test helper replaced
+  ONE="py-env.py|block|('check', 'empty')"
+  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the py-env helper replaced
     mkdir -p "$T/$1"
     cp "$CHAR_SRC"/* "$T/$1/"
-    printf '%b' "$2" > "$T/$1/duplicate_tests_py.py"
+    printf '%b' "$2" > "$T/$1/py-env.py"
   }
   # a helper that never returns fails within the per-case bound
   mutant char-loop 'while True:\n    pass\n'

@@ -1,0 +1,1 @@
+- Small test and tooling fixes: `scripts/merge-ready.sh` derives the repository instead of hard-coding it, the harness refresh names an unreadable `stack` value, `scripts/changelog-check.sh` quotes its fragment loops, and `scripts/harness-refresh-keys.test.sh` covers the generator's failure paths.
