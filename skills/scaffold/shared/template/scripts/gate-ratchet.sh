@@ -143,7 +143,7 @@ kind_of() {
     .claude/comment-hygiene-patterns.txt | */.claude/comment-hygiene-patterns.txt) KIND=patterns ;;
     .claude/gate-baseline.txt | */.claude/gate-baseline.txt) KIND=baseline ;;
     scripts/gate-baseline.sh | */scripts/gate-baseline.sh | scripts/gate-baselined.sh | */scripts/gate-baselined.sh) KIND=guard ;;
-    .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | .claude/release-age-exclude.txt | */.claude/release-age-exclude.txt | scripts/check-comments.licences.txt | */scripts/check-comments.licences.txt) KIND=lines ;;
+    .claude/allowed-licences.txt | */.claude/allowed-licences.txt | .claude/licence-exceptions.txt | */.claude/licence-exceptions.txt | .claude/change-size-exclude.txt | */.claude/change-size-exclude.txt | .claude/release-age-exclude.txt | */.claude/release-age-exclude.txt) KIND=lines ;;
     .claude/bundle-budget.txt | */.claude/bundle-budget.txt) KIND=bundle ;;
     tsconfig.json | tsconfig.*.json | */tsconfig.json | */tsconfig.*.json) KIND=tsconfig ;;
     pyrightconfig.json | */pyrightconfig.json) KIND=pyright ;;
