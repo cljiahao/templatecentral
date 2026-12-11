@@ -177,11 +177,11 @@ for combo in $COMBOS; do
   out=$(run_copy "$tgt" "$v" "$h"); ec=$?
   check 0 "$ec" "copy_keeps_dotfiles[$combo]: copy exits 0 ($out)"
   ci_file=.github/workflows/ci.yml; [[ $h == azure ]] && ci_file="azure-pipelines/templatecentral-gates.yml azure-pipelines.yml"
-  want=".claude/ci-gates.sh .claude/comment-hygiene-patterns.txt .claude/hooks/session-context.sh .claude/hooks/skill-usage-log.sh .claude/hooks/protect-files.sh .claude/verify-harness.sh .claude/regen-harness.sh .gitleaks.toml .lefthook/commit-msg.sh scripts/check-docs.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh .claude/registry-hosts.txt .claude/release-age-exclude.txt scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/smoke.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt lefthook.yml $ci_file"
+  want=".claude/ci-gates.sh .claude/comment-hygiene-patterns.txt .claude/hooks/session-context.sh .claude/hooks/skill-usage-log.sh .claude/hooks/protect-files.sh .claude/verify-harness.sh .claude/regen-harness.sh .gitleaks.toml .lefthook/commit-msg.sh scripts/check-docs.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh .claude/registry-hosts.txt .claude/release-age-exclude.txt scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/smoke.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt lefthook.yml $ci_file"
   # Language helpers ship per stack: drop the other language's helpers from the expected set.
   case "$v" in
-    ts) want=$(printf '%s\n' "$want" | tr ' ' '\n' | grep -vE '(check-comments\.py|duplicate_tests_py\.py|assertless_tests_py\.py|py-env\.py)$' | tr '\n' ' ') ;;
-    py) want=$(printf '%s\n' "$want" | tr ' ' '\n' | grep -vE '(check-comments\.mjs|duplicate-tests-ts\.mjs|check-exclude-reasons\.mjs)$' | tr '\n' ' ') ;;
+    ts) want=$(printf '%s\n' "$want" | tr ' ' '\n' | grep -vE '(check-comments\.py|assertless_tests_py\.py|py-env\.py)$' | tr '\n' ' ') ;;
+    py) want=$(printf '%s\n' "$want" | tr ' ' '\n' | grep -vE '(check-comments\.mjs|duplicate-tests-ts\.mjs)$' | tr '\n' ' ') ;;
   esac
   missing=""
   for p in $want; do [[ -f "$tgt/$p" ]] || missing+=" $p"; done
@@ -407,7 +407,7 @@ gold = {l.split("  ", 1)[1].strip() for l in open(golden) if l.strip() and not l
 exc = golden.rsplit("/", 1)[0] + "/exceptions.txt"
 for l in open(exc):
     f = l.split("#", 1)[0].split()
-    if len(f) >= 2 and f[0] == "*":
+    if len(f) >= 2 and f[0] in ("*", "nextjs-github"):
         gold.add(f[1])
 out = set()
 for l in open(manifest):
@@ -1301,11 +1301,11 @@ for st in nextjs fastapi; do
   vh=$(cd "$tgt" && bash .claude/verify-harness.sh 2>&1); ec=$?
   check 0 "$ec" "part_manifest[$st]: verify-harness passes on the written manifest ($vh)"
   # Each keyless gate file is hashed into harness.json, and losing any one of them is drift.
-  for kf in scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/smoke.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt; do
+  for kf in scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/smoke.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt; do
     # Language helpers ship per stack: skip the other language's helpers for this stack.
     case "$st:$kf" in
-      fastapi:*check-comments.mjs|fastapi:*duplicate-tests-ts.mjs|fastapi:*check-exclude-reasons.mjs) continue ;;
-      nextjs:*check-comments.py|nextjs:*duplicate_tests_py.py|nextjs:*assertless_tests_py.py|nextjs:*py-env.py) continue ;;
+      fastapi:*check-comments.mjs|fastapi:*duplicate-tests-ts.mjs) continue ;;
+      nextjs:*check-comments.py|nextjs:*assertless_tests_py.py|nextjs:*py-env.py) continue ;;
     esac
     got=$(python3 -c 'import json, sys; print(sys.argv[2] in json.load(open(sys.argv[1]))["seeded_files"])' "$tgt/.claude/harness.json" "$kf" 2>&1)
     check "True" "$got" "part_manifest[$st]: harness.json hashes $kf"
@@ -2445,7 +2445,7 @@ tgt="$T/r6b-unclosed-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
 out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_unclosed: tc-copy exits non-zero on an unclosed marker ($out)"
 check "" "$(ls -A "$tgt")" "r6b_unclosed: the target holds no file"
-# (d) a planted export-openapi helper in a nextjs project: the contract need comes from the stack, so it is checked only without a stack
+# (d) a planted export-openapi helper in a nextjs project: the contract need comes from the stack, so a nextjs project does not need it, whether the stack is recorded or read from next.config.*
 d="$T/r6b-d"; rm -rf "$d"; r6b_copy nextjs "$d"; ec=$?
 check 0 "$ec" "r6b_stack_need: nextjs copy completes for the stack probe"
 git -C "$d" init -q -b main && mkdir -p "$d/scripts" && printf '%s\n' '// planted helper' > "$d/scripts/export-openapi.mjs" && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold" >/dev/null 2>&1
@@ -2454,7 +2454,7 @@ check 0 "$ec" "r6b_stack_need: nextjs with stack passes with a planted export-op
 python3 -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); j.pop("stack", None); json.dump(j, open(p, "w"), indent=2)' "$d/.claude/harness.json"
 git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: drop stack" >/dev/null 2>&1
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
-check 1 "$([[ $ec -ne 0 && "$vh" == *"scripts/export-openapi.mjs"* ]] && echo 1 || echo 0)" "r6b_stack_need: without stack the all-stack need names the planted helper ($vh)"
+check 0 "$ec" "r6b_stack_need: without a recorded stack, next.config.* gives nextjs, so the planted helper is not needed ($vh)"
 # (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp
 r6b_bad() { # <label> <expected message> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse, say why and write nothing
   local label=$1 want=$2 rel=$3 alt tgt out ec; shift 3

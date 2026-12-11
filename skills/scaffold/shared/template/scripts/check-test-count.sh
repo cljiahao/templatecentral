@@ -7,7 +7,7 @@
 # Fails closed (exit 2): an unknown stack, a missing or malformed baseline, a runner that wrote no report, an unparseable report, a count of zero, an unknown option.
 # --report FILE reads the vitest JSON report (--reporter=json) or the pytest junit XML a CI job already wrote, instead of running the suite. Without it the gate runs the runner once.
 # The stack is the top-level "stack" key of .claude/harness.json (a frozen file) at the two-space indent the template writes; any other indent fails closed (exit 2). Never a guess: vitest for nextjs, vite-react and nestjs, pytest for fastapi. Run it from the project root.
-# Will not catch: a test whose body asserts nothing (the assertless and duplicate-test gates), a test moved into a folder the default runner config does not collect and the baseline edited to match (the diff shows the edit).
+# Will not catch: a test whose body asserts nothing (the assertless gate), a test moved into a folder the default runner config does not collect and the baseline edited to match (the diff shows the edit).
 # Exit: 0 at or above the baseline, 1 below it, 2 it could not measure.
 set -uo pipefail
 export LC_ALL=C
@@ -50,7 +50,7 @@ case "$baseline" in
   '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) die "$baseline_file needs 'min_tests <whole number above 0, 7 digits at most, no leading zeros>' (got '$baseline')." ;;
 esac
 
-# pick_py: the project environment's python first, then python, then python3; a candidate counts only if it starts (a pyenv shim with no version set is on PATH but fails with "python: command not found").
+# pick_py: the project environment's python first ($VIRTUAL_ENV/bin/python when set, then .venv/bin/python), then python, then python3; a candidate counts only if it starts (a pyenv shim with no version set is on PATH but fails with "python: command not found").
 pick_py() {
   local c
   for c in "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}" .venv/bin/python python python3; do
@@ -71,6 +71,7 @@ if [ -z "$report" ]; then
     dirs=$(bash scripts/py-test-dirs.sh) || die "no test folder to run (py-test-dirs.sh above)"
     pick_py
     report=$tmp/report.xml
+    # Splitting on spaces is safe only because py-test-dirs.sh prints a closed list (test/, tests/) with no space in any name.
     printf '%s\n' "$dirs" > "$tmp/dirs.txt"
     IFS=' ' read -r -a dir_args < "$tmp/dirs.txt"
     "$py" -m pytest "${dir_args[@]}" -q -p no:cacheprovider --junitxml="$report" > "$tmp/run.log" 2>&1 || true

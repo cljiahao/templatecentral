@@ -1,8 +1,0 @@
-[tool.coverage.run]
-omit = [
-    "app/migrations/*",
-    "*/tests/*",
-]
-
-[tool.coverage.report]
-fail_under = 80

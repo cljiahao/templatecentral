@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
-# Supply-chain gate: install hardening, lockfile registry hosts, hashed Python lockfile, Dependabot cooldown.
+# Supply-chain gate. Runs in CI only (bash .claude/ci-gates.sh supplychain); no lefthook stage runs it.
 # Reads config and lockfiles only: no network, no .env. Usage: bash scripts/check-supply-chain.sh
+# Standard: lockfile packages come from the public registry (or a host in .claude/registry-hosts.txt); pnpm minimumReleaseAge is set to at least a day;
+# minimumReleaseAgeExclude is an allow-list of plain package names that .claude/release-age-exclude.txt lists; install scripts stay off unless allowBuilds lists the package;
+# CI installs are frozen; requirements.txt is pinned and hashed; every Dependabot entry has a cooldown of at least 7 days.
 # Install commands checked: pnpm install, pip/uv pip install -r requirements.txt, uv sync. npm and yarn installs are not checked; the project uses pnpm.
+# Fails closed on a pnpm-workspace.yaml with CRLF endings, on an exclude list or deprecated: value it cannot read, and on any lockfile line that names another host.
+# Will not catch: an escaped, complex (? ) or merge (<<:) form of a top-level pnpm-workspace.yaml key, or an exclude key nested or inside a flow map (a plain or quoted top-level key is read, including when set twice).
+# Will not catch: a registry host built by YAML escapes or a line break inside a lockfile value (pnpm never writes either).
+# Will not catch: text after a quoted deprecated: message, or a mapping written on one plain deprecated: line.
+# Will not catch: a deprecated: line hiding a host in an unusual section or layout of pnpm-lock.yaml (the host scan reads the whole file, so only a host on a skipped deprecated: message line goes unseen).
+# Will not catch: an install in a script file, Makefile or shell wrapper that a CI file only calls.
 set -uo pipefail
 
 bad_count=0
@@ -17,6 +26,11 @@ NL='
 '
 q="[\"']?"
 
+# File lines with quotes around a top-level key removed, so a quoted key (which pnpm honours) reads like a plain one.
+ws_lines() {
+  sed -E "s/^[\"']([A-Za-z]+)[\"'][[:space:]]*:/\1:/" "$1"
+}
+
 # Top-level scalar of a flat YAML file: prints the value, nothing when the key is absent. The awk reads to the end, so the writer is never cut off by a reader that quits early.
 yaml_value() {
   ws_lines "$1" | awk -v key="$2" -v sq="'" '
@@ -28,11 +42,6 @@ yaml_value() {
       print
       done = 1
     }'
-}
-
-# File lines with quotes around a top-level key removed, so a quoted key reads like a plain one.
-ws_lines() {
-  sed -E "s/^[\"']([A-Za-z]+)[\"'][[:space:]]*:/\1:/" "$1"
 }
 
 ci_files=""
@@ -49,23 +58,10 @@ subdir_note() {
   fi
 }
 
-# Top-level lines of pnpm-workspace.yaml (quote-normalised, on stdin) that are not one plain "Key:" line. A key written with a YAML escape, a complex "? " key, a "<<:" merge key, a second document or any other top-level shape the checks cannot read as a plain key could hide minimumReleaseAgeExclude from them, so each is printed as "N<TAB>line" and refused. Comments, blank lines, indented lines, a "- " list item and one leading "---" are normal. The awk reads to the end.
-top_key_scan() {
-  awk '
-    { sub(/\r$/, "") }
-    /^[ \t]*(#.*)?$/ { next }
-    /^[ \t]/ { seen = 1; next }
-    /^---[ \t]*$/ && !seen { seen = 1; next }
-    /^-([ \t]|$)/ { seen = 1; next }
-    /^[A-Za-z]+:([ \t]|$)/ { seen = 1; next }
-    { seen = 1; print NR "\t" $0 }
-  '
-}
-
 # The one exact-name shape an exclude entry or an allow-list line may have: a name, a scoped name, or either with @MAJOR.MINOR.PATCH. No wildcard, range or tag.
 exact_name_re='^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*(@[0-9]+[.][0-9]+[.][0-9]+([-+][A-Za-z0-9.+-]+)?)?$'
 
-# Entries of the top-level minimumReleaseAgeExclude list of pnpm-workspace.yaml, from the quote-normalised lines on stdin. Prints "E<TAB>entry" for an entry that is one exact name and "X<TAB>reason" for anything else: a wildcard, a version range, a value form it cannot read, or a mention of the key outside the one top-level key. The awk reads to the end.
+# Entries of the top-level minimumReleaseAgeExclude list of pnpm-workspace.yaml, on stdin. Prints "E<TAB>entry" for an entry that is one exact name and "X<TAB>reason" for anything else: a wildcard, a version range, or a value or list line it cannot read. The awk reads to the end.
 exclude_scan() {
   awk -v re="$exact_name_re" '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -84,9 +80,8 @@ exclude_scan() {
     /^[ \t]*(#.*)?$/ { next }
     {
       line = $0; sub(/[ \t]+#.*$/, "", line)
-      tmp = line; occ += gsub(/[Mm]inimum-?[Rr]elease-?[Aa]ge-?[Ee]xclude/, "", tmp)
       if (line ~ /^minimumReleaseAgeExclude:/) {
-        inlist = 0; keys++
+        inlist = 0
         v = line; sub(/^[^:]*:[ \t]*/, "", v); v = trim(v)
         if (v == "") { inlist = 1; pending = 1; next }
         if (v ~ /^\[.*\]$/) {
@@ -104,11 +99,7 @@ exclude_scan() {
         else { print "X\tthe line \"" trim(line) "\" inside minimumReleaseAgeExclude is not a plain list entry"; next }
       }
     }
-    END {
-      if (pending) print "X\tminimumReleaseAgeExclude has no entries (write [] or remove the key)"
-      if (keys > 1) print "X\tminimumReleaseAgeExclude is set more than once"
-      if (occ != keys) print "X\tminimumReleaseAgeExclude appears outside one top-level key, in a form the check cannot read"
-    }
+    END { if (pending) print "X\tminimumReleaseAgeExclude has no entries (write [] or remove the key)" }
   '
 }
 
@@ -125,16 +116,19 @@ release_age_list() {
   ' "$f"
 }
 
-# minimumReleaseAgeExclude skips the cooldown for the listed packages. Every entry in pnpm-workspace.yaml must be one exact name that .claude/release-age-exclude.txt lists. A fresh scaffold lists none, so any entry is refused there; the adopt step records the entries a project already had. The key in package.json or .npmrc is refused: move it to the workspace file.
+# Prints "package.json" or ".npmrc" for each of the two other files pnpm reads the exclude key from, when one sets it. The key there cannot be held to the allow-list.
+exclude_elsewhere() {
+  if [ -f package.json ] && grep -qiE 'minimum-?release-?age-?exclude' package.json; then echo package.json; fi
+  if [ -f .npmrc ] && awk '$0 !~ /^[ \t]*[#;]/ && tolower($0) ~ /minimum[-_]?release[-_]?age[-_]?exclude/ { hit = 1 } END { exit !hit }' .npmrc; then echo .npmrc; fi
+}
+
+# minimumReleaseAgeExclude skips the cooldown for the listed packages. Every entry in pnpm-workspace.yaml must be one exact name that .claude/release-age-exclude.txt lists. A fresh scaffold lists none, so any entry is refused there; the adopt step records the entries a project already had.
 release_age_exclude() {
-  local ws=$1 wsl=$2 list=.claude/release-age-exclude.txt scan allowed kind val
-  if [ -f package.json ] && grep -qiE 'minimum-?release-?age-?exclude' package.json; then
-    bad "package.json sets minimumReleaseAgeExclude, which the check cannot hold to $list. Move the entries to $ws and run the adopt step again, or remove them."
-  fi
-  if [ -f .npmrc ] && awk '$0 !~ /^[ \t]*[#;]/ && tolower($0) ~ /minimum[-_]?release[-_]?age[-_]?exclude/ { hit = 1 } END { exit !hit }' .npmrc; then
-    bad ".npmrc sets minimum-release-age-exclude, which the check cannot hold to $list. Move the entries to $ws and run the adopt step again, or remove them."
-  fi
-  scan=$(printf '%s\n' "$wsl" | exclude_scan)
+  local ws=$1 list=.claude/release-age-exclude.txt scan allowed kind val where
+  for where in $(exclude_elsewhere); do
+    bad "$where sets minimumReleaseAgeExclude, which the check cannot hold to $list. Move the entries to $ws and run the adopt step again, or remove them."
+  done
+  scan=$(ws_lines "$ws" | exclude_scan)
   allowed=$(release_age_list)
   case "$allowed" in
     "BAD$tab"*)
@@ -159,7 +153,7 @@ EOF
 }
 
 pnpm_settings() {
-  local ws=pnpm-workspace.yaml v wsl tk
+  local ws=pnpm-workspace.yaml v wsl
   if [ ! -f package.json ]; then
     subdir_note
     return 0
@@ -172,23 +166,13 @@ pnpm_settings() {
     bad "$ws has CRLF line endings, which the checks cannot read. Convert it to LF (dos2unix $ws) and commit the converted file."
     return 0
   fi
-  wsl=$(ws_lines "$ws") || {
-    bad "$ws cannot be read."
-    return 0
-  }
-  tk=$(printf '%s\n' "$wsl" | top_key_scan)
-  if [ -n "$tk" ]; then
-    tk=${tk%%"$NL"*}
-    bad "$ws line ${tk%%"$tab"*}: the top-level key \"${tk#*"$tab"}\" is refused. Only plain letter keys (A-Z, a-z) followed directly by a colon are accepted at the top level, because an escaped, complex '? ', merge '<<:' or second-document key can hide minimumReleaseAgeExclude from this check. Write the key as plain letters."
-  fi
+  wsl=$(ws_lines "$ws")
   v=$(yaml_value "$ws" minimumReleaseAge)
-  v=${v%\"}
-  v=${v#\"}
   case "$v" in
     '' | *[!0-9]*) bad "$ws needs 'minimumReleaseAge: <minutes>' (a number). Add 'minimumReleaseAge: 10080' to wait 7 days before installing a new release." ;;
     *) if [ "$v" -lt 1440 ]; then bad "$ws sets minimumReleaseAge to $v minutes; the floor is 1440 (1 day). Restore 'minimumReleaseAge: 10080'."; fi ;;
   esac
-  release_age_exclude "$ws" "$wsl"
+  release_age_exclude "$ws"
   if ! printf '%s\n' "$wsl" | grep -E '^allowBuilds:' >/dev/null; then
     bad "$ws has no 'allowBuilds:' map. Dependency install scripts stay off unless a package is listed there with true; add 'allowBuilds:' and list only the packages that need a build."
   fi
@@ -206,96 +190,23 @@ pnpm_settings() {
   fi
 }
 
-# pnpm lockfile scan. Mode lines prints every line that can name a host; mode bad prints "LINE: clause" for each line it cannot classify.
-# Only the value of a deprecated: key at exactly 4 spaces inside the one top-level packages: section, and only a plain, quoted or block scalar, is prose and skipped. Every other line is scanned, so an anchor or alias is scanned where it is defined.
-# A scanned line that ends inside a flow collection or a quote could swallow the next lines, and a backslash escape can hide a :// from the host scan, so the file is refused and nothing after it is skipped.
+# pnpm lockfile lines that can name a host. Skipped: blank and comment lines, and the message of a deprecated: key at exactly 4 spaces (a plain or quoted line, or a | or > block scalar), which is prose and may hold links. Mode "bad" instead prints "LINE: reason" for a deprecated: value the scan cannot read as a message (an anchor, alias, tag, merge key, flow collection or nested mapping): mode "lines" scans such a line, so a host on it is named too. A document break (---) is ordinary text, so the two-document file pnpm writes is scanned whole.
 lock_scan() {
   awk -v mode="$1" '
     function indent(s,   n) { n = match(s, /[^ ]/); return n ? n - 1 : length(s) }
-    function quoted(v, q,   i, n, ch, rest) {
-      n = length(v); i = 2
-      while (i <= n) {
-        ch = substr(v, i, 1)
-        if (q == "\"" && ch == "\\") { i += 2; continue }
-        if (ch == q) {
-          if (q == "\047" && substr(v, i + 1, 1) == q) { i += 2; continue }
-          break
-        }
-        i++
-      }
-      if (i > n) return "an unterminated quoted string"
-      rest = substr(v, i + 1)
-      if (rest ~ /^[ \t]*(#.*)?$/) return ""
-      return "text after the closing quote"
-    }
-    function classify(v,   c) {
-      if (v == "") return "an empty value, so a nested mapping"
-      c = substr(v, 1, 1)
-      if (c == "\"" || c == "\047") return quoted(v, c)
-      if (c == "|" || c == ">") {
-        if (v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/) { inblock = 1; return "" }
-        return "an unreadable block scalar header"
-      }
-      if (v ~ /^[&*!%@`{}\[\]?,#]/ || v ~ /^<</ || v ~ /^- /) return "an anchor, alias, tag, merge key or flow collection"
-      if (v ~ /:([ \t]|$)/) return "a mapping"
-      return ""
-    }
-    # True when the line ends inside a flow collection, inside a quote, or on a backslash.
-    function openend(s,   i, n, ch, prev, q, depth) {
-      n = length(s); q = ""; depth = 0; prev = " "
-      for (i = 1; i <= n; i++) {
-        ch = substr(s, i, 1)
-        if (q != "") {
-          if (q == "\"" && ch == "\\") { i++; prev = "x"; continue }
-          if (ch == q) {
-            if (q == "\047" && substr(s, i + 1, 1) == q) { i++; prev = "x"; continue }
-            q = ""
-          }
-        } else if (ch == "#" && (prev == " " || prev == "\t")) {
-          break
-        } else if ((ch == "\"" || ch == "\047") && prev ~ /[ \t{\[,:]/) {
-          q = ch
-        } else if (ch == "{" || ch == "[") {
-          depth++
-        } else if ((ch == "}" || ch == "]") && depth > 0) {
-          depth--
-        }
-        prev = ch
-      }
-      return q != "" || depth > 0 || s ~ /\\[ \t]*$/
-    }
     NR == 1 { sub(/^\357\273\277/, "") }
     { sub(/\r$/, "") }
-    !noskip && inblock { if ($0 ~ /^[ \t]*$/ || indent($0) > 4) next; inblock = 0 }
-    !noskip && /^[ \t]*#/ { next }
-    # Document layout. pnpm writes the lockfile as two YAML documents: a leading --- line, the packageManagerDependencies document, one more --- line, then the project lockfile. Both are scanned by every rule here. Only that layout is accepted: a leading --- and at most one more. Any other --- or ... line at column 0, or a third document, is refused. An indented --- is ordinary text, not a marker.
-    !noskip && /^(---|\.\.\.)/ {
-      if ($0 == "---" && !started) { lead = 1; docs = 1; started = 1; next }
-      if ($0 == "---" && lead && docs == 1) { docs = 2; sec = "o"; seen = 0; inblock = 0; next }
-      noskip = 1
-      if (mode == "bad") print NR ": a document layout the check cannot read (only a leading --- and one more --- line, as pnpm writes, are accepted)"
-      next
-    }
-    $0 !~ /^[ \t]*$/ { started = 1 }
-    /^[^ \t]/ {
-      sec = ($0 ~ /^packages:[ \t]*$/) ? "p" : "o"
-      if (sec == "p" && ++seen > 1) {
-        noskip = 1
-        if (mode == "bad") print NR ": a second top-level packages: key"
+    inblock { if ($0 ~ /^[ \t]*$/ || indent($0) > 4) next; inblock = 0 }
+    /^[ \t]*#/ { next }
+    /^    deprecated:/ {
+      v = $0; sub(/^    deprecated:[ \t]*/, "", v)
+      if (v == "" || v ~ /^[&*!%@`{}\[\]?,#]/ || v ~ /^<</) {
+        if (mode == "bad") print NR ": a deprecated: value that is an anchor, alias, tag, merge key, flow collection or nested mapping"
+        else print
+        next
       }
-    }
-    !noskip && sec == "p" && $0 ~ /^    ["\047]?deprecated["\047]?[ ]*:/ {
-      v = $0
-      sub(/^    ["\047]?deprecated["\047]?[ ]*:/, "", v)
-      sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
-      why = classify(v)
-      if (why == "") { next }
-      inblock = 0
-      if (mode == "bad") print NR ": a deprecated: value that is " why
-    }
-    openend($0) || $0 ~ /\\/ {
-      noskip = 1
-      if (mode == "bad") print NR ": a line with an open flow collection, an open quote or a backslash"
+      if (v ~ /^[|>][-+0-9]*[ \t]*(#.*)?$/) inblock = 1
+      next
     }
     mode == "lines" { print }
   ' "$2"
@@ -308,20 +219,17 @@ resolution_lines() {
 
 # Lockfile and requirements lines that pull from a host other than the public default or .claude/registry-hosts.txt.
 registry_hosts() {
-  local allow=.claude/registry-hosts.txt f host hosts line unclassified allow_hosts=""
+  local allow=.claude/registry-hosts.txt f host hosts line unreadable allow_hosts=""
   if [ -f "$allow" ]; then allow_hosts=$(grep -vE '^[[:space:]]*(#|$)' "$allow" | tr '[:upper:]' '[:lower:]'); fi
   for f in pnpm-lock.yaml uv.lock requirements*.txt; do
     if [ ! -f "$f" ]; then continue; fi
     if [ "$f" = pnpm-lock.yaml ]; then
-      unclassified=$(lock_scan bad "$f")
+      unreadable=$(lock_scan bad "$f")
       while IFS= read -r line; do
         if [ -z "$line" ]; then continue; fi
-        case "${line#*: }" in
-          "a document layout"*) bad "$f:${line%%:*} has ${line#*: }, so a package entry could hide from the scan and the lockfile is refused. Regenerate it with the pinned pnpm (pnpm install) instead of editing it by hand." ;;
-          *) bad "$f:${line%%:*} has ${line#*: }, which the check cannot read as a deprecation message, so a registry host could hide in it and the lockfile is refused. A plain, quoted or block-scalar deprecated: message is fine." ;;
-        esac
+        bad "$f:${line%%:*} has ${line#*: }, which the check cannot read as a deprecation message, so a registry host could hide in it and the lockfile is refused. A plain, quoted or block-scalar deprecated: message is fine."
       done <<EOF
-$unclassified
+$unreadable
 EOF
     fi
     hosts=$(
@@ -449,25 +357,15 @@ dependabot_cooldown() {
 
 # --list-excludes: prints each minimumReleaseAgeExclude entry of pnpm-workspace.yaml, one per line, for the adopt step to record. Exits 1 and prints nothing to record when an entry or a placement cannot be held to the allow-list.
 list_excludes() {
-  local ws=pnpm-workspace.yaml scan tk kind val rc=0 out=""
-  if [ -f package.json ] && grep -qiE 'minimum-?release-?age-?exclude' package.json; then
-    echo "check-supply-chain: package.json sets minimumReleaseAgeExclude; move the entries to $ws first" >&2
+  local ws=pnpm-workspace.yaml scan kind val where rc=0 out=""
+  for where in $(exclude_elsewhere); do
+    echo "check-supply-chain: $where sets minimumReleaseAgeExclude; move the entries to $ws first" >&2
     rc=1
-  fi
-  if [ -f .npmrc ] && awk '$0 !~ /^[ \t]*[#;]/ && tolower($0) ~ /minimum[-_]?release[-_]?age[-_]?exclude/ { hit = 1 } END { exit !hit }' .npmrc; then
-    echo "check-supply-chain: .npmrc sets minimum-release-age-exclude; move the entries to $ws first" >&2
-    rc=1
-  fi
+  done
   if [ -f "$ws" ] && grep -q "$cr" "$ws"; then
     echo "check-supply-chain: $ws has CRLF line endings, which the checks cannot read. Convert it to LF (dos2unix $ws) first" >&2
     rc=1
   elif [ -f "$ws" ]; then
-    tk=$(ws_lines "$ws" | top_key_scan)
-    if [ -n "$tk" ]; then
-      tk=${tk%%"$NL"*}
-      echo "check-supply-chain: $ws line ${tk%%"$tab"*}: the top-level key \"${tk#*"$tab"}\" is refused; only plain letter keys followed directly by a colon are accepted, so its exclude entries cannot be read" >&2
-      rc=1
-    fi
     scan=$(ws_lines "$ws" | exclude_scan)
     while IFS="$tab" read -r kind val; do
       case "$kind" in

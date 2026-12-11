@@ -302,7 +302,8 @@ check 2 "$?" "an unresolved base fails in CI"
 new_app fpush fastapi
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 0 "$?" "first push: a matching contract passes (control) ($OUT)"
-has "first push, no base branch" "$OUT" "first push: the route is named"
+check "1" "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "first push: a pass prints a single line"
+hasnt "first push, no base branch" "$OUT" "first push: no extra note"
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.changed.json" bash "$GATE" 2>&1)
 check 1 "$?" "first push: a contract that no longer matches the code is refused ($OUT)"
 (cd "$D" && git config branch.work.remote origin && git config branch.work.merge refs/heads/work)
@@ -316,7 +317,7 @@ new_app fplocal fastapi
 (cd "$D" && git update-ref refs/heads/origin/main HEAD)
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 0 "$?" "a local branch named origin/main is not taken for the base ($OUT)"
-has "first push, no base branch" "$OUT" "a local branch named origin/main still reads as a first push"
+check "1" "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "a local branch named origin/main still reads as a first push: a pass prints a single line"
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD GATE_BASE=main STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 0 "$?" "GATE_BASE names the base ($OUT)"
 hasnt "skipped locally" "$OUT" "GATE_BASE resolves"

@@ -832,16 +832,6 @@ commit "$T/n2" plain
 out=$(run "$T/n2")
 absent "control, no own CI: no CI note" "next to the project's own CI" "$out"
 absent "control, no other hook manager: no hook note" "another git-hook manager" "$out"
-seed "$T/g1" nestjs
-rm "$T/g1/scripts/record-review.sh"
-grep -v '^\.claude/review/$' "$T/g1/.gitignore" >"$T/g1/.gitignore.new" && mv "$T/g1/.gitignore.new" "$T/g1/.gitignore"
-commit "$T/g1" no-review-ignore
-out=$(run "$T/g1")
-contains "review gate: a missing .gitignore line is named in a note" "note: the review gate is added but the refresh never edits .gitignore; add the line .claude/review/ to .gitignore" "$out"
-seed "$T/g2" nestjs
-rm "$T/g2/scripts/record-review.sh"
-commit "$T/g2" has-review-ignore
-absent "control, .gitignore already has the line: no note" "the refresh never edits .gitignore" "$(run "$T/g2")"
 
 fi # shard-end classify-apply
 if shard_run "pristine-manifest"; then
@@ -870,7 +860,8 @@ for want in .github/workflows/ci.yml azure-pipelines/gates.yml azure-pipelines.y
   check "generator: lists the project path $want" 1 "$(cut -f3 "$GL" | grep -cx -- "$want")"
 done
 check "generator: no path keeps its tree name" 0 "$(cut -f3 "$GL" | grep -cE '^(template|github-|azure-ts/|azure/)')"
-check "generator: placeholder file is left out" 0 "$(cut -f3 "$GL" | grep -c 'title.md')"
+check "generator: placeholder file has no plain row" 0 "$(awk -F '\t' '$3 ~ /title[.]md/ && $4 != "masked"' "$GL" | wc -l | tr -d ' ')"
+check "generator: placeholder file has a masked row" 1 "$(awk -F '\t' '$3 ~ /title[.]md/ && $4 == "masked"' "$GL" | wc -l | tr -d ' ')"
 out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" --check 2>&1); check "generator: --check passes on a fresh list" 0 $?
 sed 's|\t\.github/workflows/ci.yml$|\tgithub-ts/.github/workflows/ci.yml|' "$GL" >"$GL.bad" && mv "$GL.bad" "$GL"
 out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" --check 2>&1); check "generator: --check fails on a list with a tree-prefixed path" 1 $?

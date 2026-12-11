@@ -31,7 +31,7 @@ N=0
 project() {
   local d="$T/$1"
   mkdir -p "$d/scripts" "$d/src/utils" "$d/test"
-  cp "$CHECK" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$REPO_ROOT/skills/scaffold/shared/template-py/scripts/duplicate_tests_py.py" "$HELPER" "$d/scripts/"
+  cp "$CHECK" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$HELPER" "$d/scripts/"
   printf 'def probe(a: int) -> int:\n    return a + 1\n' > "$d/src/utils/probe.py"
   printf 'from utils.probe import probe\n\n\ndef test_control():\n    assert probe(1) == 2\n' > "$d/test/test_control.py"
   printf '%b' "$2" > "$d/test/test_case.py"
@@ -320,6 +320,23 @@ rm "$d/scripts/assertless_tests_py.py"
 out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
 check 2 "$?" "missing helper: exit code"
 
+# Python files that hold no test case: the check would pass without reading anything, so it stops with exit 2, as for TS/JS.
+N=$((N + 1))
+d="$T/c$N"
+mkdir -p "$d/scripts" "$d/test"
+cp "$CHECK" "$HELPER" "$d/scripts/"
+printf 'def helper(v):\n    return v\n' > "$d/test/test_none.py"
+out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
+check 2 "$?" "python files with no test case: exit code"
+has "Python test files exist but hold no test case the check recognises" "$out" "python files with no test case: names the cause"
+printf 'def test_a():\n    assert helper(1) == 1\n\n\ndef helper(v):\n    return v\n' > "$d/test/test_none.py"
+out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
+check 0 "$?" "python file with a case: exit code"
+has "ok, every test asserts something" "$out" "python file with a case: passes"
+(cd "$d" && python3 -I scripts/assertless_tests_py.py "$d" <(printf 'test/test_none.py\0') "$d/count") > /dev/null 2>&1
+check 0 "$?" "case count file: exit code"
+check 1 "$(tr -d '[:space:]' < "$d/count")" "case count file: one case read"
+
 # No off-switch: no environment variable, config key or exclude file changes the result.
 N=$((N + 1))
 d=$(project "c$N" "${IMP}def test_a():\n    probe(1)\n")
@@ -403,6 +420,8 @@ for st in nextjs vite-react nestjs; do
   has "...sonarjs.configs.recommended.rules," "$(cat "$cfg")" "$st: eslint config spreads the sonarjs recommended rules"
   lacks "assertions-in-tests" "$(cat "$cfg")" "$st: eslint config never names the rule, so it cannot be set off"
   lacks "'sonarjs/assertions-in-tests': 'off'" "$(grep -rh 'assertions-in-tests' "$SCAFFOLD/$st" "$SCAFFOLD/shared" 2> /dev/null || true)" "$st: no template turns the rule off"
+  has "'vitest/expect-expect': 'error'" "$(cat "$cfg")" "$st: eslint config sets vitest/expect-expect to error"
+  has '"@vitest/eslint-plugin": "1.6.28"' "$(cat "$SCAFFOLD/$st/template/package.json")" "$st: package.json pins the vitest eslint plugin exactly"
   has "eslint --fix --max-warnings=0" "$(cat "$SCAFFOLD/shared/template-ts/lefthook.yml")" "$st: the commit hook runs eslint at max-warnings 0"
 done
 

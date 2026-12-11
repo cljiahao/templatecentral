@@ -83,6 +83,7 @@ out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
 check 0 "$ec" "exception_suppresses: exit"
 # Start from the real exceptions (it lists the generated facts file, which has no golden line), then add only the wildcard line.
 cp "$REPO_ROOT/tests/golden/exceptions.txt" "$g/exceptions.txt"
+check 0 "$(grep -cF "$target" "$g/exceptions.txt")" "exception_suppresses: the real exceptions do not already list the target"
 printf '* %s # test\n' "$target" >> "$g/exceptions.txt"
 bash "$CHECK" --golden-dir "$g" "$COMBO" > /dev/null; check 0 $? "exception_suppresses: wildcard combo"
 

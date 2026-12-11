@@ -15,8 +15,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit --incremental",
-    "check:logging": "node scripts/check-route-logging.mjs",
-    "check": "prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs",
+    "check:logging": "bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs",
+    "check": "prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs",
     "test": "vitest run",
     "test:ci": "vitest run --coverage",
     "prepare": "lefthook install || true"
@@ -46,6 +46,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/eslint-plugin": "1.6.28",
     "eslint": "^10.14.0",
     "eslint-config-next": "^16.4.6",
     "eslint-plugin-jsx-a11y": "6.10.2",

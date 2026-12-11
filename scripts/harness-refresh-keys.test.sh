@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/harness-refresh-keys.test.sh — harness-refresh.sh reads the "stack" and "route" keys of .claude/harness.json only when each is a single, plain key: a repeated key or a value that is not a plain name stops the run before anything is planned.
 # Each refusal has a clean control next to it, and none of them writes into the project.
+# It also holds the failure-path probes of gen-pristine-hashes.sh (an unresolved tc-only block, a dangling superseded-seeded.txt symlink).
 # Usage: bash scripts/harness-refresh-keys.test.sh
 set -uo pipefail
 
@@ -50,12 +51,54 @@ proj '{"stack":5}'
 refresh
 check 2 "$RC" "a stack that is not a string stops the run"
 has "not a plain stack name" "$OUT" "the non-string stack is named"
+has "(value: 5)" "$OUT" "the refusal names the bad value"
 check 0 "$CHANGED" "a non-string stack writes nothing"
 
 proj '{"route":null,"x":{"route":"adopt"}}'
 refresh
 check 2 "$RC" "a null first route key does not hide a second one"
 has '2 "route" keys' "$OUT" "the null-first route case counts both keys"
+
+# gen-pristine-hashes.sh failure paths (kept here: this test is already wired into the gates; a separate file would need run-gates.map and the workflow).
+GENS="$REPO_ROOT/skills/migrate/general/gen-pristine-hashes.sh"
+STRIP="$REPO_ROOT/skills/scaffold/shared/strip-stack-blocks.sh"
+# fixture <name> <template text>: a tagged git checkout whose one released template holds the given text.
+fixture() {
+  G="$T/gen-$1"
+  local sh="$G/skills/scaffold/shared"
+  mkdir -p "$G/skills/migrate/general" "$sh/template/.claude"
+  cp "$GENS" "$G/skills/migrate/general/gen-pristine-hashes.sh"
+  cp "$STRIP" "$sh/strip-stack-blocks.sh"
+  printf '%b' "$2" > "$sh/template/.claude/gate.sh"
+  printf 'template/.claude/gate.sh 644 - -\n' > "$sh/template.manifest"
+  (cd "$G" && git init -q -b main && git add -A && git -c user.email=t@t -c user.name=t commit -qm one && git tag v7.0.0)
+}
+gen() { OUT=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); EC=$?; }
+
+# a resolvable template writes the list
+fixture ok 'echo hi\n'; gen
+check 0 "$EC" "a resolvable release writes the list"
+check 1 "$(grep -c "gate.sh" "$G/skills/migrate/general/pristine-hashes.txt")" "the list names the file"
+
+# an unresolved tc-only block (an unknown stack name) dies with exit 2 and writes no list
+fixture unresolved '# tc-only: nosuchstack\necho x\n# tc-end\n'; gen
+check 2 "$EC" "an unresolved tc-only block exits 2"
+case "$OUT" in *"a released template does not resolve; no list written"*) r=1 ;; *) r=0 ;; esac
+check 1 "$r" "the failure says no list was written"
+check 0 "$([ -e "$G/skills/migrate/general/pristine-hashes.txt" ] && echo 1 || echo 0)" "no list file is left behind"
+
+# the same failure leaves an existing list untouched
+fixture keep '# tc-only: nosuchstack\necho x\n# tc-end\n'; printf 'old\n' > "$G/skills/migrate/general/pristine-hashes.txt"; gen
+check 2 "$EC" "an unresolved block exits 2 beside an existing list"
+check "old" "$(cat "$G/skills/migrate/general/pristine-hashes.txt")" "the existing list is not overwritten"
+
+# a dangling superseded-seeded.txt symlink is an error, not an absent list
+fixture dangling 'echo hi\n'; ln -s no-such-target "$G/skills/migrate/general/superseded-seeded.txt"; gen
+check 2 "$EC" "a dangling superseded-seeded.txt symlink fails closed"
+case "$OUT" in *"not a readable file"*) r=1 ;; *) r=0 ;; esac
+check 1 "$r" "the dangling symlink is named as unreadable"
+check 0 "$([ -e "$G/skills/migrate/general/pristine-hashes.txt" ] && echo 1 || echo 0)" "no list is written beside a dangling symlink"
+
 
 echo "harness-refresh-keys.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

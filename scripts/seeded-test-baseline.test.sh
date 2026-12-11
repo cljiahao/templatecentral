@@ -74,11 +74,11 @@ one_stack() {
       if command -v "$cand" > /dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2> /dev/null; then py=$cand; break; fi
     done
     [[ -n "$py" ]] || { echo "STEP no Python 3.12 or newer found"; return; }
-    "$py" -m venv "$d/.venv" > "$T/$st-install.log" 2>&1 || { echo "STEP python venv: $(tail -n 1 "$T/$st-install.log")"; return; }
-    "$d/.venv/bin/python" -m pip install -q --disable-pip-version-check 'fastapi>=0.162.5' 'uvicorn[standard]' 'pydantic>=2.14.3' pydantic-settings python-dotenv 'python-multipart>=0.0.33' 'structlog>=26.1.0' 'starlette>=1.10.0' 'pytest>=9.2.0' 'pytest-asyncio>=1.4.1' 'httpx2>=2.16.0' >> "$T/$st-install.log" 2>&1 || { echo "STEP pip install: $(tail -n 1 "$T/$st-install.log")"; return; }
+    "$py" -m venv "$d/.venv" > "$T/$st-install.log" 2>&1 || { echo "STEP python venv: $(tail -n 3 "$T/$st-install.log" | tr '\n' ' ')"; return; }
+    "$d/.venv/bin/python" -m pip install -q --disable-pip-version-check 'fastapi>=0.162.5' 'uvicorn[standard]' 'pydantic>=2.14.3' pydantic-settings python-dotenv 'python-multipart>=0.0.33' 'structlog>=26.1.0' 'starlette>=1.10.0' 'pytest>=9.2.0' 'pytest-asyncio>=1.4.1' 'httpx2>=2.16.0' >> "$T/$st-install.log" 2>&1 || { echo "STEP pip install: $(tail -n 3 "$T/$st-install.log" | tr '\n' ' ')"; return; }
     (cd "$d" && PATH="$d/.venv/bin:$PATH" bash scripts/check-test-count.sh --no-write > "$T/$st-gate.log" 2>&1)
   else
-    (cd "$d" && pnpm install --ignore-scripts > "$T/$st-install.log" 2>&1) || { echo "STEP pnpm install: $(tail -n 1 "$T/$st-install.log")"; return; }
+    (cd "$d" && pnpm install --ignore-scripts > "$T/$st-install.log" 2>&1) || { rc=$?; echo "STEP pnpm install (exit $rc): $(tail -n 3 "$T/$st-install.log" | tr '\n' ' ')"; return; }
     [[ "$st" == nestjs ]] || stub_ui "$d" || { echo "STEP shadcn stand-ins"; return; }
     (cd "$d" && bash scripts/check-test-count.sh --no-write > "$T/$st-gate.log" 2>&1)
   fi
