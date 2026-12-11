@@ -1,3 +1,0 @@
-[tool.mutmut]
-# reason: only the core package is mutated here
-paths_to_mutate = ["app/core/"]

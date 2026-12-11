@@ -15,8 +15,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit --incremental",
-    "check:logging": "node scripts/check-route-logging.mjs",
-    "check": "prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs",
+    "check:logging": "bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs",
+    "check": "prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs",
     "test": "vitest run",
     "test:ci": "vitest run --coverage",
     "prepare": "lefthook install || true"
