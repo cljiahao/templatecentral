@@ -354,6 +354,38 @@ OUT=$(cd "$D" && bash scripts/set-coverage-floor.sh --bogus 2>&1)
 RC=$?
 check 2 "$RC" "an unknown flag"
 
+section "a key held twice refuses in both modes and writes nothing"
+fx ts 'export default defineConfig({
+  test: {
+    coverage: {
+      thresholds: { lines: 90, lines: 0 },
+    },
+  },
+});
+'
+before=$(cfg)
+run --check
+check 2 "$RC" "vitest lines twice: --check refuses"
+has "more than once" "$OUT" "vitest lines twice: the message says why"
+run FAKE_PCT=70
+check 2 "$RC" "vitest lines twice: the run refuses"
+check "$before" "$(cfg)" "vitest lines twice: nothing written"
+fx py "[tool.coverage.report]
+fail_under = 80
+fail_under = 0
+"
+before=$(cfg pyproject.toml)
+run --check
+check 2 "$RC" "pyproject fail_under twice: --check refuses"
+run FAKE_PCT=70
+check 2 "$RC" "pyproject fail_under twice: the run refuses"
+check "$before" "$(cfg pyproject.toml)" "pyproject fail_under twice: nothing written"
+fx py
+printf '[report]\nfail_under = 80\nfail_under = 0\n' > "$D/.coveragerc"
+run --check
+check 2 "$RC" "coveragerc fail_under twice: --check refuses"
+has "more than once" "$OUT" "coveragerc fail_under twice: the message says why"
+
 section "scaffold route: the seeded configs already carry 80 and pass --check on all four stacks"
 for pair in nextjs:vitest.config.ts vite-react:vite.config.ts nestjs:vitest.config.mts fastapi:pyproject.toml; do
   stack=${pair%%:*}

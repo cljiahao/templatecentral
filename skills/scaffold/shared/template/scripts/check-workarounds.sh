@@ -2,14 +2,13 @@
 # Workaround detector: check-workarounds.sh [base-ref]. The standard: a change adds no suppression marker and removes no covering test.
 # 1. Added lines that silence a tool (lint, type, coverage markers, skipped or focused tests, "as any"). Only the lines this change adds are read, taken from the diff.
 # 2. Test files this change deletes or empties while the source they cover is still in the tree.
-# Base: the base-ref argument (the hook and CI pass origin/<branch>), else origin/HEAD, origin/main or origin/master. No base found fails closed.
+# Base: the base-ref argument (CI passes origin/<branch>), else origin/HEAD, origin/main or origin/master (the pre-push hook passes none). No base found fails closed.
 # The root eslint.config is judged by the ratchet, so only its eslint-disable markers are skipped here.
 # Empty error handlers are left to the seeded lint (ruff S110 and SIM105, ESLint no-empty, eslint-config-next).
 # No waiver file and no allow comment exist: fix the cause, or change the rule in config in its own reviewed change.
 # Will not catch (documented limits, one per line):
 # - a base ref moved by hand, a local branch or tag taken as the base, a reflog or a forged remote-tracking ref: the base is trusted as given
 # - a marker split across lines (a skip on the line after its receiver, "as" and "any" on separate lines) or computed (describe['skip'])
-# - a test file renamed to a name no runner picks up
 # - a marker in a string that has an unbalanced quote before it on the line, or in a docstring line that starts with a comment sign: it is read as a comment and flagged (a comment sign after a closed string literal is a real comment)
 # - a marker in a changed file whose extension is not py, pyi, ts, tsx, mts, cts, js, jsx, mjs or cjs
 set -uo pipefail
@@ -41,30 +40,25 @@ function rep(m) {
   printf "%s:%d: %s\n", file, ln, m
   found = 1
 }
-# first place a comment starts in s: the earliest tok whose text before it holds no open quote ("quote-balanced"), 0 when none
-function cstart(s, tok,   pos, off, pre, t, n) {
-  off = 0
-  while ((pos = index(substr(s, off + 1), tok)) > 0) {
-    pos += off; pre = substr(s, 1, pos - 1); gsub(/\\./, "", pre)
-    t = pre; n = gsub(/"/, "", t); if (n % 2) { off = pos; continue }
-    t = pre; n = gsub(/\x27/, "", t); if (n % 2) { off = pos; continue }
-    t = pre; n = gsub(/`/, "", t); if (n % 2) { off = pos; continue }
-    return pos
+# Reads s left to right with one open-quote state: only the matching quote closes a string and a backslash skips the next character.
+# Sets C (code) and K (comment) at the first comment sign outside a string; js: // or /*, py: #.
+function lex(s, js,   i, n, c, d, q) {
+  C = s; K = ""; q = ""; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (q != "") { if (c == "\\") i++; else if (c == q) q = ""; continue }
+    if (c == "\"" || c == "\047" || (js && c == "`")) { q = c; continue }
+    if (js) {
+      d = substr(s, i, 2)
+      if (d == "//" || d == "/*") { C = substr(s, 1, i - 1); K = substr(s, i + 2); return }
+    } else if (c == "#") { C = substr(s, 1, i - 1); K = substr(s, i + 1); return }
   }
-  return 0
 }
-function split_js(s,   a, b) {
-  C = s; K = ""
+function split_js(s) {
   if (s ~ /^[ \t]*([*]|\/[*]|\/\/)/) { C = ""; K = s; return }
-  a = cstart(s, "//"); b = cstart(s, "/*")
-  if (b && (!a || b < a)) a = b
-  if (a) { C = substr(s, 1, a - 1); K = substr(s, a + 2) }
+  lex(s, 1)
 }
-function split_py(s,   a) {
-  C = s; K = ""
-  a = cstart(s, "#")
-  if (a) { C = substr(s, 1, a - 1); K = substr(s, a + 1) }
-}
+function split_py(s) { lex(s, 0) }
 function check_js(   kk, cs) {
   kk = tolower(K); gsub(/[ \t]+/, " ", kk)
   if (index(kk, "eslint-disable")) { if (file !~ /^eslint[.]config[.][A-Za-z]+$/) rep("eslint-disable"); return }
@@ -161,6 +155,10 @@ test_stem() {
 }
 
 git diff --name-only --no-color --diff-filter=D "$from" "$head" > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+# A test renamed to a name no runner picks up counts as deleted: its rename source is read from the R rows.
+while IFS=$'\t' read -r _ rold rnew; do
+  if test_stem "$rold" && ! test_stem "$rnew"; then printf '%s\n' "$rold" >> "$wd/deleted.txt"; fi
+done < <(git -c core.quotepath=off diff --name-status --no-color -M --diff-filter=R "$from" "$head")
 git diff --name-only --no-color -M --diff-filter=AMR "$from" "$head" > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
 : > "$wd/orphans.txt"
 tree_read=0

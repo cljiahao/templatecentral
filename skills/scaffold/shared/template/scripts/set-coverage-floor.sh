@@ -7,7 +7,7 @@
 # Exit 2 with a message, and nothing written, when it cannot measure or cannot find exactly one place to write. The agent never picks the number.
 # --check reads no tests: it exits 0 when the config holds a line floor above 0, 1 when it holds none, 2 when the config cannot be read. check-shared-gates.sh calls it before the pre-push coverage check.
 # Will not catch (documented limits, one per line):
-# - a floor written in a comment or a string, or a lines key nested elsewhere in the config: the first lines value after the thresholds key is read, line by line
+# - a floor written in a comment or a string: the first lines value after the thresholds key is read, line by line; a second lines key in that block, or a second fail_under in the report section, exits 2
 # - a config that is not one plain vitest, vite or jest file, or one pyproject.toml or .coveragerc: it refuses and the floor is set by hand
 # - a vitest.workspace file, a setup.cfg or tox.ini [coverage:] section, or a jest key in package.json: these are not read
 set -uo pipefail
@@ -53,6 +53,32 @@ py_floor() {
   ' "$1"
 }
 
+# ts_count <file> <anchor>: how many lines keys the thresholds block holds, from the anchor line to the brace that closes it.
+ts_count() {
+  awk -v anchor="$2" '
+    { t = $0; sub(/^[ \t]+/, "", t) }
+    t ~ /^(\/\/|\/\*|\*)/ { next }
+    !seen && index($0, anchor) { seen = 1 }
+    seen {
+      c = $0; n += gsub(/lines["\047]?[ \t]*:/, "", c)
+      o = $0; opens = gsub(/\{/, "", o); o = $0; closes = gsub(/\}/, "", o)
+      if (opens > 0) started = 1
+      depth += opens - closes
+      if (started && depth <= 0) exit
+    }
+    END { print n + 0 }
+  ' "$1"
+}
+
+# py_count <file> <toml|rc>: how many fail_under keys the coverage report section holds.
+py_count() {
+  awk -v which="$2" '
+    /^[ \t]*\[/ { insec = (which == "toml" ? ($0 ~ /^\[tool\.coverage\.report\][ \t]*([#;].*)?$/) : ($0 ~ /^\[report\][ \t]*([#;].*)?$/)) ? 1 : 0; next }
+    insec && /^fail_under[ \t]*[=:]/ { n++ }
+    END { print n + 0 }
+  ' "$1"
+}
+
 # ---- find the one config ----
 cfgs=""
 n=0
@@ -85,9 +111,11 @@ fi
 # ---- check mode ----
 if [ "$mode" = check ]; then
   if [ "$KIND" = py ]; then
+    [ "$(py_count "$CFG" "$PYK")" -le 1 ] || stop 2 "$CFG holds fail_under more than once under the coverage report section; keep one"
     v=$(py_floor "$CFG" "$PYK")
     plain_num "$v" || stop 1 "$CFG holds no fail_under under the coverage report section; run: bash scripts/set-coverage-floor.sh"
   else
+    [ "$(ts_count "$CFG" "$ANCHOR")" -le 1 ] || stop 2 "$CFG holds $CHAINKEY more than once; keep one"
     v=$(ts_floor "$CFG" "$ANCHOR")
     plain_num "$v" || stop 1 "$CFG holds no line coverage floor ($CHAINKEY); run: bash scripts/set-coverage-floor.sh"
   fi
@@ -101,6 +129,7 @@ if [ "$KIND" = py ]; then
   nsec=$(grep -c "$secre" "$CFG")
   nfu=$(grep -v '^[[:space:]]*[#;]' "$CFG" | grep -c 'fail_under')
   [ "$nsec" -le 1 ] || refuse "$CFG has $nsec coverage report sections"
+  [ "$(py_count "$CFG" "$PYK")" -le 1 ] || refuse "$CFG holds fail_under more than once under the coverage report section; keep one"
   cur=$(py_floor "$CFG" "$PYK")
   if [ "$nsec" -eq 0 ]; then
     [ "$nfu" -eq 0 ] || refuse "$CFG mentions fail_under outside a coverage report section, so there is no single place for the floor"
@@ -116,6 +145,7 @@ else
   case "$CFG" in
     *.json) refuse "$CFG is never edited, because this script edits only JS and TS configs; set $CHAINKEY by hand" ;;
   esac
+  [ "$(ts_count "$CFG" "$ANCHOR")" -le 1 ] || refuse "$CFG holds $CHAINKEY more than once; keep one"
   cur=$(ts_floor "$CFG" "$ANCHOR")
   if [ -n "$cur" ]; then
     plain_num "$cur" || refuse "$CFG holds $CHAINKEY as '$cur', which is not a plain number; set it by hand and run again"

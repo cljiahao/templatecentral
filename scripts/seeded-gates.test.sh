@@ -229,6 +229,21 @@ runwa
 check 1 "$RC" "emptying a python test file is flagged"
 has "removed test: test/test_calc.py (no test call left in the file)" "$OUT" "emptied python test file is named"
 
+newrepo renamed-away
+git -C "$R" mv test/add.test.ts test/add.test.ts.bak
+g add -A
+g commit -q -m work
+runwa
+check 1 "$RC" "a test renamed to a name no runner picks up is flagged"
+has "removed test: test/add.test.ts (covers src/add.ts)" "$OUT" "renamed-away test is named with its source"
+
+newrepo renamed-test-name
+git -C "$R" mv test/add.test.ts test/add2.test.ts
+g add -A
+g commit -q -m work
+runwa
+check 0 "$RC" "a test renamed to another test name passes"
+
 newrepo edited-test
 printf 'import { add } from "../src/add";\nit("adds", () => add(1, 2));\nit("adds zero", () => add(0, 0));\n' > "$R/test/add.test.ts"
 g add -A
@@ -693,6 +708,20 @@ g add -A
 g commit -q -m work
 runwa
 check 0 "$RC" "a marker inside a string literal is not flagged ($OUT)"
+
+newrepo quote-lexer
+printf 'const s = "it'"'"'s"; // @ts-ignore\n' > "$R/src/a.ts"
+printf 'y = "don'"'"'t"  # noqa: E501\n' > "$R/src/b.py"
+printf 'const t = '"'"'say "hi"'"'"'; // eslint-disable-line\n' > "$R/src/c.ts"
+printf 'const u = "a\\"b"; // @ts-nocheck\n' > "$R/src/d.ts"
+printf 'const w = `a"b` as any;\n' > "$R/src/e.ts"
+g add -A
+g commit -q -m work
+runwa
+check 1 "$RC" "a comment after an apostrophe in a double-quoted string, a double quote in a single-quoted one, an escaped quote and a template literal are all read right ($OUT)"
+for m in 'a.ts:1: @ts-ignore' 'b.py:1: # noqa' 'c.ts:1: eslint-disable' 'd.ts:1: @ts-nocheck' 'e.ts:1: as any'; do
+  has "$m" "$OUT" "quote-lexer flags $m"
+done
 
 newrepo harness-ignore
 mkdir -p "$R/.claude/hooks"
