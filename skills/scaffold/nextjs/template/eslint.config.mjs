@@ -1,4 +1,5 @@
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments/configs';
+import vitest from '@vitest/eslint-plugin';
 import coreWebVitals from 'eslint-config-next/core-web-vitals';
 import typescript from 'eslint-config-next/typescript';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
@@ -77,8 +78,9 @@ const config = [
   },
   {
     files: ['test/**/*.{test,spec}.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
-    plugins: { sonarjs: sonarjsPlugin },
+    plugins: { sonarjs: sonarjsPlugin, vitest: vitest },
     rules: {
+      'vitest/expect-expect': 'error',
       'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',
