@@ -459,7 +459,7 @@ files	fastapi	b7d53f74475ef1a9b11bbf64501af2a5456c79fbe34cb9f2a409f72585c43885	.
 files	fastapi	e152b86a21e8fe26a63e0544ffaf775556226e188354674b9328887461a88837	.claude|.harness-base|.claude|hooks|protect-files.sh
 files	fastapi	9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|.harness-base|.claude|hooks|session-context.sh
 files	fastapi	3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|.harness-base|.claude|hooks|skill-usage-log.sh
-files	fastapi	ad07d51d016694210a6146f8208a37a79b5b11b2bf6eb6dfdf21675f8278d6f1	.claude|.harness-base|.claude|hooks|stop-checks.sh
+files	fastapi	8559645c576b3c05f94d06bb37be9458e70fce32ec303172c53650af5a09503f	.claude|.harness-base|.claude|hooks|stop-checks.sh
 files	fastapi	20ec81995ed709d3e038e2f43eeb25fb6491c27cd4245db46398437baf080af7	.claude|.harness-base|.claude|hooks|user-prompt-guard.py
 files	fastapi	e8f19a996f5e512fa8f22ab4ea3f7f55827020f6bff7c596c2b087f00f2adb91	.claude|.harness-base|.claude|licence-exceptions.txt
 files	fastapi	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.claude|.harness-base|.claude|regen-harness.sh
@@ -482,7 +482,7 @@ files	fastapi	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.
 files	fastapi	c6e6ed4e7bc13473c5549a56eaeef9a79c7db076f7adfe6aef13553c6dad87f7	.claude|.harness-base|docs|harness.md
 files	fastapi	73667b920a29d43f0c8a86e95239c6d4a88c032c3d628bae2e1243259d7eb804	.claude|.harness-base|lefthook.yml
 files	fastapi	f1719782790acd9803f6fee26c45d14f86b0a66cfab28722205b7512fd32a146	.claude|.harness-base|scripts|assertless_tests_py.py
-files	fastapi	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
+files	fastapi	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	.claude|.harness-base|scripts|check-affected-tests.sh
 files	fastapi	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	.claude|.harness-base|scripts|check-bundle-size.sh
 files	fastapi	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	.claude|.harness-base|scripts|check-change-size.sh
 files	fastapi	02f8a7c7ba13cf3d56d9114bcc1ee5e48f051eff7a71f06379ad762a03ecb765	.claude|.harness-base|scripts|check-comments.py
@@ -531,7 +531,7 @@ files	fastapi	b7d53f74475ef1a9b11bbf64501af2a5456c79fbe34cb9f2a409f72585c43885	.
 files	fastapi	e152b86a21e8fe26a63e0544ffaf775556226e188354674b9328887461a88837	.claude|hooks|protect-files.sh
 files	fastapi	9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e	.claude|hooks|session-context.sh
 files	fastapi	3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2	.claude|hooks|skill-usage-log.sh
-files	fastapi	ad07d51d016694210a6146f8208a37a79b5b11b2bf6eb6dfdf21675f8278d6f1	.claude|hooks|stop-checks.sh
+files	fastapi	8559645c576b3c05f94d06bb37be9458e70fce32ec303172c53650af5a09503f	.claude|hooks|stop-checks.sh
 files	fastapi	20ec81995ed709d3e038e2f43eeb25fb6491c27cd4245db46398437baf080af7	.claude|hooks|user-prompt-guard.py
 files	fastapi	e8f19a996f5e512fa8f22ab4ea3f7f55827020f6bff7c596c2b087f00f2adb91	.claude|licence-exceptions.txt
 files	fastapi	23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c	.claude|regen-harness.sh
@@ -569,7 +569,7 @@ files	fastapi	c3f50cd1b9d098213f5fcce420cd6efd48993b2d1470c1a3398870d6da02d695	p
 files	fastapi	504251a5eeb938827d4ae4189ac3d39d30ba4c4651acdbf602f691bc1964f16e	pyrightconfig.json
 files	fastapi	2468841fe1d7dc4e23d6e35257f898c8b93834581fff8a2198a65561ac2cac29	requirements-dev.txt
 files	fastapi	f1719782790acd9803f6fee26c45d14f86b0a66cfab28722205b7512fd32a146	scripts|assertless_tests_py.py
-files	fastapi	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
+files	fastapi	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	scripts|check-affected-tests.sh
 files	fastapi	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	scripts|check-bundle-size.sh
 files	fastapi	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	scripts|check-change-size.sh
 files	fastapi	02f8a7c7ba13cf3d56d9114bcc1ee5e48f051eff7a71f06379ad762a03ecb765	scripts|check-comments.py
@@ -683,7 +683,7 @@ files	nestjs	4cd9fec56c4e63e9e73150473cc99b25ae07339d18bd598e4c2220178069af94	.c
 files	nestjs	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
 files	nestjs	c6e6ed4e7bc13473c5549a56eaeef9a79c7db076f7adfe6aef13553c6dad87f7	.claude|.harness-base|docs|harness.md
 files	nestjs	b6a736cf4e1e17add8703115e85ebde9dfead77c718539f98c3e83b8801ee82c	.claude|.harness-base|lefthook.yml
-files	nestjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
+files	nestjs	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	.claude|.harness-base|scripts|check-affected-tests.sh
 files	nestjs	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	.claude|.harness-base|scripts|check-bundle-size.sh
 files	nestjs	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	.claude|.harness-base|scripts|check-change-size.sh
 files	nestjs	350501368fd028b1fa09ed69c6066024b70acde3d33d31d9dd417f7dfca9be39	.claude|.harness-base|scripts|check-comments.mjs
@@ -775,7 +775,7 @@ files	nestjs	b6a736cf4e1e17add8703115e85ebde9dfead77c718539f98c3e83b8801ee82c	le
 files	nestjs	bcb15e3049ff5d131762d2bfe3a6f917c3c64c83ac772467a4073975cd423b5b	nest-cli.json
 files	nestjs	d88e790008003606180cd7c02821f2163c287d07323216bce32e37ac11176374	package.json
 files	nestjs	10e8d5deb855633c52bc5ae40fcf4c91db3b18cb6573af5b08b704b77c97fe1c	pnpm-workspace.yaml
-files	nestjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
+files	nestjs	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	scripts|check-affected-tests.sh
 files	nestjs	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	scripts|check-bundle-size.sh
 files	nestjs	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	scripts|check-change-size.sh
 files	nestjs	350501368fd028b1fa09ed69c6066024b70acde3d33d31d9dd417f7dfca9be39	scripts|check-comments.mjs
@@ -879,7 +879,7 @@ files	nextjs	9f3cb222f6b49521a4b1cb0d4a8a28ce1d681103d7fd6654b710f1ca12d8451c	.c
 files	nextjs	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
 files	nextjs	c6e6ed4e7bc13473c5549a56eaeef9a79c7db076f7adfe6aef13553c6dad87f7	.claude|.harness-base|docs|harness.md
 files	nextjs	b39e15ffff700b646566fd7d5fbd7e8e6a1d38a2c3ecb06e78b0729aa0a550bd	.claude|.harness-base|lefthook.yml
-files	nextjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
+files	nextjs	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	.claude|.harness-base|scripts|check-affected-tests.sh
 files	nextjs	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	.claude|.harness-base|scripts|check-bundle-size.sh
 files	nextjs	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	.claude|.harness-base|scripts|check-change-size.sh
 files	nextjs	350501368fd028b1fa09ed69c6066024b70acde3d33d31d9dd417f7dfca9be39	.claude|.harness-base|scripts|check-comments.mjs
@@ -976,7 +976,7 @@ files	nextjs	cdf8c0aba8325f27292f71f7e9c4292c3f250bafe78fa3eec680b8e99cc663e0	pn
 files	nextjs	9ca55411b62b2c9cc5631a3e6c631d80c8b8171c7b9ea1e19f83400f4100e910	postcss.config.mjs
 files	nextjs	ce6bcee1376163e3c8adb1495cf7f70810b474bbf071fe7ca50ee2eb2a1f8a5a	public|image_assets|default-square.svg
 files	nextjs	7f364931e0cf19f7308563f479cae21677d6f1318b065d13856b36caf60c1517	public|image_assets|logo.svg
-files	nextjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
+files	nextjs	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	scripts|check-affected-tests.sh
 files	nextjs	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	scripts|check-bundle-size.sh
 files	nextjs	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	scripts|check-change-size.sh
 files	nextjs	350501368fd028b1fa09ed69c6066024b70acde3d33d31d9dd417f7dfca9be39	scripts|check-comments.mjs
@@ -1109,7 +1109,7 @@ files	vite-react	7d7aadf9ffa30451a0ca5db611e02c6232c5bc0d91dec84a20ce52ba76655ec
 files	vite-react	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
 files	vite-react	c6e6ed4e7bc13473c5549a56eaeef9a79c7db076f7adfe6aef13553c6dad87f7	.claude|.harness-base|docs|harness.md
 files	vite-react	b39e15ffff700b646566fd7d5fbd7e8e6a1d38a2c3ecb06e78b0729aa0a550bd	.claude|.harness-base|lefthook.yml
-files	vite-react	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
+files	vite-react	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	.claude|.harness-base|scripts|check-affected-tests.sh
 files	vite-react	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	.claude|.harness-base|scripts|check-bundle-size.sh
 files	vite-react	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	.claude|.harness-base|scripts|check-change-size.sh
 files	vite-react	350501368fd028b1fa09ed69c6066024b70acde3d33d31d9dd417f7dfca9be39	.claude|.harness-base|scripts|check-comments.mjs
@@ -1204,7 +1204,7 @@ files	vite-react	5a58d7739d51b4cdcdeb8838223f4443105fa5d634d700179a205e1a13acc6b
 files	vite-react	2f35ee29c5b8c4317a3c8db1b27fc3a01d2aa41d4c01673061140e757b61283c	package.json
 files	vite-react	50301a4b562ef6fc48a48c85326c659414e74d308734c5b1943bc67e0199f608	pnpm-workspace.yaml
 files	vite-react	4cae941be9bc3bee9a6905e47ea7a51aee216d587d34a8cc4ae48f78fd6d8159	postcss.config.mjs
-files	vite-react	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
+files	vite-react	d18a7d13d7194516e0df9b5c974f60dfbbd27b8ce1171fcd41b27f59da6b3eb5	scripts|check-affected-tests.sh
 files	vite-react	5862703b4ad28a8018112a32248ad19d50686f8b17cea3db5dfbb97ea90bcfc7	scripts|check-bundle-size.sh
 files	vite-react	462e3346df5eab4041db3e59104b4eea104b7bdfc52852e6bbe7cfb2818c7ed3	scripts|check-change-size.sh
 files	vite-react	350501368fd028b1fa09ed69c6066024b70acde3d33d31d9dd417f7dfca9be39	scripts|check-comments.mjs

@@ -28,7 +28,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 
 SYS="$T/sys"
 mkdir -p "$SYS" "$T/stubs"
-for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp cut sort ls touch env readlink find mv ln tee; do
+for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp cut sort ls touch env readlink find mv ln tee sleep; do
   p=$(command -v "$tool" 2>/dev/null) || continue
   case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
 done
@@ -84,7 +84,7 @@ exec "$REAL_GIT" "$@"
 STUB
 chmod +x "$T/stubs/pnpm" "$T/stubs/python" "$T/stubs/git"
 
-# repo <name> <ts|py> [setup|tests]: a fixture on branch feature, cut from main; the bare repository whose default branch is main is origin's real store, reached through the git wrapper, while origin's URL is a made-up https URL. A ts fixture has no setup file in its test config unless the third argument is "setup"; a py fixture keeps its tests in tests/ instead of test/ when it is "tests". Sets D.
+# repo <name> <ts|py> [setup|tests]: a fixture on branch feature, cut from main; the bare repository whose default branch is main is origin's real store, reached through the git wrapper, while origin's URL is a made-up https URL. A ts fixture has no setup file in its test config unless the third argument is "setup"; a py fixture keeps its tests in tests/ instead of test/ when it is "tests", and in src/tests/ when it is "srctests". Sets D.
 repo() {
   local name=$1 stack=$2 cfg=${3:-plain}
   D="$T/$name"
@@ -122,6 +122,7 @@ repo() {
       echo "# fixtures" > test/conftest.py
       echo "[tool.coverage.report]" > pyproject.toml
       if [ "$cfg" = tests ]; then mv test tests; fi
+      if [ "$cfg" = srctests ]; then mv test src/tests; fi
     fi
     git add -A
     git commit -q -m init
@@ -396,6 +397,30 @@ run py
 check 1 "$EC" "py: no test folder fails the push, never passes"
 lacks "pytest test" "$LOG" "py: no pytest run without a test folder"
 
+# src/tests/ is on the py-test-dirs.sh list, so it works like test/ and tests/; any other layout still runs the full suite.
+repo srctests-ctl py srctests
+(cd "$D" && echo "def test_a(): assert 1" > src/tests/test_a.py) && commit
+run py
+check 0 "$EC" "py src/tests/: exit code"
+check 1 "$(printf '%s\n' "$LOG" | grep -c 'python -m pytest src/tests/test_a.py --cov=src -q')" "py src/tests/: a changed test file gets the related run"
+repo srctests-src py srctests
+(cd "$D" && echo "A = 2" > src/pkg/a.py) && commit
+run py
+has "python -m pytest src/tests/ --cov=src -q" "$LOG" "py src/tests/: a source change runs the full suite on src/tests/"
+repo srctests-mention py srctests
+(cd "$D" && echo "def test_b(): assert 1" > src/tests/test_b.py) && commit
+run py
+has "python -m pytest src/tests/ --cov=src -q" "$LOG" "py src/tests/: a test file another test mentions runs the full suite"
+repo srctests-conftest py srctests
+(cd "$D" && echo "# c" >> src/tests/conftest.py) && commit
+run py
+has "python -m pytest src/tests/ --cov=src -q" "$LOG" "py src/tests/: a conftest change runs the full suite"
+repo srctests-deeper py srctests
+(cd "$D" && mkdir -p src/pkg/tests && echo "def test_d(): assert 1" > src/pkg/tests/test_d.py) && commit
+run py
+has "python -m pytest src/tests/ --cov=src -q" "$LOG" "py unknown layout src/pkg/tests/: the full suite runs"
+lacks "src/pkg/tests/test_d.py --cov" "$LOG" "py unknown layout src/pkg/tests/: no related run"
+
 # Fail-closed: the remote cannot be read, no change.
 repo noupstream ts
 (cd "$D" && git remote remove origin && echo "// c" >> src/lib/a.ts) && commit
@@ -489,6 +514,83 @@ has "scripts/check-affected-tests.sh" "$(cat "$SH/template/scripts/remove-harnes
 # CI keeps the full suite: no seeded CI file runs the related script or --changed.
 ci_hits=$(grep -rl -e 'check-affected-tests' -e '--changed' "$SH"/template-ci 2> /dev/null | wc -l | tr -d ' ')
 check 0 "$ci_hits" "no seeded CI file uses the related run"
+
+# Stop hook (seeded Python stop-checks.sh) on the src/tests layout. A changed test file under test/, tests/ or src/tests/ runs just that file; any other change runs the full suite on the folders py-test-dirs.sh prints; an unknown layout still runs the full suite. python is the stub above.
+# stop_repo <name> <dir>: a committed fixture whose tests live in <dir> (test, tests, src/tests, or src/pkg/tests for an unknown layout). Sets D.
+stop_repo() {
+  D="$T/$1"
+  rm -rf "$D"
+  mkdir -p "$D"
+  (
+    cd "$D" || exit 1
+    git init -q -b main
+    mkdir -p scripts .claude/hooks "$2" src/pkg
+    cp "$SH/template-py/scripts/py-test-dirs.sh" scripts/py-test-dirs.sh
+    cp "$SH/template-py/.claude/hooks/stop-checks.sh" "$SH/template-py/.claude/hooks/lib-json.sh" "$SH/template/.claude/hooks/lib-stdin.sh" .claude/hooks/
+    echo "A = 1" > src/pkg/a.py
+    echo "def test_a(): pass" > "$2/test_a.py"
+    echo "def test_b(): pass" > "$2/test_b.py"
+    git add -A
+    git commit -q -m init
+  )
+}
+# stop_run: sets EC and LOG from running the stop hook in D.
+stop_run() {
+  LOGF="$T/stoplog.$$"
+  : > "$LOGF"
+  (cd "$D" && printf '{}' | env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" REAL_GIT="$SYS/git" CLAUDE_PROJECT_DIR="$D" FAKE_LOG="$LOGF" bash .claude/hooks/stop-checks.sh > /dev/null 2>&1)
+  EC=$?
+  LOG=$(cat "$LOGF")
+}
+
+# A changed test file runs just that file, in each known layout.
+for dir in test tests src/tests; do
+  stop_repo "one-${dir//\//-}" "$dir"
+  (cd "$D" && echo "# c" >> "$dir/test_a.py")
+  stop_run
+  check 0 "$EC" "$dir: changed test file: exit code"
+  has "python -m pytest -q ./$dir/test_a.py" "$LOG" "$dir: changed test file: only that file runs"
+  lacks "pyright" "$LOG" "$dir: changed test file: no typecheck"
+  lacks "test_b.py" "$LOG" "$dir: changed test file: the other test does not run"
+done
+
+# A source change runs the full suite on the folders py-test-dirs.sh prints.
+stop_repo full-src src/tests
+(cd "$D" && echo "A = 2" > src/pkg/a.py)
+stop_run
+check 0 "$EC" "src/tests: source change: exit code"
+has "python -m pytest -q src/tests/" "$LOG" "src/tests: source change: full run on src/tests/"
+has "pyright" "$LOG" "src/tests: source change: typecheck runs"
+
+# A conftest.py in src/tests is not a test file: full run.
+stop_repo full-conftest src/tests
+(cd "$D" && echo "# c" > src/tests/conftest.py)
+stop_run
+has "python -m pytest -q src/tests/" "$LOG" "src/tests: conftest change: full run"
+
+# A deleted test file may be a helper: full run.
+stop_repo full-del src/tests
+(cd "$D" && git rm -q src/tests/test_b.py)
+stop_run
+has "python -m pytest -q src/tests/" "$LOG" "src/tests: deleted test: full run"
+
+# Unknown layout: a test file under src/pkg/tests/ is not selected; the full run starts and no related-only run happens.
+stop_repo unknown src/pkg/tests
+(cd "$D" && echo "# c" >> src/pkg/tests/test_a.py)
+stop_run
+check 0 "$EC" "unknown layout: exit code"
+lacks "python -m pytest -q ./src/pkg/tests/test_a.py" "$LOG" "unknown layout: no related-only run"
+has "pyright" "$LOG" "unknown layout: full run typechecks"
+has "python -m pytest -q" "$LOG" "unknown layout: full run starts"
+# With no folder py-test-dirs.sh accepts, the full run passes no folder, so pytest uses its testpaths.
+check 1 "$(printf '%s\n' "$LOG" | grep -c -x 'python -m pytest -q')" "unknown layout: full run names no folder"
+
+# Both test/ and src/tests/: the full run lists both.
+stop_repo both test
+(cd "$D" && mkdir -p src/tests && echo "def test_s(): pass" > src/tests/test_s.py && git add -A && git commit -q -m s && echo "A = 2" > src/pkg/a.py)
+stop_run
+has "python -m pytest -q test/ src/tests/" "$LOG" "test/ and src/tests/: full run lists both"
+
 
 echo "seeded-affected-tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
