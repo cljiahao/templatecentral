@@ -521,28 +521,48 @@ TC_PATS
     # Complexity rule (adopt-install.md step 6): edit pyproject.toml only in a closed shape, else print the manual step.
     pt="$TGT/pyproject.toml"
     py_manual="NOTE: select C901 and set max-complexity = 15 under [tool.ruff.lint.mccabe] in the config ruff reads yourself (adopt-install.md step 6); the live complexity check fails until then."
-    if [ -e "$TGT/ruff.toml" ] || [ -e "$TGT/.ruff.toml" ] || [ ! -f "$pt" ] || [ -L "$pt" ] || ! command -v python3 >/dev/null 2>&1; then echo "$py_manual"
+    if [ -e "$TGT/ruff.toml" ] || [ -e "$TGT/.ruff.toml" ] || [ ! -f "$pt" ] || [ -L "$pt" ]; then echo "$py_manual"
     else
-      python3 - "$pt" <<'PY' || stop "cannot edit $pt"
-import re, sys
+      # The edit re-parses its result, so it needs a Python with tomllib (3.11+); without one it prints the manual step.
+      pyx=""
+      for c in python3 python3.14 python3.13 python3.12 python3.11; do
+        if command -v "$c" >/dev/null 2>&1 && "$c" -c "import tomllib" >/dev/null 2>&1; then pyx=$c; break; fi
+      done
+      if [ -z "$pyx" ]; then echo "$py_manual"; else
+      "$pyx" - "$pt" <<'PY' || stop "cannot edit $pt"
+import re, sys, tomllib
 f = sys.argv[1]
 t = open(f, newline="").read()
 manual = "NOTE: select C901 and set max-complexity = 15 under [tool.ruff.lint.mccabe] in pyproject.toml yourself (adopt-install.md step 6); the live complexity check fails until then."
-if "\r" in t:
-    print(manual); sys.exit(0)
+def stop(msg=manual):
+    print(msg); sys.exit(0)
+try:
+    d = tomllib.loads(t)
+except Exception:
+    stop()
+if "\r" in t: stop()
+ruff = d.get("tool", {}).get("ruff", {})
+lint = ruff.get("lint") if isinstance(ruff.get("lint"), dict) else {}
+if "lint" in ruff and not isinstance(ruff["lint"], dict): stop()
 lines = t.split("\n")
-def span(name):
+def hdr(name):
     for i, l in enumerate(lines):
         if l.strip() == "[" + name + "]":
             j = i + 1
             while j < len(lines) and not lines[j].lstrip().startswith("["): j += 1
             return i, j
     return None
+any_lint_hdr = any(l.strip().startswith("[tool.ruff.lint") for l in lines)
+if "lint" in ruff and not any_lint_hdr: stop()
+selected = any(c in ("C", "C9", "C90", "C901") for k in ("select", "extend-select") for c in lint.get(k, []) if isinstance(c, str))
+if not selected and "C901" in t:
+    only_comments = all("#" in l and l.index("#") < l.index("C901") for l in lines if "C901" in l)
+    stop("NOTE: C901 not added: found in %s; select it by hand (adopt-install.md step 6); the live complexity check fails until then." % ("a comment" if only_comments else "an ignore list"))
+if "mccabe" in lint and hdr("tool.ruff.lint.mccabe") is None: stop()
 msgs = []
-if not re.search(r'["\']C901["\']', t):
-    sp = span("tool.ruff.lint")
+if not selected:
+    sp = hdr("tool.ruff.lint")
     if sp is None:
-        if re.search(r"^select\s*=", t, re.M): print(manual); sys.exit(0)
         while lines and lines[-1] == "": lines.pop()
         lines += ["", "[tool.ruff.lint]", 'extend-select = ["C901"]', ""]
     else:
@@ -553,8 +573,8 @@ if not re.search(r'["\']C901["\']', t):
         elif not sel and not any(re.match(r"\s*extend-select\s*=", l) for l in body):
             lines.insert(sp[0] + 1, 'extend-select = ["C901"]')
         else:
-            print(manual); sys.exit(0)
-sp = span("tool.ruff.lint.mccabe")
+            stop()
+sp = hdr("tool.ruff.lint.mccabe")
 if sp is None:
     while lines and lines[-1] == "": lines.pop()
     lines += ["", "[tool.ruff.lint.mccabe]", "max-complexity = 15", ""]
@@ -565,15 +585,20 @@ else:
             if int(m.group(2)) > 15:
                 msgs.append("Raised max-complexity from %s to 15 in %s." % (m.group(2), f)); lines[k] = m.group(1) + "15"
             break
-        if re.match(r"\s*max-complexity\s*=", lines[k]): print(manual); sys.exit(0)
+        if re.match(r"\s*max-complexity\s*=", lines[k]): stop()
     else:
         lines.insert(sp[0] + 1, "max-complexity = 15")
 out = "\n".join(lines)
+try:
+    tomllib.loads(out)
+except Exception:
+    stop()
 if out != t:
     open(f, "w", newline="").write(out)
     print("Set the ruff C901 complexity rule (max-complexity 15) in " + f + ".")
 for m in msgs: print(m)
 PY
+      fi
     fi
   fi
   exit 0

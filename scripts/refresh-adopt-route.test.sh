@@ -16,6 +16,11 @@ absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in output"; fail=1 ;; 
 mkdir -p "$T/bin"
 for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/$b"; chmod +x "$T/bin/$b"; done
 mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
+# the pyproject edit needs a python with tomllib (3.11+): link the first one found as python3 on the test PATH
+for c in python3 python3.14 python3.13 python3.12 python3.11; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "import tomllib" >/dev/null 2>&1; then ln -s "$(command -v "$c")" "$T/nodebin/python3"; break; fi
+done
+[ -e "$T/nodebin/python3" ] || { echo "FAIL no python3 with tomllib (3.11+) on this machine"; exit 1; }
 RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 treehash() { (cd "$1" && find . -path ./.git -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
@@ -236,6 +241,32 @@ printf '[tool.ruff.lint]\nselect = ["E4", "F"]\n' >"$T/py5/pyproject.toml"; comm
 h0=$(sha "$T/py5/pyproject.toml"); out=$(run "$T/py5" --apply)
 eq "$h0" "$(sha "$T/py5/pyproject.toml")" "fastapi unknown shape: no edit"
 contains "fastapi unknown shape: manual step printed" "select C901 and set max-complexity = 15" "$out"
+# fastapi: dotted and inline lint keys are never turned into a duplicate table; each fixture stays untouched with the manual step
+for fx in 'dot|[tool.ruff]\nlint.select = ["E"]\n' 'dotm|[tool.ruff]\nlint.mccabe.max-complexity = 8\nlint.select = ["C901"]\n' 'inl|[tool.ruff]\nlint = { select = ["E"] }\n' 'sub|[tool.ruff.lint]\nselect = ["C901"]\nmccabe.max-complexity = 8\n'; do
+  n=${fx%%|*}; seed "$T/pd-$n" fastapi adopt
+  printf "${fx#*|}" >"$T/pd-$n/pyproject.toml"; commit_all "$T/pd-$n" pyproject
+  h0=$(sha "$T/pd-$n/pyproject.toml"); out=$(run "$T/pd-$n" --apply)
+  eq "$h0" "$(sha "$T/pd-$n/pyproject.toml")" "fastapi $n keys: pyproject.toml untouched"
+  contains "fastapi $n keys: manual step printed" "select C901 and set max-complexity = 15" "$out"
+done
+# fastapi: C901 only in an ignore list or a comment gets its own message and no edit
+seed "$T/pi1" fastapi adopt
+printf '[tool.ruff.lint]\nselect = ["E4"]\nignore = ["C901"]\n' >"$T/pi1/pyproject.toml"; commit_all "$T/pi1" pyproject
+h0=$(sha "$T/pi1/pyproject.toml"); out=$(run "$T/pi1" --apply)
+eq "$h0" "$(sha "$T/pi1/pyproject.toml")" "fastapi ignore list: untouched"
+contains "fastapi ignore list: named" "C901 not added: found in an ignore list" "$out"
+seed "$T/pi2" fastapi adopt
+printf '[tool.ruff.lint]\n# C901 later\nselect = [\n  "E4",\n]\n' >"$T/pi2/pyproject.toml"; commit_all "$T/pi2" pyproject
+h0=$(sha "$T/pi2/pyproject.toml"); out=$(run "$T/pi2" --apply)
+eq "$h0" "$(sha "$T/pi2/pyproject.toml")" "fastapi comment: untouched"
+contains "fastapi comment: named" "C901 not added: found in a comment" "$out"
+# every edited fastapi fixture still parses
+for d in py1 py4; do eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;tomllib.load(open(sys.argv[1],"rb"))' "$T/$d/pyproject.toml" 2>/dev/null && echo yes || echo no)" "fastapi $d: edited pyproject re-parses"; done
+# fastapi: a lint section with no select gets extend-select; a [tool.ruff] table without lint gets a lint table
+seed "$T/py6" fastapi adopt
+printf '[tool.ruff]\nline-length = 100\n' >"$T/py6/pyproject.toml"; commit_all "$T/py6" pyproject
+out=$(run "$T/py6" --apply)
+eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;d=tomllib.load(open(sys.argv[1],"rb"))["tool"]["ruff"]["lint"];sys.exit(0 if d["extend-select"]==["C901"] and d["mccabe"]["max-complexity"]==15 else 1)' "$T/py6/pyproject.toml" 2>/dev/null && echo yes || echo no)" "fastapi no lint table: created and parses"
 # TypeScript: seeded-style array config gets the rule as the last block
 seed "$T/ts1" nestjs adopt
 printf "import js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n" >"$T/ts1/eslint.config.mjs"
