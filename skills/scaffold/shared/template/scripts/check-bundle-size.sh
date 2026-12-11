@@ -71,13 +71,13 @@ fi
 tracked=$(git ls-files -- dist .next 2> /dev/null) || tracked=''
 if [ -n "$tracked" ]; then die "build output is tracked by git (${tracked%%$'\n'*}). Remove it from git (git rm -r --cached dist .next) and add both to .gitignore: the gate measures a fresh build only."; fi
 
-# Baselined type check, split path. Every condition must hold, otherwise pnpm run build runs unchanged: stack vite-react; BUNDLE_DIR unset (a subfolder frontend never splits); .claude/gate-baseline.txt a regular file, not a symlink, with a "types" gate line recorded with tool tsc; scripts/gate-baselined.sh and tsconfig.json present; no "references" in tsconfig.json (so tsc -b and tsc --noEmit check the same files);
+# Baselined type check, split path. Every condition must hold, otherwise pnpm run build runs unchanged: stack vite-react; BUNDLE_DIR unset (a subfolder frontend never splits); .claude/gate-baseline.txt a regular file, not a symlink, with a "types" entry; scripts/gate-baselined.sh and tsconfig.json present; no "references" in tsconfig.json (so tsc -b and tsc --noEmit check the same files);
 # the build script exactly "tsc -b && vite build", "tsc && vite build" or "tsc --noEmit && vite build"; and no prebuild or postbuild script (the split runs vite directly, so those hooks would be skipped).
 # The type check then runs through scripts/gate-baselined.sh, so an error recorded at adoption does not stop the build and a new one does, and vite builds alone.
 baselined_types_build() {
   if [ "$stack" != vite-react ] || [ -n "${BUNDLE_DIR:-}" ]; then return 1; fi
   if [ ! -f .claude/gate-baseline.txt ] || [ -L .claude/gate-baseline.txt ] || [ ! -f scripts/gate-baselined.sh ] || [ ! -f tsconfig.json ]; then return 1; fi
-  if ! awk -F'\t' '$1 == "# gate" && $2 == "types" && $3 == "tsc" { f = 1 } END { exit f ? 0 : 1 }' .claude/gate-baseline.txt; then return 1; fi
+  if ! awk -F'\t' '$1 == "types" { f = 1 } END { exit f ? 0 : 1 }' .claude/gate-baseline.txt; then return 1; fi
   if grep -q '"references"' tsconfig.json; then return 1; fi
   if [ -n "$(node -p 'const s = require("./package.json").scripts || {}; (s.prebuild || s.postbuild) ? "hook" : ""' 2> /dev/null)" ]; then return 1; fi
   case "$(node -p 'const s = require("./package.json").scripts; (s && s.build) || ""' 2> /dev/null)" in
