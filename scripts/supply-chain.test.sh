@@ -235,7 +235,7 @@ for c in 'pnpm --dir x install --frozen-lockfile' 'pnpm install --frozen-lockfil
   cmd_case 0 "$c"
 done
 
-for form in 'strictDepBuilds: False' 'strictDepBuilds: FALSE' "strictDepBuilds: 'false'" 'dangerouslyAllowAllBuilds: TRUE' 'ignoreScripts: false'; do
+for form in 'strictDepBuilds: False' 'strictDepBuilds: FALSE' "strictDepBuilds: 'false'" '"dangerouslyAllowAllBuilds": TRUE' '"ignoreScripts": false'; do
   sc_pnpm sc-yaml
   printf '%s\n' "$form" >> "$D/pnpm-workspace.yaml"
   run "$D" check-supply-chain.sh
@@ -1085,6 +1085,29 @@ has "release-age-exclude.txt is missing" "$OUT" "release-age: names the missing 
 scx scx-scalar 'minimumReleaseAgeExclude: a' "a"
 run "$D" check-supply-chain.sh
 check 1 "$EC" "release-age: a scalar value is refused"
+# A quoted top-level key is still a key: pnpm honours it, so the check reads it too.
+scx scx-sq "'minimumReleaseAgeExclude': [lodash]" ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a single-quoted exclude key with an unlisted entry is refused ($OUT)"
+has "lodash" "$OUT" "release-age: the single-quoted key's entry is named"
+scx scx-dq '"minimumReleaseAgeExclude": [lodash]' ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a double-quoted exclude key with an unlisted entry is refused ($OUT)"
+scx scx-dq-ok '"minimumReleaseAgeExclude": [lodash]' "lodash"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "release-age: control: a quoted exclude key with a listed entry passes ($OUT)"
+scx scx-sq-wild "'minimumReleaseAgeExclude': ['*']" ""
+run "$D" check-supply-chain.sh
+check 1 "$EC" "release-age: a quoted exclude key with a wildcard is refused ($OUT)"
+OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
+check 1 "$?" "release-age: --list-excludes refuses a quoted key with a wildcard ($OUT)"
+sc_pnpm sc-qage
+sed "s/^minimumReleaseAge: .*/'minimumReleaseAge': 60/" "$NEXT/pnpm-workspace.yaml" > "$D/pnpm-workspace.yaml"
+run "$D" check-supply-chain.sh
+check 1 "$EC" "supply-chain blocks a low release age under a quoted key ($OUT)"
+sed "s/^minimumReleaseAge: .*/\"minimumReleaseAge\": 10080/" "$NEXT/pnpm-workspace.yaml" > "$D/pnpm-workspace.yaml"
+run "$D" check-supply-chain.sh
+check 0 "$EC" "supply-chain reads a quoted minimumReleaseAge key ($OUT)"
 scx scx-nested 'minimumReleaseAgeExclude:
   - a
     continued' "a"

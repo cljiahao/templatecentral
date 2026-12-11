@@ -6,11 +6,10 @@
 # CI installs are frozen; requirements.txt is pinned and hashed; every Dependabot entry has a cooldown of at least 7 days.
 # Install commands checked: pnpm install, pip/uv pip install -r requirements.txt, uv sync. npm and yarn installs are not checked; the project uses pnpm.
 # Fails closed on a pnpm-workspace.yaml with CRLF endings, on an exclude list or deprecated: value it cannot read, and on any lockfile line that names another host.
-# Will not catch: a quoted, escaped, complex or merge form of a top-level pnpm-workspace.yaml key (the key reads as absent, so a missing minimumReleaseAge fails and a hidden exclude is not seen).
-# Will not catch: an exclude key set twice, nested, or inside a flow map or a second document of pnpm-workspace.yaml.
+# Will not catch: an escaped, complex (? ) or merge (<<:) form of a top-level pnpm-workspace.yaml key, or an exclude key nested or inside a flow map (a plain or quoted top-level key is read, including when set twice).
 # Will not catch: a registry host built by YAML escapes or a line break inside a lockfile value (pnpm never writes either).
 # Will not catch: text after a quoted deprecated: message, or a mapping written on one plain deprecated: line.
-# Will not catch: a second packages: key or an unusual document layout in pnpm-lock.yaml; the pinned pnpm writes the lockfile, so regenerate it rather than edit it.
+# Will not catch: a deprecated: line hiding a host in an unusual section or layout of pnpm-lock.yaml (the host scan reads the whole file, so only a host on a skipped deprecated: message line goes unseen).
 # Will not catch: an install in a script file, Makefile or shell wrapper that a CI file only calls.
 set -uo pipefail
 
@@ -27,9 +26,14 @@ NL='
 '
 q="[\"']?"
 
+# File lines with quotes around a top-level key removed, so a quoted key (which pnpm honours) reads like a plain one.
+ws_lines() {
+  sed -E "s/^[\"']([A-Za-z]+)[\"'][[:space:]]*:/\1:/" "$1"
+}
+
 # Top-level scalar of a flat YAML file: prints the value, nothing when the key is absent. The awk reads to the end, so the writer is never cut off by a reader that quits early.
 yaml_value() {
-  awk -v key="$2" -v sq="'" '
+  ws_lines "$1" | awk -v key="$2" -v sq="'" '
     !done && index($0, key ":") == 1 {
       sub(/^[^:]*:[[:space:]]*/, "")
       sub(/[[:space:]]+#.*$/, "")
@@ -37,7 +41,7 @@ yaml_value() {
       sub("[\"" sq "]$", "")
       print
       done = 1
-    }' "$1"
+    }'
 }
 
 ci_files=""
@@ -124,7 +128,7 @@ release_age_exclude() {
   for where in $(exclude_elsewhere); do
     bad "$where sets minimumReleaseAgeExclude, which the check cannot hold to $list. Move the entries to $ws and run the adopt step again, or remove them."
   done
-  scan=$(exclude_scan < "$ws")
+  scan=$(ws_lines "$ws" | exclude_scan)
   allowed=$(release_age_list)
   case "$allowed" in
     "BAD$tab"*)
@@ -162,7 +166,7 @@ pnpm_settings() {
     bad "$ws has CRLF line endings, which the checks cannot read. Convert it to LF (dos2unix $ws) and commit the converted file."
     return 0
   fi
-  wsl=$(cat "$ws")
+  wsl=$(ws_lines "$ws")
   v=$(yaml_value "$ws" minimumReleaseAge)
   case "$v" in
     '' | *[!0-9]*) bad "$ws needs 'minimumReleaseAge: <minutes>' (a number). Add 'minimumReleaseAge: 10080' to wait 7 days before installing a new release." ;;
@@ -362,7 +366,7 @@ list_excludes() {
     echo "check-supply-chain: $ws has CRLF line endings, which the checks cannot read. Convert it to LF (dos2unix $ws) first" >&2
     rc=1
   elif [ -f "$ws" ]; then
-    scan=$(exclude_scan < "$ws")
+    scan=$(ws_lines "$ws" | exclude_scan)
     while IFS="$tab" read -r kind val; do
       case "$kind" in
         E) out="$out$val$NL" ;;
