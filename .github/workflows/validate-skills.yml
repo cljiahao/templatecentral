@@ -764,6 +764,8 @@ jobs:
         run: bash scripts/check-complexity-rule.real.test.sh
       - name: Seeded TypeScript size, complexity and unused-code rules trip on the probe (a skip fails under CI)
         run: bash scripts/ts-size-rules.real.test.sh
+      - name: Seeded vitest/expect-expect rule fails an assertion-less test on each TypeScript stack (a skip fails under CI)
+        run: bash scripts/expect-expect.real.test.sh
 
   golden-tests:
     name: Golden scaffold tree tests
