@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/seeded-src-tests-lint.test.sh — the seeded fastapi pyproject.toml knows the src/tests and tests/ layouts: S101/S105 are ignored there only, and coverage leaves src/tests out of the --cov=src denominator.
-# Real ruff and coverage run when they are on PATH (or in SRC_TESTS_LINT_BIN); the entry checks read the file with tomllib and always run when python3 has it.
+# Real ruff and coverage run when they are on PATH (a missing tool is a failure when CI is set) (or in SRC_TESTS_LINT_BIN); the entry checks read the file with tomllib and always run when python3 has it.
 # Will not catch: src/tests used to hide production code (an accepted limit).
 # Usage: bash scripts/seeded-src-tests-lint.test.sh
 set -uo pipefail
@@ -12,6 +12,7 @@ PASS=0
 FAIL=0
 ok() { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL: $1"; }
+skip() { if [ -n "${CI-}" ]; then bad "$1 (a skip fails under CI)"; else echo "skip: $1"; fi; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/src-tests-lint.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
@@ -35,7 +36,7 @@ PY
     if [[ "$out" == *"$k True"* ]]; then ok; else bad "pyproject entry $k: $out"; fi
   done
 else
-  echo "skip: python3 has no tomllib or tomli, entry checks not run"
+  skip "python3 has no tomllib or tomli, entry checks not run"
 fi
 
 # Fixture: the seeded pyproject with a production file and test files in the three layouts, each holding an assert.
@@ -59,7 +60,7 @@ if command -v ruff >/dev/null 2>&1; then
   o=$(r src/tests/test_a.py)
   if [[ "$o" != *"S105"* && "$o" != *"S101"* ]]; then ok; else bad "src/tests reports S10x: $o"; fi
 else
-  echo "skip: ruff not found, lint probes not run"
+  skip "ruff not found, lint probes not run"
 fi
 
 if command -v coverage >/dev/null 2>&1; then
@@ -68,7 +69,7 @@ if command -v coverage >/dev/null 2>&1; then
   if [[ "$o" == *"src/pkg/mod.py"* ]]; then ok; else bad "production file missing from coverage report: $o"; fi
   if [[ "$o" != *"src/tests/"* ]]; then ok; else bad "src/tests counted in coverage report: $o"; fi
 else
-  echo "skip: coverage not found, coverage probes not run"
+  skip "coverage not found, coverage probes not run"
 fi
 
 echo "seeded-src-tests-lint: $PASS passed, $FAIL failed"
