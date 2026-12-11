@@ -91,6 +91,7 @@ seeded	nestjs	eslint	sev	@eslint-community/eslint-comments/require-description	2
 seeded	nestjs	eslint	sev	@eslint-community/eslint-comments/disable-enable-pair	2
 seeded	nestjs	eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
 seeded	nestjs	eslint	sev	@typescript-eslint/naming-convention#files:['**/*.ts']	2
+seeded	nestjs	eslint	sev	vitest/expect-expect#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	2
 seeded	nestjs	eslint	sev	max-statements#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
 seeded	nestjs	eslint	set	rule-below-error	max-statements#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']
 seeded	nestjs	eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{spec,test}.ts','src/**/*.spec.ts','test/**/*.e2e-spec.ts']	0
@@ -218,6 +219,7 @@ seeded	nextjs	eslint	sev	@typescript-eslint/naming-convention#files:['**/*.{ts,t
 seeded	nextjs	eslint	sev	no-restricted-exports#files:['src/**/*.{ts,tsx}']	2
 seeded	nextjs	eslint	sev	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']	0
 seeded	nextjs	eslint	set	rule-below-error	sonarjs/prefer-read-only-props#files:['src/components/ui/**/*.{ts,tsx}']
+seeded	nextjs	eslint	sev	vitest/expect-expect#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	2
 seeded	nextjs	eslint	sev	max-statements#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
 seeded	nextjs	eslint	set	rule-below-error	max-statements#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']
 seeded	nextjs	eslint	sev	sonarjs/no-hardcoded-secrets#files:['test/**/*.{test,spec}.{ts,tsx}','src/**/*.test.{ts,tsx}']	0
@@ -339,6 +341,7 @@ seeded	vite-react	eslint	sev	jsx-a11y/click-events-have-key-events#files:['src/c
 seeded	vite-react	eslint	set	rule-below-error	jsx-a11y/click-events-have-key-events#files:['src/components/ui/**/*.tsx']
 seeded	vite-react	eslint	sev	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']	0
 seeded	vite-react	eslint	set	rule-below-error	jsx-a11y/no-noninteractive-element-interactions#files:['src/components/ui/**/*.tsx']
+seeded	vite-react	eslint	sev	vitest/expect-expect#files:['src/**/*.{test,spec}.{ts,tsx}']	2
 seeded	vite-react	eslint	sev	max-statements#files:['src/**/*.{test,spec}.{ts,tsx}']	0
 seeded	vite-react	eslint	set	rule-below-error	max-statements#files:['src/**/*.{test,spec}.{ts,tsx}']
 seeded	vite-react	eslint	sev	sonarjs/no-hardcoded-secrets#files:['src/**/*.{test,spec}.{ts,tsx}']	0
@@ -774,12 +777,12 @@ files	nestjs	e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	do
 files	nestjs	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 files	nestjs	7b2da90507df827e00ca40d52087f15565081820797e0a5fb7b7aa224ad7c3b8	docs|architecture.md
 files	nestjs	b501111e1097398b37975859c9d8770a51c04f7b2b5a377be68791eae0b11fad	docs|harness.md
-files	nestjs	8caf1b0ad54995cdfe9cb45a36feb5b4ab39091966fd3317c52eea7d71ac604d	eslint.config.mjs
+files	nestjs	3ba35808c90ef8aa31dc796bd657ea8f7f00766aee2adc535f76689c2e11ef1e	eslint.config.mjs
 files	nestjs	0d607b4990f1adfacc76ae4fb84ec10464d100eecd1a552f0247893fe7ec4861	knip.jsonc
 files	nestjs	a23371132a4ff515017655c6307bc6267fa3efc629cf482dea7f3d75b6921255	layers.config.mjs
 files	nestjs	ec070ae6c56b3c6a41075b5299b0150c3c3fb8a1dcba9f577facb18ae3801cd4	lefthook.yml
 files	nestjs	bcb15e3049ff5d131762d2bfe3a6f917c3c64c83ac772467a4073975cd423b5b	nest-cli.json
-files	nestjs	80bd5c9762f3d9504393b1a9d8957e175434f624bff8d521989dbb78e4847193	package.json
+files	nestjs	d88e790008003606180cd7c02821f2163c287d07323216bce32e37ac11176374	package.json
 files	nestjs	10e8d5deb855633c52bc5ae40fcf4c91db3b18cb6573af5b08b704b77c97fe1c	pnpm-workspace.yaml
 files	nestjs	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
 files	nestjs	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
@@ -976,12 +979,12 @@ files	nextjs	e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e522	do
 files	nextjs	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 files	nextjs	d46e12db381cdf8e180fb9f7d7321da0f75eccbf3c0c0d51f38d18a9af05bafe	docs|architecture.md
 files	nextjs	b501111e1097398b37975859c9d8770a51c04f7b2b5a377be68791eae0b11fad	docs|harness.md
-files	nextjs	b765ff0d22a3c1856a922681694a1d2aad58fdd156ad9a173b9f2c4c2259be7a	eslint.config.mjs
+files	nextjs	44bf16dd85ff8de4425932137b4354132b12cf15a40a5b4ee7487b50c6ea02dc	eslint.config.mjs
 files	nextjs	00e2d5e033de70d72cfb92b3feb55ccd0e1fe6ff2588e17dd0d10f762ecb3b45	knip.jsonc
 files	nextjs	ceeae25100907f2a6629439c5c3ddda9818c696984f65c773343844aef4f5a89	layers.config.mjs
 files	nextjs	f2dbfbfdf69914177ae0811fed294fbe6a03ca73233baa878d801678dbc6763b	lefthook.yml
 files	nextjs	0e137bc9d7040c5fd29e15e7469a2e42df371d1364d911ad14151a2828d6574b	next.config.ts
-files	nextjs	a33c68d123966a06c60c9cf968e0c34c06e3a29d5643e38e7788c1d57a843dce	package.json
+files	nextjs	a7534c29b8797d061ad09af5f7a1c742948f98cabec649a6baf619ccf0751c13	package.json
 files	nextjs	cdf8c0aba8325f27292f71f7e9c4292c3f250bafe78fa3eec680b8e99cc663e0	pnpm-workspace.yaml
 files	nextjs	9ca55411b62b2c9cc5631a3e6c631d80c8b8171c7b9ea1e19f83400f4100e910	postcss.config.mjs
 files	nextjs	ce6bcee1376163e3c8adb1495cf7f70810b474bbf071fe7ca50ee2eb2a1f8a5a	public|image_assets|default-square.svg
@@ -1209,13 +1212,13 @@ files	vite-react	e5f4442fe3f5eba2120ff06db1e8eed983d9ad7c11127fdea33425f22bc1e52
 files	vite-react	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	docs|adr|0001-test-each-behaviour-once.md
 files	vite-react	6706338b75d6b63e1713126c27e808b8d6351461d9c140711d985c57a45cabac	docs|architecture.md
 files	vite-react	b501111e1097398b37975859c9d8770a51c04f7b2b5a377be68791eae0b11fad	docs|harness.md
-files	vite-react	07ab0cfe3ea14ef00da0bb6a1075323061c1f835125ff986856deb7b5db5e6fc	eslint.config.mjs
+files	vite-react	b8a6576ac95e5ca29de072cd3de61dfb8e26d23e9edcfd6e4a1141ff5c87006b	eslint.config.mjs
 files	vite-react	aaea542dcd638a628af0dbadf04d299101629c453cf324746d7c9ab4908eb648	index.html
 files	vite-react	0a853b2836bf8ec246f53c0c20d896c25c008bdd44795ddf4a1ec4cc1c334007	knip.jsonc
 files	vite-react	a6a011ea91bc27d23aa45eb6dafd752ec0e0ab4bc65169b6e121cea43a604053	layers.config.mjs
 files	vite-react	f2dbfbfdf69914177ae0811fed294fbe6a03ca73233baa878d801678dbc6763b	lefthook.yml
 files	vite-react	5a58d7739d51b4cdcdeb8838223f4443105fa5d634d700179a205e1a13acc6b1	nginx.conf.template
-files	vite-react	b1638cb82d7bb61343d07abd0eb279799593c73cf75ba8d1824c9854e8c97d89	package.json
+files	vite-react	2f35ee29c5b8c4317a3c8db1b27fc3a01d2aa41d4c01673061140e757b61283c	package.json
 files	vite-react	50301a4b562ef6fc48a48c85326c659414e74d308734c5b1943bc67e0199f608	pnpm-workspace.yaml
 files	vite-react	4cae941be9bc3bee9a6905e47ea7a51aee216d587d34a8cc4ae48f78fd6d8159	postcss.config.mjs
 files	vite-react	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh

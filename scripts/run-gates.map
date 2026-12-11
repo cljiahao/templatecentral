@@ -297,6 +297,8 @@ scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
 scripts/check-complexity-rule.real.test.sh	bash scripts/check-complexity-rule.real.test.sh
 scripts/ts-size-rules.real.test.sh	bash scripts/ts-size-rules.real.test.sh
 tests/fixtures/ts-size-probe/*	bash scripts/ts-size-rules.real.test.sh
+scripts/expect-expect.real.test.sh	bash scripts/expect-expect.real.test.sh
+tests/fixtures/expect-expect-probe/*	bash scripts/expect-expect.real.test.sh
 scripts/eslint-effective.test.sh	bash scripts/eslint-effective.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards-selftest
