@@ -45,9 +45,6 @@ pre-push:
     workarounds:
       # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains, judged against origin/HEAD, origin/main or origin/master.
       run: bash scripts/check-workarounds.sh
-    review-record:
-      # Fails when HEAD has no passing in-session review record; run scripts/record-review.sh to make one. Records are local, so CI skips it.
-      run: bash scripts/check-review-record.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
       run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh

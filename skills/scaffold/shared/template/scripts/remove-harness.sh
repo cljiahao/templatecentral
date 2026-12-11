@@ -74,13 +74,13 @@ is_removable() {
     .github/dependabot.yml | .github/workflows/ci.yml | .gitleaks.toml | .jscpd.json) return 0 ;;
     azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml | lefthook.yml) return 0 ;;
     docs/harness.md | docs/adr/0001-test-each-behaviour-once.md) return 0 ;;
-    scripts/check-dockerfile.sh | scripts/check-dead-code.sh | scripts/check-docs.sh | scripts/check-env-example.sh | scripts/check-review-record.sh) return 0 ;;
+    scripts/check-dockerfile.sh | scripts/check-dead-code.sh | scripts/check-docs.sh | scripts/check-env-example.sh | scripts/seeded-diff.sh) return 0 ;;
     scripts/check-comments.sh | scripts/check-comments.mjs | scripts/check-comments.py) return 0 ;;
     scripts/check-duplicate-tests.sh | scripts/duplicate-tests-ts.mjs | scripts/duplicate_tests_py.py | scripts/assertless_tests_py.py) return 0 ;;
     scripts/check-exclude-reasons.sh | scripts/eslint-effective.mjs) return 0 ;;
     scripts/check-bundle-size.sh | scripts/smoke.sh | scripts/check-change-size.sh | scripts/check-shared-gates.sh | scripts/check-affected-tests.sh | scripts/set-coverage-floor.sh | scripts/check-licences.sh | scripts/generate-sbom.sh | scripts/py-env.py | scripts/py-test-dirs.sh) return 0 ;;
     scripts/check-supply-chain.sh | scripts/check-workflows.sh | scripts/gate-ratchet.sh | scripts/gate-ratchet-readers.sh | scripts/gate-ratchet.facts) return 0 ;;
-    scripts/record-review.sh | scripts/lib.sh | scripts/remove-harness.sh | scripts/test-budget.sh | scripts/seeded-files.sh) return 0 ;;
+    scripts/lib.sh | scripts/remove-harness.sh | scripts/test-budget.sh | scripts/seeded-files.sh) return 0 ;;
   esac
   return 1
 }
@@ -196,9 +196,6 @@ if [ "$checked" -gt 0 ] && [ "$differs" -eq "$checked" ]; then
   printf 'remove-harness: every seeded file reads as modified. The hashes in %s may be provisional (the scaffold re-hashes after its format pass) or the files were reformatted; compare each with its copy under .claude/.harness-base/ before using --force.\n' "$manifest"
 fi
 printf 'remove-harness: %s %s file(s), kept %s, already absent %s.\n' "$verb" "$removed" "$kept" "$gone"
-if [ -d .claude/review ]; then
-  printf 'remove-harness: KEEP .claude/review/: generated, gitignored review records. Delete it yourself if unwanted.\n'
-fi
 printf 'remove-harness: by hand: the AGENTS.md tail, the .gitignore lines the scaffold added, "lefthook uninstall", and any scripts the scaffold added to package.json or pyproject.toml.\n'
 if [ "$apply" -eq 0 ]; then
   printf 'remove-harness: dry run, nothing changed. Run with --apply to remove.\n'

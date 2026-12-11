@@ -278,7 +278,6 @@ scripts/seeded-shared-gates.test.sh	bash scripts/seeded-shared-gates.test.sh
 scripts/seeded-affected-tests.test.sh	bash scripts/seeded-affected-tests.test.sh
 scripts/seeded-coverage-floor.test.sh	bash scripts/seeded-coverage-floor.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
-scripts/seeded-review-gate.test.sh	bash scripts/seeded-review-gate.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
 scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 1/10
 scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh --shard 2/10
@@ -365,7 +364,6 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack nestjs	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack fastapi	scripts/day-one.test.sh
-@noread	bash scripts/seeded-review-gate.test.sh	README.md
 @noread	bash scripts/test-budget.test.sh	README.md
 @noread	bash scripts/post-edit-lint.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-harness-kit.sh	README.md CHANGELOG.md

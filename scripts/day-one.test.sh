@@ -79,8 +79,7 @@ gate_outputs_ignored() {
   rows="$sbom sbom-gate
 $dc diffcover-gate
 dist/x bundle-gate-build-and-sbom
-.claude/skill-usage.log skill-usage-log-hook
-.claude/review/current.diff record-review-prepare"
+.claude/skill-usage.log skill-usage-log-hook"
   case $ST in
     fastapi) rows="$rows
 coverage.xml verify-gate-pytest-cov
@@ -100,7 +99,7 @@ tsconfig.tsbuildinfo verify-gate-tsc" ;;
   done <<< "$rows"
   # dist/ is the root build and SBOM output only; developer source under src/ must stay visible to the git gates.
   if git -C "$P" check-ignore -q src/dist/x; then bad "$ST/$HOST ignores src/dist/x, which hides developer source from the git gates"; fi
-  mkdir -p "$P/$(dirname "$sbom")" "$P/.claude/review" && : > "$P/$sbom" && : > "$P/$dc" && : > "$P/.claude/review/current.diff"
+  mkdir -p "$P/$(dirname "$sbom")" && : > "$P/$sbom" && : > "$P/$dc"
   dirty=$(git -C "$P" status --porcelain)
   if [ -z "$dirty" ]; then ok; else bad "$ST/$HOST tree is dirty after the gates: $dirty"; fi
 }
