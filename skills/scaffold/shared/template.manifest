@@ -95,7 +95,6 @@ template/scripts/check-contract.sh 755 - -
 template/scripts/check-dead-code.sh 755 - -
 template/scripts/check-import-layers.sh 755 - -
 template-ts/scripts/duplicate-tests-ts.mjs 644 - -
-template-py/scripts/duplicate_tests_py.py 644 - -
 template-py/scripts/assertless_tests_py.py 644 - -
 template/scripts/check-change-size.sh 755 - -
 template/scripts/check-shared-gates.sh 755 - -

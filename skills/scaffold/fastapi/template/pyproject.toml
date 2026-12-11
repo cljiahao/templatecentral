@@ -5,7 +5,6 @@ target-version = "py314"
 # force-exclude keeps them out when a hook passes the file name explicitly.
 extend-exclude = [
   "scripts/check-comments.py",
-  "scripts/duplicate_tests_py.py",
   "scripts/assertless_tests_py.py",
   "scripts/py-env.py",
 ]
