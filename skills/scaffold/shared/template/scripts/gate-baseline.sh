@@ -230,7 +230,6 @@ prune_gate() {
 }
 
 # gate_args <args...>: gate, adapter and options of the stdin commands.
-REBASE=0
 gate_args() {
   [ $# -ge 2 ] || die "usage: gate-baseline.sh $CMD <gate> <adapter> [--rc N]"
   GATE=$1; ADAPTER=$2; shift 2
@@ -386,10 +385,10 @@ gate_run() {
     lint)
       if ls "$ROOT"/eslint.config.* >/dev/null 2>&1 || ls "$ROOT"/.eslintrc* >/dev/null 2>&1; then
         gate_node_ok || return 1
-        ADAPTER=colon; TOOL=eslint; (cd "$ROOT" && pnpm exec eslint . -f json) >"$W/eslint.json" 2>"$W/err.txt"; RCV=$?
+        ADAPTER="colon"; TOOL="eslint"; (cd "$ROOT" && pnpm exec eslint . -f json) >"$W/eslint.json" 2>"$W/err.txt"; RCV=$?
         if ! eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; fi
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
-        ADAPTER=colon; TOOL=ruff; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+        ADAPTER="colon"; TOOL="ruff"; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
     types)
       if [ -f "$ROOT/tsconfig.json" ]; then
@@ -405,8 +404,8 @@ gate_run() {
         deadcode) f=check-dead-code.sh ;; test-budget) f=test-budget.sh ;; route-logging) f=check-route-logging.mjs ;; *) f=check-$g.sh ;;
       esac
       [ -f "$ROOT/scripts/$f" ] || { SKIP="scripts/$f is missing"; return 1; }
-      ADAPTER=colon; TOOL=script
-      case "$g" in exclude-reasons) ADAPTER=excl ;; test-budget) ADAPTER=budget ;; esac
+      ADAPTER="colon"; TOOL="script"
+      case "$g" in exclude-reasons) ADAPTER="excl" ;; test-budget) ADAPTER="budget" ;; esac
       case "$g" in
         workflows)
           found=0
