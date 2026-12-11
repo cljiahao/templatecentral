@@ -957,6 +957,7 @@ jobs:
       - seeded-adopt-shard-10
       - seeded-gate-helper-tests
       - seeded-gate-wiring-tests
+      - seeded-src-tests-lint-tests
       - seeded-boundaries-nextjs
       - seeded-boundaries-vite-react
       - seeded-boundaries-nestjs
