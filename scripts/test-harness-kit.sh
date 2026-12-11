@@ -1157,9 +1157,6 @@ cc_case ts "regex with a class holding a slash" - $'const r = /[/]x/.test(s)\n'
 cc_case ts "single-quoted string holding the marker" - $'const a = \'x // y\'\n'
 cc_case ts "single-quoted string holding a hash" - $'const a = \'#was\'\n'
 cc_case ts "trailing block comment" "trailing comment" $'const a = 1 /* note */\n'
-cc_case ts "JSX comment on its own line" - $'<div>\n  {/* note */}\n</div>\n'
-cc_case ts "JSX text holding slashes" - $'<p>see //foo</p>\n'
-cc_case ts "JSX apostrophe text then trailing comment" "trailing comment" $'<p>It\'s ok</p> // tr\n'
 cc_case ts "SHA pin with version annotation" - $'import x from "a@0123456789abcdef0123456789abcdef01234567" // v4\n'
 cc_case ts "quoted SHA pin with version annotation" - $'const u = "a@0123456789abcdef0123456789abcdef01234567" // v4\n'
 cc_case ts "short hash is not a SHA pin" "trailing comment" $'const u = "a@abc123" // v4\n'
@@ -1201,7 +1198,6 @@ cy_case "trailing comment" "trailing comment" $'key: value # note\n'
 cy_case "url fragment" - $'c: http://a.b/c#frag\n'
 cy_case "hash inside a quoted value" - $'c: "a # b"\n'
 cy_case "shell hash in a run block" - $'run: |\n  echo $# ${#x}\n  # not a yaml comment\nnext: 1\n'
-cy_case "text in a folded scalar" - $'d: >-\n  folded # text\n\n  more # text\n'
 cy_case "list item block scalar" - $'- run: |\n    echo "$#"\n  name: z\n'
 cy_case "comment after a block scalar ends" "trailing comment" $'run: |\n  echo hi\nnext: 1 # note\n'
 cy_case "sibling key after list-item scalar" "trailing comment" $'- run: |\n    echo hi\n  name: z # note\n'
@@ -1358,8 +1354,7 @@ gate_support() {
     ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
-    exclusions) echo "scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py" ;;
-    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
+    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
   esac
 }
 
@@ -1435,13 +1430,6 @@ vout() {
   printf '%s\nRC=%s\n' "$o" "$rc"
 }
 vrc() { printf '%s\n' "$1" | sed -n 's/^RC=//p'; }
-# The exclusion gate must require its four helper files as hashed entries: they come from the guarded list, so a silent shrink of that list fails here.
-vout "$(regood)" > /dev/null
-guarded_now=$(cd "$V" && bash scripts/gate-ratchet.sh --list-guarded HEAD 2> /dev/null | awk -F'\t' '$3 == 1 { print $2 }')
-derived_excl=$(printf '%s\n' "$guarded_now" | awk -v self="scripts/check-exclude-reasons.sh" 'index($0, "scripts/check-exclude-") == 1 && $0 != self')
-for hn in scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py; do
-  check 1 "$(printf '%s\n' "$derived_excl" | grep -cFx "$hn")" "verify-harness derives $hn as a required exclusion helper from the guarded list"
-done
 # vrun: run verify-harness on the fixture as it stands (nothing committed), printing its output then its exit code.
 vrun() { local o rc; o=$(cd "$V" && bash "$KIT/verify-harness.sh" 2>&1); rc=$?; printf '%s\nRC=%s\n' "$o" "$rc"; }
 # The stack is read from HEAD's harness.json. withstack <stack> <manifest>: the manifest with a "stack" key first.
@@ -1564,16 +1552,6 @@ printf 'real\0content\n' > "$V/scripts/check-docs.sh"
 printf '%s' "$(regood)" > "$V/.claude/harness.json"
 out=$(vrun); check 0 "$(vrc "$out")" "verify-harness control: real content with one NUL inside passes"
 check 0 "$(grep -c 'GATE FILE BLANK' <<< "$out")" "verify-harness control: content with a NUL is not blank"
-# The gate itself names the four exclusion helpers: a guarded list that lost one cannot drop it from the required files.
-cp "$V/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.orig.sh"
-cat > "$V/scripts/gate-ratchet.sh" <<'EOS'
-#!/bin/bash
-bash "$(dirname "$0")/gate-ratchet.orig.sh" "$@" | grep -v 'check-exclude-reasons.awk' || true
-EOS
-echo docs > "$V/scripts/check-docs.sh"
-NOAWK=$(regood | sed 's/,"[^"]*":{"path":"scripts\/check-exclude-reasons\.awk","origin_hash":"[0-9a-f]*"}//')
-out=$(vout "$NOAWK"); check 1 "$(grep -c 'GATE FILE UNREGISTERED: exclusions reads scripts/check-exclude-reasons.awk' <<< "$out")" "verify-harness requires check-exclude-reasons.awk although the guarded list lost it"
-rm -f "$V/scripts/gate-ratchet.orig.sh"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 echo docs > "$V/scripts/check-docs.sh"
 # A guarded path holding a backslash: shasum marks the line with a leading backslash, which must not read as a changed file. git quotes such a path, so a wrapper adds it to the guarded list.

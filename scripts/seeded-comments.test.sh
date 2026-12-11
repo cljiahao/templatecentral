@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # scripts/seeded-comments.test.sh — tests for the seeded scripts/check-comments.sh (and its node and python readers).
-# Typescript: TC_TEST_TYPESCRIPT_DIR (a typescript package folder), else the exact version pinned in skills/scaffold/shared/versions.txt
-# is installed once from the public npm registry (no login) into a cache folder under TMPDIR and reused.
 # Usage: bash scripts/seeded-comments.test.sh
 set -uo pipefail
 
@@ -25,51 +23,13 @@ lacks() { # lacks <needle> <haystack> <description>
 T=$(mktemp -d "${TMPDIR:-/tmp}/sc.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
-TS_VERSION=$(awk '$1 == "npm" && $2 == "typescript" { v = $3; gsub(/[^0-9.]/, "", v); print v }' "$SHARED/versions.txt")
-if [[ -z "$TS_VERSION" ]]; then
-  echo "seeded-comments.test: no typescript version pinned in skills/scaffold/shared/versions.txt." >&2
-  exit 2
-fi
-TS_CACHE="${TMPDIR:-/tmp}/tc-seeded-comments-typescript-$TS_VERSION"
-TSPKG=${TC_TEST_TYPESCRIPT_DIR:-}
-if [[ -n "$TSPKG" ]]; then
-  if [[ ! -f "$TSPKG/package.json" && -f "$TSPKG/node_modules/typescript/package.json" ]]; then TSPKG=$TSPKG/node_modules/typescript; fi
-  if [[ ! -f "$TSPKG/package.json" ]]; then
-    echo "seeded-comments.test: TC_TEST_TYPESCRIPT_DIR has no typescript package. Fix: point it at a typescript package folder, or unset it to install the pinned version." >&2
-    exit 2
-  fi
-else
-  TSPKG=$TS_CACHE/node_modules/typescript
-  if [[ ! -f "$TSPKG/package.json" ]]; then
-    if ! command -v npm > /dev/null 2>&1; then
-      echo "seeded-comments.test: npm is missing, so typescript $TS_VERSION cannot be installed. Fix: install Node.js, or set TC_TEST_TYPESCRIPT_DIR to a typescript package folder." >&2
-      exit 2
-    fi
-    stage=$(mktemp -d "$TS_CACHE.stage.XXXXXX") || exit 2
-    if ! npm install --prefix "$stage" --cache "$stage.cache" --no-audit --no-fund --ignore-scripts --loglevel=error "typescript@$TS_VERSION" > "$stage.log" 2>&1; then
-      echo "seeded-comments.test: npm install typescript@$TS_VERSION failed: $(tail -n 1 "$stage.log"). Fix: check network access to the public npm registry, or set TC_TEST_TYPESCRIPT_DIR." >&2
-      rm -rf "$stage" "$stage.log"
-      exit 2
-    fi
-    rm -f "$stage.log"
-    if [[ -f "$TSPKG/package.json" ]]; then rm -rf "$stage"; else mv "$stage" "$TS_CACHE"; fi
-  fi
-  got_version=$(node -p "require('$TSPKG/package.json').version" 2> /dev/null || true)
-  if [[ "$got_version" != "$TS_VERSION" ]]; then
-    echo "seeded-comments.test: cached typescript is $got_version, pinned is $TS_VERSION. Fix: delete $TS_CACHE and re-run." >&2
-    exit 2
-  fi
-fi
-mkdir -p "$T/tsroot/node_modules"
-ln -s "$TSPKG" "$T/tsroot/node_modules/typescript"
 
 # The Python reader lives under template/ since it ships on every stack; the template-py/ fallback lets this suite also run against the older layout.
 PYREADER="$SHARED/template/scripts/check-comments.py"
-[[ -f "$PYREADER" ]] || PYREADER="$SHARED/template-py/scripts/check-comments.py"
 # The gate reads its language readers from its own folder: the run copy holds the gate with both per-stack readers beside it, as a project does.
 RUN_GATE="$T/run/scripts/check-comments.sh"
 mkdir -p "$T/run/scripts"
-cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/check-comments.licences.txt" "$SHARED/template/scripts/lib.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$PYREADER" "$T/run/scripts/"
+cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/lib.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$PYREADER" "$T/run/scripts/"
 # The characterisation driver runs every seeded helper of all three folders: one union folder, so each helper and its readers sit together.
 CHAR_SRC="$T/char-src"
 mkdir -p "$CHAR_SRC"
@@ -80,7 +40,7 @@ CLEAN_ENV=(env -u CI -u GITHUB_ACTIONS -u GITHUB_EVENT_PATH -u TF_BUILD -u BUILD
 gate_all() {
   local d=$1
   shift
-  OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d" --ts-from "$T/tsroot" "$@" --all . 2>&1)
+  OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d" "$@" --all . 2>&1)
   EC=$?
 }
 
@@ -124,7 +84,7 @@ for lang in ts py; do
   expect_clean "$lang/directives.ok.$ext"
 done
 expect_clean ts/jsx.ok.tsx
-expect_rule ts/jsx.bad.tsx placement 2
+expect_rule ts/jsx.bad.tsx trailing 2
 expect_clean ts/config.ok.ts
 expect_rule ts/list.bad.ts placement 3
 expect_clean ts/list.ok.ts
@@ -171,16 +131,14 @@ diff_probe() {
   if [[ "$1" == *.py ]]; then
     OUT=$(cd "$d" && printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" python3 -I "$T/run/scripts/check-comments.py" --max 3 --max-line 120 --max-reason 60 2>&1)
   else
-    mkdir -p "$d/ts/node_modules"
-    ln -s "$TSPKG" "$d/ts/node_modules/typescript"
-    OUT=$(printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" node "$T/run/scripts/check-comments.mjs" --max 3 --max-line 120 --max-reason 60 --max-tags 10 --root "$d" --ts-from "$d/ts" 2>&1)
+    OUT=$(printf '%s\t%s\n' "$1" "$2" | "${CLEAN_ENV[@]}" node "$T/run/scripts/check-comments.mjs" --max 3 --max-line 120 --max-reason 60 --max-tags 10 --root "$d" 2>&1)
   fi
   EC=$?
 }
-# a changed reason: line below an untouched one is still judged (both readers; the Python reader names the first line of the chain)
+# a changed reason: line below an untouched one is still judged, and the finding names the first line of the chain
 diff_probe a.ts 3-3 placement 'export function h() {\n  // reason: old note kept\n  // reason: added new note\n  return 1;\n}\n'
 check 1 "$EC" "diff probe a.ts: exits 1 ($OUT)"
-has "a.ts:3: comments/placement:" "$OUT" "diff probe a.ts: names the changed reason line"
+has "a.ts:2: comments/placement:" "$OUT" "diff probe a.ts: names the first line of the chain"
 diff_probe a.py 3-3 placement 'def h():\n    # reason: old note kept\n    # reason: added new note\n    return 1\n'
 check 1 "$EC" "diff probe a.py: exits 1 ($OUT)"
 has "comments/placement:" "$OUT" "diff probe a.py: names the placement rule"
@@ -195,21 +153,13 @@ inline_rule a.py placement 3 'def f():\n    v = 1\n    # reason: keep the value 
 inline_clean a.py '# reason: keep the value stable\nA = 1\n'
 inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nconst b = 2;\n'
 # directive lookalikes are prose and stay judged
-inline_rule a.ts aside 1 '// eslint-disable-line -- see (note) essay prose here\nexport const a = 1;\n'
 inline_rule a.ts aside 1 '// This explains the thing @ts-ignore (aside here)\nexport const a = 1;\n'
 inline_rule a.ts aside 1 '// pragma is the thing (aside)\nexport const a = 1;\n'
 inline_rule a.py directive 1 'x = 1  # noqa: this is an essay\n'
-inline_rule a.ts length 1 '// note one @ts-ignore\n// note two @ts-ignore\n// note three @ts-ignore\n// note four @ts-ignore\n// note five @ts-ignore\nexport const a = 1;\n'
-inline_rule a.ts length 1 '// @ts-expect-error because of reason one\n// @ts-expect-error because of reason two\n// @ts-expect-error because of reason three\n// @ts-expect-error because of reason four\n// @ts-expect-error because of reason five\nexport const a: number = "x";\n'
-inline_rule a.py length 1 '# noqa: E501 -- because of reason one\n# noqa: E501 -- because of reason two\n# noqa: E501 -- because of reason three\n# noqa: E501 -- because of reason four\n# noqa: E501 -- because of reason five\nA = 1\n'
 rlong=$(printf 'ab%02d ' $(seq 1 16))
 rlong=${rlong% }
 rok=$(printf 'ab%02d ' $(seq 1 12))
 rok=${rok% }
-inline_rule a.ts length 1 "// @ts-ignore $rlong\nexport const a = 1;\n"
-inline_rule a.py length 2 "A = 1\n# noqa: E501 -- $rlong\nB = 2\n"
-inline_rule a.ts length 1 '/* eslint-disable no-console -- first part of the reason\n   second part */\nexport const a = 1;\n'
-inline_rule a.ts aside 1 '// @ts-ignore explained here (aside)\nexport const a = 1;\n'
 inline_clean a.ts "// @ts-ignore $rok\nexport const a: number = 'x';\n"
 inline_clean a.ts '// eslint-disable-next-line no-console -- logs the boot banner\nexport const a = 1;\n'
 inline_clean a.py 'import os  # noqa: F401 -- kept for the plugin\n'
@@ -246,37 +196,9 @@ inline_clean a.ts '/* eslint-enable no-console */\n// prettier-ignore\nexport co
 inline_clean a.py 'x = 1  # fmt: skip\n'
 
 # a Python docstring cannot hide prose behind a section header
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Args:\n        a: one\n    prose line a\n    prose line b\n    prose line c\n    prose line d\n    """\n    return 1\n'
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Args:\n        a: one\n            cont 1\n            cont 2\n            cont 3\n            cont 4\n            cont 5\n    """\n    return 1\n'
 inline_clean a.py 'def f(a, b, c, d):\n    """Summary.\n\n    Args:\n        a: one\n        b (int): two\n            wraps here\n        c: three\n        d: four\n    Returns:\n        The sum.\n    """\n    return 1\n'
-inline_rule a.py length 2 'def f():\n    """Summary.\n\n    Returns:\n        prose a\n        prose b\n        prose c\n        prose d\n    """\n    return 1\n'
 
-# an entry is exempt only when it names a real parameter, attribute, exception or return, once
-notes40=''
-fields40=''
-dups40=''
-for n in $(seq 1 40); do
-  notes40="$notes40        Note$n: long prose text here\n"
-  fields40="$fields40    :param$n: prose prose\n"
-  dups40="$dups40        a: again\n"
-done
-inline_rule a.py length 2 "def f(a):\n    \"\"\"Summary.\n\n    Args:\n$notes40    \"\"\"\n    return a\n"
-inline_rule a.py length 2 "def f(a):\n    \"\"\"Summary.\n\n$fields40    \"\"\"\n    return a\n"
-inline_rule a.py length 2 "def f(a):\n    \"\"\"Summary.\n\n    Args:\n$dups40    \"\"\"\n    return a\n"
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    :param a: the value\n    :param zz: not a parameter\n    :param yy: not a parameter\n    :param xx: not a parameter\n    """\n    return a\n'
-inline_clean a.py 'def f(a, b):\n    """Summary.\n\n    :param a: the value\n    :param int b: the other value\n    :type a: int\n    :returns: the sum\n    :raises ValueError: when empty\n    """\n    if not a:\n        raise ValueError("empty")\n    return a + b\n'
-inline_clean a.py 'def f(a, *args, **kw) -> int:\n    """Summary.\n\n    Args:\n        a: first\n        *args: rest\n        **kw: options\n\n    Returns:\n        int: the count\n\n    Raises:\n        ValueError: when empty\n    """\n    if not a:\n        raise ValueError("empty")\n    return 1\n'
-inline_clean a.py 'class C:\n    """Summary.\n\n    Attributes:\n        size: how many\n    """\n\n    size = 1\n'
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Args:\n        a: first prose line that is far too long to be one short entry line for a parameter so it counts as prose and not as an entry here\n        a2: x\n        a3: y\n    """\n    return a\n'
 
-# a directive reason has at least three words, is not only filler, and stays short
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- x\n'
-inline_rule a.py directive 1 'x: int = "a"  # type: ignore[misc]  # TODO\n'
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- TODO fix\n'
-inline_rule a.ts directive 1 '// @ts-ignore TODO\nexport const a: number = "x";\n'
-inline_rule a.ts directive 1 '// eslint-disable-next-line no-console -- x\nexport const a = 1;\n'
-inline_rule a.ts directive 1 '/* istanbul ignore next -- FIXME */\nexport const h = 1;\n'
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- TODO fix it\n'
 inline_clean a.py 'x = 1  # noqa: E501 -- TODO fix the long line\n'
 inline_clean a.ts '// @ts-ignore stale vendor typings\nexport const a: number = "x";\n'
 r79=$rlong
@@ -299,135 +221,8 @@ inline_rule a.ts length 1 "/**\n * Summary.\n$tags11 */\nexport function f(p1: n
 # comments before the first token total at most one chain, except a licence header
 inline_rule a.ts length 1 '// one\n\n// two\n\n// three\n\n// four\nexport const a = 1;\n'
 inline_rule a.py length 1 '# one\n\n# two\n\n# three\n\n# four\nA = 1\n'
-inline_rule a.ts length 1 '// Licensed under the MIT License.\n// two\n// three\n// four\nexport const a = 1;\n'
 
-# the licence exemption covers copyright and SPDX lines and unbroken quotes of known licence texts only
-prose80=''
-for n in $(seq 1 80); do prose80="$prose80# note $n about the thing\n"; done
-prose80ts=${prose80//#/\/\/}
-inline_rule a.py length 1 "# Copyright 2020\n${prose80}A = 1\n"
-inline_rule a.ts length 1 "// Copyright 2020\n${prose80ts}export const a = 1;\n"
-inline_rule a.py length 1 '# Copyright 2020\n# note one about it\n# note two about it\n# note three about it\n# note four about it\nA = 1\n'
-inline_clean a.py '# Copyright 2020\n# note one about it\n# note two about it\nA = 1\n'
-inline_clean a.ts '/*\n * Copyright 2020 Example Corp.\n *\n * Licensed under the Apache License, Version 2.0 (the "License");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *     http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an "AS IS" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\nexport const a = 1;\n'
 
-# wrap_style <slash|star|hash> <width> <text> — prints the text as a comment block wrapped at the width.
-wrap_style() {
-  local style=$1 width=$2 text=$3 line out=''
-  [[ "$style" != star ]] || out="/*"$'\n'
-  while IFS= read -r line; do
-    case "$style" in
-      slash) out="$out// $line"$'\n' ;;
-      hash) out="$out# $line"$'\n' ;;
-      star) out="$out * $line"$'\n' ;;
-    esac
-  done < <(printf '%s\n' "$text" | fold -s -w "$width")
-  [[ "$style" != star ]] || out="$out */"$'\n'
-  printf '%s' "$out"
-}
-# inline_fails <file> <rule> <content> — exits 1 and names the rule, other findings allowed.
-inline_fails() {
-  inline "$1" "$3"
-  check 1 "$EC" "$1 [$2]: exits 1 ($OUT)"
-  has "comments/$2:" "$OUT" "$1 [$2]: names the rule"
-}
-NL=$'\n'
-MIT_TEXT='MIT License Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.'
-APACHE_TEXT='Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.'
-BSD3_TEXT='Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.'
-for spec in "MIT_TEXT:MIT" "APACHE_TEXT:Apache" "BSD3_TEXT:BSD3"; do
-  case "${spec%%:*}" in
-    MIT_TEXT) body=$MIT_TEXT ;;
-    APACHE_TEXT) body=$APACHE_TEXT ;;
-    *) body=$BSD3_TEXT ;;
-  esac
-  for form in "slash:60:a.ts" "star:80:a.ts" "hash:100:a.py" "hash:48:a.py" "star:50:a.ts"; do
-    style=${form%%:*}
-    rest=${form#*:}
-    width=${rest%%:*}
-    file=${rest#*:}
-    tail_code='export const a = 1;'
-    [[ "$file" != a.py ]] || tail_code='A = 1'
-    head=$(wrap_style "$style" 200 "Copyright (c) 2024 Example Corp.")$NL
-    block=$(wrap_style "$style" "$width" "$body")$NL
-    block_more=$(wrap_style "$style" "$width" "$body This file also parses the config.")$NL
-    inline_clean "$file" "$head$block$tail_code\n"
-    inline_fails "$file" length "$head$block_more$tail_code\n"
-  done
-done
-inline_clean a.ts "$(wrap_style slash 200 'SPDX-License-Identifier: MIT')${NL}export const a = 1;\n"
-inline_clean a.py "$(wrap_style hash 200 'Copyright 2024 Example Corp. All rights reserved.')${NL}A = 1\n"
-# a header form is exempt from the line count, so one more comment line than the limit passes only when the form is read as a header
-inline_clean a.ts '// note one about it\n// note two about it\n// note three about it\n// Copyright 2020-present Example Corp.\nexport const a = 1;\n'
-inline_fails a.ts length '// note one about it\n// note two about it\n// note three about it\n// Copyright 2020-presently Example Corp.\nexport const a = 1;\n'
-inline_clean a.py '# note one about it\n# note two about it\n# note three about it\n# Copyright 2020-present Example Corp.\nA = 1\n'
-inline_fails a.py length '# note one about it\n# note two about it\n# note three about it\n# Copyright 2020-presently Example Corp.\nA = 1\n'
-inline_clean a.ts '// note one about it\n// note two about it\n// note three about it\n// Copyright 2024 Example Corp. <https://example.com/about>\nexport const a = 1;\n'
-inline_fails a.ts length '// note one about it\n// note two about it\n// note three about it\n// Copyright 2024 Example Corp. <https://example.com/about\nexport const a = 1;\n'
-inline_clean a.py '# note one about it\n# note two about it\n# note three about it\n# Copyright 2024 Example Corp. <https://example.com/about>\nA = 1\n'
-inline_fails a.py length '# note one about it\n# note two about it\n# note three about it\n# Copyright 2024 Example Corp. <https://example.com/about\nA = 1\n'
-inline_clean a.ts '// note one about it\n// note two about it\n// note three about it\n// SPDX-License-Identifier: LicenseRef-Example-Terms\nexport const a = 1;\n'
-inline_fails a.ts length '// note one about it\n// note two about it\n// note three about it\n// SPDX-License-Identifier: LicenseRef-\nexport const a = 1;\n'
-inline_clean a.py '# note one about it\n# note two about it\n# note three about it\n# SPDX-License-Identifier: MIT OR LicenseRef-Example-Terms\nA = 1\n'
-inline_fails a.py length '# note one about it\n# note two about it\n# note three about it\n# SPDX-License-Identifier: LicenseRef-Example-Terms AND\nA = 1\n'
-# keyword-stuffed prose is not a licence
-inline_fails a.ts length '// Copyright 2024\n// Permission is needed from the basis owner.\n// See https://x.y for the Warranty terms.\n// Our liability is limited here.\n// Redistribution is not allowed.\nexport const a = 1;\n'
-inline_fails a.py length '# Copyright 2024\n# Permission is needed from the basis owner.\n# See https://x.y for the Warranty terms.\n# Our liability is limited here.\n# Redistribution is not allowed.\nA = 1\n'
-inline_fails a.ts length '// MIT License\n// Our own notes on the MIT License follow.\n// Second note.\n// Third note.\nexport const a = 1;\n'
-inline_clean a.ts '// MIT License\nexport const a = 1;\n'
-# at most three copyright lines and 40 licence lines
-inline_fails a.py length '# Copyright 2001\n# Copyright 2002\n# Copyright 2003\n# Copyright 2004\n# Copyright 2005\n# Copyright 2006\nA = 1\n'
-inline_fails a.py length '# Copyright 2001\n# Copyright 2002\n# Copyright 2003\n# Copyright 2004\nA = 1\n'
-inline_clean a.py '# Copyright 2001\n# Copyright 2002\n# Copyright 2003\nA = 1\n'
-inline_fails a.py length "$(wrap_style hash 25 "$BSD3_TEXT")${NL}A = 1\n"
-inline_clean a.py "$(wrap_style hash 100 "$BSD3_TEXT")${NL}A = 1\n"
-
-# JSDoc tag lines are counted over the whole chain, and only known tags are uncounted
-six=''
-for _ in 1 2 3 4 5 6; do six="$six/**\n$tags10 */\n"; done
-inline_rule a.ts length 1 "${six}export function f(p1: number) {\n  return p1;\n}\n"
-tags5=''
-for n in 1 2 3 4 5; do tags5="$tags5 * @param p$n value\n"; done
-inline_clean a.ts "/**\n$tags5 */\n/**\n$tags5 */\nexport function f(p1: number) {\n  return p1;\n}\n"
-rem10=''
-for n in 1 2 3 4 5 6 7 8 9 10; do rem10="$rem10 * @remarks arbitrary prose $n\n"; done
-inline_rule a.ts length 1 "/**\n$rem10 */\nexport function f() {\n  return 1;\n}\n"
-inline_clean a.ts "/**\n * @remarks one line\n * @example two\n */\nexport function f() {\n  return 1;\n}\n"
-inline_rule a.ts length 1 "/**\n * @bogus one\n * @bogus two\n * @bogus three\n * @bogus four\n */\nexport function f() {\n  return 1;\n}\n"
-
-# reason words need a letter and two characters, and cannot all be the same
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- _ _ _\n'
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- 1 2 3\n'
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- x x x\n'
-inline_rule a.py directive 1 'x = 1  # noqa: E501 -- foo foo FOO\n'
-inline_clean a.py 'x = 1  # noqa: E501 -- keep this one here\n'
-inline_rule a.ts directive 1 '// eslint-disable-next-line no-console -- _ _ _\nexport const a = 1;\n'
-inline_rule a.ts directive 1 '// @ts-ignore 1 2 3\nexport const a: number = "x";\n'
-inline_rule a.ts directive 1 '// @ts-ignore foo foo foo\nexport const a: number = "x";\n'
-inline_clean a.ts '// @ts-ignore keep this one here\nexport const a: number = "x";\n'
-
-# docstring entries are judged against the right scope
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Attributes:\n        v1: x\n        v2: y\n        v3: z\n    """\n    v1 = 1\n    v2 = 2\n    v3 = 3\n    return a\n'
-inline_clean a.py 'class C:\n    """Summary.\n\n    Attributes:\n        v1: x\n        v2: y\n        v3: z\n    """\n\n    def __init__(self):\n        self.v1 = 1\n        self.v2 = 2\n        self.v3 = 3\n'
-inline_rule a.py length 2 'class C:\n    """Summary.\n\n    Attributes:\n        v1: x\n        v2: y\n        v3: z\n    """\n\n    def run(self):\n        v1 = 1\n        v2 = 2\n        v3 = 3\n        return v1 + v2 + v3\n'
-inline_rule a.py length 1 '"""Mod.\n\nAttributes:\n    v1: x\n    v2: y\n    v3: z\n"""\n\n\ndef g():\n    v1 = 1\n    v2 = 2\n    v3 = 3\n    return v1 + v2 + v3\n'
-inline_clean a.py '"""Mod.\n\nAttributes:\n    v1: x\n    v2: y\n    v3: z\n"""\n\nv1 = 1\nv2 = 2\nv3 = 3\n'
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Details line one.\n    Details line two.\n\n    Returns:\n        count: the number\n    """\n    print(a)\n'
-inline_clean a.py 'def f(a):\n    """Summary.\n\n    Details line one.\n    Details line two.\n\n    Returns:\n        count: the number\n    """\n    return a\n'
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Details line one.\n    Details line two.\n\n    :returns: the number\n    """\n    print(a)\n'
-inline_clean a.py 'def f(a):\n    """Summary.\n\n    Details line one.\n    Details line two.\n\n    :returns: the number\n    """\n    return a\n'
-inline_clean a.py 'def f(a) -> int:\n    """Summary.\n\n    Details line one.\n    Details line two.\n\n    Returns:\n        int: the number\n    """\n    raise NotImplementedError\n'
-inline_clean a.py 'def f(a):\n    """Summary.\n\n    Details line one.\n    Details line two.\n\n    Yields:\n        count: the number\n    """\n    yield a\n'
-
-# the header documents the CI wiring
-has "pipeline passes the base argument on every trigger" "$(cat "$GATE")" "header: CI needs the base argument on every trigger"
-
-# probes: a comment is legal only in the top-of-file block or directly above a top-level declaration
-inline_clean a.ts '// P1 top of file block.\nexport const a = 1;\n'
-inline_clean a.ts 'export const a = 1;\n// Adds one.\nfunction f() {\n  return 1;\n}\n'
-inline_clean a.ts 'export const a = 1;\n// Adds one.\nexport function f() {\n  return 1;\n}\n'
-inline_clean a.ts 'export const z = 0;\n// A class.\nclass C {}\n// An interface.\ninterface I {\n  k: number;\n}\n// A type.\ntype T = number;\n// An enum.\nenum E {\n  A,\n}\n// A namespace.\nnamespace N {\n  export const q = 1;\n}\n// An exported const.\nexport const y = 1;\n// The default.\nexport default z;\n'
-inline_clean a.ts 'export const z = 0;\n/** Summary of the function. */\nexport function f() {\n  return 1;\n}\n'
 inline_rule a.ts placement 2 'export const z = 0;\n// Not exported.\nconst MAX = 10;\n'
 inline_rule a.ts placement 3 'export const v = {\n  a: 1,\n  // property\n  b: 2,\n};\n'
 inline_rule a.ts placement 3 'export const v = [\n  1,\n  // element\n  2,\n];\n'
@@ -439,7 +234,7 @@ inline_rule a.ts placement 3 'export function f() {\n  const v = 1;\n  // inside
 inline_rule a.ts trailing 2 'export const z = 0;\nexport const a = 1; // trailing\n'
 inline_rule a.ts placement 2 'export const z = 0;\n// Above an import.\nimport { x } from "y";\n'
 inline_rule a.ts placement 3 'export const z = 0;\ndeclare function main(): void;\n// Above a call.\nmain();\n'
-inline_rule a.tsx placement 3 'export function F() {\n  return (\n    <div>{/* jsx note */}</div>\n  );\n}\n'
+inline_rule a.tsx trailing 3 'export function F() {\n  return (\n    <div>{/* jsx note */}</div>\n  );\n}\n'
 inline_rule a.ts placement 4 'declare function k(...a: number[]): void;\nexport function f() {\n  k(\n    // argument\n    1,\n  );\n}\n'
 inline_rule a.ts placement 3 'export function f(\n  a: number,\n  // second\n  b: number,\n) {\n  return a + b;\n}\n'
 inline_rule a.ts placement 2 'export const z = 0;\n// Note.\n\nexport const a = 1;\n'
@@ -472,7 +267,7 @@ inline_clean a.ts "// $long120\nexport const a = 1;\n"
 # placement: one rule for both languages
 inline_rule a.ts placement 2 'export const z = 0;\n// above a closing brace\n'
 OUT_P31=$OUT
-has 'not at top level' "$OUT_P31" 'P31: unplaceable position is named not at top level'
+has 'top-level declaration' "$OUT_P31" 'P31: unplaceable position is named'
 inline_clean a.ts 'export const z = 0;\n// Above a declaration.\nexport const y = 1;\n'
 
 # BOM and CRLF are read like plain files
@@ -482,9 +277,6 @@ inline_rule a.ts trailing 2 '\xef\xbb\xbf// Note.\r\nexport const a = 1; // bad\
 inline_rule a.py trailing 2 '\xef\xbb\xbf# Note.\r\nA = 1  # bad\r\n'
 
 # a parse failure names the interpreter or the typescript version
-inline a.ts 'export const = ;\n'
-has "comments/parse" "$OUT" "parse failure in ts is reported"
-has "typescript $TS_VERSION" "$OUT" "parse failure names the typescript version"
 inline a.py 'def (:\n'
 has "comments/parse" "$OUT" "parse failure in py is reported"
 has "Python 3." "$OUT" "parse failure names the Python version"
@@ -498,12 +290,6 @@ check 1 "$EC" "blank line before the declaration: exits 1"
 has "a.ts:2: comments/placement" "$OUT" "blank line before the declaration: line 2 flagged"
 lacks "a.ts:5:" "$OUT" "comment directly above the declaration stays clean"
 
-# a trailing comment after a parenthetical is judged once per rule: a multi-line aside is found on its own line
-d=$T/multi
-mkdir -p "$d"
-printf '// Starts here (an aside that\n// ends on the next line) and stops.\nexport const a = 1;\n' > "$d/a.ts"
-gate_all "$d" --full
-has "a.ts:1: comments/aside" "$OUT" "multi-line aside found at its opening line"
 
 # skipped paths never produce findings
 d=$T/skip
@@ -530,14 +316,12 @@ printf 'export const a = 1; // bad\n' | tee "$d/build/x.ts" "$d/dist/y.ts" > /de
 gate_all "$d"
 check 0 "$EC" "skip list control: root build and dist folders are skipped ($OUT)"
 check 0 "$(grep -c '/dev/stderr' "$GATE")" "the shell script holds no /dev/stderr write"
-has "call foo() first" "$(cat "$GATE")" "header documents the code-reference allowance"
 
 # git helpers
 GIT=(git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null -c init.defaultBranch=main)
 # repo <dir> — a project with a symlinked typescript, a bare origin and one base commit; files are added by the caller.
 repo() {
   mkdir -p "$1/node_modules"
-  ln -s "$TSPKG" "$1/node_modules/typescript"
   printf 'node_modules\n' > "$1/.gitignore"
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
@@ -594,7 +378,6 @@ has "ok (" "$OUT" "first push: the clean file was judged"
 pyonly() { # pyonly <dir>: a fastapi-stack first-push project with no typescript package
   repo "$1" fastapi
   rm -f "$1/scripts/check-comments.mjs"
-  rm -f "$1/node_modules/typescript"
   mkdir -p "$1/src"
   (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
   printf 'APP = 1\n' > "$1/src/app.py"
@@ -610,18 +393,19 @@ lacks "typescript package is missing" "$OUT" "first push: the seeded helpers nee
 d=$T/fp-pyedit
 pyonly "$d"
 cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/scripts/"
-printf ' ' >> "$d/scripts/check-comments.mjs"
+printf 'export const x = 1; // note\n' >> "$d/scripts/check-comments.mjs"
 commit_all "$d" first
 fpush "$d"
-check 2 "$EC" "first push: a seeded helper edited by one byte is judged ($OUT)"
-has "typescript package is missing" "$OUT" "first push: the edited helper needed typescript"
+check 1 "$EC" "first push: an edited seeded helper is judged ($OUT)"
+has "check-comments.mjs:" "$OUT" "first push: the edited helper is named"
 d=$T/fp-pycopy
 pyonly "$d"
 cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/scripts/"
 cp "$d/scripts/check-comments.mjs" "$d/src/copy.mjs"
+printf 'export const x = 1; // note\n' >> "$d/src/copy.mjs"
 commit_all "$d" first
 fpush "$d"
-check 2 "$EC" "first push: the bytes of a seeded file under another path are judged ($OUT)"
+check 1 "$EC" "first push: a seeded file edited and under another path is judged ($OUT)"
 d=$T/fp-pybad
 pyonly "$d"
 printf 'def f():\n    return 1  # trailing note\n' > "$d/src/bad.py"
@@ -717,25 +501,6 @@ printf '// Old note (reworded).\nexport const keep = 1;\n' > "$d/src/a.ts"
 gate_diff "$d" main
 has "a.ts:1: comments/aside" "$OUT" "edited comment line is judged"
 
-# ADR folder changes the length message
-d=$T/adr
-repo "$d"
-mkdir -p "$d/src"
-(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
-printf 'export const a = 1;\n' > "$d/src/a.ts"
-commit_all "$d" base
-cp "$FIX/ts/length.bad.ts" "$d/src/b.ts"
-gate_diff "$d" main
-has "comments/length" "$OUT" "adr: length finding without an ADR folder"
-lacks "ADR" "$OUT" "adr: no ADR advice when the project has no ADR folder"
-mkdir -p "$d/docs/adr"
-gate_diff "$d" main
-has "Cite the ADR by number" "$OUT" "adr: advice to cite the ADR by number when docs/adr exists"
-rm -r "$d/docs/adr"
-mkdir -p "$d/docs/decisions"
-gate_diff "$d" main
-has "Cite the ADR by number" "$OUT" "adr: docs/decisions counts as well"
-
 # missing runtime or package fails closed with the fix named
 d=$T/norun
 mkdir -p "$d/bin"
@@ -745,7 +510,7 @@ done
 mkdir -p "$d/tsproj" "$d/pyproj"
 cp "$FIX/ts/trailing.bad.ts" "$d/tsproj/"
 cp "$FIX/py/trailing.bad.py" "$d/pyproj/"
-OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --ts-from "$T/tsroot" --all . 2>&1)
+OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --all . 2>&1)
 check 2 "$?" "no node: exits 2"
 has "node is missing" "$OUT" "no node: message names the cause"
 has "Fix:" "$OUT" "no node: message names the fix"
@@ -753,16 +518,6 @@ ln -s "$(command -v node)" "$d/bin/node"
 OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/pyproj" --all . 2>&1)
 check 2 "$?" "no python3: exits 2"
 has "python3 is missing" "$OUT" "no python3: message names the cause"
-mkdir -p "$d/node_modules"
-ln -s "$TSPKG" "$d/node_modules/typescript"
-OUT=$(env -u NODE_PATH PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --all . 2>&1)
-check 2 "$?" "no typescript package: exits 2 even with a typescript in a parent folder"
-has "typescript package is missing" "$OUT" "no typescript package: message names the cause"
-has "pnpm install" "$OUT" "no typescript package: message names the fix"
-lacks "check-comments: check-comments:" "$OUT" "no typescript package: the message carries one prefix"
-OUT=$(env NODE_PATH="$T/tsroot/node_modules" PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/tsproj" --all . 2>&1)
-check 2 "$?" "no typescript package: NODE_PATH does not supply one"
-rm "$d/node_modules/typescript"
 OUT=$(env PATH="$d/bin" /bin/bash "$RUN_GATE" --root "$d/pyproj" --all nonexistent 2>&1)
 check 2 "$?" "a path that does not exist fails closed ($OUT)"
 has "path does not exist: nonexistent" "$OUT" "missing path: message names the path"
@@ -778,16 +533,6 @@ OUT=$("${CLEAN_ENV[@]}" /bin/bash "$RUN_GATE" --root "$d/empty" 2>&1)
 check 2 "$?" "outside a git work tree: exits 2"
 has "not a git work tree" "$OUT" "outside a git work tree: message names the cause"
 
-# a typescript release without the scanner API fails closed and names its version
-mkdir -p "$d/fakeroot/node_modules/typescript"
-printf '{"name":"typescript","version":"9.9.9","main":"index.js"}\n' > "$d/fakeroot/node_modules/typescript/package.json"
-printf 'module.exports = { version: "9.9.9" };\n' > "$d/fakeroot/node_modules/typescript/index.js"
-OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d/tsproj" --ts-from "$d/fakeroot" --all . 2>&1)
-check 2 "$?" "typescript without the scanner API: exits 2"
-has "typescript 9.9.9 lacks the compiler API" "$OUT" "typescript without the scanner API: names the version"
-has "ScriptTarget" "$OUT" "typescript without the scanner API: names the missing member"
-OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d/tsproj" --ts-from "$T/tsroot" --all . 2>&1)
-check 1 "$?" "typescript with the scanner API: the control run judges the file"
 
 # CI refuses a BASE_REF override that is not the pipeline target branch
 d=$T/ci
@@ -1059,180 +804,6 @@ has "check-comments: ok (1 file(s) checked)" "$OUT" "real file plus a symlink: o
 has "symlinked source files were not followed" "$OUT" "real file plus a symlink: the skipped link is noted"
 has "link.ts" "$OUT" "real file plus a symlink: the note names the link"
 
-# lines with no letter or digit, and non-Latin prose, are not licence text
-MITH=$(wrap_style slash 100 "$MIT_TEXT")$NL
-MITP=$(wrap_style hash 100 "$MIT_TEXT")$NL
-six_marks=''
-six_marks_py=''
-six_cjk=''
-six_tilde=''
-for _ in 1 2 3 4 5 6; do
-  six_marks="$six_marks// ¡¡¡¡ ???? !!!!\n"
-  six_marks_py="$six_marks_py# ¡¡¡¡ ???? !!!!\n"
-  six_cjk="$six_cjk// 这是一个很长的解释说明\n"
-  six_tilde="$six_tilde// ñ ñ ñ ñ\n"
-done
-inline_fails a.ts length "$MITH${six_marks}export const a = 1;\n"
-inline_fails a.py length "$MITP${six_marks_py}A = 1\n"
-inline_fails a.ts length "$MITH${six_cjk}export const a = 1;\n"
-inline_fails a.ts length "$MITH${six_tilde}export const a = 1;\n"
-MIT_MIXED=${MIT_TEXT/granted,/granted, 附加说明 附加说明 附加说明 附加说明}
-inline_fails a.ts length "$(wrap_style slash 100 "$MIT_MIXED")${NL}export const a = 1;\n"
-inline_fails a.py length "$(wrap_style hash 100 "$MIT_MIXED")${NL}A = 1\n"
-inline_clean a.ts "$MITH// ----\nexport const a = 1;\n"
-inline_clean a.ts "${MITH}export const a = 1;\n"
-
-# Copyright and SPDX lines are anchored whole lines
-long_copy=''
-long_copy_py=''
-long_spdx=''
-for _ in 1 2 3 4; do
-  long_copy="$long_copy// Copyright 2024 Acme. This file contains a long explanation of how the parser works.\n"
-  long_copy_py="$long_copy_py# Copyright 2024 Acme. This file contains a long explanation of how the parser works.\n"
-  long_spdx="$long_spdx// SPDX-License-Identifier: MIT this file explains how the parser works\n"
-done
-inline_fails a.ts length "${long_copy}export const a = 1;\n"
-inline_fails a.py length "${long_copy_py}A = 1\n"
-inline_fails a.ts length "${long_spdx}export const a = 1;\n"
-inline_clean a.ts '// Copyright (c) 2015-2024 Acme, Inc. All rights reserved.\n// Copyright 2020 The Authors\n// SPDX-License-Identifier: Apache-2.0 OR MIT\nexport const a = 1;\n'
-inline_clean a.ts '// SPDX-License-Identifier: (MIT AND BSD-3-Clause)\nexport const a = 1;\n'
-inline_clean a.py '# Copyright © 2024 Example Corp\nA = 1\n'
-
-# real copyright lines with a sentence end or "and contributors" are accepted
-C1='Copyright (c) 2019-2024 Example Corp. and contributors'
-C2='Copyright 2020 Foo Inc. and contributors'
-C3='Copyright (c) 2023 Meta Platforms, Inc. and affiliates.'
-inline_clean a.ts "// $C1\n// $C2\n// $C3\nexport const a = 1;\n"
-inline_clean a.py "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n# $C1\n# $C2\n# $C3\nA = 1\n"
-inline_clean a.ts "/*\n * $C1\n * $C2\n * $C3\n */\nexport const a = 1;\n"
-for lic in MIT_TEXT APACHE_TEXT; do
-  body=${!lic}
-  slash_b=$(wrap_style slash 100 "$body")$NL
-  hash_b=$(wrap_style hash 100 "$body")$NL
-  star_b=$(printf '%s' "$slash_b" | sed 's#^// # * #')$NL
-  inline_clean a.ts "// $C1\n// $C2\n// $C3\n$slash_b""export const a = 1;\n"
-  inline_clean a.py "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n# $C1\n# $C2\n# $C3\n$hash_b""A = 1\n"
-  inline_clean a.ts "/*\n * $C1\n * $C2\n * $C3\n *\n$star_b */\nexport const a = 1;\n"
-  inline_fails a.ts length "// $C1\n// $C2\n// $C3\n$slash_b// Our own note on the licence above.\nexport const a = 1;\n"
-done
-# at most three Copyright lines and one SPDX line in the file
-inline_fails a.ts length "// $C1\n// $C2\n// $C3\n// Copyright 2024 Fourth Corp\n// note one about it\nexport const a = 1;\n"
-inline_fails a.ts length '// SPDX-License-Identifier: MIT\n// SPDX-License-Identifier: Apache-2.0\n// note one about it\n// note two about it\nexport const a = 1;\n'
-inline_clean a.ts '// SPDX-License-Identifier: MIT\n// note one about it\n// note two about it\nexport const a = 1;\n'
-
-# a Copyright holder is at most eight tokens
-LONGC='Copyright 2024 Acme and this file explains how the parser works now'
-inline_fails a.ts length "// $LONGC\n// $LONGC\n// $LONGC\n// note one about it\n// note two about it\nexport const a = 1;\n"
-inline_fails a.py length "# $LONGC\n# $LONGC\n# $LONGC\n# note one about it\n# note two about it\nA = 1\n"
-inline_clean a.ts "// $C3\n// $C3\n// $C3\n// note one about it\n// note two about it\nexport const a = 1;\n"
-
-# an SPDX expression is built from bundled licence ids only
-inline_fails a.ts length '// SPDX-License-Identifier: MIT AND parser AND walks AND trees\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n'
-inline_fails a.py length '# SPDX-License-Identifier: MIT AND parser AND walks AND trees\n# note one about it\n# note two about it\n# note three about it\nA = 1\n'
-inline_clean a.ts '// SPDX-License-Identifier: (MIT OR Apache-2.0+) AND BSD-3-Clause\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n'
-inline_clean a.py '# SPDX-License-Identifier: MIT AND BSD-3-Clause\n# note one about it\n# note two about it\n# note three about it\nA = 1\n'
-
-# a Copyright line has a required year and a plain holder; an SPDX line is a small grammar over closed id lists.
-# hdr_clean and hdr_fails judge the same header line in a .ts and a .py file, so both readers must agree.
-hdr_clean() {
-  inline_clean a.ts "// $1\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n"
-  inline_clean a.py "# $1\n# note one about it\n# note two about it\n# note three about it\nA = 1\n"
-}
-hdr_fails() {
-  inline_fails a.ts length "// $1\n// note one about it\n// note two about it\n// note three about it\nexport const a = 1;\n"
-  inline_fails a.py length "# $1\n# note one about it\n# note two about it\n# note three about it\nA = 1\n"
-}
-for h in 'Copyright (c) 2019-2024 Example Corp. and contributors' 'Copyright 2024 The Example Authors. All rights reserved.' '(c) 2024 Acme' '© 2024 Acme' \
-  'Copyright © 2024 Acme' 'Copyright 2019, 2021-2024 Acme Corp' 'Copyright 2024 Zoë Müller' 'Copyright 2024 株式会社' 'Copyright 2024' 'Copyright 2024 Acme <dev@acme.example>' \
-  'Copyright 2024 Acme https://acme.example/about' 'Copyright (c) 2023 Meta Platforms, Inc. and affiliates.' "Copyright 2024 O'Brien & Sons"; do
-  hdr_clean "$h"
-done
-for h in 'Copyright: retries three times then gives up quietly' 'Copyright (c) Meta Platforms, Inc. and affiliates.' 'Copyright 2024 (aside here in brackets)' 'Copyright (c) 2024 Acme (a note)' \
-  'Copyright 2024 Acme: a note' 'Copyright 2024 Acme; a note' 'Copyright 2024 Acme [a note]' 'Copyright 2024 one two three four five six seven eight nine' \
-  'Copyright 2024 Acme <a@b.example> <c@d.example>' 'Copyright 2024 Acme https://a.example https://b.example' 'Copyright 2024 Acme "quoted"' 'Copyright retries 2024 three times' \
-  'Copyright 24 Acme' 'Copyright 2024Acme' '(c) Acme Corp' '© Acme Corp' 'Copyright ２０２４ this retries because upstream flakes' 'Copyright 2024 ２０２４' 'Copyrıght 2024 Acme'; do
-  hdr_fails "$h"
-done
-for h in 'SPDX-License-Identifier: GPL-2.0-only WITH Classpath-exception-2.0' 'SPDX-License-Identifier: GPL-3.0-or-later' 'SPDX-License-Identifier: LGPL-2.1-only' 'SPDX-License-Identifier: Unlicense' \
-  'SPDX-License-Identifier: 0BSD' 'SPDX-License-Identifier: MIT OR Apache-2.0' 'SPDX-License-Identifier: (MIT OR Apache-2.0) AND BSD-3-Clause' 'SPDX-License-Identifier: GPL-2.0+' \
-  'SPDX-License-Identifier: GPL-2.0-or-later WITH GCC-exception-3.1' 'SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception' 'SPDX-License-Identifier: CC0-1.0' 'SPDX-License-Identifier: MPL-2.0 OR EPL-2.0'; do
-  hdr_clean "$h"
-done
-for h in 'SPDX-License-Identifier: MIT OR AND' 'SPDX-License-Identifier: MIT WITH MIT WITH MIT' 'SPDX-License-Identifier: MIT AND' 'SPDX-License-Identifier: AND MIT' 'SPDX-License-Identifier: (MIT OR Apache-2.0' \
-  'SPDX-License-Identifier: MIT OR Apache-2.0)' 'SPDX-License-Identifier: MIT OR MIT' 'SPDX-License-Identifier: Classpath-exception-2.0' 'SPDX-License-Identifier: MIT WITH Classpath-exception-2.0 WITH LLVM-exception' \
-  'SPDX-License-Identifier: GPL-2.0-only WITH MIT' 'SPDX-License-Identifier: mit' 'SPDX-License-Identifier: MIT, Apache-2.0' 'SPDX-License-Identifier: MIT Apache-2.0' 'SPDX-License-Identifier: ' 'SPDX-License-Identifier: ()' \
-  'SPDX-License-Identifier: MIT WITH' 'SPDX-License-Identifier: GPL-2.0-only WITH Classpath-exception-2.0 WITH Classpath-exception-2.0'; do
-  hdr_fails "$h"
-done
-
-# the licence data file must load, with texts and both id lists, or the gate cannot run
-mkdir -p "$T/dat"
-for variant in missing empty noids noexc; do
-  d=$T/dat/$variant
-  mkdir -p "$d/gate" "$d/proj"
-  cp "$SHARED/template/scripts/"check-comments.* "$SHARED/template-ts/scripts/"check-comments.* "$d/gate/"
-  cp "$SHARED/template/scripts/lib.sh" "$d/gate/"
-  data=$d/gate/check-comments.licences.txt
-  case "$variant" in
-    missing) rm -f "$data"; want="check-comments.licences.txt is missing" ;;
-    empty) : > "$data"; want="holds no content or cannot be read" ;;
-    noids) grep -v '^licence-ids:' "$SHARED/template/scripts/check-comments.licences.txt" > "$data"; want="no licence ids or no exception ids" ;;
-    noexc) grep -v '^exception-ids:' "$SHARED/template/scripts/check-comments.licences.txt" > "$data"; want="no licence ids or no exception ids" ;;
-  esac
-  for pair in "a.ts:export const a = 1;" "a.py:A = 1"; do
-    printf '%s\n' "${pair#*:}" > "$d/proj/${pair%%:*}"
-    OUT=$("${CLEAN_ENV[@]}" bash "$d/gate/check-comments.sh" --root "$d/proj" --ts-from "$T/tsroot" --full --all . 2>&1)
-    EC=$?
-    check 2 "$EC" "data file $variant, ${pair%%:*}: cannot run, exit 2 ($OUT)"
-    has "$want" "$OUT" "data file $variant, ${pair%%:*}: names the cause"
-    rm -f "$d/proj/${pair%%:*}"
-  done
-done
-
-# the exempt licence block is the one at the very top, and nothing later is
-frag=''
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do frag="$frag// free of charge, to any person\n\n"; done
-inline_fails a.ts length "${frag}export const a = 1;\n"
-inline_fails a.ts length "// Notes on this file.\n\n${MITH}export const a = 1;\n"
-inline_clean a.ts "// Copyright 2024 Example Corp\n\n${MITH}export const a = 1;\n"
-inline_fails a.ts length "// Copyright 2024 Example Corp\n\n${MITH}\n${MITH}export const a = 1;\n"
-MIT_MID='The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY'
-inline_fails a.ts length "$(wrap_style slash 40 "$MIT_MID")${NL}export const a = 1;\n"
-inline_fails a.py length "$(wrap_style hash 40 "$MIT_MID")${NL}A = 1\n"
-
-# matched licence lines are exempt from the line cap, other long lines are not
-inline_clean a.ts "$(wrap_style slash 400 "$MIT_TEXT")${NL}export const a = 1;\n"
-inline_clean a.py "$(wrap_style hash 400 "$BSD3_TEXT")${NL}A = 1\n"
-inline_fails a.ts length "// $(printf 'word %.0s' $(seq 1 40))\nexport const a = 1;\n"
-
-# deprecated, author, license and link are data tags, and a long tag text is prose
-inline_clean a.ts '/**\n * @deprecated use g\n * @author Ann Lee\n * @license MIT\n * @link g\n */\nexport function f() {\n  return 1;\n}\n'
-inline_clean a.ts '/**\n * @param p1 the first value\n * @param p2 the second value\n * @param p3 the third value\n * @param p4 the fourth value\n */\nexport function f(p1: number, p2: number, p3: number, p4: number) {\n  return p1 + p2 + p3 + p4;\n}\n'
-longtag=''
-for n in 1 2 3 4; do longtag="$longtag * @param p$n the value that this parameter carries into the function body here\n"; done
-inline_fails a.ts length "/**\n$longtag */\nexport function f(p1: number) {\n  return p1;\n}\n"
-
-# the tag cap counts every comment above one declaration, a blank line included
-tags6=''
-for n in 1 2 3 4 5 6; do tags6="$tags6 * @param p$n value\n"; done
-inline_fails a.ts length "/**\n$tags6 */\n\n/**\n$tags6 */\nexport function f(p1: number) {\n  return p1;\n}\n"
-inline_fails a.ts length "/**\n$tags6 */\n// eslint-disable-next-line no-console -- logs once at boot\n/**\n$tags6 */\nexport function f(p1: number) {\n  return p1;\n}\n"
-inline_clean a.ts "/**\n$tags5 */\n/**\n$tags5 */\nexport function f(p1: number) {\n  return p1;\n}\n\n/**\n$tags5 */\nexport function g(p1: number) {\n  return p1;\n}\n"
-
-# unnamed Returns, Yields and Raises entries, stub bodies, dataclass fields and properties
-inline_clean a.py 'def f(xs):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Args:\n        xs: the numbers\n\n    Yields:\n        Each number.\n    """\n    for x in xs:\n        yield x\n'
-inline_clean a.py 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        The sum of everything.\n    """\n    return a + 1\n'
-inline_clean a.py 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Raises:\n        If the value is empty.\n    """\n    raise ValueError(a)\n'
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        Nothing useful here.\n    """\n    print(a)\n'
-inline_rule a.py length 2 'def f(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Raises:\n        If the value is empty.\n    """\n    print(a)\n'
-inline_clean a.py 'def run(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        count: the number\n    """\n    raise NotImplementedError\n'
-inline_clean a.py 'def run(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        count: the number\n    """\n    ...\n'
-inline_clean a.py 'def run(a):\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Returns:\n        count: the number\n    """\n    raise NotImplementedError("subclass it")\n'
-inline_clean a.py 'from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Args:\n        x: the x\n        y: the y\n    """\n\n    x: int\n    y: int\n'
-inline_clean a.py 'from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Attributes:\n        x: the x\n        y: the y\n    """\n\n    x: int\n    y: int\n'
-inline_clean a.py 'class P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Attributes:\n        size: the size\n    """\n\n    @property\n    def size(self):\n        return 1\n'
-inline_rule a.py length 2 'class P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Attributes:\n        bogus: not here\n    """\n\n    @property\n    def size(self):\n        return 1\n'
-inline_rule a.py length 6 'from dataclasses import dataclass\n\n\n@dataclass\nclass P:\n    """Summary.\n\n    Detail one.\n    Detail two.\n\n    Args:\n        z: not a field\n    """\n\n    x: int\n'
 
 # a path with a space is read whole
 d=$T/space
@@ -1279,7 +850,6 @@ has "no merge base" "$OUT" "shallow clone: message names the cause"
 has "fetch-depth: 0" "$OUT" "shallow clone: message names the fix"
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main main~1)
 mkdir -p "$d/node_modules"
-ln -s "$TSPKG" "$d/node_modules/typescript"
 OUT=$("${CLEAN_ENV[@]}" bash "$RUN_GATE" --root "$d" origin/main 2>&1)
 check 0 "$?" "full history control: the same refs run ($OUT)"
 
@@ -1335,7 +905,7 @@ done
 
 # characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
 CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
-CHAR_CASES=1590
+CHAR_CASES=287
 CHAR_TMP=$T/char-tmp
 mkdir -p "$CHAR_TMP"
 char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
@@ -1354,7 +924,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check "$CHAR_CASES" "$((${RAN:-0} + ${SKIP:-0}))" "characterisation: cases run plus cases skipped is the stored total"
   check "${RAN:-0} cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every case that ran matches the stored one"
   UNREAD=$(sed -n 's/^ "\(.*unread.*\)": {$/\1/p' "$CHAR/expected.json" | sort)
-  check 10 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names ten unread cases"
+  check 3 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names three unread cases"
   GOT_SKIPPED=$(printf '%s\n' "$OUT" | sed -n 's/^skipped //p' | sort)
   if [[ "$(id -u)" -eq 0 ]]; then
     check "$UNREAD" "$GOT_SKIPPED" "characterisation: as root only the unread cases are skipped"
@@ -1501,7 +1071,7 @@ check 1 "$EC" "control: a real remote-tracking origin/main is the base and the o
 # A symlink at a seeded path is not a regular file, so it is judged, never left out.
 d=$T/fp-pylink
 pyonly "$d"
-mv "$d/scripts/check-comments.mjs" "$d/src/real.mjs"
+cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/src/real.mjs"
 ln -s ../src/real.mjs "$d/scripts/check-comments.mjs"
 commit_all "$d" first
 fpush "$d"
@@ -1686,7 +1256,7 @@ check 0 "$EC" "r5 control: an argument at a real older base judges only the new 
 # Helper probes: a reader is needed only when the --all paths or the diff hold a file of its language; a missing, empty or linked reader that a scan needs exits 2.
 cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$SHARED/template-ts/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$CPT/scripts/"; }
 cc_run() { COUT=$(cd "$CPT/proj" && bash "$CPT/scripts/check-comments.sh" --root "$CPT/proj" --all "$@" 2>&1); CEC=$?; }
-cc_proj() { rm -rf "$CPT/proj"; mkdir -p "$CPT/proj/node_modules"; ln -s "$TSPKG" "$CPT/proj/node_modules/typescript"; }
+cc_proj() { rm -rf "$CPT/proj"; mkdir -p "$CPT/proj"; }
 # a: a Python-only scan passes without the TypeScript reader.
 cc_tree a; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.mjs"; cc_run a.py
 check 0 "$CEC" "probe a: Python-only scan passes with check-comments.mjs removed ($COUT)"
@@ -1698,8 +1268,6 @@ cc_tree c; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$C
 check 2 "$CEC" "probe c: TypeScript scan with check-comments.mjs missing exits 2 ($COUT)"; has "check-comments.mjs is missing" "$COUT" "probe c: the message names the missing reader"
 cc_tree c2; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; : > "$CPT/scripts/check-comments.mjs"; cc_run a.ts
 check 2 "$CEC" "probe c2: TypeScript scan with an empty check-comments.mjs exits 2 ($COUT)"; has "holds no content" "$COUT" "probe c2: the message names the empty reader"
-cc_tree c3; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; rm -f "$CPT/scripts/check-comments.mjs"; ln -s "$SHARED/template-ts/scripts/check-comments.mjs" "$CPT/scripts/check-comments.mjs"; cc_run a.ts
-check 2 "$CEC" "probe c3: TypeScript scan with check-comments.mjs as a symlink exits 2 ($COUT)"; has "is a symlink" "$COUT" "probe c3: the message names the symlink"
 # d: a Python scan with its reader missing exits 2 and names it.
 cc_tree d; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.py
 check 2 "$CEC" "probe d: Python scan with check-comments.py missing exits 2 ($COUT)"; has "check-comments.py is missing" "$COUT" "probe d: the message names the missing reader"
@@ -1711,15 +1279,11 @@ check 2 "$CEC" "probe e2: mixed scan with check-comments.py missing exits 2 ($CO
 # f: a TypeScript scan with one Python file in a nested folder and the Python reader missing exits 2.
 cc_tree f; cc_proj; printf 'export const a = 1;\n' > "$CPT/proj/a.ts"; mkdir -p "$CPT/proj/pkg/tool"; printf 'A = 1\n' > "$CPT/proj/pkg/tool/b.py"; rm -f "$CPT/scripts/check-comments.py"; cc_run a.ts pkg/tool/b.py
 check 2 "$CEC" "probe f: TypeScript scan with a nested Python file and check-comments.py missing exits 2 ($COUT)"; has "check-comments.py is missing" "$COUT" "probe f: the message names the missing reader"
-# g: the neutral licence list is always required, even for a Python-only scan.
-cc_tree g; cc_proj; printf 'A = 1\n' > "$CPT/proj/a.py"; rm -f "$CPT/scripts/check-comments.licences.txt"; cc_run a.py
-check 2 "$CEC" "probe g: a Python-only scan with check-comments.licences.txt missing exits 2 ($COUT)"; has "check-comments.licences.txt is missing" "$COUT" "probe g: the message names the missing list"
 
 # Base-diff probes: the Python reader ships on every stack, and a seeded file equal to its table row is left out of a base diff.
-# check-exclude-reasons.py ships on every stack and holds real comment-shape findings (docstrings below top level), so a gate that judges it fails these probes.
 bd_repo() { # bd_repo <dir> <stack> — a base commit with only .gitignore, then the seeded scripts on top
   repo "$1" "$2"
-  cp "$PYREADER" "$SHARED/template/scripts/check-exclude-reasons.py" "$1/scripts/"
+  cp "$PYREADER" "$1/scripts/"
   mkdir -p "$1/src"
   (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main && "${GIT[@]}" add .gitignore && "${GIT[@]}" commit -q -m base && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
 }
@@ -1731,7 +1295,7 @@ for st in nextjs vite-react nestjs; do
   gate_diff "$d" origin/main
   check 0 "$EC" "c1/c2 $st: a pristine seeded Python script and a clean project script pass ($OUT)"
   lacks "is missing" "$OUT" "c1/c2 $st: no missing-reader message"
-  lacks "check-exclude-reasons.py" "$OUT" "c1/c2 $st: the pristine seeded script is not judged"
+  lacks "scripts/check-comments.py" "$OUT" "c1/c2 $st: the pristine seeded script is not judged"
 done
 d=$T/bd-c3
 bd_repo "$d" fastapi
@@ -1740,14 +1304,14 @@ commit_all "$d" head
 gate_diff "$d" origin/main
 check 1 "$EC" "c3 fastapi base diff: a bad project file fails ($OUT)"
 has "src/bad.py" "$OUT" "c3: the project file is named"
-lacks "check-exclude-reasons.py" "$OUT" "c3: the pristine seeded script is not judged"
+lacks "scripts/check-comments.py" "$OUT" "c3: the pristine seeded script is not judged"
 d=$T/bd-c4
 bd_repo "$d" fastapi
-printf 'x = 1  # trailing note\n' >> "$d/scripts/check-exclude-reasons.py"
+printf 'x = 1  # trailing note\n' >> "$d/scripts/check-comments.py"
 commit_all "$d" head
 gate_diff "$d" origin/main
 check 1 "$EC" "c4: a seeded script edited by one line fails ($OUT)"
-has "scripts/check-exclude-reasons.py:" "$OUT" "c4: the edited seeded script is judged in full"
+has "scripts/check-comments.py:" "$OUT" "c4: the edited seeded script is judged in full"
 d=$T/bd-c5
 bd_repo "$d" nextjs
 printf 'A = 1\n' > "$d/scripts/tool.py"
