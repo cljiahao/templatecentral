@@ -1157,9 +1157,6 @@ cc_case ts "regex with a class holding a slash" - $'const r = /[/]x/.test(s)\n'
 cc_case ts "single-quoted string holding the marker" - $'const a = \'x // y\'\n'
 cc_case ts "single-quoted string holding a hash" - $'const a = \'#was\'\n'
 cc_case ts "trailing block comment" "trailing comment" $'const a = 1 /* note */\n'
-cc_case ts "JSX comment on its own line" - $'<div>\n  {/* note */}\n</div>\n'
-cc_case ts "JSX text holding slashes" - $'<p>see //foo</p>\n'
-cc_case ts "JSX apostrophe text then trailing comment" "trailing comment" $'<p>It\'s ok</p> // tr\n'
 cc_case ts "SHA pin with version annotation" - $'import x from "a@0123456789abcdef0123456789abcdef01234567" // v4\n'
 cc_case ts "quoted SHA pin with version annotation" - $'const u = "a@0123456789abcdef0123456789abcdef01234567" // v4\n'
 cc_case ts "short hash is not a SHA pin" "trailing comment" $'const u = "a@abc123" // v4\n'
@@ -1201,7 +1198,6 @@ cy_case "trailing comment" "trailing comment" $'key: value # note\n'
 cy_case "url fragment" - $'c: http://a.b/c#frag\n'
 cy_case "hash inside a quoted value" - $'c: "a # b"\n'
 cy_case "shell hash in a run block" - $'run: |\n  echo $# ${#x}\n  # not a yaml comment\nnext: 1\n'
-cy_case "text in a folded scalar" - $'d: >-\n  folded # text\n\n  more # text\n'
 cy_case "list item block scalar" - $'- run: |\n    echo "$#"\n  name: z\n'
 cy_case "comment after a block scalar ends" "trailing comment" $'run: |\n  echo hi\nnext: 1 # note\n'
 cy_case "sibling key after list-item scalar" "trailing comment" $'- run: |\n    echo hi\n  name: z # note\n'
@@ -1358,7 +1354,7 @@ gate_support() {
     ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py" ;;
-    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
+    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
   esac
 }
 

@@ -230,7 +230,6 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
       # The contract gate runs on nestjs and fastapi only: nextjs and vite-react carry its gates.txt row as `-`, so they need no export helper. An unknown stack keeps the helper in the list.
       case "$stack" in nextjs | vite-react) ;; *) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;; esac ;;
     commentshape)
-      need="$need scripts/check-comments.licences.txt"
       [ -z "$lang_ts" ] || need="$need scripts/check-comments.mjs"
       [ -z "$lang_py" ] || need="$need scripts/check-comments.py" ;;
     changesize) need="$need .claude/change-size-exclude.txt" ;;
