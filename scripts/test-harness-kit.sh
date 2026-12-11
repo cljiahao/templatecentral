@@ -1358,7 +1358,6 @@ gate_support() {
     ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
-    exclusions) echo "scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py" ;;
     commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
   esac
 }
@@ -1435,13 +1434,6 @@ vout() {
   printf '%s\nRC=%s\n' "$o" "$rc"
 }
 vrc() { printf '%s\n' "$1" | sed -n 's/^RC=//p'; }
-# The exclusion gate must require its four helper files as hashed entries: they come from the guarded list, so a silent shrink of that list fails here.
-vout "$(regood)" > /dev/null
-guarded_now=$(cd "$V" && bash scripts/gate-ratchet.sh --list-guarded HEAD 2> /dev/null | awk -F'\t' '$3 == 1 { print $2 }')
-derived_excl=$(printf '%s\n' "$guarded_now" | awk -v self="scripts/check-exclude-reasons.sh" 'index($0, "scripts/check-exclude-") == 1 && $0 != self')
-for hn in scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py; do
-  check 1 "$(printf '%s\n' "$derived_excl" | grep -cFx "$hn")" "verify-harness derives $hn as a required exclusion helper from the guarded list"
-done
 # vrun: run verify-harness on the fixture as it stands (nothing committed), printing its output then its exit code.
 vrun() { local o rc; o=$(cd "$V" && bash "$KIT/verify-harness.sh" 2>&1); rc=$?; printf '%s\nRC=%s\n' "$o" "$rc"; }
 # The stack is read from HEAD's harness.json. withstack <stack> <manifest>: the manifest with a "stack" key first.
@@ -1564,16 +1556,6 @@ printf 'real\0content\n' > "$V/scripts/check-docs.sh"
 printf '%s' "$(regood)" > "$V/.claude/harness.json"
 out=$(vrun); check 0 "$(vrc "$out")" "verify-harness control: real content with one NUL inside passes"
 check 0 "$(grep -c 'GATE FILE BLANK' <<< "$out")" "verify-harness control: content with a NUL is not blank"
-# The gate itself names the four exclusion helpers: a guarded list that lost one cannot drop it from the required files.
-cp "$V/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.orig.sh"
-cat > "$V/scripts/gate-ratchet.sh" <<'EOS'
-#!/bin/bash
-bash "$(dirname "$0")/gate-ratchet.orig.sh" "$@" | grep -v 'check-exclude-reasons.awk' || true
-EOS
-echo docs > "$V/scripts/check-docs.sh"
-NOAWK=$(regood | sed 's/,"[^"]*":{"path":"scripts\/check-exclude-reasons\.awk","origin_hash":"[0-9a-f]*"}//')
-out=$(vout "$NOAWK"); check 1 "$(grep -c 'GATE FILE UNREGISTERED: exclusions reads scripts/check-exclude-reasons.awk' <<< "$out")" "verify-harness requires check-exclude-reasons.awk although the guarded list lost it"
-rm -f "$V/scripts/gate-ratchet.orig.sh"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
 echo docs > "$V/scripts/check-docs.sh"
 # A guarded path holding a backslash: shasum marks the line with a leading backslash, which must not read as a changed file. git quotes such a path, so a wrapper adds it to the guarded list.

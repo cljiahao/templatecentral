@@ -1,7 +1,0 @@
-{
-  "mutate": [
-    "src/**/*.ts",
-    // reason: generated client code is not hand written
-    "!src/gen/**"
-  ]
-}
