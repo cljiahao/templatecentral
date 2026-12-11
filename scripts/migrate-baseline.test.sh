@@ -216,7 +216,7 @@ out=$(runh check); check "run check fails when a baselined tool cannot run" 1 $?
 contains "skipped tool is explained" "cannot run here" "$out"
 mkdir -p "$R/node_modules"
 printf 'Error: crashed\n' >"$T/lint.txt"
-STUB_LINT_RC=2 out=$(STUB_LINT_RC=2 runh check); check "an eslint crash fails" 1 $?
+out=$(STUB_LINT_RC=2 runh check); check "an eslint crash fails" 1 $?
 printf '%s\n' "$OLD" >"$T/lint.txt"
 
 # a gate with no entries still blocks new findings; a gate that does not apply is skipped
@@ -274,7 +274,7 @@ out=$(refresh --apply --baseline)
 check "a second apply keeps the baseline byte-identical" "$h2" "$(sha "$A/$BL")"
 printf '%s\n' "$FIXED" >"$T/lint.txt"
 out=$(refresh --apply --baseline --allow-dirty)
-h3=$(sha "$A/$BL"); [ "$h3" != "$h2" ]; check "a shrunk gate is re-recorded at the lower count" 0 $?
+h3=$(sha "$A/$BL"); same=no; [ "$h3" = "$h2" ] && same=yes; check "a shrunk gate is re-recorded at the lower count" no "$same"
 out=$(refresh --apply --baseline --prune --allow-dirty)
 check "the file shrank with --prune" 1 "$(nentx "$A/$BL" | awk '{ print $1 - 2 }')"
 printf '%s\nsrc/n.ts:1:1: New [Error/n]\n' "$FIXED" >"$T/lint.txt"

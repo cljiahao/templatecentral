@@ -56,9 +56,9 @@ has "$DOC" 'scripts/export-openapi.mjs' "doc covers the nestjs contract entry"
 has "$DOC" 'both together in the adoption commit' "doc commits entry point and contract together"
 
 # --- Part 2: the baseline is the only allow-list ---
-# probe <gate> <adapter> <tool> <rc> <legacy-file> <new-file>: records the legacy output, then checks it, a touched file with a new finding, and a clean file with one.
+# probe <gate> <adapter> <rc> <legacy-file> <new-file>: records the legacy output, then checks it, a touched file with a new finding, and a clean file with one.
 probe() {
-  local gate=$1 ad=$2 tool=$3 rc=$4 legacy=$5 plus=$6 label=$7 d="$T/$7"
+  local gate=$1 ad=$2 rc=$3 legacy=$4 plus=$5 label=$6 d="$T/$6"
   mkdir -p "$d/.claude"
   bash "$GB" -C "$d" record "$gate" "$ad" --rc "$rc" < "$legacy" > /dev/null 2>&1
   check 0 $? "$label: recording the legacy findings succeeds"
@@ -75,13 +75,13 @@ src/legacy.ts:9:1: Unexpected inline comment (no-inline-comments)
 src/Form.tsx:12:5: A form label must be associated with a control (jsx-a11y/label-has-associated-control)
 LEG
 { cat "$T/eslint-legacy.txt"; echo "src/legacy.ts:40:1: Unexpected inline comment (no-inline-comments)"; } > "$T/eslint-new.txt"
-probe lint colon eslint 1 "$T/eslint-legacy.txt" "$T/eslint-new.txt" ts-eslint
+probe lint colon 1 "$T/eslint-legacy.txt" "$T/eslint-new.txt" ts-eslint
 
 cat > "$T/tsc-legacy.txt" <<'LEG'
 src/legacy.ts(4,9): error TS2532: Object is possibly 'undefined'.
 LEG
 { cat "$T/tsc-legacy.txt"; echo "src/legacy.ts(30,3): error TS4114: This member must have an 'override' modifier because it overrides a member in the base class 'Base'."; } > "$T/tsc-new.txt"
-probe types tsc tsc 2 "$T/tsc-legacy.txt" "$T/tsc-new.txt" ts-strict-tsc
+probe types tsc 2 "$T/tsc-legacy.txt" "$T/tsc-new.txt" ts-strict-tsc
 
 # a new a11y finding in a React file passes only when it is the recorded one; a second copy is new
 { cat "$T/eslint-legacy.txt"; echo "src/Form.tsx:12:5: A form label must be associated with a control (jsx-a11y/label-has-associated-control)"; } > "$T/eslint-dup.txt"
@@ -94,13 +94,13 @@ src/legacy.py:5:1: TID252 Prefer absolute imports over relative imports from par
 src/legacy.py:20:5: S101 Use of `assert` detected
 LEG
 { cat "$T/ruff-legacy.txt"; echo "src/legacy.py:44:9: PLR0913 Too many arguments in function definition (9 > 7)"; } > "$T/ruff-new.txt"
-probe lint colon ruff 1 "$T/ruff-legacy.txt" "$T/ruff-new.txt" fastapi-ruff
+probe lint colon 1 "$T/ruff-legacy.txt" "$T/ruff-new.txt" fastapi-ruff
 
 cat > "$T/pyright-legacy.txt" <<'LEG'
   src/legacy.py:7:5 - error: Type of "x" is unknown (reportUnknownVariableType)
 LEG
 { cat "$T/pyright-legacy.txt"; echo '  src/legacy.py:30:9 - error: Return type is unknown (reportUnknownParameterType)'; } > "$T/pyright-new.txt"
-probe types pyright pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
+probe types pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
 
 echo "adopt-parity.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
