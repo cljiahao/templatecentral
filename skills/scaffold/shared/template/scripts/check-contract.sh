@@ -51,7 +51,8 @@ if [ -z "$mb" ]; then
   if [ -n "${1:-}${GATE_BASE:-}" ]; then
     echo "check-contract: base ref '$base' not found: the changed-generator rule is skipped locally."
   elif bash "$(dirname "$0")/check-review-record.sh" --first-push > /dev/null 2>&1; then
-    echo "check-contract: first push, no base branch: every file is new, so the changed-generator rule has nothing to compare; the contract match below judges the whole content."
+    # First push: every file is new, the changed-generator rule has nothing to compare and the contract match below judges the whole content. A pass prints one line.
+    :
   else
     die "base ref '$base' not found and this is not a first push, so a changed generator cannot be detected. Fix: fetch it (git fetch origin main with full history), or name the base yourself: pass it as the argument or set GATE_BASE=<branch>."
   fi
