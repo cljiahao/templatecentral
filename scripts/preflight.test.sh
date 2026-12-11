@@ -21,7 +21,7 @@ check() { # check <want> <got> <description>
   fi
 }
 
-STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh seeded-facts.sh"
+STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh"
 
 # mk_scratch <name>: a git repo with stub check scripts, a stub shellcheck, the script under test and the real
 # process-rule-checks.sh, committed on main. Every stub logs its name to ran.log and exits 0.
@@ -67,7 +67,7 @@ echo "case 1: all stubs pass"
 d=$(mk_scratch c1)
 run_in "$d"
 check 0 "$RC" "exit 0"
-check 10 "$(count_lines '^ok ')" "ten ok lines"
+check 9 "$(count_lines '^ok ')" "nine ok lines"
 check 0 "$(count_lines '^FAIL')" "no FAIL line"
 
 echo "case 2: one failing stub, later checks still run"
@@ -81,8 +81,8 @@ STUB
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-fences.test.sh')" "FAIL line for the stub"
-check 9 "$(count_lines '^ok ')" "other nine are ok"
-check yes "$(grep -q '^seeded-facts.sh$' "$d/ran.log" && echo yes || echo no)" "the last check still ran"
+check 8 "$(count_lines '^ok ')" "other eight are ok"
+check yes "$(grep -q '^check-golden.sh$' "$d/ran.log" && echo yes || echo no)" "the last check still ran"
 check 15 "$(count_lines '^       | line')" "failed output cut to the last 15 lines"
 check 0 "$(count_lines '| line 1$')" "oldest lines dropped"
 
@@ -92,7 +92,7 @@ rm "$d/scripts/check-golden.sh"
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "FAIL line for the missing script"
-check 9 "$(count_lines '^ok ')" "the other nine ran"
+check 8 "$(count_lines '^ok ')" "the other eight ran"
 
 echo "case 3b: a missing program is a FAIL"
 d=$(mk_scratch c3b)
@@ -104,7 +104,7 @@ OUT=$(cd "$d" && PATH="$d/tools" "$d/tools/bash" scripts/preflight.sh 2>&1)
 RC=$?
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*shellcheck')" "FAIL line when shellcheck is not installed"
-check 9 "$(count_lines '^ok ')" "the other nine ran"
+check 8 "$(count_lines '^ok ')" "the other eight ran"
 
 echo "case 4: unknown argument is exit 2"
 d=$(mk_scratch c4)
@@ -121,14 +121,14 @@ OUT=$(cd "$d" && PATH="$d/bin:$PATH" SKIP_PREFLIGHT=1 PREFLIGHT_SKIP=1 SKIP=chec
 RC=$?
 check 1 "$RC" "exit 1 with skip variables set"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "the failing check still fails"
-check 9 "$(count_lines '^ok ')" "all other checks still ran"
+check 8 "$(count_lines '^ok ')" "all other checks still ran"
 
 echo "case 6: --body with a gate-path diff"
 d=$(mk_scratch c6)
 (
   cd "$d" || exit 1
   git checkout -q -b topic
-  echo '# change' >> scripts/seeded-facts.sh
+  echo '# change' >> scripts/check-golden.sh
   git commit -qam change
 ) > /dev/null 2>&1
 good="$T/good.md"
@@ -142,7 +142,7 @@ run_in "$d" --body "$bad" --changed main
 check 1 "$RC" "missing Probe list: exit 1"
 check 1 "$(count_lines '^FAIL.*PR body')" "FAIL line for the body"
 check 1 "$(count_lines 'Probe list')" "the output names the missing heading"
-check 10 "$(count_lines '^ok ')" "the ten checks still ran"
+check 9 "$(count_lines '^ok ')" "the nine checks still ran"
 check 1 "$(count_lines '^  gate-one')" "--changed printed the affected gates"
 check 1 "$(count_lines '^Affected gates (run those that finish in under 5 minutes; CI runs all)$')" "affected gates title"
 run_in "$d" --body "$T/nope.md"
@@ -157,10 +157,9 @@ bash scripts/workflow-job-ids.test.sh
 bash scripts/run-gates.sh --check
 bash scripts/check-tests-wired.sh
 bash scripts/check-template-comments.sh
-bash scripts/check-golden.sh
-bash scripts/seeded-facts.sh"
+bash scripts/check-golden.sh"
 got=$(sed -n "s/^run_check [^ ]* '\(.*\)'\$/\1/p" "$PREFLIGHT")
-check "$want" "$got" "ten commands, in order"
+check "$want" "$got" "nine commands, in order"
 
 echo
 echo "preflight.test.sh: $PASS passed, $FAIL failed"

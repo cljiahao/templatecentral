@@ -116,7 +116,6 @@ run_check scripts/run-gates.sh 'bash scripts/run-gates.sh --check'
 run_check scripts/check-tests-wired.sh 'bash scripts/check-tests-wired.sh'
 run_check scripts/check-template-comments.sh 'bash scripts/check-template-comments.sh'
 run_check scripts/check-golden.sh 'bash scripts/check-golden.sh'
-run_check scripts/seeded-facts.sh 'bash scripts/seeded-facts.sh'
 
 if [ -n "$body" ]; then
   if [ ! -f scripts/process-rule-checks.sh ]; then

@@ -20,4 +20,3 @@
 #   appended sections, CLAUDE.md may be absent (optional), package.json may carry added dependencies, the files in
 #   tests/golden/formatter-owned.txt are compared after their formatter runs, and the files in
 #   tests/golden/user-edited.txt must exist but are not compared (the guide customises them).
-* scripts/gate-ratchet.facts # generated table of seeded facts; every seeded change rewrites rows of it, so a golden line would conflict across open PRs. Its content is checked by scripts/seeded-facts.sh --check (preflight and CI), which rebuilds it from the real scaffold, and gate-ratchet.sh pins it as a gate file.

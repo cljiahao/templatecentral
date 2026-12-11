@@ -96,7 +96,7 @@ whole_content() {
   wclabel="first push"
   ref="the empty tree"
   decision=$1
-  bash "$here/seeded-diff.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file table cannot be read, so whole content cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
+  bash "$here/seeded-diff.sh" --seeded-paths > "$wd/seeded.lst" 2> "$wd/seeded.err" || die "the seeded file list cannot be read, so whole content cannot tell seeded files from changed ones: $(head -n 1 "$wd/seeded.err")"
   seeded=$(cat "$wd/seeded.lst") || die "cannot read the seeded file list"
 }
 
@@ -228,7 +228,7 @@ else
     mb=$(git merge-base "$ref_full" HEAD 2> /dev/null) || die "no merge base between $ref and HEAD. Fix: fetch full history (CI needs fetch-depth: 0)."
   fi
   head_sha=$(git rev-parse HEAD 2> /dev/null) || die "cannot read HEAD"
-  # A base diff also leaves out seeded files equal to their table row; with no readable table nothing is left out, so every file is judged.
+  # A base diff also leaves out seeded files equal to their manifest hash; with no readable manifest nothing is left out, so every file is judged.
   if [ "$first" = 0 ]; then
     seeded=$(bash "$here/seeded-diff.sh" --seeded-paths 2> /dev/null) || seeded=""
   fi
