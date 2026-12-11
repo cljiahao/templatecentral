@@ -1,0 +1,1 @@
+- Seeded `code-reviewer` agent pins `model: sonnet` and reports any change no acceptance criterion asked for as a `scope` major; `review-checklist.txt` gains a `perf` check (N+1 queries, unbounded loops or fetches).
