@@ -489,8 +489,7 @@ VT_P1B='export default defineConfig({
 for pr in P1 P1B; do
   case "$pr" in
     P1) fx ts "$VT_P1" ;;
-    P1B) fx ts "$VT_P1B" ;;
-    *) fx ts "$VT_P2" ;;
+    *) fx ts "$VT_P1B" ;;
   esac
   run --check
   check 1 "$RC" "$pr: a floor only in a comment or string fails --check"
