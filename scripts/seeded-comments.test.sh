@@ -1333,9 +1333,9 @@ for stack in nextjs nestjs vite-react fastapi; do
   lacks "comments/parse" "$OUT" "scaffold[$stack]: no parse failure"
 done
 
-# characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
+# characterisation: the three seeded Python helpers answer every stored case as they did before the complexity split
 CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
-CHAR_CASES=1590
+CHAR_CASES=1497
 CHAR_TMP=$T/char-tmp
 mkdir -p "$CHAR_TMP"
 char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
@@ -1362,8 +1362,6 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
     check "" "$GOT_SKIPPED" "characterisation: as a normal user no case is skipped"
   fi
   check 0 "$(char_left)" "characterisation: the driver leaves no scratch folder behind"
-  has "repair the syntax error, " "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, first half"
-  has "or put a newer python3 first on the path" "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, second half"
   # a helper that prints before the same crash must now differ, since stdout is compared whole
   mkdir -p "$T/char-out"
   cp "$CHAR_SRC"/* "$T/char-out/"
@@ -1373,11 +1371,11 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check 1 "$EC" "characterisation: extra stdout before a crash fails the driver"
   has "DIFF py-env.py|block|('sbom'" "$OUT" "characterisation: the stdout mutant is named"
   # the cases below run one named case, so they do not depend on how fast the other cases run
-  ONE="duplicate_tests_py.py|block|plain"
-  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the duplicate-test helper replaced
+  ONE="check-comments.py|block|('cc', 'all')"
+  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the comment helper replaced
     mkdir -p "$T/$1"
     cp "$CHAR_SRC"/* "$T/$1/"
-    printf '%b' "$2" > "$T/$1/duplicate_tests_py.py"
+    printf '%b' "$2" > "$T/$1/check-comments.py"
   }
   # a helper that never returns fails within the per-case bound
   mutant char-loop 'while True:\n    pass\n'

@@ -10,7 +10,7 @@
 #   run <record|dry|check|prune> [gate]   Runs the project's lint, type check and seeded check scripts itself and applies the command to each (gates: lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging).
 #     run check and run prune fail when a recorded gate does not apply now or runs with another tool than the recorded one.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 cannot apply; a tool the gate does not know exits 2, and a gate the file does not record returns the command exit code.
-# dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed plus a content hash of each listed test body, so a moved test matches, a further copy (a changed count or case list) is new, and a body rewritten behind the same message is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line plus a content hash of that source line, and the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
+# dup adapter (check-duplicate-tests.sh): a "FAIL path:line: message" line; the fingerprint is the message with every ":<digits>" removed plus a content hash of the test body, so a moved test matches, and a body rewritten behind the same message is new. excl adapter (check-exclude-reasons.sh): a "check-exclude-reasons: path:line message" line plus a content hash of that source line, and the one project-wide "no coverage, Sonar or mutation config found" finding under the file ".".
 #   Both are strict: any line that is not a finding, a NOTE or a known summary line is output the adapter cannot read, so the gate fails and nothing is recorded, with or without findings next to it. A scanner that failed prints such a line, so it fails closed too.
 # budget adapter (test-budget.sh, the ratio gate): one breach line "<app>: test LOC T vs source LOC S: R per 100 source LOC, limit L (TEST_BUDGET_MAX_RATIO)" per app over the limit. An entry is the app label, count T0 (test LOC) and fingerprint "src=S0" (source LOC) at adoption; the limit is read from the breach line itself, so it is the one the gate used.
 #   Integer arithmetic only, T, S, T0 and S0 of at most 7 digits, S and S0 above 0, the limit at most 5 integer digits and 3 decimals (cut down); anything else is output or an entry that cannot be read.
@@ -185,7 +185,7 @@ norm() {
       if (l ~ /^check-dockerfile: no Dockerfile found, nothing to check$/) return 1
       if (l ~ /^WARNING check-dockerfile: .+$/) return 1
       if (l ~ /^check-dockerfile: hadolint reported findings for .+ \(above\)\. Fix them\. .+$/) return 1
-      if (ad == "dup" && (l ~ /^NOTE / || l ~ /^check-duplicate-tests: ok, [0-9]+ test cases compared, [0-9]+ read$/ || l == "check-duplicate-tests: nothing to check, no test files and no declared test script or config")) return 1
+      if (ad == "dup" && (l ~ /^NOTE / || l == "check-duplicate-tests: ok, every test asserts something" || l == "check-duplicate-tests: nothing to check, no test files and no declared test script or config")) return 1
       if (ad == "excl" && (l ~ /^check-exclude-reasons: NOTE / || l ~ /^check-exclude-reasons: [0-9]+ problem\(s\); see the Fix lines above\.$/ || l ~ /^check-exclude-reasons: OK\. [0-9]+ exclude\(s\) carry a reason, [0-9]+ framework default\(s\) need none\.$/ || l == "check-exclude-reasons: no source files and no coverage, Sonar or mutation config found; nothing to check.")) return 1
       if (ad == "pyright" && (l ~ /^WARNING: there is a new pyright version available/ || l ~ /^Please install the new version or set PYRIGHT_PYTHON_FORCE_VERSION to/)) return 1
       if (ad == "pyright" && (l ~ /^[0-9]+ errors?, [0-9]+ warnings?, [0-9]+ informations?[ ]*$/ || l ~ /^([\/]|[A-Za-z]:[\\\/]).*$/)) return 1
@@ -215,10 +215,6 @@ norm() {
             nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 3); nm = substr(rest, RSTART + RLENGTH)
             if (nf != "" && nf !~ / /) {
               found = 1; spec = nf ":" ln
-              lst = ""
-              if (match(nm, /\([^()]*:[0-9]+[^()]*\)/)) lst = substr(nm, RSTART + 1, RLENGTH - 2)
-              else if (match(nm, /Cases: .*\.$/)) { lst = substr(nm, RSTART + 7); sub(/\.$/, "", lst) }
-              k = split(lst, la, ", "); for (j = 1; j <= k; j++) if (la[j] ~ /^[^ ]+:[0-9]+$/) spec = spec "\n" la[j]
               badloc = 0; gsub(/:[0-9]+/, "", nm); nm = nm bodyhash(spec, "body")
               if (badloc) found = 0
             }

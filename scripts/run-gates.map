@@ -241,7 +241,6 @@ scripts/remove-example-edge.test.sh	bash scripts/remove-example-edge.test.sh
 scripts/gate-ratchet.test.sh	bash scripts/gate-ratchet.test.sh
 scripts/supply-chain.test.sh	bash scripts/supply-chain.test.sh
 scripts/seeded-comments.test.sh	bash scripts/seeded-comments.test.sh
-scripts/seeded-duplicate-tests.test.sh	bash scripts/seeded-duplicate-tests.test.sh
 scripts/seeded-assertless-tests.test.sh	bash scripts/seeded-assertless-tests.test.sh
 scripts/seeded-precommit-speed.test.sh	bash scripts/seeded-precommit-speed.test.sh
 scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.sh
@@ -257,7 +256,6 @@ scripts/seeded-dead-code.test.sh	bash scripts/seeded-dead-code.test.sh
 tests/fixtures/mutation-diff/*	bash scripts/seeded-mutation-diff.test.sh
 tests/fixtures/contract/*	bash scripts/seeded-contract.test.sh
 tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh
-tests/fixtures/seeded-duplicate-tests/*	bash scripts/seeded-duplicate-tests.test.sh
 tests/fixtures/exclusions/*	bash scripts/seeded-exclude-reasons.test.sh
 tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.sh
 tests/fixtures/exclusions/*	bash scripts/exclusion-audit.test.sh

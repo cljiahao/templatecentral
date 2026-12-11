@@ -6,7 +6,6 @@ target-version = "py314"
 extend-exclude = [
   "scripts/check-comments.py",
   "scripts/check-exclude-reasons.py",
-  "scripts/duplicate_tests_py.py",
   "scripts/assertless_tests_py.py",
   "scripts/py-env.py",
 ]

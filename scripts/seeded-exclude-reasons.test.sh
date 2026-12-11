@@ -969,13 +969,13 @@ mk "$d" vitest.config.ts $'export default { test: { coverage: { exclude: [\n  //
 mkdir -p "$d/scripts"
 cp "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py "$d/scripts/"
 r3_ok "seeded helper .mjs and .py scripts are not project source" "$d"
-r3_flip "guarded script list" "$d" "$RL" 'p ~ /^scripts\/(check-exclude-reasons\.(mjs|py)|check-comments\.(mjs|py)|duplicate-tests-ts\.mjs|duplicate_tests_py\.py|assertless_tests_py\.py|py-env\.py)$/ ||' ''
+r3_flip "guarded script list" "$d" "$RL" 'p ~ /^scripts\/(check-exclude-reasons\.(mjs|py)|check-comments\.(mjs|py)|duplicate-tests-ts\.mjs|assertless_tests_py\.py|py-env\.py)$/ ||' ''
 # Drift: every source-type file the manifest seeds from the shared scripts or the hooks is named by the embedded list.
 drift=
 for f in "$root/$SCRIPTS"/*.mjs "$root/$SCRIPTS"/*.py "$root/skills/scaffold/shared/template-ts/scripts"/*.mjs "$root/skills/scaffold/shared/template-py/scripts"/*.py; do
   [ -f "$f" ] || continue
   b=${f##*/}
-  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | duplicate_tests_py.py | assertless_tests_py.py | py-env.py | eslint-effective.mjs) ;; *) drift="$drift $b" ;; esac
+  case "$b" in check-exclude-reasons.mjs | check-exclude-reasons.py | check-comments.mjs | check-comments.py | duplicate-tests-ts.mjs | assertless_tests_py.py | py-env.py | eslint-effective.mjs) ;; *) drift="$drift $b" ;; esac
 done
 if [ -z "$drift" ]; then ok "no other shared script is source-typed"; else nok "shared scripts not named in the seeded-file list:$drift"; fi
 for h in user-prompt-guard.py user-prompt-guard.cjs; do

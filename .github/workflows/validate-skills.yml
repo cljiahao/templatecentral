@@ -223,8 +223,6 @@ jobs:
           fetch-tags: true
       - name: Comment gate tests
         run: bash scripts/seeded-comments.test.sh
-      - name: Duplicate-test gate tests
-        run: bash scripts/seeded-duplicate-tests.test.sh
       - name: Assertion-free test gate tests
         run: bash scripts/seeded-assertless-tests.test.sh
       - name: Seeded pre-commit speed tests

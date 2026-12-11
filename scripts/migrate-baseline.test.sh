@@ -1411,15 +1411,18 @@ out=$(runpp check); check "types pyright: a second position after a seeded path 
 # duplicate-tests and exclude-reasons through the wrapper, with the real seeded scanners and python fixtures.
 TPLS="$ROOT/skills/scaffold/shared/template/scripts"
 DUPBODY='    x = [1, 2, 3, 4, 5, 6, 7, 8]
-    assert sum(x) == 36
-    assert len(x) == 8
+    sum(x)
+    len(x)
 '
-# mkdx <name>: a python project with two duplicate tests, an exclude without a reason and a pragma: no cover without a reason; the seeded scripts, no baseline.
+OKBODY='    x = [1, 2, 3, 4, 5, 6, 7, 8]
+    assert sum(x) == 36
+'
+# mkdx <name>: a python project with two tests that assert nothing, an exclude without a reason and a pragma: no cover without a reason; the seeded scripts, no baseline.
 mkdx() {
   local d; d=$(newproj "$1")
   mkdir -p "$d/scripts" "$d/.claude" "$d/tests"
   cp -R "$TPLS"/. "$d/scripts/"
-  cp "$ROOT/skills/scaffold/shared/template-py/scripts"/duplicate_tests_py.py "$ROOT/skills/scaffold/shared/template/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
+  cp "$ROOT/skills/scaffold/shared/template/scripts"/check-comments.py "$ROOT/skills/scaffold/shared/template-py/scripts"/assertless_tests_py.py "$d/scripts/"
   printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$d/tests/test_a.py"
   printf '[tool.coverage.run]\nomit = ["src/x.py"]\n' >"$d/pyproject.toml"
   printf 'x=1  # pragma: no cover\n' >"$d/m.py"
@@ -1432,7 +1435,7 @@ XP=$(mkdx dx)
 out=$(wx duplicate-tests); check "duplicate-tests, no baseline: control, the finding fails as before" 1 $?
 out=$(wx exclude-reasons); check "exclude-reasons, no baseline: control, the findings fail as before" 1 $?
 XC=$(mkdx dxclean)
-printf 'def test_one():\n%s' "$DUPBODY" >"$XC/tests/test_a.py"; : >"$XC/pyproject.toml"; printf 'x=1\n' >"$XC/m.py"
+printf 'def test_one():\n%s' "$OKBODY" >"$XC/tests/test_a.py"; : >"$XC/pyproject.toml"; printf 'x=1\n' >"$XC/m.py"
 out=$(cd "$XC" && bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh 2>&1); check "duplicate-tests, no baseline: a clean project passes" 0 $?
 out=$(cd "$XC" && bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh 2>&1); check "exclude-reasons, no baseline: a clean project passes" 0 $?
 out=$(gb "$XP" run record); check "adoption records both gates" 0 $?
@@ -1457,7 +1460,7 @@ contains "exclude-reasons: the new file is named" "n.py" "$out"
 rm "$XP/n.py"
 # a new finding in a file that already has a baselined one
 printf '\ndef test_five():\n%s' "$DUPBODY" >>"$XP/tests/test_a.py"
-out=$(wx duplicate-tests); check "duplicate-tests, adopted: one more copy in a file with baselined ones is refused" 1 $?
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: one more finding in a file with baselined ones is refused" 1 $?
 printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
 out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, back to the recorded state passes" 0 $?
 printf 'z=3  # pragma: no cover\n' >>"$XP/m.py"
@@ -1466,13 +1469,13 @@ sed -i.bak '$d' "$XP/m.py"; rm -f "$XP/m.py.bak"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: control, back to the recorded state passes" 0 $?
 # a rewritten body or a moved marker behind the same message is new: the fingerprint holds a content hash
 SWAPBODY='    y = [9, 8, 7, 6, 5, 4, 3, 2]
-    assert sum(y) == 44
-    assert len(y) == 8
+    sum(y)
+    len(y)
 '
 printf 'def test_one():\n%s\ndef test_two():\n%s' "$SWAPBODY" "$SWAPBODY" >"$XP/tests/test_a.py"
-out=$(wx duplicate-tests); check "duplicate-tests, adopted: a baselined pair rewritten with another body is refused" 1 $?
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: a baselined test rewritten with another body is refused" 1 $?
 printf 'def test_one():\n%s\ndef test_two():\n%s' "$DUPBODY" "$DUPBODY" >"$XP/tests/test_a.py"
-out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, the recorded pair passes again" 0 $?
+out=$(wx duplicate-tests); check "duplicate-tests, adopted: control, the recorded test passes again" 0 $?
 printf 'x=1\ny=2  # pragma: no cover\n' >"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a baselined marker moved to another line of code is refused" 1 $?
 printf 'x=1  # pragma: no cover\n' >"$XP/m.py"
@@ -1484,63 +1487,55 @@ out=$(wx exclude-reasons); check "exclude-reasons, adopted: the other recorded f
 printf 'x=1  # pragma: no cover\n' >"$XP/m.py"
 out=$(wx exclude-reasons); check "exclude-reasons, adopted: a pruned finding that returns is refused" 1 $?
 printf 'x=1\n' >"$XP/m.py"
-# one-line bodies, the "Cases:" message and unreadable sources, through the dup adapter with the scanner output given on stdin
+# one-line bodies and unreadable sources, through the dup adapter with the scanner output given on stdin
 HP=$(newproj hashone); mkdir -p "$HP/src" "$HP/.claude"; gitc -C "$HP" init -q 2>/dev/null
 dupchk() { local mode=$1; shift; printf '%s\n' "$@" | gb "$HP" "$mode" duplicate-tests dup --tool script --rc 1; }
-printf 'def test_one(): assert sum([1, 2]) == 3\ndef test_two(): assert sum([1, 2]) == 3\n' >"$HP/src/t.py"
-PYOUT='FAIL src/t.py:1: 2 test cases have the same body (src/t.py:1, src/t.py:2). Fix: delete all but one.'
-out=$(dupchk record "$PYOUT"); check "one-line bodies: the pair is recorded" 0 $?
-out=$(dupchk check "$PYOUT"); check "one-line bodies: control, the recorded pair passes" 0 $?
-printf 'def test_one(): assert sum([4, 5]) == 9\ndef test_two(): assert sum([4, 5]) == 9\n' >"$HP/src/t.py"
-out=$(dupchk check "$PYOUT"); check "one-line bodies: a different pair on the same lines is refused" 1 $?
+printf 'def test_one(): sum([1, 2])\n' >"$HP/src/t.py"
+PYOUT='FAIL src/t.py:1: test test_one has no assertion on a result. Fix: assert on the result.'
+out=$(dupchk record "$PYOUT"); check "one-line bodies: the test is recorded" 0 $?
+out=$(dupchk check "$PYOUT"); check "one-line bodies: control, the recorded test passes" 0 $?
+printf 'def test_one(): sum([4, 5])\n' >"$HP/src/t.py"
+out=$(dupchk check "$PYOUT"); check "one-line bodies: a different body on the same line is refused" 1 $?
 rm -f "$HP/$BL"
-printf 'it("a", () => expect(1).toBe(1));\nit("b", () => expect(1).toBe(1));\n' >"$HP/src/t.test.ts"
-TSOUT='FAIL src/t.test.ts:1: 2 test cases have the same body (src/t.test.ts:1, src/t.test.ts:2). Fix: delete all but one.'
-out=$(dupchk record "$TSOUT"); check "one-line ts bodies: the pair is recorded" 0 $?
-out=$(dupchk check "$TSOUT"); check "one-line ts bodies: control, the recorded pair passes" 0 $?
-printf 'it("a", () => expect(2).toBe(2));\nit("b", () => expect(2).toBe(2));\n' >"$HP/src/t.test.ts"
-out=$(dupchk check "$TSOUT"); check "one-line ts bodies: a different pair on the same lines is refused" 1 $?
-printf 'it("a", () => expect(1).toBe(1));\nit("b", () => expect(1).toBe(1));\n' >"$HP/src/t.test.ts"
-# the "differ only in literal values" message lists its cases after "Cases: ", without parentheses
-printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(2) == 2\n' >"$HP/src/c.py"
-CSOUT='FAIL src/c.py:1: 2 test cases in one file differ only in literal values. Fix: merge them. Cases: src/c.py:1, src/c.py:4.'
+printf 'it("a", () => { foo(1); });\n' >"$HP/src/t.test.ts"
+TSOUT='FAIL src/t.test.ts:1: test "a" has no assertion on a result. Fix: assert on the result.'
+out=$(dupchk record "$TSOUT"); check "one-line ts bodies: the test is recorded" 0 $?
+out=$(dupchk check "$TSOUT"); check "one-line ts bodies: control, the recorded test passes" 0 $?
+printf 'it("a", () => { foo(2); });\n' >"$HP/src/t.test.ts"
+out=$(dupchk check "$TSOUT"); check "one-line ts bodies: a different body on the same line is refused" 1 $?
+printf 'def test_c1():\n    f(1)\n' >"$HP/src/c.py"
 rm -f "$HP/$BL"
-out=$(dupchk record "$CSOUT"); check "cases message: recorded" 0 $?
-out=$(dupchk check "$CSOUT"); check "cases message: control, the recorded cases pass" 0 $?
-printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(3) == 3\n' >"$HP/src/c.py"
-out=$(dupchk check "$CSOUT"); check "cases message: a changed second case is refused" 1 $?
-printf 'def test_c1():\n    assert f(1) == 1\n\ndef test_c2():\n    assert f(2) == 2\n' >"$HP/src/c.py"
 # a source that cannot be read or a line outside it is an unreadable line: it fails and records nothing
-out=$(dupchk check 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "an unreadable source file fails closed" 1 $?
-out=$(dupchk check 'FAIL src/c.py:99: 2 test cases have the same body (src/c.py:99, src/c.py:100). Fix: delete all but one.'); check "a line outside the source fails closed" 1 $?
+out=$(dupchk check 'FAIL src/gone.py:1: test test_a has no assertion on a result. Fix: assert on the result.'); check "an unreadable source file fails closed" 1 $?
+out=$(dupchk check 'FAIL src/c.py:99: test test_a has no assertion on a result. Fix: assert on the result.'); check "a line outside the source fails closed" 1 $?
 rm -f "$HP/$BL"
-out=$(dupchk record 'FAIL src/gone.py:1: 2 test cases have the same body (src/gone.py:1, src/gone.py:2). Fix: delete all but one.'); check "recording a finding in an unreadable source is refused" 1 $?
+out=$(dupchk record 'FAIL src/gone.py:1: test test_a has no assertion on a result. Fix: assert on the result.'); check "recording a finding in an unreadable source is refused" 1 $?
 # every shape of body: a body the scan cannot delimit is unreadable, never a constant id; a delimitable one changes its id with its text
-# shape <name> <file> <line1> <line2> <old-content> <new-content> <expect-record>: record the pair at line1/line2 (a "same body" finding), check it unchanged, then with new content.
+# shape <name> <file> <line> <old-content> <new-content> <expect-record>: record the finding at <line>, check it unchanged, then with new content.
 shape() {
-  local nm=$1 f=$2 l1=$3 l2=$4 old=$5 new=$6 want=$7 o rcr rcc word=refused
+  local nm=$1 f=$2 l1=$3 old=$4 new=$5 want=$6 o rcr rcc word=refused
   if [ "$want" = 0 ]; then word=accepted; fi
-  o="FAIL $f:$l1: 2 test cases have the same body ($f:$l1, $f:$l2). Fix: delete all but one."
+  o="FAIL $f:$l1: test a has no assertion on a result. Fix: assert on the result."
   rm -f "$HP/$BL"; mkdir -p "$HP/$(dirname "$f")"
   printf '%b' "$old" >"$HP/$f"
   out=$(dupchk record "$o"); rcr=$?
   check "shape $nm: recording is $word" "$want" "$rcr"
   if [ "$want" = 0 ]; then
-    out=$(dupchk check "$o"); check "shape $nm: control, the unchanged pair passes" 0 $?
+    out=$(dupchk check "$o"); check "shape $nm: control, the unchanged test passes" 0 $?
     printf '%b' "$new" >"$HP/$f"
-    out=$(dupchk check "$o"); check "shape $nm: a different pair at the same lines is refused" 1 $?
+    out=$(dupchk check "$o"); check "shape $nm: a different body at the same line is refused" 1 $?
   else
     out=$(dupchk check "$o"); rcc=$?; if [ "$rcc" -ne 0 ]; then rcc=nonzero; fi; check "shape $nm: the finding fails closed" nonzero "$rcc"
   fi
 }
-shape ts-indented src/s1.test.ts 1 4 'it("a", () => {\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' 'it("a", () => {\n  expect(7).toBe(7);\n});\nit("b", () => {\n  expect(7).toBe(7);\n});\n' 0
-shape blank-line src/s8.test.ts 2 4 'it("a", () => {\n\n  expect(1).toBe(1);\n});\nit("b", () => {\n  expect(1).toBe(1);\n});\n' '' 1
-shape ts-unindented src/s2.test.ts 1 4 'it("a", () => {\nexpect(1).toBe(1);\n});\nit("b", () => {\nexpect(1).toBe(1);\n});\n' '' 1
-shape ts-empty-body src/s3.test.ts 1 3 'it("a", () => {\n});\nit("b", () => {\n});\n' '' 1
-shape last-line src/s4.test.ts 1 2 'it("a", () => {\nit("b", () => {' '' 1
-shape py-multiline-signature src/s5.py 1 6 'def test_a(\n    x,\n):\n    assert x == 1\n\ndef test_b(\n    x,\n):\n    assert x == 1\n' 'def test_a(\n    x,\n):\n    assert x == 7\n\ndef test_b(\n    x,\n):\n    assert x == 7\n' 0
-shape tabs src/s6.py 1 3 'def test_a():\n\tassert 1 == 1\ndef test_b():\n\tassert 1 == 1\n' 'def test_a():\n\tassert 7 == 7\ndef test_b():\n\tassert 7 == 7\n' 0
-shape mixed-tabs-spaces src/s7.py 1 3 '  def test_a():\n\tassert 1 == 1\n  def test_b():\n\tassert 1 == 1\n' '' 1
+shape ts-indented src/s1.test.ts 1 'it("a", () => {\n  foo(1);\n});\n' 'it("a", () => {\n  foo(7);\n});\n' 0
+shape blank-line src/s8.test.ts 2 'it("a", () => {\n\n  foo(1);\n});\n' '' 1
+shape ts-unindented src/s2.test.ts 1 'it("a", () => {\nfoo(1);\n});\n' '' 1
+shape ts-empty-body src/s3.test.ts 1 'it("a", () => {\n});\n' '' 1
+shape last-line src/s4.test.ts 1 'it("a", () => {' '' 1
+shape py-multiline-signature src/s5.py 1 'def test_a(\n    x,\n):\n    foo(x)\n' 'def test_a(\n    x,\n):\n    foo(7)\n' 0
+shape tabs src/s6.py 1 'def test_a():\n\tfoo(1)\n' 'def test_a():\n\tfoo(7)\n' 0
+shape mixed-tabs-spaces src/s7.py 1 '  def test_a():\n\tfoo(1)\n' '' 1
 # the baseline cannot grow without a human step: the existing growth guard refuses it
 gitc -C "$XP" add -A >/dev/null 2>&1; gitc -C "$XP" commit -q -m base >/dev/null 2>&1
 printf 'exclude-reasons\tn.py\t1\t%s\n' "'# pragma: no cover' has no reason. Fix: add a reason." >>"$XP/$BL"

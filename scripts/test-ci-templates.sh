@@ -1583,7 +1583,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
     esac
   done < "$d/.claude/gates.txt"
   # verify-harness also needs the config files each gate reads registered (GATE FILE UNREGISTERED)
-  for gp in scripts/check-test-count.sh .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/lib.sh scripts/py-env.py scripts/gate-ratchet.facts .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
+  for gp in scripts/check-test-count.sh .claude/allowed-licences.txt .claude/release-age-exclude.txt .claude/licence-exceptions.txt scripts/lib.sh scripts/py-env.py scripts/gate-ratchet.facts .claude/bundle-budget.txt .claude/change-size-exclude.txt scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt; do
     mkdir -p "$d/$(dirname "$gp")"
     [[ -f "$d/$gp" ]] || echo "$gp" > "$d/$gp"
     entries="$entries,$(printf '"%s":{"path":"%s","origin_hash":"%s"}' "$gp" "$gp" "$(shasum -a 256 "$d/$gp" | cut -d' ' -f1)")"
