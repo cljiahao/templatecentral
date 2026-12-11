@@ -295,12 +295,12 @@ printf '%s\n' "$LEG_TS" | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null
 printf '%s\n' "$LEG_TS" | sed 's/:10:8:/:42:8:/' | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "legacy function moved to another line still passes" 0 $?
 printf '%s\n%s\n' "$LEG_TS" 'src/new.ts:5:8: Refactor this function to reduce its Cognitive Complexity from 22 to the 15 allowed. [sonarjs/cognitive-complexity]' | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "new over-limit function in another file is refused" 1 $?
 printf '%s\n%s\n' "$LEG_TS" 'src/old.ts:90:8: Refactor this function to reduce its Cognitive Complexity from 22 to the 15 allowed. [sonarjs/cognitive-complexity]' | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "second identical function in the same file is refused" 1 $?
-printf '%s\n' "$LEG_TS" | sed 's/from 22/from 25/' | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "legacy function made worse is refused" 1 $?
+printf '%s\n%s\n' "$LEG_TS" 'src/old.ts:90:8: Refactor this function to reduce its Cognitive Complexity from 25 to the 15 allowed. [sonarjs/cognitive-complexity]' | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "a second over-limit function in a legacy file is refused" 1 $?
 rm -f "$bl/.claude/gate-baseline.txt"
 printf '%s\n' "$LEG_PY" | bash "$GB" -C "$bl" record lint colon >/dev/null 2>&1; check "record legacy py finding" 0 $?
 printf '%s\n' "$LEG_PY" | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "control: the recorded legacy C901 passes" 0 $?
 printf '%s\n%s\n' "$LEG_PY" "src/new.py:7:5: C901 ${BT}fresh${BT} is too complex (20 > 15)" | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "new C901 finding is refused" 1 $?
-printf '%s\n' "$LEG_PY" | sed 's/22 > 15/25 > 15/' | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "legacy C901 made worse is refused" 1 $?
+printf '%s\n%s\n' "$LEG_PY" "src/old.py:60:5: C901 ${BT}extra${BT} is too complex (25 > 15)" | bash "$GB" -C "$bl" check lint colon --rc 1 >/dev/null 2>&1; check "a second C901 in a legacy file is refused" 1 $?
 
 echo "# wiring: the check runs inside harness-live.sh and the adopt route names it"
 grep -q 'check-complexity-rule.sh' "$ROOT/skills/migrate/general/harness-live.sh"; check "harness-live runs the check" 0 $?

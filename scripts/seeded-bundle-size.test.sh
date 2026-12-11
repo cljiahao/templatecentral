@@ -399,7 +399,7 @@ for hook in prebuild postbuild; do
   run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
   has "RUNBUILD" "$(cat "$log")" "adopted with a $hook script: pnpm run build runs unchanged"
 done
-# the baseline file must be a regular file that records the types gate with tsc, and BUNDLE_DIR must be unset
+# the baseline file must be a regular file that records the types gate, and BUNDLE_DIR must be unset
 adopted bl-link 'tsc -b && vite build'
 cp "$D/.claude/gate-baseline.txt" "$D/real-baseline.txt"; rm "$D/.claude/gate-baseline.txt"; ln -s ../real-baseline.txt "$D/.claude/gate-baseline.txt"
 log="$T/bll.log"; : > "$log"
@@ -411,10 +411,10 @@ log="$T/bld.log"; : > "$log"
 run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
 has "RUNBUILD" "$(cat "$log")" "a baseline path that is not a regular file does not split"
 adopted bl-notypes 'tsc -b && vite build'
-printf '# templatecentral gate baseline v2\n# gate\tduplicate-tests\tscript\n' > "$D/.claude/gate-baseline.txt"
+printf '# templatecentral gate baseline v3\nduplicate-tests\ttest/a.py\t1\n' > "$D/.claude/gate-baseline.txt"
 log="$T/blt.log"; : > "$log"
 run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log"
-has "RUNBUILD" "$(cat "$log")" "a baseline with no types gate line does not split"
+has "RUNBUILD" "$(cat "$log")" "a baseline with no types entry does not split"
 adopted bl-bdir 'tsc -b && vite build'
 log="$T/blb.log"; : > "$log"
 run_ts "$D" STUB_TSC_ERR="$OLD_ERR" STUB_LOG="$log" BUNDLE_DIR=.

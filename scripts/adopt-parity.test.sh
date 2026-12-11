@@ -60,11 +60,11 @@ has "$DOC" 'both together in the adoption commit' "doc commits entry point and c
 probe() {
   local gate=$1 ad=$2 tool=$3 rc=$4 legacy=$5 plus=$6 label=$7 d="$T/$7"
   mkdir -p "$d/.claude"
-  bash "$GB" -C "$d" record "$gate" "$ad" --tool "$tool" --rc "$rc" < "$legacy" > /dev/null 2>&1
+  bash "$GB" -C "$d" record "$gate" "$ad" --rc "$rc" < "$legacy" > /dev/null 2>&1
   check 0 $? "$label: recording the legacy findings succeeds"
-  bash "$GB" -C "$d" check "$gate" "$ad" --tool "$tool" --rc "$rc" < "$legacy" > /dev/null 2>&1
+  bash "$GB" -C "$d" check "$gate" "$ad" --rc "$rc" < "$legacy" > /dev/null 2>&1
   check 0 $? "$label: adopted legacy code with recorded debt passes"
-  bash "$GB" -C "$d" check "$gate" "$ad" --tool "$tool" --rc "$rc" < "$plus" > /dev/null 2>&1
+  bash "$GB" -C "$d" check "$gate" "$ad" --rc "$rc" < "$plus" > /dev/null 2>&1
   check 1 $? "$label: a new violation in a touched file fails"
 }
 
@@ -85,7 +85,7 @@ probe types tsc tsc 2 "$T/tsc-legacy.txt" "$T/tsc-new.txt" ts-strict-tsc
 
 # a new a11y finding in a React file passes only when it is the recorded one; a second copy is new
 { cat "$T/eslint-legacy.txt"; echo "src/Form.tsx:12:5: A form label must be associated with a control (jsx-a11y/label-has-associated-control)"; } > "$T/eslint-dup.txt"
-bash "$GB" -C "$T/ts-eslint" check lint colon --tool eslint --rc 1 < "$T/eslint-dup.txt" > /dev/null 2>&1
+bash "$GB" -C "$T/ts-eslint" check lint colon --rc 1 < "$T/eslint-dup.txt" > /dev/null 2>&1
 check 1 $? "a second copy of a recorded a11y finding is new and fails"
 
 # fastapi: the full ruff set and strict pyright
@@ -101,11 +101,6 @@ cat > "$T/pyright-legacy.txt" <<'LEG'
 LEG
 { cat "$T/pyright-legacy.txt"; echo '  src/legacy.py:30:9 - error: Return type is unknown (reportUnknownParameterType)'; } > "$T/pyright-new.txt"
 probe types pyright pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
-
-# a clean tool run after adoption fails the recorded-gate rule only when the tool changes: a different tool is refused
-out=$(bash "$GB" -C "$T/fastapi-ruff" check lint colon --tool eslint --rc 1 < "$T/ruff-legacy.txt" 2>&1)
-check 1 $? "a gate recorded with ruff refuses another tool's output"
-case "$out" in *"recorded with the tool 'ruff' but ran with 'eslint'"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: the refusal names the tool change, got: $out" ;; esac
 
 echo "adopt-parity.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

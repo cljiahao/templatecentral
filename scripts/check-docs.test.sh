@@ -615,7 +615,7 @@ check 0 "$EC" "backslash_targets: not checked ($OUT)"
 
 # a baseline file with no usable wrapper stops the gate (exit 2) instead of running unjudged; a usable wrapper routes through
 d="$T/clean-nestjs"
-printf '# templatecentral gate baseline v2\ndocs\tREADME.md:1: x\n' > "$d/.claude/gate-baseline.txt"
+printf '# templatecentral gate baseline v3\ndocs\tREADME.md\t1\n' > "$d/.claude/gate-baseline.txt"
 for wrapper in missing linked empty; do
   rm -rf "$T/wrap-$wrapper"
   cp -R "$d" "$T/wrap-$wrapper"

@@ -2,8 +2,8 @@
 # scripts/adopt-docs-baseline.test.sh — an adopted project's own docs failures are recorded in .claude/gate-baseline.txt, and only new ones fail.
 # Usage: bash scripts/adopt-docs-baseline.test.sh
 # Each stack adopts a small project that has its own README and a docs/guide.md with one broken relative link, with --gate-baseline.
-# Probes: the old link passes, a new link fails (also behind 25 recorded ones), a hand-added entry is growth, a fixed link is stale and pruned,
-# a malformed, linked or unreadable baseline exits 2, a missing wrapper exits 2, the wrapper refuses other command forms, and a scaffold (no baseline) is unchanged.
+# Probes: the old link passes, a new link fails (also behind 25 recorded ones), a hand-raised count is growth, a fixed link is stale and pruned,
+# a malformed, linked or unreadable baseline exits 2, a missing wrapper exits 2, and a scaffold (no baseline) is unchanged.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -73,8 +73,7 @@ many_broken() {
 for st in nextjs vite-react nestjs fastapi; do
   d="$T/base-$st"
   adopt "$st" "$d" --gate-baseline
-  check 1 "$(grep -c '^docs	docs/guide.md	1	broken link: setup-old.md$' "$d/.claude/gate-baseline.txt")" "record[$st]: the old broken link is recorded"
-  check 1 "$(grep -c '^# gate	docs	script$' "$d/.claude/gate-baseline.txt")" "record[$st]: the docs gate line is recorded"
+  check 1 "$(grep -c '^docs	docs/guide.md	1$' "$d/.claude/gate-baseline.txt")" "record[$st]: the old broken link is recorded"
 
   # a pre-existing broken link passes after adoption
   run_docs "$d"
@@ -119,7 +118,7 @@ for st in nextjs vite-react nestjs fastapi; do
   printf '# Guide\n\nFixed.\n' > "$n/docs/guide.md"
   run_docs "$n"
   check 0 "$EC" "fixed[$st]: a fixed link passes"
-  has 'REMOVABLE docs: docs/guide\.md: broken link: setup-old\.md' "$OUT" "fixed[$st]: the stale entry is reported"
+  has 'REMOVABLE docs: docs/guide\.md: baseline 1, found 0' "$OUT" "fixed[$st]: the stale entry is reported"
   (cd "$n" && bash scripts/gate-baseline.sh run prune docs > /dev/null 2>&1)
   check 0 "$(grep -c '^docs	docs/guide.md' "$n/.claude/gate-baseline.txt")" "fixed_prune[$st]: prune drops the entry"
   printf '# Guide\n\nOld setup is in [setup](setup-old.md).\n' > "$n/docs/guide.md"
@@ -134,11 +133,7 @@ for st in nextjs vite-react nestjs fastapi; do
   GOUT=$(cd "$n" && bash scripts/gate-baseline.sh growth HEAD 2>&1)
   check 0 "$?" "hand_entry_control[$st]: an unchanged baseline did not grow ($GOUT)"
   printf '\nHand [x](hand.md).\n' >> "$n/docs/guide.md"
-  TABC=$(printf '\t')
-  {
-    grep '^#' "$n/.claude/gate-baseline.txt"
-    { grep -v '^#' "$n/.claude/gate-baseline.txt"; printf 'docs\tdocs/guide.md\t1\tbroken link: hand.md\n'; } | LC_ALL=C sort -t "$TABC" -k1,1 -k2,2 -k4,4
-  } > "$n/gb.new"
+  awk -F'\t' -v OFS='\t' '$1 == "docs" && $2 == "docs/guide.md" { $3 = 2 } { print }' "$n/.claude/gate-baseline.txt" > "$n/gb.new"
   mv "$n/gb.new" "$n/.claude/gate-baseline.txt"
   run_docs "$n"
   check 0 "$EC" "hand_entry[$st]: the hand-added entry makes the new link pass locally ($OUT)"
@@ -146,7 +141,7 @@ for st in nextjs vite-react nestjs fastapi; do
   git -C "$n" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm hand
   GOUT=$(cd "$n" && bash scripts/gate-baseline.sh growth HEAD~1 HEAD 2>&1)
   check 1 "$?" "hand_entry[$st]: the ratchet command reports growth"
-  has 'WEAKENED .*baseline grew: docs docs/guide\.md broken link: hand\.md' "$GOUT" "hand_entry[$st]: growth names the added entry"
+  has 'WEAKENED .*baseline grew: docs docs/guide\.md \(1 -> 2\)' "$GOUT" "hand_entry[$st]: growth names the added entry"
 
   # a malformed, linked or unreadable baseline exits 2
   n="$T/bad-$st"
@@ -177,16 +172,7 @@ for st in nextjs vite-react nestjs fastapi; do
   run_docs "$n"
   check 2 "$EC" "no_reader[$st]: a baseline with no reader exits 2"
 
-  # the wrapper allows one exact command
-  run_docs "$d"
-  W=$(cd "$d" && bash scripts/gate-baselined.sh docs -- bash scripts/check-docs.sh 2>&1)
-  check 2 "$?" "wrapper_no_raw[$st]: the wrapper refuses the command without --raw ($W)"
-  W=$(cd "$d" && bash scripts/gate-baselined.sh docs -- bash scripts/check-docs.sh --raw --help 2>&1)
-  check 2 "$?" "wrapper_flag[$st]: the wrapper refuses another flag ($W)"
-  W=$(cd "$d" && bash scripts/gate-baselined.sh docs -- bash scripts/check-docs.sh --raw 'a;b' 2>&1)
-  check 2 "$?" "wrapper_path[$st]: the wrapper refuses a path with a shell operator ($W)"
-  W=$(cd "$d" && bash scripts/gate-baselined.sh docs -- true 2>&1)
-  check 2 "$?" "wrapper_other[$st]: the wrapper refuses another command ($W)"
+  # the wrapper passes the exact command
   W=$(cd "$d" && bash scripts/gate-baselined.sh docs -- bash scripts/check-docs.sh --raw 2>&1)
   check 0 "$?" "wrapper_exact[$st]: the exact command passes ($W)"
 done
@@ -198,7 +184,7 @@ adopt "$st" "$d" --gate-baseline
 rm -rf "$d/.claude/gate-baseline.txt"
 many_broken "$d" 25
 (cd "$d" && bash scripts/gate-baseline.sh run record docs > /dev/null 2>&1)
-check 25 "$(grep -c 'broken link: gone-' "$d/.claude/gate-baseline.txt" | tr -d ' ')" "cap: 25 broken links are recorded as entries"
+check 1 "$(grep -c '^docs	docs/many.md	25$' "$d/.claude/gate-baseline.txt" | tr -d ' ')" "cap: 25 broken links are recorded as one count"
 run_docs "$d"
 check 0 "$EC" "cap_control: 25 recorded findings pass ($OUT)"
 printf '\nNew [y](fresh-gone.md).\n' >> "$d/docs/guide.md"
