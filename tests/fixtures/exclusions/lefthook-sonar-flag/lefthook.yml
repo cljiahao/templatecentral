@@ -1,4 +1,0 @@
-pre-push:
-  commands:
-    sonar:
-      run: sonar-scanner -Dsonar.coverage.exclusions=src/gen/**

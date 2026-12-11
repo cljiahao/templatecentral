@@ -81,7 +81,6 @@ parse() {
         if (index(line, pre) == 1) {
           rest = substr(line, length(pre) + 1)
           if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) f = substr(rest, 1, RSTART - 1)
-          else if (rest ~ /^no coverage, Sonar or mutation config found, but the project has source files/) f = "."
         }
       } else if (ad == "budget") {
         if (match(line, /: test LOC [0-9]+ vs source LOC [0-9]+: [0-9.]+ per 100 source LOC, limit [0-9.]+ \(TEST_BUDGET_MAX_RATIO\)$/)) {
