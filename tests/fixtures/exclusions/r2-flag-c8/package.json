@@ -1,4 +1,0 @@
-{
-  "name": "demo",
-  "scripts": { "test": "c8 --exclude src/gen/** node test.js" }
-}

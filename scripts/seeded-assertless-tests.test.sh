@@ -403,6 +403,8 @@ for st in nextjs vite-react nestjs; do
   has "...sonarjs.configs.recommended.rules," "$(cat "$cfg")" "$st: eslint config spreads the sonarjs recommended rules"
   lacks "assertions-in-tests" "$(cat "$cfg")" "$st: eslint config never names the rule, so it cannot be set off"
   lacks "'sonarjs/assertions-in-tests': 'off'" "$(grep -rh 'assertions-in-tests' "$SCAFFOLD/$st" "$SCAFFOLD/shared" 2> /dev/null || true)" "$st: no template turns the rule off"
+  has "'vitest/expect-expect': 'error'" "$(cat "$cfg")" "$st: eslint config sets vitest/expect-expect to error"
+  has '"@vitest/eslint-plugin": "1.6.28"' "$(cat "$SCAFFOLD/$st/template/package.json")" "$st: package.json pins the vitest eslint plugin exactly"
   has "eslint --fix --max-warnings=0" "$(cat "$SCAFFOLD/shared/template-ts/lefthook.yml")" "$st: the commit hook runs eslint at max-warnings 0"
 done
 
