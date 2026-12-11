@@ -16,7 +16,7 @@ mkdir -p "$T/py"
 cat >"$T/py/oneline.py" <<'PYMOD'
 def dump(j, path):
     ents = ",\n".join('    "%s": { "origin_hash": "%s", "path": "%s" }' % (k, v["origin_hash"], v["path"]) for k, v in j["seeded_files"].items())
-    open(path, "w").write('{\n  "seeded_files": {\n%s\n  }\n}\n' % ents)
+    open(path, "w").write('{\n  "stack": "nestjs",\n  "seeded_files": {\n%s\n  }\n}\n' % ents)
 PYMOD
 export PYTHONPATH="$T/py"
 mkdir -p "$T/bin"
@@ -54,7 +54,7 @@ paths += [".claude/ci-gates.sh", ".claude/gates.txt", ".claude/verify-harness.sh
 seeded = {p: {"path": p, "origin_hash": hashlib.sha256(open(p, "rb").read()).hexdigest()} for p in sorted(paths)}
 # one entry per line, the shape the scaffold writes and seeded-files.sh reads
 rows = ",\n".join('    %s: { "origin_hash": "%s", "path": %s }' % (json.dumps(k), v["origin_hash"], json.dumps(k)) for k, v in seeded.items())
-open(".claude/harness.json", "w").write('{\n  "seeded_files": {\n' + rows + '\n  }\n}\n')
+open(".claude/harness.json", "w").write('{\n  "stack": "nestjs",\n  "seeded_files": {\n' + rows + '\n  }\n}\n')
 open(".claude/seeded-paths.txt", "w").write("\n".join(sorted(seeded)) + "\n")  # the scaffold writes this list; the complexity check reads it to tell seeded helpers from project code
 MAN
   )
@@ -809,10 +809,10 @@ svx vite-react; set_pkg "$T/svx" opt-dep; out=$(run "$T/svx"); check "control, p
 # every seeded part is required exactly once, extras included
 svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP"; out=$(run "$T/svx"); check "nextjs check without the seeded route-logging part: exits 1" 1 $?
 contains "nextjs check without the route-logging part: refused" "FAIL package.json script check" "$out"
-svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && node scripts/check-route-logging.mjs"; svx_accepted 'control, nextjs check with the route-logging part' check
-svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && node scripts/check-route-logging.mjs && node scripts/check-route-logging.mjs"; out=$(run "$T/svx"); check "nextjs check with the route-logging part twice: exits 1" 1 $?
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs"; svx_accepted 'control, nextjs check with the route-logging part' check
+svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs"; out=$(run "$T/svx"); check "nextjs check with the route-logging part twice: exits 1" 1 $?
 # exactly one stack table, chosen from the project's stack dependency; no signal fails closed
-NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && node scripts/check-route-logging.mjs'
+NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs'
 VT_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit'
 NS_CHECK='prettier --check "src/**/*.ts" "test/**/*.ts" && bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}" && bash scripts/gate-baselined.sh types -- tsc --noEmit'
 NX_TEST='vitest run --coverage'; VT_TEST='vitest --run --coverage --reporter=dot'; NS_TEST='vitest --run --coverage'

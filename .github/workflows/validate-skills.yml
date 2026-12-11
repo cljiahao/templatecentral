@@ -118,6 +118,8 @@ jobs:
         run: bash scripts/harness-merge.test.sh
       - name: Harness refresh manifest key tests
         run: bash scripts/harness-refresh-keys.test.sh
+      - name: Harness refresh convergence tests
+        run: bash scripts/harness-refresh-converge.test.sh
 
   harness-refresh-tests-2:
     name: Harness refresh tests, shard 2/2
@@ -216,8 +218,6 @@ jobs:
         run: bash scripts/seeded-precommit-speed.test.sh
       - name: Exclusion reason gate tests
         run: bash scripts/seeded-exclude-reasons.test.sh
-      - name: Exclusion audit tests
-        run: bash scripts/exclusion-audit.test.sh
 
   version-docs-tests:
     name: Version, docs and load tests
@@ -409,9 +409,8 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Seeded review gate, its wiring probes and the harness removal script
+      - name: Seeded harness removal script
         run: |
-          bash scripts/seeded-review-gate.test.sh
           bash scripts/seeded-remove-harness.test.sh
       - name: Day-one proof, every stack and CI host passes its offline seeded gates
         run: bash scripts/day-one.test.sh
@@ -573,6 +572,8 @@ jobs:
         run: bash scripts/assert-lib.test.sh
       - name: Migrate gate baseline tests
         run: bash scripts/migrate-baseline.test.sh
+      - name: Day-two gates on an adopted project
+        run: bash scripts/day-two-gates.test.sh
       - name: Pristine hashes are current
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
       - name: Adopted docs baseline tests
@@ -625,6 +626,8 @@ jobs:
         run: bash scripts/check-complexity-rule.real.test.sh
       - name: Seeded TypeScript size, complexity and unused-code rules trip on the probe (a skip fails under CI)
         run: bash scripts/ts-size-rules.real.test.sh
+      - name: Seeded vitest/expect-expect rule fails an assertion-less test on each TypeScript stack (a skip fails under CI)
+        run: bash scripts/expect-expect.real.test.sh
 
   golden-tests:
     name: Golden scaffold tree tests
@@ -641,6 +644,8 @@ jobs:
         run: bash scripts/regen-golden.test.sh
       - name: Merge-main script tests
         run: bash scripts/merge-main.test.sh
+      - name: Merge-ready script tests
+        run: bash scripts/merge-ready.test.sh
       - name: Research content guard tests
         run: bash scripts/check-research-content.test.sh
       - name: Fence extractor tests

@@ -82,6 +82,7 @@ npm @types/react                  ^19.3.0
 npm @types/react-dom              ^19.3.0
 npm @vitejs/plugin-react          ^6.3.0
 npm @vitest/coverage-v8           ^5.1.0
+npm @vitest/eslint-plugin         1.6.28
 npm better-auth                   ^1.7.21
 npm axios                         ^1.21.1
 npm class-variance-authority      ^0.7.1

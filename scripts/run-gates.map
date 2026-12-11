@@ -156,6 +156,8 @@ scripts/regen-golden.sh	bash scripts/merge-main.test.sh
 scripts/regen-golden.test.sh	bash scripts/regen-golden.test.sh
 scripts/merge-main.sh	bash scripts/merge-main.test.sh
 scripts/merge-main.test.sh	bash scripts/merge-main.test.sh
+scripts/merge-ready.sh	bash scripts/merge-ready.test.sh
+scripts/merge-ready.test.sh	bash scripts/merge-ready.test.sh
 scripts/check-research-content.py	bash scripts/check-research-content.test.sh
 scripts/check-research-content.test.sh	bash scripts/check-research-content.test.sh
 scripts/check-doc-sync.sh	bash scripts/check-doc-sync.sh
@@ -243,7 +245,6 @@ scripts/seeded-duplicate-tests.test.sh	bash scripts/seeded-duplicate-tests.test.
 scripts/seeded-assertless-tests.test.sh	bash scripts/seeded-assertless-tests.test.sh
 scripts/seeded-precommit-speed.test.sh	bash scripts/seeded-precommit-speed.test.sh
 scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.sh
-scripts/exclusion-audit.test.sh	bash scripts/exclusion-audit.test.sh
 scripts/seeded-mutation-diff.test.sh	bash scripts/seeded-mutation-diff.test.sh
 scripts/seeded-contract.test.sh	bash scripts/seeded-contract.test.sh
 scripts/seeded-boundaries.test.sh	bash scripts/seeded-boundaries.test.sh --stack nextjs
@@ -256,9 +257,7 @@ tests/fixtures/mutation-diff/*	bash scripts/seeded-mutation-diff.test.sh
 tests/fixtures/contract/*	bash scripts/seeded-contract.test.sh
 tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh
 tests/fixtures/seeded-duplicate-tests/*	bash scripts/seeded-duplicate-tests.test.sh
-tests/fixtures/exclusions/*	bash scripts/seeded-exclude-reasons.test.sh
 tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.sh
-tests/fixtures/exclusions/*	bash scripts/exclusion-audit.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh
 scripts/check-lefthook-gates.test.sh	bash scripts/check-lefthook-gates.test.sh
@@ -281,7 +280,6 @@ scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
 scripts/seeded-affected-tests.test.sh	bash scripts/seeded-affected-tests.test.sh
 scripts/seeded-coverage-floor.test.sh	bash scripts/seeded-coverage-floor.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
-scripts/seeded-review-gate.test.sh	bash scripts/seeded-review-gate.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
@@ -289,6 +287,8 @@ scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
 scripts/check-complexity-rule.real.test.sh	bash scripts/check-complexity-rule.real.test.sh
 scripts/ts-size-rules.real.test.sh	bash scripts/ts-size-rules.real.test.sh
 tests/fixtures/ts-size-probe/*	bash scripts/ts-size-rules.real.test.sh
+scripts/expect-expect.real.test.sh	bash scripts/expect-expect.real.test.sh
+tests/fixtures/expect-expect-probe/*	bash scripts/expect-expect.real.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards-selftest
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 1/2
@@ -297,10 +297,12 @@ scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.tes
 scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh
 scripts/harness-refresh-keys.test.sh	bash scripts/harness-refresh-keys.test.sh
+scripts/harness-refresh-converge.test.sh	bash scripts/harness-refresh-converge.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/assert-lib.test.sh	bash scripts/assert-lib.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
+scripts/day-two-gates.test.sh	bash scripts/day-two-gates.test.sh
 scripts/adopt-docs-baseline.test.sh	bash scripts/adopt-docs-baseline.test.sh
 scripts/adopt-parity.test.sh	bash scripts/adopt-parity.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
@@ -354,7 +356,6 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack nestjs	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack fastapi	scripts/day-one.test.sh
-@noread	bash scripts/seeded-review-gate.test.sh	README.md
 @noread	bash scripts/test-budget.test.sh	README.md
 @noread	bash scripts/post-edit-lint.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/test-harness-kit.sh	README.md CHANGELOG.md

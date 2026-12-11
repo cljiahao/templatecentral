@@ -79,7 +79,7 @@ for stack in nestjs nextjs vite-react; do
   ln -s "$T/tools/node_modules" "$D/node_modules"
   # the adopted-project view: the stack's ignore file without the block that hides the seeded gate helpers
   awk '/^# Seeded gate helpers/ { skip = 1; next } skip && /^[^#[:space:]]/ { next } { skip = 0; print }' "$D/.prettierignore" > "$D/.prettierignore.adopted"
-  for helper in check-comments.mjs check-exclude-reasons.mjs duplicate-tests-ts.mjs; do
+  for helper in check-comments.mjs duplicate-tests-ts.mjs; do
     if grep -qx "scripts/$helper" "$D/.prettierignore.adopted"; then FAIL=$((FAIL + 1)); echo "FAIL: $stack ignore view still hides scripts/$helper"; fi
   done
   files=()

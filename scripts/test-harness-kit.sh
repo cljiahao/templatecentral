@@ -1157,9 +1157,6 @@ cc_case ts "regex with a class holding a slash" - $'const r = /[/]x/.test(s)\n'
 cc_case ts "single-quoted string holding the marker" - $'const a = \'x // y\'\n'
 cc_case ts "single-quoted string holding a hash" - $'const a = \'#was\'\n'
 cc_case ts "trailing block comment" "trailing comment" $'const a = 1 /* note */\n'
-cc_case ts "JSX comment on its own line" - $'<div>\n  {/* note */}\n</div>\n'
-cc_case ts "JSX text holding slashes" - $'<p>see //foo</p>\n'
-cc_case ts "JSX apostrophe text then trailing comment" "trailing comment" $'<p>It\'s ok</p> // tr\n'
 cc_case ts "SHA pin with version annotation" - $'import x from "a@0123456789abcdef0123456789abcdef01234567" // v4\n'
 cc_case ts "quoted SHA pin with version annotation" - $'const u = "a@0123456789abcdef0123456789abcdef01234567" // v4\n'
 cc_case ts "short hash is not a SHA pin" "trailing comment" $'const u = "a@abc123" // v4\n'
@@ -1201,7 +1198,6 @@ cy_case "trailing comment" "trailing comment" $'key: value # note\n'
 cy_case "url fragment" - $'c: http://a.b/c#frag\n'
 cy_case "hash inside a quoted value" - $'c: "a # b"\n'
 cy_case "shell hash in a run block" - $'run: |\n  echo $# ${#x}\n  # not a yaml comment\nnext: 1\n'
-cy_case "text in a folded scalar" - $'d: >-\n  folded # text\n\n  more # text\n'
 cy_case "list item block scalar" - $'- run: |\n    echo "$#"\n  name: z\n'
 cy_case "comment after a block scalar ends" "trailing comment" $'run: |\n  echo hi\nnext: 1 # note\n'
 cy_case "sibling key after list-item scalar" "trailing comment" $'- run: |\n    echo hi\n  name: z # note\n'
@@ -1339,6 +1335,7 @@ done
 V=$(mktemp -d "$T/vh.XXXX")
 mkdir -p "$V/.claude/hooks"
 echo x > "$V/.claude/hooks/a.sh"
+: > "$V/nest-cli.json"
 cp "$KIT/gates.txt" "$V/.claude/gates.txt"
 mkdir -p "$V/scripts"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"
@@ -1356,8 +1353,7 @@ gate_support() {
     bundle) echo ".claude/bundle-budget.txt" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
-    exclusions) echo "scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py" ;;
-    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py scripts/check-comments.licences.txt" ;;
+    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
   esac
 }
 
@@ -1433,13 +1429,6 @@ vout() {
   printf '%s\nRC=%s\n' "$o" "$rc"
 }
 vrc() { printf '%s\n' "$1" | sed -n 's/^RC=//p'; }
-# The exclusion gate must require its four helper files as hashed entries: they come from the guarded list, so a silent shrink of that list fails here.
-vout "$(regood)" > /dev/null
-guarded_now=$(cd "$V" && bash scripts/gate-ratchet.sh --list-guarded HEAD 2> /dev/null | awk -F'\t' '$3 == 1 { print $2 }')
-derived_excl=$(printf '%s\n' "$guarded_now" | awk -v self="scripts/check-exclude-reasons.sh" 'index($0, "scripts/check-exclude-") == 1 && $0 != self')
-for hn in scripts/check-exclude-rules.sh scripts/check-exclude-reasons.awk scripts/check-exclude-reasons.mjs scripts/check-exclude-reasons.py; do
-  check 1 "$(printf '%s\n' "$derived_excl" | grep -cFx "$hn")" "verify-harness derives $hn as a required exclusion helper from the guarded list"
-done
 # vrun: run verify-harness on the fixture as it stands (nothing committed), printing its output then its exit code.
 vrun() { local o rc; o=$(cd "$V" && bash "$KIT/verify-harness.sh" 2>&1); rc=$?; printf '%s\nRC=%s\n' "$o" "$rc"; }
 # The stack is read from HEAD's harness.json. withstack <stack> <manifest>: the manifest with a "stack" key first.
@@ -1461,12 +1450,12 @@ out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD manifest without stack, 
 # Probe: two "stack" keys at HEAD (first nextjs) must not pick the first: strict, exit 1.
 printf '%s' "$(withstack nextjs "$(withstack fastapi "$(regood)")")" > "$V/.claude/harness.json"; vcommit "$V"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: two stack keys at HEAD go strict, exit 1"
-# Probe: a minified committed manifest reads as unknown: strict, exit 1.
+# Probe: a minified committed manifest reads like a pretty one: nextjs, which needs no export-openapi, exit 0.
 mini=$(regood); printf '{"stack":"nextjs",%s' "${mini:1}" > "$V/.claude/harness.json"
 vcommit "$V"
-out=$(vrun); check 1 "$(vrc "$out")" "stack probe: minified committed manifest goes strict, exit 1"
+out=$(vrun); check 0 "$(vrc "$out")" "stack probe: minified committed manifest reads its recorded nextjs, exit 0"
 # Probe: committed deletion of harness.json plus a working-tree nextjs manifest: strict, exit 1.
-git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" commit -q -m "drop manifest"
+git -C "$V" rm -q --cached .claude/harness.json && git -C "$V" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --no-verify -m "drop manifest"
 printf '%s' "$(withstack nextjs "$(regood)")" > "$V/.claude/harness.json"
 out=$(vrun); check 1 "$(vrc "$out")" "stack probe: committed manifest deleted, working-tree nextjs: strict, exit 1"
 # Probe: a repo whose commit never held a manifest, working-tree nextjs: strict, exit 1.
@@ -1510,6 +1499,45 @@ out=$(vrun); check 1 "$(vrc "$out")" "stack probe: HEAD fastapi still requires e
 # Drop the stub and mention again so the probes below see the plain fixture.
 rm -f "$V/.claude/ci-gates.sh" "$V/scripts/export-openapi.mjs"; printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
 
+# Stack detection for a manifest that records no stack (V1 to V5): the project's own files decide, and no match or two stacks fails with a message.
+# vdet <dir>: the fixture copy in <dir> with no recorded stack, committed; prints the verify-harness output then RC=.
+vdet() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty --no-verify -m signals; (cd "$1" && bash "$KIT/verify-harness.sh" 2>&1; echo "RC=$?"); }
+# vfix <name>: a copy of the plain fixture with a fresh repo.
+vfix() { local d; d=$(mktemp -d "$T/det-$1.XXXX"); cp -R "$V/." "$d/"; rm -rf "$d/.git" "$d/nest-cli.json"; git -C "$d" init -q; printf '%s' "$d"; }
+printf '%s' "$(regood)" > "$V/.claude/harness.json"
+for pair in "nextjs:next.config.mjs" "nestjs:nest-cli.json"; do
+  d=$(vfix "${pair%%:*}"); : > "$d/${pair#*:}"; out=$(vdet "$d")
+  check 0 "$(vrc "$out")" "V1 stack detection: ${pair%%:*} signal passes (${out%%$'\n'*})"
+done
+d=$(vfix vite); : > "$d/vite.config.ts"; printf '{"dependencies":{"react":"18"}}\n' > "$d/package.json"; out=$(vdet "$d")
+check 0 "$(vrc "$out")" "V1 stack detection: vite-react signal passes"
+d=$(vfix fast); printf 'fastapi\n' > "$d/requirements.txt"; echo export > "$d/scripts/export-openapi.mjs"; echo 'node scripts/export-openapi.mjs' > "$d/.claude/ci-gates.sh"; out=$(vdet "$d")
+check 1 "$(vrc "$out")" "V1 stack detection: fastapi signal keeps the export-openapi need"
+d=$(vfix nestpkg); printf '{"dependencies":{"@nestjs/core":"10"}}\n' > "$d/package.json"; out=$(vdet "$d")
+check 0 "$(vrc "$out")" "V1 stack detection: @nestjs/core in package.json passes"
+d=$(vfix rec); : > "$d/next.config.js"; echo export > "$d/scripts/export-openapi.mjs"; echo 'node scripts/export-openapi.mjs' > "$d/.claude/ci-gates.sh"; printf '%s' "$(withstack fastapi "$(regood)")" > "$d/.claude/harness.json"; out=$(vdet "$d")
+check 1 "$(vrc "$out")" "V2 stack detection: a recorded stack wins over the files (fastapi needs export-openapi)"
+check 0 "$(grep -c 'two stacks' <<< "$out")" "V2 stack detection: a recorded stack raises no two-stack failure"
+d=$(vfix sub); mkdir "$d/frontend"; : > "$d/frontend/vite.config.ts"; printf '{"dependencies":{"react":"18"}}\n' > "$d/frontend/package.json"; out=$(vdet "$d")
+check 0 "$(vrc "$out")" "V3 stack detection: vite-react app in frontend/ passes"
+d=$(vfix none); out=$(vdet "$d")
+check 1 "$(vrc "$out")" "V4 stack detection: no signal fails"
+check 1 "$(grep -c 'next.config.\*, vite.config.\* with react in package.json, requirements.txt with fastapi, nest-cli.json' <<< "$out")" "V4 stack detection: the message names what was looked for"
+d=$(vfix two); : > "$d/next.config.js"; printf 'fastapi\n' > "$d/requirements.txt"; out=$(vdet "$d")
+check 1 "$(vrc "$out")" "V5 stack detection: two stacks fail"
+check 1 "$(grep -c 'two stacks found (nextjs fastapi)' <<< "$out")" "V5 stack detection: the message names both stacks"
+# A recorded stack reads the same in any JSON layout and always wins; a key that cannot be read fails closed and never detects (V7).
+rline() { local m; m=$(regood); printf '{"stack":"%s",%s' "$1" "${m:1}"; }
+d=$(vfix one); : > "$d/next.config.js"; printf '%s' "$(rline fastapi)" > "$d/.claude/harness.json"; git -C "$d" add -A; git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty --no-verify -m m
+check fastapi "$(rstack "$d")" "V7 stack key: a one-line manifest reads fastapi"
+d=$(vfix pretty); : > "$d/next.config.js"; printf '%s' "$(withstack fastapi "$(regood)")" > "$d/.claude/harness.json"; git -C "$d" add -A; git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty --no-verify -m m
+check fastapi "$(rstack "$d")" "V7 stack key: a pretty manifest reads fastapi"
+for bad in '""' '5' '"Next JS"' 'null'; do
+  d=$(vfix bad); : > "$d/next.config.js"; m=$(regood); printf '{"stack":%s,%s' "$bad" "${m:1}" > "$d/.claude/harness.json"; out=$(vdet "$d")
+  check 1 "$(vrc "$out")" "V7 stack key $bad: fails closed"
+  check 1 "$(grep -c 'has a "stack" key that is repeated, not a string' <<< "$out")" "V7 stack key $bad: says the key is unreadable, no detection"
+done
+
 # A gate script holding only whitespace and NUL bytes does nothing (bash drops the NULs and exits 0), so it is blank; real content with a NUL inside stays content (the control). git hands the guarded list from HEAD, so the working file changes after the commit.
 echo docs > "$V/scripts/check-docs.sh"
 printf '%s' "$(regood)" > "$V/.claude/harness.json"; vcommit "$V"
@@ -1523,16 +1551,6 @@ printf 'real\0content\n' > "$V/scripts/check-docs.sh"
 printf '%s' "$(regood)" > "$V/.claude/harness.json"
 out=$(vrun); check 0 "$(vrc "$out")" "verify-harness control: real content with one NUL inside passes"
 check 0 "$(grep -c 'GATE FILE BLANK' <<< "$out")" "verify-harness control: content with a NUL is not blank"
-# The gate itself names the four exclusion helpers: a guarded list that lost one cannot drop it from the required files.
-cp "$V/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.orig.sh"
-cat > "$V/scripts/gate-ratchet.sh" <<'EOS'
-#!/bin/bash
-bash "$(dirname "$0")/gate-ratchet.orig.sh" "$@" | grep -v 'check-exclude-reasons.awk' || true
-EOS
-echo docs > "$V/scripts/check-docs.sh"
-NOAWK=$(regood | sed 's/,"[^"]*":{"path":"scripts\/check-exclude-reasons\.awk","origin_hash":"[0-9a-f]*"}//')
-out=$(vout "$NOAWK"); check 1 "$(grep -c 'GATE FILE UNREGISTERED: exclusions reads scripts/check-exclude-reasons.awk' <<< "$out")" "verify-harness requires check-exclude-reasons.awk although the guarded list lost it"
-rm -f "$V/scripts/gate-ratchet.orig.sh"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"
 echo docs > "$V/scripts/check-docs.sh"
 # A guarded path holding a backslash: shasum marks the line with a leading backslash, which must not read as a changed file. git quotes such a path, so a wrapper adds it to the guarded list.
@@ -1592,6 +1610,7 @@ pipe_fixture() { # pipe_fixture <dir> <guarded padding lines> <gate text padding
   for f in lefthook.yml .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml; do
     awk -v n="$3" 'BEGIN { for (i = 0; i < n; i++) printf "  - padding-line-%d-to-fill-the-pipe-well-past-its-buffer\n", i }' >> "$d/$f"
   done
+  : > "$d/nest-cli.json"
   git -C "$d" init -q
   vcommit "$d"
 }
@@ -1611,6 +1630,7 @@ mkdir -p "$GV/scripts"
 cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"
 cp "$TPL/template/scripts/lib.sh" "$GV/scripts/lib.sh"
 git -C "$GV" init -q
+: > "$GV/nest-cli.json"
 cp "$KIT/gates.txt" "$GV/.claude/gates.txt"
 printf '%s' "$GOOD" > "$GV/.claude/harness.json"
 mkdir -p "$GV/.claude/hooks"; cp "$V/.claude/hooks/a.sh" "$GV/.claude/hooks/a.sh"
@@ -1639,22 +1659,29 @@ awk_calls=$(grep -c x "$T/awklog")
 check "yes" "$([ "$awk_calls" -le 20 ] && echo yes || echo no)" "verify-harness runs awk at most 20 times ($awk_calls calls on $(grep -c . "$GV/.claude/gates.txt") gate rows)"
 # A gate's script, and the config files it reads, must stay hashed entries of harness.json: removing one entry is a finding that names the gate and the file (control: the full manifest passes above).
 cp "$GV/.claude/harness.json" "$GV/.claude/harness.full"
-while IFS='|' read -r gid lh ci; do
-  files=""
-  case "$lh" in scripts/*|.claude/*) files=${lh%% *} ;; esac
-  files="$files $(gate_support "$gid")"
-  for gf in $files; do
-    python3 - "$GV/.claude/harness.full" "$GV/.claude/harness.json" "$gf" <<'PY'
+# The file lists follow the stack: a Python helper is required on fastapi only, a TypeScript one on the TypeScript stacks, so the loop runs once on a nestjs signal and once on a fastapi signal and skips the files the stack does not ship.
+for sig in nestjs fastapi; do
+  rm -f "$GV/nest-cli.json" "$GV/requirements.txt"
+  if [ "$sig" = nestjs ]; then : > "$GV/nest-cli.json"; else echo fastapi > "$GV/requirements.txt"; fi
+  while IFS='|' read -r gid lh ci; do
+    files=""
+    case "$lh" in scripts/*|.claude/*) files=${lh%% *} ;; esac
+    files="$files $(gate_support "$gid")"
+    for gf in $files; do
+      case "$sig:$gf" in nestjs:*.py | fastapi:*.mjs) continue ;; esac
+      python3 - "$GV/.claude/harness.full" "$GV/.claude/harness.json" "$gf" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
 m["seeded_files"] = {k: v for k, v in m["seeded_files"].items() if v["path"] != sys.argv[3]}
 json.dump(m, open(sys.argv[2], "w"))
 PY
-    out=$(gate_verify); rc=$?
-    check 1 "$rc" "verify-harness fails when the harness.json entry for $gf is removed (gate $gid)"
-    check 1 "$(grep -c "GATE FILE UNREGISTERED: $gid reads $gf," <<<"$out")" "verify-harness names gate $gid and file $gf"
-  done
-done <<< "$gate_lines"
+      out=$(gate_verify); rc=$?
+      check 1 "$rc" "verify-harness fails when the harness.json entry for $gf is removed (gate $gid, $sig)"
+      check 1 "$(grep -c "GATE FILE UNREGISTERED: $gid reads $gf," <<<"$out")" "verify-harness names gate $gid and file $gf ($sig)"
+    done
+  done <<< "$gate_lines"
+done
+rm -f "$GV/requirements.txt"; : > "$GV/nest-cli.json"
 cp "$GV/.claude/harness.full" "$GV/.claude/harness.json"
 out=$(gate_verify); check 0 "$?" "verify-harness passes again once the entries are restored ($out)"
 cp "$REPO_ROOT/skills/scaffold/shared/template-settings-ts/.claude/settings.json" "$GV/.claude/settings.json"

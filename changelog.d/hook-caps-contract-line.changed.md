@@ -1,0 +1,1 @@
+- Hook output-cap check (`scripts/measure-seeded-load.sh`) now covers `user-prompt-guard` (300 chars, .cjs and .py) and a very long `block-no-verify` command (200 chars); `check-contract.sh` prints one line on a pass: the first-push note is gone.

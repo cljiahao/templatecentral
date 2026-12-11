@@ -2,6 +2,9 @@
 # scripts/merge-main.sh — merge origin/main into the current branch and regenerate the generated files.
 # Usage: bash scripts/merge-main.sh
 #
+# When: the merge queue runs this only when scripts/merge-ready.sh cannot clear the head PR: a base-fresh rerun
+# (close + reopen of the PR) failed, or git reports a conflict. Otherwise the orchestrator merges on READY, with no merge of main.
+#
 # Why: every merge to main invalidates the generated files of each open PR: the 8 tests/golden/*.sha256 files. The merge
 # queue runs this on the head PR just before it merges, in place of a manual merge and regen.
 # Steps: refuse a dirty tree; git fetch origin; git merge --no-commit origin/main; take main's side of a conflicted golden

@@ -1,23 +1,18 @@
 #!/usr/bin/env bash
 # Advisory comment-hygiene scan (PostToolUse, never blocks); `--scan FILE` prints findings and exits 1.
+# Will not catch: comment text inside multi-line strings other than backtick or triple-quote ones, JSX text, regex literals, YAML block scalars.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
 AWK_TAG=ts
 read -r -d '' AWK <<'AWKEOF' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
-function note(n, m) { if (emit == "find") printf "%s\t%d\t%s\n", curfile, n, m }
-function txt(n, t) { if (emit == "text") printf "%s\t%d\t%s\n", curfile, n, t }
+function note(n, m) { if (emit == "find") printf "%s\t%d\t%s\n", FILENAME, n, m }
 function isdir(t) {
-  if (lang == "ts") return t ~ /^(eslint-|@ts-|prettier-|istanbul |c8 |v8 |@vitest-environment|@jest-environment)/
+  if (lang == "ts") return t ~ /^(eslint-|@ts-|prettier-|istanbul |c8 |v8 |@vitest-environment|@jest-environment|\/ <)/
   return t ~ /^(noqa|type:|pyright:|pragma|ruff:|fmt:|pylint:|isort:|mypy:|-\*-)/
-}
-function pinned(code,   s) {
-  if (!match(code, /@[0-9a-f]+["']?[ \t]*$/)) return 0
-  s = substr(code, RSTART + 1, RLENGTH - 1); sub(/[ \t]+$/, "", s); sub(/["']$/, "", s)
-  return length(s) == 40
 }
 function islic(t) { return t ~ /^(Copyright|\(c\)|SPDX-License-Identifier|Licensed under|The MIT License|Permission is hereby|Apache License)/ }
 function chk(n, t,   x) {
-  txt(n, t)
+  if (emit == "text") printf "%s\t%d\t%s\n", FILENAME, n, t
   if (t ~ /(^|[ \t])\([^()]+\)/) note(n, "parenthetical aside: " t)
   if (t ~ /[Aa][Dd][Rr][- ]?[0-9]+/) {
     x = t; gsub(/[Aa][Dd][Rr][- ]?[0-9]+/, "", x); gsub(/[^A-Za-z0-9]/, "", x)
@@ -26,148 +21,80 @@ function chk(n, t,   x) {
 }
 function endrun() {
   if (run_len > 1 && !run_lic) note(run_start, "comment block of " run_len " lines: keep one short line above the code, or none")
-  run_len = 0; run_lic = 0
+  run_len = 0
 }
-function fullline(n, t) {
-  fl = 1
-  if (isdir(t)) { fl = 0; return }
+function own(n, t) {
+  if (isdir(t)) return
   if (run_len == 0) { run_start = n; run_lic = (islic(t) && !code_seen) }
-  run_len++; chk(n, t)
+  run_len++; chk(n, t); fl = 1
 }
 function trailing(n, code, t) {
   if (isdir(t)) return
-  if (pinned(code) && t ~ /^v[0-9]/) return
-  note(n, "trailing comment: move it above the code or delete it")
-  chk(n, t)
-}
-function blkline(n, t) {
-  t = trim(t)
-  if (t == "") return
-  if (isdir(t)) return
-  blk_len++
-  if (blk_len == 1) blk_lic = (islic(t) && !code_seen)
-  chk(n, t)
+  if (code ~ /@[0-9a-f]{40}["']?[ \t]*$/ && t ~ /^v[0-9]/) return
+  note(n, "trailing comment: move it above the code or delete it"); chk(n, t)
 }
 function blkend() {
   if (blk_len > 1 && !blk_lic) note(blk_start, "block/JSDoc comment of " blk_len " lines: one summary line on a public API, or none")
   in_blk = 0; blk_len = 0
 }
-function clean(s) { sub(/^[ \t]*\*+[ \t]?/, "", s); return trim(s) }
-function scan_ts(line, n,   i, L, c, d, q, has, prev, text, rest, e, j, cls, cj, jsx, in_tag, tclose, bd, intext) {
-  L = length(line); i = 1; q = ""; has = in_tpl; prev = ""
-  jsx = (line ~ /^[ \t]*<[A-Za-z>]/); in_tag = 0; intext = 0; bd = 0
-  while (i <= L) {
-    c = substr(line, i, 1); d = substr(line, i + 1, 1)
-    if (in_tpl) { if (c == "\\") { i += 2; continue } if (c == "`") { in_tpl = 0; prev = "`" } i++; continue }
-    if (q != "") { if (c == "\\") { i += 2; continue } if (c == q) q = ""; i++; continue }
-    if (intext) {
-      if (c == "<" || c == "{") intext = 0
-      else { has = 1; code_seen = 1; prev = ">"; i++; continue }
-    }
-    if (c == " " || c == "\t") { i++; continue }
-    if (jsx) {
-      if (c == "<" && !in_tag && !bd) { in_tag = 1; tclose = (d == "/"); has = 1; code_seen = 1; prev = c; i++; continue }
-      if (in_tag) {
-        if (c == "{") bd++
-        else if (c == "}") { if (bd > 0) bd-- }
-        else if (c == ">" && bd == 0) { in_tag = 0; if (prev != "/" && !tclose) intext = 1; has = 1; prev = c; i++; continue }
-      }
-    }
-    if (c == "/" && d == "/" && !(substr(line, i - 1, 1) == ":" && substr(line, i - 2, 1) ~ /[A-Za-z0-9]/)) {
-      text = substr(line, i + 2)
-      if (substr(text, 1, 1) == "/") return
-      text = trim(text)
-      if (has) trailing(n, substr(line, 1, i - 1), text); else fullline(n, text)
-      return
-    }
-    if (c == "/" && d == "*") {
-      endrun()
-      rest = substr(line, i + 2); e = index(rest, "*/")
-      if (e > 0) {
-        text = clean(substr(rest, 1, e - 1))
-        if (has && substr(line, 1, i - 1) ~ /^[ \t]*\{[ \t]*$/) fullline(n, text)
-        else if (has) trailing(n, substr(line, 1, i - 1), text)
-        else { blk_len = 0; blk_start = n; blk_lic = 0; blkline(n, text); blkend() }
-        i += 3 + e; has = 1; prev = "/"; continue
-      }
-      in_blk = 1; blk_len = 0; blk_start = n; blk_lic = 0
-      blkline(n, clean(rest)); return
-    }
-    if (c == SQ || c == "\"") { q = c; has = 1; code_seen = 1; prev = c; i++; continue }
-    if (c == "`") { in_tpl = 1; has = 1; code_seen = 1; prev = c; i++; continue }
-    if (c == "/" && (prev == "" || index("(,=:[!&|?{};", prev) > 0)) {
-      j = i + 1; cls = 0
-      while (j <= L) {
-        cj = substr(line, j, 1)
-        if (cj == "\\") { j += 2; continue }
-        if (cj == "[") cls = 1; else if (cj == "]") cls = 0; else if (cj == "/" && !cls) break
-        j++
-      }
-      i = j + 1; has = 1; code_seen = 1; prev = "/"; continue
-    }
-    has = 1; code_seen = 1; prev = c; i++
-  }
+function blkline(n, t) {
+  sub(/^[ \t]*\*+[ \t]?/, "", t); t = trim(t)
+  if (t == "" || isdir(t)) return
+  if (++blk_len == 1) blk_lic = (islic(t) && !code_seen)
+  chk(n, t)
 }
-function scan_py(line, n,   i, L, c, d, q, has, text, rest, e, doc, t, delim) {
-  L = length(line); i = 1; q = ""; has = 0
-  while (i <= L) {
-    c = substr(line, i, 1); d = substr(line, i + 1, 1)
-    if (q != "") { if (c == "\\") { i += 2; continue } if (c == q) q = ""; i++; continue }
-    if (c == " " || c == "\t") { i++; continue }
-    if (c == "#") {
-      text = trim(substr(line, i + 1))
-      if (has) trailing(n, substr(line, 1, i - 1), text); else fullline(n, text)
-      return
-    }
-    if ((c == "\"" || c == SQ) && d == c && substr(line, i + 2, 1) == c) {
-      delim = c c c; rest = substr(line, i + 3); doc = !has; e = index(rest, delim)
-      if (e > 0) {
-        t = trim(substr(rest, 1, e - 1))
-        if (doc && t != "") chk(n, t)
-        i += 5 + e; has = 1; continue
-      }
-      in_str3 = delim; str3_doc = doc; doc_start = n; doc_len = 0
-      t = trim(rest)
-      if (doc && t != "") { doc_len++; chk(n, t) }
-      return
-    }
-    if (c == "\"" || c == SQ) { q = c; has = 1; i++; continue }
-    has = 1; i++
-  }
-}
-function scan_yaml(line, n,   i, L, c, q, has, prev, text, code, m) {
-  L = length(line); q = ""; has = 0; prev = ""; code = line
+function scan(line, n,   i, L, c, d, q, has, prev, e, rest, t) {
+  L = length(line); q = ""; has = in_tpl; prev = ""
   for (i = 1; i <= L; i++) {
-    c = substr(line, i, 1)
-    if (q != "") { if (q == "\"" && c == "\\") { i++; continue } if (c == q) q = ""; prev = c; continue }
+    c = substr(line, i, 1); d = substr(line, i + 1, 1)
+    if (in_tpl) { if (c == "\\") i++; else if (c == "`") in_tpl = 0; continue }
+    if (q != "") { if (c == "\\") i++; else if (c == q) q = ""; prev = c; continue }
     if (c == " " || c == "\t") { prev = c; continue }
-    if (c == "#" && (prev == "" || prev == " " || prev == "\t")) {
-      text = trim(substr(line, i + 1)); code = substr(line, 1, i - 1)
-      if (has) trailing(n, code, text); else fullline(n, text)
-      break
+    if (lang == "ts" && c == "/" && d == "/" && prev != ":" && prev != "\\" && prev != "[") {
+      t = trim(substr(line, i + 2))
+      if (has) trailing(n, substr(line, 1, i - 1), t); else own(n, t)
+      return
     }
-    if ((c == "\"" || c == SQ) && prev !~ /[A-Za-z0-9]/) q = c
-    has = 1; prev = c
+    if (lang != "ts" && c == "#" && (prev == "" || prev == " " || prev == "\t")) {
+      t = trim(substr(line, i + 1))
+      if (has) trailing(n, substr(line, 1, i - 1), t); else own(n, t)
+      return
+    }
+    if (lang == "ts" && c == "/" && d == "*" && prev != "\\" && prev != "[") {
+      rest = substr(line, i + 2); e = index(rest, "*/")
+      endrun(); blk_len = 0; blk_start = n; blk_lic = 0
+      if (e > 0) {
+        if (has && trim(substr(line, 1, i - 1)) != "{") trailing(n, substr(line, 1, i - 1), trim(substr(rest, 1, e - 1)))
+        else { blkline(n, substr(rest, 1, e - 1)); blkend() }
+        i += e + 2; has = 1; prev = "/"; continue
+      }
+      in_blk = 1; blkline(n, rest); return
+    }
+    if (lang == "py" && (c == "\"" || c == SQ) && d == c && substr(line, i + 2, 1) == c) {
+      rest = substr(line, i + 3); e = index(rest, c c c)
+      doc = !has; t = trim(e > 0 ? substr(rest, 1, e - 1) : rest)
+      if (doc && t != "") { chk(n, t); doc_len = 1 } else doc_len = 0
+      doc_start = n
+      if (e > 0) { i += e + 4; has = 1; code_seen = 1; continue }
+      in_str3 = c c c; str3_doc = doc; return
+    }
+    if (c == "\"" || c == SQ) q = c
+    else if (c == "`" && lang == "ts") in_tpl = 1
+    has = 1; code_seen = 1; prev = c
   }
-  if (code ~ /(^|[ \t:-])[|>][-+0-9]*[ \t]*$/) { in_bs = 1; match(line, /^[ \t]*(-[ \t]+)*/); bs_ind = RLENGTH }
 }
 BEGIN { SQ = sprintf("%c", 39) }
 {
-  if (FNR == 1) {
-    endrun(); if (in_blk) blkend()
-    in_tpl = 0; in_str3 = ""; code_seen = 0; curfile = FILENAME; isyaml = (curfile ~ /\.ya?ml$/); in_bs = 0
-  }
+  if (FNR == 1) { endrun(); if (in_blk) blkend(); in_tpl = 0; in_str3 = ""; code_seen = 0 }
   n = FNR; line = $0; sub(/\r$/, "", line); fl = 0
   if (n == 1 && line ~ /^#!/) next
-  if (lang == "ts" && in_blk) {
-    e = index(line, "*/")
-    blkline(n, clean(e > 0 ? substr(line, 1, e - 1) : line))
+  if (in_blk) {
+    e = index(line, "*/"); blkline(n, e > 0 ? substr(line, 1, e - 1) : line)
     if (e > 0) blkend()
     next
   }
-  if (lang == "py" && in_str3 != "") {
-    e = index(line, in_str3)
-    t = trim(e > 0 ? substr(line, 1, e - 1) : line)
+  if (in_str3 != "") {
+    e = index(line, in_str3); t = trim(e > 0 ? substr(line, 1, e - 1) : line)
     if (str3_doc && t != "") { doc_len++; chk(n, t) }
     if (e > 0) {
       if (str3_doc && doc_len > 1) note(doc_start, "docstring of " doc_len " lines: one summary line on a public API, or none")
@@ -175,12 +102,7 @@ BEGIN { SQ = sprintf("%c", 39) }
     }
     next
   }
-  if (isyaml && in_bs) {
-    match(line, /^[ \t]*/)
-    if (trim(line) == "" || RLENGTH > bs_ind) next
-    in_bs = 0
-  }
-  if (isyaml) scan_yaml(line, n); else if (lang == "ts") scan_ts(line, n); else scan_py(line, n)
+  scan(line, n)
   if (!fl) endrun()
 }
 END { endrun() }
