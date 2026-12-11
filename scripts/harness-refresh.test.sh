@@ -860,7 +860,8 @@ for want in .github/workflows/ci.yml azure-pipelines/gates.yml azure-pipelines.y
   check "generator: lists the project path $want" 1 "$(cut -f3 "$GL" | grep -cx -- "$want")"
 done
 check "generator: no path keeps its tree name" 0 "$(cut -f3 "$GL" | grep -cE '^(template|github-|azure-ts/|azure/)')"
-check "generator: placeholder file is left out" 0 "$(cut -f3 "$GL" | grep -c 'title.md')"
+check "generator: placeholder file has no plain row" 0 "$(awk -F '\t' '$3 ~ /title[.]md/ && $4 != "masked"' "$GL" | wc -l | tr -d ' ')"
+check "generator: placeholder file has a masked row" 1 "$(awk -F '\t' '$3 ~ /title[.]md/ && $4 == "masked"' "$GL" | wc -l | tr -d ' ')"
 out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" --check 2>&1); check "generator: --check passes on a fresh list" 0 $?
 sed 's|\t\.github/workflows/ci.yml$|\tgithub-ts/.github/workflows/ci.yml|' "$GL" >"$GL.bad" && mv "$GL.bad" "$GL"
 out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" --check 2>&1); check "generator: --check fails on a list with a tree-prefixed path" 1 $?

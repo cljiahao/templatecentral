@@ -407,7 +407,7 @@ gold = {l.split("  ", 1)[1].strip() for l in open(golden) if l.strip() and not l
 exc = golden.rsplit("/", 1)[0] + "/exceptions.txt"
 for l in open(exc):
     f = l.split("#", 1)[0].split()
-    if len(f) >= 2 and f[0] == "*":
+    if len(f) >= 2 and f[0] in ("*", "nextjs-github"):
         gold.add(f[1])
 out = set()
 for l in open(manifest):
@@ -2445,7 +2445,7 @@ tgt="$T/r6b-unclosed-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
 out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
 check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_unclosed: tc-copy exits non-zero on an unclosed marker ($out)"
 check "" "$(ls -A "$tgt")" "r6b_unclosed: the target holds no file"
-# (d) a planted export-openapi helper in a nextjs project: the contract need comes from the stack, so it is checked only without a stack
+# (d) a planted export-openapi helper in a nextjs project: the contract need comes from the stack, so a nextjs project does not need it, whether the stack is recorded or read from next.config.*
 d="$T/r6b-d"; rm -rf "$d"; r6b_copy nextjs "$d"; ec=$?
 check 0 "$ec" "r6b_stack_need: nextjs copy completes for the stack probe"
 git -C "$d" init -q -b main && mkdir -p "$d/scripts" && printf '%s\n' '// planted helper' > "$d/scripts/export-openapi.mjs" && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold" >/dev/null 2>&1
@@ -2454,7 +2454,7 @@ check 0 "$ec" "r6b_stack_need: nextjs with stack passes with a planted export-op
 python3 -c 'import json, sys; p = sys.argv[1]; j = json.load(open(p)); j.pop("stack", None); json.dump(j, open(p, "w"), indent=2)' "$d/.claude/harness.json"
 git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: drop stack" >/dev/null 2>&1
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
-check 1 "$([[ $ec -ne 0 && "$vh" == *"scripts/export-openapi.mjs"* ]] && echo 1 || echo 0)" "r6b_stack_need: without stack the all-stack need names the planted helper ($vh)"
+check 0 "$ec" "r6b_stack_need: without a recorded stack, next.config.* gives nextjs, so the planted helper is not needed ($vh)"
 # (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp
 r6b_bad() { # <label> <expected message> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse, say why and write nothing
   local label=$1 want=$2 rel=$3 alt tgt out ec; shift 3
