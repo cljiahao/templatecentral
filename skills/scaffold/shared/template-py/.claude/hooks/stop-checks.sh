@@ -113,8 +113,12 @@ if [ -n "$src_changed" ]; then
   [ "$EC" -eq 0 ] || fail pyright
 fi
 if [ -n "$full" ]; then
-  # The folders come from py-test-dirs.sh (test/, tests/, src/tests/), the list the lint step and CI use; without it or without a folder, pytest uses its testpaths.
-  tdirs=$(bash scripts/py-test-dirs.sh 2>/dev/null) || tdirs=""
+  # The folders come from py-test-dirs.sh (test/, tests/, src/tests/), the list the lint step and CI use. Without the helper, or when it refuses, the same closed list is checked here and pytest takes the folders that exist.
+  tdirs=$(bash scripts/py-test-dirs.sh 2>/dev/null) || {
+    tdirs=""
+    for d in test tests src/tests; do [ -d "$d" ] && tdirs="$tdirs $d"; done
+    tdirs=${tdirs# }
+  }
   # shellcheck disable=SC2086
   run python -m pytest -q $tdirs
   # With no test/, tests/ or src/tests/ directory pytest uses the configured testpaths; collecting nothing there is a failure, not a pass.

@@ -592,5 +592,11 @@ stop_run
 has "python -m pytest -q test/ src/tests/" "$LOG" "test/ and src/tests/: full run lists both"
 
 
+# Without py-test-dirs.sh the hook checks the same closed list itself: the full run still names src/tests/.
+stop_repo nohelper src/tests
+(cd "$D" && git rm -q scripts/py-test-dirs.sh && echo "A = 2" > src/pkg/a.py)
+stop_run
+has "python -m pytest -q src/tests" "$LOG" "no py-test-dirs.sh: full run names src/tests"
+
 echo "seeded-affected-tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

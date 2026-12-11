@@ -16,7 +16,7 @@ b7d53f74475ef1a9b11bbf64501af2a5456c79fbe34cb9f2a409f72585c43885  .claude/hooks/
 e152b86a21e8fe26a63e0544ffaf775556226e188354674b9328887461a88837  .claude/hooks/protect-files.sh
 9b84e67c6a02176a5d9f877bd2a8c80a14ee96296bf44d19bf64fc9af046208e  .claude/hooks/session-context.sh
 3fa6b6ceba7ca8900f9b09790fc430bf45ce1bf7a06b78c82444ef8a4ef262c2  .claude/hooks/skill-usage-log.sh
-8559645c576b3c05f94d06bb37be9458e70fce32ec303172c53650af5a09503f  .claude/hooks/stop-checks.sh
+33b35b104d259e0ef4282b31f4c60210d393b865dcb8b985aac036aae7dc634c  .claude/hooks/stop-checks.sh
 20ec81995ed709d3e038e2f43eeb25fb6491c27cd4245db46398437baf080af7  .claude/hooks/user-prompt-guard.py
 e8f19a996f5e512fa8f22ab4ea3f7f55827020f6bff7c596c2b087f00f2adb91  .claude/licence-exceptions.txt
 23e894af3145fbe2ff9f54fa9a9181e189c6aa14156ba151df7422d1c9346b0c  .claude/regen-harness.sh
