@@ -662,17 +662,19 @@ def find_gaps(module, conf):
     helpers = direct_names(defs)
     classes = {n.name: n for n in ast.walk(module.tree) if isinstance(n, ast.ClassDef)}
     out = []
+    cases = 0
     for name, line, owner, func, reason in collect(module.tree.body, None, classes, module):
+        cases += 1
         if func is not None and holds_evidence(func, owner, module, helpers, classes):
             continue
         label = name if owner is None else "%s.%s" % (owner.name, name)
         out.append("FAIL %s:%d: test %s %s. %s" % (module.rel, line, label, reason or "has no assertion on a result", FIX))
-    return out
+    return out, cases
 
 
 def main():
-    if len(sys.argv) != 3:
-        die("usage: assertless_tests_py.py <project-root> <file-list>")
+    if len(sys.argv) not in (3, 4):
+        die("usage: assertless_tests_py.py <project-root> <file-list> [<case-count-file>]")
     if sys.version_info < (3, 8):
         die("Python %s is too old: this check needs python 3.8 or newer; install a newer Python 3 on the path" % VERSION)
     root, list_file = sys.argv[1], sys.argv[2]
@@ -680,9 +682,15 @@ def main():
         rels = [r for r in handle.read().decode("utf-8", "surrogateescape").split("\0") if r]
     cache = {}
     out = []
+    total = 0
     for rel in rels:
         module = Module(rel, read_text(root, rel), root)
-        out.extend(find_gaps(module, conftests(root, rel, cache)))
+        found, cases = find_gaps(module, conftests(root, rel, cache))
+        out.extend(found)
+        total += cases
+    if len(sys.argv) == 4:
+        with open(sys.argv[3], "w") as handle:
+            handle.write("%d\n" % total)
     sys.stdout.write("".join(line + "\n" for line in out))
     sys.exit(1 if out else 0)
 

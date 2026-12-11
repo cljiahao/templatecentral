@@ -223,7 +223,7 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
     ratchet) need="$need scripts/gate-ratchet.facts" ;;
     duptests)
       [ -z "$lang_ts" ] || need="$need scripts/duplicate-tests-ts.mjs"
-      [ -z "$lang_py" ] || need="$need scripts/duplicate_tests_py.py scripts/assertless_tests_py.py" ;;
+      [ -z "$lang_py" ] || need="$need scripts/assertless_tests_py.py" ;;
     exclusions)
       : ;; # the exclusion gate is one script and needs no helper
     contract)

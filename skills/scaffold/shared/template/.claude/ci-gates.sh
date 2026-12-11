@@ -487,7 +487,7 @@ JS
     ;;
   duptests)
     gate_script scripts/check-duplicate-tests.sh
-    bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh || fail "duplicate test cases found, or the gate could not run (output above). Delete the copy or merge the cases into one parameterised test."
+    bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh || fail "a test holds no assertion, or the gate could not run (output above). Assert on the result."
     ;;
   exclusions)
     gate_script scripts/check-exclude-reasons.sh

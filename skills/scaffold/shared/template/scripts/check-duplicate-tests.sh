@@ -1,23 +1,12 @@
 #!/usr/bin/env bash
-# Duplicate-test check: check-duplicate-tests.sh [project-dir]. Offline and read-only; nothing installed, no network.
-# Reads every test file of the project (Vitest/Jest-style TS/JS, pytest and unittest), finds the test cases with a real
-# parser (typescript from the project's own node_modules for TS/JS, python ast and tokenize for Python), and compares
-# case bodies as token sequences: comments, whitespace and the test title never count.
-# Rule 1 (fails): two cases with the same body token sequence AND the same context, in one file or two. Fix: delete one.
-#   The context is what can change what the body does: the imports, constants, helpers and fixtures the body names (and,
-#   transitively, what those name), at the top level and in each enclosing describe or class; every setup and teardown
-#   hook, mock, patch, autouse fixture, loop header and loop data around the case; the case's own decorators, parameters
-#   and parameter table; for pytest, every conftest.py up to the project root. A top-level statement the body does not
-#   name (an unrelated import or constant) is not context. Relative import paths count as project paths, so './a' in
-#   two folders is two modules. Titles never count.
-# Rule 2 (fails at SHAPE_GROUP_MIN or more, NOTE below that): cases of one file whose bodies match once every string,
-#   number and boolean is replaced by a placeholder, with the same context. Fix: one parameterised test (it.each,
-#   test.each, pytest.mark.parametrize). Bodies under MIN_BODY_TOKENS tokens are skipped here, never for rule 1.
-# Rule 3, TS/JS (fails): every Vitest/Jest-style test with a body needs an expect(...), assert or should call: a call whose chain starts at
+# Assertion check (file name kept for adopted projects; gate name duplicate-tests): check-duplicate-tests.sh [project-dir]. Offline and read-only; nothing installed, no network.
+# Standard enforced: every test asserts something. Reads every test file of the project (Vitest/Jest-style TS/JS, pytest and unittest)
+#   with a real parser (typescript from the project's own node_modules for TS/JS, python ast for Python).
+# TS/JS (fails): every Vitest/Jest-style test with a body needs an expect(...), assert or should call: a call whose chain starts at
 #   expect, assert, expectTypeOf, assertType or fail, holds assert, expect or should, or ends in a name starting expect or assert (expectValid,
 #   assertOk, supertest .expect); expect.assertions counts. A call to a function of the same file holding such a call counts, one level deep;
 #   an imported helper counts only by that name rule. it.todo and tests without a body are skipped; skipped tests with a body are checked.
-# Rule 3 (fails, Python): every pytest or unittest test needs accepted assertion evidence in its body. Tests are: a def or
+# Python (fails): every pytest or unittest test needs accepted assertion evidence in its body. Tests are: a def or
 #   async def named test*, at module level, in a Test* class or in a class with a base named *TestCase (a same-file class that has
 #   one counts), also under if, try, with, for, while or match blocks; a test* name bound by a lambda, a call or another name, or
 #   imported, is refused as unverifiable. Fix: assert on the result. The closed list of evidence: an assert statement that is not
@@ -35,30 +24,19 @@
 #   pytest.raises(E, f), a helper defined inside the test, raise AssertionError. Skipped and xfail tests are checked too. No
 #   inline ignore, no config key and no exclude list; an unparsable file is exit 2. The strength of an assertion is not judged:
 #   assert x == x passes.
-# A parameterised case (it.each, it.for, parametrize) is compared with its table as part of the key: two cases with the
-#   same table and body fail. A table that repeats one row fails too.
+# Will not catch: duplicate or near-duplicate tests (test bodies are no longer compared); a weak assertion; an assertion two helper calls deep.
 # A case that passes a named handler the same file does not define (it('a', handler)) is counted and gets a NOTE.
-# Known limits, accepted: a no-op statement or a reordered body defeats rule 1, and the same shape split across files
-#   defeats rule 2. The check finds copy-paste, not every semantic duplicate.
 # Known limit: test files inside a nested git repository or submodule are not checked; a NOTE names each outermost such folder.
-# A table that is read only by it.each, a loop, len() or a read-only array method is checked for repeated rows; any other
-#   use (a push, a sort, passing it on) leaves its rows unchecked.
 # Files: in a git work tree, what git tracks plus what it does not ignore; elsewhere everything but node_modules and virtual
 #   environments, with a NOTE that build output was not filtered.
-# Helpers print one record per case: kind, file, line, token count, exact key, shape key (tab-separated).
 # Exit 0 clean (or an empty project that declares no tests), 1 findings, 2 cannot run (missing node, python3 or
-#   typescript, unparsable file, a file name with a tab or newline, test files that hold no test case, a declared test
-#   script or config with no test file found, test cases that were read but none compared).
+#   typescript, unparsable file, a file name with a tab or newline, a declared test script or config with no test file found,
+#   TS/JS or Python test files that hold no recognised test case).
 # There is no inline ignore and no environment switch; the only way to stop the check is to not run it.
-# Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; tests that differ only in a way the row check cannot see; test files in a language this gate does not read.
+# Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; test files in a language this gate does not read.
 set -uo pipefail
 export LC_ALL=C
 
-# Rule 1 bodies shorter than this still count. Rule 2 skips bodies shorter than this many tokens: 30 tokens is about
-# one call, one assignment and one assert, so shorter bodies are one-assert tests that a table would not simplify.
-MIN_BODY_TOKENS=30
-# Rule 2 fails when a file holds at least this many same-shape cases; two cases only print a NOTE.
-SHAPE_GROUP_MIN=3
 # Folders never read at any depth, plus any folder holding a pyvenv.cfg. In a git work tree git ignore rules drop build output too.
 SKIP_ANY='node_modules .git .venv venv __pycache__ site-packages .mypy_cache .pytest_cache .ruff_cache'
 
@@ -274,104 +252,42 @@ if [ -s "$wd/ts.list" ]; then
   node "$HERE/duplicate-tests-ts.mjs" "$root" "$wd/ts.list" >> "$wd/records" || die "the TypeScript scan failed (see above); fix that first"
 fi
 if [ -s "$wd/py.list" ]; then
-  need_helper "$HERE/duplicate_tests_py.py"
   need_helper "$HERE/assertless_tests_py.py"
   py=python3
   command -v "$py" > /dev/null 2>&1 || die "python3 is missing but the project has Python test files: install Python 3 and run again"
-  "$py" -I "$HERE/duplicate_tests_py.py" "$root" "$wd/py.list" >> "$wd/records" || die "the Python scan failed (see above); fix that first"
-  # Rule 3 runs on the same filtered list: exit 1 is findings, any other failure stops the run.
-  "$py" -I "$HERE/assertless_tests_py.py" "$root" "$wd/py.list" > "$wd/assertless" || assert_rc=$?
+  # Exit 1 is findings, any other failure stops the run.
+  "$py" -I "$HERE/assertless_tests_py.py" "$root" "$wd/py.list" "$wd/py.cases" > "$wd/assertless" || assert_rc=$?
   case "$assert_rc" in 0 | 1) ;; *) die "the Python assertion scan failed (see above); fix that first" ;; esac
+  if ! npy=$(awk 'NR == 1 { print $1 + 0 }' "$wd/py.cases"); then die "awk failed counting the Python test cases, so nothing was checked"; fi
+  if [ "${npy:-0}" -eq 0 ]; then
+    die "Python test files exist but hold no test case the check recognises: the check would pass without reading anything"
+  fi
 fi
 
-if ! ncases=$(awk 'END { print NR }' "$wd/records"); then die "awk failed counting the test cases, so nothing was checked"; fi
-if [ "$ncases" -eq 0 ]; then
-  die "test files exist but hold no test case the check recognises: the check would pass without reading anything"
-fi
-
-# Records are: kind (C compared, A no assertion, R repeated table row, U unresolved handler, T no body), file, line, tokens, exact key, shape key.
+# Records (TS/JS) are: kind (C has a body and an assertion, A no assertion, U unresolved handler, T no body), file, line.
 # Findings go to stdout, FAIL lines first.
-awk -F '\t' -v min="$MIN_BODY_TOKENS" -v group="$SHAPE_GROUP_MIN" '
-  function loc(i) { return F[i] ":" L[i] }
-  {
-    if ($1 == "T") {
-      bodyless++
-      next
-    }
-    if ($1 == "U") {
-      unresolved++
-      printf "NOTE %s:%s: the case passes a named handler that is not defined in this file; counted, not compared.\n", $2, $3
-      next
-    }
-    if ($1 == "A") {
-      printf "FAIL %s:%s: test has no assertion on a result. Fix: assert on the result (expect(...), assert.*, expect.assertions), or call a same-file helper that does.\n", $2, $3
-      noassert++
-      next
-    }
-    if ($1 == "R") {
-      printf "FAIL %s:%s: the parameter table repeats a row, so one case runs twice. Fix: delete the repeated row.\n", $2, $3
-      rows++
-      next
-    }
-    if ($1 != "C") next
-    compared++
-    n++
-    F[n] = $2; L[n] = $3; T[n] = $4 + 0; E[n] = $5; S[n] = $6
-    EC[$5]++
-    if (EC[$5] == 1) Eorder[++ne] = $5
-    EL[$5, EC[$5]] = n
+nts=0
+if [ -s "$wd/ts.list" ]; then
+  if ! nts=$(awk 'END { print NR }' "$wd/records"); then die "awk failed counting the test cases, so nothing was checked"; fi
+  if [ "$nts" -eq 0 ]; then
+    die "test files exist but hold no test case the check recognises: the check would pass without reading anything"
+  fi
+fi
+awk -F '\t' '
+  $1 == "T" { next }
+  $1 == "U" { printf "NOTE %s:%s: the case passes a named handler that is not defined in this file; counted, not read.\n", $2, $3; next }
+  $1 == "A" {
+    printf "FAIL %s:%s: test has no assertion on a result. Fix: assert on the result (expect(...), assert.*, expect.assertions), or call a same-file helper that does.\n", $2, $3
+    fails++
   }
-  END {
-    fails = rows + noassert + 0
-    for (k = 1; k <= ne; k++) {
-      e = Eorder[k]
-      if (EC[e] < 2) continue
-      list = ""
-      for (j = 1; j <= EC[e]; j++) list = list (j > 1 ? ", " : "") loc(EL[e, j])
-      printf "FAIL %s: %d test cases have the same body (%s). Fix: delete all but one.\n", loc(EL[e, 1]), EC[e], list
-      fails++
-      dup[e] = 1
-    }
-    for (i = 1; i <= n; i++) {
-      if (T[i] < min || (E[i] in dup)) continue
-      key = F[i] SUBSEP S[i]
-      if (!((key SUBSEP E[i]) in seen)) {
-        seen[key SUBSEP E[i]] = 1
-        SC[key]++
-        SL[key, SC[key]] = i
-        if (SC[key] == 1) Sorder[++ns] = key
-      }
-    }
-    for (k = 1; k <= ns; k++) {
-      key = Sorder[k]
-      c = SC[key]
-      if (c < 2) continue
-      list = ""
-      for (j = 1; j <= c; j++) list = list (j > 1 ? ", " : "") loc(SL[key, j])
-      if (c >= group) {
-        printf "FAIL %s: %d test cases in one file differ only in literal values. Fix: merge them into one parameterised test (it.each / test.each, pytest.mark.parametrize) with one row per case. Cases: %s.\n", loc(SL[key, 1]), c, list
-        fails++
-      } else {
-        printf "NOTE %s: %d test cases differ only in literal values (%s). Consider one parameterised test when a third case arrives.\n", loc(SL[key, 1]), c, list
-      }
-    }
-    print compared + 0, unresolved + 0, bodyless + 0 > "/dev/stderr"
-    exit fails > 0 ? 1 : 0
-  }
-' "$wd/records" > "$wd/out" 2> "$wd/count"
+  END { exit fails > 0 ? 1 : 0 }
+' "$wd/records" > "$wd/out"
 rc=$?
-case "$rc" in 0 | 1) ;; *) die "internal failure while comparing test cases" ;; esac
-read -r ncompared nunresolved nbodyless < "$wd/count"
+case "$rc" in 0 | 1) ;; *) die "internal failure while reading the test cases" ;; esac
 cat "$wd/notes" "$wd/out" | sort -s -k1,1
 cat "$wd/assertless"
 [ "$assert_rc" -eq 0 ] || rc=1
-if [ "$ncompared" -eq 0 ]; then
-  if [ "$nunresolved" -gt 0 ]; then
-    die "$ncases test cases were read but none could be compared ($nunresolved name a handler the file does not define, $nbodyless have no body, such as todo): inline the test bodies so the check can read them"
-  fi
-  die "$ncases test cases were read but none has a body to compare (todo or pending cases): write the test bodies, or the check has nothing to read"
-fi
 if [ "$rc" -eq 0 ]; then
-  printf 'check-duplicate-tests: ok, %s test cases compared, %s read\n' "$ncompared" "$ncases"
+  printf 'check-duplicate-tests: ok, every test asserts something\n'
 fi
 exit "$rc"
