@@ -714,6 +714,7 @@ printf 'const s = "it'"'"'s"; // @ts-ignore\n' > "$R/src/a.ts"
 printf 'y = "don'"'"'t"  # noqa: E501\n' > "$R/src/b.py"
 printf 'const t = '"'"'say "hi"'"'"'; // eslint-disable-line\n' > "$R/src/c.ts"
 printf 'const u = "a\\"b"; // @ts-nocheck\n' > "$R/src/d.ts"
+# shellcheck disable=SC2016 # the backticks are the template literal under test
 printf 'const w = `a"b` as any;\n' > "$R/src/e.ts"
 g add -A
 g commit -q -m work
