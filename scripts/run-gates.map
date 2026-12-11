@@ -242,6 +242,7 @@ scripts/gate-ratchet.test.sh	bash scripts/gate-ratchet.test.sh
 scripts/supply-chain.test.sh	bash scripts/supply-chain.test.sh
 scripts/seeded-comments.test.sh	bash scripts/seeded-comments.test.sh
 scripts/seeded-assertless-tests.test.sh	bash scripts/seeded-assertless-tests.test.sh
+scripts/seeded-gate-plumbing.test.sh	bash scripts/seeded-gate-plumbing.test.sh
 scripts/seeded-precommit-speed.test.sh	bash scripts/seeded-precommit-speed.test.sh
 scripts/seeded-exclude-reasons.test.sh	bash scripts/seeded-exclude-reasons.test.sh
 scripts/seeded-mutation-diff.test.sh	bash scripts/seeded-mutation-diff.test.sh

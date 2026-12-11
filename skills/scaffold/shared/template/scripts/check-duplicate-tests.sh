@@ -31,7 +31,7 @@
 #   environments, with a NOTE that build output was not filtered.
 # Exit 0 clean (or an empty project that declares no tests), 1 findings, 2 cannot run (missing node, python3 or
 #   typescript, unparsable file, a file name with a tab or newline, a declared test script or config with no test file found,
-#   TS/JS test files that hold no recognised test case).
+#   TS/JS or Python test files that hold no recognised test case).
 # There is no inline ignore and no environment switch; the only way to stop the check is to not run it.
 # Not caught: a developer editing outside git or hooks on their own machine and never opening a pull request; git commit --no-verify locally; a hand-made push to a host with no CI; test files in a language this gate does not read.
 set -uo pipefail
@@ -256,11 +256,15 @@ if [ -s "$wd/py.list" ]; then
   py=python3
   command -v "$py" > /dev/null 2>&1 || die "python3 is missing but the project has Python test files: install Python 3 and run again"
   # Exit 1 is findings, any other failure stops the run.
-  "$py" -I "$HERE/assertless_tests_py.py" "$root" "$wd/py.list" > "$wd/assertless" || assert_rc=$?
+  "$py" -I "$HERE/assertless_tests_py.py" "$root" "$wd/py.list" "$wd/py.cases" > "$wd/assertless" || assert_rc=$?
   case "$assert_rc" in 0 | 1) ;; *) die "the Python assertion scan failed (see above); fix that first" ;; esac
+  if ! npy=$(awk 'NR == 1 { print $1 + 0 }' "$wd/py.cases"); then die "awk failed counting the Python test cases, so nothing was checked"; fi
+  if [ "${npy:-0}" -eq 0 ]; then
+    die "Python test files exist but hold no test case the check recognises: the check would pass without reading anything"
+  fi
 fi
 
-# Records (TS/JS only) are: kind (C has a body and an assertion, A no assertion, U unresolved handler, T no body), file, line.
+# Records (TS/JS) are: kind (C has a body and an assertion, A no assertion, U unresolved handler, T no body), file, line.
 # Findings go to stdout, FAIL lines first.
 nts=0
 if [ -s "$wd/ts.list" ]; then

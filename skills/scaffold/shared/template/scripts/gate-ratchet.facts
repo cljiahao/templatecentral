@@ -481,7 +481,7 @@ files	fastapi	d45d29e2a0f5d9e125fde033698fed60897e89b3f76e4d237143ec40d2b8a460	.
 files	fastapi	f62f6d822cd73580c8ac858385aef13f627eca4aad0b54bdca2ec8d03001a142	.claude|.harness-base|docs|adr|0001-test-each-behaviour-once.md
 files	fastapi	2fdbf41fc99395e4dee28b77fd8cc01157ea4cd8b53f0a0d8c54e2172dd0d302	.claude|.harness-base|docs|harness.md
 files	fastapi	7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	.claude|.harness-base|lefthook.yml
-files	fastapi	f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	.claude|.harness-base|scripts|assertless_tests_py.py
+files	fastapi	f1719782790acd9803f6fee26c45d14f86b0a66cfab28722205b7512fd32a146	.claude|.harness-base|scripts|assertless_tests_py.py
 files	fastapi	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	.claude|.harness-base|scripts|check-affected-tests.sh
 files	fastapi	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	.claude|.harness-base|scripts|check-bundle-size.sh
 files	fastapi	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	.claude|.harness-base|scripts|check-change-size.sh
@@ -492,7 +492,7 @@ files	fastapi	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa7	.
 files	fastapi	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	.claude|.harness-base|scripts|check-dead-code.sh
 files	fastapi	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	.claude|.harness-base|scripts|check-dockerfile.sh
 files	fastapi	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
-files	fastapi	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	.claude|.harness-base|scripts|check-duplicate-tests.sh
+files	fastapi	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	.claude|.harness-base|scripts|check-duplicate-tests.sh
 files	fastapi	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	.claude|.harness-base|scripts|check-env-example.sh
 files	fastapi	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	.claude|.harness-base|scripts|check-exclude-reasons.sh
 files	fastapi	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
@@ -570,7 +570,7 @@ files	fastapi	7b6b9e28a37bfc04e52ce9fe80a938dcb6143a59f3d5f0dc431f081967d974f2	l
 files	fastapi	c3f50cd1b9d098213f5fcce420cd6efd48993b2d1470c1a3398870d6da02d695	pyproject.toml
 files	fastapi	504251a5eeb938827d4ae4189ac3d39d30ba4c4651acdbf602f691bc1964f16e	pyrightconfig.json
 files	fastapi	2468841fe1d7dc4e23d6e35257f898c8b93834581fff8a2198a65561ac2cac29	requirements-dev.txt
-files	fastapi	f17cae7331a1803e3637b03789b683676e0ea9415c3735b38dbe8df341ce7187	scripts|assertless_tests_py.py
+files	fastapi	f1719782790acd9803f6fee26c45d14f86b0a66cfab28722205b7512fd32a146	scripts|assertless_tests_py.py
 files	fastapi	21caf005962dc5a9b9cac8008ab08d73e92eb718297c7dd143e7ab7c4b1604aa	scripts|check-affected-tests.sh
 files	fastapi	db2586ce1bb8d0dc3ce42bc01fac844bcf97621d00138ff5ef044e55e02ac3d7	scripts|check-bundle-size.sh
 files	fastapi	31fd8a4c89b378148b9b9be6a633f428bc73c2fbde9c91f340d3e3f5f6a11ed0	scripts|check-change-size.sh
@@ -581,7 +581,7 @@ files	fastapi	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa7	s
 files	fastapi	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	scripts|check-dead-code.sh
 files	fastapi	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	scripts|check-dockerfile.sh
 files	fastapi	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
-files	fastapi	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	scripts|check-duplicate-tests.sh
+files	fastapi	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	scripts|check-duplicate-tests.sh
 files	fastapi	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	scripts|check-env-example.sh
 files	fastapi	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	scripts|check-exclude-reasons.sh
 files	fastapi	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
@@ -698,7 +698,7 @@ files	nestjs	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa7	.c
 files	nestjs	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	.claude|.harness-base|scripts|check-dead-code.sh
 files	nestjs	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	.claude|.harness-base|scripts|check-dockerfile.sh
 files	nestjs	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
-files	nestjs	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	.claude|.harness-base|scripts|check-duplicate-tests.sh
+files	nestjs	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	.claude|.harness-base|scripts|check-duplicate-tests.sh
 files	nestjs	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	.claude|.harness-base|scripts|check-env-example.sh
 files	nestjs	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	.claude|.harness-base|scripts|check-exclude-reasons.sh
 files	nestjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
@@ -792,7 +792,7 @@ files	nestjs	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa7	sc
 files	nestjs	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	scripts|check-dead-code.sh
 files	nestjs	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	scripts|check-dockerfile.sh
 files	nestjs	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
-files	nestjs	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	scripts|check-duplicate-tests.sh
+files	nestjs	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	scripts|check-duplicate-tests.sh
 files	nestjs	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	scripts|check-env-example.sh
 files	nestjs	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	scripts|check-exclude-reasons.sh
 files	nestjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
@@ -898,7 +898,7 @@ files	nextjs	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa7	.c
 files	nextjs	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	.claude|.harness-base|scripts|check-dead-code.sh
 files	nextjs	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	.claude|.harness-base|scripts|check-dockerfile.sh
 files	nextjs	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
-files	nextjs	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	.claude|.harness-base|scripts|check-duplicate-tests.sh
+files	nextjs	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	.claude|.harness-base|scripts|check-duplicate-tests.sh
 files	nextjs	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	.claude|.harness-base|scripts|check-env-example.sh
 files	nextjs	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	.claude|.harness-base|scripts|check-exclude-reasons.sh
 files	nextjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
@@ -997,7 +997,7 @@ files	nextjs	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa7	sc
 files	nextjs	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	scripts|check-dead-code.sh
 files	nextjs	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	scripts|check-dockerfile.sh
 files	nextjs	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
-files	nextjs	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	scripts|check-duplicate-tests.sh
+files	nextjs	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	scripts|check-duplicate-tests.sh
 files	nextjs	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	scripts|check-env-example.sh
 files	nextjs	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	scripts|check-exclude-reasons.sh
 files	nextjs	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh
@@ -1132,7 +1132,7 @@ files	vite-react	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa
 files	vite-react	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	.claude|.harness-base|scripts|check-dead-code.sh
 files	vite-react	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	.claude|.harness-base|scripts|check-dockerfile.sh
 files	vite-react	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	.claude|.harness-base|scripts|check-docs.sh
-files	vite-react	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	.claude|.harness-base|scripts|check-duplicate-tests.sh
+files	vite-react	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	.claude|.harness-base|scripts|check-duplicate-tests.sh
 files	vite-react	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	.claude|.harness-base|scripts|check-env-example.sh
 files	vite-react	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	.claude|.harness-base|scripts|check-exclude-reasons.sh
 files	vite-react	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	.claude|.harness-base|scripts|check-import-layers.sh
@@ -1229,7 +1229,7 @@ files	vite-react	b6763fb4842470002d2d8a26c6dc967b7372bfb342ef9c709b3f931e92134aa
 files	vite-react	f03b4d5b2c0fc9381bcff4ad4c4939199f98df69728ea93cbade84be895aed51	scripts|check-dead-code.sh
 files	vite-react	42c99b7c6a9056fc6d4a8ffc6db4577dd76bf22111d5ec0b83006c4ed97f37ba	scripts|check-dockerfile.sh
 files	vite-react	afe420bf0134c63cb1e327588cdf781b29eb1139f16addf9e334784e1491f26d	scripts|check-docs.sh
-files	vite-react	227df2d2b8bfb49d8041059022196c582c0239ad16524b2a863c1534e5ee5f80	scripts|check-duplicate-tests.sh
+files	vite-react	e7a70d2d6f48207b481cc6f4415b2e5a42a780ca4bf1f4dc31990567cb4d39a2	scripts|check-duplicate-tests.sh
 files	vite-react	73331e83849face750576d78bfb425c3f44c28d7f488b3bcebc8c59183407e0c	scripts|check-env-example.sh
 files	vite-react	9bf606e9dd31736b0f37dd1375d1fa06ed7a8b7cbc07d831ae088fc352a26334	scripts|check-exclude-reasons.sh
 files	vite-react	d5b8d21bc41c33aeedb93db8b19994f663ecb1e6c51c1d26f11e6c928e756f28	scripts|check-import-layers.sh

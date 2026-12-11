@@ -320,6 +320,23 @@ rm "$d/scripts/assertless_tests_py.py"
 out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
 check 2 "$?" "missing helper: exit code"
 
+# Python files that hold no test case: the check would pass without reading anything, so it stops with exit 2, as for TS/JS.
+N=$((N + 1))
+d="$T/c$N"
+mkdir -p "$d/scripts" "$d/test"
+cp "$CHECK" "$HELPER" "$d/scripts/"
+printf 'def helper(v):\n    return v\n' > "$d/test/test_none.py"
+out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
+check 2 "$?" "python files with no test case: exit code"
+has "Python test files exist but hold no test case the check recognises" "$out" "python files with no test case: names the cause"
+printf 'def test_a():\n    assert helper(1) == 1\n\n\ndef helper(v):\n    return v\n' > "$d/test/test_none.py"
+out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
+check 0 "$?" "python file with a case: exit code"
+has "ok, every test asserts something" "$out" "python file with a case: passes"
+(cd "$d" && python3 -I scripts/assertless_tests_py.py "$d" <(printf 'test/test_none.py\0') "$d/count") > /dev/null 2>&1
+check 0 "$?" "case count file: exit code"
+check 1 "$(tr -d '[:space:]' < "$d/count")" "case count file: one case read"
+
 # No off-switch: no environment variable, config key or exclude file changes the result.
 N=$((N + 1))
 d=$(project "c$N" "${IMP}def test_a():\n    probe(1)\n")
