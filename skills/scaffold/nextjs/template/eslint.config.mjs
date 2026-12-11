@@ -90,7 +90,7 @@ const config = [
     ignores: [
       'coverage/**',
       '.claude/**',
-      'scripts/{check-comments,duplicate-tests-ts,eslint-effective,check-route-logging}.mjs',
+      'scripts/{check-comments,duplicate-tests-ts,check-route-logging}.mjs',
     ],
   },
   {

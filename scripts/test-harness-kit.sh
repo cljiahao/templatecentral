@@ -1338,7 +1338,7 @@ echo x > "$V/.claude/hooks/a.sh"
 : > "$V/nest-cli.json"
 cp "$KIT/gates.txt" "$V/.claude/gates.txt"
 mkdir -p "$V/scripts"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"
 cp "$TPL/template/scripts/lib.sh" "$V/scripts/lib.sh"
 git -C "$V" init -q
 # vcommit <dir>: commit the whole fixture so verify-harness.sh lists its guarded files from HEAD.
@@ -1351,7 +1351,6 @@ gate_support() {
     licences) echo ".claude/allowed-licences.txt .claude/licence-exceptions.txt scripts/py-env.py" ;;
     sbom) echo "scripts/py-env.py" ;;
     bundle) echo ".claude/bundle-budget.txt" ;;
-    ratchet) echo "scripts/gate-ratchet.facts" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py" ;;
     commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
@@ -1552,7 +1551,7 @@ printf 'real\0content\n' > "$V/scripts/check-docs.sh"
 printf '%s' "$(regood)" > "$V/.claude/harness.json"
 out=$(vrun); check 0 "$(vrc "$out")" "verify-harness control: real content with one NUL inside passes"
 check 0 "$(grep -c 'GATE FILE BLANK' <<< "$out")" "verify-harness control: content with a NUL is not blank"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"
 echo docs > "$V/scripts/check-docs.sh"
 # A guarded path holding a backslash: shasum marks the line with a leading backslash, which must not read as a changed file. git quotes such a path, so a wrapper adds it to the guarded list.
 cp "$V/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.orig.sh"
@@ -1569,7 +1568,7 @@ echo changed >> "$V/.claude/hooks/b\c.sh"
 out=$(vout "$(regood "$BSE")"); check 1 "$(vrc "$out")" "verify-harness control: an edited backslash-path file is still flagged"
 check 1 "$(grep -c 'MODIFIED: .claude/hooks/b\\c.sh' <<< "$out")" "verify-harness names the edited backslash-path file"
 rm -f "$V/.claude/hooks/b\\c.sh" "$V/scripts/gate-ratchet.orig.sh"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$V/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$V/scripts/gate-ratchet.facts"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$V/scripts/gate-ratchet.sh"
 # A newline in a manifest path still fails closed (exit non-zero), never passes.
 NLE=",\"nl\":{\"path\":\".claude/hooks/n\\nl.sh\",\"origin_hash\":\"$(sha "$V/.claude/hooks/a.sh")\"}"
 out=$(vout "$(regood "$NLE")"); nlrc=$(vrc "$out"); if [[ "$nlrc" != 0 ]]; then nlfail=1; else nlfail=0; fi
@@ -1628,7 +1627,7 @@ check 1 "$(grep -c 'MODIFIED: .claude/hooks/a.sh' <<<"$out")" "verify-harness na
 GV=$(mktemp -d "$T/gv.XXXX")
 mkdir -p "$GV/.claude" "$GV/.github/workflows" "$GV/azure-pipelines"
 mkdir -p "$GV/scripts"
-cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"; cp "$TPL/template/scripts/gate-ratchet-readers.sh" "$GV/scripts/gate-ratchet-readers.sh"; cp "$TPL/template/scripts/gate-ratchet.facts" "$GV/scripts/gate-ratchet.facts"
+cp "$TPL/template/scripts/gate-ratchet.sh" "$GV/scripts/gate-ratchet.sh"
 cp "$TPL/template/scripts/lib.sh" "$GV/scripts/lib.sh"
 git -C "$GV" init -q
 : > "$GV/nest-cli.json"

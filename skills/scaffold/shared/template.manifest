@@ -49,7 +49,6 @@ template-ts/.claude/hooks/user-prompt-guard.cjs 644 - -
 template-ts/.claude/review-checklist-stack.txt 644 - -
 template-ts/.jscpd.json 644 - -
 template-ts/lefthook.yml 644 - -
-template-ts/scripts/eslint-effective.mjs 644 - -
 template/.claude/agents/code-reviewer.md 644 - -
 template/.claude/ci-gates.sh 755 - -
 template/.claude/comment-hygiene-patterns.txt 644 - -
@@ -69,8 +68,6 @@ template/.lefthook/commit-msg.sh 755 - -
 template/scripts/check-docs.sh 755 - -
 template/scripts/test-budget.sh 755 - -
 template/scripts/gate-ratchet.sh 755 - -
-template/scripts/gate-ratchet-readers.sh 755 - -
-template/scripts/gate-ratchet.facts 644 - -
 template/scripts/gate-baseline.sh 755 - -
 template/scripts/gate-baselined.sh 755 - -
 template/scripts/check-supply-chain.sh 755 - -

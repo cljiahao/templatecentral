@@ -29,7 +29,7 @@ PYREADER="$SHARED/template/scripts/check-comments.py"
 # The gate reads its language readers from its own folder: the run copy holds the gate with both per-stack readers beside it, as a project does.
 RUN_GATE="$T/run/scripts/check-comments.sh"
 mkdir -p "$T/run/scripts"
-cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/lib.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$PYREADER" "$T/run/scripts/"
+cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/lib.sh" "$SHARED/template/scripts/seeded-diff.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$PYREADER" "$T/run/scripts/"
 # The characterisation driver runs every seeded helper of all three folders: one union folder, so each helper and its readers sit together.
 CHAR_SRC="$T/char-src"
 mkdir -p "$CHAR_SRC"
@@ -327,10 +327,19 @@ repo() {
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
   # Both readers are copied so each gate case can name its own reader; a stack-specific project is set up by its test.
   cp "$SHARED/template-ts/scripts/check-comments."* "$1/scripts/"
-  cp "$SHARED/template/scripts/seeded-diff.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SHARED/template/scripts/gate-ratchet.facts" "$1/scripts/"
+  cp "$SHARED/template/scripts/seeded-diff.sh" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$1/scripts/"
   mkdir -p "$1/.claude"
-  printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"
+  seed_manifest "$1" "${2:-nextjs}"
+}
+# seed_manifest <dir> <stack>: the manifest a scaffold writes, for every script now in <dir>/scripts, so each counts as seeded until its bytes change.
+seed_manifest() {
+  local sf sh_ body=""
+  for sf in "$1"/scripts/*; do
+    sh_=$(shasum -a 256 "$sf" | cut -d' ' -f1)
+    body="$body    \"k$RANDOM\": { \"origin_hash\": \"$sh_\", \"path\": \"scripts/$(basename "$sf")\" },"$'\n'
+  done
+  printf '{\n  "stack": "%s",\n  "files": {\n%s    "z": { "origin_hash": "0", "path": "scripts/none.sh" }\n  }\n}\n' "$2" "$body" > "$1/.claude/harness.json"
 }
 commit_all() { (cd "$1" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m "$2"); }
 # gate_diff <dir> [args...] — runs the seeded copy with no CI markers; sets OUT and EC.
@@ -414,11 +423,11 @@ fpush "$d"
 check 1 "$EC" "first push: a planted violation in a file that is not seeded fails ($OUT)"
 d=$T/fp-notable
 pyonly "$d"
-printf 'exit 3\n' > "$d/scripts/gate-ratchet.sh"
+printf 'garbage\n' > "$d/.claude/harness.json"
 commit_all "$d" first
 fpush "$d"
-check 2 "$EC" "first push: an unreadable seeded file table fails closed ($OUT)"
-has "seeded file table" "$OUT" "first push: the unreadable table is named"
+check 2 "$EC" "first push: an unreadable manifest fails closed ($OUT)"
+has "seeded file list" "$OUT" "first push: the unreadable list is named"
 d=$T/fp-localbranch
 pyonly "$d"
 commit_all "$d" first
@@ -600,9 +609,9 @@ has "judges pull requests" "$OUT" "ci push: says the gate judges pull requests"
 has "nothing checked" "$OUT" "ci push: final line says nothing was checked"
 lacks "check-comments: ok" "$OUT" "ci push: no green ok line"
 run_push A=1
-# Remote-tracking base at HEAD: it cannot be told from a ref written by hand, so the whole content is judged (this clone has no harness.json, so the seeded table cannot be read and the run fails closed).
-check 2 "$EC" "non-ci, the only base stands at HEAD: judged whole, fails closed without a harness.json ($OUT)"
-has "seeded file table cannot be read" "$OUT" "non-ci, the only base stands at HEAD: says why"
+# Remote-tracking base at HEAD: it cannot be told from a ref written by hand, so the whole content is judged (this clone has no harness.json, so every file is judged).
+check 0 "$EC" "non-ci, the only base stands at HEAD: judged whole, nothing left out without a harness.json ($OUT)"
+has "0 project files equal their seeded copy" "$OUT" "non-ci, the only base stands at HEAD: nothing is left out"
 lacks "nothing checked: HEAD is the base" "$OUT" "non-ci, the only base stands at HEAD: never reports nothing checked"
 ci CI=true GITHUB_ACTIONS=true GITHUB_BASE_REF=main --
 lacks "nothing to compare" "$OUT" "ci pull request with changes: no push message"
@@ -754,7 +763,6 @@ d=$T/attip-comments
 repo "$d"
 mkdir -p "$d/src" "$d/.claude"
 printf 'a = 1\n' > "$d/src/a.py"
-printf '{\n  "stack": "nextjs"\n}\n' > "$d/.claude/harness.json"
 (cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
 commit_all "$d" base
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
@@ -1076,19 +1084,16 @@ for stack in nextjs nestjs vite-react fastapi; do
   lacks "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate prints no first-push note"
 done
 
-# --seeded-paths reads the stack from the committed .claude/harness.json, the source --seeded-head uses, so an edited or deleted working copy cannot change it.
+# --seeded-paths lists the seeded files that still match the manifest hash and drops one that was edited.
 d=$T/real-nextjs
-echo "progress: seeded-paths stack source"
+echo "progress: seeded-paths manifest check"
 n_head=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
-[[ "$n_head" -gt 100 ]] && got=many || got="$n_head"
+[[ "$n_head" -gt 10 ]] && got=many || got="$n_head"
 check many "$got" "seeded-paths on a clean scaffold lists the seeded files ($n_head)"
-printf '{\n  "stack": "fastapi"\n}\n' > "$d/.claude/harness.json"
+printf '# edit\n' >> "$d/scripts/lib.sh"
 n_edit=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
-check "$n_head" "$n_edit" "seeded-paths with the working harness.json edited to another stack still uses the committed stack"
-rm -f "$d/.claude/harness.json"
-n_gone=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
-check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
-(cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
+check "$((n_head - 1))" "$n_edit" "seeded-paths drops a seeded file whose bytes changed"
+(cd "$d" && "${GIT[@]}" checkout -q -- scripts/lib.sh)
 
 # ---- one closed allow-list of bases. A base counts only as a fully qualified refs/remotes/origin/<branch> ref: a local branch, a tag, HEAD or a ref under refs/heads is never one.
 echo "progress: bases (env, argument, non-main target, forged ref at HEAD)"
