@@ -285,7 +285,7 @@ ver_same() {
 if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
   # Deleted and modified fragments: each must be a regular-file fragment at the merge base.
   i=0
-  for rest in ${del_name[@]+"${del_name[@]}"}; do
+  for rest in "${del_name[@]+"${del_name[@]}"}"; do
     label=$(printable "$CL_DIR/$rest")
     if [[ $rest == */* ]] || ! cl_name_category "$rest" >/dev/null; then
       bad "$label: only a fragment may be deleted (README.md and other paths stay)"
@@ -297,7 +297,7 @@ if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
     i=$((i + 1))
   done
   i=0
-  for rest in ${mod_name[@]+"${mod_name[@]}"}; do
+  for rest in "${mod_name[@]+"${mod_name[@]}"}"; do
     label=$(printable "$CL_DIR/$rest")
     if ! cl_name_category "$rest" >/dev/null; then
       bad "$label: name must be <slug>.<${CL_CATEGORIES// /|}>.md"
