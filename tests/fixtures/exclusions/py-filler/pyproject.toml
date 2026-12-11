@@ -1,5 +1,0 @@
-[tool.coverage.run]
-omit = [
-    # reason: a b c
-    "app/migrations/*",
-]
