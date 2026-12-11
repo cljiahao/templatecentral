@@ -260,7 +260,7 @@ def run_here(script, args, stdin, toml):
 
 def run(helper, args, stdin, toml, key=""):
     script = os.path.join(HELPERS, helper)
-    sort = helper == "check-exclude-reasons.py"
+    sort = False
     if not SUBPROCESS and key not in SUBPROCESS_CASES:
         o, e, c = run_here(script, args, stdin, toml)
         return {"out": clean(o, script, sort), "err": clean(e, script, sort, True), "code": c}
@@ -397,70 +397,6 @@ for k, v in {"valid": '{"bomFormat":"CycloneDX","components":[{}]}', "nocomp": '
     w(f"pe/sbom_{k}.json", v); cmp(PE, ("check", k), ["check", f"pe/sbom_{k}.json"])
 cmp(PE, "check-missing", ["check", "pe/none.json"])
 for a in [[], ["x"], ["licences"], ["licences", "a"], ["sbom", "a"], ["check"], ["licences", "a", "b", "c"]]: cmp(PE, ("usage", tuple(a)), a)
-
-# ---------------- exclude-reasons
-ER = "check-exclude-reasons.py"
-def er(label, name, body, extra=(), modes=("block",)):
-    COUNTER[0] += 1
-    p = w(f"er/{COUNTER[0]}_{label}/{name}", body)
-    for m in modes:
-        cmp(ER, (label, name), [os.path.relpath(p, W)] + list(extra), toml=m)
-toml = {
- "empty": "", "notool": "[project]\nname='x'\n", "cov_ok": "[tool.coverage.run]\n# reason: generated bindings are not hand written code\nomit = [\"gen/*\"]\n",
- "cov_noreason": "[tool.coverage.run]\nomit = [\"gen/*\"]\n", "cov_default": "[tool.coverage.run]\nomit = [\"tests/*\", \"*/__init__.py\"]\n",
- "cov_shared": "[tool.coverage.run]\nomit = [\"a/*\", \"b/*\"]\n", "cov_multi": "[tool.coverage.run]\nomit = [\n  # reason: vendored third party code is not ours\n  \"vendor/*\",\n  \"gen/*\",\n]\n",
- "cov_keyreason": "[tool.coverage.report]\n# reason: the lines below cannot run in a test\nexclude_lines = [\"pragma: no cover\"]\n",
- "cov_exclude_also": "[tool.coverage.report]\nexclude_also = [\"def __repr__\", \"raise NotImplementedError\"]\n", "cov_include": "[tool.coverage.run]\n# reason: only measure the application package\ninclude = [\"src/*\"]\n",
- "cov_source": "[tool.coverage.run]\nsource = [\"src\"]\nsource_pkgs = [\"pkg\"]\n", "cov_fail": "[tool.coverage.report]\nfail_under = 80\n[tool.coverage.run]\nfail_under = 90.5\n",
- "cov_fail_str": "[tool.coverage.report]\nfail_under = \"80\"\n", "cov_str": "[tool.coverage.run]\nomit = \"gen/*\"\n", "cov_dyn": "[tool.coverage.run]\nomit = [x]\n", "cov_int": "[tool.coverage.run]\nomit = [1, 2]\n",
- "cov_dotted": "[tool.coverage]\nrun.omit = [\"gen/*\"]\n", "cov_inline": "[tool]\ncoverage = { run = { omit = [\"gen/*\"] } }\n", "cov_inline2": "tool = { coverage = { run = { omit = [\"a\"] } } }\n",
- "mut_ok": "[tool.mutmut]\n# reason: generated code is not worth mutating at all\ndo_not_mutate = [\"gen/*\"]\n", "mut_inc": "[tool.mutmut]\npaths_to_mutate = [\"src/\"]\nsource_paths = [\"src/\"]\n", "mut_exc": "[tool.mutmut]\npaths_to_exclude = [\"a\"]\n",
- "dup": "[tool.coverage.run]\nomit = [\"a\"]\nomit = [\"b\"]\n", "dup_table": "[tool.coverage.run]\nomit = [\"a\"]\n[tool.coverage.run]\nomit = [\"b\"]\n", "redefined": "a = 1\n[a]\nb = 2\n", "key_redefined": "a = 1\na.b = 2\n",
- "syntax": "[tool.coverage.run\nomit = []\n", "badkey": "= 1\n", "noequal": "a 1\n", "missingvalue": "a =\n", "unterminated": "a = \"abc\n", "unterminated_ml": "a = \"\"\"abc\n", "unterminated_lit": "a = 'abc\n",
- "ml": "[tool.coverage.run]\nomit = [\"\"\"\ngen/*\"\"\"]\n", "ml_lit": "a = '''\nx\n'''\n", "ml_esc": "a = \"\"\"x\\\"y\"\"\"\n", "esc": "[tool.coverage.run]\nomit = [\"a\\n\\t\\\"\\\\\\r\\q\"]\n", "lit": "[tool.coverage.run]\nomit = ['a\\b']\n",
- "arr_bad": "a = [1 2]\n", "arr_trailing": "a = [1, 2,]\n", "arr_nested": "a = [[1], [2, 3]]\n", "arr_comments": "a = [\n  1, # one\n  # standalone\n  2\n]\n", "arr_unterminated": "a = [1,\n",
- "inl_bad": "a = {b = 1 c = 2}\n", "inl": "a = {b = 1, c = \"x\"}\n", "inl_nested": "a = {b = {c = 1}}\n", "inl_unterminated": "a = {b = 1\n", "inl_dup": "a = {b = 1, b = 2}\n",
- "trail": "a = 1 b\n", "aot": "[[tool.x]]\na = 1\n[[tool.x]]\na = 2\n", "aot_sub": "[[a]]\nb = 1\n[a.c]\nd = 2\n", "aot_bad": "[[a]\n", "hdr_bad": "[a]]\n", "hdr_quoted": "[\"a.b\".'c']\nd=1\n", "hdr_spaces": "[ a . b ]\nc=1\n",
- "key_quoted": "\"a b\" = 1\n'c' = 2\n", "key_dotted_sp": "a . b = 1\n", "date": "a = 1979-05-27T07:32:00Z\n", "float": "a = 3.14\nb = 1e5\nc = +1\n", "bool": "a = true\n",
- "crlf": "[tool.coverage.run]\r\n# reason: generated bindings are not hand written code\r\nomit = [\"gen/*\"]\r\n", "comment_inline": "[tool.coverage.run]\nomit = [\"gen/*\"] # reason: generated bindings are not hand written\n",
- "reason_short": "[tool.coverage.run]\n# reason: no\nomit = [\"gen/*\"]\n", "reason_placeholder": "[tool.coverage.run]\n# reason: todo todo todo\nomit = [\"gen/*\"]\n", "reason_seg": "[tool.coverage.run]\n# reason: gen gen gen\nomit = [\"gen/*\"]\n",
- "reason_repeat": "[tool.coverage.run]\n# reason: aaa bbb ccc ddd\nomit = [\"gen/*\"]\n", "unicode": "[tool.coverage.run]\n# reason: caf\u00e9 r\u00e9sum\u00e9 are generated artefacts here\nomit = [\"g/*\"]\n",
- "unicode_key": "\u00e9 = 1\n", "bomfile": "\ufeff[tool.coverage.run]\nomit = []\n", "cov_empty_arr": "[tool.coverage.run]\nomit = []\n", "include_mixed": "[tool.coverage.run]\ninclude = [\"a\", \"b\"]\n",
- "tool_notab": "tool = 1\n", "tool_arr": "[[tool]]\na = 1\n", "cov_notab": "[tool]\ncoverage = 1\n", "mix": "[tool.coverage.run]\nomit = [\"a\", \"tests/*\", \"b\"]\ninclude = [\"c\"]\n[tool.coverage.report]\nfail_under = 70\nexclude_lines = [\"x\"]\n[tool.mutmut]\ndo_not_mutate=[\"z\"]\n",
- "literal_differs": "[tool.coverage.run]\nomit = [\"\"\"a\"\"\"]\n", "esc_differs": "[tool.coverage.run]\nomit = [\"\\u0041\"]\n", "only_ws": "   \n\n  \n", "only_comments": "# a\n# b\n",
- "tabs": "[tool.coverage.run]\n\tomit = [\"a\"]\n", "bare_cr": "a = 1\r b = 2\n", "deep": "[a.b.c.d]\ne = 1\n[a.b]\nf = 2\n", "reopen_after_sub": "[a.b]\nx=1\n[a]\ny=2\n",
- "reopen_sub_of_value": "[a]\nb = 1\n[a.b.c]\nd = 1\n", "arr_in_path": "[[a]]\n[a.b]\n[[a.c]]\nd = 1\n",
-}
-for k, v in toml.items(): er("toml_" + k, "pyproject.toml", v, modes=("block", "stubempty", "stuberr"))
-for k in ("cov_ok", "cov_multi", "cov_noreason", "mut_ok", "cov_fail", "mix"): er("toml_stubcov_" + k, "pyproject.toml", toml[k], modes=("stubcov",))
-er("toml_other_name", "ruff.toml", toml["cov_ok"]); er("toml_other2", "foo.toml", toml["cov_noreason"])
-ini = {
- "empty": "", "setupcfg_ok": "[coverage:run]\n# reason: generated bindings are not hand written code\nomit =\n    gen/*\n", "noreason": "[coverage:run]\nomit =\n    gen/*\n    vendor/*\n", "default": "[coverage:run]\nomit =\n    tests/*\n",
- "oneline": "[coverage:run]\nomit = gen/*\n", "oneline_multi": "[coverage:run]\nomit = gen/*\n    vendor/*\n", "report": "[coverage:report]\nexclude_lines =\n    pragma: no cover\n    def __repr__\nfail_under = 85\n",
- "fail_under_run": "[coverage:run]\nfail_under = 90\n", "fail_under_bad": "[coverage:report]\nfail_under = abc\n", "fail_twice": "[coverage:report]\nfail_under = 10\nfail_under = 20\n",
- "include": "[coverage:run]\n# reason: only measure the application package\ninclude =\n    src/*\n", "mutmut": "[mutmut]\n# reason: generated code is not worth mutating\ndo_not_mutate =\n    gen/*\npaths_to_mutate = src/\n",
- "dupkey": "[coverage:run]\nomit =\n    a\nomit =\n    b\n", "dupsection": "[coverage:run]\nomit = a\n[coverage:run]\nomit = b\n", "dupsection_strict": "[coverage:run]\nomit = a\n[coverage:run]\nomit = a\n",
- "colon": "[coverage:run]\nomit: gen/*\n", "colon_sp": "[coverage:run]\nOmit = gen/*\n", "semicolon": "[coverage:run]\n; reason: generated bindings are not hand written code\nomit = gen/*\n", "hashcomment": "[coverage:run]\n# a\n# reason: generated bindings are not hand written code\nomit =\n    gen/*\n",
- "inline_comment": "[coverage:run]\nomit =\n    gen/*  # why\n", "syntax": "[coverage:run\nomit = a\n", "nosection": "omit = a\n", "badline": "[coverage:run]\nnotakey\n", "continuation_blank": "[coverage:run]\nomit =\n    a\n\n    b\n",
- "continuation_comment": "[coverage:run]\nomit =\n    a\n    # c\n    b\n", "tab_cont": "[coverage:run]\nomit =\n\ta\n\tb\n", "crlf": "[coverage:run]\r\n# reason: generated bindings are not hand written code\r\nomit =\r\n    gen/*\r\n",
- "mismatch": "[coverage:run]\nomit = a\n  b\n", "value_with_eq": "[coverage:run]\nomit = a=b\n", "plain_section": "[run]\nomit = a\n", "tox": "[coverage:run]\nomit = a\n[testenv]\ncommands = x\n", "section_space": "[ coverage:run ]\nomit = a\n",
- "sec_trailing": "[coverage:run]  \nomit = a\n", "interp": "[coverage:run]\nomit = %(x)s\n", "unicode": "[coverage:run]\n# reason: caf\u00e9 r\u00e9sum\u00e9 are generated artefacts here\nomit = g/*\n", "empty_value": "[coverage:run]\nomit =\n", "indent_key": "[coverage:run]\n  omit = a\n",
- "dup_fail": "[coverage:run]\nfail_under = 1\n[coverage:report]\nfail_under = 2\n", "nonnum_ws": "[coverage:report]\nfail_under =   80  \n", "mutmut_dup": "[mutmut]\npaths_to_mutate = a\n[mutmut]\npaths_to_mutate = b\n",
- "key_ws": "[coverage:run]\nomit  =  a\n", "comment_between": "[coverage:run]\nomit = a\n# note\n    b\n", "bare_cr": "[coverage:run]\nomit = a\r\n", "bom": "\ufeff[coverage:run]\nomit = a\n",
-}
-for k, v in ini.items():
-    er("setupcfg_" + k, "setup.cfg", v); er("toxini_" + k, "tox.ini", v)
-    er("coveragerc_" + k, ".coveragerc", v.replace("coverage:", ""))
-er("ini_unknown_name", "pytest.ini", ini["setupcfg_ok"])
-jscpd = {"ok": '{"ignore": ["**/node_modules/**"]}', "extra": '{"ignore": ["a/*", "b/*"]}', "noignore": "{}", "bad": "{", "list": "[]", "dup": '{"a": 1, "a": 2}', "notstr": '{"ignore": [1]}', "notlist": '{"ignore": "a"}', "dup_entry": '{"ignore": ["a/*", "a/*", "b"]}',
-         "multiline": '{\n  "ignore": [\n    "a/*",\n    "a/*"\n  ]\n}', "default": '{"ignore": ["**/*.min.js", "**/dist/**"]}', "unicode": '{"ignore": ["caf\\u00e9"]}', "unicode_raw": '{"ignore": ["caf\u00e9"]}', "esc": '{"ignore": ["a\\\\b", "a\\"b"]}', "dupafter": '{"ignore": ["x"], "other": ["x"]}', "empty": ""}
-for k, v in jscpd.items(): er("jscpd_" + k, ".jscpd.json", v)
-w("er/bin/pyproject.toml", b"\xff\xfe\x00"); cmp(ER, "nonutf8", ["er/bin/pyproject.toml"])
-w("er/bin2/setup.cfg", b"[a]\n\xe9=1\n"); cmp(ER, "nonutf8-ini", ["er/bin2/setup.cfg"])
-os.chmod(w("er/unread/pyproject.toml", "a=1\n"), 0); cmp(ER, "unreadable", ["er/unread/pyproject.toml"])
-cmp(ER, "missing", ["er/none/pyproject.toml"]); cmp(ER, "noargs", [])
-cmp(ER, "multi", [p for p in sorted(os.path.relpath(x, W) for x in glob.glob(W + "/er/*/*") if os.path.isfile(x) and os.access(x, os.R_OK))])
-cmp(ER, "dir", ["er"])
 
 # ---------------- check-comments: docstring entries, top-of-file chains, placement, bracketed and aside rules
 def licence_text(name):

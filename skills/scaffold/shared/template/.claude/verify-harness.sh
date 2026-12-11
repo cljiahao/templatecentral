@@ -225,12 +225,7 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
       [ -z "$lang_ts" ] || need="$need scripts/duplicate-tests-ts.mjs"
       [ -z "$lang_py" ] || need="$need scripts/assertless_tests_py.py" ;;
     exclusions)
-      # The four exclusion helpers are named here, so a guarded list that shrank cannot drop one (the prefix is split so no guarded path is spelled out whole).
-      xh=scripts/check-exclude
-      # The .py reader also reads TOML, INI and .jscpd.json, which every stack ships, so it is always needed; only the .mjs reader follows the stack.
-      xn="$xh-rules.sh $xh-reasons.awk $xh-reasons.py"
-      [ -z "$lang_ts" ] || xn="$xn $xh-reasons.mjs"
-      need="$need $xn $(printf '%s\n' "$guarded" | awk -v self="${lh%% *}" -v named=" $xn " 'index($0, "scripts/check-exclude-") == 1 && $0 != self && index(named, " " $0 " ") == 0')" ;;
+      : ;; # the exclusion gate is one script and needs no helper
     contract)
       # The contract gate runs on nestjs and fastapi only: nextjs and vite-react carry its gates.txt row as `-`, so they need no export helper. An unknown stack keeps the helper in the list.
       case "$stack" in nextjs | vite-react) ;; *) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;; esac ;;

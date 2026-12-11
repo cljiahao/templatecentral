@@ -238,7 +238,6 @@ norm() {
         if (index(line, pre) == 1) {
           rest = substr(line, length(pre) + 1)
           if (match(rest, /:[0-9]+ /) && RSTART > 1 && substr(rest, 1, RSTART - 1) !~ / /) { nf = substr(rest, 1, RSTART - 1); ln = substr(rest, RSTART + 1, RLENGTH - 2); nm = substr(rest, RSTART + RLENGTH); found = 1; badloc = 0; nm = nm bodyhash(nf ":" ln, "line"); if (badloc) found = 0 }
-          else if (rest ~ /^no coverage, Sonar or mutation config found, but the project has source files/) { nf = "."; nm = rest; sub(/ \(for example [^)]*\)/, "", nm); found = 1 }
         }
       } else {
         if (match(line, /:[0-9]+ [A-Z]+[0-9]+ (error|warning|info|style): /)) {
