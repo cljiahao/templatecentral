@@ -10,7 +10,7 @@
 # - a base ref moved by hand, a local branch or tag taken as the base, a reflog or a forged remote-tracking ref: the base is trusted as given
 # - a marker split across lines (a skip on the line after its receiver, "as" and "any" on separate lines) or computed (describe['skip'])
 # - a test file renamed to a name no runner picks up
-# - a marker in a string, regex or docstring that follows a comment sign on the same line: it is read as a comment and flagged
+# - a marker in a string that has an unbalanced quote before it on the line, or in a docstring line that starts with a comment sign: it is read as a comment and flagged (a comment sign after a closed string literal is a real comment)
 # - a marker in a changed file whose extension is not py, pyi, ts, tsx, mts, cts, js, jsx, mjs or cjs
 set -uo pipefail
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-workarounds: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
@@ -41,16 +41,28 @@ function rep(m) {
   printf "%s:%d: %s\n", file, ln, m
   found = 1
 }
+# first place a comment starts in s: the earliest tok whose text before it holds no open quote ("quote-balanced"), 0 when none
+function cstart(s, tok,   pos, off, pre, t, n) {
+  off = 0
+  while ((pos = index(substr(s, off + 1), tok)) > 0) {
+    pos += off; pre = substr(s, 1, pos - 1); gsub(/\\./, "", pre)
+    t = pre; n = gsub(/"/, "", t); if (n % 2) { off = pos; continue }
+    t = pre; n = gsub(/\x27/, "", t); if (n % 2) { off = pos; continue }
+    t = pre; n = gsub(/`/, "", t); if (n % 2) { off = pos; continue }
+    return pos
+  }
+  return 0
+}
 function split_js(s,   a, b) {
   C = s; K = ""
   if (s ~ /^[ \t]*([*]|\/[*]|\/\/)/) { C = ""; K = s; return }
-  a = index(s, "//"); b = index(s, "/*")
+  a = cstart(s, "//"); b = cstart(s, "/*")
   if (b && (!a || b < a)) a = b
   if (a) { C = substr(s, 1, a - 1); K = substr(s, a + 2) }
 }
 function split_py(s,   a) {
   C = s; K = ""
-  a = index(s, "#")
+  a = cstart(s, "#")
   if (a) { C = substr(s, 1, a - 1); K = substr(s, a + 1) }
 }
 function check_js(   kk, cs) {

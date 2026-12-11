@@ -686,6 +686,14 @@ g commit -q -m work
 runwa
 check 0 "$RC" "as on one line and a longer word on the next is not flagged ($OUT)"
 
+newrepo string-markers
+printf 'R = "# noqa"\nS = (r"^noqa", "# type: ignore")\n' > "$R/src/b.py"
+printf 'const u = "http://x";\nconst v = "// @ts-ignore";\n' > "$R/src/a.ts"
+g add -A
+g commit -q -m work
+runwa
+check 0 "$RC" "a marker inside a string literal is not flagged ($OUT)"
+
 newrepo harness-ignore
 mkdir -p "$R/.claude/hooks"
 printf '// @ts-ignore\nmodule.exports = {};\n' > "$R/.claude/hooks/h.cjs"
