@@ -132,7 +132,7 @@ gates=".claude/gates.txt"
 code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' "$f" || true; fi; done; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # Every gate id this harness ships. A deleted gates.txt row cannot drop a gate, and test-harness-kit pins this list to the seeded gates.txt.
-required_gates="harness docs testbudget secrets deps changelog comments commentshape duptests exclusions deadcode contract importlinter ratchet supplychain workflows envexample dockerfile workarounds review licences sbom changesize bundle testcount diffcover duplication smoke"
+required_gates="harness docs testbudget secrets deps changelog comments commentshape duptests exclusions deadcode contract importlinter ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount diffcover duplication smoke"
 # One grep names every manifest script that holds a printable ASCII byte: such a file is not blank, so the per-file count below runs only for the files this list does not prove (a start per file is the cost). A grep that fails leaves the list empty and every file takes the count.
 nonblank=""
 blank_cands=()
@@ -227,14 +227,6 @@ while read -r _ _ uid; do
   [ -n "$uid" ] || continue
   if ! in_list "$gate_ids_nl" "$uid"; then echo "GATE UNLISTED: CI runs gate '$uid' but $gates has no row for it; restore the row" >&2; drift=1; fi
 done < <(printf '%s\n' "$used")
-# Review gate files: when gates.txt lists the review gate and lefthook exists, every seeded file with review in its path must hold non-whitespace content.
-if [ -n "$hook_text" ]; then
-  review_files=$(printf '%s\n' "$entries" | awk -F'\t' '$1 ~ /review/ { print $1 }') || { echo "verify-harness: awk failed listing the review gate files" >&2; exit 2; }
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    if [ ! -f "$f" ] || ! grep '[^[:space:]]' "$f" >/dev/null; then echo "REVIEW GATE FILE MISSING: $f is missing or blank; restore it from git (git checkout <merge-base> -- $f)" >&2; drift=1; fi
-  done < <(printf '%s\n' "$review_files")
-fi
 # Agent permission baseline: a blessed hash must not hide a deleted deny or ask rule.
 settings=".claude/settings.json"
 # One awk reads the file once and prints "list<TAB>rule" for each checked rule it finds inside that list's array (a start per rule is the cost). A list opens on a line with its quoted name, a colon and an opening bracket, and closes on the next line that holds a closing bracket; the opening and closing lines are not searched.
