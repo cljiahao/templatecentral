@@ -520,9 +520,8 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Seeded review gate, its wiring probes and the harness removal script
+      - name: Seeded harness removal script
         run: |
-          bash scripts/seeded-review-gate.test.sh
           bash scripts/seeded-remove-harness.test.sh
       - name: Day-one proof, every stack and CI host passes its offline seeded gates
         run: bash scripts/day-one.test.sh

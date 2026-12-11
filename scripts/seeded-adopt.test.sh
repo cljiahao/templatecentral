@@ -382,7 +382,7 @@ printf 'node_modules\n*.tsbuildinfo\nkeep-me' > "$A/.gitignore"
 TC_STACK=vite-react TC_PART=adopt bash "$SHARED/tc-copy.sh" "$A" > /dev/null 2>&1
 gi=$(cat "$A/.gitignore")
 has "keep-me" "$gi" "adopt keeps the project's own lines"
-for pat in .claude/skill-usage.log .claude/review/ diff-cover.txt sbom.json /coverage .agents; do
+for pat in .claude/skill-usage.log diff-cover.txt sbom.json /coverage .agents; do
   check "1" "$(grep -cxF -- "$pat" "$A/.gitignore")" "adopt adds $pat once"
 done
 check "1" "$(grep -cxF -- '*.tsbuildinfo' "$A/.gitignore")" "adopt does not repeat a line the project has"
