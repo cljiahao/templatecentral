@@ -42,9 +42,8 @@ pre-push:
       # Fails when a coverage threshold, an exclude or another gate setting is weaker than on the base branch; the same check runs in CI.
       run: bash scripts/gate-ratchet.sh auto
     workarounds:
-      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains. It reads the push list git hands the hook; only this command takes stdin.
-      use_stdin: true
-      run: bash scripts/check-workarounds.sh --pre-push {1} {2}
+      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains, judged against origin/HEAD, origin/main or origin/master.
+      run: bash scripts/check-workarounds.sh
     duplicate-tests:
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
       run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
