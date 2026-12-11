@@ -1588,7 +1588,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
     [[ -f "$d/$gp" ]] || echo "$gp" > "$d/$gp"
     entries="$entries,$(printf '"%s":{"path":"%s","origin_hash":"%s"}' "$gp" "$gp" "$(shasum -a 256 "$d/$gp" | cut -d' ' -f1)")"
   done
-  printf '{"seeded_files":{%s}}' "$entries" > "$d/.claude/harness.json"
+  printf '{"stack":"%s","seeded_files":{%s}}' "$tcst" "$entries" > "$d/.claude/harness.json"
   # A real scaffold commits before it verifies; verify-harness derives its enforcement layer from HEAD
   if ! { git -C "$d" init -q -b main && git -C "$d" add -A \
     && git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold"; }; then

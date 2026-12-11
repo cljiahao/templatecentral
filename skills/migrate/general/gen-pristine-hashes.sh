@@ -5,7 +5,7 @@
 # harness-refresh.sh treats a project file as pristine only when its hash is on this list, so a file seeded by a released version
 # can be replaced and every other file is kept. Source: template.manifest and the files it names, read from every git tag vN.N.N.
 # A tag without a template.manifest (before 7.0.0) adds nothing: projects seeded by it get a .templatecentral-new file for every changed file.
-# Files that carry a __TC_ placeholder are left out; harness-refresh.sh never replaces them.
+# A file that carries a __TC_ placeholder is listed as a fourth-column "masked" row: the hash of the template with its __TC_ lines removed. harness-refresh.sh uses it to prove the project's text is unedited release text, apart from the placeholder values it filled in.
 # A retired file (a "-" row in superseded-seeded.txt) is left out too: that list removes it, so a pristine row would never be read.
 # A file with # tc-only blocks is listed once per distinct stripped form (strip-stack-blocks.sh, one run per stack), never raw; a file without them is listed once.
 # Run it after each release tag exists (the tag carries the files to hash) and commit the result. --check exits 1 when the committed list is out of date.
@@ -47,12 +47,16 @@ for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort);
   printf '%s\n' "$man" | awk -v sel="$TREES" '
     BEGIN { n = split(sel, s, " ") }
     /^#/ || NF == 0 { next }
-    $3 != "-" { next }
-    { for (i = 1; i <= n; i++) if (index($1, s[i] "/") == 1) { print $1 "\t" substr($1, length(s[i]) + 2); next } }
-  ' | while IFS="$TAB" read -r path rel; do
+    { for (i = 1; i <= n; i++) if (index($1, s[i] "/") == 1) { print $1 "\t" substr($1, length(s[i]) + 2) "\t" ($3 == "-" ? "plain" : "masked"); next } }
+  ' | while IFS="$TAB" read -r path rel kind; do
     dest=${rel%.tmpl}
     git -C "$REPO" cat-file -e "$tag:$SHARED/$path" 2>/dev/null || continue
     git -C "$REPO" show "$tag:$SHARED/$path" >"$TMP.src" 2>/dev/null || { : >"$TMP.failed"; break; }
+    if [ "$kind" = masked ]; then
+      # A placeholder file is proven by its text without the __TC_ lines (the project filled those in); the row carries "masked" in column 4.
+      printf '%s\t%s\t%s\tmasked\n' "$(awk 'index($0, "__TC_") == 0' "$TMP.src" | sha)" "$ver" "$dest"
+      continue
+    fi
     if grep -qE '^[[:space:]]*#[[:space:]]*tc-(only|end)' -- "$TMP.src"; then
       # A file with tc-only blocks ships stripped: one row per distinct stripped form, one per stack. The raw bytes never reach a project.
       for st in $STACKS; do
