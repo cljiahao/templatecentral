@@ -887,7 +887,7 @@ adopt() {
   local i rows="" h
   repo "$1"
   mkdir -p "$D/scripts" "$D/.claude" "$T/src-$1"
-  cp "$SC/check-change-size.sh" "$SC/check-review-record.sh" "$SC/gate-ratchet.sh" "$SC/gate-ratchet-readers.sh" "$SC/gate-ratchet.facts" "$SC/lib.sh" "$D/scripts/"
+  cp "$SC/check-change-size.sh" "$SC/seeded-diff.sh" "$SC/gate-ratchet.sh" "$SC/gate-ratchet-readers.sh" "$SC/gate-ratchet.facts" "$SC/lib.sh" "$D/scripts/"
   printf '{\n  "stack": "nextjs"\n}\n' > "$D/.claude/harness.json"
   for i in $(seq 1 "$2"); do
     seq 1 "$3" | sed "s/^/f$i /" > "$T/src-$1/seed$i.md"
@@ -912,9 +912,9 @@ commit_all
 gate BASE_REF=main
 check 0 "$EC" "A1: a pristine adoption of 37000 seeded lines plus 50 project lines passes ($OUT)"
 has "ok (50 lines in 1 files" "$OUT" "A1: only the project file is counted"
-OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/check-review-record.sh --print-diff main 2> /dev/null)
-has "src-app.txt" "$OUT" "A1: the review scope holds the project file"
-check 0 "$(printf '%s\n' "$OUT" | grep -c 'a/docs/seed')" "A1: the review scope holds no seeded file"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2> /dev/null)
+check 0 "$(printf '%s\n' "$OUT" | grep -c 'src-app.txt')" "A1: the seeded list holds no project file"
+has "docs/seed" "$OUT" "A1: the seeded list holds the seeded files"
 
 adopt a2 4 900
 lines 900 "$D/src-app.txt"

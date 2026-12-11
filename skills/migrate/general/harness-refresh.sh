@@ -15,7 +15,8 @@
 # every released version shipped (made by gen-pristine-hashes.sh). The project's own records (origin_hash in .claude/harness.json,
 # the copies under .claude/.harness-base/) prove nothing: regen-harness.sh and the re-baseline step rewrite them from the current
 # file. A file with no hash match, or no list, is MODIFIED; the script never guesses.
-# A file whose template carries a __TC_<NAME>__ placeholder is never replaced: it is SAME or MODIFIED.
+# A file whose template carries a __TC_<NAME>__ placeholder is SAME, REPLACE (the project's text with the placeholder lines removed matches a masked row of the released list; the new template is written with the project's own values) or MODIFIED.
+# A sidecar the refresh wrote is recorded in .claude/harness-reviewed.txt with the template's hash; once the sidecar is gone the file is settled (SAME) for that template.
 # --apply refuses a dirty git tree (or no git) unless --allow-dirty, so the change is one reviewable diff. It also refreshes the
 # records of the files it wrote, runs harness-live.sh, and with --baseline runs quality-baseline.sh before and after and compares.
 # --baseline runs the project's lint, typecheck and tests and installs pinned scratch tools (network): use it only after the user's yes.
@@ -24,7 +25,7 @@
 # A dry run with it prints what would be recorded and writes nothing. It runs the project's own lint and type tools; see harness-refresh.md.
 # Route: .claude/harness.json records "route": "scaffold" or "adopt" (tc-copy.sh TC_PART=manifest, TC_ROUTE). On "adopt" every --apply also runs
 # tc-copy.sh TC_PART=adopt, which appends the lines an adopted project's .gitignore, .prettierignore or requirements-dev.txt lack and, when package.json
-# lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) fails closed: --apply exits 2 and writes nothing, and a dry run exits 1,
+# lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (.claude/rules/<stack>.md = scaffold; docs/quality-baseline.md or .claude/gate-baseline.txt = adopt) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
 # until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
 # No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
@@ -126,6 +127,7 @@ fi
 # Route: the manifest decides. A value that is not scaffold or adopt, or a manifest with none, is unreadable and fails closed below.
 ROUTE=
 ROUTE_NOTE=
+ROUTE_NOTE_INFO=
 RECORD_ROUTE=0
 if [ -f "$HJ" ]; then
   if [ -L "$HJ" ]; then die "refusing: .claude/harness.json is a symlink"; fi
@@ -139,7 +141,16 @@ if [ -f "$HJ" ]; then
       ROUTE=$rec_route ;;
     '')
       if [ -n "$ROUTE_ARG" ]; then ROUTE=$ROUTE_ARG; RECORD_ROUTE=1
-      else ROUTE_NOTE="route: .claude/harness.json records no route (it predates the field). Say which one this project is: rerun with --route adopt (adopted, not scaffolded) or --route scaffold; --apply then records it."
+      else
+        # No route and none named: read the evidence a project carries. A scaffold seeds the stack's .claude/rules guide; an adoption leaves docs/quality-baseline.md or .claude/gate-baseline.txt.
+        # Exactly one kind of evidence decides; none or both is ambiguous and fails closed with the two exact commands.
+        ev_sc=0 ev_ad=0
+        [ -f "$P/.claude/rules/$STACK.md" ] && ev_sc=1
+        { [ -f "$P/docs/quality-baseline.md" ] || [ -f "$P/.claude/gate-baseline.txt" ]; } && ev_ad=1
+        if [ "$ev_sc$ev_ad" = 10 ]; then ROUTE=scaffold; RECORD_ROUTE=1; ROUTE_NOTE_INFO="route scaffold inferred (the stack guide .claude/rules/$STACK.md is seeded, no adoption record); --apply records it. Wrong? rerun with --route adopt."
+        elif [ "$ev_sc$ev_ad" = 01 ]; then ROUTE=adopt; RECORD_ROUTE=1; ROUTE_NOTE_INFO="route adopt inferred (an adoption record exists: docs/quality-baseline.md or .claude/gate-baseline.txt, and no seeded stack guide); --apply records it. Wrong? rerun with --route scaffold."
+        else ROUTE_NOTE="route: .claude/harness.json records no route (it predates the field) and the project does not show which one it is. Rerun with exactly one of: bash \"$GEN/harness-refresh.sh\" \"$P\" --route adopt   (adopted, not scaffolded) or bash \"$GEN/harness-refresh.sh\" \"$P\" --route scaffold; --apply then records it."
+        fi
       fi ;;
     *) die "cannot read the route: .claude/harness.json records '$rec_route' (scaffold or adopt only); nothing was written" ;;
   esac
@@ -176,7 +187,50 @@ fi
 # pristine_version <rel> <hash>: the released version that shipped this exact file at this path; fails when none did or the list is missing.
 pristine_version() {
   [ -s "$PRISTINE" ] || return 1
-  awk -F "$TAB" -v h="$2" -v p="$1" '$1 == h && $3 == p { print $2; found = 1; exit } END { exit !found }' "$PRISTINE"
+  awk -F "$TAB" -v h="$2" -v p="$1" '$1 == h && $3 == p && $4 != "masked" { print $2; found = 1; exit } END { exit !found }' "$PRISTINE"
+}
+
+# pristine_masked_version <rel> <hash>: the released version whose template for this placeholder file, with its __TC_ lines removed, hashes to <hash>.
+pristine_masked_version() {
+  [ -s "$PRISTINE" ] || return 1
+  awk -F "$TAB" -v h="$2" -v p="$1" '$1 == h && $3 == p && $4 == "masked" { print $2; found = 1; exit } END { exit !found }' "$PRISTINE"
+}
+# masked_sha <placeholder line numbers> <file>: sha256 of the file with those lines removed (the form gen-pristine-hashes.sh hashes for a placeholder file).
+masked_sha() {
+  awk -v ls="$1" 'BEGIN { n = split(ls, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 } !(NR in d)' "$2" | if have shasum; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1
+}
+# fill_placeholders <template> <project file> <out>: the template with each __TC_<NAME>__ replaced by the project's own text.
+# The value is read from the first project line that has the template line's text around a non-empty value (the release text may have moved lines).
+# Fails (nothing usable written) unless every placeholder line holds exactly one token and finds such a line.
+fill_placeholders() {
+  awk '
+    NR == FNR { t[NR] = $0; nt = NR; next }
+    { pr[FNR] = $0; np = FNR }
+    END {
+      for (i = 1; i <= nt; i++) {
+        line = t[i]
+        if (index(line, "__TC_") == 0) { print line; continue }
+        if (!match(line, /__TC_[A-Z0-9_]+__/)) exit 1
+        pre = substr(line, 1, RSTART - 1); suf = substr(line, RSTART + RLENGTH)
+        if (index(suf, "__TC_") > 0) exit 1
+        got = 0
+        for (j = 1; j <= np && !got; j++) {
+          q = pr[j]
+          if (length(q) <= length(pre) + length(suf) || substr(q, 1, length(pre)) != pre || substr(q, length(q) - length(suf) + 1) != suf) continue
+          v = substr(q, length(pre) + 1, length(q) - length(pre) - length(suf))
+          if (index(v, "__TC_") > 0) continue
+          got = 1; print pre v suf
+        }
+        if (!got) exit 1
+      }
+    }' "$1" "$2" >"$3"
+}
+# reviewed_ok <rel> <template file>: the project settled this file against exactly this template: the refresh wrote its sidecar for this template version (.claude/harness-reviewed.txt), and the sidecar is gone now.
+RV=.claude/harness-reviewed.txt
+reviewed_ok() {
+  [ -f "$P/$RV" ] && [ ! -L "$P/$RV" ] || return 1
+  [ ! -e "$P/$1$NEWSUF" ] && [ ! -L "$P/$1$NEWSUF" ] || return 1
+  awk -F "$TAB" -v h="$(sha "$2")" -v p="$1" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$P/$RV"
 }
 
 # unsafe_path <rel>: the one check for every write site (targets, sidecars, base copies). Succeeds when the file or any
@@ -240,7 +294,16 @@ while IFS="$TAB" read -r tree rel mode ph; do
   if [ ! -f "$P/$dest" ]; then add MODIFIED "$dest" "$srcf" "$mode" "not a regular file"; continue; fi
   if [ "$ph" != "-" ]; then
     if masked_same "$srcf" "$P/$dest"; then add SAME "$dest" "$srcf" "$mode" "placeholder file"
-    else add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; project text differs"; fi
+    else
+      # Older release text with only the placeholder values the project filled in: proven by the masked hash, then rebuilt from the new template with the project's own values.
+      phl=$(grep -n '__TC_' "$srcf" | cut -d: -f1 | tr '\n' ' ')
+      gf=$RESD/gen_$(printf '%s' "$dest" | tr '/' '_')
+      if [ -n "$phl" ] && pv=$(pristine_masked_version "$dest" "$(masked_sha "$phl" "$P/$dest")") && fill_placeholders "$srcf" "$P/$dest" "$gf"; then
+        printf '%s\t%s\n' "$dest" "$srcf" >>"$RESD/tplmap"
+        add REPLACE "$dest" "$gf" "$mode" "unedited release text of $pv; your placeholder values are kept"
+      elif reviewed_ok "$dest" "$srcf"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; settled by you against this template"
+      else add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; project text differs"; fi
+    fi
     continue
   fi
   if cmp -s -- "$srcf" "$P/$dest"; then
@@ -250,6 +313,7 @@ while IFS="$TAB" read -r tree rel mode ph; do
   fi
   if pv=$(pristine_version "$dest" "$(sha "$P/$dest")"); then add REPLACE "$dest" "$srcf" "$mode" "identical to the file released in $pv"; continue; fi
   if [ ! -s "$PRISTINE" ]; then add MODIFIED "$dest" "$srcf" "$mode" "pristine-hashes.txt is missing; cannot prove it unmodified"; continue; fi
+  if reviewed_ok "$dest" "$srcf"; then add SAME "$dest" "$srcf" "$mode" "settled by you against this template"; continue; fi
   add MODIFIED "$dest" "$srcf" "$mode" "not identical to any released template; treated as edited"
 done <<TC_PLAN
 $plan
@@ -391,12 +455,11 @@ while IFS="$TAB" read -r cls path _; do
       [ -z "$OWNCI" ] || echo "note: $path will be added next to the project's own CI (${OWNCI# }); review it before you commit." ;;
     lefthook.yml)
       [ -z "$OTHERHK" ] || echo "note: lefthook.yml will be added but the project already uses another git-hook manager (${OTHERHK# }); two managers can fight over .git/hooks, so choose one." ;;
-    scripts/record-review.sh)
-      grep -qx '\.claude\/review\/\{0,1\}' "$P/.gitignore" 2>/dev/null || echo "note: the review gate is added but the refresh never edits .gitignore; add the line .claude/review/ to .gitignore, or scripts/record-review.sh refuses to record." ;;
   esac
 done <"$RES"
 
 [ -z "$ROUTE_NOTE" ] || echo "note: $ROUTE_NOTE"
+[ -z "$ROUTE_NOTE_INFO" ] || echo "note: $ROUTE_NOTE_INFO"
 if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the adopt part (tc-copy.sh TC_PART=adopt): it appends the gate-output lines to .gitignore, the seeded files to .prettierignore (TypeScript), jscpd to package.json (TypeScript) and the dev tools to requirements-dev.txt (fastapi) when they are missing, and rewrites no other line (when package.json lacks jscpd it is re-serialised once to add it, sorted devDependencies; a second run changes no byte)."; fi
 
 if [ "$APPLY" -eq 0 ]; then
@@ -608,7 +671,8 @@ write_file() {
 WROTE=$(mktemp "${TMPDIR:-/tmp}/hrefresh-wrote.XXXXXX") || die "cannot create a temp file"
 GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a temp file"
 KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
-trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$NEWHJ"' EXIT
+RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
+trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" "$RVF.out" "$NEWHJ"' EXIT
 NEWFILES=
 FAILED=0
 WLIST=
@@ -624,6 +688,9 @@ still_proven() {
   if [ ! -f "$P/$path" ] || [ -L "$P/$path" ]; then return 1; fi
   case "$note" in
     "content identical"*) cmp -s -- "$srcf" "$P/$path" ;;
+    "unedited release text"*)
+      tpl=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap")
+      [ -n "$tpl" ] && pristine_masked_version "$path" "$(masked_sha "$(grep -n '__TC_' "$tpl" | cut -d: -f1 | tr '\n' ' ')" "$P/$path")" >/dev/null ;;
     *) pristine_version "$path" "$(sha "$P/$path")" >/dev/null ;;
   esac
 }
@@ -657,13 +724,14 @@ write_sidecar() {
   if [ -e "$sc" ] && [ ! -f "$sc" ]; then echo "FAILED   $path$NEWSUF (it exists and is not a regular file)"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; return; fi
   if [ -f "$sc" ] && cmp -s -- "$srcf" "$sc"; then
     echo "pending  $path$NEWSUF (already written, identical to the new version; merge it into your file, then delete it)"
+    printf '%s\t%s\n' "$(sha "$srcf")" "$path" >>"$RVF"
     NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
   fi
   if [ -f "$sc" ]; then
     echo "kept     $path$NEWSUF (an older or edited sidecar differs from the new version and is not overwritten; compare it with $srcf, merge, delete it, then run the refresh again)"
     NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
   fi
-  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$NEWSUF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
+  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$NEWSUF"; printf '%s\t%s\n' "$(sha "$srcf")" "$path" >>"$RVF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
   else echo "FAILED   $path$NEWSUF"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; fi
 }
 while IFS="$TAB" read -r cls path srcf mode note; do
@@ -690,6 +758,15 @@ while IFS="$TAB" read -r cls path srcf mode note; do
       fi ;;
   esac
 done <"$RES"
+
+# A sidecar written for a template version is remembered by that version's hash. Once the project settles the file and deletes the sidecar, the next run reads the file as settled instead of edited, so the refresh converges.
+# Only the line of a path written this run changes; a second run writes the same lines and no byte moves.
+if [ -s "$RVF" ]; then
+  { if [ -f "$P/$RV" ] && [ ! -L "$P/$RV" ]; then awk -F "$TAB" 'NR == FNR { p[$2] = 1; next } !($2 in p)' "$RVF" "$P/$RV"; fi; cat "$RVF"; } | LC_ALL=C sort -u >"$RVF.out"
+  if [ -f "$P/$RV" ] && cmp -s -- "$RVF.out" "$P/$RV"; then :
+  elif write_file "$RVF.out" "$P/$RV" 644; then echo "wrote    $RV (which template version each sidecar was written for)"
+  else echo "FAILED   $RV"; FAILED=1; NWLIST="$NWLIST $RV"; fi
+fi
 
 if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $(waiting_text) (templatecentral_version in .claude/harness.json stays as it is)"; fi
 
