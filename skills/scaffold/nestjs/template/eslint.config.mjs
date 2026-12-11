@@ -103,7 +103,7 @@ export default tseslint.config(
   },
   {
     files: ['test/**/*.{spec,test}.ts', 'src/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
-    plugins: { sonarjs: sonarjsPlugin, vitest },
+    plugins: { sonarjs: sonarjsPlugin, vitest: vitest },
     rules: {
       'vitest/expect-expect': 'error',
       'max-statements': 'off',

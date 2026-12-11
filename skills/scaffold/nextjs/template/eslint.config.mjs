@@ -78,7 +78,7 @@ const config = [
   },
   {
     files: ['test/**/*.{test,spec}.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
-    plugins: { sonarjs: sonarjsPlugin, vitest },
+    plugins: { sonarjs: sonarjsPlugin, vitest: vitest },
     rules: {
       'vitest/expect-expect': 'error',
       'max-statements': 'off',

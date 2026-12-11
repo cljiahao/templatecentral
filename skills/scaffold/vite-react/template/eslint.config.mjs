@@ -94,7 +94,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{test,spec}.{ts,tsx}'],
-    plugins: { sonarjs: sonarjsPlugin, vitest },
+    plugins: { sonarjs: sonarjsPlugin, vitest: vitest },
     rules: {
       'vitest/expect-expect': 'error',
       'max-statements': 'off',
