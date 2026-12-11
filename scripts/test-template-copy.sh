@@ -407,6 +407,7 @@ gold = {l.split("  ", 1)[1].strip() for l in open(golden) if l.strip() and not l
 exc = golden.rsplit("/", 1)[0] + "/exceptions.txt"
 for l in open(exc):
     f = l.split("#", 1)[0].split()
+    # Only nextjs-github (the combo whose golden this check reads) and "*" lines count; lines for other combos are ignored by design.
     if len(f) >= 2 and f[0] in ("*", "nextjs-github"):
         gold.add(f[1])
 out = set()
