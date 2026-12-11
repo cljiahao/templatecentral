@@ -1,0 +1,1 @@
+- The golden-copy test in `scripts/test-template-copy.sh` now says at its exception allow-list that lines for combos other than `nextjs-github` are ignored by design
