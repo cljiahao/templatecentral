@@ -108,5 +108,20 @@ for f in .claude/hooks/pre.sh .claude/gates.txt lefthook.yml scripts/check-lint.
 done
 check 0 "$(printf '%s\n' "$LIST" | grep -c 'notes\|vitest.config')" "list-guarded: an ordinary file is not listed"
 
+# Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
+mk pinned
+(cd "$T/pinned" && mkdir -p .claude/skills/skill-audit .claude/skills/test-consolidate \
+  && for f in scripts/seeded-diff.sh scripts/seeded-files.sh scripts/set-coverage-floor.sh scripts/remove-harness.sh scripts/export-openapi.py scripts/export-openapi.mjs scripts/check-extra.sh scripts/gate-other.sh \
+    .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/registry-hosts.txt .claude/release-age-exclude.txt .claude/skills/skill-audit/SKILL.md .claude/skills/test-consolidate/SKILL.md \
+    .claude/bundle-budget.txt .gitleaks.toml tsconfig.json pyrightconfig.json .github/workflows/ci.yml azure-pipelines.yml; do
+    mkdir -p "$(dirname "$f")"; printf 'x\n' > "$f"
+  done && git add -A && git commit -q -m pinned)
+PLIST=$(cd "$T/pinned" && bash scripts/gate-ratchet.sh --list-guarded HEAD)
+for f in scripts/seeded-diff.sh scripts/seeded-files.sh scripts/set-coverage-floor.sh scripts/remove-harness.sh scripts/export-openapi.py scripts/export-openapi.mjs scripts/check-extra.sh scripts/gate-other.sh \
+  .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/registry-hosts.txt .claude/release-age-exclude.txt .claude/skills/skill-audit/SKILL.md .claude/skills/test-consolidate/SKILL.md \
+  .claude/bundle-budget.txt .gitleaks.toml tsconfig.json pyrightconfig.json .github/workflows/ci.yml azure-pipelines.yml; do
+  check 1 "$(printf '%s\n' "$PLIST" | grep -c -F "guard	$f	1")" "pinned list: $f stays guarded"
+done
+
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

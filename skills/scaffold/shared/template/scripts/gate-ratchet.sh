@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate ratchet: gate-ratchet.sh <base-ref|auto>. Standard: a change may not weaken a gate. Compares HEAD with the merge base by simple reads of a closed list of values. Offline; reads tracked files through git only.
-# gate-ratchet.sh --list-guarded [ref] prints "guard<TAB>path<TAB>1" for each tracked file that enforces a gate; ci-gates.sh, verify-harness.sh and protect-files.sh read that list. A finding on one of these files can never be waived by the allow-gate-change label.
-# Findings: WEAKENED <path>: <why> (exit 1; the human-applied allow-gate-change label can waive a finding on a file that is not in the guarded list), UNREADABLE <path>: <why> (exit 1, never waived), a tool or checkout failure (exit 2).
+# gate-ratchet.sh --list-guarded [ref] prints "guard<TAB>path<TAB>1" for each tracked file that enforces a gate; ci-gates.sh, verify-harness.sh and protect-files.sh read that list. The list is the old guard set: the gate scripts, hooks, hook and CI configs, and the other harness files named in the pattern below; verify-harness.sh hashes each one and protect-files.sh blocks edits to it.
+# Findings: WEAKENED <path>: <why> (exit 1; the human-applied allow-gate-change label can waive it), UNREADABLE <path>: <why> (exit 1, never waived), a tool or checkout failure (exit 2).
 # Checks, each one a plain read:
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
 #   (b) no numeric threshold is lowered (floors: coverage lines in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold).
@@ -25,7 +25,7 @@ list_guarded() {
   tr=$(mktemp "${TMPDIR:-/tmp}/gate-ratchet.XXXXXX") || die "cannot create a temporary file"
   git -c core.quotepath=false ls-tree -r --name-only "$ref" > "$tr" 2> /dev/null || { rm -f "$tr"; die "cannot list the tracked files of $ref"; }
   # Gate-bearing files are read in one git call; every scripts/ or .claude/ path they name is guarded too.
-  { grep -E '(^|/)([.]claude/(hooks/|[^/]*[.]sh$|settings[.]json$|gates[.]txt$|bundle-budget[.]txt$)|[.]gitleaks[.]toml$|lefthook[.]yml$|[.]lefthook/|[.]github/workflows/ci[.]yml$|azure-pipelines([^/]*|/[^/]*)[.]yml$|scripts/(check-[^/]*|gate-[^/]*|lib[.]sh)$|(tsconfig|pyrightconfig)[.]json$)' "$tr" || true; } > "$tr.fixed"
+  { grep -E '(^|/)([.]claude/(hooks/|[^/]*[.]sh$|settings[.]json$|gates[.]txt$|bundle-budget[.]txt$)|[.]gitleaks[.]toml$|lefthook[.]yml$|[.]lefthook/|[.]github/workflows/ci[.]yml$|azure-pipelines([^/]*|/[^/]*)[.]yml$|scripts/(check-[^/]*|gate-[^/]*|lib[.]sh|seeded-diff[.]sh|seeded-files[.]sh|set-coverage-floor[.]sh|remove-harness[.]sh|export-openapi[.](py|mjs))$|[.]claude/(review-checklist(-stack)?|registry-hosts|release-age-exclude)[.]txt$|[.]claude/skills/(skill-audit|test-consolidate)/SKILL[.]md$|(tsconfig|pyrightconfig)[.]json$)' "$tr" || true; } > "$tr.fixed"
   { git grep -hoE "$MENTION" "$ref" -- ':(glob)**/.claude/hooks/**' ':(glob)**/.claude/*.sh' ':(glob)**/.claude/gates.txt' ':(glob)**/lefthook.yml' ':(glob)**/.lefthook/**' ':(glob)**/package.json' ':(glob)**/.github/workflows/*.yml' ':(glob)**/azure-pipelines*.yml' 2> /dev/null || true; } | sort -u > "$tr.mentions"
   awk 'NR == FNR { m[$0] = 1; next } { p = $0; while (1) { if (p in m) { print; break }; i = index(p, "/"); if (!i) break; p = substr(p, i + 1) } }' "$tr.mentions" "$tr" >> "$tr.fixed" || { rm -f "$tr" "$tr.fixed" "$tr.mentions"; die "cannot derive the guarded set"; }
   sort -u "$tr.fixed" | awk '{ printf "guard\t%s\t1\n", $0 }'
