@@ -45,6 +45,8 @@ max-args = 7
 [tool.ruff.lint.per-file-ignores]
 # pytest fixtures/assertions and test doubles are not the bandit findings they look like.
 "test/**/*.py" = ["S101", "S105"]
+"tests/**/*.py" = ["S101", "S105"]
+"src/tests/**/*.py" = ["S101", "S105"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "test"]
@@ -62,8 +64,13 @@ addopts = [
     "--import-mode=importlib",
 ]
 
+[tool.coverage.run]
+# Test files under src/tests are not production code, so they stay out of the --cov=src denominator.
+# The ratchet gate blocks adding any other omit entry.
+omit = ["src/tests/*"]
+
 [tool.coverage.report]
-# Global floor on every --cov run. The ratchet gate blocks lowering it or adding omit entries.
+# Global floor on every --cov run. The ratchet gate blocks lowering it or adding omit entries beyond the seeded one.
 fail_under = 80
 show_missing = true
 
