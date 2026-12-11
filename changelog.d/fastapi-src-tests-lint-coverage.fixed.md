@@ -1,0 +1,1 @@
+- Seeded fastapi `pyproject.toml` knows the `tests/` and `src/tests/` layouts: S101 and S105 are ignored there, and `src/tests` is left out of the `--cov=src` coverage denominator.
