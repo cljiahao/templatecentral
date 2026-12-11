@@ -92,7 +92,7 @@ case "$gate" in
   list)
     manifest="$(dirname "$0")/gates.txt"
     [ -f "$manifest" ] || fail "$manifest is missing — the gate manifest is the authority for which gates exist"
-    # Only gates this script runs: harness, docs and review are run by their own scripts (their CI field names those, not ci-gates.sh).
+    # Only gates this script runs: harness and docs are run by their own scripts (their CI field names those, not ci-gates.sh).
     listed=$(grep -vE '^[[:space:]]*(#|$)' "$manifest" | awk -F'|' '$3 == "ci-gates.sh " $1 { print $1 }')
     [ -n "$listed" ] || fail "$manifest lists no gate this script runs"
     printf '%s\n' "$listed"
@@ -487,7 +487,7 @@ JS
     ;;
   duptests)
     gate_script scripts/check-duplicate-tests.sh
-    bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh || fail "duplicate test cases found, or the gate could not run (output above). Delete the copy or merge the cases into one parameterised test."
+    bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh || fail "a test holds no assertion, or the gate could not run (output above). Assert on the result."
     ;;
   exclusions)
     gate_script scripts/check-exclude-reasons.sh

@@ -12,9 +12,7 @@ Outputs are normalised so they do not depend on the machine: the script path,
 UUIDs and timestamps, the Python version, the text of a SyntaxError, the
 frames of a traceback on stderr (the header and the final exception line are
 kept; stdout is compared whole) and, for the exclusion scanner, the order of
-lines (a set is iterated there). The one deliberate
-wording change, the hint on the duplicate-test parse error, is mapped to the
-old text. The TOML reader is forced absent or replaced by a stub so results do
+lines (a set is iterated there). The TOML reader is forced absent or replaced by a stub so results do
 not depend on the interpreter.
 
 By default every case runs in this process: the helper is executed with
@@ -123,7 +121,6 @@ def clean(raw, script, sort, stderr=False):
     text = re.sub(r"\d{4}-\d\d-\d\dT[\d:]+Z", "TS", text)
     text = re.sub(r"Python \d+\.\d+(\.\d+)?", "Python X", text)
     text = re.sub(r"this Python is \d+\.\d+", "this Python is X.Y", text)
-    text = re.sub(r"\(([^()]*)\); (use the project interpreter \(\.venv/bin/python3\) or install a newer Python|repair the syntax error, or put a newer python3 first on the path)", "(MSG); HINT", text)
     if stderr:
         text = collapse_frames(text)
     if sort:
@@ -306,69 +303,6 @@ def w(path, data):
     return path
 
 
-# ---------------- duplicate tests
-DT = "duplicate_tests_py.py"
-tests = {
- "empty": "", "syntax": "def test_a(:\n", "plain": "def test_a():\n    assert 1\n\ndef test_b():\n    assert 1\n",
- "param": "import pytest\n@pytest.mark.parametrize('x', [1, 2, 2])\ndef test_a(x):\n    assert x\n",
- "param2": "import pytest\nROWS = [(1, 2), (3, 4), (1, 2)]\n@pytest.mark.parametrize('a,b', ROWS)\ndef test_a(a, b):\n    assert a\n",
- "param3": "import pytest\nT = [1, 2]\nT.append(3)\n@pytest.mark.parametrize('a', T)\ndef test_a(a):\n    assert a\n",
- "paramids": "import pytest\n@pytest.mark.parametrize('a', [1, 2], ids=['x', 'x'])\ndef test_a(a):\n    assert a\n",
- "parampytest": "import pytest\n@pytest.mark.parametrize('a', [pytest.param(1, id='p'), pytest.param(1, id='q')])\ndef test_a(a):\n    assert a\n",
- "cls": "class TestA:\n    def test_a(self):\n        assert 1\n    def test_b(self):\n        assert 1\n    class TestInner:\n        def test_c(self):\n            assert 2\n",
- "unittest": "import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n    def test_b(self):\n        self.assertEqual(1, 1)\n    async def test_c(self):\n        pass\n",
- "async": "import pytest\n@pytest.mark.asyncio\nasync def test_a():\n    assert 1\nasync def test_b():\n    assert 1\n",
- "deco": "import pytest\n@pytest.fixture\ndef f():\n    return 1\n@pytest.mark.skip\ndef test_a(f):\n    assert f\n",
- "fixture": "import pytest\n@pytest.fixture(params=[1, 1])\ndef f(request):\n    return request.param\ndef test_a(f):\n    assert f\n",
- "nested": "def test_a():\n    def inner():\n        return 1\n    assert inner()\n",
- "lambda": "def test_a():\n    f = lambda x: x\n    assert f(1)\n", "comments": "# c\ndef test_a():\n    # x\n    assert 1  # y\n\ndef test_b():\n    assert 1\n",
- "docstr": 'def test_a():\n    """doc"""\n    assert 1\n\ndef test_b():\n    """other"""\n    assert 1\n',
- "bom": b"\xef\xbb\xbfdef test_a():\n    assert 1\n", "nonutf8": b"# \xe9\ndef test_a():\n    assert 1\n",
- "tabs": "def test_a():\n\tassert 1\n", "crlf": "def test_a():\r\n    assert 1\r\n", "star": "from x import *\ndef test_a():\n    assert y\n",
- "global": "X = 1\ndef test_a():\n    assert X\nX = 2\ndef test_b():\n    assert X\n",
- "conftest_user": "def test_a(tmp_path):\n    assert tmp_path\n", "stack": "import pytest\n@pytest.mark.parametrize('a', [1])\n@pytest.mark.parametrize('b', [2])\ndef test_a(a, b):\n    assert a\n",
- "module_mark": "import pytest\npytestmark = pytest.mark.skip\ndef test_a():\n    assert 1\n", "dict_rows": "import pytest\nD = {'a': 1}\n@pytest.mark.parametrize('k', D)\ndef test_a(k):\n    assert k\n",
- "decorated_cls": "import pytest\n@pytest.mark.usefixtures('x')\nclass TestA:\n    def test_a(self):\n        assert 1\n",
- "ifmain": "def test_a():\n    assert 1\nif __name__ == '__main__':\n    test_a()\n", "try": "try:\n    import x\nexcept ImportError:\n    x = None\ndef test_a():\n    assert x\n",
- "walrus": "def test_a():\n    if (n := 1):\n        assert n\n", "bigtable": "import pytest\nR = [(i, i) for i in range(3)]\n@pytest.mark.parametrize('a,b', R)\ndef test_a(a, b):\n    assert a == b\n",
- "classtable": "import pytest\nclass TestA:\n    R = [1, 1]\n    @pytest.mark.parametrize('a', R)\n    def test_a(self, a):\n        assert a\n",
- "starred": "import pytest\nR = [1]\n@pytest.mark.parametrize('a', [*R, 1])\ndef test_a(a):\n    assert a\n",
- "shadow": "import pytest\nR = [1, 2]\ndef f():\n    R = [3]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "typed": "from typing import List\nR: List[int] = [1, 2]\nimport pytest\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "aug": "import pytest\nR = [1]\nR += [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "tuplebind": "import pytest\nR, S = [1], [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "forbind": "import pytest\nfor R in ([1],):\n    pass\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "withbind": "import pytest\nwith open(__file__) as R:\n    pass\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "importbind": "import pytest\nfrom m import R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "defbind": "import pytest\ndef R():\n    return [1]\n@pytest.mark.parametrize('a', R())\ndef test_a(a):\n    assert a\n",
- "exceptbind": "import pytest\ntry:\n    pass\nexcept Exception as R:\n    pass\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "compbind": "import pytest\nR = [i for i in (1, 2)]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
-}
-for k, v in tests.items(): w(f"dt/{k}/test_{k}.py", v)
-w("dt/conf/conftest.py", "import pytest\n@pytest.fixture\ndef shared():\n    return 1\n")
-w("dt/conf/test_c.py", "def test_a(shared):\n    assert shared\ndef test_b(shared):\n    assert shared\n")
-w("dt/conf/sub/conftest.py", "def pytest_generate_tests(metafunc):\n    pass\n")
-w("dt/conf/sub/test_d.py", "def test_a(x):\n    assert x\n")
-w("dt/badconf/conftest.py", "def f(:\n")
-w("dt/badconf/test_e.py", "def test_a():\n    assert 1\n")
-w("dt/same/test_a.py", "def test_x():\n    assert 1\n")
-w("dt/same/test_b.py", "def test_x():\n    assert 1\n")
-w("dt/pyproj/pytest.ini", "[pytest]\n")
-os.chmod(w("dt/unread/test_u.py", "def test_a():\n    pass\n"), 0)
-def dt(label, root, rels):
-    COUNTER[0] += 1
-    lf = w("dt_list_%d.txt" % COUNTER[0], b"\0".join(r.encode() if isinstance(r, str) else r for r in rels))
-    cmp(DT, label, [os.path.join(W, root), lf])
-for k in tests: dt(k, f"dt/{k}", [f"test_{k}.py"])
-dt("conf", "dt/conf", ["test_c.py", "sub/test_d.py"]); dt("badconf", "dt/badconf", ["test_e.py"])
-dt("missing", "dt", ["nope/test_x.py"]); dt("unreadable", "dt/unread", ["test_u.py"])
-dt("same", "dt/same", ["test_a.py", "test_b.py"]); dt("empty-list", "dt", [])
-dt("all", "dt", [f"{k}/test_{k}.py" for k in tests])
-dt("non-utf8-name", "dt", [b"\xff.py"])
-cmp(DT, "usage", [])
-cmp(DT, "usage2", ["a"])
-cmp(DT, "no-list", [W, W + "/absent.txt"])
-
 # ---------------- py-env
 PE = "py-env.py"
 reqs = {
@@ -419,51 +353,6 @@ for k, v in {"valid": '{"bomFormat":"CycloneDX","components":[{}]}', "nocomp": '
     w(f"pe/sbom_{k}.json", v); cmp(PE, ("check", k), ["check", f"pe/sbom_{k}.json"])
 cmp(PE, "check-missing", ["check", "pe/none.json"])
 for a in [[], ["x"], ["licences"], ["licences", "a"], ["sbom", "a"], ["check"], ["licences", "a", "b", "c"]]: cmp(PE, ("usage", tuple(a)), a)
-
-# ---------------- duplicate-test scope rules: rebinding in classes, comprehensions, lambdas, defaults, global and nonlocal
-scope = {
- "class_rebind": "import pytest\nR = [1, 1]\nclass A:\n    R = [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "class_rebind_after": "import pytest\nclass A:\n    R = [2]\nR = [1, 1]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "class_inner_param": "import pytest\nclass A:\n    R = [1, 1]\n    class B:\n        R = [3]\n    @pytest.mark.parametrize('a', R)\n    def test_a(self, a):\n        assert a\n",
- "comp_rebind": "import pytest\nR = [1, 1]\nX = [R for R in (1, 2)]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "comp_rebind_set": "import pytest\nR = [1, 1]\nX = {R for R in (1, 2)}\nY = {R: 1 for R in (1, 2)}\nZ = (R for R in (1, 2))\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "comp_walrus": "import pytest\nR = [1, 1]\nX = [(R := i) for i in (1, 2)]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "lambda_param": "import pytest\nR = [1, 1]\nf = lambda R: R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "lambda_default": "import pytest\nR = [1, 1]\nf = lambda x=R: x\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "lambda_kwonly": "import pytest\nR = [1, 1]\nf = lambda *R, **S: R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_param": "import pytest\nR = [1, 1]\ndef f(R):\n    return R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_default": "import pytest\nR = [1, 1]\ndef f(x=R):\n    return x\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_local_assign": "import pytest\nR = [1, 1]\ndef f():\n    R = [2]\n    return R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_global": "import pytest\nR = [1, 1]\ndef f():\n    global R\n    R = [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_global_aug": "import pytest\nR = [1, 1]\ndef f():\n    global R\n    R += [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_nonlocal": "import pytest\nR = [1, 1]\ndef f():\n    R = [2]\n    def g():\n        nonlocal R\n        R = [3]\n    return g\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_nested_scope": "import pytest\nR = [1, 1]\ndef f():\n    def g(R):\n        return R\n    return g\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_attr": "import pytest\nR = [1, 1]\nR.append(3)\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_subscript": "import pytest\nR = [1, 1]\nR[0] = 3\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_del": "import pytest\nR = [1, 1]\ndel R[0]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_method_local": "import pytest\nR = [1, 1]\nclass A:\n    def m(self):\n        R = [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "def_async": "import pytest\nR = [1, 1]\nasync def f(R):\n    return R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "import_alias": "import pytest\nR = [1, 1]\nimport os as R2\nfrom os import path as R3\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "import_in_func": "import pytest\nR = [1, 1]\ndef f():\n    import R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "with_in_func": "import pytest\nR = [1, 1]\ndef f():\n    with x as R:\n        pass\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "for_in_func": "import pytest\nR = [1, 1]\ndef f():\n    for R in x:\n        pass\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "except_in_func": "import pytest\nR = [1, 1]\ndef f():\n    try:\n        pass\n    except E as R:\n        pass\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "nested_ref": "import pytest\nA = [1, 1]\nR = A\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "nested_ref_rebind": "import pytest\nA = [1, 1]\nR = [A, A]\nA = [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "binop": "import pytest\nA = [1]\nR = A + [1]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "call_rows": "import pytest\nR = list(range(2))\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "dict_rows2": "import pytest\nR = {'a': 1, 'b': 1}\n@pytest.mark.parametrize('a', R.values())\ndef test_a(a):\n    assert a\n",
- "in_class_method": "import pytest\nR = [1, 1]\nclass A:\n    @pytest.mark.parametrize('a', R)\n    def test_a(self, a):\n        assert a\n    def helper(self, R):\n        return R\n",
- "class_lambda": "import pytest\nR = [1, 1]\nclass A:\n    f = lambda self, R=R: R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "class_global": "import pytest\nR = [1, 1]\nclass A:\n    global R\n    R = [2]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "class_comp": "import pytest\nR = [1, 1]\nclass A:\n    X = [R for R in (1, 2)]\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "star_args": "import pytest\nR = [1, 1]\ndef f(*R):\n    return R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
- "posonly": "import pytest\nR = [1, 1]\ndef f(R, /, x):\n    return R\n@pytest.mark.parametrize('a', R)\ndef test_a(a):\n    assert a\n",
-}
-for k, v in scope.items():
-    w(f"dt2/{k}/test_{k}.py", v)
-    dt("scope-" + k, f"dt2/{k}", [f"test_{k}.py"])
-dt("scope-all", "dt2", [f"{k}/test_{k}.py" for k in scope])
 
 _missing = [k for k in ONLY if k not in {job[0] for job in JOBS} | set(SKIPPED)]
 if _missing:

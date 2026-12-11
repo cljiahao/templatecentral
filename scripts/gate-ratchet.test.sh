@@ -1978,29 +1978,27 @@ gb_seed() { # gb_seed <with-script: 1|0> <with-file: 1|0>
   seed ts
   if [[ "$1" == 1 ]]; then cp "$GBS" "$R/scripts/gate-baseline.sh"; cp "$SH/template/scripts/lib.sh" "$R/scripts/lib.sh"; cp "$GBW" "$R/scripts/gate-baselined.sh"; fi
   if [[ "$2" == 1 ]]; then
-    printf '# templatecentral gate baseline v2\n# gate\tlint\tcolon\n# gate\ttypes\ttsc\nlint\tsrc/a.ts\t1\tmsg one\nlint\tsrc/b.ts\t2\tmsg two\n' > "$R/.claude/gate-baseline.txt"
+    printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1\nlint\tsrc/b.ts\t2\ntypes\tsrc/t.ts\t1\n' > "$R/.claude/gate-baseline.txt"
   fi
   git_ add -A
   if ! git_ diff --cached --quiet; then git_ commit -q -m baseline; fi
 }
 gb_seed 1 1
 expect 0 "baseline: unchanged control"
-edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${TAB}msg one"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1" "lint${TAB}src/a.ts${TAB}2"
 expect 1 "baseline: a count raised" ".claude/gate-baseline.txt" "the baseline grew"
-edit .claude/gate-baseline.txt "msg two
-" "msg two
-lint${TAB}src/c.ts${TAB}1${TAB}msg new
+edit .claude/gate-baseline.txt "types${TAB}src/t.ts${TAB}1
+" "types${TAB}src/t.ts${TAB}1
+types${TAB}src/u.ts${TAB}1
 "
 expect 1 "baseline: a new entry" "the baseline grew"
-edit .claude/gate-baseline.txt "# gate${TAB}types${TAB}tsc
+edit .claude/gate-baseline.txt "types${TAB}src/t.ts${TAB}1
 " ""
-expect 1 "baseline: a gate line removed" "was removed"
-edit .claude/gate-baseline.txt "# gate${TAB}types${TAB}tsc" "# gate${TAB}types${TAB}pyright"
-expect 1 "baseline: a gate tool changed" "tool of gate types changed"
-edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1${TAB}msg one
+expect 0 "baseline: a whole gate's entries removed"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1
 " ""
 expect 0 "baseline: an entry removed"
-edit .claude/gate-baseline.txt "src/b.ts${TAB}2${TAB}msg two" "src/b.ts${TAB}1${TAB}msg two"
+edit .claude/gate-baseline.txt "lint${TAB}src/b.ts${TAB}2" "lint${TAB}src/b.ts${TAB}1"
 expect 0 "baseline: a count lowered"
 drop .claude/gate-baseline.txt
 expect 0 "baseline: the file deleted"
@@ -2010,24 +2008,22 @@ expect 1 "baseline: helper edited" "scripts/gate-baseline.sh" "content differs"
 drop scripts/gate-baseline.sh
 expect 1 "baseline: helper deleted" "scripts/gate-baseline.sh" "now removed"
 gb_seed 0 1
-edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}9${TAB}msg one"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1" "lint${TAB}src/a.ts${TAB}9"
 expect 1 "baseline: no helper at the merge base" "fail closed"
 gb_seed 1 0
-add_file .claude/gate-baseline.txt "# templatecentral gate baseline v2"
+add_file .claude/gate-baseline.txt "# templatecentral gate baseline v3"
 expect 1 "baseline: a new file" "a new baseline file"
-# A recorded test-budget entry (app label, test LOC as the count, "src=<source LOC>" as the fingerprint): a hand-raised count and a hand-changed source LOC are growth, a lowered count is not.
+# A recorded test-budget entry (app label, excess test LOC as the count, source LOC S0 as the fourth field): a hand-raised count or S0 is growth, a lowered one is not.
 gb_seed 1 0
-printf '# templatecentral gate baseline v2\n# gate\ttest-budget\tscript\ntest-budget\tnextjs (.)\t60\tsrc=100\n' > "$R/.claude/gate-baseline.txt"
+printf '# templatecentral gate baseline v3\ntest-budget\tnextjs (.)\t60\t100\n' > "$R/.claude/gate-baseline.txt"
 git_ add -A
 git_ commit -q -m budget-baseline
 expect 0 "budget baseline: unchanged control"
-edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}61${TAB}src=100"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}100" "nextjs (.)${TAB}61${TAB}100"
 expect 1 "budget baseline: a test LOC raised" ".claude/gate-baseline.txt" "the baseline grew"
-edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}60${TAB}src=90"
-expect 1 "budget baseline: the source LOC lowered" "the baseline grew"
-edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}60${TAB}src=120"
-expect 1 "budget baseline: the source LOC changed upward is a new key too" "the baseline grew"
-edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}src=100" "nextjs (.)${TAB}59${TAB}src=100"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}100" "nextjs (.)${TAB}60${TAB}120"
+expect 1 "budget baseline: the source LOC raised" "the baseline grew"
+edit .claude/gate-baseline.txt "nextjs (.)${TAB}60${TAB}100" "nextjs (.)${TAB}59${TAB}100"
 expect 0 "budget baseline: a test LOC lowered"
 gb_seed 1 1
 git_ checkout -q main
@@ -2038,7 +2034,7 @@ cp "$SH/template/scripts/gate-ratchet-readers.sh" "$R/sub/scripts/gate-ratchet-r
 cp "$R/.claude/gate-baseline.txt" "$R/sub/.claude/gate-baseline.txt"
 git_ add -A
 git_ commit -q -m sub
-edit sub/.claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${TAB}msg one"
+edit sub/.claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1" "lint${TAB}src/a.ts${TAB}2"
 expect 1 "baseline: an app folder grows" "sub/.claude/gate-baseline.txt" "the baseline grew"
 # Revert proof: with the growth check skipped, the raised count passes.
 sed "s|bash \"\$wd/gb.sh\" -C . growth \"\$mb\" HEAD|true|" "$RATCHET" > "$T/ratchet-nogrowth.sh"
@@ -2048,14 +2044,14 @@ cmp -s "$RATCHET" "$T/ratchet-nogrowth.sh" && check 0 1 "baseline revert proof: 
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nogrowth.sh"
 gb_seed 1 1
-edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${TAB}msg one"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1" "lint${TAB}src/a.ts${TAB}2"
 expect 0 "baseline revert proof: growth passes with the check skipped"
 RATCHET=$RATCHET_REAL
 
 # Slice K: the seeded gates read the baseline; the ratchet judges the baseline file and its wrapper.
 # attack a: growth fails in the entry point, and only the human allow-gate-change label waives it.
 gb_seed 1 1
-edit .claude/gate-baseline.txt "src/a.ts${TAB}1${TAB}msg one" "src/a.ts${TAB}2${TAB}msg one"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1" "lint${TAB}src/a.ts${TAB}2"
 ci_gate ""
 check 1 "$EC" "attack a: a widened entry fails in CI without the label ($OUT)"
 has "the baseline grew" "$OUT" "attack a: names the growth"
@@ -2063,23 +2059,23 @@ ci_gate "allow-gate-change"
 check 0 "$EC" "route refresh: the same growth passes with the human label ($OUT)"
 # attack b: a baseline created after adoption, or in a scaffolded project, is WEAKENED
 gb_seed 1 0
-add_file .claude/gate-baseline.txt "$(printf '# templatecentral gate baseline v2\n# gate\tlint\tcolon\nlint\tsrc/a.ts\t1\tmsg one')"
+add_file .claude/gate-baseline.txt "$(printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1')"
 ci_gate ""
 check 1 "$EC" "attack b: a new baseline file fails in CI ($OUT)"
 ci_gate "allow-gate-change"
 check 0 "$EC" "route adoption: a new baseline file passes with the human label ($OUT)"
 # attack d: an unreadable or malformed baseline is exit 2 and the label does not waive it
 gb_seed 1 1
-edit .claude/gate-baseline.txt "msg one" "msg one
+edit .claude/gate-baseline.txt "lint${TAB}src/b.ts${TAB}2" "lint${TAB}src/b.ts${TAB}2
 garbage without tabs"
 expect 2 "attack d: a malformed baseline is unreadable" "UNREADABLE .claude/gate-baseline.txt"
 ci_gate "allow-gate-change"
 if [[ "$EC" -ne 0 ]]; then check 1 1 "attack d: the label does not waive an unreadable baseline"; else check 1 0 "attack d: the label does not waive an unreadable baseline ($OUT)"; fi
-edit .claude/gate-baseline.txt "msg one" "msg one
-lint${TAB}src/z.ts${TAB}1"
+edit .claude/gate-baseline.txt "lint${TAB}src/b.ts${TAB}2" "lint${TAB}src/b.ts${TAB}2
+lint${TAB}src/z.ts"
 expect 2 "attack c: a path-only entry is unreadable" "UNREADABLE .claude/gate-baseline.txt"
-edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1${TAB}msg one" "lint${TAB}src/a.ts${TAB}1${TAB}msg one
-lint${TAB}src/a.ts${TAB}1${TAB}msg one"
+edit .claude/gate-baseline.txt "lint${TAB}src/a.ts${TAB}1" "lint${TAB}src/a.ts${TAB}1
+lint${TAB}src/a.ts${TAB}1"
 expect 2 "attack g: a duplicated entry is unreadable" "UNREADABLE .claude/gate-baseline.txt"
 # attack e: the wrapper and its call sites are content-frozen
 gb_seed 1 1
@@ -2126,7 +2122,7 @@ RATCHET="$T/ratchet-nogrowth.sh"
 GATE_RATCHET_REEXEC=1 expect 0 "attack h revert proof: the regenerated baseline passes when the growth check is off"
 RATCHET=$RATCHET_REAL
 # shrinking after a fix is free; the file deleted is free
-edit .claude/gate-baseline.txt "src/b.ts${TAB}2${TAB}msg two" "src/b.ts${TAB}1${TAB}msg two"
+edit .claude/gate-baseline.txt "src/b.ts${TAB}2" "src/b.ts${TAB}1"
 ci_gate ""
 check 0 "$EC" "route shrink: a count lowered passes in CI with no label ($OUT)"
 # route upgrade: a changed reader with the same baseline is a guard-file change and fails; the human label cannot waive it
@@ -2143,7 +2139,7 @@ if cmp -s "$RATCHET" "$T/ratchet-nounread.sh"; then check 0 1 "unreadable revert
 RATCHET_REAL=$RATCHET
 RATCHET="$T/ratchet-nounread.sh"
 gb_seed 1 1
-edit .claude/gate-baseline.txt "msg one" "msg one
+edit .claude/gate-baseline.txt "lint${TAB}src/b.ts${TAB}2" "lint${TAB}src/b.ts${TAB}2
 garbage without tabs"
 expect 1 "unreadable revert proof: a malformed baseline is only WEAKENED when the branch is off" "WEAKENED .claude/gate-baseline.txt"
 RATCHET=$RATCHET_REAL

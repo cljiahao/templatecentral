@@ -327,7 +327,7 @@ repo() {
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
   # Both readers are copied so each gate case can name its own reader; a stack-specific project is set up by its test.
   cp "$SHARED/template-ts/scripts/check-comments."* "$1/scripts/"
-  cp "$SHARED/template/scripts/check-review-record.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SHARED/template/scripts/gate-ratchet.facts" "$1/scripts/"
+  cp "$SHARED/template/scripts/seeded-diff.sh" "$SHARED/template/scripts/gate-ratchet.sh" "$SHARED/template/scripts/gate-ratchet-readers.sh" "$SHARED/template/scripts/gate-ratchet.facts" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$1/scripts/"
   mkdir -p "$1/.claude"
   printf '{\n  "stack": "%s"\n}\n' "${2:-nextjs}" > "$1/.claude/harness.json"
@@ -875,7 +875,7 @@ done
 
 # characterisation: the four seeded Python helpers answer every stored case as they did before the complexity split
 CHAR=$REPO_ROOT/tests/fixtures/py-helpers-characterisation
-CHAR_CASES=287
+CHAR_CASES=194
 CHAR_TMP=$T/char-tmp
 mkdir -p "$CHAR_TMP"
 char_run() { # char_run <helper dir> <expected file> <seconds per case> [driver options]; sets OUT and EC
@@ -894,7 +894,7 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check "$CHAR_CASES" "$((${RAN:-0} + ${SKIP:-0}))" "characterisation: cases run plus cases skipped is the stored total"
   check "${RAN:-0} cases, 0 differ" "$(printf '%s\n' "$OUT" | tail -n 1)" "characterisation: every case that ran matches the stored one"
   UNREAD=$(sed -n 's/^ "\(.*unread.*\)": {$/\1/p' "$CHAR/expected.json" | sort)
-  check 3 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names three unread cases"
+  check 2 "$(printf '%s\n' "$UNREAD" | grep -c .)" "characterisation: the stored corpus names two unread cases"
   GOT_SKIPPED=$(printf '%s\n' "$OUT" | sed -n 's/^skipped //p' | sort)
   if [[ "$(id -u)" -eq 0 ]]; then
     check "$UNREAD" "$GOT_SKIPPED" "characterisation: as root only the unread cases are skipped"
@@ -902,8 +902,6 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
     check "" "$GOT_SKIPPED" "characterisation: as a normal user no case is skipped"
   fi
   check 0 "$(char_left)" "characterisation: the driver leaves no scratch folder behind"
-  has "repair the syntax error, " "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, first half"
-  has "or put a newer python3 first on the path" "$(cat "$SHARED/template-py/scripts/duplicate_tests_py.py")" "characterisation: the parse error hint carries the current wording, second half"
   # a helper that prints before the same crash must now differ, since stdout is compared whole
   mkdir -p "$T/char-out"
   cp "$CHAR_SRC"/* "$T/char-out/"
@@ -913,11 +911,11 @@ if [[ -f "$CHAR/characterise.py" && -f "$CHAR/expected.json" ]]; then
   check 1 "$EC" "characterisation: extra stdout before a crash fails the driver"
   has "DIFF py-env.py|block|('sbom'" "$OUT" "characterisation: the stdout mutant is named"
   # the cases below run one named case, so they do not depend on how fast the other cases run
-  ONE="duplicate_tests_py.py|block|plain"
-  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the duplicate-test helper replaced
+  ONE="py-env.py|block|('check', 'empty')"
+  mutant() { # mutant <name> <source text>; copies the helpers to a scratch folder with the py-env helper replaced
     mkdir -p "$T/$1"
     cp "$CHAR_SRC"/* "$T/$1/"
-    printf '%b' "$2" > "$T/$1/duplicate_tests_py.py"
+    printf '%b' "$2" > "$T/$1/py-env.py"
   }
   # a helper that never returns fails within the per-case bound
   mutant char-loop 'while True:\n    pass\n'
@@ -1071,12 +1069,6 @@ for stack in nextjs nestjs vite-react fastapi; do
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u BASE_REF bash scripts/check-comments.sh 2>&1)
   check 0 "$?" "real $stack scaffold, first push: the comments gate passes ($OUT)"
   has "first push: " "$OUT" "real $stack scaffold: the comments gate names the first-push route"
-  OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u TC_REVIEW_BASE bash scripts/record-review.sh --prepare 2>&1)
-  check 0 "$?" "real $stack scaffold, first push: the review gate prepares the diff ($OUT)"
-  has "base empty-tree" "$OUT" "real $stack scaffold: the review base is the empty tree"
-  judged=$(printf '%s\n' "$OUT" | sed -n 's/.*left out; \([0-9][0-9]*\) are judged.*/\1/p' | head -n 1)
-  [[ -n "$judged" && "$judged" -le 8 ]] && got=few || got="$judged"
-  check few "$got" "real $stack scaffold: only the circular and filled-in files are judged"
   OUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE bash scripts/check-contract.sh 2>&1)
   ec=$?
   [[ "$ec" -le 1 ]] && got=ran || got="exit $ec"
@@ -1084,17 +1076,17 @@ for stack in nextjs nestjs vite-react fastapi; do
   lacks "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate prints no first-push note"
 done
 
-# --seeded-paths reads the stack from the committed .claude/harness.json, the source the review gate uses, so an edited or deleted working copy cannot change it.
+# --seeded-paths reads the stack from the committed .claude/harness.json, the source --seeded-head uses, so an edited or deleted working copy cannot change it.
 d=$T/real-nextjs
 echo "progress: seeded-paths stack source"
-n_head=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+n_head=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 [[ "$n_head" -gt 100 ]] && got=many || got="$n_head"
 check many "$got" "seeded-paths on a clean scaffold lists the seeded files ($n_head)"
 printf '{\n  "stack": "fastapi"\n}\n' > "$d/.claude/harness.json"
-n_edit=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+n_edit=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 check "$n_head" "$n_edit" "seeded-paths with the working harness.json edited to another stack still uses the committed stack"
 rm -f "$d/.claude/harness.json"
-n_gone=$(cd "$d" && bash scripts/check-review-record.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
+n_gone=$(cd "$d" && bash scripts/seeded-diff.sh --seeded-paths 2> /dev/null | wc -l | tr -d ' ')
 check "$n_head" "$n_gone" "seeded-paths with the working harness.json deleted still uses the committed stack"
 (cd "$d" && "${GIT[@]}" checkout -q -- .claude/harness.json)
 
