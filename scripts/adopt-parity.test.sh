@@ -146,7 +146,7 @@ cat > "$D/package.json" <<PKG
 PKG
 runs() { (cd "$D" && PATH="$D/bin:$PATH" sh -c "$(node -p "require('./package.json').scripts['$1']")" > /dev/null 2>&1); }
 # the legacy violation is recorded at adoption
-printf 'src/legacy.ts:1:1: Unexpected var, use let or const instead. [Error/no-var]\n' | bash "$GB" -C "$D" record lint colon --tool eslint --rc 1 > /dev/null 2>&1
+printf 'src/legacy.ts:1:1: Unexpected var, use let or const instead. [Error/no-var]\n' | bash "$GB" -C "$D" record lint colon --rc 1 > /dev/null 2>&1
 check 0 $? "plain lint: recording the legacy finding succeeds"
 runs lint; check 0 $? "plain lint exits 0 on baselined legacy findings"
 runs typecheck; check 0 $? "plain typecheck exits 0 with noImplicitOverride left off"
