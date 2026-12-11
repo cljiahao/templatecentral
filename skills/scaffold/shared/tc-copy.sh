@@ -430,20 +430,47 @@ TC_PATS
     # The seeded CI step and the pre-push duplication check run `pnpm exec jscpd`, which fails with "command not found" when the project does not declare it. Declare it at the version the stack template pins; the install itself stays the user's `pnpm install`.
     pj="$TGT/package.json"
     if [ -f "$pj" ] && [ ! -L "$pj" ]; then
-      jv=$(sed -n '/^[[:space:]]*"jscpd":/{s/^[[:space:]]*"jscpd":[[:space:]]*"\([^"]*\)".*/\1/;p;q;}' "$SK/template/package.json")
-      [ -n "$jv" ] || stop "$SK/template/package.json has no jscpd version"
+      pins=""
+      for dep in jscpd eslint-plugin-sonarjs; do
+        jv=$(sed -n "/^[[:space:]]*\"$dep\":/{s/^[[:space:]]*\"$dep\":[[:space:]]*\"\([^\"]*\)\".*/\1/;p;q;}" "$SK/template/package.json")
+        [ -n "$jv" ] || stop "$SK/template/package.json has no $dep version"
+        pins="$pins $dep@$jv"
+      done
+      # eslint-plugin-sonarjs carries the complexity rule the live check probes; the config edit below needs it declared.
       node -e '
-        const fs = require("fs"), [f, v] = process.argv.slice(1);
+        const fs = require("fs"), f = process.argv[1], pins = process.argv.slice(2);
         const text = fs.readFileSync(f, "utf8"), pkg = JSON.parse(text);
-        if ((pkg.dependencies && pkg.dependencies.jscpd) || (pkg.devDependencies && pkg.devDependencies.jscpd)) process.exit(0);
-        const dev = Object.assign({}, pkg.devDependencies, { jscpd: v });
+        const dev = Object.assign({}, pkg.devDependencies), added = [];
+        for (const pin of pins) {
+          const i = pin.lastIndexOf("@"), name = pin.slice(0, i);
+          if ((pkg.dependencies && pkg.dependencies[name]) || dev[name]) continue;
+          dev[name] = pin.slice(i + 1); added.push(pin);
+        }
+        if (!added.length) process.exit(0);
         pkg.devDependencies = Object.fromEntries(Object.entries(dev).sort(([a], [b]) => (a < b ? -1 : 1)));
         const m = /^[ \t]+/m.exec(text);
         fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
-        console.log("Declared jscpd@" + v + " in devDependencies of " + f + ": run pnpm install to fetch it.");
-      ' "$pj" "$jv" || stop "cannot declare jscpd in $pj (is it valid JSON?)"
+        console.log("Declared " + added.join(", ") + " in devDependencies of " + f + ": run pnpm install to fetch it.");
+      ' "$pj" $pins || stop "cannot declare jscpd and eslint-plugin-sonarjs in $pj (is it valid JSON?)"
     else
       echo "No package.json in $TGT: declare jscpd (the version in the stack template) in the project's dev dependencies yourself."
+    fi
+    # Complexity rule (adopt-install.md step 8): edit eslint.config.mjs only in a closed shape, else print the manual step. A config that already names the rule is left alone, whatever its limit.
+    ec="$TGT/eslint.config.mjs"
+    ec_manual="NOTE: add eslint-plugin-sonarjs and set 'sonarjs/cognitive-complexity': ['error', 15] in the flat eslint config yourself (adopt-install.md step 8); the live complexity check fails until then."
+    if [ -f "$ec" ] && [ ! -L "$ec" ]; then
+      if grep -q 'sonarjs/cognitive-complexity' "$ec"; then :
+      elif grep -q "$CR" "$ec" || [ "$(grep -c '^export default ' "$ec")" -ne 1 ] || ! grep -Eq '^export default (\[|config;$|tseslint\.config\(|defineConfig\()' "$ec"; then echo "$ec_manual"
+      else
+        tmpe="$ec.tc-new.$$"
+        tmpnew "$tmpe" || stop "cannot create $tmpe"
+        { printf "import tcSonarjs from 'eslint-plugin-sonarjs';\n"; sed 's/^export default /const tcBase = /' "$ec"; printf "\nexport default [\n  ...[tcBase].flat(),\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
+        cat "$tmpe" > "$ec" || { rm -f -- "$tmpe"; stop "cannot write $ec"; }
+        rm -f -- "$tmpe"
+        echo "Added the sonarjs/cognitive-complexity rule (error, 15) as the last block of $ec."
+      fi
+    else
+      echo "$ec_manual"
     fi
   fi
   if [ "$V" = ts ]; then
@@ -490,6 +517,63 @@ TC_PATS
       fi
     else
       echo "No requirements-dev.txt in $TGT: add pyright, pytest-cov and lefthook to the project's dev dependencies yourself (the Stop hook, pre-push and the lefthook hooks need them)."
+    fi
+    # Complexity rule (adopt-install.md step 6): edit pyproject.toml only in a closed shape, else print the manual step.
+    pt="$TGT/pyproject.toml"
+    py_manual="NOTE: select C901 and set max-complexity = 15 under [tool.ruff.lint.mccabe] in the config ruff reads yourself (adopt-install.md step 6); the live complexity check fails until then."
+    if [ -e "$TGT/ruff.toml" ] || [ -e "$TGT/.ruff.toml" ] || [ ! -f "$pt" ] || [ -L "$pt" ] || ! command -v python3 >/dev/null 2>&1; then echo "$py_manual"
+    else
+      python3 - "$pt" <<'PY' || stop "cannot edit $pt"
+import re, sys
+f = sys.argv[1]
+t = open(f, newline="").read()
+manual = "NOTE: select C901 and set max-complexity = 15 under [tool.ruff.lint.mccabe] in pyproject.toml yourself (adopt-install.md step 6); the live complexity check fails until then."
+if "\r" in t:
+    print(manual); sys.exit(0)
+lines = t.split("\n")
+def span(name):
+    for i, l in enumerate(lines):
+        if l.strip() == "[" + name + "]":
+            j = i + 1
+            while j < len(lines) and not lines[j].lstrip().startswith("["): j += 1
+            return i, j
+    return None
+msgs = []
+if not re.search(r'["\']C901["\']', t):
+    sp = span("tool.ruff.lint")
+    if sp is None:
+        if re.search(r"^select\s*=", t, re.M): print(manual); sys.exit(0)
+        while lines and lines[-1] == "": lines.pop()
+        lines += ["", "[tool.ruff.lint]", 'extend-select = ["C901"]', ""]
+    else:
+        body = lines[sp[0] + 1:sp[1]]
+        sel = [k for k, l in enumerate(body) if re.match(r"\s*select\s*=", l)]
+        if sel and body[sel[0]].split("=", 1)[1].strip() == "[":
+            lines.insert(sp[0] + 1 + sel[0] + 1, '  "C901",')
+        elif not sel and not any(re.match(r"\s*extend-select\s*=", l) for l in body):
+            lines.insert(sp[0] + 1, 'extend-select = ["C901"]')
+        else:
+            print(manual); sys.exit(0)
+sp = span("tool.ruff.lint.mccabe")
+if sp is None:
+    while lines and lines[-1] == "": lines.pop()
+    lines += ["", "[tool.ruff.lint.mccabe]", "max-complexity = 15", ""]
+else:
+    for k in range(sp[0] + 1, sp[1]):
+        m = re.match(r"(\s*max-complexity\s*=\s*)(\d+)\s*(#.*)?$", lines[k])
+        if m:
+            if int(m.group(2)) > 15:
+                msgs.append("Raised max-complexity from %s to 15 in %s." % (m.group(2), f)); lines[k] = m.group(1) + "15"
+            break
+        if re.match(r"\s*max-complexity\s*=", lines[k]): print(manual); sys.exit(0)
+    else:
+        lines.insert(sp[0] + 1, "max-complexity = 15")
+out = "\n".join(lines)
+if out != t:
+    open(f, "w", newline="").write(out)
+    print("Set the ruff C901 complexity rule (max-complexity 15) in " + f + ".")
+for m in msgs: print(m)
+PY
     fi
   fi
   exit 0
