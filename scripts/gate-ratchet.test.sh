@@ -89,9 +89,16 @@ check 2 "$(printf '%s\n' "$OUT" | grep -c '^WEAKENED')" "multi: both findings li
 
 # no base: a genuine first push passes, CI or a named missing base fails closed
 mk first
-run "$T/first" auto
+OUT=$(cd "$T/first" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD bash scripts/gate-ratchet.sh auto 2>&1); EC=$?
 check 0 "$EC" "first push: exit code"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'first push')" "first push: says so"
+# CI path: the pipelines pass a named, fetched base, so a CI run with every CI variable set still judges against it; with no base in CI, auto fails closed.
+mk ci
+OUT=$(cd "$T/ci" && CI=true GITHUB_ACTIONS=true TF_BUILD=True bash scripts/gate-ratchet.sh main 2>&1); EC=$?
+check 0 "$EC" "CI env with a named base: exit code ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'no gate is weaker')" "CI env with a named base: judged"
+OUT=$(cd "$T/first" && CI=true GITHUB_ACTIONS=true TF_BUILD=True bash scripts/gate-ratchet.sh auto 2>&1); EC=$?
+check 2 "$EC" "CI env with no base: auto fails closed ($OUT)"
 run "$T/first" no-such-branch
 check 2 "$EC" "missing base ref: fails closed ($OUT)"
 (cd "$T/first" && CI=true bash scripts/gate-ratchet.sh > /dev/null 2>&1; echo "$?" > "$T/usage.res")
