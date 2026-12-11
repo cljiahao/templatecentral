@@ -12,7 +12,7 @@
 #   - session-context.sh prints more than three lines on compact (the branch line aside) or more than one elsewhere;
 #   - a sentence of 8 or more words appears in two always-loaded files;
 #   - a hook fixture exceeds its cap: Stop output 2,000 chars; comment-check 10 findings
-#     of 160 chars plus one "more" line; PreToolUse deny/ask message 200 chars; a silent hook prints anything.
+#     of 160 chars plus one "more" line; PreToolUse deny/ask message 200 chars (protect-files, block-no-verify); UserPromptSubmit refusal 300 chars (user-prompt-guard); a silent hook prints anything.
 # MEASURE_STACKS="nextjs ..." limits the stacks and MEASURE_HOOKS=0 skips the hook fixtures (the test script uses both to stay fast); the defaults check everything.
 # Needs git, node, python3. No network, no keys.
 set -uo pipefail
@@ -218,6 +218,24 @@ PY
     err=$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$cmd" | (cd / && "${env[@]}" bash "$hooks/block-no-verify.sh") 2>&1 >/dev/null); ec=$?
     [[ "${#err}" -le 200 ]] || fail "$stack: block-no-verify.sh message for '$cmd' is ${#err} chars (cap 200)"
   done
+  # a very long refused command must not grow the message: the reason is fixed text, never the command
+  cmd="git commit --no-verify -m $(printf 'x%.0s' $(seq 1 5000)) --no-verify"
+  err=$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$cmd" | (cd / && "${env[@]}" bash "$hooks/block-no-verify.sh") 2>&1 >/dev/null); ec=$?
+  [[ "$ec" -eq 2 ]] || fail "$stack: block-no-verify.sh exited $ec on a long --no-verify command (want 2)"
+  [[ "${#err}" -le 200 ]] || fail "$stack: block-no-verify.sh message for a 5000-char command is ${#err} chars (cap 200)"
+
+  # user-prompt-guard (.cjs on the TypeScript stacks, .py on fastapi): a refusal is fixed text under 300 chars whatever the prompt holds, and a clean prompt prints nothing
+  local guard runner big fixture
+  if [[ -f "$hooks/user-prompt-guard.cjs" ]]; then guard="$hooks/user-prompt-guard.cjs"; runner=node; else guard="$hooks/user-prompt-guard.py"; runner=python3; fi
+  big=$(printf 'y%.0s' $(seq 1 20000))
+  for fixture in "AKIAABCDEFGHIJKLMNOP $big" "-----BEGIN RSA PRIVATE KEY----- $big" "postgres://user:secret@db.example.com:5432/app $big"; do
+    err=$(python3 -c 'import json, sys; print(json.dumps({"prompt": sys.argv[1]}))' "$fixture" | (cd / && "${env[@]}" "$runner" "$guard") 2>&1 >/dev/null); ec=$?
+    [[ "$ec" -eq 2 ]] || fail "$stack: user-prompt-guard did not refuse '${fixture:0:20}' (exit $ec)"
+    [[ "${#err}" -le 300 ]] || fail "$stack: user-prompt-guard message for '${fixture:0:20}' is ${#err} chars (cap 300)"
+    [[ "$err" != *"$big"* && "$err" != *secret* ]] || fail "$stack: user-prompt-guard message repeats the prompt"
+  done
+  err=$(python3 -c 'import json, sys; print(json.dumps({"prompt": sys.argv[1]}))' "plain request $big" | (cd / && "${env[@]}" "$runner" "$guard") 2>&1); ec=$?
+  [[ "$ec" -eq 0 && -z "$err" ]] || fail "$stack: user-prompt-guard is not silent on a clean prompt (exit $ec)"
 
   # Silence on success: a clean tree and a passing check print nothing.
   git -C "$proj" checkout -q -- . 2>/dev/null; rm -f "$proj/$file"
