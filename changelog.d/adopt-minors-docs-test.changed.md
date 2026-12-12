@@ -1,0 +1,1 @@
+- Adopt doc names the python 3.11 `tomllib` requirement of the fastapi complexity-rule edit and its manual fallback; `adopt-parity.test.sh` states what it checks, marks its eslint/tsc run as simulated and asserts step 7a precedes step 11.
