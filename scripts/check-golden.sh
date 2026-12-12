@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/check-golden.sh — compare scaffold output against the golden sha256 manifests.
+# scripts/check-golden.sh — compare scaffold output against the per-path golden store (tests/golden/files/).
 #
 # Usage: bash scripts/check-golden.sh [--from-templates] [--golden-dir DIR] [--tree DIR] [--emit-hashes DIR] [COMBO ...]
 #   COMBO is <stack>-<ci> (default: all 8 stack x ci combinations).
@@ -30,6 +30,9 @@
 # for that path.
 #   --emit-hashes DIR writes the hashes the check would compare, one <combo>.sha256 body per combo (exceptions dropped),
 #   instead of comparing; scripts/regen-golden.sh builds the goldens from it, so both share one hashing path.
+# The store holds one file per seeded output path, tests/golden/files/<path>.sha256, with one `<combo> <sha256>` line
+# per combo that holds the path (scripts/golden-store.py validates it and fails closed on any other shape). A path a
+# combo lacks has no line, so a dropped or added combo shows as MISSING or EXTRA.
 # Prints MISMATCH|MISSING|EXTRA <combo> <path> per difference; exit 1 if any, else 0.
 # tests/golden/exceptions.txt lines (<combo|*> <path> # <reason>) suppress a path.
 set -uo pipefail
@@ -90,6 +93,12 @@ fi
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/check-golden.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
+
+# The store, read once into <combo>.sha256 views of `<sha>  <path>` lines. --emit-hashes does not read it.
+if [[ -z "$EMIT" ]] && ! python3 "$REPO_ROOT/scripts/golden-store.py" load "$GOLDEN_DIR" "$T/golden"; then
+  echo "check-golden: the golden store under $GOLDEN_DIR/files is malformed" >&2
+  exit 1
+fi
 
 sha_of() { # sha_of <file> — portable sha256, read from stdin because GNU sha256sum escapes a file name that holds a backslash and prefixes the hash with one
   if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | cut -d' ' -f1; else shasum -a 256 < "$1" | cut -d' ' -f1; fi
@@ -205,7 +214,7 @@ excepted() {
 
 # compare_tree <combo> <expected-tree> <generated-tree> — prints MISSING/MISMATCH lines.
 compare_tree() {
-  python3 - "$1" "$2" "$3" "$GOLDEN_DIR/formatter-owned.txt" "$GOLDEN_DIR/$1.sha256" "$GOLDEN_DIR/user-edited.txt" <<'PY'
+  python3 - "$1" "$2" "$3" "$GOLDEN_DIR/formatter-owned.txt" "$T/golden/$1.sha256" "$GOLDEN_DIR/user-edited.txt" <<'PY'
 import hashlib, json, os, re, subprocess, sys, traceback
 
 
@@ -401,7 +410,7 @@ PY
 fail=0
 ok=0
 for combo in "${COMBOS[@]}"; do
-  golden="$GOLDEN_DIR/$combo.sha256"
+  golden="$T/golden/$combo.sha256"
   if [[ -n "$EMIT" ]]; then
     stack="${combo%-*}"
     ci="${combo##*-}"
@@ -415,12 +424,11 @@ for combo in "${COMBOS[@]}"; do
     ok=$((ok + 1))
     continue
   fi
-  if [[ ! -f "$golden" ]]; then echo "check-golden: missing golden $golden" >&2; fail=1; continue; fi
   stack="${combo%-*}"
   ci="${combo##*-}"
   if ! actual_hashes "$stack" "$ci" "$T/actual-$combo"; then echo "check-golden: could not build $combo" >&2; fail=1; continue; fi
   grep -v '^#' "$golden" | grep . > "$T/want-$combo" || true
-  if [[ ! -s "$T/want-$combo" ]]; then echo "check-golden: golden $golden has no entries" >&2; fail=1; continue; fi
+  if [[ ! -s "$T/want-$combo" ]]; then echo "check-golden: the golden store has no entries for $combo" >&2; fail=1; continue; fi
   if [[ ! -s "$T/actual-$combo" ]]; then echo "check-golden: no files produced for $combo" >&2; fail=1; continue; fi
   if [[ -s "$T/dups-$stack-$ci" ]]; then
     while IFS= read -r line; do excepted "$combo" "${line##* }" || { echo "$line"; fail=1; }; done < "$T/dups-$stack-$ci"

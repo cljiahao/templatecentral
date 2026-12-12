@@ -13,8 +13,11 @@ SK="$REPO_ROOT/skills/scaffold"
 SHARED="$SK/shared"
 MANIFEST="$SHARED/template.manifest"
 KIT_INDEX="$SHARED/harness-kit.md"
-T=$(mktemp -d)
+T=$(mktemp -d "${TMPDIR:-/tmp}/test-template-copy.XXXXXX") || exit 2
 trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+# The per-path golden store as one `<sha>  <path>` view per combo: $GOLDEN_VIEW/<combo>.sha256.
+GOLDEN_VIEW="$T/golden-view"
+python3 "$REPO_ROOT/scripts/golden-store.py" load "$REPO_ROOT/tests/golden" "$GOLDEN_VIEW" || { echo "test-template-copy.sh: the golden store is malformed" >&2; exit 2; }
 
 PASS=0
 FAIL=0
@@ -399,12 +402,11 @@ NEITHER=$CI_SNIPPET
 tgt="$T/o4"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null
 check 1 "$([[ "$(<"$COPY_SCRIPT")" == *'TC_CI=none: no CI file written'* ]] && echo 1 || echo 0)" "ci_none: the no-op branch exists in the copy script"
 bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" >/dev/null 2>&1
-want=$(python3 - "$MANIFEST" "$REPO_ROOT/tests/golden/nextjs-github.sha256" <<'PY'
+want=$(python3 - "$MANIFEST" "$GOLDEN_VIEW/nextjs-github.sha256" "$REPO_ROOT/tests/golden/exceptions.txt" <<'PY'
 import sys
-manifest, golden = sys.argv[1:]
+manifest, golden, exc = sys.argv[1:]
 gold = {l.split("  ", 1)[1].strip() for l in open(golden) if l.strip() and not l.startswith("#")}
 # Paths exceptions.txt lists for every combo (the generated facts file) are templated files with no golden line.
-exc = golden.rsplit("/", 1)[0] + "/exceptions.txt"
 for l in open(exc):
     f = l.split("#", 1)[0].split()
     # Only nextjs-github (the combo whose golden this check reads) and "*" lines count; lines for other combos are ignored by design.
@@ -1267,7 +1269,7 @@ for sv in nextjs:ts fastapi:py; do
   out2=$(run_part "$tgt" "$st" settings); ec=$?
   check 0 "$ec" "part_settings[$st]: exits 0 ($out2)"
   check 1 "$([[ -f "$tgt/.claude/settings.json" ]] && cmp -s "$tgt/.claude/settings.json" "$SHARED/template-settings-$v/.claude/settings.json" && echo 1 || echo 0)" "part_settings[$st]: settings.json is the $v variant byte for byte"
-  want=$(grep -F '  .claude/settings.json' "$REPO_ROOT/tests/golden/$st-github.sha256" | cut -d' ' -f1)
+  want=$(grep -F '  .claude/settings.json' "$GOLDEN_VIEW/$st-github.sha256" | cut -d' ' -f1)
   check "$want" "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$tgt/.claude/settings.json")" "part_settings[$st]: settings.json matches the golden"
   out3=$(run_part "$tgt" "$st" late); ec=$?
   check 0 "$ec" "part_late[$st]: exits 0 ($out3)"

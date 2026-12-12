@@ -10,7 +10,7 @@ COMBO=fastapi-azure
 # shellcheck source=scripts/assert-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "check-golden.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
 declare -F check >/dev/null || { echo "check-golden.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
-T=$(mktemp -d) || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/check-golden-test.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 
 PASS=0
@@ -48,10 +48,48 @@ for dp, _, fs in os.walk(root):
 PY
 }
 
+STORE="$REPO_ROOT/scripts/golden-store.py"
+REALVIEW="$T/realview"
+python3 "$STORE" load "$REPO_ROOT/tests/golden" "$REALVIEW" || { echo "check-golden.test.sh: the real golden store is malformed" >&2; exit 2; }
+
 fresh_golden() { # fresh_golden <name> — a writable copy of the real goldens
   mkdir -p "$T/$1"
-  cp "$REPO_ROOT"/tests/golden/*.sha256 "$REPO_ROOT"/tests/golden/exceptions.txt "$REPO_ROOT"/tests/golden/placeholders.env "$T/$1/"
+  cp -R "$REPO_ROOT/tests/golden/files" "$T/$1/files"
+  cp "$REPO_ROOT"/tests/golden/exceptions.txt "$REPO_ROOT"/tests/golden/placeholders.env "$T/$1/"
   echo "$T/$1"
+}
+
+# combo_edit <golden dir> <combo> <python> — run python on `entries` (the {path: sha} of one combo), then write the store back
+combo_edit() {
+  python3 - "$STORE" "$1" "$2" "$3" <<'PY'
+import importlib.util, os, shutil, sys
+spec = importlib.util.spec_from_file_location("gs", sys.argv[1])
+gs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gs)
+g, combo, code = sys.argv[2:5]
+per = gs.load(g)
+entries = per[combo]
+exec(code)
+shutil.rmtree(os.path.join(g, "files"))
+new = {}
+for c, paths in per.items():
+    for path, sha in paths.items():
+        new.setdefault(path, {})[c] = sha
+for path, lines in new.items():
+    dest = os.path.join(g, "files", gs.enc(path) + ".sha256")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    open(dest, "w").write(gs.body(lines))
+os.makedirs(os.path.join(g, "files"), exist_ok=True)
+PY
+}
+# store_file <golden dir> <output path> — the store file of one output path
+store_file() { python3 - "$STORE" "$2" <<'PY' | sed "s|^|$1/|"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("gs", sys.argv[1])
+gs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gs)
+print("files/" + gs.enc(sys.argv[2]) + ".sha256")
+PY
 }
 
 # clean_tree_passes
@@ -62,17 +100,8 @@ check "OK $COMBO" "$(grep '^OK' <<< "$out")" "clean_tree_passes: OK line"
 
 # changed_byte_fails
 g=$(fresh_golden changed)
-target=$(grep -v '^#' "$g/$COMBO.sha256" | sed -n 2p | sed 's/^[^ ]*  //')
-python3 - "$g/$COMBO.sha256" "$target" <<'PY'
-import sys
-p, target = sys.argv[1:]
-out = []
-for line in open(p).read().split("\n"):
-    if line.endswith("  " + target):
-        line = ("0" if line[0] != "0" else "f") + line[1:]
-    out.append(line)
-open(p, "w").write("\n".join(out))
-PY
+target=$(sed -n 2p "$REALVIEW/$COMBO.sha256" | sed 's/^[^ ]*  //')
+combo_edit "$g" "$COMBO" 'entries["'"$target"'"] = ("0" if entries["'"$target"'"][0] != "0" else "f") + entries["'"$target"'"][1:]'
 out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
 check 1 "$ec" "changed_byte_fails: exit"
 check "MISMATCH $COMBO $target" "$(grep '^MISMATCH' <<< "$out" | head -1)" "changed_byte_fails: MISMATCH line"
@@ -89,14 +118,14 @@ bash "$CHECK" --golden-dir "$g" "$COMBO" > /dev/null; check 0 $? "exception_supp
 
 # missing_file_fails (golden lists a path the tree does not produce)
 g=$(fresh_golden missing)
-printf '%s  no/such/file.txt\n' "$(printf x | shasum -a 256 | cut -d' ' -f1)" >> "$g/$COMBO.sha256"
+combo_edit "$g" "$COMBO" 'entries["no/such/file.txt"] = "'"$(printf x | shasum -a 256 | cut -d' ' -f1)"'"'
 out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
 check 1 "$ec" "missing_file_fails: exit"
 check "MISSING $COMBO no/such/file.txt" "$(grep '^MISSING' <<< "$out")" "missing_file_fails: MISSING line"
 
 # extra_file_fails (tree produces a path the golden lacks)
 g=$(fresh_golden extra)
-grep -v -F -- "  $target" "$g/$COMBO.sha256" > "$g/new" && mv "$g/new" "$g/$COMBO.sha256"
+combo_edit "$g" "$COMBO" 'del entries["'"$target"'"]'
 out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
 check 1 "$ec" "extra_file_fails: exit"
 check "EXTRA $COMBO $target" "$(grep '^EXTRA' <<< "$out")" "extra_file_fails: EXTRA line"
@@ -192,7 +221,7 @@ chmod +x "$T/fakepy2/python3"
 PATH="$T/fakepy2:$PATH" bash "$CHECK" --tree "$T/ctree" fastapi-github > /dev/null 2>&1; check 1 $? "tree_exit_1_without_a_report_fails"
 
 # a golden whose entries are all skipped compares nothing and must not be OK
-g=$(fresh_golden skipall); printf '# t\n%s  pnpm-lock.yaml\n' "$(printf x | shasum -a 256 | cut -d' ' -f1)" > "$g/fastapi-github.sha256"
+g=$(fresh_golden skipall); combo_edit "$g" fastapi-github 'entries.clear(); entries["pnpm-lock.yaml"] = "'"$(printf x | shasum -a 256 | cut -d' ' -f1)"'"'
 out=$(bash "$CHECK" --golden-dir "$g" --tree "$T/ctree" fastapi-github 2>&1); ec=$?
 check 1 "$ec" "tree_golden_with_nothing_to_compare_fails: exit"
 case "$out" in *"EMPTY fastapi-github"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: tree_golden_with_nothing_to_compare_fails: no EMPTY line [$out]" ;; esac
@@ -243,7 +272,7 @@ check 0 "$ec" "tc_scaffold_dir_is_ignored_without_tc_test ($out)"
 # path and usage handling: backslashes in a path are not interpreted, an unknown combo exits 2, -h prints usage
 rm -rf "$T/sk-bs"; mkdir -p "$T/sk-bs"; cp -R "$REPO_ROOT/skills/scaffold/shared" "$T/sk-bs/shared"
 printf 'x\n' > "$T/sk-bs/shared/template/a\tb"; printf 'template/a\\tb 644 - -\n' >> "$T/sk-bs/shared/template.manifest"
-g=$(fresh_golden bs); printf '%s  a\\tb\n' "$(printf 'x\n' | shasum -a 256 | cut -d' ' -f1)" >> "$g/$COMBO.sha256"
+g=$(fresh_golden bs); combo_edit "$g" "$COMBO" 'entries["a\\tb"] = "'"$(printf 'x\n' | shasum -a 256 | cut -d' ' -f1)"'"'
 TC_SCAFFOLD_DIR="$T/sk-bs" bash "$CHECK" --golden-dir "$g" --from-templates "$COMBO" > /dev/null 2>&1; check 0 $? "backslash_in_path_is_literal"
 # GNU sha256sum prefixes the hash with a backslash and escapes the name when the path has a backslash;
 # a stand-in that does the same must not change the result, because the check hashes stdin, not a name
@@ -349,32 +378,23 @@ check "MISMATCH $PCOMBO src/main.py" "$(grep '^MISMATCH' <<< "$out")" "formatter
 # --- argument and emptiness guards
 bash "$CHECK" --tree "$ptree" > /dev/null 2>&1; check 2 $? "tree_without_combo_rejected"
 bash "$CHECK" --tree "$ptree" "$PCOMBO" nextjs-github > /dev/null 2>&1; check 2 $? "tree_with_two_combos_rejected"
-g=$(fresh_golden empty); printf '# header only\n' > "$g/$COMBO.sha256"
+g=$(fresh_golden empty); combo_edit "$g" "$COMBO" 'entries.clear()'
 bash "$CHECK" --golden-dir "$g" "$COMBO" > /dev/null 2>&1; check 1 $? "empty_golden_fails"
 msg=$(TC_SCAFFOLD_DIR="$T/emptysk" bash "$CHECK" --from-templates "$COMBO" 2>&1 >/dev/null)
 case "$msg" in *"missing:"*"shared/template"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); echo "FAIL: from_templates names missing dirs [$msg]" ;; esac
 
 # tree_reports_missing_golden_path: a golden entry absent from DIR is MISSING, and one the expected tree cannot produce is STALE-EXPECTED
 g=$(fresh_golden treemiss)
-printf '%s  no/such/file.txt\n' "$(printf x | shasum -a 256 | cut -d' ' -f1)" >> "$g/$PCOMBO.sha256"
+combo_edit "$g" "$PCOMBO" 'entries["no/such/file.txt"] = "'"$(printf x | shasum -a 256 | cut -d' ' -f1)"'"'
 out=$(bash "$CHECK" --golden-dir "$g" --tree "$ptree" "$PCOMBO" 2>/dev/null); check 1 $? "tree_reports_missing_golden_path: exit"
 check "MISSING $PCOMBO no/such/file.txt" "$(grep '^MISSING' <<< "$out")" "tree_reports_missing_golden_path: MISSING line"
 check "STALE-EXPECTED $PCOMBO no/such/file.txt" "$(grep '^STALE-EXPECTED' <<< "$out")" "tree_reports_missing_golden_path: STALE-EXPECTED line"
 # a golden hash that no longer matches the expected tree
 g=$(fresh_golden treestale)
-python3 - "$g/$PCOMBO.sha256" <<'PY'
-import sys
-p = sys.argv[1]
-lines = open(p).read().split("\n")
-for n, l in enumerate(lines):
-    if l and not l.startswith("#"):
-        lines[n] = ("0" if l[0] != "0" else "f") + l[1:]
-        print(l.split("  ", 1)[1], file=open(p + ".path", "w"))
-        break
-open(p, "w").write("\n".join(lines))
-PY
+stale=$(sed -n 1p "$REALVIEW/$PCOMBO.sha256" | sed 's/^[^ ]*  //')
+combo_edit "$g" "$PCOMBO" 'entries["'"$stale"'"] = ("0" if entries["'"$stale"'"][0] != "0" else "f") + entries["'"$stale"'"][1:]'
 out=$(bash "$CHECK" --golden-dir "$g" --tree "$ptree" "$PCOMBO" 2>/dev/null); check 1 $? "tree_stale_expected: exit"
-check "STALE-EXPECTED $PCOMBO $(cat "$g/$PCOMBO.sha256.path")" "$(grep '^STALE-EXPECTED' <<< "$out")" "tree_stale_expected: line"
+check "STALE-EXPECTED $PCOMBO $stale" "$(grep '^STALE-EXPECTED' <<< "$out")" "tree_stale_expected: line"
 
 # placeholder_file_after_prettier_passes: a formatter-owned placeholder file passes when only the formatter's rewrite differs
 mkdir -p "$T/fakebin"
@@ -425,9 +445,93 @@ bash "$CHECK" --golden-dir --tree "$ptree" "$PCOMBO" > /dev/null 2>&1; check 2 $
 
 # an exceptions.txt path suppresses STALE-EXPECTED, MISSING and MISMATCH alike
 g=$(fresh_golden excall)
-printf '%s  no/such/file.txt\n' "$(printf x | shasum -a 256 | cut -d' ' -f1)" >> "$g/$PCOMBO.sha256"
+combo_edit "$g" "$PCOMBO" 'entries["no/such/file.txt"] = "'"$(printf x | shasum -a 256 | cut -d' ' -f1)"'"'
 printf '%s no/such/file.txt # test\n' "$PCOMBO" > "$g/exceptions.txt"
 bash "$CHECK" --golden-dir "$g" --tree "$ptree" "$PCOMBO" > /dev/null 2>&1; check 0 $? "exception_suppresses_stale_and_missing_in_tree"
+
+# --- per-path store probes: every drift shape is caught, every malformed store file fails closed and names the file
+# a path two combos share: dropping one combo's line is EXTRA for that combo only, the other combo stays OK
+shared=$(python3 - "$REALVIEW" "$COMBO" nextjs-azure <<'PY'
+import sys
+r, a, b = sys.argv[1:]
+pa = {l.split("  ", 1)[1].rstrip("\n") for l in open(f"{r}/{a}.sha256")}
+pb = {l.split("  ", 1)[1].rstrip("\n") for l in open(f"{r}/{b}.sha256")}
+print(sorted(pa & pb)[0])
+PY
+)
+g=$(fresh_golden dropped); combo_edit "$g" "$COMBO" 'del entries["'"$shared"'"]'
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" nextjs-azure); ec=$?
+check 1 "$ec" "combo_dropped_from_shared_path: exit"
+check "EXTRA $COMBO $shared" "$(grep '^EXTRA' <<< "$out")" "combo_dropped_from_shared_path: EXTRA line for the combo only"
+check "OK nextjs-azure" "$(grep '^OK' <<< "$out")" "combo_dropped_from_shared_path: the other combo stays OK"
+# a path only another combo holds, added to this combo: MISSING
+only=$(python3 - "$REALVIEW" "$COMBO" nextjs-azure <<'PY'
+import sys
+r, a, b = sys.argv[1:]
+pa = {l.split("  ", 1)[1].rstrip("\n") for l in open(f"{r}/{a}.sha256")}
+pb = {l.split("  ", 1)[1].rstrip("\n") for l in open(f"{r}/{b}.sha256")}
+print(sorted(pb - pa)[0])
+PY
+)
+g=$(fresh_golden added); combo_edit "$g" "$COMBO" 'entries["'"$only"'"] = "'"$(printf x | shasum -a 256 | cut -d' ' -f1)"'"'
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
+check 1 "$ec" "combo_added_to_a_path_it_lacks: exit"
+check "MISSING $COMBO $only" "$(grep '^MISSING' <<< "$out")" "combo_added_to_a_path_it_lacks: MISSING line"
+# a new output file with no store file: EXTRA for every combo that produces it
+g=$(fresh_golden newout); sf=$(store_file "$g" "$target"); rm "$sf"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO"); ec=$?
+check 1 "$ec" "added_output_file_without_snapshot: exit"
+check "EXTRA $COMBO $target" "$(grep '^EXTRA' <<< "$out")" "added_output_file_without_snapshot: EXTRA line"
+# a removed output file leaves an orphan snapshot: a template file gone from the trees, default mode
+rm -rf "$T/sk-gone"; mkdir -p "$T/sk-gone"; cp -R "$REPO_ROOT/skills/scaffold/shared" "$T/sk-gone/shared"
+rm "$T/sk-gone/shared/template/.claude/regen-harness.sh"
+out=$(TC_SCAFFOLD_DIR="$T/sk-gone" bash "$CHECK" "$COMBO"); ec=$?
+check 1 "$ec" "removed_output_file_leaves_orphan_snapshot: exit"
+check "MISSING $COMBO .claude/regen-harness.sh" "$(grep '^MISSING' <<< "$out" | grep -F ' .claude/regen-harness.sh')" "removed_output_file_leaves_orphan_snapshot: MISSING line"
+
+# malformed store: each case exits nonzero and names the store file
+bad_store() { # bad_store <name> <file body, printf format> — overwrite the store file of $target with the body
+  local g sf out ec
+  g=$(fresh_golden "$1"); sf=$(store_file "$g" "$target")
+  printf '%b' "$2" > "$sf"
+  out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
+  check 1 "$ec" "store_$1: exit"
+  check 1 "$([[ "$out" == *"${sf#"$g"/}"* && "$out" != *"OK $COMBO"* ]] && echo 1 || echo 0)" "store_$1: names the file and is never OK"
+}
+H=$(printf x | shasum -a 256 | cut -d' ' -f1)
+bad_store malformed_line "$COMBO not-a-hash\n"
+bad_store extra_field "$COMBO $H extra\n"
+bad_store double_space "$COMBO  $H\n"
+bad_store duplicate_combo "$COMBO $H\n$COMBO $H\n"
+bad_store unknown_combo "nosuch-combo $H\n"
+bad_store uppercase_hash "$COMBO $(tr a-f A-F <<< "$H")\n"
+bad_store crlf "$COMBO $H\r\n"
+bad_store comment_line "# note\n$COMBO $H\n"
+bad_store blank_line "$COMBO $H\n\n"
+bad_store empty_file ""
+bad_store no_final_newline "$COMBO $H"
+bad_store binary_garbage '\0377\0376\n'
+# unreadable file, stray file, link, wrongly named file, non-canonical path
+g=$(fresh_golden unreadable); sf=$(store_file "$g" "$target"); chmod 000 "$sf"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?; chmod 644 "$sf"
+if [[ -r "$sf" ]]; then
+  check 1 "$([[ $ec -ne 0 && "$out" == *"${sf#"$g"/}"* ]] && echo 1 || echo 0)" "store_unreadable_file_fails_and_names_it"
+fi
+g=$(fresh_golden stray); printf 'x\n' > "$g/files/README.txt"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 && "$out" == *"files/README.txt"* ]] && echo 1 || echo 0)" "store_stray_file_fails_and_names_it"
+g=$(fresh_golden regen_left); sf=$(store_file "$g" "$target"); cp "$sf" "$sf.regen.1"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 && "$out" == *"${sf#"$g"/}.regen.1"* ]] && echo 1 || echo 0)" "store_staging_leftover_fails_and_names_it"
+g=$(fresh_golden link); sf=$(store_file "$g" "$target"); mv "$sf" "$T/real-store-file"; ln -s "$T/real-store-file" "$sf"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 && "$out" == *"${sf#"$g"/}"* ]] && echo 1 || echo 0)" "store_symlinked_file_fails_and_names_it"
+g=$(fresh_golden dotted); mkdir -p "$g/files/.hidden"; printf '%s %s\n' "$COMBO" "$H" > "$g/files/.hidden/x.sha256"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 && "$out" == *"files/.hidden/x.sha256"* ]] && echo 1 || echo 0)" "store_non_canonical_path_fails_and_names_it"
+g=$(fresh_golden nostore); rm -rf "$g/files"
+out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
+check 1 "$ec" "store_missing_entirely_fails"
 
 echo "check-golden.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
