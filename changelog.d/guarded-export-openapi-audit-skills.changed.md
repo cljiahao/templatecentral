@@ -1,0 +1,1 @@
+- `scripts/export-openapi.py`, `scripts/export-openapi.mjs` and the two audit skills (`skill-audit`, `test-consolidate`) are now on the gate ratchet's guarded list: a change to one is judged by the ratchet like a change to a gate script, so edit them in a reviewed commit.

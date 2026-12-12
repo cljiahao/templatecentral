@@ -155,6 +155,37 @@ run "$T/bl_rebase"
 check 1 "$EC" "baseline: the rebaseline output is still flagged ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'the baseline grew')" "baseline: rebaseline names the growth"
 
+# Case-variant names: every path compare is case-insensitive. The variants are added through git plumbing, so a case-insensitive checkout cannot fold them into the exact name.
+addpath() { local w=$1 path=$2 content=$3 h; h=$(printf '%s' "$content" | git -C "$w" hash-object -w --stdin) && git -C "$w" update-index --add --cacheinfo "100644,$h,$path"; }
+# plumb <repo> <path> <content>: commit one path through the index, then sync the work tree to the commit.
+plumb() { addpath "$1" "$2" "$3" && git -C "$1" commit -q -m plumb && git -C "$1" reset -q --hard; }
+BLH=$(printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1\nlint\tsrc/b.ts\t2\ntypes\tsrc/t.ts\t1\n')
+BLG=$(printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t9\nlint\tsrc/b.ts\t2\ntypes\tsrc/t.ts\t1\n')
+mkb bl_case_grow; plumb "$T/bl_case_grow" ".Claude/Gate-Baseline.txt" "$BLG"; run "$T/bl_case_grow"
+check 1 "$EC" "baseline case: a case-variant baseline file with growth fails ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'WEAKENED .Claude/Gate-Baseline.txt')" "baseline case: names the variant file ($OUT)"
+mkb bl_case_same; plumb "$T/bl_case_same" ".Claude/Gate-Baseline.txt" "$BLH"; run "$T/bl_case_same"
+check 1 "$EC" "baseline case: even an equal case-variant baseline is a new baseline file ($OUT)"
+# base holds a mixed-case baseline and the branch grows it: judged, not skipped
+mkb bl_case_base; git -C "$T/bl_case_base" checkout -q main
+git -C "$T/bl_case_base" rm -q .claude/gate-baseline.txt; plumb "$T/bl_case_base" ".Claude/Gate-Baseline.txt" "$BLH"
+git -C "$T/bl_case_base" checkout -q feat; git -C "$T/bl_case_base" merge -q --ff-only main
+plumb "$T/bl_case_base" ".Claude/Gate-Baseline.txt" "$BLG"; run "$T/bl_case_base"
+check 1 "$EC" "baseline case: a mixed-case baseline file that changes is refused ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'UNREADABLE .Claude/Gate-Baseline.txt')" "baseline case: a changed case-variant baseline is UNREADABLE, fail closed ($OUT)"
+mkb bl_case_unrelated; plumb "$T/bl_case_unrelated" "Notes/Gate-Baseline.md" "x"; run "$T/bl_case_unrelated"
+check 0 "$EC" "baseline case: an unrelated file passes ($OUT)"
+# a config the base holds under a mixed-case name keeps its floor
+mk cfg_case; git -C "$T/cfg_case" checkout -q main
+plumb "$T/cfg_case" "Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 80 } } } }'
+git -C "$T/cfg_case" checkout -q feat; git -C "$T/cfg_case" merge -q --ff-only main
+plumb "$T/cfg_case" "Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 10 } } } }'; run "$T/cfg_case"
+check 1 "$EC" "config case: a lowered floor in a mixed-case config name fails ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'coverage floor lowered')" "config case: names the floor ($OUT)"
+# guarded set: a case-variant gate file is guarded
+mk guard_case; addpath "$T/guard_case" "Scripts/Check-Extra.sh" 'x'; git -C "$T/guard_case" commit -q -m g
+check 1 "$(cd "$T/guard_case" && bash scripts/gate-ratchet.sh --list-guarded HEAD | grep -c -i 'check-extra')" "guarded set: a case-variant check script is guarded"
+
 # Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
 mk pinned
 (cd "$T/pinned" && mkdir -p .claude/skills/skill-audit .claude/skills/test-consolidate \

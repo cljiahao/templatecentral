@@ -56,7 +56,7 @@ section_lines() { awk -v k="$2" '/^[^[:space:]#]/ { on = ($0 ~ "^" k ":") } on &
 # The run value (a plain scalar continues on every following blank or deeper-indented line, joined with one space, as YAML folds it; a trailing lone backslash is refused) has a trailing shell comment removed per line and is exactly one simple command, or the single non-blank, non-comment line of a run: | block, or the seeded guard `if command -v gitleaks ...; then <command>; fi`.
 # The command is the bare gitleaks binary, npx/pnpx/bunx gitleaks, pnpm/yarn/npm/bun exec|dlx gitleaks (not run, which starts a package script, and not a path before gitleaks), or docker run (--rm, -i, -t, -v/--volume, -w/--workdir) <image>; no env prefix.
 # Its subcommand is git, protect, detect or dir, and its arguments are only --pre-commit, --staged, --redact [N], -v, --verbose, --no-banner, --no-color, --log-level <v>, -c/--config <one relative path of [A-Za-z0-9._/-] with no .. or empty segment, to an existing non-empty regular file inside the project>, and in the docker form a positional path.
-# The command has one run: key and only the keys run, name, tags, stage_fixed, fail_text, priority, root and skip: false; pre-commit has only commands, jobs, scripts, parallel, piped, follow, fail_on_changes and skip: false; any other key is key:<name>, and top-level exclude_tags is refused. A line that is not a plain bare key: value (quoted or explicit key, space before the colon, merge key, alias, anchor, flow mapping) is form. A repeated command name under commands: is dup (jobs: compare the name: value), a repeated pre-commit: or a repeated key directly under it is duphook, a backslash in the run value is form, and lefthook-local.yml or top-level extends:/remotes: gives overlay, never ok. A trailing CR is stripped, so CRLF reads as LF. mixed: gitleaks appears next to an unquoted | & ; ( ) backtick, $( or another line, or a line ends in a backslash. multi: a command with gitleaks has more than one run: key.
+# The command has one run: key and only the keys run, name, tags, stage_fixed, fail_text, priority, root and skip: false; pre-commit has only commands, jobs, scripts, parallel, piped, follow, fail_on_changes and skip: false; any other key is key:<name>, and top-level exclude_tags is refused. A line that is not a plain bare key: value (quoted or explicit key, space before the colon, merge key, alias, anchor, flow mapping) is form. A repeated command name under commands: is dup (jobs: compare the name: value), a repeated pre-commit: or a repeated key directly under it is duphook, a backslash in the run value is form, and top-level extends:/remotes: or any Lefthook config name other than lefthook.yml (see lefthook_other_config) gives overlay, never ok. A trailing CR is stripped, so CRLF reads as LF. mixed: gitleaks appears next to an unquoted | & ; ( ) backtick, $( or another line, or a line ends in a backslash. multi: a command with gitleaks has more than one run: key.
 gitleaks_state() {
   local r out d root pd p plain=0 valid=0 firstbad=""
   out=$(awk '
@@ -267,8 +267,28 @@ ${out#*$'\n'}
 EOF
     if [ "$plain" = 0 ] && [ "$valid" = 0 ] && [ -n "$firstbad" ]; then r="arg:--config $firstbad"; fi
   fi
-  if [ "$r" = ok ] && { [ -f "$(dirname "$1")/lefthook-local.yml" ] || [ -f "$(dirname "$1")/.lefthook-local.yml" ]; }; then r=overlay; fi
+  if [ "$r" = ok ] && lefthook_other_config "$(dirname "$1")"; then r=overlay; fi
   printf '%s\n' "$r"
+}
+
+# lefthook_other_config <dir>: succeeds when <dir> or <dir>/.config holds any Lefthook config name other than the one judged, lefthook.yml. Allow-list: only lefthook.yml is read; every entry named lefthook or .lefthook with a dash, dot or underscore suffix (lefthook.yaml/.json/.jsonc/.toml, .lefthook.*, lefthook-local.* and .lefthook-local.* in any extension) is a config Lefthook may load and merge, so it gives overlay, never ok. The match ignores case, and Lefthook.YML counts as another name. A folder named .lefthook (the seeded hook scripts) is not a config and is skipped. Documented limit: a config loaded from outside the repository (the global config in the home folder, the LEFTHOOK_CONFIG environment variable, a remote) is not seen.
+lefthook_other_config() {
+  local d=$1 sub f n
+  for sub in "$d" "$d/.config"; do
+    [ -d "$sub" ] || continue
+    for f in "$sub"/* "$sub"/.[!.]* "$sub"/..?*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      n=$(printf '%s' "${f##*/}" | tr '[:upper:]' '[:lower:]')
+      case "$n" in
+        .lefthook) [ -d "$f" ] && [ ! -L "$f" ] && continue ;;
+      esac
+      case "$n" in
+        lefthook.yml) [ "${f##*/}" = lefthook.yml ] && [ "$sub" = "$d" ] && continue; return 0 ;;
+        lefthook | .lefthook | lefthook[-._]* | .lefthook[-._]*) return 0 ;;
+      esac
+    done
+  done
+  return 1
 }
 
 # hook_runs_lefthook <file>: proves the hook file calls lefthook at top level or through the generated call_lefthook function with no top-level exit before it; it does not prove a deliberately obfuscated hook is live.
@@ -306,7 +326,7 @@ if [ -f "$P/lefthook.yml" ]; then
     form) fail "lefthook.yml gitleaks" "lefthook.yml uses a YAML form the check cannot read (a quoted or explicit key, a space before the colon, a merge key, an alias or anchor, a flow mapping, or a list under a command key); write the gitleaks command plainly" "rewrite the pre-commit hook in plain two-space YAML" ;;
     dup) fail "lefthook.yml gitleaks" "a command name under commands: is repeated; the later entry can replace the gitleaks one" "rename or remove the repeated command name" ;;
     duphook) fail "lefthook.yml gitleaks" "pre-commit: or a key under it appears more than once; the later one can replace the earlier; keep one" "keep one pre-commit: block" ;;
-    overlay) fail "lefthook.yml gitleaks" "lefthook-local.yml, extends: or remotes: can change the pre-commit hook; check it by hand or remove it" "remove lefthook-local.yml, extends: and remotes:, or check them by hand" ;;
+    overlay) fail "lefthook.yml gitleaks" "another Lefthook config file (any lefthook or .lefthook name but lefthook.yml: lefthook-local.*, .lefthook-local.*, lefthook.yaml, .json, .jsonc, .toml, also under .config/), extends: or remotes: can change the pre-commit hook; check it by hand or remove it" "remove every Lefthook config file but lefthook.yml, and extends: and remotes:, or check them by hand" ;;
     skip) fail "lefthook.yml gitleaks" "the gitleaks command or the pre-commit hook sets skip: true" "remove skip: true from the hook and the gitleaks command" ;;
     *) fail "lefthook.yml gitleaks" "no run line in pre-commit invokes gitleaks (git, detect, protect or dir) outside a comment; the check reads only two-space indentation (commands: at 2 spaces, command names at 4, fields at 6), not 4-space indentation or flow mappings, and a bare gitleaks dir . is not accepted" "add a gitleaks command to the pre-commit section of lefthook.yml; skills/scaffold/shared/template-ts/lefthook.yml is the model" ;;
   esac

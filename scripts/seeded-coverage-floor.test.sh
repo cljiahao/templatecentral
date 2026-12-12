@@ -271,6 +271,17 @@ PATH_NOPNPM="$SYS"
 OUT=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$PATH_NOPNPM" bash scripts/set-coverage-floor.sh 2>&1)
 RC=$?
 check 2 "$RC" "pnpm missing"
+has "pnpm is not installed" "$OUT" "pnpm missing: the message names pnpm"
+# node missing: pnpm is present (stub), node is not on the PATH, so the refusal names node and writes nothing.
+SYS_NONODE="$T/sys-nonode"
+mkdir -p "$SYS_NONODE"
+for tool in "$SYS"/*; do [ "$(basename "$tool")" = node ] || ln -sf "$(readlink "$tool")" "$SYS_NONODE/$(basename "$tool")"; done
+before=$(cfg)
+OUT=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$STUBS:$SYS_NONODE" FAKE_PCT=70 bash scripts/set-coverage-floor.sh 2>&1)
+RC=$?
+check 2 "$RC" "node missing"
+has "node is not installed" "$OUT" "node missing: the message names node"
+check "$before" "$(cfg)" "node missing: the config is untouched"
 
 section "python: the floor is placed in pyproject.toml"
 fx py

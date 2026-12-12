@@ -15,7 +15,8 @@
 #   Maintenance PR: no fragment added, at least one existing fragment modified or deleted, and
 #   every path in the diff is under changelog.d/ (any path outside it, CHANGELOG.md and the
 #   version files included, fails). Same per-fragment rules as above; README.md may not be deleted.
-#   The output lists each modified and deleted fragment so a reviewer sees them.
+#   The output lists each modified and deleted fragment so a reviewer sees them, and an edit to changelog.d/README.md
+#   (which is no fragment and never counts as one) as "modified: README.md".
 #   Migration PR (the only CHANGELOG.md change empties "## [Unreleased]"): the same as a normal
 #   PR, and every entry removed from CHANGELOG.md is a line of an added fragment (backticks and *
 #   are ignored in that comparison, so a fragment may wrap a stray < in backticks or drop bold).
@@ -111,7 +112,7 @@ git diff --raw -z --no-renames --no-abbrev "$mb" HEAD > "$work/raw" || die "git 
 n_bad=0 n_rel=0 n_added=0 n_del=0 n_other=0 cl_status="" cl_mode="" cl_seen=0
 # Existing fragments the PR deletes or modifies; checked in the normal-PR block only, so a release
 # PR keeps its own rule 2 text.
-del_name=() del_om=() mod_name=() mod_om=() mod_nm=() mod_sha=()
+del_name=() del_om=() mod_name=() mod_om=() mod_nm=() mod_sha=() readme_st=()
 : > "$work/deleted"
 : > "$work/verfiles"
 : > "$work/verbad"
@@ -138,7 +139,7 @@ while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
       continue
     fi
     relq 2 "$label: nothing under $CL_DIR/ may be added or modified in a release PR"
-    if [[ $rest == README.md ]]; then continue; fi
+    if [[ $rest == README.md ]]; then readme_st+=("$st"); continue; fi
     if [[ $st == M ]]; then
       mod_name+=("$rest") mod_om+=("$_om") mod_nm+=("$nm") mod_sha+=("$nsha"); continue
     fi
@@ -313,6 +314,9 @@ if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
       echo "changelog-check: modified: $rest"
     fi
     i=$((i + 1))
+  done
+  for st in "${readme_st[@]+"${readme_st[@]}"}"; do
+    if [[ $st == M ]]; then echo "changelog-check: modified: README.md"; else echo "changelog-check: changed: README.md (status $st)"; fi
   done
   while IFS=$'\t' read -r p st; do
     bad "$p: status $st; a version file may only be modified or added in a normal PR"
