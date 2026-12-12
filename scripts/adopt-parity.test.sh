@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# scripts/adopt-parity.test.sh — adopt seeds the scaffold's rule set, behind the gate baseline.
+# scripts/adopt-parity.test.sh — checks the adopt doc text against the stack templates, and runs the baseline gate on scratch fixtures.
 # Usage: bash scripts/adopt-parity.test.sh
-# Part 1 (drift guard): every rule, flag and file that skills/migrate/general/adopt-install.md names exists in the stack templates it points to, and a11y is named for the React stacks only.
+# Part 1 (doc text vs templates): every rule, flag and file that skills/migrate/general/adopt-install.md names exists in the stack templates it points to, and a11y is named for the React stacks only. It does not run the steps the doc describes.
 # Part 2 (probes, scratch fixtures only): the baseline is the only allow-list. Findings recorded at adoption pass; a new finding, also in a touched file that already has recorded ones, fails.
+# Part 3 (simulated): doc text for the lint and noImplicitOverride steps, plus one run of the seeded gate scripts against fake eslint and tsc stubs. The run is simulated: it does not prove real eslint or tsc behave the same, and CI installs neither.
+# Part 4 (doc text): step 7a is written before step 11 and says to run plain lint only after it; the order is prose, not enforced.
 # The tools' output is a fixed text in the format each adapter reads, so no linter or compiler is installed.
 set -uo pipefail
 
@@ -102,8 +104,8 @@ LEG
 { cat "$T/pyright-legacy.txt"; echo '  src/legacy.py:30:9 - error: Return type is unknown (reportUnknownParameterType)'; } > "$T/pyright-new.txt"
 probe types pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyright
 
-# --- Part 3: adoption leaves the project's plain lint, build and typecheck as green as before ---
-# Fixture: legacy code with a lint violation and a class member that overrides without `override`. Fake eslint and tsc stand in for the tools (none is installed here); the fake tsc raises TS4114 only when tsconfig turns noImplicitOverride on.
+# --- Part 3 (simulated): adoption leaves the project's plain lint, build and typecheck as green as before ---
+# Fixture: legacy code with a lint violation and a class member that overrides without `override`. SIMULATED: fake eslint and tsc stand in for the tools (CI's quick-checks job installs neither); the fake tsc raises TS4114 only when tsconfig turns noImplicitOverride on.
 WRAP='bash scripts/gate-baselined.sh lint -- eslint .'
 has "$DOC" "$WRAP" "doc wires the plain lint script through the baseline wrapper (nextjs, vite-react)"
 has "$DOC" 'bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"' "doc wires the plain lint script through the baseline wrapper (nestjs)"
@@ -161,5 +163,12 @@ runs typecheck; check 2 $? "control: noImplicitOverride turned on fails typechec
 # greenfield: every stack template keeps noImplicitOverride on
 for st in nextjs vite-react nestjs; do has "$SK/scaffold/$st/template/tsconfig.json" '"noImplicitOverride": true' "greenfield $st keeps noImplicitOverride on"; done
 
-echo "adopt-parity.test: $PASS passed, $FAIL failed"
+# --- Part 4: step 7a precedes step 11 in the doc, and tells the reader to lint only after step 11 (prose order only) ---
+l7a=$(grep -n '^7a\. ' "$DOC" | head -1 | cut -d: -f1)
+l11=$(grep -n '^11\. ' "$DOC" | head -1 | cut -d: -f1)
+[ -n "$l7a" ] && [ -n "$l11" ] && [ "$l7a" -lt "$l11" ]; check 0 $? "doc writes step 7a before step 11"
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
+has "$DOC" 'run `pnpm lint` only after step 11' "step 7a says to run plain lint only after step 11"
+
+echo "adopt-parity.test (part 3 is simulated): $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
