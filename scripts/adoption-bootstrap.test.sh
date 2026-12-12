@@ -115,6 +115,12 @@ baseline 'lint\tsrc/app.ts\tmany\n'
 commit_all "$D"
 rat; check 1 "$EC" "probe 7: a non-numeric count is refused ($OUT)"
 
+adopt p7d
+printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 1 "$EC" "probe 7: a header-only baseline is refused ($OUT)"
+has "has no rows" "$OUT" "probe 7: the header-only message says no rows"
+
 # 8 a malformed baseline header is an unusable file: exit 2.
 adopt p8
 printf '# not the header\nlint\tsrc/app.ts\t3\n' > "$D/.claude/gate-baseline.txt"

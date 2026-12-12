@@ -174,9 +174,11 @@ adoption_baseline_ok() {
   [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
   bad=$(tail -n +2 "$wd/bl.new" | LC_ALL=C awk -F'\t' '
     BEGIN { n = split("deadcode dockerfile docs duplicate-tests exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+    $0 == "" { print "empty row"; next }
     !($1 in ok) { print "unknown gate " $1; next }
     NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; next }
     $3 !~ /^[1-9][0-9]*$/ { print "bad count" }')
+  [ -n "$(tail -n +2 "$wd/bl.new")" ] || bad='the file has no rows'
   [ -z "$bad" ] || { printf 'gate-ratchet: %s: %s\n' "$b" "${bad%%$'\n'*}" >&2; return 1; }
   grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/head.paths" && grep -Fxq -- "${pre}scripts/lib.sh" "$wd/head.paths" || return 1
   mkdir -p "$wd/gbh"
