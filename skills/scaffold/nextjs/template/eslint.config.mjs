@@ -81,6 +81,7 @@ const config = [
     plugins: { sonarjs: sonarjsPlugin, vitest: vitest },
     rules: {
       'vitest/expect-expect': 'error',
+      'vitest/valid-expect': 'error',
       'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',

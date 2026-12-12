@@ -273,7 +273,7 @@ if [[ $rc -eq 0 ]]; then PASS=$((PASS + n)); else
 mk q-frag; frag a.added.md; commit f
 runq "normal PR adding a fragment prints no release rule text" 0
 mk q-readme; frag a.added.md; echo "- x" > "$R/changelog.d/README.md"; commit f
-runq "normal PR adding a fragment and editing changelog.d/README.md prints no release rule text" 0
+runq "normal PR adding a fragment and editing changelog.d/README.md prints no release rule text" 0 "modified: README.md"
 mk q-del; git -C "$R" checkout -q main; frag old.added.md; commit old; git -C "$R" checkout -q -b pr2
 git -C "$R" rm -q changelog.d/old.added.md; frag a.added.md; commit f
 runq "normal PR deleting an existing fragment beside an added one passes (P2)" 0 "deleted: old.added.md"
@@ -346,7 +346,10 @@ mk readme; echo "- x" > "$R/changelog.d/README.md"; commit f
 run "README.md edit does not count" 1 "no fragment added"
 
 mk readme2; echo "- x" > "$R/changelog.d/README.md"; frag a.added.md; commit f
-run "README.md edit beside a fragment is tolerated" 0
+run "README.md edit beside a fragment is tolerated and listed as modified" 0 "modified: README.md"
+
+mk readme3; frag a.added.md; commit f
+run "no README.md edit: output does not list README.md" 0 "" "README.md"
 
 mk modfrag; git -C "$R" checkout -q main; frag old.added.md; commit old; git -C "$R" checkout -q -b pr2
 echo "- more" >> "$R/changelog.d/old.added.md"; commit mod
