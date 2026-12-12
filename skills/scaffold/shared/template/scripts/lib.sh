@@ -131,5 +131,52 @@ select_project_python() {
   py=$env/bin/python
 }
 
+# adoption_bootstrap <merge-base-sha> [project-dir]: the one predicate for the first push of a harness ADOPTION branch.
+# Prints the verified seeded entries ("sha256<TAB>path", project-relative) and returns 0 only when ALL hold; otherwise returns 1 and prints nothing on stdout.
+#   1. The merge base holds no .claude/harness.json and no scripts/gate-ratchet.sh anywhere in its tree (any case): a base that already has the harness is judged by the normal rules, whatever HEAD claims.
+#   2. HEAD .claude/harness.json is a regular file (not a link) that declares "route": "adopt".
+#   3. Every entry of that manifest whose path the seeded-files rules exempt (scripts/<name>, .lefthook/, .claude/, and listed in .claude/seeded-paths.txt) is a regular file at HEAD whose blob sha256 equals the manifest hash.
+# The seeded tree is read from HEAD blobs, never from the working tree, so what is judged is what is pushed. The manifest and the path list are the ones the plugin wrote at seed time; a project that rewrites a seeded file AND its manifest hash together is not caught here (the same limit as seeded-diff.sh). CI, which the label path governs, is the final gate.
+# Will not catch: hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
+# A reason goes to stderr once the base is known to hold no harness; a base that has the harness says nothing.
+adoption_bootstrap() {
+  local mb=${1:-} dir=${2:-.} entries allow h p line mode type want have n=0 out=""
+  git -C "$dir" rev-parse --verify --quiet "${mb}^{commit}" > /dev/null 2>&1 || return 1
+  if git -C "$dir" ls-tree -r --name-only "$mb" 2> /dev/null | grep -Eiq '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$'; then return 1; fi
+  adoption_refuse() { printf 'adoption bootstrap: not granted: %s\n' "$1" >&2; return 1; }
+  git -C "$dir" ls-tree -r --name-only "$mb" > /dev/null 2>&1 || { adoption_refuse "cannot read the merge base tree"; return 1; }
+  [ "$(git -C "$dir" ls-tree HEAD -- .claude/harness.json 2> /dev/null | cut -c1-6)" = 100644 ] || { adoption_refuse ".claude/harness.json is not a regular file at HEAD"; return 1; }
+  [ "$(git -C "$dir" ls-tree HEAD -- .claude/seeded-paths.txt 2> /dev/null | cut -c1-6)" = 100644 ] || { adoption_refuse ".claude/seeded-paths.txt is not a regular file at HEAD"; return 1; }
+  git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null | tr -d '\r' | grep -Eq '^ *"route": "adopt",?$' || { adoption_refuse ".claude/harness.json does not declare the adopt route"; return 1; }
+  entries=$(git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null | tr -d '\r' | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
+  [ -n "$entries" ] || { adoption_refuse "the manifest lists no seeded file"; return 1; }
+  allow=$'\n'$(git -C "$dir" show HEAD:./.claude/seeded-paths.txt 2> /dev/null | tr -d '\r')$'\n'
+  while IFS=' ' read -r h p; do
+    case "$p" in
+      /* | *..* | "" | scripts/*/*) continue ;;
+      scripts/* | .lefthook/* | .claude/*) ;;
+      *) continue ;;
+    esac
+    case "$allow" in *$'\n'"$p"$'\n'*) ;; *) continue ;; esac
+    line=$(git -C "$dir" ls-tree HEAD -- "$p" 2> /dev/null)
+    mode=${line%% *}
+    type=${line#* }; type=${type%% *}
+    if [ "$type" != blob ] || { [ "$mode" != 100644 ] && [ "$mode" != 100755 ]; }; then adoption_refuse "$p is not a regular file at HEAD"; return 1; fi
+    want=$h
+    if command -v shasum > /dev/null 2>&1; then
+      have=$(git -C "$dir" cat-file blob "HEAD:./$p" 2> /dev/null | shasum -a 256 | cut -d' ' -f1)
+    else
+      have=$(git -C "$dir" cat-file blob "HEAD:./$p" 2> /dev/null | sha256sum | cut -d' ' -f1)
+    fi
+    [ "$have" = "$want" ] || { adoption_refuse "$p differs from its seeded hash"; return 1; }
+    out="$out$want"$'\t'"$p"$'\n'
+    n=$((n + 1))
+  done <<ADOPT_ENTRIES
+$entries
+ADOPT_ENTRIES
+  [ "$n" -gt 0 ] || { adoption_refuse "no exempt seeded path is listed"; return 1; }
+  printf '%s' "$out"
+}
+
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
 tc_lib_loaded() { :; }

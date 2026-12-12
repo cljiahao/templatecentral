@@ -2,7 +2,7 @@
 # Workaround detector: check-workarounds.sh [base-ref]. The standard: a change adds no suppression marker and removes no covering test.
 # 1. Added lines that silence a tool (lint, type, coverage markers, skipped or focused tests, "as any"). Only the lines this change adds are read, taken from the diff.
 # 2. Test files this change deletes or empties while the source they cover is still in the tree.
-# Base: the base-ref argument (CI passes origin/<branch>), else origin/HEAD, origin/main or origin/master (the pre-push hook passes none). No base found fails closed.
+# Base: the base-ref argument (CI passes origin/<branch>), else resolve_base (the pre-push hook passes none). With no base, a genuine first push (the decision gate-ratchet.sh auto makes, as in check-shared-gates.sh) prints a note and exits 0; any other case fails closed.
 # The root eslint.config is judged by the ratchet, so only its eslint-disable markers are skipped here.
 # Empty error handlers are left to the seeded lint (ruff S110 and SIM105, ESLint no-empty, eslint-config-next).
 # No waiver file and no allow comment exist: fix the cause, or change the rule in config in its own reviewed change.
@@ -22,10 +22,23 @@ if [ -n "$base" ]; then
   case "$base" in -* | *[!A-Za-z0-9._/-]*) echo "check-workarounds: base '$base' is not a ref name. Pass origin/<branch>." >&2; exit 1 ;; esac
   git rev-parse --verify -q "$base^{commit}" > /dev/null || { echo "check-workarounds: base '$base' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
 else
-  for cand in refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
-    if git rev-parse --verify -q "$cand^{commit}" > /dev/null 2>&1; then base=$cand; break; fi
-  done
-  [ -n "$base" ] || { echo "check-workarounds: no base found (origin/HEAD, origin/main, origin/master). Fetch with full history (fetch-depth 0), or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2; exit 1; }
+  # No base named: resolve_base picks it (templatecentral.base, upstream, origin/HEAD, origin/main, origin/master). With none, the first-push decision is gate-ratchet.sh's own, the one check-shared-gates.sh asks: it is asked, not repeated here.
+  base=$(resolve_base) || base=""
+  if [ -z "$base" ]; then
+    [ -f scripts/gate-ratchet.sh ] || { echo "check-workarounds: no base found and scripts/gate-ratchet.sh is missing, so a first push cannot be told from a broken checkout. Fetch origin, or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2; exit 1; }
+    ratchet_rc=0
+    ratchet_out=$(bash scripts/gate-ratchet.sh auto 2>&1) || ratchet_rc=$?
+    case "$ratchet_out" in
+      *"first push"*)
+        [ "$ratchet_rc" -eq 0 ] || { echo "check-workarounds: no base found and the ratchet did not accept this as a first push. Fetch origin, or pass the base." >&2; exit 1; }
+        echo "check-workarounds: first push: there is no base branch to compare with"
+        exit 0
+        ;;
+    esac
+    echo "check-workarounds: no base found (no upstream, origin/HEAD, origin/main, origin/master) and this is not a first push. Fetch with full history (fetch-depth 0), or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2
+    exit 1
+  fi
+  base=$(full_ref "$base")
 fi
 from=$(git merge-base "$base" "$head") || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
 
