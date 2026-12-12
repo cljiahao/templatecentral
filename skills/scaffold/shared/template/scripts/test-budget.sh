@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Test budget: test-budget.sh [-v] [project-dir]. Offline and read-only; plain text analysis, nothing installed.
+# Test budget: test-budget.sh [-v] [--base REF] [project-dir]. Offline and read-only; plain text analysis, nothing installed.
 # Enforces ADR-0001. Exit 0 within budget, 1 when the ratio is over the limit, 2 on bad input or an internal failure.
 # Only one thing fails: test LOC per 100 source LOC above TEST_BUDGET_MAX_RATIO (default 35; set but empty is an error).
+# Day-two allowance: an app over the limit still passes when the excess test LOC (T - limit * S / 100) grew by no more than the new
+# source LOC in the same change, so tests up to 1:1 with new source are allowed on top of the ratio. The change is the working tree against
+# the merge base of the base ref (--base REF, else BASE_REF, else origin/main). Both ends are counted by this script's own rules, so the
+# base side is measured, not read from a file. Only allow-listed source earns allowance: code under the app's src folder (an app with no
+# src folder: code under app, lib, pages, components, server, services, utils, hooks or api), never a test file and never a path under
+# a fixtures, __fixtures__, mocks, __mocks__, generated, __generated__ or testdata folder. The allowance is the app's NET source growth,
+# so deleted source never raises it. An unreadable base ref or merge base fails closed: the breach stands and the message says why.
+# An app already over the limit at the base keeps its old excess; only growth past the new source LOC is refused.
+# Will not catch (documented limits): padding inside the 1:1 allowance; source lines inflated with real but useless code; a rename or
+# move, which is net zero for the app it leaves and an add for the app or folder it lands in; a base ref chosen by the caller (CI passes the pull request target).
 # Likely duplicates (a title repeated in one file or across files, near-identical assertion sets, a unit and an e2e
 # file naming the same route or imported function) are reported and never fail; -v lists them, plus a count of
 # test-file lines over 300 bytes. An unreadable file fails closed: exit 2 with one line naming it.
@@ -11,6 +21,7 @@
 # Limits: tests in folders that match none of those patterns (spec/, e2e/, cypress/ without a .test. or .spec.
 # suffix) count as source or are ignored, as in the plugin's gate; size is counted by line, not by what a line holds.
 # A symlink to a file is read through, as in the plugin's gate; a symlink to a folder is skipped.
+# --counts (internal) prints "label TAB src TAB test TAB allowance-source" per app and exits 0; --no-base skips the day-two allowance.
 set -uo pipefail
 export LC_ALL=C
 
@@ -20,14 +31,23 @@ die() {
 }
 
 VERBOSE=0
+COUNTS=0
+NOBASE=0
+BASEREF=${BASE_REF:-}
 TARGET=
-for arg in "$@"; do
+while [ $# -gt 0 ]; do
+  arg=$1
+  shift
   case "$arg" in
     -v | --verbose) VERBOSE=1 ;;
+    --counts) COUNTS=1 ;;
+    --no-base) NOBASE=1 ;;
+    --base) [ $# -gt 0 ] && [ -n "$1" ] || die "--base needs a ref"; BASEREF=$1; shift ;;
     -*) die "unknown option: $arg" ;;
     *) [ -z "$TARGET" ] || die "one project folder at most"; TARGET=$arg ;;
   esac
 done
+BASEREF=${BASEREF:-origin/main}
 if [ -z "$TARGET" ]; then
   case "$0" in
     */*) TARGET=${0%/*}/.. ;;
@@ -220,6 +240,8 @@ function note(kindrow, text) {
 }
 BEGIN {
   CAP = 5
+  n = split("app lib pages components server services utils hooks api", AR, " ")
+  for (i = 1; i <= n; i++) AROOT[AR[i]] = 1
   nA = 0
   while ((getline rec < APPS) > 0) {
     split(rec, R, "\t")
@@ -245,6 +267,8 @@ BEGIN {
     D = "/"
     for (i = 1; i < n; i++) D = D P[i] "/"
     SD[nf] = (index(D, "/src/") > 0)
+    FX[nf] = (D ~ /\/(fixtures?|__fixtures__|__mocks__|mocks|generated|__generated__|testdata)\//) ? 1 : 0
+    TOP[nf] = (n > 1) ? P[1] : ""
     if (SD[nf]) HS[a] = 1
     isT = (index(name, ".test.") || index(name, ".spec.") || substr(name, 1, 5) == "test_" \
       || (length(name) >= 8 && substr(name, length(name) - 7) == "_test.py") \
@@ -327,12 +351,16 @@ BEGIN {
     FK[nf] = loc
   }
   for (a = 1; a <= nA; a++) {
-    src = 0; tst = 0; tfiles = 0
+    src = 0; tst = 0; tfiles = 0; asrc = 0
     for (f = 1; f <= nf; f++) {
       if (FA[f] != a) continue
       if (FT[f]) { tst += FK[f]; tfiles++ }
-      else if (SD[f] || !HS[a]) src += FK[f]
+      else {
+        if (SD[f] || !HS[a]) src += FK[f]
+        if (!FX[f] && (HS[a] ? SD[f] : (TOP[f] in AROOT))) asrc += FK[f]
+      }
     }
+    CL[a] = AL[a] "\t" src "\t" tst "\t" asrc
     ratio = (src > 0) ? sprintf("%.2f", 100 * tst / src) : "n/a"
     if (src > 0 && tst * 100 > LIM * src) {
       nR++
@@ -388,6 +416,7 @@ BEGIN {
     S[a] = line
     totDup += nSame + nSim + nUE
   }
+  for (a = 1; a <= nA; a++) print "C\t" CL[a]
   for (a = 1; a <= nA; a++) print "S\t" S[a]
   for (j = 1; j <= nR; j++) print "B\t" RR[j]
   for (j = 1; j <= nV; j++) print "V\t" VR[j]
@@ -411,8 +440,10 @@ nb=0
 nv=0
 : > "$wd/b"
 : > "$wd/v"
+: > "$wd/counts"
 while IFS="$TAB" read -r tag text; do
   case "$tag" in
+    C) printf '%s\n' "$text" >> "$wd/counts" ;;
     S) summary="${summary:+$summary | }$text" ;;
     B) printf '%s\n' "$text" >> "$wd/b"; nb=$((nb + 1)) ;;
     V) printf '%s\n' "$text" >> "$wd/v"; nv=$((nv + 1)) ;;
@@ -427,8 +458,64 @@ if [ "$unreadable" -gt 0 ]; then
   die "cannot read $unreadable_first$more (an unreadable file could hide a breach)"
 fi
 
+if [ "$COUNTS" -eq 1 ]; then
+  cat "$wd/counts"
+  exit 0
+fi
+
+# Day-two allowance: a breach stands unless the excess grew by no more than the new allow-listed source LOC since the merge base.
+if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
+  why=
+  hdrnote=
+  mb=
+  prefix=
+  if ! command -v git > /dev/null 2>&1; then why="git is missing"
+  elif ! git -C "$root" rev-parse --verify -q "$BASEREF^{commit}" > /dev/null 2>&1; then why="the base ref $BASEREF cannot be read"
+  elif ! mb=$(git -C "$root" merge-base "$BASEREF" HEAD 2> /dev/null) || [ -z "$mb" ]; then why="no merge base between $BASEREF and HEAD"
+  elif ! prefix=$(git -C "$root" rev-parse --show-prefix 2> /dev/null); then why="cannot locate $root in its repository"
+  else
+    mkdir "$wd/base" "$wd/ceil" || die "cannot create a temporary folder"
+    gdir=$(git -C "$root" rev-parse --absolute-git-dir 2> /dev/null) || gdir=
+    if [ -z "$gdir" ] \
+      || ! GIT_DIR=$gdir GIT_INDEX_FILE=$wd/base.idx git read-tree "$mb" 2> /dev/null \
+      || ! GIT_DIR=$gdir GIT_INDEX_FILE=$wd/base.idx git checkout-index -a --prefix="$wd/base/" 2> /dev/null; then
+      why="cannot read the tree at the merge base $mb"
+    elif ! [ -d "$wd/base/$prefix" ]; then
+      why="the project folder does not exist at the merge base $mb"
+    elif ! GIT_CEILING_DIRECTORIES=$wd bash "$here/test-budget.sh" --counts --no-base "$wd/base/$prefix" > "$wd/basecounts" 2> "$wd/baseerr"; then
+      why="the base tree could not be measured ($(head -n 1 "$wd/baseerr"))"
+    fi
+  fi
+  if [ -n "$why" ]; then
+    hdrnote="; the change cannot be measured ($why), so no day-two allowance applies: set --base or BASE_REF to a ref this checkout has"
+  else
+    awk -F'\t' -v LIM="$LIMIT" -v BASEF="$wd/basecounts" '
+      BEGIN { while ((getline l < BASEF) > 0) { split(l, X, "\t"); bs[X[1]] = X[2] + 0; bt[X[1]] = X[3] + 0; ba[X[1]] = X[4] + 0 } }
+      {
+        label = $1; src = $2 + 0; tst = $3 + 0; asrc = $4 + 0
+        if (!(src > 0 && tst * 100 > LIM * src)) next
+        exh = tst * 100 - LIM * src
+        exb = bt[label] * 100 - LIM * bs[label]
+        if (exb < 0) exb = 0
+        da = asrc - ba[label]
+        if (da < 0) da = 0
+        if (exh - exb <= 100 * da) next
+        printf "%s: test LOC %d vs source LOC %d: %.2f per 100 source LOC, limit %s (TEST_BUDGET_MAX_RATIO)\n", label, tst, src, 100 * tst / src, LIM
+        printf "%s: test LOC over the %s per 100 limit grew by %.0f in this change, more than the %d new source LOC it may grow by\n", label, LIM, (exh - exb) / 100, da
+      }' "$wd/counts" > "$wd/refused" || die "analysis of the change failed"
+    if [ -s "$wd/refused" ]; then
+      awk 'NR % 2 == 1' "$wd/refused" > "$wd/b"
+      awk 'NR % 2 == 0' "$wd/refused" > "$wd/notes"
+      nb=$(wc -l < "$wd/b" | tr -d ' ')
+      cat "$wd/notes" >> "$wd/b"
+    else
+      nb=0
+    fi
+  fi
+fi
+
 if [ "$nb" -gt 0 ]; then
-  printf 'test-budget: FAIL, %s breach(es); fix per ADR-0001 (test each behaviour once)\n' "$nb"
+  printf 'test-budget: FAIL, %s breach(es); fix per ADR-0001 (test each behaviour once)%s\n' "$nb" "${hdrnote:-}"
   head -n 18 "$wd/b"
   [ "$nb" -le 18 ] || printf '... and %s more\n' "$((nb - 18))"
   exit 1
