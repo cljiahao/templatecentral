@@ -168,7 +168,7 @@ mkb bl_case_same; plumb "$T/bl_case_same" ".Claude/Gate-Baseline.txt" "$BLH"; ru
 check 1 "$EC" "baseline case: even an equal case-variant baseline is a new baseline file ($OUT)"
 # base holds a mixed-case baseline and the branch grows it: judged, not skipped
 mkb bl_case_base; git -C "$T/bl_case_base" checkout -q main
-git -C "$T/bl_case_base" rm -q --cached .claude/gate-baseline.txt; plumb "$T/bl_case_base" ".Claude/Gate-Baseline.txt" "$BLH"
+git -C "$T/bl_case_base" rm -q .claude/gate-baseline.txt; plumb "$T/bl_case_base" ".Claude/Gate-Baseline.txt" "$BLH"
 git -C "$T/bl_case_base" checkout -q feat; git -C "$T/bl_case_base" merge -q --ff-only main
 plumb "$T/bl_case_base" ".Claude/Gate-Baseline.txt" "$BLG"; run "$T/bl_case_base"
 check 1 "$EC" "baseline case: a mixed-case baseline file that changes is refused ($OUT)"
