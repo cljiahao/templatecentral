@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Harness refresh: bring the seeded harness files of a project up to the current templateCentral templates without losing local edits.
-# Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>] [--route <scaffold|adopt>]
+# Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>] [--route <scaffold|adopt>] [--keep <path>]
 # Default is a dry run: one line per file, nothing written. Classes:
 #   SAME     identical to the current template
 #   REPLACE  not identical, and identical to a file a released version shipped (replaced on --apply)
@@ -16,7 +16,7 @@
 # the copies under .claude/.harness-base/) prove nothing: regen-harness.sh and the re-baseline step rewrite them from the current
 # file. A file with no hash match, or no list, is MODIFIED; the script never guesses.
 # A file whose template carries a __TC_<NAME>__ placeholder is SAME, REPLACE (the project's text with the placeholder lines removed matches a masked row of the released list; the new template is written with the project's own values) or MODIFIED.
-# A sidecar the refresh wrote is recorded in .claude/harness-reviewed.txt with the template's hash; once the sidecar is gone the file is settled (SAME) for that template.
+# A sidecar the refresh wrote is recorded in .claude/harness-reviewed.txt with the template's hash and the hash of your file at that moment. The file is settled (SAME) for that template only when the sidecar is gone AND your file changed since (you merged or edited it): a deleted sidecar with the file untouched is "not reviewed", so the notice stays. To keep your own file as it is against this template, run --keep <path> (after deleting the sidecar): it writes the row <template sha256><TAB><path><TAB>keep; a newer template has another hash and opens the file again.
 # --apply refuses a dirty git tree (or no git) unless --allow-dirty, so the change is one reviewable diff. It also refreshes the
 # records of the files it wrote, runs harness-live.sh, and with --baseline runs quality-baseline.sh before and after and compares.
 # --baseline runs the project's lint, typecheck and tests and installs pinned scratch tools (network): use it only after the user's yes.
@@ -25,7 +25,7 @@
 # A dry run with it prints what would be recorded and writes nothing. It runs the project's own lint and type tools; see harness-refresh.md.
 # Route: .claude/harness.json records "route": "scaffold" or "adopt" (tc-copy.sh TC_PART=manifest, TC_ROUTE). On "adopt" every --apply also runs
 # tc-copy.sh TC_PART=adopt, which appends the lines an adopted project's .gitignore, .prettierignore or requirements-dev.txt lack and, when package.json
-# lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (.claude/rules/<stack>.md = scaffold; docs/quality-baseline.md or .claude/gate-baseline.txt = adopt) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
+# lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (docs/quality-baseline.md or .claude/gate-baseline.txt alone = adopt; scaffold is never inferred, a stack guide copy proves nothing) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
 # until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
 # No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
@@ -44,6 +44,7 @@ PROJ=
 APPLY=0
 DIRTY_OK=0
 STACK=
+KEEP=
 ROUTE_ARG=
 BASEDIR=
 GB=0
@@ -56,6 +57,7 @@ while [ $# -gt 0 ]; do
     --route) shift; [ $# -gt 0 ] || die "--route needs a value"; ROUTE_ARG=$1 ;;
     --gate-baseline) GB=1 ;;
     --prune) PRUNE=1 ;;
+    --keep) shift; [ $# -gt 0 ] || die "--keep needs a path"; KEEP="$KEEP$NL$1" ;;
     --baseline)
       case "${2:-}" in
         ''|-*) GB=1 ;;
@@ -68,6 +70,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$PROJ" ] || [ ! -d "$PROJ" ]; then die "usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <stack>] [--route <scaffold|adopt>]"; fi
 [ -z "$BASEDIR" ] || [ "$APPLY" -eq 1 ] || die "--baseline needs --apply"
+[ -z "$KEEP" ] || [ "$APPLY" -eq 0 ] || die "--keep is its own step: run it without --apply"
 [ "$PRUNE" -eq 0 ] || [ "$GB" -eq 1 ] || die "--prune needs --baseline (the bare form)"
 case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unsupported stack '$STACK': templateCentral supports nestjs, nextjs, vite-react and fastapi only; nothing was written" ;; esac
 case "$ROUTE_ARG" in ''|scaffold|adopt) ;; *) die "unknown route '$ROUTE_ARG' (scaffold or adopt)" ;; esac
@@ -145,13 +148,12 @@ if [ -f "$HJ" ]; then
     '')
       if [ -n "$ROUTE_ARG" ]; then ROUTE=$ROUTE_ARG; RECORD_ROUTE=1
       else
-        # No route and none named: read the evidence a project carries. A scaffold seeds the stack's .claude/rules guide; an adoption leaves docs/quality-baseline.md or .claude/gate-baseline.txt.
-        # Exactly one kind of evidence decides; none or both is ambiguous and fails closed with the two exact commands.
+        # No route and none named: only an adoption record is evidence. A scaffold leaves nothing an adoption cannot also hold (an adopted project may copy .claude/rules/<stack>.md), so scaffold is never inferred: it needs --route scaffold.
+        # An adoption record alone decides adopt; a seeded stack guide with or without a record, or no evidence, is ambiguous and fails closed with the two exact commands.
         ev_sc=0 ev_ad=0
         [ -f "$P/.claude/rules/$STACK.md" ] && ev_sc=1
         { [ -f "$P/docs/quality-baseline.md" ] || [ -f "$P/.claude/gate-baseline.txt" ]; } && ev_ad=1
-        if [ "$ev_sc$ev_ad" = 10 ]; then ROUTE=scaffold; RECORD_ROUTE=1; ROUTE_NOTE_INFO="route scaffold inferred (the stack guide .claude/rules/$STACK.md is seeded, no adoption record); --apply records it. Wrong? rerun with --route adopt."
-        elif [ "$ev_sc$ev_ad" = 01 ]; then ROUTE=adopt; RECORD_ROUTE=1; ROUTE_NOTE_INFO="route adopt inferred (an adoption record exists: docs/quality-baseline.md or .claude/gate-baseline.txt, and no seeded stack guide); --apply records it. Wrong? rerun with --route scaffold."
+        if [ "$ev_sc$ev_ad" = 01 ]; then ROUTE=adopt; RECORD_ROUTE=1; ROUTE_NOTE_INFO="route adopt inferred (an adoption record exists: docs/quality-baseline.md or .claude/gate-baseline.txt, and no stack guide copy); --apply records it. Wrong? rerun with --route scaffold."
         else ROUTE_NOTE="route: .claude/harness.json records no route (it predates the field) and the project does not show which one it is. Rerun with exactly one of: bash \"$GEN/harness-refresh.sh\" \"$P\" --route adopt   (adopted, not scaffolded) or bash \"$GEN/harness-refresh.sh\" \"$P\" --route scaffold; --apply then records it."
         fi
       fi ;;
@@ -228,12 +230,22 @@ fill_placeholders() {
       }
     }' "$1" "$2" >"$3"
 }
-# reviewed_ok <rel> <template file>: the project settled this file against exactly this template: the refresh wrote its sidecar for this template version (.claude/harness-reviewed.txt), and the sidecar is gone now.
+# reviewed_ok <rel> <template file>: the project settled this file against exactly this template: the refresh wrote its sidecar for this template version (.claude/harness-reviewed.txt), the sidecar is gone now, and the project file differs from what it was when the sidecar was written (a missing sidecar alone is not a review).
 RV=.claude/harness-reviewed.txt
 reviewed_ok() {
   [ -f "$P/$RV" ] && [ ! -L "$P/$RV" ] || return 1
   [ ! -e "$P/$1$NEWSUF" ] && [ ! -L "$P/$1$NEWSUF" ] || return 1
-  awk -F "$TAB" -v h="$(sha "$2")" -v p="$1" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$P/$RV"
+  [ -f "$P/$1" ] && [ ! -L "$P/$1" ] || return 1
+  # Exactly three columns. Third: "keep" (--keep, made against this template), or the sha256 of your file when the sidecar was written (settled once your file differs). Anything else is malformed and settles nothing.
+  awk -F "$TAB" -v h="$(sha "$2")" -v p="$1" -v c="$(sha "$P/$1")" 'NF == 3 && $1 == h && $2 == p && ($3 == "keep" || ($3 ~ /^[0-9a-f]+$/ && length($3) == 64 && $3 != c)) { f = 1 } END { exit !f }' "$P/$RV"
+}
+# rv_row <template file> <rel>: the .claude/harness-reviewed.txt row for a sidecar: template hash, path, and the hash of the project's file when the sidecar was written (kept while the same sidecar is still pending, so a merge made before the sidecar is deleted still counts).
+rv_row() {
+  local th pf=
+  th=$(sha "$1")
+  if [ -f "$P/$RV" ] && [ ! -L "$P/$RV" ]; then pf=$(awk -F "$TAB" -v h="$th" -v p="$2" '$1 == h && $2 == p && NF == 3 && $3 ~ /^[0-9a-f]+$/ && length($3) == 64 { print $3; exit }' "$P/$RV"); fi
+  [ -n "$pf" ] || pf=$(sha "$P/$2")
+  printf '%s\t%s\t%s\n' "$th" "$2" "$pf"
 }
 
 # unsafe_path <rel>: the one check for every write site (targets, sidecars, base copies). Succeeds when the file or any
@@ -403,6 +415,28 @@ else
   TREE="no git"
 fi
 
+if [ -n "$KEEP" ]; then
+  # --keep <path>: the owner decided to keep this MODIFIED file against this template. Records <template sha256><TAB><path><TAB>keep; writes nothing else.
+  KF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-keep.XXXXXX") || die "cannot create a temp file"
+  trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" "$RVF.out" "$NEWHJ" "$KF" "$KF.out"' EXIT
+  : >"$KF"
+  while IFS= read -r kp; do
+    [ -n "$kp" ] || continue
+    if unsafe_path "$kp" || unsafe_path "$RV"; then die "--keep $kp: unsafe path; nothing was written"; fi
+    ksrc=$(awk -F "$TAB" -v p="$kp" '$1 == "MODIFIED" && $2 == p { print $3; exit }' "$RES")
+    [ -n "$ksrc" ] || die "--keep $kp: not a MODIFIED file of this refresh (run a dry run to list them); nothing was written"
+    if [ -e "$P/$kp$NEWSUF" ] || [ -L "$P/$kp$NEWSUF" ]; then die "--keep $kp: delete $kp$NEWSUF first (merge it, or drop it); nothing was written"; fi
+    printf '%s\t%s\tkeep\n' "$(sha "$ksrc")" "$kp" >>"$KF"
+  done <<TC_KEEP
+$KEEP
+TC_KEEP
+  { if [ -f "$P/$RV" ] && [ ! -L "$P/$RV" ]; then awk -F "$TAB" 'NR == FNR { p[$2] = 1; next } !($2 in p)' "$KF" "$P/$RV"; fi; cat "$KF"; } | LC_ALL=C sort -u >"$KF.out"
+  mkdir -p -- "$P/.claude" || die "could not write $RV"
+  kt=$(mktemp "$P/.claude/.tc-keep.XXXXXX") || die "could not write $RV"
+  { cp -- "$KF.out" "$kt" && chmod 644 "$kt" && mv -f -- "$kt" "$P/$RV"; } || { rm -f -- "$kt"; die "could not write $RV"; }
+  echo "kept     $(awk -F "$TAB" '{ printf "%s ", $2 }' "$KF")(recorded in $RV against this template; commit it; a newer template opens the file again)"
+  exit 0
+fi
 echo "harness refresh: $P"
 if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is changed'; fi
 echo "stack $STACK, ci $CI, route ${ROUTE:-unknown}, git tree $TREE, $MODE_TXT"
@@ -727,14 +761,14 @@ write_sidecar() {
   if [ -e "$sc" ] && [ ! -f "$sc" ]; then echo "FAILED   $path$NEWSUF (it exists and is not a regular file)"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; return; fi
   if [ -f "$sc" ] && cmp -s -- "$srcf" "$sc"; then
     echo "pending  $path$NEWSUF (already written, identical to the new version; merge it into your file, then delete it)"
-    printf '%s\t%s\n' "$(sha "$srcf")" "$path" >>"$RVF"
+    rv_row "$srcf" "$path" >>"$RVF"
     NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
   fi
   if [ -f "$sc" ]; then
     echo "kept     $path$NEWSUF (an older or edited sidecar differs from the new version and is not overwritten; compare it with $srcf, merge, delete it, then run the refresh again)"
     NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
   fi
-  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$NEWSUF"; printf '%s\t%s\n' "$(sha "$srcf")" "$path" >>"$RVF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
+  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$NEWSUF"; rv_row "$srcf" "$path" >>"$RVF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
   else echo "FAILED   $path$NEWSUF"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; fi
 }
 while IFS="$TAB" read -r cls path srcf mode note; do
