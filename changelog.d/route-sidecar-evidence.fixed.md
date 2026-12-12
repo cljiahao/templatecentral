@@ -1,1 +1,0 @@
-- Harness refresh infers the route from an adoption record only, never scaffold from a copied stack guide, and a deleted update sidecar with the file unchanged no longer reads as settled; `harness-refresh.sh <project> --keep <path>` records an explicit keep-mine decision against the current template.
