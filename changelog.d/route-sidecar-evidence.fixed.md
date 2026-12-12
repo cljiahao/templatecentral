@@ -1,0 +1,1 @@
+- Harness refresh infers the route from an adoption record only, never scaffold from a copied stack guide, and a deleted update sidecar with the file unchanged no longer reads as settled.
