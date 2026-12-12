@@ -84,6 +84,14 @@ commit "$T/h2" sidecar
 out=$(run "$T/h2" --apply); rc=$?
 check "H2 a rerun with the sidecar still pending exits 1" 1 "$rc"
 contains "H2 the pending sidecar is named, not rewritten" "pending" "$out"
+# deleting the sidecar without touching the file is not a review: the notice stays
+cp -R "$T/h2" "$T/h2x"; rm -f "$T/h2x/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h2x" "deleted unreviewed"
+out=$(run "$T/h2x" --apply); rc=$?
+check "H2 sidecar deleted unreviewed: exits 1 (notice shown)" 1 "$rc"
+contains "H2 sidecar deleted unreviewed: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+# a merge made while the sidecar is still pending, then a rerun, then the delete: still a review
+printf 'Merged line.\n' >>"$T/h2/docs/CONSTITUTION.md"; commit "$T/h2" merged-pending
+out=$(run "$T/h2" --apply); contains "H2 merged while pending: still pending" "pending" "$out"
 rm -f "$T/h2/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h2" settled
 out=$(run "$T/h2" --apply); rc=$?
 check "H2 after you settle it: exits 0" 0 "$rc"
@@ -128,8 +136,19 @@ noroute() { sed -i.bak '/"route"/d' "$1/.claude/harness.json" && rm -f "$1/.clau
 seed "$T/h4a" || exit 1; noroute "$T/h4a"
 mkdir -p "$T/h4a/.claude/rules"; echo '# rules' >"$T/h4a/.claude/rules/nestjs.md"; commit "$T/h4a" evidence
 out=$(run "$T/h4a"); rc=$?
-check "H4 scaffold evidence: dry run exits 0" 0 "$rc"
-contains "H4 scaffold evidence: route inferred" "route scaffold inferred" "$out"
+check "H4 stack guide copy only: dry run exits 1 (never scaffold)" 1 "$rc"
+absent "H4 stack guide copy only: scaffold not inferred" "route scaffold inferred" "$out"
+contains "H4 stack guide copy only: both commands printed" "--route scaffold" "$out"
+out=$(run "$T/h4a" --apply); rc=$?
+check "H4 stack guide copy only: --apply exits 2" 2 "$rc"
+absent "H4 stack guide copy only: route not recorded" '"route"' "$(cat "$T/h4a/.claude/harness.json")"
+out=$(run "$T/h4a" --route scaffold); rc=$?
+check "H4 explicit --route scaffold is honoured" 0 "$rc"
+mkdir -p "$T/h4e" && cp -R "$T/h4a/." "$T/h4e/" && mkdir -p "$T/h4e/docs" && echo '# baseline' >"$T/h4e/docs/quality-baseline.md"
+(cd "$T/h4e" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm adopted-with-copy)
+out=$(run "$T/h4e"); rc=$?
+check "H4 adopted project with a copied stack guide and a record: not inferred scaffold" 1 "$rc"
+absent "H4 adopted project with a copied stack guide: no scaffold inference" "route scaffold inferred" "$out"
 # an adoption does not seed the stack guide (.claude/rules/<stack>.md); a scaffold does
 seed "$T/h4b" || exit 1; rm -f "$T/h4b/.claude/rules/nestjs.md"; noroute "$T/h4b"
 mkdir -p "$T/h4b/docs"; echo '# baseline' >"$T/h4b/docs/quality-baseline.md"; commit "$T/h4b" evidence
@@ -146,5 +165,46 @@ mkdir -p "$T/h4d/.claude/rules" "$T/h4d/docs"; echo '# rules' >"$T/h4d/.claude/r
 out=$(run "$T/h4d"); rc=$?
 check "H4 both kinds of evidence: dry run exits 1" 1 "$rc"
 contains "H4 both kinds of evidence: both commands printed" "--route scaffold" "$out"
+
+echo "== H5 --keep: keep my file as it is against this template"
+seed "$T/h5" || exit 1
+old_constitution "$T/h5"; printf 'Our own rule: every change has a ticket.\n' >>"$T/h5/docs/CONSTITUTION.md"; set_old_version "$T/h5"; commit "$T/h5" edited
+out=$(run "$T/h5" --apply); commit "$T/h5" sidecar
+out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
+check "H5 --keep with the sidecar still there is refused" 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
+check "H5 --keep refusal writes no row" no "$(grep -q 'keep' "$T/h5/.claude/harness-reviewed.txt" 2>/dev/null && echo yes || echo no)"
+out=$(run "$T/h5" --keep docs/CONSTITUTION.md.nope); rc=$?
+check "H5 --keep of a file that is not MODIFIED is refused" 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
+rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" deleted
+out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
+check "H5 --keep exits 0" 0 "$rc"
+contains "H5 --keep row is keep" "keep" "$(cat "$T/h5/.claude/harness-reviewed.txt")"
+check "H5 --keep row has three columns" 1 "$(awk -F '\t' '$2 == "docs/CONSTITUTION.md" && NF == 3 && $3 == "keep"' "$T/h5/.claude/harness-reviewed.txt" | wc -l | tr -d ' ')"
+commit "$T/h5" keep
+out=$(run "$T/h5" --apply); rc=$?
+check "H5 keep row hides the notice: exits 0" 0 "$rc"
+contains "H5 keep row: state current" "state: current" "$out"
+absent "H5 keep row: no sidecar written" "templatecentral-new" "$out"
+check "H5 your file is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h5/docs/CONSTITUTION.md")"
+commit "$T/h5" kept; th=$(treehash "$T/h5")
+out=$(run "$T/h5" --apply); check "H5 next run changes no byte" "$th" "$(treehash "$T/h5")"
+# malformed keep rows settle nothing
+rv="$T/h5/.claude/harness-reviewed.txt"; good=$(cat "$rv")
+for bad in keepp KEEP "keep	x" "abc123"; do
+  printf '%s\n' "$good" | awk -F '\t' -v b="$bad" 'BEGIN { OFS = "\t" } { $3 = b; print }' >"$rv"; commit "$T/h5" malformed
+  out=$(run "$T/h5" --apply); rc=$?
+  check "H5 malformed keep row [$bad] is not settled" 1 "$rc"
+  contains "H5 malformed keep row [$bad]: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+  rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" reset
+done
+printf '%s\n' "$good" >"$rv"; commit "$T/h5" restored
+out=$(run "$T/h5" --apply); check "H5 restored keep row settles again" 0 "$?"
+# a newer template reopens the kept file
+commit "$T/h5" "done"
+printf '\nA line the next release adds.\n' >>"$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
+out=$(run "$T/h5" --apply); rc=$?
+check "H5 a newer template reopens a kept file" 1 "$rc"
+contains "H5 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 
 exit "$fail"
