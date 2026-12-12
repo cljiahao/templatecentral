@@ -166,4 +166,45 @@ out=$(run "$T/h4d"); rc=$?
 check "H4 both kinds of evidence: dry run exits 1" 1 "$rc"
 contains "H4 both kinds of evidence: both commands printed" "--route scaffold" "$out"
 
+echo "== H5 --keep: keep my file as it is against this template"
+seed "$T/h5" || exit 1
+old_constitution "$T/h5"; printf 'Our own rule: every change has a ticket.\n' >>"$T/h5/docs/CONSTITUTION.md"; set_old_version "$T/h5"; commit "$T/h5" edited
+out=$(run "$T/h5" --apply); commit "$T/h5" sidecar
+out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
+check "H5 --keep with the sidecar still there is refused" 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
+check "H5 --keep refusal writes no row" no "$(grep -q 'keep' "$T/h5/.claude/harness-reviewed.txt" 2>/dev/null && echo yes || echo no)"
+out=$(run "$T/h5" --keep docs/CONSTITUTION.md.nope); rc=$?
+check "H5 --keep of a file that is not MODIFIED is refused" 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
+rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" deleted
+out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
+check "H5 --keep exits 0" 0 "$rc"
+contains "H5 --keep row is keep" "keep" "$(cat "$T/h5/.claude/harness-reviewed.txt")"
+check "H5 --keep row has three columns" 1 "$(awk -F '\t' '$2 == "docs/CONSTITUTION.md" && NF == 3 && $3 == "keep"' "$T/h5/.claude/harness-reviewed.txt" | wc -l | tr -d ' ')"
+commit "$T/h5" keep
+out=$(run "$T/h5" --apply); rc=$?
+check "H5 keep row hides the notice: exits 0" 0 "$rc"
+contains "H5 keep row: state current" "state: current" "$out"
+absent "H5 keep row: no sidecar written" "templatecentral-new" "$out"
+check "H5 your file is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h5/docs/CONSTITUTION.md")"
+commit "$T/h5" kept; th=$(treehash "$T/h5")
+out=$(run "$T/h5" --apply); check "H5 next run changes no byte" "$th" "$(treehash "$T/h5")"
+# malformed keep rows settle nothing
+rv="$T/h5/.claude/harness-reviewed.txt"; good=$(cat "$rv")
+for bad in keepp KEEP "keep	x" "abc123"; do
+  printf '%s\n' "$good" | awk -F '\t' -v b="$bad" 'BEGIN { OFS = "\t" } { $3 = b; print }' >"$rv"; commit "$T/h5" malformed
+  out=$(run "$T/h5" --apply); rc=$?
+  check "H5 malformed keep row [$bad] is not settled" 1 "$rc"
+  contains "H5 malformed keep row [$bad]: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+  rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" reset
+done
+printf '%s\n' "$good" >"$rv"; commit "$T/h5" restored
+out=$(run "$T/h5" --apply); check "H5 restored keep row settles again" 0 "$?"
+# a newer template reopens the kept file
+commit "$T/h5" done
+printf '\nA line the next release adds.\n' >>"$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
+out=$(run "$T/h5" --apply); rc=$?
+check "H5 a newer template reopens a kept file" 1 "$rc"
+contains "H5 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
+
 exit "$fail"
