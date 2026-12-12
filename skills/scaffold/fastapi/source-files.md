@@ -34,7 +34,7 @@ In `src/core/config.py`, update the `CommonSettings` defaults:
 
 ### 3. Create environment file
 
-The user runs `cp src/.env.default src/.env` themselves; the seeded guards block agent access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
+The user runs `cp src/.env.default src/.env` themselves; a seeded best-effort tripwire refuses shell and tool access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
 
 ### 4. Set up virtual environment and install dependencies
 

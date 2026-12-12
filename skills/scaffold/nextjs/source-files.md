@@ -62,7 +62,7 @@ npx shadcn@latest add button card dialog field form input label select separator
 
 ### 5. Environment file
 
-The user runs `cp .env.example .env.local` themselves; the seeded guards block agent access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
+The user runs `cp .env.example .env.local` themselves; a seeded best-effort tripwire refuses shell and tool access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
 
 ### 5b. Run verification gate before copying AGENTS.md
 

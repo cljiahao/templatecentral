@@ -61,7 +61,7 @@ Current shadcn emits `import { cn } from 'cn'` (its own `cn` package, added to `
 
 ### 5. Environment file
 
-The user runs `cp .env.example .env` themselves; the seeded guards block agent access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
+The user runs `cp .env.example .env` themselves; a seeded best-effort tripwire refuses shell and tool access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
 
 ### 5b. Verification gate
 

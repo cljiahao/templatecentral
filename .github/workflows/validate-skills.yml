@@ -598,6 +598,8 @@ jobs:
         run: bash scripts/test-harness-kit.sh
       - name: Seeded workaround detector, secret scan and diff-coverage gates and hook messages
         run: bash scripts/seeded-gates.test.sh
+      - name: Seeded env-file Bash guard probes
+        run: bash scripts/block-env-access.test.sh
 
   complexity-real-tests:
     name: Complexity rule real-tool tests

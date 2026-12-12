@@ -83,7 +83,7 @@ flowchart LR
 | # | Checkpoint | What it does |
 |:-:|:---|:---|
 | 1 | **Prompt** (`UserPromptSubmit`) | Blocks pasted credentials before the model sees them |
-| 2 | **Before each tool** (`PreToolUse`) | Secrets hard-blocked · CI and governance edits ask a human · git hook bypasses blocked |
+| 2 | **Before each tool** (`PreToolUse`) | Secret files refused (best-effort tripwire, shell included) · CI and governance edits ask a human · git hook bypasses blocked |
 | 3 | **After each edit** (`PostToolUse`) | Comment-hygiene feedback straight back to the agent (type checking runs at the Stop hook, pre-push and CI) |
 | 4 | **Before the agent stops** (`Stop`) | Typecheck and the change's tests must pass before a turn ends (pre-push and CI stay authoritative) |
 | 5 | **Commit and push** (git hooks) | Commit-message format and pre-commit checks; pre-push re-checks the harness hashes |
@@ -143,7 +143,7 @@ Optional: [caveman](https://github.com/JuliusBrussee/caveman) cuts output tokens
 | Rules | `CLAUDE.md` the agent may ignore | Hooks that block, plus invariants restated after compaction |
 | Hook bypass | Usually only `--no-verify` | All known bypass spellings, judged by the folder the command runs in |
 | Hook tampering | Agent can edit the hook | Edits ask a human; hash drift fails push and CI |
-| Secrets | `.gitignore` | Writes hard-blocked; reads denied in `permissions.deny` |
+| Secrets | `.gitignore` | Best-effort tripwire: Read/Edit/Write denied in `permissions.deny`, shell access refused by `block-env-access.sh` |
 | Done check | The agent's word | Typecheck + the change's tests on `Stop` (pre-push and CI stay authoritative) |
 | Dependency audit | Optional, skippable by label | Blocking, every ecosystem, expiring allowlist only |
 | Authorization | Left to each developer | Deny-by-default helpers with tests, 404 on ownership |

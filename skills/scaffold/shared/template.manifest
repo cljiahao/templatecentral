@@ -57,6 +57,7 @@ template/.claude/allowed-licences.txt 644 - -
 template/.claude/bundle-budget.txt 644 - -
 template/.claude/change-size-exclude.txt 644 - -
 template/.claude/licence-exceptions.txt 644 - -
+template/.claude/hooks/block-env-access.sh 755 - -
 template/.claude/hooks/lib-stdin.sh 755 - -
 template/.claude/hooks/session-context.sh 755 - -
 template/.claude/hooks/skill-usage-log.sh 755 - -
