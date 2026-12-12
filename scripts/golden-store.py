@@ -17,6 +17,11 @@ Usage:
       store as it must become into <out-dir>/files/ (lines of other combos kept as they are). Exit 0, 1 on a
       store that cannot be read while some combo is kept, 2 on a usage error.
 
+Case rule: no two seeded paths, and no two store files, may be equal after str.casefold(). On a case-insensitive
+file system (the macOS default) such paths share one store file, so one would overwrite or hide the other.
+`plan` refuses before writing and `load` refuses before comparing; both exit 1 and name both paths.
+Not caught: Unicode normalization differences (NFC vs NFD of the same text); only casefold equality is checked.
+
 Allow-list: the only accepted store file is a regular file named *.sha256 below files/, holding one or
 more lines that each match `<combo> <64 lowercase hex>` plus a newline, with a combo from the fixed list
 and no combo twice in one file. Any other file, link, line shape, byte or combo fails closed.
@@ -76,6 +81,16 @@ def parse(path, rel):
     return out
 
 
+def fold_check(paths):
+    """StoreError naming both paths when two of them are equal after casefold, else None."""
+    seen = {}
+    for p in paths:
+        key = enc(p).casefold()
+        if key in seen and seen[key] != p:
+            raise StoreError(f"case-only collision: {seen[key]!r} and {p!r} map to one store file on a case-insensitive file system")
+        seen[key] = p
+
+
 def walk(gdir):
     """(output path, store file path) for every entry under files/; StoreError on anything else."""
     root = os.path.join(gdir, "files")
@@ -99,6 +114,7 @@ def walk(gdir):
             if path is None:
                 raise StoreError(f"{rel}: not the canonical encoding of an output path")
             found.append((path, full))
+    fold_check([p for p, _ in found])
     return found
 
 
@@ -163,6 +179,11 @@ def cmd_plan(gdir, hashes, out, combos):
                     print(f"golden-store: {combo}: bad hash line {line.rstrip()!r}", file=sys.stderr)
                     return 1
                 new.setdefault(path, {})[combo] = sha
+    try:
+        fold_check(new)
+    except StoreError as exc:
+        print(f"golden-store: {exc}", file=sys.stderr)
+        return 1
     for path, entries in new.items():
         dest = os.path.join(out, "files", enc(path) + SUFFIX)
         os.makedirs(os.path.dirname(dest), exist_ok=True)

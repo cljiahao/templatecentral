@@ -533,5 +533,44 @@ g=$(fresh_golden nostore); rm -rf "$g/files"
 out=$(bash "$CHECK" --golden-dir "$g" "$COMBO" 2>&1); ec=$?
 check 1 "$ec" "store_missing_entirely_fails"
 
+# case-only path collisions fail closed (P1-P5): see the "Case rule" in scripts/golden-store.py
+SHA=$(printf x | shasum -a 256 | cut -d' ' -f1)
+mkdir -p "$T/cf/hashes" "$T/cf/golden"
+printf '%s  a/Notes.md\n%s  a/notes.md\n' "$SHA" "$SHA" > "$T/cf/hashes/nextjs-github.sha256"
+out=$(python3 "$STORE" plan "$T/cf/golden" "$T/cf/hashes" "$T/cf/plan1" nextjs-github 2>&1); ec=$?
+check 1 "$([[ $ec -ne 0 && "$out" == *"a/Notes.md"* && "$out" == *"a/notes.md"* ]] && echo 1 || echo 0)" "case_collision_P1_plan_refuses_and_names_both"
+check 0 "$([[ -e "$T/cf/plan1/files/a" ]] && echo 1 || echo 0)" "case_collision_P1_plan_writes_nothing"
+printf '%s  a/x.md\n%s  a/y.md\n' "$SHA" "$SHA" > "$T/cf/hashes/nextjs-github.sha256"
+python3 "$STORE" plan "$T/cf/golden" "$T/cf/hashes" "$T/cf/plan5" nextjs-github > /dev/null 2>&1
+check 0 "$?" "case_collision_P5_distinct_paths_ok"
+# P2/P3: the loader's listing is checked, so a listing with two entries equal after casefold is refused (a case-insensitive FS cannot hold both files)
+out=$(python3 - "$STORE" <<'PY' 2>&1
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("gs", sys.argv[1])
+gs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gs)
+for listing in (["a/Notes.md", "a/notes.md"], ["A/x.md", "a/x.md"], [".Github/w.yml", ".github/w.yml"]):
+    try:
+        gs.fold_check(listing)
+    except gs.StoreError as exc:
+        assert all(p in str(exc) for p in listing), str(exc)
+    else:
+        sys.exit("not refused: %r" % listing)
+gs.fold_check(["a/x.md", "a/y.md", "Notes.md"])
+PY
+); check 0 "$?" "case_collision_P2_P3_listing_refused_distinct_ok ($out)"
+# on a case-sensitive file system the real store dir with two such files is refused by load, and by plan while a combo is kept
+mkdir -p "$T/cs/golden/files/a"
+printf '%s %s\n' "$COMBO" "$H" > "$T/cs/golden/files/a/Notes.md.sha256"
+printf '%s %s\n' "$COMBO" "$H" > "$T/cs/golden/files/a/notes.md.sha256"
+if [[ $(find "$T/cs/golden/files/a" -type f | wc -l | tr -d ' ') -eq 2 ]]; then
+  out=$(python3 "$STORE" load "$T/cs/golden" "$T/cs/view" 2>&1); ec=$?
+  check 1 "$([[ $ec -ne 0 && "$out" == *"Notes.md"* && "$out" == *"notes.md"* ]] && echo 1 || echo 0)" "case_collision_P3_load_refuses_two_store_files"
+else
+  echo "note: case-insensitive file system, real two-file store probe skipped (listing probe above covers it)"
+fi
+python3 "$STORE" load "$REPO_ROOT/tests/golden" "$T/p4view" > /dev/null 2>&1
+check 0 "$?" "case_collision_P4_real_store_loads"
+
 echo "check-golden.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

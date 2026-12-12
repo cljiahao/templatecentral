@@ -1,0 +1,1 @@
+- The golden store now refuses two seeded output paths, or two store files, that differ only in case (for example `README.md` and `readme.md`): `scripts/golden-store.py` exits 1 and names both paths when planning or loading, so a case-insensitive file system can no longer let one overwrite or hide the other. No seeded collision exists, so no golden changes
