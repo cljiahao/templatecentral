@@ -9,7 +9,8 @@
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
-# Will not catch: a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
+# Adoption bootstrap: lib.sh adoption_bootstrap is the one predicate (merge base has no harness and no ratchet, HEAD declares the adopt route, every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header and rows of the ten known gates. A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
+# Will not catch: hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
 set -uo pipefail
 
 die() { printf 'gate-ratchet: %s\n' "$1" >&2; exit 2; }
@@ -162,10 +163,35 @@ while IFS= read -r p; do
   esac
 done < "$wd/base.paths"
 
+# adoption_baseline_ok <baseline-path> <project-prefix>: true when the adoption bootstrap holds (computed once) and the HEAD baseline is the allowed shape: the v3 header, then only "gate TAB file TAB count" rows (a test-budget row adds TAB source count) of the ten known gates, passing the HEAD gate-baseline.sh validate. A malformed header is an unusable file (exit 2); any other refusal returns 1 so the caller reports the new file. Nothing else of the ratchet is relaxed.
+adoption_baseline_ok() {
+  local b=$1 pre=$2 dir=${2:-.} bad
+  if [ -z "${adopt_state:-}" ]; then
+    adoption_bootstrap "$mb" "$dir" > /dev/null && adopt_state=yes || adopt_state=no
+  fi
+  [ "$adopt_state" = yes ] || return 1
+  show HEAD "$b" > "$wd/bl.new"
+  [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
+  bad=$(tail -n +2 "$wd/bl.new" | LC_ALL=C awk -F'\t' '
+    BEGIN { n = split("deadcode dockerfile docs duplicate-tests exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+    !($1 in ok) { print "unknown gate " $1; next }
+    NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; next }
+    $3 !~ /^[1-9][0-9]*$/ { print "bad count" }')
+  [ -z "$bad" ] || { printf 'gate-ratchet: %s: %s\n' "$b" "${bad%%$'\n'*}" >&2; return 1; }
+  grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/head.paths" && grep -Fxq -- "${pre}scripts/lib.sh" "$wd/head.paths" || return 1
+  mkdir -p "$wd/gbh"
+  git show "HEAD:./${pre}scripts/gate-baseline.sh" > "$wd/gbh/gate-baseline.sh" 2> /dev/null && git show "HEAD:./${pre}scripts/lib.sh" > "$wd/gbh/lib.sh" 2> /dev/null || return 1
+  bash "$wd/gbh/gate-baseline.sh" -C . -f "$wd/bl.new" validate > /dev/null 2>&1
+}
+
 # (d) the gate baseline may only shrink: the merge-base copy of gate-baseline.sh judges growth. A new file, a missing base helper or an unreadable file fails closed.
 while IFS= read -r b; do
   pre=${b:0:$((${#b} - 25))} # strip the 25-character .claude/gate-baseline.txt by length, so any case spelling works
-  if ! grep -Fxq -- "$b" "$wd/base.paths"; then finding WEAKENED "$b" "a new baseline file (every recorded count is growth)"; continue; fi
+  if ! grep -Fxq -- "$b" "$wd/base.paths"; then
+    # Adoption bootstrap (lib.sh adoption_bootstrap): the first push of an adoption branch onto a base with no harness records the existing debt as a new baseline. Only that one case, and only a file that validates and holds known gates.
+    if [ "$b" = "${pre}.claude/gate-baseline.txt" ] && adoption_baseline_ok "$b" "$pre"; then continue; fi
+    finding WEAKENED "$b" "a new baseline file (every recorded count is growth)"; continue
+  fi
   show "$mb" "$b" > "$wd/bl.base"; show HEAD "$b" > "$wd/bl.head"
   cmp -s "$wd/bl.base" "$wd/bl.head" && continue
   case "$b" in *.claude/gate-baseline.txt) ;; *) finding UNREADABLE "$b" "a baseline file under a case-variant name changed and the exact-name helper cannot judge it (fail closed)"; continue ;; esac
