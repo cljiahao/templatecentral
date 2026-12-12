@@ -35,6 +35,13 @@ done
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/seedload.XXXXXX") || exit 2
 trap 'rm -rf "$W"' EXIT
+# The seeded hooks read their awk program from a heredoc and the fixtures below run them from `/`; bash 3.2 (macOS /bin/bash)
+# writes a heredoc to a temp file it cannot create there under a sandbox, so the hook runs an empty program and emits nothing.
+# CI (a writable /tmp) is unaffected. Say that once, instead of eight misleading cap failures.
+# shellcheck disable=SC2016 # the probe script body is literal text for bash, not for this shell
+printf '%s\n' 'read -r -d "" x <<'"'"'E'"'"' || true' 'probe' 'E' 'printf %s "$x"' > "$W/heredoc-probe.sh"
+hd=$(cd / && bash "$W/heredoc-probe.sh" 2>&1)
+[[ "$hd" == probe ]] || { echo "measure-seeded-load: this shell cannot create a heredoc temp file ($hd); the hook checks would run an empty program. Make /tmp writable or run outside the sandbox." >&2; exit 2; }
 FAILS=0
 fail() { FAILS=$((FAILS + 1)); echo "FAIL: $*"; }
 

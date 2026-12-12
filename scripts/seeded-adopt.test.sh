@@ -22,8 +22,8 @@ lacks() { # lacks <needle> <haystack> <description>
 
 # ---- unit selection ----
 # Every block of tests is a unit guarded by unit_on <name>. Shards split the units, so CI runs each shard as its own job; no argument runs every unit.
-# UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. The seq weights are wall seconds, the first-push weights are CPU seconds, which track wall time at two parallel jobs.
-UNITS="seq-files:1 seq-paths-vite-react:3 seq-paths-fastapi:3 seq-paths-nestjs:3 seq-paths-nextjs:4 seq-budget:3 seq-manifest-hook:5 seq-mf-fail:6 seq-verify:14 seq-adopt:2 seq-typecheck-gate:1 seq-shards:3"
+# UNITS is name:weight; a shard takes units by longest weight first, so the shards stay even. Every weight is CPU seconds (user+sys, rounded to a whole second, at least 1), measured per unit with `/usr/bin/time -p bash scripts/seeded-adopt.test.sh --unit NAME`. Wall seconds are not used: they count sleeps and waits that do not load the runner.
+UNITS="seq-files:1 seq-paths-vite-react:6 seq-paths-fastapi:5 seq-paths-nestjs:5 seq-paths-nextjs:5 seq-budget:5 seq-manifest-hook:11 seq-mf-fail:13 seq-verify:16 seq-adopt:4 seq-typecheck-gate:1 seq-shards:2"
 usage() { echo "usage: bash scripts/seeded-adopt.test.sh [--list] [--shard K/N] [--unit NAME[,NAME...]] [--jobs N]" >&2; exit 2; }
 JOBS=${ADOPT_JOBS:-4}
 LIST=0; SHARD=""; SHARD_SET=0; ONLY=""; ONLY_SET=0
@@ -437,6 +437,9 @@ partition_ok() {
   all=no; [[ -n "$want" && "$got" == "$want" ]] && all=yes
   printf '%s' "$all"
 }
+# every weight is a whole number of CPU seconds, at least 1: the partition sorts them as numbers
+bad_w=""; for uw in $UNITS; do case "${uw#*:}" in "" | *[!0-9]* | 0*) bad_w="$bad_w $uw" ;; esac; done
+check "" "$bad_w" "every UNITS weight is a whole number of CPU seconds, at least 1"
 SELF="${BASH_SOURCE[0]}"
 for n in 1 2 3 7 10 16; do
   check "yes" "$(partition_ok "$SELF" "$n")" "the $n shards together list every unit exactly once"

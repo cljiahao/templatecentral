@@ -1,0 +1,1 @@
+- The `verify-harness.sh` refusal for an unreadable `"stack"` key now prints the value it found (or that the key repeats), so the fix is obvious. `scripts/merge-ready.sh` takes the repository from the PR's own url first, so a fork checkout checks the PR's real repository.
