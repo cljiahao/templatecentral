@@ -11,6 +11,8 @@ bref="refs/remotes/$base"
 DIFF_COVER_VERSION="11.0.3"
 JSCPD_VERSION="5.4.3"
 DIFF_COVER_FAIL_UNDER=80
+# Exported so the value is a declared setting for tools that read it; no gate here runs jscpd.
+export JSCPD_VERSION
 
 fail() {
   if [ -n "${TF_BUILD:-}" ]; then echo "##vso[task.logissue type=error]$1"; else echo "::error::$1"; fi
@@ -423,10 +425,10 @@ JS
         fail "TC_LOCAL_RUN is set in a CI run (CI, GITHUB_ACTIONS or TF_BUILD is set); the marker is ignored in CI. Remove it from the pipeline and run the diff-cover step before this gate."
       fi
       if [ "${TC_LOCAL_RUN:-}" = 1 ]; then
-        echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run diff-cover $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out to check it locally — skipped"
+        echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out to check it locally — skipped"
         exit 0
       fi
-      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run diff-cover $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. For a local run set TC_LOCAL_RUN=1 to skip this check; CI never sets it."
+      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. For a local run set TC_LOCAL_RUN=1 to skip this check; CI never sets it."
     fi
     dc_rc=0
     grep -q "No lines with coverage information" "$out" || dc_rc=$?

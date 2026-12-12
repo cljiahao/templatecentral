@@ -4,7 +4,7 @@
 # coverage     checks changed-line coverage with the diff-cover pin and --fail-under value that the CI file declares, on the report the verify entry just wrote.
 # duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins.
 # Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads. A project with no CI file (the host is its own choice) reads them from the seeded .claude/ci-gates.sh instead, after its hash matches .claude/harness.json; a CI file that exists is always read alone, strictly.
-# Limit: deleting the CI file in the same change that also edits ci-gates.sh and harness.json consistently is not detected here; CI and review govern that. A missing tool, report or base fails the check with a message that names the fix.
+# Limits: deleting the CI file in the same change that also edits ci-gates.sh and harness.json consistently is not detected here, and neither is a consistent rehash of ci-gates.sh plus harness.json, or a harness.json that is a symlink to a file with a matching hash: all are accepted. CI and review govern those. A missing tool, report or base fails the check with a message that names the fix.
 set -uo pipefail
 
 die() {
@@ -26,6 +26,14 @@ count_lines() {
   awk 'NF { c++ } END { print c + 0 }'
 }
 
+# A CI file path that exists as a link, a directory or anything but a regular file is a refusal, never "no CI file": that would send the gate to the fallback pins.
+check_ci_paths() {
+  local f
+  for f in .github/workflows/ci.yml azure-pipelines.yml; do
+    if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then die "$f exists but is not a regular file (a link or a folder); replace it with the CI file itself"; fi
+  done
+}
+
 # Prints the pin NAME from the seeded .claude/ci-gates.sh (NAME="value", exactly one such line), for a project with no CI file. The file is read as text, never run, and only after its sha256 equals the origin_hash that .claude/harness.json records for it, so an edited copy is refused.
 gates_var() {
   local f=.claude/ci-gates.sh mf=.claude/harness.json want have v count
@@ -44,6 +52,7 @@ gates_var() {
 # Prints the value of a top-level variable (NAME: "value") from the CI file this project has. The names are a closed list: the first argument is the spelling the GitHub and Azure Python files use, the optional second is the Azure TypeScript spelling. Any other spelling is not read and the check fails. Comment lines never match, and the check fails when the key is declared more than once, so an extra line cannot pick the version.
 ci_var() {
   local f n v all="" found="" count
+  check_ci_paths
   for f in .github/workflows/ci.yml azure-pipelines.yml; do
     [ -f "$f" ] || continue
     found=1
@@ -109,6 +118,7 @@ case "$mode" in
     esac
     ver=$(ci_var DIFF_COVER_VERSION diffCoverVersion) || exit 1
     # The floor is read only from the real command line of the CI step (pipx run "diff-cover==..." ... --fail-under=N); comment lines are never read, and exactly one such line must exist.
+    check_ci_paths
     floors=""
     have_ci=""
     for f in .github/workflows/ci.yml azure-pipelines.yml; do

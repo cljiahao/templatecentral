@@ -356,6 +356,26 @@ YML
   report 100
   run "$D" coverage
   check 1 "$EC" "$st coverage: a ci-gates.sh with two pin declarations is refused ($OUT)"
+  # A CI path that is a link or a folder is a refusal, not "no CI file".
+  repo "cv-cilink-$st" "$st"
+  rm -rf "$D/.github"
+  seal
+  ln -s /dev/null "$D/azure-pipelines.yml"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a CI file that is a link is refused, not read as no CI file ($OUT)"
+  has "not a regular file" "$OUT" "$st coverage: the refusal names the cause"
+  repo "cv-cidir-$st" "$st"
+  rm -rf "$D/.github"
+  seal
+  mkdir -p "$D/.github/workflows/ci.yml"
+  : > "$D/.github/workflows/ci.yml/keep"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a CI file that is a folder is refused ($OUT)"
+  has "not a regular file" "$OUT" "$st coverage: the folder refusal names the cause"
   # A CI file that exists is read alone: removing its pin does not fall back to ci-gates.sh.
   repo "cv-ci-nofall-$st" "$st"
   seal
@@ -553,6 +573,13 @@ for st2 in fastapi nextjs; do
   run "$D" duplication
   check 0 "$EC" "$st2 TC_CI=none scaffold: the duplication check passes ($OUT)"
 done
+repo "dup-cilink" py
+rm -rf "$D/.github"
+seal
+ln -s /dev/null "$D/azure-pipelines.yml"
+run "$D" duplication
+check 1 "$EC" "py duplication: a CI file that is a link is refused ($OUT)"
+has "not a regular file" "$OUT" "py duplication: the refusal names the cause"
 run "$D" nonsense
 check 1 "$EC" "an unknown mode fails ($OUT)"
 
