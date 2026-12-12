@@ -21,6 +21,7 @@ OLD=$(printf '2%.0s' {1..40})
 cat > "$T/gh" << 'STUB'
 #!/usr/bin/env bash
 # stub gh: serves fixture files from $FIX by endpoint; $FIX/mode can force a failure.
+if [ "$1" = pr ]; then [ -f "$FIX/pr-url" ] && { cat "$FIX/pr-url"; exit 0; }; exit 1; fi
 if [ "$1" = repo ]; then [ -f "$FIX/no-repo-view" ] && exit 1; echo "acme/widgets"; exit 0; fi
 [ "$1" = api ] || exit 9
 shift
@@ -164,7 +165,7 @@ check "UNKNOWN|1" "${OUT%% *}|$RC" "paths-ignore with no run"
 mk p15; setruns "$(run 101 ci.yml 5 completed success "$MAIN")" "$(run 102 lint.yml 5 completed success "$MAIN")" "$(run 103 new.yml 1 completed failure "$MAIN")"; jobs 103 "x:completed:failure"; go 7 "$H"
 check "NOT-GREEN|1" "${OUT%% *}|$RC" "a run of a workflow only the PR adds"
 
-# the repository is derived, never hard-coded: gh repo view first, the origin remote second, UNKNOWN when neither answers.
+# the repository is derived, never hard-coded: the PR url first, then gh repo view, the origin remote second, UNKNOWN when neither answers.
 cat > "$T/gh-log" << 'STUB'
 #!/usr/bin/env bash
 # gh stub that records every api endpoint it is asked for, then defers to the main stub.
@@ -177,6 +178,9 @@ check "repos/acme/widgets/pulls/7" "$(head -n 1 "$FIX/endpoints")" "R1 the repo 
 mk r2; : > "$FIX/no-repo-view"; echo "https://example.invalid/team/proj.git" > "$FIX/remote-url"
 GH_REAL="$T/gh" TC_TEST=1 TC_GH="$T/gh-log" TC_GIT="$T/git" bash "$SCRIPT" 7 "$H" > /dev/null 2>&1
 check "repos/team/proj/pulls/7" "$(head -n 1 "$FIX/endpoints")" "R2 gh repo view fails: the origin remote is used"
+mk r4; echo "https://github.com/upstream/real/pull/7" > "$FIX/pr-url"
+GH_REAL="$T/gh" TC_TEST=1 TC_GH="$T/gh-log" TC_GIT="$T/git" bash "$SCRIPT" 7 "$H" > /dev/null 2>&1
+check "repos/upstream/real/pulls/7" "$(head -n 1 "$FIX/endpoints")" "R4 the PR base repo wins over the checkout repo"
 mk r3; : > "$FIX/no-repo-view"; go 7 "$H"
 check "UNKNOWN|1" "${OUT%% cannot*}|$RC" "R3 no repository known: UNKNOWN"
 
