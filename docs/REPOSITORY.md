@@ -18,7 +18,7 @@ templatecentral/
 │   ├── check-fences.py/.sh  # Fence snapshot: every copy-verbatim fence, or the template file that replaced it, matches tests/golden/fences/
 │   ├── check-fences-frozen.sh # Fails a PR that edits the fence snapshot (label `fence-snapshot-change` to allow)
 │   ├── check-fences.test.sh, check-fences-frozen.test.sh # Tests for the two fence checks
-│   ├── check-golden.sh      # Seeded scaffold output matches tests/golden/*.sha256 (check-golden.test.sh tests it)
+│   ├── check-golden.sh      # Seeded scaffold output matches the per-path snapshots in tests/golden/files/ (check-golden.test.sh tests it)
 │   ├── count-load.sh        # Token load per scaffold stack and per add/migrate/standards entry (count-load.test.sh tests it)
 │   ├── extract-fences.py    # Extracts scaffold fences into a file tree (golden and hook tests; extract-fences.test.sh tests it)
 │   ├── check-research-content.py # Validates the ecosystem-refresh output before its PR opens (check-research-content.test.sh tests it)
@@ -48,7 +48,7 @@ templatecentral/
 │   └── cleanup/             # (de-registered utility) remove example code / task scaffolding
 ├── adapters/opencode/       # OpenCode plugin porting the in-agent guards
 ├── docs/CROSS-TOOL.md       # Running the skills outside Claude Code
-├── tests/golden/            # Golden sha256 manifests per stack x CI host, and the fence snapshot (fences/, fences/moved.d/)
+├── tests/golden/            # Golden sha256 snapshots, one file per seeded output path under files/, and the fence snapshot (fences/, fences/moved.d/)
 ├── .claude/rules/           # Per-stack version floors and boundaries (the floor of record)
 ├── .claude/skills/          # Repo-internal contributor skills (NOT shipped to installs)
 │   ├── tc-audit/            # /tc-audit — full ecosystem + accuracy audit

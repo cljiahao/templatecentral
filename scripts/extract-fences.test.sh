@@ -270,7 +270,7 @@ done
 sha_of_file() { python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 for pair in "ts:nextjs" "py:fastapi"; do
   v=${pair%%:*}; st=${pair##*:}
-  want=$(grep -F '  .claude/settings.json' "$REPO_ROOT/tests/golden/$st-github.sha256" | cut -d' ' -f1)
+  want=$(grep -F "$st-github " "$REPO_ROOT/tests/golden/files/%2Eclaude/settings.json.sha256" | cut -d' ' -f2)
   got=$(sha_of_file "$REPO_ROOT/skills/scaffold/shared/template-settings-$v/.claude/settings.json" 2>/dev/null)
   check "$want" "$got" "pinned_settings_files: template-settings-$v settings.json is the golden $st settings.json"
   check 1 "$([[ -n "$want" ]] && echo 1 || echo 0)" "pinned_settings_files: the $st golden lists settings.json"
