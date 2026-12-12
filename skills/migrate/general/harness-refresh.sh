@@ -32,7 +32,7 @@
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
 # Every variable an EXIT trap reads starts empty, so an early exit (--keep, a die) never trips set -u.
-TMPF= WROTE= GONEF= KEPTF= RVF= NEWHJ= KF=
+TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF=''
 
 NEWSUF=.templatecentral-new
 NL='
