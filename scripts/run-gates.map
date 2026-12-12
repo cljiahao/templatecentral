@@ -322,6 +322,7 @@ changelog.d/*	bash scripts/changelog-check.test.sh
 changelog.d/*	bash scripts/changelog-assemble.test.sh
 changelog.d/*	bash scripts/changelog-check.sh {BASE}
 changelog.d/*	bash scripts/measure-seeded-load.test.sh
+changelog.d/*	bash scripts/seeded-shared-gates.test.sh
 CHANGELOG.md	bash scripts/changelog-check.test.sh
 CHANGELOG.md	bash scripts/changelog-assemble.test.sh
 CHANGELOG.md	bash scripts/changelog-check.sh {BASE}
