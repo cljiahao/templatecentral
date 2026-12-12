@@ -82,9 +82,17 @@ read_stack() {
   if [ "$n" = 1 ]; then
     s=$(printf '%s\n' "$flat_text" | sed -n 's/.*"stack"[[:space:]]*:[[:space:]]*"\([a-z-]*\)".*/\1/p') || true
   fi
-  case "$s" in nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;; *) printf '%s\n' invalid ;; esac
+  case "$s" in
+    nestjs | nextjs | vite-react | fastapi) printf '%s\n' "$s" ;;
+    *)
+      # invalid:<what the manifest holds>, printable and at most 40 characters, so the refusal can show it.
+      if [ "$n" = 1 ]; then raw=$(printf '%s\n' "$flat_text" | sed -n 's/.*"stack"[[:space:]]*:[[:space:]]*\([^,}]*\).*/\1/p' | tr -cd '[:print:]' | cut -c1-40) || raw=""; else raw="the key appears $n times"; fi
+      printf 'invalid:%s\n' "$raw" ;;
+  esac
 }
 stack=$(read_stack)
+bad_stack=""
+case "$stack" in invalid:*) bad_stack=${stack#invalid:}; stack=invalid ;; esac
 
 # A manifest that records no stack (an adopted project) falls back to the project's own files: the root, then backend/ and frontend/ (the folders AGENTS.md names for a split project). One stack must match; none, or two, fails and names what was looked for.
 detect_stack() {
@@ -101,7 +109,7 @@ detect_stack() {
   printf '%s\n' "$found" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ $//'
 }
 if [ "$stack" = invalid ]; then
-  echo "verify-harness: $manifest has a \"stack\" key that is repeated, not a string or not one of nestjs, nextjs, vite-react, fastapi. Fix the key; the stack is not guessed from the files when one is recorded." >&2; exit 1
+  echo "verify-harness: $manifest has a \"stack\" key that is repeated, not a string or not one of nestjs, nextjs, vite-react, fastapi (found: $bad_stack). Fix the key; the stack is not guessed from the files when one is recorded." >&2; exit 1
 fi
 if [ "$stack" = unknown ]; then
   detected=$(detect_stack)

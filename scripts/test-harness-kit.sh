@@ -1097,6 +1097,26 @@ for v in ts py; do
   run_hook "$KIT/post-edit-comment-check.$v.sh" "$CC" "{\"tool_input\":{\"file_path\":\"clean.$v\"}}"
   check "0:" "$EC:$OUT" "post-edit-comment-check.$v silent on a WHY comment"
 done
+# A real Claude Code PostToolUse payload (session fields, absolute file_path, tool_response) for an Edit and a Write gives the same verdict as the bare payload above.
+for v in ts py; do
+  for tool in Edit Write; do
+    for kind in narr clean; do
+      payload=$(python3 -c '
+import json, sys
+tool, path = sys.argv[1], sys.argv[2]
+ti = {"file_path": path, "old_string": "a", "new_string": "b", "replace_all": False} if tool == "Edit" else {"file_path": path, "content": "x"}
+tr = {"filePath": path, "oldString": "a", "newString": "b", "structuredPatch": [], "userModified": False, "replaceAll": False} if tool == "Edit" else {"type": "update", "filePath": path, "content": "x", "structuredPatch": []}
+print(json.dumps({"session_id": "s1", "transcript_path": "/tmp/t.jsonl", "cwd": sys.argv[3], "permission_mode": "default", "hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": ti, "tool_response": tr, "tool_use_id": "toolu_1"}))
+' "$tool" "$CC/$kind.$v" "$CC")
+      run_hook "$KIT/post-edit-comment-check.$v.sh" "$CC" "$payload"
+      if [ "$kind" = narr ]; then
+        check "0 yes yes" "$EC $(ok_if json_has "'narration' in d['additionalContext']") $(ok_if json_has "d['hookEventName'] == 'PostToolUse'")" "post-edit-comment-check.$v: a real $tool payload flags narration" "$OUT"
+      else
+        check "0:" "$EC:$OUT" "post-edit-comment-check.$v: a real $tool payload is silent on a WHY comment"
+      fi
+    done
+  done
+done
 
 # cc_case <ts|py> <name> <needle|-> <content>: scan <content>; "-" expects no finding, else the finding text
 cc_case() {
@@ -1536,6 +1556,7 @@ for bad in '""' '5' '"Next JS"' 'null'; do
   d=$(vfix bad); : > "$d/next.config.js"; m=$(regood); printf '{"stack":%s,%s' "$bad" "${m:1}" > "$d/.claude/harness.json"; out=$(vdet "$d")
   check 1 "$(vrc "$out")" "V7 stack key $bad: fails closed"
   check 1 "$(grep -c 'has a "stack" key that is repeated, not a string' <<< "$out")" "V7 stack key $bad: says the key is unreadable, no detection"
+  check 1 "$(grep -cF "(found: $bad)" <<< "$out")" "V7 stack key $bad: the refusal prints the bad value"
 done
 
 # A gate script holding only whitespace and NUL bytes does nothing (bash drops the NULs and exits 0), so it is blank; real content with a NUL inside stays content (the control). git hands the guarded list from HEAD, so the working file changes after the commit.

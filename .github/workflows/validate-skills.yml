@@ -718,7 +718,7 @@ jobs:
         with:
           python-version: '3.14'
       - name: Install the real ruff and coverage
-        run: pip install ruff coverage
+        run: pip install ruff==0.17.4 coverage==7.18.0
       - name: Seeded src/tests lint and coverage config tests (a skip fails under CI)
         run: bash scripts/seeded-src-tests-lint.test.sh
 

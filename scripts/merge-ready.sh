@@ -36,7 +36,8 @@
 # Test seams (read only when TC_TEST=1): TC_GH (command replacing gh), TC_GIT (command replacing git), TC_REPO.
 set -uo pipefail
 
-# The repository comes from the current checkout (gh, else the origin remote); TC_REPO overrides it in tests.
+# The repository is the PR's base repository: its url (gh pr view), so a fork checkout still checks the PR's real repo;
+# else gh repo view, else the origin remote. TC_REPO overrides it in tests.
 REPO=""
 GH=gh
 GIT=git
@@ -58,6 +59,10 @@ HEAD_SHA="$2"
 [[ "$PR" =~ ^[0-9]+$ ]] || usage
 [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || usage
 command -v jq > /dev/null 2>&1 || unknown "jq missing"
+if [[ -z "$REPO" ]]; then
+  pr_url=$($GH pr view "$PR" --json url --jq .url 2> /dev/null) || pr_url=""
+  if [[ "$pr_url" =~ ^https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+$ ]]; then REPO="${BASH_REMATCH[1]}"; fi
+fi
 if [[ -z "$REPO" ]]; then
   REPO=$($GH repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null) || REPO=""
 fi
