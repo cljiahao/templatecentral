@@ -8,6 +8,7 @@
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
+# Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
 # Will not catch: a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
 set -uo pipefail
 
@@ -25,7 +26,7 @@ list_guarded() {
   tr=$(mktemp "${TMPDIR:-/tmp}/gate-ratchet.XXXXXX") || die "cannot create a temporary file"
   git -c core.quotepath=false ls-tree -r --name-only "$ref" > "$tr" 2> /dev/null || { rm -f "$tr"; die "cannot list the tracked files of $ref"; }
   # Gate-bearing files are read in one git call; every scripts/ or .claude/ path they name is guarded too.
-  { grep -E '(^|/)([.]claude/(hooks/|[^/]*[.]sh$|settings[.]json$|gates[.]txt$|bundle-budget[.]txt$)|[.]gitleaks[.]toml$|lefthook[.]yml$|[.]lefthook/|[.]github/workflows/ci[.]yml$|azure-pipelines([^/]*|/[^/]*)[.]yml$|scripts/(check-[^/]*|gate-[^/]*|lib[.]sh|seeded-diff[.]sh|seeded-files[.]sh|set-coverage-floor[.]sh|remove-harness[.]sh|export-openapi[.](py|mjs))$|[.]claude/(review-checklist(-stack)?|registry-hosts|release-age-exclude)[.]txt$|[.]claude/skills/(skill-audit|test-consolidate)/SKILL[.]md$|(tsconfig|pyrightconfig)[.]json$)' "$tr" || true; } > "$tr.fixed"
+  { grep -Ei '(^|/)([.]claude/(hooks/|[^/]*[.]sh$|settings[.]json$|gates[.]txt$|bundle-budget[.]txt$)|[.]gitleaks[.]toml$|lefthook[.]yml$|[.]lefthook/|[.]github/workflows/ci[.]yml$|azure-pipelines([^/]*|/[^/]*)[.]yml$|scripts/(check-[^/]*|gate-[^/]*|lib[.]sh|seeded-diff[.]sh|seeded-files[.]sh|set-coverage-floor[.]sh|remove-harness[.]sh|export-openapi[.](py|mjs))$|[.]claude/(review-checklist(-stack)?|registry-hosts|release-age-exclude)[.]txt$|[.]claude/skills/(skill-audit|test-consolidate)/SKILL[.]md$|(tsconfig|pyrightconfig)[.]json$)' "$tr" || true; } > "$tr.fixed"
   { git grep -hoE "$MENTION" "$ref" -- ':(glob)**/.claude/hooks/**' ':(glob)**/.claude/*.sh' ':(glob)**/.claude/gates.txt' ':(glob)**/lefthook.yml' ':(glob)**/.lefthook/**' ':(glob)**/package.json' ':(glob)**/.github/workflows/*.yml' ':(glob)**/azure-pipelines*.yml' 2> /dev/null || true; } | sort -u > "$tr.mentions"
   awk 'NR == FNR { m[$0] = 1; next } { p = $0; while (1) { if (p in m) { print; break }; i = index(p, "/"); if (!i) break; p = substr(p, i + 1) } }' "$tr.mentions" "$tr" >> "$tr.fixed" || { rm -f "$tr" "$tr.fixed" "$tr.mentions"; die "cannot derive the guarded set"; }
   sort -u "$tr.fixed" | awk '{ printf "guard\t%s\t1\n", $0 }'
@@ -61,6 +62,8 @@ git -c core.quotepath=false ls-tree -r --name-only HEAD > "$wd/head.paths" || di
 weak=0
 finding() { printf '%s %s: %s\n' "$1" "$2" "$3"; weak=1; }
 head_has() { grep -Fxq -- "$1" "$wd/head.paths"; }
+# lc <text>: lower case, so a path compare cannot be bypassed by a case-variant name on a case-insensitive checkout.
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # show <ref> <path>: the file text with carriage returns removed.
 show() { git show "$1:./$2" 2> /dev/null | tr -d '\r'; }
 
@@ -82,7 +85,7 @@ cmp_num() {
 
 # rules_for <path>: the closed list of values read from one config, one "regex|min or max|label" row each.
 rules_for() {
-  case "${1##*/}" in
+  case "$(lc "${1##*/}")" in
     vitest.config.* | vite.config.* | jest.config.*) echo 'lines:[[:space:]]*([0-9]+)|min|coverage floor' ;;
     pyproject.toml) printf '%s\n' '^[[:space:]]*fail_under[[:space:]]*=[[:space:]]*([0-9]+)|min|coverage fail_under' '^[[:space:]]*max-complexity[[:space:]]*=[[:space:]]*([0-9]+)|max|ruff max-complexity' '^[[:space:]]*max-args[[:space:]]*=[[:space:]]*([0-9]+)|max|ruff max-args' ;;
     .coveragerc) echo '^[[:space:]]*fail_under[[:space:]]*=[[:space:]]*([0-9]+)|min|coverage fail_under' ;;
@@ -108,7 +111,7 @@ off_count() { show "$1" "$2" | grep -cE "['\"]off['\"]|:[[:space:]]*0[,[:space:]
 # (a) gate rows and gate scripts.
 while IFS= read -r g; do
   [ -n "$g" ] || continue
-  dir=${g%.claude/gates.txt}
+  dir=${g:0:$((${#g} - 17))} # strip the 17-character .claude/gates.txt by length, so any case spelling works
   if ! head_has "$g"; then finding WEAKENED "$g" "the gate list is gone"; continue; fi
   show HEAD "$g" > "$wd/gates.head"
   show "$mb" "$g" | while IFS= read -r l; do
@@ -120,11 +123,11 @@ while IFS= read -r g; do
     grep -Fxq -- "$dir$s" "$wd/base.paths" && ! head_has "$dir$s" && printf '%s\n' "$dir$s"
   done > "$wd/scripts.gone"
   while IFS= read -r s; do finding WEAKENED "$s" "gate script named in $g is deleted"; done < "$wd/scripts.gone"
-done < <(grep -E '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
+done < <(grep -Ei '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
 
 # (b) thresholds and (c) switched-off tools, per tracked config of the merge base.
 while IFS= read -r p; do
-  name=${p##*/}
+  name=$(lc "${p##*/}")
   rules_for "$p" > "$wd/rules.txt"
   case "$name" in
     vitest.config.* | vite.config.* | jest.config.* | .coveragerc | pyproject.toml | .jscpd.json | test-count.txt | bundle-budget.txt | check-change-size.sh | test-budget.sh | tsconfig*.json | pyrightconfig.json | eslint.config.* | knip.json | knip.jsonc) ;;
@@ -161,10 +164,11 @@ done < "$wd/base.paths"
 
 # (d) the gate baseline may only shrink: the merge-base copy of gate-baseline.sh judges growth. A new file, a missing base helper or an unreadable file fails closed.
 while IFS= read -r b; do
-  pre=${b%.claude/gate-baseline.txt}
+  pre=${b:0:$((${#b} - 25))} # strip the 25-character .claude/gate-baseline.txt by length, so any case spelling works
   if ! grep -Fxq -- "$b" "$wd/base.paths"; then finding WEAKENED "$b" "a new baseline file (every recorded count is growth)"; continue; fi
   show "$mb" "$b" > "$wd/bl.base"; show HEAD "$b" > "$wd/bl.head"
   cmp -s "$wd/bl.base" "$wd/bl.head" && continue
+  case "$b" in *.claude/gate-baseline.txt) ;; *) finding UNREADABLE "$b" "a baseline file under a case-variant name changed and the exact-name helper cannot judge it (fail closed)"; continue ;; esac
   if ! grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/base.paths" || ! grep -Fxq -- "${pre}scripts/lib.sh" "$wd/base.paths"; then
     finding UNREADABLE "$b" "the merge base has no ${pre}scripts/gate-baseline.sh and lib.sh to judge growth with (fail closed)"; continue
   fi
@@ -175,7 +179,7 @@ while IFS= read -r b; do
   [ "$grc" -eq 0 ] && continue
   if [ "$grc" -ge 2 ]; then finding UNREADABLE "$b" "the baseline cannot be read: $(tr '\n' ' ' < "$wd/gb.out" | cut -c1-300)"
   else while IFS= read -r l; do case "$l" in WEAKENED*) printf '%s\n' "$l" ;; esac; done < "$wd/gb.out"; weak=1; fi
-done < <(grep -E '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
+done < <(grep -Ei '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
 
 if [ "$weak" -ne 0 ]; then
   echo "gate-ratchet: a gate is weaker than at the merge base (findings above)." >&2

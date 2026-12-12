@@ -550,6 +550,15 @@ gl_raw o1 $'extends:\n  - a.yml\npre-commit:\n  commands:\n    sec:\n      run: 
 gl_raw o2 $'remotes:\n  - git_url: x\npre-commit:\n  commands:\n    sec:\n      run: gitleaks git --staged\n' 1 "can change the pre-commit hook"
 seed "$T/o3"; printf 'pre-commit:\n  commands:\n    x:\n      run: true\n' >"$T/o3/lefthook-local.yml"; out=$(run "$T/o3"); check "lefthook-local.yml present fails" 1 $?; contains "overlay message" "can change the pre-commit hook" "$out"
 seed "$T/o4"; out=$(run "$T/o4"); check "seeded project has no overlay" 0 $?
+# Lefthook config names: only lefthook.yml is judged; every other name Lefthook may load gives overlay, in any case and in .config/.
+for nm in lefthook-local.yml lefthook-local.yaml lefthook-local.json lefthook-local.jsonc lefthook-local.toml .lefthook-local.yml .lefthook-local.yaml .lefthook-local.json .lefthook-local.jsonc .lefthook-local.toml lefthook.jsonc lefthook.yaml lefthook.json lefthook.toml .lefthook.yml .lefthook.jsonc .lefthook.toml Lefthook.Yaml LEFTHOOK-LOCAL.YML lefthook-local.ini .config/lefthook.jsonc .config/lefthook-local.toml .config/.lefthook-local.yml; do
+  d="$T/oc-$(printf '%s' "$nm" | tr '/' '_')"; seed "$d"; mkdir -p "$d/$(dirname "$nm")"; printf 'x\n' >"$d/$nm"
+  if [ -e "$d/lefthook.yml" ] && [ -e "$d/$nm" ] && [ "$nm" != lefthook.yml ]; then
+    out=$(run "$d"); check "other Lefthook config $nm fails" 1 $?; contains "other Lefthook config $nm: overlay message" "can change the pre-commit hook" "$out"
+  fi
+done
+# the seeded .lefthook/ script folder and unrelated names are not configs
+seed "$T/oc-dir"; mkdir -p "$T/oc-dir/.lefthook"; printf 'x\n' >"$T/oc-dir/.lefthook/commit-msg.sh"; printf 'x\n' >"$T/oc-dir/lefthookish.txt"; printf 'x\n' >"$T/oc-dir/notes-lefthook.yml"; out=$(run "$T/oc-dir"); check "the .lefthook folder and unrelated names pass" 0 $?
 # shellcheck disable=SC2016
 for cfg in '-c /dev/stdin' '--config=/dev/fd/3' '-c $CFG' '--config "x`y"' '-c /dev/null'; do gl_msg "cf-${cfg%% *}-${cfg##*[/=]}" "gitleaks git --staged $cfg" "is not accepted"; done
 gl_ok cfg1 'gitleaks git --staged --config .gitleaks.toml'
