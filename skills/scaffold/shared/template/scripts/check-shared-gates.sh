@@ -3,7 +3,8 @@
 # changelog    runs .claude/ci-gates.sh changelog against the base branch.
 # coverage     checks changed-line coverage with the diff-cover pin and --fail-under value that the CI file declares, on the report the verify entry just wrote.
 # duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins.
-# Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads. A missing tool, report or base fails the check with a message that names the fix.
+# Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads. A project with no CI file (the host is its own choice) reads them from the seeded .claude/ci-gates.sh instead, after its hash matches .claude/harness.json; a CI file that exists is always read alone, strictly.
+# Limit: deleting the CI file in the same change that also edits ci-gates.sh and harness.json consistently is not detected here; CI and review govern that. A missing tool, report or base fails the check with a message that names the fix.
 set -uo pipefail
 
 die() {
@@ -25,6 +26,21 @@ count_lines() {
   awk 'NF { c++ } END { print c + 0 }'
 }
 
+# Prints the pin NAME from the seeded .claude/ci-gates.sh (NAME="value", exactly one such line), for a project with no CI file. The file is read as text, never run, and only after its sha256 equals the origin_hash that .claude/harness.json records for it, so an edited copy is refused.
+gates_var() {
+  local f=.claude/ci-gates.sh mf=.claude/harness.json want have v count
+  [ -f "$f" ] && [ ! -L "$f" ] || die "there is no CI file and $f is missing or a link, so the $1 pin cannot be read; restore it with: git checkout -- $f (or add a CI file that declares $1)"
+  [ -f "$mf" ] || die "there is no CI file and $mf is missing, so $f cannot be verified; restore it with: git checkout -- $mf (or add a CI file that declares $1)"
+  want=$(sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\.claude\/ci-gates\.sh" },\{0,1\}$/\1/p' "$mf") || die "cannot read $mf"
+  [ "$(printf '%s' "$want" | count_lines)" -eq 1 ] || die "$mf must record exactly one hash for $f; restore it with: git checkout -- $mf"
+  have=$(if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$f"; else sha256sum -- "$f"; fi | cut -d' ' -f1) || die "cannot hash $f"
+  [ "$have" = "$want" ] || die "$f differs from the hash in $mf, so its $1 value is not trusted; restore it with: git checkout -- $f"
+  v=$(sed -n "s/^$1=\"\{0,1\}\([0-9][0-9.]*\)\"\{0,1\}\$/\1/p" "$f")
+  count=$(printf '%s' "$v" | count_lines)
+  [ "$count" -eq 1 ] || die "$f declares $1 $count times; restore it with: git checkout -- $f"
+  printf '%s\n' "$v"
+}
+
 # Prints the value of a top-level variable (NAME: "value") from the CI file this project has. The names are a closed list: the first argument is the spelling the GitHub and Azure Python files use, the optional second is the Azure TypeScript spelling. Any other spelling is not read and the check fails. Comment lines never match, and the check fails when the key is declared more than once, so an extra line cannot pick the version.
 ci_var() {
   local f n v all="" found="" count
@@ -36,7 +52,7 @@ ci_var() {
       [ -z "$v" ] || all="$all$v"$'\n'
     done
   done
-  [ -n "$found" ] || die "no CI file (.github/workflows/ci.yml or azure-pipelines.yml) to read the $1 pin from; restore it with templatecentral:migrate"
+  [ -n "$found" ] || { gates_var "$1"; return; }
   count=$(printf '%s' "$all" | count_lines)
   [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from templatecentral"
   [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from templatecentral"
@@ -94,14 +110,18 @@ case "$mode" in
     ver=$(ci_var DIFF_COVER_VERSION diffCoverVersion) || exit 1
     # The floor is read only from the real command line of the CI step (pipx run "diff-cover==..." ... --fail-under=N); comment lines are never read, and exactly one such line must exist.
     floors=""
+    have_ci=""
     for f in .github/workflows/ci.yml azure-pipelines.yml; do
       [ -f "$f" ] || continue
+      have_ci=1
       v=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f")
       [ -z "$v" ] || floors="$floors$v"$'\n'
     done
     nfloor=$(printf '%s' "$floors" | count_lines)
     [ "$nfloor" -le 1 ] || die "the CI file has $nfloor diff-cover command lines with --fail-under; keep exactly one, restore the CI file from templatecentral"
     floor=${floors%%$'\n'*}
+    # No CI file at all: the floor is the seeded ci-gates.sh value, read the same trusted way as the pins.
+    if [ -z "$have_ci" ]; then floor=$(gates_var DIFF_COVER_FAIL_UNDER) || exit 1; fi
     [ -n "$floor" ] || die "cannot read --fail-under from the diff-cover step of the CI file; restore the CI file from templatecentral"
     report=coverage/cobertura-coverage.xml
     fresh_ref=$report
