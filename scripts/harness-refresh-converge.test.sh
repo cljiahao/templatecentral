@@ -200,7 +200,7 @@ done
 printf '%s\n' "$good" >"$rv"; commit "$T/h5" restored
 out=$(run "$T/h5" --apply); check "H5 restored keep row settles again" 0 "$?"
 # a newer template reopens the kept file
-commit "$T/h5" done
+commit "$T/h5" "done"
 printf '\nA line the next release adds.\n' >>"$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 out=$(run "$T/h5" --apply); rc=$?
 check "H5 a newer template reopens a kept file" 1 "$rc"
