@@ -167,6 +167,7 @@ for st in nextjs vite-react nestjs; do has "$SK/scaffold/$st/template/tsconfig.j
 l7a=$(grep -n '^7a\. ' "$DOC" | head -1 | cut -d: -f1)
 l11=$(grep -n '^11\. ' "$DOC" | head -1 | cut -d: -f1)
 [ -n "$l7a" ] && [ -n "$l11" ] && [ "$l7a" -lt "$l11" ]; check 0 $? "doc writes step 7a before step 11"
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" 'run `pnpm lint` only after step 11' "step 7a says to run plain lint only after step 11"
 
 echo "adopt-parity.test (part 3 is simulated): $PASS passed, $FAIL failed"
