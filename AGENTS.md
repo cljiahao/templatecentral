@@ -76,7 +76,7 @@ templateCentral seeds project-scoped skills into every scaffolded project. Under
 - All skill files: `skills/` — read `skills/CONVENTIONS.md` before editing any skill
 - Lint gate: `bash scripts/lint-skills.sh skills/` — must pass before any commit
 - Before any push: `bash scripts/preflight.sh` — must pass
-- Golden hashes: `bash scripts/regen-golden.sh` lists what would change; `--write` writes `tests/golden/*.sha256`, `--fences` adds the fence snapshots
+- Golden hashes: `bash scripts/regen-golden.sh` lists what would change; `--write` writes only the changed per-path files under `tests/golden/files/` (one `<combo> <sha256>` line per combo; see `tests/golden/README.md`), `--fences` adds the fence snapshots
 - Process rules (read `CONTRIBUTING.md` "Process rules" before planning a PR): one concern per PR; gate work starts from a threat model and an allow-list, fails closed and ships bypass probes and legitimate-route tests; no CI limit or budget is raised to pass; majors block and minors are batched
 - Write new skills: `/tc-write-skill` (repo-internal project skill in `.claude/skills/`)
 - Repo harness (`.claude/settings.json`): `scripts/pre-guard.sh` blocks secret/`.env` reads and writes (`.env.example` stays editable) and asks before editing instruction, harness or CI files; `scripts/bash-guard.sh` blocks shell access to secret files; `scripts/post-edit-lint.sh` returns lint failures after skill edits — feedback only

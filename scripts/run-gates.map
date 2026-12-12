@@ -143,6 +143,12 @@ scripts/check-golden.sh	bash scripts/check-golden.test.sh
 scripts/check-golden.sh	bash scripts/regen-golden.test.sh
 scripts/check-golden.sh	bash scripts/extract-fences.test.sh
 scripts/check-golden.test.sh	bash scripts/check-golden.test.sh
+scripts/golden-store.py	bash scripts/check-golden.sh
+scripts/golden-store.py	bash scripts/check-golden.sh --from-templates
+scripts/golden-store.py	bash scripts/check-golden.test.sh
+scripts/golden-store.py	bash scripts/regen-golden.test.sh
+scripts/golden-store.py	bash scripts/merge-main.test.sh
+scripts/golden-store.py	bash scripts/test-template-copy.sh
 scripts/extract-fences.py	bash scripts/extract-fences.test.sh
 scripts/extract-fences.py	bash scripts/check-golden.sh
 scripts/extract-fences.py	bash scripts/check-golden.sh --from-templates

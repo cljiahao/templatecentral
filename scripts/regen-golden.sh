@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# scripts/regen-golden.sh — regenerate tests/golden/*.sha256, and with --fences the fence snapshots.
+# scripts/regen-golden.sh — regenerate the per-path store tests/golden/files/, and with --fences the fence snapshots.
 #
 # Usage: bash scripts/regen-golden.sh [--write] [--fences] [COMBO ...]
 #   COMBO is <stack>-<ci> as for check-golden.sh; default all 8.
 #   Default: print which golden files would change and change nothing (exit 0 either way).
-#   --write  write the changed files.
+#   --write  write the changed files, create new ones and delete the ones no output path needs any more
+#            (tests/golden/files/<path>.sha256 holds one `<combo> <sha256>` line per combo; see golden-store.py).
 #   --fences also cover tests/golden/fences/*.tsv. Without it the snapshots are never read or written.
 #            A snapshot change is a deliberate decision (see check-fences-frozen.sh); check-fences.py
 #            refuses once moved.d or deleted.d holds a row, and that refusal is passed on (exit 2).
 # It always acts on its own repo root (the folder above scripts/), never on the caller's folder. With --write every
 # result is computed first and nothing under tests/golden/ changes unless every step succeeded.
 # A failed replace stops the run at once, names the files already replaced, and removes the staging files left.
-# Hashes come from `check-golden.sh --emit-hashes`, the code path the check compares with. A file keeps its
-# leading '#' comment lines. Exit 0 ok, 1 when a golden or snapshot could not be built, 2 on a usage error or a refusal.
+# A file whose content did not change is never touched, so a PR that changes one seeded file changes only its store file.
+# Hashes come from `check-golden.sh --emit-hashes`, the code path the check compares with. Store files
+# hold no comments; the provenance note lives in tests/golden/README.md, which this script never edits. Exit 0 ok, 1 when a golden or snapshot could not be built, 2 on a usage error or a refusal.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,14 +39,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 fail=0
-STAGED_NEW=()
+STAGED_NEW=()  # a staged file, or "-" to delete the destination
 STAGED_DEST=()
 replaced=()
 
 # stage <new> <dest> — queues a file that differs from its regenerated form; nothing is written here.
 stage() {
   local new=$1 dest=$2
-  if [[ -f "$dest" ]] && cmp -s "$new" "$dest"; then return 0; fi
+  if [[ "$new" != - && -f "$dest" && ! -L "$dest" ]] && cmp -s "$new" "$dest"; then return 0; fi
   STAGED_NEW[${#STAGED_NEW[@]}]=$new
   STAGED_DEST[${#STAGED_DEST[@]}]=$dest
 }
@@ -56,13 +58,24 @@ if ! bash "$REPO_ROOT/scripts/check-golden.sh" --golden-dir "$GOLDEN" --emit-has
   exit 1
 fi
 
-for body in "$T"/hashes/*.sha256; do
-  [[ -f "$body" ]] || continue
-  name=$(basename "$body")
-  old="$GOLDEN/$name"
-  { [[ -f "$old" ]] && grep '^#' "$old"; cat "$body"; } > "$T/new-$name"
-  stage "$T/new-$name" "$old"
-done
+# The store as it must become: every combo regenerated here replaces its lines, the others are kept.
+combos=(${COMBOS[@]+"${COMBOS[@]}"})
+[[ ${#combos[@]} -gt 0 ]] || combos=(nextjs-github nextjs-azure vite-react-github vite-react-azure fastapi-github fastapi-azure nestjs-github nestjs-azure)
+mkdir -p "$T/plan"
+if ! python3 "$REPO_ROOT/scripts/golden-store.py" plan "$GOLDEN" "$T/hashes" "$T/plan" "${combos[@]}"; then
+  echo "regen-golden: the golden store could not be planned; nothing changed" >&2
+  exit 1
+fi
+while IFS= read -r f; do
+  rel=${f#"$T/plan/"}
+  stage "$f" "$REPO_ROOT/tests/golden/$rel"
+done < <(find "$T/plan/files" -type f | LC_ALL=C sort)
+if [[ -d "$GOLDEN/files" ]]; then
+  while IFS= read -r f; do
+    rel=${f#"$GOLDEN/"}
+    [[ -f "$T/plan/$rel" ]] || stage - "$f"
+  done < <(find "$GOLDEN/files" \( -type f -o -type l \) | LC_ALL=C sort)
+fi
 
 if [[ $FENCES -eq 1 ]]; then
   root="$T/fence-root"
@@ -86,7 +99,13 @@ i=0
 while [[ $i -lt $changed ]]; do
   name=${STAGED_DEST[i]#"$REPO_ROOT"/}
   if [[ $WRITE -eq 1 ]]; then
-    cp "${STAGED_NEW[i]}" "${STAGED_DEST[i]}.regen.$$" || { echo "regen-golden: cannot write $name; nothing changed" >&2; fail=1; break; }
+    if [[ ${STAGED_NEW[i]} != - ]]; then
+      if ! { mkdir -p "$(dirname "${STAGED_DEST[i]}")" && cp "${STAGED_NEW[i]}" "${STAGED_DEST[i]}.regen.$$"; }; then
+        echo "regen-golden: cannot write $name; nothing changed" >&2; fail=1; break
+      fi
+    fi
+  elif [[ ${STAGED_NEW[i]} == - ]]; then
+    echo "would delete $name"
   else
     echo "would change $name"
   fi
@@ -97,16 +116,25 @@ if [[ $WRITE -eq 1 ]]; then
   [[ $fail -eq 0 ]] || exit 1
   i=0
   while [[ $i -lt $changed ]]; do
-    if ! mv -f "${STAGED_DEST[i]}.regen.$$" "${STAGED_DEST[i]}"; then
+    if [[ ${STAGED_NEW[i]} == - ]]; then
+      step=deleted
+      rm -f "${STAGED_DEST[i]}"
+    else
+      step=wrote
+      mv -f "${STAGED_DEST[i]}.regen.$$" "${STAGED_DEST[i]}"
+    fi
+    # shellcheck disable=SC2181
+    if [[ $? -ne 0 ]]; then
       echo "regen-golden: cannot replace ${STAGED_DEST[i]#"$REPO_ROOT"/}; stopped" >&2
       echo "regen-golden: already replaced: $(printf '%s ' "${replaced[@]+"${replaced[@]}"}")" >&2
       exit 1
     fi
     replaced[${#replaced[@]}]=${STAGED_DEST[i]#"$REPO_ROOT"/}
-    echo "wrote ${STAGED_DEST[i]#"$REPO_ROOT"/}"
+    echo "$step ${STAGED_DEST[i]#"$REPO_ROOT"/}"
     i=$((i + 1))
   done
 fi
 
+[[ $WRITE -eq 0 || ! -d "$GOLDEN/files" ]] || find "$GOLDEN/files" -mindepth 1 -depth -type d -empty -exec rmdir {} + 2> /dev/null
 [[ $changed -gt 0 || $WRITE -eq 1 ]] || echo "regen-golden: no golden file would change"
 exit $fail
