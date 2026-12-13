@@ -47,7 +47,7 @@ if [ "$base_ref" = auto ]; then
   base_ref=$(resolve_base) || base_ref=""
   if [ -z "$base_ref" ]; then
     fp=0; first_push || fp=$?
-    [ "$fp" -eq 0 ] || die "no base branch found, and this is not a genuine first push (a remote, upstream, shallow clone or CI run means a base should exist); fetch the base branch with full history, or pass it (for example origin/main)"
+    [ "$fp" -eq 0 ] || die "no base branch found, and this is not a genuine first push (a remote-tracking ref, upstream, shallow clone or CI run means a base should exist); fetch the base branch with full history, or pass it (for example origin/main)"
     echo "gate-ratchet: first push: no base branch, nothing to compare with"
     exit 0
   fi
