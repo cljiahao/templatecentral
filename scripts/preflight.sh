@@ -110,6 +110,7 @@ run_check() {
 run_check scripts/lint-skills.sh 'bash scripts/lint-skills.sh skills/'
 run_check shellcheck 'shellcheck scripts/*.sh'
 run_check shellcheck 'find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }'
+# shellcheck disable=SC2016 # the commands run in bash -c, so $f must stay literal here
 run_check shellcheck 'for f in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do [ -x "$f" ] || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f is missing or not executable"; exit 1; }; bash -n "$f" && shellcheck "$f" || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f"; exit 1; }; done'
 run_check scripts/check-fences.py 'python3 scripts/check-fences.py --root .'
 run_check scripts/check-fences.test.sh 'bash scripts/check-fences.test.sh'
