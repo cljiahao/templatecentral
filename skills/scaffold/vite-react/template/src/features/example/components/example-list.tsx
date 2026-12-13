@@ -29,8 +29,7 @@ export function ExampleList() {
   if (!items?.length) {
     return (
       <p role="status" className="text-muted-foreground">
-        No items yet. Add one to EXAMPLE_ITEMS in src/features/example/constants.ts to see it
-        here.
+        No items yet. Add one to EXAMPLE_ITEMS in src/features/example/constants.ts to see it here.
       </p>
     );
   }

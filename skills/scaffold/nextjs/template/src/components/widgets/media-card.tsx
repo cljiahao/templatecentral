@@ -1,10 +1,4 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 
@@ -58,14 +52,8 @@ export function MediaCard({
   return (
     <div className="bg-brand-gradient rounded-lg p-px">
       <Card className={cn('flex h-full w-full p-2', card, className)}>
-        {children && (
-          <CardContent className={cn('flex-center', content)}>
-            {children}
-          </CardContent>
-        )}
-        <CardHeader
-          className={cn('flex-col gap-3', header, !children && 'flex-center')}
-        >
+        {children && <CardContent className={cn('flex-center', content)}>{children}</CardContent>}
+        <CardHeader className={cn('flex-col gap-3', header, !children && 'flex-center')}>
           <CardTitle className={text}>{title}</CardTitle>
           {description && (
             <CardDescription className={cn('text-wrap', text, descClassName)}>

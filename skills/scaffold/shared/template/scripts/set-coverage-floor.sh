@@ -9,6 +9,7 @@
 # Will not catch (documented limits, one per line):
 # - a floor written in a comment or a string: the first lines value after the thresholds key is read, line by line; a second lines key in that block, or a second fail_under in the report section, exits 2
 # - a config that is not one plain vitest, vite or jest file, or one pyproject.toml or .coveragerc: it refuses and the floor is set by hand
+# - the pythonpath setting is read only from [tool.pytest.ini_options] in pyproject.toml, as plain strings (see py_pythonpath below); it is exported as PYTHONPATH for the coverage run
 # - a vitest.workspace file, a setup.cfg or tox.ini [coverage:] section, or a jest key in package.json: these are not read
 set -uo pipefail
 
@@ -29,6 +30,36 @@ refuse() { stop 2 "$1"; }
 
 plain_num() { case "$1" in '' | *[!0-9.]* | .* | *. | *.*.*) return 1 ;; esac; }
 positive() { [ "$(awk -v v="$1" 'BEGIN { print (v + 0 > 0) ? 1 : 0 }')" -eq 1 ]; }
+
+# py_pythonpath: the folders of [tool.pytest.ini_options] pythonpath in pyproject.toml, as absolute paths joined with ":". Prints nothing when the project declares none. pytest reads the same key itself; the scripts also export it as PYTHONPATH so the tests, the coverage run and the pytest versions below 7 all resolve imports the same way, whatever folder the script runs from. Exit 1 with a message when an entry is not a plain relative folder (absolute path, "..", symlink); an entry that is not a folder yet is skipped, as pytest does.
+# Will not catch: a pythonpath key that is not a plain string or array of plain strings on its own lines, a comment inside the array that holds a quote, or a setting kept in pytest.ini, tox.ini or setup.cfg (set it in pyproject.toml).
+py_pythonpath() {
+  [ -f pyproject.toml ] || return 0
+  local entries e out=
+  entries=$(awk '
+    /^[ \t]*\[/ && !inarr { insec = ($0 ~ /^\[tool\.pytest\.ini_options\][ \t]*(#.*)?$/) ? 1 : 0; next }
+    insec && !inarr && /^pythonpath[ \t]*=/ { inarr = 1; sub(/^pythonpath[ \t]*=[ \t]*/, "") }
+    inarr {
+      line = $0; sub(/[ \t]#.*$/, "", line)
+      buf = buf " " line
+      if (buf ~ /^[ \t]*\[/) { if (buf ~ /\]/) { inarr = 0; done = 1 } } else { inarr = 0; done = 1 }
+    }
+    done { exit }
+    END {
+      while (match(buf, /"[^"]*"|'"'"'[^'"'"']*'"'"'/)) { print substr(buf, RSTART + 1, RLENGTH - 2); buf = substr(buf, RSTART + RLENGTH) }
+    }
+  ' pyproject.toml) || return 1
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    case "$e" in
+      /* | .. | ../* | */.. | */../* | -* | *:*) echo "pythonpath entry '$e' in pyproject.toml must be a relative folder inside the project, without '..' or ':'" >&2; return 1 ;;
+    esac
+    if [ -L "$e" ]; then echo "pythonpath entry '$e' in pyproject.toml is a symlink; use a real folder of the project" >&2; return 1; fi
+    [ -d "$e" ] || continue
+    out="$out${out:+:}$PWD/${e#./}"
+  done < <(printf '%s\n' "$entries")
+  printf '%s\n' "$out"
+}
 
 # ts_floor <file> <anchor> [new]: the first "lines: N" after the anchor key (thresholds, coverageThreshold) on a line that is not a comment. Prints the value, or with a new value prints the edited file. Prints nothing when there is none.
 ts_floor() {
@@ -187,6 +218,8 @@ else
     . .venv/bin/activate
     set -u
   fi
+  pp=$(py_pythonpath) || refuse "fix the pythonpath setting in pyproject.toml (message above)"
+  if [ -n "$pp" ]; then export PYTHONPATH="$pp${PYTHONPATH:+:$PYTHONPATH}"; fi
   [ -f scripts/py-test-dirs.sh ] || refuse "scripts/py-test-dirs.sh is missing, so the test folders cannot be resolved; restore it with templatecentral:migrate"
   dirs=$(bash scripts/py-test-dirs.sh) || refuse "scripts/py-test-dirs.sh found no test folder (message above)"
   darr=()
@@ -198,6 +231,7 @@ else
   python -m pytest "${darr[@]}" --cov=src "--cov-report=json:$tmp/cov.json" --cov-fail-under=0 -q > "$log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
     tail -n 20 "$log" >&2
+    if grep -q "No module named" "$log"; then echo "set-coverage-floor: a module could not be imported. When the project imports from a subfolder (tests run as 'cd src && pytest'), declare it once in pyproject.toml: [tool.pytest.ini_options] pythonpath = [\"src\"]" >&2; fi
     refuse "pytest failed or did not run with coverage (exit $rc, tail above); fix the tests and run again. pytest-cov must be installed"
   fi
   [ -f "$tmp/cov.json" ] || refuse "pytest wrote no coverage JSON, so the line coverage cannot be read"

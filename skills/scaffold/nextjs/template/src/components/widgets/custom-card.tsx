@@ -1,10 +1,4 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import React from 'react';
 
 type CardProps = React.ComponentProps<typeof Card>;
@@ -29,11 +23,7 @@ export function CustomCard({
     <Card {...cardProps} className={className}>
       {(header || description) && (
         <CardHeader>
-          {header && (
-            <CardTitle className="text-xl leading-tight font-bold">
-              {header}
-            </CardTitle>
-          )}
+          {header && <CardTitle className="text-xl leading-tight font-bold">{header}</CardTitle>}
           {description && <CardDescription>{description}</CardDescription>}
         </CardHeader>
       )}

@@ -2,7 +2,8 @@ export const EXAMPLE_ITEMS = [
   {
     id: 'item-1',
     title: 'Feature modules',
-    description: 'Add features under src/features/<name>/ with api/, components/, hooks/, schemas/.',
+    description:
+      'Add features under src/features/<name>/ with api/, components/, hooks/, schemas/.',
   },
   {
     id: 'item-2',

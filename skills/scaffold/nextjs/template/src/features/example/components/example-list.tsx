@@ -10,7 +10,7 @@ export function ExampleList() {
 
   if (isPending) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-muted-foreground text-sm">
         Loading items…
       </p>
     );
@@ -19,7 +19,7 @@ export function ExampleList() {
   if (error) {
     return (
       <div role="alert" className="flex flex-col items-start gap-3">
-        <p className="text-sm text-destructive">
+        <p className="text-destructive text-sm">
           Couldn&apos;t load items. Check your connection and try again.
         </p>
         <Button variant="outline" onClick={() => refetch()}>
@@ -31,9 +31,8 @@ export function ExampleList() {
 
   if (!items?.length) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        No items yet. Add one to EXAMPLE_ITEMS in src/features/example/constants.ts to see it
-        here.
+      <p role="status" className="text-muted-foreground text-sm">
+        No items yet. Add one to EXAMPLE_ITEMS in src/features/example/constants.ts to see it here.
       </p>
     );
   }

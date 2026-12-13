@@ -24,9 +24,7 @@ interface AuthProviderProps {
 
 // Dev bypass, tree-shaken in production; keep the ENV.IS_DEV guard.
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [user, setUser] = useState<AuthUser | null>(
-    ENV.IS_DEV ? DEV_USER : null
-  );
+  const [user, setUser] = useState<AuthUser | null>(ENV.IS_DEV ? DEV_USER : null);
   const [isLoading] = useState(false);
 
   const login = useCallback((authUser: AuthUser) => {

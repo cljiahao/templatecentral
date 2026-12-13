@@ -13,9 +13,7 @@ export function Pill({ children, variant = 'outline' }: PillProps) {
       <span
         className={cn(
           'inline-block rounded-full px-4 py-1.5 text-sm font-medium',
-          variant === 'solid'
-            ? 'text-background'
-            : 'bg-card text-muted-foreground'
+          variant === 'solid' ? 'text-background' : 'bg-card text-muted-foreground'
         )}
       >
         {children}

@@ -19,15 +19,10 @@ export function FloatingShape({
       aria-hidden="true"
       className={cn(
         className,
-        'pointer-events-none absolute hidden opacity-80 xl:block animate-float'
+        'animate-float pointer-events-none absolute hidden opacity-80 xl:block'
       )}
     >
-      <Image
-        src={src}
-        alt={alt}
-        fill
-        className={cn(imageClassName, 'object-contain')}
-      />
+      <Image src={src} alt={alt} fill className={cn(imageClassName, 'object-contain')} />
     </div>
   );
 }
