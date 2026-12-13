@@ -21,7 +21,7 @@ check() { # check <want> <got> <description>
   fi
 }
 
-STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh"
+STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh changelog-check.sh"
 
 # mk_scratch <name>: a git repo with stub check scripts, a stub shellcheck, the script under test and the real
 # process-rule-checks.sh, committed on main. Every stub logs its name to ran.log and exits 0.
@@ -44,6 +44,12 @@ STUB
   done
   printf '#!/usr/bin/env bash\necho shellcheck >> ran.log\nexit 0\n' > "$d/bin/shellcheck"
   chmod +x "$d/bin/shellcheck"
+  # files the new shellcheck steps expect (the stub shellcheck accepts anything)
+  for s in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do
+    mkdir -p "$d/$(dirname "$s")"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$d/$s"
+    chmod +x "$d/$s"
+  done
   cp "$PREFLIGHT" "$d/scripts/preflight.sh"
   cp "$REPO_ROOT/scripts/process-rule-checks.sh" "$d/scripts/process-rule-checks.sh"
   (
@@ -67,7 +73,7 @@ echo "case 1: all stubs pass"
 d=$(mk_scratch c1)
 run_in "$d"
 check 0 "$RC" "exit 0"
-check 9 "$(count_lines '^ok ')" "nine ok lines"
+check 12 "$(count_lines '^ok ')" "twelve ok lines"
 check 0 "$(count_lines '^FAIL')" "no FAIL line"
 
 echo "case 2: one failing stub, later checks still run"
@@ -81,7 +87,7 @@ STUB
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-fences.test.sh')" "FAIL line for the stub"
-check 8 "$(count_lines '^ok ')" "other eight are ok"
+check 11 "$(count_lines '^ok ')" "other eleven are ok"
 check yes "$(grep -q '^check-golden.sh$' "$d/ran.log" && echo yes || echo no)" "the last check still ran"
 check 15 "$(count_lines '^       | line')" "failed output cut to the last 15 lines"
 check 0 "$(count_lines '| line 1$')" "oldest lines dropped"
@@ -92,19 +98,19 @@ rm "$d/scripts/check-golden.sh"
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "FAIL line for the missing script"
-check 8 "$(count_lines '^ok ')" "the other eight ran"
+check 11 "$(count_lines '^ok ')" "the other eleven ran"
 
 echo "case 3b: a missing program is a FAIL"
 d=$(mk_scratch c3b)
 mkdir -p "$d/tools"
-for t in bash git sed tail env python3 grep awk cat dirname mktemp rm tr; do
+for t in bash git sed tail env python3 grep awk cat dirname mktemp rm tr find xargs; do
   ln -s "$(command -v "$t")" "$d/tools/$t"
 done
 OUT=$(cd "$d" && PATH="$d/tools" "$d/tools/bash" scripts/preflight.sh 2>&1)
 RC=$?
 check 1 "$RC" "exit 1"
-check 1 "$(count_lines '^FAIL.*shellcheck')" "FAIL line when shellcheck is not installed"
-check 8 "$(count_lines '^ok ')" "the other eight ran"
+check 3 "$(count_lines '^FAIL.*shellcheck')" "FAIL line for each of the three shellcheck checks when it is not installed"
+check 9 "$(count_lines '^ok ')" "the other nine ran"
 
 echo "case 4: unknown argument is exit 2"
 d=$(mk_scratch c4)
@@ -121,7 +127,7 @@ OUT=$(cd "$d" && PATH="$d/bin:$PATH" SKIP_PREFLIGHT=1 PREFLIGHT_SKIP=1 SKIP=chec
 RC=$?
 check 1 "$RC" "exit 1 with skip variables set"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "the failing check still fails"
-check 8 "$(count_lines '^ok ')" "all other checks still ran"
+check 11 "$(count_lines '^ok ')" "all other checks still ran"
 
 echo "case 6: --body with a gate-path diff"
 d=$(mk_scratch c6)
@@ -142,24 +148,30 @@ run_in "$d" --body "$bad" --changed main
 check 1 "$RC" "missing Probe list: exit 1"
 check 1 "$(count_lines '^FAIL.*PR body')" "FAIL line for the body"
 check 1 "$(count_lines 'Probe list')" "the output names the missing heading"
-check 9 "$(count_lines '^ok ')" "the nine checks still ran"
+check 12 "$(count_lines '^ok ')" "the twelve checks still ran"
 check 1 "$(count_lines '^  gate-one')" "--changed printed the affected gates"
 check 1 "$(count_lines '^Affected gates (run those that finish in under 5 minutes; CI runs all)$')" "affected gates title"
 run_in "$d" --body "$T/nope.md"
 check 2 "$RC" "unreadable body file: exit 2"
 
 echo "case 7: the literal list in the real script"
-want="bash scripts/lint-skills.sh skills/
+want=$(cat <<'WANT'
+bash scripts/lint-skills.sh skills/
 shellcheck scripts/*.sh
+find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }
+for f in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do [ -x "$f" ] || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f is missing or not executable"; exit 1; }; bash -n "$f" && shellcheck "$f" || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f"; exit 1; }; done
 python3 scripts/check-fences.py --root .
 bash scripts/check-fences.test.sh
 bash scripts/workflow-job-ids.test.sh
 bash scripts/run-gates.sh --check
 bash scripts/check-tests-wired.sh
 bash scripts/check-template-comments.sh
-bash scripts/check-golden.sh"
+bash scripts/check-golden.sh
+bash scripts/changelog-check.sh origin/main || { echo "CI job changelog-fragment.yml: Require a changelog fragment"; exit 1; }
+WANT
+)
 got=$(sed -n "s/^run_check [^ ]* '\(.*\)'\$/\1/p" "$PREFLIGHT")
-check "$want" "$got" "nine commands, in order"
+check "$want" "$got" "twelve commands, in order"
 
 echo
 echo "preflight.test.sh: $PASS passed, $FAIL failed"
