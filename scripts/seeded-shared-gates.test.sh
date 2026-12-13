@@ -178,20 +178,19 @@ report() {
   if [ -f "$D/package.json" ]; then touch -t 203001010000 "$D/coverage/cobertura-coverage.xml"; else touch -t 203001010000 "$D/.coverage"; fi
 }
 
-# ---- static wiring: the lefthook files and gates.txt call this script, hold no threshold and order the coverage entry after verify ----
+# ---- static wiring: the lefthook files and gates.txt call this script, hold no threshold and run the coverage entry inside verify, after the tests ----
 for st in ts py; do
   lh="$SH/template-$st/lefthook.yml"
   pp=$(sed -n '/^pre-push:/,$p' "$lh")
   has "bash scripts/check-shared-gates.sh changelog" "$pp" "$st: pre-push runs the changelog check"
   has "bash scripts/check-shared-gates.sh duplication" "$pp" "$st: pre-push runs the duplication check"
   has "bash scripts/check-shared-gates.sh coverage" "$pp" "$st: pre-push runs the coverage check"
-  names=$(printf '%s\n' "$pp" | sed -n 's/^    \([a-z-]*\):$/\1/p')
-  vi=$(printf '%s\n' "$names" | grep -nx 'verify' | cut -d: -f1)
-  ci=$(printf '%s\n' "$names" | grep -nx 'verify-coverage' | cut -d: -f1)
-  order=0
-  if [ -n "$vi" ] && [ -n "$ci" ] && [ "$ci" -gt "$vi" ]; then order=1; fi
-  check "1" "$order" "$st: the coverage entry comes after verify (lefthook runs entries in this order)"
-  nums=$(printf '%s\n' "$pp" | grep -E 'check-shared-gates' | grep -cE '[0-9]')
+  # The coverage check reads the report the tests write, so it runs in the verify job after run-verify.sh, never as a parallel job of its own.
+  vrun=$(printf '%s\n' "$pp" | sed -n '/^    verify:/,/^    [a-z-]*:$/p' | grep -v '^ *#' | grep 'run:')
+  has "run-verify.sh $st {1} && bash scripts/check-shared-gates.sh coverage" "$vrun" "$st: the coverage check runs in verify, after run-verify.sh"
+  alone=$(printf '%s\n' "$pp" | grep -c '^    verify-coverage:')
+  check "0" "$alone" "$st: no parallel coverage job races the tests that write the report"
+  nums=$(printf '%s\n' "$pp" | grep -E 'check-shared-gates' | sed 's/{1}//g' | grep -cE '[0-9]')
   check "0" "$nums" "$st: no number sits in a pre-push line that runs the gate (thresholds come from CI and .jscpd.json)"
 done
 gt=$(cat "$SH/template/.claude/gates.txt")

@@ -39,9 +39,8 @@ list=$(printf '%s\n' "$files" | awk '
     else if (n ~ /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|py)$/ && $0 !~ /(^|\/)node_modules\//) k = "m"
     if (k != "") print k "\t" $0 }')
 
-out=$(printf '%s\n' "$list" | while IFS='	' read -r kind f; do
-  [ -f "$f" ] || continue
-  awk -v kind="$kind" -v file="$f" -v list="${TC_LIST:-}" '
+# One awk process reads every listed file (a process per file made a large tree slow). The list comes on stdin, one "kind<TAB>path" line per file; state is reset at each file and a file that cannot be read is skipped, as before.
+out=$(printf '%s\n' "$list" | awk -v list="${TC_LIST:-}" '
   function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
   function hasreason(s) { return s ~ /(\/\/|#|\/\*)[ \t]*(-- *)?reason:[ \t]*[^ \t*\/]/ || s ~ /--[ \t]*reason:[ \t]*[^ \t*\/]/ }
   function isdef(e) { return e ~ /(^|\/)[^\/]*\.d\.ts$/ || e ~ /[.{](test|spec)[,.}]|(^|\/)test_[^\/]*\.py$|(^|\/)(tests?|__tests__)(\/|$)/ || e ~ /^\/?(node_modules|dist|build|coverage|\.next|\.venv|venv)(\/|$)/ || e == "pragma: no cover" }
@@ -55,46 +54,52 @@ out=$(printf '%s\n' "$list" | while IFS='	' read -r kind f; do
     say(ln, "exclude entry \"" e "\" has no reason. Fix: add a comment line directly above it: reason: <why it is not hand-written code>.")
   }
   function say(ln, m) { print "bad\tcheck-exclude-reasons: " file ":" ln " " m }
-  BEGIN { prev = 0; inl = 0; keyr = 0 }
-  {
-    line = $0; sub(/\r$/, "", line)
+  function proc(raw) {
+    line = raw; sub(/\r$/, "", line)
     if (kind == "m") {
       if (line ~ /(^|[ \t;{}])(\/\/|\/\*|#)[ \t]*(eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|noqa|type: ?ignore|pyright: ?ignore|istanbul ignore|[cv]8 ignore|node:coverage (disable|ignore)|pragma: ?no cover|stryker[ -]disable)/ && line !~ /(ignore|disable) (stop|end)/) {
-        if (hasreason(line) || prev) ok++; else say(NR, "inline marker has no reason. Fix: add reason: <text> in the same comment or the comment line directly above.")
+        if (hasreason(line) || prev) ok++; else say(ln, "inline marker has no reason. Fix: add reason: <text> in the same comment or the comment line directly above.")
       }
-      prev = (hasreason(line) && line ~ /^[ \t]*(\/\/|#|\/\*|\*)/); next
+      prev = (hasreason(line) && line ~ /^[ \t]*(\/\/|#|\/\*|\*)/); return
     }
     if (kind == "p") {
       if (line ~ /^[ \t]*$/ && !inl) prev = 0
       if (!inl && line ~ /^[ \t]*sonar\.[A-Za-z.]*(exclusions|inclusions|issue\.ignore\.[A-Za-z.]*)[ \t]*[=:]/) {
-        key = NR; v = line; sub(/^[^=:]*[=:]/, "", v); covered = prev; inl = 1; vals = ""
+        key = ln; v = line; sub(/^[^=:]*[=:]/, "", v); covered = prev; inl = 1; vals = ""
       } else if (inl) v = line
       if (inl) { cont = (v ~ /\\[ \t]*$/); sub(/\\[ \t]*$/, "", v); vals = vals "," v
         if (!cont) { inl = 0; n = split(vals, a, ","); for (i = 1; i <= n; i++) if (trim(a[i]) != "") entry(a[i], key, covered) } }
-      prev = (hasreason(line) && line ~ /^[ \t]*#/); next
+      prev = (hasreason(line) && line ~ /^[ \t]*#/); return
     }
     iscom = (line ~ /^[ \t]*(\/\/|#)/)
-    if (iscom) { if (hasreason(line)) prev = 1; next }
-    if (line ~ /^[ \t]*$/) { prev = 0; if (kind == "i") inl = 0; next }
+    if (iscom) { if (hasreason(line)) prev = 1; return }
+    if (line ~ /^[ \t]*$/) { prev = 0; if (kind == "i") inl = 0; return }
     keys = (kind == "c") ? "exclude|ignore|ignorePatterns|coveragePathIgnorePatterns|excludedMutations" : "omit|exclude_lines|exclude_also|do_not_mutate|paths_to_exclude"
     if (!inl && match(line, "(^|[{,])[ \t]*[\"\047]?(" keys ")[\"\047]?[ \t]*[:=]")) {
       keyr = prev; rest = substr(line, RSTART + RLENGTH)
       inl = 1; style = (rest ~ /\[/) ? "br" : "ind"; sub(/^[^\[]*\[/, "", rest); if (style == "ind") rest = trim(rest)
-      if (style == "ind" && rest != "") entry(rest, NR, keyr || hasreason(line))
-      if (style == "br") { r2 = rest; if (r2 ~ /\]/) { sub(/\].*/, "", r2); inl = 0 } ; while (match(r2, /["\047][^"\047]*["\047]/)) { entry(substr(r2, RSTART + 1, RLENGTH - 2), NR, keyr || hasreason(line)); r2 = substr(r2, RSTART + RLENGTH) } }
-      prev = 0; next
+      if (style == "ind" && rest != "") entry(rest, ln, keyr || hasreason(line))
+      if (style == "br") { r2 = rest; if (r2 ~ /\]/) { sub(/\].*/, "", r2); inl = 0 } ; while (match(r2, /["\047][^"\047]*["\047]/)) { entry(substr(r2, RSTART + 1, RLENGTH - 2), ln, keyr || hasreason(line)); r2 = substr(r2, RSTART + RLENGTH) } }
+      prev = 0; return
     }
     if (inl) {
-      if (style == "ind") { if (line ~ /^[ \t]/) { entry(line, NR, keyr || prev); prev = 0; next } else inl = 0 }
+      if (style == "ind") { if (line ~ /^[ \t]/) { entry(line, ln, keyr || prev); prev = 0; return } else inl = 0 }
       else { r2 = line; if (r2 ~ /\]/) { sub(/\].*/, "", r2); inl = 0 }
         cv = keyr || prev || hasreason(line)
-        while (match(r2, /["\047][^"\047]*["\047]/)) { entry(substr(r2, RSTART + 1, RLENGTH - 2), NR, cv); r2 = substr(r2, RSTART + RLENGTH) }
-        prev = 0; next }
+        while (match(r2, /["\047][^"\047]*["\047]/)) { entry(substr(r2, RSTART + 1, RLENGTH - 2), ln, cv); r2 = substr(r2, RSTART + RLENGTH) }
+        prev = 0; return }
     }
     prev = 0
   }
-  END { print "n\t" ok + 0 "\t" dflt + 0 }' "$f"
-done)
+  BEGIN {
+    while ((getline rec < "/dev/stdin") > 0) {
+      tab = index(rec, "\t"); kind = substr(rec, 1, tab - 1); file = substr(rec, tab + 1)
+      prev = 0; inl = 0; keyr = 0; ln = 0
+      while ((getline raw < file) > 0) { ln++; proc(raw) }
+      close(file)
+    }
+    print "n\t" ok + 0 "\t" dflt + 0
+  }')
 
 bad=$(printf '%s\n' "$out" | grep -c '^bad')
 printf '%s\n' "$out" | grep '^bad' | cut -f2- >&2

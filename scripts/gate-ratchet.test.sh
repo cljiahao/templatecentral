@@ -182,6 +182,17 @@ git -C "$T/cfg_case" checkout -q feat; git -C "$T/cfg_case" merge -q --ff-only m
 plumb "$T/cfg_case" "Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 10 } } } }'; run "$T/cfg_case"
 check 1 "$EC" "config case: a lowered floor in a mixed-case config name fails ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'coverage floor lowered')" "config case: names the floor ($OUT)"
+# the config prefilter reads the base name, so a config in a nested folder under a mixed-case name keeps its floor, and a file whose name only contains a config name does not
+mk cfg_nested; git -C "$T/cfg_nested" checkout -q main
+plumb "$T/cfg_nested" "packages/Web/Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 80 } } } }'
+git -C "$T/cfg_nested" checkout -q feat; git -C "$T/cfg_nested" merge -q --ff-only main
+plumb "$T/cfg_nested" "packages/Web/Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 10 } } } }'; run "$T/cfg_nested"
+check 1 "$EC" "config nested: a lowered floor in a nested mixed-case config fails ($OUT)"
+mk cfg_nested_ok; git -C "$T/cfg_nested_ok" checkout -q main
+plumb "$T/cfg_nested_ok" "packages/Web/Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 80 } } } }'
+git -C "$T/cfg_nested_ok" checkout -q feat; git -C "$T/cfg_nested_ok" merge -q --ff-only main
+plumb "$T/cfg_nested_ok" "packages/Web/Vitest.Config.ts" 'export default { test: { coverage: { thresholds: { lines: 95 } } } }'; run "$T/cfg_nested_ok"
+check 0 "$EC" "config nested: a raised floor in the same nested config passes ($OUT)"
 # guarded set: a case-variant gate file is guarded
 mk guard_case; addpath "$T/guard_case" "Scripts/Check-Extra.sh" 'x'; git -C "$T/guard_case" commit -q -m g
 check 1 "$(cd "$T/guard_case" && bash scripts/gate-ratchet.sh --list-guarded HEAD | grep -c -i 'check-extra')" "guarded set: a case-variant check script is guarded"
