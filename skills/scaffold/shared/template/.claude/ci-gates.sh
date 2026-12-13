@@ -3,7 +3,10 @@
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
+# The base may be named main, origin/main, refs/heads/main or refs/remotes/origin/main; each means the remote-tracking branch origin/main, so the prefix is never doubled.
 branch=${branch#refs/heads/}
+branch=${branch#refs/remotes/}
+branch=${branch#origin/}
 base="origin/$branch"
 # The git commands below read the full remote-tracking ref: a tag or a local branch named origin/<branch> must not stand in for the base. The scripts and diff-cover that receive $base get the short name.
 bref="refs/remotes/$base"
@@ -444,7 +447,10 @@ JS
         echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out to check it locally — skipped"
         exit 0
       fi
-      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. For a local run set TC_LOCAL_RUN=1 to skip this check; CI never sets it."
+      if [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
+        fail "$out is missing although source changed. This gate reads the output of the CI diff-cover step, so a plain local run has no input: the diff-cover step must run first. To make the input, run the tests so $report exists, then run: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. To skip this CI-fed gate locally, set TC_LOCAL_RUN=1; CI never sets it."
+      fi
+      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. CI must never set TC_LOCAL_RUN."
     fi
     dc_rc=0
     grep -q "No lines with coverage information" "$out" || dc_rc=$?

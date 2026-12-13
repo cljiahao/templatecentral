@@ -3,7 +3,7 @@
 # fastapi and nestjs: the generator is fixed by the stack, never read from a file a change can edit unnoticed. fastapi runs "python3 -I scripts/export-openapi.py", nestjs runs "node scripts/export-openapi.mjs", from the app folder; each writes the document to stdout, offline, with no server on a port. The scaffold seeds both entry points; the project owns them from then on.
 # The app may sit in any folder (backend/, apps/api/): it is found by its stack files (requirements*.txt or pyproject.toml naming fastapi, nest-cli.json or @nestjs/core in package.json) or by its entry point, anywhere in the tracked and untracked-but-not-ignored files. The gate works from the repository root, so a run from a subfolder gives the same result.
 # Comparison: both documents are read with the stack's interpreter (python3 -I, node), keys sorted at every level, whitespace dropped, array order kept. A difference fails, prints at most 40 lines of unified diff and the exact regenerate command. A document that differs only in key order or whitespace passes.
-# Fails closed: a committed contract that is empty, not a JSON object with an openapi or swagger key, a symlink, not a regular file or over 5 MB; a generator that exits non-zero, prints nothing or prints invalid JSON; a committed contract with no entry point; an entry point with no committed contract; a missing python3 or node (one line, in every mode).
+# Fails closed: a nestjs app whose dist/ is missing or older than its src/ (a stale build after a branch switch); a committed contract that is empty, not a JSON object with an openapi or swagger key, a symlink, not a regular file or over 5 MB; a generator that exits non-zero, prints nothing or prints invalid JSON; a committed contract with no entry point; an entry point with no committed contract; a missing python3 or node (one line, in every mode).
 # Base ref (argument, GATE_BASE, else origin/main) is read for one rule: when the entry point and the contract both changed in the same diff, the gate fails, because a changed generator can print the committed file. A changed entry point alone is reported. An unresolved base is a failure in CI and, locally, with no base named, a failure too unless this is a genuine first push (first_push in lib.sh: no base branch, nothing hinting at one), where every file is new and only that one rule is skipped; the contract match still runs on the whole content.
 # Nothing checked (exit 0, own line): an app with no committed contract and no entry point; a frontend (next.config.*, vite.config.*), because the scaffold seeds no generated API types from a contract today. No generator is added here.
 # Exit: 0 match or nothing checked, 1 a mismatch or a rule broken, 2 it could not run (no git, unreadable input, unresolved base in CI, no temporary folder).
@@ -164,6 +164,36 @@ run_interp() {
   if [ "$stack" = fastapi ]; then "$interp" -I "$@"; else "$interp" "$@"; fi
 }
 
+# nestjs: the generator reads the compiled dist/, so dist/ must not be older than the sources it was built from (a branch switch changes sources and leaves dist/ behind). Sets failed_stale=1 after a failure line. An app with no src/ folder (nothing to compare) is left to the generator, which fails when dist/ is missing.
+# Not caught: a source file deleted after the build (no file is left to compare); a build made from other inputs than src/, tsconfig*.json and nest-cli.json.
+failed_stale=0
+stale_dist_check() {
+  local dir=$1 p rel ref newest= any=0
+  failed_stale=0
+  ref=$(at "$dir" dist/app.module.js)
+  while IFS= read -r -d '' p; do
+    rel=${p#"$dir"/}
+    [ "$dir" = . ] && rel=$p
+    case "$rel" in
+      src/* | tsconfig*.json | nest-cli.json) ;;
+      *) continue ;;
+    esac
+    [ -f "$p" ] || continue
+    case "$rel" in src/*) any=1 ;; esac
+    if [ ! -f "$ref" ]; then continue; fi
+    if [ "$p" -nt "$ref" ]; then newest=$p; break; fi
+  done < "$tmp/all.z"
+  [ "$any" -eq 1 ] || return 0
+  if [ ! -f "$ref" ]; then
+    fail "$dir (nestjs): $(at "$dir" dist/) is missing, so the contract cannot be generated from the code. Build first (pnpm build), then run the gate again."
+    failed_stale=1
+  elif [ -n "$newest" ]; then
+    fail "$dir (nestjs): $(at "$dir" dist/) is older than $newest, so it does not match the code (a branch switch leaves a stale build). Rebuild (pnpm build), then run the gate again."
+    failed_stale=1
+  fi
+  return 0
+}
+
 # Checks one app folder $1 of stack $2 (fastapi or nestjs).
 check_app() {
   local dir=$1 stack=$2 gen interp norm contract genfile regen label
@@ -227,6 +257,7 @@ check_app() {
       echo "check-contract: notice: $genfile changed in this diff, review it: the comparison trusts it."
     fi
   fi
+  if [ "$stack" = nestjs ]; then stale_dist_check "$dir"; [ "$failed_stale" -eq 1 ] && return; fi
   run_interp "$norm" "$contract" > "$tmp/committed.json" 2> "$tmp/err.txt" || {
     fail "$label ($stack): $contract is invalid: $(head -n 1 "$tmp/err.txt")"
     return
