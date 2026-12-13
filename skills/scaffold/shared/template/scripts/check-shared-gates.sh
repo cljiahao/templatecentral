@@ -2,7 +2,7 @@
 # Pre-push run of three checks that CI also runs: check-shared-gates.sh <changelog|coverage|duplication>
 # changelog    runs .claude/ci-gates.sh changelog against the base branch.
 # coverage     checks changed-line coverage with the diff-cover pin and --fail-under value that the CI file declares, on the report the verify entry just wrote.
-# duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins.
+# duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins. A project whose .claude/gate-baseline.txt holds a duplication entry instead fails only when a file has more clones than recorded (gate-baseline.sh); a corrupt baseline file is exit 2.
 # Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads. A project with no CI file (the host is its own choice) reads them from the seeded .claude/ci-gates.sh instead, after its hash matches .claude/harness.json; a CI file that exists is always read alone, strictly.
 # Limits: deleting the CI file in the same change that also edits ci-gates.sh and harness.json consistently is not detected here, and neither is a consistent rehash of ci-gates.sh plus harness.json, or a harness.json that is a symlink to a file with a matching hash: all are accepted. CI and review govern those. A missing tool, report or base fails the check with a message that names the fix.
 set -uo pipefail
@@ -162,15 +162,40 @@ case "$mode" in
     ;;
   duplication)
     [ -f .jscpd.json ] || die ".jscpd.json is missing; restore it with templatecentral:migrate"
+    # A baseline file with a duplication entry (recorded at adoption by gate-baseline.sh) turns the rule into "no file may hold more clones than recorded". The file is checked first: a corrupt, linked or non-v3 file, or a missing helper, is exit 2, never a pass. No file, or a valid one with no duplication entry, keeps the plain jscpd threshold run below.
+    baselined=0
+    if [ -e .claude/gate-baseline.txt ] || [ -L .claude/gate-baseline.txt ]; then
+      if [ -L scripts/gate-baseline.sh ] || [ ! -s scripts/gate-baseline.sh ]; then
+        echo "check-shared-gates: .claude/gate-baseline.txt exists but scripts/gate-baseline.sh is missing, linked or empty; restore it with templatecentral:migrate" >&2
+        exit 2
+      fi
+      bash scripts/gate-baseline.sh -C . validate >/dev/null || { echo "check-shared-gates: .claude/gate-baseline.txt is not a valid v3 baseline (above); fix it or record the baseline again" >&2; exit 2; }
+      if awk -F'\t' 'NR > 1 && $1 == "duplication" { f = 1 } END { exit !f }' .claude/gate-baseline.txt; then baselined=1; fi
+    fi
     if [ -f package.json ]; then
       [ -x node_modules/.bin/jscpd ] || die "jscpd is not installed; run pnpm install (package.json must declare jscpd, see docs/harness.md)"
-      pnpm exec jscpd
+      dup_cmd=(pnpm exec jscpd)
     else
       ver=$(ci_var JSCPD_VERSION) || exit 1
       command -v npx >/dev/null 2>&1 || die "npx is missing; install Node.js so jscpd@$ver can run"
       # --offline makes npx send no registry request: it runs only a jscpd already in the npm cache (--no-install alone still asks the registry, and with --offline it can print npm's own version instead).
+      dup_cmd=(npx --offline "jscpd@$ver")
+    fi
+    if [ "$baselined" -eq 1 ]; then
+      # Baselined run: jscpd writes its json report; gate-baseline.sh counts clones per file and fails on a file above its recorded count. jscpd's own percentage threshold is lifted (100); the recorded counts are the rule.
+      dup_dir=$(mktemp -d "${TMPDIR:-/tmp}/dupbl.XXXXXX") || die "cannot create a temp dir"
+      trap 'rm -rf "$dup_dir"' EXIT
       dup_rc=0
-      npx --offline "jscpd@$ver" || dup_rc=$?
+      "${dup_cmd[@]}" --reporters json --output "$dup_dir/r" --threshold 100 --absolute --silent >"$dup_dir/out" 2>"$dup_dir/err" || dup_rc=$?
+      if [ "$dup_rc" -ne 0 ]; then cat "$dup_dir/out" "$dup_dir/err" >&2; die "jscpd failed (above), so duplication cannot be judged; if it is not in the npm cache run once online: npx --yes jscpd@${ver:-<the pinned version>} --version"; fi
+      bash scripts/gate-baseline.sh -C . apply duplication --tool jscpd --rc "$dup_rc" --out "$dup_dir/r/jscpd-report.json" --err "$dup_dir/err"
+      exit $?
+    fi
+    if [ -f package.json ]; then
+      "${dup_cmd[@]}"
+    else
+      dup_rc=0
+      "${dup_cmd[@]}" || dup_rc=$?
       [ "$dup_rc" -eq 0 ] || die "jscpd failed (above): duplication is over the threshold, or jscpd@$ver is not in the npm cache; once online run: npx --yes jscpd@$ver --version"
     fi
     ;;

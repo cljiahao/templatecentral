@@ -65,6 +65,12 @@ cs; check 0 "$EC" "probe 1: pristine adoption passes change-size ($OUT)"
 has "adoption bootstrap" "$OUT" "probe 1: the mirror exemption is reported"
 rat; check 0 "$EC" "probe 1: the new baseline passes the ratchet ($OUT)"
 
+# 1b the adoption baseline may hold a duplication row (the eleventh gate).
+adopt p1b
+baseline 'duplication\tsrc/app.ts\t4\n'
+commit_all "$D"
+rat; check 0 "$EC" "probe 1b: a duplication row in the adoption baseline passes the ratchet ($OUT)"
+
 # 2 the same with 900 project lines: change-size fails, budgets unchanged.
 adopt p2
 lines 900 "$D/src/big.ts"

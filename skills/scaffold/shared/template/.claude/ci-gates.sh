@@ -3,7 +3,10 @@
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
+# The base may be named main, origin/main, refs/heads/main or refs/remotes/origin/main; each means the remote-tracking branch origin/main, so the prefix is never doubled.
 branch=${branch#refs/heads/}
+branch=${branch#refs/remotes/}
+branch=${branch#origin/}
 base="origin/$branch"
 # The git commands below read the full remote-tracking ref: a tag or a local branch named origin/<branch> must not stand in for the base. The scripts and diff-cover that receive $base get the short name.
 bref="refs/remotes/$base"
@@ -127,10 +130,26 @@ case "$gate" in
     ;;
   changelog)
     pr_only
+    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. Does not catch: a meaningless entry, or one about a different change.
     changed=$(git diff --name-only "$bref"...HEAD) || fail "cannot diff against $base"
-    if vgrep "$changed" -E '^src/' && ! vgrep "$changed" -x 'CHANGELOG.md'; then
-      bypassed skip-changelog && exit 0
-      fail "src/ changed but CHANGELOG.md was not updated. Add an entry or apply the 'skip-changelog' label."
+    if vgrep "$changed" -E '^src/'; then
+      cl_ok=0
+      added=$(git diff --name-only --diff-filter=AM -z "$bref"...HEAD -- changelog.d | tr '\0' '\n') || fail "cannot diff against $base"
+      while IFS= read -r f; do
+        case "$f" in changelog.d/*.md) ;; *) continue ;; esac
+        [ "$f" != changelog.d/README.md ] || continue
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        grep '[^[:space:]]' "$f" >/dev/null && { cl_ok=1; break; }
+      done <<EOF
+$added
+EOF
+      if [ "$cl_ok" -eq 0 ] && vgrep "$(git diff --name-only --diff-filter=AM "$bref"...HEAD -- CHANGELOG.md)" -x 'CHANGELOG.md'; then
+        git diff -w --ignore-blank-lines --quiet "$bref"...HEAD -- CHANGELOG.md || cl_ok=1
+      fi
+      if [ "$cl_ok" -eq 0 ]; then
+        bypassed skip-changelog && exit 0
+        fail "src/ changed but no changelog entry was added. Add a non-empty changelog.d/ fragment or edit CHANGELOG.md, or apply the 'skip-changelog' label."
+      fi
     fi
     ;;
   comments)
@@ -197,9 +216,9 @@ case "$gate" in
     fi
     ;;
   testbudget)
-    # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh.
+    # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh. On a pull request the change is measured against its target branch.
     gate_script scripts/test-budget.sh
-    bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
+    bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh ${branch:+--base "$base"} || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
     ;;
   deps)
     # pip-audit release run through pipx; bump deliberately, it decides what fails the build
@@ -428,7 +447,10 @@ JS
         echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out to check it locally — skipped"
         exit 0
       fi
-      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. For a local run set TC_LOCAL_RUN=1 to skip this check; CI never sets it."
+      if [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
+        fail "$out is missing although source changed. This gate reads the output of the CI diff-cover step, so a plain local run has no input: the diff-cover step must run first. To make the input, run the tests so $report exists, then run: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. To skip this CI-fed gate locally, set TC_LOCAL_RUN=1; CI never sets it."
+      fi
+      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. CI must never set TC_LOCAL_RUN."
     fi
     dc_rc=0
     grep -q "No lines with coverage information" "$out" || dc_rc=$?

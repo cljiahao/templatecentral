@@ -464,13 +464,36 @@ TC_PATS
       else
         tmpe="$ec.tc-new.$$"
         tmpnew "$tmpe" || stop "cannot create $tmpe"
-        { printf "import tcSonarjs from 'eslint-plugin-sonarjs';\n"; sed 's/^export default /const tcBase = /' "$ec"; printf "\nexport default [\n  ...[tcBase].flat(),\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
+        { awk 'BEGIN { lead = 1; inb = 0; done = 0 }
+          { if (lead) {
+              if (inb) { if ($0 ~ /\*\//) inb = 0; print; next }
+              if ($0 ~ /^[ \t]*\/\*/) { if ($0 !~ /\*\//) inb = 1; print; next }
+              if ($0 ~ /^[ \t]*\/\// || $0 ~ /^[ \t]*$/) { print; next }
+              lead = 0; print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';"; done = 1
+            }
+            print }
+          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nexport default [\n  ...[tcBase].flat(),\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
         cat "$tmpe" > "$ec" || { rm -f -- "$tmpe"; stop "cannot write $ec"; }
         rm -f -- "$tmpe"
         echo "Added the sonarjs/cognitive-complexity rule (error, 15) as the last block of $ec."
       fi
     else
       echo "$ec_manual"
+    fi
+  fi
+  if [ "$V" = ts ]; then
+    # Dead-code gate (adopt-install.md step 10): without knip.jsonc the gate fails, never skips. A project with none gets the stack file's $schema, entry and ignore keys, each with its reason comment, and without the scaffold's example-file entries. An existing knip config is never touched.
+    kn="$TGT/knip.jsonc"
+    if [ ! -e "$kn" ] && [ ! -L "$kn" ] && [ ! -e "$TGT/knip.json" ] && [ ! -L "$TGT/knip.json" ]; then
+      kt="$SK/template/knip.jsonc"
+      [ -f "$kt" ] || stop "$kt is missing"
+      kh=$(sed -n '1,6p' "$kt")
+      case "$kh" in
+        "{$NL  \"\$schema\": "*"$NL  // reason: "*"$NL  \"entry\": "*"$NL  // reason: "*"$NL  \"ignore\": "*",") ;;
+        *) stop "$kt does not start with the \$schema, entry and ignore keys this step copies" ;;
+      esac
+      { printf '%s\n' "${kh%,}"; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
+      echo "Wrote $kn from the stack template (\$schema, entry and ignore only): run pnpm add -D knip and pnpm exec knip, then record its findings in the gate baseline (adopt-install.md step 10)."
     fi
   fi
   if [ "$V" = ts ]; then
@@ -567,13 +590,24 @@ if not selected:
         lines += ["", "[tool.ruff.lint]", 'extend-select = ["C901"]', ""]
     else:
         body = lines[sp[0] + 1:sp[1]]
-        sel = [k for k, l in enumerate(body) if re.match(r"\s*select\s*=", l)]
-        if sel and body[sel[0]].split("=", 1)[1].strip() == "[":
-            lines.insert(sp[0] + 1 + sel[0] + 1, '  "C901",')
-        elif not sel and not any(re.match(r"\s*extend-select\s*=", l) for l in body):
+        def find(key):
+            return [k for k, l in enumerate(body) if re.match(r"\s*" + key + r"\s*=", l)]
+        sel = find("select") or find("extend-select")
+        if not sel:
             lines.insert(sp[0] + 1, 'extend-select = ["C901"]')
         else:
-            stop()
+            at = sp[0] + 1 + sel[0]
+            val = lines[at].split("=", 1)[1].strip()
+            one = re.match(r"^\[(.*)\]([ \t]*#.*)?$", val)
+            if val == "[":
+                lines.insert(at + 1, '  "C901",')
+            elif one and "[" not in one.group(1) and "\n" not in one.group(1):
+                inner = one.group(1).rstrip().rstrip(",").rstrip()
+                head = lines[at].split("=", 1)[0]
+                tail = one.group(2) or ""
+                lines[at] = head + "= [" + (inner + ", " if inner else "") + '"C901"]' + tail
+            else:
+                stop()
 sp = hdr("tool.ruff.lint.mccabe")
 if sp is None:
     while lines and lines[-1] == "": lines.pop()

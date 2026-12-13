@@ -344,6 +344,35 @@ has "cannot create a temporary folder" "$OUT" "the TMPDIR failure says so"
 runci "$D" TMPDIR="$T/ro"
 check 2 "$EC" "an unwritable TMPDIR fails in CI"
 
+# --- nestjs: dist/ older than src/ (a stale build after a branch switch) is refused, a fresh dist/ passes
+new_app stale nestjs
+mkdir -p "$A/src" "$A/dist"
+printf 'export const a = 1;\n' > "$A/src/app.module.ts"
+printf 'exports.a = 1;\n' > "$A/dist/app.module.js"
+touch -t 202001010000 "$A/dist/app.module.js"
+touch -t 202101010000 "$A/src/app.module.ts"
+run "$D"
+check 1 "$EC" "nestjs: a dist/ older than its src/ fails ($OUT)"
+has "is older than" "$OUT" "nestjs: the stale message says dist/ is older"
+has "Rebuild (pnpm build)" "$OUT" "nestjs: the stale message says how to fix"
+runci "$D"
+check 1 "$EC" "nestjs: a stale dist/ fails in CI too"
+touch -t 202201010000 "$A/dist/app.module.js"
+run "$D"
+check 0 "$EC" "nestjs: a dist/ newer than its src/ passes ($OUT)"
+touch -t 202301010000 "$A/src/new-file.ts"
+run "$D"
+check 1 "$EC" "nestjs: a source file newer than dist/ fails again"
+rm "$A/src/new-file.ts"
+touch -t 202301010000 "$A/tsconfig.json"
+run "$D"
+check 1 "$EC" "nestjs: a tsconfig newer than dist/ fails"
+rm "$A/tsconfig.json"
+rm -r "$A/dist"
+run "$D"
+check 1 "$EC" "nestjs: a missing dist/ with a src/ fails ($OUT)"
+has "is missing" "$OUT" "nestjs: the missing-dist message says so"
+
 # --- cpu time of the largest fixture: a 4 MB contract
 new_app large nestjs
 python3 -I - "$T/large.json" << 'PY' || exit 2

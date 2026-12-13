@@ -266,6 +266,7 @@ tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh
 tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh
+scripts/block-env-access.test.sh	bash scripts/block-env-access.test.sh
 scripts/check-lefthook-gates.test.sh	bash scripts/check-lefthook-gates.test.sh
 scripts/check-lefthook-gates.py	bash scripts/check-lefthook-gates.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh
@@ -322,6 +323,7 @@ changelog.d/*	bash scripts/changelog-check.test.sh
 changelog.d/*	bash scripts/changelog-assemble.test.sh
 changelog.d/*	bash scripts/changelog-check.sh {BASE}
 changelog.d/*	bash scripts/measure-seeded-load.test.sh
+changelog.d/*	bash scripts/seeded-shared-gates.test.sh
 CHANGELOG.md	bash scripts/changelog-check.test.sh
 CHANGELOG.md	bash scripts/changelog-assemble.test.sh
 CHANGELOG.md	bash scripts/changelog-check.sh {BASE}

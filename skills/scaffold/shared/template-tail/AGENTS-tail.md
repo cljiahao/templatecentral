@@ -1,5 +1,5 @@
 ## AI Harness
-Hooks in `.claude/settings.json` block secret files, `--no-verify` and other hook bypasses; they ask a human before edits to CI, AGENTS.md, CLAUDE.md and `.claude/{settings.json,hooks/}`. After each edit a type-check (`see delta table for stack command`) and a comment scan report findings; Stop-gate exit 2 means fix the failures. Hook wiring: `docs/harness.md`.
+Hooks in `.claude/settings.json` are a best-effort tripwire for secrets, `--no-verify` and hook bypasses; they ask a human before edits to CI, AGENTS.md, CLAUDE.md and `.claude/{settings.json,hooks/}`. After each edit a type-check (`see delta table for stack command`) and a comment scan report findings; Stop-gate exit 2 means fix the failures. Hook wiring: `docs/harness.md`.
 
 ## Skills Security
 Vet a third-party `SKILL.md` like a package: never install one that hardcodes secrets or makes outbound calls; scope `allowed-tools:` minimally; never vendor. A workflow done twice becomes a committed project skill.
