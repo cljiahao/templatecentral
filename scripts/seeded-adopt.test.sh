@@ -413,8 +413,11 @@ for st in ts py; do
   vcmd=$(awk '/^pre-push:/ { f = 1 } f && /^    verify:/ { v = 1; next } v && /^      run: / { sub(/^ +run: /, ""); print; exit }' "$lh")
   [[ -n "$vcmd" ]] || { check set empty "the $st pre-push verify command was found"; continue; }
   case "$st" in ts) want='pnpm run check' ;; py) want='pyright src/' ;; esac
-  check "yes" "$([[ "$vcmd" == *"$want"* ]] && echo yes || echo no)" "the $st pre-push verify command runs the type check ($want)"
-  check "no" "$([[ "$vcmd" == *'|| true'* ]] && echo yes || echo no)" "the $st pre-push verify command swallows no failure"
+  # The verify job hands the static checks to run-verify.sh, so the type check is read from that script and the job must run it. The only || true allowed there is the cleanup kill of a finished part.
+  rv="$SHARED/template/scripts/run-verify.sh"
+  check "yes" "$([[ "$vcmd" == *"run-verify.sh $st "* ]] && echo yes || echo no)" "the $st pre-push verify command runs run-verify.sh $st"
+  check "yes" "$(grep -qF "$want" "$rv" && echo yes || echo no)" "the $st pre-push verify command runs the type check ($want)"
+  check "no" "$({ [[ "$vcmd" == *'|| true'* ]] || grep -v 'kill -TERM' "$rv" | grep -qF '|| true'; } && echo yes || echo no)" "the $st pre-push verify command swallows no failure"
   for moved in typecheck comment-hygiene workflow-lint dockerfile-lint supply-chain licences sbom bundle-size; do
     check "no" "$({ stage_cmds "$lh" pre-commit; stage_cmds "$lh" pre-push; } | grep -qx "$moved" && echo yes || echo no)" "the $st lefthook runs $moved in no stage (CI only; the CI templates test pins it there)"
   done
