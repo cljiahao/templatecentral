@@ -16,7 +16,7 @@ Create `.claude/settings.json` at the project root plus the `.claude/hooks/` scr
 
 **Hook entry form:** a string `"command"` plus an `"args"` array, with every script path anchored on `${CLAUDE_PROJECT_DIR}`; an array-valued `"command"` is silently ignored, so the hook never fires (lint fails any seeded settings that breaks this).
 
-**Secret `Read` denies name the variants, not a `.env.*` catch-all.** A `Read(...)` deny also blocks `Edit`/`Write` on that path, so `Read(**/.env.*)` would lock the committed `.env.example`/`.env.default`. Other `.env*` names stay **write**-blocked by `protect-files.sh`; a project keeping secrets in another variant (e.g. `.env.qa`) adds a matching `Read(**/.env.qa)` deny. Never add `Edit`/`Write` denies for CI or governance files: `protect-files.sh` asks there, and a deny would block the approved edit. Precedence is deny > ask > allow; `Bash` rules match the command string and are not a security boundary.
+**Secret `Read` denies name the variants, not a `.env.*` catch-all.** A `Read(...)` deny also blocks `Edit`/`Write` on that path, so `Read(**/.env.*)` would lock the committed `.env.example`/`.env.default`. Other `.env*` names stay **write**-blocked by `protect-files.sh`, and `block-env-access.sh` (Bash matcher) refuses a shell command that names one, as a best-effort tripwire; a project keeping secrets in another variant (e.g. `.env.qa`) adds a matching `Read(**/.env.qa)` deny. Never add `Edit`/`Write` denies for CI or governance files: `protect-files.sh` asks there, and a deny would block the approved edit. Precedence is deny > ask > allow; `Bash` rules match the command string and are not a security boundary.
 
 **Optional: OS-level sandbox (opt-in, not seeded).** `"sandbox": { "enabled": true }` confines `Bash` only and can break networked installs (`pnpm install`, `pip install`) and Docker until allowed domains/paths are configured — read the Claude Code sandboxing docs first, and add a filesystem deny for `.env*`/`secrets/` there if the schema supports it.
 
@@ -30,7 +30,7 @@ Hook logic lives in self-contained `.claude/hooks/` scripts (Step 0 copies them)
 
 ## Step B. Create hook scripts
 
-Step 0 already copied the 5 per-stack scripts and the stack-agnostic hooks (`session-context.sh`, `skill-usage-log.sh`), `.claude/comment-hygiene-patterns.txt`, `.lefthook/commit-msg.sh` and `.gitleaks.toml`. Nothing is left to create here.
+Step 0 already copied the 5 per-stack scripts and the stack-agnostic hooks (`block-env-access.sh`, `session-context.sh`, `skill-usage-log.sh`), `.claude/comment-hygiene-patterns.txt`, `.lefthook/commit-msg.sh` and `.gitleaks.toml`. Nothing is left to create here.
 
 `.claude/comment-hygiene-patterns.txt` is the one pattern list the hook and the CI job read. Use `grep -Ef`/`grep -qEf` on it, never `-Eif` (`-i` with the last two patterns matches text like `exit-2`). The first 10 lines are the CI hard gate; the last 3 (date, ticket, issue) are lower precision and warn only.
 
