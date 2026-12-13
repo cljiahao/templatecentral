@@ -302,6 +302,22 @@ dc
 check 1 "$RC" "diffcover fails closed when the diff-cover output is missing and no CI variable is set"
 has "must run first" "$OUT" "diffcover unknown-CI failure says how to fix"
 has "TC_LOCAL_RUN=1" "$OUT" "diffcover unknown-CI failure names the local marker"
+has "reads the output of the CI diff-cover step" "$OUT" "diffcover local failure says the gate is CI-fed"
+has "run the tests so coverage/cobertura-coverage.xml exists, then run: pipx run \"diff-cover==11.0.3\"" "$OUT" "diffcover local failure says what produces the input"
+dcci
+check 1 "$RC" "diffcover still fails closed in CI when the output is missing"
+hasnt "reads the output of the CI diff-cover step" "$OUT" "the CI failure keeps its own wording"
+# base forms: main, origin/main, refs/heads/main and refs/remotes/origin/main all name origin/main; none doubles the prefix
+for form in main origin/main refs/heads/main refs/remotes/origin/main; do
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover "$form" 2>&1); RC=$?
+  check 1 "$RC" "diffcover base form [$form] reaches the missing-output failure"
+  has "--compare-branch=origin/main " "$OUT" "base form [$form] resolves to origin/main"
+  hasnt "origin/origin" "$OUT" "base form [$form] never doubles the prefix"
+done
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
+check 1 "$RC" "diffcover with an unknown base ref fails"
+has "origin/nosuch not found" "$OUT" "an unknown base ref is named once, as origin/nosuch"
+hasnt "origin/origin" "$OUT" "an unknown base ref is not doubled"
 dclocal 1
 check 0 "$RC" "diffcover skips when TC_LOCAL_RUN=1 marks a local run and the output is missing ($OUT)"
 has "TC_LOCAL_RUN=1 marks a local run" "$OUT" "diffcover local skip says why"
