@@ -181,12 +181,48 @@ for st in ts py; do
   change_src
   run "$D" changelog
   check 1 "$EC" "$st changelog: a src change without CHANGELOG.md is refused ($OUT)"
-  has "CHANGELOG.md was not updated" "$OUT" "$st changelog: the refusal names the cause"
+  has "no changelog entry" "$OUT" "$st changelog: the refusal names the cause"
   run "$D" changelog LABELS=skip-changelog
   check 0 "$EC" "$st changelog: the skip-changelog label is read as CI reads it ($OUT)"
   (cd "$D" && echo "- change" >> CHANGELOG.md && git add -A && git commit -q -m log)
   run "$D" changelog
   check 0 "$EC" "$st changelog: src plus CHANGELOG.md passes (clean control) ($OUT)"
+  # Evidence forms in a project that kept its own CHANGELOG.md: a fragment added or modified with content, or a CHANGELOG.md edit that is not whitespace only. Each case runs pre-push (check-shared-gates.sh) and as CI runs it (ci-gates.sh), with and without a CI file.
+  for mode in prepush ci; do for ci in withci noci; do
+    cl_case() { # <name> <expected-ec> <setup-fn>
+      repo "cle-$st-$mode-$ci-$1" "$st"
+      [ "$ci" = noci ] && rm -rf "$D/.github"
+      (cd "$D" && git add -A && git commit -q -m noci --allow-empty >/dev/null)
+      if [ "$1" = delfrag ]; then
+        (cd "$D" && git checkout -q main && mkdir changelog.d && echo '- old' > changelog.d/old.fixed.md && git add -A && git commit -q -m frag && git push -q origin main && git fetch -q origin && git checkout -q -B work main)
+      fi
+      change_src
+      "$3"
+      commit_all
+      if [ "$mode" = ci ]; then
+        OUT=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" "${@:4}" "$BASH_BIN" .claude/ci-gates.sh changelog main 2>&1); EC=$?
+      else
+        run "$D" changelog "${@:4}"
+      fi
+      check "$2" "$EC" "$st $mode $ci changelog: $1 ($OUT)"
+    }
+    nothing() { :; }
+    newfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/a.fixed.md"; }
+    emptyfrag() { mkdir -p "$D/changelog.d" && : > "$D/changelog.d/a.fixed.md"; }
+    blankfrag() { mkdir -p "$D/changelog.d" && printf ' \n\n\t\n' > "$D/changelog.d/a.fixed.md"; }
+    delfrag() { rm -f "$D/changelog.d/old.fixed.md"; }
+    keptedit() { echo "- change" >> "$D/CHANGELOG.md"; }
+    wsedit() { printf '\n  \n' >> "$D/CHANGELOG.md"; }
+    cl_case frag-new 0 newfrag
+    cl_case kept-edit 0 keptedit
+    cl_case nothing 1 nothing
+    cl_case frag-empty 1 emptyfrag
+    cl_case frag-blank 1 blankfrag
+    cl_case delfrag 1 delfrag
+    cl_case ws-only-edit 1 wsedit
+    cl_case label 0 nothing LABELS=skip-changelog
+    has "skip-changelog label present" "$OUT" "$st $mode $ci changelog: the label bypass keeps its message"
+  done; done
   repo "cl-doc-$st" "$st"
   echo doc > "$D/README.md"
   commit_all
@@ -202,7 +238,7 @@ for st in ts py; do
   (cd "$D" && git tag origin/main HEAD)
   run "$D" changelog
   check 1 "$EC" "$st changelog: a tag named origin/main is not the base ($OUT)"
-  has "CHANGELOG.md was not updated" "$OUT" "$st changelog: the remote-tracking base is still judged with a tag of the same name present"
+  has "no changelog entry" "$OUT" "$st changelog: the remote-tracking base is still judged with a tag of the same name present"
   repo "cl-nob-$st" "$st" no-origin
   change_src
   run "$D" changelog

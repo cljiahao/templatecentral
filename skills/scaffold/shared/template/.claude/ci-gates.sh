@@ -127,10 +127,26 @@ case "$gate" in
     ;;
   changelog)
     pr_only
+    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. Does not catch: a meaningless entry, or one about a different change.
     changed=$(git diff --name-only "$bref"...HEAD) || fail "cannot diff against $base"
-    if vgrep "$changed" -E '^src/' && ! vgrep "$changed" -x 'CHANGELOG.md'; then
-      bypassed skip-changelog && exit 0
-      fail "src/ changed but CHANGELOG.md was not updated. Add an entry or apply the 'skip-changelog' label."
+    if vgrep "$changed" -E '^src/'; then
+      cl_ok=0
+      added=$(git diff --name-only --diff-filter=AM -z "$bref"...HEAD -- changelog.d | tr '\0' '\n') || fail "cannot diff against $base"
+      while IFS= read -r f; do
+        case "$f" in changelog.d/*.md) ;; *) continue ;; esac
+        [ "$f" != changelog.d/README.md ] || continue
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        grep '[^[:space:]]' "$f" >/dev/null && { cl_ok=1; break; }
+      done <<EOF
+$added
+EOF
+      if [ "$cl_ok" -eq 0 ] && vgrep "$(git diff --name-only --diff-filter=AM "$bref"...HEAD -- CHANGELOG.md)" -x 'CHANGELOG.md'; then
+        git diff -w --ignore-blank-lines --quiet "$bref"...HEAD -- CHANGELOG.md || cl_ok=1
+      fi
+      if [ "$cl_ok" -eq 0 ]; then
+        bypassed skip-changelog && exit 0
+        fail "src/ changed but no changelog entry was added. Add a non-empty changelog.d/ fragment or edit CHANGELOG.md, or apply the 'skip-changelog' label."
+      fi
     fi
     ;;
   comments)

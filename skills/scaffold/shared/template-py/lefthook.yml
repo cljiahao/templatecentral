@@ -52,7 +52,7 @@ pre-push:
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
       run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
     changelog:
-      # Fails when src/ changed and CHANGELOG.md did not, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
+      # Fails when src/ changed with no changelog.d/ fragment and no CHANGELOG.md edit, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog
     duplication:
       # Fails when duplicated production source is over the threshold in .jscpd.json, with the jscpd version the project or the CI file pins.
