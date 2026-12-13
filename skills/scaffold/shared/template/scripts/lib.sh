@@ -91,6 +91,11 @@ merge origin"*) return 2 ;;
   return 0
 }
 
+# One shared fix line for every gate that refuses because no base branch exists. The usual cause: the remote holds only a feature branch, so origin/main was never created and fetching it cannot work. Prints the line, never decides anything.
+missing_base_fix() {
+  printf '%s' "Fix: the remote has no base branch (origin/main), so this push has nothing to compare with, and git fetch cannot create it. Create main on the remote host from the branch already pushed (new branch main, set as default), run git fetch origin, then push again. A first push to an empty remote avoids this: git push -u origin HEAD:main. If the remote's default branch is not main, fetch it (git fetch origin) and name it as the base, as the gate's own line says."
+}
+
 # Prints the message to stderr and exits 2. A caller that defines its own die before sourcing keeps it.
 if ! declare -F die > /dev/null 2>&1; then
   die() { echo "${0##*/}: $1" >&2; exit 2; }

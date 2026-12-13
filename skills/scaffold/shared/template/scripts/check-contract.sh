@@ -54,7 +54,7 @@ if [ -z "$mb" ]; then
     # First push: every file is new, the changed-generator rule has nothing to compare and the contract match below judges the whole content. A pass prints one line.
     :
   else
-    die "base ref '$base' not found and this is not a first push, so a changed generator cannot be detected. Fix: fetch it (git fetch origin main with full history), or name the base yourself: pass it as the argument or set GATE_BASE=<branch>."
+    die "base ref '$base' not found and this is not a first push, so a changed generator cannot be detected. $(missing_base_fix) Or name the base yourself: pass it as the argument or set GATE_BASE=<branch>."
   fi
 fi
 
