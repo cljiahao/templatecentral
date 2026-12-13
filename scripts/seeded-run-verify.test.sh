@@ -72,5 +72,33 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$T/scripts/py-test-dirs.sh"
 run py origin; check 1 "$EC" "py: an unresolvable test folder list exits 1"
 lacks "tests-ran" "$OUT" "py: nothing runs when the folders cannot be resolved"
 
+# py: imports that resolve only from a subfolder are declared once in pyproject.toml (pythonpath), and both parts get it as PYTHONPATH
+printf '#!/usr/bin/env bash\necho "test/"\n' > "$T/scripts/py-test-dirs.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "static-ran $PYTHONPATH"\nexit 0\n' > "$T/scripts/gate-baselined.sh"
+cat > "$T/scripts/check-affected-tests.sh" <<'STUB'
+#!/usr/bin/env bash
+IFS=: read -r -a pp <<< "${PYTHONPATH:-}"
+for e in ${pp[@]+"${pp[@]}"}; do [ -d "$e/app" ] && { echo "tests-ran pythonpath $PYTHONPATH"; exit 0; }; done
+[ -d app ] && { echo "tests-ran in the repo root"; exit 0; }
+echo "ModuleNotFoundError: No module named 'app'"
+exit 1
+STUB
+mkdir -p "$T/src/app"
+run py origin; check 1 "$EC" "py without a declaration and imports only from src exits 1"
+has "No module named 'app'" "$OUT" "the import error is shown"
+has 'pythonpath = ["src"]' "$OUT" "the message names the setting"
+printf '[tool.pytest.ini_options]\npythonpath = ["src"]\n' > "$T/pyproject.toml"
+run py origin; check 0 "$EC" "py with pythonpath src declared passes ($OUT)"
+has "tests-ran pythonpath $T/src" "$OUT" "the tests part gets the declared folder"
+has "static-ran $T/src" "$OUT" "the static part gets the declared folder"
+printf '[tool.pytest.ini_options]\npythonpath = ["../x"]\n' > "$T/pyproject.toml"
+run py origin; check 1 "$EC" "a pythonpath entry with .. exits 1"
+has "pythonpath entry '../x'" "$OUT" "the bad entry is named"
+rm -rf "$T/src" "$T/pyproject.toml"
+mkdir -p "$T/app"
+run py origin; check 0 "$EC" "scaffold layout (no pythonpath, nothing under src) is unchanged"
+has "tests-ran in the repo root" "$OUT" "tests run from the repo root as before"
+
 echo "seeded-run-verify: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
