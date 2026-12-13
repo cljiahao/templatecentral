@@ -108,8 +108,11 @@ for st in ts py; do
   if [ "$RC" -eq 2 ] && [[ "$OUT" == *"could not parse"* ]]; then PASS=$((PASS + 1)); else bad "[$st] non-JSON did not fail closed (rc $RC): $OUT"; fi
   run $st '[1]'
   if [ "$RC" -eq 2 ]; then PASS=$((PASS + 1)); else bad "[$st] non-object JSON did not fail closed (rc $RC)"; fi
-  run $st '{"tool_input": {}}'
-  if [ "$RC" -eq 0 ]; then PASS=$((PASS + 1)); else bad "[$st] a payload with no command must pass (rc $RC)"; fi
+  for empty in '' '   
+' '{}' '{"tool_input": {}}' '{"tool_input": {"command": ""}}'; do
+    run $st "$empty"
+    if [ "$RC" -eq 2 ] && [[ "$OUT" == *"no Bash command"* ]]; then PASS=$((PASS + 1)); else bad "[$st] input without a command did not fail closed (rc $RC): [$empty] $OUT"; fi
+  done
 done
 # A hook copied without its libs refuses.
 mkdir -p "$T/nolib"; cp "$HK/template/.claude/hooks/block-env-access.sh" "$T/nolib/"

@@ -8,7 +8,7 @@
 # Documented limits, deliberately not caught: variable or glob indirection (f=.e"nv"; cat $f, cat .en?), eval or decoded commands, interpreters that open the file
 # (python -c, node -e), tools that load .env themselves (dotenv, docker compose), a symlink with another name.
 # Over-blocks by design: a command that only mentions a secret env file in text (an echo or a commit message) is refused too; rephrase it or use .env.example.
-# Bad JSON, a missing interpreter and a payload that does not arrive complete all block. Stdin is read by lib-stdin.sh and parsed by lib-json.sh.
+# Bad JSON, an empty or blank payload, a payload with no Bash command, a missing interpreter and a payload that does not arrive complete all block. Stdin is read by lib-stdin.sh and parsed by lib-json.sh.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
 # shellcheck source=/dev/null
 . "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null
@@ -18,7 +18,7 @@ tc_read_stdin || { if [ "$TC_STDIN_ERR" = nul ]; then echo "BLOCKED: block-env-a
 cmd=$(tc_tool_field command); _prc=$?
 [ "$_prc" -eq 3 ] && { echo "BLOCKED: block-env-access.sh could not parse its hook input as JSON — refusing the command." >&2; exit 2; }
 [ "$_prc" -ne 0 ] && { echo "BLOCKED: block-env-access.sh needs its JSON interpreter (node or python3) and it is missing or failed — refusing the command." >&2; exit 2; }
-[ -z "$cmd" ] && exit 0
+[ -z "$cmd" ] && { echo "BLOCKED: block-env-access.sh got no Bash command in its hook input (empty or incomplete payload) — refusing." >&2; exit 2; }
 deny() { echo "BLOCKED: '${1:0:40}' is a secret env file; agents never read or write it. Ask the user to edit .env themself; use .env.example for placeholders." >&2; exit 2; }
 segs=${cmd//[;|&()\`]/$'\n'}
 # Segments split at ; | & ( ) ` and newlines; inside a segment quotes and backslashes are dropped and the shell punctuation < > = { } , becomes a space.
