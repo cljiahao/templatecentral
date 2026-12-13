@@ -306,6 +306,7 @@ scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh
 scripts/harness-refresh-keys.test.sh	bash scripts/harness-refresh-keys.test.sh
 scripts/harness-refresh-converge.test.sh	bash scripts/harness-refresh-converge.test.sh
+scripts/harness-refresh-toolchain.test.sh	bash scripts/harness-refresh-toolchain.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/assert-lib.test.sh	bash scripts/assert-lib.test.sh
