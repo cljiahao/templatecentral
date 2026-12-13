@@ -101,6 +101,18 @@ const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || ex
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(f);
   }
+  const parserFor = async (f) => {
+    try {
+      const lo = (await eslint.calculateConfigForFile(path.join(root, f))).languageOptions || {};
+      const po = { ...(lo.parserOptions || {}), ecmaVersion: lo.ecmaVersion, sourceType: lo.sourceType };
+      delete po.project; delete po.projectService;
+      let parser = lo.parser;
+      if (!parser) parser = createRequire(require.resolve("eslint", { paths: [root] }))("espree");
+      const fn = parser.parseForESLint || parser.parse;
+      if (typeof fn !== "function") return null;
+      return (text, file) => fn.call(parser, text, { ...po, filePath: file, loc: true, range: true });
+    } catch { return null; }
+  };
   const lintOne = async (f, whole) => {
     const text = whole ? fs.readFileSync(path.join(root, f), "utf8") : "", start = text.split("\n").length;
     let res;
@@ -118,7 +130,16 @@ const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || ex
     const before = bad.length;
     const r = await lintOne(members[0], false);
     if (r === null) return;
-    if (r === "ok") continue;
+    if (r === "ok") {
+      // The grouped probe proves the rule; each other member must still parse as the old whole-file probe required, so parse its own text with the group parser (syntax only, no rules, no type check); where no parser can be reached the member is linted whole.
+      const parse = await parserFor(members[0]);
+      for (const f of members.slice(1)) {
+        const text = fs.readFileSync(path.join(root, f), "utf8");
+        if (!parse) { const r2 = await lintOne(f, true); if (r2 === null) return; continue; }
+        try { parse(text, path.join(root, f)); } catch (e) { say("ERR eslint could not parse " + f + ": " + String(e.message).split("\n")[0]); return; }
+      }
+      continue;
+    }
     bad.length = before; // the group was not proven: undo the first probe finding and probe every member alone
     for (const f of members) if ((await lintOne(f, false)) === null) return;
   }
