@@ -30,12 +30,12 @@ else
     ratchet_out=$(bash scripts/gate-ratchet.sh auto 2>&1) || ratchet_rc=$?
     case "$ratchet_out" in
       *"first push"*)
-        [ "$ratchet_rc" -eq 0 ] || { echo "check-workarounds: no base found and the ratchet did not accept this as a first push. Fetch origin, or pass the base." >&2; exit 1; }
+        [ "$ratchet_rc" -eq 0 ] || { echo "check-workarounds: no base found and the ratchet did not accept this as a first push. $(missing_base_fix) Or pass the base." >&2; exit 1; }
         echo "check-workarounds: first push: there is no base branch to compare with"
         exit 0
         ;;
     esac
-    echo "check-workarounds: no base found (no upstream, origin/HEAD, origin/main, origin/master) and this is not a first push. Fetch with full history (fetch-depth 0), or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2
+    echo "check-workarounds: no base found (no upstream, origin/HEAD, origin/main, origin/master) and this is not a first push. $(missing_base_fix) In CI fetch with full history (fetch-depth 0). Or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2
     exit 1
   fi
   base=$(full_ref "$base")
