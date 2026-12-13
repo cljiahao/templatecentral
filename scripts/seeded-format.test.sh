@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/seeded-format.test.sh — every seeded .mjs, .cjs, .js, .json and .md file that a TypeScript scaffold's `prettier --check` can see is already clean under that stack's own prettier config.
+# scripts/seeded-format.test.sh — every seeded .mjs, .cjs, .js, .json, .md, .ts, .tsx and .css file that a TypeScript scaffold's `prettier --check` can see is already clean under that stack's own prettier config.
 # A file that is not clean makes `prettier --check .` fail in a new project, or makes `prettier --write` rewrite a hash-guarded harness file that the integrity check then reports as modified.
 # The scaffold's own .prettierignore lists the gate helpers, but an adopted project keeps its own ignore file, so this test drops that "Seeded gate helpers" block and still requires those files to be clean.
 # Files the ignore file keeps out for another reason (governance markdown, .claude/, lefthook.yml) stay out, as in a real scaffold. The seeded set is read from template.manifest.
@@ -51,7 +51,7 @@ seeded_paths() {
   awk '!/^#/ && NF && $3 == "-" { print $1 }' "$SH/template.manifest" \
     | grep -E '^(template|template-ts|template-settings-ts|template-late)/' \
     | sed -e 's|^[^/]*/||' -e 's|\.tmpl$||' \
-    | grep -E '\.(mjs|cjs|js|json|md)$'
+    | grep -E '\.(mjs|cjs|js|json|md|ts|tsx|css)$'
 }
 # scaffold <stack> <dir>: the real copy route, then the stack's own prettier files.
 scaffold() {
@@ -96,7 +96,7 @@ for stack in nestjs nextjs vite-react; do
     named=""
     listed=""
   fi
-  check 0 "$rc" "$stack: every seeded .mjs .cjs .js .json .md file the scaffold's prettier sees is clean (prettier output: ${named:-none}; files it would change: ${listed:-none}; exit $rc)"
+  check 0 "$rc" "$stack: every seeded .mjs .cjs .js .json .md .ts .tsx .css file the scaffold's prettier sees is clean (prettier output: ${named:-none}; files it would change: ${listed:-none}; exit $rc)"
   # control: the same run does fail on a file that is not clean, and sees the helper through the ignore view
   cp "$D/scripts/check-comments.mjs" "$T/$stack.keep"
   printf 'const   x  =  "a" ;\n' >> "$D/scripts/check-comments.mjs"

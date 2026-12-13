@@ -22,7 +22,7 @@ describe('applyFrameProtection', () => {
     const res = framed();
     expect(res.headers.get('X-Frame-Options')).toBeNull();
     expect(res.headers.get('Content-Security-Policy')).toBe(
-      `frame-ancestors https://portal.example.com; ${CSP_BASE}`,
+      `frame-ancestors https://portal.example.com; ${CSP_BASE}`
     );
   });
 
@@ -52,7 +52,7 @@ describe('applyFrameProtection', () => {
       const res = applyFrameProtection(pathname, backend);
       expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'");
       expect(res.headers.get('X-Frame-Options')).toBe('DENY');
-    },
+    }
   );
 
   it('still protects paths that only share the prefix', () => {
