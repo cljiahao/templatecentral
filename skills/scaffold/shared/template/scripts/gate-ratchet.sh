@@ -9,7 +9,7 @@
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
-# Adoption bootstrap: lib.sh adoption_bootstrap is the one predicate (merge base has no harness and no ratchet, HEAD declares the adopt route, every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header and rows of the ten known gates. A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
+# Adoption bootstrap: lib.sh adoption_bootstrap is the one predicate (merge base has no harness and no ratchet, HEAD declares the adopt route, every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header and rows of the eleven known gates. A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
 # Will not catch: hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
 set -uo pipefail
 
@@ -163,7 +163,7 @@ while IFS= read -r p; do
   esac
 done < "$wd/base.paths"
 
-# adoption_baseline_ok <baseline-path> <project-prefix>: true when the adoption bootstrap holds (computed once) and the HEAD baseline is the allowed shape: the v3 header, then only "gate TAB file TAB count" rows (a test-budget row adds TAB source count) of the ten known gates, passing the HEAD gate-baseline.sh validate. A malformed header is an unusable file (exit 2); any other refusal returns 1 so the caller reports the new file. Nothing else of the ratchet is relaxed.
+# adoption_baseline_ok <baseline-path> <project-prefix>: true when the adoption bootstrap holds (computed once) and the HEAD baseline is the allowed shape: the v3 header, then only "gate TAB file TAB count" rows (a test-budget row adds TAB source count) of the eleven known gates, passing the HEAD gate-baseline.sh validate. A malformed header is an unusable file (exit 2); any other refusal returns 1 so the caller reports the new file. Nothing else of the ratchet is relaxed.
 adoption_baseline_ok() {
   local b=$1 pre=$2 dir=${2:-.} bad
   if [ -z "${adopt_state:-}" ]; then
@@ -173,7 +173,7 @@ adoption_baseline_ok() {
   show HEAD "$b" > "$wd/bl.new"
   [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
   bad=$(tail -n +2 "$wd/bl.new" | LC_ALL=C awk -F'\t' '
-    BEGIN { n = split("deadcode dockerfile docs duplicate-tests exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     $0 == "" { print "empty row"; next }
     !($1 in ok) { print "unknown gate " $1; next }
     NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; next }

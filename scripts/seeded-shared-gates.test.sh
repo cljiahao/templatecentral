@@ -17,6 +17,8 @@ has() { # has <needle> <haystack> <description>
   if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi
 }
 
+nonzero_ec() { if [ "$EC" -ne 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $1 — expected a non-zero exit"; fi; }
+
 T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-sg.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
@@ -27,7 +29,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 # A private PATH: the system tools the gates need, linked one by one, plus the stub tools of the fixture.
 SYS="$T/sys"
 mkdir -p "$SYS"
-for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp tee paste sort uniq cut kill cp ls touch env expr sleep readlink find xargs mv tput shasum sha256sum perl; do
+for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp tee paste sort uniq cut kill cp ls touch env expr sleep readlink find xargs mv tput shasum sha256sum perl node; do
   p=$(command -v "$tool" 2>/dev/null) || continue
   case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
 done
@@ -83,6 +85,28 @@ offline=""
 for a in "$@"; do [ "$a" = --offline ] && offline=1; done
 if [ -z "$offline" ]; then echo "registry-request" >> "${FAKE_LOG:-/dev/null}"; fi
 if [ -n "$offline" ] && [ "${FAKE_NPX_CACHED:-1}" != 1 ]; then echo "npm error code ENOTCACHED"; exit 1; fi
+if [ -n "${FAKE_CLONES+x}" ]; then
+  while [ $# -gt 0 ]; do case "$1" in jscpd@*) shift; exec "$(dirname "$0")/fakejscpd" "$@" ;; esac; shift; done
+fi
+exit "${FAKE_JSCPD_RC:-0}"
+STUB
+  # fakejscpd models jscpd: with --output it writes jscpd-report.json holding one clone per word of FAKE_CLONES ("a.ts:b.ts", both files of src/); FAKE_MODE=garbage writes unreadable text and FAKE_MODE=noreport writes nothing. Without --output (the plain threshold run) any clone exits 1, like a run over the threshold.
+  cat > "$b/fakejscpd" <<'STUB'
+#!/usr/bin/env bash
+out=""
+while [ $# -gt 0 ]; do case "$1" in --output) out=$2; shift ;; esac; shift; done
+echo jscpd-ran
+if [ -z "$out" ]; then [ -z "${FAKE_CLONES:-}" ] || exit 1; exit "${FAKE_JSCPD_RC:-0}"; fi
+root=$(pwd -P)
+case "${FAKE_MODE:-ok}" in
+  noreport) ;;
+  garbage) mkdir -p "$out"; echo "not json" > "$out/jscpd-report.json" ;;
+  *)
+    mkdir -p "$out"
+    { printf '{"statistics":{"total":{}},"duplicates":['; sep=""
+      for c in ${FAKE_CLONES:-}; do printf '%s{"firstFile":{"name":"%s/src/%s","start":1},"secondFile":{"name":"%s/src/%s","start":1}}' "$sep" "$root" "${c%%:*}" "$root" "${c#*:}"; sep=,; done
+      printf ']}\n'; } > "$out/jscpd-report.json" ;;
+esac
 exit "${FAKE_JSCPD_RC:-0}"
 STUB
   chmod +x "$b"/*
@@ -616,6 +640,101 @@ ln -s /dev/null "$D/azure-pipelines.yml"
 run "$D" duplication
 check 1 "$EC" "py duplication: a CI file that is a link is refused ($OUT)"
 has "not a regular file" "$OUT" "py duplication: the refusal names the cause"
+# ---- duplication, ratcheted baseline (probes P1-P11) ----
+# dupfix <name> <ts|py>: a project with the real gate-baseline.sh and the fake jscpd (a node_modules bin for ts, the npx stub for py), no baseline file yet.
+dupfix() {
+  repo "$1" "$2"
+  cp "$SH/template/scripts/gate-baseline.sh" "$D/scripts/"
+  if [ "$2" = ts ]; then mkdir -p "$D/node_modules/.bin"; cp "$T/stubs/fakejscpd" "$D/node_modules/.bin/jscpd"; fi
+  commit_all
+}
+# bl <entries...>: writes .claude/gate-baseline.txt ("file count" words, duplication gate) with the v3 header.
+bl() {
+  local e
+  { printf '# templatecentral gate baseline v3\n'; for e in "$@"; do printf 'duplication\t%s\t%s\n' "${e%% *}" "${e##* }"; done; } > "$D/.claude/gate-baseline.txt"
+}
+# $1 is a multi-word subcommand and must split.
+# shellcheck disable=SC2086
+gb() { OUT=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" FAKE_LOG="$D/.fake.log" "${@:2}" "$BASH_BIN" scripts/gate-baseline.sh $1 2>&1); EC=$?; }
+for st in ts py; do
+  dupfix "dupbl-$st" "$st"
+  run "$D" duplication
+  check 0 "$EC" "P1 $st: no baseline file, no clone: exit 0 ($OUT)"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts"
+  check 1 "$EC" "P2 $st: no baseline file, one clone: exit 1 ($OUT)"
+  bl "src/a.ts 2" "src/x.ts 2"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts a.ts:x.ts"
+  check 0 "$EC" "P3 $st: still the recorded 2 clones: exit 0 ($OUT)"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts a.ts:x.ts a.ts:x.ts"
+  check 1 "$EC" "P4 $st: a 3rd clone in a.ts: exit 1 ($OUT)"
+  has "src/a.ts" "$OUT" "P4 $st: the file is named"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts a.ts:x.ts b.ts:b.ts"
+  check 1 "$EC" "P5 $st: a new clone in b.ts, which has no entry: exit 1 ($OUT)"
+  has "src/b.ts" "$OUT" "P5 $st: the new file is named"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts"
+  check 0 "$EC" "P6 $st: fewer clones than recorded: exit 0 ($OUT)"
+  has "REMOVABLE" "$OUT" "P6 $st: the lower count is reported as removable"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts" FAKE_MODE=garbage
+  nonzero_ec "P8 $st: an unreadable report is never a pass ($OUT)"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts a.ts:x.ts" FAKE_MODE=garbage FAKE_JSCPD_RC=1
+  nonzero_ec "P8 $st: an unreadable report with exit 1 is never a pass ($OUT)"
+  run "$D" duplication FAKE_MODE=noreport
+  nonzero_ec "P8 $st: no report and exit 0 is never a pass ($OUT)"
+  run "$D" duplication FAKE_MODE=noreport FAKE_JSCPD_RC=1
+  nonzero_ec "P8 $st: no report and exit 1 is never a pass ($OUT)"
+  run "$D" duplication FAKE_CLONES="" FAKE_JSCPD_RC=2
+  nonzero_ec "P8 $st: a jscpd crash (exit 2) with an empty clone list is never a pass ($OUT)"
+  printf 'duplication\tsrc/a.ts\t2\n' > "$D/.claude/gate-baseline.txt"
+  run "$D" duplication FAKE_CLONES="a.ts:a.ts"
+  check 2 "$EC" "P9 $st: a baseline with no v3 header is exit 2 ($OUT)"
+  printf '# templatecentral gate baseline v3\nduplication\tsrc/a.ts\tmany\n' > "$D/.claude/gate-baseline.txt"
+  run "$D" duplication FAKE_CLONES="a.ts:a.ts"
+  check 2 "$EC" "P9 $st: a corrupt count is exit 2 ($OUT)"
+  bl "src/a.ts 2" "src/x.ts 2"
+  rm "$D/scripts/gate-baseline.sh"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts a.ts:x.ts"
+  check 2 "$EC" "P9 $st: a baseline with no gate-baseline.sh is exit 2 ($OUT)"
+  cp "$SH/template/scripts/gate-baseline.sh" "$D/scripts/"
+  # a valid baseline with other gates only keeps the plain threshold run
+  printf '# templatecentral gate baseline v3\nlint\tsrc/a.ts\t1\n' > "$D/.claude/gate-baseline.txt"
+  run "$D" duplication FAKE_CLONES="a.ts:x.ts"
+  check 1 "$EC" "$st: a baseline with no duplication entry keeps the plain run ($OUT)"
+  bl "src/a.ts 2" "src/x.ts 2"
+  # P6 prune and P7 record/rebaseline use the project's own run (jscpd through the project's runner)
+  gb "run prune duplication" FAKE_CLONES="a.ts:x.ts"
+  check 0 "$EC" "P6 $st: prune succeeds ($OUT)"
+  check "duplication	src/a.ts	1" "$(sed -n 2p "$D/.claude/gate-baseline.txt")" "P6 $st: prune lowers a.ts to 1"
+  gb "run record duplication" FAKE_CLONES="a.ts:x.ts a.ts:x.ts a.ts:x.ts"
+  check 1 "$EC" "P7 $st: record refuses to raise an existing count ($OUT)"
+  check "duplication	src/a.ts	1" "$(sed -n 2p "$D/.claude/gate-baseline.txt")" "P7 $st: the file is unchanged by the refused record"
+  gb "run rebaseline duplication" FAKE_CLONES="a.ts:x.ts a.ts:x.ts a.ts:x.ts"
+  check 0 "$EC" "P7 $st: rebaseline may raise ($OUT)"
+  check "duplication	src/a.ts	3" "$(sed -n 2p "$D/.claude/gate-baseline.txt")" "P7 $st: the count is raised to 3"
+  rm "$D/.claude/gate-baseline.txt"
+  gb "run record duplication" FAKE_CLONES="a.ts:x.ts a.ts:x.ts"
+  check 0 "$EC" "$st: run record writes the first entry ($OUT)"
+  check "duplication	src/a.ts	2" "$(sed -n 2p "$D/.claude/gate-baseline.txt")" "$st: the recorded count is per file, as src/a.ts"
+  gb "run record duplication" FAKE_MODE=garbage
+  nonzero_ec "$st: run record on an unreadable report is not a record ($OUT)"
+done
+# P10: a raised duplication count between base and head is WEAKENED.
+dupfix dupbl-growth ts
+bl "src/a.ts 2"
+commit_all
+(cd "$D" && git branch -q basepoint)
+bl "src/a.ts 3"
+commit_all
+gb "growth basepoint HEAD"
+check 1 "$EC" "P10: a raised duplication count is growth ($OUT)"
+has "WEAKENED" "$OUT" "P10: the finding is WEAKENED"
+bl "src/a.ts 2" "src/c.ts 1"
+commit_all
+gb "growth basepoint HEAD"
+check 1 "$EC" "P10: a new duplication entry is growth ($OUT)"
+bl "src/a.ts 1"
+commit_all
+gb "growth basepoint HEAD"
+check 0 "$EC" "P10: a lowered count is not growth ($OUT)"
 run "$D" nonsense
 check 1 "$EC" "an unknown mode fails ($OUT)"
 
