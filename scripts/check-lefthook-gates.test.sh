@@ -89,8 +89,10 @@ base 0 - "|| exit 1 and && after a gate pass" --lefthook "$T/exit1.yml"
 # The allow-list is by exact (job, command) pair.
 sub "$TS" "$T/lock.yml" '      run: pnpm install --frozen-lockfile' '      run: bash scripts/evil.sh'
 base 1 "job 'lockfile'" "lockfile with another command fails" --lefthook "$T/lock.yml"
-sub "$TS" "$T/verify.yml" '      run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}' '      run: bash scripts/evil.sh'
+sub "$TS" "$T/verify.yml" '      run: bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage' '      run: bash scripts/evil.sh'
 base 1 "job 'verify'" "verify with an arbitrary command fails" --lefthook "$T/verify.yml"
+sub "$TS" "$T/verify2.yml" '      run: bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage' '      run: true && bash scripts/check-shared-gates.sh coverage'
+base 1 "job 'verify'" "verify that drops the test run but keeps the coverage gate fails" --lefthook "$T/verify2.yml"
 sub "$TS" "$T/conv.yml" '      run: bash .lefthook/commit-msg.sh {1}' '      run: bash .lefthook/commit-msg.sh {1} && bash scripts/evil.sh'
 base 1 "job 'conventional'" "an allowed job with an extra command fails" --lefthook "$T/conv.yml"
 printf '    lockfile:\n      run: bash scripts/evil.sh\n' > "$T/frag-lock.yml"

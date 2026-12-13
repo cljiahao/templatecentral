@@ -504,8 +504,8 @@ check 1 "$?" "an unknown stack fails"
 # Wiring: both lefthook files call the script and never the bare test command; the script is seeded and listed.
 LHTS=$(cat "$SH/template-ts/lefthook.yml")
 LHPY=$(cat "$SH/template-py/lefthook.yml")
-has "run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}" "$LHTS" "ts lefthook verify calls the script after check"
-has "bash scripts/check-affected-tests.sh py {1}'" "$LHPY" "py lefthook verify calls the script after lint and types"
+has "run: bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage" "$LHTS" "ts lefthook verify runs the checks and tests through run-verify.sh, then the coverage check"
+has "bash scripts/run-verify.sh py {1} && bash scripts/check-shared-gates.sh coverage'" "$LHPY" "py lefthook verify runs the checks and tests through run-verify.sh, then the coverage check"
 lacks "pnpm run test:ci" "$(grep -v '^ *#' "$SH/template-ts/lefthook.yml")" "ts lefthook has no direct full test command"
 lacks "pytest test/" "$(grep -v '^ *#' "$SH/template-py/lefthook.yml")" "py lefthook has no direct full test command"
 has "template/scripts/check-affected-tests.sh 755" "$(cat "$SH/template.manifest")" "manifest lists the script"

@@ -126,6 +126,12 @@ while IFS= read -r g; do
   while IFS= read -r s; do finding WEAKENED "$s" "gate script named in $g is deleted"; done < "$wd/scripts.gone"
 done < <(grep -Ei '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
 
+# config_candidates <path-list>: the paths whose lower-cased file name is one the case below judges, found in one awk pass; the loop then forks only for those, not for every tracked file.
+config_candidates() {
+  LC_ALL=C awk '{ n = $0; sub(/.*\//, "", n); n = tolower(n)
+    if (n ~ /^(vitest|vite|jest|eslint)[.]config[.]/ || n ~ /^tsconfig.*[.]json$/ || n == ".coveragerc" || n == "pyproject.toml" || n == ".jscpd.json" || n == "test-count.txt" || n == "bundle-budget.txt" || n == "check-change-size.sh" || n == "test-budget.sh" || n == "pyrightconfig.json" || n == "knip.json" || n == "knip.jsonc") print }' "$1"
+}
+
 # (b) thresholds and (c) switched-off tools, per tracked config of the merge base.
 while IFS= read -r p; do
   name=$(lc "${p##*/}")
@@ -161,7 +167,7 @@ while IFS= read -r p; do
       b=$(off_count "$mb" "$p"); h=$(off_count HEAD "$p")
       [ "$h" -le "$b" ] || finding WEAKENED "$p" "eslint rules set to off grew from $b to $h" ;;
   esac
-done < "$wd/base.paths"
+done < <(config_candidates "$wd/base.paths")
 
 # adoption_baseline_ok <baseline-path> <project-prefix>: true when the adoption bootstrap holds (computed once) and the HEAD baseline is the allowed shape: the v3 header, then only "gate TAB file TAB count" rows (a test-budget row adds TAB source count) of the eleven known gates, passing the HEAD gate-baseline.sh validate. A malformed header is an unusable file (exit 2); any other refusal returns 1 so the caller reports the new file. Nothing else of the ratchet is relaxed.
 adoption_baseline_ok() {

@@ -1535,19 +1535,23 @@ nopass_mutate "passWithNoTests: true in vitest.config.ts" skills/scaffold/nestjs
 nopass_mutate "--passWithNoTests in a package.json script" skills/scaffold/nestjs/template/package.json '"test": "vitest --run' '"test": "vitest --run --passWithNoTests'
 
 # 8. Python lint scope: CI and the lefthook pre-push gate check the same paths (src/ and test/)
-py_scope_check() { # py_scope_check <template-ci dir> <lefthook.yml>
+py_scope_check() { # py_scope_check <template-ci dir> <run-verify.sh> <lefthook.yml>
   local f
   for f in "$1/github-py/.github/workflows/ci.yml" "$1/azure-py/azure-pipelines.yml"; do
     grep -qF "ruff check src/ \"\${t[@]}\" && ruff format --check src/ \"\${t[@]}\"" "$f" || { echo "$f: ruff must check src/ and the resolved test folders"; return 1; }
   done
   grep -qF "ruff check src/ \$d &&" "$2" || { echo "$2: pre-push ruff must check src/ and the resolved test folders"; return 1; }
+  grep -qF "bash scripts/run-verify.sh py " "$3" || { echo "$3: the pre-push verify job must run the verify script that holds the ruff scope"; return 1; }
 }
 LEFTHOOK_PY="$REPO_ROOT/skills/scaffold/shared/template-py/lefthook.yml"
-if out=$(py_scope_check "$CI_DIR" "$LEFTHOOK_PY" 2>&1); then ok "python lint scope: CI and lefthook both check src/ and the resolved test folders"; else bad "python lint scope drifted: $out"; fi
+RUN_VERIFY="$REPO_ROOT/skills/scaffold/shared/template/scripts/run-verify.sh"
+if out=$(py_scope_check "$CI_DIR" "$RUN_VERIFY" "$LEFTHOOK_PY" 2>&1); then ok "python lint scope: CI and lefthook both check src/ and the resolved test folders"; else bad "python lint scope drifted: $out"; fi
 rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut" && sed -i.bak 's#ruff check src/ "[$]{t\[@\]}" \&\&#ruff check src/ \&\&#' "$T/mut/github-py/.github/workflows/ci.yml"
-if out=$(py_scope_check "$T/mut" "$LEFTHOOK_PY" 2>&1); then bad "mutation not caught: CI ruff scope narrowed to src/"; else ok "mutation caught: CI ruff scope narrowed to src/ -> $out"; fi
-cp "$LEFTHOOK_PY" "$T/lefthook.bad" && sed -i.bak 's#ruff check src/ [$]d &&#ruff check src/ \&\&#' "$T/lefthook.bad"
-if out=$(py_scope_check "$CI_DIR" "$T/lefthook.bad" 2>&1); then bad "mutation not caught: lefthook ruff scope narrowed to src/"; else ok "mutation caught: lefthook ruff scope narrowed to src/ -> $out"; fi
+if out=$(py_scope_check "$T/mut" "$RUN_VERIFY" "$LEFTHOOK_PY" 2>&1); then bad "mutation not caught: CI ruff scope narrowed to src/"; else ok "mutation caught: CI ruff scope narrowed to src/ -> $out"; fi
+cp "$RUN_VERIFY" "$T/run-verify.bad" && sed -i.bak 's#ruff check src/ [$]d &&#ruff check src/ \&\&#' "$T/run-verify.bad"
+if out=$(py_scope_check "$CI_DIR" "$T/run-verify.bad" "$LEFTHOOK_PY" 2>&1); then bad "mutation not caught: pre-push ruff scope narrowed to src/"; else ok "mutation caught: pre-push ruff scope narrowed to src/ -> $out"; fi
+cp "$LEFTHOOK_PY" "$T/lefthook.bad" && sed -i.bak 's#bash scripts/run-verify.sh py #bash scripts/check-affected-tests.sh py #' "$T/lefthook.bad"
+if out=$(py_scope_check "$CI_DIR" "$RUN_VERIFY" "$T/lefthook.bad" 2>&1); then bad "mutation not caught: pre-push verify no longer runs the verify script"; else ok "mutation caught: pre-push verify no longer runs the verify script -> $out"; fi
 
 # 9. Gate manifest: verify-harness fails when lefthook or any CI file of a stack omits a gate listed in .claude/gates.txt
 SHARED="$REPO_ROOT/skills/scaffold/shared"

@@ -31,7 +31,7 @@ proj() {
   D="$T/$n"
   mkdir -p "$D/src" "$D/scripts"
   printf 'x = 1\n' > "$D/src/app.py"
-  cp "$RESOLVER" "$SH/template/scripts/gate-baselined.sh" "$SH/template/scripts/check-affected-tests.sh" "$D/scripts/"
+  cp "$RESOLVER" "$SH/template/scripts/gate-baselined.sh" "$SH/template/scripts/check-affected-tests.sh" "$SH/template/scripts/run-verify.sh" "$D/scripts/"
   for s in "$@"; do
     case "$s" in
       test | tests | src/tests) mkdir -p "$D/$s/unit"; printf 'def test_a():\n    assert 1\n' > "$D/$s/unit/test_a.py" ;;
@@ -97,7 +97,11 @@ check 1 "$EC" "a file named src/tests fails closed"
 # The verify command of the pre-push hook, run with stub tools that log their arguments.
 verify_cmd=$(awk '/^    verify:/ { f = 1; next } f && /^      run:/ { sub(/^      run: /, ""); print; exit }' "$LEFTHOOK")
 verify_cmd=${verify_cmd#\'}; verify_cmd=${verify_cmd%\'}
-has "py-test-dirs.sh" "$verify_cmd" "verify calls the resolver"
+# The job runs run-verify.sh, which holds the resolver call, the ruff and pyright scope and the test run; the coverage check after it needs a report, so the fixtures run the part before it.
+has "bash scripts/run-verify.sh py " "$verify_cmd" "verify runs the verify script"
+has "bash scripts/check-shared-gates.sh coverage" "$verify_cmd" "verify ends with the coverage check"
+has "py-test-dirs.sh" "$(cat "$SH/template/scripts/run-verify.sh")" "verify calls the resolver"
+verify_cmd=${verify_cmd%% && bash scripts/check-shared-gates.sh coverage}
 verify() { # verify: sets OUT and EC; the stubs log to $D/calls
   mkdir -p "$D/bin"
   printf '#!/bin/sh\necho "ruff $*" >> "%s/calls"\n' "$D" > "$D/bin/ruff"

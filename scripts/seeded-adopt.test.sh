@@ -407,14 +407,34 @@ if unit_on seq-typecheck-gate; then
 # ---- hook stage placement: the type check gates the push, CI-only checks stay out of lefthook ----
 # pre-commit holds no type check (pre-push verify runs it); the checks below run in CI only, so no lefthook stage may list them and gates.txt must give them no lefthook needle.
 stage_cmds() { awk -v s="$2" '/^[a-z-]+:$/ { sec = $0; next } sec == s ":" && /^    [a-z-]+:$/ { sub(/^ +/, ""); sub(/:$/, ""); print }' "$1"; }
+# run-verify.sh may hold exactly one || true, on the cleanup line that stops a finished part; any other || true would swallow a failure.
+# shellcheck disable=SC2016
+RV_STOP_LINE='  kill -TERM -- "-$1" 2> /dev/null || kill -TERM "$1" 2> /dev/null || true'
+rv_swallows() { grep -vxF -- "$RV_STOP_LINE" "$1" | grep -qF '|| true' && echo yes || echo no; }
+RVREAL="$SHARED/template/scripts/run-verify.sh"
+check "no" "$(rv_swallows "$RVREAL")" "run-verify.sh holds no || true besides the cleanup line (control)"
+# Probes: each mutant adds a || true that must be seen, including one on the same line as a kill -TERM. The sed programs hold a literal $ on purpose.
+# shellcheck disable=SC2016
+sed 's#^\( *\)wait "\$tpid" 2> /dev/null$#\1wait "$tpid" || true; kill -TERM 0 2> /dev/null || true#' "$RVREAL" > "$T/rv.escape"
+check "yes" "$(rv_swallows "$T/rv.escape")" "probe: wait || true and kill -TERM on one line is caught"
+# shellcheck disable=SC2016
+sed 's#^\( *\)wait "\$tpid"$#\1wait "$tpid" || true#' "$RVREAL" > "$T/rv.wait"
+check "yes" "$(rv_swallows "$T/rv.wait")" "probe: wait || true on the tests part is caught"
+# shellcheck disable=SC2016
+sed 's#^\( *\)stop_group "\$tpid"$#\1stop_group "$tpid" || true#' "$RVREAL" > "$T/rv.stop"
+check "yes" "$(rv_swallows "$T/rv.stop")" "probe: stop_group || true is caught"
 for st in ts py; do
   lh="$SHARED/template-$st/lefthook.yml"
   check "no" "$(stage_cmds "$lh" pre-commit | grep -qx typecheck && echo yes || echo no)" "the $st pre-commit stage has no typecheck command"
   vcmd=$(awk '/^pre-push:/ { f = 1 } f && /^    verify:/ { v = 1; next } v && /^      run: / { sub(/^ +run: /, ""); print; exit }' "$lh")
   [[ -n "$vcmd" ]] || { check set empty "the $st pre-push verify command was found"; continue; }
   case "$st" in ts) want='pnpm run check' ;; py) want='pyright src/' ;; esac
-  check "yes" "$([[ "$vcmd" == *"$want"* ]] && echo yes || echo no)" "the $st pre-push verify command runs the type check ($want)"
+  # The verify job hands the static checks to run-verify.sh, so the type check is read from that script and the job must run it.
+  rv="$SHARED/template/scripts/run-verify.sh"
+  check "yes" "$([[ "$vcmd" == *"run-verify.sh $st "* ]] && echo yes || echo no)" "the $st pre-push verify command runs run-verify.sh $st"
+  check "yes" "$(grep -qF "$want" "$rv" && echo yes || echo no)" "the $st pre-push verify command runs the type check ($want)"
   check "no" "$([[ "$vcmd" == *'|| true'* ]] && echo yes || echo no)" "the $st pre-push verify command swallows no failure"
+  check "no" "$(rv_swallows "$rv")" "the $st pre-push verify script swallows no failure"
   for moved in typecheck comment-hygiene workflow-lint dockerfile-lint supply-chain licences sbom bundle-size; do
     check "no" "$({ stage_cmds "$lh" pre-commit; stage_cmds "$lh" pre-push; } | grep -qx "$moved" && echo yes || echo no)" "the $st lefthook runs $moved in no stage (CI only; the CI templates test pins it there)"
   done

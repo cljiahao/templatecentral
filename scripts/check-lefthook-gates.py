@@ -23,7 +23,8 @@ from pathlib import Path
 # Exact (job name, command) pairs that need no gates.txt row, each with its reason. A job with the same name and any other command is an unlisted gate.
 GATE_BASELINED_FORMAT_TS = "bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}"
 GATE_BASELINED_FORMAT_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}"
-VERIFY_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; d=$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ $d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py {1}"
+VERIFY_TS = "bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage"
+VERIFY_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/run-verify.sh py {1} && bash scripts/check-shared-gates.sh coverage"
 SECRET_SCAN = 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit --staged --redact --no-banner -v; else echo "WARNING secret-scan - gitleaks is not installed, so this commit was NOT scanned for secrets. Install it with brew install gitleaks or from https://github.com/gitleaks/gitleaks/releases"; fi'
 ALLOW = {
     ("format-lint", GATE_BASELINED_FORMAT_TS): "formats and lints staged files; the lint gate itself runs through gate-baselined.sh in CI",
@@ -31,8 +32,8 @@ ALLOW = {
     ("lockfile", "pnpm install --frozen-lockfile"): "keeps the lockfile in step with package.json; not a gate",
     ("conventional", "bash .lefthook/commit-msg.sh {1}"): "commit-message format helper",
     ("hook-shim", "bash scripts/hook-shim.sh check"): "checks the installed git hooks still call lefthook; local housekeeping",
-    ("verify", "pnpm run check && bash scripts/check-affected-tests.sh ts {1}"): "pre-push build, type and test run; CI runs the full suite as its own steps, not a gate id",
-    ("verify", VERIFY_PY): "pre-push lint, type and test run; CI runs the full suite as its own steps, not a gate id",
+    ("verify", VERIFY_TS): "pre-push static checks and test run in parallel, then the coverage check; CI runs the full suite as its own steps, not a gate id",
+    ("verify", VERIFY_PY): "pre-push lint, type and test run in parallel, then the coverage check; CI runs the full suite as its own steps, not a gate id",
     ("secret-scan", SECRET_SCAN): "if/else form: a missing scanner prints an install line instead of failing; the CI secret scan is the hard gate",
 }
 
@@ -130,6 +131,9 @@ def check(gates, lefthooks, extra_jobs, extra_rows, ci_files):
             if NEUTRALISERS.search(run):
                 errs.append(f"NEUTRALISED: {f} job '{name}' ends in || true, || :, || exit 0 or ; true, so it passes whatever the gate says")
             if (name, run) in ALLOW:
+                continue
+            if name in {n for n, _ in ALLOW}:
+                errs.append(f"UNLISTED: {f} job '{name}' is an allowed job with a command that is not on its allowed pair, so it can drop part of what the job runs even when it still holds a gate command")
                 continue
             ends = [m.end() for n in needles for m in [re.search(re.escape(n) + r"(?![\w-])", run)] if m]
             if not ends:

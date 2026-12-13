@@ -772,7 +772,7 @@ check "jest real floor before a template literal and a backtick in a comment: ex
 jestcfg "$(printf 'module.exports = { note: "unclosed\n/* coverageThreshold: { global: { lines: 80 } } */ };')"
 check "jest quoted string ends at a newline, the floor in the next-line comment is hidden: exits 1" 1 "$rc"
 # the check-affected-tests.sh ts form (the seeded pre-push line) is what asks for the test:ci script
-if grep -q 'check-affected-tests\.sh ts' "$T/svx/lefthook.yml"; then echo "ok   the seeded lefthook runs check-affected-tests.sh ts"; else echo "FAIL the seeded lefthook lacks the check-affected-tests.sh ts form"; fail=1; fi
+if grep -q 'run-verify\.sh ts' "$T/svx/lefthook.yml"; then echo "ok   the seeded lefthook runs run-verify.sh ts"; else echo "FAIL the seeded lefthook lacks the run-verify.sh ts form"; fail=1; fi
 svx vite-react; svx_accepted 'check-affected-tests.sh ts form, seeded test:ci' test:ci
 svx vite-react; set_pkg "$T/svx" test:ci 'true'
 out=$(run "$T/svx"); check "check-affected-tests.sh ts form with a no-op test:ci: exits 1" 1 $?

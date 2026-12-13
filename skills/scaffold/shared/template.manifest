@@ -97,6 +97,7 @@ template-py/scripts/assertless_tests_py.py 644 - -
 template/scripts/check-change-size.sh 755 - -
 template/scripts/check-shared-gates.sh 755 - -
 template/scripts/check-affected-tests.sh 755 - -
+template/scripts/run-verify.sh 755 - -
 template/scripts/set-coverage-floor.sh 755 - -
 template/scripts/check-licences.sh 755 - -
 template/scripts/generate-sbom.sh 755 - -

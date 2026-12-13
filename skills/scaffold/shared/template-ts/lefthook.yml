@@ -31,6 +31,8 @@ commit-msg:
     conventional:
       run: bash .lefthook/commit-msg.sh {1}
 pre-push:
+  # Parallel: the jobs write to different places. The coverage check reads the report the tests write, so it runs inside verify, after the tests.
+  parallel: true
   commands:
     harness-integrity:
       run: bash .claude/verify-harness.sh
@@ -71,9 +73,6 @@ pre-push:
       # Fails when the branch changes more lines or files than the change-size budget, so reviews stay small.
       run: bash scripts/check-change-size.sh
     verify:
-      # Runs the tests that import a changed file: test:ci with its 80% line floor, limited by vitest to the changed files. The full test:ci runs instead when a changed file is a config, lockfile, setup file or anything outside src/ and the test files, when the remote default branch cannot be read, when the test config names setupFiles and a source file changed, or when the related run fails. The base is the remote's own commit, not a local branch. CI always runs the full suite.
-      run: pnpm run check && bash scripts/check-affected-tests.sh ts {1}
+      # Runs the static checks, which is pnpm run check, and the tests at the same time, then the diff-cover check on the report the tests wrote. The tests are the ones that import a changed file: test:ci with its 80% line floor, limited by vitest to the changed files; the full test:ci runs when a changed file is a config, lockfile, setup file or anything else outside the related-run allow-list. A failing part stops the other at once. The coverage check fails on changed source lines under the CI diff-cover floor, on a missing or older report, a missing or wrong-version diff-cover or an unreadable base; a first push is skipped. The full suite runs in CI.
+      run: bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage
       fail_text: Missing script check or test:ci means package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op. Otherwise the gate above failed; fix its cause.
-    verify-coverage:
-      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
-      run: bash scripts/check-shared-gates.sh coverage

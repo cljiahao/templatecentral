@@ -30,6 +30,8 @@ commit-msg:
     conventional:
       run: bash .lefthook/commit-msg.sh {1}
 pre-push:
+  # Parallel: the jobs write to different places. The coverage check reads the report the tests write, so it runs inside verify, after the tests.
+  parallel: true
   commands:
     hook-shim:
       run: bash scripts/hook-shim.sh check
@@ -73,8 +75,5 @@ pre-push:
       # Fails when the branch changes more lines or files than the change-size budget, so reviews stay small.
       run: bash scripts/check-change-size.sh
     verify:
-      # Runs only the changed test files when the push changes nothing else, and the full pytest run in every other case, with --cov applying the 80% line floor set as fail_under in pyproject.toml. A failed partial run is followed by the full run. scripts/py-test-dirs.sh resolves test/ and tests/ and fails when a folder holds no tests. CI always runs the full suite.
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; d=$(bash scripts/py-test-dirs.sh) || exit 1; bash scripts/gate-baselined.sh lint -- ruff check src/ $d && bash scripts/gate-baselined.sh types -- python -I -m pyright src/ && bash scripts/check-affected-tests.sh py {1}'
-    verify-coverage:
-      # Fails when the changed source lines are under the CI diff-cover floor, reading the report the verify entry just wrote, with no second test run. A missing or older report, a missing or wrong-version diff-cover, or an unreadable base fails; a first push is skipped.
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/check-shared-gates.sh coverage'
+      # Runs ruff and pyright through gate-baselined.sh and the tests at the same time, then the diff-cover check on the report the tests wrote. The tests are only the changed test files when the push changes nothing else, and the full pytest run in every other case, with --cov applying the 80% line floor set as fail_under in pyproject.toml. A failed partial run is followed by the full run. scripts/py-test-dirs.sh resolves test/ and tests/ and fails when a folder holds no tests. A failing part stops the other at once. The coverage check fails on changed source lines under the CI diff-cover floor, on a missing or older report, a missing or wrong-version diff-cover or an unreadable base; a first push is skipped. CI always runs the full suite.
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/run-verify.sh py {1} && bash scripts/check-shared-gates.sh coverage'
