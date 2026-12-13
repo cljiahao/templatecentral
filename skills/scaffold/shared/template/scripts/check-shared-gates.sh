@@ -78,12 +78,12 @@ pick_base() {
     ratchet_out=$(bash scripts/gate-ratchet.sh auto 2>&1) || ratchet_rc=$?
     case "$ratchet_out" in
       *"first push"*)
-        [ "$ratchet_rc" -eq 0 ] || die "no base branch found and the ratchet did not accept this as a first push; fetch origin or pass the base"
+        [ "$ratchet_rc" -eq 0 ] || die "no base branch found and the ratchet did not accept this as a first push. $(missing_base_fix) Or pass the base"
         echo "check-shared-gates: $mode skipped: first push, there is no base branch to compare with"
         exit 0
         ;;
     esac
-    die "no base branch found (no upstream, origin/main or origin/master) and this is not a first push; run git fetch origin"
+    die "no base branch found (no upstream, origin/main or origin/master) and this is not a first push. $(missing_base_fix)"
   fi
   branch=${name#origin/}
   [ -n "$branch" ] || die "cannot name the base branch from $name"
