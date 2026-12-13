@@ -56,7 +56,8 @@ resolve_base() {
 
 # Returns 0 on a genuine first push (no base ref, no remote-tracking ref at all, no shallow clone, no
 # upstream on any branch, no fetch or clone in FETCH_HEAD or the HEAD reflog, not CI), 1 when a base ref
-# exists, 2 when a base may exist but is not here or git cannot say.
+# exists, 2 when a base may exist but is not here or git cannot say. It checks remote-tracking refs, not configured remotes:
+# a remote that is configured but never fetched has no ref, so it can pass as a first push.
 first_push() {
   local cand remotes shallow_file cur fh msgs rc
   git rev-parse --git-dir > /dev/null 2>&1 || return 2
