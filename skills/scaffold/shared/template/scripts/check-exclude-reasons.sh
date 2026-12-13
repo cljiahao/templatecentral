@@ -93,6 +93,7 @@ out=$(printf '%s\n' "$list" | awk -v list="${TC_LIST:-}" '
   }
   BEGIN {
     while ((getline rec < "/dev/stdin") > 0) {
+      if (rec == "") continue
       tab = index(rec, "\t"); kind = substr(rec, 1, tab - 1); file = substr(rec, tab + 1)
       prev = 0; inl = 0; keyr = 0; ln = 0
       while ((getline raw < file) > 0) { ln++; proc(raw) }

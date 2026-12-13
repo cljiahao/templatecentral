@@ -45,6 +45,8 @@ proj src/a.ts '/* eslint-enable */\n// c8 ignore stop\n'; run; expect "closing m
 proj src/a.ts 'export const a = 1\n'; run; expect "a clean project passes" 0
 D=$WORK/empty; mkdir -p "$D"; run; expect "an empty project has nothing to check" 0 'nothing to check'
 D=$WORK/nodir; OUT=$(sh "$GATE" "$D" 2>&1); RC=$?; expect "a missing folder exits 2" 2
+D=$WORK/readme-only; mkdir -p "$D"; printf 'hi\n' > "$D/readme.txt"; ERR=$(sh "$GATE" "$D" 2>&1 >/dev/null); RC=$?
+if [ "$RC" -eq 0 ] && ! printf '%s' "$ERR" | grep -q 'awk:'; then pass=$((pass + 1)); echo "ok - a project with no candidate file prints no awk error"; else failed=$((failed + 1)); echo "not ok - empty candidate list: rc=$RC stderr=[$ERR]"; fi
 
 # The migrate audit runs the same gate and lists every entry.
 proj vitest.config.ts "export default { exclude: [\n  '**/*.d.ts',\n  // reason: generated\n  'src/gen/**',\n  'src/bad/**',\n] }\n"
