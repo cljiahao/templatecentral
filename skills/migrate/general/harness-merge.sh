@@ -5,7 +5,7 @@
 #   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook is replaced by the template's and named);
 #                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
 #                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
-#                            a project hook entry that runs a file retired in superseded-seeded.txt is dropped when the file is gone or byte-identical to a shipped body (a file with other content stays wired, with a note)
+#                            a project hook entry whose executed script (the command, or the script right after an interpreter) is a file retired in superseded-seeded.txt is dropped when the file is gone or byte-identical to a shipped body (a file with other content stays wired, with a note)
 #   CHANGELOG.md             refused when the project has one: its history is never replaced by the template
 #   .claude/verify-harness.sh  replaced when it is an unedited older release (its sha256 is on pristine-hashes.txt or superseded-seeded.txt for this path),
 #                            or when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
@@ -120,7 +120,7 @@ case "$REL" in
   .claude/settings.json)
     command -v python3 >/dev/null 2>&1 || refuse "python3 is not installed; the settings merge needs it. Install python3, or merge $SC into $REL by hand."
     out=$(python3 -I - "$P/$SC" "$P/$REL" "$TMPF" "$P" "$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/superseded-seeded.txt" <<'PY'
-import hashlib, json, os, re, sys
+import hashlib, json, os, re, shlex, sys
 
 tpl_path, proj_path, out_path, proj_dir, superseded_path = sys.argv[1:6]
 KEEP = {"$schema", "env", "model", "statusLine", "outputStyle", "attribution", "includeCoAuthoredBy",
@@ -247,13 +247,44 @@ def retired_rows():
     return rows
 
 
+INTERPRETERS = {"bash", "sh", "zsh", "dash", "python", "python3", "node", "deno", "bun", "ruby", "perl"}
+
+
+def executed_hook(h):
+    """Name of the .claude/hooks/<name> file a hook entry executes, or None. Only the executed script counts: argv[0] itself, or the first non-option word after an interpreter (the seeded form is command "bash" plus args [path]; a one-string "bash path" is read the same way). A path that appears anywhere else (an option value, a later argument of a project tool) is not the executed script, so that entry is never dropped. Does not catch: a project wrapper script that itself calls the retired hook; its entry stays wired."""
+    cmd = h.get("command", "")
+    args = h.get("args", []) or []
+    if not isinstance(cmd, str) or not isinstance(args, list):
+        return None
+    try:
+        argv = shlex.split(cmd)
+    except ValueError:
+        argv = cmd.split()
+    argv += [str(a) for a in args]
+    if not argv:
+        return None
+    target = argv[0]
+    if os.path.basename(target) in INTERPRETERS:
+        target = None
+        for a in argv[1:]:
+            if a.startswith("-"):
+                if a in ("-c", "-e", "-p", "--eval", "--print"):
+                    return None
+                continue
+            target = a
+            break
+    if not target:
+        return None
+    m = re.fullmatch(r"(?:.*/)?\.claude/hooks/([^/\s]+)", target)
+    return m.group(1) if m else None
+
+
 def retired_hit(h, rows, seeded):
     """The retired hook script a project hook entry runs, when dropping the entry is safe: the file is gone, or is byte-identical to a shipped body (refresh then removes it). A file with other content is the project's own and stays wired."""
-    for s in [h.get("command", "")] + list(h.get("args", []) or []):
-        m = re.search(r"\.claude/hooks/([^/\s\"']+)", str(s))
-        if not m or m.group(1) in seeded:
+    for name in [executed_hook(h)]:
+        if not name or name in seeded:
             continue
-        rel = ".claude/hooks/" + m.group(1)
+        rel = ".claude/hooks/" + name
         if rel not in rows:
             continue
         fp = os.path.join(proj_dir, rel)

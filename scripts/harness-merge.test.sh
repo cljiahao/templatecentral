@@ -285,5 +285,31 @@ out=$(runcopy "$d" .claude/settings.json); check "retired hook (other content): 
 check "retired hook (other content): entry kept" True "$(hookhas "$d/.claude/settings.json" old-retired.sh)"
 contains "retired hook (other content): the keep is named" "kept your hook entry" "$out"
 
+# retired match is the executed script only: command itself, or the script right after an interpreter
+cat >"$T/proj-retired-forms.json" <<'J'
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/old-retired.sh" },
+        { "type": "command", "command": "bash .claude/hooks/old-retired.sh" },
+        { "type": "command", "command": "node", "args": ["tools/x.js", "--skip", ".claude/hooks/old-retired.sh"] },
+        { "type": "command", "command": "node tools/y.js --skip .claude/hooks/old-retired.sh" },
+        { "type": "command", "command": "bash", "args": ["-c", "echo .claude/hooks/old-retired.sh"] },
+        { "type": "command", "command": "bash", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/project-lint.sh"] }
+      ] }
+    ]
+  }
+}
+J
+d=$(fixture r4 .claude/settings.json "$T/proj-retired-forms.json" "$TPL_TS")
+out=$(runcopy "$d" .claude/settings.json); check "retired match: merge exits 0" 0 $?
+check "retired match: command-is-the-hook form dropped" 0 "$(jq_py "$d/.claude/settings.json" "sum('\"\$CLAUDE_PROJECT_DIR\"/.claude/hooks/old-retired.sh' == h.get('command') for ev in d['hooks'].values() for g in ev for h in g['hooks'])")"
+check "retired match: bash <hook> form dropped" 0 "$(jq_py "$d/.claude/settings.json" "sum(h.get('command') == 'bash .claude/hooks/old-retired.sh' for ev in d['hooks'].values() for g in ev for h in g['hooks'])")"
+check "retired match: project tool with the path as an option value (args form) kept" True "$(hookhas "$d/.claude/settings.json" tools/x.js)"
+check "retired match: project tool with the path as an option value (string form) kept" True "$(hookhas "$d/.claude/settings.json" tools/y.js)"
+check "retired match: bash -c with the path in a string kept" True "$(hookhas "$d/.claude/settings.json" 'echo .claude/hooks/old-retired.sh')"
+check "retired match: project tool with no retired mention kept" True "$(hookhas "$d/.claude/settings.json" project-lint.sh)"
+
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"
