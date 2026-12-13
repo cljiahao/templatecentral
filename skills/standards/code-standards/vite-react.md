@@ -28,7 +28,7 @@ Lint enforces PascalCase types and classes, camelCase, PascalCase or UPPER_CASE 
 ### Component Best Practices
 
 - Keep components thin — delegate logic to hooks/services. Extract on the second consumer.
-- Add shadcn/ui primitives via the CLI (`npx shadcn@latest add <name>`) ; do not install `@radix-ui/*` by hand or recreate primitives.
+- Add shadcn/ui primitives via the CLI (`npx shadcn@latest add --yes <name>`) ; do not install `@radix-ui/*` by hand or recreate primitives.
 - Prefer composition (children) over boolean flag props for variants.
 
 **Widgets** (`src/components/widgets/`): `brand-text` · `custom-card` · `custom-dialog` · `custom-form-field` · `link-list` · `media-card` · `pill`
