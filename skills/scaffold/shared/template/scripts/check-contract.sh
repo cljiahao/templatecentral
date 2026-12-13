@@ -46,7 +46,7 @@ if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
 fi
 if [ -z "$mb" ]; then
   if in_ci; then
-    die "base ref '$base' not found or has no merge base with HEAD, so a changed generator cannot be detected. Fetch it (git fetch origin main with full history), or pass another base ref as the argument or in GATE_BASE."
+    die "base ref '$base' not found or has no merge base with HEAD, so a changed generator cannot be detected. $(missing_base_fix) In CI also check out with full history (fetch-depth: 0). Or pass another base ref as the argument or in GATE_BASE."
   fi
   if [ -n "${1:-}${GATE_BASE:-}" ]; then
     echo "check-contract: base ref '$base' not found: the changed-generator rule is skipped locally."

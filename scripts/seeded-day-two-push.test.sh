@@ -76,6 +76,17 @@ for g in $GATES; do
   hasnt "git fetch origin main" "$OUT" "(b) $g: no impossible fetch advice"
 done
 
+# (b2) the CI branch of check-contract refuses a missing base with the shared fix too, never the old hardcoded advice
+OUT=$(cd "$D" && env CI=true GITHUB_ACTIONS=true STUB_OUT="$FIX/openapi.json" bash scripts/check-contract.sh 2>&1)
+EC=$?
+check 2 "$EC" "(b2) check-contract in CI refuses a missing base ($OUT)"
+has "$FIXLINE" "$OUT" "(b2) check-contract in CI: the shared fix line is printed"
+hasnt "git fetch origin main" "$OUT" "(b2) check-contract in CI: no hardcoded fetch advice"
+# Class check: no refusal in the six gates carries hardcoded 'origin main' advice.
+for g in $GATES; do
+  if grep -q "fetch origin main" "$SCRIPTS/$g.sh"; then FAIL=$((FAIL + 1)); echo "FAIL: $g.sh still holds 'fetch origin main' advice"; else PASS=$((PASS + 1)); fi
+done
+
 # (c) remote has main
 mk c
 git -C "$D" push -q origin main 2> /dev/null
