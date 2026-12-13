@@ -60,6 +60,15 @@ cat > "$STUBS/python" << 'STUB'
 #!/usr/bin/env bash
 if [ "${1:-}" = -I ]; then exec python3 "$@"; fi
 echo "python $*" >> "${FAKE_LOG:-/dev/null}"
+echo "pythonpath ${PYTHONPATH:-}" >> "${FAKE_LOG:-/dev/null}"
+# FAKE_NEEDS_APP: imports resolve only from a folder holding app/, as a project run as "cd src && pytest" does.
+if [ -n "${FAKE_NEEDS_APP:-}" ]; then
+  ok=0
+  IFS=: read -r -a pp <<< "${PYTHONPATH:-}"
+  for e in ${pp[@]+"${pp[@]}"}; do [ -d "$e/app" ] && ok=1; done
+  [ -d app ] && ok=1
+  if [ "$ok" = 0 ]; then echo "ModuleNotFoundError: No module named 'app'"; exit 1; fi
+fi
 out=""
 for a in "$@"; do case "$a" in --cov-report=json:*) out=${a#--cov-report=json:} ;; esac; done
 case "${FAKE_MODE:-ok}" in
@@ -330,6 +339,47 @@ fail_under = 90
 '
 run FAKE_PCT=99
 has "fail_under = 90" "$(cfg pyproject.toml)" "a floor above 80 is kept"
+
+section "python: imports that resolve only from a subfolder (pythonpath in pyproject.toml)"
+adopt_fx() { # adopt_fx [pyproject text]: a py fixture whose app/ lives under src/
+  fx py "${1:-}"
+  mkdir -p "$D/src/app" "$D/src/tests"
+  : > "$D/src/app/__init__.py"
+  : > "$D/src/tests/test_app.py"
+}
+adopt_fx '[tool.pytest.ini_options]
+pythonpath = ["src"]
+'
+run FAKE_PCT=66.6 FAKE_NEEDS_APP=1
+check 0 "$RC" "declared pythonpath src: the coverage run finds app ($OUT)"
+has "fail_under = 66" "$(cfg pyproject.toml)" "declared pythonpath src: the floor is written"
+has "/src" "$(grep "^pythonpath" "$T/log$n")" "declared pythonpath src: exported as an absolute folder"
+adopt_fx '[tool.pytest.ini_options]
+pythonpath = [
+  "src",  # the app
+]
+'
+run FAKE_PCT=66.6 FAKE_NEEDS_APP=1
+check 0 "$RC" "a multi-line pythonpath array is read ($OUT)"
+adopt_fx
+run FAKE_PCT=66.6 FAKE_NEEDS_APP=1
+check 2 "$RC" "no declaration: exit 2"
+has "pythonpath = [\"src\"]" "$OUT" "no declaration: the message names the setting"
+has "No module named 'app'" "$OUT" "no declaration: the import error is shown"
+check "$(printf '[tool.pytest.ini_options]\naddopts = "-q"')" "$(cat "$D/pyproject.toml")" "no declaration: nothing is written"
+adopt_fx
+run FAKE_PCT=66.6
+check 0 "$RC" "scaffold layout, no pythonpath: unchanged"
+has "pythonpath " "$(cat "$T/log$n")" "scaffold layout: PYTHONPATH stays empty"
+check 0 "$(grep -c "pythonpath $D" "$T/log$n")" "scaffold layout: nothing is exported"
+for bad in '"/etc"' '"../x"' '"a:b"'; do
+  adopt_fx "[tool.pytest.ini_options]
+pythonpath = [$bad]
+"
+  run FAKE_PCT=66.6
+  check 2 "$RC" "pythonpath $bad is refused"
+  has "pythonpath entry" "$OUT" "pythonpath $bad: the message names the entry"
+done
 
 section "python: ambiguity and a failed measurement exit 2 and write nothing"
 fx py '[tool.coverage.report]

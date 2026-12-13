@@ -1,0 +1,1 @@
+- An adopted python project whose imports resolve only from a subfolder (tests run as `cd src && pytest`) declares it once as `[tool.pytest.ini_options] pythonpath = ["src"]` in `pyproject.toml`; the seeded `run-verify.sh` and `set-coverage-floor.sh` export it as `PYTHONPATH`, and when an import fails they name the setting. The scaffold layout is unchanged.
