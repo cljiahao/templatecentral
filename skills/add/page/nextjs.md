@@ -46,7 +46,7 @@ export default function AnalyticsPage() {
 
 ### 3. Add a Loading State (Required for Data-Fetching Pages)
 
-If `skeleton` is not yet installed, run `npx shadcn@latest add skeleton` first.
+If `skeleton` is not yet installed, run `npx shadcn@latest add --yes skeleton` first.
 
 ```tsx
 // src/app/dashboard/analytics/loading.tsx

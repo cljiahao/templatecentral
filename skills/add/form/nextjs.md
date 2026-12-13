@@ -13,7 +13,7 @@
 
 ### 1. Define the Zod Schema
 
-`sonner` and one `<Toaster />` are already mounted in `providers.tsx` — call `toast.*` directly (otherwise `npx shadcn@latest add sonner` and mount exactly one `<Toaster />`).
+`sonner` and one `<Toaster />` are already mounted in `providers.tsx` — call `toast.*` directly (otherwise `npx shadcn@latest add --yes sonner` and mount exactly one `<Toaster />`).
 
 **`src/features/<feature>/schemas/<form-name>.schema.ts`**:
 

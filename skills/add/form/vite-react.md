@@ -9,7 +9,7 @@
 | Dependency / Component | Location |
 |------------------------|----------|
 | `react-hook-form` | `package.json` |
-| `@hookform/resolvers` | Installed by `npx shadcn@latest add form` (not in the scaffold `package.json`) |
+| `@hookform/resolvers` | Installed by `npx shadcn@latest add --yes form` (not in the scaffold `package.json`) |
 | `zod` | `package.json` |
 | `Form` (FormProvider) | `src/components/ui/form.tsx` |
 | `CustomFormField` | `src/components/widgets/custom-form-field.tsx` |
