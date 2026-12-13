@@ -42,7 +42,7 @@ In `src/config/env.config.ts`, set the `PROJECT_NAME` default (`'My Project'`) t
 
 ### 3. Create Environment File
 
-The user runs this copy themselves (`cp .env.example .env`); the seeded guards block agent access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
+The user runs this copy themselves (`cp .env.example .env`); a seeded best-effort tripwire refuses shell and tool access to a real env file, so never read or write one. Continue without it: the quality gates run on the defaults.
 
 ### 4. Install Dependencies
 

@@ -32,7 +32,7 @@ Lint enforces PascalCase types and classes, camelCase, PascalCase or UPPER_CASE 
 **shadcn/ui primitives** (`src/components/ui/`) — add via CLI, never recreate:
 `accordion` · `avatar` · `button` · `card` · `checkbox` · `dialog` · `dropdown-menu` · `form` · `input` · `label` · `select` · `separator` · `skeleton` · `sonner` · `tabs` · `textarea`
 
-To add a shadcn primitive: `npx shadcn@latest add <name>` ; do not install `@radix-ui/*` by hand.
+To add a shadcn primitive: `npx shadcn@latest add --yes <name>` ; do not install `@radix-ui/*` by hand.
 
 **Widgets** (`src/components/widgets/`) — available patterns, add only when the project uses them:
 `brand-logo` · `brand-text` · `custom-card` · `custom-dialog` · `custom-form-field` · `link-list` · `media-card` · `pill` · `theme-toggle-button` · `floating-shape`

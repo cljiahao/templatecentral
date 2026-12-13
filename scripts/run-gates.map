@@ -266,6 +266,7 @@ tests/fixtures/seeded-comments/*	bash scripts/seeded-comments.test.sh
 tests/fixtures/py-helpers-characterisation/*	bash scripts/seeded-comments.test.sh
 scripts/seeded-dockerfiles.test.sh	bash scripts/seeded-dockerfiles.test.sh
 scripts/seeded-gates.test.sh	bash scripts/seeded-gates.test.sh
+scripts/block-env-access.test.sh	bash scripts/block-env-access.test.sh
 scripts/check-lefthook-gates.test.sh	bash scripts/check-lefthook-gates.test.sh
 scripts/check-lefthook-gates.py	bash scripts/check-lefthook-gates.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh

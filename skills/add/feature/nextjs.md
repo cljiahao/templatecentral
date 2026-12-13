@@ -220,7 +220,7 @@ First determine where it belongs:
 For low-level UI primitives, always use the shadcn CLI — never hand-install:
 
 ```bash
-npx shadcn@latest add <component-name>
+npx shadcn@latest add --yes <component-name>
 ```
 
 It installs into `src/components/ui/`; never hand-create primitives there.
