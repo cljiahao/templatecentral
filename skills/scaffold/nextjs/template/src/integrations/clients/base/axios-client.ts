@@ -1,9 +1,5 @@
 import { APIError } from '@/integrations/error';
-import axios, {
-  type AxiosError,
-  type AxiosInstance,
-  type InternalAxiosRequestConfig,
-} from 'axios';
+import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { createHttpsAgent, type HttpsAgentOptions } from './https-agent';
 
 interface AxiosClientOptions {

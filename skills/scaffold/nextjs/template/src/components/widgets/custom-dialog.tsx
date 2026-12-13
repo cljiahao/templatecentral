@@ -9,10 +9,7 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
-interface CustomDialogProps extends Omit<
-  ComponentProps<typeof Dialog>,
-  'children'
-> {
+interface CustomDialogProps extends Omit<ComponentProps<typeof Dialog>, 'children'> {
   className?: string;
   children: ReactNode;
   trigger?: ReactNode;

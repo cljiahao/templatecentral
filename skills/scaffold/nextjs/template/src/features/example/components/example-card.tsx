@@ -18,7 +18,7 @@ export function ExampleCard({ item }: ExampleCardProps) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="font-semibold">{item.title}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{item.description}</p>
+          <p className="text-muted-foreground mt-1 text-sm">{item.description}</p>
         </div>
         <span
           className={cn(
