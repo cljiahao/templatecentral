@@ -9,7 +9,7 @@ tc_read_stdin || exit 0
 branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
 line=""
 case "$branch" in
-  main|uat|develop) line="On protected branch $branch: commits here are blocked; branch off a fresh main before editing." ;;
+  main|uat|develop) line="On protected branch $branch: no local hook blocks a commit here, only CI gates and the host's branch protection guard it; branch off a fresh main before editing." ;;
 esac
 if [ -f scripts/hook-shim.sh ]; then
   shim=$(bash scripts/hook-shim.sh check 2>&1)
