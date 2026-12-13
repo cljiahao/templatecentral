@@ -86,6 +86,20 @@ has "the code reads MULTI_LINE_VAR but .env.example does not list it" "$OUT" "en
 has "the code reads OTHER_VAR but .env.example does not list it" "$OUT" "env-example probe finds a renamed destructure"
 has "the code reads SPACED_VAR but .env.example does not list it" "$OUT" "env-example probe finds a variable in a file with a space in its name"
 
+# Generated output is skipped, a project module named coverage is not: a coverage directory with no report marker is scanned, one with a report is skipped.
+newproject env-coverage
+: > "$P/.env.example"
+mkdir -p "$P/src/coverage"
+printf 'export const c = process.env.COVERAGE_MODULE_VAR;\n' > "$P/src/coverage/x.ts"
+OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
+RC=$?
+check 1 "$RC" "env coverage module without a report marker exits 1"
+has "the code reads COVERAGE_MODULE_VAR but .env.example does not list it" "$OUT" "env: a project module named coverage is still scanned"
+: > "$P/src/coverage/lcov.info"
+OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
+RC=$?
+check 0 "$RC" "env coverage directory holding a report is skipped ($OUT)"
+
 # Fail closed: an unreadable source file ahead of readable ones stops the check; the same files readable are all reported. A file name with a newline is still read.
 newproject env-fail
 for i in 1 2 3 4 5 6; do printf 'const { A_%s } = process.env;\nexport const a%s = A_%s;\n' "$i" "$i" "$i" > "$P/src/a$i.ts"; done
