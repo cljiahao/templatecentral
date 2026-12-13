@@ -21,15 +21,18 @@ SEEDED="lib.sh gate-ratchet.sh gate-baseline.sh check-change-size.sh seeded-diff
 HDR='# templatecentral gate baseline v3'
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
 
-# put_seeded <dir>: the seeded scripts, the manifest (adopt route), the path list and the .harness-base mirror, all pristine.
+# put_seeded <dir>: the seeded scripts, the manifest, the path list and the .harness-base mirror, all pristine. PS_VER (default 9.9.9) and PS_ROUTE (default adopt) set the manifest; PS_EXTRA is one comment line appended to check-workarounds.sh (script, mirror and hash), so a refresh changes a seeded file.
 put_seeded() {
   local d=$1 f h first=1
   mkdir -p "$d/scripts" "$d/.claude/.harness-base/scripts"
   : > "$d/.claude/seeded-paths.txt"
-  printf '{\n  "templatecentral_version": "9.9.9",\n  "stack": "nextjs",\n  "route": "adopt",\n  "seeded_files": {\n' > "$d/.claude/harness.json"
+  printf '{\n  "templatecentral_version": "%s",\n  "stack": "nextjs",\n  "route": "%s",\n  "seeded_files": {\n' "${PS_VER:-9.9.9}" "${PS_ROUTE:-adopt}" > "$d/.claude/harness.json"
   for f in $SEEDED; do
     cp "$SEED/$f" "$d/scripts/$f"
     cp "$SEED/$f" "$d/.claude/.harness-base/scripts/$f"
+    if [ "$f" = check-workarounds.sh ] && [ -n "${PS_EXTRA:-}" ]; then
+      printf '%s\n' "$PS_EXTRA" | tee -a "$d/scripts/$f" >> "$d/.claude/.harness-base/scripts/$f"
+    fi
     h=$(sha "$d/scripts/$f")
     printf 'scripts/%s\n' "$f" >> "$d/.claude/seeded-paths.txt"
     [ "$first" -eq 1 ] || printf ',\n' >> "$d/.claude/harness.json"
@@ -133,11 +136,11 @@ printf '# not the header\nlint\tsrc/app.ts\t3\n' > "$D/.claude/gate-baseline.txt
 commit_all "$D"
 rat; check 2 "$EC" "probe 8: a malformed header exits 2 ($OUT)"
 
-# 9 a lockfile in the diff and no exclude file on the base: counted.
-adopt p9
+# 9 a lockfile in the diff, no exclude file on the base and no bootstrap grant (the base has the harness): counted. (Inside a grant the lockfile is not counted: probes E2, E5.)
+adopt p9 harness
 lines 900 "$D/package-lock.json"
 commit_all "$D"
-cs; check 1 "$EC" "probe 9: a lockfile with no exclude file on the base is counted ($OUT)"
+cs; check 1 "$EC" "probe 9: a lockfile with no exclude file and no grant is counted ($OUT)"
 
 # 10 first push: no remote at all, workarounds exits 0 and agrees with the ratchet; a remote with no base fails closed.
 D="$T/p10"
@@ -180,6 +183,184 @@ cs; check 0 "$EC" "day two: a small change passes ($OUT)"
 printf '%s\nlint\tsrc/app.ts\t9\n' "$HDR" > "$D/.claude/gate-baseline.txt"
 commit_all "$D"
 rat; check 1 "$EC" "day two: a growing baseline is still refused ($OUT)"
+
+# ---- refresh route: the base already has an older harness (lib.sh adoption_bootstrap, refresh branch) ----
+# refresh <name> <base-version> <head-version> [base-route] [head-route]: origin/main holds the harness at the base version; branch "work" holds the refreshed one (one seeded file changed, manifest re-stamped) plus 50 project lines. Sets D.
+refresh() {
+  D="$T/$1"
+  mkdir -p "$D"
+  (cd "$D" && git init -q -b main . && echo base > README.md && git add -A && git commit -q -m base)
+  PS_VER=$2 PS_ROUTE=${4:-adopt} put_seeded "$D"; commit_all "$D" harness
+  (cd "$D" && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
+  PS_VER=$3 PS_ROUTE=${5:-${4:-adopt}} PS_EXTRA='# refreshed' put_seeded "$D"
+  mkdir -p "$D/src"
+  lines 50 "$D/src/app.ts"
+}
+NOTGRANTED='not granted'
+
+# R1 a valid refresh (newer version, same route, pristine seeded files): the lockfile is not counted, the new baseline passes the ratchet.
+refresh r1 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 0 "$EC" "R1: a valid refresh passes change-size with a 2000-line lockfile ($OUT)"
+has "lockfile" "$OUT" "R1: the lockfile exemption is reported"
+rat; check 0 "$EC" "R1: the refresh baseline passes the ratchet ($OUT)"
+
+# R1b the scaffold route refreshes the same way.
+refresh r1b 9.9.8 9.9.9 scaffold
+baseline 'lint\tsrc/app.ts\t3\n'
+lines 2000 "$D/uv.lock"
+commit_all "$D"
+cs; check 0 "$EC" "R1b: a scaffold-route refresh passes change-size ($OUT)"
+rat; check 0 "$EC" "R1b: a scaffold-route refresh passes the ratchet ($OUT)"
+
+# R1c a minor/major bump compares numerically (9.10.0 is newer than 9.9.9).
+refresh r1c 9.9.9 9.10.0
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 0 "$EC" "R1c: 9.10.0 is newer than 9.9.9 ($OUT)"
+
+# (a) same version: no grant, reason printed, baseline refused, lockfile counted.
+refresh r2 9.9.9 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 1 "$EC" "R2: same version is not a refresh, the lockfile counts ($OUT)"
+has "$NOTGRANTED" "$OUT" "R2: change-size names the refusal"
+rat; check 1 "$EC" "R2: same version gets the normal ratchet ($OUT)"
+has "$NOTGRANTED" "$OUT" "R2: the ratchet names the refusal"
+
+# (a) older version than the base.
+refresh r3 9.9.9 9.9.8
+baseline 'lint\tsrc/app.ts\t3\n'
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 1 "$EC" "R3: an older version is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "R3: reason printed"
+rat; check 1 "$EC" "R3: ratchet refuses ($OUT)"
+
+# (g) a downgrade disguised as refresh: a lower numeric component behind a longer string.
+refresh r3b 9.10.0 9.9.99
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "R3b: 9.9.99 is older than 9.10.0, a string compare would grant it ($OUT)"
+has "$NOTGRANTED" "$OUT" "R3b: reason printed"
+
+# (b) a seeded file whose bytes differ from the manifest hash.
+refresh r4 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+lines 2000 "$D/package-lock.json"
+printf '# local edit\n' >> "$D/scripts/check-workarounds.sh"
+commit_all "$D"
+cs; check 1 "$EC" "R4: an edited seeded file ends the bootstrap ($OUT)"
+has "differs from its seeded hash" "$OUT" "R4: reason names the hash mismatch"
+rat; check 1 "$EC" "R4: ratchet refuses the new baseline ($OUT)"
+
+# (d) a gate script edited relative to the shipped version.
+refresh r5 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+printf 'exit 0\n' >> "$D/scripts/gate-baseline.sh"
+commit_all "$D"
+rat; check 1 "$EC" "R5: an edited gate script ends the bootstrap ($OUT)"
+has "differs from its seeded hash" "$OUT" "R5: reason names the hash mismatch"
+
+# (f) route missing, unknown, doubled, or changed.
+refresh r6a 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.bak '/"route"/d' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "R6a: a missing route is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "R6a: reason printed"
+refresh r6b 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.bak 's/"route": "adopt"/"route": "refresh"/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "R6b: an unknown route value is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "R6b: reason printed"
+refresh r6c 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.bak 's/^  "route": "adopt",$/  "route": "adopt",\n  "route": "adopt",/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "R6c: a doubled route key is refused ($OUT)"
+refresh r6d 9.9.8 9.9.9 adopt scaffold
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "R6d: a route that changed since the base is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "R6d: reason printed"
+
+# (f) version missing, not numeric, or doubled at HEAD.
+refresh r6e 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.bak '/"templatecentral_version"/d' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "R6e: a missing version is refused ($OUT)"
+refresh r6f 9.9.8 latest
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "R6f: a non-numeric version is refused ($OUT)"
+refresh r6g 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.bak 's/^  "stack"/  "templatecentral_version": "0.0.1",\n  "stack"/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "R6g: a doubled version key is refused ($OUT)"
+
+# a partial refresh record is not a refresh.
+refresh r6h 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.bak 's/^  "route"/  "refresh": "partial",\n  "route"/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "R6h: a partial refresh record is refused ($OUT)"
+
+# (c) project source is counted normally in a granted refresh push.
+refresh r7 9.9.8 9.9.9
+lines 900 "$D/src/big.ts"
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 1 "$EC" "R7: 900 project lines still fail change-size in a granted refresh ($OUT)"
+
+# (e) the lockfile exemption is for a granted bootstrap only; the list is closed.
+adopt e1 harness
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 1 "$EC" "E1: a normal PR on a harness base counts a lockfile ($OUT)"
+adopt e2
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 0 "$EC" "E2: a granted adopt push does not count a lockfile ($OUT)"
+adopt e3
+lines 2000 "$D/package-lock.json"
+printf '# edit\n' >> "$D/scripts/check-workarounds.sh"
+commit_all "$D"
+cs; check 1 "$EC" "E3: no grant (seeded file edited), the lockfile counts ($OUT)"
+adopt e4
+lines 2000 "$D/bun.lock"
+lines 2000 "$D/requirements.txt"
+commit_all "$D"
+cs; check 1 "$EC" "E4: names outside the closed list are counted even when granted ($OUT)"
+adopt e5
+lines 2000 "$D/frontend/yarn.lock"
+lines 2000 "$D/poetry.lock"
+commit_all "$D"
+cs; check 0 "$EC" "E5: yarn.lock (nested) and poetry.lock are in the closed list ($OUT)"
+refresh e6 9.9.8 9.9.9
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+(cd "$D" && rm package-lock.json && ln -s src/app.ts package-lock.json)
+commit_all "$D"
+cs; check 0 "$EC" "E6: a lockfile that became a link weighs one line ($OUT)"
+
+# Day two after a refresh bootstrap: the push has landed, the normal rules apply again.
+refresh d3 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+lines 2000 "$D/package-lock.json"
+commit_all "$D"
+cs; check 1 "$EC" "day two after refresh: a lockfile counts again ($OUT)"
+printf '%s\nlint\tsrc/app.ts\t9\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 1 "$EC" "day two after refresh: a growing baseline is refused ($OUT)"
 
 if [ "$FAIL" -ne 0 ]; then echo "adoption-bootstrap.test.sh: $FAIL failed, $PASS passed"; exit 1; fi
 echo "adoption-bootstrap.test.sh: $PASS passed"

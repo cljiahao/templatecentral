@@ -137,24 +137,47 @@ select_project_python() {
   py=$env/bin/python
 }
 
-# adoption_bootstrap <merge-base-sha> [project-dir]: the one predicate for the first push of a harness ADOPTION branch.
+# adoption_bootstrap <merge-base-sha> [project-dir]: the one predicate for the first push of a harness ADOPTION branch and of a harness REFRESH branch (an older harness upgraded to a newer one).
 # Prints the verified seeded entries ("sha256<TAB>path", project-relative) and returns 0 only when ALL hold; otherwise returns 1 and prints nothing on stdout.
-#   1. The merge base holds no .claude/harness.json and no scripts/gate-ratchet.sh anywhere in its tree (any case): a base that already has the harness is judged by the normal rules, whatever HEAD claims.
-#   2. HEAD .claude/harness.json is a regular file (not a link) that declares "route": "adopt".
-#   3. Every entry of that manifest whose path the seeded-files rules exempt (scripts/<name>, .lefthook/, .claude/, and listed in .claude/seeded-paths.txt) is a regular file at HEAD whose blob sha256 equals the manifest hash.
-# The seeded tree is read from HEAD blobs, never from the working tree, so what is judged is what is pushed. The manifest and the path list are the ones the plugin wrote at seed time; a project that rewrites a seeded file AND its manifest hash together is not caught here (the same limit as seeded-diff.sh). CI, which the label path governs, is the final gate.
-# Will not catch: hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
-# A reason goes to stderr once the base is known to hold no harness; a base that has the harness says nothing.
+#   Allow-list of grant conditions (anything else is no grant; every refusal that names a bootstrap attempt prints "adoption bootstrap: not granted: <reason>" on stderr):
+#   1. HEAD .claude/harness.json and .claude/seeded-paths.txt are regular files (not links), and the manifest has exactly one "route" key and one "templatecentral_version" key.
+#   2. ADOPT: the merge base holds no .claude/harness.json and no scripts/gate-ratchet.sh anywhere in its tree (any case), and HEAD declares "route": "adopt".
+#      REFRESH: the merge base holds .claude/harness.json (a regular file, exactly one route and one version key, version x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base that records none accepts either); HEAD's templatecentral_version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
+#   3. Every entry of the HEAD manifest whose path the seeded-files rules exempt (scripts/<name>, .lefthook/, .claude/, and listed in .claude/seeded-paths.txt) is a regular file at HEAD whose blob sha256 equals the manifest hash.
+# The seeded tree is read from HEAD blobs, never from the working tree, so what is judged is what is pushed. The manifest and the path list are the ones the plugin wrote at seed or refresh time; a project that rewrites a seeded file AND its manifest hash together is not caught here (the same limit as seeded-diff.sh). CI, which the label path governs, is the final gate.
+# Will not catch: a compromised shipped harness itself (the hashes prove a file is what the manifest says, not that the plugin shipped it clean); lockfile content attacks (check-supply-chain.sh judges the lockfile; the callers only stop COUNTING its lines, see tc_lockfile_name); hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
+# A base that has the harness and a HEAD manifest identical to the base's says nothing (an ordinary push); any other refusal prints its reason once.
 adoption_bootstrap() {
-  local mb=${1:-} dir=${2:-.} entries allow h p line mode type want have n=0 out=""
+  local mb=${1:-} dir=${2:-.} entries allow h p line mode type want have n=0 out="" base_has=0 hj bj hv bv hr br hmode
   git -C "$dir" rev-parse --verify --quiet "${mb}^{commit}" > /dev/null 2>&1 || return 1
-  if git -C "$dir" ls-tree -r --name-only "$mb" 2> /dev/null | grep -Eiq '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$'; then return 1; fi
   adoption_refuse() { printf 'adoption bootstrap: not granted: %s\n' "$1" >&2; return 1; }
-  git -C "$dir" ls-tree -r --name-only "$mb" > /dev/null 2>&1 || { adoption_refuse "cannot read the merge base tree"; return 1; }
-  [ "$(git -C "$dir" ls-tree HEAD -- .claude/harness.json 2> /dev/null | cut -c1-6)" = 100644 ] || { adoption_refuse ".claude/harness.json is not a regular file at HEAD"; return 1; }
+  if git -C "$dir" ls-tree -r --name-only "$mb" 2> /dev/null | grep -Eiq '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$'; then base_has=1; fi
+  if [ "$base_has" = 0 ]; then
+    git -C "$dir" ls-tree -r --name-only "$mb" > /dev/null 2>&1 || { adoption_refuse "cannot read the merge base tree"; return 1; }
+  fi
+  hmode=$(git -C "$dir" ls-tree HEAD -- .claude/harness.json 2> /dev/null | cut -c1-6)
+  if [ "$base_has" = 1 ] && [ -z "$hmode" ]; then return 1; fi
+  [ "$hmode" = 100644 ] || { adoption_refuse ".claude/harness.json is not a regular file at HEAD"; return 1; }
+  hj=$(git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null | tr -d '\r')
+  if [ "$base_has" = 1 ]; then
+    bj=$(git -C "$dir" show "$mb:./.claude/harness.json" 2> /dev/null | tr -d '\r') || bj=''
+    [ "$bj" != "$hj" ] || return 1
+    [ "$(git -C "$dir" ls-tree "$mb" -- .claude/harness.json 2> /dev/null | cut -c1-6)" = 100644 ] && [ -n "$bj" ] || { adoption_refuse "the merge base holds a harness but no readable regular .claude/harness.json to compare versions with"; return 1; }
+  fi
   [ "$(git -C "$dir" ls-tree HEAD -- .claude/seeded-paths.txt 2> /dev/null | cut -c1-6)" = 100644 ] || { adoption_refuse ".claude/seeded-paths.txt is not a regular file at HEAD"; return 1; }
-  git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null | tr -d '\r' | grep -Eq '^ *"route": "adopt",?$' || { adoption_refuse ".claude/harness.json does not declare the adopt route"; return 1; }
-  entries=$(git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null | tr -d '\r' | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
+  hr=$(manifest_field "$hj" route) || { adoption_refuse ".claude/harness.json must hold exactly one \"route\" key with a plain string value"; return 1; }
+  if [ "$base_has" = 0 ]; then
+    [ "$hr" = adopt ] || { adoption_refuse ".claude/harness.json does not declare the adopt route"; return 1; }
+  else
+    case "$hr" in scaffold | adopt) ;; *) adoption_refuse ".claude/harness.json declares route '$hr', not scaffold or adopt"; return 1 ;; esac
+    br=$(manifest_field "$bj" route) || br=''
+    if [ -n "$br" ] && [ "$br" != "$hr" ]; then adoption_refuse "the route changed from '$br' at the merge base to '$hr'; a refresh keeps the route"; return 1; fi
+    printf '%s\n' "$hj" | grep -Eq '^ *"refresh": *"partial",?$' && { adoption_refuse ".claude/harness.json marks a partial refresh"; return 1; }
+    hv=$(manifest_field "$hj" templatecentral_version) || { adoption_refuse ".claude/harness.json must hold exactly one \"templatecentral_version\" key with a plain string value"; return 1; }
+    bv=$(manifest_field "$bj" templatecentral_version) || { adoption_refuse "the merge base .claude/harness.json records no single readable templatecentral_version"; return 1; }
+    version_newer "$hv" "$bv" || { adoption_refuse "harness version '$hv' is not strictly newer than '$bv' at the merge base (x.y.z numbers only)"; return 1; }
+  fi
+  entries=$(printf '%s\n' "$hj" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
   [ -n "$entries" ] || { adoption_refuse "the manifest lists no seeded file"; return 1; }
   allow=$'\n'$(git -C "$dir" show HEAD:./.claude/seeded-paths.txt 2> /dev/null | tr -d '\r')$'\n'
   while IFS=' ' read -r h p; do
@@ -182,6 +205,31 @@ $entries
 ADOPT_ENTRIES
   [ "$n" -gt 0 ] || { adoption_refuse "no exempt seeded path is listed"; return 1; }
   printf '%s' "$out"
+}
+
+# manifest_field <json-text> <key>: prints the plain string value of the top-level "key" line and returns 0 only when the key occurs exactly once anywhere in the text (any value shape, so a second key cannot hide) and that one is a line of its own with a plain string value.
+manifest_field() {
+  local n
+  n=$(printf '%s\n' "$1" | tr -d '\n' | grep -o "\"$2\"[[:space:]]*:" | wc -l | tr -d ' ')
+  [ "$n" = 1 ] || return 1
+  printf '%s\n' "$1" | sed -n "s/^ *\"$2\": \"\([^\"]*\)\",\{0,1\}\$/\1/p" | grep -m1 . || return 1
+}
+
+# version_newer <new> <old>: returns 0 only when both are x.y.z (digits, at most 6 each) and new is greater than old, compared number by number.
+version_newer() {
+  local a=$1 b=$2 i x y
+  [[ "$a" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]] && [[ "$b" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]] || return 1
+  for i in 1 2 3; do
+    x=$(printf '%s' "$a" | cut -d. -f$i); y=$(printf '%s' "$b" | cut -d. -f$i)
+    if [ $((10#$x)) -gt $((10#$y)) ]; then return 0; fi
+    if [ $((10#$x)) -lt $((10#$y)) ]; then return 1; fi
+  done
+  return 1
+}
+
+# tc_lockfile_name <path>: returns 0 when the file name is one of the closed lockfile list (pnpm-lock.yaml, package-lock.json, yarn.lock, uv.lock, poetry.lock). check-change-size.sh stops counting these only inside a granted bootstrap.
+tc_lockfile_name() {
+  case "${1##*/}" in pnpm-lock.yaml | package-lock.json | yarn.lock | uv.lock | poetry.lock) return 0 ;; *) return 1 ;; esac
 }
 
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
