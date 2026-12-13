@@ -237,7 +237,16 @@ for st in ts py; do
     delfrag() { rm -f "$D/changelog.d/old.fixed.md"; }
     keptedit() { echo "- change" >> "$D/CHANGELOG.md"; }
     wsedit() { printf '\n  \n' >> "$D/CHANGELOG.md"; }
+    nestedfrag() { mkdir -p "$D/changelog.d/sub" && echo '- fix a thing' > "$D/changelog.d/sub/a.fixed.md"; }
     cl_case frag-new 0 newfrag
+    cl_case frag-nested-only 1 nestedfrag
+    # A git error on the whitespace-insensitive CHANGELOG.md compare (exit 2 or more) must fail closed with a message, not count as a change.
+    mkdir -p "$T/gitfail"
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = --ignore-blank-lines ] && exit 128; done\nexec %s "$@"\n' "$(command -v git)" > "$T/gitfail/git"
+    chmod +x "$T/gitfail/git"
+    RUN_PATH="$T/gitfail:$T/stubs:$SYS" cl_case git-error 1 keptedit PATH="$T/gitfail:$T/stubs:$SYS"
+    has "cannot compare CHANGELOG.md" "$OUT" "$st $mode $ci changelog: a git error on the CHANGELOG.md compare names the cause"
     cl_case kept-edit 0 keptedit
     cl_case nothing 1 nothing
     cl_case frag-empty 1 emptyfrag

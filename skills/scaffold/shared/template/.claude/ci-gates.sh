@@ -130,13 +130,14 @@ case "$gate" in
     ;;
   changelog)
     pr_only
-    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. Does not catch: a meaningless entry, or one about a different change.
+    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. A fragment is a regular file directly under changelog.d/ (allow-list); a nested path such as changelog.d/sub/n.md is refused. A git error on the CHANGELOG.md compare (exit 2 or more) fails the gate, never counts as a change. Does not catch: a meaningless entry, or one about a different change; a CHANGELOG.md edit that adds only whitespace-different prose (treated as unchanged).
     changed=$(git diff --name-only "$bref"...HEAD) || fail "cannot diff against $base"
     if vgrep "$changed" -E '^src/'; then
       cl_ok=0
       added=$(git diff --name-only --diff-filter=AM -z "$bref"...HEAD -- changelog.d | tr '\0' '\n') || fail "cannot diff against $base"
       while IFS= read -r f; do
         case "$f" in changelog.d/*.md) ;; *) continue ;; esac
+        case "${f#changelog.d/}" in */*) continue ;; esac
         [ "$f" != changelog.d/README.md ] || continue
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         grep '[^[:space:]]' "$f" >/dev/null && { cl_ok=1; break; }
@@ -144,7 +145,10 @@ case "$gate" in
 $added
 EOF
       if [ "$cl_ok" -eq 0 ] && vgrep "$(git diff --name-only --diff-filter=AM "$bref"...HEAD -- CHANGELOG.md)" -x 'CHANGELOG.md'; then
-        git diff -w --ignore-blank-lines --quiet "$bref"...HEAD -- CHANGELOG.md || cl_ok=1
+        wrc=0
+        git diff -w --ignore-blank-lines --quiet "$bref"...HEAD -- CHANGELOG.md || wrc=$?
+        [ "$wrc" -le 1 ] || fail "cannot compare CHANGELOG.md against $base (git exit $wrc)"
+        [ "$wrc" -eq 0 ] || cl_ok=1
       fi
       if [ "$cl_ok" -eq 0 ]; then
         bypassed skip-changelog && exit 0

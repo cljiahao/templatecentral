@@ -1,0 +1,1 @@
+- Seeded changelog gate: a fragment nested below `changelog.d/` no longer counts, and a git error on the `CHANGELOG.md` compare fails the gate instead of passing it.
