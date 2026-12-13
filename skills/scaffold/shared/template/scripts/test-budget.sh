@@ -4,11 +4,11 @@
 # Only one thing fails: test LOC per 100 source LOC above TEST_BUDGET_MAX_RATIO (default 35; set but empty is an error).
 # Day-two allowance: an app over the limit still passes when the test LOC added in the change are at most the source LOC added in the
 # same change (strict 1:1: +100 source allows +100 tests, +101 is refused). The change is the working tree against
-# the merge base of the base ref (--base REF, else BASE_REF, else origin/main). Both ends are counted by this script's own rules, so the
+# the merge base of the base ref (--base REF, else BASE_REF, else the git config key templatecentral.base, resolved by resolve_base in lib.sh as check-change-size.sh does, else origin/main). Both ends are counted by this script's own rules, so the
 # base side is measured, not read from a file. Only allow-listed source earns allowance: code under the app's src folder (an app with no
 # src folder: code under app, lib, pages, components, server, services, utils, hooks or api), never a test file and never a path under
 # a fixtures, __fixtures__, mocks, __mocks__, generated, __generated__ or testdata folder. Both sides are NET growth per app,
-# so deleted source never raises the allowance and deleted tests never hide added ones. An unreadable base ref or merge base fails closed:
+# so deleted source never raises the allowance and deleted tests never hide added ones. An unreadable base ref or merge base, or a templatecentral.base that is set but unusable, fails closed:
 # the breach stands and the message says why.
 # An app already over the limit at the base keeps its old excess; only test growth past the new source LOC is refused.
 # Will not catch (documented limits): padding inside the 1:1 allowance; source lines inflated with real but useless code; a rename or
@@ -48,6 +48,7 @@ while [ $# -gt 0 ]; do
     *) [ -z "$TARGET" ] || die "one project folder at most"; TARGET=$arg ;;
   esac
 done
+BASEGIVEN=${BASEREF:+1}
 BASEREF=${BASEREF:-origin/main}
 if [ -z "$TARGET" ]; then
   case "$0" in
@@ -62,6 +63,11 @@ LIMIT=${TEST_BUDGET_MAX_RATIO-35}
 case "$LIMIT" in
   '' | . | *[!0-9.]* | *.*.*) die "TEST_BUDGET_MAX_RATIO must be a number (got '$LIMIT')" ;;
 esac
+
+# resolve_base (templatecentral.base) comes from the seeded lib.sh; a missing lib.sh fails closed, as in the other gates.
+case "$0" in */*) libdir=${0%/*} ;; *) libdir=. ;; esac
+. "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+declare -F resolve_base > /dev/null || die "scripts/lib.sh is empty or incomplete"
 
 for tool in awk mktemp rm tr sed grep find; do
   command -v "$tool" > /dev/null 2>&1 || die "missing tool: $tool"
@@ -471,6 +477,9 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
   mb=
   prefix=
   if ! command -v git > /dev/null 2>&1; then why="git is missing"
+  elif [ -z "${BASEGIVEN:-}" ] && git -C "$root" config --local --get templatecentral.base > /dev/null 2>&1 \
+    && ! BASEREF=$(cd "$root" && resolve_base 2> "$wd/baseerr"); then
+    why="git config templatecentral.base names no usable base: $(head -n 1 "$wd/baseerr")"
   elif ! git -C "$root" rev-parse --verify -q "$BASEREF^{commit}" > /dev/null 2>&1; then why="the base ref $BASEREF cannot be read"
   elif ! mb=$(git -C "$root" merge-base "$BASEREF" HEAD 2> /dev/null) || [ -z "$mb" ]; then why="no merge base between $BASEREF and HEAD"
   elif ! prefix=$(git -C "$root" rev-parse --show-prefix 2> /dev/null); then why="cannot locate $root in its repository"
