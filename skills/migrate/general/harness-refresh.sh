@@ -683,7 +683,7 @@ fi
 TOOLGAP=0
 if [ "$ROUTE" != adopt ]; then
   if [ "$V" = ts ]; then
-    ecf=$(ls "$P"/eslint.config.* 2>/dev/null | head -n 1)
+    ecf=""; for ecf_c in "$P"/eslint.config.*; do [ -e "$ecf_c" ] && { ecf=$ecf_c; break; }; done
     if [ -z "$ecf" ] || ! grep -q 'sonarjs' "$ecf" 2>/dev/null; then TOOLGAP=1; fi
     if [ ! -e "$P/knip.jsonc" ] && [ ! -e "$P/knip.json" ]; then TOOLGAP=1; fi
     if [ -f "$P/package.json" ] && ! grep -q '"jscpd"' "$P/package.json"; then TOOLGAP=1; fi

@@ -78,7 +78,7 @@ for st in nextjs vite-react nestjs; do
 done
 has "nextjs: route logging check shipped (item 4)" 'route' "$T/nextjs/scripts/check-route-logging.mjs"
 has "nextjs: route logging check recorded" 'scripts/check-route-logging.mjs' "$T/nextjs/.claude/harness.json"
-[ ! -e "$T/vite-react/scripts/check-route-logging.mjs" ] && ok "vite-react: no route logging check" || no "vite-react got check-route-logging.mjs"
+if [ ! -e "$T/vite-react/scripts/check-route-logging.mjs" ]; then ok "vite-react: no route logging check"; else no "vite-react got check-route-logging.mjs"; fi
 
 echo "== release age floor"
 seed "$T/age" nextjs && printf 'minimumReleaseAge: 60\nallowBuilds:\n  sharp: true\n' >"$T/age/pnpm-workspace.yaml" && refresh "$T/age" >/dev/null
@@ -108,4 +108,4 @@ printf 'import js from "@eslint/js";\nexport default wrap(js.configs.recommended
 out=$(refresh "$T/odd")
 case "$out" in *"ignores: ['scripts/"*) ok "open shape: manual ignore note printed" ;; *) no "open shape: no manual ignore note" ;; esac
 
-[ "$fail" -eq 0 ] && echo "all ok" || { echo "FAILED"; exit 1; }
+if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED"; exit 1; fi
