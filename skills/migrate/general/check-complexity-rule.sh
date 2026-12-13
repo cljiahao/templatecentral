@@ -92,16 +92,56 @@ const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || ex
   const over = Math.max(0, probes.length - cap);
   const probe = "\nfunction tcComplexityProbe(a) {\n" + Array.from({ length: 16 }, (_, i) => `  if (a === ${i}) { return ${i}; }\n`).join("") + "  return -1;\n}\n";
   const bad = [];
+  // Files that eslint resolves to the same config (same extension, same merged rules, languageOptions and settings) judge a probe alike, so one probe per group proves the group. A group whose probe is refused is done; any other group is probed file by file, as every file once was. A file holding an eslint directive comment is always probed whole, because the directive can exempt the probe.
+  const sig = async (f) => JSON.stringify([path.extname(f), await eslint.calculateConfigForFile(path.join(root, f))], (k, v) => (typeof v === "function" ? "fn" : v && typeof v === "object" && !Array.isArray(v) && k === "plugins" ? Object.keys(v) : v));
+  const groups = new Map(), singles = [];
   for (const f of probes.slice(0, cap)) {
-    const text = fs.readFileSync(path.join(root, f), "utf8"), start = text.split("\n").length;
+    if (fs.readFileSync(path.join(root, f), "utf8").includes("eslint")) { singles.push(f); continue; }
+    let key; try { key = await sig(f); } catch { singles.push(f); continue; }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(f);
+  }
+  const parserFor = async (f) => {
+    try {
+      const lo = (await eslint.calculateConfigForFile(path.join(root, f))).languageOptions || {};
+      const po = { ...(lo.parserOptions || {}), ecmaVersion: lo.ecmaVersion, sourceType: lo.sourceType };
+      delete po.project; delete po.projectService;
+      let parser = lo.parser;
+      if (!parser) parser = createRequire(require.resolve("eslint", { paths: [root] }))("espree");
+      const fn = parser.parseForESLint || parser.parse;
+      if (typeof fn !== "function") return null;
+      return (text, file) => fn.call(parser, text, { ...po, filePath: file, loc: true, range: true });
+    } catch { return null; }
+  };
+  const lintOne = async (f, whole) => {
+    const text = whole ? fs.readFileSync(path.join(root, f), "utf8") : "", start = text.split("\n").length;
     let res;
-    try { [res] = await eslint.lintText(text + probe, { filePath: path.join(root, f) }); } catch (e) { say("ERR eslint could not run on " + f + ": " + String(e.message).split("\n")[0]); return; }
+    try { [res] = await eslint.lintText(text + probe, { filePath: path.join(root, f) }); } catch (e) { say("ERR eslint could not run on " + f + ": " + String(e.message).split("\n")[0]); return null; }
     const hits = res.messages.filter((m) => m.ruleId === "sonarjs/cognitive-complexity" && m.line > start);
-    if (hits.some((m) => m.severity === 2)) continue;
+    if (hits.some((m) => m.severity === 2)) return "ok";
     if (hits.length) bad.push(f + " (warn)");
-    else if (res.messages.some((m) => m.fatal)) { say("ERR eslint could not parse " + f + ": " + res.messages.find((m) => m.fatal).message); return; }
+    else if (res.messages.some((m) => m.fatal)) { say("ERR eslint could not parse " + f + ": " + res.messages.find((m) => m.fatal).message); return null; }
     else if (exempt.has(f) || rootCfg(f)) skipped.add(f);
     else bad.push(f);
+    return "bad";
+  };
+  for (const f of singles) if ((await lintOne(f, true)) === null) return;
+  for (const members of groups.values()) {
+    const before = bad.length;
+    const r = await lintOne(members[0], false);
+    if (r === null) return;
+    if (r === "ok") {
+      // The grouped probe proves the rule; each other member must still parse as the old whole-file probe required, so parse its own text with the group parser (syntax only, no rules, no type check); where no parser can be reached the member is linted whole.
+      const parse = await parserFor(members[0]);
+      for (const f of members.slice(1)) {
+        const text = fs.readFileSync(path.join(root, f), "utf8");
+        if (!parse) { const r2 = await lintOne(f, true); if (r2 === null) return; continue; }
+        try { parse(text, path.join(root, f)); } catch (e) { say("ERR eslint could not parse " + f + ": " + String(e.message).split("\n")[0]); return; }
+      }
+      continue;
+    }
+    bad.length = before; // the group was not proven: undo the first probe finding and probe every member alone
+    for (const f of members) if ((await lintOne(f, false)) === null) return;
   }
   const cut = (a) => a.slice(0, 5).join(", ") + (a.length > 5 ? ` and ${a.length - 5} more` : "");
   say(["RES", Math.min(probes.length, cap), cut([...skipped]), cut([...ignoredBad]), cut(bad), over].join("|"));

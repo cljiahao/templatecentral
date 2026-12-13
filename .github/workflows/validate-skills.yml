@@ -709,6 +709,8 @@ jobs:
         run: bash scripts/seeded-mutation-diff.test.sh
       - name: Contract gate tests
         run: bash scripts/seeded-contract.test.sh
+      - name: Day-two push (missing base) gate tests
+        run: bash scripts/seeded-day-two-push.test.sh
       - name: Import-layer gate tests
         run: bash scripts/seeded-import-layers.test.sh
       - name: Dead-code gate tests

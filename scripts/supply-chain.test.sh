@@ -562,6 +562,18 @@ printf 'SECRET_ONLY_HERE=1\n' > "$D/.env"
 run "$D" check-env-example.sh
 check 1 "$EC" "env-example never reads a real .env: a key only the .env has is still missing ($OUT)"
 has "SECRET_ONLY_HERE" "$OUT" "env-example names the key the .env alone had"
+ee ee-gen-report "API_URL=" "const a = process.env.API_URL;"
+mkdir -p "$D/src/coverage/lcov-report" "$D/src/.next"
+printf 'process.env.ONLY_IN_REPORT;\n' > "$D/src/coverage/lcov-report/x.js"
+printf 'process.env.ONLY_IN_NEXT;\n' > "$D/src/.next/x.js"
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example skips a coverage report and a .next build under src ($OUT)"
+ee ee-gen-module "API_URL=" "const a = process.env.API_URL;"
+mkdir -p "$D/src/coverage"
+printf 'export const c = process.env.IN_COVERAGE_MODULE;\n' > "$D/src/coverage/policy.ts"
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still scans a project module named coverage (no report in it)"
+has "IN_COVERAGE_MODULE" "$OUT" "env-example names the variable read in the coverage module"
 ee ee-destr "API_URL=" "const { API_URL, OTHER_ONE: x = 'd' } = process.env;"
 run "$D" check-env-example.sh
 check 1 "$EC" "env-example reads a destructured process.env"
