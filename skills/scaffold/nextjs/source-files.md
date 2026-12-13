@@ -55,7 +55,7 @@ pnpm install
 `components.json` came with the template, so no interactive init is needed:
 
 ```bash
-npx shadcn@latest add button card dialog field form input label select separator sonner tabs textarea
+npx shadcn@latest add --yes button card dialog field form input label select separator sonner tabs textarea
 ```
 
 `field` is a registry component: the CLI owns it, never hand-write or hand-edit that file. `src/components/widgets/custom-form-field.tsx` imports from `@/components/ui/field`, so the `field` install must succeed before the verification gate. Current shadcn emits `import { cn } from 'cn'` in generated primitives; project code keeps `cn` from `@/lib/utils`. Do not hand-edit the generated imports.

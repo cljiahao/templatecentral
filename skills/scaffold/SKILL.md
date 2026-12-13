@@ -31,4 +31,4 @@ cat "<skill-dir>/<stack>/source-files.md"
 
 **Step 3** — Follow the loaded guide fully.
 
-**Step 4** — Before the first commit, create a branch (`git checkout -b <name>`, as its own command) and work there: no seeded hook refuses a commit or force-push on `main`, `uat` or `develop`, so keep to the branch. Then commit the lockfile the install wrote (`pnpm-lock.yaml`, `uv.lock`): CI installs frozen from it.
+**Step 4** — Before the first commit, create a branch (`git checkout -b <name>`, as its own command) and work there: no seeded hook refuses a commit or force-push on `main`, `uat` or `develop`, so keep to the branch. Then commit the lockfile the install wrote (`pnpm-lock.yaml` for the TypeScript stacks, the hashed `requirements.txt` for fastapi): CI installs frozen from it.

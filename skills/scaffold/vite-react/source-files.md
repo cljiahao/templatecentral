@@ -52,7 +52,7 @@ pnpm install
 ### 4. Install shadcn components
 
 ```bash
-npx shadcn@latest add accordion avatar button button-group card checkbox dialog dropdown-menu field form input input-group label select separator skeleton sonner tabs textarea
+npx shadcn@latest add --yes accordion avatar button button-group card checkbox dialog dropdown-menu field form input input-group label select separator skeleton sonner tabs textarea
 ```
 
 `button-group`, `field` and `input-group` are registry components: the CLI owns them, so never hand-write or hand-edit those files. `src/components/widgets/custom-form-field.tsx` imports from `@/components/ui/field`, so the `field` install must succeed before the verification gate.

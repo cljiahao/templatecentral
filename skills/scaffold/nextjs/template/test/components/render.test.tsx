@@ -76,12 +76,16 @@ describe('components', () => {
     ['Link', h(LinkList, { links }), ['href="/docs"', externalAnchor]],
     ['Link int', h(LinkList, { links: links.slice(0, 1) }), ['href="/docs"'], [relAnchor]],
     ['Field', h(FieldHarness), [describedBy, 'id="name-description"', 'for="name"', 'id="name"']],
-    ['SiteFooter default', h(SiteFooter), ['Built with templateCentral'], ['<nav']],
+    [
+      'SiteFooter default',
+      h(SiteFooter),
+      ['<footer', '<p class="text-sm text-background">'],
+      ['<nav'],
+    ],
     [
       'SiteFooter custom',
       h(SiteFooter, { creditText: 'Credit', links: [{ label: 'L', href: '/l' }] }),
       ['Credit', 'href="/l"', 'aria-label="Footer"'],
-      ['Built with templateCentral'],
     ],
     ['Providers', h(Providers, null, h('p', null, 'child')), ['<p>child</p>']],
   ];
