@@ -70,7 +70,7 @@ mk b
 git -C "$D" push -q origin work 2> /dev/null
 for g in $GATES; do
   gate "$D" "$g"
-  [ "$EC" -ne 0 ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: (b) $g: a remote with no main must still refuse ($OUT)"; }
+  if [ "$EC" -ne 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: (b) $g: a remote with no main must still refuse ($OUT)"; fi
   has "$FIXLINE" "$OUT" "(b) $g: the shared fix line is printed"
   has "git push -u origin HEAD:main" "$OUT" "(b) $g: the fix names the first-push command"
   hasnt "git fetch origin main" "$OUT" "(b) $g: no impossible fetch advice"
@@ -99,7 +99,7 @@ for g in check-comments check-workarounds gate-ratchet check-shared-gates; do
 done
 for g in check-change-size check-contract; do
   gate "$D" "$g"
-  [ "$EC" -ne 0 ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: (d) $g: defaults to origin/main as before, so it still refuses ($OUT)"; }
+  if [ "$EC" -ne 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: (d) $g: defaults to origin/main as before, so it still refuses ($OUT)"; fi
   has "$FIXLINE" "$OUT" "(d) $g: refusal carries the shared fix"
 done
 
