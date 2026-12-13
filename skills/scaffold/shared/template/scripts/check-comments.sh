@@ -207,8 +207,8 @@ else
       wclabel="whole content"
     elif [ -z "$ref" ]; then
       first_push > /dev/null 2>&1
-      [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, and a local branch is not a base. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
-      die "no default branch found to diff against. Fix: fetch it (git fetch origin), or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
+      [ $? -ne 2 ] || die "no remote base branch is readable, yet a remote-tracking ref, an upstream, a shallow clone or a CI marker says one may exist, and a local branch is not a base. $(missing_base_fix) Or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
+      die "no default branch found to diff against. $(missing_base_fix) Or name the base yourself: pass it as the base-ref argument, or set BASE_REF outside CI."
     fi
     if [ "$first" = 0 ]; then decision="merge base with the default branch ($ref)"; fi
   fi
