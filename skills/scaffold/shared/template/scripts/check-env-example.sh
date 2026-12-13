@@ -51,6 +51,7 @@ die() {
 
 fail=0
 sources=()
+gen=()
 
 collect_sources() {
   # Sets sources to the source directories and config files of the project roots given, each path relative to the working directory.
@@ -68,13 +69,23 @@ collect_sources() {
   done
 }
 
+collect_generated() {
+  # Sets gen to find tests for generated output under the source directories: a tool-owned directory name, and a coverage directory only when it holds a coverage report, so a project module that is named coverage is still scanned.
+  gen=(-o -name .next -o -name .turbo -o -name .nyc_output -o -name .output -o -name storybook-static)
+  [ "${#sources[@]}" -gt 0 ] || return 0
+  local c
+  while IFS= read -r c; do
+    if [ -e "$c/lcov.info" ] || [ -e "$c/lcov-report" ] || [ -e "$c/coverage-final.json" ] || [ -e "$c/coverage-summary.json" ] || [ -e "$c/clover.xml" ]; then gen+=(-o -path "$c"); fi
+  done < <(find "${sources[@]}" -name node_modules -prune -o -type d -name coverage -print 2> /dev/null)
+}
+
 scan_stripped() {
   # One awk reads every source file once. It writes the lines that are code to "stripped" and each file joined onto one line to "joined", so the check starts no process per source file.
   # A whole-line comment is dropped (// and block comments in JavaScript and TypeScript, # in Python); code that follows a block comment on the same line is kept, and so is every string, trailing comment and Python docstring, because a read can sit there.
   # Names stay NUL-separated and every stage's status is checked, so an unreadable file stops the check instead of hiding the files after it.
   : > "$tmp/stripped"
   : > "$tmp/joined"
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
     -not -name '*.test.*' -not -name '*.spec.*' -not -name '*.d.ts' -not -name 'test_*.py' -not -name '*_test.py' -not -name conftest.py -print0 > "$tmp/src.list" || die "find could not list every source file."
   if [ -s "$tmp/src.list" ]; then
     xargs -0 awk -v s="$tmp/stripped" -v j="$tmp/joined" '
@@ -125,15 +136,15 @@ scan_sources() {
     "$tmp/stripped" 2> /dev/null | sed -E "s/^.*[.\\[(][[:space:]]*[\"']?//"
   # Settings modules: zod schema keys (env*.ts) and pydantic settings fields (config*.py, settings*.py).
   # A list or dict field defaulting to an empty literal is computed after load, and a ClassVar is a constant: neither is read from the environment.
-  find "${sources[@]}" \( -name node_modules -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name 'env*.ts' -o -name 'env*.js' \) -not -name '*.test.*' -exec grep -hoE '^[[:space:]]+[A-Z][A-Z0-9_]*:[[:space:]]*z([.]|$)' {} + 2> /dev/null \
+  find "${sources[@]}" \( -name node_modules -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'env*.ts' -o -name 'env*.js' \) -not -name '*.test.*' -exec grep -hoE '^[[:space:]]+[A-Z][A-Z0-9_]*:[[:space:]]*z([.]|$)' {} + 2> /dev/null \
     | sed -E 's/^[[:space:]]+//; s/:.*$//'
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=' {} + 2> /dev/null \
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=' {} + 2> /dev/null \
     | grep -vE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[[:space:]]*(typing[.])?ClassVar([[]|[[:space:]]|=|$)|=[[:space:]]*(\[\]|\{\})[[:space:]]*$' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*:.*$//'
 }
 
 scan_pyfields() {
   # Lowercase annotated names in pydantic settings modules: pydantic reads them from the environment under any case, so database_url reads DATABASE_URL.
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[a-z_][a-z0-9_]*[[:space:]]*:[[:space:]]*[A-Za-z_]' {} + 2> /dev/null \
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[a-z_][a-z0-9_]*[[:space:]]*:[[:space:]]*[A-Za-z_]' {} + 2> /dev/null \
     | grep -vE ':[[:space:]]*(typing[.])?ClassVar([[]|[[:space:]]|=|$)' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*:.*$//'
 }
 
@@ -143,6 +154,7 @@ check_project() {
   shift
   local before="$fail"
   collect_sources "$@"
+  collect_generated
   : > "$tmp/code.raw"
   : > "$tmp/stripped"
   : > "$tmp/pyfields"

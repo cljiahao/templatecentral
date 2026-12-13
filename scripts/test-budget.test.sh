@@ -422,6 +422,45 @@ check 1 "$EC" "allowance: a missing base ref refuses"
 has "the base ref origin/main cannot be read" "$OUT" "allowance: the missing base is named"
 run "$d" --base nope
 has "the base ref nope cannot be read" "$OUT" "allowance: --base names its ref"
+# configured base (git config templatecentral.base), resolved as the other seeded gates do
+# cfg_repo <dir> <branch>: a base_repo whose only remote-tracking base is origin/<branch>.
+cfg_repo() {
+  base_repo "$1" 100 35
+  gitq "$1" update-ref "refs/remotes/origin/$2" HEAD
+  gitq "$1" update-ref -d refs/remotes/origin/main
+}
+add_balanced() { lines "$1/src/b.ts" 100 "export const b="; lines "$1/test/b.test.ts" 100 "it('t',()=>{});//"; }
+d=$T/cfg-a; cfg_repo "$d" develop
+gitq "$d" config --local templatecentral.base origin/develop
+add_balanced "$d"; run "$d"
+check 0 "$EC" "base_config: develop configured, no origin/main, a 1:1 change passes ($OUT)"
+lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "base_config: an unbalanced change is still refused (1:1 unchanged)"
+has "adds 101 test LOC but only 100 source LOC" "$OUT" "base_config: the refusal is the 1:1 one, not a base error"
+d=$T/cfg-b; cfg_repo "$d" develop
+gitq "$d" update-ref refs/remotes/origin/other HEAD
+gitq "$d" config --local templatecentral.base origin/develop
+add_balanced "$d"
+OUT=$(BASE_REF=origin/other bash "$BUDGET" "$d" 2>&1); check 0 "$?" "base_config: BASE_REF set wins over the config key"
+gitq "$d" update-ref -d refs/remotes/origin/other
+OUT=$(BASE_REF=origin/other bash "$BUDGET" "$d" 2>&1); check 1 "$?" "base_config: an unreadable BASE_REF is not rescued by the config key"
+has "the base ref origin/other cannot be read" "$OUT" "base_config: BASE_REF unreadable is named"
+run "$d" --base origin/develop; check 0 "$EC" "base_config: --base wins over the config key"
+d=$T/cfg-c; base_repo "$d" 100 35
+add_balanced "$d"; run "$d"
+check 0 "$EC" "base_config: nothing configured, origin/main present is used ($OUT)"
+d=$T/cfg-d; cfg_repo "$d" develop
+gitq "$d" config --local templatecentral.base origin/gone
+add_balanced "$d"; run "$d"
+check 1 "$EC" "base_config: a configured base that does not exist fails closed"
+has "templatecentral.base" "$OUT" "base_config: the failure names the key"
+has "git fetch origin" "$OUT" "base_config: the failure gives a fix hint"
+gitq "$d" config --local templatecentral.base 'bad base'
+run "$d"; check 1 "$EC" "base_config: a malformed key fails closed"
+gitq "$d" config --local --unset templatecentral.base
+run "$d"; check 1 "$EC" "base_config: nothing configured and no origin/main fails closed"
+has "the base ref origin/main cannot be read" "$OUT" "base_config: the default base is named"
+
 d=$T/dt-h; mkdir -p "$d"; ts_project "$d" 10; put "$d" src/x.test.ts "$(printf 'it(1);\n%.0s' 1 2 3 4 5 6 7 8 9 10)"
 run "$d"
 check 1 "$EC" "allowance: outside a git repository an over-limit app is refused"
