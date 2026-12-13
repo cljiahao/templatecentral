@@ -120,6 +120,8 @@ jobs:
         run: bash scripts/harness-refresh-keys.test.sh
       - name: Harness refresh convergence tests
         run: bash scripts/harness-refresh-converge.test.sh
+      - name: Harness refresh toolchain tests
+        run: bash scripts/harness-refresh-toolchain.test.sh
       - name: Regen-harness retired rows tests
         run: bash scripts/regen-harness-retired.test.sh
 

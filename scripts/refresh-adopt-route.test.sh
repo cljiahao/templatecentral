@@ -67,6 +67,14 @@ seed() {
     adopt) TC_ROUTE=adopt TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 ;;
     *) TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 ;;
   esac || { echo "FAIL seed $s manifest"; fail=1; return 1; }
+  # a scaffold carries the toolchain the adopt part would add; only the adopt-route fixtures lack it
+  if [ "$route" = scaffold ]; then
+    case "$s" in
+      fastapi) printf '[tool.ruff.lint]\nselect = ["E", "C901"]\n' >"$d/pyproject.toml" ;;
+      *) printf 'import sonarjs from "eslint-plugin-sonarjs";\nexport default [sonarjs.configs.recommended];\n' >"$d/eslint.config.mjs"
+         printf '{}\n' >"$d/knip.jsonc"; echo '{"devDependencies":{"jscpd":"5.4.3"}}' >"$d/package.json" ;;
+    esac
+  fi
   # a newer plugin adds adopt lines the project does not have yet
   sed -i.bak '/^sbom.json$/d;/^diff-cover.txt$/d' "$d/.gitignore" && rm -f "$d/.gitignore.bak"
   if [ "$s" = fastapi ]; then sed -i.bak '/^lefthook/d' "$d/requirements-dev.txt"; else sed -i.bak '/^scripts\/check-comments.mjs$/d' "$d/.prettierignore"; fi

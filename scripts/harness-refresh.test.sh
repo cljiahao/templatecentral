@@ -269,7 +269,8 @@ cp -R "$ROOT/skills/migrate/general" "$PLUG/skills/migrate/general"
 cp -R "$ROOT/skills/scaffold/shared" "$PLUG/skills/scaffold/shared"
 cp -R "$ROOT/.claude-plugin" "$PLUG/.claude-plugin"
 # the TypeScript stacks' .prettierignore, which the refresh copies or appends from
-for st in nestjs nextjs vite-react; do mkdir -p "$PLUG/skills/scaffold/$st/template"; cp "$ROOT/skills/scaffold/$st/template/.prettierignore" "$PLUG/skills/scaffold/$st/template/.prettierignore"; done
+for st in nestjs nextjs vite-react; do mkdir -p "$PLUG/skills/scaffold/$st/template"; cp "$ROOT/skills/scaffold/$st/template/.prettierignore" "$PLUG/skills/scaffold/$st/template/.prettierignore"; cp "$ROOT/skills/scaffold/$st/template/package.json" "$ROOT/skills/scaffold/$st/template/pnpm-workspace.yaml" "$PLUG/skills/scaffold/$st/template/"; done
+mkdir -p "$PLUG/skills/scaffold/nextjs/template/scripts" "$PLUG/skills/scaffold/fastapi/template"; cp "$ROOT/skills/scaffold/nextjs/template/scripts/check-route-logging.mjs" "$PLUG/skills/scaffold/nextjs/template/scripts/"; cp "$ROOT/skills/scaffold/fastapi/template/pyrightconfig.json" "$PLUG/skills/scaffold/fastapi/template/"
 SCRIPT="$PLUG/skills/migrate/general/harness-refresh.sh"
 PRIST="$PLUG/skills/migrate/general/pristine-hashes.txt"
 printf '%s\t7.0.0\tdocs/never-used.md\n' "$(printf 'x' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)" >"$PRIST"
@@ -320,7 +321,7 @@ STUB
 }
 # pkg_json <stack> <dependencies json>: a package.json holding the check and test:ci scripts and the coverage provider of the stack's real template, which the live check needs.
 pkg_json() {
-  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:JSON.parse(process.argv[2]),scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"]}})+"\n")' "$ROOT/skills/scaffold/$1/template/package.json" "$2"
+  node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:JSON.parse(process.argv[2]),scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"],prepare:t.scripts.prepare},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"],jscpd:d.jscpd,lefthook:d.lefthook,prettier:d.prettier,knip:d.knip}})+"\n")' "$ROOT/skills/scaffold/$1/template/package.json" "$2"
 }
 
 # seed <dir> <stack>: a seeded project with records, base snapshot, wired git hooks, committed
@@ -341,6 +342,11 @@ seed() {
     nextjs) pkg_json "$s" '{}' >"$d/package.json"; echo 'export default {}' >"$d/next.config.ts" ;;
     vite-react) pkg_json "$s" '{}' >"$d/package.json"; echo 'export default {}' >"$d/vite.config.ts" ;;
     fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
+  esac
+  # a scaffold carries the toolchain the refresh would otherwise add
+  case "$s" in
+    fastapi) printf '[tool.ruff.lint]\nselect = ["E", "C901"]\n' >"$d/pyproject.toml" ;;
+    *) cp "$ROOT/skills/scaffold/$s/template/eslint.config.mjs" "$ROOT/skills/scaffold/$s/template/knip.jsonc" "$d/" ;;
   esac
   TC_STACK=$s TC_PART=manifest bash "$COPY" "$d" >/dev/null 2>&1 || { echo "FAIL seed $s manifest"; fail=1; return 1; }
   (cd "$d" && python3 -c "import json;[print(v['path']) for v in json.load(open('.claude/harness.json'))['seeded_files'].values()]" | while IFS= read -r p; do
@@ -1106,7 +1112,8 @@ mkdir -p "$TS_P/skills/migrate" "$TS_P/skills/scaffold"
 cp -R "$ROOT/skills/migrate/general" "$TS_P/skills/migrate/general"
 cp -R "$ROOT/skills/scaffold/shared" "$TS_P/skills/scaffold/shared"
 cp -R "$ROOT/.claude-plugin" "$TS_P/.claude-plugin"
-for ts_st in nestjs nextjs vite-react; do mkdir -p "$TS_P/skills/scaffold/$ts_st/template"; cp "$ROOT/skills/scaffold/$ts_st/template/.prettierignore" "$TS_P/skills/scaffold/$ts_st/template/.prettierignore"; done
+for ts_st in nestjs nextjs vite-react; do mkdir -p "$TS_P/skills/scaffold/$ts_st/template"; cp "$ROOT/skills/scaffold/$ts_st/template/.prettierignore" "$TS_P/skills/scaffold/$ts_st/template/.prettierignore"; cp "$ROOT/skills/scaffold/$ts_st/template/package.json" "$ROOT/skills/scaffold/$ts_st/template/pnpm-workspace.yaml" "$TS_P/skills/scaffold/$ts_st/template/"; done
+mkdir -p "$TS_P/skills/scaffold/nextjs/template/scripts"; cp "$ROOT/skills/scaffold/nextjs/template/scripts/check-route-logging.mjs" "$TS_P/skills/scaffold/nextjs/template/scripts/"
 cp "$TS_GL" "$TS_P/skills/migrate/general/pristine-hashes.txt"
 TS_S=$TS_P/skills/migrate/general/harness-refresh.sh
 # probes 1 and 2, per stack: a fresh project holding the released stripped form is REPLACE; an edited copy of it is MODIFIED

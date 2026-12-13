@@ -28,6 +28,9 @@
 # lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (docs/quality-baseline.md or .claude/gate-baseline.txt alone = adopt; scaffold is never inferred, a stack guide copy proves nothing) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
 # until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
 # No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
+# Toolchain part: every --apply also runs refresh-toolchain.sh (lefthook, prettier, knip declared; minimumReleaseAge and lefthook allowBuilds; the eslint
+# ignore for the seeded scripts; fastapi ruff and pyright excludes), Next.js also ships check-route-logging.mjs, and a non-adopt route whose complexity
+# rule, knip.jsonc, jscpd or lefthook is missing runs the adopt part too. See harness-refresh.md.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
@@ -184,6 +187,11 @@ plan=$(awk -v sel="$SEL" '
   { for (i = 1; i <= n; i++) if (index($1, s[i] "/") == 1) { print s[i] "\t" substr($1, length(s[i]) + 2) "\t" $2 "\t" $3; next } }
 ' "$MANIFEST" | LC_ALL=C sort -t "$TAB" -k2,2)
 [ -n "$plan" ] || die "no manifest entries selected for $STACK"
+# The one stack-owned harness file a refresh ships: harness-live and the Next.js check script need it, and the shared manifest cannot name it (the other TypeScript stacks do not seed it).
+if [ "$STACK" = nextjs ]; then
+  plan="$plan$NL../nextjs/template${TAB}scripts/check-route-logging.mjs${TAB}644${TAB}-"
+  plan=$(printf '%s\n' "$plan" | LC_ALL=C sort -t "$TAB" -k2,2)
+fi
 
 records=
 if [ -f "$HJ" ]; then
@@ -671,7 +679,19 @@ if [ "$N_REP$N_ADD" != 00 ] || [ "$N_STALE" -gt 0 ]; then
     esac
   done <"$RES"
 fi
-if [ "$ROUTE" = adopt ]; then
+# The adopt part also runs on any route when the project lacks the complexity rule, the dev tools or the knip config: a project seeded by an older release, or whose route record is wrong, gets the same toolchain as an adopted one. A complete scaffold has all of it, so nothing changes there.
+TOOLGAP=0
+if [ "$ROUTE" != adopt ]; then
+  if [ "$V" = ts ]; then
+    ecf=""; for ecf_c in "$P"/eslint.config.*; do [ -e "$ecf_c" ] && { ecf=$ecf_c; break; }; done
+    if [ -z "$ecf" ] || ! grep -q 'sonarjs' "$ecf" 2>/dev/null; then TOOLGAP=1; fi
+    if [ ! -e "$P/knip.jsonc" ] && [ ! -e "$P/knip.json" ]; then TOOLGAP=1; fi
+    if [ -f "$P/package.json" ] && ! grep -q '"jscpd"' "$P/package.json"; then TOOLGAP=1; fi
+  else
+    if ! grep -qs 'C901' "$P/pyproject.toml" "$P/ruff.toml" "$P/.ruff.toml"; then TOOLGAP=1; fi
+  fi
+fi
+if [ "$ROUTE" = adopt ] || [ "$TOOLGAP" -eq 1 ]; then
   for adf in .gitignore .prettierignore package.json requirements-dev.txt; do
     unsafe_path "$adf" && die "refusing: $adf is a symlink or resolves outside the project; the adopt part would write it. Nothing was written."
   done
@@ -993,11 +1013,16 @@ elif [ -s "$WROTE" ]; then
 fi
 
 # Adopt part: an adopted project gets the lines only the adopt route adds, each run, one missing line at a time.
-if [ "$ROUTE" = adopt ]; then
+if [ "$ROUTE" = adopt ] || [ "$TOOLGAP" -eq 1 ]; then
+  [ "$ROUTE" = adopt ] || echo "note: toolchain gap on route $ROUTE (no complexity rule, dev tools or knip config): running the adopt part"
   echo "adopt part (tc-copy.sh TC_PART=adopt):"
   if ! TC_STACK=$STACK TC_PART=adopt TC_CI='' bash "$SHARED/tc-copy.sh" "$P"; then
     echo "FAILED   adopt part (the lines it appends were not all written; read the refusal above)"; FAILED=1; NWLIST="$NWLIST adopt-part"
   fi
+fi
+echo "toolchain part (refresh-toolchain.sh):"
+if ! bash "$GEN/refresh-toolchain.sh" "$P" "$STACK" "$SHARED"; then
+  echo "FAILED   toolchain part (read the refusal above)"; FAILED=1; NWLIST="$NWLIST toolchain-part"
 fi
 # A manifest with no route takes the one --route named, so the next refresh reads it instead of asking.
 if [ "$RECORD_ROUTE" -eq 1 ]; then
