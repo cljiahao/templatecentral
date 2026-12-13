@@ -48,6 +48,7 @@ const cfg = (cwd) => fs.readFileSync(path.join(cwd, "eslint.config.mjs"), "utf8"
 class ESLint {
   constructor(o) { this.cwd = o.cwd; }
   async isPathIgnored(f) { const c = cfg(this.cwd); if (f.includes("/node_modules/") || c.includes("IGNOREALL")) return true; if ((c.match(/IGNOREFILE:(\S+)/g) || []).some((m) => f.endsWith("/" + m.slice(11)))) return true; return (c.match(/IGNORE:(\S+)/g) || []).some((m) => f.includes("/" + m.slice(7) + "/")); }
+  async calculateConfigForFile(f) { const c = cfg(this.cwd), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1]; return { rules: { rule: (c.match(/RULE (error|warn|off) (\d+)/) || []).slice(1), off: !!(off && f.includes("/" + off + "/")) || !!(offf && f.split("/").pop().startsWith(offf)) } }; }
   async lintText(text, o) {
     const c = cfg(this.cwd), r = c.match(/RULE (error|warn|off) (\d+)/), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1];
     if (text.includes("eslint-disable")) return [{ messages: [] }];
