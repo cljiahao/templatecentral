@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gate baseline: one rule. At adoption the number of findings per gate and file is recorded in .claude/gate-baseline.txt. A gate run then fails only when a file holds more findings than recorded (a file not recorded holds 0). Fixing findings lowers the count (prune); raising it takes the explicit rebaseline command.
-# Scope is closed: ten gates, lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget and route-logging.
+# Scope is closed: eleven gates, lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging and duplication (jscpd).
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--rc N]      stdin = the gate's output. Writes that gate's per-file counts. Refuses to raise a count the file already holds.
 #   rebaseline <gate> <adapter> [--rc N]  Like record, and may raise counts: the one documented way to re-baseline a gate. The gate ratchet still flags the file as grown.
@@ -10,15 +10,17 @@
 #   growth <base-ref> [<head-ref>]        Exit 1 when the file at head has a count the file at <base-ref> lacks or holds lower; prints WEAKENED lines in the format gate-ratchet.sh uses.
 #   run <record|rebaseline|dry|check|prune> [gate]   Runs the project's own gates and applies the command to each; dry writes nothing.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 unusable baseline or unknown tool.
-# Adapters: colon "path:line[:col]: message" (eslint json converted to this form, ruff concise, the script gates; a leading "FAIL " is dropped) and hadolint "path:line CODE level: message"; tsc "path(line,col): error TSnnnn: message"; pyright "  path:line:col - error: message"; excl "check-exclude-reasons: path:line message" and the one project-wide "no coverage, Sonar or mutation config found" finding under the file "."; budget (test-budget.sh).
+# Adapters: colon "path:line[:col]: message" (eslint json converted to this form, ruff concise, the script gates; a leading "FAIL " is dropped) and hadolint "path:line CODE level: message"; tsc "path(line,col): error TSnnnn: message"; pyright "  path:line:col - error: message"; excl "check-exclude-reasons: path:line message" and the one project-wide "no coverage, Sonar or mutation config found" finding under the file "."; budget (test-budget.sh); jscpd (duplication: the json report of jscpd, see below).
 # A finding line gives its file; the line number and the message are never recorded, so moved code still matches. Colour escapes and carriage returns are stripped first. A line that is not a finding is ignored.
 # A tool that exits with a code other than its finding code (eslint, ruff, pyright and scripts 1; tsc 1 or 2), or exits non-zero with no finding line it can read, fails: a crashed tool is never a clean run.
+# Duplication: the one gate that reads a report file, not text. jscpd runs with its json reporter into a temp dir, --threshold 100 (jscpd's own percentage threshold is not the rule here, the per-file count is), --absolute and the project's .jscpd.json, at the pinned JSCPD_VERSION. The adapter reads only that report: {"duplicates": [{"firstFile": {"name", "start"}, "secondFile": {...}}], "statistics": {...}}. Each clone counts once for each side's file. Any report it cannot read (not JSON, a key missing, a name that is empty or holds a tab), a missing report, or an exit code other than 0 fails: a crashed or absent jscpd is never a clean run. Nothing but the report is read, so jscpd's console text and stderr are ignored.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network; nothing is read from .env files.
 # Will not catch (documented limits, the gate is a standard check and not a loophole chase):
 #   - a fixed finding swapped for a new one of the same file within the recorded count (no fingerprints; the count is the rule);
 #   - a gate tool switched for another one, or a gate run with its tool missing in a project that has no entry for it (only the findings are counted);
 #   - a finding printed in a shape the adapter cannot read next to readable ones, forged or hand-edited tool output, escape sequences or tabs inside a path;
+#   - duplication: a removed clone swapped for a new one in the same file within the recorded count; clones that jscpd's own config excludes (the .jscpd.json ignore list belongs to check-exclude-reasons); a clone pair is counted once per file side as jscpd reports it, so a clone between two files costs both files one;
 #   - a test-budget app that keeps its excess while its source stays the same, and test code that asserts nothing (other gates own both);
 #   - a baseline edited outside git, git commit --no-verify, or a push to a host with no CI.
 set -u
@@ -114,6 +116,26 @@ eslint_lines() {
       for (j = 0; j < f.messages.length; j++) {
         m = f.messages[j];
         o.push(f.filePath.replace(/[\r\n]+/g, " ") + ":" + (m.line || 0) + ":" + (m.column || 0) + ": " + String(m.message).replace(/[\r\n]+/g, " ") + " [" + (m.severity === 2 ? "Error" : "Warning") + (m.ruleId ? "/" + m.ruleId : "") + "]");
+      }
+    }
+    if (o.length) console.log(o.join("\n"));
+  ' "$1"
+}
+
+# jscpd_lines <json file>: jscpd's json report as one "path:line: clone" line per file side; exit 3 on anything that is not that report.
+jscpd_lines() {
+  node -e '
+    var fs = require("fs"), d, o = [], i, x, k, n;
+    function bad() { console.log("gate-baseline: the jscpd json report cannot be parsed"); process.exit(3); }
+    try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch (e) { bad(); }
+    if (!d || typeof d !== "object" || !Array.isArray(d.duplicates) || !d.statistics || typeof d.statistics !== "object") bad();
+    for (i = 0; i < d.duplicates.length; i++) {
+      x = d.duplicates[i];
+      if (!x || typeof x !== "object") bad();
+      for (k of ["firstFile", "secondFile"]) {
+        n = x[k] && x[k].name;
+        if (typeof n !== "string" || n === "" || /[\t\r\n]/.test(n)) bad();
+        o.push(n + ":" + (Number.isInteger(x[k].start) ? x[k].start : 1) + ": clone");
       }
     }
     if (o.length) console.log(o.join("\n"));
@@ -310,7 +332,7 @@ verdict() {
   GATE=$1; TOOL=$2; ADAPTER=$3; RC=$4
   judge_rc "$GATE" "$TOOL" "$RC" || return 1
   cp "$5" "$W/judged.txt"
-  if [ "$TOOL" != script ] && [ -s "$6" ]; then cat "$6" >>"$W/judged.txt"; fi
+  if [ "$TOOL" != script ] && [ "$TOOL" != jscpd ] && [ -s "$6" ]; then cat "$6" >>"$W/judged.txt"; fi
   load "$ADAPTER" "$RC" <"$W/judged.txt" || return 1
   compare_gate
 }
@@ -321,6 +343,7 @@ adapter_for() {
     eslint|ruff) echo colon ;;
     tsc) echo tsc ;;
     pyright) echo pyright ;;
+    jscpd) echo colon ;;
     script) case "$1" in exclude-reasons) echo excl ;; test-budget) echo budget ;; *) echo colon ;; esac ;;
   esac
 }
@@ -349,11 +372,15 @@ cmd_apply() {
     eslint_lines "$of" >"$W/eslint.txt" 2>"$W/lines.err" || { echo "gate-baseline: $g: the eslint output cannot be read, so the gate cannot be judged." >&2; exit 2; }
     of=$W/eslint.txt
   fi
+  if [ "$t" = jscpd ]; then
+    jscpd_lines "$of" >"$W/jscpd.txt" 2>"$W/lines.err" || { echo "gate-baseline: $g: the jscpd report cannot be read, so the gate cannot be judged." >&2; exit 2; }
+    of=$W/jscpd.txt
+  fi
   verdict "$g" "$t" "$ad" "$rc" "$of" "$ef" || exit 1
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging"
+GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging duplication"
 SKIP=
 SKIPKIND=
 RCV=0
@@ -399,6 +426,26 @@ gate_run() {
         [ -n "$bin" ] || { SKIP="pyright is configured but not installed"; SKIPKIND=cannot; return 1; }
         ADAPTER=pyright; TOOL=pyright; (cd "$ROOT" && "$bin") >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       else SKIP="no tsconfig.json and no configured pyright"; return 1; fi ;;
+    duplication)
+      [ -f "$ROOT/.jscpd.json" ] || { SKIP="no .jscpd.json"; return 1; }
+      local jv jc=
+      if [ -f "$ROOT/package.json" ]; then
+        gate_node_ok || return 1
+        [ -x "$ROOT/node_modules/.bin/jscpd" ] || { SKIP="jscpd is not installed (no node_modules/.bin/jscpd)"; SKIPKIND=cannot; return 1; }
+        jc="pnpm exec jscpd"
+      else
+        command -v npx >/dev/null 2>&1 || { SKIP="npx not found"; SKIPKIND=cannot; return 1; }
+        jv=$(sed -n 's/^JSCPD_VERSION="\{0,1\}\([0-9][0-9.]*\)"\{0,1\}$/\1/p' "$ROOT/.claude/ci-gates.sh" 2>/dev/null)
+        case "$jv" in ''|*$NL*) SKIP="no single JSCPD_VERSION in .claude/ci-gates.sh"; SKIPKIND=cannot; return 1 ;; esac
+        jc="npx --offline jscpd@$jv"
+      fi
+      command -v node >/dev/null 2>&1 || { SKIP="node not found"; SKIPKIND=cannot; return 1; }
+      ADAPTER="colon"; TOOL="jscpd"
+      rm -rf "$W/jscpd"
+      (cd "$ROOT" && $jc --reporters json --output "$W/jscpd" --threshold 100 --absolute --silent) >"$W/jscpd.log" 2>"$W/err.txt"; RCV=$?
+      : >"$W/out.txt"
+      if [ "$RCV" -eq 0 ] && ! jscpd_lines "$W/jscpd/jscpd-report.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; : >"$W/out.txt"; fi
+      return 0 ;;
     duplicate-tests|exclude-reasons|deadcode|docs|test-budget|workflows|dockerfile|route-logging)
       case "$g" in
         deadcode) f=check-dead-code.sh ;; test-budget) f=test-budget.sh ;; route-logging) f=check-route-logging.mjs ;; *) f=check-$g.sh ;;
@@ -443,6 +490,8 @@ cmd_run() {
     if [ -f "$BPATH" ] && [ -n "$(gate_lines "$g")" ]; then rec=1; fi
     if [ "$mode" = prune ] && [ "$rec" -eq 0 ]; then echo "gate-baseline: $g has no entry; nothing to prune"; continue; fi
     if ! gate_run "$g"; then
+      # duplication with no entry keeps the plain jscpd threshold run elsewhere, so a missing jscpd is not this gate's failure.
+      if [ "$g" = duplication ] && [ "$rec" -eq 0 ]; then SKIPKIND=na; fi
       if { [ "$mode" = check ] || [ "$mode" = prune ]; } && { [ "$SKIPKIND" = cannot ] || [ "$rec" -eq 1 ]; }; then
         echo "gate-baseline: $g cannot run here ($SKIP)" >&2; worst=1
       else echo "gate-baseline: $g does not apply or was not run ($SKIP)"; fi
@@ -451,7 +500,7 @@ cmd_run() {
     if [ -s "$W/err.txt" ]; then cat "$W/err.txt" >&2; fi
     if [ "$mode" = check ]; then verdict "$g" "$TOOL" "$ADAPTER" "$RCV" "$W/out.txt" "$W/err.txt" || worst=1; continue; fi
     if ! judge_rc "$g" "$TOOL" "$RCV"; then worst=1; continue; fi
-    if [ "$TOOL" != script ] && [ -s "$W/err.txt" ]; then cat "$W/err.txt" >>"$W/out.txt"; fi
+    if [ "$TOOL" != script ] && [ "$TOOL" != jscpd ] && [ -s "$W/err.txt" ]; then cat "$W/err.txt" >>"$W/out.txt"; fi
     if ! load "$ADAPTER" "$RCV" <"$W/out.txt"; then worst=1; continue; fi
     case "$mode" in
       dry) echo "gate-baseline: $g would record $(awk -F'\t' '{ n += $2 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') file(s)" ;;
