@@ -48,6 +48,7 @@ const cfg = (cwd) => fs.readFileSync(path.join(cwd, "eslint.config.mjs"), "utf8"
 class ESLint {
   constructor(o) { this.cwd = o.cwd; }
   async isPathIgnored(f) { const c = cfg(this.cwd); if (f.includes("/node_modules/") || c.includes("IGNOREALL")) return true; if ((c.match(/IGNOREFILE:(\S+)/g) || []).some((m) => f.endsWith("/" + m.slice(11)))) return true; return (c.match(/IGNORE:(\S+)/g) || []).some((m) => f.includes("/" + m.slice(7) + "/")); }
+  async calculateConfigForFile(f) { const c = cfg(this.cwd), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1]; return { languageOptions: { parser: { parse(t) { if (t.includes("SYNTAXERR")) throw new Error("Identifier expected."); return {}; } } }, rules: { rule: (c.match(/RULE (error|warn|off) (\d+)/) || []).slice(1), off: !!(off && f.includes("/" + off + "/")) || !!(offf && f.split("/").pop().startsWith(offf)) } }; }
   async lintText(text, o) {
     const c = cfg(this.cwd), r = c.match(/RULE (error|warn|off) (\d+)/), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1];
     if (text.includes("eslint-disable")) return [{ messages: [] }];
@@ -109,6 +110,8 @@ run "control: same files without the override pass" "$d" "" 0
 d=$(newts ts-nameovr2 'RULE error 15
 OFFFILE:legacy'); echo 'export const l = 1;' >"$d/src/lib/legacy.ts"; gitc "$d" add -A
 run "ts override for one non-first file (legacy.ts) is refused" "$d" "" 1; contains "ts one-file override names it" "src/lib/legacy.ts" "$out"
+d=$(newts ts-syntax 'RULE error 15'); printf 'export const l = SYNTAXERR (;\n' >"$d/src/lib/zz.ts"; gitc "$d" add -A
+run "ts member file that does not parse is refused" "$d" "" 1; contains "ts parse failure names the file" "could not parse src/lib/zz.ts" "$out"
 d=$(newts ts-disable 'RULE error 15'); printf '/* eslint-disable */\nexport const l = 1;\n' >"$d/src/lib/zz.ts"; gitc "$d" add -A
 run "ts inline eslint-disable in a non-first file is refused" "$d" "" 1; contains "ts inline disable names the file" "src/lib/zz.ts" "$out"
 d=$(newts ts-ignfile 'RULE error 15
