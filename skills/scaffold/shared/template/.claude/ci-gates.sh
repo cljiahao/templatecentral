@@ -197,9 +197,9 @@ case "$gate" in
     fi
     ;;
   testbudget)
-    # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh.
+    # ADR-0001: test code may not outgrow source code; the limit lives in scripts/test-budget.sh. On a pull request the change is measured against its target branch.
     gate_script scripts/test-budget.sh
-    bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
+    bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh ${branch:+--base "$base"} || fail "test budget exceeded or unreadable (output above). Consolidate duplicate tests with the test-consolidate skill."
     ;;
   deps)
     # pip-audit release run through pipx; bump deliberately, it decides what fails the build
