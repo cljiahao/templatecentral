@@ -168,7 +168,7 @@ run_interp() {
 # Not caught: a source file deleted after the build (no file is left to compare); a build made from other inputs than src/, tsconfig*.json and nest-cli.json.
 failed_stale=0
 stale_dist_check() {
-  local dir=$1 p rel ref newest= any=0
+  local dir=$1 p rel ref newest='' any=0
   failed_stale=0
   ref=$(at "$dir" dist/app.module.js)
   while IFS= read -r -d '' p; do
