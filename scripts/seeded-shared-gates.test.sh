@@ -27,7 +27,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 # A private PATH: the system tools the gates need, linked one by one, plus the stub tools of the fixture.
 SYS="$T/sys"
 mkdir -p "$SYS"
-for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp tee paste sort uniq cut kill cp ls touch env expr sleep readlink find xargs mv tput; do
+for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp tee paste sort uniq cut kill cp ls touch env expr sleep readlink find xargs mv tput shasum sha256sum perl; do
   p=$(command -v "$tool" 2>/dev/null) || continue
   case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
 done
@@ -138,6 +138,13 @@ src_file() { if [ -f "$D/package.json" ]; then echo "$D/src/app.ts"; else echo "
 # pipx_calls: how many times the fixture's pipx stub ran (the gate must never run it).
 pipx_calls() { [ -f "$D/.fake.log" ] || { echo 0; return 0; }; grep -c '^pipx' "$D/.fake.log" || true; }
 commit_all() { (cd "$D" && git add -A && git commit -q -m change); }
+# seal: records the sha256 of the fixture's .claude/ci-gates.sh in .claude/harness.json, one entry per line as regen-harness.sh writes it.
+seal() {
+  local h
+  h=$(shasum -a 256 "$D/.claude/ci-gates.sh" | cut -d' ' -f1)
+  printf '{\n  "seeded_files": {\n    "k1": { "origin_hash": "%s", "path": ".claude/ci-gates.sh" }\n  }\n}\n' "$h" > "$D/.claude/harness.json"
+  commit_all
+}
 # change_src: commits a source change; touches nothing else.
 change_src() { printf 'three\nfour\n' >> "$(src_file)"; commit_all; }
 # report <pct>: writes the coverage report a verify run leaves, newer than the change (python projects hold it in .coverage and convert it).
@@ -314,7 +321,77 @@ YML
   change_src
   report 100
   run "$D" coverage
-  check 1 "$EC" "$st coverage: no CI file fails closed ($OUT)"
+  check 1 "$EC" "$st coverage: no CI file and no harness manifest fails closed ($OUT)"
+  has "harness.json" "$OUT" "$st coverage: the refusal names the manifest and the fix"
+  # No CI file, pristine ci-gates.sh: the seeded pin and floor are used.
+  repo "cv-seal-$st" "$st"
+  rm -rf "$D/.github"
+  seal
+  change_src
+  report 100
+  run "$D" coverage
+  check 0 "$EC" "$st coverage: no CI file reads the pin and floor from the sealed ci-gates.sh ($OUT)"
+  has "--fail-under=80" "$(cat "$D/.fake.log")" "$st coverage: the ci-gates.sh floor reaches diff-cover"
+  report 60
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: the ci-gates.sh floor still refuses low coverage with no CI file ($OUT)"
+  run "$D" coverage FAKE_DC_VERSION=10.0.0
+  check 1 "$EC" "$st coverage: the ci-gates.sh pin is enforced against the installed diff-cover ($OUT)"
+  # ci-gates.sh edited after it was sealed: refused, whatever it declares.
+  repo "cv-edit-$st" "$st"
+  rm -rf "$D/.github"
+  seal
+  sed -i.bak 's/^DIFF_COVER_FAIL_UNDER=80/DIFF_COVER_FAIL_UNDER=1/' "$D/.claude/ci-gates.sh" && rm -f "$D/.claude/ci-gates.sh.bak"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: an edited ci-gates.sh with no CI file is refused ($OUT)"
+  has "differs from the hash" "$OUT" "$st coverage: the refusal names the hash drift and the fix"
+  # Two declarations in a sealed file: refused.
+  repo "cv-dup-$st" "$st"
+  rm -rf "$D/.github"
+  printf 'DIFF_COVER_VERSION="0.0.1"\n' >> "$D/.claude/ci-gates.sh"
+  seal
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a ci-gates.sh with two pin declarations is refused ($OUT)"
+  # A CI path that is a link or a folder is a refusal, not "no CI file".
+  repo "cv-cilink-$st" "$st"
+  rm -rf "$D/.github"
+  seal
+  ln -s /dev/null "$D/azure-pipelines.yml"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a CI file that is a link is refused, not read as no CI file ($OUT)"
+  has "not a regular file" "$OUT" "$st coverage: the refusal names the cause"
+  repo "cv-cidir-$st" "$st"
+  rm -rf "$D/.github"
+  seal
+  mkdir -p "$D/.github/workflows/ci.yml"
+  : > "$D/.github/workflows/ci.yml/keep"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a CI file that is a folder is refused ($OUT)"
+  has "not a regular file" "$OUT" "$st coverage: the folder refusal names the cause"
+  # A CI file that exists is read alone: removing its pin does not fall back to ci-gates.sh.
+  repo "cv-ci-nofall-$st" "$st"
+  seal
+  sed -i.bak '/DIFF_COVER_VERSION: "11.0.3"/d' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st coverage: a CI file without the pin never falls back to ci-gates.sh ($OUT)"
+  # A CI file with a different pin wins over ci-gates.sh.
+  repo "cv-ci-wins-$st" "$st"
+  seal
+  sed -i.bak 's/DIFF_COVER_VERSION: "11.0.3"/DIFF_COVER_VERSION: "12.0.0"/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
+  change_src
+  report 100
+  run "$D" coverage FAKE_DC_VERSION=12.0.0
+  check 0 "$EC" "$st coverage: the CI file pin is used when a CI file exists ($OUT)"
   repo "cv-nobase-$st" "$st" no-origin
   change_src
   report 100
@@ -326,6 +403,18 @@ YML
 done
 
 # ---- the real seeded CI files: the pin and floor readers accept each spelling they declare ----
+# Drift: every pin and floor a CI template declares equals the canonical value in the seeded ci-gates.sh.
+gv() { sed -n "s/^$1=\"\{0,1\}\([0-9][0-9.]*\)\"\{0,1\}\$/\1/p" "$SH/template/.claude/ci-gates.sh"; }
+for ci in github-ts github-py azure-ts azure-py; do
+  case "$ci" in github-*) file="$SH/template-ci/$ci/.github/workflows/ci.yml" ;; *) file="$SH/template-ci/$ci/azure-pipelines.yml" ;; esac
+  check "$(gv DIFF_COVER_VERSION)" "$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$file")" "$ci: the diff-cover pin equals ci-gates.sh"
+  check "$(gv DIFF_COVER_FAIL_UNDER)" "$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$file")" "$ci: the diff-cover floor equals ci-gates.sh"
+  case "$ci" in *-py) check "$(gv JSCPD_VERSION)" "$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$ci: the jscpd pin equals ci-gates.sh" ;; esac
+done
+check 1 "$(gv DIFF_COVER_VERSION | wc -l | tr -d ' ')" "ci-gates.sh declares DIFF_COVER_VERSION once"
+check 1 "$(gv JSCPD_VERSION | wc -l | tr -d ' ')" "ci-gates.sh declares JSCPD_VERSION once"
+check 1 "$(gv DIFF_COVER_FAIL_UNDER | wc -l | tr -d ' ')" "ci-gates.sh declares DIFF_COVER_FAIL_UNDER once"
+
 for ci in github-ts github-py azure-ts azure-py; do
   case "$ci" in *-ts) st=ts ;; *) st=py ;; esac
   src="$SH/template-ci/$ci"
@@ -447,6 +536,50 @@ check 1 "$EC" "py duplication: npx missing fails closed ($OUT)"
 sed -i.bak '/JSCPD_VERSION/d' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
 run "$D" duplication
 check 1 "$EC" "py duplication: a CI file without the jscpd pin fails closed ($OUT)"
+# no CI file: duplication reads the jscpd pin from the sealed ci-gates.sh.
+repo "dup-noci" py
+rm -rf "$D/.github"
+seal
+run "$D" duplication
+check 0 "$EC" "py duplication: no CI file reads the jscpd pin from the sealed ci-gates.sh ($OUT)"
+has "jscpd@5.4.3" "$(cat "$D/.fake.log")" "py duplication: the ci-gates.sh pin reaches npx"
+sed -i.bak 's/^JSCPD_VERSION="5.4.3"/JSCPD_VERSION="9.9.9"/' "$D/.claude/ci-gates.sh" && rm -f "$D/.claude/ci-gates.sh.bak"
+run "$D" duplication
+check 1 "$EC" "py duplication: an edited ci-gates.sh with no CI file is refused ($OUT)"
+has "differs from the hash" "$OUT" "py duplication: the refusal names the hash drift"
+repo "dup-noci-unsealed" py
+rm -rf "$D/.github"
+run "$D" duplication
+check 1 "$EC" "py duplication: no CI file and no manifest is refused ($OUT)"
+has "harness.json" "$OUT" "py duplication: the refusal names the manifest, not a circular fix"
+# A real scaffold with TC_CI=none (no CI file): the duplication and coverage checks pass on the seeded pins.
+for st2 in fastapi nextjs; do
+  D="$T/none-$st2"
+  mkdir -p "$D"
+  for part in stack base agents settings late; do TC_STACK=$st2 TC_PART=$part bash "$SH/tc-copy.sh" "$D" > /dev/null 2>&1; done
+  TC_STACK=$st2 TC_PART=ci TC_CI=none bash "$SH/tc-copy.sh" "$D" > /dev/null 2>&1
+  TC_STACK=$st2 TC_PART=manifest bash "$SH/tc-copy.sh" "$D" > /dev/null 2>&1
+  if [ -e "$D/.github/workflows/ci.yml" ] || [ -e "$D/azure-pipelines.yml" ]; then check 0 1 "$st2 TC_CI=none: no CI file is seeded"; else check 0 0 "$st2 TC_CI=none: no CI file is seeded"; fi
+  (cd "$D" && git init -q -b main . && git add -A && git commit -q -m base)
+  git init -q --bare -b main "$T/none-$st2.git"
+  (cd "$D" && git remote add origin "$T/none-$st2.git" && git push -q origin main && git fetch -q origin && git checkout -q -b work)
+  mkdir -p "$D/src"
+  if [ -f "$D/package.json" ]; then echo 'export const a = 1' > "$D/src/none.ts"; else echo 'a = 1' > "$D/src/none.py"; fi
+  (cd "$D" && git add -A && git commit -q -m change)
+  report 100
+  run "$D" coverage
+  check 0 "$EC" "$st2 TC_CI=none scaffold: the coverage check passes ($OUT)"
+  if [ -f "$D/package.json" ]; then mkdir -p "$D/node_modules/.bin" && printf '#!/bin/sh\nexit 0\n' > "$D/node_modules/.bin/jscpd" && chmod +x "$D/node_modules/.bin/jscpd"; fi
+  run "$D" duplication
+  check 0 "$EC" "$st2 TC_CI=none scaffold: the duplication check passes ($OUT)"
+done
+repo "dup-cilink" py
+rm -rf "$D/.github"
+seal
+ln -s /dev/null "$D/azure-pipelines.yml"
+run "$D" duplication
+check 1 "$EC" "py duplication: a CI file that is a link is refused ($OUT)"
+has "not a regular file" "$OUT" "py duplication: the refusal names the cause"
 run "$D" nonsense
 check 1 "$EC" "an unknown mode fails ($OUT)"
 

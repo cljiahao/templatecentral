@@ -31,6 +31,8 @@
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
+# Every variable an EXIT trap reads starts empty, so an early exit (--keep, a die) never trips set -u.
+TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF=''
 
 NEWSUF=.templatecentral-new
 NL='
@@ -418,7 +420,7 @@ fi
 if [ -n "$KEEP" ]; then
   # --keep <path>: the owner decided to keep this MODIFIED file against this template. Records <template sha256><TAB><path><TAB>keep; writes nothing else.
   KF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-keep.XXXXXX") || die "cannot create a temp file"
-  trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" "$RVF.out" "$NEWHJ" "$KF" "$KF.out"' EXIT
+  trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ" "$KF" ${KF:+"$KF.out"}' EXIT
   : >"$KF"
   while IFS= read -r kp; do
     [ -n "$kp" ] || continue
@@ -693,7 +695,6 @@ if [ -n "$BASEDIR" ]; then
   if tail -n 1 "$BD/before.md" | grep -q 'CHANGED'; then die "the baseline run changed project files; stop and look at the last row of $BD/before.md"; fi
 fi
 
-TMPF=
 trap 'rm -rf "$RES" "$RESD" "$TMPF" "$NEWHJ"' EXIT
 write_file() {
   local srcf=$1 out=$2 mode=$3 d
@@ -709,7 +710,7 @@ WROTE=$(mktemp "${TMPDIR:-/tmp}/hrefresh-wrote.XXXXXX") || die "cannot create a 
 GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a temp file"
 KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
 RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
-trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" "$RVF.out" "$NEWHJ"' EXIT
+trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ"' EXIT
 NEWFILES=
 FAILED=0
 WLIST=

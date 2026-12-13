@@ -305,7 +305,7 @@ has "TC_LOCAL_RUN=1" "$OUT" "diffcover unknown-CI failure names the local marker
 dclocal 1
 check 0 "$RC" "diffcover skips when TC_LOCAL_RUN=1 marks a local run and the output is missing ($OUT)"
 has "TC_LOCAL_RUN=1 marks a local run" "$OUT" "diffcover local skip says why"
-has "pipx run diff-cover coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover local skip names the command that writes the output"
+has "pipx run \"diff-cover==11.0.3\" coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover local skip names the command that writes the output"
 for marker in 0 true yes ""; do
   dclocal "$marker"
   check 1 "$RC" "diffcover does not skip for TC_LOCAL_RUN=[$marker]; only 1 marks a local run"
@@ -320,14 +320,14 @@ done
 dcci
 check 1 "$RC" "diffcover fails in CI when the diff-cover output is missing"
 has "must run first" "$OUT" "diffcover missing-output message says how to fix"
-has "pipx run diff-cover coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the command that writes it"
+has "pipx run \"diff-cover==11.0.3\" coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the command that writes it"
 FIRST=$OUT
 dcci
 check 1 "$RC" "diffcover fails the same way on the second run"
 check "$FIRST" "$OUT" "diffcover prints the same single message on every run"
 printf '[project]\nname = "x"\n' > "$R/pyproject.toml"
 dcci
-has "pipx run diff-cover coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the Python report"
+has "pipx run \"diff-cover==11.0.3\" coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the Python report"
 for ci_var in GITHUB_ACTIONS TF_BUILD; do
   OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$ci_var=true" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
   check 1 "$?" "diffcover fails when only $ci_var marks the CI run"

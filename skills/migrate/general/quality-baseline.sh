@@ -289,13 +289,14 @@ k, f = sys.argv[1], sys.argv[2]
 ex = set(x for x in open(sys.argv[3]).read().split("\n") if x) if sys.argv[3] else set()
 root = sys.argv[4]
 def skip(p):
-    if not ex:
-        return False
     p = os.path.normpath(p)
     if os.path.isabs(p):
         if not root or not p.startswith(root.rstrip("/") + "/"):
             return False
         p = p[len(root.rstrip("/")) + 1:]
+    # The refresh's own pristine copies under .claude/.harness-base/ are never project code, whatever the seeded list says.
+    if p.startswith(".claude/.harness-base/"):
+        return True
     return p in ex
 def cover(txt):
     srcs = re.findall(r"<source>([^<]*)</source>", txt)
@@ -581,6 +582,26 @@ count_unexempt() {
     }
     END { print n + 0 }' "$S/exempt.txt" "$1"
 }
+# Reads the eslint arguments the project's check script hands to the gate wrapper (never runs the script): one per line, none when the project has no such call.
+GATE_ESLINT_ARGS_PY='
+import json, shlex, sys
+try:
+    sc = json.load(open(sys.argv[1])).get("scripts", {})
+    for cmd in (sc.get("check", ""), sc.get("lint", "")):
+        key = "gate-baselined.sh lint -- eslint"
+        i = cmd.find(key)
+        if i < 0:
+            continue
+        seg = cmd[i + len(key):]
+        for sep in ("&&", "||", ";"):
+            seg = seg.split(sep)[0]
+        args = [a for a in shlex.split(seg) if not a.startswith("-") and "$" not in a and "`" not in a and not a.startswith("/") and ".." not in a]
+        if args:
+            print("\n".join(args))
+        break
+except Exception:
+    pass
+'
 measure_typescript() {
   local nm="n/a (no pnpm)"
   have pnpm || { LINT=$nm; TYPES=$nm; TESTS=$nm; TESTRC=$nm; SECS=$nm; COV=$nm; return; }
@@ -589,7 +610,13 @@ measure_typescript() {
 
   # Lint: the tool is called directly, never through a project script.
   if ls "$P"/eslint.config.* >/dev/null 2>&1; then
-    limited "$S/eslint.log" pnpm exec eslint . -f json -o "$S/eslint.json"
+    # The scope the gate wrapper lints (`gate-baselined.sh lint -- eslint <args>` in the project's check script), so the baseline holds the same findings; `.` when the project has none.
+    local eargs=(.) ea
+    if have python3 && [ -f "$P/package.json" ]; then
+      ea=$(python3 -c "$GATE_ESLINT_ARGS_PY" "$P/package.json" 2>/dev/null)
+      if [ -n "$ea" ]; then eargs=(); while IFS= read -r a; do eargs+=("$a"); done <<<"$ea"; fi
+    fi
+    limited "$S/eslint.log" pnpm exec eslint "${eargs[@]}" -f json -o "$S/eslint.json"
     local n; n=$(jval eslint "$S/eslint.json" "$S/exempt.txt" "$P")
     if [ -n "$n" ]; then LINT=$n; else LINT="n/a (failed: eslint failed, exit $RC)"; fi
   else LINT="n/a (no eslint.config.*)"; fi
