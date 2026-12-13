@@ -370,7 +370,7 @@ if [[ ! -r "$d/src/locked.test.ts" ]]; then
   has "cannot read src/locked.test.ts" "$OUT" "unreadable: names the file"
 fi
 chmod 644 "$d/src/locked.test.ts"
-# day-two allowance: excess test LOC may grow by up to the new source LOC of the same change (tests up to 1:1)
+# day-two allowance: added test LOC may not exceed added source LOC in the same change (strict 1:1)
 gitq() { git -C "$1" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t "${@:2}" > /dev/null 2>&1; }
 lines() { awk -v n="$2" -v p="$3" 'BEGIN { for (i = 1; i <= n; i++) printf "%s%d\n", p, i }' > "$1"; }
 # base_repo <dir> <src> <test>: a committed project whose HEAD is also origin/main; src and test are exact line counts.
@@ -389,14 +389,11 @@ d=$T/dt-a; base_repo "$d" 100 35
 lines "$d/src/b.ts" 100 "export const b="; lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"
 run "$d"
 check 0 "$EC" "allowance: +100 source and +100 tests pass ($OUT)"
-lines "$d/test/b.test.ts" 135 "it('t',()=>{});//"; run "$d"
-check 0 "$EC" "allowance: +100 source and excess growth of exactly 100 pass ($OUT)"
-lines "$d/test/b.test.ts" 136 "it('t',()=>{});//"; run "$d"
-check 1 "$EC" "allowance: excess growth of 101 over 100 new source lines is refused"
-has "test LOC 171 vs source LOC 200" "$OUT" "allowance: the refusal names both counts"
+lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: +100 source and +101 tests are refused (strict 1:1)"
+has "test LOC 136 vs source LOC 200" "$OUT" "allowance: the refusal names the totals"
 has "limit 35 (TEST_BUDGET_MAX_RATIO)" "$OUT" "allowance: the refusal names the limit"
-has "grew by 101" "$OUT" "allowance: the refusal names the growth"
-has "more than the 100 new source LOC" "$OUT" "allowance: the refusal names the allowance"
+has "adds 101 test LOC but only 100 source LOC" "$OUT" "allowance: the refusal names both added counts"
 
 d=$T/dt-b; base_repo "$d" 100 35
 lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"; run "$d"

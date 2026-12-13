@@ -2,14 +2,15 @@
 # Test budget: test-budget.sh [-v] [--base REF] [project-dir]. Offline and read-only; plain text analysis, nothing installed.
 # Enforces ADR-0001. Exit 0 within budget, 1 when the ratio is over the limit, 2 on bad input or an internal failure.
 # Only one thing fails: test LOC per 100 source LOC above TEST_BUDGET_MAX_RATIO (default 35; set but empty is an error).
-# Day-two allowance: an app over the limit still passes when the excess test LOC (T - limit * S / 100) grew by no more than the new
-# source LOC in the same change, so tests up to 1:1 with new source are allowed on top of the ratio. The change is the working tree against
+# Day-two allowance: an app over the limit still passes when the test LOC added in the change are at most the source LOC added in the
+# same change (strict 1:1: +100 source allows +100 tests, +101 is refused). The change is the working tree against
 # the merge base of the base ref (--base REF, else BASE_REF, else origin/main). Both ends are counted by this script's own rules, so the
 # base side is measured, not read from a file. Only allow-listed source earns allowance: code under the app's src folder (an app with no
 # src folder: code under app, lib, pages, components, server, services, utils, hooks or api), never a test file and never a path under
-# a fixtures, __fixtures__, mocks, __mocks__, generated, __generated__ or testdata folder. The allowance is the app's NET source growth,
-# so deleted source never raises it. An unreadable base ref or merge base fails closed: the breach stands and the message says why.
-# An app already over the limit at the base keeps its old excess; only growth past the new source LOC is refused.
+# a fixtures, __fixtures__, mocks, __mocks__, generated, __generated__ or testdata folder. Both sides are NET growth per app,
+# so deleted source never raises the allowance and deleted tests never hide added ones. An unreadable base ref or merge base fails closed:
+# the breach stands and the message says why.
+# An app already over the limit at the base keeps its old excess; only test growth past the new source LOC is refused.
 # Will not catch (documented limits): padding inside the 1:1 allowance; source lines inflated with real but useless code; a rename or
 # move, which is net zero for the app it leaves and an add for the app or folder it lands in; a base ref chosen by the caller (CI passes the pull request target).
 # Likely duplicates (a title repeated in one file or across files, near-identical assertion sets, a unit and an e2e
@@ -494,14 +495,12 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
       {
         label = $1; src = $2 + 0; tst = $3 + 0; asrc = $4 + 0
         if (!(src > 0 && tst * 100 > LIM * src)) next
-        exh = tst * 100 - LIM * src
-        exb = bt[label] * 100 - LIM * bs[label]
-        if (exb < 0) exb = 0
+        dt = tst - bt[label]
         da = asrc - ba[label]
         if (da < 0) da = 0
-        if (exh - exb <= 100 * da) next
+        if (dt <= da) next
         printf "%s: test LOC %d vs source LOC %d: %.2f per 100 source LOC, limit %s (TEST_BUDGET_MAX_RATIO)\n", label, tst, src, 100 * tst / src, LIM
-        printf "%s: test LOC over the %s per 100 limit grew by %.0f in this change, more than the %d new source LOC it may grow by\n", label, LIM, (exh - exb) / 100, da
+        printf "%s: the change adds %d test LOC but only %d source LOC; with the app over the limit of %s per 100, added tests may not exceed added source (1:1)\n", label, dt, da, LIM
       }' "$wd/counts" > "$wd/refused" || die "analysis of the change failed"
     if [ -s "$wd/refused" ]; then
       awk 'NR % 2 == 1' "$wd/refused" > "$wd/b"
