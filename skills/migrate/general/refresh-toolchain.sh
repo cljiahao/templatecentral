@@ -155,6 +155,7 @@ if "\r" in t: manual("CRLF line endings")
 ruff = d.get("tool", {}).get("ruff", {})
 have = ruff.get("extend-exclude", [])
 if not isinstance(have, list): manual("extend-exclude is not a list")
+if "lint" in ruff and "extend-exclude" not in ruff and any(re.match(r"lint\s*(\.|=)", l) for l in t.split("\n")): manual("the lint keys are dotted or inline")
 missing = [w for w in want if w not in have]
 if not missing: sys.exit(0)
 lines = t.split("\n")

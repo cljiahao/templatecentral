@@ -13,7 +13,7 @@ cp -R "$ROOT/skills/migrate/general" "$PLUG/skills/migrate/general"
 cp -R "$ROOT/skills/scaffold/shared" "$PLUG/skills/scaffold/shared"
 cp -R "$ROOT/.claude-plugin" "$PLUG/.claude-plugin"
 # the refresh wires .prettierignore from the stack template: a project seeded without one gets the stack file
-mkdir -p "$PLUG/skills/scaffold/nextjs/template" && cp "$ROOT/skills/scaffold/nextjs/template/.prettierignore" "$PLUG/skills/scaffold/nextjs/template/.prettierignore"
+mkdir -p "$PLUG/skills/scaffold/nextjs/template" && cp "$ROOT/skills/scaffold/nextjs/template/.prettierignore" "$PLUG/skills/scaffold/nextjs/template/.prettierignore" && cp "$ROOT/skills/scaffold/nextjs/template/package.json" "$ROOT/skills/scaffold/nextjs/template/pnpm-workspace.yaml" "$PLUG/skills/scaffold/nextjs/template/" && mkdir -p "$PLUG/skills/scaffold/nextjs/template/scripts" && cp "$ROOT/skills/scaffold/nextjs/template/scripts/check-route-logging.mjs" "$PLUG/skills/scaffold/nextjs/template/scripts/"
 SCRIPT="$PLUG/skills/migrate/general/harness-refresh.sh"
 LIST="$PLUG/skills/migrate/general/superseded-seeded.txt"
 OLD=.claude/hooks/user-prompt-guard.js
@@ -78,7 +78,8 @@ seed() {
   case "$s" in
     nextjs)
       # the live check needs the check and test:ci scripts and the coverage provider of the real template
-      node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:{},scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"]},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"]}})+"\n")' "$ROOT/skills/scaffold/nextjs/template/package.json" >"$d/package.json"
+      node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=t.devDependencies;process.stdout.write(JSON.stringify({dependencies:{},scripts:{check:t.scripts.check,"test:ci":t.scripts["test:ci"],prepare:t.scripts.prepare},devDependencies:{"@vitest/coverage-v8":d["@vitest/coverage-v8"],jscpd:d.jscpd,lefthook:d.lefthook,prettier:d.prettier,knip:d.knip}})+"\n")' "$ROOT/skills/scaffold/nextjs/template/package.json" >"$d/package.json"
+      cp "$ROOT/skills/scaffold/nextjs/template/eslint.config.mjs" "$ROOT/skills/scaffold/nextjs/template/knip.jsonc" "$d/"
       echo 'export default {}' >"$d/next.config.ts" ;;
     fastapi) echo 'fastapi' >"$d/requirements.txt" ;;
   esac

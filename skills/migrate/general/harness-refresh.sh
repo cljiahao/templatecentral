@@ -689,7 +689,6 @@ if [ "$ROUTE" != adopt ]; then
     if [ -f "$P/package.json" ] && ! grep -q '"jscpd"' "$P/package.json"; then TOOLGAP=1; fi
   else
     if ! grep -qs 'C901' "$P/pyproject.toml" "$P/ruff.toml" "$P/.ruff.toml"; then TOOLGAP=1; fi
-    if [ -f "$P/requirements-dev.txt" ] && ! grep -qi 'lefthook' "$P/requirements-dev.txt"; then TOOLGAP=1; fi
   fi
 fi
 if [ "$ROUTE" = adopt ] || [ "$TOOLGAP" -eq 1 ]; then
