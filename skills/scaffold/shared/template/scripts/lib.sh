@@ -142,10 +142,10 @@ select_project_python() {
 #   Allow-list of grant conditions (anything else is no grant; every refusal that names a bootstrap attempt prints "adoption bootstrap: not granted: <reason>" on stderr):
 #   1. HEAD .claude/harness.json and .claude/seeded-paths.txt are regular files (not links), and the manifest has exactly one "route" key and one "templatecentral_version" key.
 #   2. ADOPT: the merge base holds no .claude/harness.json and no scripts/gate-ratchet.sh anywhere in its tree (any case), and HEAD declares "route": "adopt".
-#      REFRESH: the merge base holds .claude/harness.json (a regular file, exactly one route and one version key, version x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base that records none accepts either); HEAD's templatecentral_version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
+#      REFRESH: the merge base holds .claude/harness.json (a regular file, exactly one route and one version key, version x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base whose route is missing, doubled or unreadable is refused); HEAD's templatecentral_version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
 #   3. Every entry of the HEAD manifest whose path the seeded-files rules exempt (scripts/<name>, .lefthook/, .claude/, and listed in .claude/seeded-paths.txt) is a regular file at HEAD whose blob sha256 equals the manifest hash.
 # The seeded tree is read from HEAD blobs, never from the working tree, so what is judged is what is pushed. The manifest and the path list are the ones the plugin wrote at seed or refresh time; a project that rewrites a seeded file AND its manifest hash together is not caught here (the same limit as seeded-diff.sh). CI, which the label path governs, is the final gate.
-# Will not catch: a compromised shipped harness itself (the hashes prove a file is what the manifest says, not that the plugin shipped it clean); lockfile content attacks (check-supply-chain.sh judges the lockfile; the callers only stop COUNTING its lines, see tc_lockfile_name); hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
+# Will not catch: a compromised shipped harness itself (the hashes prove a file is what the manifest says, not that the plugin shipped it clean); lockfile content attacks (check-supply-chain.sh judges the lockfile; the callers only stop COUNTING its lines, see tc_lockfile_path); hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
 # A base that has the harness and a HEAD manifest identical to the base's says nothing (an ordinary push); any other refusal prints its reason once.
 adoption_bootstrap() {
   local mb=${1:-} dir=${2:-.} entries allow h p line mode type want have n=0 out="" base_has=0 hj bj hv bv hr br hmode
@@ -170,8 +170,8 @@ adoption_bootstrap() {
     [ "$hr" = adopt ] || { adoption_refuse ".claude/harness.json does not declare the adopt route"; return 1; }
   else
     case "$hr" in scaffold | adopt) ;; *) adoption_refuse ".claude/harness.json declares route '$hr', not scaffold or adopt"; return 1 ;; esac
-    br=$(manifest_field "$bj" route) || br=''
-    if [ -n "$br" ] && [ "$br" != "$hr" ]; then adoption_refuse "the route changed from '$br' at the merge base to '$hr'; a refresh keeps the route"; return 1; fi
+    br=$(manifest_field "$bj" route) || { adoption_refuse "the merge base .claude/harness.json does not hold exactly one readable \"route\" key, so the route cannot be compared"; return 1; }
+    if [ "$br" != "$hr" ]; then adoption_refuse "the route changed from '$br' at the merge base to '$hr'; a refresh keeps the route"; return 1; fi
     printf '%s\n' "$hj" | grep -Eq '^ *"refresh": *"partial",?$' && { adoption_refuse ".claude/harness.json marks a partial refresh"; return 1; }
     hv=$(manifest_field "$hj" templatecentral_version) || { adoption_refuse ".claude/harness.json must hold exactly one \"templatecentral_version\" key with a plain string value"; return 1; }
     bv=$(manifest_field "$bj" templatecentral_version) || { adoption_refuse "the merge base .claude/harness.json records no single readable templatecentral_version"; return 1; }
@@ -227,9 +227,14 @@ version_newer() {
   return 1
 }
 
-# tc_lockfile_name <path>: returns 0 when the file name is one of the closed lockfile list (pnpm-lock.yaml, package-lock.json, yarn.lock, uv.lock, poetry.lock). check-change-size.sh stops counting these only inside a granted bootstrap.
-tc_lockfile_name() {
-  case "${1##*/}" in pnpm-lock.yaml | package-lock.json | yarn.lock | uv.lock | poetry.lock) return 0 ;; *) return 1 ;; esac
+# TC_SUPPLY_CHAIN_LOCKS: the lockfiles (project root only) that check-supply-chain.sh reads (its registry_hosts loop: pnpm-lock.yaml, uv.lock, requirements*.txt; the closed bootstrap list holds the first two). A granted bootstrap stops COUNTING exactly these and no other lockfile name or depth, so no line goes uncounted unless another gate reads it. scripts/adoption-bootstrap.test.sh fails when the two lists drift.
+TC_SUPPLY_CHAIN_LOCKS="pnpm-lock.yaml uv.lock"
+
+# tc_lockfile_path <path relative to the project root>: returns 0 only when the path is exactly one of TC_SUPPLY_CHAIN_LOCKS (no folder part).
+tc_lockfile_path() {
+  local n
+  for n in $TC_SUPPLY_CHAIN_LOCKS; do if [ "$1" = "$n" ]; then return 0; fi; done
+  return 1
 }
 
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.

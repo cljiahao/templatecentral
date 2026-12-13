@@ -190,7 +190,9 @@ refresh() {
   D="$T/$1"
   mkdir -p "$D"
   (cd "$D" && git init -q -b main . && echo base > README.md && git add -A && git commit -q -m base)
-  PS_VER=$2 PS_ROUTE=${4:-adopt} put_seeded "$D"; commit_all "$D" harness
+  PS_VER=$2 PS_ROUTE=${4:-adopt} put_seeded "$D"
+  if [ -n "${BASE_SED:-}" ]; then sed -i.bak "$BASE_SED" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"; fi
+  commit_all "$D" harness
   (cd "$D" && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
   PS_VER=$3 PS_ROUTE=${5:-${4:-adopt}} PS_EXTRA='# refreshed' put_seeded "$D"
   mkdir -p "$D/src"
@@ -201,7 +203,7 @@ NOTGRANTED='not granted'
 # R1 a valid refresh (newer version, same route, pristine seeded files): the lockfile is not counted, the new baseline passes the ratchet.
 refresh r1 9.9.8 9.9.9
 baseline 'lint\tsrc/app.ts\t3\n'
-lines 2000 "$D/package-lock.json"
+lines 2000 "$D/pnpm-lock.yaml"
 commit_all "$D"
 cs; check 0 "$EC" "R1: a valid refresh passes change-size with a 2000-line lockfile ($OUT)"
 has "lockfile" "$OUT" "R1: the lockfile exemption is reported"
@@ -289,6 +291,21 @@ commit_all "$D"
 rat; check 1 "$EC" "R6d: a route that changed since the base is refused ($OUT)"
 has "$NOTGRANTED" "$OUT" "R6d: reason printed"
 
+# the base route must read cleanly: missing, malformed or doubled at the merge base refuses.
+refresh_base_route() { # <name> <sed-expr applied to the base manifest only>
+  BASE_SED=$2 refresh "$1" 9.9.8 9.9.9
+  baseline 'lint\tsrc/app.ts\t3\n'
+  commit_all "$D"
+}
+refresh_base_route r8a '/"route"/d'
+rat; check 1 "$EC" "R8a: a base without a route is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "R8a: reason printed"
+refresh_base_route r8b 's/"route": "adopt"/"route": 7/'
+rat; check 1 "$EC" "R8b: a base with a malformed route is refused ($OUT)"
+refresh_base_route r8c 's/^  "route": "adopt",$/  "route": "adopt",\n  "route": "adopt",/'
+rat; check 1 "$EC" "R8c: a base with a doubled route is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "R8c: reason printed"
+
 # (f) version missing, not numeric, or doubled at HEAD.
 refresh r6e 9.9.8 9.9.9
 baseline 'lint\tsrc/app.ts\t3\n'
@@ -315,7 +332,7 @@ rat; check 1 "$EC" "R6h: a partial refresh record is refused ($OUT)"
 # (c) project source is counted normally in a granted refresh push.
 refresh r7 9.9.8 9.9.9
 lines 900 "$D/src/big.ts"
-lines 2000 "$D/package-lock.json"
+lines 2000 "$D/pnpm-lock.yaml"
 commit_all "$D"
 cs; check 1 "$EC" "R7: 900 project lines still fail change-size in a granted refresh ($OUT)"
 
@@ -325,28 +342,51 @@ lines 2000 "$D/package-lock.json"
 commit_all "$D"
 cs; check 1 "$EC" "E1: a normal PR on a harness base counts a lockfile ($OUT)"
 adopt e2
-lines 2000 "$D/package-lock.json"
+lines 2000 "$D/pnpm-lock.yaml"
 commit_all "$D"
-cs; check 0 "$EC" "E2: a granted adopt push does not count a lockfile ($OUT)"
+cs; check 0 "$EC" "E2: a granted adopt push does not count the root pnpm-lock.yaml ($OUT)"
 adopt e3
-lines 2000 "$D/package-lock.json"
+lines 2000 "$D/pnpm-lock.yaml"
 printf '# edit\n' >> "$D/scripts/check-workarounds.sh"
 commit_all "$D"
 cs; check 1 "$EC" "E3: no grant (seeded file edited), the lockfile counts ($OUT)"
 adopt e4
+mkdir -p "$D/frontend"
 lines 2000 "$D/bun.lock"
 lines 2000 "$D/requirements.txt"
-commit_all "$D"
-cs; check 1 "$EC" "E4: names outside the closed list are counted even when granted ($OUT)"
-adopt e5
-lines 2000 "$D/frontend/yarn.lock"
-lines 2000 "$D/poetry.lock"
-commit_all "$D"
-cs; check 0 "$EC" "E5: yarn.lock (nested) and poetry.lock are in the closed list ($OUT)"
-refresh e6 9.9.8 9.9.9
 lines 2000 "$D/package-lock.json"
 commit_all "$D"
-(cd "$D" && rm package-lock.json && ln -s src/app.ts package-lock.json)
+cs; check 1 "$EC" "E4: root package-lock.json, bun.lock, requirements.txt are counted even when granted ($OUT)"
+adopt e5
+mkdir -p "$D/frontend"
+lines 2000 "$D/frontend/package-lock.json"
+commit_all "$D"
+cs; check 1 "$EC" "E5: a nested package-lock.json is counted under a grant ($OUT)"
+adopt e5b
+lines 2000 "$D/yarn.lock"
+commit_all "$D"
+cs; check 1 "$EC" "E5b: a root yarn.lock is counted under a grant ($OUT)"
+adopt e5c
+lines 2000 "$D/poetry.lock"
+commit_all "$D"
+cs; check 1 "$EC" "E5c: a root poetry.lock is counted under a grant ($OUT)"
+adopt e5d
+mkdir -p "$D/web"
+lines 2000 "$D/web/pnpm-lock.yaml"
+commit_all "$D"
+cs; check 1 "$EC" "E5d: a nested pnpm-lock.yaml is counted under a grant ($OUT)"
+adopt e5e
+lines 1500 "$D/uv.lock"
+commit_all "$D"
+cs; check 0 "$EC" "E5e: the root uv.lock is not counted under a grant ($OUT)"
+# the exempt list and the lockfiles check-supply-chain.sh reads must not drift.
+LIBLIST=$(sed -n 's/^TC_SUPPLY_CHAIN_LOCKS="\(.*\)"$/\1/p' "$SEED/lib.sh")
+SCLOOP=$(sed -n 's/^  for f in \(.*\) requirements\*\.txt; do$/\1/p' "$SEED/check-supply-chain.sh")
+check "$SCLOOP" "$LIBLIST" "drift: check-supply-chain.sh reads [$SCLOOP], the bootstrap exempts [$LIBLIST]"
+refresh e6 9.9.8 9.9.9
+lines 2000 "$D/pnpm-lock.yaml"
+commit_all "$D"
+(cd "$D" && rm pnpm-lock.yaml && ln -s src/app.ts pnpm-lock.yaml)
 commit_all "$D"
 cs; check 0 "$EC" "E6: a lockfile that became a link weighs one line ($OUT)"
 
@@ -355,7 +395,7 @@ refresh d3 9.9.8 9.9.9
 baseline 'lint\tsrc/app.ts\t3\n'
 commit_all "$D"
 (cd "$D" && git update-ref refs/remotes/origin/main HEAD)
-lines 2000 "$D/package-lock.json"
+lines 2000 "$D/pnpm-lock.yaml"
 commit_all "$D"
 cs; check 1 "$EC" "day two after refresh: a lockfile counts again ($OUT)"
 printf '%s\nlint\tsrc/app.ts\t9\n' "$HDR" > "$D/.claude/gate-baseline.txt"
