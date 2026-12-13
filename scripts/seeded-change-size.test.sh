@@ -390,7 +390,7 @@ commit_all
 run "$D" BASE_REF=nonexistent
 check 2 "$EC" "a missing base ref fails closed"
 has "base ref 'nonexistent' not found" "$OUT" "message names the missing ref"
-has "git fetch origin main" "$OUT" "message says how to fix it"
+has "git push -u origin HEAD:main" "$OUT" "message says how to fix it"
 run "$D"
 check 0 "$EC" "a first push (no remote-tracking ref, upstream, shallow clone or CI) has no base to size against, so it is a note ($OUT)"
 has "first push" "$OUT" "the note says it is a first push"

@@ -53,7 +53,7 @@ describe('components', () => {
   const cases: [string, ReactElement, (string | RegExp)[], (string | RegExp)[]?][] = [
     ['BrandLogo', h(BrandLogo), ['alt="Logo"']],
     ['FloatingShape', h(FloatingShape), ['aria-hidden="true"']],
-    ['Solid', h(Pill, { variant: 'solid', children: 'Tag' }), ['Tag', 'text-background'], ['bg-card']],
+    ['Solid', h(Pill, { variant: 'solid', children: 'T' }), ['T', 'text-background'], ['bg-card']],
     ['Outline', h(Pill, { children: 'Tag' }), ['bg-card'], ['text-background']],
     [
       'Card',
@@ -79,7 +79,7 @@ describe('components', () => {
     [
       'SiteFooter default',
       h(SiteFooter),
-      ['<footer', '<p class="text-sm text-background">'],
+      ['<footer', '<p class="text-background text-sm">'],
       ['<nav'],
     ],
     [

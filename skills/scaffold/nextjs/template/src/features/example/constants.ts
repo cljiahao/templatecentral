@@ -4,7 +4,8 @@ export const EXAMPLE_ITEMS: ExampleItem[] = [
   {
     id: '1',
     title: 'Feature modules',
-    description: 'Add features under src/features/<name>/ with api/, components/, hooks/, schemas/.',
+    description:
+      'Add features under src/features/<name>/ with api/, components/, hooks/, schemas/.',
     status: 'active',
   },
   {

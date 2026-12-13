@@ -122,6 +122,8 @@ jobs:
         run: bash scripts/harness-refresh-converge.test.sh
       - name: Harness refresh toolchain tests
         run: bash scripts/harness-refresh-toolchain.test.sh
+      - name: Regen-harness retired rows tests
+        run: bash scripts/regen-harness-retired.test.sh
 
   harness-refresh-tests-2:
     name: Harness refresh tests, shard 2/2
@@ -709,6 +711,8 @@ jobs:
         run: bash scripts/seeded-mutation-diff.test.sh
       - name: Contract gate tests
         run: bash scripts/seeded-contract.test.sh
+      - name: Day-two push (missing base) gate tests
+        run: bash scripts/seeded-day-two-push.test.sh
       - name: Import-layer gate tests
         run: bash scripts/seeded-import-layers.test.sh
       - name: Dead-code gate tests

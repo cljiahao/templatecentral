@@ -21,10 +21,7 @@ export function LinkList({ links, className }: LinkListProps) {
           href={link.href}
           target={link.target}
           rel={link.target === '_blank' ? 'noopener noreferrer' : undefined}
-          className={cn(
-            'hover:text-primary font-semibold transition-colors',
-            className
-          )}
+          className={cn('hover:text-primary font-semibold transition-colors', className)}
         >
           {link.label}
         </Link>

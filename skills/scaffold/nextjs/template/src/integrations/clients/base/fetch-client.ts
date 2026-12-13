@@ -14,13 +14,7 @@ const BINARY_CONTENT_TYPES = [
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
-const TEXT_CONTENT_TYPES = [
-  'text/plain',
-  'text/html',
-  'text/csv',
-  'text/xml',
-  'application/xml',
-];
+const TEXT_CONTENT_TYPES = ['text/plain', 'text/html', 'text/csv', 'text/xml', 'application/xml'];
 
 export abstract class FetchClient {
   constructor(
@@ -66,14 +60,11 @@ export abstract class FetchClient {
 
     const contentType = res.headers.get('Content-Type') ?? '';
 
-    if (contentType.includes('application/json'))
-      return (await res.json()) as T;
+    if (contentType.includes('application/json')) return (await res.json()) as T;
     if (this.matchesContentType(contentType, BINARY_CONTENT_TYPES))
       return (await res.arrayBuffer()) as T;
-    if (this.matchesContentType(contentType, TEXT_CONTENT_TYPES))
-      return (await res.text()) as T;
-    if (contentType.includes('multipart/form-data'))
-      return (await res.formData()) as T;
+    if (this.matchesContentType(contentType, TEXT_CONTENT_TYPES)) return (await res.text()) as T;
+    if (contentType.includes('multipart/form-data')) return (await res.formData()) as T;
 
     return this.fallbackParse<T>(res);
   }
@@ -94,13 +85,8 @@ export abstract class FetchClient {
     try {
       return JSON.parse(text);
     } catch {
-      if (
-        contentType.includes('text/html') ||
-        text.trimStart().startsWith('<')
-      ) {
-        console.error(
-          `[HTTP ${res.status}] Received HTML error response from ${res.url}`
-        );
+      if (contentType.includes('text/html') || text.trimStart().startsWith('<')) {
+        console.error(`[HTTP ${res.status}] Received HTML error response from ${res.url}`);
         return { message: res.statusText };
       }
       return { message: text };
