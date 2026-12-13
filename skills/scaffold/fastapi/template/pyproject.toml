@@ -66,11 +66,11 @@ addopts = [
 
 [tool.coverage.run]
 # Test files under src/tests are not production code, so they stay out of the --cov=src denominator.
-# The ratchet gate blocks adding any other omit entry.
+# The exclusion-reason gate (scripts/check-exclude-reasons.sh) fails any other omit entry that has no "reason:" comment.
 omit = ["src/tests/*"]
 
 [tool.coverage.report]
-# Global floor on every --cov run. The ratchet gate blocks lowering it or adding omit entries beyond the seeded one.
+# Global floor on every --cov run. The ratchet gate blocks lowering it.
 fail_under = 80
 show_missing = true
 

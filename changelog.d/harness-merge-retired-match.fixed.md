@@ -1,0 +1,1 @@
+- `harness-merge.sh` drops a project hook entry for a retired seeded hook only when that file is the executed script (the command, or the script right after an interpreter); a project tool that merely names the retired path as an argument keeps its wiring.
