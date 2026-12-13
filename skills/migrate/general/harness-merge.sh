@@ -5,6 +5,7 @@
 #   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook is replaced by the template's and named);
 #                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
 #                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
+#                            a project hook entry that runs a file retired in superseded-seeded.txt is dropped when the file is gone or byte-identical to a shipped body (a file with other content stays wired, with a note)
 #   CHANGELOG.md             refused when the project has one: its history is never replaced by the template
 #   .claude/verify-harness.sh  replaced when it is an unedited older release (its sha256 is on pristine-hashes.txt or superseded-seeded.txt for this path),
 #                            or when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
@@ -118,10 +119,10 @@ case "$REL" in
 
   .claude/settings.json)
     command -v python3 >/dev/null 2>&1 || refuse "python3 is not installed; the settings merge needs it. Install python3, or merge $SC into $REL by hand."
-    out=$(python3 -I - "$P/$SC" "$P/$REL" "$TMPF" <<'PY'
-import json, re, sys
+    out=$(python3 -I - "$P/$SC" "$P/$REL" "$TMPF" "$P" "$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/superseded-seeded.txt" <<'PY'
+import hashlib, json, os, re, sys
 
-tpl_path, proj_path, out_path = sys.argv[1:4]
+tpl_path, proj_path, out_path, proj_dir, superseded_path = sys.argv[1:6]
 KEEP = {"$schema", "env", "model", "statusLine", "outputStyle", "attribution", "includeCoAuthoredBy",
         "enabledPlugins", "extraKnownMarketplaces", "cleanupPeriodDays"}
 PERM_KEYS = {"deny", "ask", "allow", "defaultMode"}
@@ -232,6 +233,45 @@ def refs_seeded(h, names):
     return None
 
 
+def retired_rows():
+    """superseded-seeded.txt: project path -> sha256 set of the shipped bodies of every file a release no longer seeds under that name."""
+    rows = {}
+    try:
+        with open(superseded_path, encoding="utf-8") as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) >= 2 and not line.startswith("#") and c[1].startswith(".claude/hooks/"):
+                    rows.setdefault(c[1], set()).add(c[0])
+    except OSError:
+        pass
+    return rows
+
+
+def retired_hit(h, rows, seeded):
+    """The retired hook script a project hook entry runs, when dropping the entry is safe: the file is gone, or is byte-identical to a shipped body (refresh then removes it). A file with other content is the project's own and stays wired."""
+    for s in [h.get("command", "")] + list(h.get("args", []) or []):
+        m = re.search(r"\.claude/hooks/([^/\s\"']+)", str(s))
+        if not m or m.group(1) in seeded:
+            continue
+        rel = ".claude/hooks/" + m.group(1)
+        if rel not in rows:
+            continue
+        fp = os.path.join(proj_dir, rel)
+        if os.path.islink(fp):
+            return None
+        if not os.path.exists(fp):
+            return rel
+        try:
+            with open(fp, "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() in rows[rel]:
+                    return rel
+        except OSError:
+            return None
+        notes.append("kept your hook entry for %s: it is a retired seeded name but the file holds other content; delete the entry yourself once you no longer need it" % rel)
+        return None
+    return None
+
+
 def merge(tpl, proj):
     res = {}
     # permissions
@@ -279,6 +319,7 @@ def merge(tpl, proj):
     if not isinstance(thooks, dict) or not isinstance(phooks, dict):
         raise Refuse("hooks is not an object in the template or in your settings.json")
     names = seeded_script_names(thooks)
+    retired = retired_rows()
     hooks = {ev: list(groups) for ev, groups in thooks.items()}
     for ev, groups in phooks.items():
         if not isinstance(groups, list):
@@ -292,6 +333,10 @@ def merge(tpl, proj):
             for h in hook_entries(g):
                 if not isinstance(h, dict):
                     raise Refuse("your settings.json: a hook under hooks.%s is not an object" % ev)
+                gone = retired_hit(h, retired, names)
+                if gone:
+                    notes.append("dropped your hook entry (%s) for %s: a release retired that file; the next refresh removes it" % (ev, gone))
+                    continue
                 hit = refs_seeded(h, names)
                 if hit:
                     notes.append("your variant of the seeded hook %s (%s) was replaced by the template's" % (hit, ev))

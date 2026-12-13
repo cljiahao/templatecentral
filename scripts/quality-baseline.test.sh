@@ -213,6 +213,33 @@ outv2=$(PATH="$T/bin2:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label after)
 printf '%s\n' "$outv2" >"$T/nov-after.md"
 QB_REPO="$T/p" bash "$SCRIPT" --compare "$T/nov-before.md" "$T/nov-after.md" >/dev/null 2>&1; rcv=$?
 check "no provider: --compare completes under the absent-tool rule" 0 "$rcv"
+
+# lint scope: the same files the gate wrapper lints; pristine copies under .claude/.harness-base never count
+cp "$T/p/package.json" "$T/p/package.json.keep"
+cat >"$T/p/package.json" <<'JSON'
+{"name":"fx","scripts":{"check":"prettier --check . && bash scripts/gate-baselined.sh lint -- eslint \"{src,test}/**/*.{ts,mjs}\" && bash scripts/gate-baselined.sh types -- tsc --noEmit"},"devDependencies":{"vitest":"1"}}
+JSON
+mkdir -p "$T/bin3"; RP=$(cd "$T/p" && pwd -P)
+cat >"$T/bin3/pnpm" <<SH
+#!/usr/bin/env bash
+echo "pnpm \$*" >>"$T/pnpm3.log"
+out=; while [ \$# -gt 0 ]; do case "\$1" in -o) out=\$2 ;; --outputFile=*) out=\${1#*=} ;; esac; shift; done
+case "\$out" in
+  *eslint.json) printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"x"}]},{"filePath":"$RP/.claude/.harness-base/hooks/h.js","messages":[{"ruleId":"x"},{"ruleId":"y"}]}]' >"\$out" ;;
+  *vitest.json) echo '{"numFailedTests":0,"numTotalTests":3}' >"\$out" ;;
+  ?*) echo '[]' >"\$out" ;;
+esac
+exit 0
+SH
+chmod +x "$T/bin3/pnpm"
+: >"$T/pnpm3.log"
+outl=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
+contains "lint scope: eslint gets the gate wrapper's glob" 'exec eslint {src,test}/**/*.{ts,mjs} -f json' "$(cat "$T/pnpm3.log")"
+check "lint scope: .claude/.harness-base findings are not counted" 1 "$(value 'lint findings' "$outl")"
+cp "$T/p/package.json.keep" "$T/p/package.json"; rm -f "$T/p/package.json.keep"
+: >"$T/pnpm3.log"
+outl=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
+contains "lint scope: no gate wrapper in the project lints the root" 'exec eslint . -f json' "$(cat "$T/pnpm3.log")"
 # a real test failure with no provider still reads as failed
 mkdir -p "$T/bin3"
 sed 's/"numFailedTests":0/"numFailedTests":2/' "$T/bin2/pnpm" >"$T/bin3/pnpm"; chmod +x "$T/bin3/pnpm"
