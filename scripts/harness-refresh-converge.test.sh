@@ -171,6 +171,7 @@ seed "$T/h5" || exit 1
 old_constitution "$T/h5"; printf 'Our own rule: every change has a ticket.\n' >>"$T/h5/docs/CONSTITUTION.md"; set_old_version "$T/h5"; commit "$T/h5" edited
 out=$(run "$T/h5" --apply); commit "$T/h5" sidecar
 out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
+absent "H5 --keep refusal: no unbound variable" "unbound variable" "$out"
 check "H5 --keep with the sidecar still there is refused" 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
 check "H5 --keep refusal writes no row" no "$(grep -q 'keep' "$T/h5/.claude/harness-reviewed.txt" 2>/dev/null && echo yes || echo no)"
 out=$(run "$T/h5" --keep docs/CONSTITUTION.md.nope); rc=$?
@@ -178,6 +179,7 @@ check "H5 --keep of a file that is not MODIFIED is refused" 1 "$([ "$rc" -ne 0 ]
 rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" deleted
 out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
 check "H5 --keep exits 0" 0 "$rc"
+absent "H5 --keep: no unbound variable from the exit trap" "unbound variable" "$out"
 contains "H5 --keep row is keep" "keep" "$(cat "$T/h5/.claude/harness-reviewed.txt")"
 check "H5 --keep row has three columns" 1 "$(awk -F '\t' '$2 == "docs/CONSTITUTION.md" && NF == 3 && $3 == "keep"' "$T/h5/.claude/harness-reviewed.txt" | wc -l | tr -d ' ')"
 commit "$T/h5" keep

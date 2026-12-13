@@ -259,5 +259,31 @@ printf '%s\t%s\t%s\t%s\n' "$(sha "$T/vh-old.sh")" 0.0.9 .claude/verify-harness.s
 d=$(fixture h5e .claude/verify-harness.sh "$T/vh-old.sh" "$TPL_VH")
 out=$(runcopy "$d" .claude/verify-harness.sh); check "H5 masked row is no proof: refused exits 1" 1 $?
 
+# ---- retired hook entries: an entry that runs a file retired in superseded-seeded.txt is dropped; other content stays wired
+printf 'old retired body\n' >"$T/retired-body.sh"
+printf '%s\t%s\t%s\t%s\n' "$(sha "$T/retired-body.sh")" .claude/hooks/old-retired.sh - 0.0.9 >"$T/gen/superseded-seeded.txt"
+cat >"$T/proj-retired.json" <<'J'
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit", "hooks": [{ "type": "command", "command": "bash", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/old-retired.sh"] }, { "type": "command", "command": "bash", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/project-lint.sh"] }] }
+    ]
+  }
+}
+J
+hookhas() { jq_py "$1" "any('$2' in str(h) for ev in d['hooks'].values() for g in ev for h in g['hooks'])"; }
+d=$(fixture r1 .claude/settings.json "$T/proj-retired.json" "$TPL_TS"); mkdir -p "$d/.claude/hooks"; cp "$T/retired-body.sh" "$d/.claude/hooks/old-retired.sh"
+out=$(runcopy "$d" .claude/settings.json); check "retired hook (shipped body): merge exits 0" 0 $?
+check "retired hook (shipped body): entry dropped" False "$(hookhas "$d/.claude/settings.json" old-retired.sh)"
+check "retired hook (shipped body): the project's own hook stays in the same group" True "$(hookhas "$d/.claude/settings.json" project-lint.sh)"
+contains "retired hook (shipped body): the drop is named" "dropped your hook entry" "$out"
+d=$(fixture r2 .claude/settings.json "$T/proj-retired.json" "$TPL_TS")
+out=$(runcopy "$d" .claude/settings.json); check "retired hook (file gone): merge exits 0" 0 $?
+check "retired hook (file gone): entry dropped" False "$(hookhas "$d/.claude/settings.json" old-retired.sh)"
+d=$(fixture r3 .claude/settings.json "$T/proj-retired.json" "$TPL_TS"); mkdir -p "$d/.claude/hooks"; printf 'my own check\n' >"$d/.claude/hooks/old-retired.sh"
+out=$(runcopy "$d" .claude/settings.json); check "retired hook (other content): merge exits 0" 0 $?
+check "retired hook (other content): entry kept" True "$(hookhas "$d/.claude/settings.json" old-retired.sh)"
+contains "retired hook (other content): the keep is named" "kept your hook entry" "$out"
+
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"

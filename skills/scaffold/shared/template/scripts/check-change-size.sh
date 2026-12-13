@@ -8,6 +8,8 @@
 # Not counted: paths matching .claude/change-size-exclude.txt (lockfiles), and files marked linguist-generated in .gitattributes. Both are read at the merge base, so a change cannot exclude itself; this needs git 2.40 or newer. A rename counts as a delete plus an add.
 # A file that git does not diff as text (binary, a NUL byte, an attribute) and every untracked file weighs max(its newline count, one line per 4 KB rounded up), so no content trick or attribute can make a file weigh less than its lines: a text file with one NUL byte, or a -diff line in .gitattributes or .git/info/attributes, still weighs every line. A changed binary adds the newline count of its old content. A tracked text file weighs max(the lines git reports as added plus deleted, one line per 4 KB rounded up of the bytes on those added and deleted lines), so one huge line, a file with only CR line ends, a huge deleted file and a huge line added to an existing file all weigh their size. The size term counts the changed lines only, never the whole file: a one-line edit to a large existing file weighs what git reports. Replacing a huge line with another huge line counts both (old plus new bytes), because a reviewer must read both.
 # Seeded files: a path that is committed at HEAD, unchanged in the working tree, and whose HEAD blob has the sha256 recorded in .claude/harness.json is not counted (seeded-diff.sh --seeded-head holds the rule: the hash in .claude/harness.json decides). An edited seeded file, a copy at another path, a row naming a path outside the tree and every other file count as before. An unreadable table or harness file exits 2. A seeded file that templateCentral itself ships with a bug is not counted either.
+# Adoption bootstrap: on the first push of a harness adoption branch (lib.sh adoption_bootstrap: the merge base has no harness, HEAD declares the adopt route, every seeded path matches the manifest hash) a copy under .claude/.harness-base/<p> whose bytes hash to the manifest hash of the seeded file <p> is not counted. Budgets stay as they are, the exclude list is still read from the base only, and project lines still count. A copy that differs, a file under .claude/.harness-base/ with no seeded name, and every file of a normal pull request count as before.
+# Will not catch: hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
 # Limits: bytes weigh 1 line per 4 KB, so a diff of many short lines and no huge line weighs its git line count; a change that git reports as zero lines and zero bytes (a mode change) weighs 0.
 # linguist-generated is read at the merge base from a scratch git directory that shares the object store but has no info/attributes, with core.attributesFile off, so neither a changed .gitattributes nor a local .git/info/attributes line can drop a file from the count.
 # Every git call reads a changed file's name literally (GIT_LITERAL_PATHSPECS=1), so a name that looks like pathspec magic is a plain file name; a changed path whose own diff has no hunk although git counted lines is an exit 2.
@@ -167,6 +169,28 @@ if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
     left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
     mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
     printf 'check-change-size: %s seeded files equal to their seeded copy are not counted.\n' "$left" >&2
+  fi
+  # Adoption bootstrap (lib.sh adoption_bootstrap): only on the first push of an adoption branch onto a base with no harness, the .claude/.harness-base/<p> mirror of a seeded file <p> is not counted when its bytes hash to the manifest hash of <p>. Any other file under .claude/.harness-base/, and a mirror that differs by one byte, counts. The budgets are unchanged.
+  proj_prefix=$(git -C "$here/.." rev-parse --show-prefix 2> /dev/null) || die "cannot read the project folder inside the repository"
+  adopt_entries=$(adoption_bootstrap "$mb" "$here/..") || adopt_entries=""
+  if [ -n "$adopt_entries" ]; then
+    : > "$tmp/mirror.txt"
+    while IFS="$tab" read -r want p; do
+      [ -n "$p" ] || continue
+      m="$top/${proj_prefix}.claude/.harness-base/$p"
+      if [ ! -f "$m" ] || [ -L "$m" ]; then continue; fi
+      if command -v shasum > /dev/null 2>&1; then have=$(shasum -a 256 -- "$m" | cut -d' ' -f1); else have=$(sha256sum -- "$m" | cut -d' ' -f1); fi
+      [ "$have" = "$want" ] || continue
+      printf '%s\n' "${proj_prefix}.claude/.harness-base/$p" >> "$tmp/mirror.txt"
+    done <<ADOPT_LIST
+$adopt_entries
+ADOPT_LIST
+    if [ -s "$tmp/mirror.txt" ]; then
+      awk -F '\t' 'NR == FNR { s[$0] = 1; next } { p = $0; sub(/^[^\t]*\t/, "", p); if (p in s) next; print }' "$tmp/mirror.txt" "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot drop the seeded mirror copies"
+      left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
+      mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
+      printf 'check-change-size: adoption bootstrap: %s .harness-base copies equal to their seeded file are not counted.\n' "$left" >&2
+    fi
   fi
 fi
 

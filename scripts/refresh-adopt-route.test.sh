@@ -235,12 +235,22 @@ printf '[tool.ruff.lint]\nselect = ["C901"]\n\n[tool.ruff.lint.mccabe]\nmax-comp
 out=$(run "$T/py4" --apply)
 contains "fastapi higher: lowered to 15" 'max-complexity = 15' "$(cat "$T/py4/pyproject.toml")"
 contains "fastapi higher: old value named" "from 30 to 15" "$out"
-# fastapi: unknown shape (single-line select) is not edited, manual step printed
+# fastapi: single-line select / extend-select arrays get C901 appended in place and re-parse
+pyl() { "$T/nodebin/python3" -c 'import sys,tomllib;d=tomllib.load(open(sys.argv[1],"rb"))["tool"]["ruff"]["lint"];k=sys.argv[2];sys.exit(0 if "C901" in d[k] and d["mccabe"]["max-complexity"]==15 else 1)' "$1" "$2" 2>/dev/null && echo yes || echo no; }
 seed "$T/py5" fastapi adopt
 printf '[tool.ruff.lint]\nselect = ["E4", "F"]\n' >"$T/py5/pyproject.toml"; commit_all "$T/py5" pyproject
-h0=$(sha "$T/py5/pyproject.toml"); out=$(run "$T/py5" --apply)
-eq "$h0" "$(sha "$T/py5/pyproject.toml")" "fastapi unknown shape: no edit"
-contains "fastapi unknown shape: manual step printed" "select C901 and set max-complexity = 15" "$out"
+out=$(run "$T/py5" --apply)
+eq "yes" "$(pyl "$T/py5/pyproject.toml" select)" "fastapi single-line select: C901 added and parses"
+contains "fastapi single-line select: kept entries" '"E4", "F", "C901"' "$(cat "$T/py5/pyproject.toml")"
+seed "$T/py5b" fastapi adopt
+printf '[tool.ruff.lint]\nextend-select = ["I"]  # sort\n' >"$T/py5b/pyproject.toml"; commit_all "$T/py5b" pyproject
+out=$(run "$T/py5b" --apply)
+eq "yes" "$(pyl "$T/py5b/pyproject.toml" extend-select)" "fastapi single-line extend-select: C901 added and parses"
+contains "fastapi single-line extend-select: comment kept" '"C901"]  # sort' "$(cat "$T/py5b/pyproject.toml")"
+seed "$T/py5c" fastapi adopt
+printf '[tool.ruff.lint]\nextend-select = []\n' >"$T/py5c/pyproject.toml"; commit_all "$T/py5c" pyproject
+out=$(run "$T/py5c" --apply)
+eq "yes" "$(pyl "$T/py5c/pyproject.toml" extend-select)" "fastapi empty extend-select: C901 added and parses"
 # fastapi: dotted and inline lint keys are never turned into a duplicate table; each fixture stays untouched with the manual step
 for fx in 'dot|[tool.ruff]\nlint.select = ["E"]\n' 'dotm|[tool.ruff]\nlint.mccabe.max-complexity = 8\nlint.select = ["C901"]\n' 'inl|[tool.ruff]\nlint = { select = ["E"] }\n' 'sub|[tool.ruff.lint]\nselect = ["C901"]\nmccabe.max-complexity = 8\n'; do
   n=${fx%%|*}; seed "$T/pd-$n" fastapi adopt
@@ -288,6 +298,30 @@ printf "const a = [];\nexport default a.concat([]);\n" >"$T/ts3/eslint.config.mj
 h0=$(sha "$T/ts3/eslint.config.mjs"); out=$(run "$T/ts3" --apply)
 eq "$h0" "$(sha "$T/ts3/eslint.config.mjs")" "ts unknown shape: no edit"
 contains "ts unknown shape: manual step printed" "set 'sonarjs/cognitive-complexity': ['error', 15]" "$out"
+# TypeScript: the plugin import goes after a leading comment block (// @ts-check stays first)
+seed "$T/ts4" nestjs adopt
+rm -f "$T/ts4/knip.jsonc"
+printf "// @ts-check\n/* header\n * more */\nimport js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n" >"$T/ts4/eslint.config.mjs"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ts4/package.json"; commit_all "$T/ts4" eslint
+out=$(run "$T/ts4" --apply)
+eq "// @ts-check" "$(sed -n 1p "$T/ts4/eslint.config.mjs")" "ts comment head: // @ts-check stays first"
+eq "import tcSonarjs from 'eslint-plugin-sonarjs';" "$(sed -n 4p "$T/ts4/eslint.config.mjs")" "ts comment head: import follows the comment block"
+eq "yes" "$(node --check "$T/ts4/eslint.config.mjs" 2>/dev/null && echo yes || echo no)" "ts comment head: config still parses"
+# TypeScript: a project with no knip config gets $schema, entry and ignore (with reasons), never the scaffold's example entries; an existing config is left alone
+kj=$(cat "$T/ts4/knip.jsonc" 2>/dev/null)
+contains "knip: knip.jsonc written" '"entry": ["scripts/*.mjs", ".claude/hooks/*.cjs"]' "$kj"
+contains "knip: harness-base ignored" '"ignore": [".claude/.harness-base/**"]' "$kj"
+contains "knip: reason comments kept" "// reason: " "$kj"
+absent "knip: no scaffold example entries" "ignoreIssues" "$kj"
+eq "yes" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"");JSON.parse(t)' "$T/ts4/knip.jsonc" 2>/dev/null && echo yes || echo no)" "knip: written file is valid JSONC"
+seed "$T/ts5" nestjs adopt
+rm -f "$T/ts5/knip.jsonc"
+printf '{ "entry": ["mine.ts"] }\n' >"$T/ts5/knip.json"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ts5/package.json"; commit_all "$T/ts5" knip
+out=$(run "$T/ts5" --apply)
+eq "no" "$([ -e "$T/ts5/knip.jsonc" ] && echo yes || echo no)" "knip: an existing knip.json gets no second config"
+# the seeded docs/harness.md names no stack-only doc: refresh and adopt never write docs/architecture.md, and check-docs fails on a backticked path that is missing
+eq "0" "$(grep -c 'docs/architecture\.md' "$ROOT/skills/scaffold/shared/template-late/docs/harness.md")" "seeded harness.md: no path to a doc the adopt route does not write"
 
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.

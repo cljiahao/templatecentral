@@ -370,6 +370,62 @@ if [[ ! -r "$d/src/locked.test.ts" ]]; then
   has "cannot read src/locked.test.ts" "$OUT" "unreadable: names the file"
 fi
 chmod 644 "$d/src/locked.test.ts"
+# day-two allowance: added test LOC may not exceed added source LOC in the same change (strict 1:1)
+gitq() { git -C "$1" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t "${@:2}" > /dev/null 2>&1; }
+lines() { awk -v n="$2" -v p="$3" 'BEGIN { for (i = 1; i <= n; i++) printf "%s%d\n", p, i }' > "$1"; }
+# base_repo <dir> <src> <test>: a committed project whose HEAD is also origin/main; src and test are exact line counts.
+base_repo() {
+  mkdir -p "$1/src" "$1/test"
+  : > "$1/vite.config.ts"
+  lines "$1/src/a.ts" "$2" "export const a="
+  lines "$1/test/a.test.ts" "$3" "it('t',()=>{});//"
+  gitq "$1" init -q
+  gitq "$1" add -A
+  gitq "$1" commit -q -m base
+  gitq "$1" update-ref refs/remotes/origin/main HEAD
+}
+# 100 source and 35 test lines sit exactly on the limit; every probe below starts there.
+d=$T/dt-a; base_repo "$d" 100 35
+lines "$d/src/b.ts" 100 "export const b="; lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"
+run "$d"
+check 0 "$EC" "allowance: +100 source and +100 tests pass ($OUT)"
+lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: +100 source and +101 tests are refused (strict 1:1)"
+has "test LOC 136 vs source LOC 200" "$OUT" "allowance: the refusal names the totals"
+has "limit 35 (TEST_BUDGET_MAX_RATIO)" "$OUT" "allowance: the refusal names the limit"
+has "adds 101 test LOC but only 100 source LOC" "$OUT" "allowance: the refusal names both added counts"
+
+d=$T/dt-b; base_repo "$d" 100 35
+lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: +50 tests with no new source are refused"
+
+d=$T/dt-c; base_repo "$d" 100 35
+lines "$d/test/helpers.ts" 100 "export const h="; lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: 100 lines added under test/ earn no allowance"
+d=$T/dt-d; base_repo "$d" 100 35
+mkdir -p "$d/src/fixtures"; lines "$d/src/fixtures/data.ts" 100 "export const f="; lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: 100 lines added under a fixtures folder earn no allowance"
+d=$T/dt-e; base_repo "$d" 300 105
+lines "$d/src/a.ts" 100 "export const a="; lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: -200 source and +50 tests are refused"
+d=$T/dt-f; base_repo "$d" 100 60
+run "$d"
+check 0 "$EC" "allowance: an app over the limit at the base with no change passes ($OUT)"
+lines "$d/test/b.test.ts" 10 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: more excess with no new source is refused"
+
+# fail closed: no readable base ref
+d=$T/dt-g; base_repo "$d" 100 35
+gitq "$d" update-ref -d refs/remotes/origin/main
+lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: a missing base ref refuses"
+has "the base ref origin/main cannot be read" "$OUT" "allowance: the missing base is named"
+run "$d" --base nope
+has "the base ref nope cannot be read" "$OUT" "allowance: --base names its ref"
+d=$T/dt-h; mkdir -p "$d"; ts_project "$d" 10; put "$d" src/x.test.ts "$(printf 'it(1);\n%.0s' 1 2 3 4 5 6 7 8 9 10)"
+run "$d"
+check 1 "$EC" "allowance: outside a git repository an over-limit app is refused"
+
 
 # agreement with the plugin gate: same source and test lines per stack template
 mo=$(MO_REPO_ROOT="$REPO_ROOT" bash "$REPO_ROOT/scripts/measure-outcomes.sh" 2>&1)
