@@ -4,14 +4,14 @@
 # Findings: WEAKENED <path>: <why> (exit 1; the human-applied allow-gate-change label can waive it), UNREADABLE <path>: <why> (exit 1, never waived), a tool or checkout failure (exit 2).
 # Checks, each one a plain read:
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
-#   (b) no numeric threshold is lowered (floors: coverage lines in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold).
+#   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). A key HEAD still has that is not a plain integer is UNREADABLE (fail closed).
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
 # Bootstrap: lib.sh adoption_bootstrap is the one predicate (adoption: merge base has no harness and no ratchet and HEAD declares the adopt route; refresh: the base has an older harness and HEAD keeps its route with a strictly newer version; either way every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header and rows of the eleven known gates. A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
-# Will not catch: a ruff.toml or .ruff.toml that overrides pyproject.toml; hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
+# Will not catch: jscpd settings passed on the command line or in package.json; an ignore entry added to .jscpd.json (the exclude-reasons gate covers that); a new .jscpd.json with no merge-base copy; a ruff.toml or .ruff.toml that overrides pyproject.toml; hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
 set -uo pipefail
 
 die() { printf 'gate-ratchet: %s\n' "$1" >&2; exit 2; }
@@ -83,6 +83,26 @@ cmp_num() {
   if [ -z "$h" ]; then finding UNREADABLE "$p" "$label was $b at the merge base and cannot be read now"; return; fi
   if [ "$dir" = min ] && [ "$h" -lt "$b" ]; then finding WEAKENED "$p" "$label lowered from $b to $h"; fi
   if [ "$dir" = max ] && [ "$h" -gt "$b" ]; then finding WEAKENED "$p" "$label raised from $b to $h"; fi
+}
+
+# jscpd_min <ref> <path> <key> <default>: the integer value of the exact key (an absent key is the jscpd default); empty when the key is present but is not a plain integer (a string, a float, 1e3, a computed value).
+jscpd_min() {
+  local t
+  t=$(show "$1" "$2")
+  case "$t" in *"\"$3\""*) ;; *) echo "$4"; return ;; esac
+  printf '%s\n' "$t" | sed -nE "s/.*\"$3\"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*([,}]|\$).*/\1/p" | sed -n 1p
+}
+
+# jscpd_min_ratchet <path>: minTokens and minLines may not rise above the merge-base value (a larger minimum clone size hides duplication).
+jscpd_min_ratchet() {
+  local p=$1 k d b h
+  for k in minTokens:50 minLines:5; do
+    d=${k#*:}; k=${k%%:*}
+    b=$(jscpd_min "$mb" "$p" "$k" "$d"); [ -n "$b" ] || continue
+    h=$(jscpd_min HEAD "$p" "$k" "$d")
+    if [ -z "$h" ]; then finding UNREADABLE "$p" "duplication $k was $b at the merge base and is not a plain integer now"; continue; fi
+    if [ "$h" -gt "$b" ]; then finding WEAKENED "$p" "duplication $k raised from $b to $h"; fi
+  done
 }
 
 # rules_for <path>: the closed list of values read from one config, one "regex|min or max|label" row each.
@@ -180,6 +200,7 @@ while IFS= read -r p; do
       if has "$mb" "$p" '^[[:space:]]*[[]tool[.]vulture[]]' && ! has HEAD "$p" '^[[:space:]]*[[]tool[.]vulture[]]'; then finding WEAKENED "$p" "the [tool.vulture] section is removed"; fi
       branch_on "$p" ;;
     .coveragerc) branch_on "$p" ;;
+    .jscpd.json) jscpd_min_ratchet "$p" ;;
     eslint.config.*)
       b=$(off_count "$mb" "$p"); h=$(off_count HEAD "$p")
       [ "$h" -le "$b" ] || finding WEAKENED "$p" "eslint rules set to off grew from $b to $h" ;;
