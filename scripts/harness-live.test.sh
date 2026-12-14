@@ -895,6 +895,122 @@ printf '[tool.coverage.report]\nfail_under = 0\n' >"$T/cf2/pyproject.toml"
 out=$(run "$T/cf2"); check "fastapi with a floor of 0: exits 1" 1 $?
 contains "fastapi with a floor of 0: reported" "FAIL coverage floor:" "$out"
 
+# .coveragerc is the only coverage config (no pyproject.toml): the floor check reads it, so pass and fail both hold there.
+seed "$T/cf3"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$H64" >"$T/cf3/requirements.txt"; cx_stub "$T/cf3" py
+printf '[report]\nshow_missing = true\n' >"$T/cf3/.coveragerc"
+out=$(run "$T/cf3"); check "fastapi, only .coveragerc, no floor: exits 1" 1 $?
+contains "fastapi, only .coveragerc, no floor: reported" "FAIL coverage floor:" "$out"
+printf '[report]\nfail_under = 80\n' >"$T/cf3/.coveragerc"
+out=$(run "$T/cf3"); check "fastapi, only .coveragerc, floor 80: exits 0" 0 $?
+contains "fastapi, only .coveragerc, floor 80: passes" "PASS coverage floor recorded" "$out"
+printf '[report]\nfail_under = 0\n' >"$T/cf3/.coveragerc"
+out=$(run "$T/cf3"); check "fastapi, only .coveragerc, floor 0: exits 1" 1 $?
+contains "fastapi, only .coveragerc, floor 0: reported" "FAIL coverage floor:" "$out"
+
+# G1 (item 160): "ci": "external" in .claude/harness.json turns the missing-workflow FAIL into a NOTE. Allow-list: only a top-level "ci" whose value is exactly the string "external".
+# noci <dir> [<line inserted after the opening brace of harness.json>]: a seeded project with no workflow file (and no manifest entry for it, so the hash check stays green), optionally with a key line.
+noci() {
+  rm -f "$1/.github/workflows/ci.yml"
+  grep -v '"\.github/workflows/ci\.yml"' "$1/.claude/harness.json" >"$1/.claude/hj.tmp" && mv "$1/.claude/hj.tmp" "$1/.claude/harness.json"
+  grep -v '^\.github/workflows/ci\.yml$' "$1/.claude/seeded-paths.txt" >"$1/.claude/sp.tmp" && mv "$1/.claude/sp.tmp" "$1/.claude/seeded-paths.txt"
+  if [ $# -gt 1 ]; then awk -v l="$2" 'NR == 1 { print; print l; next } { print }' "$1/.claude/harness.json" >"$1/.claude/hj.tmp" && mv "$1/.claude/hj.tmp" "$1/.claude/harness.json"; fi
+}
+nofails() { check "$1" 0 "$(printf '%s\n' "$2" | grep -c '^FAIL')"; }
+seed "$T/ce0"; noci "$T/ce0"
+out=$(run "$T/ce0"); check "no workflow, no key: exits 1" 1 $?
+contains "no workflow, no key: FAIL CI workflow as before" "FAIL CI workflow: no .github/workflows or azure-pipelines file" "$out"
+seed "$T/ce1"; noci "$T/ce1" '  "ci": "external",'
+out=$(run "$T/ce1"); check "no workflow, key external: exits 0" 0 $?
+contains "no workflow, key external: NOTE names the key" '"ci": "external"' "$out"
+contains "no workflow, key external: NOTE names the file" "NOTE: CI runs outside this repo: .claude/harness.json records" "$out"
+contains "no workflow, key external: harness is live" "OK: harness is live." "$out"
+nofails "no workflow, key external: no FAIL line" "$out"
+# every other form of the key fails closed, with a message that names the allowed value
+cebad() {
+  local line=$2 d="$T/ceb$1"
+  seed "$d"; noci "$d" "$line"
+  out=$(run "$d"); check "ci marker $3: exits 1" 1 $?
+  contains "ci marker $3: FAIL CI marker" "FAIL CI marker: no workflow file" "$out"
+  contains "ci marker $3: names the allowed value" 'the only allowed value is the string "external"' "$out"
+  check "ci marker $3: prints no NOTE" 0 "$(printf '%s\n' "$out" | grep -c '^NOTE: CI runs outside')"
+}
+cebad 1 '  "ci": true,' 'true'
+cebad 2 '  "ci": "External",' '"External"'
+cebad 3 '  "ci": "yes",' '"yes"'
+cebad 4 '  "ci": "",' 'empty string'
+cebad 5 '  "ci": null,' 'null'
+cebad 6 '  "ci": 1,' 'number'
+cebad 7 '  "ci": [],' 'empty array'
+cebad 8 '  "ci": ["external"],' 'array holding external'
+cebad 9 '  "ci": {"x": 1},' 'object'
+cebad 10 '  "ci": " external",' '" external"'
+cebad 11 '  "ci": "external ",' '"external "'
+# duplicate top-level key, whichever value comes second
+cebad 12 '  "ci": "external", "ci": true,' 'a duplicate key (external, then true)'
+cebad 13 '  "ci": true, "ci": "external",' 'a duplicate key (true, then external)'
+cebad 14 '  "ci": "external", "ci": "external",' 'a duplicate key (same value twice)'
+cebad 15 '  "n": NaN, "ci": "external",' 'NaN in the file'
+cebad 16 '  "n": Infinity, "ci": "external",' 'Infinity in the file'
+cebad 17 '  "n": -Infinity, "ci": "external",' '-Infinity in the file'
+# malformed harness.json, and one that is not a regular file
+seed "$T/cem1"; noci "$T/cem1" '  "ci": "external",'; printf '  oops\n' >>"$T/cem1/.claude/harness.json"
+out=$(run "$T/cem1"); check "ci external in a malformed harness.json: exits 1" 1 $?
+contains "ci external in a malformed harness.json: FAIL CI marker" "FAIL CI marker" "$out"
+check "ci external in a malformed harness.json: prints no NOTE" 0 "$(printf '%s\n' "$out" | grep -c '^NOTE: CI runs outside')"
+seed "$T/cem2"; noci "$T/cem2" '  "ci": "external",'; mv "$T/cem2/.claude/harness.json" "$T/cem2/.claude/real-hj.json"; ln -s real-hj.json "$T/cem2/.claude/harness.json"
+out=$(run "$T/cem2"); check "ci external in a symlinked harness.json: exits 1" 1 $?
+contains "ci external in a symlinked harness.json: FAIL CI marker" "FAIL CI marker" "$out"
+# "ci" below the top level is not read: it counts as absent
+seed "$T/cen1"; noci "$T/cen1" '  "meta": { "ci": "external" },'
+out=$(run "$T/cen1"); check "ci nested in another object: exits 1" 1 $?
+contains "ci nested in another object: FAIL CI workflow" "FAIL CI workflow: no .github/workflows" "$out"
+check "ci nested in another object: prints no NOTE" 0 "$(printf '%s\n' "$out" | grep -c '^NOTE: CI runs outside')"
+seed "$T/cen2"; noci "$T/cen2" '  "x": [{ "ci": "external" }],'
+out=$(run "$T/cen2"); check "ci nested in an array: exits 1" 1 $?
+contains "ci nested in an array: FAIL CI workflow" "FAIL CI workflow: no .github/workflows" "$out"
+# the key never skips the checks of a workflow file that is present
+seed "$T/cew1"; printf 'name: x\n' >"$T/cew1/.github/workflows/ci.yml"
+awk 'NR == 1 { print; print "  \"ci\": \"external\","; next } { print }' "$T/cew1/.claude/harness.json" >"$T/cew1/hj.tmp" && mv "$T/cew1/hj.tmp" "$T/cew1/.claude/harness.json"
+out=$(run "$T/cew1"); check "key external, workflow without the gate lines: exits 1" 1 $?
+contains "key external, workflow without ci-gates: FAIL CI gates" "FAIL CI gates" "$out"
+contains "key external, workflow without verify-harness: FAIL CI harness check" "FAIL CI harness check" "$out"
+check "key external, workflow present: prints no NOTE" 0 "$(printf '%s\n' "$out" | grep -c '^NOTE: CI runs outside')"
+seed "$T/cew2"
+awk 'NR == 1 { print; print "  \"ci\": \"external\","; next } { print }' "$T/cew2/.claude/harness.json" >"$T/cew2/hj.tmp" && mv "$T/cew2/hj.tmp" "$T/cew2/.claude/harness.json"
+out=$(run "$T/cew2"); check "key external, workflow with both lines: exits 0" 0 $?
+contains "key external, workflow with both lines: ci-gates passes" "PASS CI runs .claude/ci-gates.sh" "$out"
+check "key external, workflow present: still no NOTE" 0 "$(printf '%s\n' "$out" | grep -c '^NOTE: CI runs outside')"
+# an unchanged project with a workflow and no key passes as before
+out=$(run "$T/ok"); contains "workflow with both lines, no key: ci-gates passes" "PASS CI runs .claude/ci-gates.sh" "$out"
+contains "workflow with both lines, no key: verify-harness passes" "PASS CI runs .claude/verify-harness.sh" "$out"
+# the node reader (used when python3 is absent) agrees with the python3 reader on every form
+awk '/^    node - "\$f" <<.JS.$/ { on = 1; next } on && /^JS$/ { exit } on' "$SCRIPT" >"$T/cimarker.js"
+cmk_py() { awk '/^    python3 -I - "\$f" <<.PY.$/ { on = 1; next } on && /^PY$/ { exit } on' "$SCRIPT" >"$T/cimarker.py"; }
+cmk_py
+ci_both() {
+  printf '%s' "$2" >"$T/cmk.json"
+  pyo=$(python3 -I "$T/cimarker.py" "$T/cmk.json" 2>&1); jso=$(node "$T/cimarker.js" "$T/cmk.json" 2>&1)
+  check "python3 and node readers agree: $1" "${pyo%% *}" "${jso%% *}"
+  check "reader verdict (python3): $1" "$3" "${pyo%% *}"
+  check "reader verdict (node): $1" "$3" "${jso%% *}"
+}
+ci_both 'external' '{"ci": "external", "seeded_files": {}}' external
+ci_both 'no key' '{"seeded_files": {}}' absent
+ci_both 'true' '{"ci": true}' bad
+ci_both 'External' '{"ci": "External"}' bad
+ci_both 'null' '{"ci": null}' bad
+ci_both 'array' '{"ci": ["external"]}' bad
+ci_both 'duplicate' '{"ci": "external", "ci": true}' bad
+ci_both 'duplicate, same value' '{"ci": "external", "ci": "external"}' bad
+ci_both 'nested only' '{"a": {"ci": "external"}}' absent
+ci_both 'ci inside a string value' '{"a": "\"ci\": \"external\""}' absent
+ci_both 'malformed' '{"ci": "external"' bad
+ci_both 'top level array' '[{"ci": "external"}]' bad
+ci_both 'NaN' '{"ci": "external", "n": NaN}' bad
+ci_both 'Infinity' '{"ci": "external", "n": Infinity}' bad
+ci_both '-Infinity' '{"ci": "external", "n": -Infinity}' bad
+ci_both 'BOM' $'\xef\xbb\xbf{"ci": "external"}' bad
+
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.
 nofix=0
 all=""

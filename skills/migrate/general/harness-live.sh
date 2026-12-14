@@ -3,6 +3,8 @@
 # Usage: harness-live.sh <project-dir>
 # Prints PASS or FAIL per item; exits 1 when any item fails, 2 on a usage error. It reads no environment or key file.
 # Needs bash 3.2+, git, and python3 or node to read .claude/settings.json.
+# CI external: a project whose CI runs outside the repo (a central pipeline) records "ci": "external" at the top level of .claude/harness.json. Only when the repo has no workflow file does harness-live then print a NOTE (naming the key and the file) instead of a FAIL for the missing CI file. Allow-list: the only accepted form is a top-level "ci" whose value is exactly the string "external"; any other value, a malformed or unreadable harness.json, a symlinked harness.json or a duplicate top-level key is a FAIL that names the allowed value, and a "ci" key below the top level is not read. A workflow file that exists is checked for ci-gates.sh and verify-harness.sh as before; the key never skips a check on a file that is present.
+# Documented limits (not caught): whether the external pipeline really runs the gates; a person adding the key in their own reviewed commit.
 set -u
 
 if ! { [ $# -eq 1 ] && [ -d "$1" ]; }; then echo "usage: harness-live.sh <project-dir>" >&2; exit 2; fi
@@ -47,6 +49,53 @@ for (const [ev, groups] of Object.entries(d.hooks || {}))
   }
 JS
   else return 3; fi
+}
+
+# ci_marker <harness.json>: prints external, absent or "bad <reason>". The allow-list is a top-level "ci" whose value is exactly the string "external"; the file is read with a strict parse (python3 else node) that refuses a duplicate top-level key. No parser, a symlink or an unreadable file is bad.
+ci_marker() {
+  local f=$1
+  [ -e "$f" ] || { echo absent; return 0; }
+  { [ -L "$f" ] || [ ! -f "$f" ]; } && { echo "bad .claude/harness.json is not a regular file"; return 0; }
+  if have python3; then
+    python3 -I - "$f" <<'PY'
+import json, sys
+def pairs(p):
+    d = {}
+    for k, v in p:
+        if k in d: raise ValueError("duplicate key " + k)
+        d[k] = v
+    return d
+def refuse(c): raise ValueError("not JSON: " + c)
+try:
+    m = json.load(open(sys.argv[1], encoding="utf-8"), object_pairs_hook=pairs, parse_constant=refuse)
+except Exception as e:
+    print("bad .claude/harness.json is not valid JSON or repeats a key (" + str(e).replace("\n", " ")[:60] + ")"); sys.exit(0)
+if not isinstance(m, dict): print("bad the top level of .claude/harness.json is not an object")
+elif "ci" not in m: print("absent")
+elif type(m["ci"]) is str and m["ci"] == "external": print("external")
+else: print("bad the value is " + json.dumps(m["ci"])[:40])
+PY
+  elif have node; then
+    node - "$f" <<'JS'
+const fs = require("fs"); const out = (s) => { console.log(s); process.exit(0); };
+let s, m;
+try { s = fs.readFileSync(process.argv[2], "utf8"); m = JSON.parse(s); } catch (e) { out("bad .claude/harness.json is not valid JSON"); }
+if (m === null || typeof m !== "object" || Array.isArray(m)) out("bad the top level of .claude/harness.json is not an object");
+// JSON.parse keeps the last of a repeated key, so scan the top-level keys of the text itself.
+let depth = 0; const seen = new Set();
+for (let i = 0; i < s.length; i++) {
+  const c = s[i];
+  if (c === '"') {
+    let j = i + 1; while (s[j] !== '"') { if (s[j] === "\\") j++; j++; }
+    if (depth === 1) { let k = j + 1; while (/\s/.test(s[k])) k++; if (s[k] === ":") { const key = JSON.parse(s.slice(i, j + 1)); if (seen.has(key)) out("bad .claude/harness.json repeats the key " + key); seen.add(key); } }
+    i = j;
+  } else if (c === "{" || c === "[") depth++; else if (c === "}" || c === "]") depth--;
+}
+if (!("ci" in m)) out("absent");
+if (m.ci === "external") out("external");
+out("bad the value is " + JSON.stringify(m.ci).slice(0, 40));
+JS
+  else echo "bad neither python3 nor node is here to read .claude/harness.json"; fi
 }
 
 # section_lines <file> <key>: the non-comment lines of one top-level section of a YAML file.
@@ -577,7 +626,13 @@ ci=()
 for f in "$P"/.github/workflows/*.yml "$P"/.github/workflows/*.yaml "$P"/azure-pipelines.yml "$P"/azure-pipelines/*.yml; do
   [ -f "$f" ] && ci+=("$f")
 done
-if [ "${#ci[@]}" -eq 0 ]; then fail "CI workflow" "no .github/workflows or azure-pipelines file" "add a CI workflow that runs bash .claude/ci-gates.sh and bash .claude/verify-harness.sh; create .github/workflows/ci.yml (or azure-pipelines.yml) from the stack template"
+if [ "${#ci[@]}" -eq 0 ]; then
+  cim=$(ci_marker "$P/.claude/harness.json")
+  case "$cim" in
+    external) echo "NOTE: CI runs outside this repo: .claude/harness.json records \"ci\": \"external\", so the missing workflow file is not a FAIL. This script cannot check that the external pipeline runs .claude/ci-gates.sh and .claude/verify-harness.sh; a reviewer must." ;;
+    bad\ *) fail "CI marker" "no workflow file, and \"ci\" in .claude/harness.json is not accepted (${cim#bad }); the only allowed value is the string \"external\" at the top level" "set \"ci\": \"external\" at the top level of .claude/harness.json, or remove the key and add a CI workflow" ;;
+    *) fail "CI workflow" "no .github/workflows or azure-pipelines file" "add a CI workflow that runs bash .claude/ci-gates.sh and bash .claude/verify-harness.sh; create .github/workflows/ci.yml (or azure-pipelines.yml) from the stack template" ;;
+  esac
 else
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'ci-gates.sh'; then pass "CI runs .claude/ci-gates.sh"; else fail "CI gates" "no workflow line outside a comment runs .claude/ci-gates.sh" "add a CI step that runs bash .claude/ci-gates.sh"; fi
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'verify-harness.sh'; then pass "CI runs .claude/verify-harness.sh"; else fail "CI harness check" "no workflow line outside a comment runs .claude/verify-harness.sh" "add a CI step that runs bash .claude/verify-harness.sh"; fi
