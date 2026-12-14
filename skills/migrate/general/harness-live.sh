@@ -352,15 +352,15 @@ const fs = require("fs");
 const path = require("path");
 const TABLE = {
   nextjs: {
-    check: { prettier: ['prettier --check .'], lint: ['bash scripts/gate-baselined.sh lint -- eslint .'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: ['bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs'] },
+    check: { prettier: ['prettier --check .'], lint: ['bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 .'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: ['bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs'] },
     vitest: ['vitest run --coverage'],
   },
   "vite-react": {
-    check: { prettier: ['prettier --check .'], lint: ['bash scripts/gate-baselined.sh lint -- eslint .'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: [] },
+    check: { prettier: ['prettier --check .'], lint: ['bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 .'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: [] },
     vitest: ['vitest --run --coverage --reporter=dot'],
   },
   nestjs: {
-    check: { prettier: ['prettier --check "src/**/*.ts" "test/**/*.ts"'], lint: ['bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: [] },
+    check: { prettier: ['prettier --check "src/**/*.ts" "test/**/*.ts"'], lint: ['bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"'], types: ['bash scripts/gate-baselined.sh types -- tsc --noEmit'], extra: [] },
     vitest: ['vitest --run --coverage'],
   },
 };
