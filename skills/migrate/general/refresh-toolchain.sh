@@ -52,7 +52,7 @@ if [ "$V" = ts ]; then
       const scripts = Object.assign({}, pkg.scripts);
       if (!scripts.prepare) { scripts.prepare = "lefthook install || true"; pkg.scripts = scripts; added.push("script prepare"); }
       if (!added.length) process.exit(0);
-      pkg.devDependencies = Object.fromEntries(Object.entries(dev).sort(([a], [b]) => (a < b ? -1 : 1)));
+      pkg.devDependencies = dev;
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
       console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");

@@ -100,6 +100,11 @@ if [ "$bad_sum" = "$(cksum <"$T/bad/package.json")" ]; then ok "unparseable pack
 case "$out" in *"package.json is not valid JSON"*"declare lefthook, prettier and knip"*) ok "unparseable package.json prints the manual step" ;; *) no "unparseable package.json: no NOTE in output: $out" ;; esac
 case "$out" in *SyntaxError*) no "unparseable package.json leaks a raw SyntaxError: $out" ;; *) ok "unparseable package.json prints no raw SyntaxError" ;; esac
 has "the rest of the toolchain still applies (pnpm-workspace.yaml)" 'lefthook: false' "$T/bad/pnpm-workspace.yaml"
+mkdir -p "$T/uns"; printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "zod": "3.0.0",\n    "eslint": "9.0.0",\n    "axios": "1.0.0"\n  }\n}\n' >"$T/uns/package.json"
+toolchain "$T/uns" >/dev/null
+order=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).devDependencies).join(","))' "$T/uns/package.json")
+case "$order" in zod,eslint,axios,*) ok "unsorted devDependencies keep their order, new keys are appended" ;; *) no "devDependencies were reordered: $order" ;; esac
+has "unsorted fixture still gains knip" '"knip"' "$T/uns/package.json"
 
 echo "== fastapi"
 seed "$T/fa" fastapi
