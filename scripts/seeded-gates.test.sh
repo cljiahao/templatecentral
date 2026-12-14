@@ -826,7 +826,7 @@ for st in ts py; do
   for f in $NAMED; do
     [ -f "$R/$f" ] || continue
     seen=$((seen + 1))
-    if printf '%s\n' "$LISTED_PATHS" | grep -qx -- "$f"; then ok; else bad "[$st] gate-read file $f is missing from the guarded set"; fi
+    if grep -qx -- "$f" <<< "$LISTED_PATHS"; then ok; else bad "[$st] gate-read file $f is missing from the guarded set"; fi
     j=$(python3 -c 'import json, sys; print(json.dumps({"tool_input": {"file_path": sys.argv[1]}}))' "$R/$f")
     OUT=$(cd "$R" && printf '%s' "$j" | clean env CLAUDE_PROJECT_DIR="$R" bash "$T/hk-$st/protect-files.sh" 2>&1)
     if [ -n "$OUT" ]; then ok; else bad "[$st] protect-files does not cover guarded file $f"; fi
@@ -1006,7 +1006,7 @@ check 0 "$RC" "ratchet gate: label still waives a big weakened-only finding ($(p
 parsed=0
 seeded_shell() {
   find "$REPO_ROOT/skills/scaffold" -type f -not -name '*.md' -not -path '*/node_modules/*' | while IFS= read -r f; do
-    case "$f" in *.sh | *.envsh) printf '%s\n' "$f" ;; *) if head -n 1 "$f" | grep -qE '^#!.*(bash|/sh)'; then printf '%s\n' "$f"; fi ;; esac
+    case "$f" in *.sh | *.envsh) printf '%s\n' "$f" ;; *) if grep -qE '^#!.*(bash|/sh)' <<< "$(head -n 1 "$f")"; then printf '%s\n' "$f"; fi ;; esac
   done
 }
 while IFS= read -r f; do

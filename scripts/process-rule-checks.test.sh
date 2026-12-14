@@ -218,6 +218,7 @@ reset_branch
 sed -i.bak '/^    timeout-minutes: 10$/d' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all step-level-only
 check 1 "$(run timeouts main)" "timeouts_step_level_limit_is_not_a_job_limit"
 reset_branch
+# shellcheck disable=SC2016 # the ${{ }} is the literal workflow expression the sed writes into the fixture
 sed -i.bak 's/^    timeout-minutes: 10$/    timeout-minutes: ${{ vars.T }}/' .github/workflows/ci.yml && rm .github/workflows/ci.yml.bak; commit_all expression
 check 2 "$(run timeouts main)" "timeouts_expression_unreadable_exits_2"
 has "timeouts_expression_names_fix" "plain \`timeout-minutes: N\` line"

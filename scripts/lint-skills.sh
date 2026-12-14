@@ -1296,7 +1296,7 @@ posttooluse_files_running() {
   local file
   while IFS= read -r file; do
     [[ -n "$file" ]] || continue
-    grep -A15 '"PostToolUse"' "$file" 2>/dev/null | grep -qE -- "$1" && echo "$file"
+    grep -qE -- "$1" < <(grep -A15 '"PostToolUse"' "$file" 2>/dev/null) && echo "$file"
   done < <(grep -rl '"PostToolUse"' "$SKILLS_DIR/" 2>/dev/null | grep -v 'audit/implementation' || true)
   return 0
 }
