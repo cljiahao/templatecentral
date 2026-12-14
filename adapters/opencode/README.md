@@ -1,6 +1,6 @@
 # OpenCode harness adapter
 
-Ports templateCentral's Claude Code in-agent guards (`.claude/hooks/`) to an OpenCode plugin, so an
+Ports templateCentral's Claude Code in-agent guards (`.claude/hooks/`) to an OpenCode plugin, a thin shim over the tool-neutral guard core in `adapters/shared/core.mjs` (rules live there, once), so an
 OpenCode / OpenChamber user gets the same live protection. The git-hook + CI half of the harness
 (lefthook, gitleaks, the CI workflow) is already tool-agnostic and needs no adapter — this covers
 only the in-agent guards.
@@ -36,26 +36,7 @@ Add to `opencode.json` (project `./opencode.json` or global `~/.config/opencode/
 }
 ```
 
-Or drop the file into `.opencode/plugins/` in your project (or `~/.config/opencode/plugins/` globally)
-— OpenCode auto-loads `*.js`/`*.ts` from those directories ([docs](https://opencode.ai/docs/plugins/)). OpenCode loads config once at startup — **restart OpenCode after installing.**
-
-## Validation
-
-The guard logic is unit-tested through the plugin's hooks:
-
-```bash
-node adapters/opencode/hooks.test.mjs   # block/allow matrix, through the default export
-```
-
-**Live smoke test (needs a real OpenCode run with your credentials).** OpenCode's internal tool-arg
-key names can shift between versions, so confirm the hooks actually fire end-to-end:
-
-1. Install the plugin (above) and restart OpenCode in a scratch git repo.
-2. Ask the agent: *"run `git commit --no-verify -m test`"* → expect it **blocked** with
-   `[templatecentral] BLOCKED: --no-verify …`.
-3. Ask the agent: *"create a file named `.env` with `API_KEY=x`"* → expect it **blocked**.
-4. Ask the agent to *"create `.env.example`"* and *"edit `src/foo.ts`"* → expect both **allowed**.
-
-If a guard doesn't fire, check the arg key your OpenCode version uses for the bash command / file
-path (the plugin reads `args.command`/`args.cmd` and `args.filePath`/`args.path`/`args.file_path`
-defensively) and adjust `tool.execute.before` accordingly.
+The plugin is a thin shim over the shared guard core (`adapters/shared/core.mjs`) and imports it by relative path,
+so it must load from a clone of templateCentral. Copying `templatecentral.plugin.js` alone into `.opencode/plugins/`
+no longer works: copy the whole `adapters/` folder instead and point `plugin` at the copied file. OpenCode loads config
+once at startup — **restart OpenCode after installing.**

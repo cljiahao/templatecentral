@@ -21,7 +21,7 @@ cat "<skill-dir>/shared/harness-kit.md"
 
 Run kit Step **0** now as `TC_STACK=fastapi TC_PART=stack bash "<skill-dir>/shared/tc-copy.sh" "<target>"`.
 
-Then write `README.md`: name, the one-sentence description from scaffold Step 1, and a Quickstart with the Step 4 commands and the `## Commands` section of `<skill-dir>/fastapi/template-agents/AGENTS.md`. Kit Step E3 never overwrites this prose; it only appends `## Structure`. Do not create `requirements.txt` yet: Step 4 writes `requirements.in` (direct runtime dependencies) and compiles it into the hashed `requirements.txt`. From then on edit `requirements.in` only, then recompile with `uv pip compile requirements.in --universal --generate-hashes -o requirements.txt`.
+Then write `README.md`: name, the one-sentence description from scaffold Step 1, and a Quickstart with the Step 4 commands and the `## Commands` section of `<skill-dir>/fastapi/template-agents/AGENTS.md`. Kit Step E3 never overwrites this prose. Do not create `requirements.txt` yet: Step 4 writes `requirements.in` (direct runtime dependencies) and compiles it into the hashed `requirements.txt`. From then on edit `requirements.in` only, then recompile with `uv pip compile requirements.in --universal --generate-hashes -o requirements.txt`.
 
 ### 2. Update project settings
 

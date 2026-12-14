@@ -1,0 +1,6 @@
+{
+  "name": "templatecentral-pi-guards",
+  "private": true,
+  "type": "module",
+  "pi": { "extensions": ["./index.js"] }
+}
