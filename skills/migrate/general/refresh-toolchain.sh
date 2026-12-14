@@ -37,7 +37,12 @@ if [ "$V" = ts ]; then
     # shellcheck disable=SC2086
     node -e '
       const fs = require("fs"), f = process.argv[1], pins = process.argv.slice(2);
-      const text = fs.readFileSync(f, "utf8"), pkg = JSON.parse(text);
+      const text = fs.readFileSync(f, "utf8"); let pkg;
+      try { pkg = JSON.parse(text); } catch (e) { pkg = null; }
+      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) {
+        console.log("NOTE: package.json is not valid JSON, so it is left untouched: declare lefthook, prettier and knip (the ranges in the stack\x27s template/package.json) and the prepare script yourself.");
+        process.exit(0);
+      }
       const dev = Object.assign({}, pkg.devDependencies), added = [];
       for (const pin of pins) {
         const i = pin.lastIndexOf("@"), name = pin.slice(0, i);
@@ -51,7 +56,7 @@ if [ "$V" = ts ]; then
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
       console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
-    ' "$pj" $pins || stop "cannot edit $pj (is it valid JSON?)"
+    ' "$pj" $pins || stop "cannot edit $pj"
   else
     echo "NOTE: no regular package.json: declare lefthook, prettier and knip (the ranges in the stack's template/package.json) yourself."
   fi

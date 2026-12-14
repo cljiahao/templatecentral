@@ -88,6 +88,19 @@ has "a release age under the floor is raised" 'minimumReleaseAge: 10080' "$T/age
 has "allowBuilds keeps the project entry" 'sharp: true' "$T/age/pnpm-workspace.yaml"
 has "allowBuilds gains lefthook" 'lefthook: false' "$T/age/pnpm-workspace.yaml"
 
+echo "== package.json shapes (items 156, 157)"
+# The toolchain part is run on its own: the adopt part that precedes it in a refresh has its own package.json rules.
+TOOL="$ROOT/skills/migrate/general/refresh-toolchain.sh"; SHARED="$ROOT/skills/scaffold/shared"
+toolchain() { PATH="$RUNPATH" bash "$TOOL" "$1" nextjs "$SHARED" 2>&1; }
+mkdir -p "$T/bad"; printf '{ "name": "broken",\n  "devDependencies": {\n' >"$T/bad/package.json"; printf 'packages:\n  - "."\n' >"$T/bad/pnpm-workspace.yaml"
+bad_sum=$(cksum <"$T/bad/package.json")
+out=$(toolchain "$T/bad"); rc=$?
+if [ "$rc" -eq 0 ]; then ok "unparseable package.json: the toolchain part exits 0"; else no "unparseable package.json: exit $rc: $out"; fi
+if [ "$bad_sum" = "$(cksum <"$T/bad/package.json")" ]; then ok "unparseable package.json is left untouched"; else no "unparseable package.json was rewritten"; fi
+case "$out" in *"package.json is not valid JSON"*"declare lefthook, prettier and knip"*) ok "unparseable package.json prints the manual step" ;; *) no "unparseable package.json: no NOTE in output: $out" ;; esac
+case "$out" in *SyntaxError*) no "unparseable package.json leaks a raw SyntaxError: $out" ;; *) ok "unparseable package.json prints no raw SyntaxError" ;; esac
+has "the rest of the toolchain still applies (pnpm-workspace.yaml)" 'lefthook: false' "$T/bad/pnpm-workspace.yaml"
+
 echo "== fastapi"
 seed "$T/fa" fastapi
 out=$(refresh "$T/fa")
