@@ -949,6 +949,9 @@ cebad 11 '  "ci": "external ",' '"external "'
 cebad 12 '  "ci": "external", "ci": true,' 'a duplicate key (external, then true)'
 cebad 13 '  "ci": true, "ci": "external",' 'a duplicate key (true, then external)'
 cebad 14 '  "ci": "external", "ci": "external",' 'a duplicate key (same value twice)'
+cebad 15 '  "n": NaN, "ci": "external",' 'NaN in the file'
+cebad 16 '  "n": Infinity, "ci": "external",' 'Infinity in the file'
+cebad 17 '  "n": -Infinity, "ci": "external",' '-Infinity in the file'
 # malformed harness.json, and one that is not a regular file
 seed "$T/cem1"; noci "$T/cem1" '  "ci": "external",'; printf '  oops\n' >>"$T/cem1/.claude/harness.json"
 out=$(run "$T/cem1"); check "ci external in a malformed harness.json: exits 1" 1 $?
@@ -988,7 +991,8 @@ ci_both() {
   printf '%s' "$2" >"$T/cmk.json"
   pyo=$(python3 -I "$T/cimarker.py" "$T/cmk.json" 2>&1); jso=$(node "$T/cimarker.js" "$T/cmk.json" 2>&1)
   check "python3 and node readers agree: $1" "${pyo%% *}" "${jso%% *}"
-  check "reader verdict: $1" "$3" "${pyo%% *}"
+  check "reader verdict (python3): $1" "$3" "${pyo%% *}"
+  check "reader verdict (node): $1" "$3" "${jso%% *}"
 }
 ci_both 'external' '{"ci": "external", "seeded_files": {}}' external
 ci_both 'no key' '{"seeded_files": {}}' absent
@@ -1002,6 +1006,9 @@ ci_both 'nested only' '{"a": {"ci": "external"}}' absent
 ci_both 'ci inside a string value' '{"a": "\"ci\": \"external\""}' absent
 ci_both 'malformed' '{"ci": "external"' bad
 ci_both 'top level array' '[{"ci": "external"}]' bad
+ci_both 'NaN' '{"ci": "external", "n": NaN}' bad
+ci_both 'Infinity' '{"ci": "external", "n": Infinity}' bad
+ci_both '-Infinity' '{"ci": "external", "n": -Infinity}' bad
 ci_both 'BOM' $'\xef\xbb\xbf{"ci": "external"}' bad
 
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.

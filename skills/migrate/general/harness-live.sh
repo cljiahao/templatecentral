@@ -65,8 +65,9 @@ def pairs(p):
         if k in d: raise ValueError("duplicate key " + k)
         d[k] = v
     return d
+def refuse(c): raise ValueError("not JSON: " + c)
 try:
-    m = json.load(open(sys.argv[1], encoding="utf-8"), object_pairs_hook=pairs)
+    m = json.load(open(sys.argv[1], encoding="utf-8"), object_pairs_hook=pairs, parse_constant=refuse)
 except Exception as e:
     print("bad .claude/harness.json is not valid JSON or repeats a key (" + str(e).replace("\n", " ")[:60] + ")"); sys.exit(0)
 if not isinstance(m, dict): print("bad the top level of .claude/harness.json is not an object")
