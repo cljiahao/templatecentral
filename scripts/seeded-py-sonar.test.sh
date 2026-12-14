@@ -112,6 +112,15 @@ printf 'src/ign.py:1 f 40\n' > "$T/cx-40.txt"
 run env CX_REPORT="$T/cx-40.txt" CX_RC=1
 check 1 "$EC" "complexity: a pyproject limit of 200 and an ignore comment do not loosen the gate ($OUT)"
 
+# a ruff noqa comment (C901 or bare) on an over-limit function does not hide it: the gate judges complexipy's score, and complexipy runs with --no-ignore
+new_proj noqa
+printf 'def f():  # noqa: C901\n    return 1\n\n\ndef g():  # noqa\n    return 2\n' > "$D/src/nq.py"
+printf 'src/nq.py:1 f 40\nsrc/nq.py:5 g 41\n' > "$T/cx-nq.txt"
+run env CX_REPORT="$T/cx-nq.txt" CX_RC=1
+check 1 "$EC" "complexity: a '# noqa: C901' and a bare '# noqa' do not hide an over-limit function ($OUT)"
+has "src/nq.py:1: function 'f' has cognitive complexity 40" "$OUT" "complexity: the '# noqa: C901' function is still reported"
+has "src/nq.py:5: function 'g' has cognitive complexity 41" "$OUT" "complexity: the bare '# noqa' function is still reported"
+
 # --- Duplicated literals (python:S1192) ---
 if true; then
   new_proj dup3
@@ -274,6 +283,15 @@ if command -v complexipy > /dev/null 2>&1 && [ "$PYOK" -eq 1 ]; then
   EC=$?
   check 1 "$EC" "real complexipy: a tangled function fails ($OUT)"
   has "function 'tangled' has cognitive complexity" "$OUT" "real complexipy: the function is named"
+  {
+    printf 'def tangled(a, b, c):  # noqa: C901\n'
+    printf '    for x in a:\n        if x:\n            for y in b:\n                if y:\n                    for z in c:\n'
+    printf '                        if z and x or y:\n                            while z:\n                                if z > 1:\n                                    return 1\n    return 0\n'
+  } > "$D/src/tangled.py"
+  OUT=$(cd "$D" && env -u CI PATH="$PATH" bash scripts/check-py-sonar.sh 2>&1)
+  EC=$?
+  check 1 "$EC" "real complexipy: a '# noqa: C901' does not hide a tangled function ($OUT)"
+  has "function 'tangled' has cognitive complexity" "$OUT" "real complexipy: the '# noqa: C901' function is still named"
   printf 'def tangled(a):  # complexipy: ignore\n    return a\n' > "$D/src/tangled.py"
   OUT=$(cd "$D" && env -u CI PATH="$PATH" bash scripts/check-py-sonar.sh 2>&1)
   EC=$?

@@ -31,6 +31,7 @@ mk() {
   printf 'MAX=${CHANGE_SIZE_MAX_LINES:-800}\n' > "$w/scripts/check-change-size.sh"
   printf 'export default [{ rules: { semi: "error" } }]\n' > "$w/eslint.config.mjs"
   printf '{}\n' > "$w/knip.json"
+  printf '{\n  "threshold": 3,\n  "minLines": 10,\n  "minTokens": 100\n}\n' > "$w/.jscpd.json"
   printf 'lint\tbash scripts/check-lint.sh\ntypes\tbash scripts/check-types.sh\n' > "$w/.claude/gates.txt"
   printf '#!/usr/bin/env bash\ntrue\n' > "$w/scripts/check-lint.sh"
   printf '#!/usr/bin/env bash\ntrue\n' > "$w/scripts/check-types.sh"
@@ -72,6 +73,65 @@ probe branch_removed 1 "branch coverage (branch = true) is turned off or removed
 probe complexity 1 "ruff max-complexity raised from 10 to 20" bash -c 'sed -i.b "s/max-complexity = 10/max-complexity = 20/" pyproject.toml; rm -f pyproject.toml.b'
 probe test_count 1 "test-count minimum lowered from 10 to 1" bash -c 'echo "min_tests 1" > test-count.txt'
 probe bundle 1 "bundle budget raised from 200 to 900" bash -c 'echo "max_gzip_kb 900" > .claude/bundle-budget.txt'
+
+# (b) jscpd minimum clone size: raising minTokens or minLines hides duplication. An absent key means the jscpd default (minTokens 50, minLines 5); a key that is present but not a plain integer fails closed.
+probe jscpd_control 0 "ok, no gate is weaker"
+probe jscpd_threshold_same 0 "ok, no gate is weaker" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": 100/" .jscpd.json; rm -f .jscpd.json.b; echo x > n.txt'
+probe jscpd_tokens_raised 1 "WEAKENED .jscpd.json: duplication minTokens raised from 100 to 150" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": 150/" .jscpd.json; rm -f .jscpd.json.b'
+probe jscpd_tokens_lowered 0 "ok, no gate is weaker" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": 80/" .jscpd.json; rm -f .jscpd.json.b'
+probe jscpd_lines_raised 1 "WEAKENED .jscpd.json: duplication minLines raised from 10 to 20" bash -c 'sed -i.b "s/\"minLines\": 10/\"minLines\": 20/" .jscpd.json; rm -f .jscpd.json.b'
+probe jscpd_lines_same 0 "ok, no gate is weaker" bash -c 'sed -i.b "s/\"threshold\": 3/\"threshold\": 2/" .jscpd.json; rm -f .jscpd.json.b'
+# probe_base <name> <ec> <text> <base cmd> <edit cmd>: like probe, but <base cmd> first changes the merge-base commit (a different starting value).
+probe_base() {
+  local name=$1 ec=$2 want=$3 setup=$4 chg=$5
+  mk "$name"
+  (cd "$T/$name" && git checkout -q main && bash -c "$setup" && git add -A && git commit -q --amend -m base && git checkout -q feat && git reset -q --hard main) || { check ok fail "$name: setup failed"; return; }
+  edit "$T/$name" bash -c "$chg"
+  run "$T/$name"
+  check "$ec" "$EC" "$name: exit code ($OUT)"
+  [ -z "$want" ] || check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "$name: output names '$want' ($OUT)"
+}
+probe_base jscpd_tokens_deleted_raised 1 "WEAKENED .jscpd.json: duplication minTokens raised from 20 to 50" "printf '{\n  \"minTokens\": 20\n}\n' > .jscpd.json" "printf '{\n  \"threshold\": 3\n}\n' > .jscpd.json"
+probe_base jscpd_lines_deleted_raised 1 "WEAKENED .jscpd.json: duplication minLines raised from 2 to 5" "printf '{\n  \"minLines\": 2\n}\n' > .jscpd.json" "printf '{\n  \"threshold\": 3\n}\n' > .jscpd.json"
+probe_base jscpd_default_added 1 "WEAKENED .jscpd.json: duplication minTokens raised from 50 to 150" "printf '{\n  \"threshold\": 3\n}\n' > .jscpd.json" "printf '{\n  \"threshold\": 3,\n  \"minTokens\": 150\n}\n' > .jscpd.json"
+probe_base jscpd_default_added_ok 0 "ok, no gate is weaker" "printf '{\n  \"threshold\": 3\n}\n' > .jscpd.json" "printf '{\n  \"threshold\": 3,\n  \"minTokens\": 50,\n  \"minLines\": 5\n}\n' > .jscpd.json"
+probe_base jscpd_one_line 1 "WEAKENED .jscpd.json: duplication minLines raised from 10 to 30" "printf '{\"threshold\":3,\"minLines\":10,\"minTokens\":100}\n' > .jscpd.json" "printf '{\"threshold\":3,\"minLines\":30,\"minTokens\":100}\n' > .jscpd.json"
+probe_base jscpd_nested 1 "WEAKENED packages/api/.jscpd.json: duplication minLines raised from 10 to 40" "mkdir -p packages/api && cp .jscpd.json packages/api/.jscpd.json" "sed -i.b 's/\"minLines\": 10/\"minLines\": 40/' packages/api/.jscpd.json; rm -f packages/api/.jscpd.json.b"
+probe jscpd_tokens_deleted_stricter 0 "ok, no gate is weaker" bash -c 'sed -i.b "/minTokens/d;s/\"minLines\": 10,/\"minLines\": 10/" .jscpd.json; rm -f .jscpd.json.b'
+probe jscpd_tokens_text 1 "UNREADABLE .jscpd.json: duplication minTokens" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": \"abc\"/" .jscpd.json; rm -f .jscpd.json.b'
+probe jscpd_tokens_float 1 "UNREADABLE .jscpd.json: duplication minTokens" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": 1e3/" .jscpd.json; rm -f .jscpd.json.b'
+probe jscpd_tokens_quoted_int 1 "UNREADABLE .jscpd.json: duplication minTokens" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": \"100\"/" .jscpd.json; rm -f .jscpd.json.b'
+
+# The value read must be the value jscpd uses: a duplicate key, a nested key, an overflowing value and invalid JSON all fail closed (base is minTokens 100, minLines 10).
+JU="UNREADABLE .jscpd.json: duplication"
+probe jscpd_dup_same_line 1 "$JU minTokens" bash -c 'printf "{\"threshold\":3,\"minLines\":10,\"minTokens\":100,\"minTokens\":9000}\n" > .jscpd.json'
+probe jscpd_dup_lines 1 "$JU minTokens" bash -c 'printf "{\n  \"minTokens\": 100,\n  \"minLines\": 10,\n  \"minTokens\": 9000\n}\n" > .jscpd.json'
+probe jscpd_decoy_nested 1 "$JU minTokens" bash -c 'printf "{\n  \"x\": {\"minTokens\": 50},\n  \"minLines\": 10,\n  \"minTokens\": 9000\n}\n" > .jscpd.json'
+probe jscpd_moved_nested 1 "$JU minTokens" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 10,\n  \"options\": {\"minTokens\": 100}\n}\n" > .jscpd.json'
+probe jscpd_overflow 1 "$JU minTokens" bash -c 'printf "{\n  \"minLines\": 10,\n  \"minTokens\": 99999999999999999999999\n}\n" > .jscpd.json'
+probe jscpd_truncated 1 "$JU minTokens" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 10,\n  \"minTokens\": 100,\n  \"ignore\": [\"a\"" > .jscpd.json'
+probe jscpd_not_json 1 "$JU minLines" bash -c 'printf "threshold = 3\nminLines: 10\nminTokens: 100\n" > .jscpd.json'
+probe jscpd_lowered_both_ok 0 "ok, no gate is weaker" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 5,\n  \"minTokens\": 60\n}\n" > .jscpd.json'
+probe jscpd_reordered_ok 0 "ok, no gate is weaker" bash -c 'printf "{\"minTokens\":100,\"path\":[\"src\"],\"minLines\":10,\"threshold\":3}\n" > .jscpd.json'
+probe_base jscpd_dup_in_base_skipped 0 "ok, no gate is weaker" "printf '{\"minTokens\":100,\"minTokens\":200}\n' > .jscpd.json" "echo x > n.txt"
+
+# The allow-gate-change label waives the raised value (a WEAKENED finding) through ci-gates.sh and never waives an unreadable one.
+waive() {
+  local name=$1 chg=$2 labels=$3
+  mk "$name"
+  cp "$SEED/../.claude/ci-gates.sh" "$T/$name/.claude/"
+  printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' >> "$T/$name/.claude/gates.txt"
+  (cd "$T/$name" && git add -A && git commit -q -m gates && git branch -f main HEAD && git update-ref refs/remotes/origin/main HEAD) || { check ok fail "$name: setup failed"; return; }
+  edit "$T/$name" bash -c "$chg"
+  OUT=$(cd "$T/$name" && env -u CI -u GITHUB_ACTIONS LABELS="$labels" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+}
+RAISE='sed -i.b "s/\"minTokens\": 100/\"minTokens\": 150/" .jscpd.json; rm -f .jscpd.json.b'
+waive jscpd_waived "$RAISE" "allow-gate-change"
+check 0 "$EC" "jscpd_waived: the label waives a raised minTokens ($OUT)"
+waive jscpd_unwaived "$RAISE" ""
+check 1 "$EC" "jscpd_unwaived: without the label a raised minTokens fails ($OUT)"
+waive jscpd_unreadable_unwaived 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": \"abc\"/" .jscpd.json; rm -f .jscpd.json.b' "allow-gate-change"
+check 1 "$EC" "jscpd_unreadable_unwaived: the label does not waive an unreadable minTokens ($OUT)"
 probe change_size 1 "change-size line budget raised from 800 to 9000" bash -c 'sed -i.b "s/:-800/:-9000/" scripts/check-change-size.sh; rm -f scripts/check-change-size.sh.b'
 probe floor_unreadable 1 "UNREADABLE vitest.config.ts: coverage floor was" bash -c 'echo "export default {}" > vitest.config.ts'
 probe config_deleted 1 "the config the gates read is deleted" git rm -q test-count.txt

@@ -106,9 +106,9 @@ probe types pyright 1 "$T/pyright-legacy.txt" "$T/pyright-new.txt" fastapi-pyrig
 
 # --- Part 3 (simulated): adoption leaves the project's plain lint, build and typecheck as green as before ---
 # Fixture: legacy code with a lint violation and a class member that overrides without `override`. SIMULATED: fake eslint and tsc stand in for the tools (CI's quick-checks job installs neither); the fake tsc raises TS4114 only when tsconfig turns noImplicitOverride on.
-WRAP='bash scripts/gate-baselined.sh lint -- eslint .'
+WRAP='bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 .'
 has "$DOC" "$WRAP" "doc wires the plain lint script through the baseline wrapper (nextjs, vite-react)"
-has "$DOC" 'bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"' "doc wires the plain lint script through the baseline wrapper (nestjs)"
+has "$DOC" 'bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}"' "doc wires the plain lint script through the baseline wrapper (nestjs)"
 has "$DOC" 'do not turn it on' "doc keeps noImplicitOverride off on adoption"
 # shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" 'New scaffolds keep it `true`' "doc keeps it on for new scaffolds"

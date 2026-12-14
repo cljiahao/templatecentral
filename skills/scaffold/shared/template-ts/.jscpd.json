@@ -1,6 +1,16 @@
 {
   "path": ["src"],
   "threshold": 3,
+  "minTokens": 100,
+  "minLines": 10,
   "reporters": ["console"],
-  "ignore": ["**/*.{test,spec}.{ts,tsx}", "**/*.d.ts", "dist/**", ".next/**", "coverage/**"]
+  "ignore": [
+    "**/*.{test,spec}.{ts,tsx}",
+    "**/*.d.ts",
+    "node_modules/**",
+    "dist/**",
+    "build/**",
+    ".next/**",
+    "coverage/**"
+  ]
 }

@@ -29,8 +29,8 @@ ts	typescript:S5527	Server hostnames should be verified during SSL/TLS connectio
 ts	typescript:S5852	Regular expressions should not cause catastrophic backtracking	vulnerability	partial	sonarjs/slow-regex	needs type information; only NestJS lints with types, Next.js and Vite + React do not
 ts	typescript:S4822	Promise rejections should not be caught by "try" blocks	bug	partial	sonarjs/no-try-promise	needs type information; only NestJS lints with types, Next.js and Vite + React do not
 ts	typescript:S2201	Return values from functions without side effects should not be ignored	bug	partial	sonarjs/no-ignored-return	needs type information; only NestJS lints with types, Next.js and Vite + React do not
-ts	typescript:S1134	Track uses of "FIXME" tags	code smell	not-covered	-	warn by design, not blocking
-ts	typescript:S1135	Track uses of "TODO" tags	code smell	not-covered	-	warn by design, not blocking
+ts	typescript:S1134	Track uses of "FIXME" tags	code smell	covered	sonarjs/fixme-tag	
+ts	typescript:S1135	Track uses of "TODO" tags	code smell	covered	sonarjs/todo-tag	
 ts	typescript:S108	Nested blocks of code should not be left empty	code smell	covered	no-empty	
 ts	typescript:S4204	The "any" type should not be used	code smell	covered	@typescript-eslint/no-explicit-any	
 ts	typescript:S905	Non-empty statements should change control flow or have at least one side-effect	bug	covered	@typescript-eslint/no-unused-expressions	
@@ -44,7 +44,7 @@ ts	typescript:S6853	Label elements should have a text label and an associated co
 ts	typescript:S1082	Mouse events should have corresponding keyboard events	bug	not-covered	-	the Next.js and Vite + React configs enable jsx-a11y/mouse-events-have-key-events as an error, but the parity check cannot prove it on Next.js (eslint-config-next is read as a whole) and NestJS has no JSX
 ts	typescript:S4507	Debugging features should not be enabled in production	vulnerability	covered	sonarjs/production-debug	
 ts	quality-gate:new_coverage	Coverage on new code is at least 80%	quality gate	covered	gate:template-ci/github-ts/.github/workflows/ci.yml#--fail-under=80	diff-cover checks changed lines only; conditions are held by the global branch floor (vitest thresholds.branches 80, coverage.py branch = true with fail_under combined)
-ts	quality-gate:new_duplicated_lines_density	Duplicated lines on new code are at most 3%	quality gate	partial	gate:template-ts/.jscpd.json#"threshold": 3	jscpd measures whole production source, not only new code, and its token rules differ from Sonar
+ts	quality-gate:new_duplicated_lines_density	Duplicated lines on new code are at most 3%	quality gate	partial	gate:template-ts/.jscpd.json#"threshold": 3	jscpd measures whole production source, not only new code, its token rules are calibrated to Sonar (minTokens 100, minLines 10)
 ts	quality-gate:new_security_hotspots_reviewed	Security hotspots on new code are 100% reviewed	quality gate	not-covered	-	hotspot review is a manual server-side step; no local check can close it
 ts	typescript:S1192	String literals should not be duplicated	code smell	not-covered	-	sonarjs no-duplicate-string is off in the recommended preset (not in the default JS profile per plugin metadata); listed for honesty, no local gate
 py	python:S3776	Cognitive Complexity of functions should not be too high	code smell	covered	gate:template-py/scripts/check-py-sonar.sh#MAX_COMPLEXITY=15	

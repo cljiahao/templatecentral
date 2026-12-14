@@ -123,6 +123,22 @@ contains "4 the foreign body is held as modified" "MODIFIED" "$(printf '%s\n' "$
 run "$T/r4" --apply >/dev/null
 check "4 apply leaves the foreign body in place" "$(sha "$FIX/session-context.v6.0.0.body")" "$(sha "$T/r4/.claude/hooks/protect-files.sh")"
 
+echo "== 5 gen-pristine-hashes.sh keys each pre-7 hash by its own label (an empty block shifts nothing)"
+GP="$T/gp"
+mkdir -p "$GP/skills/migrate/general" "$GP/skills/scaffold/shared"
+cp "$ROOT/skills/migrate/general/gen-pristine-hashes.sh" "$GP/skills/migrate/general/"
+cp "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" "$GP/skills/scaffold/shared/"
+# shellcheck disable=SC2016 # the backticks are literal kit-doc markup
+printf '%s\n' '**`first.txt`**' '```' 'body first' '```' '' '**`empty.txt`**' '```' '```' '' '**`last.txt`**' '```' 'body last' '```' >"$GP/skills/scaffold/shared/harness-kit.md"
+(cd "$GP" && git init -q -b main && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm kit && git tag v6.0.0)
+out=$(bash "$GP/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); check "5 generator writes the list from a pre-7 tag with an empty block" 0 $?
+PL="$GP/skills/migrate/general/pristine-hashes.txt"
+body_sha() { printf '%s\n' "$1" | { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi; } | cut -d' ' -f1; }
+check "5 first.txt row carries the hash of its own body" "$(body_sha 'body first')	6.0.0	first.txt" "$(grep 'first.txt$' "$PL")"
+check "5 last.txt row (after the empty block) carries the hash of its own body" "$(body_sha 'body last')	6.0.0	last.txt" "$(grep 'last.txt$' "$PL")"
+check "5 the empty block has no row" 0 "$(grep -c 'empty.txt' "$PL")"
+check "5 a hash is never listed under another block's path" 0 "$(awk -F '\t' -v h="$(body_sha 'body first')" '$1 == h && $3 != "first.txt"' "$PL" | wc -l | tr -d ' ')"
+
 echo "== the generated lists are current and cover the fixtures"
 for f in verify-harness.v5.7.0 session-context.v6.0.0 post-edit-typecheck.v5.0.1 post-tool-failure.v5.7.0; do
   h=$(sha "$FIX/$f.body")
