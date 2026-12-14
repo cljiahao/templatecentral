@@ -233,7 +233,7 @@ for r in ${own[@]+"${own[@]}"}; do
 done
 
 covered=" src app lib ${own[*]-} ${shared[*]:1} "
-outside=$(find . -mindepth 1 -maxdepth 3 \( -name node_modules -o -name .git -o -name .venv -o -name __pycache__ -o -name dist -o -name build -o -name .next -o -name .claude -o -name test -o -name tests -o -name docs -o -name scripts \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.py' \) -print 2> /dev/null \
+outside=$(find . -mindepth 1 -maxdepth 3 \( -name node_modules -o -name .git -o -name .venv -o -name __pycache__ -o -name dist -o -name build -o -name coverage -o -name .next -o -name .claude -o -name test -o -name tests -o -name docs -o -name scripts \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.py' \) -print 2> /dev/null \
   | sed -E 's|^\./||' | grep / | awk -F/ -v covered="$covered" '
       { top = $1; if (index(" src app lib ", " " top " ")) next
         if (index(covered, " " top " ") && NF >= 3 && index(" src app lib ", " " $2 " ")) next
