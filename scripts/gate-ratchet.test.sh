@@ -21,8 +21,8 @@ mk() {
   mkdir -p "$w/scripts" "$w/.claude"
   git init -q -b main "$w"
   cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"
-  printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$w/vitest.config.ts"
-  printf '[tool.coverage.report]\nfail_under = 80\n[tool.ruff.lint]\nselect = [\n  "E",\n  "F",\n  "C90",\n]\n[tool.ruff.lint.mccabe]\nmax-complexity = 10\n[tool.vulture]\nmin_confidence = 80\n' > "$w/pyproject.toml"
+  printf 'export default { test: { coverage: { thresholds: { lines: 80, branches: 80 } } } }\n' > "$w/vitest.config.ts"
+  printf '[tool.coverage.run]\nbranch = true\n[tool.coverage.report]\nfail_under = 80\n[tool.ruff.lint]\nselect = [\n  "E",\n  "F",\n  "C90",\n]\n[tool.ruff.lint.mccabe]\nmax-complexity = 10\n[tool.vulture]\nmin_confidence = 80\n' > "$w/pyproject.toml"
   printf '{ "compilerOptions": { "strict": true } }\n' > "$w/tsconfig.json"
   printf '{ "typeCheckingMode": "strict" }\n' > "$w/pyrightconfig.json"
   printf 'min_tests 10\n' > "$w/test-count.txt"
@@ -64,11 +64,16 @@ probe script_deleted 1 "gate script named in .claude/gates.txt is deleted" git r
 # (b) thresholds: floors may not fall, limits may not rise
 probe vitest_floor 1 "coverage floor lowered from 80 to 50" bash -c 'sed -i.b "s/lines: 80/lines: 50/" vitest.config.ts; rm -f vitest.config.ts.b'
 probe fail_under 1 "coverage fail_under lowered from 80 to 70" bash -c 'sed -i.b "s/fail_under = 80/fail_under = 70/" pyproject.toml; rm -f pyproject.toml.b'
+probe branch_floor 1 "coverage branch floor lowered from 80 to 50" bash -c 'sed -i.b "s/branches: 80/branches: 50/" vitest.config.ts; rm -f vitest.config.ts.b'
+probe branch_floor_removed 1 "coverage branch floor was 80 at the merge base and cannot be read now" bash -c 'sed -i.b "s/, branches: 80//" vitest.config.ts; rm -f vitest.config.ts.b'
+probe branch_floor_raised 0 "ok, no gate is weaker" bash -c 'sed -i.b "s/branches: 80/branches: 90/" vitest.config.ts; rm -f vitest.config.ts.b'
+probe branch_off 1 "branch coverage (branch = true) is turned off or removed" bash -c 'sed -i.b "s/branch = true/branch = false/" pyproject.toml; rm -f pyproject.toml.b'
+probe branch_removed 1 "branch coverage (branch = true) is turned off or removed" bash -c 'sed -i.b "/^branch = true/d" pyproject.toml; rm -f pyproject.toml.b'
 probe complexity 1 "ruff max-complexity raised from 10 to 20" bash -c 'sed -i.b "s/max-complexity = 10/max-complexity = 20/" pyproject.toml; rm -f pyproject.toml.b'
 probe test_count 1 "test-count minimum lowered from 10 to 1" bash -c 'echo "min_tests 1" > test-count.txt'
 probe bundle 1 "bundle budget raised from 200 to 900" bash -c 'echo "max_gzip_kb 900" > .claude/bundle-budget.txt'
 probe change_size 1 "change-size line budget raised from 800 to 9000" bash -c 'sed -i.b "s/:-800/:-9000/" scripts/check-change-size.sh; rm -f scripts/check-change-size.sh.b'
-probe floor_unreadable 1 "UNREADABLE vitest.config.ts" bash -c 'echo "export default {}" > vitest.config.ts'
+probe floor_unreadable 1 "UNREADABLE vitest.config.ts: coverage floor was" bash -c 'echo "export default {}" > vitest.config.ts'
 probe config_deleted 1 "the config the gates read is deleted" git rm -q test-count.txt
 
 # (c) tools switched off

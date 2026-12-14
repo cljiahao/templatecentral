@@ -79,7 +79,7 @@ jobs:
             echo "shard $(shard) has nothing to run: $files test files give $count shards"
             exit 0
           fi
-          pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$(shard).json" --outputFile.json="shard/counts/shard-$(shard).json" --shard="$(shard)/$count"
+          pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$(shard).json" --outputFile.json="shard/counts/shard-$(shard).json" --shard="$(shard)/$count"
         displayName: Tests (this shard, coverage in the blob report, counts in the json report)
       - task: PublishPipelineArtifact@1
         inputs: { targetPath: shard, artifact: "vitest-shard-$(shard)" }

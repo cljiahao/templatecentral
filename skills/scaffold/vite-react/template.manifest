@@ -79,6 +79,9 @@ template/src/lib/constants/routes.ts 644 - -
 template/src/lib/errors/api-error.ts 644 - -
 template/src/lib/errors/error-log-handler.ts 644 - -
 template/src/lib/errors/global-handlers.test.ts 644 - -
+template/src/lib/errors/api-error.test.ts 644 - -
+template/src/lib/constants/env.test.ts 644 - -
+template/src/features/auth/hooks/use-auth.test.tsx 644 - -
 template/src/lib/errors/global-handlers.ts 644 - -
 template/src/lib/errors/index.ts 644 - -
 template/src/lib/utils/index.ts 644 - -

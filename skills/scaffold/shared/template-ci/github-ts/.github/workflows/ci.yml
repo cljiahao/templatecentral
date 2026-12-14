@@ -128,7 +128,7 @@ jobs:
             echo "shard $SHARD has nothing to run: $files test files give $count shards"
             exit 0
           fi
-          pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$SHARD.json" --outputFile.json="shard/counts/shard-$SHARD.json" --shard="$SHARD/$count"
+          pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$SHARD.json" --outputFile.json="shard/counts/shard-$SHARD.json" --shard="$SHARD/$count"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vitest-shard-${{ matrix.shard }}

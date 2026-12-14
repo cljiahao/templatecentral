@@ -107,6 +107,8 @@ jobs:
         run: bash scripts/harness-refresh-keys.test.sh
       - name: Regen-harness retired rows tests
         run: bash scripts/regen-harness-retired.test.sh
+      - name: Pristine history tests
+        run: bash scripts/pristine-history.test.sh
 
   harness-refresh-tests-2:
     name: Harness refresh tests, shard 2/2
