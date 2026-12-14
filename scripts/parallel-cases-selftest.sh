@@ -5,7 +5,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d "${TMPDIR:-/tmp}/pctest.XXXXXX") || exit 1
 export TMPDIR="$W/tmp"; mkdir -p "$TMPDIR"
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329  # runs only through the EXIT trap, which shellcheck does not follow
 cleanup() { local f; for f in "$W"/pids/*; do [ -e "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; done; rm -rf "$W"; }
 trap cleanup EXIT
 fail=0
@@ -65,7 +65,7 @@ interrupt_pool() { # <signal> [worker script, default worker.sh] [label suffix]
   reset
   cat >"$W/int.sh" <<'EOF2'
 source "$1/scripts/parallel-cases.sh"
-D=$(mktemp -d "$TMPDIR/drvtmp.XXXXXX"); MARK="$2/exit-trap"; trap 'rm -rf "$D"; : >"$MARK"' EXIT
+D=$(mktemp -d "$TMPDIR/drvtmp.XXXXXX"); MARK="$2/exit-trap"; trap 'rm -rf "$D"; : >"$MARK"; echo '"'"'quoted'"'"' >/dev/null' EXIT
 pc_init || exit 2
 for i in $(seq 1 "$3"); do pc_run "case $i" bash "$2/$4" "$2" "$i"; done
 pc_finish

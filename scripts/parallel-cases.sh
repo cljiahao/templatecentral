@@ -77,9 +77,9 @@ pc_install_traps() {
   local f old
   f=$(mktemp "${TMPDIR:-/tmp}/pct.XXXXXX") || return 1
   trap -p EXIT >"$f"
-  eval "set -- $(cat "$f")"
-  old=${3:-}
-  rm -f "$f"
+  old=$(cat "$f"); rm -f "$f"
+  # `trap -p` prints: trap -- '<command>' EXIT, with each ' in the command written as '\''
+  old=${old#"trap -- '"}; old=${old%"' EXIT"}; old=${old//"'\\''"/"'"}
   # shellcheck disable=SC2064
   trap "pc_cleanup${old:+; $old}" EXIT
   trap 'exit 130' INT
