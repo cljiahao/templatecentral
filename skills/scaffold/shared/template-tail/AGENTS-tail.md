@@ -11,6 +11,6 @@ No hook enforces these. Authenticate every route that reads or changes user data
 Branch from fresh `main` (`git fetch -p`, `git pull --ff-only`).
 Fix stale docs in the same change; `scripts/check-docs.sh` checks them.
 Before a push: run the `code-reviewer` agent on the diff.
-Merge only the commit you verified and reviewed: right before the merge run `bash scripts/check-head-match.sh <full-sha>` (local HEAD, the verified sha and the remote branch head must match; git only, any host), and use the host's head-matched merge option when it has one (GitHub: `gh pr merge --match-head-commit <full-sha>`).
+Merge only the verified, reviewed commit: run `bash scripts/check-head-match.sh <full-sha>` first, and use `gh pr merge --match-head-commit <full-sha>` where the host has it.
 
 A failing gate: fix its cause, never suppress it; change a gate or rule only in its own reviewed change.
