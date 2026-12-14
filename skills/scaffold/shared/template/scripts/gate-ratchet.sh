@@ -6,6 +6,7 @@
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
 #   (b) no numeric threshold is lowered (floors: coverage lines in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold).
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
+#   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
@@ -214,6 +215,13 @@ while IFS= read -r b; do
   if [ "$grc" -ge 2 ]; then finding UNREADABLE "$b" "the baseline cannot be read: $(tr '\n' ' ' < "$wd/gb.out" | cut -c1-300)"
   else while IFS= read -r l; do case "$l" in WEAKENED*) printf '%s\n' "$l" ;; esac; done < "$wd/gb.out"; weak=1; fi
 done < <(grep -Ei '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
+
+# (e) the complexity ignore allow-list may only shrink: an entry that HEAD has and the merge base lacks is growth (a new file counts every entry). It is waived like any other finding, by the human-applied allow-gate-change label, so a person reviews each added directory.
+al_entries() { show "$1" "$2" | sed -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d' -e 's#/\*\*$##' -e 's#/$##' | sort -u; }
+while IFS= read -r a; do
+  al_entries "$mb" "$a" > "$wd/al.base"; al_entries HEAD "$a" > "$wd/al.head"
+  while IFS= read -r l; do finding WEAKENED "$a" "complexity allow-list entry added: $l"; done < <(comm -13 "$wd/al.base" "$wd/al.head")
+done < <(grep -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths")
 
 if [ "$weak" -ne 0 ]; then
   echo "gate-ratchet: a gate is weaker than at the merge base (findings above)." >&2

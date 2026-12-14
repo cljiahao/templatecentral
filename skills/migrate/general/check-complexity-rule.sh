@@ -63,16 +63,46 @@ $UALLOW
 ALLOWED_DIRS
   return 1
 }
+# srcroots: the directories that hold the project's own source, one per line: the stack's standard roots, the literal leading directories of every include and rootDir of the root tsconfig*.json files, and the top-level Python packages (a directory with an __init__.py whose parent is the project root or src). An allow-list entry may not be, sit inside, or contain one of them.
+srcroots() {
+  local f d
+  printf '%s\n' src app pages lib test tests e2e
+  if command -v node >/dev/null 2>&1; then
+    for f in "$P"/tsconfig*.json; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      node -e '
+        let t = require("fs").readFileSync(process.argv[1], "utf8"), j;
+        t = t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"\\])\/\/.*$/gm, "$1").replace(/,(\s*[}\]])/g, "$1");
+        try { j = JSON.parse(t); } catch (e) { process.exit(0); }
+        const o = j.compilerOptions || {}, v = [].concat(j.include || [], o.rootDir || [], o.rootDirs || []);
+        for (const x of v) {
+          if (typeof x !== "string") continue;
+          const segs = []; for (const g of x.replace(/^(\.\/)+/, "").split("/")) { if (/[*?[{]/.test(g) || g === "" || g === "." || g === "..") break; segs.push(g); }
+          let d = segs.join("/");
+          if (/\.[A-Za-z0-9]+$/.test(segs[segs.length - 1] || "")) d = segs.slice(0, -1).join("/");
+          if (d && /^[A-Za-z0-9._@-]+(\/[A-Za-z0-9._@-]+)*$/.test(d)) console.log(d);
+        }' "$f" 2>/dev/null
+    done
+  fi
+  tracked | grep -E '(^|/)__init__\.py$' | while IFS= read -r f; do
+    d=${f%/__init__.py}; [ "$d" != "$f" ] || continue
+    case "$d" in */*/*) ;; src/*) printf '%s\n' "$d" ;; */*) ;; *) printf '%s\n' "$d" ;; esac
+  done
+}
 # userallow: the project's own allow-list of vendored or static asset directories (.claude/complexity-ignore-allow.txt). It counts only while git tracks it, so the user committed it. Prints one directory per line; a line that is not a plain relative directory prints BAD:<line>. Without the file it prints nothing.
 userallow() {
-  local f=.claude/complexity-ignore-allow.txt l
+  local f=.claude/complexity-ignore-allow.txt l r roots
   if [ ! -f "$P/$f" ] || [ -L "$P/$f" ]; then return 0; fi
   if ! git -C "$P" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then echo "BAD:$f is not tracked by git (git add it, the user commits it)"; return 0; fi
+  roots=$(srcroots | sort -u)
   while IFS= read -r l || [ -n "$l" ]; do
     l=${l%$'\r'}
     case "$l" in '' | '#'*) continue ;; esac
     l=${l%/\*\*}; l=${l%/}
-    if printf '%s' "$l" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$l" | grep -Eq '(^|/)\.\.?(/|$)'; then printf '%s\n' "$l"; else echo "BAD:entry '$l' is not a plain relative directory"; fi
+    if printf '%s' "$l" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$l" | grep -Eq '(^|/)\.\.?(/|$)'; then
+      r=$(printf '%s\n' "$roots" | awk -v e="$l" '$0 == e || index(e, $0 "/") == 1 || index($0, e "/") == 1 { print; exit }')
+      if [ -n "$r" ]; then echo "BAD:entry '$l' is, sits inside or contains the project source root '$r'; the allow-list is for vendored or static asset directories, never project source"; else printf '%s\n' "$l"; fi
+    else echo "BAD:entry '$l' is not a plain relative directory"; fi
   done <"$P/$f"
 }
 check_typescript() {

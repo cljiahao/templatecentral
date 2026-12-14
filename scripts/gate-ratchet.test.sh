@@ -197,6 +197,26 @@ check 0 "$EC" "config nested: a raised floor in the same nested config passes ($
 mk guard_case; addpath "$T/guard_case" "Scripts/Check-Extra.sh" 'x'; git -C "$T/guard_case" commit -q -m g
 check 1 "$(cd "$T/guard_case" && bash scripts/gate-ratchet.sh --list-guarded HEAD | grep -c -i 'check-extra')" "guarded set: a case-variant check script is guarded"
 
+# (e) complexity allow-list: an entry added after the merge base is a weakening; an entry already in the base is not
+mk al_add; plumb "$T/al_add" ".claude/complexity-ignore-allow.txt" 'vendor'
+git -C "$T/al_add" checkout -q main; git -C "$T/al_add" merge -q --ff-only feat; git -C "$T/al_add" checkout -q feat
+plumb "$T/al_add" ".claude/complexity-ignore-allow.txt" 'vendor
+src'; run "$T/al_add"
+check 1 "$EC" "allow-list: an added entry fails ($OUT)"; check 1 "$(printf '%s\n' "$OUT" | grep -c -F 'complexity allow-list entry added: src')" "allow-list: output names the added entry ($OUT)"
+check 0 "$(printf '%s\n' "$OUT" | grep -c -F 'entry added: vendor')" "allow-list: the entry already in the base is not named ($OUT)"
+mk al_same; plumb "$T/al_same" ".claude/complexity-ignore-allow.txt" '# assets
+vendor/
+'; git -C "$T/al_same" checkout -q main; git -C "$T/al_same" merge -q --ff-only feat; git -C "$T/al_same" checkout -q feat
+plumb "$T/al_same" ".claude/complexity-ignore-allow.txt" 'vendor/**
+# a new comment
+'; run "$T/al_same"
+check 0 "$EC" "allow-list: the same entry spelled another way, plus a comment, passes ($OUT)"
+mk al_new; plumb "$T/al_new" ".claude/complexity-ignore-allow.txt" 'public'; run "$T/al_new"
+check 1 "$EC" "allow-list: a new allow-list file counts every entry ($OUT)"
+mk al_rm; plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" 'public'; git -C "$T/al_rm" checkout -q main; git -C "$T/al_rm" merge -q --ff-only feat; git -C "$T/al_rm" checkout -q feat
+plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" ''; run "$T/al_rm"
+check 0 "$EC" "allow-list: removing an entry passes ($OUT)"
+
 # Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
 mk pinned
 (cd "$T/pinned" && mkdir -p .claude/skills/skill-audit .claude/skills/test-consolidate \
