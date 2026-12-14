@@ -10,7 +10,7 @@ COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 # Nothing may sit outside a group after the first one, so a case cannot run in no shard, and no exit may sit inside a group or
 # between groups, so each group runs to its end and the only exit is the last line: `--check-shards` proves that layout
 # and that SHARD_OF assigns each group to exactly one of the two shards; `--check-shards-selftest` proves the check refuses each breakage.
-SHARD_OF="classify-apply=1 pristine-manifest=2 recovery=2"
+SHARD_OF="classify-apply=1 pristine-manifest=1 recovery=2"
 SHARD_SEL=""
 SHARD_RAN=""
 shard_check() { # shard_check <script file>
