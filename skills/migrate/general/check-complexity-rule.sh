@@ -67,7 +67,7 @@ ALLOWED_DIRS
 srcroots() {
   local f d js
   printf '%s\n' src app pages lib test tests e2e
-  js=$(cat <<'JS'
+  IFS= read -r -d '' js <<'JS' || true
         let t = require("fs").readFileSync(process.argv[1], "utf8"), j;
         t = t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"\\])\/\/.*$/gm, "$1").replace(/,(\s*[}\]])/g, "$1");
         try { j = JSON.parse(t); } catch (e) { process.exit(0); }
@@ -80,7 +80,6 @@ srcroots() {
           if (d && /^[A-Za-z0-9._@-]+(\/[A-Za-z0-9._@-]+)*$/.test(d)) console.log(d);
         }
 JS
-)
   if command -v node >/dev/null 2>&1; then
     for f in "$P"/tsconfig*.json; do
       [ -f "$f" ] && [ ! -L "$f" ] || continue
