@@ -199,6 +199,18 @@ fi
   awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\"ASYNC251\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 1 "$EC" "ruff config: a global ignore for ASYNC251 fails ($OUT)"
+  new_proj sel_single
+  awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\047BLE001\047]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 1 "$EC" "ruff config: a single-quoted per-file-ignore for BLE001 fails ($OUT)"
+  new_proj sel_all
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\"ALL\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 1 "$EC" "ruff config: ignore ALL fails ($OUT)"
+  new_proj sel_all_single
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\047ALL\047]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 1 "$EC" "ruff config: single-quoted ignore ALL fails ($OUT)"
   new_proj sel_other
   awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"S101\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"

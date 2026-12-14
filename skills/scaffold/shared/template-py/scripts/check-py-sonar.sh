@@ -5,7 +5,7 @@
 # The limits are fixed in this file and complexipy reads no config (--isolated) and honours no inline ignore comment (--no-ignore), so a project cannot loosen them from pyproject.toml or a comment; the ratchet gate and the protect-files hook guard this file.
 # Fails closed: a missing complexipy or python3 is an error with the install command, never a skip.
 # The ruff rules this gate relies on (C901, FIX001, FIX002, BLE, ASYNC, A) must stay in pyproject.toml select, and no ruff ignore or per-file-ignores entry may name them; a missing entry or a listed ignore is a finding, so the rules cannot be dropped quietly.
-# Will not catch: a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
+# Will not catch: a ruff.toml or .ruff.toml that overrides pyproject.toml, a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
 set -uo pipefail
 export LC_ALL=C
 
@@ -35,12 +35,11 @@ for code in C901 FIX001 FIX002 BLE ASYNC A; do
     fail=1
   fi
 done
-ruff_lines | grep -E '"(C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)"' > "$tmp/ignored.txt" || true
+ruff_lines | grep -E "[\"'](ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)[\"']" > "$tmp/ignored.txt" || true
 while IFS= read -r l; do
   echo "pyproject.toml: a ruff ignore names a rule this gate needs: $(printf '%s' "$l" | tr -s ' '). Fix: remove the code from the ignore list and fix the finding instead"
   fail=1
 done < "$tmp/ignored.txt"
-
 
 # $tests is a space separated list of folders (never user input), split on purpose.
 # shellcheck disable=SC2086

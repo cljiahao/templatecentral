@@ -77,6 +77,8 @@ probe strict_gone 1 "UNREADABLE tsconfig.json" bash -c 'echo "{ \"compilerOption
 probe pyright_lowered 1 "typeCheckingMode lowered from strict to basic" bash -c 'echo "{ \"typeCheckingMode\": \"basic\" }" > pyrightconfig.json'
 probe ruff_select 1 "ruff select entry dropped: \"C90\"" bash -c 'sed -i.b "/\"C90\"/d" pyproject.toml; rm -f pyproject.toml.b'
 probe ruff_ignore_guarded 1 "ruff ignore added for a guarded rule" bash -c 'printf "[tool.ruff.lint.per-file-ignores]\n\"src/**\" = [\"BLE001\"]\n" >> pyproject.toml'
+probe ruff_ignore_single 1 "ruff ignore added for a guarded rule" bash -c 'printf "[tool.ruff.lint.per-file-ignores]\n\"src/**\" = [\x27BLE001\x27]\n" >> pyproject.toml'
+probe ruff_ignore_all 1 "ruff ignore added for a guarded rule" bash -c 'printf "[tool.ruff.lint]\nignore = [\"ALL\"]\n" >> pyproject.toml'
 probe ruff_ignore_other 0 "ok, no gate is weaker" bash -c 'printf "[tool.ruff.lint.per-file-ignores]\n\"test/**\" = [\"S101\"]\n" >> pyproject.toml'
 probe vulture_removed 1 "the [tool.vulture] section is removed" bash -c 'sed -i.b "/tool.vulture/d" pyproject.toml; rm -f pyproject.toml.b'
 probe eslint_off 1 "eslint rules set to off grew" bash -c 'echo "export default [{ rules: { semi: \"off\" } }]" > eslint.config.mjs'
