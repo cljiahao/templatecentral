@@ -6,6 +6,7 @@
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
 #   (b) no numeric threshold is lowered (floors: coverage lines in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold).
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
+#   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
@@ -87,7 +88,7 @@ cmp_num() {
 # rules_for <path>: the closed list of values read from one config, one "regex|min or max|label" row each.
 rules_for() {
   case "$(lc "${1##*/}")" in
-    vitest.config.* | vite.config.* | jest.config.*) echo 'lines:[[:space:]]*([0-9]+)|min|coverage floor' ;;
+    vitest.config.* | vite.config.* | jest.config.*) printf '%s\n' 'lines:[[:space:]]*([0-9]+)|min|coverage floor' 'branches:[[:space:]]*([0-9]+)|min|coverage branch floor' ;;
     pyproject.toml) printf '%s\n' '^[[:space:]]*fail_under[[:space:]]*=[[:space:]]*([0-9]+)|min|coverage fail_under' '^[[:space:]]*max-complexity[[:space:]]*=[[:space:]]*([0-9]+)|max|ruff max-complexity' '^[[:space:]]*max-args[[:space:]]*=[[:space:]]*([0-9]+)|max|ruff max-args' ;;
     .coveragerc) echo '^[[:space:]]*fail_under[[:space:]]*=[[:space:]]*([0-9]+)|min|coverage fail_under' ;;
     test-count.txt) echo '^[[:space:]]*min_tests[[:space:]]+([0-9]+)|min|test-count minimum' ;;
@@ -96,6 +97,12 @@ rules_for() {
     test-budget.sh) echo 'TEST_BUDGET_MAX_RATIO-([0-9]+)|max|test budget ratio' ;;
     .jscpd.json) echo '"threshold"[[:space:]]*:[[:space:]]*([0-9]+)|max|duplication threshold' ;;
   esac
+}
+
+# branch_on <path>: branch coverage was switched on at the merge base (branch = true) and must stay on at HEAD.
+branch_on() {
+  local re='^[[:space:]]*branch[[:space:]]*[=:][[:space:]]*["'"'"']?[Tt]rue'
+  if has "$mb" "$1" "$re" && ! has HEAD "$1" "$re"; then finding WEAKENED "$1" "branch coverage (branch = true) is turned off or removed"; fi
 }
 
 # ruff_select <ref> <path>: the quoted entries of the first select array, one per line.
@@ -170,7 +177,9 @@ while IFS= read -r p; do
       while IFS= read -r r; do finding WEAKENED "$p" "ruff select entry dropped: $r"; done < <(comm -23 "$wd/sel.base" "$wd/sel.head")
       ruff_ignored "$mb" "$p" > "$wd/ign.base"; ruff_ignored HEAD "$p" > "$wd/ign.head"
       while IFS= read -r r; do finding WEAKENED "$p" "ruff ignore added for a guarded rule: $(printf '%s' "$r" | tr -s ' ')"; done < <(comm -13 "$wd/ign.base" "$wd/ign.head")
-      if has "$mb" "$p" '^[[:space:]]*[[]tool[.]vulture[]]' && ! has HEAD "$p" '^[[:space:]]*[[]tool[.]vulture[]]'; then finding WEAKENED "$p" "the [tool.vulture] section is removed"; fi ;;
+      if has "$mb" "$p" '^[[:space:]]*[[]tool[.]vulture[]]' && ! has HEAD "$p" '^[[:space:]]*[[]tool[.]vulture[]]'; then finding WEAKENED "$p" "the [tool.vulture] section is removed"; fi
+      branch_on "$p" ;;
+    .coveragerc) branch_on "$p" ;;
     eslint.config.*)
       b=$(off_count "$mb" "$p"); h=$(off_count HEAD "$p")
       [ "$h" -le "$b" ] || finding WEAKENED "$p" "eslint rules set to off grew from $b to $h" ;;
@@ -222,6 +231,13 @@ while IFS= read -r b; do
   if [ "$grc" -ge 2 ]; then finding UNREADABLE "$b" "the baseline cannot be read: $(tr '\n' ' ' < "$wd/gb.out" | cut -c1-300)"
   else while IFS= read -r l; do case "$l" in WEAKENED*) printf '%s\n' "$l" ;; esac; done < "$wd/gb.out"; weak=1; fi
 done < <(grep -Ei '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
+
+# (e) the complexity ignore allow-list may only shrink: an entry that HEAD has and the merge base lacks is growth (a new file counts every entry). It is waived like any other finding, by the human-applied allow-gate-change label, so a person reviews each added directory.
+al_entries() { show "$1" "$2" | sed -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d' -e 's#/\*\*$##' -e 's#/$##' | sort -u; }
+while IFS= read -r a; do
+  al_entries "$mb" "$a" > "$wd/al.base"; al_entries HEAD "$a" > "$wd/al.head"
+  while IFS= read -r l; do finding WEAKENED "$a" "complexity allow-list entry added: $l"; done < <(comm -13 "$wd/al.base" "$wd/al.head")
+done < <(grep -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths")
 
 if [ "$weak" -ne 0 ]; then
   echo "gate-ratchet: a gate is weaker than at the merge base (findings above)." >&2

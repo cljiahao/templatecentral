@@ -70,6 +70,9 @@ addopts = [
 # Test files under src/tests are not production code, so they stay out of the --cov=src denominator.
 # The exclusion-reason gate (scripts/check-exclude-reasons.sh) fails any other omit entry that has no "reason:" comment.
 omit = ["src/tests/*"]
+# Branch (condition) coverage, as SonarQube scores new code: lines and conditions together. With branch = true the fail_under floor below is the combined statement and branch percentage.
+# The ratchet gate blocks turning it off.
+branch = true
 
 [tool.coverage.report]
 # Global floor on every --cov run. The ratchet gate blocks lowering it.

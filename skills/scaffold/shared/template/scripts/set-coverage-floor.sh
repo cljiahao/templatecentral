@@ -201,7 +201,7 @@ if [ "$KIND" != py ]; then
   command -v pnpm > /dev/null 2>&1 || refuse "pnpm is not installed, so the tests cannot run with coverage"
   rc=0
   if [ "$KIND" = ts ]; then
-    pnpm exec vitest --run --coverage --coverage.reporter=json-summary "--coverage.reportsDirectory=$tmp/cov" --coverage.thresholds.lines=0 > "$log" 2>&1 || rc=$?
+    pnpm exec vitest --run --coverage --coverage.reporter=json-summary "--coverage.reportsDirectory=$tmp/cov" --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 > "$log" 2>&1 || rc=$?
   else
     pnpm exec jest --coverage --coverageReporters=json-summary "--coverageDirectory=$tmp/cov" '--coverageThreshold={}' > "$log" 2>&1 || rc=$?
   fi

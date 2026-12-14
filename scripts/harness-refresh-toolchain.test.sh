@@ -66,6 +66,8 @@ for st in nextjs vite-react nestjs; do
   has "$st: prepare script (item 2)" 'lefthook install' "$d/package.json"
   has "$st: lefthook allowBuilds decision (item 2)" 'lefthook: false' "$d/pnpm-workspace.yaml"
   has "$st: seeded scripts ignored by eslint (item 3)" 'check-comments' "$d/eslint.config.mjs"
+  has "$st: plugin base copies ignored by eslint (item 3)" "'.claude/.harness-base/**'" "$d/eslint.config.mjs"
+  lacks "$st: no directory glob over the seeded hooks (item 3)" "'.claude/hooks/**'" "$d/eslint.config.mjs"
   has "$st: minimumReleaseAge ordering (item 5)" 'minimumReleaseAge: ' "$d/pnpm-workspace.yaml"
   has "$st: release-age exclude recorded (item 5)" 'some-pkg' "$d/.claude/release-age-exclude.txt"
   case "$out" in *"Release-age exemption"*"some-pkg"*) ok "$st: output names the recorded exemption" ;; *) no "$st: output does not name the exemption" ;; esac

@@ -21,8 +21,8 @@ mk() {
   mkdir -p "$w/scripts" "$w/.claude"
   git init -q -b main "$w"
   cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"
-  printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$w/vitest.config.ts"
-  printf '[tool.coverage.report]\nfail_under = 80\n[tool.ruff.lint]\nselect = [\n  "E",\n  "F",\n  "C90",\n]\n[tool.ruff.lint.mccabe]\nmax-complexity = 10\n[tool.vulture]\nmin_confidence = 80\n' > "$w/pyproject.toml"
+  printf 'export default { test: { coverage: { thresholds: { lines: 80, branches: 80 } } } }\n' > "$w/vitest.config.ts"
+  printf '[tool.coverage.run]\nbranch = true\n[tool.coverage.report]\nfail_under = 80\n[tool.ruff.lint]\nselect = [\n  "E",\n  "F",\n  "C90",\n]\n[tool.ruff.lint.mccabe]\nmax-complexity = 10\n[tool.vulture]\nmin_confidence = 80\n' > "$w/pyproject.toml"
   printf '{ "compilerOptions": { "strict": true } }\n' > "$w/tsconfig.json"
   printf '{ "typeCheckingMode": "strict" }\n' > "$w/pyrightconfig.json"
   printf 'min_tests 10\n' > "$w/test-count.txt"
@@ -64,11 +64,16 @@ probe script_deleted 1 "gate script named in .claude/gates.txt is deleted" git r
 # (b) thresholds: floors may not fall, limits may not rise
 probe vitest_floor 1 "coverage floor lowered from 80 to 50" bash -c 'sed -i.b "s/lines: 80/lines: 50/" vitest.config.ts; rm -f vitest.config.ts.b'
 probe fail_under 1 "coverage fail_under lowered from 80 to 70" bash -c 'sed -i.b "s/fail_under = 80/fail_under = 70/" pyproject.toml; rm -f pyproject.toml.b'
+probe branch_floor 1 "coverage branch floor lowered from 80 to 50" bash -c 'sed -i.b "s/branches: 80/branches: 50/" vitest.config.ts; rm -f vitest.config.ts.b'
+probe branch_floor_removed 1 "coverage branch floor was 80 at the merge base and cannot be read now" bash -c 'sed -i.b "s/, branches: 80//" vitest.config.ts; rm -f vitest.config.ts.b'
+probe branch_floor_raised 0 "ok, no gate is weaker" bash -c 'sed -i.b "s/branches: 80/branches: 90/" vitest.config.ts; rm -f vitest.config.ts.b'
+probe branch_off 1 "branch coverage (branch = true) is turned off or removed" bash -c 'sed -i.b "s/branch = true/branch = false/" pyproject.toml; rm -f pyproject.toml.b'
+probe branch_removed 1 "branch coverage (branch = true) is turned off or removed" bash -c 'sed -i.b "/^branch = true/d" pyproject.toml; rm -f pyproject.toml.b'
 probe complexity 1 "ruff max-complexity raised from 10 to 20" bash -c 'sed -i.b "s/max-complexity = 10/max-complexity = 20/" pyproject.toml; rm -f pyproject.toml.b'
 probe test_count 1 "test-count minimum lowered from 10 to 1" bash -c 'echo "min_tests 1" > test-count.txt'
 probe bundle 1 "bundle budget raised from 200 to 900" bash -c 'echo "max_gzip_kb 900" > .claude/bundle-budget.txt'
 probe change_size 1 "change-size line budget raised from 800 to 9000" bash -c 'sed -i.b "s/:-800/:-9000/" scripts/check-change-size.sh; rm -f scripts/check-change-size.sh.b'
-probe floor_unreadable 1 "UNREADABLE vitest.config.ts" bash -c 'echo "export default {}" > vitest.config.ts'
+probe floor_unreadable 1 "UNREADABLE vitest.config.ts: coverage floor was" bash -c 'echo "export default {}" > vitest.config.ts'
 probe config_deleted 1 "the config the gates read is deleted" git rm -q test-count.txt
 
 # (c) tools switched off
@@ -200,6 +205,26 @@ check 0 "$EC" "config nested: a raised floor in the same nested config passes ($
 # guarded set: a case-variant gate file is guarded
 mk guard_case; addpath "$T/guard_case" "Scripts/Check-Extra.sh" 'x'; git -C "$T/guard_case" commit -q -m g
 check 1 "$(cd "$T/guard_case" && bash scripts/gate-ratchet.sh --list-guarded HEAD | grep -c -i 'check-extra')" "guarded set: a case-variant check script is guarded"
+
+# (e) complexity allow-list: an entry added after the merge base is a weakening; an entry already in the base is not
+mk al_add; plumb "$T/al_add" ".claude/complexity-ignore-allow.txt" 'vendor'
+git -C "$T/al_add" checkout -q main; git -C "$T/al_add" merge -q --ff-only feat; git -C "$T/al_add" checkout -q feat
+plumb "$T/al_add" ".claude/complexity-ignore-allow.txt" 'vendor
+src'; run "$T/al_add"
+check 1 "$EC" "allow-list: an added entry fails ($OUT)"; check 1 "$(printf '%s\n' "$OUT" | grep -c -F 'complexity allow-list entry added: src')" "allow-list: output names the added entry ($OUT)"
+check 0 "$(printf '%s\n' "$OUT" | grep -c -F 'entry added: vendor')" "allow-list: the entry already in the base is not named ($OUT)"
+mk al_same; plumb "$T/al_same" ".claude/complexity-ignore-allow.txt" '# assets
+vendor/
+'; git -C "$T/al_same" checkout -q main; git -C "$T/al_same" merge -q --ff-only feat; git -C "$T/al_same" checkout -q feat
+plumb "$T/al_same" ".claude/complexity-ignore-allow.txt" 'vendor/**
+# a new comment
+'; run "$T/al_same"
+check 0 "$EC" "allow-list: the same entry spelled another way, plus a comment, passes ($OUT)"
+mk al_new; plumb "$T/al_new" ".claude/complexity-ignore-allow.txt" 'public'; run "$T/al_new"
+check 1 "$EC" "allow-list: a new allow-list file counts every entry ($OUT)"
+mk al_rm; plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" 'public'; git -C "$T/al_rm" checkout -q main; git -C "$T/al_rm" merge -q --ff-only feat; git -C "$T/al_rm" checkout -q feat
+plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" ''; run "$T/al_rm"
+check 0 "$EC" "allow-list: removing an entry passes ($OUT)"
 
 # Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
 mk pinned
