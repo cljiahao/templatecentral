@@ -601,6 +601,12 @@ jobs:
           "$tmp/actionlint" -color .github/workflows/*.yml
       - name: Run hooks.test.mjs
         run: node adapters/opencode/hooks.test.mjs
+      - name: Run Codex adapter tests
+        run: node adapters/codex/hooks.test.mjs
+      - name: Run Pi adapter tests
+        run: node adapters/pi/hooks.test.mjs
+      - name: Run shared adapter guard tests
+        run: node adapters/shared/core.test.mjs
       - name: Sonar parity of the seeded lint configs
         run: bash scripts/check-sonar-parity.sh
       - name: Sonar parity check tests

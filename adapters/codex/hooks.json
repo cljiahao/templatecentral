@@ -1,0 +1,27 @@
+{
+  "description": "templateCentral in-agent guards. Replace /abs/path/to/templateCentral with the clone path, then copy this file to .codex/hooks.json (project) or ~/.codex/hooks.json (user) and trust it with /hooks.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|Edit|Write)$",
+        "hooks": [
+          { "type": "command", "command": "node /abs/path/to/templateCentral/adapters/codex/hook.mjs", "statusMessage": "templateCentral guard" }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node /abs/path/to/templateCentral/adapters/codex/hook.mjs", "statusMessage": "templateCentral prompt guard" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node /abs/path/to/templateCentral/adapters/codex/hook.mjs", "timeout": 300, "statusMessage": "templateCentral test gate" }
+        ]
+      }
+    ]
+  }
+}

@@ -12,3 +12,7 @@ allowBuilds:
   # lefthook ships its binary via optional deps; pnpm still needs an explicit decision or install fails with ERR_PNPM_IGNORED_BUILDS.
   lefthook: false
   # argon2: true — uncomment when running templatecentral:add auth; argon2 is a native Node addon.
+
+# Patched releases of transitive dependencies, so the deps gate passes, since it fails on any advisory. Bump a range when a newer patch ships; drop an override once the dependency that needs it ships the fix itself. Never add an advisory ignore here.
+overrides:
+  minimatch: ^11.0.9

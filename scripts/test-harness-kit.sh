@@ -1925,7 +1925,7 @@ expect_gate 0 comments "$r" "honours skip-comment-check" "skip-comment-check"
 DB="$T/deps-bin"
 mkdir -p "$DB"
 # shellcheck disable=SC2016  # literal $FIXTURE / $* belong to the generated stub scripts.
-printf '#!/bin/sh\necho "$*" >> "%s/argv"\ncat "$FIXTURE"\nexit 1\n' "$DB" > "$DB/pnpm"
+printf '#!/bin/sh\necho "$*" >> "%s/argv"\ncat "$FIXTURE"\n# real pnpm audit exits 0 when clean and 1 when it finds advisories; PNPM_RC overrides\nif [ -n "$PNPM_RC" ]; then exit "$PNPM_RC"; fi\ngrep -q \x27"advisories":{}\x27 "$FIXTURE" && exit 0\nexit 1\n' "$DB" > "$DB/pnpm"
 # pipx stub: the uv export (…/req.txt) gets $FIXTURE, a project requirements file gets $FIXTURE_REQ
 # when set. A file holding an editable `-e .` line reports it as skipped, as pip-audit does.
 cat > "$DB/pipx" <<'STUB'
@@ -1937,8 +1937,12 @@ if grep -q '^-e ' "$f" 2>/dev/null; then
   echo '{"dependencies":[{"name":"myproj","skip_reason":"Dependency not found on PyPI and could not be audited: myproj (0.1.0)"}],"fixes":[]}'
   exit 1
 fi
-case "$f" in */req.txt) cat "$FIXTURE" ;; *) cat "${FIXTURE_REQ:-$FIXTURE}" ;; esac
-exit 1
+case "$f" in */req.txt) src="$FIXTURE" ;; *) src="${FIXTURE_REQ:-$FIXTURE}" ;; esac
+cat "$src"
+# real pip-audit exits 0 when clean and 1 when it finds vulnerabilities; PIP_RC overrides
+if [ -n "$PIP_RC" ]; then exit "$PIP_RC"; fi
+grep -q '"vulns":\[{' "$src" && exit 1
+exit 0
 STUB
 # uv stub: a packaged project exports itself as `-e .` unless --no-emit-project is passed.
 cat > "$DB/uv" <<'STUB'
@@ -1988,8 +1992,17 @@ days_from_now() { date -u -d "+$1 days" +%Y-%m-%d 2>/dev/null || date -u -v"+${1
 FUT=$(days_from_now 90)
 expect_deps 0 "pnpm, no advisories passes" pnpm-lock.yaml "$PNPM_CLEAN" "" ""
 expect_deps 1 "pnpm, one high advisory fails" pnpm-lock.yaml "$PNPM_HIGH" "" "GHSA-aaaa-bbbb-cccc"
-expect_deps 0 "pnpm, moderate only passes" pnpm-lock.yaml "$PNPM_MOD" "" ""
+expect_deps 1 "pnpm, moderate advisory fails" pnpm-lock.yaml "$PNPM_MOD" "" "GHSA-dddd-eeee-ffff"
 expect_deps 0 "pnpm, high advisory allowlisted until future" pnpm-lock.yaml "$PNPM_HIGH" "# why\nGHSA-aaaa-bbbb-cccc $FUT no fix released yet\n" ""
+PNPM_LOW="{\"advisories\":{\"4\":{\"id\":4,\"module_name\":\"debug\",\"severity\":\"low\",\"github_advisory_id\":\"GHSA-mmmm-nnnn-oooo\"}},$PNPM_META}"
+expect_deps 1 "pnpm, low advisory fails" pnpm-lock.yaml "$PNPM_LOW" "" "GHSA-mmmm-nnnn-oooo"
+expect_deps 0 "pnpm, moderate advisory allowlisted until future passes" pnpm-lock.yaml "$PNPM_MOD" "GHSA-dddd-eeee-ffff $FUT no fix released yet\n" ""
+expect_deps 1 "allowlist entry matching no advisory fails as stale" pnpm-lock.yaml "$PNPM_CLEAN" "GHSA-aaaa-bbbb-cccc $FUT no longer needed\n" "stale allowlist entry"
+expect_deps 1 "stale entry fails even when another entry matches" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $FUT reason\nGHSA-zzzz-zzzz-zzzz $FUT reason\n" "stale allowlist entry GHSA-ZZZZ-ZZZZ-ZZZZ"
+rm -f "$DB/argv"
+expect_deps 0 "pnpm audit covers dev dependencies and every severity" pnpm-lock.yaml "$PNPM_CLEAN" "" ""
+grep -qx 'audit --json' "$DB/argv"
+check 0 "$?" "deps: pnpm audit runs without --prod"
 expect_deps 1 "allowlist entry expired fails" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2000-01-01 old\n" "expired"
 expect_deps 1 "allowlist expired entry fails even with no advisory" pnpm-lock.yaml "$PNPM_CLEAN" "GHSA-aaaa-bbbb-cccc 2000-01-01 old\n" "expired"
 expect_deps 1 "allowlist malformed line fails" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc soon whenever\n" "malformed"
@@ -1999,6 +2012,15 @@ expect_deps 0 "allowlist matches a CVE alias" pnpm-lock.yaml "$PNPM_HIGH" "CVE-2
 expect_deps 0 "allowlist ids match case-insensitively" pnpm-lock.yaml "$PNPM_HIGH" "ghsa-aaaa-bbbb-cccc $FUT reason\n" ""
 expect_deps 1 "unparseable audit output fails" pnpm-lock.yaml "not json" "" "returned no report"
 expect_deps 1 "audit error object without advisories fails" pnpm-lock.yaml '{"error":{"code":"ERR_PNPM_AUDIT_BAD_RESPONSE"}}' "" "returned no report"
+# Network or registry failure: the audit prints no usable report. None of these may pass.
+PNPM_RC=1 expect_deps 1 "pnpm audit exit 1 with empty body (registry unreachable) fails" pnpm-lock.yaml "" "" "returned no report"
+PNPM_RC=2 expect_deps 1 "pnpm audit exit 2 with a clean-looking report fails" pnpm-lock.yaml "$PNPM_CLEAN" "" "exit 2"
+PNPM_RC=1 expect_deps 1 "pnpm audit exit 1 with empty advisories and packages counted fails" pnpm-lock.yaml "$PNPM_CLEAN" "" "no advisory in its report"
+PNPM_RC=1 expect_deps 1 "pnpm audit error key with empty advisories and packages counted fails" pnpm-lock.yaml "{\"error\":{\"code\":\"ERR_PNPM_AUDIT_BAD_RESPONSE\"},\"advisories\":{},$PNPM_META}" "" "reported an error"
+PNPM_RC=0 expect_deps 1 "pnpm audit exit 0 with an error key fails" pnpm-lock.yaml "{\"error\":{\"code\":\"ERR_X\"},\"advisories\":{},$PNPM_META}" "" "reported an error"
+PIP_RC=1 expect_deps 1 "pip-audit exit 1 with empty body (index unreachable) fails" requirements.txt "" "" "returned no report"
+PIP_RC=1 expect_deps 1 "pip-audit exit 1 with a clean-looking report fails" requirements.txt "$PIP_CLEAN" "" "no advisory in its report"
+PIP_RC=2 expect_deps 1 "pip-audit exit 2 with a clean-looking report fails" requirements.txt "$PIP_CLEAN" "" "exit 2"
 expect_deps 1 "pip-audit, vulnerable requirement fails" requirements.txt "$PIP_VULN" "" "PYSEC-2099-1"
 expect_deps 0 "pip-audit, clean passes" requirements.txt "$PIP_CLEAN" "" ""
 expect_deps 0 "pip-audit, allowlist matches a GHSA alias" requirements.txt "$PIP_VULN" "GHSA-gggg-hhhh-iiii $FUT reason\n" ""
@@ -2026,11 +2048,11 @@ expect_deps 1 "allowlist month 13 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHS
 expect_deps 1 "allowlist 2999-02-30 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-02-30 reason\n" "not a calendar date"
 expect_deps 1 "allowlist day 00 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-01-00 reason\n" "not a calendar date"
 expect_deps 1 "allowlist 2999-02-29 is malformed (not a leap year)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-02-29 reason\n" "not a calendar date"
-expect_deps 1 "allowlist leap day is a real date (rejected only for being too far out)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2996-02-29 reason\n" "more than 180 days out"
+expect_deps 1 "allowlist leap day is a real date (rejected only for being too far out)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2996-02-29 reason\n" "more than 90 days out"
 rm -f "$DB/argv"
 expect_deps 1 "uv.lock audits the exported requirements" uv.lock "$PIP_VULN" "" "PYSEC-2099-1"
-grep -q '^export --frozen --no-dev --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o ' "$DB/argv"
-check 0 "$?" "deps: uv.lock exports prod requirements without the project itself, quietly"
+grep -q '^export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o ' "$DB/argv"
+check 0 "$?" "deps: uv.lock exports prod and dev requirements without the project itself, quietly"
 grep -qE '^run pip-audit==[0-9.]+ -r .*req\.txt --no-deps --disable-pip --format json --progress-spinner off$' "$DB/argv"
 check 0 "$?" "deps: uv.lock audit runs the pinned pip-audit on the hash-pinned export without resolving"
 # A packaged project: the uv stub exports `-e .` unless told not to, and pip-audit skips it.
@@ -2101,9 +2123,9 @@ for manifest in package.json5 package.yaml; do
 done
 unset SEED_FILE SEED_BODY
 
-# Expiry horizon: at most 180 days ahead of today (UTC).
-expect_deps 0 "allowlist expiry 180 days out is accepted" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 180) reason\n" ""
-expect_deps 1 "allowlist expiry 181 days out is rejected" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 181) reason\n" "expiry more than 180 days out"
+# Expiry horizon: at most 90 days ahead of today (UTC).
+expect_deps 0 "allowlist expiry 90 days out is accepted" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 90) reason\n" ""
+expect_deps 1 "allowlist expiry 91 days out is rejected" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 91) reason\n" "expiry more than 90 days out"
 rm -f "$DB/argv"
 FIXTURE_REQ="$T/deps-fixture-req"
 printf '%s' "$PIP_VULN" > "$FIXTURE_REQ"

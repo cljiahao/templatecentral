@@ -45,6 +45,9 @@ tests/golden/fences/*	bash scripts/regen-golden.test.sh
 tests/golden/*	@all
 tests/fixtures/defects/*	bash scripts/defect-report.test.sh
 adapters/*	node adapters/opencode/hooks.test.mjs
+adapters/*	node adapters/codex/hooks.test.mjs
+adapters/*	node adapters/pi/hooks.test.mjs
+adapters/*	node adapters/shared/core.test.mjs
 adapters/*	bash scripts/check-tests-wired.sh
 .claude-plugin/*	@all
 .claude/*	@all
