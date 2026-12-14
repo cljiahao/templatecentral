@@ -87,7 +87,7 @@ cmp_num() {
 # rules_for <path>: the closed list of values read from one config, one "regex|min or max|label" row each.
 rules_for() {
   case "$(lc "${1##*/}")" in
-    vitest.config.* | vite.config.* | jest.config.*) echo 'lines:[[:space:]]*([0-9]+)|min|coverage floor' ;;
+    vitest.config.* | vite.config.* | jest.config.*) printf '%s\n' 'lines:[[:space:]]*([0-9]+)|min|coverage floor' 'branches:[[:space:]]*([0-9]+)|min|coverage branch floor' ;;
     pyproject.toml) printf '%s\n' '^[[:space:]]*fail_under[[:space:]]*=[[:space:]]*([0-9]+)|min|coverage fail_under' '^[[:space:]]*max-complexity[[:space:]]*=[[:space:]]*([0-9]+)|max|ruff max-complexity' '^[[:space:]]*max-args[[:space:]]*=[[:space:]]*([0-9]+)|max|ruff max-args' ;;
     .coveragerc) echo '^[[:space:]]*fail_under[[:space:]]*=[[:space:]]*([0-9]+)|min|coverage fail_under' ;;
     test-count.txt) echo '^[[:space:]]*min_tests[[:space:]]+([0-9]+)|min|test-count minimum' ;;
@@ -96,6 +96,12 @@ rules_for() {
     test-budget.sh) echo 'TEST_BUDGET_MAX_RATIO-([0-9]+)|max|test budget ratio' ;;
     .jscpd.json) echo '"threshold"[[:space:]]*:[[:space:]]*([0-9]+)|max|duplication threshold' ;;
   esac
+}
+
+# branch_on <path>: branch coverage was switched on at the merge base (branch = true) and must stay on at HEAD.
+branch_on() {
+  local re='^[[:space:]]*branch[[:space:]]*[=:][[:space:]]*["'"'"']?[Tt]rue'
+  if has "$mb" "$1" "$re" && ! has HEAD "$1" "$re"; then finding WEAKENED "$1" "branch coverage (branch = true) is turned off or removed"; fi
 }
 
 # ruff_select <ref> <path>: the quoted entries of the first select array, one per line.
@@ -162,7 +168,9 @@ while IFS= read -r p; do
     pyproject.toml)
       ruff_select "$mb" "$p" > "$wd/sel.base"; ruff_select HEAD "$p" > "$wd/sel.head"
       while IFS= read -r r; do finding WEAKENED "$p" "ruff select entry dropped: $r"; done < <(comm -23 "$wd/sel.base" "$wd/sel.head")
-      if has "$mb" "$p" '^[[:space:]]*[[]tool[.]vulture[]]' && ! has HEAD "$p" '^[[:space:]]*[[]tool[.]vulture[]]'; then finding WEAKENED "$p" "the [tool.vulture] section is removed"; fi ;;
+      if has "$mb" "$p" '^[[:space:]]*[[]tool[.]vulture[]]' && ! has HEAD "$p" '^[[:space:]]*[[]tool[.]vulture[]]'; then finding WEAKENED "$p" "the [tool.vulture] section is removed"; fi
+      branch_on "$p" ;;
+    .coveragerc) branch_on "$p" ;;
     eslint.config.*)
       b=$(off_count "$mb" "$p"); h=$(off_count HEAD "$p")
       [ "$h" -le "$b" ] || finding WEAKENED "$p" "eslint rules set to off grew from $b to $h" ;;
