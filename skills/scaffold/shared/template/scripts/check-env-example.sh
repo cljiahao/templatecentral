@@ -188,6 +188,12 @@ check_project() {
     echo "check-env-example: the code reads $names but $example does not list it. Add '$names=' (or '# $names=' when it is optional)." >&2
     fail=$((fail + 1))
   done < <(comm -23 "$tmp/code" "$tmp/documented")
+  # One paste-ready block for every missing key, so drift that predates adoption is fixed in one edit. Message only: the refusal above is unchanged.
+  comm -23 "$tmp/code" "$tmp/documented" > "$tmp/missing"
+  if [ -s "$tmp/missing" ]; then
+    echo "check-env-example: paste these lines into $example (prefix a line with '# ' when the variable is optional):" >&2
+    sed 's/$/=/' "$tmp/missing" >&2
+  fi
 
   # A key is stale only when its exact spelling appears nowhere in the code (comments aside) and no pydantic settings field of that name in any case exists: a schema or ConfigService.get("NAME") reads it without a literal process.env access.
   # A platform-provided name may be listed for documentation, so a listed one is never stale.
