@@ -769,6 +769,12 @@ mv "$PRIST" "$PRIST.off"
 out=$(run "$T/rec")
 contains "no pristine list: fails closed to MODIFIED" "MODIFIED  scripts/test-budget.sh  (pristine-hashes.txt is missing; cannot prove it unmodified)" "$out"
 absent "no pristine list: nothing is REPLACE" "REPLACE   scripts/test-budget.sh" "$out"
+# the project-owned allow-list is settled before the released-hash list is read: with no list its entries still never read as an edit
+rm -rf "$T/recal"; cp -R "$T/rec" "$T/recal"
+printf 'some-pkg\n' >>"$T/recal/.claude/release-age-exclude.txt"
+out=$(run "$T/recal")
+contains "no pristine list: the allow-list is still SAME" "SAME      .claude/release-age-exclude.txt" "$out"
+absent "no pristine list: the allow-list is not MODIFIED" "MODIFIED  .claude/release-age-exclude.txt" "$out"
 mv "$PRIST.off" "$PRIST"
 # a project seeded by an older version that is not on the list gets a sidecar, never a replace
 seed "$T/old" nestjs

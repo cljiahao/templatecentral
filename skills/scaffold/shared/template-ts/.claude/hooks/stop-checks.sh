@@ -3,6 +3,7 @@
 # Block budget: a failing check blocks up to 3 times per session (count kept in <git-dir>/tc-stop-budget/<session_id>, never in the worktree).
 # After the 3rd block the hook exits 0 but prints a line starting UNVERIFIED: on stderr naming the failing check; it never passes silently.
 # A passing run (or nothing to check) clears that session's count. session_id must match [A-Za-z0-9_-]{1,128}, else the key is nosession.
+# Counter files older than a day are pruned whenever a block count is written; a finished session leaves one behind.
 # A counter that is not a plain integer counts as 2 (block once more, then UNVERIFIED). A count that cannot be stored (no git dir, unwritable)
 # falls back to stop_hook_active: the first stop blocks, the next stop exits 0 with UNVERIFIED:. Checks always run; the counter never skips them.
 # Documented limits (not caught): an agent deleting or rewriting the counter file, a hostile agent editing this hook,
