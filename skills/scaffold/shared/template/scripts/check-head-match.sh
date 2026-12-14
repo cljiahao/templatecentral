@@ -3,6 +3,7 @@
 # Usage: bash scripts/check-head-match.sh <verified-sha> [remote] [branch]    remote defaults to origin, branch to the current branch.
 # Git only: no gh, no token, no host API, so it works on GitHub, Azure DevOps or any git host. Run it right before the merge.
 # Exit: 0 all three match; 1 a mismatch, an unreachable remote or a branch missing on the remote (the line says which); 2 a usage error (not a full 40-hex sha, no branch to check).
+# GIT_TERMINAL_PROMPT=0: a remote that needs a credential fails at once instead of waiting on a prompt.
 # Fails closed: a short or upper-case sha is a usage error, never expanded; a remote that cannot be read is a failure, never a pass.
 # Not caught: a push to the branch between this check and the merge call. Use the host's head-matched merge option when it has one (GitHub: gh pr merge --match-head-commit <sha>).
 set -uo pipefail
@@ -25,7 +26,7 @@ fi
 LOCAL=$(git rev-parse --verify --quiet "HEAD^{commit}" 2> /dev/null) || { echo "FAIL: cannot read local HEAD"; exit 1; }
 [[ "$LOCAL" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: local HEAD is not a 40-hex sha (sha256 repository?): $LOCAL"; exit 1; }
 
-LS=$(git ls-remote --exit-code -- "$REMOTE" "refs/heads/$BRANCH" 2> /dev/null)
+LS=$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code -- "$REMOTE" "refs/heads/$BRANCH" 2> /dev/null)
 rc=$?
 if [[ $rc -ne 0 ]]; then
   if [[ $rc -eq 2 ]]; then echo "FAIL: branch $BRANCH is missing on remote $REMOTE"; else echo "FAIL: remote $REMOTE is unreachable or unreadable (git ls-remote exit $rc)"; fi

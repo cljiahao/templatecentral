@@ -72,6 +72,11 @@ run "$B" "$T/nonexistent.git" main
 check 1 "$RC" "unreachable remote fails"
 has "unreachable" "$OUT" "unreachable reason"
 
+# A remote that refuses the connection fails at once (no credential prompt, no hang).
+run "$B" "http://127.0.0.1:1/none.git" main
+check 1 "$RC" "refused http remote fails"
+has "unreachable" "$OUT" "refused remote reason"
+
 # Branch missing on the remote.
 run "$B" origin nope
 check 1 "$RC" "branch missing on remote fails"
