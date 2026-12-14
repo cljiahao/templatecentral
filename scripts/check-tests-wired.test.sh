@@ -197,6 +197,14 @@ tree job_if_ok
 printf "on: pull_request\njobs:\n  a:\n    steps:\n      - run: bash scripts/a.test.sh\n  b:\n    if: github.event_name == 'pull_request'\n    steps:\n      - run: bash scripts/b.test.sh\n" > "$T/job_if_ok/wf/ci.yml"
 run job_if_ok
 check 0 "$RC" "control: the allow-listed job if (event is pull_request) counts"
+tree job_if_docs
+printf "on: pull_request\njobs:\n  a:\n    steps:\n      - run: bash scripts/a.test.sh\n  b:\n    needs: changes\n    if: needs.changes.outputs.mode != 'docs-only'\n    steps:\n      - run: bash scripts/b.test.sh\n" > "$T/job_if_docs/wf/ci.yml"
+run job_if_docs
+check 0 "$RC" "control: the docs-only skip if counts"
+tree job_if_docs_eq
+printf "on: pull_request\njobs:\n  a:\n    steps:\n      - run: bash scripts/a.test.sh\n  b:\n    if: needs.changes.outputs.mode == 'docs-only'\n    steps:\n      - run: bash scripts/b.test.sh\n" > "$T/job_if_docs_eq/wf/ci.yml"
+run job_if_docs_eq
+check 1 "$RC" "bypass: the inverted docs-only if does not count"
 tree job_if_other
 printf "on: pull_request\njobs:\n  a:\n    steps:\n      - run: bash scripts/a.test.sh\n  b:\n    if: github.event_name == 'push'\n    steps:\n      - run: bash scripts/b.test.sh\n" > "$T/job_if_other/wf/ci.yml"
 run job_if_other
