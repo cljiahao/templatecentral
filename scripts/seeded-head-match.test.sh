@@ -37,7 +37,8 @@ run "$A"
 check 1 "$RC" "local ahead of remote, verified = remote: fails"
 has "local HEAD $B != verified $A" "$OUT" "names local vs verified"
 has "local HEAD $B != remote origin/main $A" "$OUT" "names local vs remote"
-[[ "$OUT" != *"remote origin/main $A != verified"* ]]; check 0 $? "remote equals verified: not reported"
+if [[ "$OUT" == *"remote origin/main $A != verified"* ]]; then NOREP=1; else NOREP=0; fi
+check 0 "$NOREP" "remote equals verified: not reported"
 
 run "$B"
 check 1 "$RC" "verified = local, remote behind: fails"
