@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLS="$ROOT/scripts/ci-docs-only.sh"
 WF="$ROOT/.github/workflows/validate-skills.yml"
 T=$(mktemp -d "${TMPDIR:-/tmp}/ci-docs-only.XXXXXX") || exit 1
-trap 'rm -rf "${T:?}"' EXIT
+trap 'chmod -R u+w "${T:?}" 2>/dev/null; rm -rf "${T:?}"' EXIT
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
@@ -184,6 +184,7 @@ assert "`auth` · " in s
 open(p, "w").write(s.replace("`auth` · ", "", 1))
 PYC
 check 1 "$(rc bash scripts/check-doc-sync.sh)" "an AGENTS.md add row that drops a capability fails the always-run doc sync"
+check "FAIL: AGENTS.md add row differs from skills/add/" "$(cd "$X" && bash scripts/check-doc-sync.sh 2>&1 | grep -o '^FAIL: AGENTS.md add row differs from skills/add/' | head -1)" "the dropped-capability failure names the AGENTS.md add row"
 cp "$X/AGENTS.md.good" "$X/AGENTS.md"; printf '\nReact 99 is the floor.\n' >> "$X/AGENTS.md"
 check 1 "$(rc bash scripts/check-versions.sh)" "an AGENTS.md with a wrong version claim fails the always-run version check"
 cp "$X/AGENTS.md.good" "$X/AGENTS.md"; printf '\nReact 99 is the floor.\n' >> "$X/skills/scaffold/SKILL.md"

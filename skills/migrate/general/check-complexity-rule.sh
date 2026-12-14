@@ -65,12 +65,9 @@ ALLOWED_DIRS
 }
 # srcroots: the directories that hold the project's own source, one per line: the stack's standard roots, the literal leading directories of every include and rootDir of the root tsconfig*.json files, and the top-level Python packages (a directory with an __init__.py whose parent is the project root or src). An allow-list entry may not be, sit inside, or contain one of them.
 srcroots() {
-  local f d
+  local f d js
   printf '%s\n' src app pages lib test tests e2e
-  if command -v node >/dev/null 2>&1; then
-    for f in "$P"/tsconfig*.json; do
-      [ -f "$f" ] && [ ! -L "$f" ] || continue
-      node -e '
+  IFS= read -r -d '' js <<'JS' || true
         let t = require("fs").readFileSync(process.argv[1], "utf8"), j;
         t = t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"\\])\/\/.*$/gm, "$1").replace(/,(\s*[}\]])/g, "$1");
         try { j = JSON.parse(t); } catch (e) { process.exit(0); }
@@ -81,7 +78,12 @@ srcroots() {
           let d = segs.join("/");
           if (/\.[A-Za-z0-9]+$/.test(segs[segs.length - 1] || "")) d = segs.slice(0, -1).join("/");
           if (d && /^[A-Za-z0-9._@-]+(\/[A-Za-z0-9._@-]+)*$/.test(d)) console.log(d);
-        }' "$f" 2>/dev/null
+        }
+JS
+  if command -v node >/dev/null 2>&1; then
+    for f in "$P"/tsconfig*.json; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      node -e "$js" "$f" 2>/dev/null
     done
   fi
   tracked | grep -E '(^|/)__init__\.py$' | while IFS= read -r f; do
