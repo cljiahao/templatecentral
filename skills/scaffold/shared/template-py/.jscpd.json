@@ -4,5 +4,11 @@
   "minLines": 10,
   "minTokens": 100,
   "reporters": ["console"],
-  "ignore": [".venv/**", "**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py"]
+  "ignore": [
+    ".venv/**",
+    "**/tests/**",
+    "**/test/**",
+    "**/test_*.py",
+    "// reason: test helpers are not production code and Sonar skips them too", "**/*_test.py", "**/conftest.py"
+  ]
 }

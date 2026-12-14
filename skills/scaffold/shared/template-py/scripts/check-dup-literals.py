@@ -7,20 +7,36 @@ from pathlib import Path
 
 MIN_LENGTH = 5
 MAX_ALLOWED = 2
-SKIP_DIRS = {".venv", "venv", "node_modules", "__pycache__", ".git", "site-packages", "build", "dist"}
+SKIP_DIRS = {
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".git",
+    "site-packages",
+    "build",
+    "dist",
+}
 TEST_DIRS = {"test", "tests"}
 
 
 def is_test_file(path: Path) -> bool:
     name = path.name
     in_test_dir = any(part in TEST_DIRS for part in path.parts[:-1])
-    return in_test_dir or name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
+    return (
+        in_test_dir
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+        or name == "conftest.py"
+    )
 
 
 def python_files(root: Path) -> list[Path]:
     if root.is_file():
         return [root]
-    found = [p for p in root.rglob("*.py") if not any(part in SKIP_DIRS for part in p.parts)]
+    found = [
+        p for p in root.rglob("*.py") if not any(part in SKIP_DIRS for part in p.parts)
+    ]
     return sorted(found)
 
 
@@ -29,8 +45,12 @@ def skipped_nodes(tree: ast.AST) -> set[int]:
     skip: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.JoinedStr):
-            skip.update(id(part) for part in ast.walk(node) if isinstance(part, ast.Constant))
-        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            skip.update(
+                id(part) for part in ast.walk(node) if isinstance(part, ast.Constant)
+            )
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        ):
             body = node.body
             first = body[0] if body else None
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
@@ -43,14 +63,21 @@ def duplicates(path: Path) -> list[str]:
     skip = skipped_nodes(tree)
     seen: dict[str, list[int]] = defaultdict(list)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip and len(node.value) >= MIN_LENGTH:
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in skip
+            and len(node.value) >= MIN_LENGTH
+        ):
             seen[node.value].append(node.lineno)
     out = []
     for value, lines in seen.items():
         if len(lines) > MAX_ALLOWED:
             first = min(lines)
             shown = value if len(value) <= 40 else value[:37] + "..."
-            out.append(f"{path}:{first}: string literal {shown!r} is repeated {len(lines)} times in this file (limit {MAX_ALLOWED}). Fix: name it once as a module constant and use the name")
+            out.append(
+                f"{path}:{first}: string literal {shown!r} is repeated {len(lines)} times in this file (limit {MAX_ALLOWED}). Fix: name it once as a module constant and use the name"
+            )
     return sorted(out, key=lambda line: int(line.split(":")[1]))
 
 
