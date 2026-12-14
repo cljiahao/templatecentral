@@ -104,13 +104,24 @@ elif what == "script":
     for s in jobs["all-checks"]["steps"]:
         if "run" in s:
             print(s["run"])
+elif what == "docs-steps":
+    for s in jobs["docs-checks"]["steps"]:
+        if "run" in s:
+            print(s["run"])
+elif what == "docs-gated":
+    for k, v in jobs.items():
+        if k == "docs-checks": continue
+        for s in v.get("steps", []):
+            r = s.get("run", "")
+            if any(x in r for x in ("check-doc-sync.sh", "check-versions.sh", "check-docs.test.sh", "check-doc-sync.test.sh")) and v.get("if") == "needs.changes.outputs.mode != 'docs-only'":
+                print(k)
 elif what == "ids":
     print("\n".join(sorted(k for k in jobs if k != "all-checks")))
 elif what == "on-push-paths":
     print(json.dumps(doc[True]["push"]["paths"] if True in doc else doc["on"]["push"]["paths"]))
 PYEOF
 wfq() { "$PY" -c "$PYWF" "$WF" "$1"; }
-check "$(printf 'frozen-gates\nquick-checks\nshell-lint\nsmall-gates')" "$(wfq ungated)" "only the quick lint, changelog and process-rule jobs always run"
+check "$(printf 'docs-checks\nfrozen-gates\nquick-checks\nshell-lint\nsmall-gates')" "$(wfq ungated)" "only the quick lint, changelog and process-rule jobs always run"
 check "" "$(wfq gated-needs)" "every gated job needs the changes job"
 check "$(wfq ids)" "$(wfq allchecks-needs)" "all-checks needs every job, changes included"
 
@@ -122,7 +133,7 @@ needs_json() {
   wfq ids | jq -R . | jq -s --arg cr "$1" --arg cm "$2" --arg hr "$3" '
     map(. as $k | {key: $k, value: {result: "success", outputs: {}}}) | from_entries
     | .changes = {result: $cr, outputs: {mode: $cm}}
-    | with_entries(if (.key | IN("changes","quick-checks","small-gates","shell-lint","frozen-gates")) then . else .value.result = $hr end)
+    | with_entries(if (.key | IN("changes","docs-checks","quick-checks","small-gates","shell-lint","frozen-gates")) then . else .value.result = $hr end)
     | .changes = {result: $cr, outputs: {mode: $cm}}'
 }
 ac() { (cd "$T/ac" && NEEDS="$1" EVENT="$2" bash "$script" >/dev/null 2>&1; echo $?); }
@@ -136,6 +147,34 @@ check 1 "$(ac "$(needs_json success docs-only skipped)" push)" "all-checks: a pu
 check 1 "$(ac "$(needs_json success docs-only failure)" pull_request)" "all-checks: a failed heavy job fails on docs-only"
 check 1 "$(ac "$(needs_json success docs-only skipped | jq '.["quick-checks"].result = "skipped"')" pull_request)" "all-checks: quick-checks may never skip"
 check 1 "$(ac "$(needs_json success docs-only skipped | jq '.["small-gates"].result = "skipped"')" pull_request)" "all-checks: small-gates may never skip"
+
+# --- docs-reading checks stay in an always-run job ---
+# A docs-only PR that breaks a docs claim must fail a job that runs on docs-only PRs. Archive the committed tree,
+# break the docs, confirm the classifier says docs-only, and that the always-run checks fail.
+check "$(wfq docs-steps | grep -c .)" 4 "docs-checks job holds the doc sync, doc sync tests, docs check tests and version check"
+check "" "$(wfq docs-gated)" "no docs-reading script is left in a gated job"
+X="$T/tree"; rm -rf "$X"; mkdir -p "$X"; (cd "$ROOT" && git archive HEAD) | tar -x -C "$X"
+cp "$ROOT/scripts/ci-docs-only.sh" "$X/scripts/" 2>/dev/null
+rc() { (cd "$X" && "$@" >/dev/null 2>&1; echo $?); }
+check 0 "$(rc bash scripts/check-doc-sync.sh)" "control: clean tree passes the doc sync"
+check 0 "$(rc bash scripts/check-versions.sh)" "control: clean tree passes the version check"
+cp "$X/README.md" "$X/README.good"
+python3 - "$X" <<'PYC'
+import re, sys
+p = sys.argv[1] + "/README.md"
+s = open(p).read()
+open(p, "w").write(re.sub(r"[A-Za-z]+ user-invocable skills", "Ninety user-invocable skills", s, count=1))
+PYC
+check 1 "$(rc bash scripts/check-doc-sync.sh)" "a README with a wrong skill count fails the always-run doc sync"
+cp "$X/README.good" "$X/README.md"; printf '\nReact 99 is the floor.\n' >> "$X/README.md"
+check 1 "$(rc bash scripts/check-versions.sh)" "a README with a wrong version claim fails the always-run version check"
+cp "$X/README.good" "$X/README.md"; rm -f "$X/README.good"
+git -C "$X" init -q . 2>/dev/null; git -C "$X" add -A >/dev/null 2>&1
+git -C "$X" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m base >/dev/null 2>&1; XB=$(git -C "$X" rev-parse HEAD)
+echo "docs edit" >> "$X/docs/probe-note.md" 2>/dev/null || { mkdir -p "$X/docs"; echo x > "$X/docs/probe-note.md"; }
+git -C "$X" add -A >/dev/null 2>&1; git -C "$X" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m head >/dev/null 2>&1
+check docs-only "$(cd "$X" && bash scripts/ci-docs-only.sh pull_request "$XB" "$(git rev-parse HEAD)")" "a clean docs-only change is classified docs-only, so the heavy jobs skip"
+check 0 "$(rc bash scripts/check-doc-sync.sh)" "a clean docs-only change passes the always-run checks"
 
 echo "ci-docs-only.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

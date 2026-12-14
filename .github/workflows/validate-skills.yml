@@ -244,6 +244,25 @@ jobs:
       - name: Exclusion reason gate tests
         run: bash scripts/seeded-exclude-reasons.test.sh
 
+  # Always runs, docs-only PRs included: every check that reads the docs this PR may change (README, CHANGELOG,
+  # docs/, changelog.d/, FUTURE, CONTRIBUTING). A docs-only PR must not pass with these skipped.
+  docs-checks:
+    name: Docs and version checks (always run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Docs check tests
+        run: bash scripts/check-docs.test.sh
+      - name: Doc sync tests
+        run: bash scripts/check-doc-sync.test.sh
+      - name: Doc sync (README, EXAMPLES, AGENTS capability row)
+        run: bash scripts/check-doc-sync.sh
+      - name: Versions agree with skills/scaffold/shared/versions.txt
+        run: bash scripts/check-versions.sh
+
   version-docs-tests:
     name: Version, docs and load tests
     needs: changes
@@ -269,14 +288,6 @@ jobs:
         run: bash scripts/measure-seeded-load.sh
       - name: Post-edit lint hook tests
         run: bash scripts/post-edit-lint.test.sh
-      - name: Docs check tests
-        run: bash scripts/check-docs.test.sh
-      - name: Doc sync tests
-        run: bash scripts/check-doc-sync.test.sh
-      - name: Doc sync (README, EXAMPLES, AGENTS capability row)
-        run: bash scripts/check-doc-sync.sh
-      - name: Versions agree with skills/scaffold/shared/versions.txt
-        run: bash scripts/check-versions.sh
       - name: Migrate scripts parse and pass shellcheck
         run: |
           set -euo pipefail
@@ -819,7 +830,7 @@ jobs:
   # The one check to require in branch protection. It runs even when a job failed or was cancelled
   # (if: always()) and fails unless every job in `needs` finished with result success. Skips are allowed
   # only for frozen-gates on a push, and for the heavy jobs when `changes` succeeded with mode docs-only on a
-  # pull request; `changes` itself, quick-checks, small-gates and shell-lint must always succeed. It also fails when a
+  # pull request; `changes` itself, docs-checks, quick-checks, small-gates and shell-lint must always succeed. It also fails when a
   # job of this workflow is missing from `needs`, so a new job cannot be left out of the aggregate
   # unnoticed.
   all-checks:
@@ -827,6 +838,7 @@ jobs:
     if: always()
     needs:
       - changes
+      - docs-checks
       - shell-lint
       - seeded-gate-tests
       - seeded-gate-ci-tests
@@ -867,7 +879,7 @@ jobs:
           # heavy jobs), or for frozen-gates on a push. Everything else must be success, `changes` included.
           bad=$(jq -r --arg ev "$EVENT" '
             (.changes.result == "success" and .changes.outputs.mode == "docs-only" and $ev == "pull_request") as $docs
-            | ["changes", "quick-checks", "small-gates", "shell-lint", "frozen-gates"] as $always
+            | ["changes", "docs-checks", "quick-checks", "small-gates", "shell-lint", "frozen-gates"] as $always
             | to_entries[]
             | select(if .key == "frozen-gates" and $ev != "pull_request"
                      then .value.result != "skipped"
