@@ -222,10 +222,17 @@ PR_ONLY_IF = "github.event_name == 'pull_request'"
 # no non-positive timeout. Allowlist keyed by (template, job, step name, or its exact uses/task/script first line when
 # unnamed); the value is the exact key/value allowed, nothing is matched by pattern or prefix.
 STEP_NEUTRALISERS = ("if", "condition", "enabled", "continue-on-error", "continueOnError")
-STEP_ALLOWLIST = {
-    # setup-uv is an install step, not a gate; it is only needed when the project ships uv.lock.
-    ("github-py", "quality", "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2"): {"if": "hashFiles('uv.lock') != ''"},
-}
+STEP_ALLOWLIST = {}
+# The one job-level `if: always()` allowed: the join job that fails when a job it needs did not succeed. Without it a failed
+# need would skip the join, and a skipped required check reads as passed. The join job holds one step that fails on any
+# result that is not success (checked below), and the line check below lets this one exact line through.
+JOIN_JOBS = {("github-py", "quality")}
+JOIN_IF = "always()"
+JOIN_STEP_RUN = ('set -euo pipefail\nif [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\nfor r in $RESULTS; do\n  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\ndone\n')
+# Jobs that install the unhashed dev tools but run none of the pre-install gates: no gate step shares the job, so the install cannot rewrite one. They still need the duplication gate first when they run it.
+LICENCE_SCAN_ELSEWHERE = {("github-py", "tests"), ("azure-py", "tests")}
+ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh|diff-cover==")
+ISOLATED_DEV_JOBS = {("github-py", "lint"), ("github-py", "tests"), ("azure-py", "lint"), ("azure-py", "tests")}
 GATES_INCLUDE = "azure-pipelines/templatecentral-gates.yml"
 class MergeKeyError(yaml.YAMLError):
     pass
@@ -247,6 +254,7 @@ def condition_errors(rel, doc, tmpl):
             if isinstance(step.get(key), str):
                 return step[key].split("\n")[0]
         return "?"
+    cmd_seen = {}
     def check_steps(job, steps):
         if steps is None:
             return
@@ -281,8 +289,12 @@ def condition_errors(rel, doc, tmpl):
                     rest = words[pos + 1:]
                     before = words[pos - 1] if pos else ""
                     if re.fullmatch(r"python3?(\.[0-9]+)?", base):
-                        if rest[:1] != ["-I"] and rest[:2] != ["-m", "pytest"]:
+                        if before == "--python" and base == "python" and word == ".venv/bin/python" and "uv" in words[:pos]:
+                            pass
+                        elif rest[:1] != ["-I"] and rest[:2] != ["-m", "pytest"]:
                             errors.append(f"{rel}: job {job} step {ident} runs {word} without -I, so a root venv.py or pip/__init__.py in the project can run in place of the module")
+                    elif re.fullmatch(r"pip(3(\.[0-9]+)?)?", base) and before == "--no-config" and pos > 1 and words[pos - 2] == "uv" and rest[:3] == ["install", "--python", ".venv/bin/python"]:
+                        pass
                     elif re.fullmatch(r"pip(3(\.[0-9]+)?)?", base) and before != "-m":
                         name = "uv pip" if before == "uv" else word
                         errors.append(f"{rel}: job {job} step {ident} runs bare {name}, which cannot run isolated: use python -I -m pip (pipx run only with an exact == pin)")
@@ -290,17 +302,33 @@ def condition_errors(rel, doc, tmpl):
                         if not (rest[:1] == ["run"] and len(rest) > 1 and re.search(r"==\S", rest[1])):
                             errors.append(f"{rel}: job {job} step {ident} runs bare {word}, which cannot run isolated: use python -I -m pip (pipx run only with an exact == pin)")
             seen_steps.append(script + " " + str(step.get("template", "")))
+            if tmpl in ("github-py", "azure-py"):
+                for cmd_line in script.splitlines():
+                    found = None if cmd_line.strip().startswith("#") else ONCE_CHECK.search(cmd_line)
+                    if found:
+                        if found.group(0) in cmd_seen:
+                            errors.append(f"{rel}: job {job} runs {found.group(0)!r} a second time (first in job {cmd_seen[found.group(0)]}); every check runs exactly once per pipeline")
+                        cmd_seen.setdefault(found.group(0), job)
             if "requirements-dev.txt" in script and "pip install" in script:
-                if "LICENCES_SCOPE=all" not in script or "scripts/check-licences.sh" not in script:
+                scans = "LICENCES_SCOPE=all" in script and "scripts/check-licences.sh" in script
+                if (tmpl, job) in LICENCE_SCAN_ELSEWHERE:
+                    if scans:
+                        errors.append(f"{rel}: job {job} step {ident} runs the licence scan the lint job already runs; the scan belongs in exactly one job")
+                elif not scans:
                     errors.append(f"{rel}: job {job} step {ident} installs the dev tools without a licence check over everything installed (LICENCES_SCOPE=all bash scripts/check-licences.sh)")
                 before = " ".join(seen_steps[:-1])
-                if not (("ci-gates.sh licences" in before and "ci-gates.sh sbom" in before) or GATES_INCLUDE in before):
+                isolated = (tmpl, job) in ISOLATED_DEV_JOBS
+                if isolated:
+                    for other in seen_steps[:-1]:
+                        if "ci-gates.sh" in other and "ci-gates.sh testcount" not in other and "ci-gates.sh diffcover" not in other and "ci-gates.sh importlinter" not in other and "ci-gates.sh deadcode" not in other:
+                            errors.append(f"{rel}: job {job} installs the dev tools after a gate that belongs in the gates job: {other.splitlines()[0]}")
+                if not isolated and not (("ci-gates.sh licences" in before and "ci-gates.sh sbom" in before) or GATES_INCLUDE in before):
                     errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the licence and SBOM gates have read the hash-pinned environment")
                 # Every gate that does not need the dev tools runs before the unhashed install, which can run code (setup.py, a build backend, a .pth file) and rewrite scripts/ and .claude/ci-gates.sh.
                 for gate in ("secrets", "changesize", "duptests", "exclusions", "commentshape", "bundle", "smoke"):
-                    if f"ci-gates.sh {gate}" not in before and GATES_INCLUDE not in before:
+                    if not isolated and f"ci-gates.sh {gate}" not in before and GATES_INCLUDE not in before:
                         errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the {gate} gate, so the install can rewrite the gate or its inputs")
-                if "jscpd" not in before:
+                if "jscpd" not in before and (tmpl, job) not in {("github-py", "tests"), ("azure-py", "tests")}:
                     errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the duplication gate, which does not need the dev tools")
             for key in ("timeout-minutes", "timeoutInMinutes"):
                 if key in step and not (isinstance(step[key], int) and not isinstance(step[key], bool) and step[key] > 0):
@@ -310,7 +338,7 @@ def condition_errors(rel, doc, tmpl):
             errors.append(f"{rel}: {kind} {name} is not a mapping the job-condition guard can read")
             return
         for key in ("if", "condition"):
-            if key in node and not (allowed and key == "if" and node[key] == PR_ONLY_IF):
+            if key in node and not (allowed and key == "if" and node[key] == PR_ONLY_IF) and not ((tmpl, name) in JOIN_JOBS and key == "if" and node[key] == JOIN_IF):
                 errors.append(f"{rel}: {kind} {name} has a run condition: {key}: {node[key]}")
         for key in ("continue-on-error", "continueOnError"):
             if key in node:
@@ -503,37 +531,38 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'uses',
                           'actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294')]},
  'github-py': {'file': 'github-py/.github/workflows/ci.yml',
-               'needs': {'quality': [], 'changelog': [], 'comment-hygiene': [], 'workarounds': [], 'gate-ratchet': [], 'dependency-review': []},
-               'gates': [('dependency audit', 'quality', 'run', 'bash .claude/ci-gates.sh deps'),
-                         ('harness integrity', 'quality', 'run', 'bash .claude/verify-harness.sh'),
-                         ('docs check', 'quality', 'run', 'bash scripts/check-docs.sh'),
-                         ('test budget', 'quality', 'run', 'bash .claude/ci-gates.sh testbudget'),
-                         ('supplychain', 'quality', 'run', 'bash .claude/ci-gates.sh supplychain'),
-                         ('workflows', 'quality', 'run', 'bash .claude/ci-gates.sh workflows'),
-                         ('envexample', 'quality', 'run', 'bash .claude/ci-gates.sh envexample'),
-                         ('dockerfile', 'quality', 'run', 'bash .claude/ci-gates.sh dockerfile'),
-                         ('licences', 'quality', 'run', 'bash .claude/ci-gates.sh licences'),
-                         ('sbom', 'quality', 'run', 'bash .claude/ci-gates.sh sbom'),
-                         ('lint and format', 'quality', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
-                         ('typecheck', 'quality', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
-                         ('import layers', 'quality', 'run', 'bash .claude/ci-gates.sh importlinter'),
-                         ('dead code', 'quality', 'run', 'bash .claude/ci-gates.sh deadcode'),
-                         ('jscpd', 'quality', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
-                         ('tests', 'quality', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
+               'needs': {'gates': [], 'lint': [], 'tests': [], 'quality': ['gates', 'lint', 'tests'], 'changelog': [], 'comment-hygiene': [], 'workarounds': [], 'gate-ratchet': [], 'dependency-review': []},
+               'gates': [('dependency audit', 'gates', 'run', 'bash .claude/ci-gates.sh deps'),
+                         ('harness integrity', 'gates', 'run', 'bash .claude/verify-harness.sh'),
+                         ('docs check', 'gates', 'run', 'bash scripts/check-docs.sh'),
+                         ('test budget', 'gates', 'run', 'bash .claude/ci-gates.sh testbudget'),
+                         ('supplychain', 'gates', 'run', 'bash .claude/ci-gates.sh supplychain'),
+                         ('workflows', 'gates', 'run', 'bash .claude/ci-gates.sh workflows'),
+                         ('envexample', 'gates', 'run', 'bash .claude/ci-gates.sh envexample'),
+                         ('dockerfile', 'gates', 'run', 'bash .claude/ci-gates.sh dockerfile'),
+                         ('licences', 'gates', 'run', 'bash .claude/ci-gates.sh licences'),
+                         ('sbom', 'gates', 'run', 'bash .claude/ci-gates.sh sbom'),
+                         ('lint and format', 'lint', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
+                         ('typecheck', 'lint', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
+                         ('import layers', 'lint', 'run', 'bash .claude/ci-gates.sh importlinter'),
+                         ('dead code', 'lint', 'run', 'bash .claude/ci-gates.sh deadcode'),
+                         ('jscpd', 'lint', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
+                         ('tests', 'tests', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                          ('diff-cover at 80',
-                          'quality',
+                          'tests',
                           'run',
                           'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" '
                           '--fail-under=80 | tee diff-cover.txt\n'),
-                         ('diffcover empty-report check', 'quality', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
-                         ('secret scan', 'quality', 'run', 'bash .claude/ci-gates.sh secrets "$BASE_REF"'),
-                         ('change size', 'quality', 'run', 'bash .claude/ci-gates.sh changesize "$BASE_REF"'),
-                         ('duplicate tests', 'quality', 'run', 'bash .claude/ci-gates.sh duptests'),
-                         ('exclude reasons', 'quality', 'run', 'bash .claude/ci-gates.sh exclusions'),
-                         ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
-                         ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
-                         ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
-                         ('smoke', 'quality', 'run', 'bash .claude/ci-gates.sh smoke'),
+                         ('diffcover empty-report check', 'tests', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
+                         ('secret scan', 'gates', 'run', 'bash .claude/ci-gates.sh secrets "$BASE_REF"'),
+                         ('change size', 'gates', 'run', 'bash .claude/ci-gates.sh changesize "$BASE_REF"'),
+                         ('duplicate tests', 'gates', 'run', 'bash .claude/ci-gates.sh duptests'),
+                         ('exclude reasons', 'gates', 'run', 'bash .claude/ci-gates.sh exclusions'),
+                         ('comment shape', 'gates', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
+                         ('api contract', 'gates', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
+                         ('bundle size', 'gates', 'run', 'bash .claude/ci-gates.sh bundle'),
+                         ('smoke', 'gates', 'run', 'bash .claude/ci-gates.sh smoke'),
+                         ('join results', 'quality', 'run', JOIN_STEP_RUN),
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
@@ -598,22 +627,22 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'),
                         ('diffcover empty-report check', 'coverage', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
  'azure-py': {'file': 'azure-py/azure-pipelines.yml',
-              'needs': {'quality': []},
-              'gates': [('lint and format', 'quality', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
-                        ('typecheck', 'quality', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
-                        ('import layers', 'quality', 'bash', 'bash .claude/ci-gates.sh importlinter'),
-                        ('dead code', 'quality', 'bash', 'bash .claude/ci-gates.sh deadcode'),
-                        ('jscpd', 'quality', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
-                        ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
-                        ('tests', 'quality', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
+              'needs': {'gates': [], 'lint': [], 'tests': []},
+              'gates': [('lint and format', 'lint', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
+                        ('typecheck', 'lint', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
+                        ('import layers', 'lint', 'bash', 'bash .claude/ci-gates.sh importlinter'),
+                        ('dead code', 'lint', 'bash', 'bash .claude/ci-gates.sh deadcode'),
+                        ('jscpd', 'lint', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
+                        ('gates include', 'gates', 'template', 'azure-pipelines/templatecentral-gates.yml'),
+                        ('tests', 'tests', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                         ('diff-cover at 80',
-                         'quality',
+                         'tests',
                          'bash',
                          'set -euo pipefail\n'
                          'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                          'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" '
                          '--fail-under=80 | tee diff-cover.txt\n'),
-                        ('diffcover empty-report check', 'quality', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
+                        ('diffcover empty-report check', 'tests', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
  'azure-gates': {'file': 'azure/azure-pipelines/templatecentral-gates.yml',
                  'gates': [('Harness integrity', '(gates include)', 'bash', 'bash .claude/verify-harness.sh'),
                            ('Docs check (links and paths in README.md, AGENTS.md, docs/)',
@@ -854,118 +883,205 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                               'coverage/cobertura-coverage.xml '
                                               '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'},
                                      {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
- 'github-py': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
-                        'changelog': {'if': "github.event_name == 'pull_request'",
-                                      'runs-on': 'ubuntu-latest',
-                                      'timeout-minutes': 5},
-                        'comment-hygiene': {'if': "github.event_name == 'pull_request'",
-                                            'runs-on': 'ubuntu-latest',
-                                            'timeout-minutes': 5},
-                        'gate-ratchet': {'if': "github.event_name == 'pull_request'",
-                                         'runs-on': 'ubuntu-latest',
-                                         'timeout-minutes': 5},
-                        'dependency-review': {'if': "github.event_name == 'pull_request'",
-                                              'runs-on': 'ubuntu-latest',
-                                              'timeout-minutes': 5}},
-               'steps': {'quality': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                     {'uses': 'actions/setup-python',
-                                      'with': {'python-version': '3.14',
-                                               'cache': 'pip',
-                                               'cache-dependency-path': 'requirements*.txt'}},
-                                     {'if': "hashFiles('uv.lock') != ''", 'uses': 'astral-sh/setup-uv'},
-                                     {'run': 'set -euo pipefail\n'
-                                             '# The licence and SBOM gates read the project environment at .venv.\n'
-                                             'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
-                                             '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip.\n'
-                                             'python -I -m venv --clear .venv\n'
-                                             'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
-                                             'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
-                                             '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\n'},
-                                     {'run': 'bash .claude/ci-gates.sh deps'},
-                                     {'run': 'bash .claude/verify-harness.sh'},
-                                     {'run': 'bash scripts/check-docs.sh'},
-                                     {'run': 'bash .claude/ci-gates.sh testbudget'},
-                                     {'run': 'bash .claude/ci-gates.sh supplychain'},
-                                     {'run': 'bash .claude/ci-gates.sh workflows'},
-                                     {'run': 'bash .claude/ci-gates.sh envexample'},
-                                     {'run': 'bash .claude/ci-gates.sh dockerfile'},
-                                     {'run': 'bash .claude/ci-gates.sh licences'},
-                                     {'run': 'bash .claude/ci-gates.sh sbom'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh secrets "$BASE_REF"'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh changesize "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh duptests'},
-                                     {'run': 'bash .claude/ci-gates.sh exclusions'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh bundle'},
-                                     {'run': 'bash .claude/ci-gates.sh smoke'},
-                                     {'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
-                                     {'run': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
-                                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
-                                     {'run': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
-                                     {'run': 'bash .claude/ci-gates.sh importlinter'},
-                                     {'run': 'bash .claude/ci-gates.sh deadcode'},
-                                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
-                                     {'run': 'bash .claude/ci-gates.sh testcount'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml '
-                                             '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
-                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
-                         'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                       {'env': {'BASE_REF': '${{ github.base_ref }}',
-                                                'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') "
-                                                          '}}'},
-                                        'run': 'bash .claude/ci-gates.sh changelog "$BASE_REF"'}],
-                         'comment-hygiene': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                             {'env': {'BASE_REF': '${{ github.base_ref }}',
-                                                      'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
-                                                                "') }}"},
-                                              'run': 'bash .claude/ci-gates.sh comments "$BASE_REF"'}],
-                         'gate-ratchet': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                          {'env': {'BASE_REF': '${{ github.base_ref }}',
-                                                   'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
-                                                             "') }}"},
-                                           'run': 'set -euo pipefail\n'
-                                                  'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
-                                                  'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
-                                                  'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
-                                                  'trap \'rm -f "$tmp"\' EXIT\n'
-                                                  'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
-                                                  'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
-                         'dependency-review': [{'uses': 'actions/dependency-review-action',
-                                                'with': {'fail-on-severity': 'high'}}]}},
- 'azure-py': {'jobs': {'quality': {'timeoutInMinutes': 20}},
-              'steps': {'quality': [{'checkout': 'self', 'fetchDepth': 0},
-                                    {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
-                                    {'bash': 'set -euo pipefail\n'
-                                             '# The licence and SBOM gates read the project environment at .venv.\n'
-                                             'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
-                                             '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip.\n'
-                                             'python -I -m venv --clear .venv\n'
-                                             'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
-                                             'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
-                                             '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\n'
-                                             '# the deps gate exports uv.lock with uv\n'
-                                             'if [ -f uv.lock ]; then .venv/bin/python -I -m pip install --only-binary=:all: uv==0.13.7; fi\n'},
-                                    {'template': 'azure-pipelines/templatecentral-gates.yml'},
-                                    {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"'},
-                                    {'bash': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
-                                    {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
-                                    {'bash': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
-                                    {'bash': 'bash .claude/ci-gates.sh importlinter'},
-                                    {'bash': 'bash .claude/ci-gates.sh deadcode'},
-                                    {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
-                                    {'bash': 'bash .claude/ci-gates.sh testcount'},
-                                    {'bash': 'set -euo pipefail\n'
-                                             'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
-                                             'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml '
-                                             '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'},
-                                    {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
+ 'github-py': {'jobs': {'gates': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+           'lint': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+           'tests': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+           'quality': {'if': 'always()', 'needs': ['gates', 'lint', 'tests'], 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'changelog': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'comment-hygiene': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'workarounds': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'gate-ratchet': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'dependency-review': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5}},
+  'steps': {'gates': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                      {'uses': 'actions/setup-python',
+                       'with': {'python-version': '3.14'}},
+                      {'uses': 'astral-sh/setup-uv',
+                       'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
+                      {'run': 'set -euo pipefail\n'
+                              '# The licence and SBOM gates read the project environment at .venv.\n'
+                              'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r '
+                              '--cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                              '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                              'module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                              'python -I -m venv --without-pip --clear .venv\n'
+                              'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
+                              'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
+                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'run': 'bash .claude/ci-gates.sh deps'},
+                      {'run': 'bash .claude/verify-harness.sh'},
+                      {'run': 'bash scripts/check-docs.sh'},
+                      {'run': 'bash .claude/ci-gates.sh testbudget'},
+                      {'run': 'bash .claude/ci-gates.sh supplychain'},
+                      {'run': 'bash .claude/ci-gates.sh workflows'},
+                      {'run': 'bash .claude/ci-gates.sh envexample'},
+                      {'run': 'bash .claude/ci-gates.sh dockerfile'},
+                      {'run': 'bash .claude/ci-gates.sh licences'},
+                      {'run': 'bash .claude/ci-gates.sh sbom'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh secrets "$BASE_REF"'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh changesize "$BASE_REF"'},
+                      {'run': 'bash .claude/ci-gates.sh duptests'},
+                      {'run': 'bash .claude/ci-gates.sh exclusions'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
+                      {'run': 'bash .claude/ci-gates.sh bundle'},
+                      {'run': 'bash .claude/ci-gates.sh smoke'}],
+            'lint': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                     {'uses': 'actions/setup-python',
+                      'with': {'python-version': '3.14'}},
+                     {'uses': 'astral-sh/setup-uv',
+                      'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
+                     {'uses': 'actions/cache', 'with': {'path': '~/.npm', 'key': 'npm-jscpd-${{ runner.os }}-${{ env.JSCPD_VERSION }}'}},
+                     {'run': 'set -euo pipefail\n'
+                             '# The licence and SBOM gates read the project environment at .venv.\n'
+                             'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached '
+                             '.venv): a committed environment is not trusted."; exit 1; fi\n'
+                             '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                             'module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                             'python -I -m venv --without-pip --clear .venv\n'
+                             'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
+                             'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
+                             'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                     {'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}, 'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
+                     {'run': 'set -euo pipefail\n'
+                             'if [ -f requirements-dev.txt ]; then\n'
+                             '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                             '  LICENCES_SCOPE=all bash scripts/check-licences.sh\n'
+                             'fi\n'},
+                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; '
+                             'fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
+                     {'run': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
+                     {'run': 'bash .claude/ci-gates.sh importlinter'},
+                     {'run': 'bash .claude/ci-gates.sh deadcode'}],
+            'tests': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                      {'uses': 'actions/setup-python',
+                       'with': {'python-version': '3.14'}},
+                      {'uses': 'astral-sh/setup-uv',
+                       'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
+                      {'run': 'set -euo pipefail\n'
+                              '# The licence and SBOM gates read the project environment at .venv.\n'
+                              'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r '
+                              '--cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                              '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                              'module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                              'python -I -m venv --without-pip --clear .venv\n'
+                              'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
+                              'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
+                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'run': 'set -euo pipefail\n'
+                              'if [ -f requirements-dev.txt ]; then\n'
+                              '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                              'fi\n'},
+                      {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
+                              '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
+                      {'run': 'bash .claude/ci-gates.sh testcount'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
+                       'run': 'set -euo pipefail\n'
+                              'pipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" '
+                              '--fail-under=80 | tee diff-cover.txt\n'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
+            'quality': [{'env': {'RESULTS': "${{ join(needs.*.result, ' ') }}"},
+                         'run': 'set -euo pipefail\n'
+                                'if [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\n'
+                                'for r in $RESULTS; do\n'
+                                '  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\n'
+                                'done\n'}],
+            'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                          {'env': {'BASE_REF': '${{ github.base_ref }}',
+                                   'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
+                           'run': 'bash .claude/ci-gates.sh changelog "$BASE_REF"'}],
+            'comment-hygiene': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                                {'env': {'BASE_REF': '${{ github.base_ref }}',
+                                         'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
+                                 'run': 'bash .claude/ci-gates.sh comments "$BASE_REF"'}],
+            'workarounds': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                            {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'}],
+            'gate-ratchet': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                             {'env': {'BASE_REF': '${{ github.base_ref }}',
+                                      'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
+                              'run': 'set -euo pipefail\n'
+                                     'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo '
+                                     '"::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                                     'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with '
+                                     'origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
+                                     'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
+                                     'trap \'rm -f "$tmp"\' EXIT\n'
+                                     'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show '
+                                     '"$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                                     'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
+            'dependency-review': [{'uses': 'actions/dependency-review-action', 'with': {'fail-on-severity': 'high'}}]}},
+ 'azure-py': {'jobs': {'gates': {'timeoutInMinutes': 20}, 'lint': {'timeoutInMinutes': 20}, 'tests': {'timeoutInMinutes': 20}},
+  'steps': {'gates': [{'checkout': 'self', 'fetchDepth': 0},
+                      {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
+                      {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
+                      {'bash': 'set -euo pipefail\n'
+                               '# The licence and SBOM gates read the project environment at .venv.\n'
+                               'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; '
+                               'remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                               '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the '
+                               'stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                               'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m venv --without-pip --clear .venv\n'
+                               'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
+                               'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
+                               'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'template': 'azure-pipelines/templatecentral-gates.yml'}],
+            'lint': [{'checkout': 'self', 'fetchDepth': 0},
+                     {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
+                     {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
+                     {'bash': 'set -euo pipefail\n'
+                              '# The licence and SBOM gates read the project environment at .venv.\n'
+                              'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove '
+                              'it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                              '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                              'module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                              'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                              'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                              'python -I -m venv --without-pip --clear .venv\n'
+                              'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
+                              'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
+                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                     {'task': 'Cache@2',
+                      'inputs': {'key': 'npm | jscpd | "$(Agent.OS)" | "$(JSCPD_VERSION)"', 'path': '$(npm_config_cache)'}},
+                     {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"', 'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}},
+                     {'bash': 'set -euo pipefail\n'
+                              'if [ -f requirements-dev.txt ]; then\n'
+                              '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                              '  LICENCES_SCOPE=all bash scripts/check-licences.sh\n'
+                              'fi\n'},
+                     {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
+                              '1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ '
+                              '"${t[@]}"'},
+                     {'bash': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
+                     {'bash': 'bash .claude/ci-gates.sh importlinter'},
+                     {'bash': 'bash .claude/ci-gates.sh deadcode'}],
+            'tests': [{'checkout': 'self', 'fetchDepth': 0},
+                      {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
+                      {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
+                      {'bash': 'set -euo pipefail\n'
+                               '# The licence and SBOM gates read the project environment at .venv.\n'
+                               'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; '
+                               'remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                               '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the '
+                               'stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                               'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m venv --without-pip --clear .venv\n'
+                               'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
+                               'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
+                               'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'bash': 'set -euo pipefail\n'
+                               'if [ -f requirements-dev.txt ]; then\n'
+                               '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                               'fi\n'},
+                      {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
+                               '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
+                      {'bash': 'bash .claude/ci-gates.sh testcount'},
+                      {'bash': 'set -euo pipefail\n'
+                               'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
+                               'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" '
+                               '--fail-under=80 | tee diff-cover.txt\n'},
+                      {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
  'azure-gates': {'steps': {'(gates include)': [{'bash': 'bash .claude/verify-harness.sh'},
                                                {'bash': 'bash scripts/check-docs.sh'},
                                                {'bash': 'bash .claude/ci-gates.sh testbudget'},
@@ -1119,6 +1235,8 @@ for host, rel in files.items():
             azure_trigger_errors(rel, doc)
     for i, l in enumerate(lines):
         code = re.sub(r"\s#\s.*$", "", l)
+        if (host, lines[i - 1].strip()[:-1]) in JOIN_JOBS and code.strip() == "if: " + JOIN_IF:
+            continue
         if re.search(r"\|\||continue-on-error|succeededOrFailed\(|\balways\(\)", code):
             errors.append(f"{rel}:{i + 1}: gate-neutralising construct: {l.strip()}")
     pins = [(n, l) for n, l in enumerate(lines) if re.match(r"^\s*(DIFF_COVER_VERSION|diffCoverVersion|JSCPD_VERSION):", l)]
@@ -1205,13 +1323,13 @@ gh_venv_line=$(cat <<'EOF'
 EOF
 )
 mutate "tracked .venv check removed (github-py)" github-py/.github/workflows/ci.yml "$gh_venv_line" '' static
-mutate "venv --clear removed (github-py)" github-py/.github/workflows/ci.yml 'python -I -m venv --clear .venv' 'python -I -m venv .venv' static
+mutate "venv --clear removed (github-py)" github-py/.github/workflows/ci.yml 'python -I -m venv --without-pip --clear .venv' 'python -I -m venv .venv' static
 az_venv_line=$(cat <<'EOF'
           if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n
 EOF
 )
 mutate "tracked .venv check removed (azure-py)" azure-py/azure-pipelines.yml "$az_venv_line" '' static
-mutate "venv --clear removed (azure-py)" azure-py/azure-pipelines.yml 'python -I -m venv --clear .venv' 'python -I -m venv .venv' static
+mutate "venv --clear removed (azure-py)" azure-py/azure-pipelines.yml 'python -I -m venv --without-pip --clear .venv' 'python -I -m venv .venv' static
 # The tracked-environment line itself, run as the job runs it: a tracked .venv fails the step, a clean tree passes.
 for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
   line=$(grep -m1 'git ls-files .venv' "$CI_DIR/$host_file" | sed 's/^ *//')
@@ -1223,32 +1341,33 @@ done
 # Isolated python (-I): dropping it from any call, or installing the dev requirements ahead of the licence and SBOM gates, is caught.
 for host in github-py/.github/workflows/ci.yml:github-py azure-py/azure-pipelines.yml:azure-py; do
   hf=${host%%:*}; hn=${host##*:}
-  mutate "-I removed from venv ($hn)" "$hf" 'python -I -m venv --clear .venv' 'python -m venv --clear .venv' static "without -I"
-  mutate "-I removed from the hashed pip install ($hn)" "$hf" '.venv/bin/python -I -m pip install --require-hashes' '.venv/bin/python -m pip install --require-hashes' static "without -I"
-  mutate "-I removed from the dev pip install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '.venv/bin/python -m pip install -r requirements-dev.txt' static "without -I"
+  mutate "-I removed from venv ($hn)" "$hf" 'python -I -m venv --without-pip --clear .venv' 'python -m venv --clear .venv' static "without -I"
+  mutate "--no-config removed from the hashed uv install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python --require-hashes' 'uv pip install --python .venv/bin/python --require-hashes' static "bare uv pip"
+  mutate "--no-config removed from the dev uv install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv pip install --python .venv/bin/python -r requirements-dev.txt' static "bare uv pip"
+  mutate "--python target removed from the dev uv install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv --no-config pip install -r requirements-dev.txt' static "runs bare pip"
   mutate "licence check of the dev tools removed ($hn)" "$hf" '\n            LICENCES_SCOPE=all bash scripts/check-licences.sh' '' static "dev tools"
   mutate "-I removed from pyright ($hn)" "$hf" 'python -I -m pyright' 'python -m pyright' static "without -I"
-  mutate "dev requirements installed with the hashed ones, before the licence gate ($hn)" "$hf" '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt' '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\n          if [ -f requirements-dev.txt ]; then .venv/bin/python -I -m pip install -r requirements-dev.txt; fi' static "before the licence and SBOM gates"
-  mutate "bare pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pip install -r requirements-dev.txt' static "bare pip"
-  mutate "bare pip3 for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pip3 install -r requirements-dev.txt' static "bare pip3"
-  mutate "bare pipx for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pipx install -r requirements-dev.txt' static "bare pipx"
-  mutate "uv pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'uv pip install -r requirements-dev.txt' static "bare uv pip"
-  mutate "VIRTUAL_ENV python without -I for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$VIRTUAL_ENV/bin/python -m pip install -r requirements-dev.txt" static "without -I"
+  mutate "dev requirements installed with the hashed ones, before the licence gate ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt' 'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n          if [ -f requirements-dev.txt ]; then uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt; fi' static "before the licence and SBOM gates"
+  mutate "bare pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pip install -r requirements-dev.txt' static "bare pip"
+  mutate "bare pip3 for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pip3 install -r requirements-dev.txt' static "bare pip3"
+  mutate "bare pipx for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pipx install -r requirements-dev.txt' static "bare pipx"
+  mutate "uv pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv pip install -r requirements-dev.txt' static "bare uv pip"
+  mutate "VIRTUAL_ENV python without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$VIRTUAL_ENV/bin/python -m pip install -r requirements-dev.txt" static "without -I"
   mutate "pipx run without an exact pin ($hn)" "$hf" 'pipx run "diff-cover==' 'pipx run "diff-cover' static "bare pipx"
-  mutate "PWD-prefixed pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$PWD/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
-  mutate "GITHUB_WORKSPACE-prefixed pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$GITHUB_WORKSPACE/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
-  mutate "quoted VIRTUAL_ENV pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\"\$VIRTUAL_ENV/bin/pip\" install -r requirements-dev.txt" static "runs bare"
-  mutate "/usr/bin/pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '/usr/bin/pip install -r requirements-dev.txt' static "runs bare"
-  mutate "PWD-prefixed python without -I for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$PWD/.venv/bin/python -m pip install -r requirements-dev.txt" static "without -I"
-  mutate "/usr/bin/pip3 for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '/usr/bin/pip3 install -r requirements-dev.txt' static "runs bare"
-  mutate "command-substitution-prefixed pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$(pwd)/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
-  mutate "single-quoted path pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "'/usr/bin/pip' install -r requirements-dev.txt" static "runs bare"
-  mutate "pip3.12 for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pip3.12 install -r requirements-dev.txt' static "runs bare"
-  mutate "python3.12 without -I for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '.venv/bin/python3.12 -m pip install -r requirements-dev.txt' static "without -I"
-  mutate "quoted python3.12 without -I behind a command substitution ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\"\$(pwd)/.venv/bin/python3.12\" -m pip install -r requirements-dev.txt" static "without -I"
+  mutate "PWD-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$PWD/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
+  mutate "GITHUB_WORKSPACE-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$GITHUB_WORKSPACE/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
+  mutate "quoted VIRTUAL_ENV pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\"\$VIRTUAL_ENV/bin/pip\" install -r requirements-dev.txt" static "runs bare"
+  mutate "/usr/bin/pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' '/usr/bin/pip install -r requirements-dev.txt' static "runs bare"
+  mutate "PWD-prefixed python without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$PWD/.venv/bin/python -m pip install -r requirements-dev.txt" static "without -I"
+  mutate "/usr/bin/pip3 for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' '/usr/bin/pip3 install -r requirements-dev.txt' static "runs bare"
+  mutate "command-substitution-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$(pwd)/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
+  mutate "single-quoted path pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "'/usr/bin/pip' install -r requirements-dev.txt" static "runs bare"
+  mutate "pip3.12 for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pip3.12 install -r requirements-dev.txt' static "runs bare"
+  mutate "python3.12 without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' '.venv/bin/python3.12 -m pip install -r requirements-dev.txt' static "without -I"
+  mutate "quoted python3.12 without -I behind a command substitution ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\"\$(pwd)/.venv/bin/python3.12\" -m pip install -r requirements-dev.txt" static "without -I"
   while IFS= read -r good; do
     rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut"
-    python3 - "$T/mut/$hf" ".venv/bin/python -I -m pip install -r requirements-dev.txt" "$good" <<'PY'
+    python3 - "$T/mut/$hf" "uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt" "$good" <<'PY'
 import sys
 p, old, new = sys.argv[1:4]
 s = open(p).read()
@@ -1272,11 +1391,15 @@ mutate "dev install ahead of change size (github-py)" github-py/.github/workflow
 mutate "dev install ahead of bundle size (github-py)" github-py/.github/workflows/ci.yml "      - name: Bundle size (gzip" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Bundle size (gzip" static "before the bundle gate"
 mutate "dev install ahead of duplication (github-py)" github-py/.github/workflows/ci.yml "      - name: Duplication (production" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Duplication (production" static "before the duplication gate"
 mutate "dev install ahead of duplication (azure-py)" azure-py/azure-pipelines.yml "      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" "      - bash: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" static "before the duplication gate"
-mutate "-I removed from the uv install (azure-py)" azure-py/azure-pipelines.yml 'python -I -m pip install --only-binary=:all: uv' 'python -m pip install --only-binary=:all: uv' static "without -I"
+mutate "licence scan repeated in the tests job (github-py)" github-py/.github/workflows/ci.yml "      # Serial on purpose: xdist measured slower at this suite size.\n" "      - run: LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Serial on purpose: xdist measured slower at this suite size.\n" static "a second time"
+mutate "docs check repeated in the same pipeline (github-py)" github-py/.github/workflows/ci.yml "        run: bash scripts/check-docs.sh\n" "        run: bash scripts/check-docs.sh\n      - run: bash scripts/check-docs.sh\n" static "a second time"
+# shellcheck disable=SC2016
+mutate "unhashed uv install (azure-py)" azure-py/azure-pipelines.yml ' --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"' ' -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"' static "uv"
+mutate "-I removed from the uv install (azure-py)" azure-py/azure-pipelines.yml 'python -I -m pip install --only-binary=:all: --require-hashes' 'python -m pip install --only-binary=:all: --require-hashes' static "without -I"
 # The venv and pip lines as the jobs run them, in a project with a root venv.py / pip/__init__.py that plants a marker: with -I the marker never appears; the same line without -I (probe) plants it; a clean project has none.
 for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
-  venv_line=$(grep -m1 'python -I -m venv --clear .venv' "$CI_DIR/$host_file" | sed 's/^ *//; s/^python /python3 /')
-  pip_line=$(grep -m1 '\.venv/bin/python -I -m pip install --require-hashes' "$CI_DIR/$host_file" | sed 's/^ *//; s/ install .*/ --version/')
+  venv_line=$(grep -m1 'python -I -m venv --without-pip --clear .venv' "$CI_DIR/$host_file" | sed 's/^ *//; s/^python /python3 /')
+  pip_line=$(grep -m1 'uv --no-config pip install --python .venv/bin/python --require-hashes' "$CI_DIR/$host_file" | sed 's/^ *//; s/ pip install .*/ --version/')
   for probe in isolated unisolated; do
     for plant in venv.py pip clean; do
       d="$T/iso-$probe-$plant"; rm -rf "$d" && mkdir -p "$d"
@@ -1285,7 +1408,7 @@ for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml
         pip) mkdir "$d/pip" && echo 'open("PLANTED", "w").close()' > "$d/pip/__init__.py" ;;
       esac
       v=$venv_line p=$pip_line
-      if [[ $probe == unisolated ]]; then v=${v/ -I/}; p=${p/ -I/}; fi
+      if [[ $probe == unisolated ]]; then v=${v/ -I/}; p="python3 -m pip --version"; fi
       (cd "$d" && bash -c "$v" > /dev/null 2>&1; bash -c "$p" > /dev/null 2>&1) || true
       label="$probe python, $plant project ($host_file)"
       if [[ $probe == isolated || $plant == clean ]]; then
@@ -1301,12 +1424,12 @@ mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.
 mutate "if: false on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: false\n        name: Changed-line coverage (>= 80%)' static
 mutate "condition: false on the jscpd step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Duplication (production source <= 3%, per .jscpd.json)' '        condition: false\n        displayName: Duplication (production source <= 3%, per .jscpd.json)' static
 mutate "job-level if != pull_request on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' "  coverage:\n    if: github.event_name != 'pull_request'\n    needs: [plan, test]\n" static
-mutate "job-level if != pull_request on the quality job (github-py)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' "  quality:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-latest\n" static
+mutate "job-level if != pull_request on the gates job (github-py)" github-py/.github/workflows/ci.yml '  gates:\n    runs-on: ubuntu-latest\n' "  gates:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-latest\n" static
 mutate "job-level if: false on a PR-only job (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" '  changelog:\n    if: false' static
 mutate "different condition on a PR-only job (github-py comment-hygiene)" github-py/.github/workflows/ci.yml "  comment-hygiene:\n    if: github.event_name == 'pull_request'" "  comment-hygiene:\n    if: github.event_name != 'push'" static
 mutate "PR-only condition on a non-PR-only job (github-ts quality)" github-ts/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' "  quality:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest\n" static
 mutate "job-level condition: false on the coverage job (azure-ts)" azure-ts/azure-pipelines.yml '  - job: coverage\n' '  - job: coverage\n    condition: false\n' static
-mutate "job-level condition on the quality job (azure-py)" azure-py/azure-pipelines.yml '  - job: quality\n' "  - job: quality\n    condition: ne(variables['Build.Reason'], 'PullRequest')\n" static
+mutate "job-level condition on the gates job (azure-py)" azure-py/azure-pipelines.yml '  - job: gates\n' "  - job: gates\n    condition: ne(variables['Build.Reason'], 'PullRequest')\n" static
 mutate "explicit if: github.event_name != pull_request on the diff-cover (coverage) job (github-py)" github-py/.github/workflows/ci.yml '    timeout-minutes: 20\n' "    timeout-minutes: 20\n    if: github.event_name != 'pull_request'\n" static
 mutate "job head with a trailing comment and a forbidden if (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" '  changelog: # PR only\n    if: false' static
 mutate "job head with a trailing comment and a forbidden condition (azure-ts coverage)" azure-ts/azure-pipelines.yml '  - job: coverage\n' '  - job: coverage # merge\n    condition: false\n' static
@@ -1320,8 +1443,8 @@ mutate "job key at column 6 after -   job: with a condition (azure-ts)" azure-ts
 mutate "duplicate if key hiding a forbidden value (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" "  changelog:\n    if: false\n    if: github.event_name == 'pull_request'" static
 mutate "merge key giving a job if: false (github-ts)" github-ts/.github/workflows/ci.yml 'jobs:\n' 'jobs:\n  base: &off\n    if: false\n  merged:\n    <<: *off\n' static
 mutate "merge key in a job mapping (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" "  changelog:\n    <<: {if: false}" static
-mutate "empty jobs mapping (github-py)" github-py/.github/workflows/ci.yml 'jobs:\n  quality:' 'jobs: {}\nx-unused:\n  quality:' static
-mutate "empty jobs list (azure-py)" azure-py/azure-pipelines.yml 'jobs:\n  - job: quality\n' 'jobs: []\nx-unused:\n  - job: quality\n' static
+mutate "empty jobs mapping (github-py)" github-py/.github/workflows/ci.yml 'jobs:\n  # gates, lint' 'jobs: {}\nx-unused:\n  # gates, lint' static
+mutate "empty jobs list (azure-py)" azure-py/azure-pipelines.yml 'jobs:\n  - job: gates\n' 'jobs: []\nx-unused:\n  - job: gates\n' static
 mutate "empty stages list and no jobs (azure-ts)" azure-ts/azure-pipelines.yml 'jobs:\n' 'stages: []\nx-unused:\n' static
 mutate "condition: false on the secrets step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Secret scan (gitleaks CLI, checksum-verified)' '    condition: false\n    displayName: Secret scan (gitleaks CLI, checksum-verified)' static
 mutate "enabled: false on the dependency step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' '    enabled: false\n    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' static
@@ -1348,10 +1471,18 @@ mutate "continueOnError: true on the Tests step (azure-ts)" azure-ts/azure-pipel
 mutate "condition: false on the Tests step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Tests with coverage' '        condition: false\n        displayName: Tests with coverage' static
 mutate "timeoutInMinutes: 0 on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        timeoutInMinutes: 0\n        displayName: Tests (this shard' static
 mutate "job-level continue-on-error (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    continue-on-error: true\n    needs: [plan, test]\n' static
-mutate "job-level continueOnError (azure-py quality)" azure-py/azure-pipelines.yml '  - job: quality\n' '  - job: quality\n    continueOnError: true\n' static
+mutate "job-level continueOnError (azure-py gates)" azure-py/azure-pipelines.yml '  - job: gates\n' '  - job: gates\n    continueOnError: true\n' static
 mutate "step include of an unchecked template (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml' '      - template: azure-pipelines/other.yml' static
-mutate "allowlisted setup-uv step with a changed if value (github-py)" github-py/.github/workflows/ci.yml "      - if: hashFiles('uv.lock') != ''" "      - if: hashFiles('other.lock') != ''" static
-mutate "allowlisted setup-uv step with an extra neutraliser (github-py)" github-py/.github/workflows/ci.yml "      - if: hashFiles('uv.lock') != ''" "      - continue-on-error: true\n        if: hashFiles('uv.lock') != ''" static
+mutate "if on the setup-uv step (github-py)" github-py/.github/workflows/ci.yml "      - uses: astral-sh/setup-uv@" "      - if: hashFiles('uv.lock') != ''\n        uses: astral-sh/setup-uv@" static
+mutate "continue-on-error on the setup-uv step (github-py)" github-py/.github/workflows/ci.yml "      - uses: astral-sh/setup-uv@" "      - continue-on-error: true\n        uses: astral-sh/setup-uv@" static
+mutate "join job if changed from always() (github-py)" github-py/.github/workflows/ci.yml "    if: always()\n" "    if: success()\n" static
+mutate "join job if: always() on another job (github-py)" github-py/.github/workflows/ci.yml "  gates:\n    runs-on: ubuntu-latest\n" "  gates:\n    if: always()\n    runs-on: ubuntu-latest\n" static
+mutate "join job drops a needed job (github-py)" github-py/.github/workflows/ci.yml "needs: [gates, lint, tests]" "needs: [gates, lint]" static
+# shellcheck disable=SC2016
+mutate "join job accepts skipped results (github-py)" github-py/.github/workflows/ci.yml 'if [ "$r" != success ]' 'if [ "$r" = failure ]' static
+# shellcheck disable=SC2016
+mutate "join job passes on empty results (github-py)" github-py/.github/workflows/ci.yml 'if [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi' 'true' static
+mutate "tests job dropped from the pipeline (azure-py)" azure-py/azure-pipelines.yml '  - job: tests\n' '  - job: other\n' static
 mutate "secret scan deleted (github-ts)" github-ts/.github/workflows/ci.yml "      - name: Secret scan (gitleaks CLI, checksum-verified)\\n        env:\\n          BASE_REF: \${{ github.base_ref }}\\n        run: bash .claude/ci-gates.sh secrets \"\$BASE_REF\"\\n" "" static
 mutate "dependency audit deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '' static
 mutate "harness integrity deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Harness integrity\n        run: bash .claude/verify-harness.sh\n' '' static
@@ -1405,7 +1536,7 @@ mutate "|| true on the merged report step (github-ts)" github-ts/.github/workflo
 mutate "target on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        target: host\n        displayName: Merge shard reports' static "differ from the pinned ordered list"
 mutate "LABELS env changed on the changelog gate (azure gates)" "azure/azure-pipelines/templatecentral-gates.yml" "    displayName: Changelog gate\n    env: { LABELS: \$(LABELS) }" "    displayName: Changelog gate\n    env: { LABELS: skip-changelog }" "static" "differ from the pinned ordered list"
 mutate "workflow-level defaults with a working-directory (github-ts)" github-ts/.github/workflows/ci.yml 'permissions: { contents: read }\n' 'permissions: { contents: read }\ndefaults:\n  run:\n    working-directory: docs\n' static "workflow-level defaults"
-mutate "job-level defaults with a working-directory (github-py quality)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' '  quality:\n    defaults:\n      run:\n        working-directory: docs\n    runs-on: ubuntu-latest\n' static "key defaults must be None"
+mutate "job-level defaults with a working-directory (github-py gates)" github-py/.github/workflows/ci.yml '  gates:\n    runs-on: ubuntu-latest\n' '  gates:\n    defaults:\n      run:\n        working-directory: docs\n    runs-on: ubuntu-latest\n' static "key defaults must be None"
 mutate "job-level env added to the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    env: { BASE_REF: HEAD }\n    needs: [plan, test]\n' static "key env must be None"
 mutate "step inserted before the first gate (github-ts quality)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '      - run: echo "{}" > .claude/dep-audit-allow.txt\n      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' static "differ from the pinned ordered list"
 mutate "step inserted between install and the gates (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - bash: rm -f .jscpd.json\n      - template: azure-pipelines/templatecentral-gates.yml\n' static "differ from the pinned ordered list"
