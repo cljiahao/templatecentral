@@ -211,9 +211,8 @@ cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../..
 
 echo "== H6 a refresh run twice in a row with no change of yours is a no-op; the documented keep path converges"
 seed "$T/h6" || exit 1
-# an older-seed project: the release-age exemptions it already holds, its own changelog, an edited seeded file, an old recorded version
+# an older-seed project: the release-age exemptions it already holds, an edited seeded file, an old recorded version
 printf 'packages:\n  - "."\n\nminimumReleaseAge: 1440\nminimumReleaseAgeExclude:\n  - some-pkg\n  - "@scope/other@1.2.3"\n' >"$T/h6/pnpm-workspace.yaml"
-printf '# Changelog\n\n## 1.0.0\n- our own history\n' >"$T/h6/CHANGELOG.md"
 printf 'Our own rule: every change has a ticket.\n' >>"$T/h6/docs/CONSTITUTION.md"
 set_old_version "$T/h6"; commit "$T/h6" older-seed
 out=$(run "$T/h6" --apply); rc=$?
@@ -239,10 +238,10 @@ check "H6 after the documented keep steps: exits 0" 0 "$rc"
 contains "H6 after the documented keep steps: state current" "state: current" "$out"
 check "H6 after the documented keep steps: version stamped" "$PLUGVER" "$(recorded "$T/h6")"
 absent "H6 no sidecar written again" "wrote    " "$out"
-commit "$T/h6" done; th=$(treehash "$T/h6")
+commit "$T/h6" finished; th=$(treehash "$T/h6")
 out=$(run "$T/h6" --apply); rc=$?
 check "H6 the run after that exits 0" 0 "$rc"
 check "H6 the run after that changes no byte" "$th" "$(treehash "$T/h6")"
-check "H6 your changelog is untouched" 1 "$(grep -c 'our own history' "$T/h6/CHANGELOG.md")"
+check "H6 your edit is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h6/docs/CONSTITUTION.md")"
 
 exit "$fail"
