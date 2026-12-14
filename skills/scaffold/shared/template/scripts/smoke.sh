@@ -3,9 +3,11 @@
 # The stack comes from .claude/harness.json, which the gate ratchet freezes: a missing file, or one with no parsable "stack", is refused, so the stack is never guessed.
 # The app runs on 127.0.0.1 only and needs no database, key or service. The app process group is stopped on every exit path, a failure prints the end of the app log, and a port that already answers before the start is refused so a stale server cannot pass for the app.
 # The fastapi app runs with .venv/bin/python when that exists (uv and the CI install put the dependencies there), else with python on PATH.
-# Will not catch: a route that answers 2xx and is wrong, a vite-react root page that any SPA shell answers with 2xx, a failure that only shows under load or with a database, or a health route that returns 2xx without checking anything.
+# Will not catch: a route that answers 2xx and is wrong, a vite-react root page that any SPA shell answers with 2xx, a failure that only shows under load or with a database, a health route that returns 2xx without checking anything, or a changed ignored file, installed dependency or tool version, since the build stamp hashes only tracked and unignored files.
 # Exit: 0 the app answered 2xx, 1 it did not come up or did not answer 2xx in time, 2 it could not run the check (no stack, no curl, no pnpm or python, a bad setting, a failed build, a busy port).
-# Usage: bash scripts/smoke.sh        Env: SMOKE_TIMEOUT seconds to wait (default 60, 1 to 300), SMOKE_PORT local port (default 18080).
+# A build another gate already made from these exact sources (check-bundle-size.sh --build, or --build-only here) is reused: scripts/lib.sh build_stamp_fresh compares the content of every tracked and unignored file with the stamp that build wrote, so any later edit, a missing stamp or an empty output folder builds again.
+# --build-only builds the app (writing that stamp) and exits 0 without starting it; it is refused with SMOKE_START, which has no build.
+# Usage: bash scripts/smoke.sh [--build-only]        Env: SMOKE_TIMEOUT seconds to wait (default 60, 1 to 300), SMOKE_PORT local port (default 18080).
 # SMOKE_START (the start command) and SMOKE_PATH (the route) replace the stack defaults and skip the build; both are refused in GitHub Actions and Azure Pipelines, where they could point the gate at a stub.
 set -uo pipefail
 export LC_ALL=C
@@ -14,6 +16,16 @@ die() {
   printf 'smoke: %s\n' "$1" >&2
   exit 2
 }
+
+. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+declare -F tc_lib_loaded > /dev/null || die "scripts/lib.sh is empty or incomplete"
+
+build_only=0
+case "${1:-}" in
+  '') ;;
+  --build-only) build_only=1 ;;
+  *) die "unknown argument '$1'. Usage: smoke.sh [--build-only]" ;;
+esac
 
 if [ -n "${SMOKE_START:-}${SMOKE_PATH:-}" ]; then
   case "${GITHUB_ACTIONS:-}${TF_BUILD:-}" in
@@ -30,7 +42,9 @@ case "$port" in '' | *[!0-9]* | 0?*) die "SMOKE_PORT must be a port from 1 to 65
 command -v curl > /dev/null 2>&1 || die "curl is not installed, so the app cannot be asked for an answer."
 
 build=''
+out=''
 if [ -n "${SMOKE_START:-}" ]; then
+  [ "$build_only" = 0 ] || die "--build-only needs the stack's own build; SMOKE_START has none."
   start=$SMOKE_START
   route=${SMOKE_PATH:-/}
   stack=custom
@@ -41,16 +55,19 @@ else
   case "$stack" in
     nextjs)
       build='pnpm run build'
+      out=.next
       start="pnpm exec next start -H 127.0.0.1 -p $port"
       route=/api/health
       ;;
     vite-react)
       build='pnpm run build'
+      out=dist
       start="pnpm exec vite preview --host 127.0.0.1 --port $port --strictPort"
       route=/
       ;;
     nestjs)
       build='pnpm run build'
+      out=dist
       start='node dist/main.js'
       route=/health
       ;;
@@ -105,15 +122,21 @@ fail() {
   exit 1
 }
 
-[ "$(status "$url")" = 000 ] || die "something already answers at $url, so the answer could not be the app's. Stop it or set SMOKE_PORT."
+[ "$build_only" = 1 ] || [ "$(status "$url")" = 000 ] || die "something already answers at $url, so the answer could not be the app's. Stop it or set SMOKE_PORT."
 
 if [ -n "$build" ]; then
-  printf 'smoke: building the %s app (%s)\n' "$stack" "$build"
-  $build > "$log" 2>&1 || {
-    tail -n 30 "$log" >&2
-    die "the build failed (end of the output above)."
-  }
+  if [ -n "$out" ] && build_stamp_fresh "$out"; then
+    printf 'smoke: reusing the %s build another gate made from these sources (%s)\n' "$stack" "$out"
+  else
+    printf 'smoke: building the %s app (%s)\n' "$stack" "$build"
+    $build > "$log" 2>&1 || {
+      tail -n 30 "$log" >&2
+      die "the build failed (end of the output above)."
+    }
+    build_stamp_write || true
+  fi
 fi
+[ "$build_only" = 0 ] || exit 0
 
 printf 'smoke: starting the %s app on 127.0.0.1:%s\n' "$stack" "$port"
 # Job control puts the app in its own process group, so one signal reaches pnpm and the server it starts.

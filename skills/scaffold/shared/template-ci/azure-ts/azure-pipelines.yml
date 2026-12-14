@@ -8,8 +8,10 @@ pool:
 variables:
   # changed-line coverage tool; bump deliberately, it decides what fails the build
   diffCoverVersion: "11.0.3"
-  # most test shards; the plan job lowers it to the number of test files so no shard is empty
+  # most test shards; each shard lowers it to the number of test files so no shard is empty
   shardMax: 4
+  # pinned gitleaks and hadolint downloads live here; a Cache task restores them and every use re-checks the sha256
+  TC_TOOL_CACHE: $(Pipeline.Workspace)/tc-tools
   # caps each Node process; the test workers inherit it
   NODE_OPTIONS: --max-old-space-size=4096
 jobs:
@@ -27,6 +29,12 @@ jobs:
       # lockfile-in-sync gate
       - bash: pnpm install --frozen-lockfile
         displayName: Install deps
+      # keyed on ci-gates.sh, which holds the pinned tool versions and checksums
+      - task: Cache@2
+        inputs:
+          key: 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh'
+          path: $(Pipeline.Workspace)/tc-tools
+        displayName: Cache the pinned tool downloads
       - template: azure-pipelines/templatecentral-gates.yml
       # format:check + lint + typecheck
       - bash: pnpm run check
@@ -35,43 +43,15 @@ jobs:
         displayName: Duplication (production source <= 3%, per .jscpd.json)
       - bash: bash .claude/ci-gates.sh deadcode
         displayName: Dead code (knip finds unused files, exports and dependencies)
-  - job: plan
-    timeoutInMinutes: 5
-    steps:
-      - checkout: self
-      - task: NodeTool@0
-        inputs: { versionSpec: "26.x" }
-        displayName: Node 26
-      - bash: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
-        displayName: pnpm (the version pinned in packageManager)
-      - bash: pnpm install --frozen-lockfile
-        displayName: Install deps
-      # vitest refuses --shard=i/N when N exceeds its test files, so N = min(shardMax, files); no files fails.
-      - bash: |
-          set -euo pipefail
-          pnpm exec vitest list --filesOnly --json | SHARD_MAX="$(shardMax)" node -e '
-          const fs = require("node:fs");
-          const files = JSON.parse(fs.readFileSync(0, "utf8")).length;
-          if (files < 1) {
-            console.error("vitest resolved no test files");
-            process.exit(1);
-          }
-          const count = Math.min(Number(process.env.SHARD_MAX), files);
-          const matrix = {};
-          for (let i = 1; i <= count; i++) matrix["shard" + i] = { shard: String(i) };
-          console.log(files + " test files, " + count + " shards");
-          console.log("##vso[task.setvariable variable=count;isOutput=true]" + count);
-          console.log("##vso[task.setvariable variable=matrix;isOutput=true]" + JSON.stringify(matrix));
-          '
-        name: shards
-        displayName: Plan the test shards
   - job: test
-    dependsOn: plan
     timeoutInMinutes: 20
-    variables:
-      shardCount: $[ dependencies.plan.outputs['shards.count'] ]
     strategy:
-      matrix: $[ dependencies.plan.outputs['shards.matrix'] ]
+      # keep this list in step with shardMax above
+      matrix:
+        shard1: { shard: "1" }
+        shard2: { shard: "2" }
+        shard3: { shard: "3" }
+        shard4: { shard: "4" }
     steps:
       - checkout: self
       - task: NodeTool@0
@@ -81,26 +61,32 @@ jobs:
         displayName: pnpm (the version pinned in packageManager)
       - bash: pnpm install --frozen-lockfile
         displayName: Install deps
+      # vitest refuses --shard=i/N when N exceeds its test files, so N = min(shardMax, files); every shard writes its plan and the coverage job checks all planned shards reported
       - bash: |
           set -euo pipefail
-          case "$(shardCount)" in
-            ''|*[!0-9]*|0*|??????????*)
-              echo "invalid shard count: '$(shardCount)'" >&2
+          mkdir -p shard/blob shard/counts
+          files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
+          case "$files" in
+            ''|*[!0-9]*|0*)
+              echo "vitest resolved no test files: '$files'" >&2
               exit 1
               ;;
           esac
-        displayName: Require a valid shard count (a positive integer from the plan job)
-      # One shard sees a fraction of the code; the 80% floor is enforced on the merged report in the coverage job.
-      - bash: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default --reporter=blob --outputFile.blob="blob/shard-$(shard).json" --shard="$(shard)/$(shardCount)"
-        displayName: Tests (this shard, coverage in the blob report)
+          # shellcheck disable=SC2004
+          count=$(( files < $(shardMax) ? files : $(shardMax) ))
+          echo "$(shard) $count $files" > "shard/plan-$(shard).txt"
+          if [ "$(shard)" -gt "$count" ]; then
+            echo "shard $(shard) has nothing to run: $files test files give $count shards"
+            exit 0
+          fi
+          pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$(shard).json" --outputFile.json="shard/counts/shard-$(shard).json" --shard="$(shard)/$count"
+        displayName: Tests (this shard, coverage in the blob report, counts in the json report)
       - task: PublishPipelineArtifact@1
-        inputs: { targetPath: blob, artifact: "vitest-blob-$(shard)" }
+        inputs: { targetPath: shard, artifact: "vitest-shard-$(shard)" }
         displayName: Publish shard report
   - job: coverage
-    dependsOn: [plan, test]
+    dependsOn: test
     timeoutInMinutes: 10
-    variables:
-      shardCount: $[ dependencies.plan.outputs['shards.count'] ]
     steps:
       - checkout: self
         # diff-cover needs full history
@@ -113,50 +99,78 @@ jobs:
       - bash: pnpm install --frozen-lockfile
         displayName: Install deps
       - task: DownloadPipelineArtifact@2
-        inputs: { patterns: "vitest-blob-*/**", path: "$(Pipeline.Workspace)/blobs" }
+        inputs: { patterns: "vitest-shard-*/**", path: "$(Pipeline.Workspace)/shards" }
         displayName: Download shard reports
       - bash: |
           set -euo pipefail
-          # No artifact name, so the task puts each artifact in its own subfolder: <path>/<artifact>/*.json.
-          mkdir -p blob
-          cp "$(Pipeline.Workspace)"/blobs/*/*.json blob/
+          # No artifact name, so the task puts each artifact in its own subfolder: <path>/<artifact>/{plan-N.txt,blob,counts}.
+          mkdir -p shard
+          cp -R "$(Pipeline.Workspace)"/shards/*/. shard/
         displayName: Collect shard reports
       # Own step: a missing shard must fail the job, not shrink coverage.
       - bash: |
           set -euo pipefail
-          case "$(shardCount)" in
+          for i in $(seq 1 "$(shardMax)"); do
+            if [ ! -f "shard/plan-$i.txt" ]; then
+              echo "no plan from shard $i" >&2
+              exit 1
+            fi
+          done
+          read -r _ count files < shard/plan-1.txt
+          for i in $(seq 1 "$(shardMax)"); do
+            read -r _ c f < "shard/plan-$i.txt"
+            if [ "$c $f" != "$count $files" ]; then
+              echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2
+              exit 1
+            fi
+          done
+          case "$count" in
             ''|*[!0-9]*|0*|??????????*)
-              echo "invalid shard count: '$(shardCount)'" >&2
+              echo "invalid shard count: '$count'" >&2
               exit 1
               ;;
           esac
-          count=$(find blob -name '*.json' | wc -l | tr -d ' ')
-          if [ "$count" != "$(shardCount)" ]; then
-            echo "expected $(shardCount) shard reports, found $count" >&2
+          if [ "$count" -gt "$(shardMax)" ]; then
+            echo "shard count $count is above shardMax $(shardMax)" >&2
             exit 1
           fi
-        displayName: Assert all shard reports present
-      - bash: |
-          set -euo pipefail
-          # writes coverage/cobertura-coverage.xml
-          pnpm exec vitest run --merge-reports=blob --coverage
-        displayName: Merge shard reports
-      - bash: pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json
-        displayName: Build one test report from the shard reports
-      - bash: pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json
-        displayName: Count the tests without sharding (collection only, no test body runs)
+          for i in $(seq 1 "$count"); do
+            if [ ! -f "shard/blob/shard-$i.json" ]; then
+              echo "shard $i is planned but its blob report is missing" >&2
+              exit 1
+            fi
+            if [ ! -f "shard/counts/shard-$i.json" ]; then
+              echo "shard $i is planned but its count report is missing" >&2
+              exit 1
+            fi
+          done
+          found=$(find shard/blob shard/counts -name "*.json" | wc -l | tr -d ' ')
+          if [ "$found" != "$((count * 2))" ]; then
+            echo "expected $count blob and $count count reports, found $found files" >&2
+            exit 1
+          fi
+        displayName: Require every planned shard report
+      - bash: pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json
+        displayName: Merge shard reports (one run that writes coverage/cobertura-coverage.xml, enforces the coverage floor and writes report/merged.json)
       - bash: |
           set -euo pipefail
           node -e '
           const fs = require("node:fs");
           const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
           const merged = read("report/merged.json");
-          const collected = read("report/collected.json");
-          console.log("merged " + merged.numTotalTests + ", unsharded " + collected.numTotalTests + ", failed " + merged.numFailedTests);
-          const ok = merged.numTotalTests === collected.numTotalTests && merged.numTotalTests > 0 && merged.numFailedTests === 0 && merged.success === true;
+          let tests = 0;
+          let files = 0;
+          for (const f of fs.readdirSync("shard/counts")) {
+            const r = read("shard/counts/" + f);
+            tests += r.numTotalTests;
+            files += r.testResults.length;
+          }
+          const planned = Number(fs.readFileSync("shard/plan-1.txt", "utf8").split(" ")[2]);
+          console.log("merged " + merged.numTotalTests + ", shards " + tests + ", files in shards " + files + ", test files " + planned + ", failed " + merged.numFailedTests);
+          const ok = merged.numTotalTests === tests && tests > 0 && files === planned && merged.numFailedTests === 0 && merged.success === true;
           process.exit(ok ? 0 : 1);
           '
-        displayName: Require the merged test count to equal the unsharded count
+        displayName: Require the merged test count to equal what the shards ran, and every test file to be in a shard
       - bash: bash .claude/ci-gates.sh testcount
         displayName: Test count (the suite runs at least the tests in .claude/test-count.txt)
       - bash: |
