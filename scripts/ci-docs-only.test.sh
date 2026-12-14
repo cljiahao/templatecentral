@@ -171,6 +171,26 @@ check 1 "$(rc bash scripts/check-doc-sync.sh)" "a README with a wrong skill coun
 cp "$X/README.good" "$X/README.md"; printf '\nReact 99 is the floor.\n' >> "$X/README.md"
 check 1 "$(rc bash scripts/check-versions.sh)" "a README with a wrong version claim fails the always-run version check"
 cp "$X/README.good" "$X/README.md"; rm -f "$X/README.good"
+# The same checks also read EXAMPLES.md (doc sync), AGENTS.md (doc sync and version claims) and skills markdown (version claims): a docs-only change to those must fail them too.
+for f in EXAMPLES.md AGENTS.md skills/scaffold/SKILL.md; do cp "$X/$f" "$X/$f.good"; done
+printf '\nTry templatecentral:no-such-skill here.\n' >> "$X/EXAMPLES.md"
+check 1 "$(rc bash scripts/check-doc-sync.sh)" "an EXAMPLES.md reference to a missing skill fails the always-run doc sync"
+cp "$X/EXAMPLES.md.good" "$X/EXAMPLES.md"
+python3 - "$X" <<'PYC'
+import sys
+p = sys.argv[1] + "/AGENTS.md"
+s = open(p).read()
+assert "`auth` · " in s
+open(p, "w").write(s.replace("`auth` · ", "", 1))
+PYC
+check 1 "$(rc bash scripts/check-doc-sync.sh)" "an AGENTS.md add row that drops a capability fails the always-run doc sync"
+cp "$X/AGENTS.md.good" "$X/AGENTS.md"; printf '\nReact 99 is the floor.\n' >> "$X/AGENTS.md"
+check 1 "$(rc bash scripts/check-versions.sh)" "an AGENTS.md with a wrong version claim fails the always-run version check"
+cp "$X/AGENTS.md.good" "$X/AGENTS.md"; printf '\nReact 99 is the floor.\n' >> "$X/skills/scaffold/SKILL.md"
+check 1 "$(rc bash scripts/check-versions.sh)" "a skills markdown file with a wrong version claim fails the always-run version check"
+for f in EXAMPLES.md AGENTS.md skills/scaffold/SKILL.md; do cp "$X/$f.good" "$X/$f"; rm -f "$X/$f.good"; done
+check 0 "$(rc bash scripts/check-doc-sync.sh)" "control: the restored docs pass the doc sync again"
+check 0 "$(rc bash scripts/check-versions.sh)" "control: the restored docs pass the version check again"
 git -C "$X" init -q . 2>/dev/null; git -C "$X" add -A >/dev/null 2>&1
 git -C "$X" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m base >/dev/null 2>&1; XB=$(git -C "$X" rev-parse HEAD)
 echo "docs edit" >> "$X/docs/probe-note.md" 2>/dev/null || { mkdir -p "$X/docs"; echo x > "$X/docs/probe-note.md"; }
