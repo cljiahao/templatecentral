@@ -1,10 +1,4 @@
-"""Duplicated string literal check (Sonar python:S1192): a literal of 5 or more characters that appears 3 or more times in one file.
-
-Usage: python3 check-dup-literals.py <dir-or-file>...
-Prints one line per duplicated literal, "path:line: ...", at its first use. Exit 0 clean, 1 findings, 2 a path or file could not be read.
-Counted per file, like Sonar. Not counted: docstrings, the constant parts of f-strings, bytes, and test code (a test_*.py, *_test.py or conftest.py file, or any file under a folder named test or tests).
-The limits are fixed here on purpose; a project cannot raise them through an option or an environment variable.
-"""
+"""Fails on a string literal repeated across one file, the Sonar python:S1192 rule."""
 
 import ast
 import sys

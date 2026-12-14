@@ -66,7 +66,7 @@ pre-push:
       # Fails on an unused Python function found by vulture; a baseline forgives what an adopted project already had.
       run: bash scripts/gate-baselined.sh deadcode -- bash scripts/check-dead-code.sh
     py-sonar:
-      # Fails on a function over cognitive complexity 15 (complexipy) and on a string literal of 5 or more characters used 3 or more times in one source file, the two Sonar rules ruff cannot check. Needs complexipy from requirements-dev.txt.
+      # Fails on a function over cognitive complexity 15 or a literal of 5 or more characters used 3 or more times in one file; needs complexipy from requirements-dev.txt.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/check-py-sonar.sh'
     importlinter:
       # Fails when a fastapi layer imports a layer it must not, per docs/architecture.md; the TypeScript stacks print a nothing-checked line.
