@@ -56,8 +56,8 @@ export default tseslint.config(
       'max-statements': ['error', 50],
       complexity: ['error', 15],
       'max-depth': ['error', 4],
-      'sonarjs/todo-tag': 'warn',
-      'sonarjs/fixme-tag': 'warn',
+      'sonarjs/todo-tag': 'error',
+      'sonarjs/fixme-tag': 'error',
       '@eslint-community/eslint-comments/require-description': [
         'error',
         { ignore: ['eslint-enable'] },
@@ -98,6 +98,9 @@ export default tseslint.config(
     rules: {
       'vitest/expect-expect': 'error',
       'vitest/valid-expect': 'error',
+      'vitest/no-focused-tests': 'error',
+      'vitest/no-disabled-tests': 'error',
+      'vitest/no-identical-title': 'error',
       'max-statements': 'off',
       'sonarjs/no-hardcoded-secrets': 'off',
       'sonarjs/no-clear-text-protocols': 'off',
