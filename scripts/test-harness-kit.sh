@@ -564,6 +564,8 @@ for v in ts py; do
   : > "$BUDD/s6"
   bud "$v" '{"session_id":"s6"}'
   check "2 3" "$EC $(cat "$BUDD/s6")" "stop-budget.$v an empty count file is garbage too"
+  # the header names the day-old prune, the same line in both hooks
+  check "Counter files older than a day are pruned whenever a block count is written; a finished session leaves one behind." "$(sed -n '3,9p' "$KIT/stop-checks.$v.sh" | sed -n 's/^# \(Counter files older than a day.*\)$/\1/p')" "stop-budget.$v header documents the day-old prune"
   # unwritable store: blocks once (first stop), then UNVERIFIED on the re-entry stop.
   rm -rf "$BUDD"; mkdir -p "$BUDD"; chmod 555 "$BUDD"
   bud "$v" '{"session_id":"s4"}'

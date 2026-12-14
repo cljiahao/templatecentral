@@ -36,6 +36,8 @@ probe() { head_commit; check "$2" "$(verdict)" "$1"; }
 
 repo p1; echo b >> "$R/README.md"; probe "probe 1: README.md only is docs-only" docs-only
 repo p2; echo b > "$R/docs/a.md"; echo '- x' > "$R/changelog.d/x.added.md"; probe "probe 2: docs/a.md plus a changelog fragment is docs-only" docs-only
+repo p2b; mkdir -p "$R/docs/sub"; echo b > "$R/docs/sub/guide.md"; probe "probe 2b: a docs/ file alone is docs-only" docs-only
+repo p2c; echo '- x' > "$R/changelog.d/x.fixed.md"; probe "probe 2c: a changelog fragment alone is docs-only" docs-only
 repo p3; echo b >> "$R/skills/scaffold/SKILL.md"; probe "probe 3: a skill is full" full
 repo p4; echo b >> "$R/README.md"; echo b >> "$R/scripts/x.sh"; probe "probe 4: README plus a script is full" full
 repo p5; echo b > "$R/docs/a.png"; probe "probe 5: docs/a.png is full" full

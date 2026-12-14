@@ -332,6 +332,7 @@ while IFS="$TAB" read -r tree rel mode ph; do
     continue
   fi
   # A pure allow-list template (comments only): the lines a project adds, or the refresh and adopt parts record, are the project's data, never an edit of the template. Nothing in the template can be lost, so the file is SAME and gets no sidecar.
+  # The path stays literal on purpose: the plan has no per-file ownership column, and a rule read from the template (comments only) would also take registry-hosts.txt, which a refresh must keep comparing.
   case "$dest" in .claude/release-age-exclude.txt)
     if ! grep -qvE '^[[:space:]]*(#|$)' -- "$srcf"; then add SAME "$dest" "$srcf" "$mode" "allow-list: the entries are yours"; continue; fi ;;
   esac
