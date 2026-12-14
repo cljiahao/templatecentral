@@ -1523,6 +1523,10 @@ mutate "shard upload step deleted (azure-ts)" azure-ts/azure-pipelines.yml '    
 mutate "needs removed from coverage (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n' static
 mutate "dependsOn removed from coverage (azure-ts)" azure-ts/azure-pipelines.yml '    dependsOn: test\n' '' static
 mutate "set +e prefixed to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default' 'set +e; pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default' static
+for flag in lines branches; do
+  mutate "plan-less shard command loses --coverage.thresholds.$flag=0 (github-ts)" github-ts/.github/workflows/ci.yml "--coverage.thresholds.$flag=0 " '' static
+  mutate "plan-less shard command loses --coverage.thresholds.$flag=0 (azure-ts)" azure-ts/azure-pipelines.yml "--coverage.thresholds.$flag=0 " '' static
+done
 mutate "&& exit 0 appended to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml '--shard="$SHARD/$count"\n' '--shard="$SHARD/$count" && exit 0\n' static
 mutate "shell: bash {0} on the dependency audit (github-ts)" github-ts/.github/workflows/ci.yml '        run: bash .claude/ci-gates.sh deps\n' '        run: bash .claude/ci-gates.sh deps\n        shell: bash {0}\n' static
 mutate "dependency audit run replaced by echo skip (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh deps' 'run: echo skip' static
