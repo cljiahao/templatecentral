@@ -24,6 +24,10 @@ TOOLING_ANYWHERE = ("node_modules", ".next", ".turbo", ".git", ".venv", "venv", 
 TOOLING_DIRS = ("node_modules", "dist", "build", "out", "coverage", ".next", ".claude", ".turbo", ".git", ".venv", "venv",
                 "__pycache__")
 SEEDED_PY_HELPERS = ("scripts/check-comments.py", "scripts/assertless_tests_py.py", "scripts/py-env.py")
+# The committed mirror of the seeded harness files (.claude/.harness-base, written by the scaffold finish step): a byte copy of files
+# nobody edits, so lint and format cannot be satisfied there. Only the one directory; no .claude, no .claude/hooks, no glob.
+SEEDED_PY_MIRROR = ".claude/.harness-base"
+SEEDED_PY_EXCLUDES = SEEDED_PY_HELPERS + (SEEDED_PY_MIRROR,)
 SEEDED_HELPERS = ("scripts/check-comments.mjs", "scripts/duplicate-tests-ts.mjs", "scripts/export-openapi.mjs", "scripts/check-route-logging.mjs")
 # Config references the seeded files use today: (import source, dotted tail) -> (snapshot or None, rule prefixes it may touch).
 # A None snapshot means the reference only adds rules under those prefixes (a plugin's own namespace); a mapped rule with one
@@ -900,8 +904,11 @@ def flag(lint, top, key):
 
 
 def seeded_py_only(value):
-    """True when a top-level extend-exclude is a non-empty list of distinct entries, all exact seeded Python gate helpers (guarded files nobody edits)."""
-    return isinstance(value, list) and bool(value) and len(set(value)) == len(value) and all(isinstance(v, str) and v in SEEDED_PY_HELPERS for v in value)
+    """True when a top-level extend-exclude is a non-empty list of distinct entries, each an exact string from SEEDED_PY_EXCLUDES.
+
+    Exact string match, no normalisation: './.claude/.harness-base', a trailing slash, a glob or a '..' path all fail.
+    Not covered here: per-file-ignores (read into st.pfi and matched against the source files below) and '# noqa' (check-workarounds.sh)."""
+    return isinstance(value, list) and bool(value) and len(set(value)) == len(value) and all(isinstance(v, str) and v in SEEDED_PY_EXCLUDES for v in value)
 
 
 def ruff_state(path):

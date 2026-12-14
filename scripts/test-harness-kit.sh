@@ -428,6 +428,14 @@ expect_prompt() {
 GH_PAT="ghp_$(printf 'a%.0s' {1..36})"
 GH_FINE="github_pat_$(printf 'a%.0s' {1..82})"
 ANT_KEY="sk-ant-$(printf 'a%.0s' {1..90})"
+
+# Input that is not a JSON object fails open (exit 0, silent) in the python hook, including nesting deep enough to raise RecursionError.
+python3 -c "print('[' * 200000)" > "$T/stdin"
+err=$(python3 "$KIT/user-prompt-guard.py" < "$T/stdin" 2>&1 >/dev/null)
+check "0:" "$?:$err" "user-prompt-guard [python3] deeply nested JSON fails open"
+printf '[]' > "$T/stdin"
+err=$(python3 "$KIT/user-prompt-guard.py" < "$T/stdin" 2>&1 >/dev/null)
+check "0:" "$?:$err" "user-prompt-guard [python3] a JSON array fails open"
 PEM_BLOCK="-----BEGIN RSA PRIVATE KEY-----"
 for p in 'connect with postgres://admin:S3cret@prod-db.example.com:5432/app' 'redis://:hunter2@cache.internal:6379' \
   "$AWS_KEY" "$GH_PAT" "$GH_FINE" "$ANT_KEY" "$PEM_BLOCK" 'mongodb+srv://u:p@cluster0.mongodb.net/x' \
