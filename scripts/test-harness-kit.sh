@@ -206,9 +206,16 @@ check() {
 # ok_if <cmd...>: yes or no by the command's exit status.
 ok_if() { if "$@"; then echo yes; else echo no; fi; }
 
+# budget_reset <project-dir>: forget the Stop hook block count, so each case starts at block 1 (the budget cases below set it themselves).
+budget_reset() {
+  local gd
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$gd" ] && rm -rf "$gd/tc-stop-budget"
+  return 0
+}
 # run_hook <script> <project-dir> <stdin> — sets OUT and EC; stderr lands in $T/err.
 # Runs from / so each hook must locate the project via CLAUDE_PROJECT_DIR itself.
 run_hook() {
+  budget_reset "$2"
   printf '%s' "$3" > "$T/stdin"
   OUT=$(cd / && CLAUDE_PROJECT_DIR="$2" bash "$1" < "$T/stdin" 2>"$T/err")
   EC=$?
@@ -512,8 +519,67 @@ for v in ts py; do
   run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":false}'
   check 2 "$EC" "stop-checks.$v dirty tree with failing tests"
   run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":true}'
-  check 0 "$EC" "stop-checks.$v stop_hook_active"
+  check 2 "$EC" "stop-checks.$v stop_hook_active with a failing check still blocks (budget not spent)"
 done
+
+# Block budget: a failing gate blocks 3 times per session, then ends UNVERIFIED (never silent); a pass clears the count.
+# Threat model: the agent ends its turn with failing checks after the first block. Not covered: deleting the counter, editing the hook, checks the hook never runs.
+# Probes: first stop; active with counts 0, 1, 2; count 3 ends UNVERIFIED; a pass clears; bad session_id; garbage counter; unwritable store; libs missing.
+# bud <ts|py> <stdin> [hook]: run the hook in $BR WITHOUT resetting the count; sets EC and $T/err.
+bud() {
+  printf '%s' "$2" > "$T/stdin"
+  OUT=$(cd / && CLAUDE_PROJECT_DIR="$BR" bash "${3:-$KIT/stop-checks.$1.sh}" < "$T/stdin" 2>"$T/err")
+  EC=$?
+}
+BR=$(new_repo feat)
+BUDD="$BR/.git/tc-stop-budget"
+unver() { ok_if grep -q '^UNVERIFIED:' "$T/err"; }
+for v in ts py; do
+  rm -rf "$BUDD"; rm -f "$BR/a.ts" "$BR/a.py"
+  echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
+  bud "$v" '{"session_id":"s1"}'
+  check "2 1" "$EC $(cat "$BUDD/s1" 2>/dev/null)" "stop-budget.$v first failing stop blocks and counts 1"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 2" "$EC $(cat "$BUDD/s1")" "stop-budget.$v active, count 1: blocks, count 2"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 3" "$EC $(cat "$BUDD/s1")" "stop-budget.$v active, count 2: blocks, count 3"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "0 yes 3" "$EC $(unver) $(cat "$BUDD/s1")" "stop-budget.$v budget spent: exit 0 with UNVERIFIED on stderr, count kept" "$(cat "$T/err")"
+  check yes "$(ok_if grep -Eq '^UNVERIFIED:.*(tsc|pyright|pytest|tests)' "$T/err")" "stop-budget.$v UNVERIFIED names the failing check" "$(cat "$T/err")"
+  bud "$v" '{"session_id":"s2","stop_hook_active":true}'
+  check "2 1 3" "$EC $(cat "$BUDD/s2") $(cat "$BUDD/s1")" "stop-budget.$v another session has its own count"
+  rm -f "$BR/a.ts" "$BR/a.py"
+  bud "$v" '{"session_id":"s1"}'
+  check "0 no gone kept" "$EC $(unver) $(test -e "$BUDD/s1" && echo kept1 || echo gone) $(test -e "$BUDD/s2" && echo kept || echo gone)" "stop-budget.$v passing run exits 0 and clears only that session's count" "$(cat "$T/err")"
+  echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
+  bud "$v" '{"session_id":"../x"}'
+  check "2 1 no" "$EC $(cat "$BUDD/nosession" 2>/dev/null) $(test -e "$BR/.git/x" && echo yes || echo no)" "stop-budget.$v a session_id with a path falls back to key nosession"
+  bud "$v" "{\"session_id\":\"$(printf 'a%.0s' $(seq 1 129))\"}"
+  check "2 2" "$EC $(cat "$BUDD/nosession")" "stop-budget.$v a 129 character session_id falls back to key nosession"
+  printf 'abc\n' > "$BUDD/s3"
+  bud "$v" '{"session_id":"s3","stop_hook_active":true}'
+  check "2 3" "$EC $(cat "$BUDD/s3")" "stop-budget.$v a garbage count blocks once more"
+  bud "$v" '{"session_id":"s3","stop_hook_active":true}'
+  check "0 yes" "$EC $(unver)" "stop-budget.$v a garbage count then ends UNVERIFIED"
+  : > "$BUDD/s6"
+  bud "$v" '{"session_id":"s6"}'
+  check "2 3" "$EC $(cat "$BUDD/s6")" "stop-budget.$v an empty count file is garbage too"
+  # unwritable store: blocks once (first stop), then UNVERIFIED on the re-entry stop.
+  rm -rf "$BUDD"; mkdir -p "$BUDD"; chmod 555 "$BUDD"
+  bud "$v" '{"session_id":"s4"}'
+  check "2 yes" "$EC $(ok_if test ! -e "$BUDD/s4")" "stop-budget.$v unwritable store: first stop still blocks"
+  bud "$v" '{"session_id":"s4","stop_hook_active":true}'
+  check "0 yes" "$EC $(unver)" "stop-budget.$v unwritable store: the next stop ends UNVERIFIED" "$(cat "$T/err")"
+  chmod 755 "$BUDD"
+  # helper libs missing: still counted, never a silent exit 0 on stop_hook_active.
+  rm -rf "$BUDD" "$T/nolibs-$v"; mkdir -p "$T/nolibs-$v"; cp "$KIT/stop-checks.$v.sh" "$T/nolibs-$v/stop-checks.sh"
+  bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
+  check "2 1" "$EC $(cat "$BUDD/s5" 2>/dev/null)" "stop-budget.$v libs missing, active: blocks and counts, no silent exit 0"
+  printf '3\n' > "$BUDD/s5"
+  bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
+  check "0 yes" "$EC $(unver)" "stop-budget.$v libs missing, budget spent: UNVERIFIED" "$(cat "$T/err")"
+done
+rm -f "$BR/a.ts" "$BR/a.py"
 
 # Output caps: more findings than the cap keep the exit code, stay within the cap and name the dropped count.
 CCM=$(new_repo feat)
@@ -567,6 +633,7 @@ utf8_ok() { python3 -c 'import sys; sys.stdin.buffer.read().decode("utf-8")'; }
 utf8_file() { utf8_ok < "$1"; }
 bytes_of() { wc -c < "$1" | tr -d ' '; }
 run_hook_loc() { # <locale> <script> <project> <stdin>
+  budget_reset "$3"
   printf '%s' "$4" > "$T/stdin"
   OUT=$(cd / && LC_ALL="$1" CLAUDE_PROJECT_DIR="$3" bash "$2" < "$T/stdin" 2>"$T/err")
   EC=$?
@@ -961,7 +1028,7 @@ for v in ts py; do
   run_hook "$KIT/stop-checks.$v.sh" "$T/does-not-exist" '{}'
   blocked "$v" "$T/does-not-exist" "blocks when the project dir does not exist" 'cannot enter project directory'
   run_hook "$KIT/stop-checks.$v.sh" "$T/does-not-exist" '{"stop_hook_active":true}'
-  check 0 "$EC" "stop-checks.$v stop_hook_active wins over a missing project dir"
+  check "0 yes" "$EC $(ok_if grep -q '^UNVERIFIED:' "$T/err")" "stop-checks.$v stop_hook_active with a missing project dir and no storable count ends UNVERIFIED, not silent"
   UNR=$(mktemp -d "$T/unreadable.XXXX"); chmod 000 "$UNR"
   run_hook "$KIT/stop-checks.$v.sh" "$UNR" '{}'
   blocked "$v" "$UNR" "blocks when the project dir is unreadable" 'cannot enter project directory'
@@ -1013,6 +1080,7 @@ quiet ts "stop-checks.ts treats a tracked docs/*.md change inside the project as
 quiet py "stop-checks.py treats a tracked docs/*.md change inside the project as inert"
 # run_hook_env <VAR=value> <script> <project-dir> <stdin>: like run_hook with one extra variable in the hook environment.
 run_hook_env() {
+  budget_reset "$3"
   printf '%s' "$4" > "$T/stdin"
   OUT=$(cd / && env "$1" CLAUDE_PROJECT_DIR="$3" bash "$2" < "$T/stdin" 2>"$T/err")
   EC=$?
@@ -1055,6 +1123,7 @@ for v in ts py; do
 done
 # run_cwd <ts|py> <dir> <unset|empty>: run from <dir> with CLAUDE_PROJECT_DIR unset or empty.
 run_cwd() {
+  budget_reset "$2"
   printf '{}' > "$T/stdin"
   if [ "$3" = unset ]; then
     OUT=$(cd "$2" && env -u CLAUDE_PROJECT_DIR bash "$KIT/stop-checks.$1.sh" < "$T/stdin" 2>"$T/err")
