@@ -4,7 +4,7 @@ import json
 import re
 import sys
 
-# A named tuple: ruff formats an inline `except A, B:` without parentheses (PEP 758), a SyntaxError before Python 3.14.
+# Named tuple on purpose: ruff formats an inline `except A, B:` without parentheses, a SyntaxError before Python 3.14.
 BAD_INPUT = (ValueError, RecursionError)
 try:
     payload = json.load(sys.stdin)
