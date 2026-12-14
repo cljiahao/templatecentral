@@ -151,7 +151,7 @@ SCRATCH=$(mktemp -d /tmp/pre-guard-scratch.XXXXXX)
 TMPD=$(mktemp -d)
 LINKDIR=$(mktemp -d /tmp/pre-guard-link.XXXXXX)
 ln -s "$REPO_ROOT" "$LINKDIR/repo"
-ask_json() { printf '%s' "$out" | grep -q '"permissionDecision":"ask"'; }
+ask_json() { grep -q '"permissionDecision":"ask"' <<< "$out"; }
 expect_allowed() {
   if [[ "$code" == 0 && -z "$out" ]]; then pass=$((pass + 1)); echo "  OK   $1 allowed"
   else fail=$((fail + 1)); echo "  FAIL $1 — expected silent allow, got exit $code: $out"; fi

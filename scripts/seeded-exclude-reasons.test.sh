@@ -12,7 +12,7 @@ pass=0 failed=0 n=0 OUT='' RC=0
 proj() { n=$((n + 1)); D=$WORK/p$n; mkdir -p "$D/src"; while [ "$#" -ge 2 ]; do mkdir -p "$D/$(dirname "$1")"; printf '%b' "$2" > "$D/$1"; shift 2; done; }
 run() { OUT=$(sh "$GATE" "$D" 2>&1); RC=$?; }
 expect() { # expect <label> <rc> [text the output must hold]
-  if [ "$RC" -eq "$2" ] && { [ -z "${3:-}" ] || printf '%s' "$OUT" | grep -qF -- "$3"; }; then pass=$((pass + 1)); echo "ok - $1"; else failed=$((failed + 1)); echo "not ok - $1 (rc $RC)"; printf '%s\n' "$OUT" | head -n 5 | sed 's/^/    /'; fi
+  if [ "$RC" -eq "$2" ] && { [ -z "${3:-}" ] || grep -qF -- "$3" <<< "$OUT"; }; then pass=$((pass + 1)); echo "ok - $1"; else failed=$((failed + 1)); echo "not ok - $1 (rc $RC)"; printf '%s\n' "$OUT" | head -n 5 | sed 's/^/    /'; fi
 }
 VT_BAD="export default { test: { coverage: {\n  exclude: [\n    'src/gen/**',\n  ] } } }\n"
 VT_OK="export default { test: { coverage: {\n  exclude: [\n    // reason: generated client, not hand written\n    'src/gen/**',\n  ] } } }\n"
@@ -46,12 +46,12 @@ proj src/a.ts 'export const a = 1\n'; run; expect "a clean project passes" 0
 D=$WORK/empty; mkdir -p "$D"; run; expect "an empty project has nothing to check" 0 'nothing to check'
 D=$WORK/nodir; OUT=$(sh "$GATE" "$D" 2>&1); RC=$?; expect "a missing folder exits 2" 2
 D=$WORK/readme-only; mkdir -p "$D"; printf 'hi\n' > "$D/readme.txt"; ERR=$(sh "$GATE" "$D" 2>&1 >/dev/null); RC=$?
-if [ "$RC" -eq 0 ] && ! printf '%s' "$ERR" | grep -q 'awk:'; then pass=$((pass + 1)); echo "ok - a project with no candidate file prints no awk error"; else failed=$((failed + 1)); echo "not ok - empty candidate list: rc=$RC stderr=[$ERR]"; fi
+if [ "$RC" -eq 0 ] && ! grep -q 'awk:' <<< "$ERR"; then pass=$((pass + 1)); echo "ok - a project with no candidate file prints no awk error"; else failed=$((failed + 1)); echo "not ok - empty candidate list: rc=$RC stderr=[$ERR]"; fi
 
 # The migrate audit runs the same gate and lists every entry.
 proj vitest.config.ts "export default { exclude: [\n  '**/*.d.ts',\n  // reason: generated\n  'src/gen/**',\n  'src/bad/**',\n] }\n"
 OUT=$(bash "$root/skills/migrate/general/defect-report.sh" "$D" 2>&1); RC=$?
-if printf '%s' "$OUT" | grep -q 'vitest.config.ts:5 exclude entry "src/bad/\*\*" has no reason' && printf '%s' "$OUT" | grep -q 'vitest.config.ts:4 has reason src/gen' && printf '%s' "$OUT" | grep -q 'vitest.config.ts:2 framework default'; then pass=$((pass + 1)); echo "ok - audit lists the finding, the reason and the default"; else failed=$((failed + 1)); echo "not ok - audit lines"; printf '%s\n' "$OUT" | head -n 8; fi
+if grep -q 'vitest.config.ts:5 exclude entry "src/bad/\*\*" has no reason' <<< "$OUT" && grep -q 'vitest.config.ts:4 has reason src/gen' <<< "$OUT" && grep -q 'vitest.config.ts:2 framework default' <<< "$OUT"; then pass=$((pass + 1)); echo "ok - audit lists the finding, the reason and the default"; else failed=$((failed + 1)); echo "not ok - audit lines"; printf '%s\n' "$OUT" | head -n 8; fi
 
 echo "seeded-exclude-reasons.test: $pass passed, $failed failed"
 [ "$failed" -eq 0 ]

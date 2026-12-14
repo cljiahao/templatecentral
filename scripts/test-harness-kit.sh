@@ -101,7 +101,7 @@ tkit_parent() {
   while IFS= read -r title; do
     [[ -n "$title" ]] || continue
     got=$(awk -F'\t' -v t="$title" '$2 == t' "$P/sections.tsv" | wc -l | tr -d ' ')
-    if printf '%s\n' "$TKIT_SETUP" | tr '|' '\n' | grep -qxF "$title"; then want=4; else want=1; fi
+    if grep -qxF "$title" <<< "$(printf '%s\n' "$TKIT_SETUP" | tr '|' '\n')"; then want=4; else want=1; fi
     if [[ $got -ne $want ]]; then
       echo "test-harness-kit: MISMATCH section '$title' ran in $got groups, expected $want" >&2; ec=1
     elif [[ $want -eq 4 && $(awk -F'\t' -v t="$title" '$2 == t { print $3 }' "$P/sections.tsv" | sort -u | wc -l | tr -d ' ') -ne 1 ]]; then
@@ -111,7 +111,7 @@ tkit_parent() {
     fi
   done <<< "$headers"
   while IFS=$'\t' read -r g title _; do
-    [[ $title == Summary* ]] || printf '%s\n' "$headers" | grep -qxF "$title" || { echo "test-harness-kit: MISMATCH group $g ran unknown section '$title'" >&2; ec=1; }
+    [[ $title == Summary* ]] || grep -qxF "$title" <<< "$headers" || { echo "test-harness-kit: MISMATCH group $g ran unknown section '$title'" >&2; ec=1; }
   done < "$P/sections.tsv"
   # totals: setup sections count once (from the first group), every other section once
   for g in $groups; do

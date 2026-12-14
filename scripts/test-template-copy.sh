@@ -2399,7 +2399,7 @@ for s in py ts; do
   for pv in ".env" "src/a.py"; do
     out=$(printf '{"tool_input": {"file_path": "%s"}}' "$pv" | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" 2>&1); rc=$?
     check 2 "$rc" "guard_fail_closed[$s/protect-files]: no parser on PATH, a write to $pv is blocked"
-    check 1 "$(if printf '%s' "$out" | grep -qF 'the parser is missing or failed'; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/protect-files]: no parser on PATH, the block for $pv names the parser"
+    check 1 "$(if grep -qF 'the parser is missing or failed' <<< "$out"; then echo 1; else echo 0; fi)" "guard_fail_closed[$s/protect-files]: no parser on PATH, the block for $pv names the parser"
   done
   printf '' | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
   check 0 "$?" "guard_fail_closed[$s/protect-files]: empty input with no parser on PATH still exits 0"

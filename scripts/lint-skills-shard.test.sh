@@ -183,7 +183,7 @@ print("\n".join(problems))
 PY
 }
 check "" "$(wf_problems "$WF")" "workflow_runs_every_shard_and_all_checks_needs_each"
-check yes "$(grep -cF -- '--shard 1/3' "$WF" | grep -q '^[1-9]' && echo yes || echo no)" "workflow_runs_shard_1_of_3"
+check yes "$([ "$(grep -cF -- '--shard 1/3' "$WF")" -gt 0 ] && echo yes || echo no)" "workflow_runs_shard_1_of_3"
 
 wf_mutant() { # wf_mutant <name> <python expression rewriting the text t>
   local f="$W/wf-$1.yml"

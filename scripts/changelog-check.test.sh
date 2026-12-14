@@ -225,7 +225,7 @@ commit f
 out=$(cd "$R" && bash "$CHECK" main 2>&1); rc=$?
 if [[ $rc -eq 1 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: rejected bodies: want rc 1, got $rc"; fi
 for i in $(seq 1 "$n"); do
-  if grep -qF -- "rej$i.added.md: " <<< "$out" && grep -F -- "rej$i.added.md: " <<< "$out" | grep -qF "breaks the rule"; then
+  if grep -qF -- "rej$i.added.md: " <<< "$out" && grep -qF "breaks the rule" <<< "$(grep -F -- "rej$i.added.md: " <<< "$out")"; then
     PASS=$((PASS + 1))
   else FAIL=$((FAIL + 1)); echo "FAIL: fragment body rejected: ${bodies[$i]}"; fi
 done

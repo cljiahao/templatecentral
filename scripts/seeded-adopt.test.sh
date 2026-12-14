@@ -410,7 +410,7 @@ stage_cmds() { awk -v s="$2" '/^[a-z-]+:$/ { sec = $0; next } sec == s ":" && /^
 # run-verify.sh may hold exactly one || true, on the cleanup line that stops a finished part; any other || true would swallow a failure.
 # shellcheck disable=SC2016
 RV_STOP_LINE='  kill -TERM -- "-$1" 2> /dev/null || kill -TERM "$1" 2> /dev/null || true'
-rv_swallows() { grep -vxF -- "$RV_STOP_LINE" "$1" | grep -qF '|| true' && echo yes || echo no; }
+rv_swallows() { grep -qF '|| true' <<< "$(grep -vxF -- "$RV_STOP_LINE" "$1")" && echo yes || echo no; }
 RVREAL="$SHARED/template/scripts/run-verify.sh"
 check "no" "$(rv_swallows "$RVREAL")" "run-verify.sh holds no || true besides the cleanup line (control)"
 # Probes: each mutant adds a || true that must be seen, including one on the same line as a kill -TERM. The sed programs hold a literal $ on purpose.
@@ -425,7 +425,7 @@ sed 's#^\( *\)stop_group "\$tpid"$#\1stop_group "$tpid" || true#' "$RVREAL" > "$
 check "yes" "$(rv_swallows "$T/rv.stop")" "probe: stop_group || true is caught"
 for st in ts py; do
   lh="$SHARED/template-$st/lefthook.yml"
-  check "no" "$(stage_cmds "$lh" pre-commit | grep -qx typecheck && echo yes || echo no)" "the $st pre-commit stage has no typecheck command"
+  check "no" "$(grep -qx typecheck <<< "$(stage_cmds "$lh" pre-commit)" && echo yes || echo no)" "the $st pre-commit stage has no typecheck command"
   vcmd=$(awk '/^pre-push:/ { f = 1 } f && /^    verify:/ { v = 1; next } v && /^      run: / { sub(/^ +run: /, ""); print; exit }' "$lh")
   [[ -n "$vcmd" ]] || { check set empty "the $st pre-push verify command was found"; continue; }
   case "$st" in ts) want='pnpm run check' ;; py) want='pyright src/' ;; esac
@@ -436,7 +436,7 @@ for st in ts py; do
   check "no" "$([[ "$vcmd" == *'|| true'* ]] && echo yes || echo no)" "the $st pre-push verify command swallows no failure"
   check "no" "$(rv_swallows "$rv")" "the $st pre-push verify script swallows no failure"
   for moved in typecheck comment-hygiene workflow-lint dockerfile-lint supply-chain licences sbom bundle-size; do
-    check "no" "$({ stage_cmds "$lh" pre-commit; stage_cmds "$lh" pre-push; } | grep -qx "$moved" && echo yes || echo no)" "the $st lefthook runs $moved in no stage (CI only; the CI templates test pins it there)"
+    check "no" "$(grep -qx "$moved" <<< "$({ stage_cmds "$lh" pre-commit; stage_cmds "$lh" pre-push; })" && echo yes || echo no)" "the $st lefthook runs $moved in no stage (CI only; the CI templates test pins it there)"
   done
 done
 for g in supplychain workflows dockerfile licences sbom bundle; do
