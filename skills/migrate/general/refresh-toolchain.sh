@@ -3,7 +3,7 @@
 # Usage: refresh-toolchain.sh <project-dir> <nestjs|nextjs|vite-react|fastapi> <shared-dir>
 # Every edit is idempotent, adds a missing line or key and never lowers, removes or rewrites one the project has (a release age below the floor is raised, said aloud).
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
-#   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts are ignored by the eslint config.
+#   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
 # fastapi: the seeded helpers are added to ruff extend-exclude (pyproject.toml) and to the pyright exclude (pyrightconfig.json).
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
@@ -112,18 +112,92 @@ if [ "$V" = ts ]; then
     echo "NOTE: no regular pnpm-workspace.yaml: create it from the stack's template/pnpm-workspace.yaml (minimumReleaseAge, allowBuilds with lefthook: false) before pnpm install."
   fi
 
-  # The seeded scripts are guarded harness files nobody edits; they are not the project's code, so the project lint ignores them as the template config does.
+  # The seeded scripts, the plugin's base copies and the seeded hooks are guarded harness files; they are not the project's code, so the project lint ignores exactly them (never a directory glob that would also hide a project hook), as the template config does. A rule that names sonarjs/cognitive-complexity for some extensions only gets a block for the rest, so the live check reaches every source file.
   ec=$P/eslint.config.mjs
   ign="scripts/{check-comments,duplicate-tests-ts,check-route-logging}.mjs"
+  anchor='^(export default (\[|tseslint\.config\(|defineConfig\(\[?)|const [A-Za-z_][A-Za-z0-9_]* = (tseslint\.config\(|defineConfig\(\[?))$'
+  # A config that exports the array itself is anchored on that line; the const form (a config call assigned to a name, exported below) counts only when it is the sole such line.
+  anchor_ed='^export default (\[|tseslint\.config\(|defineConfig\(\[?)$'
+  if [ -f "$ec" ] && [ "$(grep -Ec "$anchor_ed" "$ec")" -eq 1 ]; then anchor=$anchor_ed; fi
   if regular "$ec"; then
-    if grep -q 'check-comments' "$ec"; then :
-    elif grep -q "$(printf '\r')" "$ec" || ! grep -Eq '^export default (\[|tseslint\.config\(|defineConfig\()$' "$ec" || [ "$(grep -c '^export default ' "$ec")" -ne 1 ]; then
-      echo "NOTE: add { ignores: ['$ign'] } to the flat eslint config yourself: without it plain eslint lints the seeded scripts and fails."
-    else
-      tmp=$ec.tc-new.$$
-      awk -v ign="$ign" '{ print } /^export default (\[|tseslint\.config\(|defineConfig\()$/ && !d { print "  { ignores: [\x27" ign "\x27] },"; d = 1 }' "$ec" >"$tmp" || { rm -f -- "$tmp"; stop "cannot write $tmp"; }
-      swap "$tmp" "$ec" || stop "cannot write $ec"
-      echo "Added the ignore for the seeded scripts ($ign) to eslint.config.mjs."
+    ents=""
+    if ! grep -q 'check-comments' "$ec"; then
+      # Only the scripts the manifest seeds are ignored: a project's own script of the same name is project code and stays linted.
+      sp0=$P/.claude/seeded-paths.txt; names=""
+      for n in check-comments duplicate-tests-ts check-route-logging; do
+        if ! regular "$sp0" || grep -qxF "scripts/$n.mjs" "$sp0"; then names="${names:+$names,}$n"; fi
+      done
+      case $names in '') ;; *,*) ents="scripts/{$names}.mjs" ;; *) ents="scripts/$names.mjs" ;; esac
+    fi
+    if ! grep -Eq "['\"]\.claude/\*\*['\"]" "$ec"; then
+      sp=$P/.claude/seeded-paths.txt
+      hooks=""
+      if regular "$sp"; then hooks=$(grep -E '^\.claude/[A-Za-z0-9._/-]+\.[cm]?[jt]s$' "$sp" | grep -vE '\.\.|\.d\.[cm]?ts$|^\.claude/\.harness-base/' || true); fi
+      for e in '.claude/.harness-base/**' $hooks; do
+        grep -qF -- "'$e'" "$ec" || ents="${ents:+$ents$NL}$e"
+      done
+    fi
+    cx=$(node -e '
+      const fs = require("fs"), t = fs.readFileSync(process.argv[1], "utf8"), KEY = "sonarjs/cognitive-complexity";
+      const ALL = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
+      if (!t.includes(KEY)) { console.log("NONE"); process.exit(0); }
+      const around = (i) => {
+        let depth = 0, last = -1;
+        for (let k = i - 1; k >= 0; k--) {
+          const c = t[k];
+          if ("}])".includes(c)) depth++;
+          else if ("{([".includes(c)) { if (depth > 0) depth--; else if (c === "{") last = k; else return last; }
+        }
+        return -1;
+      };
+      const cov = new Set(); let unknown = false;
+      for (let i = t.indexOf(KEY); i >= 0; i = t.indexOf(KEY, i + 1)) {
+        const s = around(i); let d = 0, e = -1;
+        if (s >= 0) for (let k = s; k < t.length; k++) { if ("{([".includes(t[k])) d++; else if ("})]".includes(t[k]) && --d === 0) { e = k; break; } }
+        if (s < 0 || e < 0) { unknown = true; continue; }
+        const obj = t.slice(s, e + 1), m = /\bfiles\s*:\s*\[([^\]]*)\]/.exec(obj);
+        if (!m) { if (/\bfiles\s*:/.test(obj)) unknown = true; else ALL.forEach((x) => cov.add(x)); continue; }
+        if (/\*\*\/\*[\x27"`]/.test(m[1]) || /[\x27"`]\*[\x27"`]/.test(m[1])) { ALL.forEach((x) => cov.add(x)); continue; }
+        const tok = new Set(m[1].match(/[A-Za-z]+/g) || []);
+        ALL.filter((x) => tok.has(x)).forEach((x) => cov.add(x));
+      }
+      const miss = ALL.filter((x) => !cov.has(x)), pl = /import\s+(?:\*\s+as\s+)?(\w+)\s+from\s+[\x27"]eslint-plugin-sonarjs[\x27"]/.exec(t);
+      console.log(unknown ? "UNKNOWN" : miss.length ? "MISS|" + miss.join(",") + "|" + (pl ? pl[1] : "") : "OK");
+    ' "$ec" 2>/dev/null) || cx=UNKNOWN
+    ins=""
+    if [ -n "$ents" ]; then
+      n=$(printf '%s\n' "$ents" | grep -c .)
+      if [ "$n" -eq 1 ]; then ins="  { ignores: ['$ents'] },$NL"
+      else ins="  {$NL    ignores: [$NL$(printf '%s\n' "$ents" | sed "s/.*/      '&',/")$NL    ],$NL  },$NL"; fi
+    fi
+    blk=""; manual=""
+    case "$cx" in
+      MISS\|*)
+        mx=${cx#MISS|}; mexts=${mx%%|*}; plug=${mx#*|}
+        [ -n "$plug" ] || plug="sonarjs"
+        blk="  {$NL    files: ['**/*.{$mexts}'],$NL    plugins: { $([ "$plug" = sonarjs ] && echo sonarjs || echo "sonarjs: $plug") },$NL    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },$NL  },$NL"
+        if [ "$plug" = sonarjs ] && ! grep -Eq "import[[:space:]]+(\*[[:space:]]+as[[:space:]]+)?sonarjs[[:space:]]+from[[:space:]]+['\"]eslint-plugin-sonarjs['\"]" "$ec"; then manual="$blk"; blk=""; fi ;;
+      UNKNOWN) manual="  {$NL    files: ['**/*.{js,jsx,mjs,cjs,mts,cts}'],$NL    plugins: { sonarjs },$NL    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },$NL  },$NL" ;;
+    esac
+    if [ -n "$manual" ]; then
+      echo "NOTE: the config names sonarjs/cognitive-complexity but its scope could not be edited safely; add this block to the flat eslint config yourself (the plugin is the one it already loads) so every .js .jsx .mjs .cjs .mts .cts file is checked, then run the complexity check:"
+      printf '%s' "$manual"
+    fi
+    if [ -n "$ins$blk" ]; then
+      if grep -q "$(printf '\r')" "$ec" || [ "$(grep -Ec "$anchor" "$ec")" -ne 1 ] || [ "$(grep -c '^export default ' "$ec")" -ne 1 ]; then
+        if [ -n "$ents" ]; then
+          echo "NOTE: add { ignores: [$(printf '%s\n' "$ents" | sed "s/.*/'&'/" | paste -sd, - | sed 's/,/, /g')] } to the flat eslint config yourself: without it plain eslint lints the seeded harness files and fails."
+        fi
+        if [ -n "$blk" ]; then echo "NOTE: add this block to the flat eslint config yourself so the complexity rule reaches every source file:"; printf '%s' "$blk"; fi
+      else
+        tmp=$ec.tc-new.$$
+        printf '%s%s' "$ins" "$blk" >"$tmp.ins" || stop "cannot write $tmp.ins"
+        RE="$anchor" awk -v a="$tmp.ins" '{ print } $0 ~ ENVIRON["RE"] && !d { while ((getline l < a) > 0) print l; d = 1 }' "$ec" >"$tmp" || { rm -f -- "$tmp" "$tmp.ins"; stop "cannot write $tmp"; }
+        rm -f -- "$tmp.ins"
+        swap "$tmp" "$ec" || stop "cannot write $ec"
+        if [ -n "$ents" ]; then echo "Added the ignores for the seeded harness files to eslint.config.mjs:"; printf '%s\n' "$ents" | sed 's/^/  /'; fi
+        if [ -n "$blk" ]; then echo "Added the sonarjs/cognitive-complexity block (error, 15) for **/*.{$mexts} to eslint.config.mjs."; fi
+      fi
     fi
   else
     echo "NOTE: no flat eslint.config.mjs: add { ignores: ['$ign'] } to the project's eslint config yourself."

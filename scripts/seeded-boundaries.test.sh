@@ -433,7 +433,7 @@ fork_group stack_ selftest_badcount selftest_longcount selftest_ok > "$T/join4.o
 check "2 1" "$G_FAIL $G_PASS" "join: a count that is not two whole numbers fails the run, a clean stack still counts"
 has "wrote a count that is not two numbers" "$(cat "$T/join4.out")" "join: a bad count is named"
 
-stacks_wired() { # stacks_wired <workflow file>: yes when each stack has exactly one step that runs it by --stack, in a job with no if or continue-on-error that all-checks waits for; no otherwise
+stacks_wired() { # stacks_wired <workflow file>: yes when each stack has exactly one step that runs it by --stack, in a job that all-checks waits for and that has no continue-on-error and no if except the exact docs-only skip; no otherwise
   local py="" cand
   for cand in python3 /usr/bin/python3; do
     if "$cand" -c 'import yaml' > /dev/null 2>&1; then py=$cand; break; fi
@@ -456,7 +456,12 @@ try:
         jid, st = steps[0]
         job = jobs[jid]
         off = (False, "false", "False")
-        if jid not in needs or "if" in job or "if" in st or job.get("continue-on-error", False) not in off or st.get("continue-on-error", False) not in off:
+        docs_if = "needs.changes.outputs.mode != 'docs-only'"
+        job_needs = job.get("needs", [])
+        job_needs = [job_needs] if isinstance(job_needs, str) else job_needs
+        if "if" in job and (job["if"] != docs_if or "changes" not in job_needs or "changes" not in needs):
+            print("no"); sys.exit(0)
+        if jid not in needs or "if" in st or job.get("continue-on-error", False) not in off or st.get("continue-on-error", False) not in off:
             print("no"); sys.exit(0)
     print("yes")
 except Exception:
@@ -472,7 +477,7 @@ check "no" "$(stacks_wired "$T/wf-doubled.yml")" "revert probe: a stack run by t
 check "no" "$(stacks_wired "$T/missing.yml")" "revert probe: an unreadable workflow fails the wiring check"
 grep -vxF '      - seeded-boundaries-nestjs' "$WF" > "$T/wf-noneeds.yml"
 check "no" "$(stacks_wired "$T/wf-noneeds.yml")" "revert probe: a job all-checks does not wait for fails the wiring check"
-awk '{ print } /^  seeded-boundaries-nestjs:$/ { print "    if: false" }' "$WF" > "$T/wf-jobif.yml"
+awk '/^  seeded-boundaries-nestjs:$/ { inj = 1 } inj && /^    if: / { print "    if: false"; inj = 0; next } { print }' "$WF" > "$T/wf-jobif.yml"
 check "no" "$(stacks_wired "$T/wf-jobif.yml")" "revert probe: a job with an if fails the wiring check"
 awk '{ print } /^  seeded-boundaries-vite-react:$/ { print "    continue-on-error: true" }' "$WF" > "$T/wf-jobcoe.yml"
 check "no" "$(stacks_wired "$T/wf-jobcoe.yml")" "revert probe: a job with continue-on-error fails the wiring check"
@@ -480,6 +485,10 @@ awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack fa
 check "no" "$(stacks_wired "$T/wf-stepcoe.yml")" "revert probe: a step with continue-on-error fails the wiring check"
 awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack fastapi$/ { print "        if: false" }' "$WF" > "$T/wf-stepif.yml"
 check "no" "$(stacks_wired "$T/wf-stepif.yml")" "revert probe: a step with an if fails the wiring check"
+awk '/^  seeded-boundaries-nestjs:$/ { inj = 1 } inj && /^    if: / { print "    if: needs.changes.outputs.mode == '"'"'docs-only'"'"'"; inj = 0; next } { print }' "$WF" > "$T/wf-eqif.yml"
+check "no" "$(stacks_wired "$T/wf-eqif.yml")" "revert probe: a job with the inverted docs-only if fails the wiring check"
+grep -vxF '    needs: changes' "$WF" > "$T/wf-noneedchanges.yml"
+check "no" "$(stacks_wired "$T/wf-noneedchanges.yml")" "revert probe: a gated job that does not need changes fails the wiring check"
 awk '{ print } /^        run: bash scripts\/seeded-boundaries.test.sh --stack fastapi$/ { print "        continue-on-error: false" }' "$WF" > "$T/wf-control.yml"
 check "yes" "$(stacks_wired "$T/wf-control.yml")" "control: continue-on-error false is not a skip, so the wiring check still passes"
 

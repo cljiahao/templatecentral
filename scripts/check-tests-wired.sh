@@ -26,7 +26,7 @@
 # A step wires nothing when it has `if`, `shell`, `working-directory`, or `continue-on-error` other than
 # false, or an `env` that is not a mapping or holds a name off the closed list below. A job wires nothing
 # when it has `shell`, `continue-on-error` other than false, an `if` other than exactly
-# `github.event_name == 'pull_request'`, `defaults.run`, or such an `env`. A workflow with `defaults.run` or
+# `github.event_name == 'pull_request'` or `needs.changes.outputs.mode != 'docs-only'` (the docs-only skip), `defaults.run`, or such an `env`. A workflow with `defaults.run` or
 # such an `env` wires nothing. The closed list is the env names validate-skills.yml uses today: BASE_REF,
 # EVENT, FENCE_SNAPSHOT_CHANGE_OK, NEEDS, STRICT_DOC_SYNC (BASH_ENV, ENV, SHELLOPTS and the rest are out).
 # A block folded with `>` is one line, so only its first command counts.
@@ -72,7 +72,12 @@ repo, nwf = sys.argv[1], int(sys.argv[2])
 workflow_files = sys.argv[3:3 + nwf]
 tests = sys.argv[3 + nwf:]
 
-ALLOWED_JOB_IF = "github.event_name == 'pull_request'"
+ALLOWED_JOB_IFS = {
+    "github.event_name == 'pull_request'",
+    # the heavy jobs of validate-skills.yml: they skip only when the `changes` job says docs-only, and
+    # all-checks fails if that job did not succeed (see scripts/ci-docs-only.sh)
+    "needs.changes.outputs.mode != 'docs-only'",
+}
 ALLOWED_PR_KEYS = {"types"}
 ALLOWED_PR_TYPES = [
     ["labeled", "opened", "reopened", "synchronize", "unlabeled"],
@@ -165,7 +170,7 @@ for path in workflow_files:
     for job in jobs.values():
         if not isinstance(job, dict):
             continue
-        if "if" in job and str(job["if"]).strip() != ALLOWED_JOB_IF:
+        if "if" in job and str(job["if"]).strip() not in ALLOWED_JOB_IFS:
             continue
         if continue_on_error(job) or "shell" in job or has_default_run(job) or not env_ok(job):
             continue

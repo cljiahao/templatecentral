@@ -7,12 +7,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 env:
-  # duplication scanner; bump deliberately, it decides what fails the build. `npx jscpd@<version>` pins jscpd only, not its transitive dependencies
+  # duplication scanner; bump deliberately, it decides what fails the build. `npx jscpd@<version>` pins jscpd only, not its transitive dependencies; the npm cache below is keyed on this version
   JSCPD_VERSION: "5.4.3"
   # changed-line coverage tool; bump deliberately, it decides what fails the build
   DIFF_COVER_VERSION: "11.0.3"
 jobs:
-  quality:
+  # gates, lint and tests run at the same time; quality is the one job to require in branch protection and fails when any of them did not succeed.
+  gates:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -21,20 +22,24 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - if: hashFiles('uv.lock') != ''
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      # uv installs the hash-pinned requirements; its download cache is keyed on the requirements files and uv.lock. UV_VERSION in versions.txt is the pin.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            uv.lock
       - name: Install deps
         run: |
           set -euo pipefail
           # The licence and SBOM gates read the project environment at .venv.
           if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
-          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip.
-          python -I -m venv --clear .venv
+          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
+          python -I -m venv --without-pip --clear .venv
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -I -m pip install --require-hashes -r requirements.txt
+          uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
       - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)
         run: bash .claude/ci-gates.sh deps
       - name: Harness integrity
@@ -80,15 +85,48 @@ jobs:
         run: bash .claude/ci-gates.sh bundle
       - name: Smoke (the app builds, starts and answers 2xx on its health route or root page)
         run: bash .claude/ci-gates.sh smoke
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # uv installs the hash-pinned requirements; its download cache is keyed on the requirements files and uv.lock. UV_VERSION in versions.txt is the pin.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            uv.lock
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-jscpd-${{ runner.os }}-${{ env.JSCPD_VERSION }}
+      - name: Install deps
+        run: |
+          set -euo pipefail
+          # The licence and SBOM gates read the project environment at .venv.
+          if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
+          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
+          python -I -m venv --without-pip --clear .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
       - name: Duplication (production source <= 3%, per .jscpd.json)
-        # Pinned by JSCPD_VERSION; bump it deliberately.
+        # Pinned by JSCPD_VERSION; bump it deliberately. The cache holds the npm download, so a hit needs no registry request.
+        env:
+          NPM_CONFIG_PREFER_OFFLINE: "true"
         run: npx --yes "jscpd@${JSCPD_VERSION}"
-      # Dev tools install after every gate that does not need them; only the budget note, which reports last, runs after the tests.
-      - name: Install dev tools and check their licences (after the licence and SBOM gates)
+      # Dev tools install after the duplication gate, which does not need them.
+      - name: Install dev tools and check their licences
         run: |
           set -euo pipefail
           if [ -f requirements-dev.txt ]; then
-            .venv/bin/python -I -m pip install -r requirements-dev.txt
+            uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt
             LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
       - run: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"
@@ -97,6 +135,39 @@ jobs:
         run: bash .claude/ci-gates.sh importlinter
       - name: Dead code (vulture finds unused functions and classes)
         run: bash .claude/ci-gates.sh deadcode
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # uv installs the hash-pinned requirements; its download cache is keyed on the requirements files and uv.lock. UV_VERSION in versions.txt is the pin.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            uv.lock
+      - name: Install deps
+        run: |
+          set -euo pipefail
+          # The licence and SBOM gates read the project environment at .venv.
+          if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
+          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
+          python -I -m venv --without-pip --clear .venv
+          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
+      - name: Install dev tools
+        run: |
+          set -euo pipefail
+          if [ -f requirements-dev.txt ]; then
+            uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt
+          fi
       # Serial on purpose: xdist measured slower at this suite size.
       - name: Tests (serial; pytest-cov writes coverage.xml)
         run: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q
@@ -112,6 +183,21 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh diffcover "$BASE_REF"
+  quality:
+    if: always()
+    needs: [gates, lint, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi
+          for r in $RESULTS; do
+            if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi
+          done
   changelog:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

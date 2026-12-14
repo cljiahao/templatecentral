@@ -14,7 +14,7 @@ export default defineConfig({
       // reason: include: production source files only, not config files
       include: ['src/**/*.ts'],
       exclude: ['**/*.{test,spec}.ts', '**/*.d.ts'],
-      thresholds: { lines: 80 },
+      thresholds: { lines: 80, branches: 80 },
     },
   },
 });

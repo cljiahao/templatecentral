@@ -424,7 +424,7 @@ TC_PATS
       echo "Wrote $TGT/.prettierignore from the stack template."
     else
       am_note="seeded files prettier must not reformat"
-      append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ .gitleaks.toml scripts/check-comments.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
+      append_missing "$TGT/.prettierignore" "$SK/template/.prettierignore" .claude lefthook.yml .github/ azure-pipelines.yml azure-pipelines/ .gitleaks.toml scripts/check-comments.mjs scripts/duplicate-tests-ts.mjs scripts/export-openapi.mjs
       am_note=""
     fi
     # The seeded CI step and the pre-push duplication check run `pnpm exec jscpd`, which fails with "command not found" when the project does not declare it. Declare it at the version the stack template pins; the install itself stays the user's `pnpm install`.
