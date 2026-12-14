@@ -142,19 +142,18 @@ select_project_python() {
 #   Allow-list of grant conditions (anything else is no grant; every refusal that names a bootstrap attempt prints "adoption bootstrap: not granted: <reason>" on stderr):
 #   1. HEAD .claude/harness.json and .claude/seeded-paths.txt are regular files (not links), and the manifest has exactly one "route" key and one "templatecentral_version" key.
 #   2. ADOPT: the merge base holds no .claude/harness.json and no scripts/gate-ratchet.sh anywhere in its tree (any case), and HEAD declares "route": "adopt".
-#      REFRESH: the merge base holds .claude/harness.json (a regular file, exactly one route and one version key, version x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base whose route is missing, doubled or unreadable is refused); HEAD's templatecentral_version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
+#      REFRESH: the merge base holds .claude/harness.json (a regular file, exactly one route and one version key, version x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base whose route is doubled, malformed or of an unknown value is refused; a base with NO route key at all is a legacy harness and is accepted only when its version is older than TC_ROUTE_SINCE, in which case HEAD's scaffold or adopt route stands); HEAD's templatecentral_version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
 #   3. Every entry of the HEAD manifest whose path the seeded-files rules exempt (scripts/<name>, .lefthook/, .claude/, and listed in .claude/seeded-paths.txt) is a regular file at HEAD whose blob sha256 equals the manifest hash.
 # The seeded tree is read from HEAD blobs, never from the working tree, so what is judged is what is pushed. The manifest and the path list are the ones the plugin wrote at seed or refresh time; a project that rewrites a seeded file AND its manifest hash together is not caught here (the same limit as seeded-diff.sh). CI, which the label path governs, is the final gate.
-# Will not catch: a compromised shipped harness itself (the hashes prove a file is what the manifest says, not that the plugin shipped it clean); lockfile content attacks (check-supply-chain.sh judges the lockfile; the callers only stop COUNTING its lines, see tc_lockfile_path); hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
+# Will not catch: a base whose route key was removed in an earlier pushed commit (the base is committed history; that commit passed the gates itself, and the version condition limits it to a base older than TC_ROUTE_SINCE); a compromised shipped harness itself (the hashes prove a file is what the manifest says, not that the plugin shipped it clean); lockfile content attacks (check-supply-chain.sh judges the lockfile; the callers only stop COUNTING its lines, see tc_lockfile_path); hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
 # A base that has the harness and a HEAD manifest identical to the base's says nothing (an ordinary push); any other refusal prints its reason once.
 adoption_bootstrap() {
-  local mb=${1:-} dir=${2:-.} entries allow h p line mode type want have n=0 out="" base_has=0 hj bj hv bv hr br hmode
+  local mb=${1:-} dir=${2:-.} tree brn entries allow h p line mode type want have n=0 out="" base_has=0 hj bj hv bv hr br hmode
   git -C "$dir" rev-parse --verify --quiet "${mb}^{commit}" > /dev/null 2>&1 || return 1
   adoption_refuse() { printf 'adoption bootstrap: not granted: %s\n' "$1" >&2; return 1; }
-  if git -C "$dir" ls-tree -r --name-only "$mb" 2> /dev/null | grep -Eiq '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$'; then base_has=1; fi
-  if [ "$base_has" = 0 ]; then
-    git -C "$dir" ls-tree -r --name-only "$mb" > /dev/null 2>&1 || { adoption_refuse "cannot read the merge base tree"; return 1; }
-  fi
+  # The tree is captured first, then searched by a reader that consumes all of it: grep -q on a pipe exits at the first match, git then dies of SIGPIPE (141) and, under the callers' pipefail, a base that HAS the harness reads as having none.
+  tree=$(git -C "$dir" ls-tree -r --name-only "$mb" 2> /dev/null) || { adoption_refuse "cannot read the merge base tree"; return 1; }
+  if printf '%s\n' "$tree" | grep -Ei '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$' > /dev/null; then base_has=1; fi
   hmode=$(git -C "$dir" ls-tree HEAD -- .claude/harness.json 2> /dev/null | cut -c1-6)
   if [ "$base_has" = 1 ] && [ -z "$hmode" ]; then return 1; fi
   [ "$hmode" = 100644 ] || { adoption_refuse ".claude/harness.json is not a regular file at HEAD"; return 1; }
@@ -170,11 +169,17 @@ adoption_bootstrap() {
     [ "$hr" = adopt ] || { adoption_refuse ".claude/harness.json does not declare the adopt route"; return 1; }
   else
     case "$hr" in scaffold | adopt) ;; *) adoption_refuse ".claude/harness.json declares route '$hr', not scaffold or adopt"; return 1 ;; esac
-    br=$(manifest_field "$bj" route) || { adoption_refuse "the merge base .claude/harness.json does not hold exactly one readable \"route\" key, so the route cannot be compared"; return 1; }
-    if [ "$br" != "$hr" ]; then adoption_refuse "the route changed from '$br' at the merge base to '$hr'; a refresh keeps the route"; return 1; fi
-    printf '%s\n' "$hj" | grep -Eq '^ *"refresh": *"partial",?$' && { adoption_refuse ".claude/harness.json marks a partial refresh"; return 1; }
     hv=$(manifest_field "$hj" templatecentral_version) || { adoption_refuse ".claude/harness.json must hold exactly one \"templatecentral_version\" key with a plain string value"; return 1; }
     bv=$(manifest_field "$bj" templatecentral_version) || { adoption_refuse "the merge base .claude/harness.json records no single readable templatecentral_version"; return 1; }
+    brn=$(manifest_key_count "$bj" route)
+    if [ "$brn" = 0 ]; then
+      # LEGACY base: a harness seeded before the manifest carried a route key. Only the absence of the key counts, and only on a base older than TC_ROUTE_SINCE; HEAD's route (scaffold or adopt, checked above) is then accepted.
+      version_newer "$TC_ROUTE_SINCE" "$bv" || { adoption_refuse "the merge base .claude/harness.json has no \"route\" key but its version '$bv' is not older than $TC_ROUTE_SINCE, the first version that records one"; return 1; }
+    else
+      br=$(manifest_field "$bj" route) || { adoption_refuse "the merge base .claude/harness.json does not hold exactly one readable \"route\" key, so the route cannot be compared"; return 1; }
+      if [ "$br" != "$hr" ]; then adoption_refuse "the route changed from '$br' at the merge base to '$hr'; a refresh keeps the route"; return 1; fi
+    fi
+    printf '%s\n' "$hj" | grep -E '^ *"refresh": *"partial",?$' > /dev/null && { adoption_refuse ".claude/harness.json marks a partial refresh"; return 1; }
     version_newer "$hv" "$bv" || { adoption_refuse "harness version '$hv' is not strictly newer than '$bv' at the merge base (x.y.z numbers only)"; return 1; }
   fi
   entries=$(printf '%s\n' "$hj" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
@@ -212,8 +217,20 @@ manifest_field() {
   local n
   n=$(printf '%s\n' "$1" | tr -d '\n' | grep -o "\"$2\"[[:space:]]*:" | wc -l | tr -d ' ')
   [ "$n" = 1 ] || return 1
-  printf '%s\n' "$1" | sed -n "s/^ *\"$2\": \"\([^\"]*\)\",\{0,1\}\$/\1/p" | grep -m1 . || return 1
+  local v
+  v=$(printf '%s\n' "$1" | sed -n "s/^ *\"$2\": \"\([^\"]*\)\",\{0,1\}\$/\1/p") || return 1
+  v=${v%%$'\n'*}
+  [ -n "$v" ] || return 1
+  printf '%s\n' "$v"
 }
+
+# manifest_key_count <json-text> <key>: prints how many times "key": occurs anywhere in the text (any value shape, so a second key cannot hide).
+manifest_key_count() {
+  printf '%s\n' "$1" | tr -d '\n' | grep -o "\"$2\"[[:space:]]*:" | wc -l | tr -d ' '
+}
+
+# TC_ROUTE_SINCE: the first plugin version whose manifest records a "route" key (written by the harness-refresh manifest step, PR 199, merged after 7.2.2, so first released in 8.0.0). Every released version before it seeds no route key.
+TC_ROUTE_SINCE=8.0.0
 
 # version_newer <new> <old>: returns 0 only when both are x.y.z (digits, at most 6 each) and new is greater than old, compared number by number.
 version_newer() {
