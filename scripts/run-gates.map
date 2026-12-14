@@ -322,6 +322,8 @@ scripts/harness-refresh-keys.test.sh	bash scripts/harness-refresh-keys.test.sh
 scripts/harness-refresh-converge.test.sh	bash scripts/harness-refresh-converge.test.sh
 scripts/harness-refresh-toolchain.test.sh	bash scripts/harness-refresh-toolchain.test.sh
 scripts/regen-harness-retired.test.sh	bash scripts/regen-harness-retired.test.sh
+scripts/pristine-history.test.sh	bash scripts/pristine-history.test.sh
+tests/fixtures/pristine-history/*	bash scripts/pristine-history.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/defect-report.test.sh	bash scripts/defect-report.test.sh
 scripts/assert-lib.test.sh	bash scripts/assert-lib.test.sh
