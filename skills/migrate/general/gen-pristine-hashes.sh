@@ -4,7 +4,8 @@
 # One line per file shipped by a released version: <sha256><TAB><version><TAB><project path>.
 # harness-refresh.sh treats a project file as pristine only when its hash is on this list, so a file seeded by a released version
 # can be replaced and every other file is kept. Source: template.manifest and the files it names, read from every git tag vN.N.N.
-# A tag without a template.manifest (before 7.0.0) adds nothing: projects seeded by it get a .templatecentral-new file for every changed file.
+# A tag without a template.manifest (before 7.0.0) shipped its seeded files as code blocks in skills/scaffold/shared/harness-kit*.md: the first fenced block after a **`path`** line is that path's body, and every such body is listed like a manifest file (one row per distinct body, so each stack's variant is covered). harness.json is never listed.
+# Retired files: a path with a "-" row in the hand-written part of superseded-seeded.txt is retired. Every body of it that any tag shipped is written as a "-" row between the BEGIN/END generated markers in that file, so harness-refresh.sh removes the file whatever release seeded it. --check fails when those rows are out of date.
 # A file that carries a __TC_ placeholder is listed as a fourth-column "masked" row: the hash of the template with its __TC_ lines removed. harness-refresh.sh uses it to prove the project's text is unedited release text, apart from the placeholder values it filled in.
 # A retired file (a "-" row in superseded-seeded.txt) is left out too: that list removes it, so a pristine row would never be read.
 # A file with # tc-only blocks is listed once per distinct stripped form (strip-stack-blocks.sh, one run per stack), never raw; a file without them is listed once.
@@ -39,11 +40,23 @@ STRIP=$REPO/$SHARED/strip-stack-blocks.sh
 [ -f "$STRIP" ] || die "strip-stack-blocks.sh is missing at $STRIP"
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/pristine.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$TMP" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed"' EXIT
+trap 'rm -f "$TMP" "$TMP.sup" "$TMP.hand" "$TMP.retired" "$TMP.gen" "$TMP.supout" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed"' EXIT
 
-for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort); do
+# Release order (5.2.0 before 5.10.0), so the earliest version that shipped a body is the one a row names.
+HASHCMD="sha256sum"; command -v shasum >/dev/null 2>&1 && HASHCMD="shasum -a 256"
+for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort -t. -k1.2,1n -k2,2n -k3,3n); do
   ver=${tag#v}
-  man=$(git -C "$REPO" show "$tag:$SHARED/template.manifest" 2>/dev/null) || continue
+  if ! man=$(git -C "$REPO" show "$tag:$SHARED/template.manifest" 2>/dev/null); then
+    # Before the manifest: the bodies are the fenced blocks of the kit docs, one row per labelled block.
+    for doc in $(git -C "$REPO" ls-tree -r --name-only "$tag" -- "$SHARED" | grep -E "^$SHARED/harness-kit[^/]*[.]md$"); do
+      git -C "$REPO" show "$tag:$doc" 2>/dev/null | awk -v shacmd="$HASHCMD | cut -c1-64" '
+        /^```/ { if (inb) { close(cmd); print lab; fflush(); inb = 0; lab = ""; next } if (lab != "") { inb = 1; cmd = shacmd; next } }
+        !inb { if (match($0, /^[*][*]`[^` ]+`[*][*]/)) lab = substr($0, 4, RLENGTH - 6); else if ($0 ~ /^#+ /) lab = ""; next }
+        { print | cmd }
+      ' | awk -v v="$ver" 'NR % 2 == 1 { h = $0; next } $0 != ".claude/harness.json" { printf "%s\t%s\t%s\n", h, v, $0 }' >>"$TMP"
+    done
+    continue
+  fi
   printf '%s\n' "$man" | awk -v sel="$TREES" '
     BEGIN { n = split(sel, s, " ") }
     /^#/ || NF == 0 { next }
@@ -88,7 +101,19 @@ else
   SUPERSEDED=/dev/null
 fi
 awk -F "$TAB" '!seen[$1 FS $3]++' "$TMP" | LC_ALL=C sort -t "$TAB" -k3,3 -k1,1 >"$TMP.all"
-awk -F "$TAB" 'FILENAME == ARGV[1] { if ($0 !~ /^#/ && $3 == "-") retired[$1 FS $2] = 1; next } !(($1 FS $3) in retired)' "$SUPERSEDED" "$TMP.all" >"$TMP.out"
+# The hand-written part of the list is everything outside the generated block; its "-" rows name the retired paths.
+GBEGIN='# BEGIN generated retired rows (gen-pristine-hashes.sh writes these; do not edit by hand)'
+GEND='# END generated retired rows'
+awk -v b="$GBEGIN" -v e="$GEND" '$0 == b { skip = 1; next } $0 == e { skip = 0; next } !skip' "$SUPERSEDED" >"$TMP.hand"
+# Every body of a retired path that any release shipped, earliest version first: a "-" row each, unless the hand part already has that hash.
+awk -F "$TAB" '
+  FILENAME == ARGV[1] { if ($0 !~ /^#/ && $3 == "-") { ret[$2] = 1; have[$1 FS $2] = 1 } next }
+  ($3 in ret) && !(($1 FS $3) in have) { printf "%s\t%s\t-\t%s\n", $1, $3, $2 }
+' "$TMP.hand" "$TMP.all" | LC_ALL=C sort -t "$TAB" -k2,2 -k1,1 >"$TMP.gen"
+awk -F "$TAB" 'FILENAME == ARGV[1] { if ($0 !~ /^#/ && $3 == "-") retired[$1 FS $2] = 1; next } FILENAME == ARGV[2] { retired[$1 FS $2] = 1; next } !(($1 FS $3) in retired)' "$TMP.hand" "$TMP.gen" "$TMP.all" >"$TMP.out"
+if [ -f "$SUPERSEDED" ]; then
+  { cat "$TMP.hand"; if [ -s "$TMP.gen" ]; then printf '%s\n' "$GBEGIN"; cat "$TMP.gen"; printf '%s\n' "$GEND"; fi; } >"$TMP.supout"
+fi
 bad=$(awk -F "$TAB" '$3 ~ /^(template(-[a-z]+)?|template-ci\/.*|github-(ts|py)|azure(-ts|-py)?)\// { print $3 }' "$TMP.out" | head -n 3)
 if [ -n "$bad" ]; then die "a listed path still carries its tree name: $bad"; fi
 if [ ! -s "$TMP.out" ]; then die "no tagged release with a template.manifest found; fetch the tags first"; fi
@@ -101,9 +126,14 @@ if [ "$CHECK" -eq 1 ]; then
       exit 1
     fi
   fi
+  if [ -f "$SUPERSEDED" ] && ! cmp -s "$TMP.supout" "$SUPERSEDED"; then
+    echo "superseded-seeded.txt generated rows are out of date; run gen-pristine-hashes.sh and commit the result" >&2
+    exit 1
+  fi
   if cmp -s "$TMP.out" "$OUT"; then echo "pristine-hashes.txt is current"; exit 0; fi
   echo "pristine-hashes.txt is out of date; run gen-pristine-hashes.sh and commit the result" >&2
   exit 1
 fi
+if [ -f "$SUPERSEDED" ] && ! cmp -s "$TMP.supout" "$SUPERSEDED"; then cat "$TMP.supout" >"$SUPERSEDED" || die "cannot write $SUPERSEDED"; fi
 mv -f "$TMP.out" "$OUT" || die "cannot write $OUT"
 echo "wrote $OUT ($(wc -l <"$OUT" | tr -d ' ') lines)"
