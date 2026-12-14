@@ -55,7 +55,7 @@ if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
 fi
 if [ -z "$mb" ]; then
   if in_ci; then
-    die "base ref '$base' not found or has no merge base with HEAD, so the changed files are unknown. Fetch it (git fetch origin main with full history) or pass another base ref."
+    die "base ref '$base' not found or has no merge base with HEAD, so the changed files are unknown. $(missing_base_fix) Or pass another base ref."
   fi
   echo "check-mutation-diff: nothing checked: base ref '$base' not found. Fetch it or pass a base ref."
   exit 0

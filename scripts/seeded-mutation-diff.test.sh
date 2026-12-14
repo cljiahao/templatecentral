@@ -156,6 +156,8 @@ check 0 "$?" "an unresolved base exits 0 locally ($OUT)"
 has "nothing checked: base ref 'no-such-ref' not found" "$OUT" "an unresolved base prints a nothing-checked line"
 OUT=$(cd "$D" && env CI=true PATH="$FIX/bin:$PYBIN:$PATH" bash "$GATE" no-such-ref 2>&1)
 check 2 "$?" "an unresolved base fails in CI"
+has "the remote has no base branch (origin/main)" "$OUT" "the CI no-merge-base refusal uses the shared missing_base_fix wording"
+hasnt "git fetch origin main" "$OUT" "the CI no-merge-base refusal does not hardcode a fetch of origin main"
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD GATE_BASE=main PATH="$FIX/bin:$PYBIN:$PATH" bash "$GATE" 2>&1)
 check 0 "$?" "GATE_BASE names the base ($OUT)"
 has "against main" "$OUT" "GATE_BASE is the base used"

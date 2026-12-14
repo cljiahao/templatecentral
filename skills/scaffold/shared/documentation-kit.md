@@ -27,7 +27,7 @@ No interactive user (headless run): use `false` and note it in the Step 5 report
 
 ## Step 2. Root README and architecture codemap
 
-**Root `README.md`.** Existing prose is never overwritten. If none exists, create one holding the `# <project-name>` title (from `package.json` or `pyproject.toml` `name`, else the directory name), one or two lines on what the project is, and `## Run`, `## Test`, `## Build` sections with the real commands from the project's scripts. Nothing else: no file lists, no layout tour.
+**Root `README.md`.** Existing prose is never overwritten. If none exists, create one holding the `# <project-name>` title (from `package.json` or `pyproject.toml` `name`, else the directory name), one or two lines on what the project is, and `## Run`, `## Test`, `## Build` sections with the real commands from the project's scripts. Add one line: gitleaks is a system binary (`brew install gitleaks`); without it the pre-commit secret scan is skipped. Nothing else: no file lists, no layout tour.
 
 **Architecture codemap.** A scaffold seeds `docs/architecture.md`. For a project without one, write it from the real layout, with these sections:
 
