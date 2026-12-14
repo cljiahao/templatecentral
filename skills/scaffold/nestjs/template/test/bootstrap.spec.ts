@@ -2,14 +2,14 @@ import { expect, it, vi } from 'vitest';
 import { bootstrap, runBootstrap } from '../src/bootstrap';
 import { appConfig } from '../src/config';
 
-it('listens on all interfaces and logs the docs URL', async () => {
+it.each([true, false])('listens on all interfaces, docs logged: %s', async (docsEnabled) => {
   const listen = vi.fn().mockResolvedValue(undefined);
   const log = vi.fn();
   await bootstrap(() =>
-    Promise.resolve({ app: { listen }, logger: { log }, docsEnabled: true } as never)
+    Promise.resolve({ app: { listen }, logger: { log }, docsEnabled } as never)
   );
   expect(listen).toHaveBeenCalledWith(appConfig.PORT, '0.0.0.0');
-  expect(log).toHaveBeenCalledTimes(2);
+  expect(log).toHaveBeenCalledTimes(docsEnabled ? 2 : 1);
 });
 
 it('logs the failure and exits with code 1 when startup rejects', async () => {

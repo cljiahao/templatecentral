@@ -27,7 +27,7 @@ export default defineConfig({
         // reason: shadcn primitives are vendor generated, not hand written
         'src/components/ui/**',
       ],
-      thresholds: { lines: 80 },
+      thresholds: { lines: 80, branches: 80 },
     },
   },
 });

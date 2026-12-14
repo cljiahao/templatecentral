@@ -65,5 +65,7 @@ template/test/test_main.py 644 - -
 template/test/test_models/__init__.py 644 - -
 template/test/test_utils/__init__.py 644 - -
 template/test/test_utils/test_date.py 644 - -
+template/test/test_utils/test_directory_manager.py 644 - -
+template/test/test_utils/test_forwarded_host.py 644 - -
 template/test/test_utils/test_logging.py 644 - -
 template/test/test_utils/test_security_headers.py 644 - -
