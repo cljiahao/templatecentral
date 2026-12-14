@@ -1,0 +1,1 @@
+- Test and review guidance: a bug fix starts with a failing test, a refuted hypothesis is reverted, and two failed fixes mean testing the premise. The review checklist names each kind of weakened test.
