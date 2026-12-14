@@ -18,3 +18,15 @@ it('logs the failure and exits with code 1 when startup rejects', async () => {
   await runBootstrap(() => Promise.reject(new Error('boom')), exit);
   expect(exit).toHaveBeenCalledWith(1);
 });
+
+it('skips the docs log line when docs are disabled', async () => {
+  const log = vi.fn();
+  await bootstrap(() =>
+    Promise.resolve({
+      app: { listen: vi.fn().mockResolvedValue(undefined) },
+      logger: { log },
+      docsEnabled: false,
+    } as never)
+  );
+  expect(log).toHaveBeenCalledTimes(1);
+});
