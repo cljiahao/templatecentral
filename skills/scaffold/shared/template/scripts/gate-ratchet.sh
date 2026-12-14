@@ -4,7 +4,7 @@
 # Findings: WEAKENED <path>: <why> (exit 1; the human-applied allow-gate-change label can waive it), UNREADABLE <path>: <why> (exit 1, never waived), a tool or checkout failure (exit 2).
 # Checks, each one a plain read:
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
-#   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). HEAD is read with a strict JSON parse (node): invalid JSON, a duplicate key, either key under a nested object, or a value that is not an integer of 1-9 digits is UNREADABLE (fail closed), so the value read is the value jscpd uses. No node is UNREADABLE too.
+#   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). HEAD is read with a strict JSON parse (node): invalid JSON, a duplicate key, either key under a nested object, or a value that is not an integer of 1-9 digits is UNREADABLE (fail closed), so the value read is the value jscpd uses. The merge-base copy is read the same way: one that cannot be read exactly is UNREADABLE BASE (fail closed), not skipped. No node is UNREADABLE too.
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
@@ -123,24 +123,23 @@ try {
 } catch (e) { console.log("ERR " + e.message); }
 '
 
-# jscpd_min <ref> <path> <key> <default>: the value of the top-level key as jscpd uses it (an absent key is the default); empty when the file cannot be read exactly (parse failure, duplicate key, nested key, not an integer of 1-9 digits, or no node).
+# jscpd_min <ref> <path> <key> <default>: prints the value of the top-level key as jscpd uses it (an absent key is the default) and returns 0; prints nothing and returns 1 when the file cannot be read exactly (parse failure, a BOM, duplicate key, nested key, not an integer of 1-9 digits, or no node).
 jscpd_min() {
   local out v
-  command -v node > /dev/null 2>&1 || return 0
-  out=$(show "$1" "$2" | node -e "$JSCPD_READ" 2> /dev/null) || return 0
+  command -v node > /dev/null 2>&1 || return 1
+  out=$(show "$1" "$2" | node -e "$JSCPD_READ" 2> /dev/null) || return 1
   v=$(printf '%s\n' "$out" | sed -n "s/^$3=//p")
-  case "$v" in absent) echo "$4" ;; '' | *[!0-9]*) ;; *) echo "$v" ;; esac
+  case "$v" in absent) echo "$4" ;; '' | *[!0-9]*) return 1 ;; *) echo "$v" ;; esac
 }
 
-# jscpd_min_ratchet <path>: minTokens and minLines may not rise above the merge-base value (a larger minimum clone size hides duplication). A base value that cannot be read is skipped; a HEAD value that cannot be read, when the base had one, is UNREADABLE.
+# jscpd_min_ratchet <path>: minTokens and minLines may not rise above the merge-base value (a larger minimum clone size hides duplication). The caller only reaches a path the merge base tracks, so a base file that cannot be read exactly (a BOM, a duplicate key, invalid JSON, a nested key, a non-integer value) is UNREADABLE BASE (fail closed, never waived): it would otherwise let a raise through unseen. A HEAD value that cannot be read is UNREADABLE too.
 jscpd_min_ratchet() {
   local p=$1 k d b h
   if ! command -v node > /dev/null 2>&1; then finding UNREADABLE "$p" "node is not installed, so minTokens and minLines cannot be read (fail closed)"; return; fi
   for k in minTokens:50 minLines:5; do
     d=${k#*:}; k=${k%%:*}
-    b=$(jscpd_min "$mb" "$p" "$k" "$d"); [ -n "$b" ] || continue
-    h=$(jscpd_min HEAD "$p" "$k" "$d")
-    if [ -z "$h" ]; then finding UNREADABLE "$p" "duplication $k was $b at the merge base and cannot be read exactly now (invalid JSON, a duplicate key, a nested key or not an integer of 1-9 digits)"; continue; fi
+    if ! b=$(jscpd_min "$mb" "$p" "$k" "$d"); then finding UNREADABLE "$p" "UNREADABLE BASE: duplication $k at the merge base cannot be read exactly (a BOM, invalid JSON, a duplicate key, a nested key or not an integer of 1-9 digits), so a raise cannot be judged. Repair the file on the base branch in its own reviewed change; the allow-gate-change label does not waive this"; continue; fi
+    if ! h=$(jscpd_min HEAD "$p" "$k" "$d"); then finding UNREADABLE "$p" "duplication $k was $b at the merge base and cannot be read exactly now (invalid JSON, a duplicate key, a nested key or not an integer of 1-9 digits)"; continue; fi
     if [ "$h" -gt "$b" ]; then finding WEAKENED "$p" "duplication $k raised from $b to $h"; fi
   done
 }
