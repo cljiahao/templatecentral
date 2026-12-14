@@ -2436,6 +2436,13 @@ for s in py ts; do mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared
 # --- the shared libs: a missing or unsourceable lib, and the decisions the libs carry, still fail closed ---
 # Threat model: the guards must not fail open when a helper lib is deleted or unreadable; the advisory hooks stay quiet; the stop hooks do not loop.
 # Probes: each guard with a lib deleted (block and no-fail-open); protect-files still blocks an .env write; block-no-verify still blocks git commit --no-verify; invalid JSON, empty and over-cap input keep their old results.
+# The stop hook keeps a block count in the git dir of its project: probe it in a throwaway repository with a clean count each run.
+git init -q "$GFC/stopproj"
+stop_probe() { # <hook> <stdin> <err file> [count]: clean count, or the given one; sets the exit code in $?
+  rm -rf "$GFC/stopproj/.git/tc-stop-budget"
+  if [ -n "${4:-}" ]; then mkdir -p "$GFC/stopproj/.git/tc-stop-budget"; printf '%s' "$4" > "$GFC/stopproj/.git/tc-stop-budget/nosession"; fi
+  printf '%s' "$2" | env CLAUDE_PROJECT_DIR="$GFC/stopproj" "$BASH" "$1" >/dev/null 2>"$3"
+}
 for s in py ts; do
   for lib in lib-stdin.sh lib-json.sh; do
     rm -rf "$GFC/nolib"; mkdir -p "$GFC/nolib"; cp "$GFC/hk-$s/"* "$GFC/nolib/"; rm "$GFC/nolib/$lib"
@@ -2443,9 +2450,9 @@ for s in py ts; do
     check 2 "$?" "guard_fail_closed[$s/protect-files]: $lib deleted, a benign write is blocked"
     printf '{"tool_input": {"command": "git status"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/nolib/block-no-verify.sh" >/dev/null 2>&1
     check 2 "$?" "guard_fail_closed[$s/block-no-verify]: $lib deleted, a benign command is blocked"
-    printf '{"stop_hook_active": true}' | "$BASH" "$GFC/nolib/stop-checks.sh" >/dev/null 2>&1
-    check 0 "$?" "guard_fail_closed[$s/stop-checks]: $lib deleted, a re-entry payload exits 0 (no loop)"
-    printf '{}' | "$BASH" "$GFC/nolib/stop-checks.sh" >/dev/null 2>&1
+    stop_probe "$GFC/nolib/stop-checks.sh" '{"stop_hook_active": true}' "$GFC/nolib.err" 3
+    check "0 yes" "$? $(grep -q '^UNVERIFIED:' "$GFC/nolib.err" && echo yes || echo no)" "guard_fail_closed[$s/stop-checks]: $lib deleted, a re-entry payload with the budget spent ends UNVERIFIED, never a silent pass"
+    stop_probe "$GFC/nolib/stop-checks.sh" '{}' /dev/null
     check 2 "$?" "guard_fail_closed[$s/stop-checks]: $lib deleted, a first stop is blocked"
   done
   for lib in lib-stdin.sh lib-json.sh; do
@@ -2454,10 +2461,10 @@ for s in py ts; do
     check 2 "$?" "lib_probe[$s/protect-files]: $lib emptied, a benign write is blocked"
     printf '{"tool_input": {"command": "git status"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/emptylib/block-no-verify.sh" >/dev/null 2>&1
     check 2 "$?" "lib_probe[$s/block-no-verify]: $lib emptied, a benign command is blocked"
-    printf '{}' | "$BASH" "$GFC/emptylib/stop-checks.sh" >/dev/null 2>&1
+    stop_probe "$GFC/emptylib/stop-checks.sh" '{}' /dev/null
     check 2 "$?" "lib_probe[$s/stop-checks]: $lib emptied, a first stop is blocked"
-    printf '{"stop_hook_active": true}' | "$BASH" "$GFC/emptylib/stop-checks.sh" >/dev/null 2>&1
-    check 0 "$?" "lib_probe[$s/stop-checks]: $lib emptied, a re-entry payload exits 0 (no loop)"
+    stop_probe "$GFC/emptylib/stop-checks.sh" '{"stop_hook_active": true}' "$GFC/emptylib.err" 3
+    check "0 yes" "$? $(grep -q '^UNVERIFIED:' "$GFC/emptylib.err" && echo yes || echo no)" "lib_probe[$s/stop-checks]: $lib emptied, a re-entry payload with the budget spent ends UNVERIFIED, never a silent pass"
   done
   printf '{"tool_input": {"file_path": ".env"}}' | env CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" >/dev/null 2>&1
   check 2 "$?" "lib_probe[$s/protect-files]: an .env write is still blocked"

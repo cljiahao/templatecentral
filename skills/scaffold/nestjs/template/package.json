@@ -16,7 +16,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "lint": "eslint \"{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}\" --fix",
     "typecheck": "tsc --noEmit --incremental",
-    "check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" && bash scripts/gate-baselined.sh lint -- eslint \"{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}\" && bash scripts/gate-baselined.sh types -- tsc --noEmit",
+    "check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" && bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 \"{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}\" && bash scripts/gate-baselined.sh types -- tsc --noEmit",
     "test": "vitest --run",
     "test:watch": "vitest",
     "test:cov": "vitest --run --coverage",
@@ -43,7 +43,7 @@
   "devDependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@eslint/js": "^10.0.1",
-    "@nestjs/cli": "^11.0.24",
+    "@nestjs/cli": "^12.0.15",
     "@nestjs/schematics": "^11.1.0",
     "@nestjs/testing": "^11.2.10",
     "@types/node": "^26",

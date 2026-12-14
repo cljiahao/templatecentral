@@ -18,11 +18,13 @@ select = [
   "E4", "E7", "E9", "F", "I",
   "S", "B", "FAST", "SIM", "C4", "RET", "PT", "PIE", "UP",
   "ERA", "PGH003", "PGH004", "RUF100", "TD005",
-  # Approximates the SonarQube Python profile: C901 is cyclomatic, not Sonar's
-  # cognitive complexity; the rest cover parameter and return counts, unused arguments, global statements.
+  # Approximates the SonarQube Python profile: C901 is cyclomatic, and scripts/check-py-sonar.sh adds Sonar's
+  # cognitive complexity (limit 15) and duplicated literals; the rest cover parameter and return counts, unused arguments, global statements.
   "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ARG",
   "PLW0602", "PLW0603", "PLW2901", "PLR1714", "PLR5501",
   "N801", "N802", "N806", "N999",
+  # Sonar's TODO/FIXME tracking, broad except, async misuse and builtin shadowing.
+  "FIX001", "FIX002", "BLE", "ASYNC", "A",
   # Layering: absolute imports only, so the import-linter contract sees every edge; no runtime-resolved imports.
   "TID251", "TID252",
 ]
@@ -68,6 +70,9 @@ addopts = [
 # Test files under src/tests are not production code, so they stay out of the --cov=src denominator.
 # The exclusion-reason gate (scripts/check-exclude-reasons.sh) fails any other omit entry that has no "reason:" comment.
 omit = ["src/tests/*"]
+# Branch (condition) coverage, as SonarQube scores new code: lines and conditions together. With branch = true the fail_under floor below is the combined statement and branch percentage.
+# The ratchet gate blocks turning it off.
+branch = true
 
 [tool.coverage.report]
 # Global floor on every --cov run. The ratchet gate blocks lowering it.

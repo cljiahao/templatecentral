@@ -619,6 +619,21 @@ for x in test/api tests docs scripts .claude/hooks; do printf 'const y = 1;\n' >
 run "$D" check-env-example.sh
 check 0 "$EC" "env-example passes with test, tests, docs, scripts and .claude directories ($OUT)"
 if [[ "$OUT" == *"outside the scanned"* ]]; then FAIL=$((FAIL + 1)); echo "FAIL: env-example warns about test, docs or scripts directories: $OUT"; else PASS=$((PASS + 1)); fi
+ee ee-paste "API_URL=" "const a = process.env.API_URL; const b = process.env.PASTE_ONE; const c = process.env.PASTE_TWO;"
+run "$D" check-env-example.sh
+check 1 "$EC" "env-example still refuses undocumented keys ($OUT)"
+has "paste these lines into .env.example" "$OUT" "env-example offers a paste-ready block"
+if printf '%s\n' "$OUT" | grep -qx 'PASTE_ONE=' && printf '%s\n' "$OUT" | grep -qx 'PASTE_TWO='; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: env-example lists each missing key on its own KEY= line: $OUT"; fi
+has "write '# NAME=' instead of 'NAME=' for an optional variable" "$OUT" "env-example names an optional key as '# NAME=' like its other messages"
+if [ "$(printf '%s\n' "$OUT" | grep -c 'the code reads PASTE_ONE but')" = 1 ] && [ "$(printf '%s\n' "$OUT" | grep -c 'the code reads PASTE_TWO but')" = 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: env-example reports each missing key once: $OUT"; fi
+ee ee-outside-cov "API_URL=" "const a = process.env.API_URL;"
+mkdir -p "$D/coverage/lcov-report" "$D/server"
+printf 'process.env.ONLY_IN_REPORT;\n' > "$D/coverage/lcov-report/x.js"
+printf 'const x = process.env.SERVER_ONLY;\n' > "$D/server/index.ts"
+run "$D" check-env-example.sh
+check 0 "$EC" "env-example passes with a top-level coverage report ($OUT)"
+has "outside the scanned directories (server)" "$OUT" "env-example still names a real outside folder"
+if [[ "$OUT" == *"(coverage"* || "$OUT" == *", coverage"* ]]; then FAIL=$((FAIL + 1)); echo "FAIL: env-example names a coverage report as outside source: $OUT"; else PASS=$((PASS + 1)); fi
 D=$(fixture ee-none)
 run "$D" check-env-example.sh
 check 1 "$EC" "env-example blocks a missing .env.example"

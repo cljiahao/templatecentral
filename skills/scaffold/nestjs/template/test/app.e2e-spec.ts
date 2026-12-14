@@ -40,7 +40,9 @@ describe('AppController (e2e)', () => {
     ]);
     const updated = await send('PUT', { name: 'b' });
     expect([updated.statusCode, updated.json()]).toMatchObject([200, { id, name: 'b' }]);
+    expect((await send('PUT', { description: 'x' })).json()).toMatchObject({ name: 'b' });
     expect((await send('DELETE')).statusCode).toBe(204);
+    expect((await send('DELETE')).statusCode).toBe(404);
     expect((await list()).json()).toEqual([]);
   });
 

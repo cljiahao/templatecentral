@@ -7,6 +7,7 @@
 #      every template keeps its merge command and `diff-cover --fail-under=80` unguarded;
 #   4. each of those static checks and the GitHub assertion is proven by mutating a copy of the templates.
 # Usage: bash scripts/test-ci-templates.sh   (needs bash, python3 and PyYAML)
+# shellcheck disable=SC2015,SC2016 # test assertions use "cond && ok || bad" and quote template text literally
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,155 +36,130 @@ PY
   if [[ -n "$out" ]]; then bad "$out"; else ok "strict shell: ${f#"$REPO_ROOT"/}"; fi
 done < <(find "$CI_DIR" -type f \( -name 'azure-pipelines.yml' -o -name 'ci.yml' \) | sort)
 
-# 2. Azure shard assertion: extract the step script, run it with a shard report missing
-PIPE="$CI_DIR/azure-ts/azure-pipelines.yml"
-python3 - "$PIPE" "$T/assert.sh" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().split("\n")
-idx = next(i for i, l in enumerate(lines) if l.strip() == "displayName: Assert all shard reports present")
-start = max(i for i in range(idx) if re.match(r"^\s*- bash: \|\s*$", lines[i]))
-body = lines[start + 1:idx]
-indent = len(body[0]) - len(body[0].lstrip())
-text = "\n".join(l[indent:] for l in body) + "\n"
-open(sys.argv[2], "w").write(text.replace("$(shardCount)", "2"))
-PY
-mkdir -p "$T/run/blob"
-echo '[]' > "$T/run/blob/a.json"
-rc=0; ( cd "$T/run" && bash "$T/assert.sh" ) >"$T/missing.log" 2>&1 || rc=$?
-if [[ $rc -ne 0 ]]; then ok "azure assertion fails with a missing shard (exit $rc)"; else bad "azure assertion passed with one of two shard reports missing"; fi
-echo '[]' > "$T/run/blob/b.json"
-rc=0; ( cd "$T/run" && bash "$T/assert.sh" ) >"$T/full.log" 2>&1 || rc=$?
-if [[ $rc -eq 0 ]]; then ok "azure assertion passes with all shards"; else bad "azure assertion failed with all shard reports present"; fi
-
-# 3. Azure collect step: cp with no matching blob must fail the step
-python3 - "$PIPE" "$T/collect.sh" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().split("\n")
-idx = next(i for i, l in enumerate(lines) if l.strip() == "displayName: Collect shard reports")
-start = max(i for i in range(idx) if re.match(r"^\s*- bash: \|\s*$", lines[i]))
-body = lines[start + 1:idx]
-indent = len(body[0]) - len(body[0].lstrip())
-text = "\n".join(l[indent:] for l in body) + "\n"
-open(sys.argv[2], "w").write(text.replace("$(Pipeline.Workspace)", "$WS"))
-PY
-mkdir -p "$T/ws/blobs/vitest-blob-1" "$T/empty"
-rc=0; ( cd "$T/empty" && WS="$T/ws" bash "$T/collect.sh" ) >"$T/collect-none.log" 2>&1 || rc=$?
-if [[ $rc -ne 0 ]]; then ok "azure collect step fails when no blob matches (exit $rc)"; else bad "azure collect step passed with no blob"; fi
-echo '[]' > "$T/ws/blobs/vitest-blob-1/a.json"
-rm -rf "$T/empty" && mkdir -p "$T/empty"
-rc=0; ( cd "$T/empty" && WS="$T/ws" bash "$T/collect.sh" ) >"$T/collect-ok.log" 2>&1 || rc=$?
-if [[ $rc -eq 0 ]]; then ok "azure collect step passes with a blob"; else bad "azure collect step failed with a blob present"; fi
-
-
-# 4. GitHub shard assertion: extract the `run:` of the step, run it with a shard report missing
-gh_assert() { # gh_assert <ci-dir> <out-script>
-  python3 - "$1/github-ts/.github/workflows/ci.yml" "$2" <<'PY'
-import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-steps = d["jobs"]["coverage"]["steps"]
-open(sys.argv[2], "w").write(next(x["run"] for x in steps if str(x.get("name", "")).startswith("Require one blob report per shard")))
-PY
-}
-gh_behaviour() { # gh_behaviour <ci-dir> — prints "missing=<rc> full=<rc>"
-  gh_assert "$1" "$T/gh-assert.sh"
-  rm -rf "$T/ghrun" && mkdir -p "$T/ghrun/blob" && echo '[]' > "$T/ghrun/blob/a.json"
-  local missing=0 full=0
-  ( cd "$T/ghrun" && SHARD_COUNT=2 bash "$T/gh-assert.sh" ) >/dev/null 2>&1 || missing=$?
-  echo '[]' > "$T/ghrun/blob/b.json"
-  ( cd "$T/ghrun" && SHARD_COUNT=2 bash "$T/gh-assert.sh" ) >/dev/null 2>&1 || full=$?
-  echo "missing=$missing full=$full"
-}
-res=$(gh_behaviour "$CI_DIR")
-if [[ "$res" =~ ^missing=[1-9][0-9]*\ full=0$ ]]; then ok "github assertion fails with a missing shard and passes with all ($res)"; else bad "github assertion behaviour wrong: $res"; fi
-
-# 4b. test-count equality step: run the real step script of each template against fixture reports
-python3 - "$CI_DIR" "$T" <<'PY2'
+# 2. Shard steps: extract the real step scripts of each template (GitHub `run`, Azure `bash` with the shard macros mapped
+#    to SHARD / SHARD_MAX) and run them against fixtures. Four things are proven: each shard writes its plan and runs
+#    vitest once (idle above the plan, fail on no files), the coverage job needs every planned shard report, the merged
+#    count must equal what the shards ran and the shards must hold every test file, and an invalid shard count fails.
+extract_scripts() { # extract_scripts <ci-dir> — writes run-/require-/count-<host>.sh into $T
+python3 - "$1" "$T" <<'PY2'
 import sys, yaml
 root, out = sys.argv[1:3]
-gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))
-steps = gh["jobs"]["coverage"]["steps"]
-open(f"{out}/count-gh.sh", "w").write(next(x["run"] for x in steps if x.get("name") == "Require the merged test count to equal the unsharded count"))
-az = yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))
-steps = next(j for j in az["jobs"] if j["job"] == "coverage")["steps"]
-open(f"{out}/count-az.sh", "w").write(next(x["bash"] for x in steps if x.get("displayName") == "Require the merged test count to equal the unsharded count"))
+gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))["jobs"]
+az = {j["job"]: j["steps"] for j in yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))["jobs"]}
+def pick(steps, key, key2, prefix):
+    return next(x[key] for x in steps if str(x.get(key2, "")).startswith(prefix))
+def az_text(t):
+    return t.replace("$(shardMax)", "${SHARD_MAX}").replace("$(shard)", "${SHARD}")
+want = {
+    "run":     ("Tests (", "Tests ("),
+    "require": ("Require every planned shard report", "Require every planned shard report"),
+    "count":   ("Require the merged test count", "Require the merged test count"),
+}
+for k, (g, a) in want.items():
+    scope = "test" if k == "run" else "coverage"
+    open(f"{out}/{k}-gh.sh", "w").write(pick(gh[scope]["steps"], "run", "name", g))
+    open(f"{out}/{k}-az.sh", "w").write(az_text(pick(az[scope], "bash", "displayName", a)))
 PY2
-count_case() { # count_case <script> <merged-total> <merged-failed> <collected-total> -> exit code
-  rm -rf "$T/cnt" && mkdir -p "$T/cnt/report"
-  printf '{"numTotalTests":%s,"numFailedTests":%s,"success":%s}' "$2" "$3" "${5:-true}" > "$T/cnt/report/merged.json"
-  printf '{"numTotalTests":%s}' "$4" > "$T/cnt/report/collected.json"
-  local rc=0
-  ( cd "$T/cnt" && bash "$1" ) >/dev/null 2>&1 || rc=$?
-  echo "$rc"
 }
-for host in gh az; do
-  if [[ "$(count_case "$T/count-$host.sh" 28 0 28)" == 0 ]]; then ok "$host count step passes when merged equals unsharded"; else bad "$host count step failed on equal counts"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 27 0 28)" != 0 ]]; then ok "$host count step fails when a test is missing from the merge"; else bad "$host count step passed with 27 of 28 tests"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 28 1 28)" != 0 ]]; then ok "$host count step fails on a failed test"; else bad "$host count step passed with a failed test"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 0 0 0)" != 0 ]]; then ok "$host count step fails on zero tests"; else bad "$host count step passed with zero tests"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 28 0 28 false)" != 0 ]]; then ok "$host count step fails when the merged report says success is false"; else bad "$host count step passed with success: false"; fi
-done
-# 4c. shard plan: run the real plan script of each template against a stub `vitest list` with N test files
-python3 - "$CI_DIR" "$T" <<'PY3'
-import sys, yaml
-root, out = sys.argv[1:3]
-gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))
-open(f"{out}/plan-gh.sh", "w").write(next(x["run"] for x in gh["jobs"]["plan"]["steps"] if x.get("id") == "shards"))
-az = yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))
-steps = next(j for j in az["jobs"] if j["job"] == "plan")["steps"]
-open(f"{out}/plan-az.sh", "w").write(next(x["bash"] for x in steps if x.get("name") == "shards").replace("$(shardMax)", "4"))
-PY3
+extract_scripts "$CI_DIR"
+
 mkdir -p "$T/planbin"
 cat > "$T/planbin/pnpm" <<'STUB'
 #!/usr/bin/env bash
-node -p 'JSON.stringify(Array.from({ length: Number(process.env.STUB_FILES) }, (_, i) => ({ file: "/p/t" + i + ".test.ts" })))'
+if [[ "$*" == *"vitest list"* ]]; then
+  if [[ -n "${STUB_LIST:-}" ]]; then echo "$STUB_LIST"; exit 0; fi
+  node -p 'JSON.stringify(Array.from({ length: Number(process.env.STUB_FILES) }, (_, i) => ({ file: "/p/t" + i + ".test.ts" })))'
+else
+  echo "$*" >> "$STUB_RUNLOG"
+fi
 STUB
 chmod +x "$T/planbin/pnpm"
-plan_case() { # plan_case <host> <files> -> "<rc> <count> <matrix-or-list size>"
-  local out="$T/plan-out" rc=0
-  : > "$out"
-  ( PATH="$T/planbin:$PATH" STUB_FILES="$2" SHARD_MAX=4 GITHUB_OUTPUT="$out" bash "$T/plan-$1.sh" ) > "$T/plan-log" 2>&1 || rc=$?
-  if [[ "$1" == gh ]]; then
-    echo "$rc $(sed -n 's/^count=//p' "$out") $(sed -n 's/^list=//p' "$out")"
-  else
-    echo "$rc $(sed -n 's/^##vso\[task.setvariable variable=count;isOutput=true\]//p' "$T/plan-log") $(sed -n 's/^##vso\[task.setvariable variable=matrix;isOutput=true\]//p' "$T/plan-log" | node -p 'Object.keys(JSON.parse(require("fs").readFileSync(0, "utf8") || "{}")).length')"
-  fi
+# run_case <host> <shard> <files> [list-override] -> "<rc> <plan-file> <vitest-run-args-or-none>"
+run_case() {
+  rm -rf "$T/rc" && mkdir -p "$T/rc"
+  local rc=0 plan runlog="$T/rc.log"
+  : > "$runlog"
+  ( cd "$T/rc" && PATH="$T/planbin:$PATH" STUB_FILES="$3" STUB_LIST="${4:-}" STUB_RUNLOG="$runlog" SHARD="$2" SHARD_MAX=4 bash "$T/run-$1.sh" ) >/dev/null 2>&1 || rc=$?
+  plan=$(cat "$T/rc/shard/plan-$2.txt" 2>/dev/null || echo none)
+  echo "$rc|$plan|$(grep -o -- '--shard=[0-9/]*' "$runlog" || echo none)|$(grep -c vitest "$runlog" || true)"
 }
 for host in gh az; do
-  for pair in "1 1" "3 3" "4 4" "9 4"; do
-    read -r files shards <<<"$pair"
-    got=$(plan_case "$host" "$files")
-    if [[ "$host" == gh ]]; then want="0 $shards $(node -p "JSON.stringify(Array.from({ length: $shards }, (_, i) => i + 1))")"; else want="0 $shards $shards"; fi
-    if [[ "$got" == "$want" ]]; then ok "$host plan: $files test files give $shards shards"; else bad "$host plan: $files test files should give $shards shards, got: $got"; fi
+  for tuple in "1 1 1 1" "3 9 3 4" "4 9 4 4" "2 3 2 3" "1 2 1 2"; do
+    read -r shard files _ count <<<"$tuple"
+    got=$(run_case "$host" "$shard" "$files")
+    [[ "$got" == "0|$shard $count $files|--shard=$shard/$count|1" ]] && ok "$host shard $shard of $files test files runs vitest once as --shard=$shard/$count" || bad "$host shard $shard of $files test files: $got"
   done
-  got=$(plan_case "$host" 0)
-  if [[ "$got" =~ ^[1-9] ]]; then ok "$host plan fails when vitest resolves no test files"; else bad "$host plan passed with zero test files: $got"; fi
+  got=$(run_case "$host" 3 2)
+  [[ "$got" == "0|3 2 2|none|0" ]] && ok "$host shard above the plan is idle and runs no vitest" || bad "$host idle shard wrong: $got"
+  for list in 0 "" abc "[]" "NaN"; do
+    got=$(run_case "$host" 1 0 "$list")
+    [[ "$got" == 1* && "$got" == *"|0" ]] && ok "$host shard fails closed when vitest lists '$list' test files" || bad "$host shard passed on list output '$list': $got"
+  done
+  got=$(run_case "$host" 1 0)
+  [[ "$got" == 1* ]] && ok "$host shard fails when vitest resolves no test files" || bad "$host shard passed with zero test files: $got"
 done
-# 4d. a shard count that is empty or not a positive integer must fail every step that consumes it, not pass silently
-python3 - "$CI_DIR" "$T" <<'PY4'
-import sys, yaml
-root, out = sys.argv[1:3]
-gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))
-name = lambda x: str(x.get("name", ""))
-open(f"{out}/valid-gh.sh", "w").write(next(x["run"] for x in gh["jobs"]["test"]["steps"] if name(x).startswith("Require a valid shard count")))
-open(f"{out}/assert-gh.sh", "w").write(next(x["run"] for x in gh["jobs"]["coverage"]["steps"] if name(x).startswith("Require one blob report per shard")))
-az = yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))
-jobs = {j["job"]: j["steps"] for j in az["jobs"]}
-disp = lambda x: str(x.get("displayName", ""))
-open(f"{out}/valid-az.sh", "w").write(next(x["bash"] for x in jobs["test"] if disp(x).startswith("Require a valid shard count")))
-open(f"{out}/assert-az.sh", "w").write(next(x["bash"] for x in jobs["coverage"] if disp(x) == "Assert all shard reports present"))
-PY4
-count_run() { # count_run <script> <value> -> exit code; blob holds two reports
-  rm -rf "$T/cv" && mkdir -p "$T/cv/blob" && echo '[]' > "$T/cv/blob/a.json" && echo '[]' > "$T/cv/blob/b.json"
-  local rc=0 script
-  script=$(sed "s/\$(shardCount)/$2/g" "$1")
-  ( cd "$T/cv" && SHARD_COUNT="$2" bash -c "$script" ) >/dev/null 2>&1 || rc=$?
+
+# mk_shards <dir> <count> <files> <tests-per-shard> — the layout the shard jobs upload and the coverage job downloads
+mk_shards() {
+  local d="$1" count="$2" files="$3" per="$4" i
+  rm -rf "$d" && mkdir -p "$d/shard/blob" "$d/shard/counts" "$d/report"
+  for i in 1 2 3 4; do echo "$i $count $files" > "$d/shard/plan-$i.txt"; done
+  for i in $(seq 1 "$count"); do
+    echo '[]' > "$d/shard/blob/shard-$i.json"
+    node -e 'const [n, per, files, count] = process.argv.slice(1).map(Number); const per_shard = Math.ceil(files / count); process.stdout.write(JSON.stringify({ numTotalTests: per, testResults: Array.from({ length: per_shard }, () => ({})) }))' "$i" "$per" "$files" "$count" > "$d/shard/counts/shard-$i.json"
+  done
+}
+req_case() { # req_case <host> <setup-fn-args...> -> exit code of the require step
+  local rc=0
+  ( cd "$T/rq" && SHARD_MAX=4 bash "$T/require-$1.sh" ) >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
-for script in valid-gh valid-az assert-gh assert-az; do
-  for value in "" abc 1.5 -1 0 03 99999999999999999999 9223372036854775808; do
-    if [[ "$(count_run "$T/$script.sh" "$value")" != 0 ]]; then ok "$script fails on shard count '$value'"; else bad "$script passed on shard count '$value'"; fi
+for host in gh az; do
+  mk_shards "$T/rq" 2 4 5
+  [[ "$(req_case "$host")" == 0 ]] && ok "$host require step passes with every planned shard report" || bad "$host require step failed with every planned shard report"
+  mk_shards "$T/rq" 4 8 5
+  [[ "$(req_case "$host")" == 0 ]] && ok "$host require step passes with four planned shards" || bad "$host require step failed with four planned shards"
+  mk_shards "$T/rq" 2 4 5; rm "$T/rq/shard/blob/shard-2.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned shard blob is missing" || bad "$host require step passed with a shard blob missing"
+  mk_shards "$T/rq" 2 4 5; rm "$T/rq/shard/counts/shard-2.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned shard count report is missing" || bad "$host require step passed with a shard count report missing"
+  mk_shards "$T/rq" 2 4 5; rm "$T/rq/shard/plan-3.txt"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a shard plan is missing" || bad "$host require step passed with a shard plan missing"
+  mk_shards "$T/rq" 2 4 5; echo "4 3 4" > "$T/rq/shard/plan-4.txt"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when the shard plans disagree on the count" || bad "$host require step passed with disagreeing plans"
+  mk_shards "$T/rq" 2 4 5; echo "4 2 9" > "$T/rq/shard/plan-4.txt"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when the shard plans disagree on the file count" || bad "$host require step passed with disagreeing file counts"
+  mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/blob/shard-2.json" "$T/rq/shard/blob/decoy.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned blob is replaced by a differently named file" || bad "$host require step passed with a decoy blob"
+  mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/counts/shard-2.json" "$T/rq/shard/counts/decoy.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned count report is replaced by a differently named file" || bad "$host require step passed with a decoy count report"
+  mk_shards "$T/rq" 2 4 5; echo '[]' > "$T/rq/shard/blob/shard-3.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails on an unplanned extra report" || bad "$host require step passed with an extra report"
+  for value in "" abc 1.5 -1 0 03 5 99999999999999999999 9223372036854775808; do
+    mk_shards "$T/rq" 2 4 5
+    for i in 1 2 3 4; do echo "$i $value 4" > "$T/rq/shard/plan-$i.txt"; done
+    [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails on shard count '$value'" || bad "$host require step passed on shard count '$value'"
   done
-  if [[ "$(count_run "$T/$script.sh" 2)" == 0 ]]; then ok "$script passes on shard count 2 with two reports"; else bad "$script failed on shard count 2 with two reports"; fi
+done
+
+# merge_case <host> <merged-total> <merged-failed> <success> <shard-tests> <planned-files> — shards 1 and 2 each ran <shard-tests>
+# tests over half of the 4 test files unless the planned file count says otherwise
+merge_case() {
+  mk_shards "$T/mg" 2 4 "$5"
+  if [[ -n "${6:-}" ]]; then for i in 1 2 3 4; do echo "$i 2 $6" > "$T/mg/shard/plan-$i.txt"; done; fi
+  printf '{"numTotalTests":%s,"numFailedTests":%s,"success":%s}' "$2" "$3" "$4" > "$T/mg/report/merged.json"
+  local rc=0
+  ( cd "$T/mg" && bash "$T/count-$1.sh" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+for host in gh az; do
+  [[ "$(merge_case "$host" 10 0 true 5)" == 0 ]] && ok "$host count step passes when merged equals the sum of the shards and every file ran" || bad "$host count step failed on equal counts"
+  [[ "$(merge_case "$host" 9 0 true 5)" != 0 ]] && ok "$host count step fails when a test is lost in the merge" || bad "$host count step passed with 9 of 10 tests"
+  [[ "$(merge_case "$host" 11 0 true 5)" != 0 ]] && ok "$host count step fails when the merge holds more tests than the shards ran" || bad "$host count step passed with 11 of 10 tests"
+  [[ "$(merge_case "$host" 10 1 true 5)" != 0 ]] && ok "$host count step fails on a failed test" || bad "$host count step passed with a failed test"
+  [[ "$(merge_case "$host" 0 0 true 0)" != 0 ]] && ok "$host count step fails on zero tests" || bad "$host count step passed with zero tests"
+  [[ "$(merge_case "$host" 10 0 false 5)" != 0 ]] && ok "$host count step fails when the merged report says success is false" || bad "$host count step passed with success: false"
+  [[ "$(merge_case "$host" 10 0 true 5 6)" != 0 ]] && ok "$host count step fails when a test file is in no shard (6 planned, 4 ran)" || bad "$host count step passed with a test file dropped from the shards"
 done
 if grep -q 'SHARD_MAX: "4"' "$CI_DIR/github-ts/.github/workflows/ci.yml" && grep -q 'shardMax: 4' "$CI_DIR/azure-ts/azure-pipelines.yml"; then ok "both TS templates cap the shards at four"; else bad "a TS template does not cap the shards at four"; fi
 if grep -rq -- ' -n auto' "$CI_DIR/github-py" "$CI_DIR/azure-py"; then bad "a Python CI template runs pytest with xdist"; else ok "Python CI templates run pytest serially"; fi
@@ -222,10 +198,17 @@ PR_ONLY_IF = "github.event_name == 'pull_request'"
 # no non-positive timeout. Allowlist keyed by (template, job, step name, or its exact uses/task/script first line when
 # unnamed); the value is the exact key/value allowed, nothing is matched by pattern or prefix.
 STEP_NEUTRALISERS = ("if", "condition", "enabled", "continue-on-error", "continueOnError")
-STEP_ALLOWLIST = {
-    # setup-uv is an install step, not a gate; it is only needed when the project ships uv.lock.
-    ("github-py", "quality", "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2"): {"if": "hashFiles('uv.lock') != ''"},
-}
+STEP_ALLOWLIST = {}
+# The one job-level `if: always()` allowed: the join job that fails when a job it needs did not succeed. Without it a failed
+# need would skip the join, and a skipped required check reads as passed. The join job holds one step that fails on any
+# result that is not success (checked below), and the line check below lets this one exact line through.
+JOIN_JOBS = {("github-py", "quality")}
+JOIN_IF = "always()"
+JOIN_STEP_RUN = ('set -euo pipefail\nif [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\nfor r in $RESULTS; do\n  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\ndone\n')
+# Jobs that install the unhashed dev tools but run none of the pre-install gates: no gate step shares the job, so the install cannot rewrite one. They still need the duplication gate first when they run it.
+LICENCE_SCAN_ELSEWHERE = {("github-py", "tests"), ("azure-py", "tests")}
+ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh|diff-cover==")
+ISOLATED_DEV_JOBS = {("github-py", "lint"), ("github-py", "tests"), ("azure-py", "lint"), ("azure-py", "tests")}
 GATES_INCLUDE = "azure-pipelines/templatecentral-gates.yml"
 class MergeKeyError(yaml.YAMLError):
     pass
@@ -247,6 +230,7 @@ def condition_errors(rel, doc, tmpl):
             if isinstance(step.get(key), str):
                 return step[key].split("\n")[0]
         return "?"
+    cmd_seen = {}
     def check_steps(job, steps):
         if steps is None:
             return
@@ -281,8 +265,12 @@ def condition_errors(rel, doc, tmpl):
                     rest = words[pos + 1:]
                     before = words[pos - 1] if pos else ""
                     if re.fullmatch(r"python3?(\.[0-9]+)?", base):
-                        if rest[:1] != ["-I"] and rest[:2] != ["-m", "pytest"]:
+                        if before == "--python" and base == "python" and word == ".venv/bin/python" and "uv" in words[:pos]:
+                            pass
+                        elif rest[:1] != ["-I"] and rest[:2] != ["-m", "pytest"]:
                             errors.append(f"{rel}: job {job} step {ident} runs {word} without -I, so a root venv.py or pip/__init__.py in the project can run in place of the module")
+                    elif re.fullmatch(r"pip(3(\.[0-9]+)?)?", base) and before == "--no-config" and pos > 1 and words[pos - 2] == "uv" and rest[:3] == ["install", "--python", ".venv/bin/python"]:
+                        pass
                     elif re.fullmatch(r"pip(3(\.[0-9]+)?)?", base) and before != "-m":
                         name = "uv pip" if before == "uv" else word
                         errors.append(f"{rel}: job {job} step {ident} runs bare {name}, which cannot run isolated: use python -I -m pip (pipx run only with an exact == pin)")
@@ -290,17 +278,33 @@ def condition_errors(rel, doc, tmpl):
                         if not (rest[:1] == ["run"] and len(rest) > 1 and re.search(r"==\S", rest[1])):
                             errors.append(f"{rel}: job {job} step {ident} runs bare {word}, which cannot run isolated: use python -I -m pip (pipx run only with an exact == pin)")
             seen_steps.append(script + " " + str(step.get("template", "")))
+            if tmpl in ("github-py", "azure-py"):
+                for cmd_line in script.splitlines():
+                    found = None if cmd_line.strip().startswith("#") else ONCE_CHECK.search(cmd_line)
+                    if found:
+                        if found.group(0) in cmd_seen:
+                            errors.append(f"{rel}: job {job} runs {found.group(0)!r} a second time (first in job {cmd_seen[found.group(0)]}); every check runs exactly once per pipeline")
+                        cmd_seen.setdefault(found.group(0), job)
             if "requirements-dev.txt" in script and "pip install" in script:
-                if "LICENCES_SCOPE=all" not in script or "scripts/check-licences.sh" not in script:
+                scans = "LICENCES_SCOPE=all" in script and "scripts/check-licences.sh" in script
+                if (tmpl, job) in LICENCE_SCAN_ELSEWHERE:
+                    if scans:
+                        errors.append(f"{rel}: job {job} step {ident} runs the licence scan the lint job already runs; the scan belongs in exactly one job")
+                elif not scans:
                     errors.append(f"{rel}: job {job} step {ident} installs the dev tools without a licence check over everything installed (LICENCES_SCOPE=all bash scripts/check-licences.sh)")
                 before = " ".join(seen_steps[:-1])
-                if not (("ci-gates.sh licences" in before and "ci-gates.sh sbom" in before) or GATES_INCLUDE in before):
+                isolated = (tmpl, job) in ISOLATED_DEV_JOBS
+                if isolated:
+                    for other in seen_steps[:-1]:
+                        if "ci-gates.sh" in other and "ci-gates.sh testcount" not in other and "ci-gates.sh diffcover" not in other and "ci-gates.sh importlinter" not in other and "ci-gates.sh deadcode" not in other:
+                            errors.append(f"{rel}: job {job} installs the dev tools after a gate that belongs in the gates job: {other.splitlines()[0]}")
+                if not isolated and not (("ci-gates.sh licences" in before and "ci-gates.sh sbom" in before) or GATES_INCLUDE in before):
                     errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the licence and SBOM gates have read the hash-pinned environment")
                 # Every gate that does not need the dev tools runs before the unhashed install, which can run code (setup.py, a build backend, a .pth file) and rewrite scripts/ and .claude/ci-gates.sh.
                 for gate in ("secrets", "changesize", "duptests", "exclusions", "commentshape", "bundle", "smoke"):
-                    if f"ci-gates.sh {gate}" not in before and GATES_INCLUDE not in before:
+                    if not isolated and f"ci-gates.sh {gate}" not in before and GATES_INCLUDE not in before:
                         errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the {gate} gate, so the install can rewrite the gate or its inputs")
-                if "jscpd" not in before:
+                if "jscpd" not in before and (tmpl, job) not in {("github-py", "tests"), ("azure-py", "tests")}:
                     errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the duplication gate, which does not need the dev tools")
             for key in ("timeout-minutes", "timeoutInMinutes"):
                 if key in step and not (isinstance(step[key], int) and not isinstance(step[key], bool) and step[key] > 0):
@@ -310,7 +314,7 @@ def condition_errors(rel, doc, tmpl):
             errors.append(f"{rel}: {kind} {name} is not a mapping the job-condition guard can read")
             return
         for key in ("if", "condition"):
-            if key in node and not (allowed and key == "if" and node[key] == PR_ONLY_IF):
+            if key in node and not (allowed and key == "if" and node[key] == PR_ONLY_IF) and not ((tmpl, name) in JOIN_JOBS and key == "if" and node[key] == JOIN_IF):
                 errors.append(f"{rel}: {kind} {name} has a run condition: {key}: {node[key]}")
         for key in ("continue-on-error", "continueOnError"):
             if key in node:
@@ -376,68 +380,155 @@ def gate_include_errors(rel, doc):
 # needs/dependsOn edges of every job. A missing step, a changed command, a step in the wrong job, an unlisted job or a
 # missing edge fails and names the gate. Exact text also rules out `set +e`, `exit 0` and `|| true` in a gate command.
 # The github and azure variants differ only where the platform differs (task vs uses, $(var) vs ${VAR}), each recorded.
-COUNT_CHECK = ('set -euo pipefail\n'
-               "node -e '\n"
-               'const fs = require("node:fs");\n'
-               'const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));\n'
-               'const merged = read("report/merged.json");\n'
-               'const collected = read("report/collected.json");\n'
-               'console.log("merged " + merged.numTotalTests + ", unsharded " + collected.numTotalTests + ", failed " + merged.numFailedTests);\n'
-               'const ok = merged.numTotalTests === collected.numTotalTests && merged.numTotalTests > 0 && merged.numFailedTests === 0 && merged.success === true;\n'
-               'process.exit(ok ? 0 : 1);\n'
-               "'\n")
-PLAN_BODY = ("node -e '\n"
-             'const fs = require("node:fs");\n'
-             'const files = JSON.parse(fs.readFileSync(0, "utf8")).length;\n'
-             'if (files < 1) {\n'
-             '  console.error("vitest resolved no test files");\n'
-             '  process.exit(1);\n'
-             '}\n'
-             'const count = Math.min(Number(process.env.SHARD_MAX), files);\n')
-GH_PLAN = ('set -euo pipefail\n'
-           'pnpm exec vitest list --filesOnly --json | ' + PLAN_BODY +
-           'const list = Array.from({ length: count }, (_, i) => i + 1);\n'
-           'fs.appendFileSync(process.env.GITHUB_OUTPUT, "count=" + count + "\\nlist=" + JSON.stringify(list) + "\\n");\n'
-           'console.log(files + " test files, " + count + " shards");\n'
-           "'\n")
-AZ_PLAN = ('set -euo pipefail\n'
-           'pnpm exec vitest list --filesOnly --json | SHARD_MAX="$(shardMax)" ' + PLAN_BODY +
-           'const matrix = {};\n'
-           'for (let i = 1; i <= count; i++) matrix["shard" + i] = { shard: String(i) };\n'
-           'console.log(files + " test files, " + count + " shards");\n'
-           'console.log("##vso[task.setvariable variable=count;isOutput=true]" + count);\n'
-           'console.log("##vso[task.setvariable variable=matrix;isOutput=true]" + JSON.stringify(matrix));\n'
-           "'\n")
-def case_check(v):
-    return ('case "' + v + '" in\n'
-            "  ''|*[!0-9]*|0*|??????????*)\n"
-            '    echo "invalid shard count: \'' + v + '\'" >&2\n'
-            '    exit 1\n'
-            '    ;;\n'
-            'esac\n')
-GH_VALID = 'set -euo pipefail\n' + case_check('$SHARD_COUNT')
-AZ_VALID = 'set -euo pipefail\n' + case_check('$(shardCount)')
-GH_ASSERT = (GH_VALID + 'found=$(find blob -name "*.json" | wc -l | tr -d \' \')\n'
-             'if [ "$found" != "$SHARD_COUNT" ]; then\n'
-             '  echo "expected $SHARD_COUNT shard reports, found $found" >&2\n'
-             '  exit 1\n'
-             'fi\n')
-AZ_ASSERT = ('set -euo pipefail\n' + case_check('$(shardCount)') +
-             "count=$(find blob -name '*.json' | wc -l | tr -d ' ')\n"
-             'if [ "$count" != "$(shardCount)" ]; then\n'
-             '  echo "expected $(shardCount) shard reports, found $count" >&2\n'
-             '  exit 1\n'
-             'fi\n')
+# Exact step scripts of the shard, require and count steps (the behaviour tests in section 2 run the shipped scripts).
+GH_TEST = r'''set -euo pipefail
+mkdir -p shard/blob shard/counts
+files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
+case "$files" in
+  ''|*[!0-9]*|0*)
+    echo "vitest resolved no test files: '$files'" >&2
+    exit 1
+    ;;
+esac
+count=$(( files < SHARD_MAX ? files : SHARD_MAX ))
+echo "$SHARD $count $files" > "shard/plan-$SHARD.txt"
+if [ "$SHARD" -gt "$count" ]; then
+  echo "shard $SHARD has nothing to run: $files test files give $count shards"
+  exit 0
+fi
+pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$SHARD.json" --outputFile.json="shard/counts/shard-$SHARD.json" --shard="$SHARD/$count"
+'''
+AZ_TEST = r'''set -euo pipefail
+mkdir -p shard/blob shard/counts
+files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
+case "$files" in
+  ''|*[!0-9]*|0*)
+    echo "vitest resolved no test files: '$files'" >&2
+    exit 1
+    ;;
+esac
+# shellcheck disable=SC2004
+count=$(( files < $(shardMax) ? files : $(shardMax) ))
+echo "$(shard) $count $files" > "shard/plan-$(shard).txt"
+if [ "$(shard)" -gt "$count" ]; then
+  echo "shard $(shard) has nothing to run: $files test files give $count shards"
+  exit 0
+fi
+pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$(shard).json" --outputFile.json="shard/counts/shard-$(shard).json" --shard="$(shard)/$count"
+'''
+GH_REQUIRE = r'''set -euo pipefail
+for i in $(seq 1 "$SHARD_MAX"); do
+  if [ ! -f "shard/plan-$i.txt" ]; then
+    echo "no plan from shard $i" >&2
+    exit 1
+  fi
+done
+read -r _ count files < shard/plan-1.txt
+for i in $(seq 1 "$SHARD_MAX"); do
+  read -r _ c f < "shard/plan-$i.txt"
+  if [ "$c $f" != "$count $files" ]; then
+    echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2
+    exit 1
+  fi
+done
+case "$count" in
+  ''|*[!0-9]*|0*|??????????*)
+    echo "invalid shard count: '$count'" >&2
+    exit 1
+    ;;
+esac
+if [ "$count" -gt "$SHARD_MAX" ]; then
+  echo "shard count $count is above SHARD_MAX $SHARD_MAX" >&2
+  exit 1
+fi
+for i in $(seq 1 "$count"); do
+  if [ ! -f "shard/blob/shard-$i.json" ]; then
+    echo "shard $i is planned but its blob report is missing" >&2
+    exit 1
+  fi
+  if [ ! -f "shard/counts/shard-$i.json" ]; then
+    echo "shard $i is planned but its count report is missing" >&2
+    exit 1
+  fi
+done
+found=$(find shard/blob shard/counts -name "*.json" | wc -l | tr -d ' ')
+if [ "$found" != "$((count * 2))" ]; then
+  echo "expected $count blob and $count count reports, found $found files" >&2
+  exit 1
+fi
+'''
+AZ_REQUIRE = r'''set -euo pipefail
+for i in $(seq 1 "$(shardMax)"); do
+  if [ ! -f "shard/plan-$i.txt" ]; then
+    echo "no plan from shard $i" >&2
+    exit 1
+  fi
+done
+read -r _ count files < shard/plan-1.txt
+for i in $(seq 1 "$(shardMax)"); do
+  read -r _ c f < "shard/plan-$i.txt"
+  if [ "$c $f" != "$count $files" ]; then
+    echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2
+    exit 1
+  fi
+done
+case "$count" in
+  ''|*[!0-9]*|0*|??????????*)
+    echo "invalid shard count: '$count'" >&2
+    exit 1
+    ;;
+esac
+if [ "$count" -gt "$(shardMax)" ]; then
+  echo "shard count $count is above shardMax $(shardMax)" >&2
+  exit 1
+fi
+for i in $(seq 1 "$count"); do
+  if [ ! -f "shard/blob/shard-$i.json" ]; then
+    echo "shard $i is planned but its blob report is missing" >&2
+    exit 1
+  fi
+  if [ ! -f "shard/counts/shard-$i.json" ]; then
+    echo "shard $i is planned but its count report is missing" >&2
+    exit 1
+  fi
+done
+found=$(find shard/blob shard/counts -name "*.json" | wc -l | tr -d ' ')
+if [ "$found" != "$((count * 2))" ]; then
+  echo "expected $count blob and $count count reports, found $found files" >&2
+  exit 1
+fi
+'''
+COUNT_CHECK = r'''set -euo pipefail
+node -e '
+const fs = require("node:fs");
+const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+const merged = read("report/merged.json");
+let tests = 0;
+let files = 0;
+for (const f of fs.readdirSync("shard/counts")) {
+  const r = read("shard/counts/" + f);
+  tests += r.numTotalTests;
+  files += r.testResults.length;
+}
+const planned = Number(fs.readFileSync("shard/plan-1.txt", "utf8").split(" ")[2]);
+console.log("merged " + merged.numTotalTests + ", shards " + tests + ", files in shards " + files + ", test files " + planned + ", failed " + merged.numFailedTests);
+const ok = merged.numTotalTests === tests && tests > 0 && files === planned && merged.numFailedTests === 0 && merged.success === true;
+process.exit(ok ? 0 : 1);
+'
+'''
+AZ_COLLECT = r'''set -euo pipefail
+# No artifact name, so the task puts each artifact in its own subfolder: <path>/<artifact>/{plan-N.txt,blob,counts}.
+mkdir -p shard
+cp -R "$(Pipeline.Workspace)"/shards/*/. shard/
+'''
 MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
-               'needs': {'plan': [],
-                         'quality': [],
-                         'test': ['plan'],
-                         'coverage': ['plan', 'test'],
+               'needs': {'quality': [],
+                         'test': [],
+                         'coverage': ['test'],
                          'changelog': [],
                          'comment-hygiene': [], 'workarounds': [], 'gate-ratchet': [],
                          'dependency-review': []},
-               'gates': [('shard plan', 'plan', 'run', GH_PLAN),
-                         ('dependency audit', 'quality', 'run', 'bash .claude/ci-gates.sh deps'),
+               'gates': [('dependency audit', 'quality', 'run', 'bash .claude/ci-gates.sh deps'),
                          ('harness integrity', 'quality', 'run', 'bash .claude/verify-harness.sh'),
                          ('docs check', 'quality', 'run', 'bash scripts/check-docs.sh'),
                          ('test budget', 'quality', 'run', 'bash .claude/ci-gates.sh testbudget'),
@@ -455,29 +546,19 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('exclude reasons', 'quality', 'run', 'bash .claude/ci-gates.sh exclusions'),
                          ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
                          ('contract build', 'quality', 'run',
-                           'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
+                           'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
                          ('dead code', 'quality', 'run', 'bash .claude/ci-gates.sh deadcode'),
                          ('smoke', 'quality', 'run', 'bash .claude/ci-gates.sh smoke'),
-                         ('tests',
-                          'test',
-                          'run',
-                          'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --outputFile.blob="blob/shard-${{ '
-                          'matrix.shard }}.json" --shard="${{ matrix.shard }}/${{ needs.plan.outputs.count }}"'),
+                         ('tests', 'test', 'run', GH_TEST),
                          ('shard upload', 'test', 'uses', 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'),
                          ('shard download', 'coverage', 'uses', 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'),
-                         ('shard count assertion', 'coverage', 'run', GH_ASSERT),
-                         ('shard count valid', 'test', 'run', GH_VALID),
-                         ('coverage merge', 'coverage', 'run', 'pnpm exec vitest run --merge-reports=blob --coverage'),
-                         ('merged test report',
+                         ('shard require', 'coverage', 'run', GH_REQUIRE),
+                         ('coverage merge',
                           'coverage',
                           'run',
-                          'pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json'),
-                         ('unsharded test count',
-                          'coverage',
-                          'run',
-                          "pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json"),
+                          'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json'),
                          ('test count equality', 'coverage', 'run', COUNT_CHECK),
                          ('diff-cover at 80',
                           'coverage',
@@ -503,37 +584,38 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'uses',
                           'actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294')]},
  'github-py': {'file': 'github-py/.github/workflows/ci.yml',
-               'needs': {'quality': [], 'changelog': [], 'comment-hygiene': [], 'workarounds': [], 'gate-ratchet': [], 'dependency-review': []},
-               'gates': [('dependency audit', 'quality', 'run', 'bash .claude/ci-gates.sh deps'),
-                         ('harness integrity', 'quality', 'run', 'bash .claude/verify-harness.sh'),
-                         ('docs check', 'quality', 'run', 'bash scripts/check-docs.sh'),
-                         ('test budget', 'quality', 'run', 'bash .claude/ci-gates.sh testbudget'),
-                         ('supplychain', 'quality', 'run', 'bash .claude/ci-gates.sh supplychain'),
-                         ('workflows', 'quality', 'run', 'bash .claude/ci-gates.sh workflows'),
-                         ('envexample', 'quality', 'run', 'bash .claude/ci-gates.sh envexample'),
-                         ('dockerfile', 'quality', 'run', 'bash .claude/ci-gates.sh dockerfile'),
-                         ('licences', 'quality', 'run', 'bash .claude/ci-gates.sh licences'),
-                         ('sbom', 'quality', 'run', 'bash .claude/ci-gates.sh sbom'),
-                         ('lint and format', 'quality', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
-                         ('typecheck', 'quality', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
-                         ('import layers', 'quality', 'run', 'bash .claude/ci-gates.sh importlinter'),
-                         ('dead code', 'quality', 'run', 'bash .claude/ci-gates.sh deadcode'),
-                         ('jscpd', 'quality', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
-                         ('tests', 'quality', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
+               'needs': {'gates': [], 'lint': [], 'tests': [], 'quality': ['gates', 'lint', 'tests'], 'changelog': [], 'comment-hygiene': [], 'workarounds': [], 'gate-ratchet': [], 'dependency-review': []},
+               'gates': [('dependency audit', 'gates', 'run', 'bash .claude/ci-gates.sh deps'),
+                         ('harness integrity', 'gates', 'run', 'bash .claude/verify-harness.sh'),
+                         ('docs check', 'gates', 'run', 'bash scripts/check-docs.sh'),
+                         ('test budget', 'gates', 'run', 'bash .claude/ci-gates.sh testbudget'),
+                         ('supplychain', 'gates', 'run', 'bash .claude/ci-gates.sh supplychain'),
+                         ('workflows', 'gates', 'run', 'bash .claude/ci-gates.sh workflows'),
+                         ('envexample', 'gates', 'run', 'bash .claude/ci-gates.sh envexample'),
+                         ('dockerfile', 'gates', 'run', 'bash .claude/ci-gates.sh dockerfile'),
+                         ('licences', 'gates', 'run', 'bash .claude/ci-gates.sh licences'),
+                         ('sbom', 'gates', 'run', 'bash .claude/ci-gates.sh sbom'),
+                         ('lint and format', 'lint', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
+                         ('typecheck', 'lint', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
+                         ('import layers', 'lint', 'run', 'bash .claude/ci-gates.sh importlinter'),
+                         ('dead code', 'lint', 'run', 'bash .claude/ci-gates.sh deadcode'),
+                         ('jscpd', 'lint', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
+                         ('tests', 'tests', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                          ('diff-cover at 80',
-                          'quality',
+                          'tests',
                           'run',
                           'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" '
                           '--fail-under=80 | tee diff-cover.txt\n'),
-                         ('diffcover empty-report check', 'quality', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
-                         ('secret scan', 'quality', 'run', 'bash .claude/ci-gates.sh secrets "$BASE_REF"'),
-                         ('change size', 'quality', 'run', 'bash .claude/ci-gates.sh changesize "$BASE_REF"'),
-                         ('duplicate tests', 'quality', 'run', 'bash .claude/ci-gates.sh duptests'),
-                         ('exclude reasons', 'quality', 'run', 'bash .claude/ci-gates.sh exclusions'),
-                         ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
-                         ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
-                         ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
-                         ('smoke', 'quality', 'run', 'bash .claude/ci-gates.sh smoke'),
+                         ('diffcover empty-report check', 'tests', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
+                         ('secret scan', 'gates', 'run', 'bash .claude/ci-gates.sh secrets "$BASE_REF"'),
+                         ('change size', 'gates', 'run', 'bash .claude/ci-gates.sh changesize "$BASE_REF"'),
+                         ('duplicate tests', 'gates', 'run', 'bash .claude/ci-gates.sh duptests'),
+                         ('exclude reasons', 'gates', 'run', 'bash .claude/ci-gates.sh exclusions'),
+                         ('comment shape', 'gates', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
+                         ('api contract', 'gates', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
+                         ('bundle size', 'gates', 'run', 'bash .claude/ci-gates.sh bundle'),
+                         ('smoke', 'gates', 'run', 'bash .claude/ci-gates.sh smoke'),
+                         ('join results', 'quality', 'run', JOIN_STEP_RUN),
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
@@ -552,42 +634,19 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'uses',
                           'actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294')]},
  'azure-ts': {'file': 'azure-ts/azure-pipelines.yml',
-              'needs': {'plan': [], 'quality': [], 'test': ['plan'], 'coverage': ['plan', 'test']},
-              'gates': [('shard plan', 'plan', 'bash', AZ_PLAN),
-                        ('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
+              'needs': {'quality': [], 'test': [], 'coverage': ['test']},
+              'gates': [('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
                         ('jscpd', 'quality', 'bash', 'pnpm exec jscpd'),
                         ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
-                        ('tests',
-                         'test',
-                         'bash',
-                         'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob '
-                         '--outputFile.blob="blob/shard-$(shard).json" '
-                         '--shard="$(shard)/$(shardCount)"'),
+                        ('tests', 'test', 'bash', AZ_TEST),
                         ('shard upload', 'test', 'task', 'PublishPipelineArtifact@1'),
                         ('shard download', 'coverage', 'task', 'DownloadPipelineArtifact@2'),
-                        ('shard collect',
-                         'coverage',
-                         'bash',
-                         'set -euo pipefail\n'
-                         '# No artifact name, so the task puts each artifact in its own subfolder: <path>/<artifact>/*.json.\n'
-                         'mkdir -p blob\n'
-                         'cp "$(Pipeline.Workspace)"/blobs/*/*.json blob/\n'),
-                        ('shard count assertion', 'coverage', 'bash', AZ_ASSERT),
-                        ('shard count valid', 'test', 'bash', AZ_VALID),
+                        ('shard collect', 'coverage', 'bash', AZ_COLLECT),
+                        ('shard require', 'coverage', 'bash', AZ_REQUIRE),
                         ('coverage merge',
                          'coverage',
                          'bash',
-                         'set -euo pipefail\n'
-                         '# writes coverage/cobertura-coverage.xml\n'
-                         'pnpm exec vitest run --merge-reports=blob --coverage\n'),
-                        ('merged test report',
-                         'coverage',
-                         'bash',
-                         'pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json'),
-                        ('unsharded test count',
-                         'coverage',
-                         'bash',
-                         "pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json"),
+                         'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json'),
                         ('test count equality', 'coverage', 'bash', COUNT_CHECK),
                         ('diff-cover at 80',
                          'coverage',
@@ -598,22 +657,22 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'),
                         ('diffcover empty-report check', 'coverage', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
  'azure-py': {'file': 'azure-py/azure-pipelines.yml',
-              'needs': {'quality': []},
-              'gates': [('lint and format', 'quality', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
-                        ('typecheck', 'quality', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
-                        ('import layers', 'quality', 'bash', 'bash .claude/ci-gates.sh importlinter'),
-                        ('dead code', 'quality', 'bash', 'bash .claude/ci-gates.sh deadcode'),
-                        ('jscpd', 'quality', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
-                        ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
-                        ('tests', 'quality', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
+              'needs': {'gates': [], 'lint': [], 'tests': []},
+              'gates': [('lint and format', 'lint', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
+                        ('typecheck', 'lint', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
+                        ('import layers', 'lint', 'bash', 'bash .claude/ci-gates.sh importlinter'),
+                        ('dead code', 'lint', 'bash', 'bash .claude/ci-gates.sh deadcode'),
+                        ('jscpd', 'lint', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
+                        ('gates include', 'gates', 'template', 'azure-pipelines/templatecentral-gates.yml'),
+                        ('tests', 'tests', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                         ('diff-cover at 80',
-                         'quality',
+                         'tests',
                          'bash',
                          'set -euo pipefail\n'
                          'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                          'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" '
                          '--fail-under=80 | tee diff-cover.txt\n'),
-                        ('diffcover empty-report check', 'quality', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
+                        ('diffcover empty-report check', 'tests', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
  'azure-gates': {'file': 'azure/azure-pipelines/templatecentral-gates.yml',
                  'gates': [('Harness integrity', '(gates include)', 'bash', 'bash .claude/verify-harness.sh'),
                            ('Docs check (links and paths in README.md, AGENTS.md, docs/)',
@@ -666,26 +725,21 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
                            ('Comment shape (added comments sit on their own line, short, at top level, never a bare disable)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
-                             'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
+                             'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
-                           ('Smoke (the app builds, starts and answers 2xx on its health route or root page)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
+                           ('Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
 
 # Full pin of every job and step: for each job the exact non-step keys (runs-on, timeout, strategy, outputs, needs, if,
 # permissions, defaults, env, container) and the full ordered list of steps with every key except name/displayName; a
 # `uses` is compared by action name, its SHA is checked separately. Anything added, removed, reordered or changed,
 # so an inserted rewrite step, a gate-step env/working-directory/target or a shorter hard-coded shard list, fails.
-PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
-                                 'timeout-minutes': 5,
-                                 'outputs': {'shards': '${{ steps.shards.outputs.list }}',
-                                             'count': '${{ steps.shards.outputs.count }}'}},
-                        'quality': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
-                        'test': {'needs': 'plan',
-                                 'runs-on': 'ubuntu-latest',
+PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+                        'test': {'runs-on': 'ubuntu-latest',
                                  'timeout-minutes': 20,
                                  'strategy': {'fail-fast': False,
-                                              'matrix': {'shard': '${{ fromJSON(needs.plan.outputs.shards) }}'}}},
-                        'coverage': {'needs': ['plan', 'test'], 'runs-on': 'ubuntu-latest', 'timeout-minutes': 10},
+                                              'matrix': {'shard': [1, 2, 3, 4]}}},
+                        'coverage': {'needs': 'test', 'runs-on': 'ubuntu-latest', 'timeout-minutes': 10},
                         'changelog': {'if': "github.event_name == 'pull_request'",
                                       'runs-on': 'ubuntu-latest',
                                       'timeout-minutes': 5},
@@ -698,15 +752,13 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                         'dependency-review': {'if': "github.event_name == 'pull_request'",
                                               'runs-on': 'ubuntu-latest',
                                               'timeout-minutes': 5}},
-               'steps': {'plan': [{'uses': 'actions/checkout', 'with': {'persist-credentials': False}},
-                                  {'uses': 'pnpm/action-setup'},
-                                  {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
-                                  {'run': 'pnpm install --frozen-lockfile'},
-                                  {'id': 'shards', 'run': GH_PLAN}],
-                         'quality': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+               'steps': {'quality': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                                      {'uses': 'pnpm/action-setup'},
                                      {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                      {'run': 'pnpm install --frozen-lockfile'},
+                                     {'uses': 'actions/cache',
+                                      'with': {'path': '/home/runner/.cache/tc-tools',
+                                               'key': "tc-tools-${{ runner.os }}-${{ hashFiles('.claude/ci-gates.sh') }}"}},
                                      {'run': 'bash .claude/ci-gates.sh deps'},
                                      {'run': 'bash .claude/verify-harness.sh'},
                                      {'run': 'bash scripts/check-docs.sh'},
@@ -727,7 +779,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'bash .claude/ci-gates.sh exclusions'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
-                                     {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
+                                     {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
                                      {'run': 'bash .claude/ci-gates.sh bundle'},
@@ -737,13 +789,10 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                   {'uses': 'pnpm/action-setup'},
                                   {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                   {'run': 'pnpm install --frozen-lockfile'},
-                                  {'env': {'SHARD_COUNT': '${{ needs.plan.outputs.count }}'}, 'run': GH_VALID},
-                                  {'run': 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob '
-                                          '--outputFile.blob="blob/shard-${{ matrix.shard }}.json" --shard="${{ '
-                                          'matrix.shard }}/${{ needs.plan.outputs.count }}"'},
+                                  {'env': {'SHARD': '${{ matrix.shard }}'}, 'run': GH_TEST},
                                   {'uses': 'actions/upload-artifact',
-                                   'with': {'name': 'vitest-blob-${{ matrix.shard }}',
-                                            'path': 'blob',
+                                   'with': {'name': 'vitest-shard-${{ matrix.shard }}',
+                                            'path': 'shard',
                                             'if-no-files-found': 'error',
                                             'retention-days': 1}}],
                          'coverage': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
@@ -751,13 +800,10 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                       {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                       {'run': 'pnpm install --frozen-lockfile'},
                                       {'uses': 'actions/download-artifact',
-                                       'with': {'pattern': 'vitest-blob-*', 'path': 'blob', 'merge-multiple': True}},
-                                      {'env': {'SHARD_COUNT': '${{ needs.plan.outputs.count }}'}, 'run': GH_ASSERT},
-                                      {'run': 'pnpm exec vitest run --merge-reports=blob --coverage'},
-                                      {'run': 'pnpm exec vitest run --merge-reports=blob --reporter=json '
+                                       'with': {'pattern': 'vitest-shard-*', 'path': 'shard', 'merge-multiple': True}},
+                                      {'run': GH_REQUIRE},
+                                      {'run': 'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
                                               '--outputFile.json=report/merged.json'},
-                                      {'run': "pnpm exec vitest run -t '^$' --reporter=json "
-                                              '--outputFile.json=report/collected.json'},
                                       {'run': COUNT_CHECK},
                                       {'run': 'bash .claude/ci-gates.sh testcount'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
@@ -789,26 +835,21 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                   'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
                          'dependency-review': [{'uses': 'actions/dependency-review-action',
                                                 'with': {'fail-on-severity': 'high'}}]}},
- 'azure-ts': {'jobs': {'plan': {'timeoutInMinutes': 5},
-                       'quality': {'timeoutInMinutes': 20},
-                       'test': {'dependsOn': 'plan',
-                                'timeoutInMinutes': 20,
-                                'variables': {'shardCount': "$[ dependencies.plan.outputs['shards.count'] ]"},
-                                'strategy': {'matrix': "$[ dependencies.plan.outputs['shards.matrix'] ]"}},
-                       'coverage': {'dependsOn': ['plan', 'test'],
-                                    'timeoutInMinutes': 10,
-                                    'variables': {'shardCount': "$[ dependencies.plan.outputs['shards.count'] ]"}}},
-              'steps': {'plan': [{'checkout': 'self'},
-                                 {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
-                                 {'bash': 'npm install -g "$(node -p '
-                                          '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
-                                 {'bash': 'pnpm install --frozen-lockfile'},
-                                 {'bash': AZ_PLAN}],
-                        'quality': [{'checkout': 'self', 'fetchDepth': 0},
+ 'azure-ts': {'jobs': {'quality': {'timeoutInMinutes': 20},
+                       'test': {'timeoutInMinutes': 20,
+                                'strategy': {'matrix': {'shard1': {'shard': '1'},
+                                                        'shard2': {'shard': '2'},
+                                                        'shard3': {'shard': '3'},
+                                                        'shard4': {'shard': '4'}}}},
+                       'coverage': {'dependsOn': 'test', 'timeoutInMinutes': 10}},
+              'steps': {'quality': [{'checkout': 'self', 'fetchDepth': 0},
                                     {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
                                     {'bash': 'npm install -g "$(node -p '
                                              '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                     {'bash': 'pnpm install --frozen-lockfile'},
+                                    {'task': 'Cache@2',
+                                     'inputs': {'key': 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh',
+                                                'path': '$(Pipeline.Workspace)/tc-tools'}},
                                     {'template': 'azure-pipelines/templatecentral-gates.yml'},
                                     {'bash': 'pnpm run check'},
                                     {'bash': 'pnpm exec jscpd'},
@@ -818,34 +859,22 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                  {'bash': 'npm install -g "$(node -p '
                                           '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                  {'bash': 'pnpm install --frozen-lockfile'},
-                                 {'bash': AZ_VALID},
-                                 {'bash': 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob '
-                                          '--outputFile.blob="blob/shard-$(shard).json" '
-                                          '--shard="$(shard)/$(shardCount)"'},
+                                 {'bash': AZ_TEST},
                                  {'task': 'PublishPipelineArtifact@1',
-                                  'inputs': {'targetPath': 'blob',
-                                             'artifact': 'vitest-blob-$(shard)'}}],
+                                  'inputs': {'targetPath': 'shard',
+                                             'artifact': 'vitest-shard-$(shard)'}}],
                         'coverage': [{'checkout': 'self', 'fetchDepth': 0},
                                      {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
                                      {'bash': 'npm install -g "$(node -p '
                                               '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                      {'bash': 'pnpm install --frozen-lockfile'},
                                      {'task': 'DownloadPipelineArtifact@2',
-                                      'inputs': {'patterns': 'vitest-blob-*/**',
-                                                 'path': '$(Pipeline.Workspace)/blobs'}},
-                                     {'bash': 'set -euo pipefail\n'
-                                              '# No artifact name, so the task puts each artifact in its own '
-                                              'subfolder: <path>/<artifact>/*.json.\n'
-                                              'mkdir -p blob\n'
-                                              'cp "$(Pipeline.Workspace)"/blobs/*/*.json blob/\n'},
-                                     {'bash': AZ_ASSERT},
-                                     {'bash': 'set -euo pipefail\n'
-                                              '# writes coverage/cobertura-coverage.xml\n'
-                                              'pnpm exec vitest run --merge-reports=blob --coverage\n'},
-                                     {'bash': 'pnpm exec vitest run --merge-reports=blob --reporter=json '
+                                      'inputs': {'patterns': 'vitest-shard-*/**',
+                                                 'path': '$(Pipeline.Workspace)/shards'}},
+                                     {'bash': AZ_COLLECT},
+                                     {'bash': AZ_REQUIRE},
+                                     {'bash': 'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
                                               '--outputFile.json=report/merged.json'},
-                                     {'bash': "pnpm exec vitest run -t '^$' --reporter=json "
-                                              '--outputFile.json=report/collected.json'},
                                      {'bash': COUNT_CHECK},
                                      {'bash': 'bash .claude/ci-gates.sh testcount'},
                                      {'bash': 'set -euo pipefail\n'
@@ -854,118 +883,205 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                               'coverage/cobertura-coverage.xml '
                                               '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'},
                                      {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
- 'github-py': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
-                        'changelog': {'if': "github.event_name == 'pull_request'",
-                                      'runs-on': 'ubuntu-latest',
-                                      'timeout-minutes': 5},
-                        'comment-hygiene': {'if': "github.event_name == 'pull_request'",
-                                            'runs-on': 'ubuntu-latest',
-                                            'timeout-minutes': 5},
-                        'gate-ratchet': {'if': "github.event_name == 'pull_request'",
-                                         'runs-on': 'ubuntu-latest',
-                                         'timeout-minutes': 5},
-                        'dependency-review': {'if': "github.event_name == 'pull_request'",
-                                              'runs-on': 'ubuntu-latest',
-                                              'timeout-minutes': 5}},
-               'steps': {'quality': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                     {'uses': 'actions/setup-python',
-                                      'with': {'python-version': '3.14',
-                                               'cache': 'pip',
-                                               'cache-dependency-path': 'requirements*.txt'}},
-                                     {'if': "hashFiles('uv.lock') != ''", 'uses': 'astral-sh/setup-uv'},
-                                     {'run': 'set -euo pipefail\n'
-                                             '# The licence and SBOM gates read the project environment at .venv.\n'
-                                             'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
-                                             '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip.\n'
-                                             'python -I -m venv --clear .venv\n'
-                                             'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
-                                             'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
-                                             '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\n'},
-                                     {'run': 'bash .claude/ci-gates.sh deps'},
-                                     {'run': 'bash .claude/verify-harness.sh'},
-                                     {'run': 'bash scripts/check-docs.sh'},
-                                     {'run': 'bash .claude/ci-gates.sh testbudget'},
-                                     {'run': 'bash .claude/ci-gates.sh supplychain'},
-                                     {'run': 'bash .claude/ci-gates.sh workflows'},
-                                     {'run': 'bash .claude/ci-gates.sh envexample'},
-                                     {'run': 'bash .claude/ci-gates.sh dockerfile'},
-                                     {'run': 'bash .claude/ci-gates.sh licences'},
-                                     {'run': 'bash .claude/ci-gates.sh sbom'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh secrets "$BASE_REF"'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh changesize "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh duptests'},
-                                     {'run': 'bash .claude/ci-gates.sh exclusions'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
-                                     {'run': 'bash .claude/ci-gates.sh bundle'},
-                                     {'run': 'bash .claude/ci-gates.sh smoke'},
-                                     {'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
-                                     {'run': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
-                                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
-                                     {'run': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
-                                     {'run': 'bash .claude/ci-gates.sh importlinter'},
-                                     {'run': 'bash .claude/ci-gates.sh deadcode'},
-                                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
-                                     {'run': 'bash .claude/ci-gates.sh testcount'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml '
-                                             '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
-                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
-                         'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                       {'env': {'BASE_REF': '${{ github.base_ref }}',
-                                                'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') "
-                                                          '}}'},
-                                        'run': 'bash .claude/ci-gates.sh changelog "$BASE_REF"'}],
-                         'comment-hygiene': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                             {'env': {'BASE_REF': '${{ github.base_ref }}',
-                                                      'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
-                                                                "') }}"},
-                                              'run': 'bash .claude/ci-gates.sh comments "$BASE_REF"'}],
-                         'gate-ratchet': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
-                                          {'env': {'BASE_REF': '${{ github.base_ref }}',
-                                                   'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
-                                                             "') }}"},
-                                           'run': 'set -euo pipefail\n'
-                                                  'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
-                                                  'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
-                                                  'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
-                                                  'trap \'rm -f "$tmp"\' EXIT\n'
-                                                  'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
-                                                  'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
-                         'dependency-review': [{'uses': 'actions/dependency-review-action',
-                                                'with': {'fail-on-severity': 'high'}}]}},
- 'azure-py': {'jobs': {'quality': {'timeoutInMinutes': 20}},
-              'steps': {'quality': [{'checkout': 'self', 'fetchDepth': 0},
-                                    {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
-                                    {'bash': 'set -euo pipefail\n'
-                                             '# The licence and SBOM gates read the project environment at .venv.\n'
-                                             'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
-                                             '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip.\n'
-                                             'python -I -m venv --clear .venv\n'
-                                             'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
-                                             'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
-                                             '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\n'
-                                             '# the deps gate exports uv.lock with uv\n'
-                                             'if [ -f uv.lock ]; then .venv/bin/python -I -m pip install --only-binary=:all: uv==0.13.7; fi\n'},
-                                    {'template': 'azure-pipelines/templatecentral-gates.yml'},
-                                    {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"'},
-                                    {'bash': 'set -euo pipefail\nif [ -f requirements-dev.txt ]; then\n  .venv/bin/python -I -m pip install -r requirements-dev.txt\n  LICENCES_SCOPE=all bash scripts/check-licences.sh\nfi\n'},
-                                    {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
-                                    {'bash': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
-                                    {'bash': 'bash .claude/ci-gates.sh importlinter'},
-                                    {'bash': 'bash .claude/ci-gates.sh deadcode'},
-                                    {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
-                                    {'bash': 'bash .claude/ci-gates.sh testcount'},
-                                    {'bash': 'set -euo pipefail\n'
-                                             'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
-                                             'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml '
-                                             '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'},
-                                    {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
+ 'github-py': {'jobs': {'gates': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+           'lint': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+           'tests': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+           'quality': {'if': 'always()', 'needs': ['gates', 'lint', 'tests'], 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'changelog': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'comment-hygiene': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'workarounds': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'gate-ratchet': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5},
+           'dependency-review': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5}},
+  'steps': {'gates': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                      {'uses': 'actions/setup-python',
+                       'with': {'python-version': '3.14'}},
+                      {'uses': 'astral-sh/setup-uv',
+                       'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
+                      {'run': 'set -euo pipefail\n'
+                              '# The licence and SBOM gates read the project environment at .venv.\n'
+                              'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r '
+                              '--cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                              '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                              'module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                              'python -I -m venv --without-pip --clear .venv\n'
+                              'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
+                              'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
+                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'run': 'bash .claude/ci-gates.sh deps'},
+                      {'run': 'bash .claude/verify-harness.sh'},
+                      {'run': 'bash scripts/check-docs.sh'},
+                      {'run': 'bash .claude/ci-gates.sh testbudget'},
+                      {'run': 'bash .claude/ci-gates.sh supplychain'},
+                      {'run': 'bash .claude/ci-gates.sh workflows'},
+                      {'run': 'bash .claude/ci-gates.sh envexample'},
+                      {'run': 'bash .claude/ci-gates.sh dockerfile'},
+                      {'run': 'bash .claude/ci-gates.sh licences'},
+                      {'run': 'bash .claude/ci-gates.sh sbom'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh secrets "$BASE_REF"'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh changesize "$BASE_REF"'},
+                      {'run': 'bash .claude/ci-gates.sh duptests'},
+                      {'run': 'bash .claude/ci-gates.sh exclusions'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
+                      {'run': 'bash .claude/ci-gates.sh bundle'},
+                      {'run': 'bash .claude/ci-gates.sh smoke'}],
+            'lint': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                     {'uses': 'actions/setup-python',
+                      'with': {'python-version': '3.14'}},
+                     {'uses': 'astral-sh/setup-uv',
+                      'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
+                     {'uses': 'actions/cache', 'with': {'path': '~/.npm', 'key': 'npm-jscpd-${{ runner.os }}-${{ env.JSCPD_VERSION }}'}},
+                     {'run': 'set -euo pipefail\n'
+                             '# The licence and SBOM gates read the project environment at .venv.\n'
+                             'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached '
+                             '.venv): a committed environment is not trusted."; exit 1; fi\n'
+                             '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                             'module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                             'python -I -m venv --without-pip --clear .venv\n'
+                             'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
+                             'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
+                             'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                     {'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}, 'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
+                     {'run': 'set -euo pipefail\n'
+                             'if [ -f requirements-dev.txt ]; then\n'
+                             '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                             '  LICENCES_SCOPE=all bash scripts/check-licences.sh\n'
+                             'fi\n'},
+                     {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; '
+                             'fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
+                     {'run': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
+                     {'run': 'bash .claude/ci-gates.sh importlinter'},
+                     {'run': 'bash .claude/ci-gates.sh deadcode'}],
+            'tests': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                      {'uses': 'actions/setup-python',
+                       'with': {'python-version': '3.14'}},
+                      {'uses': 'astral-sh/setup-uv',
+                       'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
+                      {'run': 'set -euo pipefail\n'
+                              '# The licence and SBOM gates read the project environment at .venv.\n'
+                              'if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r '
+                              '--cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                              '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                              'module. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                              'python -I -m venv --without-pip --clear .venv\n'
+                              'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
+                              'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
+                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'run': 'set -euo pipefail\n'
+                              'if [ -f requirements-dev.txt ]; then\n'
+                              '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                              'fi\n'},
+                      {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
+                              '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
+                      {'run': 'bash .claude/ci-gates.sh testcount'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
+                       'run': 'set -euo pipefail\n'
+                              'pipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" '
+                              '--fail-under=80 | tee diff-cover.txt\n'},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
+            'quality': [{'env': {'RESULTS': "${{ join(needs.*.result, ' ') }}"},
+                         'run': 'set -euo pipefail\n'
+                                'if [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\n'
+                                'for r in $RESULTS; do\n'
+                                '  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\n'
+                                'done\n'}],
+            'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                          {'env': {'BASE_REF': '${{ github.base_ref }}',
+                                   'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
+                           'run': 'bash .claude/ci-gates.sh changelog "$BASE_REF"'}],
+            'comment-hygiene': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                                {'env': {'BASE_REF': '${{ github.base_ref }}',
+                                         'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
+                                 'run': 'bash .claude/ci-gates.sh comments "$BASE_REF"'}],
+            'workarounds': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                            {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'}],
+            'gate-ratchet': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                             {'env': {'BASE_REF': '${{ github.base_ref }}',
+                                      'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
+                              'run': 'set -euo pipefail\n'
+                                     'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo '
+                                     '"::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                                     'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with '
+                                     'origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
+                                     'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
+                                     'trap \'rm -f "$tmp"\' EXIT\n'
+                                     'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show '
+                                     '"$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                                     'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
+            'dependency-review': [{'uses': 'actions/dependency-review-action', 'with': {'fail-on-severity': 'high'}}]}},
+ 'azure-py': {'jobs': {'gates': {'timeoutInMinutes': 20}, 'lint': {'timeoutInMinutes': 20}, 'tests': {'timeoutInMinutes': 20}},
+  'steps': {'gates': [{'checkout': 'self', 'fetchDepth': 0},
+                      {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
+                      {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
+                      {'bash': 'set -euo pipefail\n'
+                               '# The licence and SBOM gates read the project environment at .venv.\n'
+                               'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; '
+                               'remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                               '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the '
+                               'stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                               'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m venv --without-pip --clear .venv\n'
+                               'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
+                               'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
+                               'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'template': 'azure-pipelines/templatecentral-gates.yml'}],
+            'lint': [{'checkout': 'self', 'fetchDepth': 0},
+                     {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
+                     {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
+                     {'bash': 'set -euo pipefail\n'
+                              '# The licence and SBOM gates read the project environment at .venv.\n'
+                              'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove '
+                              'it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                              '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
+                              'module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                              'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                              'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                              'python -I -m venv --without-pip --clear .venv\n'
+                              'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
+                              'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
+                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                     {'task': 'Cache@2',
+                      'inputs': {'key': 'npm | jscpd | "$(Agent.OS)" | "$(JSCPD_VERSION)"', 'path': '$(npm_config_cache)'}},
+                     {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"', 'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}},
+                     {'bash': 'set -euo pipefail\n'
+                              'if [ -f requirements-dev.txt ]; then\n'
+                              '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                              '  LICENCES_SCOPE=all bash scripts/check-licences.sh\n'
+                              'fi\n'},
+                     {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
+                              '1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ '
+                              '"${t[@]}"'},
+                     {'bash': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
+                     {'bash': 'bash .claude/ci-gates.sh importlinter'},
+                     {'bash': 'bash .claude/ci-gates.sh deadcode'}],
+            'tests': [{'checkout': 'self', 'fetchDepth': 0},
+                      {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
+                      {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
+                      {'bash': 'set -euo pipefail\n'
+                               '# The licence and SBOM gates read the project environment at .venv.\n'
+                               'if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; '
+                               'remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
+                               '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the '
+                               'stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
+                               'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m venv --without-pip --clear .venv\n'
+                               'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
+                               'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
+                               'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'bash': 'set -euo pipefail\n'
+                               'if [ -f requirements-dev.txt ]; then\n'
+                               '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
+                               'fi\n'},
+                      {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
+                               '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
+                      {'bash': 'bash .claude/ci-gates.sh testcount'},
+                      {'bash': 'set -euo pipefail\n'
+                               'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
+                               'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" '
+                               '--fail-under=80 | tee diff-cover.txt\n'},
+                      {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
  'azure-gates': {'steps': {'(gates include)': [{'bash': 'bash .claude/verify-harness.sh'},
                                                {'bash': 'bash scripts/check-docs.sh'},
                                                {'bash': 'bash .claude/ci-gates.sh testbudget'},
@@ -1002,7 +1118,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh duptests'},
                                                {'bash': 'bash .claude/ci-gates.sh exclusions'},
-                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
+                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                                {'bash': 'bash .claude/ci-gates.sh commentshape '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
@@ -1075,7 +1191,7 @@ def azure_trigger_errors(rel, doc):
         errors.append(f"{rel}: trigger must be exactly {AZ_TRIGGER!r}, found {doc.get('trigger')!r}")
     if doc.get("pr") != AZ_PR:
         errors.append(f"{rel}: pr must be exactly {AZ_PR!r}, found {doc.get('pr')!r}")
-GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS"}
+GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS", "TC_TOOL_CACHE"}
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:")
 USES_PINNED = re.compile(r"^\s*(?:-\s+)?uses:\s*[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d[\w.+-]*\s*$")
 def workflow_errors(rel, doc, lines):
@@ -1119,6 +1235,8 @@ for host, rel in files.items():
             azure_trigger_errors(rel, doc)
     for i, l in enumerate(lines):
         code = re.sub(r"\s#\s.*$", "", l)
+        if (host, lines[i - 1].strip()[:-1]) in JOIN_JOBS and code.strip() == "if: " + JOIN_IF:
+            continue
         if re.search(r"\|\||continue-on-error|succeededOrFailed\(|\balways\(\)", code):
             errors.append(f"{rel}:{i + 1}: gate-neutralising construct: {l.strip()}")
     pins = [(n, l) for n, l in enumerate(lines) if re.match(r"^\s*(DIFF_COVER_VERSION|diffCoverVersion|JSCPD_VERSION):", l)]
@@ -1163,7 +1281,7 @@ static_check() { python3 "$T/static.py" "$1"; }
 if out=$(static_check "$CI_DIR" 2>&1); then ok "static guards: no gate-neutralising construct, merge and diff-cover present and unguarded"; else bad "static guards flagged the shipped templates: $out"; fi
 
 # 6. mutation proof: each mutation of a copy must be caught
-mutate() { # mutate <label> <relative file> <old text> <new text> <static|github> [expected message substring]; \n in the texts is a newline
+mutate() { # mutate <label> <relative file> <old text> <new text> <static|behaviour> [expected message substring, or the probe for behaviour]; \n in the texts is a newline
   local label=$1 rel=$2 kind=$5 want=${6:-}
   rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut"
   python3 - "$T/mut/$rel" "$3" "$4" <<'PY'
@@ -1179,21 +1297,44 @@ PY
     elif [[ -n "$want" && "$out" != *"$want"* ]]; then bad "mutation caught by the wrong check, expected '$want': $label -> $(head -1 <<<"$out")"
     else ok "mutation caught: $label -> $(head -1 <<<"$out")"; fi
   else
-    res=$(gh_behaviour "$T/mut")
-    if [[ "$res" =~ ^missing=0 ]]; then ok "mutation caught: $label -> $res"; else bad "mutation not caught: $label ($res)"; fi
+    # behaviour: re-extract the step scripts from the mutated copy and run a probe that must fail on a sound gate;
+    # the probe prints 0 when the mutated gate lets the bad input through, which is the mutation being caught
+    extract_scripts "$T/mut"
+    res=$(eval "$want")
+    extract_scripts "$CI_DIR"
+    if [[ "$res" == 0 ]]; then ok "mutation caught by a probe: $label"; else bad "mutation not caught by its probe: $label ($res)"; fi
   fi
 }
 mutate "|| true after diff-cover (github-ts)" github-ts/.github/workflows/ci.yml '--fail-under=80' '--fail-under=80 || true' static
 mutate "diff-cover pipe loses pipefail (github-ts)" github-ts/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
 mutate "diff-cover pipe loses pipefail (github-py)" github-py/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
-mutate "continueOnError on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        displayName: Merge shard reports\n        continueOnError: true' static
+mutate "continueOnError on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        continueOnError: true\n        displayName: Merge shard reports (one run' static
 mutate "condition: always() on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage' '        condition: always()\n        displayName: Changed-line coverage' static
 mutate "if: always() on the diff-cover step (github-py)" github-py/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: always()\n        name: Changed-line coverage (>= 80%)' static
 mutate "--fail-under=80 removed (azure-py)" azure-py/azure-pipelines.yml ' --fail-under=80' '' static
-mutate "merge command removed (github-ts)" github-ts/.github/workflows/ci.yml '--merge-reports=blob --coverage' '--coverage' static
-mutate "job-level if: always() on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    if: always()\n    needs: [plan, test]\n' static
-mutate "|| true inside the Azure merge script (azure-ts)" azure-ts/azure-pipelines.yml 'vitest run --merge-reports=blob --coverage' 'vitest run --merge-reports=blob --coverage || true' static
-mutate "GitHub shard assertion replaced by a no-op" github-ts/.github/workflows/ci.yml "found=\$(find blob -name \"*.json\" | wc -l | tr -d ' ')" "found=\$SHARD_COUNT" github
+mutate "merge command removed (github-ts)" github-ts/.github/workflows/ci.yml '--merge-reports=shard/blob --coverage --reporter=json' '--coverage --reporter=json' static
+mutate "job-level if: always() on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    if: always()\n    needs: test\n' static
+mutate "|| true inside the Azure merge script (azure-ts)" azure-ts/azure-pipelines.yml 'vitest run --merge-reports=shard/blob --coverage' 'vitest run --merge-reports=shard/blob --coverage || true' static
+mutate 'require step no longer needs the count reports (github-ts)' github-ts/.github/workflows/ci.yml 'if [ ! -f "shard/counts/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/counts/shard-2.json" "$T/rq/shard/counts/decoy.json"; req_case gh'
+mutate 'require step no longer needs the blob reports (github-ts)' github-ts/.github/workflows/ci.yml 'if [ ! -f "shard/blob/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/blob/shard-2.json" "$T/rq/shard/blob/decoy.json"; req_case gh'
+mutate 'require step no longer compares the shard plans (github-ts)' github-ts/.github/workflows/ci.yml 'if [ "$c $f" != "$count $files" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; echo "4 3 4" > "$T/rq/shard/plan-4.txt"; req_case gh'
+mutate 'require step no longer needs the count reports (azure-ts)' azure-ts/azure-pipelines.yml 'if [ ! -f "shard/counts/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/counts/shard-2.json" "$T/rq/shard/counts/decoy.json"; req_case az'
+mutate 'require step no longer needs the blob reports (azure-ts)' azure-ts/azure-pipelines.yml 'if [ ! -f "shard/blob/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/blob/shard-2.json" "$T/rq/shard/blob/decoy.json"; req_case az'
+mutate 'require step no longer compares the shard plans (azure-ts)' azure-ts/azure-pipelines.yml 'if [ "$c $f" != "$count $files" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; echo "4 3 4" > "$T/rq/shard/plan-4.txt"; req_case az'
+mutate 'count step no longer compares merged to the shard sum (github-ts)' github-ts/.github/workflows/ci.yml 'merged.numTotalTests === tests && ' '' behaviour 'merge_case gh 9 0 true 5'
+mutate 'count step no longer checks every test file ran (github-ts)' github-ts/.github/workflows/ci.yml 'files === planned && ' '' behaviour 'merge_case gh 10 0 true 5 6'
+mutate 'count step no longer fails on a failed test (github-ts)' github-ts/.github/workflows/ci.yml 'merged.numFailedTests === 0 && ' '' behaviour 'merge_case gh 10 1 true 5'
+mutate 'count step no longer needs success (github-ts)' github-ts/.github/workflows/ci.yml ' && merged.success === true' '' behaviour 'merge_case gh 10 0 false 5'
+mutate 'count step accepts zero tests (github-ts)' github-ts/.github/workflows/ci.yml 'tests > 0 && ' '' behaviour 'merge_case gh 0 0 true 0'
+mutate 'shard step runs vitest on an idle shard (github-ts)' github-ts/.github/workflows/ci.yml 'if [ "$SHARD" -gt "$count" ]; then' 'if false; then' behaviour '[[ "$(run_case gh 3 2)" == "0|3 2 2|none|0" ]] && echo 1 || echo 0'
+mutate 'shard step accepts zero test files (github-ts)' github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" behaviour 'run_case gh 1 0 | cut -c1'
+mutate 'count step no longer compares merged to the shard sum (azure-ts)' azure-ts/azure-pipelines.yml 'merged.numTotalTests === tests && ' '' behaviour 'merge_case az 9 0 true 5'
+mutate 'count step no longer checks every test file ran (azure-ts)' azure-ts/azure-pipelines.yml 'files === planned && ' '' behaviour 'merge_case az 10 0 true 5 6'
+mutate 'count step no longer fails on a failed test (azure-ts)' azure-ts/azure-pipelines.yml 'merged.numFailedTests === 0 && ' '' behaviour 'merge_case az 10 1 true 5'
+mutate 'count step no longer needs success (azure-ts)' azure-ts/azure-pipelines.yml ' && merged.success === true' '' behaviour 'merge_case az 10 0 false 5'
+mutate 'count step accepts zero tests (azure-ts)' azure-ts/azure-pipelines.yml 'tests > 0 && ' '' behaviour 'merge_case az 0 0 true 0'
+mutate 'shard step runs vitest on an idle shard (azure-ts)' azure-ts/azure-pipelines.yml 'if [ "$(shard)" -gt "$count" ]; then' 'if false; then' behaviour '[[ "$(run_case az 3 2)" == "0|3 2 2|none|0" ]] && echo 1 || echo 0'
+mutate 'shard step accepts zero test files (azure-ts)' azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" behaviour 'run_case az 1 0 | cut -c1'
 mutate "|| true mid-command before a following command (github-ts supplychain)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: bash .claude/ci-gates.sh supplychain || true; echo done' static
 mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
 mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: pnpm exec jscpd || exit 0' static
@@ -1205,13 +1346,13 @@ gh_venv_line=$(cat <<'EOF'
 EOF
 )
 mutate "tracked .venv check removed (github-py)" github-py/.github/workflows/ci.yml "$gh_venv_line" '' static
-mutate "venv --clear removed (github-py)" github-py/.github/workflows/ci.yml 'python -I -m venv --clear .venv' 'python -I -m venv .venv' static
+mutate "venv --clear removed (github-py)" github-py/.github/workflows/ci.yml 'python -I -m venv --without-pip --clear .venv' 'python -I -m venv .venv' static
 az_venv_line=$(cat <<'EOF'
           if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n
 EOF
 )
 mutate "tracked .venv check removed (azure-py)" azure-py/azure-pipelines.yml "$az_venv_line" '' static
-mutate "venv --clear removed (azure-py)" azure-py/azure-pipelines.yml 'python -I -m venv --clear .venv' 'python -I -m venv .venv' static
+mutate "venv --clear removed (azure-py)" azure-py/azure-pipelines.yml 'python -I -m venv --without-pip --clear .venv' 'python -I -m venv .venv' static
 # The tracked-environment line itself, run as the job runs it: a tracked .venv fails the step, a clean tree passes.
 for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
   line=$(grep -m1 'git ls-files .venv' "$CI_DIR/$host_file" | sed 's/^ *//')
@@ -1223,32 +1364,33 @@ done
 # Isolated python (-I): dropping it from any call, or installing the dev requirements ahead of the licence and SBOM gates, is caught.
 for host in github-py/.github/workflows/ci.yml:github-py azure-py/azure-pipelines.yml:azure-py; do
   hf=${host%%:*}; hn=${host##*:}
-  mutate "-I removed from venv ($hn)" "$hf" 'python -I -m venv --clear .venv' 'python -m venv --clear .venv' static "without -I"
-  mutate "-I removed from the hashed pip install ($hn)" "$hf" '.venv/bin/python -I -m pip install --require-hashes' '.venv/bin/python -m pip install --require-hashes' static "without -I"
-  mutate "-I removed from the dev pip install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '.venv/bin/python -m pip install -r requirements-dev.txt' static "without -I"
+  mutate "-I removed from venv ($hn)" "$hf" 'python -I -m venv --without-pip --clear .venv' 'python -m venv --clear .venv' static "without -I"
+  mutate "--no-config removed from the hashed uv install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python --require-hashes' 'uv pip install --python .venv/bin/python --require-hashes' static "bare uv pip"
+  mutate "--no-config removed from the dev uv install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv pip install --python .venv/bin/python -r requirements-dev.txt' static "bare uv pip"
+  mutate "--python target removed from the dev uv install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv --no-config pip install -r requirements-dev.txt' static "runs bare pip"
   mutate "licence check of the dev tools removed ($hn)" "$hf" '\n            LICENCES_SCOPE=all bash scripts/check-licences.sh' '' static "dev tools"
   mutate "-I removed from pyright ($hn)" "$hf" 'python -I -m pyright' 'python -m pyright' static "without -I"
-  mutate "dev requirements installed with the hashed ones, before the licence gate ($hn)" "$hf" '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt' '.venv/bin/python -I -m pip install --require-hashes -r requirements.txt\n          if [ -f requirements-dev.txt ]; then .venv/bin/python -I -m pip install -r requirements-dev.txt; fi' static "before the licence and SBOM gates"
-  mutate "bare pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pip install -r requirements-dev.txt' static "bare pip"
-  mutate "bare pip3 for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pip3 install -r requirements-dev.txt' static "bare pip3"
-  mutate "bare pipx for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pipx install -r requirements-dev.txt' static "bare pipx"
-  mutate "uv pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'uv pip install -r requirements-dev.txt' static "bare uv pip"
-  mutate "VIRTUAL_ENV python without -I for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$VIRTUAL_ENV/bin/python -m pip install -r requirements-dev.txt" static "without -I"
+  mutate "dev requirements installed with the hashed ones, before the licence gate ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt' 'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n          if [ -f requirements-dev.txt ]; then uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt; fi' static "before the licence and SBOM gates"
+  mutate "bare pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pip install -r requirements-dev.txt' static "bare pip"
+  mutate "bare pip3 for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pip3 install -r requirements-dev.txt' static "bare pip3"
+  mutate "bare pipx for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pipx install -r requirements-dev.txt' static "bare pipx"
+  mutate "uv pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv pip install -r requirements-dev.txt' static "bare uv pip"
+  mutate "VIRTUAL_ENV python without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$VIRTUAL_ENV/bin/python -m pip install -r requirements-dev.txt" static "without -I"
   mutate "pipx run without an exact pin ($hn)" "$hf" 'pipx run "diff-cover==' 'pipx run "diff-cover' static "bare pipx"
-  mutate "PWD-prefixed pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$PWD/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
-  mutate "GITHUB_WORKSPACE-prefixed pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$GITHUB_WORKSPACE/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
-  mutate "quoted VIRTUAL_ENV pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\"\$VIRTUAL_ENV/bin/pip\" install -r requirements-dev.txt" static "runs bare"
-  mutate "/usr/bin/pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '/usr/bin/pip install -r requirements-dev.txt' static "runs bare"
-  mutate "PWD-prefixed python without -I for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$PWD/.venv/bin/python -m pip install -r requirements-dev.txt" static "without -I"
-  mutate "/usr/bin/pip3 for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '/usr/bin/pip3 install -r requirements-dev.txt' static "runs bare"
-  mutate "command-substitution-prefixed pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\$(pwd)/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
-  mutate "single-quoted path pip for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "'/usr/bin/pip' install -r requirements-dev.txt" static "runs bare"
-  mutate "pip3.12 for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' 'pip3.12 install -r requirements-dev.txt' static "runs bare"
-  mutate "python3.12 without -I for the dev install ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' '.venv/bin/python3.12 -m pip install -r requirements-dev.txt' static "without -I"
-  mutate "quoted python3.12 without -I behind a command substitution ($hn)" "$hf" '.venv/bin/python -I -m pip install -r requirements-dev.txt' "\"\$(pwd)/.venv/bin/python3.12\" -m pip install -r requirements-dev.txt" static "without -I"
+  mutate "PWD-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$PWD/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
+  mutate "GITHUB_WORKSPACE-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$GITHUB_WORKSPACE/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
+  mutate "quoted VIRTUAL_ENV pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\"\$VIRTUAL_ENV/bin/pip\" install -r requirements-dev.txt" static "runs bare"
+  mutate "/usr/bin/pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' '/usr/bin/pip install -r requirements-dev.txt' static "runs bare"
+  mutate "PWD-prefixed python without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$PWD/.venv/bin/python -m pip install -r requirements-dev.txt" static "without -I"
+  mutate "/usr/bin/pip3 for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' '/usr/bin/pip3 install -r requirements-dev.txt' static "runs bare"
+  mutate "command-substitution-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$(pwd)/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
+  mutate "single-quoted path pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "'/usr/bin/pip' install -r requirements-dev.txt" static "runs bare"
+  mutate "pip3.12 for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pip3.12 install -r requirements-dev.txt' static "runs bare"
+  mutate "python3.12 without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' '.venv/bin/python3.12 -m pip install -r requirements-dev.txt' static "without -I"
+  mutate "quoted python3.12 without -I behind a command substitution ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\"\$(pwd)/.venv/bin/python3.12\" -m pip install -r requirements-dev.txt" static "without -I"
   while IFS= read -r good; do
     rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut"
-    python3 - "$T/mut/$hf" ".venv/bin/python -I -m pip install -r requirements-dev.txt" "$good" <<'PY'
+    python3 - "$T/mut/$hf" "uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt" "$good" <<'PY'
 import sys
 p, old, new = sys.argv[1:4]
 s = open(p).read()
@@ -1272,11 +1414,15 @@ mutate "dev install ahead of change size (github-py)" github-py/.github/workflow
 mutate "dev install ahead of bundle size (github-py)" github-py/.github/workflows/ci.yml "      - name: Bundle size (gzip" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Bundle size (gzip" static "before the bundle gate"
 mutate "dev install ahead of duplication (github-py)" github-py/.github/workflows/ci.yml "      - name: Duplication (production" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Duplication (production" static "before the duplication gate"
 mutate "dev install ahead of duplication (azure-py)" azure-py/azure-pipelines.yml "      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" "      - bash: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" static "before the duplication gate"
-mutate "-I removed from the uv install (azure-py)" azure-py/azure-pipelines.yml 'python -I -m pip install --only-binary=:all: uv' 'python -m pip install --only-binary=:all: uv' static "without -I"
+mutate "licence scan repeated in the tests job (github-py)" github-py/.github/workflows/ci.yml "      # Serial on purpose: xdist measured slower at this suite size.\n" "      - run: LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Serial on purpose: xdist measured slower at this suite size.\n" static "a second time"
+mutate "docs check repeated in the same pipeline (github-py)" github-py/.github/workflows/ci.yml "        run: bash scripts/check-docs.sh\n" "        run: bash scripts/check-docs.sh\n      - run: bash scripts/check-docs.sh\n" static "a second time"
+# shellcheck disable=SC2016
+mutate "unhashed uv install (azure-py)" azure-py/azure-pipelines.yml ' --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"' ' -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"' static "uv"
+mutate "-I removed from the uv install (azure-py)" azure-py/azure-pipelines.yml 'python -I -m pip install --only-binary=:all: --require-hashes' 'python -m pip install --only-binary=:all: --require-hashes' static "without -I"
 # The venv and pip lines as the jobs run them, in a project with a root venv.py / pip/__init__.py that plants a marker: with -I the marker never appears; the same line without -I (probe) plants it; a clean project has none.
 for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
-  venv_line=$(grep -m1 'python -I -m venv --clear .venv' "$CI_DIR/$host_file" | sed 's/^ *//; s/^python /python3 /')
-  pip_line=$(grep -m1 '\.venv/bin/python -I -m pip install --require-hashes' "$CI_DIR/$host_file" | sed 's/^ *//; s/ install .*/ --version/')
+  venv_line=$(grep -m1 'python -I -m venv --without-pip --clear .venv' "$CI_DIR/$host_file" | sed 's/^ *//; s/^python /python3 /')
+  pip_line=$(grep -m1 'uv --no-config pip install --python .venv/bin/python --require-hashes' "$CI_DIR/$host_file" | sed 's/^ *//; s/ pip install .*/ --version/')
   for probe in isolated unisolated; do
     for plant in venv.py pip clean; do
       d="$T/iso-$probe-$plant"; rm -rf "$d" && mkdir -p "$d"
@@ -1285,7 +1431,7 @@ for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml
         pip) mkdir "$d/pip" && echo 'open("PLANTED", "w").close()' > "$d/pip/__init__.py" ;;
       esac
       v=$venv_line p=$pip_line
-      if [[ $probe == unisolated ]]; then v=${v/ -I/}; p=${p/ -I/}; fi
+      if [[ $probe == unisolated ]]; then v=${v/ -I/}; p="python3 -m pip --version"; fi
       (cd "$d" && bash -c "$v" > /dev/null 2>&1; bash -c "$p" > /dev/null 2>&1) || true
       label="$probe python, $plant project ($host_file)"
       if [[ $probe == isolated || $plant == clean ]]; then
@@ -1297,16 +1443,16 @@ for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml
   done
 done
 mutate "if: false on the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' '      - if: false\n        name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' static
-mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Merge shard reports (writes coverage/cobertura-coverage.xml)' '      - if: false\n        name: Merge shard reports (writes coverage/cobertura-coverage.xml)' static
+mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Merge shard reports (one run' '      - if: false\n        name: Merge shard reports (one run' static
 mutate "if: false on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: false\n        name: Changed-line coverage (>= 80%)' static
 mutate "condition: false on the jscpd step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Duplication (production source <= 3%, per .jscpd.json)' '        condition: false\n        displayName: Duplication (production source <= 3%, per .jscpd.json)' static
-mutate "job-level if != pull_request on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' "  coverage:\n    if: github.event_name != 'pull_request'\n    needs: [plan, test]\n" static
-mutate "job-level if != pull_request on the quality job (github-py)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' "  quality:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-latest\n" static
+mutate "job-level if != pull_request on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' "  coverage:\n    if: github.event_name != 'pull_request'\n    needs: test\n" static
+mutate "job-level if != pull_request on the gates job (github-py)" github-py/.github/workflows/ci.yml '  gates:\n    runs-on: ubuntu-latest\n' "  gates:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-latest\n" static
 mutate "job-level if: false on a PR-only job (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" '  changelog:\n    if: false' static
 mutate "different condition on a PR-only job (github-py comment-hygiene)" github-py/.github/workflows/ci.yml "  comment-hygiene:\n    if: github.event_name == 'pull_request'" "  comment-hygiene:\n    if: github.event_name != 'push'" static
 mutate "PR-only condition on a non-PR-only job (github-ts quality)" github-ts/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' "  quality:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest\n" static
 mutate "job-level condition: false on the coverage job (azure-ts)" azure-ts/azure-pipelines.yml '  - job: coverage\n' '  - job: coverage\n    condition: false\n' static
-mutate "job-level condition on the quality job (azure-py)" azure-py/azure-pipelines.yml '  - job: quality\n' "  - job: quality\n    condition: ne(variables['Build.Reason'], 'PullRequest')\n" static
+mutate "job-level condition on the gates job (azure-py)" azure-py/azure-pipelines.yml '  - job: gates\n' "  - job: gates\n    condition: ne(variables['Build.Reason'], 'PullRequest')\n" static
 mutate "explicit if: github.event_name != pull_request on the diff-cover (coverage) job (github-py)" github-py/.github/workflows/ci.yml '    timeout-minutes: 20\n' "    timeout-minutes: 20\n    if: github.event_name != 'pull_request'\n" static
 mutate "job head with a trailing comment and a forbidden if (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" '  changelog: # PR only\n    if: false' static
 mutate "job head with a trailing comment and a forbidden condition (azure-ts coverage)" azure-ts/azure-pipelines.yml '  - job: coverage\n' '  - job: coverage # merge\n    condition: false\n' static
@@ -1320,8 +1466,8 @@ mutate "job key at column 6 after -   job: with a condition (azure-ts)" azure-ts
 mutate "duplicate if key hiding a forbidden value (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" "  changelog:\n    if: false\n    if: github.event_name == 'pull_request'" static
 mutate "merge key giving a job if: false (github-ts)" github-ts/.github/workflows/ci.yml 'jobs:\n' 'jobs:\n  base: &off\n    if: false\n  merged:\n    <<: *off\n' static
 mutate "merge key in a job mapping (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" "  changelog:\n    <<: {if: false}" static
-mutate "empty jobs mapping (github-py)" github-py/.github/workflows/ci.yml 'jobs:\n  quality:' 'jobs: {}\nx-unused:\n  quality:' static
-mutate "empty jobs list (azure-py)" azure-py/azure-pipelines.yml 'jobs:\n  - job: quality\n' 'jobs: []\nx-unused:\n  - job: quality\n' static
+mutate "empty jobs mapping (github-py)" github-py/.github/workflows/ci.yml 'jobs:\n  # gates, lint' 'jobs: {}\nx-unused:\n  # gates, lint' static
+mutate "empty jobs list (azure-py)" azure-py/azure-pipelines.yml 'jobs:\n  - job: gates\n' 'jobs: []\nx-unused:\n  - job: gates\n' static
 mutate "empty stages list and no jobs (azure-ts)" azure-ts/azure-pipelines.yml 'jobs:\n' 'stages: []\nx-unused:\n' static
 mutate "condition: false on the secrets step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Secret scan (gitleaks CLI, checksum-verified)' '    condition: false\n    displayName: Secret scan (gitleaks CLI, checksum-verified)' static
 mutate "enabled: false on the dependency step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' '    enabled: false\n    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' static
@@ -1330,7 +1476,7 @@ mutate "continueOnError on the changelog step (azure gates)" azure/azure-pipelin
 mutate "step-level if: false on Dependency audit (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit' '      - if: false\n        name: Dependency audit' static
 mutate "step-level if: false on Harness integrity (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Harness integrity' '      - if: false\n        name: Harness integrity' static
 mutate "step-level if: false on Secret scan (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Secret scan' '      - if: false\n        name: Secret scan' static
-mutate "step-level if: false on Require one blob report per shard (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require one blob report per shard' '      - if: false\n        name: Require one blob report per shard' static
+mutate "step-level if: false on Require one blob report per shard (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require every planned shard report' '      - if: false\n        name: Require every planned shard report' static
 mutate "step-level if: false on the Tests step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Tests (shard' '      - if: false\n        name: Tests (shard' static
 mutate "step-level if: false on the changelog step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require CHANGELOG for src changes' '      - if: false\n        name: Require CHANGELOG for src changes' static
 mutate "step-level if: false on the docs check step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Docs check (links and paths in README.md, AGENTS.md, docs/)' '      - if: false\n        name: Docs check (links and paths in README.md, AGENTS.md, docs/)' static
@@ -1339,19 +1485,27 @@ mutate "step-level if: false on Dependency audit (github-py)" github-py/.github/
 mutate "step-level if: false on Secret scan (github-py)" github-py/.github/workflows/ci.yml '      - name: Secret scan' '      - if: false\n        name: Secret scan' static
 mutate "step-level if: false on the Tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial' '      - if: false\n        name: Tests (serial' static
 mutate "step-level if: false on the changelog step (github-py)" github-py/.github/workflows/ci.yml '      - name: Require CHANGELOG for src changes' '      - if: false\n        name: Require CHANGELOG for src changes' static
-mutate "enabled: false on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        enabled: false\n        displayName: Merge shard reports' static
+mutate "enabled: false on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        enabled: false\n        displayName: Merge shard reports (one run' static
 mutate "enabled: false on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage' '        enabled: false\n        displayName: Changed-line coverage' static
 mutate "enabled: false on the diff-cover step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Changed-line coverage' '        enabled: false\n        displayName: Changed-line coverage' static
-mutate "condition: false on Assert all shard reports present (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Assert all shard reports present' '        condition: false\n        displayName: Assert all shard reports present' static
+mutate "condition: false on Assert all shard reports present (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Require every planned shard report' '        condition: false\n        displayName: Require every planned shard report' static
 mutate "condition: false on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        condition: false\n        displayName: Tests (this shard' static
 mutate "continueOnError: true on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        continueOnError: true\n        displayName: Tests (this shard' static
 mutate "condition: false on the Tests step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Tests with coverage' '        condition: false\n        displayName: Tests with coverage' static
 mutate "timeoutInMinutes: 0 on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        timeoutInMinutes: 0\n        displayName: Tests (this shard' static
-mutate "job-level continue-on-error (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    continue-on-error: true\n    needs: [plan, test]\n' static
-mutate "job-level continueOnError (azure-py quality)" azure-py/azure-pipelines.yml '  - job: quality\n' '  - job: quality\n    continueOnError: true\n' static
+mutate "job-level continue-on-error (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    continue-on-error: true\n    needs: test\n' static
+mutate "job-level continueOnError (azure-py gates)" azure-py/azure-pipelines.yml '  - job: gates\n' '  - job: gates\n    continueOnError: true\n' static
 mutate "step include of an unchecked template (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml' '      - template: azure-pipelines/other.yml' static
-mutate "allowlisted setup-uv step with a changed if value (github-py)" github-py/.github/workflows/ci.yml "      - if: hashFiles('uv.lock') != ''" "      - if: hashFiles('other.lock') != ''" static
-mutate "allowlisted setup-uv step with an extra neutraliser (github-py)" github-py/.github/workflows/ci.yml "      - if: hashFiles('uv.lock') != ''" "      - continue-on-error: true\n        if: hashFiles('uv.lock') != ''" static
+mutate "if on the setup-uv step (github-py)" github-py/.github/workflows/ci.yml "      - uses: astral-sh/setup-uv@" "      - if: hashFiles('uv.lock') != ''\n        uses: astral-sh/setup-uv@" static
+mutate "continue-on-error on the setup-uv step (github-py)" github-py/.github/workflows/ci.yml "      - uses: astral-sh/setup-uv@" "      - continue-on-error: true\n        uses: astral-sh/setup-uv@" static
+mutate "join job if changed from always() (github-py)" github-py/.github/workflows/ci.yml "    if: always()\n" "    if: success()\n" static
+mutate "join job if: always() on another job (github-py)" github-py/.github/workflows/ci.yml "  gates:\n    runs-on: ubuntu-latest\n" "  gates:\n    if: always()\n    runs-on: ubuntu-latest\n" static
+mutate "join job drops a needed job (github-py)" github-py/.github/workflows/ci.yml "needs: [gates, lint, tests]" "needs: [gates, lint]" static
+# shellcheck disable=SC2016
+mutate "join job accepts skipped results (github-py)" github-py/.github/workflows/ci.yml 'if [ "$r" != success ]' 'if [ "$r" = failure ]' static
+# shellcheck disable=SC2016
+mutate "join job passes on empty results (github-py)" github-py/.github/workflows/ci.yml 'if [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi' 'true' static
+mutate "tests job dropped from the pipeline (azure-py)" azure-py/azure-pipelines.yml '  - job: tests\n' '  - job: other\n' static
 mutate "secret scan deleted (github-ts)" github-ts/.github/workflows/ci.yml "      - name: Secret scan (gitleaks CLI, checksum-verified)\\n        env:\\n          BASE_REF: \${{ github.base_ref }}\\n        run: bash .claude/ci-gates.sh secrets \"\$BASE_REF\"\\n" "" static
 mutate "dependency audit deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '' static
 mutate "harness integrity deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Harness integrity\n        run: bash .claude/verify-harness.sh\n' '' static
@@ -1365,17 +1519,17 @@ mutate "test budget deleted (github-py)" github-py/.github/workflows/ci.yml '   
 mutate "test budget deleted (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n' '' static
 mutate "test budget made non-failing (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh testbudget' 'run: bash .claude/ci-gates.sh testbudget || true' static
 mutate "docs check made non-failing (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-docs.sh' 'run: bash scripts/check-docs.sh || true' static
-mutate "Tests step deleted (azure-ts)" azure-ts/azure-pipelines.yml "      - bash: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --outputFile.blob=\"blob/shard-\$(shard).json\" --shard=\"\$(shard)/\$(shardCount)\"\\n        displayName: Tests (this shard, coverage in the blob report)\\n" "" static
-mutate "needs removed from coverage (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n' static
-mutate "dependsOn removed from coverage (azure-ts)" azure-ts/azure-pipelines.yml '    dependsOn: [plan, test]\n' '' static
-mutate "set +e prefixed to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default' 'run: set +e; pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default' static
-mutate "&& exit 0 appended to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml "--shard=\"\${{ matrix.shard }}/\${{ needs.plan.outputs.count }}\"\\n" "--shard=\"\${{ matrix.shard }}/\${{ needs.plan.outputs.count }}\" && exit 0\\n" static
+mutate "shard upload step deleted (azure-ts)" azure-ts/azure-pipelines.yml '      - task: PublishPipelineArtifact@1\n        inputs: { targetPath: shard, artifact: "vitest-shard-$(shard)" }\n        displayName: Publish shard report\n' "" static "required gate 'shard upload'"
+mutate "needs removed from coverage (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n' static
+mutate "dependsOn removed from coverage (azure-ts)" azure-ts/azure-pipelines.yml '    dependsOn: test\n' '' static
+mutate "set +e prefixed to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default' 'set +e; pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.branches=0 --reporter=default' static
+mutate "&& exit 0 appended to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml '--shard="$SHARD/$count"\n' '--shard="$SHARD/$count" && exit 0\n' static
 mutate "shell: bash {0} on the dependency audit (github-ts)" github-ts/.github/workflows/ci.yml '        run: bash .claude/ci-gates.sh deps\n' '        run: bash .claude/ci-gates.sh deps\n        shell: bash {0}\n' static
 mutate "dependency audit run replaced by echo skip (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh deps' 'run: echo skip' static
-mutate "needs edge removed from test (github-ts)" github-ts/.github/workflows/ci.yml '  test:\n    needs: plan\n' '  test:\n' static
+mutate "extra needs edge on test (github-ts)" github-ts/.github/workflows/ci.yml '  test:\n    runs-on: ubuntu-latest\n' '  test:\n    needs: quality\n    runs-on: ubuntu-latest\n' static "job test must have needs"
 mutate "unlisted extra job (github-py)" github-py/.github/workflows/ci.yml '  changelog:\n' '  extra:\n    runs-on: ubuntu-latest\n    steps: []\n  changelog:\n' static
 mutate "gates include removed from the quality job (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '' static
-mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage: { needs: [plan, test], if: false }\n  extra:\n    needs: test\n' static
+mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage: { needs: test, if: false }\n  extra:\n    needs: test\n' static
 mutate "if-no-files-found: ignore on the shard upload (github-ts)" github-ts/.github/workflows/ci.yml 'if-no-files-found: error' 'if-no-files-found: ignore' static
 mutate "if-no-files-found removed from the shard upload (github-ts)" github-ts/.github/workflows/ci.yml '          if-no-files-found: error\n' '' static
 mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: echo skipped' static
@@ -1400,26 +1554,27 @@ mutate "BASE_REF env changed on the diff-cover step (github-ts)" "github-ts/.git
 mutate "env added on the tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial; pytest-cov writes coverage.xml)\n' '      - name: Tests (serial; pytest-cov writes coverage.xml)\n        env: { PYTEST_ADDOPTS: --co }\n' static "differ from the pinned ordered list"
 mutate "workingDirectory on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage (>= 80%)' '        workingDirectory: docs\n        displayName: Changed-line coverage (>= 80%)' static "differ from the pinned ordered list"
 mutate "count comparison neutered (github-ts)" github-ts/.github/workflows/ci.yml "process.exit(ok ? 0 : 1);" "process.exit(0);" static "required gate 'test count equality'"
-mutate "|| true on the unsharded count step (azure-ts)" azure-ts/azure-pipelines.yml "outputFile.json=report/collected.json" "outputFile.json=report/collected.json || true" static
+mutate "|| true on the merge command (azure-ts)" azure-ts/azure-pipelines.yml "outputFile.json=report/merged.json" "outputFile.json=report/merged.json || true" static
 mutate "|| true on the merged report step (github-ts)" github-ts/.github/workflows/ci.yml "outputFile.json=report/merged.json" "outputFile.json=report/merged.json || true" static
-mutate "target on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        target: host\n        displayName: Merge shard reports' static "differ from the pinned ordered list"
+mutate "target on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        target: host\n        displayName: Merge shard reports (one run' static "differ from the pinned ordered list"
 mutate "LABELS env changed on the changelog gate (azure gates)" "azure/azure-pipelines/templatecentral-gates.yml" "    displayName: Changelog gate\n    env: { LABELS: \$(LABELS) }" "    displayName: Changelog gate\n    env: { LABELS: skip-changelog }" "static" "differ from the pinned ordered list"
 mutate "workflow-level defaults with a working-directory (github-ts)" github-ts/.github/workflows/ci.yml 'permissions: { contents: read }\n' 'permissions: { contents: read }\ndefaults:\n  run:\n    working-directory: docs\n' static "workflow-level defaults"
-mutate "job-level defaults with a working-directory (github-py quality)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' '  quality:\n    defaults:\n      run:\n        working-directory: docs\n    runs-on: ubuntu-latest\n' static "key defaults must be None"
-mutate "job-level env added to the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    env: { BASE_REF: HEAD }\n    needs: [plan, test]\n' static "key env must be None"
+mutate "job-level defaults with a working-directory (github-py gates)" github-py/.github/workflows/ci.yml '  gates:\n    runs-on: ubuntu-latest\n' '  gates:\n    defaults:\n      run:\n        working-directory: docs\n    runs-on: ubuntu-latest\n' static "key defaults must be None"
+mutate "job-level env added to the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    env: { BASE_REF: HEAD }\n    needs: test\n' static "key env must be None"
 mutate "step inserted before the first gate (github-ts quality)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '      - run: echo "{}" > .claude/dep-audit-allow.txt\n      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' static "differ from the pinned ordered list"
 mutate "step inserted between install and the gates (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - bash: rm -f .jscpd.json\n      - template: azure-pipelines/templatecentral-gates.yml\n' static "differ from the pinned ordered list"
 mutate "gates reordered (azure gates, harness integrity after secret scan)" "azure/azure-pipelines/templatecentral-gates.yml" "  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n" "  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n" "static" "differ from the pinned ordered list"
 mutate "gates reordered (github-py, secret scan before tests)" "github-py/.github/workflows/ci.yml" "      # PR: the PR's commits; push: full history\n      - name: Secret scan (gitleaks CLI, checksum-verified)\n        env:\n          BASE_REF: \${{ github.base_ref }}\n        run: bash .claude/ci-gates.sh secrets \"\$BASE_REF\"\n" "" "static"
-mutate "hard-coded shorter shard list (github-ts)" "github-ts/.github/workflows/ci.yml" "shard: \${{ fromJSON(needs.plan.outputs.shards) }}" "shard: [1]" "static" "key strategy must be"
-mutate "hard-coded matrix (azure-ts)" "azure-ts/azure-pipelines.yml" "matrix: \$[ dependencies.plan.outputs['shards.matrix'] ]" "matrix: { shard1: { shard: 1 } }" "static" "key strategy must be"
-mutate "constant shard count restored, larger than the file count (github-ts)" github-ts/.github/workflows/ci.yml "Math.min(Number(process.env.SHARD_MAX), files)" "Number(process.env.SHARD_MAX)" static "required gate 'shard plan'"
-mutate "constant shard count restored, larger than the file count (azure-ts)" azure-ts/azure-pipelines.yml "Math.min(Number(process.env.SHARD_MAX), files)" "Number(process.env.SHARD_MAX)" static "required gate 'shard plan'"
-mutate "empty shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "shard count"
-mutate "oversized shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "|0*|??????????*)" "|0*)" static "shard count"
-mutate "empty shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "shard count"
-mutate "oversized shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "|0*|??????????*)" "|0*)" static "shard count"
-mutate "zero test files no longer fails the plan (github-ts)" github-ts/.github/workflows/ci.yml "if (files < 1) {" "if (files < 0) {" static "required gate 'shard plan'"
+mutate "shorter shard list (github-ts)" "github-ts/.github/workflows/ci.yml" "shard: [1, 2, 3, 4]" "shard: [1]" "static" "key strategy must be"
+mutate "shorter shard matrix (azure-ts)" "azure-ts/azure-pipelines.yml" '        shard4: { shard: "4" }\n' "" "static" "key strategy must be"
+mutate "constant shard count restored, larger than the file count (github-ts)" github-ts/.github/workflows/ci.yml 'count=$(( files < SHARD_MAX ? files : SHARD_MAX ))' 'count=$SHARD_MAX' static "required gate 'tests'"
+mutate "constant shard count restored, larger than the file count (azure-ts)" azure-ts/azure-pipelines.yml 'count=$(( files < $(shardMax) ? files : $(shardMax) ))' 'count=$(shardMax)' static "required gate 'tests'"
+mutate "empty shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "required gate 'shard require'"
+mutate "oversized shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "|0*|??????????*)" "|0*)" static "required gate 'shard require'"
+mutate "empty shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "required gate 'shard require'"
+mutate "oversized shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "|0*|??????????*)" "|0*)" static "required gate 'shard require'"
+mutate "zero test files no longer fails the shard (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" static "required gate 'tests'"
+mutate "zero test files no longer fails the shard (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" static "required gate 'tests'"
 mutate "parameters passed to the gates include (azure-ts)" azure-ts/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - template: azure-pipelines/templatecentral-gates.yml\n        parameters: { skipDeps: true }\n' static "differ from the pinned ordered list"
 mutate "parameters passed to the gates include (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - template: azure-pipelines/templatecentral-gates.yml\n        parameters: { runDeps: false }\n' static "differ from the pinned ordered list"
 mutate "parameters block declared in the gates include" azure/azure-pipelines/templatecentral-gates.yml 'steps:\n' 'parameters:\n  - name: runDeps\n    default: true\nsteps:\n' static "only a steps list"
@@ -1508,8 +1663,8 @@ dep_mutate "schedule day added (github-ts)" github-ts 'schedule: { interval: wee
 dep_mutate "stack ecosystem changed (github-py)" github-py 'package-ecosystem: pip' 'package-ecosystem: npm'
 
 # 7. passWithNoTests must not appear anywhere in the seeded templates (it would let a project with no test files pass).
-# Vitest itself fails a shard that gets no file (--shard=i/N with N above the file count), so the plan job derives N
-# from the project: min(4, test files), and fails when there are none.
+# Vitest itself fails a shard that gets no file (--shard=i/N with N above the file count), so each shard derives N
+# from the project: min(4, test files), runs nothing above N, and fails when there are no test files.
 nopass_check() { # nopass_check <scaffold dir>
   local hits
   # A use is the CLI flag or the key given a value (key: v, key = v, "key": v, ['key']: v). A bare mention, such as

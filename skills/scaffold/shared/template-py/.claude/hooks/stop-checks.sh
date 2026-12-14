@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-# Stop — typecheck + tests; exit 2 (stderr to Claude) forces a fix. stop_hook_active guard prevents re-entry after an exit-2 block.
+# Stop — typecheck + tests; exit 2 (stderr to Claude) forces a fix.
+# Block budget: a failing check blocks up to 3 times per session (count kept in <git-dir>/tc-stop-budget/<session_id>, never in the worktree).
+# After the 3rd block the hook exits 0 but prints a line starting UNVERIFIED: on stderr naming the failing check; it never passes silently.
+# A passing run (or nothing to check) clears that session's count. session_id must match [A-Za-z0-9_-]{1,128}, else the key is nosession.
+# A counter that is not a plain integer counts as 2 (block once more, then UNVERIFIED). A count that cannot be stored (no git dir, unwritable)
+# falls back to stop_hook_active: the first stop blocks, the next stop exits 0 with UNVERIFIED:. Checks always run; the counter never skips them.
+# Documented limits (not caught): an agent deleting or rewriting the counter file, a hostile agent editing this hook,
+# and any check this hook does not run (pre-push and CI remain the backstop).
 # Selection is sound or it is the full suite: when every changed file is a test file, run just those files;
 # any other changed file (source, config, fixture, data, deletion, rename) or more than 50 changed files runs all tests.
 # Only changes inside the project directory count, even when it is a subdirectory of the repository.
@@ -10,12 +17,57 @@
 # A GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE inherited from the hook environment must not redirect change detection.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; exit 2; }
+active=false; raw=
+# The project dir as an absolute path, taken before any cd: the count lives in its git dir whatever the hook's own cwd is.
+_proj=${CLAUDE_PROJECT_DIR:-.}; case "$_proj" in /*) ;; *) _proj=$PWD/$_proj ;; esac
+# block <label>: a check failed (stderr already says why). Exit 2 while the session budget lasts, else exit 0 with UNVERIFIED:.
+block() {
+  local label=$1 N=3 key=nosession sid gd f c
+  if [[ $raw =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+    sid=${BASH_REMATCH[1]}
+    case "$sid" in '' | *[!A-Za-z0-9_-]*) ;; *) [ ${#sid} -le 128 ] && key=$sid ;; esac
+  fi
+  gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) || gd=
+  if [ -n "$gd" ] && mkdir -p "$gd/tc-stop-budget" 2>/dev/null; then
+    # A counter nobody touched for a day belongs to a finished session (the nosession key is shared and cleared only on a pass): drop it.
+    find "$gd/tc-stop-budget" -type f -mtime +0 -delete 2>/dev/null
+    f="$gd/tc-stop-budget/$key"; c=0
+    if [ -e "$f" ]; then
+      c=$(head -c 12 "$f" 2>/dev/null)
+      case "$c" in '' | *[!0-9]*) c=$((N - 1)) ;; *) [ ${#c} -le 6 ] && c=$((10#$c)) || c=$((N - 1)) ;; esac
+    fi
+    if [ "$c" -ge "$N" ]; then
+      echo "UNVERIFIED: the Stop gate still fails ($label) after $N blocks; this turn ends without a passing check. Pre-push and CI still gate this change." >&2
+      exit 0
+    fi
+    if printf '%s\n' $((c + 1)) >"$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; then
+      exit 2
+    fi
+    rm -f "$f.tmp" 2>/dev/null
+  fi
+  if [ "$active" = true ]; then
+    echo "UNVERIFIED: the Stop gate still fails ($label) and its block count cannot be stored; this turn ends without a passing check. Pre-push and CI still gate this change." >&2
+    exit 0
+  fi
+  exit 2
+}
+# pass: nothing failed; clear this session's count and exit 0.
+pass() {
+  local key=nosession sid gd
+  if [[ $raw =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+    sid=${BASH_REMATCH[1]}
+    case "$sid" in '' | *[!A-Za-z0-9_-]*) ;; *) [ ${#sid} -le 128 ] && key=$sid ;; esac
+  fi
+  gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) && rm -f "$gd/tc-stop-budget/$key" 2>/dev/null
+  exit 0
+}
+gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; block "change detection"; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
-. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { IFS= read -r -t 5 -n 65536 _in; case "$_in" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; exit 2; }
+. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { IFS= read -r -t 5 -n 65536 raw; case "$raw" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) active=true ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; block "helper libs"; }
 tc_read_stdin || exit 0
+# shellcheck disable=SC2154 # input is set by tc_read_stdin (lib-stdin.sh)
+raw=$input
 meta=$(tc_hook_meta); active=${meta%% *}
-[ "$active" = "true" ] && exit 0
 if ! cd "$PROJ" 2>/dev/null; then
   [ -n "${CLAUDE_PROJECT_DIR:-}" ] && gate_git_fail "cannot enter project directory $PROJ"
   exit 0
@@ -42,7 +94,7 @@ elif [ "$head_rc" -eq 1 ]; then
 else
   gate_git_fail "git rev-parse HEAD failed"
 fi
-[ -n "$files" ] || exit 0
+[ -n "$files" ] || pass
 n=0; src_changed=""; full=""; tests=""
 while IFS= read -r f; do
   [ -n "$f" ] || continue
@@ -64,11 +116,11 @@ done <<EOF2
 $files
 EOF2
 [ "$n" -gt 50 ] && { src_changed=1; full=1; }
-[ -n "$tests$full" ] || exit 0
+[ -n "$tests$full" ] || pass
 [ -f .venv/bin/activate ] && . .venv/bin/activate
 LIMIT=${STOP_GATE_LIMIT:-270}
 DEADLINE=$(( $(date +%s) + LIMIT ))
-OUT=$(mktemp "${TMPDIR:-/tmp}/stopgate.XXXXXX") || { echo "Stop gate: cannot create a temporary file" >&2; exit 2; }
+OUT=$(mktemp "${TMPDIR:-/tmp}/stopgate.XXXXXX") || { echo "Stop gate: cannot create a temporary file" >&2; block "temporary file"; }
 CHILD=; WATCH=; p=
 trap 'for p in $CHILD $WATCH; do kill -KILL -- "-$p" 2>/dev/null; done; rm -f "$OUT" "$OUT.timeout"' EXIT
 trap 'exit 143' TERM
@@ -96,7 +148,7 @@ cap() { LC_ALL=C awk -v cap="$1" 'function ucut(s, n) { if (length(s) <= n) retu
 fail() {
   if [ "$EC" -eq 124 ]; then echo "Stop gate timed out after ${LIMIT}s while running $1; run it manually (pre-push and CI still gate this change)." >&2
   else printf '%s\n' "$OUTPUT" | cap 1900 >&2; fi
-  exit 2
+  block "$1"
 }
 # probe <label> <message> <cmd...>: version probe under the shared deadline; a timeout reports like any step, a failure prints the message.
 probe() {
@@ -104,7 +156,7 @@ probe() {
   shift 2
   run "$@"
   [ "$EC" -eq 124 ] && fail "$label"
-  [ "$EC" -eq 0 ] || { echo "$msg" >&2; exit 2; }
+  [ "$EC" -eq 0 ] || { echo "$msg" >&2; block "$label"; }
 }
 probe "pytest --version" "Stop gate cannot run: pytest is unavailable (python -m pytest); install the dev dependencies." python -m pytest --version
 if [ -n "$src_changed" ]; then
@@ -122,7 +174,7 @@ if [ -n "$full" ]; then
   # shellcheck disable=SC2086
   run python -m pytest -q $tdirs
   # With no test/, tests/ or src/tests/ directory pytest uses the configured testpaths; collecting nothing there is a failure, not a pass.
-  if [ "$EC" -eq 5 ]; then echo "Stop gate: pytest collected no tests (no test/, tests/ or src/tests/ directory and no testpaths); add tests or configure testpaths." >&2; exit 2; fi
+  if [ "$EC" -eq 5 ]; then echo "Stop gate: pytest collected no tests (no test/, tests/ or src/tests/ directory and no testpaths); add tests or configure testpaths." >&2; block pytest; fi
 else
   set --
   while IFS= read -r t; do [ -n "$t" ] && set -- "$@" "$t"; done <<EOF2
@@ -133,4 +185,4 @@ EOF2
   [ "$EC" -eq 5 ] && EC=0
 fi
 [ "$EC" -eq 0 ] || fail pytest
-exit 0
+pass

@@ -83,6 +83,7 @@ template/scripts/scan-secrets.sh 755 - -
 template/scripts/check-bundle-size.sh 755 - -
 template/scripts/check-test-count.sh 755 - -
 template/scripts/smoke.sh 755 - -
+template/scripts/check-head-match.sh 755 - -
 template-ts/scripts/check-comments.mjs 644 - -
 template/scripts/check-comments.py 644 - -
 template/scripts/check-comments.sh 755 - -
@@ -102,5 +103,7 @@ template/scripts/set-coverage-floor.sh 755 - -
 template/scripts/check-licences.sh 755 - -
 template/scripts/generate-sbom.sh 755 - -
 template-py/scripts/py-env.py 644 - -
+template-py/scripts/check-py-sonar.sh 755 - -
+template-py/scripts/check-dup-literals.py 644 - -
 template/.claude/registry-hosts.txt 644 - -
 template/.claude/release-age-exclude.txt 644 - -

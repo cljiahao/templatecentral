@@ -45,15 +45,16 @@ newts() {
   cat >"$d/node_modules/eslint/index.js" <<'STUB'
 const fs = require("fs"), path = require("path");
 const cfg = (cwd) => fs.readFileSync(path.join(cwd, "eslint.config.mjs"), "utf8");
+const covered = (c, f) => { const e = (c.match(/RULEEXT (\S+)/) || [])[1]; if (!e) return true; const x = f.split(".").pop(); if (e.split(",").includes(x)) return true; const m = c.match(/files: \['\*\*\/\*\.\{([^}]+)\}'\],\s*plugins:[^\n]*\n\s*rules: \{ 'sonarjs\/cognitive-complexity'/); return !!m && m[1].split(",").includes(x); };
 class ESLint {
   constructor(o) { this.cwd = o.cwd; }
   async isPathIgnored(f) { const c = cfg(this.cwd); if (f.includes("/node_modules/") || c.includes("IGNOREALL")) return true; if ((c.match(/IGNOREFILE:(\S+)/g) || []).some((m) => f.endsWith("/" + m.slice(11)))) return true; return (c.match(/IGNORE:(\S+)/g) || []).some((m) => f.includes("/" + m.slice(7) + "/")); }
-  async calculateConfigForFile(f) { const c = cfg(this.cwd), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1]; return { languageOptions: { parser: { parse(t) { if (t.includes("SYNTAXERR")) throw new Error("Identifier expected."); return {}; } } }, rules: { rule: (c.match(/RULE (error|warn|off) (\d+)/) || []).slice(1), off: !!(off && f.includes("/" + off + "/")) || !!(offf && f.split("/").pop().startsWith(offf)) } }; }
+  async calculateConfigForFile(f) { const c = cfg(this.cwd), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1]; return { languageOptions: { parser: { parse(t) { if (t.includes("SYNTAXERR")) throw new Error("Identifier expected."); return {}; } } }, rules: { rule: (c.match(/RULE (error|warn|off) (\d+)/) || []).slice(1), covered: covered(c, f), off: !!(off && f.includes("/" + off + "/")) || !!(offf && f.split("/").pop().startsWith(offf)) } }; }
   async lintText(text, o) {
     const c = cfg(this.cwd), r = c.match(/RULE (error|warn|off) (\d+)/), off = (c.match(/OFFDIR:(\S+)/) || [])[1], offf = (c.match(/OFFFILE:(\S+)/) || [])[1];
     if (text.includes("eslint-disable")) return [{ messages: [] }];
     const ifs = (text.match(/if \(a ===/g) || []).length, msgs = [];
-    if (r && r[1] !== "off" && !(off && o.filePath.includes("/" + off + "/")) && !(offf && o.filePath.split("/").pop().startsWith(offf)) && ifs > Number(r[2]))
+    if (r && r[1] !== "off" && covered(c, o.filePath) && !(off && o.filePath.includes("/" + off + "/")) && !(offf && o.filePath.split("/").pop().startsWith(offf)) && ifs > Number(r[2]))
       msgs.push({ ruleId: "sonarjs/cognitive-complexity", severity: r[1] === "error" ? 2 : 1, line: text.split("\n").length - 1 });
     return [{ messages: msgs }];
   }
@@ -161,6 +162,107 @@ d=$(newts ts-nogit 'RULE error 15'); rm -rf "$d/.git"
 run "ts not a git work tree is refused" "$d" "" 1; contains "ts non-git named" "not inside a git work tree" "$out"
 sed 's/^MAXPROBES=2000/MAXPROBES=1/' "$SCRIPT" >"$T/mut-cap.sh"
 run "ts more probe targets than the cap fails" "$(newts ts-cap 'RULE error 15')" "$T/mut-cap.sh" 1; contains "ts cap names the unprobed count" "2 more probe targets than the cap of 1" "$out"
+
+echo "# M11: rule scope, ignore allow-list, refresh"
+RT="$ROOT/skills/migrate/general/refresh-toolchain.sh"; SHD="$ROOT/skills/scaffold/shared"
+tsonly() { # tsonly <name>: the rule is scoped to ts and tsx only, as a project that already loads sonarjs often has it; tracked .mjs .cjs .js .mts files
+  local d; d=$(newts "$1" 'RULE error 15
+RULEEXT ts,tsx')
+  printf '%s\n' "RULE error 15" "RULEEXT ts,tsx" "import sonarjs from 'eslint-plugin-sonarjs';" "" "export default [" "  {" "    files: ['**/*.ts', '**/*.tsx']," "    plugins: { sonarjs }," "    rules: { 'sonarjs/cognitive-complexity': ['error', 15] }," "  }," "];" >"$d/eslint.config.mjs"
+  mkdir -p "$d/tools"; for f in gen.mjs a.cjs b.js c.mts; do echo 'export const g = 1;' >"$d/tools/$f"; done
+  gitc "$d" add -A; echo "$d"
+}
+d=$(tsonly p1); run "P1: rule scoped to ts only leaves .mjs .cjs .js .mts unchecked and is refused" "$d" "" 1; contains "P1 names the unchecked files" "tools/gen.mjs" "$out"; contains "P1 names the .mts file" "tools/c.mts" "$out"
+d=$(tsonly p2); rout=$(PATH="$PATH" bash "$RT" "$d" nextjs "$SHD" 2>&1); contains "P2: refresh says it added the block" "Added the sonarjs/cognitive-complexity block" "$rout"
+gitc "$d" add -A; run "P2: after refresh the rule reaches every extension and the check passes" "$d" "" 0
+c1=$(cksum <"$d/eslint.config.mjs"); bash "$RT" "$d" nextjs "$SHD" >/dev/null 2>&1; check "P2: a second refresh changes no byte" "$c1" "$(cksum <"$d/eslint.config.mjs")"
+d=$(newts p2b 'RULE error 15
+RULEEXT ts,tsx'); printf 'export default wrap(1);\nRULE error 15\n// sonarjs/cognitive-complexity\n' >"$d/eslint.config.mjs"; echo 'x' >"$d/src/lib/q.mjs"; gitc "$d" add -A
+rout=$(bash "$RT" "$d" nextjs "$SHD" 2>&1); contains "P2: a shape it cannot edit prints the exact block" "files: ['**/*.{js,jsx,mjs,cjs,mts,cts}']" "$rout"
+d=$(newts p3 'RULE error 15
+IGNORE:.claude/.harness-base'); mkdir -p "$d/.claude/.harness-base/hooks/local"; echo 'module.exports = 1;' >"$d/.claude/.harness-base/hooks/local/own.cjs"; gitc "$d" add -A
+run "P3: ignoring .claude/.harness-base/** is accepted" "$d" "" 0; contains "P3 names the base copies" ".claude/.harness-base/**" "$out"
+d=$(newts p3b 'RULE error 15
+IGNORE:.claude/hooks'); mkdir -p "$d/.claude/hooks/local"; echo 'module.exports = 1;' >"$d/.claude/hooks/local/own.cjs"; gitc "$d" add -A
+run "P3: a base-copy exemption does not cover .claude/hooks (project hook)" "$d" "" 1
+run "P4: ignoring src/** is refused" "$(newts p4 'RULE error 15
+IGNORE:src')" "" 1; contains "P4 names src" "ignores project code in: src/lib/a.ts" "$out"
+d=$(newts p5 'RULE error 15
+IGNORE:public'); mkdir "$d/public"; echo 'var a = 1;' >"$d/public/app.js"; gitc "$d" add -A
+run "P5: ignoring public/** with no allow-list entry is refused" "$d" "" 1; contains "P5 names public/app.js" "ignores project code in: public/app.js" "$out"
+mkdir -p "$d/.claude"; printf '# static browser assets\npublic\n' >"$d/.claude/complexity-ignore-allow.txt"
+run "P5: an allow-list file that is not committed counts for nothing" "$d" "" 1; contains "P5 names the untracked list" "not tracked by git" "$out"
+gitc "$d" add -A; run "P5: with a committed allow-list entry for public the ignore is accepted" "$d" "" 0; contains "P5 names the allowed directory" "public" "$out"
+echo 'var b = 1;' >"$d/public/other.js"; mkdir "$d/public2"; echo 'var c = 1;' >"$d/public2/x.js"; gitc "$d" add -A
+printf 'RULE error 15\nIGNORE:public2\n' >"$d/eslint.config.mjs"; gitc "$d" add -A
+run "P5: the entry names one directory, a lookalike public2 stays refused" "$d" "" 1; contains "P5 lookalike named" "public2/x.js" "$out"
+for bad in '..' '../x' '/abs' '.' '*' 'a b' 'src/../x'; do
+  d=$(newts "p5bad$RANDOM" 'RULE error 15'); mkdir -p "$d/.claude"; printf '%s\n' "$bad" >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
+  run "P5: allow-list entry [$bad] is refused" "$d" "" 1; contains "P5 bad entry named" "is not a plain relative directory" "$out"
+done
+d=$(newts p5src 'RULE error 15
+IGNORE:test'); mkdir -p "$d/.claude"; printf 'public\n' >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
+run "P5: an allow-list entry for public does not excuse an ignored test/" "$d" "" 1
+# Round 1: an allow-list entry may never exempt project source (source-root refusal)
+allowts() { # allowts <name> <entry> [<dir to create with a .js file>]: a project whose eslint ignores <ignore dir> and whose committed allow-list holds <entry>
+  local d; d=$(newts "$1" "RULE error 15
+IGNORE:${4:-$2}"); mkdir -p "$d/.claude" "$d/${3:-$2}"; echo 'var a = 1;' >"$d/${3:-$2}/v.js"
+  printf '%s\n' "$2" >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A; echo "$d"
+}
+for root in src app lib pages test tests e2e; do
+  d=$(allowts "p9$root" "$root"); run "P9: allow-list entry [$root] is refused as a source root" "$d" "" 1; contains "P9 [$root] says source root" "source root" "$out"
+done
+d=$(allowts p9sub 'src/vendor'); run "P9: allow-list entry [src/vendor] sits inside src and is refused" "$d" "" 1; contains "P9 src/vendor says source root" "source root" "$out"
+d=$(allowts p9dot '.'); run "P9: allow-list entry [.] is refused" "$d" "" 1
+d=$(allowts p9pub public); run "P9: allow-list entry [public] still passes" "$d" "" 0
+d=$(allowts p9ven vendor); run "P9: allow-list entry [vendor] with no source under it passes" "$d" "" 0
+d=$(allowts p9trail 'src/'); run "P9: allow-list entry [src/] with a trailing slash is refused" "$d" "" 1
+d=$(allowts p9up 'SRC' 'public' 'public'); run "P9: a lookalike entry [SRC] that names nothing is not excused by public" "$d" "" 1
+d=$(allowts p9contain 'tools/web' 'tools/web' 'tools/web'); mkdir -p "$d/tools"; printf '{"include":["tools/web/ui/**/*.ts"]}\n' >"$d/tsconfig.json"; gitc "$d" add -A
+run "P9: an entry that contains a tsconfig include root is refused" "$d" "" 1; contains "P9 contains names the root" "source root" "$out"
+d=$(allowts p9inc 'webapp' 'webapp' 'webapp'); printf '{ // c\n "include": ["webapp/**/*", "other",], "compilerOptions": {"rootDir": "webapp"}\n}\n' >"$d/tsconfig.json"; gitc "$d" add -A
+run "P9: an entry naming a tsconfig include/rootDir directory is refused" "$d" "" 1; contains "P9 include names source root" "source root" "$out"
+d=$(allowts p9incok 'public' 'public' 'public'); printf '{"include":["src","test"]}\n' >"$d/tsconfig.json"; gitc "$d" add -A
+run "P9: a tsconfig that does not name public leaves the public entry passing" "$d" "" 0
+d=$(newpy p9py '# SELECT C901
+max-complexity = 15'); mkdir -p "$d/src/mypkg" "$d/.claude"; : >"$d/src/mypkg/__init__.py"; printf 'src/mypkg\n' >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
+run "P9: python allow-list entry naming the package dir is refused" "$d" "" 1; contains "P9 python says source root" "source root" "$out"
+d=$(newpy p9pytop '# SELECT C901
+max-complexity = 15'); mkdir -p "$d/mypkg" "$d/.claude"; : >"$d/mypkg/__init__.py"; printf 'mypkg\n' >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
+run "P9: python allow-list entry naming a top-level package is refused" "$d" "" 1; contains "P9 python top-level says source root" "source root" "$out"
+d=$(newpy p9pyok '# SELECT C901
+max-complexity = 15'); mkdir -p "$d/static" "$d/.claude"; echo 'x' >"$d/static/a.js"; printf 'static\n' >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
+run "P9: python allow-list entry [static] with no package under it is not refused as a source root" "$d" "" 0
+run "P6: threshold 20 is refused" "$(newts p6 'RULE error 20')" "" 1
+sed 's/ || !!userDir(f)//' "$SCRIPT" >"$T/mut-ual.sh"
+check "allow-list mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-ual.sh"; echo $?)"
+d=$(newts p5m 'RULE error 15
+IGNORE:public'); mkdir -p "$d/public" "$d/.claude"; echo 'var a = 1;' >"$d/public/app.js"; printf 'public\n' >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
+run "revert proof: without the allow-list reader the entry no longer excuses public" "$d" "$T/mut-ual.sh" 1
+sed 's/ || f.startsWith(BASE)//' "$SCRIPT" >"$T/mut-base.sh"
+check "base mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-base.sh"; echo $?)"
+run "revert proof: without the base exemption the base copy is project code" "$(d=$(newts p3m 'RULE error 15
+IGNORE:.claude/.harness-base'); mkdir -p "$d/.claude/.harness-base/x"; echo 'module.exports = 1;' >"$d/.claude/.harness-base/x/own.cjs"; gitc "$d" add -A; echo "$d")" "$T/mut-base.sh" 1
+d=$(newts p8 'RULE error 15
+IGNORE:.claude/hooks'); seedfile "$d" .claude/hooks/user-prompt-guard.cjs template-ts/.claude/hooks/user-prompt-guard.cjs
+run "P8: a seeded hook listed in seeded-paths.txt is accepted when the hook directory is ignored" "$d" "" 0
+mkdir -p "$d/.claude/hooks/local"; echo 'module.exports = 1;' >"$d/.claude/hooks/local/own.cjs"; gitc "$d" add -A
+run "P8: a project hook under .claude/hooks/local/ stays refused" "$d" "" 1; contains "P8 names the project hook" "ignores project code in: .claude/hooks/local/own.cjs" "$out"
+case "$out" in *user-prompt-guard*) echo "FAIL P8: the seeded hook is named as project code"; fail=1 ;; *) echo "ok   P8: the seeded hook is not named" ;; esac
+for shape in 'const eslintConfig = defineConfig([' 'export default defineConfig([' 'export default defineConfig(' 'export default tseslint.config(' 'export default ['; do
+  d=$(newts "p7$RANDOM" 'RULE error 15'); close='])'; case "$shape" in *'(') close=')' ;; 'export default [') close=']' ;; esac
+  { printf "import sonarjs from 'eslint-plugin-sonarjs';\n\n%s\n  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },\n%s;\n" "$shape" "$close"; case "$shape" in const*) echo "export default eslintConfig;" ;; esac; } >"$d/eslint.config.mjs"
+  rout=$(bash "$RT" "$d" nextjs "$SHD" 2>&1)
+  case "$shape" in 'const eslintConfig'*) ;; esac
+  if grep -q 'check-comments' "$d/eslint.config.mjs"; then echo "ok   P7: [$shape] gets the seeded-script ignores itself"; else echo "FAIL P7: [$shape] was not edited: $rout"; fail=1; fi
+  case "$rout" in *"yourself"*ignores*) echo "FAIL P7: [$shape] still prints a manual ignore note"; fail=1 ;; *) echo "ok   P7: [$shape] prints no manual ignore note" ;; esac
+done
+d=$(newts p7arr 'RULE error 15'); printf "import sonarjs from 'eslint-plugin-sonarjs';\nconst GLOBS = [\n  'a',\n];\nconst eslintConfig = defineConfig([\n  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },\n]);\nexport default eslintConfig;\n" >"$d/eslint.config.mjs"
+bash "$RT" "$d" nextjs "$SHD" >/dev/null 2>&1; if grep -q 'check-comments' "$d/eslint.config.mjs"; then echo "ok   P7: unrelated const arrays do not make the anchor ambiguous"; else echo "FAIL P7: a config with other const arrays was not edited"; fail=1; fi
+d=$(newts p7own 'RULE error 15'); printf "export default [\n  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },\n];\n" >"$d/eslint.config.mjs"; mkdir -p "$d/.claude"; printf 'scripts/check-comments.mjs\n' >"$d/.claude/seeded-paths.txt"
+bash "$RT" "$d" nextjs "$SHD" >/dev/null 2>&1; if grep -q 'check-route-logging' "$d/eslint.config.mjs"; then echo "FAIL P7: a script the project owns (not in seeded-paths.txt) was ignored"; fail=1; else echo "ok   P7: only seeded scripts are ignored"; fi
+d=$(newts p7open 'RULE error 15'); printf "export default wrap(1);\n" >"$d/eslint.config.mjs"; rout=$(bash "$RT" "$d" nextjs "$SHD" 2>&1)
+contains "P7: an open shape still prints the ignore to paste" "ignores: ['scripts/" "$rout"
 
 echo "# Python: control and refusals"
 run "py select C901, limit 15 (fresh scaffold shape)" "$(newpy py-ok '# SELECT C901

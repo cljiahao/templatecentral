@@ -1,0 +1,1 @@
+- The harness refresh route now reports a missing coverage floor on a fastapi project: `harness-live.sh` fails with `FAIL coverage floor` and the exact command (`bash scripts/set-coverage-floor.sh`, run once the tests pass), on every rerun until the floor is set, so a refreshed fastapi project no longer ends without the floor a fresh scaffold has.

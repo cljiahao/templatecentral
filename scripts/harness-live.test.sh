@@ -705,7 +705,7 @@ svx_refused() {
   case "$out" in *"FAIL package.json script $2"*"${4:-}"*) echo "ok   $1: refused" ;; *) echo "FAIL $1: not refused"; fail=1 ;; esac
 }
 svx_accepted() { out=$(run "$T/svx"); check "$1: exits 0" 0 $?; contains "$1: script passes" "PASS package.json script $2" "$out"; }
-PRE='prettier --check .'; LNT='bash scripts/gate-baselined.sh lint -- eslint .'; TYP='bash scripts/gate-baselined.sh types -- tsc --noEmit'
+PRE='prettier --check .'; LNT='bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 .'; TYP='bash scripts/gate-baselined.sh types -- tsc --noEmit'
 svx_refused 'check with # comment' check "$PRE && eslint . # && tsc --noEmit"
 svx_refused 'check with # after the seeded chain' check "$PRE && $LNT && $TYP # && tsc --noEmit"
 svx_refused 'eslint --ignore-pattern' check "$PRE && bash scripts/gate-baselined.sh lint -- eslint --ignore-pattern \"**/*\" . && $TYP"
@@ -840,9 +840,9 @@ contains "nextjs check without the route-logging part: refused" "FAIL package.js
 svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs"; svx_accepted 'control, nextjs check with the route-logging part' check
 svx nextjs; set_pkg "$T/svx" check "$PRE && $LNT && $TYP && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs"; out=$(run "$T/svx"); check "nextjs check with the route-logging part twice: exits 1" 1 $?
 # exactly one stack table, chosen from the project's stack dependency; no signal fails closed
-NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs'
-VT_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint . && bash scripts/gate-baselined.sh types -- tsc --noEmit'
-NS_CHECK='prettier --check "src/**/*.ts" "test/**/*.ts" && bash scripts/gate-baselined.sh lint -- eslint "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}" && bash scripts/gate-baselined.sh types -- tsc --noEmit'
+NX_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 . && bash scripts/gate-baselined.sh types -- tsc --noEmit && bash scripts/gate-baselined.sh route-logging -- node scripts/check-route-logging.mjs'
+VT_CHECK='prettier --check . && bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 . && bash scripts/gate-baselined.sh types -- tsc --noEmit'
+NS_CHECK='prettier --check "src/**/*.ts" "test/**/*.ts" && bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 "{src,test}/**/*.{ts,mts,cts,tsx,jsx,mjs,cjs,js}" && bash scripts/gate-baselined.sh types -- tsc --noEmit'
 NX_TEST='vitest run --coverage'; VT_TEST='vitest --run --coverage --reporter=dot'; NS_TEST='vitest --run --coverage'
 line_of() { case "$1$2" in NXCHECK) echo "$NX_CHECK" ;; VTCHECK) echo "$VT_CHECK" ;; NSCHECK) echo "$NS_CHECK" ;; NXTEST) echo "$NX_TEST" ;; VTTEST) echo "$VT_TEST" ;; NSTEST) echo "$NS_TEST" ;; esac; }
 svx_cross() { out=$(run "$T/svx"); check "$1: exits 1" 1 $?; contains "$1: refused" "FAIL package.json script $2" "$out"; }
@@ -899,6 +899,21 @@ contains "control, full sha256 lock: passes" "PASS requirements.txt carries hash
 seed "$T/ph7"; printf 'fastapi==0.115.0 # --hash=sha256:%s\n' "$H64" >"$T/ph7/requirements.txt"
 out=$(run "$T/ph7"); check "hash only in a trailing comment: exits 1" 1 $?
 contains "hash only in a trailing comment: reported" "FAIL requirements.txt hashes" "$out"
+
+# M-H: a fastapi project with no coverage floor fails with the exact command; once the floor exists it passes, and a second run says the same.
+seed "$T/cf1"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$H64" >"$T/cf1/requirements.txt"; cx_stub "$T/cf1" py
+printf '[tool.coverage.report]\nshow_missing = true\n' >"$T/cf1/pyproject.toml"
+out=$(run "$T/cf1"); check "fastapi without a coverage floor: exits 1" 1 $?
+contains "fastapi without a coverage floor: names the script" "FAIL coverage floor:" "$out"
+contains "fastapi without a coverage floor: states the exact command" "run: bash scripts/set-coverage-floor.sh (it records" "$out"
+printf '[tool.coverage.report]\nfail_under = 80\n' >"$T/cf1/pyproject.toml"
+out=$(run "$T/cf1"); check "fastapi with a floor: exits 0" 0 $?
+contains "fastapi with a floor: passes" "PASS coverage floor recorded" "$out"
+out=$(run "$T/cf1"); check "fastapi with a floor, second run: exits 0" 0 $?
+seed "$T/cf2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$H64" >"$T/cf2/requirements.txt"; cx_stub "$T/cf2" py
+printf '[tool.coverage.report]\nfail_under = 0\n' >"$T/cf2/pyproject.toml"
+out=$(run "$T/cf2"); check "fastapi with a floor of 0: exits 1" 1 $?
+contains "fastapi with a floor of 0: reported" "FAIL coverage floor:" "$out"
 
 # Item 7 reads fixtures other pieces build; rebuild the same ones here so this piece stands alone.
 mkdir -p "$T/bare" && (cd "$T/bare" && git init -q)

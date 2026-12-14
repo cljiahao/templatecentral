@@ -10,7 +10,7 @@ COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 # Nothing may sit outside a group after the first one, so a case cannot run in no shard, and no exit may sit inside a group or
 # between groups, so each group runs to its end and the only exit is the last line: `--check-shards` proves that layout
 # and that SHARD_OF assigns each group to exactly one of the two shards; `--check-shards-selftest` proves the check refuses each breakage.
-SHARD_OF="classify-apply=1 pristine-manifest=2 recovery=2"
+SHARD_OF="classify-apply=1 pristine-manifest=1 recovery=2"
 SHARD_SEL=""
 SHARD_RAN=""
 shard_check() { # shard_check <script file>
@@ -422,11 +422,11 @@ import json, sys
 import oneline
 f = sys.argv[1] + "/.claude/harness.json"
 j = json.load(open(f))
-j["seeded_files"][".claude/hooks/post-tool-failure.sh"] = {"origin_hash": "0" * 64, "path": ".claude/hooks/post-tool-failure.sh"}
+j["seeded_files"][".claude/hooks/gone-example.sh"] = {"origin_hash": "0" * 64, "path": ".claude/hooks/gone-example.sh"}
 j["seeded_files"][".claude/seeded-paths.txt"] = {"origin_hash": "1" * 64, "path": ".claude/seeded-paths.txt"}
 oneline.dump(j, f)
 PY
-printf 'extra\n' >"$T/p/.claude/hooks/post-tool-failure.sh"
+printf 'extra\n' >"$T/p/.claude/hooks/gone-example.sh"
 chmod -x "$T/p/.claude/hooks/block-no-verify.sh"
 sed -i.bak 's/__TC_PROJECT_TITLE__/My Real Project/' "$T/p/docs/CONSTITUTION.md"; rm -f "$T/p/docs/CONSTITUTION.md.bak"
 commit "$T/p" edits
@@ -443,7 +443,7 @@ contains "REPLACE class (mode only)" "REPLACE   .claude/hooks/block-no-verify.sh
 contains "MODIFIED class (edited)" "MODIFIED  .claude/hooks/protect-files.sh  (not identical to any released template; treated as edited)" "$out"
 contains "MODIFIED class (no proof: record not updated)" "MODIFIED  .claude/comment-hygiene-patterns.txt" "$out"
 contains "ADD class" "ADD       .claude/hooks/post-edit-comment-check.sh" "$out"
-contains "GONE class" "GONE      .claude/hooks/post-tool-failure.sh  (no longer seeded; still on disk, left alone)" "$out"
+contains "GONE class" "GONE      .claude/hooks/gone-example.sh  (no longer seeded; still on disk, left alone)" "$out"
 case "$out" in *"GONE      .claude/seeded-paths.txt"*) echo "FAIL the seeding script's own list is reported GONE"; fail=1 ;; *) echo "ok   the recorded seeded-paths list is not reported GONE" ;; esac
 contains "placeholder file with a real title is SAME" "SAME      docs/CONSTITUTION.md  (placeholder file)" "$out"
 contains "summary line" "summary: " "$out"
@@ -452,12 +452,12 @@ contains "needs-you line" "NEEDS YOU" "$out"
 # --apply
 mod_hash=$(sha "$T/p/.claude/hooks/protect-files.sh")
 mod2_hash=$(sha "$T/p/.claude/comment-hygiene-patterns.txt")
-gone_hash=$(sha "$T/p/.claude/hooks/post-tool-failure.sh")
+gone_hash=$(sha "$T/p/.claude/hooks/gone-example.sh")
 out=$(run "$T/p" --apply); rc=$?
 check "apply with modified files exits 1" 1 $rc
 check "apply never touches a modified file" "$mod_hash" "$(sha "$T/p/.claude/hooks/protect-files.sh")"
 check "apply never touches an unproven file" "$mod2_hash" "$(sha "$T/p/.claude/comment-hygiene-patterns.txt")"
-check "apply never deletes a GONE file" "$gone_hash" "$(sha "$T/p/.claude/hooks/post-tool-failure.sh")"
+check "apply never deletes a GONE file" "$gone_hash" "$(sha "$T/p/.claude/hooks/gone-example.sh")"
 check "modified file gets the new version beside it" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh")" "$(sha "$T/p/.claude/hooks/protect-files.sh.templatecentral-new")"
 check "replaced file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/stop-checks.sh")" "$(sha "$T/p/.claude/hooks/stop-checks.sh")"
 check "added file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/post-edit-comment-check.sh")" "$(sha "$T/p/.claude/hooks/post-edit-comment-check.sh")"

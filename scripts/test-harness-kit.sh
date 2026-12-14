@@ -206,9 +206,16 @@ check() {
 # ok_if <cmd...>: yes or no by the command's exit status.
 ok_if() { if "$@"; then echo yes; else echo no; fi; }
 
+# budget_reset <project-dir>: forget the Stop hook block count, so each case starts at block 1 (the budget cases below set it themselves).
+budget_reset() {
+  local gd
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$gd" ] && rm -rf "$gd/tc-stop-budget"
+  return 0
+}
 # run_hook <script> <project-dir> <stdin> — sets OUT and EC; stderr lands in $T/err.
 # Runs from / so each hook must locate the project via CLAUDE_PROJECT_DIR itself.
 run_hook() {
+  budget_reset "$2"
   printf '%s' "$3" > "$T/stdin"
   OUT=$(cd / && CLAUDE_PROJECT_DIR="$2" bash "$1" < "$T/stdin" 2>"$T/err")
   EC=$?
@@ -512,8 +519,76 @@ for v in ts py; do
   run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":false}'
   check 2 "$EC" "stop-checks.$v dirty tree with failing tests"
   run_hook "$KIT/stop-checks.$v.sh" "$PROJ" '{"stop_hook_active":true}'
-  check 0 "$EC" "stop-checks.$v stop_hook_active"
+  check 2 "$EC" "stop-checks.$v stop_hook_active with a failing check still blocks (budget not spent)"
 done
+
+# Block budget: a failing gate blocks 3 times per session, then ends UNVERIFIED (never silent); a pass clears the count.
+# Threat model: the agent ends its turn with failing checks after the first block. Not covered: deleting the counter, editing the hook, checks the hook never runs.
+# Probes: first stop; active with counts 0, 1, 2; count 3 ends UNVERIFIED; a pass clears; bad session_id; garbage counter; unwritable store; libs missing.
+# bud <ts|py> <stdin> [hook]: run the hook in $BR WITHOUT resetting the count; sets EC and $T/err.
+bud() {
+  printf '%s' "$2" > "$T/stdin"
+  OUT=$(cd / && CLAUDE_PROJECT_DIR="$BR" bash "${3:-$KIT/stop-checks.$1.sh}" < "$T/stdin" 2>"$T/err")
+  EC=$?
+}
+BR=$(new_repo feat)
+BUDD="$BR/.git/tc-stop-budget"
+unver() { ok_if grep -q '^UNVERIFIED:' "$T/err"; }
+for v in ts py; do
+  rm -rf "$BUDD"; rm -f "$BR/a.ts" "$BR/a.py"
+  echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
+  bud "$v" '{"session_id":"s1"}'
+  check "2 1" "$EC $(cat "$BUDD/s1" 2>/dev/null)" "stop-budget.$v first failing stop blocks and counts 1"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 2" "$EC $(cat "$BUDD/s1")" "stop-budget.$v active, count 1: blocks, count 2"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 3" "$EC $(cat "$BUDD/s1")" "stop-budget.$v active, count 2: blocks, count 3"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "0 yes 3" "$EC $(unver) $(cat "$BUDD/s1")" "stop-budget.$v budget spent: exit 0 with UNVERIFIED on stderr, count kept" "$(cat "$T/err")"
+  check yes "$(ok_if grep -Eq '^UNVERIFIED:.*(tsc|pyright|pytest|tests)' "$T/err")" "stop-budget.$v UNVERIFIED names the failing check" "$(cat "$T/err")"
+  bud "$v" '{"session_id":"s2","stop_hook_active":true}'
+  check "2 1 3" "$EC $(cat "$BUDD/s2") $(cat "$BUDD/s1")" "stop-budget.$v another session has its own count"
+  rm -f "$BR/a.ts" "$BR/a.py"
+  bud "$v" '{"session_id":"s1"}'
+  check "0 no gone kept" "$EC $(unver) $(test -e "$BUDD/s1" && echo kept1 || echo gone) $(test -e "$BUDD/s2" && echo kept || echo gone)" "stop-budget.$v passing run exits 0 and clears only that session's count" "$(cat "$T/err")"
+  echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
+  bud "$v" '{"session_id":"../x"}'
+  check "2 1 no" "$EC $(cat "$BUDD/nosession" 2>/dev/null) $(test -e "$BR/.git/x" && echo yes || echo no)" "stop-budget.$v a session_id with a path falls back to key nosession"
+  bud "$v" "{\"session_id\":\"$(printf 'a%.0s' $(seq 1 129))\"}"
+  check "2 2" "$EC $(cat "$BUDD/nosession")" "stop-budget.$v a 129 character session_id falls back to key nosession"
+  printf 'abc\n' > "$BUDD/s3"
+  bud "$v" '{"session_id":"s3","stop_hook_active":true}'
+  check "2 3" "$EC $(cat "$BUDD/s3")" "stop-budget.$v a garbage count blocks once more"
+  bud "$v" '{"session_id":"s3","stop_hook_active":true}'
+  check "0 yes" "$EC $(unver)" "stop-budget.$v a garbage count then ends UNVERIFIED"
+  : > "$BUDD/s6"
+  bud "$v" '{"session_id":"s6"}'
+  check "2 3" "$EC $(cat "$BUDD/s6")" "stop-budget.$v an empty count file is garbage too"
+  # counter files older than a day are pruned when the hook writes a counter; a fresh one is kept
+  rm -rf "$BUDD"; mkdir -p "$BUDD"
+  printf '3\n' > "$BUDD/old1"; touch -t 202001010000 "$BUDD/old1"
+  printf '3\n' > "$BUDD/nosession"; touch -t 202001010000 "$BUDD/nosession"
+  printf '1\n' > "$BUDD/fresh1"
+  bud "$v" '{"session_id":"s9"}'
+  check "2 gone gone kept 1" "$EC $(test -e "$BUDD/old1" && echo kept || echo gone) $(test -e "$BUDD/nosession" && echo kept || echo gone) $(test -e "$BUDD/fresh1" && echo kept || echo gone) $(cat "$BUDD/s9")" "stop-budget.$v a counter older than a day is pruned on write, a fresh one is kept"
+  bud "$v" '{"stop_hook_active":true}'
+  check "2 1" "$EC $(cat "$BUDD/nosession")" "stop-budget.$v a stale nosession count no longer spends the budget of a new session without an id"
+  # unwritable store: blocks once (first stop), then UNVERIFIED on the re-entry stop.
+  rm -rf "$BUDD"; mkdir -p "$BUDD"; chmod 555 "$BUDD"
+  bud "$v" '{"session_id":"s4"}'
+  check "2 yes" "$EC $(ok_if test ! -e "$BUDD/s4")" "stop-budget.$v unwritable store: first stop still blocks"
+  bud "$v" '{"session_id":"s4","stop_hook_active":true}'
+  check "0 yes" "$EC $(unver)" "stop-budget.$v unwritable store: the next stop ends UNVERIFIED" "$(cat "$T/err")"
+  chmod 755 "$BUDD"
+  # helper libs missing: still counted, never a silent exit 0 on stop_hook_active.
+  rm -rf "$BUDD" "$T/nolibs-$v"; mkdir -p "$T/nolibs-$v"; cp "$KIT/stop-checks.$v.sh" "$T/nolibs-$v/stop-checks.sh"
+  bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
+  check "2 1" "$EC $(cat "$BUDD/s5" 2>/dev/null)" "stop-budget.$v libs missing, active: blocks and counts, no silent exit 0"
+  printf '3\n' > "$BUDD/s5"
+  bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
+  check "0 yes" "$EC $(unver)" "stop-budget.$v libs missing, budget spent: UNVERIFIED" "$(cat "$T/err")"
+done
+rm -f "$BR/a.ts" "$BR/a.py"
 
 # Output caps: more findings than the cap keep the exit code, stay within the cap and name the dropped count.
 CCM=$(new_repo feat)
@@ -567,6 +642,7 @@ utf8_ok() { python3 -c 'import sys; sys.stdin.buffer.read().decode("utf-8")'; }
 utf8_file() { utf8_ok < "$1"; }
 bytes_of() { wc -c < "$1" | tr -d ' '; }
 run_hook_loc() { # <locale> <script> <project> <stdin>
+  budget_reset "$3"
   printf '%s' "$4" > "$T/stdin"
   OUT=$(cd / && LC_ALL="$1" CLAUDE_PROJECT_DIR="$3" bash "$2" < "$T/stdin" 2>"$T/err")
   EC=$?
@@ -961,7 +1037,7 @@ for v in ts py; do
   run_hook "$KIT/stop-checks.$v.sh" "$T/does-not-exist" '{}'
   blocked "$v" "$T/does-not-exist" "blocks when the project dir does not exist" 'cannot enter project directory'
   run_hook "$KIT/stop-checks.$v.sh" "$T/does-not-exist" '{"stop_hook_active":true}'
-  check 0 "$EC" "stop-checks.$v stop_hook_active wins over a missing project dir"
+  check "0 yes" "$EC $(ok_if grep -q '^UNVERIFIED:' "$T/err")" "stop-checks.$v stop_hook_active with a missing project dir and no storable count ends UNVERIFIED, not silent"
   UNR=$(mktemp -d "$T/unreadable.XXXX"); chmod 000 "$UNR"
   run_hook "$KIT/stop-checks.$v.sh" "$UNR" '{}'
   blocked "$v" "$UNR" "blocks when the project dir is unreadable" 'cannot enter project directory'
@@ -1013,6 +1089,7 @@ quiet ts "stop-checks.ts treats a tracked docs/*.md change inside the project as
 quiet py "stop-checks.py treats a tracked docs/*.md change inside the project as inert"
 # run_hook_env <VAR=value> <script> <project-dir> <stdin>: like run_hook with one extra variable in the hook environment.
 run_hook_env() {
+  budget_reset "$3"
   printf '%s' "$4" > "$T/stdin"
   OUT=$(cd / && env "$1" CLAUDE_PROJECT_DIR="$3" bash "$2" < "$T/stdin" 2>"$T/err")
   EC=$?
@@ -1055,6 +1132,7 @@ for v in ts py; do
 done
 # run_cwd <ts|py> <dir> <unset|empty>: run from <dir> with CLAUDE_PROJECT_DIR unset or empty.
 run_cwd() {
+  budget_reset "$2"
   printf '{}' > "$T/stdin"
   if [ "$3" = unset ]; then
     OUT=$(cd "$2" && env -u CLAUDE_PROJECT_DIR bash "$KIT/stop-checks.$1.sh" < "$T/stdin" 2>"$T/err")
@@ -1925,7 +2003,7 @@ expect_gate 0 comments "$r" "honours skip-comment-check" "skip-comment-check"
 DB="$T/deps-bin"
 mkdir -p "$DB"
 # shellcheck disable=SC2016  # literal $FIXTURE / $* belong to the generated stub scripts.
-printf '#!/bin/sh\necho "$*" >> "%s/argv"\ncat "$FIXTURE"\nexit 1\n' "$DB" > "$DB/pnpm"
+printf '#!/bin/sh\necho "$*" >> "%s/argv"\ncat "$FIXTURE"\n# real pnpm audit exits 0 when clean and 1 when it finds advisories; PNPM_RC overrides\nif [ -n "$PNPM_RC" ]; then exit "$PNPM_RC"; fi\ngrep -q \x27"advisories":{}\x27 "$FIXTURE" && exit 0\nexit 1\n' "$DB" > "$DB/pnpm"
 # pipx stub: the uv export (…/req.txt) gets $FIXTURE, a project requirements file gets $FIXTURE_REQ
 # when set. A file holding an editable `-e .` line reports it as skipped, as pip-audit does.
 cat > "$DB/pipx" <<'STUB'
@@ -1937,8 +2015,12 @@ if grep -q '^-e ' "$f" 2>/dev/null; then
   echo '{"dependencies":[{"name":"myproj","skip_reason":"Dependency not found on PyPI and could not be audited: myproj (0.1.0)"}],"fixes":[]}'
   exit 1
 fi
-case "$f" in */req.txt) cat "$FIXTURE" ;; *) cat "${FIXTURE_REQ:-$FIXTURE}" ;; esac
-exit 1
+case "$f" in */req.txt) src="$FIXTURE" ;; *) src="${FIXTURE_REQ:-$FIXTURE}" ;; esac
+cat "$src"
+# real pip-audit exits 0 when clean and 1 when it finds vulnerabilities; PIP_RC overrides
+if [ -n "$PIP_RC" ]; then exit "$PIP_RC"; fi
+grep -q '"vulns":\[{' "$src" && exit 1
+exit 0
 STUB
 # uv stub: a packaged project exports itself as `-e .` unless --no-emit-project is passed.
 cat > "$DB/uv" <<'STUB'
@@ -1988,8 +2070,17 @@ days_from_now() { date -u -d "+$1 days" +%Y-%m-%d 2>/dev/null || date -u -v"+${1
 FUT=$(days_from_now 90)
 expect_deps 0 "pnpm, no advisories passes" pnpm-lock.yaml "$PNPM_CLEAN" "" ""
 expect_deps 1 "pnpm, one high advisory fails" pnpm-lock.yaml "$PNPM_HIGH" "" "GHSA-aaaa-bbbb-cccc"
-expect_deps 0 "pnpm, moderate only passes" pnpm-lock.yaml "$PNPM_MOD" "" ""
+expect_deps 1 "pnpm, moderate advisory fails" pnpm-lock.yaml "$PNPM_MOD" "" "GHSA-dddd-eeee-ffff"
 expect_deps 0 "pnpm, high advisory allowlisted until future" pnpm-lock.yaml "$PNPM_HIGH" "# why\nGHSA-aaaa-bbbb-cccc $FUT no fix released yet\n" ""
+PNPM_LOW="{\"advisories\":{\"4\":{\"id\":4,\"module_name\":\"debug\",\"severity\":\"low\",\"github_advisory_id\":\"GHSA-mmmm-nnnn-oooo\"}},$PNPM_META}"
+expect_deps 1 "pnpm, low advisory fails" pnpm-lock.yaml "$PNPM_LOW" "" "GHSA-mmmm-nnnn-oooo"
+expect_deps 0 "pnpm, moderate advisory allowlisted until future passes" pnpm-lock.yaml "$PNPM_MOD" "GHSA-dddd-eeee-ffff $FUT no fix released yet\n" ""
+expect_deps 1 "allowlist entry matching no advisory fails as stale" pnpm-lock.yaml "$PNPM_CLEAN" "GHSA-aaaa-bbbb-cccc $FUT no longer needed\n" "stale allowlist entry"
+expect_deps 1 "stale entry fails even when another entry matches" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $FUT reason\nGHSA-zzzz-zzzz-zzzz $FUT reason\n" "stale allowlist entry GHSA-ZZZZ-ZZZZ-ZZZZ"
+rm -f "$DB/argv"
+expect_deps 0 "pnpm audit covers dev dependencies and every severity" pnpm-lock.yaml "$PNPM_CLEAN" "" ""
+grep -qx 'audit --json' "$DB/argv"
+check 0 "$?" "deps: pnpm audit runs without --prod"
 expect_deps 1 "allowlist entry expired fails" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2000-01-01 old\n" "expired"
 expect_deps 1 "allowlist expired entry fails even with no advisory" pnpm-lock.yaml "$PNPM_CLEAN" "GHSA-aaaa-bbbb-cccc 2000-01-01 old\n" "expired"
 expect_deps 1 "allowlist malformed line fails" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc soon whenever\n" "malformed"
@@ -1999,6 +2090,15 @@ expect_deps 0 "allowlist matches a CVE alias" pnpm-lock.yaml "$PNPM_HIGH" "CVE-2
 expect_deps 0 "allowlist ids match case-insensitively" pnpm-lock.yaml "$PNPM_HIGH" "ghsa-aaaa-bbbb-cccc $FUT reason\n" ""
 expect_deps 1 "unparseable audit output fails" pnpm-lock.yaml "not json" "" "returned no report"
 expect_deps 1 "audit error object without advisories fails" pnpm-lock.yaml '{"error":{"code":"ERR_PNPM_AUDIT_BAD_RESPONSE"}}' "" "returned no report"
+# Network or registry failure: the audit prints no usable report. None of these may pass.
+PNPM_RC=1 expect_deps 1 "pnpm audit exit 1 with empty body (registry unreachable) fails" pnpm-lock.yaml "" "" "returned no report"
+PNPM_RC=2 expect_deps 1 "pnpm audit exit 2 with a clean-looking report fails" pnpm-lock.yaml "$PNPM_CLEAN" "" "exit 2"
+PNPM_RC=1 expect_deps 1 "pnpm audit exit 1 with empty advisories and packages counted fails" pnpm-lock.yaml "$PNPM_CLEAN" "" "no advisory in its report"
+PNPM_RC=1 expect_deps 1 "pnpm audit error key with empty advisories and packages counted fails" pnpm-lock.yaml "{\"error\":{\"code\":\"ERR_PNPM_AUDIT_BAD_RESPONSE\"},\"advisories\":{},$PNPM_META}" "" "reported an error"
+PNPM_RC=0 expect_deps 1 "pnpm audit exit 0 with an error key fails" pnpm-lock.yaml "{\"error\":{\"code\":\"ERR_X\"},\"advisories\":{},$PNPM_META}" "" "reported an error"
+PIP_RC=1 expect_deps 1 "pip-audit exit 1 with empty body (index unreachable) fails" requirements.txt "" "" "returned no report"
+PIP_RC=1 expect_deps 1 "pip-audit exit 1 with a clean-looking report fails" requirements.txt "$PIP_CLEAN" "" "no advisory in its report"
+PIP_RC=2 expect_deps 1 "pip-audit exit 2 with a clean-looking report fails" requirements.txt "$PIP_CLEAN" "" "exit 2"
 expect_deps 1 "pip-audit, vulnerable requirement fails" requirements.txt "$PIP_VULN" "" "PYSEC-2099-1"
 expect_deps 0 "pip-audit, clean passes" requirements.txt "$PIP_CLEAN" "" ""
 expect_deps 0 "pip-audit, allowlist matches a GHSA alias" requirements.txt "$PIP_VULN" "GHSA-gggg-hhhh-iiii $FUT reason\n" ""
@@ -2026,11 +2126,11 @@ expect_deps 1 "allowlist month 13 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHS
 expect_deps 1 "allowlist 2999-02-30 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-02-30 reason\n" "not a calendar date"
 expect_deps 1 "allowlist day 00 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-01-00 reason\n" "not a calendar date"
 expect_deps 1 "allowlist 2999-02-29 is malformed (not a leap year)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-02-29 reason\n" "not a calendar date"
-expect_deps 1 "allowlist leap day is a real date (rejected only for being too far out)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2996-02-29 reason\n" "more than 180 days out"
+expect_deps 1 "allowlist leap day is a real date (rejected only for being too far out)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2996-02-29 reason\n" "more than 90 days out"
 rm -f "$DB/argv"
 expect_deps 1 "uv.lock audits the exported requirements" uv.lock "$PIP_VULN" "" "PYSEC-2099-1"
-grep -q '^export --frozen --no-dev --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o ' "$DB/argv"
-check 0 "$?" "deps: uv.lock exports prod requirements without the project itself, quietly"
+grep -q '^export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o ' "$DB/argv"
+check 0 "$?" "deps: uv.lock exports prod and dev requirements without the project itself, quietly"
 grep -qE '^run pip-audit==[0-9.]+ -r .*req\.txt --no-deps --disable-pip --format json --progress-spinner off$' "$DB/argv"
 check 0 "$?" "deps: uv.lock audit runs the pinned pip-audit on the hash-pinned export without resolving"
 # A packaged project: the uv stub exports `-e .` unless told not to, and pip-audit skips it.
@@ -2101,9 +2201,9 @@ for manifest in package.json5 package.yaml; do
 done
 unset SEED_FILE SEED_BODY
 
-# Expiry horizon: at most 180 days ahead of today (UTC).
-expect_deps 0 "allowlist expiry 180 days out is accepted" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 180) reason\n" ""
-expect_deps 1 "allowlist expiry 181 days out is rejected" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 181) reason\n" "expiry more than 180 days out"
+# Expiry horizon: at most 90 days ahead of today (UTC).
+expect_deps 0 "allowlist expiry 90 days out is accepted" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 90) reason\n" ""
+expect_deps 1 "allowlist expiry 91 days out is rejected" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 91) reason\n" "expiry more than 90 days out"
 rm -f "$DB/argv"
 FIXTURE_REQ="$T/deps-fixture-req"
 printf '%s' "$PIP_VULN" > "$FIXTURE_REQ"
