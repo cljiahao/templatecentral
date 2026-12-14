@@ -40,7 +40,7 @@ STRIP=$REPO/$SHARED/strip-stack-blocks.sh
 [ -f "$STRIP" ] || die "strip-stack-blocks.sh is missing at $STRIP"
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/pristine.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$TMP" "$TMP.sup" "$TMP.hand" "$TMP.retired" "$TMP.gen" "$TMP.supout" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed"' EXIT
+trap 'rm -f "$TMP" "$TMP.sup" "$TMP.hand" "$TMP.retired" "$TMP.gen" "$TMP.supout" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed" "$TMP.blk"' EXIT
 
 # Release order (5.2.0 before 5.10.0), so the earliest version that shipped a body is the one a row names.
 HASHCMD="sha256sum"; command -v shasum >/dev/null 2>&1 && HASHCMD="shasum -a 256"
@@ -49,11 +49,19 @@ for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort -
   if ! man=$(git -C "$REPO" show "$tag:$SHARED/template.manifest" 2>/dev/null); then
     # Before the manifest: the bodies are the fenced blocks of the kit docs, one row per labelled block.
     for doc in $(git -C "$REPO" ls-tree -r --name-only "$tag" -- "$SHARED" | grep -E "^$SHARED/harness-kit[^/]*[.]md$"); do
-      git -C "$REPO" show "$tag:$doc" 2>/dev/null | awk -v shacmd="$HASHCMD | cut -c1-64" '
-        /^```/ { if (inb) { close(cmd); if (got) print lab; fflush(); inb = 0; got = 0; lab = ""; next } if (lab != "") { inb = 1; cmd = shacmd; next } }
+      # Each block is hashed on its own and the row is written with its own label, so a block with no body (no row) cannot shift a later row.
+      git -C "$REPO" show "$tag:$doc" 2>/dev/null | awk -v shacmd="$HASHCMD | cut -c1-64" -v v="$ver" -v blk="$TMP.blk" '
+        /^```/ {
+          if (inb) {
+            close(blk)
+            if (got && lab != ".claude/harness.json") { cmd = "(" shacmd ") < \"" blk "\""; if ((cmd | getline h) > 0) printf "%s\t%s\t%s\n", h, v, lab; close(cmd) }
+            inb = 0; got = 0; lab = ""; next
+          }
+          if (lab != "") { inb = 1; printf "" > blk; next }
+        }
         !inb { if (match($0, /^[*][*]`[^` ]+`[*][*]/)) lab = substr($0, 4, RLENGTH - 6); else if ($0 ~ /^#+ /) lab = ""; next }
-        { got = 1; print | cmd }
-      ' | awk -v v="$ver" 'NR % 2 == 1 { h = $0; next } $0 != ".claude/harness.json" { printf "%s\t%s\t%s\n", h, v, $0 }' >>"$TMP"
+        { got = 1; print > blk }
+      ' >>"$TMP"
     done
     continue
   fi

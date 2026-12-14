@@ -183,15 +183,15 @@ check_project() {
   grep -oE '^#[[:space:]]*(export[[:space:]]+)?[A-Z][A-Z0-9_]*[[:space:]]*=' "$example" | sed -E 's/^#[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]*=$//' | sort -u > "$tmp/commented"
   sort -u "$tmp/active" "$tmp/commented" > "$tmp/documented"
 
+  comm -23 "$tmp/code" "$tmp/documented" > "$tmp/missing"
   while IFS= read -r names; do
     [ -n "$names" ] || continue
     echo "check-env-example: the code reads $names but $example does not list it. Add '$names=' (or '# $names=' when it is optional)." >&2
     fail=$((fail + 1))
-  done < <(comm -23 "$tmp/code" "$tmp/documented")
+  done < "$tmp/missing"
   # One paste-ready block for every missing key, so drift that predates adoption is fixed in one edit. Message only: the refusal above is unchanged.
-  comm -23 "$tmp/code" "$tmp/documented" > "$tmp/missing"
   if [ -s "$tmp/missing" ]; then
-    echo "check-env-example: paste these lines into $example (prefix a line with '# ' when the variable is optional):" >&2
+    echo "check-env-example: paste these lines into $example (write '# NAME=' instead of 'NAME=' for an optional variable):" >&2
     sed 's/$/=/' "$tmp/missing" >&2
   fi
 
