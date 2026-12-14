@@ -1925,7 +1925,7 @@ expect_gate 0 comments "$r" "honours skip-comment-check" "skip-comment-check"
 DB="$T/deps-bin"
 mkdir -p "$DB"
 # shellcheck disable=SC2016  # literal $FIXTURE / $* belong to the generated stub scripts.
-printf '#!/bin/sh\necho "$*" >> "%s/argv"\ncat "$FIXTURE"\nexit 1\n' "$DB" > "$DB/pnpm"
+printf '#!/bin/sh\necho "$*" >> "%s/argv"\ncat "$FIXTURE"\n# real pnpm audit exits 0 when clean and 1 when it finds advisories; PNPM_RC overrides\nif [ -n "$PNPM_RC" ]; then exit "$PNPM_RC"; fi\ngrep -q \x27"advisories":{}\x27 "$FIXTURE" && exit 0\nexit 1\n' "$DB" > "$DB/pnpm"
 # pipx stub: the uv export (…/req.txt) gets $FIXTURE, a project requirements file gets $FIXTURE_REQ
 # when set. A file holding an editable `-e .` line reports it as skipped, as pip-audit does.
 cat > "$DB/pipx" <<'STUB'
@@ -1937,8 +1937,12 @@ if grep -q '^-e ' "$f" 2>/dev/null; then
   echo '{"dependencies":[{"name":"myproj","skip_reason":"Dependency not found on PyPI and could not be audited: myproj (0.1.0)"}],"fixes":[]}'
   exit 1
 fi
-case "$f" in */req.txt) cat "$FIXTURE" ;; *) cat "${FIXTURE_REQ:-$FIXTURE}" ;; esac
-exit 1
+case "$f" in */req.txt) src="$FIXTURE" ;; *) src="${FIXTURE_REQ:-$FIXTURE}" ;; esac
+cat "$src"
+# real pip-audit exits 0 when clean and 1 when it finds vulnerabilities; PIP_RC overrides
+if [ -n "$PIP_RC" ]; then exit "$PIP_RC"; fi
+grep -q '"vulns":\[{' "$src" && exit 1
+exit 0
 STUB
 # uv stub: a packaged project exports itself as `-e .` unless --no-emit-project is passed.
 cat > "$DB/uv" <<'STUB'
@@ -2008,6 +2012,15 @@ expect_deps 0 "allowlist matches a CVE alias" pnpm-lock.yaml "$PNPM_HIGH" "CVE-2
 expect_deps 0 "allowlist ids match case-insensitively" pnpm-lock.yaml "$PNPM_HIGH" "ghsa-aaaa-bbbb-cccc $FUT reason\n" ""
 expect_deps 1 "unparseable audit output fails" pnpm-lock.yaml "not json" "" "returned no report"
 expect_deps 1 "audit error object without advisories fails" pnpm-lock.yaml '{"error":{"code":"ERR_PNPM_AUDIT_BAD_RESPONSE"}}' "" "returned no report"
+# Network or registry failure: the audit prints no usable report. None of these may pass.
+PNPM_RC=1 expect_deps 1 "pnpm audit exit 1 with empty body (registry unreachable) fails" pnpm-lock.yaml "" "" "returned no report"
+PNPM_RC=2 expect_deps 1 "pnpm audit exit 2 with a clean-looking report fails" pnpm-lock.yaml "$PNPM_CLEAN" "" "exit 2"
+PNPM_RC=1 expect_deps 1 "pnpm audit exit 1 with empty advisories and packages counted fails" pnpm-lock.yaml "$PNPM_CLEAN" "" "no advisory in its report"
+PNPM_RC=1 expect_deps 1 "pnpm audit error key with empty advisories and packages counted fails" pnpm-lock.yaml "{\"error\":{\"code\":\"ERR_PNPM_AUDIT_BAD_RESPONSE\"},\"advisories\":{},$PNPM_META}" "" "reported an error"
+PNPM_RC=0 expect_deps 1 "pnpm audit exit 0 with an error key fails" pnpm-lock.yaml "{\"error\":{\"code\":\"ERR_X\"},\"advisories\":{},$PNPM_META}" "" "reported an error"
+PIP_RC=1 expect_deps 1 "pip-audit exit 1 with empty body (index unreachable) fails" requirements.txt "" "" "returned no report"
+PIP_RC=1 expect_deps 1 "pip-audit exit 1 with a clean-looking report fails" requirements.txt "$PIP_CLEAN" "" "no advisory in its report"
+PIP_RC=2 expect_deps 1 "pip-audit exit 2 with a clean-looking report fails" requirements.txt "$PIP_CLEAN" "" "exit 2"
 expect_deps 1 "pip-audit, vulnerable requirement fails" requirements.txt "$PIP_VULN" "" "PYSEC-2099-1"
 expect_deps 0 "pip-audit, clean passes" requirements.txt "$PIP_CLEAN" "" ""
 expect_deps 0 "pip-audit, allowlist matches a GHSA alias" requirements.txt "$PIP_VULN" "GHSA-gggg-hhhh-iiii $FUT reason\n" ""

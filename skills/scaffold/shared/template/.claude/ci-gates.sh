@@ -323,13 +323,17 @@ for dep in deps:
 PY
     # One pip-audit run: $1 requirements file, $2 label for messages, remaining arguments are extra pip-audit flags.
     py_audit() {
-      local file=$1 label=$2 rc
+      local file=$1 label=$2 rc arc
       shift 2
       # pip-audit reports no severity, so every known vulnerability counts.
+      # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
       pipx run "pip-audit==${PIP_AUDIT_VERSION}" -r "$file" "$@" --format json --progress-spinner off > "$tmp/report.json" 2> "$tmp/err.txt"
-      python3 -I "$tmp/pa.py" "$tmp/report.json" >> "$tmp/found"; rc=$?
+      arc=$?
+      python3 -I "$tmp/pa.py" "$tmp/report.json" > "$tmp/run.txt"; rc=$?
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label)"
       [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label)"; }
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label)"; }
+      cat "$tmp/run.txt" >> "$tmp/found"
     }
     reqs=()
     for f in requirements*.txt; do if [ -f "$f" ]; then reqs+=("$f"); fi; done
@@ -339,11 +343,13 @@ PY
       need pnpm
       # Production and dev dependencies, every severity. Exits non-zero when it finds anything; the report decides
       pnpm audit --json > "$tmp/report.json" 2> "$tmp/err.txt"
-      node - "$tmp/report.json" >> "$tmp/found" <<'JS'
+      arc=$?
+      node - "$tmp/report.json" > "$tmp/run.txt" <<'JS'
 const fs = require("fs");
 let report;
 try { report = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); } catch { process.exit(3); }
 if (!report || typeof report.advisories !== "object" || report.advisories === null) process.exit(3);
+if ("error" in report || "errors" in report) process.exit(5);
 const meta = report.metadata || {};
 const total = Number.isFinite(meta.totalDependencies) ? meta.totalDependencies
   : ["dependencies", "devDependencies", "optionalDependencies"].reduce((n, k) => n + (Number.isFinite(meta[k]) ? meta[k] : 0), 0);
@@ -354,8 +360,12 @@ for (const a of Object.values(report.advisories)) {
 }
 JS
       rc=$?
+      [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit)"; }
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit)"
       [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit)"; }
+      # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit)"; }
+      cat "$tmp/run.txt" >> "$tmp/found"
     fi
     if [ -f uv.lock ] || [ "${#reqs[@]}" -gt 0 ]; then
       audited=1
