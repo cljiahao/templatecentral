@@ -7,6 +7,7 @@
 #      every template keeps its merge command and `diff-cover --fail-under=80` unguarded;
 #   4. each of those static checks and the GitHub assertion is proven by mutating a copy of the templates.
 # Usage: bash scripts/test-ci-templates.sh   (needs bash, python3 and PyYAML)
+# shellcheck disable=SC2015,SC2016 # test assertions use "cond && ok || bad" and quote template text literally
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -378,6 +379,7 @@ case "$files" in
     exit 1
     ;;
 esac
+# shellcheck disable=SC2004
 count=$(( files < $(shardMax) ? files : $(shardMax) ))
 echo "$(shard) $count $files" > "shard/plan-$(shard).txt"
 if [ "$(shard)" -gt "$count" ]; then
@@ -428,14 +430,14 @@ if [ "$found" != "$((count * 2))" ]; then
 fi
 '''
 AZ_REQUIRE = r'''set -euo pipefail
-for i in $(seq 1 $(shardMax)); do
+for i in $(seq 1 "$(shardMax)"); do
   if [ ! -f "shard/plan-$i.txt" ]; then
     echo "no plan from shard $i" >&2
     exit 1
   fi
 done
 read -r _ count files < shard/plan-1.txt
-for i in $(seq 1 $(shardMax)); do
+for i in $(seq 1 "$(shardMax)"); do
   read -r _ c f < "shard/plan-$i.txt"
   if [ "$c $f" != "$count $files" ]; then
     echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2

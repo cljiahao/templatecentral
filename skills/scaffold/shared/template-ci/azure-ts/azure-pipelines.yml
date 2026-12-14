@@ -10,7 +10,7 @@ variables:
   diffCoverVersion: "11.0.3"
   # most test shards; each shard lowers it to the number of test files so no shard is empty
   shardMax: 4
-  # downloaded tools (gitleaks, hadolint) and the diff-cover environment; a Cache task restores it and every download is checksum-checked on each use
+  # tool downloads and the diff-cover environment live here; a Cache task restores them
   TC_TOOL_CACHE: $(Pipeline.Workspace)/tc-tools
   PIPX_VENV_CACHEDIR: $(Pipeline.Workspace)/tc-tools/pipx
   # caps each Node process; the test workers inherit it
@@ -61,8 +61,7 @@ jobs:
         displayName: pnpm (the version pinned in packageManager)
       - bash: pnpm install --frozen-lockfile
         displayName: Install deps
-      # vitest refuses --shard=i/N when N exceeds its test files, so N = min(shardMax, files) and a shard above N has nothing to run. Every shard writes its plan, the coverage job checks the plans agree and every planned shard reported.
-      # One shard sees a fraction of the code; the 80% floor is enforced on the merged report in the coverage job.
+      # vitest refuses --shard=i/N when N exceeds its test files, so N = min(shardMax, files); every shard writes its plan and the coverage job checks all planned shards reported
       - bash: |
           set -euo pipefail
           mkdir -p shard/blob shard/counts
@@ -73,6 +72,7 @@ jobs:
               exit 1
               ;;
           esac
+          # shellcheck disable=SC2004
           count=$(( files < $(shardMax) ? files : $(shardMax) ))
           echo "$(shard) $count $files" > "shard/plan-$(shard).txt"
           if [ "$(shard)" -gt "$count" ]; then
@@ -115,14 +115,14 @@ jobs:
       # Own step: a missing shard must fail the job, not shrink coverage.
       - bash: |
           set -euo pipefail
-          for i in $(seq 1 $(shardMax)); do
+          for i in $(seq 1 "$(shardMax)"); do
             if [ ! -f "shard/plan-$i.txt" ]; then
               echo "no plan from shard $i" >&2
               exit 1
             fi
           done
           read -r _ count files < shard/plan-1.txt
-          for i in $(seq 1 $(shardMax)); do
+          for i in $(seq 1 "$(shardMax)"); do
             read -r _ c f < "shard/plan-$i.txt"
             if [ "$c $f" != "$count $files" ]; then
               echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2

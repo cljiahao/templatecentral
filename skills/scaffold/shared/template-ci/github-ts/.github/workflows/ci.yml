@@ -11,7 +11,7 @@ env:
   DIFF_COVER_VERSION: "11.0.3"
   # most test shards; each shard lowers it to the number of test files so no shard is empty
   SHARD_MAX: "4"
-  # downloaded tools (gitleaks, hadolint) and the diff-cover environment; a cache step restores it and every download is checksum-checked on each use
+  # tool downloads and the diff-cover environment live here; a cache step restores them
   TC_TOOL_CACHE: /home/runner/.cache/tc-tools
   PIPX_VENV_CACHEDIR: /home/runner/.cache/tc-tools/pipx
   # caps each Node process; the test workers inherit it
@@ -108,8 +108,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: "26", cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # vitest refuses --shard=i/N when N exceeds its test files, so N = min(SHARD_MAX, files) and a shard above N has nothing to run. Every shard writes its plan, the coverage job checks the plans agree and every planned shard reported.
-      # One shard sees a fraction of the code; the 80% floor is enforced on the merged report in the coverage job.
+      # vitest refuses --shard=i/N when N exceeds its test files, so N = min(SHARD_MAX, files); every shard writes its plan and the coverage job checks all planned shards reported
       - name: Tests (shard ${{ matrix.shard }}, coverage in the blob report, counts in the json report)
         env:
           SHARD: ${{ matrix.shard }}
