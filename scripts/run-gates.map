@@ -66,6 +66,7 @@ EXAMPLES.md	bash scripts/check-doc-sync.sh
 EXAMPLES.md	bash scripts/check-versions.sh
 EXAMPLES.md	bash scripts/count-load.sh --base origin/main
 EXAMPLES.md	bash scripts/count-load.sh --summary all --base origin/main
+EXAMPLES.md	bash scripts/ci-docs-only.test.sh
 CONTRIBUTING.md	bash scripts/lint-skills.sh skills/
 CONTRIBUTING.md	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 CONTRIBUTING.md	bash scripts/check-doc-sync.sh
