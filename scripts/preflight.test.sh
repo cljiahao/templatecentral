@@ -22,11 +22,16 @@ check() { # check <want> <got> <description>
 }
 
 PIN=$(sed -n 's/^version=//p' "$REPO_ROOT/scripts/shellcheck-version.txt")
+AL_PIN=$(sed -n 's/^version=//p' "$REPO_ROOT/scripts/actionlint-version.txt")
 STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh changelog-check.sh"
 
 # stub_sc <path> <the line `--version` prints>: a stub shellcheck that prints that line for --version and logs any other run.
 # shellcheck disable=SC2016 # the stub's own $1 must stay literal in the file it writes
 stub_sc() { printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\necho shellcheck >> ran.log\nexit 0\n' "$2" > "$1" && chmod +x "$1"; }
+
+# stub_al <path> <the line `--version` prints>: a stub actionlint, the same shape as stub_sc.
+# shellcheck disable=SC2016 # the stub's own $1 must stay literal in the file it writes
+stub_al() { printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\necho actionlint >> ran.log\nexit 0\n' "$2" > "$1" && chmod +x "$1"; }
 
 # mk_scratch <name>: a git repo with stub check scripts, a stub shellcheck, the script under test and the real
 # process-rule-checks.sh, committed on main. Every stub logs its name to ran.log and exits 0.
@@ -50,6 +55,7 @@ STUB
   # the stub reports the pinned version (read from the real version file), as a correct local install does
   stub_sc "$d/bin/shellcheck" "version: $PIN"
   chmod +x "$d/bin/shellcheck"
+  stub_al "$d/bin/actionlint" "$AL_PIN"
   # files the new shellcheck steps expect (the stub shellcheck accepts anything)
   for s in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do
     mkdir -p "$d/$(dirname "$s")"
@@ -57,7 +63,7 @@ STUB
     chmod +x "$d/$s"
   done
   cp "$PREFLIGHT" "$d/scripts/preflight.sh"
-  cp "$REPO_ROOT/scripts/install-shellcheck.sh" "$REPO_ROOT/scripts/shellcheck-version.txt" "$d/scripts/"
+  cp "$REPO_ROOT/scripts/install-shellcheck.sh" "$REPO_ROOT/scripts/shellcheck-version.txt" "$REPO_ROOT/scripts/install-actionlint.sh" "$REPO_ROOT/scripts/actionlint-version.txt" "$d/scripts/"
   cp "$REPO_ROOT/scripts/process-rule-checks.sh" "$d/scripts/process-rule-checks.sh"
   (
     cd "$d" || exit 1
@@ -80,7 +86,7 @@ echo "case 1: all stubs pass"
 d=$(mk_scratch c1)
 run_in "$d"
 check 0 "$RC" "exit 0"
-check 13 "$(count_lines '^ok ')" "thirteen ok lines"
+check 14 "$(count_lines '^ok ')" "fourteen ok lines"
 check 0 "$(count_lines '^FAIL')" "no FAIL line"
 
 echo "case 2: one failing stub, later checks still run"
@@ -94,7 +100,7 @@ STUB
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-fences.test.sh')" "FAIL line for the stub"
-check 12 "$(count_lines '^ok ')" "other twelve are ok"
+check 13 "$(count_lines '^ok ')" "other thirteen are ok"
 check yes "$(grep -q '^check-golden.sh$' "$d/ran.log" && echo yes || echo no)" "the last check still ran"
 check 15 "$(count_lines '^       | line')" "failed output cut to the last 15 lines"
 check 0 "$(count_lines '| line 1$')" "oldest lines dropped"
@@ -105,7 +111,7 @@ rm "$d/scripts/check-golden.sh"
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "FAIL line for the missing script"
-check 12 "$(count_lines '^ok ')" "the other twelve ran"
+check 13 "$(count_lines '^ok ')" "the other thirteen ran"
 
 echo "case 3b: a missing program is a FAIL"
 d=$(mk_scratch c3b)
@@ -116,7 +122,7 @@ done
 OUT=$(cd "$d" && PATH="$d/tools" "$d/tools/bash" scripts/preflight.sh 2>&1)
 RC=$?
 check 1 "$RC" "exit 1"
-check 4 "$(count_lines '^FAIL.*shellcheck')" "FAIL line for the version check and each of the three shellcheck checks when it is not installed"
+check 5 "$(count_lines '^FAIL.*shellcheck')" "FAIL line for the version check, each of the three shellcheck checks and the actionlint check when shellcheck is not installed"
 check 9 "$(count_lines '^ok ')" "the other nine ran"
 
 echo "case 4: unknown argument is exit 2"
@@ -134,7 +140,7 @@ OUT=$(cd "$d" && PATH="$d/bin:$PATH" SKIP_PREFLIGHT=1 PREFLIGHT_SKIP=1 SKIP=chec
 RC=$?
 check 1 "$RC" "exit 1 with skip variables set"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "the failing check still fails"
-check 12 "$(count_lines '^ok ')" "all other checks still ran"
+check 13 "$(count_lines '^ok ')" "all other checks still ran"
 
 echo "case 6: --body with a gate-path diff"
 d=$(mk_scratch c6)
@@ -155,7 +161,7 @@ run_in "$d" --body "$bad" --changed main
 check 1 "$RC" "missing Probe list: exit 1"
 check 1 "$(count_lines '^FAIL.*PR body')" "FAIL line for the body"
 check 1 "$(count_lines 'Probe list')" "the output names the missing heading"
-check 13 "$(count_lines '^ok ')" "the thirteen checks still ran"
+check 14 "$(count_lines '^ok ')" "the fourteen checks still ran"
 check 1 "$(count_lines '^  gate-one')" "--changed printed the affected gates"
 check 1 "$(count_lines '^Affected gates (run those that finish in under 5 minutes; CI runs all)$')" "affected gates title"
 run_in "$d" --body "$T/nope.md"
@@ -166,14 +172,36 @@ d=$(mk_scratch c6b)
 stub_sc "$d/bin/shellcheck" "version: 0.9.0"
 run_in "$d"
 check 1 "$RC" "a stub 0.9.0 shellcheck: exit 1"
-check 1 "$(count_lines '^FAIL.*install-shellcheck.sh --check')" "FAIL line for the version check"
-check 1 "$(count_lines "local shellcheck is 0.9.0 but the repo pins $PIN")" "the message names both versions"
-check 1 "$(count_lines 'install-shellcheck.sh --install')" "the message says how to install the pinned version"
+check 2 "$(count_lines '^FAIL.*install-shellcheck.sh --check')" "FAIL line for the version check and for the actionlint check that repeats it"
+check 2 "$(count_lines "local shellcheck is 0.9.0 but the repo pins $PIN")" "the message names both versions"
+check 2 "$(count_lines 'install-shellcheck.sh --install')" "the message says how to install the pinned version"
 check 12 "$(count_lines '^ok ')" "the other twelve checks still ran"
 stub_sc "$d/bin/shellcheck" "garbage"
 run_in "$d"
 check 1 "$RC" "a shellcheck that prints no version: exit 1"
-check 1 "$(count_lines 'unknown version')" "the message says the version is unknown"
+check 2 "$(count_lines 'unknown version')" "the message says the version is unknown"
+
+echo "case 6c: actionlint is missing, or is not the pinned version"
+d=$(mk_scratch c6c)
+rm "$d/bin/actionlint"
+mkdir -p "$d/tools"
+for t in bash git sed tail env python3 grep awk cat dirname mktemp rm tr find xargs uname; do
+  ln -sf "$(command -v "$t")" "$d/tools/$t"
+done
+ln -sf "$d/bin/shellcheck" "$d/tools/shellcheck"
+OUT=$(cd "$d" && PATH="$d/tools" "$d/tools/bash" scripts/preflight.sh 2>&1)
+RC=$?
+check 1 "$RC" "no actionlint: exit 1"
+check 1 "$(count_lines '^FAIL.*install-actionlint.sh --check')" "FAIL line for the actionlint check"
+check 1 "$(count_lines 'actionlint is not installed; the repo pins')" "the message says actionlint is not installed"
+check 1 "$(count_lines 'install-actionlint.sh --install')" "the message says how to install the pinned version"
+check 13 "$(count_lines '^ok ')" "the other thirteen ran"
+d=$(mk_scratch c6d)
+stub_al "$d/bin/actionlint" "1.7.11"
+run_in "$d"
+check 1 "$RC" "actionlint 1.7.11 on PATH: exit 1"
+check 1 "$(count_lines "local actionlint is 1.7.11 but the repo pins $AL_PIN")" "the message names both versions"
+check 0 "$(grep -c '^actionlint$' "$d/ran.log" 2> /dev/null)" "the wrong-version actionlint was never asked to lint"
 
 echo "case 7: the literal list in the real script"
 want=$(cat <<'WANT'
@@ -182,6 +210,7 @@ bash scripts/install-shellcheck.sh --check
 shellcheck scripts/*.sh
 find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }
 for f in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do [ -x "$f" ] || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f is missing or not executable"; exit 1; }; bash -n "$f" && shellcheck "$f" || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f"; exit 1; }; done
+bash scripts/install-shellcheck.sh --check && bash scripts/install-actionlint.sh --check && actionlint -color .github/workflows/*.yml
 python3 scripts/check-fences.py --root .
 bash scripts/check-fences.test.sh
 bash scripts/workflow-job-ids.test.sh
@@ -193,7 +222,7 @@ bash scripts/changelog-check.sh origin/main || { echo "CI job changelog-fragment
 WANT
 )
 got=$(sed -n "s/^run_check [^ ]* '\(.*\)'\$/\1/p" "$PREFLIGHT")
-check "$want" "$got" "thirteen commands, in order"
+check "$want" "$got" "fourteen commands, in order"
 
 echo
 echo "preflight.test.sh: $PASS passed, $FAIL failed"

@@ -1,0 +1,1 @@
+- `scripts/preflight.sh` now lints `.github/workflows/*.yml` with actionlint at the version CI uses. Both read `scripts/actionlint-version.txt` (version and sha256) through `scripts/install-actionlint.sh`, so a workflow finding no longer shows up only in CI. The shellcheck pin reader matches its keys literally.

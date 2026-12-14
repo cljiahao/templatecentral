@@ -1,0 +1,8 @@
+# scripts/actionlint-version.txt — the one actionlint release CI (validate-skills.yml Quick checks) and scripts/preflight.sh use.
+# Read by scripts/install-actionlint.sh (CI install and the preflight version check). One `key=value` per line.
+# To bump: change version, then each sha256 to the digest of that release's tarball from
+#   https://github.com/rhysd/actionlint/releases (the actionlint_<version>_checksums.txt asset), and fix any new findings in the same PR.
+version=1.7.12
+sha256.linux.amd64=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+sha256.darwin.arm64=aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
+sha256.darwin.amd64=5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644

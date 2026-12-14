@@ -31,12 +31,12 @@ die() {
   exit 1
 }
 
-# field <key>: the value of the one `key=value` line, else a refusal.
+# field <key>: the value of the one `key=value` line (the key is matched literally), else a refusal.
 field() {
   local v
-  v=$(grep -c "^$1=" "$VERSION_FILE" 2> /dev/null) || true
+  v=$(awk -v k="$1" 'index($0, k "=") == 1 { n++ } END { print n + 0 }' "$VERSION_FILE" 2> /dev/null) || true
   [ "${v:-0}" = 1 ] || die "$VERSION_FILE must hold exactly one $1= line"
-  sed -n "s/^$1=//p" "$VERSION_FILE"
+  awk -v k="$1" 'index($0, k "=") == 1 { print substr($0, length(k) + 2) }' "$VERSION_FILE"
 }
 
 [ -r "$VERSION_FILE" ] || die "cannot read $VERSION_FILE"
