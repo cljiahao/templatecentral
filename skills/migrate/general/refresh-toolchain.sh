@@ -4,7 +4,7 @@
 # Every edit is idempotent, adds a missing line or key and never lowers, removes or rewrites one the project has (a release age below the floor is raised, said aloud).
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
-# fastapi: the seeded helpers are added to ruff extend-exclude (pyproject.toml) and to the pyright exclude (pyrightconfig.json).
+# fastapi: the seeded helpers are added to ruff extend-exclude (pyproject.toml) and to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
 set -u
@@ -297,6 +297,6 @@ if regular "$pc"; then
     const m = /^[ \t]+/m.exec(text);
     fs.writeFileSync(f, JSON.stringify(c, null, m ? m[0] : 2) + "\n");
     console.log("Added the seeded helpers to the pyright exclude in pyrightconfig.json.");
-  ' "$pc" scripts/check-comments.py scripts/assertless_tests_py.py scripts/py-env.py || stop "cannot edit $pc"
+  ' "$pc" scripts/check-comments.py scripts/assertless_tests_py.py scripts/py-env.py .claude/.harness-base || stop "cannot edit $pc"
 fi
 exit 0

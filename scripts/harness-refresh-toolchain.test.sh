@@ -122,6 +122,13 @@ refresh "$T/fa" >/dev/null
 c2=$(cat "$T/fa/pyproject.toml" "$T/fa/pyrightconfig.json" "$T/fa/requirements-dev.txt" | cksum)
 if [ "$c1" = "$c2" ]; then ok "fastapi: a second refresh changes no byte"; else no "fastapi: second refresh changed files"; fi
 
+echo "== pyright exclude keeps the harness mirror out (item 164)"
+mkdir -p "$T/pyx"; printf '{\n  "exclude": ["build"],\n  "typeCheckingMode": "strict"\n}\n' >"$T/pyx/pyrightconfig.json"
+PATH="$RUNPATH" bash "$ROOT/skills/migrate/general/refresh-toolchain.sh" "$T/pyx" fastapi "$ROOT/skills/scaffold/shared" >/dev/null 2>&1
+has "pyright: an explicit exclude gains the harness mirror" '.claude/.harness-base' "$T/pyx/pyrightconfig.json"
+has "pyright: the project's own exclude entry is kept" '"build"' "$T/pyx/pyrightconfig.json"
+has "pyright: a refreshed fastapi project excludes the harness mirror" '.claude/.harness-base' "$T/fa/pyrightconfig.json"
+
 echo "== unsupported shape prints a manual step"
 seed "$T/odd" nextjs
 printf 'import js from "@eslint/js";\nexport default wrap(js.configs.recommended);\n' >"$T/odd/eslint.config.mjs"
