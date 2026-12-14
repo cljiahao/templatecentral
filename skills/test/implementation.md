@@ -14,6 +14,13 @@ Write the few tests that protect behaviour you added or changed, run the suite, 
 2. Run the suite: `pnpm test` (Next.js / Vite-React / NestJS) or `python -m pytest test/ -q` (FastAPI)
 3. Report (see Reporting)
 
+## Bug fixes
+
+1. Write the failing test first and run it; see it fail for the reason the bug gives (red) before you touch the fix.
+2. A test that refutes your hypothesis: revert that change, then form the next hypothesis. Never keep a change the test did not support.
+3. After 2 failed fixes, stop. Test the premise (inputs, environment, the code path actually running) before a 3rd fix.
+4. Never make a failing test pass by weakening it; see the `test-removed` item in `.claude/review-checklist.txt`.
+
 ## Dedupe pass
 
 When the suite is slow or large, or when asked: measure with `bash scripts/test-budget.sh -v` (ADR-0001), merge sibling cases into `it.each` / `pytest.mark.parametrize`, and list the tests you propose to delete. Record coverage before (`pnpm test:ci` / `pytest --cov=src`) and re-run after; restore any test whose covered lines or changed-line coverage dropped. Never delete a test of a real code path (branching, validation, error handling, data transformation); a no-value test restates a constant, type or re-export, tests only the framework, or asserts its own mock. Wait for the user's confirmation before deleting any test. Never lower a gate, exclude files or add ignore pragmas to compensate.

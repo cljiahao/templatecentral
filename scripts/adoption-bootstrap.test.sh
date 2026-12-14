@@ -192,6 +192,7 @@ refresh() {
   (cd "$D" && git init -q -b main . && echo base > README.md && git add -A && git commit -q -m base)
   PS_VER=$2 PS_ROUTE=${4:-adopt} put_seeded "$D"
   if [ -n "${BASE_SED:-}" ]; then sed -i.bak "$BASE_SED" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"; fi
+  if [ -n "${BASE_MANY:-}" ]; then mkdir -p "$D/many"; (cd "$D/many" && seq 1 "$BASE_MANY" | sed 's/^/a-long-file-name-that-pads-the-tree-listing-/; s/$/.txt/' | xargs touch); fi
   commit_all "$D" harness
   (cd "$D" && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
   PS_VER=$3 PS_ROUTE=${5:-${4:-adopt}} PS_EXTRA='# refreshed' put_seeded "$D"
@@ -297,14 +298,87 @@ refresh_base_route() { # <name> <sed-expr applied to the base manifest only>
   baseline 'lint\tsrc/app.ts\t3\n'
   commit_all "$D"
 }
+# R8a (changed by the legacy rule): a base with no route key at 9.9.8 is NOT a legacy harness, because 9.9.8 is not older than the route-introducing version, so it stays refused, now for the version.
 refresh_base_route r8a '/"route"/d'
-rat; check 1 "$EC" "R8a: a base without a route is refused ($OUT)"
+rat; check 1 "$EC" "R8a: a base without a route at a version that already records one is refused ($OUT)"
 has "$NOTGRANTED" "$OUT" "R8a: reason printed"
+has "first version that records one" "$OUT" "R8a: reason names the version condition"
 refresh_base_route r8b 's/"route": "adopt"/"route": 7/'
 rat; check 1 "$EC" "R8b: a base with a malformed route is refused ($OUT)"
 refresh_base_route r8c 's/^  "route": "adopt",$/  "route": "adopt",\n  "route": "adopt",/'
 rat; check 1 "$EC" "R8c: a base with a doubled route is refused ($OUT)"
 has "$NOTGRANTED" "$OUT" "R8c: reason printed"
+
+# L: a legacy base (seeded before manifests carried a route) refreshes; the route key is absent at the base only.
+legacy() { # <name> <base version> <head version> <head route>
+  BASE_SED='/"route"/d' refresh "$1" "$2" "$3" adopt "$4"
+  baseline 'lint\tsrc/app.ts\t3\n'
+  commit_all "$D"
+}
+legacy l1 5.7.0 9.9.9 adopt
+rat; check 0 "$EC" "L1: a legacy base refreshed with route adopt is granted ($OUT)"
+legacy l1b 6.0.3 9.9.9 scaffold
+rat; check 0 "$EC" "L1b: a legacy base refreshed with route scaffold is granted ($OUT)"
+legacy l1c 7.2.2 8.0.0 adopt
+rat; check 0 "$EC" "L1c: the newest released legacy base (7.2.2) is granted ($OUT)"
+legacy l2 6.0.3 6.0.3 adopt
+rat; check 1 "$EC" "L2: a legacy base at the same version is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "L2: reason printed"
+legacy l3 5.7.0 9.9.9 adopt
+printf '# local edit\n' >> "$D/scripts/check-workarounds.sh"
+commit_all "$D"
+rat; check 1 "$EC" "L3: a legacy base with a hash-mismatched seeded file is refused ($OUT)"
+has "differs from its seeded hash" "$OUT" "L3: reason names the hash mismatch"
+legacy l3b 5.7.0 9.9.9 adopt
+sed -i.bak 's/^  "templatecentral_version": "9.9.9",$/  "templatecentral_version": "9.9.9",\n  "refresh": "partial",/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "L3b: a legacy base with a partial mark is refused ($OUT)"
+legacy l3c 5.7.0 9.9.9 refresh
+rat; check 1 "$EC" "L3c: a legacy base with an unknown HEAD route is refused ($OUT)"
+legacy l3d 5.7.0 9.9.9 adopt
+sed -i.bak '/"route"/d' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+rat; check 1 "$EC" "L3d: a legacy base with no HEAD route is refused ($OUT)"
+legacy l3e 5.7.0 5.7.0 adopt
+rat; check 1 "$EC" "L3e: a legacy base with an older-or-equal HEAD version is refused ($OUT)"
+# R8b/R8c again on a legacy-aged base: a present-but-bad route key does not take the legacy path.
+BASE_SED='s/"route": "adopt"/"route": 7/' refresh l3f 5.7.0 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "L3f: a malformed base route on an old base is still refused ($OUT)"
+BASE_SED='s/^  "route": "adopt",$/  "route": "adopt",\n  "route": "adopt",/' refresh l3g 5.7.0 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "L3g: a doubled base route on an old base is still refused ($OUT)"
+BASE_SED='s/"route": "adopt"/"route": "refresh"/' refresh l3h 5.7.0 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "L3h: an unknown base route value on an old base is still refused ($OUT)"
+BASE_SED='s/"route": "adopt"/"route": "scaffold"/' refresh l3i 5.7.0 9.9.9 adopt adopt
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 1 "$EC" "L3i: a base route that differs from HEAD's on an old base is still refused ($OUT)"
+# L4: no route key at a version that already records one is not legacy.
+legacy l4 8.0.0 9.9.9 adopt
+rat; check 1 "$EC" "L4: a route-less base at the route-introducing version is refused ($OUT)"
+has "$NOTGRANTED" "$OUT" "L4: reason printed"
+
+# P1 (scaffold route, so a misjudged adoption is refused rather than granted): a base tree far larger than a pipe buffer (20000 names, about 1 MB of listing; 4000 is too few to make git hit SIGPIPE), the harness path sorting first, under pipefail: the lookup must not read an early-exiting grep as "no harness".
+BASE_MANY=20000 refresh pf1 9.9.8 9.9.9 scaffold
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+rat; check 0 "$EC" "P1: a refresh on a base with a 20000-file tree is granted under pipefail ($OUT)"
+# P2: a merge base whose tree cannot be read: refused.
+refresh pf2 9.9.8 9.9.9
+baseline 'lint\tsrc/app.ts\t3\n'
+commit_all "$D"
+BT=$(cd "$D" && git rev-parse "origin/main^{tree}")
+rm -f "$D/.git/objects/${BT%"${BT#??}"}/${BT#??}"
+# shellcheck source=/dev/null
+OUT=$(cd "$D" && set -o pipefail && . scripts/lib.sh && adoption_bootstrap "$(git rev-parse origin/main)" . 2>&1 >/dev/null); EC=$?
+check 1 "$EC" "P2: adoption_bootstrap refuses an unreadable merge base tree ($OUT)"
+has "cannot read the merge base tree" "$OUT" "P2: reason printed"
+rat; check 2 "$EC" "P2: the ratchet fails closed on it too ($OUT)"
 
 # (f) version missing, not numeric, or doubled at HEAD.
 refresh r6e 9.9.8 9.9.9
@@ -379,6 +453,21 @@ adopt e5e
 lines 1500 "$D/uv.lock"
 commit_all "$D"
 cs; check 0 "$EC" "E5e: the root uv.lock is not counted under a grant ($OUT)"
+adopt e5f
+lines 2000 "$D/pnpm-lock.yaml"
+commit_all "$D"
+cs; check 0 "$EC" "E5f: the root pnpm-lock.yaml is not counted under a grant ($OUT)"
+has "lockfile" "$OUT" "E5f: the lockfile exemption is reported"
+adopt e5g
+(cd "$D" && ln -s src/app.ts uv.lock)
+commit_all "$D"
+cs; check 0 "$EC" "E5g: a root uv.lock that is a symlink weighs one line ($OUT)"
+case "$OUT" in *"lockfile(s) are not counted"*) FAIL=$((FAIL + 1)); echo "FAIL: E5g: a symlinked uv.lock must not be exempted ($OUT)" ;; *) PASS=$((PASS + 1)) ;; esac
+adopt e5h
+mkdir -p "$D/sub"
+lines 2000 "$D/sub/uv.lock"
+commit_all "$D"
+cs; check 1 "$EC" "E5h: a nested sub/uv.lock is counted under a grant ($OUT)"
 # the exempt list and the lockfiles check-supply-chain.sh reads must not drift.
 LIBLIST=$(sed -n 's/^TC_SUPPLY_CHAIN_LOCKS="\(.*\)"$/\1/p' "$SEED/lib.sh")
 SCLOOP=$(sed -n 's/^  for f in \(.*\) requirements\*\.txt; do$/\1/p' "$SEED/check-supply-chain.sh")
