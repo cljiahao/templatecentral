@@ -22,6 +22,11 @@ echo $$ >"$1/pids/$2.self"
 wait
 WEOF
 
+# stubborn worker: ignores TERM and starts a child that ignores it too; only KILL stops the group
+cat >"$W/stubborn.sh" <<'WEOF'
+bash -c 'trap "" TERM; sleep 41 & echo $! >"$1/pids/$2.child"; echo $$ >"$1/pids/$2.self"; while :; do sleep 1; done' _ "$1" "$2"
+WEOF
+
 # 1. pool: every case runs, output keeps start order, a failing case fails the run and is named
 cat >"$W/pool.sh" <<'EOF2'
 source "$1/scripts/parallel-cases.sh"
@@ -54,53 +59,65 @@ EOF2
 bash "$W/empty.sh" "$HERE/.." >/dev/null 2>&1; check "a run with no case fails" 1 $?
 
 # 3. interrupt a pool: no worker, no grandchild, no scratch folder, non-zero exit, and the caller's own EXIT trap still ran
-interrupt_pool() { # <signal>
+interrupt_pool() { # <signal> [worker script, default worker.sh] [label suffix]
+  local wk=${2:-worker.sh} lab="${3:-}" nproc=6
+  [ "$wk" = worker.sh ] || nproc=2
   reset
   cat >"$W/int.sh" <<'EOF2'
 source "$1/scripts/parallel-cases.sh"
 D=$(mktemp -d "$TMPDIR/drvtmp.XXXXXX"); MARK="$2/exit-trap"; trap 'rm -rf "$D"; : >"$MARK"' EXIT
 pc_init || exit 2
-for i in 1 2 3 4 5 6; do pc_run "case $i" bash "$2/worker.sh" "$2" "$i"; done
+for i in $(seq 1 "$3"); do pc_run "case $i" bash "$2/$4" "$2" "$i"; done
 pc_finish
 EOF2
-  PC_JOBS=3 bash "$W/int.sh" "$HERE/.." "$W" >/dev/null 2>&1 &
+  set -m # the driver keeps the default INT (a job started with & otherwise ignores it), as a foreground Ctrl-C would
+  PC_JOBS=3 bash "$W/int.sh" "$HERE/.." "$W" "$nproc" "$wk" >/dev/null 2>&1 &
   local pid=$!
-  waitfor 6 || echo "(workers slow to start)"
+  set +m
+  waitfor $(( (nproc < 3 ? nproc : 3) * 2 )) || echo "(workers slow to start)"
   kill -"$1" "$pid"; wait "$pid"; local rc=$?
   sleep 0.3
-  if [ "$rc" -ne 0 ]; then echo "ok   $1 on a pool: exits non-zero ($rc)"; else echo "FAIL $1 on a pool: exit $rc"; fail=1; fi
-  check "$1 on a pool: no worker or grandchild alive" 0 "$(alive)"
-  check "$1 on a pool: no scratch folder left" 0 "$(left)"
-  check "$1 on a pool: the caller's EXIT trap still ran" yes "$([ -e "$W/exit-trap" ] && echo yes || echo no)"
+  if [ "$rc" -ne 0 ]; then echo "ok   $1 on a pool$lab: exits non-zero ($rc)"; else echo "FAIL $1 on a pool$lab: exit $rc"; fail=1; fi
+  check "$1 on a pool$lab: no worker or grandchild alive" 0 "$(alive)"
+  check "$1 on a pool$lab: no scratch folder left" 0 "$(left)"
+  check "$1 on a pool$lab: the caller's EXIT trap still ran" yes "$([ -e "$W/exit-trap" ] && echo yes || echo no)"
 }
 interrupt_pool TERM
 interrupt_pool HUP
+interrupt_pool INT
+interrupt_pool TERM stubborn.sh " (workers ignoring TERM)"
 
 # 4. interrupt a chunked script
-reset
-cat >"$W/chunked.sh" <<'EOF2'
+interrupt_chunked() { # <worker script> <label suffix> <pids expected>
+  reset
+  cat >"$W/chunked.sh" <<EOF2
 #!/usr/bin/env bash
-HERE=${PC_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}
-source "$REPO/scripts/parallel-cases.sh"
+HERE=\${PC_SCRIPT_DIR:-\$(cd "\$(dirname "\$0")" && pwd)}
+source "\$REPO/scripts/parallel-cases.sh"
 pc_chunked
-T=$(mktemp -d "$TMPDIR/drvtmp.XXXXXX"); trap 'rm -rf "$T"' EXIT
+T=\$(mktemp -d "\$TMPDIR/drvtmp.XXXXXX"); trap 'rm -rf "\$T"' EXIT
 #@pc-preamble-end
-bash "$W/worker.sh" "$W" a
+bash "\$W/$1" "\$W" a
 #@pc-chunk
-bash "$W/worker.sh" "$W" b
+bash "\$W/$1" "\$W" b
 #@pc-chunk
-bash "$W/worker.sh" "$W" c
+bash "\$W/$1" "\$W" c
 #@pc-footer
 exit 0
 EOF2
-export REPO="$HERE/.." W
-PC_JOBS=3 bash "$W/chunked.sh" >/dev/null 2>&1 &
-pid=$!
-waitfor 6 || echo "(workers slow to start)"
-kill -TERM "$pid"; wait "$pid"; rc=$?
-sleep 0.3
-if [ "$rc" -ne 0 ]; then echo "ok   TERM on a chunked script: exits non-zero ($rc)"; else echo "FAIL TERM on a chunked script: exit $rc"; fail=1; fi
-check "TERM on a chunked script: no worker or grandchild alive" 0 "$(alive)"
-check "TERM on a chunked script: no scratch folder left (pc, pcc, the pieces' own temp dirs)" 0 "$(left)"
+  export REPO="$HERE/.." W
+  set -m
+  PC_JOBS=3 bash "$W/chunked.sh" >/dev/null 2>&1 &
+  local pid=$!
+  set +m
+  waitfor "$3" || echo "(workers slow to start)"
+  kill -TERM "$pid"; wait "$pid"; local rc=$?
+  sleep 0.3
+  if [ "$rc" -ne 0 ]; then echo "ok   TERM on a chunked script$2: exits non-zero ($rc)"; else echo "FAIL TERM on a chunked script$2: exit $rc"; fail=1; fi
+  check "TERM on a chunked script$2: no worker or grandchild alive" 0 "$(alive)"
+  check "TERM on a chunked script$2: no scratch folder left (pc, pcc, the pieces' own temp dirs)" 0 "$(left)"
+}
+interrupt_chunked worker.sh "" 6
+interrupt_chunked stubborn.sh " (workers ignoring TERM)" 6
 
 exit $fail

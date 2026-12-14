@@ -31,11 +31,16 @@
 # Interrupts: the first pc_init (or pc_chunked) installs traps. Each worker runs in its own process group; on INT, TERM,
 # HUP or any exit the helper sends TERM to every running group (KILL after a short grace), waits, and removes its scratch
 # folders. The caller's own EXIT trap is kept and runs after the helper's, so the caller's temp dir is still removed.
-# A caller that sets its EXIT trap after pc_init replaces the helper's EXIT hook; the INT/TERM/HUP hooks stay.
+# The helper records each worker's group id at launch and, after the grace, sends KILL to every group still answering, so a
+# worker that ignores TERM (and its children) is stopped too. A caller that sets its EXIT trap after pc_init replaces the helper's
+# EXIT hook; the INT/TERM/HUP hooks stay.
+# Will not catch: SIGKILL of the driver itself; a driver started with SIGINT ignored (a shell backgrounded with `&`), where the
+# INT hook is inert (a foreground Ctrl-C, and a CI cancel, which sends TERM or HUP, are caught); a worker that moves itself into
+# another process group (setsid) before the interrupt.
 # A run that finishes with no case run at all fails: an empty pool is a broken script, not a pass.
 
 PC_JOBS="${PC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
-PC_DIR=""; PC_CHUNK_DIR=""; PC_SEQ=0; PC_TOTAL=0; PC_RAN=0; PC_EMPTY_OK=""; PC_FAILED=0; PC_PASS_SUM=0; PC_FAIL_SUM=0; PC_LABEL=""; PC_TRAPPED=""
+PC_DIR=""; PC_CHUNK_DIR=""; PC_SEQ=0; PC_TOTAL=0; PC_RAN=0; PC_EMPTY_OK=""; PC_FAILED=0; PC_PASS_SUM=0; PC_FAIL_SUM=0; PC_LABEL=""; PC_TRAPPED=""; PC_PGIDS=""
 
 pc_check_jobs() {
   case "$PC_JOBS" in
@@ -43,12 +48,22 @@ pc_check_jobs() {
   esac
 }
 
-pc_cleanup() { # stop every running worker group, then remove the scratch folders; safe to call twice
-  local p t
-  for p in $(jobs -rp); do kill -TERM -- "-$p" 2>/dev/null; done
-  t=0
-  while [[ -n "$(jobs -rp)" && $t -lt 30 ]]; do sleep 0.1; t=$((t + 1)); done
-  for p in $(jobs -rp); do kill -KILL -- "-$p" 2>/dev/null; done
+pc_prune() { # forget the process groups that have no member left, so a reused group id is never signalled
+  local g keep=""
+  for g in $PC_PGIDS; do kill -0 -- "-$g" 2>/dev/null && keep="$keep $g"; done
+  PC_PGIDS=$keep
+}
+
+pc_cleanup() { # stop every worker group still answering, TERM first and KILL after a grace, then remove the scratch folders; safe to call twice
+  local g t=0
+  for g in $PC_PGIDS; do kill -TERM -- "-$g" 2>/dev/null; done
+  while [[ $t -lt 30 ]]; do # a group outlives its leader, so ask the group itself, not the job table
+    pc_prune
+    [[ -z "$PC_PGIDS" ]] && break
+    sleep 0.1; t=$((t + 1))
+  done
+  for g in $PC_PGIDS; do kill -KILL -- "-$g" 2>/dev/null; done
+  PC_PGIDS=""
   wait 2>/dev/null
   [[ -n "$PC_DIR" ]] && rm -rf "$PC_DIR"
   [[ -n "$PC_CHUNK_DIR" ]] && rm -rf "$PC_CHUNK_DIR"
@@ -79,11 +94,13 @@ pc_running() { local n=0 p; for p in $(jobs -rp); do n=$((n + 1)); done; echo "$
 pc_run() { # pc_run <name> <cmd...>
   local name=$1; shift
   while [[ $(pc_running) -ge $PC_JOBS ]]; do sleep 0.05; done
+  pc_prune
   PC_SEQ=$((PC_SEQ + 1))
   local id; id=$(printf '%05d' "$PC_SEQ")
   printf '%s\n' "$name" >"$PC_DIR/$id.name"
   set -m # job control only for this launch: the worker becomes its own process group, so one kill reaches its whole tree
   ( "$@" >"$PC_DIR/$id.out" 2>&1; echo $? >"$PC_DIR/$id.rc" ) &
+  PC_PGIDS="$PC_PGIDS $!" # with job control the new job leads its own group: its pid is the group id
   set +m
 }
 
@@ -105,6 +122,7 @@ pc_finish() {
     PC_TOTAL=$((PC_TOTAL + 1))
     [[ "$rc" == 0 ]] || { PC_FAILED=$((PC_FAILED + 1)); echo "case failed (exit $rc): $(cat "$f")"; }
   done
+  pc_prune
   PC_RAN=$((PC_RAN + PC_TOTAL))
   if [[ $PC_TOTAL -eq 0 && -z "$PC_EMPTY_OK" ]]; then echo "parallel-cases: no case ran" >&2; PC_FAILED=1; fi
   rm -rf "$PC_DIR"; PC_DIR=""
