@@ -18,9 +18,11 @@ contract|-|-
 # tc-end
 # tc-only: fastapi
 importlinter|scripts/check-import-layers.sh|ci-gates.sh importlinter
+pysonar|scripts/check-py-sonar.sh|-
 # tc-end
 # tc-only: nestjs nextjs vite-react
 importlinter|-|-
+pysonar|-|-
 # tc-end
 ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet
 supplychain|-|ci-gates.sh supplychain
