@@ -690,6 +690,8 @@ jobs:
         run: bash scripts/seeded-import-layers.test.sh
       - name: Dead-code gate tests
         run: bash scripts/seeded-dead-code.test.sh
+      - name: Python Sonar parity gate tests
+        run: bash scripts/seeded-py-sonar.test.sh
       - name: Count tokens against origin/main
         continue-on-error: true
         run: |
