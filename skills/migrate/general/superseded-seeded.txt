@@ -8,3 +8,10 @@ d164a2c1861a78f9f2e888761934fbc49cca8ad2035bdac33af09fe6d93328c2	.claude/hooks/u
 c69f6097a629aa85f321c8c08b61d6dee62d75b82f8647e7034fd0cc08a8172e	.claude/hooks/post-edit-typecheck.sh	-	7.0.0
 48d0784d1cca1174cb9877d7b9d8579f3585ca53dc927d3e463ca1fdde24922d	.claude/hooks/subagent-stop.sh	-	7.0.0
 5d78b8182662883b34d6cf1384b60443aa6577f2236e217d42ea0a8a3ea6d2cd	.claude/hooks/subagent-stop.sh	-	7.0.0
+# post-tool-failure.sh was a seeded hook in the 5.x releases (TypeScript and Python body each) until 6.0.0; nothing replaces it. The generated rows below list every other body any release shipped.
+31af87da10f31b5ead1d5fa455ffeb8903956ed2dacb5ef7319b1e8a2822efcd	.claude/hooks/post-tool-failure.sh	-	5.7.0
+a39b25dd2bf30504c18016da94d52b6849ce34dd478c5f2ca804ad0489e4e89f	.claude/hooks/post-tool-failure.sh	-	5.7.0
+# BEGIN generated retired rows (gen-pristine-hashes.sh writes these; do not edit by hand)
+f17a4f6cb67b023f1058acb542b43ccf294de612e5d15352776ffbb50366b509	.claude/hooks/post-edit-typecheck.sh	-	5.0.1
+8107bdb11b7dbe71121d24e1e585284f430503f96713b5bcc646308a9c777da5	.claude/hooks/subagent-stop.sh	-	5.0.1
+# END generated retired rows
