@@ -228,7 +228,7 @@ EOF
     # pip-audit release run through pipx; bump deliberately, it decides what fails the build
     PIP_AUDIT_VERSION="2.10.1"
     # An allowlist entry may not silence an advisory for longer than this many days
-    MAX_EXPIRY_DAYS=180
+    MAX_EXPIRY_DAYS=90
     allow=".claude/dep-audit-allow.txt"
     tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/deps.XXXXXX")
     # fail() exits, so the trap covers every failure path
@@ -300,6 +300,7 @@ EOF
     fi
     # One line per finding: <package>|<severity>|<ids>, or !<package>: not audited
     : > "$tmp/found"
+    : > "$tmp/seen"
     cat > "$tmp/pa.py" <<'PY'
 import json, re, sys
 try:
@@ -336,8 +337,8 @@ PY
     if [ -f pnpm-lock.yaml ]; then
       audited=1
       need pnpm
-      # Exits non-zero when it finds anything; the report decides
-      pnpm audit --json --prod > "$tmp/report.json" 2> "$tmp/err.txt"
+      # Production and dev dependencies, every severity. Exits non-zero when it finds anything; the report decides
+      pnpm audit --json > "$tmp/report.json" 2> "$tmp/err.txt"
       node - "$tmp/report.json" >> "$tmp/found" <<'JS'
 const fs = require("fs");
 let report;
@@ -348,7 +349,6 @@ const total = Number.isFinite(meta.totalDependencies) ? meta.totalDependencies
   : ["dependencies", "devDependencies", "optionalDependencies"].reduce((n, k) => n + (Number.isFinite(meta[k]) ? meta[k] : 0), 0);
 if (!(total > 0)) process.exit(4);
 for (const a of Object.values(report.advisories)) {
-  if (a.severity !== "high" && a.severity !== "critical") continue;
   const ids = [a.github_advisory_id, ...(Array.isArray(a.cves) ? a.cves : [])].filter(Boolean);
   console.log((a.module_name || "unknown") + "|" + a.severity + "|" + (ids.length ? ids : ["advisory-" + a.id]).join(" "));
 }
@@ -363,7 +363,7 @@ JS
       if [ -f uv.lock ]; then
         need uv
         # --no-emit-project: a packaged project exports itself as "-e .", which pip-audit can only skip.
-        uv export --frozen --no-dev --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export)"; }
+        uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export)"; }
         # The export is hash-pinned, so pip-audit has nothing to resolve or build.
         py_audit "$tmp/req.txt" uv.lock --no-deps --disable-pip
       fi
@@ -378,15 +378,21 @@ JS
       covered=0
       for id in $ids; do
         id_upper=$(printf '%s' "$id" | tr '[:lower:]' '[:upper:]')
+        printf '%s\n' "$id_upper" >> "$tmp/seen"
         if vgrep "$id_upper" -x -F -f "$tmp/allowed"; then covered=1; break; fi
       done
       [ "$covered" -eq 1 ] || blocked="$blocked${blocked:+$'\n'}  - $pkg: $ids ($sev)"
     done < <(sort -u "$tmp/found")
+    # An allowlist entry that matches no current advisory is stale: remove it, so the list cannot grow into a blanket pass.
+    while IFS= read -r id; do
+      [ -n "$id" ] || continue
+      vgrep "$id" -x -F -f "$tmp/seen" || { echo "stale allowlist entry: $id matches no current advisory" >&2; blocked="$blocked${blocked:+$'\n'}  - stale allowlist entry $id"; }
+    done < <(sort -u "$tmp/allowed")
     if [ -n "$blocked" ]; then
       printf '%s\n' "$blocked" >&2
-      fail "High/critical advisories or unaudited packages (listed above). Upgrade the dependency, or allowlist an audited advisory in $allow with an expiry date and a reason. Unaudited packages cannot be allowlisted: install the missing audit tool or make the package auditable, or remove it."
+      fail "Known advisories (any severity, production or dev dependency), stale allowlist entries or unaudited packages (listed above). Upgrade the dependency; never allowlist it unless no fix exists. A human may allowlist an audited advisory in $allow with an expiry date (at most $MAX_EXPIRY_DAYS days) and a reason. Delete stale entries. Unaudited packages cannot be allowlisted: install the missing audit tool or make the package auditable, or remove it."
     fi
-    echo "deps: no unallowlisted high or critical advisories, every package audited"
+    echo "deps: no unallowlisted advisories of any severity, every package audited"
     ;;
   workarounds)
     pr_only

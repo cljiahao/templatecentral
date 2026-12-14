@@ -1988,8 +1988,17 @@ days_from_now() { date -u -d "+$1 days" +%Y-%m-%d 2>/dev/null || date -u -v"+${1
 FUT=$(days_from_now 90)
 expect_deps 0 "pnpm, no advisories passes" pnpm-lock.yaml "$PNPM_CLEAN" "" ""
 expect_deps 1 "pnpm, one high advisory fails" pnpm-lock.yaml "$PNPM_HIGH" "" "GHSA-aaaa-bbbb-cccc"
-expect_deps 0 "pnpm, moderate only passes" pnpm-lock.yaml "$PNPM_MOD" "" ""
+expect_deps 1 "pnpm, moderate advisory fails" pnpm-lock.yaml "$PNPM_MOD" "" "GHSA-dddd-eeee-ffff"
 expect_deps 0 "pnpm, high advisory allowlisted until future" pnpm-lock.yaml "$PNPM_HIGH" "# why\nGHSA-aaaa-bbbb-cccc $FUT no fix released yet\n" ""
+PNPM_LOW="{\"advisories\":{\"4\":{\"id\":4,\"module_name\":\"debug\",\"severity\":\"low\",\"github_advisory_id\":\"GHSA-mmmm-nnnn-oooo\"}},$PNPM_META}"
+expect_deps 1 "pnpm, low advisory fails" pnpm-lock.yaml "$PNPM_LOW" "" "GHSA-mmmm-nnnn-oooo"
+expect_deps 0 "pnpm, moderate advisory allowlisted until future passes" pnpm-lock.yaml "$PNPM_MOD" "GHSA-dddd-eeee-ffff $FUT no fix released yet\n" ""
+expect_deps 1 "allowlist entry matching no advisory fails as stale" pnpm-lock.yaml "$PNPM_CLEAN" "GHSA-aaaa-bbbb-cccc $FUT no longer needed\n" "stale allowlist entry"
+expect_deps 1 "stale entry fails even when another entry matches" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $FUT reason\nGHSA-zzzz-zzzz-zzzz $FUT reason\n" "stale allowlist entry GHSA-ZZZZ-ZZZZ-ZZZZ"
+rm -f "$DB/argv"
+expect_deps 0 "pnpm audit covers dev dependencies and every severity" pnpm-lock.yaml "$PNPM_CLEAN" "" ""
+grep -qx 'audit --json' "$DB/argv"
+check 0 "$?" "deps: pnpm audit runs without --prod"
 expect_deps 1 "allowlist entry expired fails" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2000-01-01 old\n" "expired"
 expect_deps 1 "allowlist expired entry fails even with no advisory" pnpm-lock.yaml "$PNPM_CLEAN" "GHSA-aaaa-bbbb-cccc 2000-01-01 old\n" "expired"
 expect_deps 1 "allowlist malformed line fails" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc soon whenever\n" "malformed"
@@ -2026,11 +2035,11 @@ expect_deps 1 "allowlist month 13 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHS
 expect_deps 1 "allowlist 2999-02-30 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-02-30 reason\n" "not a calendar date"
 expect_deps 1 "allowlist day 00 is malformed" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-01-00 reason\n" "not a calendar date"
 expect_deps 1 "allowlist 2999-02-29 is malformed (not a leap year)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2999-02-29 reason\n" "not a calendar date"
-expect_deps 1 "allowlist leap day is a real date (rejected only for being too far out)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2996-02-29 reason\n" "more than 180 days out"
+expect_deps 1 "allowlist leap day is a real date (rejected only for being too far out)" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc 2996-02-29 reason\n" "more than 90 days out"
 rm -f "$DB/argv"
 expect_deps 1 "uv.lock audits the exported requirements" uv.lock "$PIP_VULN" "" "PYSEC-2099-1"
-grep -q '^export --frozen --no-dev --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o ' "$DB/argv"
-check 0 "$?" "deps: uv.lock exports prod requirements without the project itself, quietly"
+grep -q '^export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o ' "$DB/argv"
+check 0 "$?" "deps: uv.lock exports prod and dev requirements without the project itself, quietly"
 grep -qE '^run pip-audit==[0-9.]+ -r .*req\.txt --no-deps --disable-pip --format json --progress-spinner off$' "$DB/argv"
 check 0 "$?" "deps: uv.lock audit runs the pinned pip-audit on the hash-pinned export without resolving"
 # A packaged project: the uv stub exports `-e .` unless told not to, and pip-audit skips it.
@@ -2101,9 +2110,9 @@ for manifest in package.json5 package.yaml; do
 done
 unset SEED_FILE SEED_BODY
 
-# Expiry horizon: at most 180 days ahead of today (UTC).
-expect_deps 0 "allowlist expiry 180 days out is accepted" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 180) reason\n" ""
-expect_deps 1 "allowlist expiry 181 days out is rejected" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 181) reason\n" "expiry more than 180 days out"
+# Expiry horizon: at most 90 days ahead of today (UTC).
+expect_deps 0 "allowlist expiry 90 days out is accepted" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 90) reason\n" ""
+expect_deps 1 "allowlist expiry 91 days out is rejected" pnpm-lock.yaml "$PNPM_HIGH" "GHSA-aaaa-bbbb-cccc $(days_from_now 91) reason\n" "expiry more than 90 days out"
 rm -f "$DB/argv"
 FIXTURE_REQ="$T/deps-fixture-req"
 printf '%s' "$PIP_VULN" > "$FIXTURE_REQ"

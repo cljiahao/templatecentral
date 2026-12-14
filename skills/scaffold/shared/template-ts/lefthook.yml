@@ -38,6 +38,10 @@ pre-push:
       run: bash .claude/verify-harness.sh
     docs-check:
       run: bash scripts/check-docs.sh
+    deps:
+      # Fails on a known advisory of any severity in production or dev dependencies, or a stale or expired entry in .claude/dep-audit-allow.txt; the same gate runs in CI. Needs network access to the package registry and pipx for Python.
+      run: bash .claude/ci-gates.sh deps
+      fail_text: Upgrade the dependency named above. Do not allowlist it; a human adds an entry to .claude/dep-audit-allow.txt only when no fix exists. A registry or network failure also stops the push; retry online.
     test-budget:
       run: bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh
     gate-ratchet:
