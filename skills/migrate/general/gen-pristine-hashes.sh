@@ -50,9 +50,9 @@ for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort -
     # Before the manifest: the bodies are the fenced blocks of the kit docs, one row per labelled block.
     for doc in $(git -C "$REPO" ls-tree -r --name-only "$tag" -- "$SHARED" | grep -E "^$SHARED/harness-kit[^/]*[.]md$"); do
       git -C "$REPO" show "$tag:$doc" 2>/dev/null | awk -v shacmd="$HASHCMD | cut -c1-64" '
-        /^```/ { if (inb) { close(cmd); print lab; fflush(); inb = 0; lab = ""; next } if (lab != "") { inb = 1; cmd = shacmd; next } }
+        /^```/ { if (inb) { close(cmd); if (got) print lab; fflush(); inb = 0; got = 0; lab = ""; next } if (lab != "") { inb = 1; cmd = shacmd; next } }
         !inb { if (match($0, /^[*][*]`[^` ]+`[*][*]/)) lab = substr($0, 4, RLENGTH - 6); else if ($0 ~ /^#+ /) lab = ""; next }
-        { print | cmd }
+        { got = 1; print | cmd }
       ' | awk -v v="$ver" 'NR % 2 == 1 { h = $0; next } $0 != ".claude/harness.json" { printf "%s\t%s\t%s\n", h, v, $0 }' >>"$TMP"
     done
     continue

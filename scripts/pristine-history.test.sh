@@ -114,6 +114,15 @@ record "$T/r3" .claude/hooks/post-tool-failure.sh "$T/edited.body"; commit "$T/r
 run "$T/r3" --apply >/dev/null
 check "2 control: an edited retired hook stays" yes "$(exists "$T/r3/.claude/hooks/post-tool-failure.sh")"
 
+echo "== 4 a hash released for one path proves nothing for another path"
+seed "$T/r4" || exit 1
+record "$T/r4" .claude/hooks/protect-files.sh "$FIX/session-context.v6.0.0.body"; commit "$T/r4" seed
+out=$(run "$T/r4")
+absent "4 the foreign body is not planned as a replacement" "REPLACE   .claude/hooks/protect-files.sh" "$out"
+contains "4 the foreign body is held as modified" "MODIFIED" "$(printf '%s\n' "$out" | grep 'protect-files.sh')"
+run "$T/r4" --apply >/dev/null
+check "4 apply leaves the foreign body in place" "$(sha "$FIX/session-context.v6.0.0.body")" "$(sha "$T/r4/.claude/hooks/protect-files.sh")"
+
 echo "== the generated lists are current and cover the fixtures"
 for f in verify-harness.v5.7.0 session-context.v6.0.0 post-edit-typecheck.v5.0.1 post-tool-failure.v5.7.0; do
   h=$(sha "$FIX/$f.body")
