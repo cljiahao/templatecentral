@@ -50,7 +50,12 @@ STUB="python3 $T/stub.py"
 mkdir -p "$T/bin"
 cat > "$T/bin/pnpm" << SH
 #!/bin/sh
-if [ "\$1" = run ] && [ "\$2" = build ]; then [ -z "\${FAKE_BUILD_FAIL:-}" ] || { echo "build broke" >&2; exit 1; }; exit 0; fi
+if [ "\$1" = run ] && [ "\$2" = build ]; then
+  [ -z "\${FAKE_BUILD_FAIL:-}" ] || { echo "build broke" >&2; exit 1; }
+  [ -z "\${FAKE_BUILD_LOG:-}" ] || echo built >> "\$FAKE_BUILD_LOG"
+  [ -z "\${FAKE_BUILD_OUT:-}" ] || { mkdir -p "\$FAKE_BUILD_OUT"; echo out > "\$FAKE_BUILD_OUT/index.html"; }
+  exit 0
+fi
 exec python3 $T/stub.py
 SH
 for n in node python; do printf '#!/bin/sh\nexec python3 %s/stub.py\n' "$T" > "$T/bin/$n"; done
@@ -180,7 +185,7 @@ fi
 
 # fastapi: .venv/bin/python is preferred; with neither it nor python, the check cannot run.
 mkdir -p "$T/min"
-for n in curl sed mktemp rm tail sleep seq bash python3; do ln -sf "$(command -v "$n")" "$T/min/$n"; done
+for n in curl sed mktemp rm tail sleep seq bash python3 dirname; do ln -sf "$(command -v "$n")" "$T/min/$n"; done
 stack no-python fastapi
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/min" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
 EC=$?
@@ -199,6 +204,74 @@ stack no-nestcli nestjs
 rm "$D/nest-cli.json"
 run "$D" STUB_PATH=/health
 check 2 "$EC" "nestjs without nest-cli.json is refused ($OUT)"
+
+# Build reuse: a build made from these exact sources is reused; any edit, a missing stamp or an empty output folder builds again; --build-only builds and does not start the app.
+# The stand-in pnpm logs each build to FAKE_BUILD_LOG and fills the output folder, so the number of builds is counted.
+stampproj() { # stampproj <name> <stack> <outdir>: a git project that ignores its build output; sets D.
+  stack "$1" "$2"
+  printf '%s/\n' "$3" > "$D/.gitignore"
+  : > "$D/src.txt"
+  (cd "$D" && git init -q . 2> /dev/null)
+  BL="$D/builds.log"
+}
+builds() { if [ -f "$BL" ]; then wc -l < "$BL" | tr -d ' '; else echo 0; fi; }
+for pair in nextjs:.next vite-react:dist nestjs:dist; do
+  s=${pair%%:*}
+  o=${pair#*:}
+  case $s in nextjs) r=/api/health ;; nestjs) r=/health ;; *) r=/ ;; esac
+  stampproj "stamp-$s" "$s" "$o"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 0 "$EC" "$s: first run builds and passes ($OUT)"
+  check 1 "$(builds)" "$s: the first run builds once"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 0 "$EC" "$s: second run passes ($OUT)"
+  check 1 "$(builds)" "$s: unchanged sources reuse the build"
+  has "reusing the $s build" "$OUT" "$s: reuse is announced"
+  echo changed > "$D/src.txt"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 2 "$(builds)" "$s: an edited file builds again"
+  : > "$D/new-file.txt"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 3 "$(builds)" "$s: an added file builds again"
+  rm "$D/new-file.txt"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 4 "$(builds)" "$s: a removed file builds again"
+  rm -f "$D/.git/tc-build-stamp"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 5 "$(builds)" "$s: a missing stamp builds again"
+  rm -rf "${D:?}/$o"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 6 "$(builds)" "$s: a missing output folder builds again"
+  rm -rf "${D:?}/$o"
+  mkdir -p "$D/$o"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 7 "$(builds)" "$s: an empty output folder builds again"
+  mv "$D/.git/tc-build-stamp" "$D/stamp.real"
+  ln -s "$D/stamp.real" "$D/.git/tc-build-stamp"
+  run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT="$o" STUB_PATH="$r" SMOKE_TIMEOUT=10
+  check 8 "$(builds)" "$s: a symlinked stamp is not trusted"
+done
+stampproj stamp-only vite-react dist
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist "$BASH_BIN" "$SCRIPT" --build-only 2>&1)
+EC=$?
+check 0 "$EC" "--build-only exits 0 ($OUT)"
+check 1 "$(builds)" "--build-only builds"
+if answers; then check stopped running "--build-only does not start the app"; else check stopped stopped "--build-only does not start the app"; fi
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist "$BASH_BIN" "$SCRIPT" --build-only 2>&1)
+check 1 "$(builds)" "a second --build-only on unchanged sources reuses the build ($OUT)"
+run "$D" FAKE_BUILD_LOG="$BL" STUB_PATH=/ SMOKE_TIMEOUT=10
+check 0 "$EC" "a smoke run after --build-only passes ($OUT)"
+check 1 "$(builds)" "a smoke run after --build-only reuses its build"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" --bogus 2>&1)
+check 2 "$?" "an unknown argument is refused ($OUT)"
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" SMOKE_START="$STUB" "$BASH_BIN" "$SCRIPT" --build-only 2>&1)
+check 2 "$?" "--build-only with SMOKE_START is refused ($OUT)"
+# Outside a git folder the stamp cannot be made, so every run builds.
+stack nogit vite-react
+BL="$D/builds.log"
+run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist STUB_PATH=/ SMOKE_TIMEOUT=10
+run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist STUB_PATH=/ SMOKE_TIMEOUT=10
+check 2 "$(builds)" "without git every run builds ($OUT)"
 
 echo "seeded-smoke.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

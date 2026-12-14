@@ -307,6 +307,22 @@ log="$T/sub.log"
 run_build "$D" BUNDLE_DIR=apps/web STUB_LOG="$log"
 check 0 "$EC" "--build with BUNDLE_DIR builds in the frontend folder ($OUT)"
 has "/apps/web" "$(cat "$log")" "the build ran inside BUNDLE_DIR"
+# The build stamp: a successful --build records the sources it built from, so smoke.sh reuses it; a failed build records none.
+fixture build-stamp vite-react 100
+printf 'dist/\n' > "$D/.gitignore"
+(cd "$D" && git init -q . 2> /dev/null)
+run_build "$D"
+check 0 "$EC" "stamp: --build passes in a git folder ($OUT)"
+if [ -s "$D/.git/tc-build-stamp" ]; then stamp_rc=0; else stamp_rc=1; fi
+check 0 "$stamp_rc" "stamp: a successful --build writes the build stamp"
+fixture build-stamp-fail vite-react 100
+printf 'dist/\n' > "$D/.gitignore"
+(cd "$D" && git init -q . 2> /dev/null)
+blob 5 "$D/dist/a.js"
+run_build "$D" STUB_FAIL=1
+check 2 "$EC" "stamp: a failed build exits 2"
+if [ -e "$D/.git/tc-build-stamp" ]; then stamp_rc=0; else stamp_rc=1; fi
+check 1 "$stamp_rc" "stamp: a failed build writes no stamp"
 fixture build-none nestjs 100
 run_build "$D" STUB_FAIL=1
 check 0 "$EC" "a stack with no bundle never builds ($OUT)"

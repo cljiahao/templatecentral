@@ -115,9 +115,15 @@ case "$gate" in
     GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
     if ! command -v gitleaks >/dev/null 2>&1; then
       tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gitleaks.XXXXXX")
-      curl -fsSL -o "$tmp/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" || fail "gitleaks download failed"
-      echo "${GITLEAKS_SHA256}  $tmp/gitleaks.tar.gz" | sha256sum -c - || fail "gitleaks checksum mismatch"
-      tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks || fail "gitleaks install failed"
+      # TC_TOOL_CACHE (a folder a CI cache step restores) only holds the download: the checksum below is checked on every run, so a stale or tampered cached file is downloaded again, never run.
+      gl_tgz="$tmp/gitleaks.tar.gz"
+      if [ -n "${TC_TOOL_CACHE:-}" ] && mkdir -p "$TC_TOOL_CACHE" 2>/dev/null; then gl_tgz="$TC_TOOL_CACHE/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"; fi
+      if ! { [ -f "$gl_tgz" ] && echo "${GITLEAKS_SHA256}  $gl_tgz" | sha256sum -c - >/dev/null 2>&1; }; then
+        rm -f "$gl_tgz"
+        curl -fsSL -o "$gl_tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" || fail "gitleaks download failed"
+      fi
+      echo "${GITLEAKS_SHA256}  $gl_tgz" | sha256sum -c - || fail "gitleaks checksum mismatch"
+      tar -xzf "$gl_tgz" -C "$tmp" gitleaks || fail "gitleaks install failed"
       # No sudo: works on hosted and self-hosted Linux x64 agents
       PATH="$tmp:$PATH"
     fi
@@ -490,15 +496,25 @@ JS
       esac
       tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/hadolint.XXXXXX") || fail "cannot create a temp dir for hadolint"
       if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then fail "cannot create a temp dir for hadolint"; fi
-      curl -fsSL -o "$tmp/hadolint" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || fail "hadolint download failed"
-      if command -v sha256sum >/dev/null 2>&1; then
-        hl_got=$(sha256sum "$tmp/hadolint" | awk '{ print $1 }')
-      elif command -v shasum >/dev/null 2>&1; then
-        hl_got=$(shasum -a 256 "$tmp/hadolint" | awk '{ print $1 }')
-      else
-        fail "neither sha256sum nor shasum is on this runner, so the hadolint download cannot be verified. Install one, or install hadolint ${HADOLINT_VERSION} on the runner."
+      # TC_TOOL_CACHE only holds the download; the checksum is checked on every run and a file that fails it is downloaded again.
+      hl_file="$tmp/hadolint"
+      if [ -n "${TC_TOOL_CACHE:-}" ] && mkdir -p "$TC_TOOL_CACHE" 2>/dev/null; then hl_file="$TC_TOOL_CACHE/hadolint-${HADOLINT_VERSION}-${hl_asset}"; fi
+      hl_sum() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          sha256sum "$1" | awk '{ print $1 }'
+        elif command -v shasum >/dev/null 2>&1; then
+          shasum -a 256 "$1" | awk '{ print $1 }'
+        else
+          fail "neither sha256sum nor shasum is on this runner, so the hadolint download cannot be verified. Install one, or install hadolint ${HADOLINT_VERSION} on the runner."
+        fi
+      }
+      if [ ! -f "$hl_file" ] || [ "$(hl_sum "$hl_file")" != "$hl_sha" ]; then
+        rm -f "$hl_file"
+        curl -fsSL -o "$hl_file" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || fail "hadolint download failed"
       fi
+      hl_got=$(hl_sum "$hl_file")
       [ "$hl_got" = "$hl_sha" ] || fail "hadolint checksum mismatch for ${hl_asset}: expected ${hl_sha}, got ${hl_got:-nothing}. The download was not run."
+      [ "$hl_file" = "$tmp/hadolint" ] || cp "$hl_file" "$tmp/hadolint"
       chmod +x "$tmp/hadolint"
       PATH="$tmp:$PATH"
     fi

@@ -35,155 +35,130 @@ PY
   if [[ -n "$out" ]]; then bad "$out"; else ok "strict shell: ${f#"$REPO_ROOT"/}"; fi
 done < <(find "$CI_DIR" -type f \( -name 'azure-pipelines.yml' -o -name 'ci.yml' \) | sort)
 
-# 2. Azure shard assertion: extract the step script, run it with a shard report missing
-PIPE="$CI_DIR/azure-ts/azure-pipelines.yml"
-python3 - "$PIPE" "$T/assert.sh" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().split("\n")
-idx = next(i for i, l in enumerate(lines) if l.strip() == "displayName: Assert all shard reports present")
-start = max(i for i in range(idx) if re.match(r"^\s*- bash: \|\s*$", lines[i]))
-body = lines[start + 1:idx]
-indent = len(body[0]) - len(body[0].lstrip())
-text = "\n".join(l[indent:] for l in body) + "\n"
-open(sys.argv[2], "w").write(text.replace("$(shardCount)", "2"))
-PY
-mkdir -p "$T/run/blob"
-echo '[]' > "$T/run/blob/a.json"
-rc=0; ( cd "$T/run" && bash "$T/assert.sh" ) >"$T/missing.log" 2>&1 || rc=$?
-if [[ $rc -ne 0 ]]; then ok "azure assertion fails with a missing shard (exit $rc)"; else bad "azure assertion passed with one of two shard reports missing"; fi
-echo '[]' > "$T/run/blob/b.json"
-rc=0; ( cd "$T/run" && bash "$T/assert.sh" ) >"$T/full.log" 2>&1 || rc=$?
-if [[ $rc -eq 0 ]]; then ok "azure assertion passes with all shards"; else bad "azure assertion failed with all shard reports present"; fi
-
-# 3. Azure collect step: cp with no matching blob must fail the step
-python3 - "$PIPE" "$T/collect.sh" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().split("\n")
-idx = next(i for i, l in enumerate(lines) if l.strip() == "displayName: Collect shard reports")
-start = max(i for i in range(idx) if re.match(r"^\s*- bash: \|\s*$", lines[i]))
-body = lines[start + 1:idx]
-indent = len(body[0]) - len(body[0].lstrip())
-text = "\n".join(l[indent:] for l in body) + "\n"
-open(sys.argv[2], "w").write(text.replace("$(Pipeline.Workspace)", "$WS"))
-PY
-mkdir -p "$T/ws/blobs/vitest-blob-1" "$T/empty"
-rc=0; ( cd "$T/empty" && WS="$T/ws" bash "$T/collect.sh" ) >"$T/collect-none.log" 2>&1 || rc=$?
-if [[ $rc -ne 0 ]]; then ok "azure collect step fails when no blob matches (exit $rc)"; else bad "azure collect step passed with no blob"; fi
-echo '[]' > "$T/ws/blobs/vitest-blob-1/a.json"
-rm -rf "$T/empty" && mkdir -p "$T/empty"
-rc=0; ( cd "$T/empty" && WS="$T/ws" bash "$T/collect.sh" ) >"$T/collect-ok.log" 2>&1 || rc=$?
-if [[ $rc -eq 0 ]]; then ok "azure collect step passes with a blob"; else bad "azure collect step failed with a blob present"; fi
-
-
-# 4. GitHub shard assertion: extract the `run:` of the step, run it with a shard report missing
-gh_assert() { # gh_assert <ci-dir> <out-script>
-  python3 - "$1/github-ts/.github/workflows/ci.yml" "$2" <<'PY'
-import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-steps = d["jobs"]["coverage"]["steps"]
-open(sys.argv[2], "w").write(next(x["run"] for x in steps if str(x.get("name", "")).startswith("Require one blob report per shard")))
-PY
-}
-gh_behaviour() { # gh_behaviour <ci-dir> — prints "missing=<rc> full=<rc>"
-  gh_assert "$1" "$T/gh-assert.sh"
-  rm -rf "$T/ghrun" && mkdir -p "$T/ghrun/blob" && echo '[]' > "$T/ghrun/blob/a.json"
-  local missing=0 full=0
-  ( cd "$T/ghrun" && SHARD_COUNT=2 bash "$T/gh-assert.sh" ) >/dev/null 2>&1 || missing=$?
-  echo '[]' > "$T/ghrun/blob/b.json"
-  ( cd "$T/ghrun" && SHARD_COUNT=2 bash "$T/gh-assert.sh" ) >/dev/null 2>&1 || full=$?
-  echo "missing=$missing full=$full"
-}
-res=$(gh_behaviour "$CI_DIR")
-if [[ "$res" =~ ^missing=[1-9][0-9]*\ full=0$ ]]; then ok "github assertion fails with a missing shard and passes with all ($res)"; else bad "github assertion behaviour wrong: $res"; fi
-
-# 4b. test-count equality step: run the real step script of each template against fixture reports
-python3 - "$CI_DIR" "$T" <<'PY2'
+# 2. Shard steps: extract the real step scripts of each template (GitHub `run`, Azure `bash` with the shard macros mapped
+#    to SHARD / SHARD_MAX) and run them against fixtures. Four things are proven: each shard writes its plan and runs
+#    vitest once (idle above the plan, fail on no files), the coverage job needs every planned shard report, the merged
+#    count must equal what the shards ran and the shards must hold every test file, and an invalid shard count fails.
+extract_scripts() { # extract_scripts <ci-dir> — writes run-/require-/count-<host>.sh into $T
+python3 - "$1" "$T" <<'PY2'
 import sys, yaml
 root, out = sys.argv[1:3]
-gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))
-steps = gh["jobs"]["coverage"]["steps"]
-open(f"{out}/count-gh.sh", "w").write(next(x["run"] for x in steps if x.get("name") == "Require the merged test count to equal the unsharded count"))
-az = yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))
-steps = next(j for j in az["jobs"] if j["job"] == "coverage")["steps"]
-open(f"{out}/count-az.sh", "w").write(next(x["bash"] for x in steps if x.get("displayName") == "Require the merged test count to equal the unsharded count"))
+gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))["jobs"]
+az = {j["job"]: j["steps"] for j in yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))["jobs"]}
+def pick(steps, key, key2, prefix):
+    return next(x[key] for x in steps if str(x.get(key2, "")).startswith(prefix))
+def az_text(t):
+    return t.replace("$(shardMax)", "${SHARD_MAX}").replace("$(shard)", "${SHARD}")
+want = {
+    "run":     ("Tests (", "Tests ("),
+    "require": ("Require every planned shard report", "Require every planned shard report"),
+    "count":   ("Require the merged test count", "Require the merged test count"),
+}
+for k, (g, a) in want.items():
+    scope = "test" if k == "run" else "coverage"
+    open(f"{out}/{k}-gh.sh", "w").write(pick(gh[scope]["steps"], "run", "name", g))
+    open(f"{out}/{k}-az.sh", "w").write(az_text(pick(az[scope], "bash", "displayName", a)))
 PY2
-count_case() { # count_case <script> <merged-total> <merged-failed> <collected-total> -> exit code
-  rm -rf "$T/cnt" && mkdir -p "$T/cnt/report"
-  printf '{"numTotalTests":%s,"numFailedTests":%s,"success":%s}' "$2" "$3" "${5:-true}" > "$T/cnt/report/merged.json"
-  printf '{"numTotalTests":%s}' "$4" > "$T/cnt/report/collected.json"
-  local rc=0
-  ( cd "$T/cnt" && bash "$1" ) >/dev/null 2>&1 || rc=$?
-  echo "$rc"
 }
-for host in gh az; do
-  if [[ "$(count_case "$T/count-$host.sh" 28 0 28)" == 0 ]]; then ok "$host count step passes when merged equals unsharded"; else bad "$host count step failed on equal counts"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 27 0 28)" != 0 ]]; then ok "$host count step fails when a test is missing from the merge"; else bad "$host count step passed with 27 of 28 tests"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 28 1 28)" != 0 ]]; then ok "$host count step fails on a failed test"; else bad "$host count step passed with a failed test"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 0 0 0)" != 0 ]]; then ok "$host count step fails on zero tests"; else bad "$host count step passed with zero tests"; fi
-  if [[ "$(count_case "$T/count-$host.sh" 28 0 28 false)" != 0 ]]; then ok "$host count step fails when the merged report says success is false"; else bad "$host count step passed with success: false"; fi
-done
-# 4c. shard plan: run the real plan script of each template against a stub `vitest list` with N test files
-python3 - "$CI_DIR" "$T" <<'PY3'
-import sys, yaml
-root, out = sys.argv[1:3]
-gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))
-open(f"{out}/plan-gh.sh", "w").write(next(x["run"] for x in gh["jobs"]["plan"]["steps"] if x.get("id") == "shards"))
-az = yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))
-steps = next(j for j in az["jobs"] if j["job"] == "plan")["steps"]
-open(f"{out}/plan-az.sh", "w").write(next(x["bash"] for x in steps if x.get("name") == "shards").replace("$(shardMax)", "4"))
-PY3
+extract_scripts "$CI_DIR"
+
 mkdir -p "$T/planbin"
 cat > "$T/planbin/pnpm" <<'STUB'
 #!/usr/bin/env bash
-node -p 'JSON.stringify(Array.from({ length: Number(process.env.STUB_FILES) }, (_, i) => ({ file: "/p/t" + i + ".test.ts" })))'
+if [[ "$*" == *"vitest list"* ]]; then
+  if [[ -n "${STUB_LIST:-}" ]]; then echo "$STUB_LIST"; exit 0; fi
+  node -p 'JSON.stringify(Array.from({ length: Number(process.env.STUB_FILES) }, (_, i) => ({ file: "/p/t" + i + ".test.ts" })))'
+else
+  echo "$*" >> "$STUB_RUNLOG"
+fi
 STUB
 chmod +x "$T/planbin/pnpm"
-plan_case() { # plan_case <host> <files> -> "<rc> <count> <matrix-or-list size>"
-  local out="$T/plan-out" rc=0
-  : > "$out"
-  ( PATH="$T/planbin:$PATH" STUB_FILES="$2" SHARD_MAX=4 GITHUB_OUTPUT="$out" bash "$T/plan-$1.sh" ) > "$T/plan-log" 2>&1 || rc=$?
-  if [[ "$1" == gh ]]; then
-    echo "$rc $(sed -n 's/^count=//p' "$out") $(sed -n 's/^list=//p' "$out")"
-  else
-    echo "$rc $(sed -n 's/^##vso\[task.setvariable variable=count;isOutput=true\]//p' "$T/plan-log") $(sed -n 's/^##vso\[task.setvariable variable=matrix;isOutput=true\]//p' "$T/plan-log" | node -p 'Object.keys(JSON.parse(require("fs").readFileSync(0, "utf8") || "{}")).length')"
-  fi
+# run_case <host> <shard> <files> [list-override] -> "<rc> <plan-file> <vitest-run-args-or-none>"
+run_case() {
+  rm -rf "$T/rc" && mkdir -p "$T/rc"
+  local rc=0 plan runlog="$T/rc.log"
+  : > "$runlog"
+  ( cd "$T/rc" && PATH="$T/planbin:$PATH" STUB_FILES="$3" STUB_LIST="${4:-}" STUB_RUNLOG="$runlog" SHARD="$2" SHARD_MAX=4 bash "$T/run-$1.sh" ) >/dev/null 2>&1 || rc=$?
+  plan=$(cat "$T/rc/shard/plan-$2.txt" 2>/dev/null || echo none)
+  echo "$rc|$plan|$(grep -o -- '--shard=[0-9/]*' "$runlog" || echo none)|$(grep -c vitest "$runlog" || true)"
 }
 for host in gh az; do
-  for pair in "1 1" "3 3" "4 4" "9 4"; do
-    read -r files shards <<<"$pair"
-    got=$(plan_case "$host" "$files")
-    if [[ "$host" == gh ]]; then want="0 $shards $(node -p "JSON.stringify(Array.from({ length: $shards }, (_, i) => i + 1))")"; else want="0 $shards $shards"; fi
-    if [[ "$got" == "$want" ]]; then ok "$host plan: $files test files give $shards shards"; else bad "$host plan: $files test files should give $shards shards, got: $got"; fi
+  for tuple in "1 1 1 1" "3 9 3 4" "4 9 4 4" "2 3 2 3" "1 2 1 2"; do
+    read -r shard files _ count <<<"$tuple"
+    got=$(run_case "$host" "$shard" "$files")
+    [[ "$got" == "0|$shard $count $files|--shard=$shard/$count|1" ]] && ok "$host shard $shard of $files test files runs vitest once as --shard=$shard/$count" || bad "$host shard $shard of $files test files: $got"
   done
-  got=$(plan_case "$host" 0)
-  if [[ "$got" =~ ^[1-9] ]]; then ok "$host plan fails when vitest resolves no test files"; else bad "$host plan passed with zero test files: $got"; fi
+  got=$(run_case "$host" 3 2)
+  [[ "$got" == "0|3 2 2|none|0" ]] && ok "$host shard above the plan is idle and runs no vitest" || bad "$host idle shard wrong: $got"
+  for list in 0 "" abc "[]" "NaN"; do
+    got=$(run_case "$host" 1 0 "$list")
+    [[ "$got" == 1* && "$got" == *"|0" ]] && ok "$host shard fails closed when vitest lists '$list' test files" || bad "$host shard passed on list output '$list': $got"
+  done
+  got=$(run_case "$host" 1 0)
+  [[ "$got" == 1* ]] && ok "$host shard fails when vitest resolves no test files" || bad "$host shard passed with zero test files: $got"
 done
-# 4d. a shard count that is empty or not a positive integer must fail every step that consumes it, not pass silently
-python3 - "$CI_DIR" "$T" <<'PY4'
-import sys, yaml
-root, out = sys.argv[1:3]
-gh = yaml.safe_load(open(f"{root}/github-ts/.github/workflows/ci.yml"))
-name = lambda x: str(x.get("name", ""))
-open(f"{out}/valid-gh.sh", "w").write(next(x["run"] for x in gh["jobs"]["test"]["steps"] if name(x).startswith("Require a valid shard count")))
-open(f"{out}/assert-gh.sh", "w").write(next(x["run"] for x in gh["jobs"]["coverage"]["steps"] if name(x).startswith("Require one blob report per shard")))
-az = yaml.safe_load(open(f"{root}/azure-ts/azure-pipelines.yml"))
-jobs = {j["job"]: j["steps"] for j in az["jobs"]}
-disp = lambda x: str(x.get("displayName", ""))
-open(f"{out}/valid-az.sh", "w").write(next(x["bash"] for x in jobs["test"] if disp(x).startswith("Require a valid shard count")))
-open(f"{out}/assert-az.sh", "w").write(next(x["bash"] for x in jobs["coverage"] if disp(x) == "Assert all shard reports present"))
-PY4
-count_run() { # count_run <script> <value> -> exit code; blob holds two reports
-  rm -rf "$T/cv" && mkdir -p "$T/cv/blob" && echo '[]' > "$T/cv/blob/a.json" && echo '[]' > "$T/cv/blob/b.json"
-  local rc=0 script
-  script=$(sed "s/\$(shardCount)/$2/g" "$1")
-  ( cd "$T/cv" && SHARD_COUNT="$2" bash -c "$script" ) >/dev/null 2>&1 || rc=$?
+
+# mk_shards <dir> <count> <files> <tests-per-shard> — the layout the shard jobs upload and the coverage job downloads
+mk_shards() {
+  local d="$1" count="$2" files="$3" per="$4" i
+  rm -rf "$d" && mkdir -p "$d/shard/blob" "$d/shard/counts" "$d/report"
+  for i in 1 2 3 4; do echo "$i $count $files" > "$d/shard/plan-$i.txt"; done
+  for i in $(seq 1 "$count"); do
+    echo '[]' > "$d/shard/blob/shard-$i.json"
+    node -e 'const [n, per, files, count] = process.argv.slice(1).map(Number); const per_shard = Math.ceil(files / count); process.stdout.write(JSON.stringify({ numTotalTests: per, testResults: Array.from({ length: per_shard }, () => ({})) }))' "$i" "$per" "$files" "$count" > "$d/shard/counts/shard-$i.json"
+  done
+}
+req_case() { # req_case <host> <setup-fn-args...> -> exit code of the require step
+  local rc=0
+  ( cd "$T/rq" && SHARD_MAX=4 bash "$T/require-$1.sh" ) >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
-for script in valid-gh valid-az assert-gh assert-az; do
-  for value in "" abc 1.5 -1 0 03 99999999999999999999 9223372036854775808; do
-    if [[ "$(count_run "$T/$script.sh" "$value")" != 0 ]]; then ok "$script fails on shard count '$value'"; else bad "$script passed on shard count '$value'"; fi
+for host in gh az; do
+  mk_shards "$T/rq" 2 4 5
+  [[ "$(req_case "$host")" == 0 ]] && ok "$host require step passes with every planned shard report" || bad "$host require step failed with every planned shard report"
+  mk_shards "$T/rq" 4 8 5
+  [[ "$(req_case "$host")" == 0 ]] && ok "$host require step passes with four planned shards" || bad "$host require step failed with four planned shards"
+  mk_shards "$T/rq" 2 4 5; rm "$T/rq/shard/blob/shard-2.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned shard blob is missing" || bad "$host require step passed with a shard blob missing"
+  mk_shards "$T/rq" 2 4 5; rm "$T/rq/shard/counts/shard-2.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned shard count report is missing" || bad "$host require step passed with a shard count report missing"
+  mk_shards "$T/rq" 2 4 5; rm "$T/rq/shard/plan-3.txt"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a shard plan is missing" || bad "$host require step passed with a shard plan missing"
+  mk_shards "$T/rq" 2 4 5; echo "4 3 4" > "$T/rq/shard/plan-4.txt"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when the shard plans disagree on the count" || bad "$host require step passed with disagreeing plans"
+  mk_shards "$T/rq" 2 4 5; echo "4 2 9" > "$T/rq/shard/plan-4.txt"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when the shard plans disagree on the file count" || bad "$host require step passed with disagreeing file counts"
+  mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/blob/shard-2.json" "$T/rq/shard/blob/decoy.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned blob is replaced by a differently named file" || bad "$host require step passed with a decoy blob"
+  mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/counts/shard-2.json" "$T/rq/shard/counts/decoy.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails when a planned count report is replaced by a differently named file" || bad "$host require step passed with a decoy count report"
+  mk_shards "$T/rq" 2 4 5; echo '[]' > "$T/rq/shard/blob/shard-3.json"
+  [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails on an unplanned extra report" || bad "$host require step passed with an extra report"
+  for value in "" abc 1.5 -1 0 03 5 99999999999999999999 9223372036854775808; do
+    mk_shards "$T/rq" 2 4 5
+    for i in 1 2 3 4; do echo "$i $value 4" > "$T/rq/shard/plan-$i.txt"; done
+    [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails on shard count '$value'" || bad "$host require step passed on shard count '$value'"
   done
-  if [[ "$(count_run "$T/$script.sh" 2)" == 0 ]]; then ok "$script passes on shard count 2 with two reports"; else bad "$script failed on shard count 2 with two reports"; fi
+done
+
+# merge_case <host> <merged-total> <merged-failed> <success> <shard-tests> <planned-files> — shards 1 and 2 each ran <shard-tests>
+# tests over half of the 4 test files unless the planned file count says otherwise
+merge_case() {
+  mk_shards "$T/mg" 2 4 "$5"
+  if [[ -n "${6:-}" ]]; then for i in 1 2 3 4; do echo "$i 2 $6" > "$T/mg/shard/plan-$i.txt"; done; fi
+  printf '{"numTotalTests":%s,"numFailedTests":%s,"success":%s}' "$2" "$3" "$4" > "$T/mg/report/merged.json"
+  local rc=0
+  ( cd "$T/mg" && bash "$T/count-$1.sh" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc"
+}
+for host in gh az; do
+  [[ "$(merge_case "$host" 10 0 true 5)" == 0 ]] && ok "$host count step passes when merged equals the sum of the shards and every file ran" || bad "$host count step failed on equal counts"
+  [[ "$(merge_case "$host" 9 0 true 5)" != 0 ]] && ok "$host count step fails when a test is lost in the merge" || bad "$host count step passed with 9 of 10 tests"
+  [[ "$(merge_case "$host" 11 0 true 5)" != 0 ]] && ok "$host count step fails when the merge holds more tests than the shards ran" || bad "$host count step passed with 11 of 10 tests"
+  [[ "$(merge_case "$host" 10 1 true 5)" != 0 ]] && ok "$host count step fails on a failed test" || bad "$host count step passed with a failed test"
+  [[ "$(merge_case "$host" 0 0 true 0)" != 0 ]] && ok "$host count step fails on zero tests" || bad "$host count step passed with zero tests"
+  [[ "$(merge_case "$host" 10 0 false 5)" != 0 ]] && ok "$host count step fails when the merged report says success is false" || bad "$host count step passed with success: false"
+  [[ "$(merge_case "$host" 10 0 true 5 6)" != 0 ]] && ok "$host count step fails when a test file is in no shard (6 planned, 4 ran)" || bad "$host count step passed with a test file dropped from the shards"
 done
 if grep -q 'SHARD_MAX: "4"' "$CI_DIR/github-ts/.github/workflows/ci.yml" && grep -q 'shardMax: 4' "$CI_DIR/azure-ts/azure-pipelines.yml"; then ok "both TS templates cap the shards at four"; else bad "a TS template does not cap the shards at four"; fi
 if grep -rq -- ' -n auto' "$CI_DIR/github-py" "$CI_DIR/azure-py"; then bad "a Python CI template runs pytest with xdist"; else ok "Python CI templates run pytest serially"; fi
@@ -376,68 +351,154 @@ def gate_include_errors(rel, doc):
 # needs/dependsOn edges of every job. A missing step, a changed command, a step in the wrong job, an unlisted job or a
 # missing edge fails and names the gate. Exact text also rules out `set +e`, `exit 0` and `|| true` in a gate command.
 # The github and azure variants differ only where the platform differs (task vs uses, $(var) vs ${VAR}), each recorded.
-COUNT_CHECK = ('set -euo pipefail\n'
-               "node -e '\n"
-               'const fs = require("node:fs");\n'
-               'const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));\n'
-               'const merged = read("report/merged.json");\n'
-               'const collected = read("report/collected.json");\n'
-               'console.log("merged " + merged.numTotalTests + ", unsharded " + collected.numTotalTests + ", failed " + merged.numFailedTests);\n'
-               'const ok = merged.numTotalTests === collected.numTotalTests && merged.numTotalTests > 0 && merged.numFailedTests === 0 && merged.success === true;\n'
-               'process.exit(ok ? 0 : 1);\n'
-               "'\n")
-PLAN_BODY = ("node -e '\n"
-             'const fs = require("node:fs");\n'
-             'const files = JSON.parse(fs.readFileSync(0, "utf8")).length;\n'
-             'if (files < 1) {\n'
-             '  console.error("vitest resolved no test files");\n'
-             '  process.exit(1);\n'
-             '}\n'
-             'const count = Math.min(Number(process.env.SHARD_MAX), files);\n')
-GH_PLAN = ('set -euo pipefail\n'
-           'pnpm exec vitest list --filesOnly --json | ' + PLAN_BODY +
-           'const list = Array.from({ length: count }, (_, i) => i + 1);\n'
-           'fs.appendFileSync(process.env.GITHUB_OUTPUT, "count=" + count + "\\nlist=" + JSON.stringify(list) + "\\n");\n'
-           'console.log(files + " test files, " + count + " shards");\n'
-           "'\n")
-AZ_PLAN = ('set -euo pipefail\n'
-           'pnpm exec vitest list --filesOnly --json | SHARD_MAX="$(shardMax)" ' + PLAN_BODY +
-           'const matrix = {};\n'
-           'for (let i = 1; i <= count; i++) matrix["shard" + i] = { shard: String(i) };\n'
-           'console.log(files + " test files, " + count + " shards");\n'
-           'console.log("##vso[task.setvariable variable=count;isOutput=true]" + count);\n'
-           'console.log("##vso[task.setvariable variable=matrix;isOutput=true]" + JSON.stringify(matrix));\n'
-           "'\n")
-def case_check(v):
-    return ('case "' + v + '" in\n'
-            "  ''|*[!0-9]*|0*|??????????*)\n"
-            '    echo "invalid shard count: \'' + v + '\'" >&2\n'
-            '    exit 1\n'
-            '    ;;\n'
-            'esac\n')
-GH_VALID = 'set -euo pipefail\n' + case_check('$SHARD_COUNT')
-AZ_VALID = 'set -euo pipefail\n' + case_check('$(shardCount)')
-GH_ASSERT = (GH_VALID + 'found=$(find blob -name "*.json" | wc -l | tr -d \' \')\n'
-             'if [ "$found" != "$SHARD_COUNT" ]; then\n'
-             '  echo "expected $SHARD_COUNT shard reports, found $found" >&2\n'
-             '  exit 1\n'
-             'fi\n')
-AZ_ASSERT = ('set -euo pipefail\n' + case_check('$(shardCount)') +
-             "count=$(find blob -name '*.json' | wc -l | tr -d ' ')\n"
-             'if [ "$count" != "$(shardCount)" ]; then\n'
-             '  echo "expected $(shardCount) shard reports, found $count" >&2\n'
-             '  exit 1\n'
-             'fi\n')
+# Exact step scripts of the shard, require and count steps (the behaviour tests in section 2 run the shipped scripts).
+GH_TEST = r'''set -euo pipefail
+mkdir -p shard/blob shard/counts
+files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
+case "$files" in
+  ''|*[!0-9]*|0*)
+    echo "vitest resolved no test files: '$files'" >&2
+    exit 1
+    ;;
+esac
+count=$(( files < SHARD_MAX ? files : SHARD_MAX ))
+echo "$SHARD $count $files" > "shard/plan-$SHARD.txt"
+if [ "$SHARD" -gt "$count" ]; then
+  echo "shard $SHARD has nothing to run: $files test files give $count shards"
+  exit 0
+fi
+pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$SHARD.json" --outputFile.json="shard/counts/shard-$SHARD.json" --shard="$SHARD/$count"
+'''
+AZ_TEST = r'''set -euo pipefail
+mkdir -p shard/blob shard/counts
+files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
+case "$files" in
+  ''|*[!0-9]*|0*)
+    echo "vitest resolved no test files: '$files'" >&2
+    exit 1
+    ;;
+esac
+count=$(( files < $(shardMax) ? files : $(shardMax) ))
+echo "$(shard) $count $files" > "shard/plan-$(shard).txt"
+if [ "$(shard)" -gt "$count" ]; then
+  echo "shard $(shard) has nothing to run: $files test files give $count shards"
+  exit 0
+fi
+pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --reporter=json --outputFile.blob="shard/blob/shard-$(shard).json" --outputFile.json="shard/counts/shard-$(shard).json" --shard="$(shard)/$count"
+'''
+GH_REQUIRE = r'''set -euo pipefail
+for i in $(seq 1 "$SHARD_MAX"); do
+  if [ ! -f "shard/plan-$i.txt" ]; then
+    echo "no plan from shard $i" >&2
+    exit 1
+  fi
+done
+read -r _ count files < shard/plan-1.txt
+for i in $(seq 1 "$SHARD_MAX"); do
+  read -r _ c f < "shard/plan-$i.txt"
+  if [ "$c $f" != "$count $files" ]; then
+    echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2
+    exit 1
+  fi
+done
+case "$count" in
+  ''|*[!0-9]*|0*|??????????*)
+    echo "invalid shard count: '$count'" >&2
+    exit 1
+    ;;
+esac
+if [ "$count" -gt "$SHARD_MAX" ]; then
+  echo "shard count $count is above SHARD_MAX $SHARD_MAX" >&2
+  exit 1
+fi
+for i in $(seq 1 "$count"); do
+  if [ ! -f "shard/blob/shard-$i.json" ]; then
+    echo "shard $i is planned but its blob report is missing" >&2
+    exit 1
+  fi
+  if [ ! -f "shard/counts/shard-$i.json" ]; then
+    echo "shard $i is planned but its count report is missing" >&2
+    exit 1
+  fi
+done
+found=$(find shard/blob shard/counts -name "*.json" | wc -l | tr -d ' ')
+if [ "$found" != "$((count * 2))" ]; then
+  echo "expected $count blob and $count count reports, found $found files" >&2
+  exit 1
+fi
+'''
+AZ_REQUIRE = r'''set -euo pipefail
+for i in $(seq 1 $(shardMax)); do
+  if [ ! -f "shard/plan-$i.txt" ]; then
+    echo "no plan from shard $i" >&2
+    exit 1
+  fi
+done
+read -r _ count files < shard/plan-1.txt
+for i in $(seq 1 $(shardMax)); do
+  read -r _ c f < "shard/plan-$i.txt"
+  if [ "$c $f" != "$count $files" ]; then
+    echo "shard $i planned $c shards and $f files, shard 1 planned $count and $files" >&2
+    exit 1
+  fi
+done
+case "$count" in
+  ''|*[!0-9]*|0*|??????????*)
+    echo "invalid shard count: '$count'" >&2
+    exit 1
+    ;;
+esac
+if [ "$count" -gt "$(shardMax)" ]; then
+  echo "shard count $count is above shardMax $(shardMax)" >&2
+  exit 1
+fi
+for i in $(seq 1 "$count"); do
+  if [ ! -f "shard/blob/shard-$i.json" ]; then
+    echo "shard $i is planned but its blob report is missing" >&2
+    exit 1
+  fi
+  if [ ! -f "shard/counts/shard-$i.json" ]; then
+    echo "shard $i is planned but its count report is missing" >&2
+    exit 1
+  fi
+done
+found=$(find shard/blob shard/counts -name "*.json" | wc -l | tr -d ' ')
+if [ "$found" != "$((count * 2))" ]; then
+  echo "expected $count blob and $count count reports, found $found files" >&2
+  exit 1
+fi
+'''
+COUNT_CHECK = r'''set -euo pipefail
+node -e '
+const fs = require("node:fs");
+const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+const merged = read("report/merged.json");
+let tests = 0;
+let files = 0;
+for (const f of fs.readdirSync("shard/counts")) {
+  const r = read("shard/counts/" + f);
+  tests += r.numTotalTests;
+  files += r.testResults.length;
+}
+const planned = Number(fs.readFileSync("shard/plan-1.txt", "utf8").split(" ")[2]);
+console.log("merged " + merged.numTotalTests + ", shards " + tests + ", files in shards " + files + ", test files " + planned + ", failed " + merged.numFailedTests);
+const ok = merged.numTotalTests === tests && tests > 0 && files === planned && merged.numFailedTests === 0 && merged.success === true;
+process.exit(ok ? 0 : 1);
+'
+'''
+AZ_COLLECT = r'''set -euo pipefail
+# No artifact name, so the task puts each artifact in its own subfolder: <path>/<artifact>/{plan-N.txt,blob,counts}.
+mkdir -p shard
+cp -R "$(Pipeline.Workspace)"/shards/*/. shard/
+'''
 MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
-               'needs': {'plan': [],
-                         'quality': [],
-                         'test': ['plan'],
-                         'coverage': ['plan', 'test'],
+               'needs': {'quality': [],
+                         'test': [],
+                         'coverage': ['test'],
                          'changelog': [],
                          'comment-hygiene': [], 'workarounds': [], 'gate-ratchet': [],
                          'dependency-review': []},
-               'gates': [('shard plan', 'plan', 'run', GH_PLAN),
-                         ('dependency audit', 'quality', 'run', 'bash .claude/ci-gates.sh deps'),
+               'gates': [('dependency audit', 'quality', 'run', 'bash .claude/ci-gates.sh deps'),
                          ('harness integrity', 'quality', 'run', 'bash .claude/verify-harness.sh'),
                          ('docs check', 'quality', 'run', 'bash scripts/check-docs.sh'),
                          ('test budget', 'quality', 'run', 'bash .claude/ci-gates.sh testbudget'),
@@ -455,29 +516,19 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('exclude reasons', 'quality', 'run', 'bash .claude/ci-gates.sh exclusions'),
                          ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
                          ('contract build', 'quality', 'run',
-                           'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
+                           'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'quality', 'run', 'bash .claude/ci-gates.sh bundle'),
                          ('dead code', 'quality', 'run', 'bash .claude/ci-gates.sh deadcode'),
                          ('smoke', 'quality', 'run', 'bash .claude/ci-gates.sh smoke'),
-                         ('tests',
-                          'test',
-                          'run',
-                          'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --outputFile.blob="blob/shard-${{ '
-                          'matrix.shard }}.json" --shard="${{ matrix.shard }}/${{ needs.plan.outputs.count }}"'),
+                         ('tests', 'test', 'run', GH_TEST),
                          ('shard upload', 'test', 'uses', 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'),
                          ('shard download', 'coverage', 'uses', 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'),
-                         ('shard count assertion', 'coverage', 'run', GH_ASSERT),
-                         ('shard count valid', 'test', 'run', GH_VALID),
-                         ('coverage merge', 'coverage', 'run', 'pnpm exec vitest run --merge-reports=blob --coverage'),
-                         ('merged test report',
+                         ('shard require', 'coverage', 'run', GH_REQUIRE),
+                         ('coverage merge',
                           'coverage',
                           'run',
-                          'pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json'),
-                         ('unsharded test count',
-                          'coverage',
-                          'run',
-                          "pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json"),
+                          'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json'),
                          ('test count equality', 'coverage', 'run', COUNT_CHECK),
                          ('diff-cover at 80',
                           'coverage',
@@ -552,42 +603,19 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'uses',
                           'actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294')]},
  'azure-ts': {'file': 'azure-ts/azure-pipelines.yml',
-              'needs': {'plan': [], 'quality': [], 'test': ['plan'], 'coverage': ['plan', 'test']},
-              'gates': [('shard plan', 'plan', 'bash', AZ_PLAN),
-                        ('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
+              'needs': {'quality': [], 'test': [], 'coverage': ['test']},
+              'gates': [('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
                         ('jscpd', 'quality', 'bash', 'pnpm exec jscpd'),
                         ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
-                        ('tests',
-                         'test',
-                         'bash',
-                         'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob '
-                         '--outputFile.blob="blob/shard-$(shard).json" '
-                         '--shard="$(shard)/$(shardCount)"'),
+                        ('tests', 'test', 'bash', AZ_TEST),
                         ('shard upload', 'test', 'task', 'PublishPipelineArtifact@1'),
                         ('shard download', 'coverage', 'task', 'DownloadPipelineArtifact@2'),
-                        ('shard collect',
-                         'coverage',
-                         'bash',
-                         'set -euo pipefail\n'
-                         '# No artifact name, so the task puts each artifact in its own subfolder: <path>/<artifact>/*.json.\n'
-                         'mkdir -p blob\n'
-                         'cp "$(Pipeline.Workspace)"/blobs/*/*.json blob/\n'),
-                        ('shard count assertion', 'coverage', 'bash', AZ_ASSERT),
-                        ('shard count valid', 'test', 'bash', AZ_VALID),
+                        ('shard collect', 'coverage', 'bash', AZ_COLLECT),
+                        ('shard require', 'coverage', 'bash', AZ_REQUIRE),
                         ('coverage merge',
                          'coverage',
                          'bash',
-                         'set -euo pipefail\n'
-                         '# writes coverage/cobertura-coverage.xml\n'
-                         'pnpm exec vitest run --merge-reports=blob --coverage\n'),
-                        ('merged test report',
-                         'coverage',
-                         'bash',
-                         'pnpm exec vitest run --merge-reports=blob --reporter=json --outputFile.json=report/merged.json'),
-                        ('unsharded test count',
-                         'coverage',
-                         'bash',
-                         "pnpm exec vitest run -t '^$' --reporter=json --outputFile.json=report/collected.json"),
+                         'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json'),
                         ('test count equality', 'coverage', 'bash', COUNT_CHECK),
                         ('diff-cover at 80',
                          'coverage',
@@ -666,7 +694,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
                            ('Comment shape (added comments sit on their own line, short, at top level, never a bare disable)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
-                             'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'),
+                             'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
                            ('Smoke (the app builds, starts and answers 2xx on its health route or root page)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
@@ -675,17 +703,12 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
 # permissions, defaults, env, container) and the full ordered list of steps with every key except name/displayName; a
 # `uses` is compared by action name, its SHA is checked separately. Anything added, removed, reordered or changed,
 # so an inserted rewrite step, a gate-step env/working-directory/target or a shorter hard-coded shard list, fails.
-PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
-                                 'timeout-minutes': 5,
-                                 'outputs': {'shards': '${{ steps.shards.outputs.list }}',
-                                             'count': '${{ steps.shards.outputs.count }}'}},
-                        'quality': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
-                        'test': {'needs': 'plan',
-                                 'runs-on': 'ubuntu-latest',
+PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
+                        'test': {'runs-on': 'ubuntu-latest',
                                  'timeout-minutes': 20,
                                  'strategy': {'fail-fast': False,
-                                              'matrix': {'shard': '${{ fromJSON(needs.plan.outputs.shards) }}'}}},
-                        'coverage': {'needs': ['plan', 'test'], 'runs-on': 'ubuntu-latest', 'timeout-minutes': 10},
+                                              'matrix': {'shard': [1, 2, 3, 4]}}},
+                        'coverage': {'needs': 'test', 'runs-on': 'ubuntu-latest', 'timeout-minutes': 10},
                         'changelog': {'if': "github.event_name == 'pull_request'",
                                       'runs-on': 'ubuntu-latest',
                                       'timeout-minutes': 5},
@@ -698,15 +721,13 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                         'dependency-review': {'if': "github.event_name == 'pull_request'",
                                               'runs-on': 'ubuntu-latest',
                                               'timeout-minutes': 5}},
-               'steps': {'plan': [{'uses': 'actions/checkout', 'with': {'persist-credentials': False}},
-                                  {'uses': 'pnpm/action-setup'},
-                                  {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
-                                  {'run': 'pnpm install --frozen-lockfile'},
-                                  {'id': 'shards', 'run': GH_PLAN}],
-                         'quality': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+               'steps': {'quality': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                                      {'uses': 'pnpm/action-setup'},
                                      {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                      {'run': 'pnpm install --frozen-lockfile'},
+                                     {'uses': 'actions/cache',
+                                      'with': {'path': '/home/runner/.cache/tc-tools',
+                                               'key': "tc-tools-${{ runner.os }}-${{ hashFiles('.claude/ci-gates.sh') }}"}},
                                      {'run': 'bash .claude/ci-gates.sh deps'},
                                      {'run': 'bash .claude/verify-harness.sh'},
                                      {'run': 'bash scripts/check-docs.sh'},
@@ -727,7 +748,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                      {'run': 'bash .claude/ci-gates.sh exclusions'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
-                                     {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
+                                     {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
                                      {'run': 'bash .claude/ci-gates.sh bundle'},
@@ -737,27 +758,24 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                   {'uses': 'pnpm/action-setup'},
                                   {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                   {'run': 'pnpm install --frozen-lockfile'},
-                                  {'env': {'SHARD_COUNT': '${{ needs.plan.outputs.count }}'}, 'run': GH_VALID},
-                                  {'run': 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob '
-                                          '--outputFile.blob="blob/shard-${{ matrix.shard }}.json" --shard="${{ '
-                                          'matrix.shard }}/${{ needs.plan.outputs.count }}"'},
+                                  {'env': {'SHARD': '${{ matrix.shard }}'}, 'run': GH_TEST},
                                   {'uses': 'actions/upload-artifact',
-                                   'with': {'name': 'vitest-blob-${{ matrix.shard }}',
-                                            'path': 'blob',
+                                   'with': {'name': 'vitest-shard-${{ matrix.shard }}',
+                                            'path': 'shard',
                                             'if-no-files-found': 'error',
                                             'retention-days': 1}}],
                          'coverage': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                                       {'uses': 'pnpm/action-setup'},
                                       {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                       {'run': 'pnpm install --frozen-lockfile'},
+                                      {'uses': 'actions/cache',
+                                       'with': {'path': '/home/runner/.cache/tc-tools',
+                                                'key': 'tc-diff-cover-${{ runner.os }}-${{ env.DIFF_COVER_VERSION }}'}},
                                       {'uses': 'actions/download-artifact',
-                                       'with': {'pattern': 'vitest-blob-*', 'path': 'blob', 'merge-multiple': True}},
-                                      {'env': {'SHARD_COUNT': '${{ needs.plan.outputs.count }}'}, 'run': GH_ASSERT},
-                                      {'run': 'pnpm exec vitest run --merge-reports=blob --coverage'},
-                                      {'run': 'pnpm exec vitest run --merge-reports=blob --reporter=json '
+                                       'with': {'pattern': 'vitest-shard-*', 'path': 'shard', 'merge-multiple': True}},
+                                      {'run': GH_REQUIRE},
+                                      {'run': 'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
                                               '--outputFile.json=report/merged.json'},
-                                      {'run': "pnpm exec vitest run -t '^$' --reporter=json "
-                                              '--outputFile.json=report/collected.json'},
                                       {'run': COUNT_CHECK},
                                       {'run': 'bash .claude/ci-gates.sh testcount'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
@@ -789,26 +807,21 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                   'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
                          'dependency-review': [{'uses': 'actions/dependency-review-action',
                                                 'with': {'fail-on-severity': 'high'}}]}},
- 'azure-ts': {'jobs': {'plan': {'timeoutInMinutes': 5},
-                       'quality': {'timeoutInMinutes': 20},
-                       'test': {'dependsOn': 'plan',
-                                'timeoutInMinutes': 20,
-                                'variables': {'shardCount': "$[ dependencies.plan.outputs['shards.count'] ]"},
-                                'strategy': {'matrix': "$[ dependencies.plan.outputs['shards.matrix'] ]"}},
-                       'coverage': {'dependsOn': ['plan', 'test'],
-                                    'timeoutInMinutes': 10,
-                                    'variables': {'shardCount': "$[ dependencies.plan.outputs['shards.count'] ]"}}},
-              'steps': {'plan': [{'checkout': 'self'},
-                                 {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
-                                 {'bash': 'npm install -g "$(node -p '
-                                          '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
-                                 {'bash': 'pnpm install --frozen-lockfile'},
-                                 {'bash': AZ_PLAN}],
-                        'quality': [{'checkout': 'self', 'fetchDepth': 0},
+ 'azure-ts': {'jobs': {'quality': {'timeoutInMinutes': 20},
+                       'test': {'timeoutInMinutes': 20,
+                                'strategy': {'matrix': {'shard1': {'shard': '1'},
+                                                        'shard2': {'shard': '2'},
+                                                        'shard3': {'shard': '3'},
+                                                        'shard4': {'shard': '4'}}}},
+                       'coverage': {'dependsOn': 'test', 'timeoutInMinutes': 10}},
+              'steps': {'quality': [{'checkout': 'self', 'fetchDepth': 0},
                                     {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
                                     {'bash': 'npm install -g "$(node -p '
                                              '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                     {'bash': 'pnpm install --frozen-lockfile'},
+                                    {'task': 'Cache@2',
+                                     'inputs': {'key': 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh',
+                                                'path': '$(Pipeline.Workspace)/tc-tools'}},
                                     {'template': 'azure-pipelines/templatecentral-gates.yml'},
                                     {'bash': 'pnpm run check'},
                                     {'bash': 'pnpm exec jscpd'},
@@ -818,34 +831,25 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                  {'bash': 'npm install -g "$(node -p '
                                           '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                  {'bash': 'pnpm install --frozen-lockfile'},
-                                 {'bash': AZ_VALID},
-                                 {'bash': 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob '
-                                          '--outputFile.blob="blob/shard-$(shard).json" '
-                                          '--shard="$(shard)/$(shardCount)"'},
+                                 {'bash': AZ_TEST},
                                  {'task': 'PublishPipelineArtifact@1',
-                                  'inputs': {'targetPath': 'blob',
-                                             'artifact': 'vitest-blob-$(shard)'}}],
+                                  'inputs': {'targetPath': 'shard',
+                                             'artifact': 'vitest-shard-$(shard)'}}],
                         'coverage': [{'checkout': 'self', 'fetchDepth': 0},
                                      {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
                                      {'bash': 'npm install -g "$(node -p '
                                               '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                      {'bash': 'pnpm install --frozen-lockfile'},
+                                     {'task': 'Cache@2',
+                                      'inputs': {'key': 'tc-diff-cover | "$(Agent.OS)" | "$(diffCoverVersion)"',
+                                                 'path': '$(Pipeline.Workspace)/tc-tools'}},
                                      {'task': 'DownloadPipelineArtifact@2',
-                                      'inputs': {'patterns': 'vitest-blob-*/**',
-                                                 'path': '$(Pipeline.Workspace)/blobs'}},
-                                     {'bash': 'set -euo pipefail\n'
-                                              '# No artifact name, so the task puts each artifact in its own '
-                                              'subfolder: <path>/<artifact>/*.json.\n'
-                                              'mkdir -p blob\n'
-                                              'cp "$(Pipeline.Workspace)"/blobs/*/*.json blob/\n'},
-                                     {'bash': AZ_ASSERT},
-                                     {'bash': 'set -euo pipefail\n'
-                                              '# writes coverage/cobertura-coverage.xml\n'
-                                              'pnpm exec vitest run --merge-reports=blob --coverage\n'},
-                                     {'bash': 'pnpm exec vitest run --merge-reports=blob --reporter=json '
+                                      'inputs': {'patterns': 'vitest-shard-*/**',
+                                                 'path': '$(Pipeline.Workspace)/shards'}},
+                                     {'bash': AZ_COLLECT},
+                                     {'bash': AZ_REQUIRE},
+                                     {'bash': 'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
                                               '--outputFile.json=report/merged.json'},
-                                     {'bash': "pnpm exec vitest run -t '^$' --reporter=json "
-                                              '--outputFile.json=report/collected.json'},
                                      {'bash': COUNT_CHECK},
                                      {'bash': 'bash .claude/ci-gates.sh testcount'},
                                      {'bash': 'set -euo pipefail\n'
@@ -1002,7 +1006,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh duptests'},
                                                {'bash': 'bash .claude/ci-gates.sh exclusions'},
-                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then pnpm run build; fi\n'},
+                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                                {'bash': 'bash .claude/ci-gates.sh commentshape '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
@@ -1075,7 +1079,7 @@ def azure_trigger_errors(rel, doc):
         errors.append(f"{rel}: trigger must be exactly {AZ_TRIGGER!r}, found {doc.get('trigger')!r}")
     if doc.get("pr") != AZ_PR:
         errors.append(f"{rel}: pr must be exactly {AZ_PR!r}, found {doc.get('pr')!r}")
-GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS"}
+GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS", "TC_TOOL_CACHE", "PIPX_VENV_CACHEDIR"}
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:")
 USES_PINNED = re.compile(r"^\s*(?:-\s+)?uses:\s*[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d[\w.+-]*\s*$")
 def workflow_errors(rel, doc, lines):
@@ -1163,7 +1167,7 @@ static_check() { python3 "$T/static.py" "$1"; }
 if out=$(static_check "$CI_DIR" 2>&1); then ok "static guards: no gate-neutralising construct, merge and diff-cover present and unguarded"; else bad "static guards flagged the shipped templates: $out"; fi
 
 # 6. mutation proof: each mutation of a copy must be caught
-mutate() { # mutate <label> <relative file> <old text> <new text> <static|github> [expected message substring]; \n in the texts is a newline
+mutate() { # mutate <label> <relative file> <old text> <new text> <static|behaviour> [expected message substring, or the probe for behaviour]; \n in the texts is a newline
   local label=$1 rel=$2 kind=$5 want=${6:-}
   rm -rf "$T/mut" && cp -R "$CI_DIR" "$T/mut"
   python3 - "$T/mut/$rel" "$3" "$4" <<'PY'
@@ -1179,21 +1183,44 @@ PY
     elif [[ -n "$want" && "$out" != *"$want"* ]]; then bad "mutation caught by the wrong check, expected '$want': $label -> $(head -1 <<<"$out")"
     else ok "mutation caught: $label -> $(head -1 <<<"$out")"; fi
   else
-    res=$(gh_behaviour "$T/mut")
-    if [[ "$res" =~ ^missing=0 ]]; then ok "mutation caught: $label -> $res"; else bad "mutation not caught: $label ($res)"; fi
+    # behaviour: re-extract the step scripts from the mutated copy and run a probe that must fail on a sound gate;
+    # the probe prints 0 when the mutated gate lets the bad input through, which is the mutation being caught
+    extract_scripts "$T/mut"
+    res=$(eval "$want")
+    extract_scripts "$CI_DIR"
+    if [[ "$res" == 0 ]]; then ok "mutation caught by a probe: $label"; else bad "mutation not caught by its probe: $label ($res)"; fi
   fi
 }
 mutate "|| true after diff-cover (github-ts)" github-ts/.github/workflows/ci.yml '--fail-under=80' '--fail-under=80 || true' static
 mutate "diff-cover pipe loses pipefail (github-ts)" github-ts/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
 mutate "diff-cover pipe loses pipefail (github-py)" github-py/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
-mutate "continueOnError on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        displayName: Merge shard reports\n        continueOnError: true' static
+mutate "continueOnError on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        continueOnError: true\n        displayName: Merge shard reports (one run' static
 mutate "condition: always() on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage' '        condition: always()\n        displayName: Changed-line coverage' static
 mutate "if: always() on the diff-cover step (github-py)" github-py/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: always()\n        name: Changed-line coverage (>= 80%)' static
 mutate "--fail-under=80 removed (azure-py)" azure-py/azure-pipelines.yml ' --fail-under=80' '' static
-mutate "merge command removed (github-ts)" github-ts/.github/workflows/ci.yml '--merge-reports=blob --coverage' '--coverage' static
-mutate "job-level if: always() on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    if: always()\n    needs: [plan, test]\n' static
-mutate "|| true inside the Azure merge script (azure-ts)" azure-ts/azure-pipelines.yml 'vitest run --merge-reports=blob --coverage' 'vitest run --merge-reports=blob --coverage || true' static
-mutate "GitHub shard assertion replaced by a no-op" github-ts/.github/workflows/ci.yml "found=\$(find blob -name \"*.json\" | wc -l | tr -d ' ')" "found=\$SHARD_COUNT" github
+mutate "merge command removed (github-ts)" github-ts/.github/workflows/ci.yml '--merge-reports=shard/blob --coverage --reporter=json' '--coverage --reporter=json' static
+mutate "job-level if: always() on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    if: always()\n    needs: test\n' static
+mutate "|| true inside the Azure merge script (azure-ts)" azure-ts/azure-pipelines.yml 'vitest run --merge-reports=shard/blob --coverage' 'vitest run --merge-reports=shard/blob --coverage || true' static
+mutate 'require step no longer needs the count reports (github-ts)' github-ts/.github/workflows/ci.yml 'if [ ! -f "shard/counts/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/counts/shard-2.json" "$T/rq/shard/counts/decoy.json"; req_case gh'
+mutate 'require step no longer needs the blob reports (github-ts)' github-ts/.github/workflows/ci.yml 'if [ ! -f "shard/blob/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/blob/shard-2.json" "$T/rq/shard/blob/decoy.json"; req_case gh'
+mutate 'require step no longer compares the shard plans (github-ts)' github-ts/.github/workflows/ci.yml 'if [ "$c $f" != "$count $files" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; echo "4 3 4" > "$T/rq/shard/plan-4.txt"; req_case gh'
+mutate 'require step no longer needs the count reports (azure-ts)' azure-ts/azure-pipelines.yml 'if [ ! -f "shard/counts/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/counts/shard-2.json" "$T/rq/shard/counts/decoy.json"; req_case az'
+mutate 'require step no longer needs the blob reports (azure-ts)' azure-ts/azure-pipelines.yml 'if [ ! -f "shard/blob/shard-$i.json" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; mv "$T/rq/shard/blob/shard-2.json" "$T/rq/shard/blob/decoy.json"; req_case az'
+mutate 'require step no longer compares the shard plans (azure-ts)' azure-ts/azure-pipelines.yml 'if [ "$c $f" != "$count $files" ]; then' 'if false; then' behaviour 'mk_shards "$T/rq" 2 4 5; echo "4 3 4" > "$T/rq/shard/plan-4.txt"; req_case az'
+mutate 'count step no longer compares merged to the shard sum (github-ts)' github-ts/.github/workflows/ci.yml 'merged.numTotalTests === tests && ' '' behaviour 'merge_case gh 9 0 true 5'
+mutate 'count step no longer checks every test file ran (github-ts)' github-ts/.github/workflows/ci.yml 'files === planned && ' '' behaviour 'merge_case gh 10 0 true 5 6'
+mutate 'count step no longer fails on a failed test (github-ts)' github-ts/.github/workflows/ci.yml 'merged.numFailedTests === 0 && ' '' behaviour 'merge_case gh 10 1 true 5'
+mutate 'count step no longer needs success (github-ts)' github-ts/.github/workflows/ci.yml ' && merged.success === true' '' behaviour 'merge_case gh 10 0 false 5'
+mutate 'count step accepts zero tests (github-ts)' github-ts/.github/workflows/ci.yml 'tests > 0 && ' '' behaviour 'merge_case gh 0 0 true 0'
+mutate 'shard step runs vitest on an idle shard (github-ts)' github-ts/.github/workflows/ci.yml 'if [ "$SHARD" -gt "$count" ]; then' 'if false; then' behaviour '[[ "$(run_case gh 3 2)" == "0|3 2 2|none|0" ]] && echo 1 || echo 0'
+mutate 'shard step accepts zero test files (github-ts)' github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" behaviour 'run_case gh 1 0 | cut -c1'
+mutate 'count step no longer compares merged to the shard sum (azure-ts)' azure-ts/azure-pipelines.yml 'merged.numTotalTests === tests && ' '' behaviour 'merge_case az 9 0 true 5'
+mutate 'count step no longer checks every test file ran (azure-ts)' azure-ts/azure-pipelines.yml 'files === planned && ' '' behaviour 'merge_case az 10 0 true 5 6'
+mutate 'count step no longer fails on a failed test (azure-ts)' azure-ts/azure-pipelines.yml 'merged.numFailedTests === 0 && ' '' behaviour 'merge_case az 10 1 true 5'
+mutate 'count step no longer needs success (azure-ts)' azure-ts/azure-pipelines.yml ' && merged.success === true' '' behaviour 'merge_case az 10 0 false 5'
+mutate 'count step accepts zero tests (azure-ts)' azure-ts/azure-pipelines.yml 'tests > 0 && ' '' behaviour 'merge_case az 0 0 true 0'
+mutate 'shard step runs vitest on an idle shard (azure-ts)' azure-ts/azure-pipelines.yml 'if [ "$(shard)" -gt "$count" ]; then' 'if false; then' behaviour '[[ "$(run_case az 3 2)" == "0|3 2 2|none|0" ]] && echo 1 || echo 0'
+mutate 'shard step accepts zero test files (azure-ts)' azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" behaviour 'run_case az 1 0 | cut -c1'
 mutate "|| true mid-command before a following command (github-ts supplychain)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: bash .claude/ci-gates.sh supplychain || true; echo done' static
 mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
 mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: pnpm exec jscpd || exit 0' static
@@ -1297,10 +1324,10 @@ for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml
   done
 done
 mutate "if: false on the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' '      - if: false\n        name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' static
-mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Merge shard reports (writes coverage/cobertura-coverage.xml)' '      - if: false\n        name: Merge shard reports (writes coverage/cobertura-coverage.xml)' static
+mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Merge shard reports (one run' '      - if: false\n        name: Merge shard reports (one run' static
 mutate "if: false on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: false\n        name: Changed-line coverage (>= 80%)' static
 mutate "condition: false on the jscpd step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Duplication (production source <= 3%, per .jscpd.json)' '        condition: false\n        displayName: Duplication (production source <= 3%, per .jscpd.json)' static
-mutate "job-level if != pull_request on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' "  coverage:\n    if: github.event_name != 'pull_request'\n    needs: [plan, test]\n" static
+mutate "job-level if != pull_request on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' "  coverage:\n    if: github.event_name != 'pull_request'\n    needs: test\n" static
 mutate "job-level if != pull_request on the quality job (github-py)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' "  quality:\n    if: github.event_name != 'pull_request'\n    runs-on: ubuntu-latest\n" static
 mutate "job-level if: false on a PR-only job (github-ts changelog)" github-ts/.github/workflows/ci.yml "  changelog:\n    if: github.event_name == 'pull_request'" '  changelog:\n    if: false' static
 mutate "different condition on a PR-only job (github-py comment-hygiene)" github-py/.github/workflows/ci.yml "  comment-hygiene:\n    if: github.event_name == 'pull_request'" "  comment-hygiene:\n    if: github.event_name != 'push'" static
@@ -1330,7 +1357,7 @@ mutate "continueOnError on the changelog step (azure gates)" azure/azure-pipelin
 mutate "step-level if: false on Dependency audit (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit' '      - if: false\n        name: Dependency audit' static
 mutate "step-level if: false on Harness integrity (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Harness integrity' '      - if: false\n        name: Harness integrity' static
 mutate "step-level if: false on Secret scan (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Secret scan' '      - if: false\n        name: Secret scan' static
-mutate "step-level if: false on Require one blob report per shard (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require one blob report per shard' '      - if: false\n        name: Require one blob report per shard' static
+mutate "step-level if: false on Require one blob report per shard (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require every planned shard report' '      - if: false\n        name: Require every planned shard report' static
 mutate "step-level if: false on the Tests step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Tests (shard' '      - if: false\n        name: Tests (shard' static
 mutate "step-level if: false on the changelog step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require CHANGELOG for src changes' '      - if: false\n        name: Require CHANGELOG for src changes' static
 mutate "step-level if: false on the docs check step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Docs check (links and paths in README.md, AGENTS.md, docs/)' '      - if: false\n        name: Docs check (links and paths in README.md, AGENTS.md, docs/)' static
@@ -1339,15 +1366,15 @@ mutate "step-level if: false on Dependency audit (github-py)" github-py/.github/
 mutate "step-level if: false on Secret scan (github-py)" github-py/.github/workflows/ci.yml '      - name: Secret scan' '      - if: false\n        name: Secret scan' static
 mutate "step-level if: false on the Tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial' '      - if: false\n        name: Tests (serial' static
 mutate "step-level if: false on the changelog step (github-py)" github-py/.github/workflows/ci.yml '      - name: Require CHANGELOG for src changes' '      - if: false\n        name: Require CHANGELOG for src changes' static
-mutate "enabled: false on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        enabled: false\n        displayName: Merge shard reports' static
+mutate "enabled: false on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        enabled: false\n        displayName: Merge shard reports (one run' static
 mutate "enabled: false on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage' '        enabled: false\n        displayName: Changed-line coverage' static
 mutate "enabled: false on the diff-cover step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Changed-line coverage' '        enabled: false\n        displayName: Changed-line coverage' static
-mutate "condition: false on Assert all shard reports present (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Assert all shard reports present' '        condition: false\n        displayName: Assert all shard reports present' static
+mutate "condition: false on Assert all shard reports present (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Require every planned shard report' '        condition: false\n        displayName: Require every planned shard report' static
 mutate "condition: false on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        condition: false\n        displayName: Tests (this shard' static
 mutate "continueOnError: true on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        continueOnError: true\n        displayName: Tests (this shard' static
 mutate "condition: false on the Tests step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Tests with coverage' '        condition: false\n        displayName: Tests with coverage' static
 mutate "timeoutInMinutes: 0 on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        timeoutInMinutes: 0\n        displayName: Tests (this shard' static
-mutate "job-level continue-on-error (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    continue-on-error: true\n    needs: [plan, test]\n' static
+mutate "job-level continue-on-error (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    continue-on-error: true\n    needs: test\n' static
 mutate "job-level continueOnError (azure-py quality)" azure-py/azure-pipelines.yml '  - job: quality\n' '  - job: quality\n    continueOnError: true\n' static
 mutate "step include of an unchecked template (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml' '      - template: azure-pipelines/other.yml' static
 mutate "allowlisted setup-uv step with a changed if value (github-py)" github-py/.github/workflows/ci.yml "      - if: hashFiles('uv.lock') != ''" "      - if: hashFiles('other.lock') != ''" static
@@ -1365,17 +1392,17 @@ mutate "test budget deleted (github-py)" github-py/.github/workflows/ci.yml '   
 mutate "test budget deleted (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n' '' static
 mutate "test budget made non-failing (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh testbudget' 'run: bash .claude/ci-gates.sh testbudget || true' static
 mutate "docs check made non-failing (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-docs.sh' 'run: bash scripts/check-docs.sh || true' static
-mutate "Tests step deleted (azure-ts)" azure-ts/azure-pipelines.yml "      - bash: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default --reporter=blob --outputFile.blob=\"blob/shard-\$(shard).json\" --shard=\"\$(shard)/\$(shardCount)\"\\n        displayName: Tests (this shard, coverage in the blob report)\\n" "" static
-mutate "needs removed from coverage (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n' static
-mutate "dependsOn removed from coverage (azure-ts)" azure-ts/azure-pipelines.yml '    dependsOn: [plan, test]\n' '' static
-mutate "set +e prefixed to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default' 'run: set +e; pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default' static
-mutate "&& exit 0 appended to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml "--shard=\"\${{ matrix.shard }}/\${{ needs.plan.outputs.count }}\"\\n" "--shard=\"\${{ matrix.shard }}/\${{ needs.plan.outputs.count }}\" && exit 0\\n" static
+mutate "shard upload step deleted (azure-ts)" azure-ts/azure-pipelines.yml '      - task: PublishPipelineArtifact@1\n        inputs: { targetPath: shard, artifact: "vitest-shard-$(shard)" }\n        displayName: Publish shard report\n' "" static "required gate 'shard upload'"
+mutate "needs removed from coverage (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n' static
+mutate "dependsOn removed from coverage (azure-ts)" azure-ts/azure-pipelines.yml '    dependsOn: test\n' '' static
+mutate "set +e prefixed to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml 'pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default' 'set +e; pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --reporter=default' static
+mutate "&& exit 0 appended to the Tests command (github-ts)" github-ts/.github/workflows/ci.yml '--shard="$SHARD/$count"\n' '--shard="$SHARD/$count" && exit 0\n' static
 mutate "shell: bash {0} on the dependency audit (github-ts)" github-ts/.github/workflows/ci.yml '        run: bash .claude/ci-gates.sh deps\n' '        run: bash .claude/ci-gates.sh deps\n        shell: bash {0}\n' static
 mutate "dependency audit run replaced by echo skip (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh deps' 'run: echo skip' static
-mutate "needs edge removed from test (github-ts)" github-ts/.github/workflows/ci.yml '  test:\n    needs: plan\n' '  test:\n' static
+mutate "extra needs edge on test (github-ts)" github-ts/.github/workflows/ci.yml '  test:\n    runs-on: ubuntu-latest\n' '  test:\n    needs: quality\n    runs-on: ubuntu-latest\n' static "job test must have needs"
 mutate "unlisted extra job (github-py)" github-py/.github/workflows/ci.yml '  changelog:\n' '  extra:\n    runs-on: ubuntu-latest\n    steps: []\n  changelog:\n' static
 mutate "gates include removed from the quality job (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '' static
-mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage: { needs: [plan, test], if: false }\n  extra:\n    needs: test\n' static
+mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage: { needs: test, if: false }\n  extra:\n    needs: test\n' static
 mutate "if-no-files-found: ignore on the shard upload (github-ts)" github-ts/.github/workflows/ci.yml 'if-no-files-found: error' 'if-no-files-found: ignore' static
 mutate "if-no-files-found removed from the shard upload (github-ts)" github-ts/.github/workflows/ci.yml '          if-no-files-found: error\n' '' static
 mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: echo skipped' static
@@ -1400,26 +1427,27 @@ mutate "BASE_REF env changed on the diff-cover step (github-ts)" "github-ts/.git
 mutate "env added on the tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial; pytest-cov writes coverage.xml)\n' '      - name: Tests (serial; pytest-cov writes coverage.xml)\n        env: { PYTEST_ADDOPTS: --co }\n' static "differ from the pinned ordered list"
 mutate "workingDirectory on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage (>= 80%)' '        workingDirectory: docs\n        displayName: Changed-line coverage (>= 80%)' static "differ from the pinned ordered list"
 mutate "count comparison neutered (github-ts)" github-ts/.github/workflows/ci.yml "process.exit(ok ? 0 : 1);" "process.exit(0);" static "required gate 'test count equality'"
-mutate "|| true on the unsharded count step (azure-ts)" azure-ts/azure-pipelines.yml "outputFile.json=report/collected.json" "outputFile.json=report/collected.json || true" static
+mutate "|| true on the merge command (azure-ts)" azure-ts/azure-pipelines.yml "outputFile.json=report/merged.json" "outputFile.json=report/merged.json || true" static
 mutate "|| true on the merged report step (github-ts)" github-ts/.github/workflows/ci.yml "outputFile.json=report/merged.json" "outputFile.json=report/merged.json || true" static
-mutate "target on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports' '        target: host\n        displayName: Merge shard reports' static "differ from the pinned ordered list"
+mutate "target on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        target: host\n        displayName: Merge shard reports (one run' static "differ from the pinned ordered list"
 mutate "LABELS env changed on the changelog gate (azure gates)" "azure/azure-pipelines/templatecentral-gates.yml" "    displayName: Changelog gate\n    env: { LABELS: \$(LABELS) }" "    displayName: Changelog gate\n    env: { LABELS: skip-changelog }" "static" "differ from the pinned ordered list"
 mutate "workflow-level defaults with a working-directory (github-ts)" github-ts/.github/workflows/ci.yml 'permissions: { contents: read }\n' 'permissions: { contents: read }\ndefaults:\n  run:\n    working-directory: docs\n' static "workflow-level defaults"
 mutate "job-level defaults with a working-directory (github-py quality)" github-py/.github/workflows/ci.yml '  quality:\n    runs-on: ubuntu-latest\n' '  quality:\n    defaults:\n      run:\n        working-directory: docs\n    runs-on: ubuntu-latest\n' static "key defaults must be None"
-mutate "job-level env added to the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: [plan, test]\n' '  coverage:\n    env: { BASE_REF: HEAD }\n    needs: [plan, test]\n' static "key env must be None"
+mutate "job-level env added to the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    env: { BASE_REF: HEAD }\n    needs: test\n' static "key env must be None"
 mutate "step inserted before the first gate (github-ts quality)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '      - run: echo "{}" > .claude/dep-audit-allow.txt\n      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' static "differ from the pinned ordered list"
 mutate "step inserted between install and the gates (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - bash: rm -f .jscpd.json\n      - template: azure-pipelines/templatecentral-gates.yml\n' static "differ from the pinned ordered list"
 mutate "gates reordered (azure gates, harness integrity after secret scan)" "azure/azure-pipelines/templatecentral-gates.yml" "  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n" "  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n" "static" "differ from the pinned ordered list"
 mutate "gates reordered (github-py, secret scan before tests)" "github-py/.github/workflows/ci.yml" "      # PR: the PR's commits; push: full history\n      - name: Secret scan (gitleaks CLI, checksum-verified)\n        env:\n          BASE_REF: \${{ github.base_ref }}\n        run: bash .claude/ci-gates.sh secrets \"\$BASE_REF\"\n" "" "static"
-mutate "hard-coded shorter shard list (github-ts)" "github-ts/.github/workflows/ci.yml" "shard: \${{ fromJSON(needs.plan.outputs.shards) }}" "shard: [1]" "static" "key strategy must be"
-mutate "hard-coded matrix (azure-ts)" "azure-ts/azure-pipelines.yml" "matrix: \$[ dependencies.plan.outputs['shards.matrix'] ]" "matrix: { shard1: { shard: 1 } }" "static" "key strategy must be"
-mutate "constant shard count restored, larger than the file count (github-ts)" github-ts/.github/workflows/ci.yml "Math.min(Number(process.env.SHARD_MAX), files)" "Number(process.env.SHARD_MAX)" static "required gate 'shard plan'"
-mutate "constant shard count restored, larger than the file count (azure-ts)" azure-ts/azure-pipelines.yml "Math.min(Number(process.env.SHARD_MAX), files)" "Number(process.env.SHARD_MAX)" static "required gate 'shard plan'"
-mutate "empty shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "shard count"
-mutate "oversized shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "|0*|??????????*)" "|0*)" static "shard count"
-mutate "empty shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "shard count"
-mutate "oversized shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "|0*|??????????*)" "|0*)" static "shard count"
-mutate "zero test files no longer fails the plan (github-ts)" github-ts/.github/workflows/ci.yml "if (files < 1) {" "if (files < 0) {" static "required gate 'shard plan'"
+mutate "shorter shard list (github-ts)" "github-ts/.github/workflows/ci.yml" "shard: [1, 2, 3, 4]" "shard: [1]" "static" "key strategy must be"
+mutate "shorter shard matrix (azure-ts)" "azure-ts/azure-pipelines.yml" '        shard4: { shard: "4" }\n' "" "static" "key strategy must be"
+mutate "constant shard count restored, larger than the file count (github-ts)" github-ts/.github/workflows/ci.yml 'count=$(( files < SHARD_MAX ? files : SHARD_MAX ))' 'count=$SHARD_MAX' static "required gate 'tests'"
+mutate "constant shard count restored, larger than the file count (azure-ts)" azure-ts/azure-pipelines.yml 'count=$(( files < $(shardMax) ? files : $(shardMax) ))' 'count=$(shardMax)' static "required gate 'tests'"
+mutate "empty shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "required gate 'shard require'"
+mutate "oversized shard count allowed (github-ts)" github-ts/.github/workflows/ci.yml "|0*|??????????*)" "|0*)" static "required gate 'shard require'"
+mutate "empty shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*|??????????*)" "*[!0-9]*|0*|??????????*)" static "required gate 'shard require'"
+mutate "oversized shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "|0*|??????????*)" "|0*)" static "required gate 'shard require'"
+mutate "zero test files no longer fails the shard (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" static "required gate 'tests'"
+mutate "zero test files no longer fails the shard (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" static "required gate 'tests'"
 mutate "parameters passed to the gates include (azure-ts)" azure-ts/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - template: azure-pipelines/templatecentral-gates.yml\n        parameters: { skipDeps: true }\n' static "differ from the pinned ordered list"
 mutate "parameters passed to the gates include (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - template: azure-pipelines/templatecentral-gates.yml\n        parameters: { runDeps: false }\n' static "differ from the pinned ordered list"
 mutate "parameters block declared in the gates include" azure/azure-pipelines/templatecentral-gates.yml 'steps:\n' 'parameters:\n  - name: runDeps\n    default: true\nsteps:\n' static "only a steps list"
@@ -1508,8 +1536,8 @@ dep_mutate "schedule day added (github-ts)" github-ts 'schedule: { interval: wee
 dep_mutate "stack ecosystem changed (github-py)" github-py 'package-ecosystem: pip' 'package-ecosystem: npm'
 
 # 7. passWithNoTests must not appear anywhere in the seeded templates (it would let a project with no test files pass).
-# Vitest itself fails a shard that gets no file (--shard=i/N with N above the file count), so the plan job derives N
-# from the project: min(4, test files), and fails when there are none.
+# Vitest itself fails a shard that gets no file (--shard=i/N with N above the file count), so each shard derives N
+# from the project: min(4, test files), runs nothing above N, and fails when there are no test files.
 nopass_check() { # nopass_check <scaffold dir>
   local hits
   # A use is the CLI flag or the key given a value (key: v, key = v, "key": v, ['key']: v). A bare mention, such as

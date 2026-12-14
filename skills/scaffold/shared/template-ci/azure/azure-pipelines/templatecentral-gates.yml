@@ -54,7 +54,7 @@ steps:
 # tc-only: nestjs
   - bash: |
       set -euo pipefail
-      if [ -f nest-cli.json ]; then pnpm run build; fi
+      if [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi
     displayName: Build for the contract gate (NestJS only; it reads dist/)
 # tc-end
   - bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
