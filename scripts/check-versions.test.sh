@@ -5,6 +5,9 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/cv.XXXXXX") || exit 1; trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
+# shellcheck source=scripts/parallel-cases.sh
+source "$REPO/scripts/parallel-cases.sh" || { echo "check-versions.test: scripts/parallel-cases.sh missing" >&2; exit 2; }
+pc_init || exit 2
 base="$T/base"; mkdir -p "$base/scripts"
 cp -R "$REPO/skills" "$base/skills"
 [[ -d "$REPO/.github" ]] && cp -R "$REPO/.github" "$base/.github"
@@ -13,18 +16,22 @@ cp "$REPO/scripts/deploy-smoke.sh" "$base/scripts/"
 for f in AGENTS.md README.md; do [[ -f "$REPO/$f" ]] && cp "$REPO/$f" "$base/$f"; done
 # sub <file> <sed expression>: portable in-place edit (BSD and GNU), no backup file left behind.
 sub() { sed "$2" "$1" > "$1.new" && mv "$1.new" "$1"; }
-t() { # t <name> <want rc> <mutation run inside the copy> [msg fragment the output must contain]
+# Each case works in its own copy of base and reads nothing another case writes, so the cases run side by side (scripts/parallel-cases.sh); a case that returns non-zero is a failed case.
+t_case() { # t_case <name> <want rc> <mutation run inside the copy> [msg fragment the output must contain]
   local w="$T/$1"; cp -R "$base" "$w"
   (cd "$w" && eval "$3") >/dev/null 2>&1
   if [[ "$3" != "true" ]] && diff -rq "$base" "$w" >/dev/null 2>&1; then
-    FAIL=$((FAIL + 1)); echo "FAIL: $1 — the mutation changed nothing (pattern no longer matches)"; rm -rf "$w"; return
+    echo "FAIL: $1 — the mutation changed nothing (pattern no longer matches)"; rm -rf "$w"; return 1
   fi
   local out; out=$(bash "$REPO/scripts/check-versions.sh" --root "$w" 2>&1); local rc=$?
-  if [[ $rc -ne $2 ]]; then FAIL=$((FAIL + 1)); echo "FAIL: $1 — want rc $2, got $rc"
-  elif [[ -n "${4:-}" && "$out" != *"$4"* ]]; then FAIL=$((FAIL + 1)); echo "FAIL: $1 — output lacks '$4': $out"
-  else PASS=$((PASS + 1)); fi
+  local res=0
+  if [[ $rc -ne $2 ]]; then echo "FAIL: $1 — want rc $2, got $rc"; res=1
+  elif [[ -n "${4:-}" && "$out" != *"$4"* ]]; then echo "FAIL: $1 — output lacks '$4': $out"; res=1
+  fi
   rm -rf "$w"
+  return $res
 }
+t() { pc_run "$1" t_case "$@"; }
 V=skills/scaffold/shared/versions.txt
 NJ=skills/scaffold/nextjs/template/package.json
 VR=skills/scaffold/vite-react/template/package.json
@@ -136,5 +143,8 @@ t prose_node_below_pin_passes 0 "printf '\nNode 24 is older; Node 26.1 and Pytho
 t prose_list_marker_after_line_break_passes 0 "printf '\nInstall React\n20. Then run it.\n' >> $DOC" "check-versions: ok"
 t prose_range_within_pin_passes 0 "printf '\nNext.js 14-15 and \`next\` 15 are fine.\n' >> $DOC" "check-versions: ok"
 t versions_extra_field_names_the_line 1 "printf 'npm left-pad ^1 extra\n' >> $V" "versions.txt:"
+# the helper that runs these cases: its output order, exit codes, input checks and interrupt cleanup
+pc_run parallel_cases_selftest bash "$REPO/scripts/parallel-cases-selftest.sh"
+pc_finish; PASS=$((PC_TOTAL - PC_FAILED)); FAIL=$PC_FAILED
 echo "check-versions.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

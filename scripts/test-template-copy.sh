@@ -8,7 +8,11 @@
 # environment, the target as its one argument), so they exercise what an agent runs, not a copy of it.
 set -uo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="${PC_SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+REPO_ROOT="$(cd "$HERE/.." && pwd)"
+# shellcheck source=scripts/parallel-cases.sh
+source "$HERE/parallel-cases.sh" || { echo "test-template-copy.sh: scripts/parallel-cases.sh missing" >&2; exit 2; }
+pc_chunked  # cuts this file at its #@pc-chunk markers and runs the pieces side by side
 SK="$REPO_ROOT/skills/scaffold"
 SHARED="$SK/shared"
 MANIFEST="$SHARED/template.manifest"
@@ -24,7 +28,7 @@ FAIL=0
 # snap <dir> — every path under <dir> of any type (files, directories, symlinks), sorted; a refusal test compares it before and after
 snap() { (cd "$1" && find . 2>/dev/null | LC_ALL=C sort); }
 # shellcheck source=scripts/assert-lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "test-template-copy.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
+source "$HERE/assert-lib.sh" || { echo "test-template-copy.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; } # shared check() helper
 declare -F check >/dev/null || { echo "test-template-copy.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
 
 # snippet <file> <heading regex> <n> — the nth ```bash fence after the first heading that matches.
@@ -103,9 +107,6 @@ bash "<skill-dir>/shared/tc-copy.sh" "<target>"'
 # Step B3 runs the same script with PART=ci.
 CI_SNIPPET=$(printf '%s\n' "$STEP0" | sed 's/^TC_PART=base$/TC_PART=ci/')
 COPY_SCRIPT="$SHARED/tc-copy.sh"
-check 1 "$([[ -x "$COPY_SCRIPT" ]] && echo 1 || echo 0)" "the copy script exists and is executable"
-check 1 "$([[ "$(sed -n '/^## Step 0 /,/^## Per-stack/p' "$KIT_INDEX")" == *'bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* ]] && echo 1 || echo 0)" "kit Step 0 shows the call line the tests run"
-
 stack_of() { if [[ "$1" == py ]]; then echo fastapi; else echo nextjs; fi; }
 run_step0() { # run_step0 <target> <variant ts|py>
   bash -c "$(render_sc "$STEP0" "$1" "$(stack_of "$2")" "")" 2>&1
@@ -124,8 +125,259 @@ run_copy() { # run_copy <target> <variant> <host> — Step 0, then the CI step; 
   [[ $ec -eq 0 ]] || return "$ec"
   run_ci "$1" "$2" "$3"
 }
-
+alt_skill() { rm -rf "$T/alt-$1"; mkdir -p "$T/alt-$1/scaffold"; cp -Rp "$SHARED" "$T/alt-$1/scaffold/shared"; echo "$T/alt-$1/scaffold"; }
+refuses() {
+  local name=$1 sk=$2 sel=$3 tgt=$4 snip=$STEP0 out ec saved=$SK
+  [[ "$sel" == template-ci/* ]] && snip=$CI_SNIPPET
+  local before
+  before=$(snap "$tgt")
+  SK=$sk
+  out=$(bash -c "$(render "$snip" "$tgt" "$sel")" 2>&1); ec=$?
+  SK=$saved
+  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "$name: nonzero exit ($out)"
+  check "$before" "$(snap "$tgt")" "$name: nothing copied"
+}
+STOPLINE="STOP: do not rm or overwrite anything; report this to the user"
+hostile_ok() { # hostile_ok <dir name> — Step 0 must copy into the literal path and run nothing
+  local name=$1 tgt out ec
+  tgt="$T/h/$name"; mkdir -p "$tgt"
+  out=$(run_step0 "$tgt" ts); ec=$?
+  check 0 "$ec" "hostile_target[$name]: exits 0 ($out)"
+  check 1 "$([[ -f "$tgt/.gitleaks.toml" && -x "$tgt/.claude/hooks/session-context.sh" ]] && echo 1 || echo 0)" "hostile_target[$name]: copied into the literal path"
+}
+refuses_raw() { # refuses_raw <name> <snippet text> <expected message substring>
+  local out ec
+  out=$(bash -c "$2" 2>&1); ec=$?
+  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "$1: nonzero exit"
+  check 1 "$([[ "$out" == *"$3"* ]] && echo 1 || echo 0)" "$1: message names the cause ($out)"
+  check 1 "$([[ "$out" == *"$STOPLINE"* ]] && echo 1 || echo 0)" "$1: ends with the stop line"
+}
+guard_no_script() { # guard_no_script <name> <skill-dir text> — the call line with the script path replaced; bash must fail to open it and write nothing
+  local out ec before
+  before=$(snap "$T/h")
+  out=$(printf '%s\n' "$STEP0" | python3 -c 'import sys; print(sys.stdin.read().replace("<skill-dir>", sys.argv[1]).replace("<target>", sys.argv[2]))' "$2" "$T/h" | bash 2>&1); ec=$?
+  check 1 "$([[ $ec -ne 0 && "$out" == *"No such file"* ]] && echo 1 || echo 0)" "$1: bash cannot open the script ($out)"
+  check "$before" "$(snap "$T/h")" "$1: nothing written"
+}
+norm() { printf '%s\n' "$1" | grep -v '^TC_STACK=\|^TC_CI=\|^TC_PART=\|^WHAT=' ; }
+modeof() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+refuses_dir() { # refuses_dir <name> <snippet text> <message substring> <dir that must stay empty of new files>
+  refuses_raw "$1" "$2" "$3"
+}
+noop_untouched() { # noop_untouched <name> <target dir>
+  local before out ec
+  before=$(snap "$2")
+  out=$(bash -c "$(render_sc "$NEITHER" "$2" nextjs none)" 2>&1); ec=$?
+  check 0 "$ec" "$1: exits 0 ($out)"
+  check "$before" "$(snap "$2")" "$1: nothing written"
+}
+NL_=$'\n'
+raw_render() { # raw_render <snippet text> <target> — substitute only the script and target paths; STACK, CI and PART stay as shipped
+  printf '%s\n' "$1" | python3 -c 'import shlex, sys; print(sys.stdin.read().replace("\"<skill-dir>/shared/tc-copy.sh\"", shlex.quote(sys.argv[1] + "/shared/tc-copy.sh")).replace("\"<target>\"", shlex.quote(sys.argv[2])))' "$SK" "$2"
+}
+NX="$SK/nextjs"
+STACK_SNIPPET=$(printf '%s\n' "$STEP0" | sed 's/^TC_PART=base$/TC_PART=stack/')
+AGENTS_SNIPPET=$(printf '%s\n' "$STEP0" | sed 's/^TC_PART=base$/TC_PART=agents/')
+run_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" nextjs "")" 2>&1; }   # run_stack <target>
+run_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" nextjs "")" 2>&1; } # run_agents <target>
+count_files() { find "$1" -type f | wc -l | tr -d ' '; }
+N_STACK=$(count_files "$NX/template")
+N_AGENTS=$(count_files "$NX/template-agents")
+alt_nx() { rm -rf "$T/altnx-$1"; mkdir -p "$T/altnx-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altnx-$1/scaffold/shared/"; cp -Rp "$NX" "$T/altnx-$1/scaffold/nextjs"; echo "$T/altnx-$1/scaffold"; }
+refuses_nx() {
+  local name=$1 sk=$2 snip=$3 tgt=$4 stack=${5:-nextjs} out ec saved=$SK before
+  before=$(snap "$tgt")
+  SK=$sk
+  out=$(bash -c "$(render_sc "$snip" "$tgt" "$stack" "")" 2>&1); ec=$?
+  SK=$saved
+  check 1 "$([[ $ec -ne 0 && "$out" == *"$STOPLINE"* ]] && echo 1 || echo 0)" "$name: nonzero exit and the stop line ($out)"
+  check "$before" "$(snap "$tgt")" "$name: nothing copied"
+}
+stack_manifest_diff() { # stack_manifest_diff <stack dir>
+  python3 - "$1" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+trees = ["template", "template-agents", "template-tail"]
+actual = {}
+for tree in trees:
+    for dp, _, fs in os.walk(os.path.join(root, tree)):
+        for f in fs:
+            full = os.path.join(dp, f)
+            data = open(full, "rb").read()
+            actual[os.path.relpath(full, root)] = (
+                "%o" % (os.stat(full).st_mode & 0o777),
+                sorted(set(m.decode() for m in re.findall(rb"__TC_[A-Z0-9_]+__", data))),
+                sorted(set(m.decode() for m in re.findall(rb"\[\[post-harness\]\]", data))),
+            )
+listed = {}
+manifest = os.path.join(root, "template.manifest")
+if os.path.isfile(manifest):
+    for line in open(manifest, encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#"):
+            cols = line.split()
+            if len(cols) != 4:
+                print("BADLINE", line)
+                continue
+            if cols[0] in listed:
+                print("DUPLICATE", cols[0])
+            listed[cols[0]] = (cols[1], [] if cols[2] == "-" else cols[2].split(","), [] if cols[3] == "-" else cols[3].split(","))
+else:
+    print("NOMANIFEST", manifest)
+if not actual:
+    print("EMPTYTREE", root)
+for tree in trees:
+    if not any(p.startswith(tree + "/") for p in actual):
+        print("EMPTYTREE", tree)
+for p in sorted(actual):
+    if p not in listed:
+        print("UNLISTED", p)
+        continue
+    if listed[p][0] != actual[p][0]:
+        print("MODE", p, "manifest", listed[p][0], "tree", actual[p][0])
+    if sorted(listed[p][1]) != actual[p][1]:
+        print("PLACEHOLDERS", p, "manifest", listed[p][1], "file", actual[p][1])
+    if sorted(listed[p][2]) != actual[p][2]:
+        print("SEAMS", p, "manifest", listed[p][2], "file", actual[p][2])
+for p in sorted(listed):
+    if p not in actual:
+        print("MISSING", p)
+PY
+}
+big_placeholders() { # big_placeholders <dir>... — one line per template file over 4 KB that carries a placeholder, then TOOMANY when the dirs together hold more than 5 such files
+  python3 - "$@" <<'PY'
+import os, sys
+n = 0
+for root in sys.argv[1:]:
+    for dp, _, fs in os.walk(root):
+        for f in fs:
+            full = os.path.join(dp, f)
+            data = open(full, "rb").read()
+            if b"__TC_" in data:
+                n += 1
+                if len(data) >= 4096:
+                    print("BIG", os.path.relpath(full, root), len(data))
+if n > 5:
+    print("TOOMANY", n, "placeholder files across", " ".join(sys.argv[1:]))
+PY
+}
+substitute_placeholders() { # substitute_placeholders <dir> <env file>
+  python3 - "$1" "$2" <<'PY'
+import os, sys
+root, env = sys.argv[1:]
+values = {}
+for line in open(env, encoding="utf-8"):
+    line = line.rstrip("\n")
+    if line and not line.startswith("#") and "=" in line:
+        k, v = line.split("=", 1)
+        values[k] = v
+for dp, _, fs in os.walk(root):
+    for f in fs:
+        full = os.path.join(dp, f)
+        data = open(full, "rb").read()
+        new = data
+        for k, v in values.items():
+            new = new.replace(("__TC_%s__" % k).encode(), v.encode())
+        if new != data:
+            open(full, "wb").write(new)
+PY
+}
+VR="$SK/vite-react"
+run_vr_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" vite-react "")" 2>&1; }
+run_vr_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" vite-react "")" 2>&1; }
+N_VR=$(count_files "$VR/template")
+N_VR_AGENTS=$(count_files "$VR/template-agents")
+alt_vr() { rm -rf "$T/altvr-$1"; mkdir -p "$T/altvr-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altvr-$1/scaffold/shared/"; cp -Rp "$VR" "$T/altvr-$1/scaffold/vite-react"; echo "$T/altvr-$1/scaffold"; }
+vsc() {
+  local w="$T/vsc" out ec
+  rm -rf "$w"; mkdir -p "$w/scripts" "$w/skills"
+  cp "$REPO_ROOT/scripts/validate-scaffold-configs.sh" "$w/scripts/"; cp -R "$SK" "$w/skills/scaffold"
+  (cd "$w" && eval "$1")
+  out=$(cd "$w" && bash scripts/validate-scaffold-configs.sh 2>&1); ec=$?
+  printf '%s\nEXIT=%s\n' "$out" "$ec"
+}
+commit_fixture() {
+  if ! { git -C "$1" init -q -b main && git -C "$1" add -A \
+    && git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold"; }; then
+    echo "commit_fixture: fixture commit failed" >&2; exit 1
+  fi
+}
+hash_of() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["seeded_files"][sys.argv[2]]["origin_hash"])' "$1/.claude/harness.json" "$2" 2>&1; }
+fin_copy() { rm -rf "$1"; cp -R "$T/finish-pristine" "$1"; }
+fin_run() { TC_STACK=nextjs TC_PART=finish bash "$SHARED/tc-copy.sh" "$1" 2>&1; }
+leftover() { [ -z "$(find "$1/.claude" -maxdepth 1 -name 'harness.json.*')" ]; }
+TAIL_FILE="$SHARED/template-tail/AGENTS-tail.md"
+run_tail() { # run_tail <stack> <project dir> [skill-dir for the script] — PART=tail on <project dir>
+  (cd "$2" && TC_STACK=$1 TC_PART=tail TC_CI="" bash "${3:-$SK}/shared/tc-copy.sh" "$2" 2>&1)
+}
+BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
+EM='<!-- END:templatecentral-tail -->'
+no_tail_tmp() { # no_tail_tmp <dir>... — succeeds when no .AGENTS.* temp file is left in any dir
+  local d
+  for d in "$@"; do ! compgen -G "$d/.AGENTS.*" >/dev/null || return 1; done
+}
+alt_leaf() { # alt_leaf <name> — a writable skills tree with one fixture leaf, add/zz/leaf, holding two trees; echoes the skills dir
+  local d="$T/leaf-$1"; rm -rf "$d"; mkdir -p "$d"; cp -Rp "$SK/.." "$d/skills" 2>/dev/null || cp -Rp "$SK/.." "$d/skills"
+  local l="$d/skills/add/zz/leaf"; mkdir -p "$l/template/src/zz" "$l/template-test/test" "$l/template/.claude/skills/zz"
+  printf 'export const a = 1;\n' > "$l/template/src/zz/a.ts"; printf 'x\n' > "$l/template-test/test/a.spec.ts"; printf -- '---\nname: zz\n---\n' > "$l/template/.claude/skills/zz/SKILL.md.tmpl"
+  printf 'template/src/zz/a.ts 644 - -\ntemplate/.claude/skills/zz/SKILL.md.tmpl 644 - -\ntemplate-test/test/a.spec.ts 644 - -\n' > "$l/template.manifest"
+  echo "$d/skills"
+}
+leaf_run() { # leaf_run <skills dir> <target> [leaf] [tree]
+  TC_PART=leaf TC_LEAF="${3-add/zz/leaf}" TC_TREE="${4-}" bash "$1/scaffold/shared/tc-copy.sh" "$2" 2>&1
+}
+FA="${SHARED%/shared}/fastapi"
+fa_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" fastapi "")" 2>&1; }   # fa_stack <target>
+fa_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" fastapi "")" 2>&1; } # fa_agents <target>
+FN_STACK=$(count_files "$FA/template")
+FN_AGENTS=$(count_files "$FA/template-agents")
+alt_fa() { rm -rf "$T/altfa-$1"; mkdir -p "$T/altfa-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altfa-$1/scaffold/shared/"; cp -Rp "$FA" "$T/altfa-$1/scaffold/fastapi"; echo "$T/altfa-$1/scaffold"; }
+NS="$REPO_ROOT/skills/scaffold/nestjs"
+run_ns_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" nestjs "")" 2>&1; }   # run_ns_stack <target>
+run_ns_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" nestjs "")" 2>&1; } # run_ns_agents <target>
+NS_STACK=$(count_files "$NS/template")
+NS_AGENTS=$(count_files "$NS/template-agents")
+alt_ns() { rm -rf "$T/altns-$1"; mkdir -p "$T/altns-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altns-$1/scaffold/shared/"; cp -Rp "$NS" "$T/altns-$1/scaffold/nestjs"; echo "$T/altns-$1/scaffold"; }
+hsb() { awk -v n="$1" -v p="$2" -v f="$3" '$1 == n && $2 == p { print $f }' "$HSB/res.txt"; }
+gfc_slow() { # gfc_slow <stack> <hook> <cap value>: four 64 KiB chunks 2 s apart; writes the status, the seconds taken and the cap-message flag
+  # Timed on the reading side of the pipe, so the seconds are the hook's own, not the writer's.
+  { cat "$GFC/$2.0"; sleep 2; cat "$GFC/$2.1"; sleep 2; cat "$GFC/$2.2"; sleep 2; cat "$GFC/$2.3"; } | {
+    s0=$SECONDS
+    env TC_HOOK_INPUT_CAP_S="$3" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$1/$2.sh" >"$GFC/out.$1.$2.$3" 2>&1
+    rc=$?
+    if grep -qF "within the cap of $3 s" "$GFC/out.$1.$2.$3"; then m=1; else m=0; fi
+    echo "$rc $((SECONDS - s0)) $m" >"$GFC/res.$1.$2.$3"
+  }
+}
+r6b_copy() { # <stack> <dir> — the copy the docs give: every part, then the CI host and the manifest
+  local st=$1 d=$2 part
+  mkdir -p "$d"
+  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1; done
+  TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1
+  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1
+}
+r6b_n() { grep -cF -- "$2" "$1" 2>/dev/null; } # <file> <fixed text> — the count of matching lines
+ci_of() { echo "$1/.github/workflows/ci.yml"; }
+r6b_bad() { # <label> <expected message> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse, say why and write nothing
+  local label=$1 want=$2 rel=$3 alt tgt out ec; shift 3
+  alt="$T/r6b-bad-$label"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
+  printf '%s\n' "$@" >> "$alt/shared/$rel"
+  tgt="$T/r6b-bad-$label-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
+  out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
+  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_marker[$label]: tc-copy refuses ($out)"
+  check 1 "$([[ $out == *"$want"* ]] && echo 1 || echo 0)" "r6b_marker[$label]: the refusal says [$want], so an unrelated failure cannot pass ($out)"
+  check "" "$(ls -A "$tgt")" "r6b_marker[$label]: the target holds no file"
+}
 COMBOS="ts:github ts:azure py:github py:azure"
+NEITHER=$CI_SNIPPET
+# shellcheck disable=SC2016  # the dollar signs and backticks are part of the hostile directory names
+HOSTILE=("sp ace" "q'uote" 'dollar$x$(touch PWN)' 'back`touch PWN`tick' 'dq"uote' $'ta\tb' "new${NL_}line" 'hash#tag' 'amp&semi;' 'ünï-日本' '*?[a]' '~' '{a,b}' 'bang!' '  lead and trail  ')
+valued=$(grep -v '^#' "$REPO_ROOT/tests/golden/placeholders.env" | grep . | cut -d= -f1 | LC_ALL=C sort -u)
+#@pc-preamble-end
+check 1 "$([[ -x "$COPY_SCRIPT" ]] && echo 1 || echo 0)" "the copy script exists and is executable"
+check 1 "$([[ "$(sed -n '/^## Step 0 /,/^## Per-stack/p' "$KIT_INDEX")" == *'bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* ]] && echo 1 || echo 0)" "kit Step 0 shows the call line the tests run"
+
+
 
 # ── manifest_matches_tree ────────────────────────────────────────────────────
 # Every file under the template trees is listed, with its mode; nothing listed is missing.
@@ -167,12 +419,14 @@ for p in sorted(listed):
 PY
 check "" "$(cat "$T/manifest.diff")" "manifest_matches_tree"
 
+#@pc-chunk
 # ── template_sh_executable ───────────────────────────────────────────────────
 bad=$(cd "$REPO_ROOT" && git ls-files -s -- 'skills/scaffold/shared/template*' 'skills/scaffold/nextjs/template*' 'skills/scaffold/vite-react/template*' 'skills/scaffold/fastapi/template*' 'skills/scaffold/nestjs/template*' | awk '$4 ~ /\.sh$/ && $1 != "100755" { print $4 }')
 count=$(git -C "$REPO_ROOT" ls-files -- 'skills/scaffold/shared/template*' 'skills/scaffold/nextjs/template*' 'skills/scaffold/vite-react/template*' 'skills/scaffold/fastapi/template*' 'skills/scaffold/nestjs/template*' | grep -c '\.sh$' || true)
 check "" "$bad" "template_sh_executable: git mode 100755 for every template .sh"
 check 1 "$([[ "$count" -gt 0 ]] && echo 1 || echo 0)" "template_sh_executable: at least one template .sh is tracked"
 
+#@pc-chunk
 # ── copy_keeps_dotfiles (and exec bits, and no stray ci/ or template dir) ─────
 for combo in $COMBOS; do
   v=${combo%%:*}; h=${combo##*:}
@@ -202,6 +456,7 @@ for combo in $COMBOS; do
   check 1 "$([[ -f "$tgt/.claude/hooks/$hook" && ! -e "$tgt/.claude/hooks/$otherhook" ]] && echo 1 || echo 0)" "copy_keeps_dotfiles[$combo]: only the $v variant of user-prompt-guard arrived (not $other)"
 done
 
+#@pc-chunk
 # ── copy_refuses_existing_path ───────────────────────────────────────────────
 tgt="$T/refuse"; mkdir -p "$tgt/.claude" "$tgt/azure-pipelines"
 printf 'mine\n' > "$tgt/.gitleaks.toml"
@@ -232,7 +487,6 @@ check 1 "$([[ ! -e "$tgt/azure-pipelines" ]] && echo 1 || echo 0)" "copy_refuses
 tgt="$T/refuse-variant"; mkdir -p "$tgt/.claude/hooks"; printf 'mine\n' > "$tgt/.claude/hooks/user-prompt-guard.py"
 run_copy "$tgt" ts github >/dev/null; check 0 $? "copy_refuses_existing_path: other variant's file does not block"
 # alt_skill <name> — a writable copy of the shared trees; echoes its skill dir.
-alt_skill() { rm -rf "$T/alt-$1"; mkdir -p "$T/alt-$1/scaffold"; cp -Rp "$SHARED" "$T/alt-$1/scaffold/shared"; echo "$T/alt-$1/scaffold"; }
 # the refusal tests compare every path, so a directory created before the clash check shows up
 tgt="$T/refuse-snap"; mkdir -p "$tgt"; : > "$tgt/.gitleaks.toml"; before=$(snap "$tgt")
 sk=$(alt_skill mutclash); body=$(<"$sk/shared/tc-copy.sh")
@@ -243,19 +497,9 @@ printf '%s\n' "$mut" > "$sk/shared/tc-copy.sh"
 saved=$SK; SK=$sk; bash -c "$(render "$STEP0" "$tgt" "template template-ts")" >/dev/null 2>&1; SK=$saved
 check 1 "$([[ "$before" != "$(snap "$tgt")" ]] && echo 1 || echo 0)" "snap_catches_a_directory_made_before_the_clash_check: a file-only count would not"
 
+#@pc-chunk
 # ── the guard fails closed ───────────────────────────────────────────────────
 # refuses <name> <skill-dir> <selector> <target> — Step 0 or CI snippet must exit nonzero and write nothing.
-refuses() {
-  local name=$1 sk=$2 sel=$3 tgt=$4 snip=$STEP0 out ec saved=$SK
-  [[ "$sel" == template-ci/* ]] && snip=$CI_SNIPPET
-  local before
-  before=$(snap "$tgt")
-  SK=$sk
-  out=$(bash -c "$(render "$snip" "$tgt" "$sel")" 2>&1); ec=$?
-  SK=$saved
-  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "$name: nonzero exit ($out)"
-  check "$before" "$(snap "$tgt")" "$name: nothing copied"
-}
 sk=$(alt_skill nomanifest); rm "$sk/shared/template.manifest"; mkdir -p "$T/g1"
 refuses copy_refuses_missing_manifest "$sk" "template template-ts" "$T/g1"
 sk=$(alt_skill emptymanifest); : > "$sk/shared/template.manifest"; mkdir -p "$T/g2"
@@ -316,16 +560,9 @@ fi
 mkdir -p "$T/g10/.claude"; printf 'mine\n' > "$T/g10/.claude/own.txt"
 out=$(run_step0 "$T/g10" ts); check 0 "$?" "copy_allows_existing_directory_with_other_files ($out)"
 check mine "$(cat "$T/g10/.claude/own.txt")" "copy_allows_existing_directory_with_other_files: own file kept"
+#@pc-chunk
 # ── hostile paths, unsubstituted values, stop line, odd trees ─────────────────
-STOPLINE="STOP: do not rm or overwrite anything; report this to the user"
 mkdir -p "$T/h"
-hostile_ok() { # hostile_ok <dir name> — Step 0 must copy into the literal path and run nothing
-  local name=$1 tgt out ec
-  tgt="$T/h/$name"; mkdir -p "$tgt"
-  out=$(run_step0 "$tgt" ts); ec=$?
-  check 0 "$ec" "hostile_target[$name]: exits 0 ($out)"
-  check 1 "$([[ -f "$tgt/.gitleaks.toml" && -x "$tgt/.claude/hooks/session-context.sh" ]] && echo 1 || echo 0)" "hostile_target[$name]: copied into the literal path"
-}
 hostile_ok 'sp ace'
 hostile_ok "q'uote"
 # shellcheck disable=SC2016  # the dollar signs are part of the hostile directory names
@@ -349,23 +586,9 @@ tgt="$T/h/ci'q\$x"; mkdir -p "$tgt"; out=$(run_ci "$tgt" ts github); check 0 "$?
 check 1 "$([[ -f "$tgt/.github/workflows/ci.yml" ]] && echo 1 || echo 0)" "hostile_target[ci]: copied into the literal path"
 
 # empty, unsubstituted and non-directory values are refused
-refuses_raw() { # refuses_raw <name> <snippet text> <expected message substring>
-  local out ec
-  out=$(bash -c "$2" 2>&1); ec=$?
-  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "$1: nonzero exit"
-  check 1 "$([[ "$out" == *"$3"* ]] && echo 1 || echo 0)" "$1: message names the cause ($out)"
-  check 1 "$([[ "$out" == *"$STOPLINE"* ]] && echo 1 || echo 0)" "$1: ends with the stop line"
-}
 refuses_raw guard_refuses_empty_target "$(render "$STEP0" "" "template template-ts")" "target"
 refuses_raw guard_refuses_unsubstituted_target "$(printf '%s\n' "$STEP0" | python3 -c 'import sys; print(sys.stdin.read().replace("<skill-dir>", sys.argv[1]))' "$SK")" "not substituted"
 # a skill dir that is unsubstituted or empty names no script: bash cannot open it, so nothing runs
-guard_no_script() { # guard_no_script <name> <skill-dir text> — the call line with the script path replaced; bash must fail to open it and write nothing
-  local out ec before
-  before=$(snap "$T/h")
-  out=$(printf '%s\n' "$STEP0" | python3 -c 'import sys; print(sys.stdin.read().replace("<skill-dir>", sys.argv[1]).replace("<target>", sys.argv[2]))' "$2" "$T/h" | bash 2>&1); ec=$?
-  check 1 "$([[ $ec -ne 0 && "$out" == *"No such file"* ]] && echo 1 || echo 0)" "$1: bash cannot open the script ($out)"
-  check "$before" "$(snap "$T/h")" "$1: nothing written"
-}
 guard_no_script guard_refuses_unsubstituted_skill_dir "<skill-dir>"
 guard_no_script guard_refuses_empty_skill_dir ""
 : > "$T/regular-file"
@@ -394,11 +617,9 @@ check 1 "$([[ -w "$tgt/.claude" && -w "$tgt/.claude/hooks" && -w "$tgt/.claude/h
 chmod -R u+w "$sk/shared"
 
 # the STACK, CI, PART and WHAT lines differ between runs; norm drops them so a text comparison sees the script alone
-norm() { printf '%s\n' "$1" | grep -v '^TC_STACK=\|^TC_CI=\|^TC_PART=\|^WHAT=' ; }
 check 1 "$([[ "$(norm "$STEP0")" == "$(norm "$CI_SNIPPET")" ]] && echo 1 || echo 0)" "single_script: the PART=ci run is Step 0's call with the PART line set"
 
 # the PART=ci CI=none path writes no CI file and changes nothing: the tree is the golden tree minus the CI file, ci-gates.sh included
-NEITHER=$CI_SNIPPET
 tgt="$T/o4"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null
 check 1 "$([[ "$(<"$COPY_SCRIPT")" == *'TC_CI=none: no CI file written'* ]] && echo 1 || echo 0)" "ci_none: the no-op branch exists in the copy script"
 bash -c "$(render_sc "$NEITHER" "$tgt" nextjs none)" >/dev/null 2>&1
@@ -424,8 +645,8 @@ PY
 )
 check "$want" "$(cd "$tgt" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)" "ci_none: tree equals the golden file set without a CI host, ci-gates.sh included"
 
+#@pc-chunk
 # ── write only the listed paths, derive trees from STACK and CI ───────────────
-modeof() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # stack_check <stack> <ci> <guard file> <other guard file> — the right hook variant and CI file arrive
 for sc in nestjs:cjs nextjs:cjs vite-react:cjs fastapi:py; do
   st=${sc%%:*}; ext=${sc##*:}; other=py; [[ $ext == py ]] && other=cjs
@@ -529,7 +750,6 @@ check 0 "$ec" "dash_target: exits 0 ($out)"
 check 1 "$([[ -f "$T/rel/-proj/.gitleaks.toml" && -x "$T/rel/-proj/.claude/hooks/session-context.sh" ]] && echo 1 || echo 0)" "dash_target: copied into -proj"
 
 # PART=ci CI=none changes nothing: a modified, an identical or a missing gate script is left as it is
-NEITHER=$CI_SNIPPET
 tgt="$T/sn1"; mkdir -p "$tgt"; run_step0 "$tgt" ts >/dev/null
 printf '# local edit\n' >> "$tgt/.claude/ci-gates.sh"
 before=$(snap "$tgt")
@@ -556,18 +776,9 @@ sk=$(alt_skill dsstore); printf 'x\n' > "$sk/shared/template/.DS_Store"; mkdir -
 saved=$SK; SK=$sk; out=$(bash -c "$(render "$STEP0" "$T/ds" "template template-ts")" 2>&1); SK=$saved
 check 1 "$([[ "$out" == *".DS_Store"* ]] && echo 1 || echo 0)" "mismatch_refusal_names_the_file ($out)"
 
+#@pc-chunk
 # ── PART=ci CI=none symlinks, pre-checks, PART, hostile-name matrix ──────────────
-refuses_dir() { # refuses_dir <name> <snippet text> <message substring> <dir that must stay empty of new files>
-  refuses_raw "$1" "$2" "$3"
-}
 # PART=ci CI=none follows no symlink and touches nothing: a symlinked .claude, a symlinked or dangling gate, a directory gate
-noop_untouched() { # noop_untouched <name> <target dir>
-  local before out ec
-  before=$(snap "$2")
-  out=$(bash -c "$(render_sc "$NEITHER" "$2" nextjs none)" 2>&1); ec=$?
-  check 0 "$ec" "$1: exits 0 ($out)"
-  check "$before" "$(snap "$2")" "$1: nothing written"
-}
 tgt="$T/sl1"; mkdir -p "$tgt" "$T/sl1-real/.claude"; cp "$SHARED/template/.claude/ci-gates.sh" "$T/sl1-real/.claude/ci-gates.sh"
 ln -s "$T/sl1-real/.claude" "$tgt/.claude"
 noop_untouched ci_none_symlinked_claude_dir "$tgt"
@@ -614,9 +825,7 @@ check 0 "$ec" "dash_skill_dir_and_target: exits 0 ($out)"
 check 1 "$([[ -f "$T/dsh/-tgt/.gitleaks.toml" ]] && echo 1 || echo 0)" "dash_skill_dir_and_target: copied"
 
 # hostile names for the skill dir and the target, both stacks, both fences
-NL_=$'\n'
 # shellcheck disable=SC2016  # the dollar signs and backticks are part of the hostile names
-HOSTILE=("sp ace" "q'uote" 'dollar$x$(touch PWN)' 'back`touch PWN`tick' 'dq"uote' $'ta\tb' "new${NL_}line" 'hash#tag' 'amp&semi;' 'ünï-日本' '*?[a]' '~' '{a,b}' 'bang!' '  lead and trail  ')
 run="$T/run"; mkdir -p "$run"
 for stack in nextjs fastapi; do
   rm -rf "$T/ref0" "$T/refci"; mkdir -p "$T/ref0" "$T/refci"
@@ -667,10 +876,8 @@ for name in '-dash' '~'; do
   done
 done
 
+#@pc-chunk
 # ── shipped STACK line is empty, and Step B3 must match Step 0 ────────────────
-raw_render() { # raw_render <snippet text> <target> — substitute only the script and target paths; STACK, CI and PART stay as shipped
-  printf '%s\n' "$1" | python3 -c 'import shlex, sys; print(sys.stdin.read().replace("\"<skill-dir>/shared/tc-copy.sh\"", shlex.quote(sys.argv[1] + "/shared/tc-copy.sh")).replace("\"<target>\"", shlex.quote(sys.argv[2])))' "$SK" "$2"
-}
 mkdir -p "$T/ship0" "$T/ship1"
 refuses_raw shipped_step0_fence_refuses_until_stack_is_set "$(raw_render "$STEP0" "$T/ship0")" "unknown STACK"
 check . "$(snap "$T/ship0")" "shipped_step0_fence_refuses_until_stack_is_set: nothing written"
@@ -688,6 +895,7 @@ mkdir -p "$T/mis2"
 refuses_raw ci_without_step0_refused "$(render_sc "$CI_SNIPPET" "$T/mis2" nextjs github)" "does not match"
 check . "$(snap "$T/mis2")" "ci_without_step0_refused: nothing written"
 
+#@pc-chunk
 # ── searchable directories, rm and mkdir failures, relative targets, manifest message ──
 if [[ "$(id -u)" != 0 ]]; then
   # a directory that is writable but not searchable is refused before any write
@@ -707,7 +915,7 @@ if [[ "$(id -u)" != 0 ]]; then
   chmod 0755 "$tgt/.claude"
 fi
 # a failing mkdir after the pre-checks stops with the state report (mkdir stubbed to fail)
-printf '#!/usr/bin/env bash\necho "stub mkdir failure" >&2\nexit 1\n' > "$T/stubs/mkdir"; chmod +x "$T/stubs/mkdir"
+mkdir -p "$T/stubs"; printf '#!/usr/bin/env bash\necho "stub mkdir failure" >&2\nexit 1\n' > "$T/stubs/mkdir"; chmod +x "$T/stubs/mkdir"
 for which in STEP0 CI; do
   tgt="$T/mkfail-$which"; mkdir -p "$tgt"
   snip=$STEP0; ci=""
@@ -736,13 +944,11 @@ saved=$SK; SK=$sk
 refuses_raw empty_manifest_message "$(render_sc "$STEP0" "$T/mf2" nextjs "")" "missing or empty"
 SK=$saved
 
+#@pc-chunk
 # ── nextjs stack trees ───────────────────────────────────────────────────────
 # The stack's own verbatim files: <stack>/template (copied at Step 1) and <stack>/template-agents
 # (AGENTS.md, copied at Step 6), listed in <stack>/template.manifest. The copy is kit Step 0's guard
 # run with PART=stack and PART=agents, so the stack fences are that fence with the PART line set.
-NX="$SK/nextjs"
-STACK_SNIPPET=$(printf '%s\n' "$STEP0" | sed 's/^TC_PART=base$/TC_PART=stack/')
-AGENTS_SNIPPET=$(printf '%s\n' "$STEP0" | sed 's/^TC_PART=base$/TC_PART=agents/')
 check 1 "$([[ "$STACK_SNIPPET" == *"TC_PART=stack"* && "$AGENTS_SNIPPET" == *"TC_PART=agents"* ]] && echo 1 || echo 0)" "stack copy fences derive from kit Step 0 (PART=stack, PART=agents)"
 # the nextjs docs run kit Step 0 for each part, with the stack named
 nxdoc=$(cat "$NX/source-files.md")
@@ -750,79 +956,14 @@ nxdoc=$(cat "$NX/source-files.md")
 check 1 "$([[ "$nxdoc" == *'TC_STACK=nextjs TC_PART=stack bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* && "$nxdoc" == *'TC_STACK=nextjs TC_PART=base bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* && "$nxdoc" == *'TC_STACK=nextjs TC_PART=agents bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* ]] && echo 1 || echo 0)" "nextjs_docs_run_kit_step0_for_stack_base_and_agents"
 # the nextjs docs carry no copy of the guard: the kit index holds the only one
 check 0 "$(grep -cE "<<-? *['\"\\\\]?TC_GUARD" "$NX/source-files.md" || true)" "nextjs_docs_hold_no_second_guard"
-run_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" nextjs "")" 2>&1; }   # run_stack <target>
-run_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" nextjs "")" 2>&1; } # run_agents <target>
-count_files() { find "$1" -type f | wc -l | tr -d ' '; }
-N_STACK=$(count_files "$NX/template")
-N_AGENTS=$(count_files "$NX/template-agents")
 check 1 "$([[ "$N_STACK" -gt 50 && "$N_AGENTS" -eq 1 ]] && echo 1 || echo 0)" "stack trees are not empty (template $N_STACK files, template-agents $N_AGENTS)"
 
 # alt_nx <name> — a writable skill dir with an empty shared/ and a copy of the nextjs trees; echoes it.
-alt_nx() { rm -rf "$T/altnx-$1"; mkdir -p "$T/altnx-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altnx-$1/scaffold/shared/"; cp -Rp "$NX" "$T/altnx-$1/scaffold/nextjs"; echo "$T/altnx-$1/scaffold"; }
 # refuses_nx <name> <skill dir> <snippet text> <target> [stack] — the stack fence must exit nonzero, write nothing, and end with the stop line.
-refuses_nx() {
-  local name=$1 sk=$2 snip=$3 tgt=$4 stack=${5:-nextjs} out ec saved=$SK before
-  before=$(snap "$tgt")
-  SK=$sk
-  out=$(bash -c "$(render_sc "$snip" "$tgt" "$stack" "")" 2>&1); ec=$?
-  SK=$saved
-  check 1 "$([[ $ec -ne 0 && "$out" == *"$STOPLINE"* ]] && echo 1 || echo 0)" "$name: nonzero exit and the stop line ($out)"
-  check "$before" "$(snap "$tgt")" "$name: nothing copied"
-}
 
+#@pc-chunk
 # ── nextjs_manifest_matches_tree ─────────────────────────────────────────────
 # Every file under the stack's trees is listed with its mode, its placeholders and its seams.
-stack_manifest_diff() { # stack_manifest_diff <stack dir>
-  python3 - "$1" <<'PY'
-import os, re, sys
-root = sys.argv[1]
-trees = ["template", "template-agents", "template-tail"]
-actual = {}
-for tree in trees:
-    for dp, _, fs in os.walk(os.path.join(root, tree)):
-        for f in fs:
-            full = os.path.join(dp, f)
-            data = open(full, "rb").read()
-            actual[os.path.relpath(full, root)] = (
-                "%o" % (os.stat(full).st_mode & 0o777),
-                sorted(set(m.decode() for m in re.findall(rb"__TC_[A-Z0-9_]+__", data))),
-                sorted(set(m.decode() for m in re.findall(rb"\[\[post-harness\]\]", data))),
-            )
-listed = {}
-manifest = os.path.join(root, "template.manifest")
-if os.path.isfile(manifest):
-    for line in open(manifest, encoding="utf-8"):
-        line = line.strip()
-        if line and not line.startswith("#"):
-            cols = line.split()
-            if len(cols) != 4:
-                print("BADLINE", line)
-                continue
-            if cols[0] in listed:
-                print("DUPLICATE", cols[0])
-            listed[cols[0]] = (cols[1], [] if cols[2] == "-" else cols[2].split(","), [] if cols[3] == "-" else cols[3].split(","))
-else:
-    print("NOMANIFEST", manifest)
-if not actual:
-    print("EMPTYTREE", root)
-for tree in trees:
-    if not any(p.startswith(tree + "/") for p in actual):
-        print("EMPTYTREE", tree)
-for p in sorted(actual):
-    if p not in listed:
-        print("UNLISTED", p)
-        continue
-    if listed[p][0] != actual[p][0]:
-        print("MODE", p, "manifest", listed[p][0], "tree", actual[p][0])
-    if sorted(listed[p][1]) != actual[p][1]:
-        print("PLACEHOLDERS", p, "manifest", listed[p][1], "file", actual[p][1])
-    if sorted(listed[p][2]) != actual[p][2]:
-        print("SEAMS", p, "manifest", listed[p][2], "file", actual[p][2])
-for p in sorted(listed):
-    if p not in actual:
-        print("MISSING", p)
-PY
-}
 check "" "$(stack_manifest_diff "$NX")" "nextjs_manifest_matches_tree"
 sk=$(alt_nx mf-unlisted); printf 'x\n' > "$sk/nextjs/template/zz-unlisted.txt"
 check 1 "$([[ "$(stack_manifest_diff "$sk/nextjs")" == *"UNLISTED template/zz-unlisted.txt"* ]] && echo 1 || echo 0)" "nextjs_manifest_matches_tree: an unlisted file is reported"
@@ -833,25 +974,9 @@ check 1 "$([[ "$(stack_manifest_diff "$sk/nextjs")" == *"EMPTYTREE"* ]] && echo 
 sk=$(alt_nx mf-ph); python3 -c 'import sys; p=sys.argv[1]; t=open(p).read(); open(p,"w").write(t.replace("__TC_PROJECT_NAME__","__TC_OTHER_NAME__"))' "$sk/nextjs/template/package.json"
 check 1 "$([[ "$(stack_manifest_diff "$sk/nextjs")" == *"PLACEHOLDERS template/package.json"* ]] && echo 1 || echo 0)" "nextjs_manifest_matches_tree: an undeclared placeholder is reported"
 
+#@pc-chunk
 # ── placeholders_only_in_small_files ─────────────────────────────────────────
 # A file that carries __TC_ tokens is read and edited by the model, so it stays small, and a stack has at most 5.
-big_placeholders() { # big_placeholders <dir>... — one line per template file over 4 KB that carries a placeholder, then TOOMANY when the dirs together hold more than 5 such files
-  python3 - "$@" <<'PY'
-import os, sys
-n = 0
-for root in sys.argv[1:]:
-    for dp, _, fs in os.walk(root):
-        for f in fs:
-            full = os.path.join(dp, f)
-            data = open(full, "rb").read()
-            if b"__TC_" in data:
-                n += 1
-                if len(data) >= 4096:
-                    print("BIG", os.path.relpath(full, root), len(data))
-if n > 5:
-    print("TOOMANY", n, "placeholder files across", " ".join(sys.argv[1:]))
-PY
-}
 # every shared tree plus the stack's own trees count together: a stack's project receives all of them
 check "" "$(big_placeholders "$NX/template" "$NX/template-agents" "$SHARED"/template*)" "placeholders_only_in_small_files: nextjs with every shared tree"
 check "" "$(big_placeholders "$SHARED"/template*)" "placeholders_only_in_small_files: shared"
@@ -867,29 +992,9 @@ check 1 "$([[ "$(big_placeholders "$sk/nextjs/template")" == *"TOOMANY"* ]] && e
 sk=$(alt_nx span-ph); for f in .npmrc .prettierrc; do printf '__TC_X__\n' >> "$sk/nextjs/template/$f"; done; printf '__TC_Y__\n' > "$sk/nextjs/template-agents/zz-a.md"; printf '__TC_Z__\n' > "$sk/nextjs/template-agents/zz-b.md"
 check 1 "$([[ "$(big_placeholders "$sk/nextjs/template" "$sk/nextjs/template-agents")" == *"TOOMANY 6"* ]] && echo 1 || echo 0)" "placeholders_only_in_small_files: 4 in template/ plus 2 in template-agents/ is over the limit per stack"
 
+#@pc-chunk
 # ── no_leftover_placeholders ─────────────────────────────────────────────────
 # After the copy and the substitution, grep -rn '__TC_' over the project is empty. The values come from tests/golden/placeholders.env.
-substitute_placeholders() { # substitute_placeholders <dir> <env file>
-  python3 - "$1" "$2" <<'PY'
-import os, sys
-root, env = sys.argv[1:]
-values = {}
-for line in open(env, encoding="utf-8"):
-    line = line.rstrip("\n")
-    if line and not line.startswith("#") and "=" in line:
-        k, v = line.split("=", 1)
-        values[k] = v
-for dp, _, fs in os.walk(root):
-    for f in fs:
-        full = os.path.join(dp, f)
-        data = open(full, "rb").read()
-        new = data
-        for k, v in values.items():
-            new = new.replace(("__TC_%s__" % k).encode(), v.encode())
-        if new != data:
-            open(full, "wb").write(new)
-PY
-}
 tgt="$T/nlp"; mkdir -p "$tgt"
 out=$(run_step0 "$tgt" ts); out2=$(run_ci "$tgt" ts github); out3=$(run_stack "$tgt"); out4=$(run_agents "$tgt"); out4+=$(run_part "$tgt" nextjs late)
 check 1 "$([[ $(count_files "$tgt") -gt $((N_STACK + N_AGENTS)) ]] && echo 1 || echo 0)" "no_leftover_placeholders: the kit, CI and stack trees all copied ($out $out2 $out3 $out4)"
@@ -900,9 +1005,9 @@ check "" "$(grep -rn '__TC_' "$tgt" || true)" "no_leftover_placeholders: nothing
 check 1 "$([[ "$(grep -c '"name": "PROJECT_NAME_PLACEHOLDER"' "$tgt/package.json")" == 1 && "$(grep -c '^# AGENTS.md — \[Project Name\]$' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "no_leftover_placeholders: the values landed where the golden holds them"
 # every placeholder a manifest declares has a value in placeholders.env, so the substitution cannot skip one
 declared=$(grep -v '^#' "$NX/template.manifest" | awk '$3 != "-" { print $3 }' | tr ',' '\n' | sed 's/^__TC_//; s/__$//' | LC_ALL=C sort -u)
-valued=$(grep -v '^#' "$REPO_ROOT/tests/golden/placeholders.env" | grep . | cut -d= -f1 | LC_ALL=C sort -u)
 check "" "$(comm -23 <(printf '%s\n' "$declared") <(printf '%s\n' "$valued"))" "no_leftover_placeholders: every declared placeholder has a value in placeholders.env"
 
+#@pc-chunk
 # ── copy_keeps_dotfiles, extended to the stack ───────────────────────────────
 tgt="$T/nx-copy"; mkdir -p "$tgt"
 out=$(run_stack "$tgt"); ec=$?
@@ -930,6 +1035,15 @@ tgt="$T/nx-both2"; mkdir -p "$tgt"
 out=$(run_step0 "$tgt" ts); ec=$?; out2=$(run_stack "$tgt"); ec2=$?
 check 00 "$ec$ec2" "copy_keeps_dotfiles[nextjs]: Step 0 then the stack copy exit 0 ($out $out2)"
 
+#@pc-chunk
+# the cp and chmod stubs the earlier piece builds, rebuilt here so this piece stands alone
+mkdir -p "$T/stubs"
+# shellcheck disable=SC2016  # the stubs are scripts; their variables expand when they run
+printf '#!/usr/bin/env bash\nn=$(cat "$STUB_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_COUNT"\nif [ "$n" -eq "$STUB_FAIL_AT" ]; then echo "stub cp failure" >&2; exit 1; fi\nexec /bin/cp "$@"\n' > "$T/stubs/cp"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nn=$(cat "$STUB_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_COUNT"\nif [ "$n" -eq "$STUB_FAIL_AT" ]; then echo "stub chmod failure" >&2; exit 1; fi\nexec /bin/chmod "$@"\n' > "$T/stubs/chmod"
+chmod +x "$T/stubs/cp" "$T/stubs/chmod"
+printf '#!/usr/bin/env bash\necho "stub mkdir failure" >&2\nexit 1\n' > "$T/stubs/mkdir"; chmod +x "$T/stubs/mkdir"
 # ── the stack copy refuses and writes nothing ────────────────────────────────
 tgt="$T/nx-refuse"; mkdir -p "$tgt"; printf 'mine\n' > "$tgt/package.json"; mkdir -p "$tgt/src/app"; printf 'mine\n' > "$tgt/src/app/layout.tsx"
 before=$(snap "$tgt")
@@ -1110,20 +1224,15 @@ echo CALLER_SURVIVED" 2>&1)
   check 1 "$([[ "$out" == *CALLER_SURVIVED* && "$out" == *Refusing* ]] && echo 1 || echo 0)" "zsh_stack_refusal_leaves_caller_shell_alive"
   check "$before" "$(snap "$tgt")" "zsh_stack_refusal_copies_nothing"
 fi
+#@pc-chunk
 # ── vite-react stack trees ───────────────────────────────────────────────────
 # The same copy as the nextjs trees above, run for STACK=vite-react.
-VR="$SK/vite-react"
 vrdoc=$(cat "$VR/source-files.md")
 # shellcheck disable=SC2016  # the backticks are literal text in the docs, not command substitution
 check 1 "$([[ "$vrdoc" == *'TC_STACK=vite-react TC_PART=stack bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* && "$vrdoc" == *'TC_STACK=vite-react TC_PART=base bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* && "$vrdoc" == *'TC_STACK=vite-react TC_PART=agents bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* ]] && echo 1 || echo 0)" "vite_react_docs_run_kit_step0_for_stack_base_and_agents"
 check 0 "$(grep -cE "<<-? *['\"\\\\]?TC_GUARD" "$VR/source-files.md" || true)" "vite_react_docs_hold_no_second_guard"
 check 0 "$([[ -e "$VR/config-files.md" ]] && echo 1 || echo 0)" "vite_react_has_no_config_files_md"
-run_vr_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" vite-react "")" 2>&1; }
-run_vr_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" vite-react "")" 2>&1; }
-N_VR=$(count_files "$VR/template")
-N_VR_AGENTS=$(count_files "$VR/template-agents")
 check 1 "$([[ "$N_VR" -gt 50 && "$N_VR_AGENTS" -eq 1 ]] && echo 1 || echo 0)" "vite_react_trees_are_not_empty (template $N_VR files, template-agents $N_VR_AGENTS)"
-alt_vr() { rm -rf "$T/altvr-$1"; mkdir -p "$T/altvr-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altvr-$1/scaffold/shared/"; cp -Rp "$VR" "$T/altvr-$1/scaffold/vite-react"; echo "$T/altvr-$1/scaffold"; }
 
 # vite_react_manifest_matches_tree
 check "" "$(stack_manifest_diff "$VR")" "vite_react_manifest_matches_tree"
@@ -1208,16 +1317,9 @@ while read -r p m _; do
 done < <(grep -v '^#' "$VR/template.manifest")
 check "" "$bad" "stack_copy_yields_manifest_modes[vite-react]"
 
+#@pc-chunk
 # ── validate-scaffold-configs.sh checks the stack template files ─────────────
 # vsc <shell snippet run in the scratch repo before the check> — echoes the check's output, then its exit code.
-vsc() {
-  local w="$T/vsc" out ec
-  rm -rf "$w"; mkdir -p "$w/scripts" "$w/skills"
-  cp "$REPO_ROOT/scripts/validate-scaffold-configs.sh" "$w/scripts/"; cp -R "$SK" "$w/skills/scaffold"
-  (cd "$w" && eval "$1")
-  out=$(cd "$w" && bash scripts/validate-scaffold-configs.sh 2>&1); ec=$?
-  printf '%s\nEXIT=%s\n' "$out" "$ec"
-}
 if command -v jq >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
   out=$(vsc ':')
   check 1 "$([[ "$out" == *"ok    skills/scaffold/nextjs/template/package.json"* && "$out" == *"ok    skills/scaffold/nextjs/template/eslint.config.mjs"* && "$out" == *"EXIT=0" ]] && echo 1 || echo 0)" "validate_configs_checks_template_files: json and mjs files are validated ($out)"
@@ -1256,6 +1358,7 @@ else
   echo "SKIP: validate-scaffold-configs tests (jq or node not installed)"
 fi
 
+#@pc-chunk
 # ── PART=settings, PART=late, PART=claude and the AGENTS.md tail ─────────────
 for sv in nextjs:ts fastapi:py; do
   st=${sv%%:*}; v=${sv##*:}
@@ -1284,12 +1387,6 @@ for sv in nextjs:ts fastapi:py; do
   check 1 "$([[ $ec -ne 0 && "$out" == *"$STOPLINE"* ]] && echo 1 || echo 0)" "part_settings[$st]: a second run refuses (settings.json exists)"
 done
 # commit_fixture <dir>: a real scaffold commits before it verifies; verify-harness derives its enforcement layer from HEAD
-commit_fixture() {
-  if ! { git -C "$1" init -q -b main && git -C "$1" add -A \
-    && git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold"; }; then
-    echo "commit_fixture: fixture commit failed" >&2; exit 1
-  fi
-}
 # part_manifest: Step E writes harness.json from the files present, with the plugin version and doc flags
 pv=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$REPO_ROOT/.claude-plugin/plugin.json" | head -n 1)
 for st in nextjs fastapi; do
@@ -1359,7 +1456,6 @@ want=$(shasum -a 256 "$tgt/AGENTS.md" 2>/dev/null | cut -d' ' -f1)
 got=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["seeded_files"]["AGENTS.md"]["origin_hash"])' "$tgt/.claude/harness.json" 2>&1)
 check "$want" "$got" "part_finish: AGENTS.md re-hashed after a later edit"
 check 1 "$(cmp -s "$tgt/AGENTS.md" "$tgt/.claude/.harness-base/AGENTS.md" && echo 1 || echo 0)" "part_finish: the base snapshot mirrors the final bytes"
-hash_of() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["seeded_files"][sys.argv[2]]["origin_hash"])' "$1/.claude/harness.json" "$2" 2>&1; }
 hook_before=$(hash_of "$tgt" .claude/hooks/protect-files.sh)
 printf '\n# drift\n' >> "$tgt/.claude/hooks/protect-files.sh"
 out=$(TC_STACK=nextjs TC_PART=finish bash "$SHARED/tc-copy.sh" "$tgt" 2>&1); ec=$?
@@ -1368,8 +1464,6 @@ check "$(shasum -a 256 "$tgt/.claude/hooks/protect-files.sh" | cut -d' ' -f1)" "
 check 1 "$([[ "$(hash_of "$tgt" .claude/hooks/protect-files.sh)" != "$hook_before" ]] && echo 1 || echo 0)" "part_finish: the rerun changed the drifted hook's hash"
 # BEGIN finish_extra
 # Fresh copies of one pristine fixture (placeholders filled, no commit) keep each case independent.
-fin_copy() { rm -rf "$1"; cp -R "$T/finish-pristine" "$1"; }
-fin_run() { TC_STACK=nextjs TC_PART=finish bash "$SHARED/tc-copy.sh" "$1" 2>&1; }
 tgt="$T/finish-pristine"; rm -rf "$tgt"; mkdir -p "$tgt"
 for part in stack base agents settings late; do TC_STACK=nextjs TC_PART=$part bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1; done
 mkdir -p "$tgt/.claude/skills/next-verify" "$tgt/.claude/skills/next-migrate"; : > "$tgt/.claude/skills/next-verify/SKILL.md"; : > "$tgt/.claude/skills/next-migrate/SKILL.md"
@@ -1425,7 +1519,6 @@ fin_copy "$T/fin-control"; commit_fixture "$T/fin-control"
 out=$(fin_run "$T/fin-control"); ec=$?
 check 0 "$ec" "part_finish_verify_control: the same fixture without the edit passes ($out)"
 # temp files: a planted symlink at either name stops the run and is never written through; other names are the control
-leftover() { [ -z "$(find "$1/.claude" -maxdepth 1 -name 'harness.json.*')" ]; }
 for case_ in map tmp; do
   fin_copy "$T/fin-link-$case_"; printf 'victim\n' > "$T/fin-link-$case_.victim"; cp "$T/fin-link-$case_.victim" "$T/fin-link-$case_.before"
   out=$(bash -c 'ln -s "$1" "$2/.claude/harness.json.$4.$$"; exec env TC_STACK=nextjs TC_PART=finish bash "$3/tc-copy.sh" "$2"' _ "$T/fin-link-$case_.victim" "$T/fin-link-$case_" "$SHARED" "$case_" 2>&1); ec=$?
@@ -1523,15 +1616,11 @@ out=$(run_part "$tgt" nextjs settings); ec=$?
 check 1 "$([[ $ec -ne 0 && "$out" == *".claude/settings.json"* ]] && echo 1 || echo 0)" "part_settings_refuses_existing_file: names settings.json ($out)"
 check mine "$(cat "$tgt/.claude/settings.json")" "part_settings_refuses_existing_file: the user's file is untouched"
 # the AGENTS.md tail: one marker, fixed per-stack values, atomic append, and the migrate path
-TAIL_FILE="$SHARED/template-tail/AGENTS-tail.md"
 check 1 "$(grep -c 'see delta table for stack command' "$TAIL_FILE")" "agents_tail: the tail file holds the marker exactly once"
 script_txt=$(<"$COPY_SCRIPT")
 # shellcheck disable=SC2016  # the anchors are literal script text
 tail_blk=${script_txt#*$'\nif [ "$PART" = tail ]; then\n'}; tail_blk=${tail_blk%%$'\nfi\n'*}
 check 1 "$([[ "$tail_blk" == *'ENVIRON["TC"]'* && "$tail_blk" != *'sed '* ]] && echo 1 || echo 0)" "agents_tail: the script fills the marker from fixed values, with no sed pattern"
-run_tail() { # run_tail <stack> <project dir> [skill-dir for the script] — PART=tail on <project dir>
-  (cd "$2" && TC_STACK=$1 TC_PART=tail TC_CI="" bash "${3:-$SK}/shared/tc-copy.sh" "$2" 2>&1)
-}
 for sc in nextjs:'pnpm exec tsc --noEmit --incremental' vite-react:'pnpm exec tsc --noEmit --incremental' nestjs:'pnpm exec tsc --noEmit --incremental' fastapi:'python -m pyright src/'; do
   st=${sc%%:*}; cmd=${sc#*:}
   tgt="$T/tail-$st"; rm -rf "$tgt"; mkdir -p "$tgt"; cp "$NX/template-agents/AGENTS.md" "$tgt/AGENTS.md"
@@ -1573,18 +1662,12 @@ check 1 "$(cmp -s "$T/tail-idem.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "ag
 tgt="$T/tail-heading"; rm -rf "$tgt"; mkdir -p "$tgt"; printf '## AI Harness\nold\n' > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
 check 1 "$([[ $ec -ne 0 && "$out" == *"has an '## AI Harness' heading but no"* && "$out" == *"wrap the existing generic tail"* && "$(cat "$tgt/AGENTS.md")" == $'## AI Harness\nold' ]] && echo 1 || echo 0)" "agents_tail_heading_without_markers: refuses, file untouched ($out)"
-BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
-EM='<!-- END:templatecentral-tail -->'
 for bad in "$BM" "$BM"$'\n'"$BM"$'\n'"$EM" "$EM"$'\n'"$BM"; do
   tgt="$T/tail-malformed"; rm -rf "$tgt"; mkdir -p "$tgt"; printf 'x\n%s\n' "$bad" > "$tgt/AGENTS.md"; cp "$tgt/AGENTS.md" "$T/tail-malformed.before"
   out=$(run_tail nextjs "$tgt"); ec=$?
   check 1 "$([[ $ec -ne 0 && "$out" == *"templatecentral-tail"* ]] && cmp -s "$T/tail-malformed.before" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_malformed_markers: refuses, file untouched ($out)"
 done
 # whole-line markers: prose that quotes a marker is not a marker; a heading with a suffix still counts; END last without a newline
-no_tail_tmp() { # no_tail_tmp <dir>... — succeeds when no .AGENTS.* temp file is left in any dir
-  local d
-  for d in "$@"; do ! compgen -G "$d/.AGENTS.*" >/dev/null || return 1; done
-}
 tgt="$T/tail-prose"; rm -rf "$tgt"; mkdir -p "$tgt"
 # shellcheck disable=SC2016  # literal backticks: the prose quotes the marker names
 printf 'Mention `BEGIN:templatecentral-tail` and `END:templatecentral-tail` in prose.\n' > "$tgt/AGENTS.md"
@@ -1682,6 +1765,7 @@ check 1 "$(awk '/^## Step D\./ {on=1; next} /^## / {on=0} on' "$SHARED/harness-k
 bad=""; while IFS= read -r f; do bash -n "$f" 2>/dev/null || bad+=" $f"; done < <(find "$SHARED" \( -path '*/template*' -o -name tc-copy.sh \) -name '*.sh')
 check "" "$bad" "template_sh_parses: bash -n over every template .sh and the copy script"
 
+#@pc-chunk
 # ── the caller's environment, symlinks, other shells, / and $HOME, the tail's refusals ──
 # CI=true is exported by most CI hosts and agent sandboxes; STACK and PART are common names too. None may reach the script.
 for part in base stack agents; do
@@ -1736,17 +1820,8 @@ check 1 "$([[ "$out" == "Refusing to append the tail: "* && "$out" == *"$STOPLIN
 out=$(TC_STACK=nextjs TC_PART=tail TC_CI="" bash "$COPY_SCRIPT" "$tgt" 2>&1)
 check 1 "$([[ "$out" == "Refusing to append the tail: "*"AGENTS.md does not exist"* ]] && echo 1 || echo 0)" "tail_refusal_without_agents_names_the_action ($out)"
 
+#@pc-chunk
 # ── TC_PART=leaf: a leaf's own template trees under skills/add and skills/migrate ──
-alt_leaf() { # alt_leaf <name> — a writable skills tree with one fixture leaf, add/zz/leaf, holding two trees; echoes the skills dir
-  local d="$T/leaf-$1"; rm -rf "$d"; mkdir -p "$d"; cp -Rp "$SK/.." "$d/skills" 2>/dev/null || cp -Rp "$SK/.." "$d/skills"
-  local l="$d/skills/add/zz/leaf"; mkdir -p "$l/template/src/zz" "$l/template-test/test" "$l/template/.claude/skills/zz"
-  printf 'export const a = 1;\n' > "$l/template/src/zz/a.ts"; printf 'x\n' > "$l/template-test/test/a.spec.ts"; printf -- '---\nname: zz\n---\n' > "$l/template/.claude/skills/zz/SKILL.md.tmpl"
-  printf 'template/src/zz/a.ts 644 - -\ntemplate/.claude/skills/zz/SKILL.md.tmpl 644 - -\ntemplate-test/test/a.spec.ts 644 - -\n' > "$l/template.manifest"
-  echo "$d/skills"
-}
-leaf_run() { # leaf_run <skills dir> <target> [leaf] [tree]
-  TC_PART=leaf TC_LEAF="${3-add/zz/leaf}" TC_TREE="${4-}" bash "$1/scaffold/shared/tc-copy.sh" "$2" 2>&1
-}
 lsk=$(alt_leaf ok); mkdir -p "$T/lf1"
 out=$(leaf_run "$lsk" "$T/lf1"); ec=$?
 check 0 "$ec" "leaf_copies_every_tree ($out)"
@@ -1795,6 +1870,7 @@ fi
 mkdir -p "$T/lf11"; out=$(cd "$T/lf11" && TC_PART=leaf TC_LEAF=add/zz/leaf bash "$lsk/scaffold/shared/tc-copy.sh" . 2>&1)
 check 1 "$([[ "$out" == *"symlink"* || "$out" == *"STOP"* ]] && echo 1 || echo 0)" "leaf_relative_target_still_guarded"
 
+#@pc-chunk
 # ── dist_keeps_templates ─────────────────────────────────────────────────────
 dist="$T/dist/agents-skills"
 bash "$REPO_ROOT/scripts/build-agents-dist.sh" "$SK/.." "$dist" >/dev/null 2>&1
@@ -1876,17 +1952,17 @@ if not os.path.isfile(os.path.join(dist, "template.manifest")):
 PY
 check "" "$(cat "$T/dist-nx.diff")" "dist_keeps_templates[nextjs]"
 tgt="$T/dist-nx-copy"; mkdir -p "$tgt"
+# shellcheck disable=SC2030  # the dist skill dir stays inside the subshell on purpose
 (SK="$dist/scaffold"; run_stack "$tgt") >/dev/null 2>&1
 check 1 "$([[ -f "$tgt/.gitignore" && -x "$tgt/docker-entrypoint.sh" && "$(count_files "$tgt")" == "$N_STACK" ]] && echo 1 || echo 0)" "dist_keeps_templates[nextjs]: the stack copy from the dist layout keeps dotfiles and exec bits"
 
+#@pc-chunk
 # ── fastapi stack trees ──────────────────────────────────────────────────────
+dist="$T/dist/agents-skills"  # the dist build piece "dist_keeps_templates" makes, rebuilt here so this piece stands alone
+# shellcheck disable=SC2031  # the dist skill dir is set in subshells elsewhere; this build reads the real SK
+bash "$REPO_ROOT/scripts/build-agents-dist.sh" "$SK/.." "$dist" >/dev/null 2>&1
 # Same trees, manifest and copy script as nextjs: <stack>/template (Step 1), template-agents (Step 6),
 # template-tail (appended on request), with kit Step 0 run for PART=stack and PART=agents.
-FA="${SHARED%/shared}/fastapi"
-fa_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" fastapi "")" 2>&1; }   # fa_stack <target>
-fa_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" fastapi "")" 2>&1; } # fa_agents <target>
-FN_STACK=$(count_files "$FA/template")
-FN_AGENTS=$(count_files "$FA/template-agents")
 check 1 "$([[ "$FN_STACK" -gt 40 && "$FN_AGENTS" -eq 1 ]] && echo 1 || echo 0)" "fastapi trees are not empty (template $FN_STACK files, template-agents $FN_AGENTS)"
 fadoc=$(cat "$FA/source-files.md")
 # shellcheck disable=SC2016  # the backticks are literal text in the docs, not command substitution
@@ -1894,7 +1970,6 @@ check 1 "$([[ "$fadoc" == *'TC_STACK=fastapi TC_PART=stack bash "<skill-dir>/sha
 check 0 "$(grep -cE "<<-? *['\"\\\\]?TC_GUARD" "$FA/source-files.md" || true)" "fastapi_docs_hold_no_second_guard"
 check 0 "$(grep -c '^```' "$FA/source-files.md" | awk '{ print ($1 > 16) ? 1 : 0 }')" "fastapi_docs_hold_no_verbatim_file_fences: only the command fences and the @AGENTS.md text fence remain"
 check 1 "$([[ ! -e "$FA/config-files.md" ]] && echo 1 || echo 0)" "fastapi_has_no_config_files_md"
-alt_fa() { rm -rf "$T/altfa-$1"; mkdir -p "$T/altfa-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altfa-$1/scaffold/shared/"; cp -Rp "$FA" "$T/altfa-$1/scaffold/fastapi"; echo "$T/altfa-$1/scaffold"; }
 
 # fastapi_manifest_matches_tree
 check "" "$(stack_manifest_diff "$FA")" "fastapi_manifest_matches_tree"
@@ -2022,25 +2097,24 @@ if not os.path.isfile(os.path.join(dist, "template.manifest")):
 PY
 check "" "$(cat "$T/dist-fa.diff")" "dist_keeps_templates[fastapi]"
 tgt="$T/dist-fa-copy"; mkdir -p "$tgt"
+# shellcheck disable=SC2030  # the dist skill dir stays inside the subshell on purpose
 (SK="$dist/scaffold"; fa_stack "$tgt") >/dev/null 2>&1
 check 1 "$([[ -f "$tgt/.gitignore" && -x "$tgt/docker-entrypoint.sh" && "$(count_files "$tgt")" == "$FN_STACK" ]] && echo 1 || echo 0)" "dist_keeps_templates[fastapi]: the stack copy from the dist layout keeps dotfiles and exec bits"
 
+#@pc-chunk
 # ── nestjs stack trees ───────────────────────────────────────────────────────
+dist="$T/dist/agents-skills"  # the dist build piece "dist_keeps_templates" makes, rebuilt here so this piece stands alone
+# shellcheck disable=SC2031  # the dist skill dir is set in subshells elsewhere; this build reads the real SK
+bash "$REPO_ROOT/scripts/build-agents-dist.sh" "$SK/.." "$dist" >/dev/null 2>&1
 # Same copy and the same checks as the nextjs trees: kit Step 0's guard run with PART=stack and PART=agents.
-NS="$REPO_ROOT/skills/scaffold/nestjs"
 nsdoc=$(cat "$NS/source-files.md")
 # shellcheck disable=SC2016  # the backticks are literal text in the docs, not command substitution
 check 1 "$([[ "$nsdoc" == *'TC_STACK=nestjs TC_PART=stack bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* && "$nsdoc" == *'TC_STACK=nestjs TC_PART=base bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* && "$nsdoc" == *'TC_STACK=nestjs TC_PART=agents bash "<skill-dir>/shared/tc-copy.sh" "<target>"'* ]] && echo 1 || echo 0)" "nestjs_docs_run_kit_step0_for_stack_base_and_agents"
 check 0 "$(grep -cE "<<-? *['\"\\\\]?TC_GUARD" "$NS/source-files.md" || true)" "nestjs_docs_hold_no_second_guard"
 check 0 "$(grep -c '^```' "$NS/source-files.md" | awk '{ print ($1 > 16) ? 1 : 0 }')" "nestjs_docs_hold_no_verbatim_file_fences: only the command fences and the @AGENTS.md text fence remain"
 check 1 "$([[ ! -e "$NS/config-files.md" ]] && echo 1 || echo 0)" "nestjs_has_no_config_files_md"
-run_ns_stack() { bash -c "$(render_sc "$STACK_SNIPPET" "$1" nestjs "")" 2>&1; }   # run_ns_stack <target>
-run_ns_agents() { bash -c "$(render_sc "$AGENTS_SNIPPET" "$1" nestjs "")" 2>&1; } # run_ns_agents <target>
-NS_STACK=$(count_files "$NS/template")
-NS_AGENTS=$(count_files "$NS/template-agents")
 check 1 "$([[ "$NS_STACK" -gt 30 && "$NS_AGENTS" -eq 1 ]] && echo 1 || echo 0)" "nestjs stack trees are not empty (template $NS_STACK files, template-agents $NS_AGENTS)"
 # alt_ns <name> — a writable skill dir with an empty shared/ and a copy of the nestjs trees; echoes it.
-alt_ns() { rm -rf "$T/altns-$1"; mkdir -p "$T/altns-$1/scaffold/shared"; cp -p "$SHARED/tc-copy.sh" "$T/altns-$1/scaffold/shared/"; cp -Rp "$NS" "$T/altns-$1/scaffold/nestjs"; echo "$T/altns-$1/scaffold"; }
 
 # nestjs_manifest_matches_tree
 check "" "$(stack_manifest_diff "$NS")" "nestjs_manifest_matches_tree"
@@ -2179,6 +2253,8 @@ tgt="$T/dist-ns-copy"; mkdir -p "$tgt"
 (SK="$dist/scaffold"; run_ns_stack "$tgt") >/dev/null 2>&1
 check 1 "$([[ -f "$tgt/.gitignore" && -x "$tgt/docker-entrypoint.sh" && "$(count_files "$tgt")" == "$NS_STACK" ]] && echo 1 || echo 0)" "dist_keeps_templates[nestjs]: the stack copy from the dist layout keeps dotfiles and exec bits"
 
+#@pc-chunk-serial
+# The two timed sections below (the 5 s stdin bound, the 2 s-apart cap payloads) run alone, after the other pieces end, so a busy pool cannot trip their time bounds.
 # --- bounded stdin: every seeded hook reads its payload with a bound, so a hook started without a writer exits instead of hanging ---
 # Threat model: the guards (block-no-verify, protect-files) stay fail-closed when the payload is late or cut short, the redaction hook never passes a payload it could not read in full as if redacted, and every other hook exits quietly. Valid input behaves as before.
 # Probes: stdin held open with no writer; stdin closed (empty, and fd 0 closed with <&-); /dev/null; a payload holding a raw NUL; a non-empty payload that does not parse; invalid UTF-8 sent to redaction; a payload over 1 MiB; a payload in two chunks 1 s apart; the same guard decisions on a small and a big payload.
@@ -2265,7 +2341,6 @@ for (n, p), (rc, el, h, leak, msg) in sorted(res.items()):
 PY
 python3 "$HSB/drv.py" "$REPO_ROOT" "$HSB" > "$HSB/res.txt" 2>&1
 # hsb <name> <probe> <field 3..7>: rc, seconds, stdout hash, leaked-ip flag, no-input-message flag
-hsb() { awk -v n="$1" -v p="$2" -v f="$3" '$1 == n && $2 == p { print $f }' "$HSB/res.txt"; }
 while IFS= read -r name; do
   case "$name" in
     */block-no-verify | */block-no-verify+allow) held_rc=2 ;;
@@ -2339,16 +2414,6 @@ for name, p in (("protect-files", {"tool_input": {"file_path": "src/a.py"}}), ("
     for i in range(4):
         open(f"{d}/{name}.{i}", "wb").write(b[i * 65536:(i + 1) * 65536])
 GFCPY
-gfc_slow() { # gfc_slow <stack> <hook> <cap value>: four 64 KiB chunks 2 s apart; writes the status, the seconds taken and the cap-message flag
-  # Timed on the reading side of the pipe, so the seconds are the hook's own, not the writer's.
-  { cat "$GFC/$2.0"; sleep 2; cat "$GFC/$2.1"; sleep 2; cat "$GFC/$2.2"; sleep 2; cat "$GFC/$2.3"; } | {
-    s0=$SECONDS
-    env TC_HOOK_INPUT_CAP_S="$3" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$1/$2.sh" >"$GFC/out.$1.$2.$3" 2>&1
-    rc=$?
-    if grep -qF "within the cap of $3 s" "$GFC/out.$1.$2.$3"; then m=1; else m=0; fi
-    echo "$rc $((SECONDS - s0)) $m" >"$GFC/res.$1.$2.$3"
-  }
-}
 slow_hooks="block-no-verify protect-files" # both guards read stdin through the bounded loop
 for s in py ts; do for h in $slow_hooks; do for c in 3 600; do gfc_slow "$s" "$h" "$c" & done; done; done
 wait
@@ -2363,6 +2428,11 @@ for s in py ts; do
   done
 done
 
+#@pc-chunk
+# the guard fixtures the timed piece builds (without its timed runs), rebuilt here so this piece stands alone
+GFC="$T/guard-fail-closed"
+mkdir -p "$GFC/nobin" "$GFC/proj"
+for s in py ts; do mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$GFC/hk-$s/"; done
 # --- the shared libs: a missing or unsourceable lib, and the decisions the libs carry, still fail closed ---
 # Threat model: the guards must not fail open when a helper lib is deleted or unreadable; the advisory hooks stay quiet; the stop hooks do not loop.
 # Probes: each guard with a lib deleted (block and no-fail-open); protect-files still blocks an .env write; block-no-verify still blocks git commit --no-verify; invalid JSON, empty and over-cap input keep their old results.
@@ -2411,14 +2481,6 @@ done
 # --- per-stack gate and CI shape: each copy carries only the checks its stack runs ---
 # Threat model: a copy that keeps a marker line, a no-op gate step or a missing gate row misleads the CI and the harness; a harness.json without its stack must not drop a gate silently.
 # Probes: (a) no tc-only or tc-end line in any copy; (b) the exact contract and importlinter steps, rows and hooks per stack; (c) an unclosed marker stops tc-copy with nothing written; (d) a nextjs project with a planted export-openapi helper passes with stack and fails without it.
-r6b_copy() { # <stack> <dir> — the copy the docs give: every part, then the CI host and the manifest
-  local st=$1 d=$2 part
-  mkdir -p "$d"
-  for part in stack base agents settings late; do TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1; done
-  TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1
-  TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$d" >/dev/null 2>&1 || return 1
-}
-r6b_n() { grep -cF -- "$2" "$1" 2>/dev/null; } # <file> <fixed text> — the count of matching lines
 for st in nestjs nextjs vite-react fastapi; do
   d="$T/r6b-$st"; rm -rf "$d"
   r6b_copy "$st" "$d"; ec=$?
@@ -2426,7 +2488,6 @@ for st in nestjs nextjs vite-react fastapi; do
   check "" "$(grep -rlE '^[[:space:]]*#[[:space:]]*tc-(only|end)' "$d" 2>/dev/null)" "r6b_shape[$st]: no tc-only or tc-end line in the copy"
 done
 # (b) each stack's exact steps, rows and hooks
-ci_of() { echo "$1/.github/workflows/ci.yml"; }
 got="$(r6b_n "$(ci_of "$T/r6b-nestjs")" 'API contract') $(r6b_n "$(ci_of "$T/r6b-nestjs")" 'Build for the contract gate') $(r6b_n "$(ci_of "$T/r6b-nestjs")" 'Import layers') $(r6b_n "$T/r6b-nestjs/lefthook.yml" '    contract:') $(r6b_n "$T/r6b-nestjs/lefthook.yml" 'importlinter:')"
 check "1 1 0 1 0" "$got" "r6b_steps[nestjs]: contract step and build step present, no Import layers step; lefthook has contract and no importlinter"
 got="$(r6b_n "$(ci_of "$T/r6b-nextjs")" 'API contract') $(r6b_n "$(ci_of "$T/r6b-nextjs")" 'Build for the contract gate') $(r6b_n "$(ci_of "$T/r6b-nextjs")" 'Import layers') $(r6b_n "$T/r6b-nextjs/lefthook.yml" '    contract:') $(r6b_n "$T/r6b-nextjs/lefthook.yml" 'importlinter:')"
@@ -2466,16 +2527,6 @@ git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@example.invalid
 vh=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); ec=$?
 check 0 "$ec" "r6b_stack_need: without a recorded stack, next.config.* gives nextjs, so the planted helper is not needed ($vh)"
 # (e) a marker-like line that is not an exact open or close must stop tc-copy, never reach the target through plain cp
-r6b_bad() { # <label> <expected message> <template-relative file> <line>...: append the lines to a copy of the shared tree; tc-copy must refuse, say why and write nothing
-  local label=$1 want=$2 rel=$3 alt tgt out ec; shift 3
-  alt="$T/r6b-bad-$label"; rm -rf "$alt"; mkdir -p "$alt"; cp -Rp "$SHARED" "$alt/shared"
-  printf '%s\n' "$@" >> "$alt/shared/$rel"
-  tgt="$T/r6b-bad-$label-tgt"; rm -rf "$tgt"; mkdir -p "$tgt"
-  out=$(TC_STACK=nestjs TC_PART=base bash "$alt/shared/tc-copy.sh" "$tgt" 2>&1); ec=$?
-  check 1 "$([[ $ec -ne 0 ]] && echo 1 || echo 0)" "r6b_marker[$label]: tc-copy refuses ($out)"
-  check 1 "$([[ $out == *"$want"* ]] && echo 1 || echo 0)" "r6b_marker[$label]: the refusal says [$want], so an unrelated failure cannot pass ($out)"
-  check "" "$(ls -A "$tgt")" "r6b_marker[$label]: the target holds no file"
-}
 r6b_bad stray_end 'tc-end with no open tc-only block' template/.claude/verify-harness.sh '# tc-end'
 r6b_bad trailing_end 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' '# tc-end' '# tc-end trailing'
 r6b_bad open_spacing 'malformed tc marker' template/.claude/verify-harness.sh '#tc-only:nestjs' 'N' '# tc-end'
@@ -2484,5 +2535,5 @@ r6b_bad open_no_colon 'malformed tc marker' template/.claude/verify-harness.sh '
 r6b_bad close_tab 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs' 'N' "$(printf '#\ttc-end')"
 r6b_bad open_trailing_space 'malformed tc marker' template/.claude/verify-harness.sh '# tc-only: nestjs ' 'N' '# tc-end'
 
-echo "test-template-copy: $PASS passed, $FAIL failed"
-[[ $FAIL -eq 0 ]]
+#@pc-footer
+pc_child_end test-template-copy "$PASS" "$FAIL"
