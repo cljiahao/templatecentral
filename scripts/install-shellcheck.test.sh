@@ -95,6 +95,10 @@ else
   check 1 "$RC" "two version lines: exit 1"
   run_install "$T/ok/does-not-exist" "$T/ok" "$T/ok/dest-missing"
   check 1 "$RC" "no version file: exit 1"
+  printf 'version=%s\nsha256%s=%s\n' "$PIN" "$(printf '%s' "$PLAT" | tr . x | sed 's/^/x/')" "$(sha_of "$T/ok/rel/v$PIN/shellcheck-v$PIN.$PLAT.tar.gz")" > "$T/ok/vregex"
+  run_install "$T/ok/vregex" "$T/ok" "$T/ok/dest-regex"
+  check 1 "$RC" "a digest key that matches the real key only as a regex (dots as any char): exit 1"
+  check no "$([ -e "$T/ok/dest-regex/shellcheck" ] && echo yes || echo no)" "no binary was installed"
 fi
 
 echo "case 7: --check"
@@ -110,6 +114,9 @@ RC=$?
 check 1 "$RC" "0.9.0 fails"
 check 1 "$(printf '%s\n' "$OUT" | grep -c "0.9.0.*$PIN")" "the message names both versions"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'install-shellcheck.sh --install')" "the message says how to install the pinned one"
+stub "$(printf '%s' "$PIN" | sed 's/\./x/; s/\./y/')"
+OUT=$(PATH="$T/bin:$T/tools" bash "$INSTALL" --check 2>&1)
+check 1 "$?" "a version that matches the pin only as a regex (0x12y0 for 0.12.0) fails"
 stub "99.0.0"
 OUT=$(PATH="$T/bin:$T/tools" bash "$INSTALL" --check 2>&1)
 check 1 "$?" "a newer version fails too"

@@ -617,17 +617,12 @@ jobs:
         run: |
           bash scripts/install-shellcheck.sh --install "$RUNNER_TEMP/shellcheck"
           echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
-      - name: Run actionlint 1.7.12 over the workflows
+      - name: Run actionlint over the workflows
         run: |
-          set -euo pipefail
-          version=1.7.12
-          sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-          tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/actionlint.XXXXXX")
-          curl -fsSL -o "$tmp/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
-          got=$(sha256sum "$tmp/actionlint.tar.gz" | awk '{ print $1 }')
-          [ "$got" = "$sha" ] || { echo "actionlint checksum mismatch: expected ${sha}, got ${got}. The download was not run."; exit 1; }
-          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
-          "$tmp/actionlint" -color .github/workflows/*.yml
+          bash scripts/install-actionlint.sh --install "$RUNNER_TEMP/actionlint"
+          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/*.yml
+      - name: Actionlint installer tests
+        run: bash scripts/install-actionlint.test.sh
       - name: Run hooks.test.mjs
         run: node adapters/opencode/hooks.test.mjs
       - name: Run Codex adapter tests

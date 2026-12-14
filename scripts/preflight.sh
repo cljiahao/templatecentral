@@ -4,7 +4,7 @@
 # and a pass here does not make a head mergeable.
 #
 # Usage: bash scripts/preflight.sh [--changed [<base-ref>]] [--body <file>]
-#   Runs the thirteen checks below in order, prints one `ok` or `FAIL` line per check with the seconds it took,
+#   Runs the fourteen checks below in order, prints one `ok` or `FAIL` line per check with the seconds it took,
 #   and runs every check even after one failed. A failed check also prints the last 15 lines of its output.
 #   --changed [<base-ref>]  after the checks, print (never run) the gates scripts/run-gates.sh selects for
 #                           the paths changed since the merge base of <base-ref> (default origin/main) and
@@ -19,11 +19,13 @@
 # Design: the list of checks is the literal list of `run_check` lines below, a closed allow-list. It is not
 #   read from the environment or from a file, there is no option or environment variable that skips or
 #   reorders a check, and an unknown argument is exit 2. A check whose script file (or program) is missing
-#   is a FAIL, never a skip. scripts/preflight.test.sh pins the list to these thirteen commands, in this order.
+#   is a FAIL, never a skip. scripts/preflight.test.sh pins the list to these fourteen commands, in this order.
 # Not caught: a change that edits this script itself (CI runs the change's own copy, so review covers it);
 #   a check that passes here and fails in CI because CI runs more (the full gate set, other tool versions;
-#   the version of shellcheck is the exception: it is pinned in scripts/shellcheck-version.txt and checked first,
-#   though findings that differ between the OS builds of one version still slip through).
+#   the versions of shellcheck and actionlint are the exception: they are pinned in scripts/shellcheck-version.txt
+#   and scripts/actionlint-version.txt, the same files CI installs from, and checked first, though findings that
+#   differ between the OS builds of one version still slip through; the lint of the seeded CI templates is
+#   scripts/test-ci-templates.sh, not this script).
 set -uo pipefail
 export LC_ALL=C
 
@@ -116,6 +118,7 @@ run_check shellcheck 'shellcheck scripts/*.sh'
 run_check shellcheck 'find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }'
 # shellcheck disable=SC2016 # the commands run in bash -c, so $f must stay literal here
 run_check shellcheck 'for f in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do [ -x "$f" ] || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f is missing or not executable"; exit 1; }; bash -n "$f" && shellcheck "$f" || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f"; exit 1; }; done'
+run_check scripts/install-actionlint.sh 'bash scripts/install-shellcheck.sh --check && bash scripts/install-actionlint.sh --check && actionlint -color .github/workflows/*.yml'
 run_check scripts/check-fences.py 'python3 scripts/check-fences.py --root .'
 run_check scripts/check-fences.test.sh 'bash scripts/check-fences.test.sh'
 run_check scripts/workflow-job-ids.test.sh 'bash scripts/workflow-job-ids.test.sh'

@@ -16,6 +16,8 @@
 @skip	for f in scripts/*.sh; do bash -n "$f"; done	not a repo gate script; CI only
 @skip	bash scripts/ci-docs-only.sh "$EVENT" "$BASE_SHA" "$HEAD_SHA"	the changes job reads its output into a job output; the classifier is tested by scripts/ci-docs-only.test.sh
 @skip	bash scripts/install-shellcheck.sh --install "$RUNNER_TEMP/shellcheck"	installs the pinned shellcheck on the CI runner; the installer is tested by scripts/install-shellcheck.test.sh
+@skip	bash scripts/install-actionlint.sh --install "$RUNNER_TEMP/actionlint"	installs the pinned actionlint on the CI runner; the installer is tested by scripts/install-actionlint.test.sh
+@skip	"$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/*.yml	lints the workflows with the pinned binary the line above installed; preflight runs the same lint
 @skip	bash scripts/build-agents-dist.sh skills "$out_dir"	needs a temp output dir and is followed by an inline output check; CI only
 
 # Skills. Every skills/ change selects every gate: count-load, check-docs, defect-report, regen-golden,
@@ -346,6 +348,12 @@ scripts/install-shellcheck.sh	bash scripts/preflight.test.sh
 scripts/install-shellcheck.test.sh	bash scripts/install-shellcheck.test.sh
 scripts/shellcheck-version.txt	bash scripts/install-shellcheck.test.sh
 scripts/shellcheck-version.txt	bash scripts/preflight.test.sh
+scripts/shellcheck-version.txt	bash scripts/install-actionlint.test.sh
+scripts/install-actionlint.sh	bash scripts/install-actionlint.test.sh
+scripts/install-actionlint.sh	bash scripts/preflight.test.sh
+scripts/install-actionlint.test.sh	bash scripts/install-actionlint.test.sh
+scripts/actionlint-version.txt	bash scripts/install-actionlint.test.sh
+scripts/actionlint-version.txt	bash scripts/preflight.test.sh
 
 # changelog-fragment.yml: the fragment tools, their tests, and the PR check on the fragments and CHANGELOG.md
 changelog.d/*	bash scripts/changelog-check.test.sh
