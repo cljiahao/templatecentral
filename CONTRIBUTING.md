@@ -92,6 +92,7 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 - Build fixtures for seeded-harness tests with the real copy sequence, so they hold everything a real project has, the `.claude/.harness-base/` mirror included. Reason: a fixture that differs from a scaffold hides first-push defects.
 - Goal, not yet required: give each test file a name filter for targeted runs. No test file has one today. Split a test file that cannot finish inside the CI job limit into shards, run as parallel jobs with the same limit. Never raise the limit. Reason: one slow file must not break the job.
 - While developing, run the targeted tests and the full test file of every script you changed. CI runs the full suite. Nothing merges red. Reason: it keeps the loop short and the main branch green.
+- A PR that changes only `README.md`, `CHANGELOG.md`, `FUTURE.md`, `CONTRIBUTING.md`, `docs/**/*.md` or `changelog.d/*.md` skips the heavy CI test jobs (`scripts/ci-docs-only.sh`, the `changes` job); any other path, a rename out of that list, a push to main or any doubt runs everything, and lint, changelog and process-rule jobs always run. Reason: a docs edit needs no test run.
 
 ### Review
 

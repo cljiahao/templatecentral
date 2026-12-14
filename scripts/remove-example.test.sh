@@ -73,7 +73,7 @@ edits_of() { case "$1" in
   nextjs) echo "src/app/dashboard/(overview)/page.tsx:-8 test/components/render.test.tsx:-33" ;;
   vite-react) echo "src/pages/dashboard.tsx:-9" ;;
   fastapi) echo "src/api/routes.py:-3 src/api/tags.py:-1" ;;
-  nestjs) echo "test/app.e2e-spec.ts:-33 src/modules/index.ts:-1 src/app.module.ts:-1" ;; esac; }
+  nestjs) echo "test/app.e2e-spec.ts:-35 src/modules/index.ts:-1 src/app.module.ts:-1" ;; esac; }
 left_of() { case "$1" in
   nextjs | vite-react) echo 'features/example|ExampleList' ;;
   fastapi) echo 'routers import example|APITags\.EXAMPLE|services\.example|schemas\.(request|response)\.example|example\.router' ;;
@@ -389,7 +389,7 @@ mid_probe() { # name stack file count
   contains "$name, control: the unedited block applies" "remove-example: applied" "$(out "$C" --apply)"
 }
 mid_probe "a 3-line block with a changed middle line" vite-react src/pages/dashboard.tsx 3
-mid_probe "the 30-line e2e block with a changed middle line" nestjs test/app.e2e-spec.ts 30
+mid_probe "the 32-line e2e block with a changed middle line" nestjs test/app.e2e-spec.ts 32
 
 # a failed write leaves every file as it was (needs a non-root user: a read-only directory)
 if [ "$NOTROOT" -eq 1 ]; then
