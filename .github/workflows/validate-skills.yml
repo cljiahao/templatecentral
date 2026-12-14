@@ -511,6 +511,8 @@ jobs:
         run: bash scripts/seeded-test-baseline.test.sh
       - name: Seeded smoke check (stub app, pass, never up, 500)
         run: bash scripts/seeded-smoke.test.sh
+      - name: Seeded head-match check (match, each mismatch, short sha, bad remote)
+        run: bash scripts/seeded-head-match.test.sh
       - name: Seeded files are prettier-clean on a real scaffold
         run: bash scripts/seeded-format.test.sh
       - name: Seeded files keep their executable bit through the scaffold copy
