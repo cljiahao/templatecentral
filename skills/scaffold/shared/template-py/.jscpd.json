@@ -1,6 +1,8 @@
 {
   "path": ["src"],
   "threshold": 3,
+  "minLines": 10,
+  "minTokens": 100,
   "reporters": ["console"],
-  "ignore": [".venv/**"]
+  "ignore": [".venv/**", "**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py"]
 }

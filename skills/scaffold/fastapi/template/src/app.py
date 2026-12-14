@@ -10,6 +10,8 @@ from core.config import api_settings, common_settings
 from core.security_headers import SECURITY_HEADERS
 from error_handler import configure_exceptions
 
+ASGI_HEADERS = "headers"
+
 
 class SecurityHeadersMiddleware:
     def __init__(self, app: ASGIApp) -> None:
@@ -22,9 +24,9 @@ class SecurityHeadersMiddleware:
 
         async def _send(message: Message) -> None:
             if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
+                headers = list(message.get(ASGI_HEADERS, []))
                 headers.extend(SECURITY_HEADERS)
-                message = {**message, "headers": headers}
+                message = {**message, ASGI_HEADERS: headers}
             await send(message)
 
         await self.app(scope, receive, _send)
@@ -61,12 +63,12 @@ class ForwardedHostMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket") and self._peer_is_trusted(scope):
             forwarded = next(
-                (v for k, v in scope["headers"] if k == b"x-forwarded-host"), None
+                (v for k, v in scope[ASGI_HEADERS] if k == b"x-forwarded-host"), None
             )
             host = forwarded.split(b",")[0].strip() if forwarded else b""
             if host:
-                headers = [(k, v) for k, v in scope["headers"] if k != b"host"]
-                scope = {**scope, "headers": [*headers, (b"host", host)]}
+                headers = [(k, v) for k, v in scope[ASGI_HEADERS] if k != b"host"]
+                scope = {**scope, ASGI_HEADERS: [*headers, (b"host", host)]}
         await self.app(scope, receive, send)
 
 

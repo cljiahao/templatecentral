@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Sonar parity checks that ruff cannot make for Python: cognitive complexity (python:S3776, limit 15, by complexipy) and duplicated string literals (python:S1192, 3 or more uses of a literal of 5 or more characters, by scripts/check-dup-literals.py).
+# Usage: bash scripts/check-py-sonar.sh
+# Scope: src/ and the test folders from scripts/py-test-dirs.sh for complexity; src/ without test code for literals. Findings print one per line as "path:line: message" with the fix; exit 0 clean, 1 a finding, 2 it could not run.
+# The limits are fixed in this file and complexipy reads no config (--isolated) and honours no inline ignore comment (--no-ignore), so a project cannot loosen them from pyproject.toml or a comment; the ratchet gate and the protect-files hook guard this file.
+# Fails closed: a missing complexipy or python3 is an error with the install command, never a skip.
+# Will not catch: a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
+set -uo pipefail
+export LC_ALL=C
+
+MAX_COMPLEXITY=15
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || { echo "check-py-sonar: cannot enter the project root" >&2; exit 2; }
+[ -f .venv/bin/activate ] && . .venv/bin/activate
+command -v python3 > /dev/null 2>&1 || { echo "check-py-sonar: python3 is not installed" >&2; exit 2; }
+command -v complexipy > /dev/null 2>&1 || { echo "check-py-sonar: complexipy is not installed. Install it with: pip install -r requirements-dev.txt" >&2; exit 2; }
+[ -d src ] || { echo "check-py-sonar: no src/ folder" >&2; exit 2; }
+
+tests=$(bash scripts/py-test-dirs.sh) || exit 2
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-py-sonar.XXXXXX") || { echo "check-py-sonar: cannot create a temporary folder" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
+
+# $tests is a space separated list of folders (never user input), split on purpose.
+# shellcheck disable=SC2086
+complexipy --isolated --no-ignore --plain --cache-dir "$tmp/cache" --max-complexity-allowed "$MAX_COMPLEXITY" src/ $tests > "$tmp/cx.txt" 2> "$tmp/cx.err"
+rc=$?
+# complexipy exits 1 for a function over the limit; any other non-zero status is a failure to run.
+if [ "$rc" -gt 1 ] || { [ "$rc" -ne 0 ] && [ ! -s "$tmp/cx.txt" ]; }; then
+  echo "check-py-sonar: complexipy failed (exit $rc): $(head -n 3 "$tmp/cx.err" | tr '\n' ' ')" >&2
+  exit 2
+fi
+
+fail=0
+# Each line is "path:line function score".
+while read -r loc fn score; do
+  [ -n "${score:-}" ] || continue
+  if [ "$score" -gt "$MAX_COMPLEXITY" ] 2> /dev/null; then
+    echo "${loc}: function '${fn}' has cognitive complexity ${score} (limit ${MAX_COMPLEXITY}). Fix: split it into smaller functions, or return early to remove nesting"
+    fail=1
+  fi
+done < "$tmp/cx.txt"
+
+python3 -I scripts/check-dup-literals.py src/ > "$tmp/dup.txt" 2> "$tmp/dup.err"
+lrc=$?
+# Exit 1 with no finding on stdout is a crash (a traceback also exits 1), not a clean finding.
+if [ "$lrc" -ge 2 ] || { [ "$lrc" -eq 1 ] && [ ! -s "$tmp/dup.txt" ]; }; then
+  echo "check-py-sonar: check-dup-literals.py failed (exit $lrc): $(tail -n 3 "$tmp/dup.err" | tr '\n' ' ')" >&2
+  exit 2
+fi
+cat "$tmp/dup.txt"
+[ "$lrc" -eq 1 ] && fail=1
+
+exit "$fail"

@@ -47,7 +47,7 @@ ts	quality-gate:new_coverage	Coverage on new code is at least 80%	quality gate	c
 ts	quality-gate:new_duplicated_lines_density	Duplicated lines on new code are at most 3%	quality gate	partial	gate:template-ts/.jscpd.json#"threshold": 3	jscpd measures whole production source, not only new code, and its token rules differ from Sonar
 ts	quality-gate:new_security_hotspots_reviewed	Security hotspots on new code are 100% reviewed	quality gate	not-covered	-	hotspot review is a manual server-side step; no local check can close it
 ts	typescript:S1192	String literals should not be duplicated	code smell	not-covered	-	sonarjs no-duplicate-string is off in the recommended preset (not in the default JS profile per plugin metadata); listed for honesty, no local gate
-py	python:S3776	Cognitive Complexity of functions should not be too high	code smell	partial	C901	C901 is cyclomatic complexity (max 15), not cognitive; the two rank code differently
+py	python:S3776	Cognitive Complexity of functions should not be too high	code smell	covered	gate:template-py/scripts/check-py-sonar.sh#MAX_COMPLEXITY=15	
 py	python:S107	Functions, methods and lambdas should not have too many parameters	code smell	partial	PLR0913	max-args is set to 7 in pyproject.toml to match the Sonar default of 7 (ruff's own default is 5); counting of self, cls and keyword-only arguments was not compared
 py	python:S125	Sections of code should not be commented out	code smell	partial	ERA001	ERA001 is a heuristic and recognises fewer shapes of commented-out code than Sonar
 py	python:S1481	Unused local variables should be removed	code smell	partial	F841	F841 skips tuple unpacking, which Sonar flags
@@ -58,7 +58,7 @@ py	python:S1871	Two branches in a conditional structure should not have exactly 
 py	python:S3923	All branches in a conditional structure should not have exactly the same implementation	bug	not-covered	-	no selected ruff rule flags a conditional whose every branch is identical
 py	python:S3358	Conditional expressions should not be nested	code smell	not-covered	-	no selected ruff rule flags nested conditional expressions
 py	python:S134	Control flow statements "if", "for", "while", "try" and "with" should not be nested too deeply	code smell	not-covered	-	ruff PLR1702 (too many nested blocks) is preview-only and not selected
-py	python:S1192	String literals should not be duplicated	code smell	not-covered	-	no selected ruff rule counts duplicated string literals; jscpd measures duplicated blocks only
+py	python:S1192	String literals should not be duplicated	code smell	covered	gate:template-py/scripts/check-dup-literals.py#MAX_ALLOWED = 2	
 py	python:S1313	IP addresses should not be hardcoded	code smell	not-covered	-	ruff S104 flags binding to all interfaces only, not literal IP addresses
 py	python:S2068	Credentials should not be hard-coded	vulnerability	partial	S105,S106,S107	bandit rules match password-named variables, arguments and defaults; secrets under other names are missed (gitleaks covers known token shapes)
 py	python:S2245	Pseudorandom number generators (PRNGs) should not be used in security contexts	vulnerability	partial	S311	S311 flags every use of the random module, which is broader than Sonar but misses other weak generators
@@ -70,8 +70,8 @@ py	python:S5547	Cipher algorithms should be robust	vulnerability	partial	S304,S3
 py	python:S4721	OS commands should not be executed using a shell interpreter	vulnerability	partial	S602,S604,S605	ruff flags shell=True and os.system style calls; other shell paths are missed
 py	python:S5332	Clear-text protocols should not be used	vulnerability	not-covered	-	no selected ruff rule flags http://, ftp:// or telnet literals
 py	python:S5852	Regular expressions should not cause catastrophic backtracking	vulnerability	not-covered	-	ruff has no regular-expression denial-of-service rule
-py	python:S1134	Track uses of "FIXME" tags	code smell	not-covered	-	ruff FIX001 is not selected; TD005 only checks the description of a TODO
-py	python:S1135	Track uses of "TODO" tags	code smell	not-covered	-	ruff FIX002 is not selected; TD005 only checks the description of a TODO
+py	python:S1134	Track uses of "FIXME" tags	code smell	covered	FIX001	
+py	python:S1135	Track uses of "TODO" tags	code smell	covered	FIX002	
 py	python:S100	Method names should comply with a naming convention	code smell	not-covered	-	ruff pep8-naming (N802) is not selected
 py	python:S101	Class names should comply with a naming convention	code smell	not-covered	-	ruff pep8-naming (N801) is not selected
 py	python:S117	Local variable and function parameter names should comply with a naming convention	code smell	not-covered	-	ruff pep8-naming (N806) is not selected
@@ -114,10 +114,10 @@ py	quality-gate:new_security_rating	Security rating on new code is A	quality gat
 ts	quality-gate:new_maintainability_rating	Maintainability rating on new code is A	quality gate	not-covered	-	unverified: the maintainability rating on new code is computed on the Sonar server from every issue, local lint only covers the mapped rules
 py	quality-gate:new_maintainability_rating	Maintainability rating on new code is A	quality gate	not-covered	-	unverified: the maintainability rating on new code is computed on the Sonar server from every issue, local lint only covers the mapped rules
 py	python:S1128	Unnecessary imports should be removed	code smell	covered	F401	
-py	python:S5754	"SystemExit" should be re-raised	code smell	partial	E722	E722 flags bare except only; BLE001 (blind except) is not selected and re-raising SystemExit is not checked
+py	python:S5754	"SystemExit" should be re-raised	code smell	partial	E722,BLE001	E722 flags bare except and BLE001 flags a blind except Exception or BaseException; re-raising SystemExit in a narrower handler is not checked
 py	python:S1763	All code should be reachable	bug	not-covered	-	ruff has no stable unreachable-code rule
 py	python:S1186	Functions and methods should not be empty	code smell	partial	B027	B027 flags empty methods in abstract base classes only
-py	python:S5806	Builtins should not be shadowed by local variables	code smell	not-covered	-	ruff flake8-builtins (A001, A002) is not selected
+py	python:S5806	Builtins should not be shadowed by local variables	code smell	covered	A001,A002	
 py	python:S5445	Insecure temporary file creation methods should not be used	vulnerability	partial	S306,S108	S306 flags tempfile.mktemp and S108 hard-coded /tmp paths; other insecure temp-file helpers are missed
 py	python:S1244	Floating point numbers should not be tested for equality	bug	not-covered	-	ruff has no floating-point equality rule
 py	python:S3827	Variables, classes and functions should be defined before being used	bug	covered	F821	

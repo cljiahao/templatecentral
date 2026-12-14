@@ -18,11 +18,13 @@ select = [
   "E4", "E7", "E9", "F", "I",
   "S", "B", "FAST", "SIM", "C4", "RET", "PT", "PIE", "UP",
   "ERA", "PGH003", "PGH004", "RUF100", "TD005",
-  # Approximates the SonarQube Python profile: C901 is cyclomatic, not Sonar's
-  # cognitive complexity; the rest cover parameter and return counts, unused arguments, global statements.
+  # Approximates the SonarQube Python profile: C901 is cyclomatic, and scripts/check-py-sonar.sh adds Sonar's
+  # cognitive complexity (limit 15) and duplicated literals; the rest cover parameter and return counts, unused arguments, global statements.
   "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ARG",
   "PLW0602", "PLW0603", "PLW2901", "PLR1714", "PLR5501",
   "N801", "N802", "N806", "N999",
+  # Sonar's TODO/FIXME tracking, broad except, async misuse and builtin shadowing.
+  "FIX001", "FIX002", "BLE", "ASYNC", "A",
   # Layering: absolute imports only, so the import-linter contract sees every edge; no runtime-resolved imports.
   "TID251", "TID252",
 ]
