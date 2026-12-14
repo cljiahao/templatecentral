@@ -113,7 +113,25 @@ probe jscpd_truncated 1 "$JU minTokens" bash -c 'printf "{\n  \"threshold\": 3,\
 probe jscpd_not_json 1 "$JU minLines" bash -c 'printf "threshold = 3\nminLines: 10\nminTokens: 100\n" > .jscpd.json'
 probe jscpd_lowered_both_ok 0 "ok, no gate is weaker" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 5,\n  \"minTokens\": 60\n}\n" > .jscpd.json'
 probe jscpd_reordered_ok 0 "ok, no gate is weaker" bash -c 'printf "{\"minTokens\":100,\"path\":[\"src\"],\"minLines\":10,\"threshold\":3}\n" > .jscpd.json'
-probe_base jscpd_dup_in_base_skipped 0 "ok, no gate is weaker" "printf '{\"minTokens\":100,\"minTokens\":200}\n' > .jscpd.json" "echo x > n.txt"
+# An unreadable merge-base copy fails closed (UNREADABLE BASE), never skipped: a raise could hide behind it. Base cases below; HEAD is valid JSON that raises minTokens to 9000 unless stated.
+UB="UNREADABLE .jscpd.json: UNREADABLE BASE: duplication minTokens"
+RAISED="printf '{\"threshold\":3,\"minLines\":10,\"minTokens\":9000}\n' > .jscpd.json"
+probe_base jscpd_base_bom 1 "$UB" "printf '\357\273\277{\"threshold\":3,\"minLines\":10,\"minTokens\":100}\n' > .jscpd.json" "$RAISED"
+probe_base jscpd_base_dup 1 "$UB" "printf '{\"minTokens\":100,\"minTokens\":200}\n' > .jscpd.json" "$RAISED"
+probe_base jscpd_base_dup_unchanged 1 "$UB" "printf '{\"minTokens\":100,\"minTokens\":200}\n' > .jscpd.json" "echo x > n.txt"
+probe_base jscpd_base_truncated 1 "$UB" "printf '{\"threshold\":3,\"minLines\":10,\"minTokens\":100,\"ignore\":[\"a\"' > .jscpd.json" "$RAISED"
+probe_base jscpd_base_string 1 "$UB" "printf '{\"minLines\":10,\"minTokens\":\"100\"}\n' > .jscpd.json" "$RAISED"
+probe_base jscpd_base_float 1 "$UB" "printf '{\"minLines\":10,\"minTokens\":100.5}\n' > .jscpd.json" "$RAISED"
+probe_base jscpd_base_null 1 "$UB" "printf '{\"minLines\":10,\"minTokens\":null}\n' > .jscpd.json" "$RAISED"
+probe_base jscpd_base_empty 1 "$UB" ": > .jscpd.json" "$RAISED"
+probe_base jscpd_base_lines_bad 1 "UNREADABLE .jscpd.json: UNREADABLE BASE: duplication minLines" "printf '{\"minLines\":\"10\",\"minTokens\":100}\n' > .jscpd.json" "printf '{\"minLines\":90,\"minTokens\":100}\n' > .jscpd.json"
+# Legit controls (all pass): no base file, key absent at the base, valid base lowered or equal, CRLF base.
+probe_base jscpd_base_file_absent_ok 0 "ok, no gate is weaker" "git rm -q .jscpd.json" "printf '{\"minTokens\":9000}\n' > .jscpd.json"
+probe_base jscpd_base_key_absent_default_ok 0 "ok, no gate is weaker" "printf '{\"threshold\":3}\n' > .jscpd.json" "printf '{\"threshold\":3,\"minTokens\":50,\"minLines\":5}\n' > .jscpd.json"
+probe_base jscpd_base_key_absent_lower_ok 0 "ok, no gate is weaker" "printf '{\"threshold\":3}\n' > .jscpd.json" "printf '{\"threshold\":3,\"minTokens\":30}\n' > .jscpd.json"
+probe_base jscpd_base_valid_lowered_ok 0 "ok, no gate is weaker" "printf '{\"minLines\":10,\"minTokens\":100}\n' > .jscpd.json" "printf '{\"minLines\":8,\"minTokens\":60}\n' > .jscpd.json"
+probe_base jscpd_base_valid_equal_ok 0 "ok, no gate is weaker" "printf '{\"minLines\":10,\"minTokens\":100}\n' > .jscpd.json" "printf '{\"minLines\":10,\"minTokens\":100}\n{\n' | sed '\$d' > .jscpd.json; echo x > n.txt"
+probe_base jscpd_base_crlf_equal_ok 0 "ok, no gate is weaker" "printf '{\r\n  \"minLines\": 10,\r\n  \"minTokens\": 100\r\n}\r\n' > .jscpd.json" "echo x > n.txt"
 
 # The allow-gate-change label waives the raised value (a WEAKENED finding) through ci-gates.sh and never waives an unreadable one.
 waive() {

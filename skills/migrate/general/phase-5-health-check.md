@@ -14,7 +14,7 @@ Run when line 1 has a `<!-- templateCentral: <stack>@<version> -->` marker **and
 
 **Step 5a: Read `.claude/harness.json`**
 
-Read the `seeded_files` map.
+Read the `seeded_files` map. A top-level `"ci": "external"` is the one optional key a person adds when the project's CI runs outside the repo: `harness-live.sh` prints a NOTE for it, and the NOTE is not proof that the external pipeline runs the gates. Do not add the key for the project; ask the user to add it in their own reviewed commit.
 
 **Step 5b: Check each seeded file**
 

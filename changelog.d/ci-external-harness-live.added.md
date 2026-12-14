@@ -1,0 +1,1 @@
+- `harness-live.sh` prints a NOTE instead of a FAIL for a missing CI workflow file when `.claude/harness.json` records a top-level `"ci": "external"` (exactly that string). Any other value, a repeated key, a malformed file or a nested `"ci"` still fails, and a workflow file that exists is checked as before. Tests cover `.coveragerc` as the only fastapi coverage config.
