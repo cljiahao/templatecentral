@@ -22,8 +22,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
       # uv installs the hash-pinned requirements; its download cache is keyed on the requirements files and uv.lock. UV_VERSION in versions.txt is the pin.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -96,8 +94,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
       # uv installs the hash-pinned requirements; its download cache is keyed on the requirements files and uv.lock. UV_VERSION in versions.txt is the pin.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -148,8 +144,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
       # uv installs the hash-pinned requirements; its download cache is keyed on the requirements files and uv.lock. UV_VERSION in versions.txt is the pin.
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -168,12 +162,11 @@ jobs:
           echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
-      - name: Install dev tools and check their licences
+      - name: Install dev tools
         run: |
           set -euo pipefail
           if [ -f requirements-dev.txt ]; then
             uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt
-            LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
       # Serial on purpose: xdist measured slower at this suite size.
       - name: Tests (serial; pytest-cov writes coverage.xml)

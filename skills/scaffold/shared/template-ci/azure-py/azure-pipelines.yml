@@ -33,7 +33,8 @@ jobs:
           # The licence and SBOM gates read the project environment at .venv.
           if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
           # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
-          python -I -m pip install --only-binary=:all: uv==0.13.7
+          printf 'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\n' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"
+          python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"
           python -I -m venv --without-pip --clear .venv
           echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"
           echo "##vso[task.prependpath]$PWD/.venv/bin"
@@ -59,7 +60,8 @@ jobs:
           # The licence and SBOM gates read the project environment at .venv.
           if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
           # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
-          python -I -m pip install --only-binary=:all: uv==0.13.7
+          printf 'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\n' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"
+          python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"
           python -I -m venv --without-pip --clear .venv
           echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"
           echo "##vso[task.prependpath]$PWD/.venv/bin"
@@ -109,7 +111,8 @@ jobs:
           # The licence and SBOM gates read the project environment at .venv.
           if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
           # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
-          python -I -m pip install --only-binary=:all: uv==0.13.7
+          printf 'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\n' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"
+          python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"
           python -I -m venv --without-pip --clear .venv
           echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"
           echo "##vso[task.prependpath]$PWD/.venv/bin"
@@ -119,9 +122,8 @@ jobs:
           set -euo pipefail
           if [ -f requirements-dev.txt ]; then
             uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt
-            LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
-        displayName: Install dev tools and check their licences
+        displayName: Install dev tools
       # Serial on purpose: xdist measured slower at this suite size.
       - bash: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q
         displayName: Tests with coverage

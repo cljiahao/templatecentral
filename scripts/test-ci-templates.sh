@@ -230,6 +230,8 @@ JOIN_JOBS = {("github-py", "quality")}
 JOIN_IF = "always()"
 JOIN_STEP_RUN = ('set -euo pipefail\nif [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\nfor r in $RESULTS; do\n  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\ndone\n')
 # Jobs that install the unhashed dev tools but run none of the pre-install gates: no gate step shares the job, so the install cannot rewrite one. They still need the duplication gate first when they run it.
+LICENCE_SCAN_ELSEWHERE = {("github-py", "tests"), ("azure-py", "tests")}
+ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh|diff-cover==")
 ISOLATED_DEV_JOBS = {("github-py", "lint"), ("github-py", "tests"), ("azure-py", "lint"), ("azure-py", "tests")}
 GATES_INCLUDE = "azure-pipelines/templatecentral-gates.yml"
 class MergeKeyError(yaml.YAMLError):
@@ -252,6 +254,7 @@ def condition_errors(rel, doc, tmpl):
             if isinstance(step.get(key), str):
                 return step[key].split("\n")[0]
         return "?"
+    cmd_seen = {}
     def check_steps(job, steps):
         if steps is None:
             return
@@ -299,8 +302,19 @@ def condition_errors(rel, doc, tmpl):
                         if not (rest[:1] == ["run"] and len(rest) > 1 and re.search(r"==\S", rest[1])):
                             errors.append(f"{rel}: job {job} step {ident} runs bare {word}, which cannot run isolated: use python -I -m pip (pipx run only with an exact == pin)")
             seen_steps.append(script + " " + str(step.get("template", "")))
+            if tmpl in ("github-py", "azure-py"):
+                for cmd_line in script.splitlines():
+                    found = None if cmd_line.strip().startswith("#") else ONCE_CHECK.search(cmd_line)
+                    if found:
+                        if found.group(0) in cmd_seen:
+                            errors.append(f"{rel}: job {job} runs {found.group(0)!r} a second time (first in job {cmd_seen[found.group(0)]}); every check runs exactly once per pipeline")
+                        cmd_seen.setdefault(found.group(0), job)
             if "requirements-dev.txt" in script and "pip install" in script:
-                if "LICENCES_SCOPE=all" not in script or "scripts/check-licences.sh" not in script:
+                scans = "LICENCES_SCOPE=all" in script and "scripts/check-licences.sh" in script
+                if (tmpl, job) in LICENCE_SCAN_ELSEWHERE:
+                    if scans:
+                        errors.append(f"{rel}: job {job} step {ident} runs the licence scan the lint job already runs; the scan belongs in exactly one job")
+                elif not scans:
                     errors.append(f"{rel}: job {job} step {ident} installs the dev tools without a licence check over everything installed (LICENCES_SCOPE=all bash scripts/check-licences.sh)")
                 before = " ".join(seen_steps[:-1])
                 isolated = (tmpl, job) in ISOLATED_DEV_JOBS
@@ -880,7 +894,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
            'dependency-review': {'if': "github.event_name == 'pull_request'", 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5}},
   'steps': {'gates': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                       {'uses': 'actions/setup-python',
-                       'with': {'python-version': '3.14', 'cache': 'pip', 'cache-dependency-path': 'requirements*.txt'}},
+                       'with': {'python-version': '3.14'}},
                       {'uses': 'astral-sh/setup-uv',
                        'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
                       {'run': 'set -euo pipefail\n'
@@ -913,7 +927,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                       {'run': 'bash .claude/ci-gates.sh smoke'}],
             'lint': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                      {'uses': 'actions/setup-python',
-                      'with': {'python-version': '3.14', 'cache': 'pip', 'cache-dependency-path': 'requirements*.txt'}},
+                      'with': {'python-version': '3.14'}},
                      {'uses': 'astral-sh/setup-uv',
                       'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
                      {'uses': 'actions/cache', 'with': {'path': '~/.npm', 'key': 'npm-jscpd-${{ runner.os }}-${{ env.JSCPD_VERSION }}'}},
@@ -940,7 +954,7 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                      {'run': 'bash .claude/ci-gates.sh deadcode'}],
             'tests': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                       {'uses': 'actions/setup-python',
-                       'with': {'python-version': '3.14', 'cache': 'pip', 'cache-dependency-path': 'requirements*.txt'}},
+                       'with': {'python-version': '3.14'}},
                       {'uses': 'astral-sh/setup-uv',
                        'with': {'version': '0.13.7', 'enable-cache': True, 'cache-dependency-glob': 'requirements*.txt\nuv.lock\n'}},
                       {'run': 'set -euo pipefail\n'
@@ -956,7 +970,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                       {'run': 'set -euo pipefail\n'
                               'if [ -f requirements-dev.txt ]; then\n'
                               '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
-                              '  LICENCES_SCOPE=all bash scripts/check-licences.sh\n'
                               'fi\n'},
                       {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
                               '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
@@ -1006,7 +1019,8 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                'remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
                                '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the '
                                'stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
-                               'python -I -m pip install --only-binary=:all: uv==0.13.7\n'
+                               'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
                                'python -I -m venv --without-pip --clear .venv\n'
                                'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
                                'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
@@ -1021,7 +1035,8 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                               'it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
                               '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib '
                               'module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
-                              'python -I -m pip install --only-binary=:all: uv==0.13.7\n'
+                              'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                              'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
                               'python -I -m venv --without-pip --clear .venv\n'
                               'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
                               'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
@@ -1049,7 +1064,8 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                                'remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n'
                                '# python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the '
                                'stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.\n'
-                               'python -I -m pip install --only-binary=:all: uv==0.13.7\n'
+                               'printf \'uv==0.13.7 --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s --hash=sha256:%s\\n\' 2c9bdc4a872b60a93c5f26c0791089ea11585a4f9d3b3c017d78eb8487505e25 a90f5d95716ab83091f0f73a8e7ec64e557abf2a28537fcd719b2ac88e6f725a 08f16fd463926786b702b497473511deae4b3e17a2fa6d22180950d6059a120d fd04bf01ba5f2829f4f94ca8f0c24a743f21e73d75045613ed6fc2fd66fc7bda f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f > "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
+                               'python -I -m pip install --only-binary=:all: --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"\n'
                                'python -I -m venv --without-pip --clear .venv\n'
                                'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
                                'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
@@ -1057,7 +1073,6 @@ PINNED = {'github-ts': {'jobs': {'plan': {'runs-on': 'ubuntu-latest',
                       {'bash': 'set -euo pipefail\n'
                                'if [ -f requirements-dev.txt ]; then\n'
                                '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
-                               '  LICENCES_SCOPE=all bash scripts/check-licences.sh\n'
                                'fi\n'},
                       {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
                                '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
@@ -1376,7 +1391,11 @@ mutate "dev install ahead of change size (github-py)" github-py/.github/workflow
 mutate "dev install ahead of bundle size (github-py)" github-py/.github/workflows/ci.yml "      - name: Bundle size (gzip" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Bundle size (gzip" static "before the bundle gate"
 mutate "dev install ahead of duplication (github-py)" github-py/.github/workflows/ci.yml "      - name: Duplication (production" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Duplication (production" static "before the duplication gate"
 mutate "dev install ahead of duplication (azure-py)" azure-py/azure-pipelines.yml "      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" "      - bash: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" static "before the duplication gate"
-mutate "-I removed from the uv install (azure-py)" azure-py/azure-pipelines.yml 'python -I -m pip install --only-binary=:all: uv' 'python -m pip install --only-binary=:all: uv' static "without -I"
+mutate "licence scan repeated in the tests job (github-py)" github-py/.github/workflows/ci.yml "      # Serial on purpose: xdist measured slower at this suite size.\n" "      - run: LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Serial on purpose: xdist measured slower at this suite size.\n" static "a second time"
+mutate "docs check repeated in the same pipeline (github-py)" github-py/.github/workflows/ci.yml "        run: bash scripts/check-docs.sh\n" "        run: bash scripts/check-docs.sh\n      - run: bash scripts/check-docs.sh\n" static "a second time"
+# shellcheck disable=SC2016
+mutate "unhashed uv install (azure-py)" azure-py/azure-pipelines.yml ' --require-hashes -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"' ' -r "$AGENT_TEMPDIRECTORY/uv-requirements.txt"' static "uv"
+mutate "-I removed from the uv install (azure-py)" azure-py/azure-pipelines.yml 'python -I -m pip install --only-binary=:all: --require-hashes' 'python -m pip install --only-binary=:all: --require-hashes' static "without -I"
 # The venv and pip lines as the jobs run them, in a project with a root venv.py / pip/__init__.py that plants a marker: with -I the marker never appears; the same line without -I (probe) plants it; a clean project has none.
 for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
   venv_line=$(grep -m1 'python -I -m venv --without-pip --clear .venv' "$CI_DIR/$host_file" | sed 's/^ *//; s/^python /python3 /')
