@@ -1,0 +1,1 @@
+- `harness-refresh.sh` converges to `state: current` on the documented steps: `--keep <path>` is the named way to keep a project file (docs and the partial message say so), and `.claude/release-age-exclude.txt` is read as a project-owned allow-list, so the entries the refresh records no longer flag it MODIFIED on the next apply.

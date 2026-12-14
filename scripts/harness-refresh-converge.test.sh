@@ -209,4 +209,40 @@ check "H5 a newer template reopens a kept file" 1 "$rc"
 contains "H5 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
 cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 
+echo "== H6 a refresh run twice in a row with no change of yours is a no-op; the documented keep path converges"
+seed "$T/h6" || exit 1
+# an older-seed project: the release-age exemptions it already holds, its own changelog, an edited seeded file, an old recorded version
+printf 'packages:\n  - "."\n\nminimumReleaseAge: 1440\nminimumReleaseAgeExclude:\n  - some-pkg\n  - "@scope/other@1.2.3"\n' >"$T/h6/pnpm-workspace.yaml"
+printf '# Changelog\n\n## 1.0.0\n- our own history\n' >"$T/h6/CHANGELOG.md"
+printf 'Our own rule: every change has a ticket.\n' >>"$T/h6/docs/CONSTITUTION.md"
+set_old_version "$T/h6"; commit "$T/h6" older-seed
+out=$(run "$T/h6" --apply); rc=$?
+check "H6 first run exits 1 (project files wait)" 1 "$rc"
+contains "H6 first run: the exemptions are recorded" "Release-age exemption" "$out"
+absent "H6 the file the refresh wrote is not a project edit" "waits for merge  .claude/release-age-exclude.txt" "$out"
+absent "H6 no sidecar for the release-age allow-list" "release-age-exclude.txt.templatecentral-new" "$out"
+check "H6 the recorded entries are in the allow-list" 2 "$(grep -cE '^(some-pkg|@scope/other@1.2.3)$' "$T/h6/.claude/release-age-exclude.txt")"
+commit "$T/h6" first-apply; th=$(treehash "$T/h6")
+out=$(run "$T/h6" --apply); rc=$?
+check "H6 the second run, nothing changed by you, exits like the first" 1 "$rc"
+check "H6 the second run changes no byte" "$th" "$(treehash "$T/h6")"
+absent "H6 the second run writes nothing new" "wrote    " "$out"
+# the documented path: for each file you keep, delete its sidecar, then --keep <path>
+waiting=$(printf '%s\n' "$out" | sed -n 's/^  waits for merge  //p')
+check "H6 the open files are named" yes "$([ -n "$waiting" ] && echo yes || echo no)"
+for f in $waiting; do rm -f "$T/h6/$f.templatecentral-new"; done
+commit "$T/h6" "sidecars deleted"
+for f in $waiting; do out=$(run "$T/h6" --keep "$f"); check "H6 --keep $f exits 0" 0 "$?"; done
+commit "$T/h6" kept
+out=$(run "$T/h6" --apply); rc=$?
+check "H6 after the documented keep steps: exits 0" 0 "$rc"
+contains "H6 after the documented keep steps: state current" "state: current" "$out"
+check "H6 after the documented keep steps: version stamped" "$PLUGVER" "$(recorded "$T/h6")"
+absent "H6 no sidecar written again" "wrote    " "$out"
+commit "$T/h6" done; th=$(treehash "$T/h6")
+out=$(run "$T/h6" --apply); rc=$?
+check "H6 the run after that exits 0" 0 "$rc"
+check "H6 the run after that changes no byte" "$th" "$(treehash "$T/h6")"
+check "H6 your changelog is untouched" 1 "$(grep -c 'our own history' "$T/h6/CHANGELOG.md")"
+
 exit "$fail"

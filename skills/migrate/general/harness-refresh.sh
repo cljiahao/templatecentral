@@ -331,14 +331,19 @@ while IFS="$TAB" read -r tree rel mode ph; do
     fi
     continue
   fi
+  # A pure allow-list template (comments only): the lines a project adds, or the refresh and adopt parts record, are the project's data, never an edit of the template. Nothing in the template can be lost, so the file is SAME and gets no sidecar.
+  case "$dest" in .claude/release-age-exclude.txt)
+    if ! grep -qvE '^[[:space:]]*(#|$)' -- "$srcf"; then add SAME "$dest" "$srcf" "$mode" "allow-list: the entries are yours"; continue; fi ;;
+  esac
   if cmp -s -- "$srcf" "$P/$dest"; then
     if [ "$(mode_of "$P/$dest")" = "$mode" ]; then add SAME "$dest" "$srcf" "$mode" ""
     else add REPLACE "$dest" "$srcf" "$mode" "content identical; mode set to $mode"; fi
     continue
   fi
   if pv=$(pristine_version "$dest" "$(sha "$P/$dest")"); then add REPLACE "$dest" "$srcf" "$mode" "identical to the file released in $pv"; continue; fi
-  if [ ! -s "$PRISTINE" ]; then add MODIFIED "$dest" "$srcf" "$mode" "pristine-hashes.txt is missing; cannot prove it unmodified"; continue; fi
+  # Settled by you (--keep, or a merge) is a decision about this template, not a proof of the file, so it holds with or without the released-hash list.
   if reviewed_ok "$dest" "$srcf"; then add SAME "$dest" "$srcf" "$mode" "settled by you against this template"; continue; fi
+  if [ ! -s "$PRISTINE" ]; then add MODIFIED "$dest" "$srcf" "$mode" "pristine-hashes.txt is missing; cannot prove it unmodified"; continue; fi
   add MODIFIED "$dest" "$srcf" "$mode" "not identical to any released template; treated as edited"
 done <<TC_PLAN
 $plan
@@ -1084,6 +1089,7 @@ if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh
 if [ "$STATE" = partial ]; then
   echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 } $1 == "SHADOW" { printf "  kept for you     %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
   echo "Merge or fix those, then run this refresh again: the run that finds nothing open stamps the version and clears the partial record."
+  if [ "$N_MOD" -gt 0 ]; then echo "To keep a file as it is: delete its $NEWSUF file, then run \`harness-refresh.sh <project-dir> --keep <path>\` (without --apply). Deleting the sidecar alone is not a review: the next --apply writes it again."; fi
 elif [ -f "$HJ" ] && [ -n "$PLUGVER" ]; then
   if [ "$CURRENT" -eq 1 ]; then echo "state: current: every seeded file is at the templates of $PLUGVER and .claude/harness.json records it."
   else echo "state: behind: .claude/harness.json records ${RECVER:-no version} and not $PLUGVER; the version stamp was not moved."; fi
