@@ -20,7 +20,7 @@ grep -q "$cr" -- "$mf" || crc=$?
 # Retired seeded paths: the second column of skills/migrate/general/superseded-seeded.txt (test-harness-kit pins this list to it).
 is_retired() {
   case "$1" in
-    .claude/hooks/user-prompt-guard.js | .claude/hooks/post-edit-typecheck.sh | .claude/hooks/subagent-stop.sh) return 0 ;;
+    .claude/hooks/user-prompt-guard.js | .claude/hooks/post-edit-typecheck.sh | .claude/hooks/subagent-stop.sh | .claude/hooks/post-tool-failure.sh) return 0 ;;
   esac
   return 1
 }
