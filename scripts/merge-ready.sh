@@ -230,7 +230,7 @@ while IFS= read -r run; do
       [[ -n "$first_pending" ]] || first_pending="$jname"
     elif [[ "$jconc" == success ]]; then
       :
-    elif [[ "$jconc" == skipped ]] && printf '%s\n' "${SKIP_ALLOWED[@]+"${SKIP_ALLOWED[@]}"}" | grep -qxF -- "$jname"; then
+    elif [[ "$jconc" == skipped ]] && grep -qxF -- "$jname" < <(printf '%s\n' "${SKIP_ALLOWED[@]+"${SKIP_ALLOWED[@]}"}"); then
       :
     else
       [[ -n "$first_notgreen" ]] || first_notgreen="$jname $jconc"

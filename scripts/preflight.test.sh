@@ -21,7 +21,12 @@ check() { # check <want> <got> <description>
   fi
 }
 
+PIN=$(sed -n 's/^version=//p' "$REPO_ROOT/scripts/shellcheck-version.txt")
 STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh changelog-check.sh"
+
+# stub_sc <path> <the line `--version` prints>: a stub shellcheck that prints that line for --version and logs any other run.
+# shellcheck disable=SC2016 # the stub's own $1 must stay literal in the file it writes
+stub_sc() { printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\necho shellcheck >> ran.log\nexit 0\n' "$2" > "$1" && chmod +x "$1"; }
 
 # mk_scratch <name>: a git repo with stub check scripts, a stub shellcheck, the script under test and the real
 # process-rule-checks.sh, committed on main. Every stub logs its name to ran.log and exits 0.
@@ -42,7 +47,8 @@ STUB
       *) printf '#!/usr/bin/env bash\necho %s >> ran.log\nexit 0\n' "$s" > "$d/scripts/$s" ;;
     esac
   done
-  printf '#!/usr/bin/env bash\necho shellcheck >> ran.log\nexit 0\n' > "$d/bin/shellcheck"
+  # the stub reports the pinned version (read from the real version file), as a correct local install does
+  stub_sc "$d/bin/shellcheck" "version: $PIN"
   chmod +x "$d/bin/shellcheck"
   # files the new shellcheck steps expect (the stub shellcheck accepts anything)
   for s in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do
@@ -51,6 +57,7 @@ STUB
     chmod +x "$d/$s"
   done
   cp "$PREFLIGHT" "$d/scripts/preflight.sh"
+  cp "$REPO_ROOT/scripts/install-shellcheck.sh" "$REPO_ROOT/scripts/shellcheck-version.txt" "$d/scripts/"
   cp "$REPO_ROOT/scripts/process-rule-checks.sh" "$d/scripts/process-rule-checks.sh"
   (
     cd "$d" || exit 1
@@ -73,7 +80,7 @@ echo "case 1: all stubs pass"
 d=$(mk_scratch c1)
 run_in "$d"
 check 0 "$RC" "exit 0"
-check 12 "$(count_lines '^ok ')" "twelve ok lines"
+check 13 "$(count_lines '^ok ')" "thirteen ok lines"
 check 0 "$(count_lines '^FAIL')" "no FAIL line"
 
 echo "case 2: one failing stub, later checks still run"
@@ -87,7 +94,7 @@ STUB
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-fences.test.sh')" "FAIL line for the stub"
-check 11 "$(count_lines '^ok ')" "other eleven are ok"
+check 12 "$(count_lines '^ok ')" "other twelve are ok"
 check yes "$(grep -q '^check-golden.sh$' "$d/ran.log" && echo yes || echo no)" "the last check still ran"
 check 15 "$(count_lines '^       | line')" "failed output cut to the last 15 lines"
 check 0 "$(count_lines '| line 1$')" "oldest lines dropped"
@@ -98,7 +105,7 @@ rm "$d/scripts/check-golden.sh"
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "FAIL line for the missing script"
-check 11 "$(count_lines '^ok ')" "the other eleven ran"
+check 12 "$(count_lines '^ok ')" "the other twelve ran"
 
 echo "case 3b: a missing program is a FAIL"
 d=$(mk_scratch c3b)
@@ -109,7 +116,7 @@ done
 OUT=$(cd "$d" && PATH="$d/tools" "$d/tools/bash" scripts/preflight.sh 2>&1)
 RC=$?
 check 1 "$RC" "exit 1"
-check 3 "$(count_lines '^FAIL.*shellcheck')" "FAIL line for each of the three shellcheck checks when it is not installed"
+check 4 "$(count_lines '^FAIL.*shellcheck')" "FAIL line for the version check and each of the three shellcheck checks when it is not installed"
 check 9 "$(count_lines '^ok ')" "the other nine ran"
 
 echo "case 4: unknown argument is exit 2"
@@ -127,7 +134,7 @@ OUT=$(cd "$d" && PATH="$d/bin:$PATH" SKIP_PREFLIGHT=1 PREFLIGHT_SKIP=1 SKIP=chec
 RC=$?
 check 1 "$RC" "exit 1 with skip variables set"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "the failing check still fails"
-check 11 "$(count_lines '^ok ')" "all other checks still ran"
+check 12 "$(count_lines '^ok ')" "all other checks still ran"
 
 echo "case 6: --body with a gate-path diff"
 d=$(mk_scratch c6)
@@ -148,15 +155,30 @@ run_in "$d" --body "$bad" --changed main
 check 1 "$RC" "missing Probe list: exit 1"
 check 1 "$(count_lines '^FAIL.*PR body')" "FAIL line for the body"
 check 1 "$(count_lines 'Probe list')" "the output names the missing heading"
-check 12 "$(count_lines '^ok ')" "the twelve checks still ran"
+check 13 "$(count_lines '^ok ')" "the thirteen checks still ran"
 check 1 "$(count_lines '^  gate-one')" "--changed printed the affected gates"
 check 1 "$(count_lines '^Affected gates (run those that finish in under 5 minutes; CI runs all)$')" "affected gates title"
 run_in "$d" --body "$T/nope.md"
 check 2 "$RC" "unreadable body file: exit 2"
 
+echo "case 6b: the local shellcheck is not the pinned version"
+d=$(mk_scratch c6b)
+stub_sc "$d/bin/shellcheck" "version: 0.9.0"
+run_in "$d"
+check 1 "$RC" "a stub 0.9.0 shellcheck: exit 1"
+check 1 "$(count_lines '^FAIL.*install-shellcheck.sh --check')" "FAIL line for the version check"
+check 1 "$(count_lines "local shellcheck is 0.9.0 but the repo pins $PIN")" "the message names both versions"
+check 1 "$(count_lines 'install-shellcheck.sh --install')" "the message says how to install the pinned version"
+check 12 "$(count_lines '^ok ')" "the other twelve checks still ran"
+stub_sc "$d/bin/shellcheck" "garbage"
+run_in "$d"
+check 1 "$RC" "a shellcheck that prints no version: exit 1"
+check 1 "$(count_lines 'unknown version')" "the message says the version is unknown"
+
 echo "case 7: the literal list in the real script"
 want=$(cat <<'WANT'
 bash scripts/lint-skills.sh skills/
+bash scripts/install-shellcheck.sh --check
 shellcheck scripts/*.sh
 find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }
 for f in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do [ -x "$f" ] || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f is missing or not executable"; exit 1; }; bash -n "$f" && shellcheck "$f" || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f"; exit 1; }; done
@@ -171,7 +193,7 @@ bash scripts/changelog-check.sh origin/main || { echo "CI job changelog-fragment
 WANT
 )
 got=$(sed -n "s/^run_check [^ ]* '\(.*\)'\$/\1/p" "$PREFLIGHT")
-check "$want" "$got" "twelve commands, in order"
+check "$want" "$got" "thirteen commands, in order"
 
 echo
 echo "preflight.test.sh: $PASS passed, $FAIL failed"

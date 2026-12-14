@@ -228,7 +228,7 @@ check_skill_frontmatter() {
     local slug
     slug="$(basename "$(dirname "$sf")")/SKILL.md"
     # Skip files without YAML frontmatter — they are internal utilities, not registered skills
-    if ! head -1 "$sf" | grep -q '^---'; then
+    if ! grep -q '^---' <<< "$(head -1 "$sf")"; then
       unregistered=$((unregistered + 1))
       continue
     fi

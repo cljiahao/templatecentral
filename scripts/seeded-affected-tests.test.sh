@@ -145,8 +145,8 @@ run() {
 }
 commit() { (cd "$D" && git add -A && git commit -q -m change); }
 # ran_full: 1 when the bare full-suite command was logged; ran_related: 1 when a --changed run was.
-ran_full() { if printf '%s\n' "$LOG" | grep -qx 'pnpm run test:ci'; then echo 1; else echo 0; fi; }
-ran_related() { if printf '%s\n' "$LOG" | grep -q -e '--changed'; then echo 1; else echo 0; fi; }
+ran_full() { if grep -qx 'pnpm run test:ci' <<< "$LOG"; then echo 1; else echo 0; fi; }
+ran_related() { if grep -q -e '--changed' <<< "$LOG"; then echo 1; else echo 0; fi; }
 
 # Clean controls: a source file and a test file changed -> the related run, not the full one.
 repo ctl ts

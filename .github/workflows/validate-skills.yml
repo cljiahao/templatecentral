@@ -290,6 +290,10 @@ jobs:
         run: bash scripts/measure-seeded-load.sh
       - name: Post-edit lint hook tests
         run: bash scripts/post-edit-lint.test.sh
+      - name: Install pinned shellcheck
+        run: |
+          bash scripts/install-shellcheck.sh --install "$RUNNER_TEMP/shellcheck"
+          echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
       - name: Migrate scripts parse and pass shellcheck
         run: |
           set -euo pipefail
@@ -382,6 +386,12 @@ jobs:
           fetch-tags: true
       - name: Install PyYAML for the test wiring check
         run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
+      - name: Install pinned shellcheck
+        run: |
+          bash scripts/install-shellcheck.sh --install "$RUNNER_TEMP/shellcheck"
+          echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
+      - name: Shellcheck pin installer tests
+        run: bash scripts/install-shellcheck.test.sh
       - name: shellcheck + bash -n
         run: |
           shellcheck scripts/*.sh
@@ -603,6 +613,10 @@ jobs:
         env:
           STRICT_DOC_SYNC: "1"
         run: bash scripts/validate-manifest.sh .claude-plugin
+      - name: Install pinned shellcheck
+        run: |
+          bash scripts/install-shellcheck.sh --install "$RUNNER_TEMP/shellcheck"
+          echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
       - name: Run actionlint 1.7.12 over the workflows
         run: |
           set -euo pipefail
