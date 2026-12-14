@@ -455,7 +455,7 @@ hl_repo() {
 }
 # hl_run <os> <arch> <gate-file>: runs the dockerfile gate with the stubbed uname and curl and no hadolint on PATH.
 hl_run() {
-  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="${HL_EXTRA:-}$STUBS:${HL_BIN:-$HLB}" STUB_OS="$1" STUB_ARCH="$2" STUB_LOG="$T/hl-log" STUB_RAN="$T/hl-ran" TMPDIR="$T" /bin/bash "$3" dockerfile 2>&1)
+  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="${HL_EXTRA:-}$STUBS:${HL_BIN:-$HLB}" STUB_OS="$1" STUB_ARCH="$2" STUB_LOG="$T/hl-log" STUB_RAN="$T/hl-ran" TMPDIR="$T" ${HL_CACHE:+TC_TOOL_CACHE=$HL_CACHE} /bin/bash "$3" dockerfile 2>&1)
   RC=$?
 }
 hl_ran() { if [ -e "$T/hl-ran" ]; then echo yes; else echo no; fi; }
@@ -491,6 +491,40 @@ for row in "FreeBSD amd64" "Linux riscv64" "Darwin i386"; do
   check "" "$(cat "$T/hl-log")" "$hl_os $hl_arch: nothing is downloaded for an unknown platform"
   check no "$(hl_ran)" "$hl_os $hl_arch: nothing is run for an unknown platform"
 done
+
+# TC_TOOL_CACHE: a cached download skips the fetch, but its SHA-256 is checked on every run; a file that fails is deleted and fetched again, and nothing unverified runs.
+hl_repo hl-cache
+hl_want=$(awk 'index($0, "hl_asset=hadolint-linux-x86_64;") { match($0, /hl_sha=[0-9a-f]+/); print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$R/.claude/ci-gates.sh")
+sed "s#$hl_want#$HL_SHA#" "$R/.claude/ci-gates.sh" > "$R/.claude/ci-gates-patched.sh"
+HL_CACHE="$T/hl-cache-dir"
+rm -rf "$HL_CACHE"
+hl_run Linux x86_64 .claude/ci-gates-patched.sh
+check 0 "$RC" "cache: a cold cache downloads, verifies and runs ($OUT)"
+check 1 "$(wc -l < "$T/hl-log" | tr -d ' ')" "cache: a cold cache downloads once"
+check 1 "$(find "$HL_CACHE" -type f | wc -l | tr -d ' ')" "cache: the verified download is kept in the cache"
+: > "$T/hl-log"
+rm -f "$T/hl-ran"
+hl_run Linux x86_64 .claude/ci-gates-patched.sh
+check 0 "$RC" "cache: a warm cache passes ($OUT)"
+check "" "$(cat "$T/hl-log")" "cache: a verified cached file is not downloaded again"
+check yes "$(hl_ran)" "cache: the cached file is the one that runs"
+cached=$(find "$HL_CACHE" -type f | head -n 1)
+printf '#!/bin/sh\necho tampered > "%s"\n' "$T/hl-tampered" > "$cached"
+: > "$T/hl-log"
+rm -f "$T/hl-ran" "$T/hl-tampered"
+hl_run Linux x86_64 .claude/ci-gates-patched.sh
+check 0 "$RC" "cache: a tampered cached file is replaced and the gate passes ($OUT)"
+check 1 "$(wc -l < "$T/hl-log" | tr -d ' ')" "cache: a tampered cached file is downloaded again"
+check no "$([ -e "$T/hl-tampered" ] && echo yes || echo no)" "cache: a tampered cached file never runs"
+check yes "$(hl_ran)" "cache: the re-downloaded file runs"
+printf 'poisoned\n' > "$cached"
+: > "$T/hl-log"
+rm -f "$T/hl-ran"
+hl_run Linux x86_64 .claude/ci-gates.sh
+check 1 "$RC" "cache: a poisoned cache and a download that fails the pinned SHA-256 still fails"
+has "hadolint checksum mismatch" "$OUT" "cache: the mismatch is named"
+check no "$(hl_ran)" "cache: nothing unverified runs from the cache"
+HL_CACHE=
 
 hl_repo hl-curl-fails
 STUB_CURL_FAIL=1 hl_run Linux x86_64 .claude/ci-gates.sh

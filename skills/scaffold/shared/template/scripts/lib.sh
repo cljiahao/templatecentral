@@ -254,5 +254,34 @@ tc_lockfile_path() {
   return 1
 }
 
+# build_stamp_key: one hash over the path and content of every tracked and unignored file; an ignored file, a dependency or a tool upgrade does not change it. It fails (non-zero, no output) when git cannot list or hash them, so a caller treats that as a stale build.
+build_stamp_key() {
+  local list
+  list=$(git ls-files -z -c -o --exclude-standard --deduplicate 2> /dev/null | tr '\0' '\n') || return 1
+  [ -n "$list" ] || return 1
+  { printf '%s\n' "$list"; printf '%s\n' "$list" | git hash-object --stdin-paths; } 2> /dev/null | git hash-object --stdin 2> /dev/null
+}
+
+# build_stamp_write: records the sources the build output was made from, inside the git folder so no tracked file changes. Returns 1 when it cannot, which only means the next gate builds again.
+build_stamp_write() {
+  local key gd
+  key=$(build_stamp_key) || return 1
+  [ -n "$key" ] || return 1
+  gd=$(git rev-parse --git-dir 2> /dev/null) || return 1
+  printf '%s\n' "$key" > "$gd/tc-build-stamp" 2> /dev/null
+}
+
+# build_stamp_fresh <output folder>: true only when the folder holds a file and the stamp equals the key of the sources as they are now. A missing stamp, an empty folder, an edited, added or removed file, or a failed hash all return 1, so the caller builds.
+build_stamp_fresh() {
+  local key gd stamp
+  [ -n "$(find "$1" -type f -print -quit 2> /dev/null)" ] || return 1
+  key=$(build_stamp_key) || return 1
+  [ -n "$key" ] || return 1
+  gd=$(git rev-parse --git-dir 2> /dev/null) || return 1
+  [ -f "$gd/tc-build-stamp" ] && [ ! -L "$gd/tc-build-stamp" ] || return 1
+  stamp=$(cat "$gd/tc-build-stamp" 2> /dev/null) || return 1
+  [ "$stamp" = "$key" ]
+}
+
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
 tc_lib_loaded() { :; }

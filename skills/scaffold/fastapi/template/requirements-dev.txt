@@ -7,3 +7,4 @@ ruff>=0.17.4
 pyright>=1.1.414
 lefthook>=2.2.2
 vulture>=2.16
+complexipy>=9.0.0

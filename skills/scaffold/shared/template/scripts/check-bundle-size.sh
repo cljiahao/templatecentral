@@ -9,6 +9,7 @@
 # A trailing '# comment' on the budget line is allowed. A second max_gzip_kb line or a carriage return in the budget file is refused. In CI the budget-file override is refused.
 # With --build the gate first deletes dist and .next in the frontend folder and runs pnpm run build there (a baselined vite-react project runs its type check through gate-baselined.sh and then vite build, see baselined_types_build), so a stale folder (after outDir moved, or a leftover build) can never pass; ci-gates.sh and the pre-push hook both run it this way, one shared path. Without it the gate measures what is already built.
 # A harness.json that exists but records no parsable "stack" is refused (exit 2), as is a missing one: the stack is never guessed. Stacks with no browser bundle (nestjs, fastapi) record themselves and skip with a reason.
+# After a successful --build it writes the build stamp that smoke.sh reads (scripts/lib.sh build_stamp_write), so the smoke gate does not build the same sources again.
 # Usage: bash scripts/check-bundle-size.sh [--build]        Env: BUNDLE_DIR frontend folder, BUNDLE_BUDGET_FILE budget file path (relative paths start at the folder you run this from).
 set -uo pipefail
 export LC_ALL=C
@@ -17,6 +18,9 @@ die() {
   printf 'check-bundle-size: %s\n' "$1" >&2
   exit 2
 }
+
+. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+declare -F tc_lib_loaded > /dev/null || die "scripts/lib.sh is empty or incomplete"
 
 # The budget file path can widen the gate, so it is not allowed in GitHub Actions or Azure Pipelines.
 if [ -n "${BUNDLE_BUDGET_FILE:-}" ]; then
@@ -94,6 +98,8 @@ if [ "$build" = 1 ]; then
   else
     pnpm run build || die "the build failed, so the bundle size cannot be measured (output above)."
   fi
+  # smoke.sh reuses this build when no source changed after it, so one run builds once
+  build_stamp_write || true
 fi
 
 if [ ! -f "$budget_file" ]; then die "$budget_file is missing. Restore it from the scaffold: it holds 'max_gzip_kb <number>'."; fi

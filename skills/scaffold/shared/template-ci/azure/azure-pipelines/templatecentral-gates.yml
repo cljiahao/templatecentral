@@ -54,7 +54,7 @@ steps:
 # tc-only: nestjs
   - bash: |
       set -euo pipefail
-      if [ -f nest-cli.json ]; then pnpm run build; fi
+      if [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi
     displayName: Build for the contract gate (NestJS only; it reads dist/)
 # tc-end
   - bash: bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
@@ -66,4 +66,4 @@ steps:
   - bash: bash .claude/ci-gates.sh bundle
     displayName: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
   - bash: bash .claude/ci-gates.sh smoke
-    displayName: Smoke (the app builds, starts and answers 2xx on its health route or root page)
+    displayName: Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)
