@@ -29,6 +29,8 @@ block() {
   fi
   gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) || gd=
   if [ -n "$gd" ] && mkdir -p "$gd/tc-stop-budget" 2>/dev/null; then
+    # A counter nobody touched for a day belongs to a finished session (the nosession key is shared and cleared only on a pass): drop it.
+    find "$gd/tc-stop-budget" -type f -mtime +0 -delete 2>/dev/null
     f="$gd/tc-stop-budget/$key"; c=0
     if [ -e "$f" ]; then
       c=$(head -c 12 "$f" 2>/dev/null)

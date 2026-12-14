@@ -564,6 +564,15 @@ for v in ts py; do
   : > "$BUDD/s6"
   bud "$v" '{"session_id":"s6"}'
   check "2 3" "$EC $(cat "$BUDD/s6")" "stop-budget.$v an empty count file is garbage too"
+  # counter files older than a day are pruned when the hook writes a counter; a fresh one is kept
+  rm -rf "$BUDD"; mkdir -p "$BUDD"
+  printf '3\n' > "$BUDD/old1"; touch -t 202001010000 "$BUDD/old1"
+  printf '3\n' > "$BUDD/nosession"; touch -t 202001010000 "$BUDD/nosession"
+  printf '1\n' > "$BUDD/fresh1"
+  bud "$v" '{"session_id":"s9"}'
+  check "2 gone gone kept 1" "$EC $(test -e "$BUDD/old1" && echo kept || echo gone) $(test -e "$BUDD/nosession" && echo kept || echo gone) $(test -e "$BUDD/fresh1" && echo kept || echo gone) $(cat "$BUDD/s9")" "stop-budget.$v a counter older than a day is pruned on write, a fresh one is kept"
+  bud "$v" '{"stop_hook_active":true}'
+  check "2 1" "$EC $(cat "$BUDD/nosession")" "stop-budget.$v a stale nosession count no longer spends the budget of a new session without an id"
   # unwritable store: blocks once (first stop), then UNVERIFIED on the re-entry stop.
   rm -rf "$BUDD"; mkdir -p "$BUDD"; chmod 555 "$BUDD"
   bud "$v" '{"session_id":"s4"}'

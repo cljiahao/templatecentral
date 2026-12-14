@@ -1,0 +1,4 @@
+- `gen-pristine-hashes.sh` hashes each pre-7 kit block on its own and writes the row with that block's own label, so a block with no body can no longer shift the rows after it; a test with an empty block covers it
+- `check-env-example.sh` computes the missing keys once, and its paste block names an optional key as `# NAME=` like its other messages
+- The seeded Stop hook deletes block-budget counters older than a day when it writes a counter, so the shared `nosession` count and counters of finished sessions no longer pile up or carry over; the TS and Python hooks share the same logic
+- `seeded-py-sonar.test.sh` proves that a `# noqa: C901` or a bare `# noqa` does not hide a function over the cognitive-complexity limit from `check-py-sonar.sh`
