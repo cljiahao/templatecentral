@@ -485,6 +485,11 @@ if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then
     END { if (buf != "") chk(buf); print (n > 0 && bad == 0) ? "ok" : "bad" }' "$P/requirements.txt")
   if [ "$hs" = ok ]; then pass "requirements.txt carries hashes"
   else fail "requirements.txt hashes" "a requirement has no --hash=<alg>:<hex> entry (or the file lists none), and the licences, sbom and supplychain gates need a fully hashed lock" "list the direct dependencies in requirements.in, then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt"; fi
+  # The coverage floor of a fresh fastapi scaffold is in pyproject.toml; a project moved by the refresh route may hold none. The refresh never measures coverage itself (it needs the project's tests to pass), so a missing floor is a required step that every rerun reports until it is set. The pre-push check runs the same --check.
+  if [ -f "$P/scripts/set-coverage-floor.sh" ] && { [ -f "$P/pyproject.toml" ] || [ -f "$P/.coveragerc" ]; }; then
+    if fl=$(cd "$P" && bash scripts/set-coverage-floor.sh --check 2>&1); then pass "coverage floor recorded"
+    else fail "coverage floor" "$(printf '%s' "$fl" | tr '\n' ' ' | cut -c1-200)" "once the project's tests pass, run: bash scripts/set-coverage-floor.sh (it records min(80, measured line coverage); never type a number), and put its printed line in the pull request"; fi
+  fi
 fi
 
 # 2. gitleaks and its config

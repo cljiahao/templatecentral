@@ -880,6 +880,21 @@ seed "$T/ph7"; printf 'fastapi==0.115.0 # --hash=sha256:%s\n' "$H64" >"$T/ph7/re
 out=$(run "$T/ph7"); check "hash only in a trailing comment: exits 1" 1 $?
 contains "hash only in a trailing comment: reported" "FAIL requirements.txt hashes" "$out"
 
+# M-H: a fastapi project with no coverage floor fails with the exact command; once the floor exists it passes, and a second run says the same.
+seed "$T/cf1"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$H64" >"$T/cf1/requirements.txt"; cx_stub "$T/cf1" py
+printf '[tool.coverage.report]\nshow_missing = true\n' >"$T/cf1/pyproject.toml"
+out=$(run "$T/cf1"); check "fastapi without a coverage floor: exits 1" 1 $?
+contains "fastapi without a coverage floor: names the script" "FAIL coverage floor:" "$out"
+contains "fastapi without a coverage floor: states the exact command" "run: bash scripts/set-coverage-floor.sh (it records" "$out"
+printf '[tool.coverage.report]\nfail_under = 80\n' >"$T/cf1/pyproject.toml"
+out=$(run "$T/cf1"); check "fastapi with a floor: exits 0" 0 $?
+contains "fastapi with a floor: passes" "PASS coverage floor recorded" "$out"
+out=$(run "$T/cf1"); check "fastapi with a floor, second run: exits 0" 0 $?
+seed "$T/cf2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$H64" >"$T/cf2/requirements.txt"; cx_stub "$T/cf2" py
+printf '[tool.coverage.report]\nfail_under = 0\n' >"$T/cf2/pyproject.toml"
+out=$(run "$T/cf2"); check "fastapi with a floor of 0: exits 1" 1 $?
+contains "fastapi with a floor of 0: reported" "FAIL coverage floor:" "$out"
+
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.
 nofix=0
 all=""
