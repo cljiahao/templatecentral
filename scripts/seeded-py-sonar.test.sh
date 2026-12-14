@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # scripts/seeded-py-sonar.test.sh — the seeded Python Sonar parity checks: each rule blocks a planted violation and a legitimate control passes.
 # Covers scripts/check-py-sonar.sh (cognitive complexity 15, python:S3776), scripts/check-dup-literals.py (duplicated literals, python:S1192), the ruff rules FIX001, FIX002, BLE001, ASYNC and A, and the jscpd calibration.
-# A stub complexipy prints a chosen report, so the tool is not needed here; when the real complexipy and ruff are on the PATH, one run uses them. The dup-literal runs need python 3.10 or newer (the seeded projects target 3.14) and are skipped with a note on an older python3.
-# Every run clears CI, GITHUB_ACTIONS and TF_BUILD.
+# A stub complexipy prints a chosen report, so the tool is not needed for the stub runs; the real complexipy and ruff runs use the tools when installed.
+# check-py-sonar.sh runs check-dup-literals.py, which needs python 3.10 or newer (the seeded projects target 3.14), so every run of the gate is skipped with a note on an older python3. A skip of any part (python older than 3.10, no ruff, no complexipy) is a failure when CI is set, so CI proves the rules.
+# Every run of the gate clears CI, GITHUB_ACTIONS and TF_BUILD.
 # Usage: bash scripts/seeded-py-sonar.test.sh
 set -uo pipefail
 
@@ -33,6 +34,11 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 PYOK=0
 if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2> /dev/null; then PYOK=1; fi
 
+# skip <what>: a part that could not run is a note locally and a failure under CI.
+skip() {
+  if [ -n "${CI:-}" ]; then FAIL=$((FAIL + 1)); echo "FAIL: skipped under CI: $1"; else echo "note: skipped: $1"; fi
+}
+
 # The stub complexipy logs its arguments to $STUB_ARGS and prints the file in CX_REPORT (plain format: "path:line function score"), exiting with CX_RC (default 0).
 mkdir -p "$T/bin"
 cat > "$T/bin/complexipy" << 'STUB'
@@ -48,6 +54,7 @@ new_proj() {
   D="$T/$1"
   mkdir -p "$D/scripts" "$D/src" "$D/test"
   cp "$CHECK" "$DUP" "$TESTDIRS" "$D/scripts/"
+  cp "$PYPROJECT" "$D/pyproject.toml"
   printf 'def test_ok():\n    assert True\n' > "$D/test/test_ok.py"
   printf 'def ok(a):\n    return a\n' > "$D/src/ok.py"
 }
@@ -63,6 +70,7 @@ literal() {
   printf 'def lit_%s():\n%b    return 0\n' "$RANDOM" "$body" >> "$f"
 }
 
+if [ "$PYOK" -eq 1 ]; then
 # --- Cognitive complexity (python:S3776) ---
 new_proj clean
 printf 'src/ok.py:1 ok 3\n' > "$T/cx-ok.txt"
@@ -98,14 +106,14 @@ has "complexipy is not installed" "$OUT" "complexity: the install command is sho
 
 # a loosened project config or an inline comment cannot move the limit: the limit is a constant of the script
 new_proj loosen
-printf '[tool.complexipy]\nmax-complexity-allowed = 200\n' > "$D/pyproject.toml"
+printf '[tool.complexipy]\nmax-complexity-allowed = 200\n' >> "$D/pyproject.toml"
 printf 'def f():  # complexipy: ignore\n    return 1\n' > "$D/src/ign.py"
 printf 'src/ign.py:1 f 40\n' > "$T/cx-40.txt"
 run env CX_REPORT="$T/cx-40.txt" CX_RC=1
 check 1 "$EC" "complexity: a pyproject limit of 200 and an ignore comment do not loosen the gate ($OUT)"
 
 # --- Duplicated literals (python:S1192) ---
-if [ "$PYOK" -eq 1 ]; then
+if true; then
   new_proj dup3
   literal "$D/src/dup.py" "alpha-one" 3
   run
@@ -167,8 +175,40 @@ if [ "$PYOK" -eq 1 ]; then
   printf 'import sys\nsys.exit(1)\n' > "$D/scripts/check-dup-literals.py"
   run
   check 2 "$EC" "literals: a checker that exits 1 with no finding is a crash, not a pass-through ($OUT)"
+fi
+
+  # the ruff rules the gate relies on stay selected and unignored (allow-list: each code must be in select)
+  new_proj sel_ok
+  printf 'src/ok.py:1 ok 3\n' > "$T/cx-ok.txt"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: the seeded pyproject passes ($OUT)"
+  for code in BLE ASYNC A FIX001 FIX002 C901; do
+    new_proj "sel_drop_$code"
+    sed -i.b "s/\"$code\", *//; s/, *\"$code\"//" "$D/pyproject.toml"
+    rm -f "$D/pyproject.toml.b"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check 1 "$EC" "ruff config: dropping $code from select fails ($OUT)"
+    has "ruff rule $code is not in [tool.ruff.lint] select" "$OUT" "ruff config: the finding names $code"
+  done
+  new_proj sel_pfi
+  awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"BLE001\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 1 "$EC" "ruff config: a per-file-ignore for BLE001 fails ($OUT)"
+  has "a ruff ignore names a rule this gate needs" "$OUT" "ruff config: the ignore is named"
+  new_proj sel_ign
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\"ASYNC251\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 1 "$EC" "ruff config: a global ignore for ASYNC251 fails ($OUT)"
+  new_proj sel_other
+  awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"S101\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: an ignore for an unrelated rule passes ($OUT)"
+  new_proj sel_none
+  rm "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a missing pyproject.toml fails closed ($OUT)"
 else
-  echo "note: python3 is older than 3.10, the duplicated-literal runs are skipped (the seeded projects target 3.14)"
+  skip "python3 is older than 3.10, check-py-sonar.sh cannot run (the seeded projects target 3.14)"
 fi
 
 # --- ruff rules, through the seeded pyproject.toml ---
@@ -205,7 +245,7 @@ async def f() -> None:
   hasnt "BLE001" "$got" "ruff: a narrow except is not flagged ($got)"
   hasnt "A001" "$got" "ruff: a non-shadowing name is not flagged ($got)"
 else
-  echo "note: ruff not on the PATH, the ruff rule runs are skipped"
+  skip "ruff is not on the PATH, the ruff rule runs"
 fi
 PP=$(cat "$PYPROJECT")
 for code in '"FIX001"' '"FIX002"' '"BLE"' '"ASYNC"' '"A"' '"C901"'; do has "$code" "$PP" "pyproject: $code is selected"; done
@@ -227,7 +267,7 @@ if command -v complexipy > /dev/null 2>&1 && [ "$PYOK" -eq 1 ]; then
   EC=$?
   check 0 "$EC" "real complexipy: a simple function passes ($OUT)"
 else
-  echo "note: complexipy not on the PATH or python3 older than 3.10, the real-tool run is skipped (stub runs above cover the gate)"
+  skip "complexipy is not on the PATH or python3 is older than 3.10, the real complexipy run"
 fi
 
 # --- jscpd calibration (Sonar CPD: 10 lines, 100 tokens, production code only) ---

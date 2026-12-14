@@ -690,8 +690,6 @@ jobs:
         run: bash scripts/seeded-import-layers.test.sh
       - name: Dead-code gate tests
         run: bash scripts/seeded-dead-code.test.sh
-      - name: Python Sonar parity gate tests
-        run: bash scripts/seeded-py-sonar.test.sh
       - name: Count tokens against origin/main
         continue-on-error: true
         run: |
@@ -714,10 +712,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.14'
-      - name: Install the real ruff and coverage
-        run: pip install ruff==0.17.4 coverage==7.18.0
+      - name: Install the real ruff, complexipy and coverage
+        run: pip install ruff==0.17.4 complexipy==9.0.0 coverage==7.18.0
       - name: Seeded src/tests lint and coverage config tests (a skip fails under CI)
         run: bash scripts/seeded-src-tests-lint.test.sh
+      - name: Seeded Python Sonar parity gate tests (a skip fails under CI)
+        run: bash scripts/seeded-py-sonar.test.sh
 
   frozen-gates:
     name: Frozen allowances and process rules (fence snapshot, line budget, size, sections, job limits)
