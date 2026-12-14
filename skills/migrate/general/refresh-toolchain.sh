@@ -4,7 +4,7 @@
 # Every edit is idempotent, adds a missing line or key and never lowers, removes or rewrites one the project has (a release age below the floor is raised, said aloud).
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
-# fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json).
+# fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
 set -u
@@ -37,7 +37,12 @@ if [ "$V" = ts ]; then
     # shellcheck disable=SC2086
     node -e '
       const fs = require("fs"), f = process.argv[1], pins = process.argv.slice(2);
-      const text = fs.readFileSync(f, "utf8"), pkg = JSON.parse(text);
+      const text = fs.readFileSync(f, "utf8"); let pkg;
+      try { pkg = JSON.parse(text); } catch (e) { pkg = null; }
+      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) {
+        console.log("NOTE: package.json is not valid JSON, so it is left untouched: declare lefthook, prettier and knip (the ranges in the stack\x27s template/package.json) and the prepare script yourself.");
+        process.exit(0);
+      }
       const dev = Object.assign({}, pkg.devDependencies), added = [];
       for (const pin of pins) {
         const i = pin.lastIndexOf("@"), name = pin.slice(0, i);
@@ -47,11 +52,11 @@ if [ "$V" = ts ]; then
       const scripts = Object.assign({}, pkg.scripts);
       if (!scripts.prepare) { scripts.prepare = "lefthook install || true"; pkg.scripts = scripts; added.push("script prepare"); }
       if (!added.length) process.exit(0);
-      pkg.devDependencies = Object.fromEntries(Object.entries(dev).sort(([a], [b]) => (a < b ? -1 : 1)));
+      pkg.devDependencies = dev;
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
       console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
-    ' "$pj" $pins || stop "cannot edit $pj (is it valid JSON?)"
+    ' "$pj" $pins || stop "cannot edit $pj"
   else
     echo "NOTE: no regular package.json: declare lefthook, prettier and knip (the ranges in the stack's template/package.json) yourself."
   fi
@@ -292,6 +297,6 @@ if regular "$pc"; then
     const m = /^[ \t]+/m.exec(text);
     fs.writeFileSync(f, JSON.stringify(c, null, m ? m[0] : 2) + "\n");
     console.log("Added the seeded helpers to the pyright exclude in pyrightconfig.json.");
-  ' "$pc" scripts/check-comments.py scripts/assertless_tests_py.py scripts/py-env.py || stop "cannot edit $pc"
+  ' "$pc" scripts/check-comments.py scripts/assertless_tests_py.py scripts/py-env.py .claude/.harness-base || stop "cannot edit $pc"
 fi
 exit 0

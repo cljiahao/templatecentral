@@ -88,6 +88,24 @@ has "a release age under the floor is raised" 'minimumReleaseAge: 10080' "$T/age
 has "allowBuilds keeps the project entry" 'sharp: true' "$T/age/pnpm-workspace.yaml"
 has "allowBuilds gains lefthook" 'lefthook: false' "$T/age/pnpm-workspace.yaml"
 
+echo "== package.json shapes (items 156, 157)"
+# The toolchain part is run on its own: the adopt part that precedes it in a refresh has its own package.json rules.
+TOOL="$ROOT/skills/migrate/general/refresh-toolchain.sh"; SHARED="$ROOT/skills/scaffold/shared"
+toolchain() { PATH="$RUNPATH" bash "$TOOL" "$1" nextjs "$SHARED" 2>&1; }
+mkdir -p "$T/bad"; printf '{ "name": "broken",\n  "devDependencies": {\n' >"$T/bad/package.json"; printf 'packages:\n  - "."\n' >"$T/bad/pnpm-workspace.yaml"
+bad_sum=$(cksum <"$T/bad/package.json")
+out=$(toolchain "$T/bad"); rc=$?
+if [ "$rc" -eq 0 ]; then ok "unparseable package.json: the toolchain part exits 0"; else no "unparseable package.json: exit $rc: $out"; fi
+if [ "$bad_sum" = "$(cksum <"$T/bad/package.json")" ]; then ok "unparseable package.json is left untouched"; else no "unparseable package.json was rewritten"; fi
+case "$out" in *"package.json is not valid JSON"*"declare lefthook, prettier and knip"*) ok "unparseable package.json prints the manual step" ;; *) no "unparseable package.json: no NOTE in output: $out" ;; esac
+case "$out" in *SyntaxError*) no "unparseable package.json leaks a raw SyntaxError: $out" ;; *) ok "unparseable package.json prints no raw SyntaxError" ;; esac
+has "the rest of the toolchain still applies (pnpm-workspace.yaml)" 'lefthook: false' "$T/bad/pnpm-workspace.yaml"
+mkdir -p "$T/uns"; printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "zod": "3.0.0",\n    "eslint": "9.0.0",\n    "axios": "1.0.0"\n  }\n}\n' >"$T/uns/package.json"
+toolchain "$T/uns" >/dev/null
+order=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).devDependencies).join(","))' "$T/uns/package.json")
+case "$order" in zod,eslint,axios,*) ok "unsorted devDependencies keep their order, new keys are appended" ;; *) no "devDependencies were reordered: $order" ;; esac
+has "unsorted fixture still gains knip" '"knip"' "$T/uns/package.json"
+
 echo "== fastapi"
 seed "$T/fa" fastapi
 out=$(refresh "$T/fa")
@@ -104,6 +122,13 @@ c1=$(cat "$T/fa/pyproject.toml" "$T/fa/pyrightconfig.json" "$T/fa/requirements-d
 refresh "$T/fa" >/dev/null
 c2=$(cat "$T/fa/pyproject.toml" "$T/fa/pyrightconfig.json" "$T/fa/requirements-dev.txt" | cksum)
 if [ "$c1" = "$c2" ]; then ok "fastapi: a second refresh changes no byte"; else no "fastapi: second refresh changed files"; fi
+
+echo "== pyright exclude keeps the harness mirror out (item 164)"
+mkdir -p "$T/pyx"; printf '{\n  "exclude": ["build"],\n  "typeCheckingMode": "strict"\n}\n' >"$T/pyx/pyrightconfig.json"
+PATH="$RUNPATH" bash "$ROOT/skills/migrate/general/refresh-toolchain.sh" "$T/pyx" fastapi "$ROOT/skills/scaffold/shared" >/dev/null 2>&1
+has "pyright: an explicit exclude gains the harness mirror" '.claude/.harness-base' "$T/pyx/pyrightconfig.json"
+has "pyright: the project's own exclude entry is kept" '"build"' "$T/pyx/pyrightconfig.json"
+has "pyright: a refreshed fastapi project excludes the harness mirror" '.claude/.harness-base' "$T/fa/pyrightconfig.json"
 
 echo "== unsupported shape prints a manual step"
 seed "$T/odd" nextjs
