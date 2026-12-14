@@ -2,7 +2,11 @@
 # Behavioural test for skills/migrate/general/harness-live.sh.
 # Seeds a fixture project from the real template trees, with fake lefthook and gitleaks binaries.
 set -u
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+HERE=${PC_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}
+ROOT=$(cd "$HERE/.." && pwd)
+# shellcheck source=scripts/parallel-cases.sh
+source "$HERE/parallel-cases.sh" || { echo "harness-live.test: scripts/parallel-cases.sh missing" >&2; exit 2; }
+pc_chunked  # cuts this file at its #@pc-chunk markers and runs the pieces side by side
 SCRIPT="$ROOT/skills/migrate/general/harness-live.sh"
 SH="$ROOT/skills/scaffold/shared"
 T=$(mktemp -d "${TMPDIR:-/tmp}/livetest.XXXXXX") || exit 1
@@ -90,9 +94,52 @@ set_pkg() {
   node -e 'const f=process.argv[1]+"/package.json";const p=JSON.parse(require("fs").readFileSync(f,"utf8"));const k=process.argv[2];if(k==="drop-dep")delete p.devDependencies["@vitest/coverage-v8"];else if(k==="opt-dep"){p.optionalDependencies={"@vitest/coverage-v8":p.devDependencies["@vitest/coverage-v8"]};delete p.devDependencies["@vitest/coverage-v8"]}else if(k==="bom"){require("fs").writeFileSync(f,"\uFEFF"+JSON.stringify(p,null,2)+"\n");process.exit(0)}else if(k==="no-scripts")delete p.scripts;else p.scripts[k]=process.argv[3];require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$1" "$2" "${3:-}"
 }
 
+
+# helpers of the gitleaks and lefthook-shape cases, shared by every piece
+gl_variant() { # gl_variant <dir> <replacement run line> <jobs: 1 or 0>
+  seed "$1"; python3 - "$1/lefthook.yml" "$2" "$3" <<'PY7'
+import re, sys
+p, run, jobs = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+s = open(p).read()
+s = re.sub(r"(?m)^(      run: )if command -v gitleaks.*$", lambda m: m.group(1) + run, s, count=1)
+if jobs:
+    s = re.sub(r"(?m)^  commands:\n", "  jobs:\n", s)
+    s = re.sub(r"(?m)^    ([A-Za-z0-9_-]+):\n", r"    - name: \1\n", s)
+open(p, "w").write(s)
+PY7
+  # the edited lefthook.yml is the new seeded origin
+  (cd "$1" && python3 - <<'RH'
+import hashlib, json
+m = json.load(open(".claude/harness.json"))
+m["seeded_files"]["lefthook.yml"]["origin_hash"] = hashlib.sha256(open("lefthook.yml", "rb").read()).hexdigest()
+import oneline
+oneline.dump(m, ".claude/harness.json")
+RH
+  )
+}
+gl_ok() { gl_variant "$T/$1" "$2" "${3:-0}"; out=$(run "$T/$1"); check "gitleaks form passes: $2 jobs=${3:-0}" 0 $?; }
+gl_no() { gl_variant "$T/$1" "$2" "${3:-0}"; out=$(run "$T/$1"); check "gitleaks form fails: $2 jobs=${3:-0}" 1 $?; contains "non-scanning gitleaks named: $2" "FAIL lefthook.yml gitleaks" "$out"; }
+gl_mixed() { gl_variant "$T/$1" "$2" 0; out=$(run "$T/$1"); check "gitleaks line not alone fails: $2" 1 $?; contains "only-command message: $2" "the gitleaks command must be the only command in the run line" "$out"; }
+gl_mixed_j() { gl_variant "$T/$1" "$2" "$3"; out=$(run "$T/$1"); check "gitleaks line not alone fails: $2 jobs=$3" 1 $?; contains "only-command message: $2 jobs=$3" "the gitleaks command must be the only command in the run line" "$out"; }
+gl_msg() { gl_variant "$T/$1" "$2" 0; out=$(run "$T/$1"); check "fails: $2" 1 $?; contains "message for: $2" "$3" "$out"; }
+gl_rehash() { (cd "$1" && python3 - <<'RH8'
+import hashlib, json
+m = json.load(open(".claude/harness.json"))
+for f in ("lefthook.yml", ".claude/gates.txt"):
+    m["seeded_files"][f]["origin_hash"] = hashlib.sha256(open(f, "rb").read()).hexdigest()
+import oneline
+oneline.dump(m, ".claude/harness.json")
+RH8
+  ); }
+gl_raw() {
+  seed "$T/$1"; printf '%s%s' "$2" $'pre-push:\n  commands:\n    p:\n      run: true\n' >"$T/$1/lefthook.yml"; awk -F'|' 'NF >= 3 { print $1 "|-|-" }' "$T/$1/.claude/gates.txt" >"$T/$1/.claude/gates.new" && mv "$T/$1/.claude/gates.new" "$T/$1/.claude/gates.txt"; gl_rehash "$T/$1"
+  out=$(run "$T/$1"); check "raw $1 exit" "$3" $?
+  [ -z "$4" ] || contains "raw $1 message" "$4" "$out"
+}
+gl_hook() { gl_raw "$1" $'pre-commit:\n'"$2"$'\n  commands:\n    sec:\n      run: gitleaks git --staged\n' "$3" "$4"; }
+#@pc-preamble-end
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
 bash "$SCRIPT" "$T/nope" >/dev/null 2>&1; check "missing directory exits 2" 2 $?
-
 # an unseeded project fails on every group
 mkdir -p "$T/bare" && (cd "$T/bare" && git init -q)
 out=$(run "$T/bare"); check "unseeded project exits 1" 1 $?
@@ -108,6 +155,7 @@ contains "seeded: user-prompt-guard needs no exec bit" "PASS hook user-prompt-gu
 contains "seeded: summary" "OK: harness is live." "$out"
 check "seeded project has no FAIL line" 0 "$(printf '%s\n' "$out" | grep -c '^FAIL')"
 
+#@pc-chunk
 # each miss is reported and exits 1
 seed "$T/m1"; rm -f "$T/m1/.git/hooks/pre-commit"
 out=$(run "$T/m1"); check "unwired git hook exits 1" 1 $?
@@ -161,6 +209,7 @@ check "the run writes nothing into the project" "$before" "$after"
 check "git status stays clean" 0 "$(cd "$T/ro" && git status --porcelain | wc -l | tr -d ' ')"
 check "the script names no env or secret file outside the marked payload" 0 "$(grep -v 'PAYLOAD: synthetic' "$SCRIPT" | grep -cE '\.env|\.pem|secrets')"
 
+#@pc-chunk
 # bypasses that proved presence, not firing
 seed "$T/b1"; sed -i.bak 's#"Stop"#"Notification"#' "$T/b1/.claude/settings.json"; rm "$T/b1/.claude/settings.json.bak"
 out=$(run "$T/b1"); check "hook under the wrong event exits 1" 1 $?
@@ -208,6 +257,8 @@ contains "missing gitleaks command named" "FAIL lefthook.yml gitleaks" "$out"
 seed "$T/b10"; rm "$T/b10/lefthook.yml"
 out=$(run "$T/b10"); contains "missing lefthook.yml named" "FAIL lefthook.yml: missing" "$out"
 
+#@pc-chunk
+seed "$T/ok"  # the shared seeded fixture this piece reads (built by the first piece when run in one process)
 # round 2: hook executability, hooksPath, local settings, lefthook commands, always-block guards
 seed "$T/c1"; chmod -x "$T/c1/.git/hooks/pre-push"
 out=$(run "$T/c1"); check "non-executable git hook exits 1" 1 $?
@@ -270,6 +321,7 @@ out=$(run "$T/c8"); contains "always-blocking block-no-verify named" "FAIL block
 
 out=$(run "$T/ok"); contains "the output says the other hooks rest on the hash check" "covered by the .claude/verify-harness.sh hash check" "$out"
 
+#@pc-chunk
 # a hook with a top-level exit before the lefthook call does not run it
 seed "$T/h1"; printf '#!/bin/sh\nexit 0\nlefthook run pre-commit\n' >"$T/h1/.git/hooks/pre-commit"
 out=$(run "$T/h1"); check "an early exit before lefthook exits 1" 1 $?
@@ -324,6 +376,7 @@ chmod +x "$T/h4/.git/hooks/$h"
 done
 out=$(run "$T/h4"); check "a hook shaped like lefthook install output passes" 0 $?
 
+#@pc-chunk
 # gitleaks must be the invoked command on a run line and not skipped
 seed "$T/g1"; sed -i.bak 's#gitleaks git --pre-commit#echo gitleaks git --pre-commit#; s#command -v gitleaks#command -v echo#' "$T/g1/lefthook.yml"; rm "$T/g1/lefthook.yml.bak"
 out=$(run "$T/g1"); check "run: echo gitleaks-not exits 1" 1 $?
@@ -349,29 +402,6 @@ out=$(run "$T/g3"); check "a skipped pre-commit hook exits 1" 1 $?
 contains "skipped hook named" "FAIL lefthook.yml gitleaks" "$out"
 
 # gitleaks through a package runner or docker passes; a non-scanning use fails
-gl_variant() { # gl_variant <dir> <replacement run line> <jobs: 1 or 0>
-  seed "$1"; python3 - "$1/lefthook.yml" "$2" "$3" <<'PY7'
-import re, sys
-p, run, jobs = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-s = open(p).read()
-s = re.sub(r"(?m)^(      run: )if command -v gitleaks.*$", lambda m: m.group(1) + run, s, count=1)
-if jobs:
-    s = re.sub(r"(?m)^  commands:\n", "  jobs:\n", s)
-    s = re.sub(r"(?m)^    ([A-Za-z0-9_-]+):\n", r"    - name: \1\n", s)
-open(p, "w").write(s)
-PY7
-  # the edited lefthook.yml is the new seeded origin
-  (cd "$1" && python3 - <<'RH'
-import hashlib, json
-m = json.load(open(".claude/harness.json"))
-m["seeded_files"]["lefthook.yml"]["origin_hash"] = hashlib.sha256(open("lefthook.yml", "rb").read()).hexdigest()
-import oneline
-oneline.dump(m, ".claude/harness.json")
-RH
-  )
-}
-gl_ok() { gl_variant "$T/$1" "$2" "${3:-0}"; out=$(run "$T/$1"); check "gitleaks form passes: $2 jobs=${3:-0}" 0 $?; }
-gl_no() { gl_variant "$T/$1" "$2" "${3:-0}"; out=$(run "$T/$1"); check "gitleaks form fails: $2 jobs=${3:-0}" 1 $?; contains "non-scanning gitleaks named: $2" "FAIL lefthook.yml gitleaks" "$out"; }
 gl_ok r1 'npx gitleaks git --pre-commit --staged'
 gl_no h1 'if command -v gitleaks & rm -rf x; then gitleaks git --pre-commit --staged; fi'
 gl_no h2 'if command -v gitleaks; then gitleaks git --pre-commit --staged > /tmp/x; fi'
@@ -383,6 +413,7 @@ gl_no h7 'if command -v gitleaks >/dev/null 2>&1; then gitleaks git --pre-commit
 gl_no h8 'gitleaks git --pre-commit --staged 2>&1'
 gl_ok r2 'pnpm exec gitleaks git --pre-commit --staged'
 gl_ok r3 'pnpm dlx gitleaks git --pre-commit --staged'
+#@pc-chunk
 # shellcheck disable=SC2016  # the run line is literal text for the fixture
 gl_ok r4 'docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git --pre-commit --staged /repo'
 gl_ok r5 'gitleaks git --pre-commit --staged' 1
@@ -396,7 +427,6 @@ gl_no n6 'gitleaks git --pre-commit --staged || true'
 gl_no n7 'gitleaks git --pre-commit --staged || :'
 gl_no n8 'gitleaks git --pre-commit --staged; true'
 gl_no n9 'gitleaks git --pre-commit --staged || true' 1
-gl_mixed() { gl_variant "$T/$1" "$2" 0; out=$(run "$T/$1"); check "gitleaks line not alone fails: $2" 1 $?; contains "only-command message: $2" "the gitleaks command must be the only command in the run line" "$out"; }
 gl_mixed m1 'gitleaks git --staged || true # reason'
 gl_mixed m2 'gitleaks git --staged || exit 0'
 gl_mixed m3 'gitleaks git --staged; exit 0'
@@ -449,6 +479,7 @@ out=$(run "$T/n7"); check "a skip on another job does not fail gitleaks" 0 $?
 out=$(run "$T/n6"); check "a skipped gitleaks job exits 1" 1 $?
 contains "skipped gitleaks job named" "FAIL lefthook.yml gitleaks" "$out"
 
+#@pc-chunk
 # invalid settings.local.json fails as unreadable and its contents are never printed
 seed "$T/s1"; printf '{ "marker-9f3a": not json' >"$T/s1/.claude/settings.local.json"
 out=$(run "$T/s1"); check "invalid settings.local.json exits 1" 1 $?
@@ -461,7 +492,6 @@ case "$out" in *marker-77c1*) echo "FAIL valid settings.local.json contents prin
 
 # round 7: plain-scalar continuation folds into the run value
 for j in 0 1; do
-gl_mixed_j() { gl_variant "$T/$1" "$2" "$3"; out=$(run "$T/$1"); check "gitleaks line not alone fails: $2 jobs=$3" 1 $?; contains "only-command message: $2 jobs=$3" "the gitleaks command must be the only command in the run line" "$out"; }
 gl_mixed_j c1$j $'gitleaks git --staged\n          || true' $j
 gl_mixed_j c2$j $'gitleaks git --staged\n          ; exit 0' $j
 gl_mixed_j c3$j $'gitleaks git --staged\n          | true' $j
@@ -472,7 +502,6 @@ done
 gl_ok c7 $'gitleaks git --pre-commit\n          --staged'
 gl_ok c8 $'gitleaks git --pre-commit\n          --staged # note'
 # round 7: duplicate run key, gating keys
-gl_msg() { gl_variant "$T/$1" "$2" 0; out=$(run "$T/$1"); check "fails: $2" 1 $?; contains "message for: $2" "$3" "$out"; }
 gl_msg d1 $'gitleaks git --staged\n      run: true' "more than one run:"
 for k in "skip: CI" "only: false" "exclude: '*'" "glob: '*.nothing'" "files: echo" "env: {A: b}"; do
   gl_msg "k-${k%%:*}-${k##* }" "$(printf 'gitleaks git --staged\n      %s' "$k")" "${k%%:*}: is not an accepted key"
@@ -492,25 +521,11 @@ gl_msg e3 'docker run --rm -v $(pwd):/repo zricethezav/gitleaks:latest git --sta
 gl_ok f1 'gitleaks protect --staged -v --verbose --no-color --log-level debug --redact=50 --config .gitleaks.toml'
 gl_ok f2 'gitleaks detect --redact 20 --no-banner'
 
+#@pc-chunk
 # round 8: a structural allow-list; every key or YAML form outside it fails closed
-gl_rehash() { (cd "$1" && python3 - <<'RH8'
-import hashlib, json
-m = json.load(open(".claude/harness.json"))
-for f in ("lefthook.yml", ".claude/gates.txt"):
-    m["seeded_files"][f]["origin_hash"] = hashlib.sha256(open(f, "rb").read()).hexdigest()
-import oneline
-oneline.dump(m, ".claude/harness.json")
-RH8
-  ); }
 # gl_raw keeps every seeded gate id (needles blanked) so only the lefthook content under test can fail
 # gl_raw <name> <lefthook.yml content> <expected exit 0|1> <expected message fragment, or empty>
-gl_raw() {
-  seed "$T/$1"; printf '%s%s' "$2" $'pre-push:\n  commands:\n    p:\n      run: true\n' >"$T/$1/lefthook.yml"; awk -F'|' 'NF >= 3 { print $1 "|-|-" }' "$T/$1/.claude/gates.txt" >"$T/$1/.claude/gates.new" && mv "$T/$1/.claude/gates.new" "$T/$1/.claude/gates.txt"; gl_rehash "$T/$1"
-  out=$(run "$T/$1"); check "raw $1 exit" "$3" $?
-  [ -z "$4" ] || contains "raw $1 message" "$4" "$out"
-}
 # gl_hook <name> <hook-level lines> <exit> <fragment>
-gl_hook() { gl_raw "$1" $'pre-commit:\n'"$2"$'\n  commands:\n    sec:\n      run: gitleaks git --staged\n' "$3" "$4"; }
 NOKEY="is not an accepted key here"
 gl_hook h1 '  only: [push]' 1 "only: $NOKEY"
 gl_hook h2 '  exclude_tags: [secret]' 1 "exclude_tags: $NOKEY"
@@ -550,6 +565,7 @@ gl_raw o1 $'extends:\n  - a.yml\npre-commit:\n  commands:\n    sec:\n      run: 
 gl_raw o2 $'remotes:\n  - git_url: x\npre-commit:\n  commands:\n    sec:\n      run: gitleaks git --staged\n' 1 "can change the pre-commit hook"
 seed "$T/o3"; printf 'pre-commit:\n  commands:\n    x:\n      run: true\n' >"$T/o3/lefthook-local.yml"; out=$(run "$T/o3"); check "lefthook-local.yml present fails" 1 $?; contains "overlay message" "can change the pre-commit hook" "$out"
 seed "$T/o4"; out=$(run "$T/o4"); check "seeded project has no overlay" 0 $?
+#@pc-chunk
 # Lefthook config names: only lefthook.yml is judged; every other name Lefthook may load gives overlay, in any case and in .config/.
 for nm in lefthook-local.yml lefthook-local.yaml lefthook-local.json lefthook-local.jsonc lefthook-local.toml .lefthook-local.yml .lefthook-local.yaml .lefthook-local.json .lefthook-local.jsonc .lefthook-local.toml lefthook.jsonc lefthook.yaml lefthook.json lefthook.toml .lefthook.yml .lefthook.jsonc .lefthook.toml Lefthook.Yaml LEFTHOOK-LOCAL.YML lefthook-local.ini .config/lefthook.jsonc .config/lefthook-local.toml .config/.lefthook-local.yml; do
   d="$T/oc-$(printf '%s' "$nm" | tr '/' '_')"; seed "$d"; mkdir -p "$d/$(dirname "$nm")"; printf 'x\n' >"$d/$nm"
@@ -590,6 +606,7 @@ gl_ok rn2 'yarn exec gitleaks git --staged'
 gl_ok rn3 'bunx gitleaks git --staged'
 gl_ok rn4 'pnpx gitleaks git --staged'
 gl_ok rn5 'npm exec -- gitleaks git --staged'
+#@pc-chunk
 # Item 2: only the real hook file counts; a .templatecentral-new beside a missing hook is not the hook.
 seed "$T/sc1"; rm "$T/sc1/.claude/hooks/stop-checks.sh"
 cp "$SH/template-ts/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new" 2>/dev/null || cp "$SH/template/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
@@ -639,6 +656,7 @@ check "trailing-comment fixture has the comment on a command line" 1 "$([ "$(gre
 out=$(run "$T/pt4")
 case "$out" in *"prettier binary"*) echo "FAIL control, prettier only in a trailing comment: the prettier check ran"; fail=1 ;; *) echo "ok   control, prettier only in a trailing comment: the prettier check does not run" ;; esac
 
+#@pc-chunk
 # N7: the scripts the seeded pre-push verify runs. Control per stack: the real template scripts pass; every weakening or absence fails with the exact fix.
 for stk in nextjs vite-react nestjs; do
   seed "$T/sv-$stk"; tpl_pkg "$stk" "$T/sv-$stk"; mkdir -p "$T/sv-$stk/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/sv-$stk/node_modules/.bin/prettier"; chmod +x "$T/sv-$stk/node_modules/.bin/prettier"; cx_stub "$T/sv-$stk" ts
@@ -678,6 +696,7 @@ out=$(run "$T/sv-bad"); check "unreadable package.json: exits 1" 1 $?
 contains "unreadable package.json: reported" "FAIL package.json script check: package.json is not readable JSON" "$out"
 
 # N7 round 1: closed allow-list. Every probe is built on the seeded vite-react line so only the one changed token can decide the outcome.
+#@pc-chunk
 svx() { rm -rf "${T:?}/svx"; seed "$T/svx"; tpl_pkg "$1" "$T/svx"; mkdir -p "$T/svx/node_modules/.bin"; printf '#!/bin/sh\nexit 0\n' >"$T/svx/node_modules/.bin/prettier"; chmod +x "$T/svx/node_modules/.bin/prettier"; cx_stub "$T/svx" ts; }
 # svx_refused <label> <script> <value> [pattern]: the script value must make the check fail naming the script.
 svx_refused() {
@@ -861,6 +880,7 @@ for(const st of Object.keys(t)){
 }
 if(!bad)console.log("ok   allow-list table equals the check and test:ci scripts of all three stack templates");process.exit(bad)' "$T/table.js" "$SH/.." || fail=1
 
+#@pc-chunk
 # Hash rules: one hashed line among unhashed fails; a hash in a comment fails; a sha512 lock passes; a full multi-package lock passes.
 H64=$(printf 'a%.0s' $(seq 64)); H128=$(printf 'b%.0s' $(seq 128))
 seed "$T/ph3"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\nuvicorn==0.30.0\n' "$H64" >"$T/ph3/requirements.txt"
@@ -880,6 +900,19 @@ seed "$T/ph7"; printf 'fastapi==0.115.0 # --hash=sha256:%s\n' "$H64" >"$T/ph7/re
 out=$(run "$T/ph7"); check "hash only in a trailing comment: exits 1" 1 $?
 contains "hash only in a trailing comment: reported" "FAIL requirements.txt hashes" "$out"
 
+# Item 7 reads fixtures other pieces build; rebuild the same ones here so this piece stands alone.
+mkdir -p "$T/bare" && (cd "$T/bare" && git init -q)
+seed "$T/m1"; rm -f "$T/m1/.git/hooks/pre-commit"
+seed "$T/m2"; printf '#!/bin/sh\nexit 0\n' >"$T/m2/.git/hooks/commit-msg"
+seed "$T/m3"; chmod -x "$T/m3/.claude/hooks/stop-checks.sh"
+seed "$T/m4"; rm "$T/m4/.claude/hooks/stop-checks.sh"
+seed "$T/m5"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/m5/.claude/settings.json"; rm "$T/m5/.claude/settings.json.bak"
+seed "$T/sc1"; rm "$T/sc1/.claude/hooks/stop-checks.sh"
+cp "$SH/template-ts/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new" 2>/dev/null || cp "$SH/template/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
+chmod +x "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
+seed "$T/pt1"; tpl_pkg vite-react "$T/pt1"
+seed "$T/ph1"; printf 'fastapi==0.115.0\n' >"$T/ph1/requirements.txt"
+seed "$T/ok"
 # Item 7: every FAIL line states the fix; the lefthook line names the install step before lefthook install.
 nofix=0
 all=""
@@ -894,4 +927,5 @@ check "every FAIL line carries a Fix" 0 "$nofix"
 contains "a FAIL is present to make the check real" "FAIL lefthook binary" "$all"
 contains "lefthook FAIL names the install step before lefthook install" "install lefthook as a dev dependency" "$all"
 case "$all" in *"install lefthook as a dev dependency"*"then run lefthook install"*) echo "ok   lefthook install step precedes lefthook install" ;; *) echo "FAIL lefthook install step order"; fail=1 ;; esac
+#@pc-footer
 exit $fail
