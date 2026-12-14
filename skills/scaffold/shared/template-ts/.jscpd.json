@@ -7,8 +7,7 @@
   "ignore": [
     "**/*.{test,spec}.{ts,tsx}",
     "**/*.d.ts",
-    "**/node_modules/**",
-    "**/*.min.js",
+    "node_modules/**",
     "dist/**",
     "build/**",
     ".next/**",
