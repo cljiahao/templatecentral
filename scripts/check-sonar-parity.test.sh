@@ -868,6 +868,48 @@ fresh_root ruff_extend_exclude_seeded_helpers
 run "$T/control.tsv"
 check 0 "$EC" "a top-level extend-exclude of only the seeded Python helpers passes"
 
+# The control fixture is the fastapi template as shipped: three helpers plus the harness mirror. It passes only while the mirror is allowed.
+fresh_root ruff_extend_exclude_mirror_in_control
+has '".claude/.harness-base",' "$(cat "$R/$PYP")" "the control pyproject lists the harness mirror"
+run "$T/control.tsv"
+check 0 "$EC" "the seeded set (three helpers and the harness mirror) passes"
+
+fresh_root ruff_extend_exclude_mirror_only
+edit "$PYP" "s.replace('  \"scripts/check-comments.py\",\n  \"scripts/assertless_tests_py.py\",\n  \"scripts/py-env.py\",\n', '', 1)"
+has '".claude/.harness-base",' "$(cat "$R/$PYP")" "mirror-only fixture keeps the mirror"
+run "$T/control.tsv"
+check 0 "$EC" "an extend-exclude of only the harness mirror passes (a missing helper entry is fine)"
+
+fresh_root ruff_extend_exclude_helpers_only
+edit "$PYP" "s.replace('  \".claude/.harness-base\",\n', '', 1)"
+run "$T/control.tsv"
+check 0 "$EC" "an extend-exclude without the mirror entry passes"
+
+# Every entry that is not an exact member of the allow-list fails closed, whatever it would hide.
+i=0
+for bad in 'src' 'src/**' 'src/*.py' 'tests' '.' '**' '*.py' 'app/*.py' '*/.harness-base' '.claude' '.claude/' '.claude/**' '.claude/hooks' '.claude/hooks/user-prompt-guard.py' '.claude/.harness-base/' '.claude/.harness-base/**' './.claude/.harness-base' '.claude/.harness-base/../../src' '.claude/./.harness-base' '.Claude/.harness-base' '.CLAUDE/.harness-base' '/.claude/.harness-base' '.claude/.harness-base ' 'scripts/*.py' 'scripts'; do
+  i=$((i + 1))
+  fresh_root "ruff_extend_exclude_bad_$i"
+  python3 -I - "$R/$PYP" "$bad" <<'PY'
+import sys
+p, bad = sys.argv[1], sys.argv[2]
+s = open(p, encoding="utf-8").read()
+mark = '  ".claude/.harness-base",\n'
+assert mark in s
+open(p, "w", encoding="utf-8").write(s.replace(mark, mark + '  "%s",\n' % bad, 1))
+PY
+  has "\"$bad\"," "$(cat "$R/$PYP")" "extra entry '$bad' is in the fixture"
+  run "$T/control.tsv"
+  check 1 "$EC" "a top-level extend-exclude with the extra entry '$bad' fails closed"
+  has "extend-exclude is not read" "$OUT" "extra entry '$bad' message"
+done
+
+fresh_root ruff_extend_exclude_mirror_duplicate
+edit "$PYP" "s.replace('extend-exclude = [', 'extend-exclude = [\".claude/.harness-base\",', 1)"
+run "$T/control.tsv"
+check 1 "$EC" "a top-level extend-exclude with the mirror entry twice fails closed"
+has "extend-exclude is not read" "$OUT" "duplicate mirror message"
+
 fresh_root ruff_extend_exclude_empty
 edit "$PYP" "s.replace('extend-exclude = [', 'extend-exclude = []\nignored-key = [', 1)"
 run "$T/control.tsv"

@@ -4,9 +4,11 @@ import json
 import re
 import sys
 
+# A named tuple: ruff formats an inline `except A, B:` without parentheses (PEP 758), a SyntaxError before Python 3.14.
+BAD_INPUT = (ValueError, RecursionError)
 try:
     payload = json.load(sys.stdin)
-except ValueError:
+except BAD_INPUT:
     sys.exit(0)
 prompt = (payload.get("prompt", "") if isinstance(payload, dict) else "") or ""
 
