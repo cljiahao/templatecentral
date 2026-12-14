@@ -6,6 +6,7 @@ HERE=${PC_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}
 ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=scripts/parallel-cases.sh
 source "$HERE/parallel-cases.sh" || { echo "harness-live.test: scripts/parallel-cases.sh missing" >&2; exit 2; }
+PC_COUNT_LABEL=harness-live.test
 pc_chunked  # cuts this file at its #@pc-chunk markers and runs the pieces side by side
 SCRIPT="$ROOT/skills/migrate/general/harness-live.sh"
 SH="$ROOT/skills/scaffold/shared"

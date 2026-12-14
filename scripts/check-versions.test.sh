@@ -143,6 +143,8 @@ t prose_node_below_pin_passes 0 "printf '\nNode 24 is older; Node 26.1 and Pytho
 t prose_list_marker_after_line_break_passes 0 "printf '\nInstall React\n20. Then run it.\n' >> $DOC" "check-versions: ok"
 t prose_range_within_pin_passes 0 "printf '\nNext.js 14-15 and \`next\` 15 are fine.\n' >> $DOC" "check-versions: ok"
 t versions_extra_field_names_the_line 1 "printf 'npm left-pad ^1 extra\n' >> $V" "versions.txt:"
+# the helper that runs these cases: its output order, exit codes, input checks and interrupt cleanup
+pc_run parallel_cases_selftest bash "$REPO/scripts/parallel-cases-selftest.sh"
 pc_finish; PASS=$((PC_TOTAL - PC_FAILED)); FAIL=$PC_FAILED
 echo "check-versions.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

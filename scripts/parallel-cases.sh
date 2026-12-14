@@ -21,15 +21,58 @@
 #   pc_child_end <label> <pass> <fail>   closing line of a piece: reports its counts, exits 1 on a failure
 # A piece gets its own fixtures and its own temp dir, so it must not read what another piece built.
 # The pieces' output joins in file order, and the counts are summed into one `<label>: P passed, F failed` line.
+# A script that prints `ok`/`FAIL` lines and no counts sets PC_COUNT_LABEL=<name> before pc_chunked: those lines are counted.
 # PC_SCRIPT_DIR is the original script's folder: use it where the script finds its own path.
 #
 # PC_JOBS defaults to the CPU count (the 4-vCPU runner gives 4); PC_JOBS=1 runs the cases one at a
-# time in the same order, which is the serial baseline. Portable to bash 3.2 (no `wait -n`).
+# time in the same order, which is the serial baseline. A value that is not a whole number of 1 or more is refused (exit 2).
+# Portable to bash 3.2 (no `wait -n`).
+#
+# Interrupts: the first pc_init (or pc_chunked) installs traps. Each worker runs in its own process group; on INT, TERM,
+# HUP or any exit the helper sends TERM to every running group (KILL after a short grace), waits, and removes its scratch
+# folders. The caller's own EXIT trap is kept and runs after the helper's, so the caller's temp dir is still removed.
+# A caller that sets its EXIT trap after pc_init replaces the helper's EXIT hook; the INT/TERM/HUP hooks stay.
+# A run that finishes with no case run at all fails: an empty pool is a broken script, not a pass.
 
 PC_JOBS="${PC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
-PC_DIR=""; PC_SEQ=0; PC_TOTAL=0; PC_FAILED=0; PC_PASS_SUM=0; PC_FAIL_SUM=0; PC_LABEL=""
+PC_DIR=""; PC_CHUNK_DIR=""; PC_SEQ=0; PC_TOTAL=0; PC_RAN=0; PC_EMPTY_OK=""; PC_FAILED=0; PC_PASS_SUM=0; PC_FAIL_SUM=0; PC_LABEL=""; PC_TRAPPED=""
 
-pc_init() { PC_DIR=$(mktemp -d "${TMPDIR:-/tmp}/pc.XXXXXX") || return 1; PC_SEQ=0; }
+pc_check_jobs() {
+  case "$PC_JOBS" in
+    ''|*[!0-9]*|0) echo "parallel-cases: PC_JOBS must be a whole number of 1 or more, got '$PC_JOBS'" >&2; exit 2 ;;
+  esac
+}
+
+pc_cleanup() { # stop every running worker group, then remove the scratch folders; safe to call twice
+  local p t
+  for p in $(jobs -rp); do kill -TERM -- "-$p" 2>/dev/null; done
+  t=0
+  while [[ -n "$(jobs -rp)" && $t -lt 30 ]]; do sleep 0.1; t=$((t + 1)); done
+  for p in $(jobs -rp); do kill -KILL -- "-$p" 2>/dev/null; done
+  wait 2>/dev/null
+  [[ -n "$PC_DIR" ]] && rm -rf "$PC_DIR"
+  [[ -n "$PC_CHUNK_DIR" ]] && rm -rf "$PC_CHUNK_DIR"
+  PC_DIR=""; PC_CHUNK_DIR=""
+  return 0
+}
+
+pc_install_traps() {
+  [[ -n "$PC_TRAPPED" ]] && return 0
+  PC_TRAPPED=1
+  local f old
+  f=$(mktemp "${TMPDIR:-/tmp}/pct.XXXXXX") || return 1
+  trap -p EXIT >"$f"
+  eval "set -- $(cat "$f")"
+  old=${3:-}
+  rm -f "$f"
+  # shellcheck disable=SC2064
+  trap "pc_cleanup${old:+; $old}" EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+}
+
+pc_init() { pc_check_jobs; pc_install_traps; PC_DIR=$(mktemp -d "${TMPDIR:-/tmp}/pc.XXXXXX") || return 1; PC_SEQ=0; }
 
 pc_running() { local n=0 p; for p in $(jobs -rp); do n=$((n + 1)); done; echo "$n"; }
 
@@ -39,7 +82,9 @@ pc_run() { # pc_run <name> <cmd...>
   PC_SEQ=$((PC_SEQ + 1))
   local id; id=$(printf '%05d' "$PC_SEQ")
   printf '%s\n' "$name" >"$PC_DIR/$id.name"
+  set -m # job control only for this launch: the worker becomes its own process group, so one kill reaches its whole tree
   ( "$@" >"$PC_DIR/$id.out" 2>&1; echo $? >"$PC_DIR/$id.rc" ) &
+  set +m
 }
 
 pc_finish() {
@@ -51,11 +96,18 @@ pc_finish() {
     id=$(basename "$f" .name)
     grep -v '^PC_COUNTS ' "$PC_DIR/$id.out"
     while read -r _ lab p fl; do PC_LABEL=$lab; PC_PASS_SUM=$((PC_PASS_SUM + p)); PC_FAIL_SUM=$((PC_FAIL_SUM + fl)); done < <(grep '^PC_COUNTS ' "$PC_DIR/$id.out")
+    if [[ -n "${PC_COUNT_LABEL:-}" ]]; then # a script that reports no counts of its own: its `ok` and `FAIL` lines are the cases
+      PC_LABEL=$PC_COUNT_LABEL
+      PC_PASS_SUM=$((PC_PASS_SUM + $(grep -c '^ok ' "$PC_DIR/$id.out")))
+      PC_FAIL_SUM=$((PC_FAIL_SUM + $(grep -c '^FAIL' "$PC_DIR/$id.out")))
+    fi
     rc=$(cat "$PC_DIR/$id.rc" 2>/dev/null || echo 1)
     PC_TOTAL=$((PC_TOTAL + 1))
     [[ "$rc" == 0 ]] || { PC_FAILED=$((PC_FAILED + 1)); echo "case failed (exit $rc): $(cat "$f")"; }
   done
-  rm -rf "$PC_DIR"
+  PC_RAN=$((PC_RAN + PC_TOTAL))
+  if [[ $PC_TOTAL -eq 0 && -z "$PC_EMPTY_OK" ]]; then echo "parallel-cases: no case ran" >&2; PC_FAILED=1; fi
+  rm -rf "$PC_DIR"; PC_DIR=""
 }
 
 pc_child_end() { # pc_child_end <label> <pass> <fail>
@@ -67,7 +119,9 @@ pc_chunked() {
   [[ -n "${PC_CHILD:-}" ]] && return 0
   local self=${BASH_SOURCE[1]} dir n i
   PC_SCRIPT_DIR=$(cd "$(dirname "$self")" && pwd); export PC_SCRIPT_DIR
+  pc_check_jobs; pc_install_traps
   dir=$(mktemp -d "${TMPDIR:-/tmp}/pcc.XXXXXX") || exit 2
+  PC_CHUNK_DIR=$dir
   n=$(awk -v d="$dir" '
     /^#@pc-footer/ { mode = "f" }
     mode == "f" { print > (d "/footer"); next }
@@ -79,7 +133,10 @@ pc_chunked() {
     END { print k }' "$self")
   : >>"$dir/serial"
   local failed=0 jobs0=$PC_JOBS
-  for ((i = 1; i <= n; i++)); do cat "$dir/pre" "$dir/chunk.$i" "$dir/footer" >"$dir/run.$i.sh"; done
+  for ((i = 1; i <= n; i++)); do # each piece turns a TERM into a normal exit, so its own EXIT trap removes its temp dir
+    { echo "trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP"; cat "$dir/pre" "$dir/chunk.$i" "$dir/footer"; } >"$dir/run.$i.sh"
+  done
+  PC_EMPTY_OK=1
   pc_init || exit 2
   for ((i = 1; i <= n; i++)); do
     grep -qx "$i" "$dir/serial" && continue
@@ -94,7 +151,8 @@ pc_chunked() {
     pc_finish; failed=$((failed + PC_FAILED)); PC_JOBS=$jobs0
   fi
   PC_FAILED=$failed
-  rm -rf "$dir"
+  if [[ $PC_RAN -eq 0 ]]; then echo "parallel-cases: no case ran" >&2; PC_FAILED=1; fi
+  rm -rf "$dir"; PC_CHUNK_DIR=""
   [[ -n "$PC_LABEL" ]] && echo "$PC_LABEL: $PC_PASS_SUM passed, $PC_FAIL_SUM failed"
   exit $((PC_FAILED > 0))
 }
