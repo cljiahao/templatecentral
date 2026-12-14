@@ -5,13 +5,13 @@
 # Checks, each one a plain read:
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
 #   (b) no numeric threshold is lowered (floors: coverage lines in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold).
-#   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
+#   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
 # Bootstrap: lib.sh adoption_bootstrap is the one predicate (adoption: merge base has no harness and no ratchet and HEAD declares the adopt route; refresh: the base has an older harness and HEAD keeps its route with a strictly newer version; either way every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header and rows of the eleven known gates. A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
-# Will not catch: hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
+# Will not catch: a ruff.toml or .ruff.toml that overrides pyproject.toml; hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
 set -uo pipefail
 
 die() { printf 'gate-ratchet: %s\n' "$1" >&2; exit 2; }
@@ -110,6 +110,12 @@ ruff_select() {
   show "$1" "$2" | awk '/^[[:space:]]*select[[:space:]]*=/ { on = 1 } on && !done { print } on && /]/ { done = 1 }' | grep -oE '"[^"]+"' | sort -u
 }
 
+# ruff_ignored <ref> <path>: the lines of the ruff tables (select arrays left out) that name C901, FIX*, BLE*, ASYNC* or A* codes, which are the Sonar-parity rules; a new such line is an ignore added for a guarded rule.
+ruff_ignored() {
+  show "$1" "$2" | awk '/^[[:space:]]*\[/ { on = ($0 ~ /^[[:space:]]*\[tool[.]ruff/); insel = 0; next }
+    on { if ($0 ~ /^[[:space:]]*(extend-)?select[[:space:]]*=/) insel = 1; if (insel) { if ($0 ~ /]/) insel = 0; next } print }' | grep -E "[\"'](ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)[\"']" | sort -u || true
+}
+
 # rank <mode>: pyright type-checking modes in strictness order.
 rank() { case "$1" in off) echo 0 ;; basic) echo 1 ;; standard) echo 2 ;; strict) echo 3 ;; *) echo -1 ;; esac; }
 
@@ -169,6 +175,8 @@ while IFS= read -r p; do
     pyproject.toml)
       ruff_select "$mb" "$p" > "$wd/sel.base"; ruff_select HEAD "$p" > "$wd/sel.head"
       while IFS= read -r r; do finding WEAKENED "$p" "ruff select entry dropped: $r"; done < <(comm -23 "$wd/sel.base" "$wd/sel.head")
+      ruff_ignored "$mb" "$p" > "$wd/ign.base"; ruff_ignored HEAD "$p" > "$wd/ign.head"
+      while IFS= read -r r; do finding WEAKENED "$p" "ruff ignore added for a guarded rule: $(printf '%s' "$r" | tr -s ' ')"; done < <(comm -13 "$wd/ign.base" "$wd/ign.head")
       if has "$mb" "$p" '^[[:space:]]*[[]tool[.]vulture[]]' && ! has HEAD "$p" '^[[:space:]]*[[]tool[.]vulture[]]'; then finding WEAKENED "$p" "the [tool.vulture] section is removed"; fi
       branch_on "$p" ;;
     .coveragerc) branch_on "$p" ;;

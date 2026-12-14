@@ -11,6 +11,7 @@ from core.logging import logger
 from core.security_headers import SECURITY_HEADERS
 
 INTERNAL_SERVER_ERROR_DETAIL = "Internal server error"
+DETAIL_KEY = "detail"
 
 
 def _sanitize_errors(errors: Sequence[Any]) -> list[dict[str, Any]]:
@@ -44,7 +45,7 @@ def configure_exceptions(app: FastAPI) -> None:
         logger.info("Invalid input", path=request.url.path, detail=str(exc))
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
-            content={"detail": str(exc)},
+            content={DETAIL_KEY: str(exc)},
         )
 
     @app.exception_handler(NoResultsFound)
@@ -52,7 +53,7 @@ def configure_exceptions(app: FastAPI) -> None:
         logger.info("No results found", path=request.url.path, detail=str(exc))
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
-            content={"detail": str(exc)},
+            content={DETAIL_KEY: str(exc)},
         )
 
     @app.exception_handler(RequestValidationError)
@@ -67,7 +68,7 @@ def configure_exceptions(app: FastAPI) -> None:
         )
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            content={"detail": safe_errors},
+            content={DETAIL_KEY: safe_errors},
         )
 
     @app.exception_handler(Exception)
@@ -75,6 +76,6 @@ def configure_exceptions(app: FastAPI) -> None:
         logger.exception("Unhandled exception", path=request.url.path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"detail": INTERNAL_SERVER_ERROR_DETAIL},
+            content={DETAIL_KEY: INTERNAL_SERVER_ERROR_DETAIL},
             headers={k.decode(): v.decode() for k, v in SECURITY_HEADERS},
         )

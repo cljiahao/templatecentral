@@ -78,7 +78,7 @@ is_removable() {
     scripts/check-comments.sh | scripts/check-comments.mjs | scripts/check-comments.py) return 0 ;;
     scripts/check-duplicate-tests.sh | scripts/duplicate-tests-ts.mjs | scripts/assertless_tests_py.py) return 0 ;;
     scripts/check-exclude-reasons.sh) return 0 ;;
-    scripts/check-bundle-size.sh | scripts/smoke.sh | scripts/check-head-match.sh | scripts/check-change-size.sh | scripts/check-shared-gates.sh | scripts/check-affected-tests.sh | scripts/run-verify.sh | scripts/set-coverage-floor.sh | scripts/check-licences.sh | scripts/generate-sbom.sh | scripts/py-env.py | scripts/py-test-dirs.sh) return 0 ;;
+    scripts/check-bundle-size.sh | scripts/smoke.sh | scripts/check-head-match.sh | scripts/check-change-size.sh | scripts/check-shared-gates.sh | scripts/check-affected-tests.sh | scripts/run-verify.sh | scripts/set-coverage-floor.sh | scripts/check-licences.sh | scripts/generate-sbom.sh | scripts/py-env.py | scripts/py-test-dirs.sh | scripts/check-py-sonar.sh | scripts/check-dup-literals.py) return 0 ;;
     scripts/check-supply-chain.sh | scripts/check-workflows.sh | scripts/gate-ratchet.sh) return 0 ;;
     scripts/lib.sh | scripts/remove-harness.sh | scripts/test-budget.sh | scripts/seeded-files.sh) return 0 ;;
   esac

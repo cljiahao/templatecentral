@@ -103,5 +103,7 @@ template/scripts/set-coverage-floor.sh 755 - -
 template/scripts/check-licences.sh 755 - -
 template/scripts/generate-sbom.sh 755 - -
 template-py/scripts/py-env.py 644 - -
+template-py/scripts/check-py-sonar.sh 755 - -
+template-py/scripts/check-dup-literals.py 644 - -
 template/.claude/registry-hosts.txt 644 - -
 template/.claude/release-age-exclude.txt 644 - -
