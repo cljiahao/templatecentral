@@ -10,9 +10,8 @@ variables:
   diffCoverVersion: "11.0.3"
   # most test shards; each shard lowers it to the number of test files so no shard is empty
   shardMax: 4
-  # tool downloads and the diff-cover environment live here; a Cache task restores them
+  # pinned gitleaks and hadolint downloads live here; a Cache task restores them and every use re-checks the sha256
   TC_TOOL_CACHE: $(Pipeline.Workspace)/tc-tools
-  PIPX_VENV_CACHEDIR: $(Pipeline.Workspace)/tc-tools/pipx
   # caps each Node process; the test workers inherit it
   NODE_OPTIONS: --max-old-space-size=4096
 jobs:
@@ -47,6 +46,7 @@ jobs:
   - job: test
     timeoutInMinutes: 20
     strategy:
+      # keep this list in step with shardMax above
       matrix:
         shard1: { shard: "1" }
         shard2: { shard: "2" }
@@ -98,11 +98,6 @@ jobs:
         displayName: pnpm (the version pinned in packageManager)
       - bash: pnpm install --frozen-lockfile
         displayName: Install deps
-      - task: Cache@2
-        inputs:
-          key: 'tc-diff-cover | "$(Agent.OS)" | "$(diffCoverVersion)"'
-          path: $(Pipeline.Workspace)/tc-tools
-        displayName: Cache the diff-cover environment
       - task: DownloadPipelineArtifact@2
         inputs: { patterns: "vitest-shard-*/**", path: "$(Pipeline.Workspace)/shards" }
         displayName: Download shard reports

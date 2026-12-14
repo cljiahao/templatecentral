@@ -699,7 +699,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                              'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
-                           ('Smoke (the app builds, starts and answers 2xx on its health route or root page)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
+                           ('Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
 
 # Full pin of every job and step: for each job the exact non-step keys (runs-on, timeout, strategy, outputs, needs, if,
 # permissions, defaults, env, container) and the full ordered list of steps with every key except name/displayName; a
@@ -770,9 +770,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                       {'uses': 'pnpm/action-setup'},
                                       {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'cache': 'pnpm'}},
                                       {'run': 'pnpm install --frozen-lockfile'},
-                                      {'uses': 'actions/cache',
-                                       'with': {'path': '/home/runner/.cache/tc-tools',
-                                                'key': 'tc-diff-cover-${{ runner.os }}-${{ env.DIFF_COVER_VERSION }}'}},
                                       {'uses': 'actions/download-artifact',
                                        'with': {'pattern': 'vitest-shard-*', 'path': 'shard', 'merge-multiple': True}},
                                       {'run': GH_REQUIRE},
@@ -842,9 +839,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                      {'bash': 'npm install -g "$(node -p '
                                               '"require(\'./package.json\').packageManager.split(\'+\')[0]")"'},
                                      {'bash': 'pnpm install --frozen-lockfile'},
-                                     {'task': 'Cache@2',
-                                      'inputs': {'key': 'tc-diff-cover | "$(Agent.OS)" | "$(diffCoverVersion)"',
-                                                 'path': '$(Pipeline.Workspace)/tc-tools'}},
                                      {'task': 'DownloadPipelineArtifact@2',
                                       'inputs': {'patterns': 'vitest-shard-*/**',
                                                  'path': '$(Pipeline.Workspace)/shards'}},
@@ -1081,7 +1075,7 @@ def azure_trigger_errors(rel, doc):
         errors.append(f"{rel}: trigger must be exactly {AZ_TRIGGER!r}, found {doc.get('trigger')!r}")
     if doc.get("pr") != AZ_PR:
         errors.append(f"{rel}: pr must be exactly {AZ_PR!r}, found {doc.get('pr')!r}")
-GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS", "TC_TOOL_CACHE", "PIPX_VENV_CACHEDIR"}
+GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS", "TC_TOOL_CACHE"}
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:")
 USES_PINNED = re.compile(r"^\s*(?:-\s+)?uses:\s*[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d[\w.+-]*\s*$")
 def workflow_errors(rel, doc, lines):

@@ -66,4 +66,4 @@ steps:
   - bash: bash .claude/ci-gates.sh bundle
     displayName: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
   - bash: bash .claude/ci-gates.sh smoke
-    displayName: Smoke (the app builds, starts and answers 2xx on its health route or root page)
+    displayName: Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)

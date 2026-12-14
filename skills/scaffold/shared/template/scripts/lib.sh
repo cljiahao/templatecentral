@@ -237,7 +237,7 @@ tc_lockfile_path() {
   return 1
 }
 
-# build_stamp_key: one hash over the path and content of every tracked and unignored file. It fails (non-zero, no output) when git cannot list or hash them, so a caller treats that as a stale build.
+# build_stamp_key: one hash over the path and content of every tracked and unignored file; an ignored file, a dependency or a tool upgrade does not change it. It fails (non-zero, no output) when git cannot list or hash them, so a caller treats that as a stale build.
 build_stamp_key() {
   local list
   list=$(git ls-files -z -c -o --exclude-standard --deduplicate 2> /dev/null | tr '\0' '\n') || return 1
