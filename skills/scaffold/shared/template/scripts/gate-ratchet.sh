@@ -4,7 +4,7 @@
 # Findings: WEAKENED <path>: <why> (exit 1; the human-applied allow-gate-change label can waive it), UNREADABLE <path>: <why> (exit 1, never waived), a tool or checkout failure (exit 2).
 # Checks, each one a plain read:
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
-#   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). A key HEAD still has that is not a plain integer is UNREADABLE (fail closed).
+#   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). HEAD is read with a strict JSON parse (node): invalid JSON, a duplicate key, either key under a nested object, or a value that is not an integer of 1-9 digits is UNREADABLE (fail closed), so the value read is the value jscpd uses. No node is UNREADABLE too.
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
@@ -85,22 +85,62 @@ cmp_num() {
   if [ "$dir" = max ] && [ "$h" -gt "$b" ]; then finding WEAKENED "$p" "$label raised from $b to $h"; fi
 }
 
-# jscpd_min <ref> <path> <key> <default>: the integer value of the exact key (an absent key is the jscpd default); empty when the key is present but is not a plain integer (a string, a float, 1e3, a computed value).
+# JSCPD_READ: a strict JSON reader (node, which the harness already needs). It prints "key=value" for minTokens and minLines, or "ERR reason". Value is an integer of 1-9 digits, or "absent" (the jscpd default). Any parse failure, any duplicate key at any depth, either key under a non-top-level object, or a value that is not a plain integer of 1-9 digits is an ERR, so the value read is the value jscpd uses, or nothing is read.
+JSCPD_READ='
+const t = require("fs").readFileSync(0, "utf8"); let i = 0;
+const fail = (m) => { throw new Error(m); };
+const ws = () => { while (i < t.length && " \t\n\r".includes(t[i])) i++; };
+const WANT = ["minTokens", "minLines"]; const found = {};
+function str() { if (t[i] !== "\"") fail("expected a string"); const m = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/.exec(t.slice(i)); if (!m) fail("bad string"); i += m[0].length; return JSON.parse(m[0]); }
+function val(depth) {
+  ws(); const c = t[i];
+  if (c === "{") {
+    i++; const seen = new Set(); ws();
+    if (t[i] === "}") { i++; return; }
+    for (;;) {
+      ws(); const k = str(); if (seen.has(k)) fail("duplicate key " + k); seen.add(k);
+      ws(); if (t[i++] !== ":") fail("expected a colon"); ws();
+      if (WANT.includes(k)) {
+        if (depth !== 0) fail(k + " is not a top-level key");
+        const m = /^(0|[1-9][0-9]*)(?![0-9.eE+-])/.exec(t.slice(i));
+        if (!m || m[1].length > 9) fail(k + " is not an integer of 1-9 digits");
+        found[k] = m[1];
+      }
+      val(depth + 1); ws();
+      if (t[i] === ",") { i++; continue; }
+      if (t[i] === "}") { i++; return; }
+      fail("expected a comma or }");
+    }
+  }
+  if (c === "[") { i++; ws(); if (t[i] === "]") { i++; return; } for (;;) { val(depth + 1); ws(); if (t[i] === ",") { i++; continue; } if (t[i] === "]") { i++; return; } fail("expected a comma or ]"); } }
+  if (c === "\"") { str(); return; }
+  const m = /^(-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?|true|false|null)/.exec(t.slice(i));
+  if (!m) fail("bad value"); i += m[0].length;
+}
+try {
+  ws(); if (t[i] !== "{") fail("not an object"); val(0); ws(); if (i < t.length) fail("text after the end");
+  for (const k of WANT) console.log(k + "=" + (k in found ? found[k] : "absent"));
+} catch (e) { console.log("ERR " + e.message); }
+'
+
+# jscpd_min <ref> <path> <key> <default>: the value of the top-level key as jscpd uses it (an absent key is the default); empty when the file cannot be read exactly (parse failure, duplicate key, nested key, not an integer of 1-9 digits, or no node).
 jscpd_min() {
-  local t
-  t=$(show "$1" "$2")
-  case "$t" in *"\"$3\""*) ;; *) echo "$4"; return ;; esac
-  printf '%s\n' "$t" | sed -nE "s/.*\"$3\"[[:space:]]*:[[:space:]]*([0-9]+)[[:space:]]*([,}]|\$).*/\1/p" | sed -n 1p
+  local out v
+  command -v node > /dev/null 2>&1 || return 0
+  out=$(show "$1" "$2" | node -e "$JSCPD_READ" 2> /dev/null) || return 0
+  v=$(printf '%s\n' "$out" | sed -n "s/^$3=//p")
+  case "$v" in absent) echo "$4" ;; '' | *[!0-9]*) ;; *) echo "$v" ;; esac
 }
 
-# jscpd_min_ratchet <path>: minTokens and minLines may not rise above the merge-base value (a larger minimum clone size hides duplication).
+# jscpd_min_ratchet <path>: minTokens and minLines may not rise above the merge-base value (a larger minimum clone size hides duplication). A base value that cannot be read is skipped; a HEAD value that cannot be read, when the base had one, is UNREADABLE.
 jscpd_min_ratchet() {
   local p=$1 k d b h
+  if ! command -v node > /dev/null 2>&1; then finding UNREADABLE "$p" "node is not installed, so minTokens and minLines cannot be read (fail closed)"; return; fi
   for k in minTokens:50 minLines:5; do
     d=${k#*:}; k=${k%%:*}
     b=$(jscpd_min "$mb" "$p" "$k" "$d"); [ -n "$b" ] || continue
     h=$(jscpd_min HEAD "$p" "$k" "$d")
-    if [ -z "$h" ]; then finding UNREADABLE "$p" "duplication $k was $b at the merge base and is not a plain integer now"; continue; fi
+    if [ -z "$h" ]; then finding UNREADABLE "$p" "duplication $k was $b at the merge base and cannot be read exactly now (invalid JSON, a duplicate key, a nested key or not an integer of 1-9 digits)"; continue; fi
     if [ "$h" -gt "$b" ]; then finding WEAKENED "$p" "duplication $k raised from $b to $h"; fi
   done
 }

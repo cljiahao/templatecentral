@@ -102,6 +102,19 @@ probe jscpd_tokens_text 1 "UNREADABLE .jscpd.json: duplication minTokens" bash -
 probe jscpd_tokens_float 1 "UNREADABLE .jscpd.json: duplication minTokens" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": 1e3/" .jscpd.json; rm -f .jscpd.json.b'
 probe jscpd_tokens_quoted_int 1 "UNREADABLE .jscpd.json: duplication minTokens" bash -c 'sed -i.b "s/\"minTokens\": 100/\"minTokens\": \"100\"/" .jscpd.json; rm -f .jscpd.json.b'
 
+# The value read must be the value jscpd uses: a duplicate key, a nested key, an overflowing value and invalid JSON all fail closed (base is minTokens 100, minLines 10).
+JU="UNREADABLE .jscpd.json: duplication"
+probe jscpd_dup_same_line 1 "$JU minTokens" bash -c 'printf "{\"threshold\":3,\"minLines\":10,\"minTokens\":100,\"minTokens\":9000}\n" > .jscpd.json'
+probe jscpd_dup_lines 1 "$JU minTokens" bash -c 'printf "{\n  \"minTokens\": 100,\n  \"minLines\": 10,\n  \"minTokens\": 9000\n}\n" > .jscpd.json'
+probe jscpd_decoy_nested 1 "$JU minTokens" bash -c 'printf "{\n  \"x\": {\"minTokens\": 50},\n  \"minLines\": 10,\n  \"minTokens\": 9000\n}\n" > .jscpd.json'
+probe jscpd_moved_nested 1 "$JU minTokens" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 10,\n  \"options\": {\"minTokens\": 100}\n}\n" > .jscpd.json'
+probe jscpd_overflow 1 "$JU minTokens" bash -c 'printf "{\n  \"minLines\": 10,\n  \"minTokens\": 99999999999999999999999\n}\n" > .jscpd.json'
+probe jscpd_truncated 1 "$JU minTokens" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 10,\n  \"minTokens\": 100,\n  \"ignore\": [\"a\"" > .jscpd.json'
+probe jscpd_not_json 1 "$JU minLines" bash -c 'printf "threshold = 3\nminLines: 10\nminTokens: 100\n" > .jscpd.json'
+probe jscpd_lowered_both_ok 0 "ok, no gate is weaker" bash -c 'printf "{\n  \"threshold\": 3,\n  \"minLines\": 5,\n  \"minTokens\": 60\n}\n" > .jscpd.json'
+probe jscpd_reordered_ok 0 "ok, no gate is weaker" bash -c 'printf "{\"minTokens\":100,\"path\":[\"src\"],\"minLines\":10,\"threshold\":3}\n" > .jscpd.json'
+probe_base jscpd_dup_in_base_skipped 0 "ok, no gate is weaker" "printf '{\"minTokens\":100,\"minTokens\":200}\n' > .jscpd.json" "echo x > n.txt"
+
 # The allow-gate-change label waives the raised value (a WEAKENED finding) through ci-gates.sh and never waives an unreadable one.
 waive() {
   local name=$1 chg=$2 labels=$3
