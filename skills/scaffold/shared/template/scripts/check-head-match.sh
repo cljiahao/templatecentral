@@ -33,14 +33,8 @@ if [[ $rc -ne 0 ]]; then
 fi
 # Exactly one line: "<sha><TAB>refs/heads/<branch>".
 tab=$(printf '\t')
-REMOTE_SHA=""
-count=0
-while IFS= read -r line; do
-  [[ -n "$line" ]] || continue
-  count=$((count + 1))
-  if [[ "$line" == *"$tab"refs/heads/"$BRANCH" ]]; then REMOTE_SHA="${line%%"$tab"*}"; fi
-done <<< "$LS"
-[[ $count -eq 1 && "$REMOTE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: remote $REMOTE answered with no single head for $BRANCH"; exit 1; }
+REMOTE_SHA="${LS%%"$tab"*}"
+[[ "$LS" != *$'\n'* && "$LS" == "$REMOTE_SHA$tab"refs/heads/"$BRANCH" && "$REMOTE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: remote $REMOTE answered with no single head for $BRANCH"; exit 1; }
 
 bad=0
 if [[ "$LOCAL" != "$VERIFIED" ]]; then echo "MISMATCH: local HEAD $LOCAL != verified $VERIFIED"; bad=1; fi
