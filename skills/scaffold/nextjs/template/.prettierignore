@@ -11,6 +11,8 @@ pnpm-lock.yaml
 # harness-integrity baseline and failing verify-harness.sh on the first push / in CI.
 lefthook.yml
 .github/
+azure-pipelines.yml
+azure-pipelines/
 .gitleaks.toml
 
 # Governance markdown — human-approved (protect-files.sh gates AGENTS.md) and

@@ -9,6 +9,8 @@ pnpm-lock.yaml
 # harness-integrity baseline and failing verify-harness.sh on the first push / in CI.
 lefthook.yml
 .github/
+azure-pipelines.yml
+azure-pipelines/
 .gitleaks.toml
 
 # Seeded gate helpers — hash-guarded harness files nobody may edit; a reformat drifts them from the integrity baseline.
