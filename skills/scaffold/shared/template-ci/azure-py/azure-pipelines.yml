@@ -1,4 +1,4 @@
-# PR and main-branch pipeline for FastAPI; merge gates come from azure-pipelines/templatecentral-gates.yml.
+# PR and main-branch pipeline for FastAPI; gates, lint and tests are separate jobs that run at the same time, and the pipeline fails when any of them fails; merge gates come from azure-pipelines/templatecentral-gates.yml.
 trigger:
   branches: { include: [main] }
 pr:
@@ -6,12 +6,15 @@ pr:
 pool:
   vmImage: ubuntu-latest
 variables:
-  # duplication scanner; bump deliberately, it decides what fails the build. `npx jscpd@<version>` pins jscpd only, not its transitive dependencies
+  # download caches, restored by the Cache@2 steps below and kept inside the workspace
+  UV_CACHE_DIR: $(Pipeline.Workspace)/.uv-cache
+  npm_config_cache: $(Pipeline.Workspace)/.npm-cache
+  # duplication scanner; bump deliberately, it decides what fails the build. `npx jscpd@<version>` pins jscpd only, not its transitive dependencies; the npm cache is keyed on this version
   JSCPD_VERSION: "5.4.3"
   # changed-line coverage tool; bump deliberately, it decides what fails the build
   DIFF_COVER_VERSION: "11.0.3"
 jobs:
-  - job: quality
+  - job: gates
     timeoutInMinutes: 20
     steps:
       - checkout: self
@@ -20,30 +23,65 @@ jobs:
       - task: UsePythonVersion@0
         inputs: { versionSpec: "3.14" }
         displayName: Python 3.14
+      - task: Cache@2
+        inputs:
+          key: 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock'
+          path: $(UV_CACHE_DIR)
+        displayName: Cache uv downloads
       - bash: |
           set -euo pipefail
           # The licence and SBOM gates read the project environment at .venv.
           if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
-          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip.
-          python -I -m venv --clear .venv
+          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
+          python -I -m pip install --only-binary=:all: uv==0.13.7
+          python -I -m venv --without-pip --clear .venv
           echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"
           echo "##vso[task.prependpath]$PWD/.venv/bin"
-          .venv/bin/python -I -m pip install --require-hashes -r requirements.txt
-          # the deps gate exports uv.lock with uv
-          if [ -f uv.lock ]; then .venv/bin/python -I -m pip install --only-binary=:all: uv==0.13.7; fi
+          uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
         displayName: Install deps
       - template: azure-pipelines/templatecentral-gates.yml
+  - job: lint
+    timeoutInMinutes: 20
+    steps:
+      - checkout: self
+        # diff-cover and the PR-only gates need full history
+        fetchDepth: 0
+      - task: UsePythonVersion@0
+        inputs: { versionSpec: "3.14" }
+        displayName: Python 3.14
+      - task: Cache@2
+        inputs:
+          key: 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock'
+          path: $(UV_CACHE_DIR)
+        displayName: Cache uv downloads
+      - bash: |
+          set -euo pipefail
+          # The licence and SBOM gates read the project environment at .venv.
+          if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
+          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
+          python -I -m pip install --only-binary=:all: uv==0.13.7
+          python -I -m venv --without-pip --clear .venv
+          echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"
+          echo "##vso[task.prependpath]$PWD/.venv/bin"
+          uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
+        displayName: Install deps
+      - task: Cache@2
+        inputs:
+          key: 'npm | jscpd | "$(Agent.OS)" | "$(JSCPD_VERSION)"'
+          path: $(npm_config_cache)
+        displayName: Cache the jscpd download
       # Pinned by JSCPD_VERSION; bump it deliberately.
       - bash: npx --yes "jscpd@$(JSCPD_VERSION)"
+        env: { NPM_CONFIG_PREFER_OFFLINE: "true" }
         displayName: Duplication (production source <= 3%, per .jscpd.json)
-      # Dev tools install last, after every gate that does not need them.
+      # Dev tools install after the duplication gate, which does not need them.
       - bash: |
           set -euo pipefail
           if [ -f requirements-dev.txt ]; then
-            .venv/bin/python -I -m pip install -r requirements-dev.txt
+            uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt
             LICENCES_SCOPE=all bash scripts/check-licences.sh
           fi
-        displayName: Install dev tools and check their licences (after the licence and SBOM gates)
+        displayName: Install dev tools and check their licences
       - bash: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"
         displayName: Lint and format check
       - bash: bash scripts/gate-baselined.sh types -- python -I -m pyright src/
@@ -52,6 +90,38 @@ jobs:
         displayName: Import layers (import-linter enforces docs/architecture.md)
       - bash: bash .claude/ci-gates.sh deadcode
         displayName: Dead code (vulture finds unused functions and classes)
+  - job: tests
+    timeoutInMinutes: 20
+    steps:
+      - checkout: self
+        # diff-cover and the PR-only gates need full history
+        fetchDepth: 0
+      - task: UsePythonVersion@0
+        inputs: { versionSpec: "3.14" }
+        displayName: Python 3.14
+      - task: Cache@2
+        inputs:
+          key: 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock'
+          path: $(UV_CACHE_DIR)
+        displayName: Cache uv downloads
+      - bash: |
+          set -euo pipefail
+          # The licence and SBOM gates read the project environment at .venv.
+          if [ -n "$(git ls-files .venv)" ]; then echo "##vso[task.logissue type=error].venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi
+          # python -I: the project folder is not on sys.path, so a root venv.py or pip/ cannot stand in for the stdlib module or pip. uv --no-config ignores a uv.toml or [tool.uv] table in the project.
+          python -I -m pip install --only-binary=:all: uv==0.13.7
+          python -I -m venv --without-pip --clear .venv
+          echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"
+          echo "##vso[task.prependpath]$PWD/.venv/bin"
+          uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt
+        displayName: Install deps
+      - bash: |
+          set -euo pipefail
+          if [ -f requirements-dev.txt ]; then
+            uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt
+            LICENCES_SCOPE=all bash scripts/check-licences.sh
+          fi
+        displayName: Install dev tools and check their licences
       # Serial on purpose: xdist measured slower at this suite size.
       - bash: set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q
         displayName: Tests with coverage
