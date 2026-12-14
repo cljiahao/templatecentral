@@ -28,19 +28,6 @@ on:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
-  ratchet-gate-tests:
-    name: Seeded gate ratchet tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded gate ratchet tests
-        run: bash scripts/gate-ratchet.test.sh
 
   lint-negative-tests-1:
     name: Lint check negative tests, shard 1/3
@@ -51,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - name: Each lint check fails on an empty match and on a deleted anchor, shard 1 of 3
         run: bash scripts/lint-skills.test.sh --shard 1/3
 
@@ -64,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - name: Each lint check fails on an empty match and on a deleted anchor, shard 2 of 3
         run: bash scripts/lint-skills.test.sh --shard 2/3
 
@@ -77,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - name: Each lint check fails on an empty match and on a deleted anchor, shard 3 of 3
         run: bash scripts/lint-skills.test.sh --shard 3/3
 
@@ -118,10 +105,6 @@ jobs:
         run: bash scripts/harness-merge.test.sh
       - name: Harness refresh manifest key tests
         run: bash scripts/harness-refresh-keys.test.sh
-      - name: Harness refresh convergence tests
-        run: bash scripts/harness-refresh-converge.test.sh
-      - name: Harness refresh toolchain tests
-        run: bash scripts/harness-refresh-toolchain.test.sh
       - name: Regen-harness retired rows tests
         run: bash scripts/regen-harness-retired.test.sh
 
@@ -144,6 +127,10 @@ jobs:
         run: bash scripts/harness-refresh.test.sh --shard 2/2
       - name: Harness refresh superseded-file tests
         run: bash scripts/harness-refresh-stale-guard.test.sh
+      - name: Harness refresh convergence tests
+        run: bash scripts/harness-refresh-converge.test.sh
+      - name: Harness refresh toolchain tests
+        run: bash scripts/harness-refresh-toolchain.test.sh
 
   seeded-boundaries-nextjs:
     name: Import-boundary gate tests, nextjs
@@ -187,19 +174,6 @@ jobs:
       - name: Import-boundary gate tests, nestjs
         run: bash scripts/seeded-boundaries.test.sh --stack nestjs
 
-  seeded-adopt-tests:
-    name: Seeded adopt tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Seeded adopt tests
-        run: bash scripts/seeded-adopt.test.sh
 
   seeded-gate-helper-tests:
     name: Seeded gate helper tests
@@ -324,11 +298,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
       - name: Install zsh for the copy-guard shell tests
-        run: sudo apt-get update && sudo apt-get install -y zsh
+        run: command -v zsh >/dev/null || sudo apt-get install -y zsh || { sudo apt-get update && sudo apt-get install -y zsh; }
       - name: Template copy tests
         run: bash scripts/test-template-copy.sh
 
@@ -344,7 +315,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
       - name: Install PyYAML for the test wiring check
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - name: shellcheck + bash -n
         run: |
           shellcheck scripts/*.sh
@@ -403,7 +374,7 @@ jobs:
         run: bash scripts/preflight.test.sh
 
   seeded-gate-ci-tests:
-    name: Seeded gate tests, day-one and CI templates
+    name: Seeded gate tests, day-one, CI templates and adopt
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -418,6 +389,8 @@ jobs:
           bash scripts/seeded-remove-harness.test.sh
       - name: Day-one proof, every stack and CI host passes its offline seeded gates
         run: bash scripts/day-one.test.sh
+      - name: Seeded adopt tests
+        run: bash scripts/seeded-adopt.test.sh
 
   version-check-tests:
     name: Version check tests (planted drift)
@@ -427,9 +400,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
       - name: Version check tests (planted drift)
         run: bash scripts/check-versions.test.sh
 
@@ -550,7 +520,7 @@ jobs:
           fi
           echo "All skill directories have a SKILL.md"
       - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - name: Run skill lint checks
         run: bash scripts/lint-skills.sh skills/
       - name: Validate manifest files
@@ -681,38 +651,35 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
       - name: Refresh adopt-route tests
         run: bash scripts/refresh-adopt-route.test.sh
 
-  lint-negative-pool-tests:
-    name: Lint check negative tests, probe pool and shard coverage
+
+
+
+
+
+
+  small-gates:
+    name: Small gates (ratchet, lint probe pool, mutation and contract, fastapi lint config, scaffold load size)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      # Each step is one former job and keeps its command and name. A step has no `if`: check-tests-wired.sh counts a test as wired only when its step has none, so the first failing step ends the job.
+      - name: Seeded gate ratchet tests
+        run: bash scripts/gate-ratchet.test.sh
       - name: Install PyYAML for the yaml checks
-        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - name: The shards cover every unit once and the workflow runs every shard
         run: bash scripts/lint-skills-shard.test.sh
       - name: The probe pool of that test reports crashed, truncated and missing probes
         run: bash scripts/lint-skills-pool.test.sh
-
-  seeded-gate-wiring-tests:
-    name: Seeded mutation, contract, boundary and import-layer gate tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
       - name: Mutation-diff gate tests
         run: bash scripts/seeded-mutation-diff.test.sh
       - name: Contract gate tests
@@ -723,75 +690,6 @@ jobs:
         run: bash scripts/seeded-import-layers.test.sh
       - name: Dead-code gate tests
         run: bash scripts/seeded-dead-code.test.sh
-
-  seeded-src-tests-lint-tests:
-    name: Seeded fastapi src/tests lint and coverage config
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: '3.14'
-      - name: Install the real ruff and coverage
-        run: pip install ruff==0.17.4 coverage==7.18.0
-      - name: Seeded src/tests lint and coverage config tests (a skip fails under CI)
-        run: bash scripts/seeded-src-tests-lint.test.sh
-
-  fence-snapshot-frozen:
-    name: Fence snapshot unchanged
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Fail when the fence snapshot changed without the fence-snapshot-change label
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          FENCE_SNAPSHOT_CHANGE_OK: ${{ contains(github.event.pull_request.labels.*.name, 'fence-snapshot-change') && '1' || '' }}
-        run: bash scripts/check-fences-frozen.sh "origin/$BASE_REF"
-
-  line-budget-frozen:
-    name: Line-budget allowance unchanged
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Line-budget allowance check tests
-        run: bash scripts/check-line-budget-frozen.test.sh
-      - name: Fail when a line-budget allowance grew
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: bash scripts/check-line-budget-frozen.sh "origin/$BASE_REF"
-      - name: Process rule checks tests
-        run: bash scripts/process-rule-checks.test.sh
-      - name: Process rule checks (size, description sections, job time limits)
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: bash scripts/process-rule-checks.sh all "origin/$BASE_REF"
-
-  token-count:
-    name: Scaffold load size
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
       - name: Count tokens against origin/main
         continue-on-error: true
         run: |
@@ -810,10 +708,48 @@ jobs:
             bash scripts/count-load.sh --summary all --base origin/main
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # setup-python goes last: it puts its own python3 first on PATH, and that one has no PyYAML.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Install the real ruff and coverage
+        run: pip install ruff==0.17.4 coverage==7.18.0
+      - name: Seeded src/tests lint and coverage config tests (a skip fails under CI)
+        run: bash scripts/seeded-src-tests-lint.test.sh
+
+  frozen-gates:
+    name: Frozen allowances and process rules (fence snapshot, line budget, size, sections, job limits)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fail when the fence snapshot changed without the fence-snapshot-change label
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FENCE_SNAPSHOT_CHANGE_OK: ${{ contains(github.event.pull_request.labels.*.name, 'fence-snapshot-change') && '1' || '' }}
+        run: bash scripts/check-fences-frozen.sh "origin/$BASE_REF"
+      - name: Line-budget allowance check tests
+        run: bash scripts/check-line-budget-frozen.test.sh
+      - name: Fail when a line-budget allowance grew
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/check-line-budget-frozen.sh "origin/$BASE_REF"
+      - name: Process rule checks tests
+        run: bash scripts/process-rule-checks.test.sh
+      - name: Process rule checks (size, description sections, job time limits)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash scripts/process-rule-checks.sh all "origin/$BASE_REF"
 
   # The one check to require in branch protection. It runs even when a job failed or was cancelled
-  # (if: always()) and fails unless every job in `needs` finished with result success. The only jobs
-  # that may be skipped are fence-snapshot-frozen and line-budget-frozen, and only on a push, where
+  # (if: always()) and fails unless every job in `needs` finished with result success. The only job
+  # that may be skipped is frozen-gates, and only on a push, where
   # their own `if` skips them by design; on a pull request they must succeed. It also fails when a
   # job of this workflow is missing from `needs`, so a new job cannot be left out of the aggregate
   # unnoticed.
@@ -824,14 +760,10 @@ jobs:
       - shell-lint
       - seeded-gate-tests
       - seeded-gate-ci-tests
-      - seeded-adopt-tests
       - seeded-gate-helper-tests
-      - seeded-gate-wiring-tests
-      - seeded-src-tests-lint-tests
       - seeded-boundaries-nextjs
       - seeded-boundaries-vite-react
       - seeded-boundaries-nestjs
-      - ratchet-gate-tests
       - version-check-tests
       - seeded-ci-template-tests
       - keyless-gate-tests
@@ -846,11 +778,9 @@ jobs:
       - lint-negative-tests-1
       - lint-negative-tests-2
       - lint-negative-tests-3
-      - lint-negative-pool-tests
-      - fence-snapshot-frozen
-      - line-budget-frozen
-      - token-count
       - quick-checks
+      - small-gates
+      - frozen-gates
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -865,7 +795,7 @@ jobs:
           set -euo pipefail
           bad=$(jq -r --arg ev "$EVENT" '
             to_entries[]
-            | select(if (.key == "fence-snapshot-frozen" or .key == "line-budget-frozen") and $ev != "pull_request"
+            | select(if .key == "frozen-gates" and $ev != "pull_request"
                      then .value.result != "skipped"
                      else .value.result != "success" end)
             | "\(.key)=\(.value.result)"' <<<"$NEEDS")
