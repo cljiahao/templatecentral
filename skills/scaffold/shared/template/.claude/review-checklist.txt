@@ -6,7 +6,7 @@ authz|A route or action runs without checking who is asking and what they may to
 deserialise|Untrusted data goes into an unsafe parser or loader.
 test-empty|A test asserts nothing, only that no error was thrown, or only that a mock was called.
 test-mirror|A test repeats the implementation's own logic, so it cannot fail when the logic is wrong.
-test-removed|A test was deleted, skipped or loosened to make the build pass.
+test-removed|A test was weakened to make the build pass: an assertion deleted, a matcher loosened, a skip or `.only` added, a threshold lowered, or a mock put in place of the unit under test. Name which one.
 reuse|New code repeats a helper or behaviour the project already has in another file.
 naming|A name says something the code does not do, such as a getter that writes or a predicate that returns a string.
 comment-wrong|A comment or doc says something the code no longer does.

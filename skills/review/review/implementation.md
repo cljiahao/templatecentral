@@ -37,6 +37,7 @@ After completing the review (whether violations were found or not), run `bash "<
 
 **Layer 1 — Code quality (plus anything the project's `AGENTS.md` `## Rules` adds).** Lint, typecheck and the secret scan already catch unused imports and variables and hardcoded secrets, and the comments CI gate catches comment patterns only; do not re-check those by eye. Still judge comment hygiene against `standards/code-standards/comments.md`. Look for what no tool sees:
 - **Dead code**: commented-out blocks, TODO stubs
+- **Weakened tests**: flag by name any deleted assertion, loosened matcher, added skip, lowered threshold, or mock that replaces the unit under test; a failing test means fix the code, not the test
 - **Tech debt markers**: `// fix later`, `// temp`, empty catch blocks, swallowed errors
 - **Mixed concerns**: business logic in a route handler, HTTP response construction in a service, data fetching in UI
 - **Missing boundary validation**: user input, API responses, or env vars not validated with Zod/Pydantic
