@@ -56,13 +56,9 @@ template/src/modules/index.ts 644 - -
 template/test/app.e2e-spec.ts 644 - -
 template/test/app.factory.spec.ts 644 - -
 template/test/bootstrap.spec.ts 644 - -
+template/test/branches.spec.ts 644 - -
 template/test/config/security.setup.spec.ts 644 - -
 template/test/main.spec.ts 644 - -
-template/test/common/http-exception.filter.spec.ts 644 - -
-template/test/common/utils.spec.ts 644 - -
-template/test/config/env.config.spec.ts 644 - -
-template/test/config/security.helmet.spec.ts 644 - -
-template/test/modules/example.spec.ts 644 - -
 template/tsconfig.build.json 644 - -
 template/tsconfig.json 644 - -
 template/vitest.config.e2e.mts 644 - -
