@@ -159,6 +159,13 @@ else
   echo "SKIPPED: actionlint $PIN with shellcheck $SC_PIN is not on PATH; the real-tool probes did not run here"
 fi
 
+echo "case 10: CI reads the version file, no version or digest is hardcoded in the workflow"
+WF="$REPO_ROOT/.github/workflows/validate-skills.yml"
+check 1 "$(grep -c 'bash scripts/install-actionlint.sh --install' "$WF")" "the Quick checks step installs through the helper"
+# shellcheck disable=SC2016 # the pattern keeps $ literal
+check 0 "$(grep -c -E 'rhysd/actionlint|actionlint_[$0-9{]|(^|[^0-9.])1\.7\.[0-9]+' "$WF")" "no actionlint version, digest or download URL is left in the workflow"
+check 0 "$(grep -c "$(sed -n 's/^sha256.linux.amd64=//p' "$REAL_VERSION_FILE")" "$WF")" "the pinned digest is not repeated in the workflow"
+
 echo
 echo "install-actionlint.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
