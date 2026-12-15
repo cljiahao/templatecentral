@@ -187,6 +187,9 @@ adoption_bootstrap() {
   allow=$'\n'$(git -C "$dir" show HEAD:./.claude/seeded-paths.txt 2> /dev/null | tr -d '\r')$'\n'
   while IFS=' ' read -r h p; do
     case "$p" in
+      *[[:cntrl:]]*) adoption_refuse "a manifest path holds a control character"; return 1 ;;
+    esac
+    case "$p" in
       /* | *..* | "" | scripts/*/*) continue ;;
       scripts/* | .lefthook/* | .claude/*) ;;
       *) continue ;;

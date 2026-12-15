@@ -304,6 +304,104 @@ mk al_rm; plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" 'public'; git -
 plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" ''; run "$T/al_rm"
 check 0 "$EC" "allow-list: removing an entry passes ($OUT)"
 
+# (f) gate wrapper: any change to scripts/gate-baselined.sh (the wrapper that forgives recorded findings) is a weakening unless the harness bootstrap grants it.
+mkw() { mk "$1"; local w="$T/$1"; git -C "$w" checkout -q main; cp "$SEED/gate-baselined.sh" "$w/scripts/"; git -C "$w" add -A; git -C "$w" commit -q -m wrapper; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main; }
+wprobe() { local name=$1 ec=$2 want=$3; shift 3; mkw "$name"; edit "$T/$name" "$@"; run "$T/$name"; check "$ec" "$EC" "wrapper $name: exit code ($OUT)"; [ -z "$want" ] || check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "wrapper $name: output names '$want' ($OUT)"; }
+wprobe wrap_untouched 0 "ok, no gate is weaker" bash -c 'echo x > notes.txt'
+wprobe wrap_edit_line 1 "WEAKENED scripts/gate-baselined.sh: the gate wrapper is changed" bash -c 'echo "# harmless-looking line" >> scripts/gate-baselined.sh'
+wprobe wrap_exit_zero 1 "the gate wrapper is changed" bash -c 'sed -i.b "s/^set -u/set -u; exit 0/" scripts/gate-baselined.sh; rm -f scripts/gate-baselined.sh.b'
+wprobe wrap_deleted 1 "the config the gates read is deleted" git rm -q scripts/gate-baselined.sh
+mkw wrap_nested; git -C "$T/wrap_nested" checkout -q main; mkdir -p "$T/wrap_nested/app/scripts"; cp "$SEED/gate-baselined.sh" "$T/wrap_nested/app/scripts/"; git -C "$T/wrap_nested" add -A; git -C "$T/wrap_nested" commit -q -m n; git -C "$T/wrap_nested" checkout -q feat; git -C "$T/wrap_nested" merge -q --ff-only main
+edit "$T/wrap_nested" bash -c 'echo x >> app/scripts/gate-baselined.sh'; run "$T/wrap_nested"
+check 1 "$EC" "wrapper: a nested project wrapper change is flagged ($OUT)"
+mkw wrap_case; git -C "$T/wrap_case" checkout -q main; plumb "$T/wrap_case" "Scripts/Gate-Baselined.sh" "x"; git -C "$T/wrap_case" checkout -q feat; git -C "$T/wrap_case" merge -q --ff-only main
+plumb "$T/wrap_case" "Scripts/Gate-Baselined.sh" "y"; run "$T/wrap_case"
+check 1 "$EC" "wrapper: a case-variant wrapper change is flagged ($OUT)"
+
+# wrapper refresh: a harness refresh (older harness, newer version, same route) that edits the wrapper passes only when the manifest hash of the edited wrapper matches; a forged edit without it still flags.
+sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
+# put_manifest <repo> <version>: the harness manifest and path list for the wrapper, hashed from the work tree.
+put_manifest() {
+  local w=$1 v=$2 rows=${3:-wrapper}
+  mkdir -p "$w/.claude"
+  printf 'scripts/gate-baselined.sh\nscripts/other.sh\n' > "$w/.claude/seeded-paths.txt"
+  local wh oh
+  wh=$(sha "$w/scripts/gate-baselined.sh"); oh=$(sha "$w/scripts/other-gate.sh")
+  [ "$rows" != stale ] || wh=$(printf '%064d' 0)
+  printf '{\n  "templatecentral_version": "%s",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n' "$v" > "$w/.claude/harness.json"
+  case "$rows" in
+    wrapper | stale) printf '    "scripts/gate-baselined.sh": { "origin_hash": "%s", "path": "scripts/gate-baselined.sh" },\n' "$wh" >> "$w/.claude/harness.json" ;;
+  esac
+  printf '    "scripts/other.sh": { "origin_hash": "%s", "path": "scripts/other.sh" }\n  }\n}\n' "$oh" >> "$w/.claude/harness.json"
+}
+mkr() { # mkr <name> <honest|forged|samever|omitted|stale>
+  local w="$T/$1"
+  mk "$1"; git -C "$w" checkout -q main; cp "$SEED/gate-baselined.sh" "$w/scripts/"; cp "$w/scripts/other-gate.sh" "$w/scripts/other.sh"; put_manifest "$w" 8.0.0
+  git -C "$w" add -A; git -C "$w" commit -q -m harness; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
+  echo '# refreshed' >> "$w/scripts/gate-baselined.sh"
+  case "$2" in
+    honest) put_manifest "$w" 8.1.0 ;;
+    omitted) put_manifest "$w" 8.1.0 omitted ;;
+    stale) put_manifest "$w" 8.1.0 stale ;;
+    forged) put_manifest "$w" 8.1.0; printf '{\n  "templatecentral_version": "8.1.0",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n    "scripts/gate-baselined.sh": { "origin_hash": "%064d", "path": "scripts/gate-baselined.sh" }\n  }\n}\n' 0 > "$w/.claude/harness.json" ;;
+    samever) put_manifest "$w" 8.0.0 ;;
+    tabdup) put_manifest "$w" 8.1.0 omitted
+      local tn; tn=$(printf 'scripts/gate-baselined.sh\tx')
+      cp "$w/scripts/gate-baselined.sh" "$w/$tn"; printf '%s\n' "$tn" >> "$w/.claude/seeded-paths.txt"
+      python3 - "$w/.claude/harness.json" "$tn" "$(sha "$w/$tn")" <<'PY'
+import sys
+p, tn, oh = sys.argv[1:4]
+s = open(p).read()
+i = s.index('"seeded_files": {\n') + len('"seeded_files": {\n')
+open(p, 'w').write(s[:i] + '    "%s": { "origin_hash": "%s", "path": "%s" },\n' % (tn, oh, tn) + s[i:])
+PY
+      ;;
+  esac
+  git -C "$w" add -A; git -C "$w" commit -q -m refresh; run "$w"
+}
+mkr wrap_refresh_ok honest
+check 0 "$EC" "wrapper refresh: a refresh with a matching manifest hash and a newer version passes ($OUT)"
+mkr wrap_refresh_forged forged
+check 1 "$EC" "wrapper refresh: a manifest hash that does not match still flags ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'the gate wrapper is changed')" "wrapper refresh: forged names the wrapper ($OUT)"
+mkr wrap_refresh_omitted omitted
+check 1 "$EC" "wrapper refresh: a manifest that omits the wrapper but lists another file with a correct hash still flags ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'the gate wrapper is changed')" "wrapper refresh: omitted names the wrapper ($OUT)"
+mkr wrap_refresh_stale stale
+check 1 "$EC" "wrapper refresh: a manifest row with a stale wrapper hash still flags ($OUT)"
+mkr wrap_refresh_tabdup tabdup
+check 1 "$EC" "wrapper refresh: a tab-named copy of the edited wrapper does not vouch for the edited wrapper ($OUT)"
+mkr wrap_refresh_same samever
+check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
+
+# (g) eslint global ignores: only a top-level object whose only keys are ignores (and name) is global; an ignores nested in a file-scoped object is scoped and is not baselined.
+al_with_eslint() {
+  local name=$1 cfg=$2 w="$T/$1"
+  mk "$name"; git -C "$w" checkout -q main
+  printf '%s\n' "$cfg" > "$w/eslint.config.mjs"
+  git -C "$w" add -A; git -C "$w" commit -q -m e; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
+}
+# bootstrap-granted repo: a refresh that records an ignore; reproduces what base_ignores reads
+base_ign() { (cd "$1" && mb=$(git merge-base main HEAD) && wd=$(mktemp -d "$T/wd.XXXXXX") && export mb wd && eval "$(sed -n '/^show()/p;/^ign_norm()/p;/^ign_strings()/p' scripts/gate-ratchet.sh)" && eval "$(sed -n "/^IFS= read -r -d '' ESL_IGN/,/^base_ignores() {/p" scripts/gate-ratchet.sh | sed '$d')" && eval "$(awk '/^base_ignores\(\)/,/^}/' scripts/gate-ratchet.sh)" && base_ignores "" | ign_norm | sort -u; rm -rf "$wd"); }
+al_with_eslint ig_scoped "export default [{ files: ['src/**'], ignores: ['src/x/**'], rules: { semi: 'error' } }];"
+check 0 "$(base_ign "$T/ig_scoped" | grep -c 'src/x')" "ignores: a file-scoped ignores is not a global ignore"
+al_with_eslint ig_scoped_nested "export default [{ files: ['src/**'], ignores: ['src/x/**'] }, { ignores: ['dist/**'] }];"
+check 0 "$(base_ign "$T/ig_scoped_nested" | grep -c 'src/x')" "ignores: a scoped ignores beside a global one is not baselined"
+check 1 "$(base_ign "$T/ig_scoped_nested" | grep -c '^dist$')" "ignores: the top-level global ignores is read"
+al_with_eslint ig_scoped_braces "export default [{ files: ['**/*.ts'], languageOptions: { parserOptions: { project: true } }, rules: {}, ignores: ['src/x/**'] }];"
+check 0 "$(base_ign "$T/ig_scoped_braces" | grep -c 'src/x')" "ignores: a scoped ignores after nested braces is not global"
+al_with_eslint ig_scoped_inner "export default [{ files: ['**/*.ts'], settings: { ignores: ['src/z/**'] } }, { ignores: ['dist/**'] }];"
+check 0 "$(base_ign "$T/ig_scoped_inner" | grep -c 'src/z')" "ignores: an ignores inside a nested object of a scoped object is not global"
+check 1 "$(base_ign "$T/ig_scoped_inner" | grep -c '^dist$')" "ignores: the real global one beside it is read"
+al_with_eslint ig_global "export default [{ ignores: ['dist/**'] }, { rules: { semi: 'error' } }];"
+check 1 "$(base_ign "$T/ig_global" | grep -c '^dist$')" "ignores: a top-level ignores-only object is global"
+al_with_eslint ig_global_name "export default [{ name: 'g', ignores: ['dist/**'] }];"
+check 1 "$(base_ign "$T/ig_global_name" | grep -c '^dist$')" "ignores: a named ignores-only object is global"
+al_with_eslint ig_nested_in_array "export default [{ files: ['a'], rules: { x: [{ ignores: ['src/y/**'] }] } }];"
+check 0 "$(base_ign "$T/ig_nested_in_array" | grep -c 'src/y')" "ignores: an ignores object nested deeper is not global"
+al_with_eslint ig_global_fn "export default [globalIgnores(['build/**'])];"
+check 1 "$(base_ign "$T/ig_global_fn" | grep -c '^build$')" "ignores: globalIgnores is read"
+
 # Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
 mk pinned
 (cd "$T/pinned" && mkdir -p .claude/skills/skill-audit .claude/skills/test-consolidate \

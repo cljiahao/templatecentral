@@ -75,6 +75,43 @@ baseline 'duplication\tsrc/app.ts\t4\n'
 commit_all "$D"
 rat; check 0 "$EC" "probe 1b: a duplication row in the adoption baseline passes the ratchet ($OUT)"
 
+# 1c the grant must vouch for the helpers that judge the baseline: a manifest without a row for lib.sh (others valid) is no baseline grant.
+adopt p1c
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.b '/"scripts\/lib.sh": {/d' "$D/.claude/harness.json"; rm -f "$D/.claude/harness.json.b"
+commit_all "$D"
+rat; check 1 "$EC" "probe 1c: a manifest with no lib.sh row does not grant the adoption baseline ($OUT)"
+has "new baseline file" "$OUT" "probe 1c: the baseline is reported as a new file"
+
+# 1d the helpers need a vouch row of exactly hash<TAB>path. A missing gate-baseline.sh row is no baseline grant.
+adopt p1d
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.b '/"scripts\/gate-baseline.sh": {/d' "$D/.claude/harness.json"; rm -f "$D/.claude/harness.json.b"
+commit_all "$D"
+rat; check 1 "$EC" "probe 1d: a manifest with no gate-baseline.sh row does not grant the adoption baseline ($OUT)"
+has "new baseline file" "$OUT" "probe 1d: the baseline is reported as a new file"
+
+# 1e tabdup: a modified helper, its real row dropped, and a byte-identical copy of the modified file at a tab-named path listed with its hash. The tab-named row must not vouch for the real path.
+for tf in gate-baseline.sh lib.sh; do
+  adopt "p1e_$tf"
+  baseline 'lint\tsrc/app.ts\t3\n'
+  tn=$(printf 'scripts/%s\tx' "$tf")
+  echo '# tampered' >> "$D/scripts/$tf"
+  cp "$D/scripts/$tf" "$D/$tn"; oh=$(sha "$D/$tn")
+  printf '%s\n' "$tn" >> "$D/.claude/seeded-paths.txt"
+  sed -i.b "/\"scripts\/$tf\": {/d" "$D/.claude/harness.json"; rm -f "$D/.claude/harness.json.b"
+  python3 - "$D/.claude/harness.json" "$tn" "$oh" <<'PY'
+import sys
+p, tn, oh = sys.argv[1:4]
+s = open(p).read()
+row = '    "%s": { "origin_hash": "%s", "path": "%s" },\n' % (tn, oh, tn)
+i = s.index('"seeded_files": {\n') + len('"seeded_files": {\n')
+open(p, 'w').write(s[:i] + row + s[i:])
+PY
+  commit_all "$D"
+  rat; check 1 "$EC" "probe 1e: a tab-named copy of $tf does not vouch for the tampered $tf ($OUT)"
+done
+
 # 2 the same with 900 project lines: change-size fails, budgets unchanged.
 adopt p2
 lines 900 "$D/src/big.ts"

@@ -5,6 +5,7 @@
 # The limits are fixed in this file and complexipy reads no config (--isolated) and honours no inline ignore comment (--no-ignore), so a project cannot loosen them from pyproject.toml or a comment; the ratchet gate and the protect-files hook guard this file.
 # Fails closed: a missing complexipy or python3 is an error with the install command, never a skip.
 # The ruff rules this gate relies on (C901, FIX001, FIX002, BLE, ASYNC, A) must stay in the lint select or extend-select array of the ruff config, and no ignore, extend-ignore, per-file-ignores, extend-per-file-ignores, external or unfixable entry may cover them (a per-file-ignores KEY that is a plain glob under .claude/, with no "..", is the harness's own files and is allowed). The config is parsed with tomllib (python3, stdlib) and the parsed tree is judged, so no TOML spelling hides a switch-off. The first of .ruff.toml, ruff.toml and pyproject.toml found is the file read; an "extend" key, a lint key the gate does not know, a file that does not parse and a python3 without tomllib all fail. Every one of these is a config failure that exits 2, never 1, so a gate baseline (which forgives only exit 1 findings) can never forgive a dropped rule.
+# The nested-config walk skips .git, .venv, venv, node_modules, __pycache__, .tox, site-packages and the tool cache folders only outside src/; under src/ every folder is walked, so a config inside src/venv is refused even though ruff's default exclude would skip that folder (fail closed).
 # Will not catch: findings recorded in the gate baseline at adoption until they grow (a count is per file, so a fixed finding swapped for a new one in the same file passes), a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
 set -uo pipefail
 export LC_ALL=C
@@ -124,7 +125,9 @@ for lvl in (ruff, lint):
 import os
 SKIP = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "site-packages", ".mypy_cache", ".ruff_cache", ".pytest_cache"}
 for root, dirs, files in os.walk("."):
-    dirs[:] = sorted(x for x in dirs if x not in SKIP and os.path.join(root, x) != "./.claude/.harness-base" and not os.path.islink(os.path.join(root, x)))
+    # Under src/ nothing is skipped by name: a project that sets exclude = [] makes ruff lint src/venv, src/node_modules and the like and apply a config found there. Outside src/ the vendor and cache names stay skipped.
+    insrc = root == "./src" or root.startswith("./src/")
+    dirs[:] = sorted(x for x in dirs if (insrc or x not in SKIP) and os.path.join(root, x) != "./.claude/.harness-base" and not os.path.islink(os.path.join(root, x)))
     if root == ".": continue
     for fn in files:
         path = os.path.join(root, fn)[2:]
