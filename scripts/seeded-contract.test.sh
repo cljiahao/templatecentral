@@ -83,12 +83,18 @@ done
 
 # --- the base comes from git config templatecentral.base when no argument or GATE_BASE names one (a project whose base is develop)
 new_app cfgbase fastapi
-git -C "$D" update-ref refs/remotes/origin/develop main
+# Discriminating fixture: the work branch changes the entry point and the contract together. Against origin/main that pair fails; against origin/develop (= the work head) the diff is empty and the run passes.
+cp "$FIX/openapi.changed.json" "$D/openapi.json"
+printf '# changed\n' >> "$D/scripts/export-openapi.py"
+git -C "$D" add -A
+git -C "$D" commit -q -m "change entry point and contract"
+git -C "$D" update-ref refs/remotes/origin/main main
+git -C "$D" update-ref refs/remotes/origin/develop HEAD
 git -C "$D" config templatecentral.base origin/develop
-OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.changed.json" bash "$GATE" 2>&1)
 EC=$?
 check 0 "$EC" "templatecentral.base origin/develop is the base, not origin/main ($OUT)"
-hasnt "origin/main" "$OUT" "the run never names origin/main when the key is set"
+hasnt "both changed in this diff" "$OUT" "the pair rule does not fire: the base used is origin/develop, not origin/main"
 git -C "$D" config templatecentral.base origin/nope
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 EC=$?

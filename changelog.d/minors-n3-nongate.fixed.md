@@ -1,0 +1,1 @@
+- Adopt refresh keeps lint-staged when GitLab, Jenkins, CircleCI or Bitbucket pipelines run it and no longer adds an empty `scripts` object to package.json; the seeded python pre-commit ruff autofix prints every fix (`--show-fixes`); harness-merge computes the dropped-line count once; the `templatecentral.base` contract test now fails if the base falls back to origin/main.
