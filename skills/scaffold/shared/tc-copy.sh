@@ -587,13 +587,13 @@ JS
       # A range exclude (two exact versions joined by ||) is not a name the allow-list can hold: split each exact-version range into one list line per version, in place.
       pw="$TGT/pnpm-workspace.yaml"
       if grep -Eq '^[[:space:]]*-[[:space:]]+["'"'"']?(@?[A-Za-z0-9._/-]+)@[0-9][^ ]*([[:space:]]+\|\|[[:space:]]+[0-9][^ "'"'"']*)+["'"'"']?[[:space:]]*$' "$pw"; then
-        rm -f -- "$pw".tc-new.* # temp files of an earlier run that stopped
         pwt="$pw.tc-new.$$"
         tmpnew "$pwt" || stop "cannot create $pwt"
         # The old file stays as .tc-bak so the split can be undone; an existing .tc-bak is never overwritten.
         # A .tc-bak that is a regular file with the exact bytes of the workspace file is the leftover of a run that stopped before the split was written: the split is still undoable from it, so a rerun keeps it. Any other .tc-bak is not touched.
         if [ -L "$pw.tc-bak" ] || { [ -e "$pw.tc-bak" ] && ! cmp -s -- "$pw" "$pw.tc-bak"; }; then rm -f -- "$pwt"; stop "$pw.tc-bak already exists and is not a copy of the current $pw: move it away, then run this step again"; fi
         if [ ! -e "$pw.tc-bak" ]; then cp -p -- "$pw" "$pw.tc-bak" || { rm -f -- "$pwt"; stop "cannot write $pw.tc-bak"; }; fi
+        rm -f -- "$pw".tc-new.* # temp files of an earlier run that stopped; removed only once the step is sure to go on
         perl -ne '
           my $eol = s/(\r?\n)\z// ? $1 : "";
           if (/^([ \t]*)-[ \t]+(["\x27]?)(@?[A-Za-z0-9._\/-]+)@(\d[^\s"\x27|]*)((?:[ \t]+\|\|[ \t]+\d[^\s"\x27|]*)+)\2[ \t]*\z/) {

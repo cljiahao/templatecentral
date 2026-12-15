@@ -477,29 +477,34 @@ wsfix() { # name: a seeded adopt project whose workspace file holds a range excl
   printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/$1/pnpm-workspace.yaml"
 }
 wsfix wb; cp "$T/wb/pnpm-workspace.yaml" "$T/wb.orig"; cp -p "$T/wb/pnpm-workspace.yaml" "$T/wb/pnpm-workspace.yaml.tc-bak"
-printf 'stale\n' >"$T/wb/pnpm-workspace.yaml.tc-new.1"; commit_all "$T/wb" wb
+printf 'stale\n' >"$T/wb/pnpm-workspace.yaml.tc-new.1"; printf 'mine\n' >"$T/wb/pnpm-workspace.yaml.tc-newer"; commit_all "$T/wb" wb
 out=$(run "$T/wb" --apply)
 eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/wb/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/wb/pnpm-workspace.yaml" && echo yes || echo no)" "stale .tc-bak (same bytes): the split finishes"
 eq "yes" "$(cmp -s "$T/wb.orig" "$T/wb/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "stale .tc-bak (same bytes): it is still the original file"
 eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-new.1")" "stale .tc-bak: a temp file of the earlier run is removed"
+eq "mine" "$(cat "$T/wb/pnpm-workspace.yaml.tc-newer" 2>/dev/null)" "stale .tc-bak: a user file named .tc-newer is untouched"
 eq "1" "$(grep -c '^sharp@0.35.4$' "$T/wb/.claude/release-age-exclude.txt")" "stale .tc-bak: the exclude is recorded once"
 commit_all "$T/wb" wb2; th=$(treehash "$T/wb")
 out=$(run "$T/wb" --apply); eq "$th" "$(treehash "$T/wb")" "stale .tc-bak: a rerun changes no byte"
-wsfix wd; cp "$T/wd/pnpm-workspace.yaml" "$T/wd.orig"; printf 'something else\n' >"$T/wd/pnpm-workspace.yaml.tc-bak"; commit_all "$T/wd" wd
+wsfix wd; cp "$T/wd/pnpm-workspace.yaml" "$T/wd.orig"; printf 'something else\n' >"$T/wd/pnpm-workspace.yaml.tc-bak"; printf 'stale\n' >"$T/wd/pnpm-workspace.yaml.tc-new.1"; printf 'mine\n' >"$T/wd/pnpm-workspace.yaml.tc-newer"; commit_all "$T/wd" wd
 out=$(run "$T/wd" --apply)
 eq "yes" "$(grep -q '^  - sharp@0.35.4 || 0.35.5$' "$T/wd/pnpm-workspace.yaml" && echo yes || echo no)" "other .tc-bak: the range exclude is not split"
 eq "something else" "$(cat "$T/wd/pnpm-workspace.yaml.tc-bak")" "other .tc-bak: it is not overwritten"
+eq "stale" "$(cat "$T/wd/pnpm-workspace.yaml.tc-new.1" 2>/dev/null)" "other .tc-bak: a stopped step deletes nothing (the .tc-new file stays)"
+eq "mine" "$(cat "$T/wd/pnpm-workspace.yaml.tc-newer" 2>/dev/null)" "other .tc-bak: a user file named .tc-newer is untouched"
 contains "other .tc-bak: the message says what to do" "is not a copy of the current" "$out"
 # env placeholders: a path with a space is written whole; a path with a .. segment is refused with a message and nothing outside the project is touched
 seed "$T/fe" nestjs adopt
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fe/package.json"
-mkdir -p "$T/fe/sub dir" "$T/fe/a..b" "$T/fe-out"
+mkdir -p "$T/fe/sub dir" "$T/fe/a..b" "$T/fe-out" "$T/fe-abs"
+printf 'PORT=3000\n' >"$T/fe-abs/.env.example"
 printf 'PORT=3000\n' >"$T/fe/sub dir/.env.example"; printf 'PORT=3000\n' >"$T/fe/a..b/.env.example"; printf 'PORT=3000\n' >"$T/fe-out/.env.example"
 { printf '#!/usr/bin/env bash\n'
   printf '%s\n' "echo 'check-env-example: the code reads TC_SPACE but sub dir/.env.example does not list it. Add.' >&2" \
     "echo 'check-env-example: the code reads TC_DOTS but a..b/.env.example does not list it. Add.' >&2" \
     "echo 'check-env-example: the code reads TC_UP but ../fe-out/.env.example does not list it. Add.' >&2" \
     "echo 'check-env-example: the code reads TC_DEEP but sub dir/../../fe-out/.env.example does not list it. Add.' >&2" \
+    "echo 'check-env-example: the code reads TC_ABS but $T/fe-abs/.env.example does not list it. Add.' >&2" \
     "exit 1"; } >"$T/fe/scripts/check-env-example.sh"
 commit_all "$T/fe" fe
 out=$(run "$T/fe" --apply)
@@ -508,6 +513,8 @@ contains "env path with a space: the output names the whole path" "to sub dir/.e
 contains "env path with dots in a name: the placeholder is appended" "# TC_DOTS=" "$(cat "$T/fe/a..b/.env.example")"
 absent "env path with a .. segment: nothing outside the project is written" "TC_" "$(cat "$T/fe-out/.env.example")"
 contains "env path with a .. segment: the refusal is said" "was not appended to ../fe-out/.env.example" "$out"
+absent "env path that is absolute: nothing outside the project is written" "TC_" "$(cat "$T/fe-abs/.env.example")"
+contains "env path that is absolute: the refusal is said" "was not appended to $T/fe-abs/.env.example" "$out"
 contains "env path with a .. segment in the middle: the refusal is said" "was not appended to sub dir/../../fe-out/.env.example" "$out"
 # the coverage run (the test suite) is adopt-only: a scaffold-route refresh never runs it
 seed "$T/fs" nestjs scaffold
