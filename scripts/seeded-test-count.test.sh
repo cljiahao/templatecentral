@@ -7,6 +7,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$REPO_ROOT/scripts/pnpm-install-retry.sh" || { echo "seeded-test-count.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
 SH="$REPO_ROOT/skills/scaffold"
 GATE="$SH/shared/template/scripts/check-test-count.sh"
 PYDIRS="$SH/shared/template-py/scripts/py-test-dirs.sh"
@@ -236,7 +238,7 @@ if [ "$real_ok" -eq 1 ]; then
     printf 'import { it, expect } from "vitest";\nit("one", () => { expect(1).toBe(1); });\nit("two", () => { expect(2).toBe(2); });\n' > "$T/base-ts/src/$n.test.ts"
   done
   printf 'min_tests 4\n' > "$T/base-ts/.claude/test-count.txt"
-  (cd "$T/base-ts" && pnpm install --ignore-scripts > "$T/ts-install.log" 2>&1)
+  (cd "$T/base-ts" && pnpm_install_retry --ignore-scripts > "$T/ts-install.log" 2>&1)
   check 0 $? "vitest fixture installs: $(tail -n 2 "$T/ts-install.log" | tr '\n' ' ')"
   VENV=$T/venv
   python3 -m venv "$VENV" > "$T/venv.log" 2>&1 && "$VENV/bin/pip" install -q pytest > "$T/pip.log" 2>&1

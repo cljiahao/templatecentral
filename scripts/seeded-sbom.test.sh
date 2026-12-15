@@ -7,6 +7,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$REPO_ROOT/scripts/pnpm-install-retry.sh" || { echo "seeded-sbom.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
 SH="$REPO_ROOT/skills/scaffold/shared"
 GATE="$SH/template/scripts/generate-sbom.sh"
 
@@ -512,7 +514,8 @@ if [ "$real_ok" -eq 1 ]; then
   mkdir -p "$D"
   TC_STACK=nextjs TC_PART=stack bash "$SH/tc-copy.sh" "$D" > /dev/null
   check 0 $? "nextjs scaffold copies"
-  (cd "$D" && pnpm install > "$T/next-install.log" 2>&1)
+  # shellcheck disable=SC2119 # no arguments on purpose
+  (cd "$D" && pnpm_install_retry > "$T/next-install.log" 2>&1)
   check 0 $? "nextjs scaffold installs: $(tail -n 3 "$T/next-install.log" | tr '\n' ' ')"
   run "$D"
   check 0 "$EC" "real nextjs scaffold produces an SBOM ($OUT)"
@@ -528,7 +531,8 @@ if [ "$real_ok" -eq 1 ]; then
     mkdir -p "$D"
     TC_STACK=$stack TC_PART=stack bash "$SH/tc-copy.sh" "$D" > /dev/null
     check 0 $? "$stack scaffold copies"
-    (cd "$D" && env -u CI pnpm install > "$T/$stack-install.log" 2>&1)
+    # shellcheck disable=SC2119 # no arguments on purpose
+    (cd "$D" && unset CI && pnpm_install_retry > "$T/$stack-install.log" 2>&1)
     check 0 $? "$stack scaffold installs: $(tail -n 3 "$T/$stack-install.log" | tr '\n' ' ')"
     run "$D"
     check 0 "$EC" "real $stack scaffold produces an SBOM ($OUT)"

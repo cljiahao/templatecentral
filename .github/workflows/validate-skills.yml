@@ -640,6 +640,8 @@ jobs:
         run: bash scripts/defect-report.test.sh
       - name: Assert helper fails closed
         run: bash scripts/assert-lib.test.sh
+      - name: pnpm install retry helper tests
+        run: bash scripts/pnpm-install-retry.test.sh
       - name: Migrate gate baseline tests
         run: bash scripts/migrate-baseline.test.sh
       - name: Day-two gates on an adopted project
