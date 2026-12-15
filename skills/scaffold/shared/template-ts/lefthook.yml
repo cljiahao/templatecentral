@@ -4,8 +4,8 @@ pre-commit:
   parallel: false
   commands:
     format-lint:
-      glob: "*.{ts,tsx,js,mjs,cjs}"
-      # eslint --fix first, prettier last, so a removed disable comment leaves no prettier failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
+      glob: "*.{ts,tsx,js,mjs,cjs,jsonc}"
+      # eslint --fix first, prettier last, so a removed disable comment leaves no prettier failure. Seeded harness files matching the manifest hash stay out; project files are always linted. A .jsonc file such as knip.jsonc has no eslint config, so --no-warn-ignored skips it there and only prettier formats it.
       exclude:
         - .claude/.harness-base/**
       run: bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}

@@ -371,6 +371,91 @@ eq "no" "$([ -e "$T/ts5/knip.jsonc" ] && echo yes || echo no)" "knip: an existin
 # the seeded docs/harness.md names no stack-only doc: refresh and adopt never write docs/architecture.md, and check-docs fails on a backticked path that is missing
 eq "0" "$(grep -c 'docs/architecture\.md' "$ROOT/skills/scaffold/shared/template-late/docs/harness.md")" "seeded harness.md: no path to a doc the adopt route does not write"
 
+# First-push cleanliness (adopt route): scripts rewired, named eslint export, range excludes split, test-count, env placeholders, prettier over written files, exec bit
+seed "$T/fp1" nestjs adopt
+rm -f "$T/fp1/knip.jsonc"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "check": "prettier --check . && eslint . && tsc --noEmit",\n    "test:ci": "vitest run --coverage",\n    "lint": "eslint src --cache --fix"\n  }\n}\n' >"$T/fp1/package.json"
+printf "import js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n" >"$T/fp1/eslint.config.mjs"
+printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/fp1/pnpm-workspace.yaml"
+mkdir -p "$T/fp1/src" "$T/fp1/node_modules/.bin"
+printf 'export const k = process.env.TC_FP_KEY;\n' >"$T/fp1/src/a.ts"
+printf 'PORT=3000\n' >"$T/fp1/.env.example"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "$(dirname "$0")/../../.prettier-args"\n' >"$T/fp1/node_modules/.bin/prettier"; chmod +x "$T/fp1/node_modules/.bin/prettier"
+rm -f "$T/fp1/.claude/test-count.txt"
+commit_all "$T/fp1" fp1
+out=$(run "$T/fp1" --apply)
+want_check=$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$ROOT/skills/scaffold/nestjs/template/package.json")
+eq "$want_check" "$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$T/fp1/package.json")" "rewire: check is the seeded line"
+eq "prettier --check . && eslint . && tsc --noEmit" "$(node -e 'console.log(require(process.argv[1]).scripts["check:project"])' "$T/fp1/package.json")" "rewire: the old check is kept as check:project"
+eq "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$ROOT/skills/scaffold/nestjs/template/package.json")" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/fp1/package.json")" "rewire: test:ci is the seeded line"
+eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src --fix" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fp1/package.json")" "rewire: lint is wrapped and --cache dropped"
+contains "named export: the config exports tcConfig" "export default tcConfig;" "$(cat "$T/fp1/eslint.config.mjs")"
+absent "named export: no anonymous default export" "export default [" "$(cat "$T/fp1/eslint.config.mjs")"
+eq "sharp@0.35.4${NL:-
+}sharp@0.35.5" "$(grep '^sharp@' "$T/fp1/.claude/release-age-exclude.txt")" "range exclude: one exact entry per version recorded"
+eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/fp1/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/fp1/pnpm-workspace.yaml" && echo yes || echo no)" "range exclude: workspace file lists one version per line"
+eq "min_tests 1" "$(grep '^min_tests' "$T/fp1/.claude/test-count.txt" 2>/dev/null)" "test-count: created at min_tests 1"
+contains "env: placeholder appended" "# TC_FP_KEY=" "$(cat "$T/fp1/.env.example")"
+contains "env: listed in the output" "TC_FP_KEY" "$out"
+contains "coverage: no node_modules install gives the exact command" "set-coverage-floor.sh" "$out"
+contains "prettier: knip.jsonc and the edited files run through the project's prettier" "knip.jsonc" "$(cat "$T/fp1/.prettier-args" 2>/dev/null)"
+eq "yes" "$([ ! -e "$T/fp1/.env" ] && echo yes || echo no)" "env: no .env written"
+commit_all "$T/fp1" applied; th=$(treehash "$T/fp1")
+out=$(run "$T/fp1" --apply); eq "$th" "$(treehash "$T/fp1")" "first-push: a second --apply changes no byte"
+# a non-plain check or lint stays manual with a precise note
+seed "$T/fp2" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "check": "make check",\n    "lint": "next lint"\n  }\n}\n' >"$T/fp2/package.json"; commit_all "$T/fp2" fp2
+out=$(run "$T/fp2" --apply)
+eq "make check" "$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$T/fp2/package.json")" "rewire: a non-plain check is not touched"
+contains "rewire: the manual note names the script" "package.json script check is not a plain known form" "$out"
+contains "rewire: the manual note names lint" "package.json script lint is not a plain eslint command" "$out"
+# lint flags with a separate value token: kept out of the paths, or manual; the old line is kept as lint:project
+for lv in "eslint src --max-warnings 0 --cache" "eslint src --max-warnings=5"; do
+  seed "$T/fl" nestjs adopt
+  printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "lint": "%s"\n  }\n}\n' "$lv" >"$T/fl/package.json"; commit_all "$T/fl" fl
+  out=$(run "$T/fl" --apply)
+  eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fl/package.json")" "lint [$lv]: no stray value token becomes a path"
+  eq "$lv" "$(node -e 'console.log(require(process.argv[1]).scripts["lint:project"])' "$T/fl/package.json")" "lint [$lv]: the old line is kept as lint:project"
+  rm -rf "$T/fl"
+done
+seed "$T/fl" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "lint": "eslint src --format json"\n  }\n}\n' >"$T/fl/package.json"; commit_all "$T/fl" fl
+out=$(run "$T/fl" --apply)
+eq "eslint src --format json" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fl/package.json")" "lint: a flag with a separate value stays manual"
+contains "lint: the manual note prints the old line" 'eslint src --format json' "$out"
+rm -rf "$T/fl"
+# a project with no test runner and no test file gets no test:ci: the duplicate-tests gate exits 2 on a declared test script with no test file
+seed "$T/ft" nestjs adopt
+find "$T/ft" \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -exec rm -f {} +
+eq "0" "$(find "$T/ft" \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -print | wc -l | tr -d ' ')" "test:ci fixture: no test file is left (GNU find refuses -delete with -prune, so rm runs through -exec)"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ft/package.json"; commit_all "$T/ft" ft
+out=$(run "$T/ft" --apply)
+eq "undefined" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/ft/package.json")" "test:ci: a project with no tests is not given one"
+contains "test:ci: the NOTE says why" "package.json script test:ci was not added" "$out"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "devDependencies": {"vitest": "4.0.0"}\n}\n' >"$T/ft/package.json"; commit_all "$T/ft" ft2
+out=$(run "$T/ft" --apply)
+eq "yes" "$(node -e 'console.log(typeof require(process.argv[1]).scripts["test:ci"] === "string" ? "yes" : "no")' "$T/ft/package.json")" "test:ci: a project with vitest is given the seeded line"
+rm -rf "$T/ft"
+# a CRLF workspace file keeps its CRs when a range exclude is split, and the old file is kept as .tc-bak
+seed "$T/fw" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fw/package.json"
+printf 'minimumReleaseAge: 10080\r\nminimumReleaseAgeExclude:\r\n  - sharp@0.35.4 || 0.35.5\r\n  - other@1.0.0\r\n' >"$T/fw/pnpm-workspace.yaml"
+cp "$T/fw/pnpm-workspace.yaml" "$T/fw.orig"; commit_all "$T/fw" fw
+out=$(run "$T/fw" --apply)
+eq "5" "$(tr -cd '\r' <"$T/fw/pnpm-workspace.yaml" | wc -c | tr -d ' ')" "workspace split: every line keeps its CR"
+eq "yes" "$(cmp -s "$T/fw.orig" "$T/fw/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: the old file is kept as .tc-bak"
+# the coverage run (the test suite) is adopt-only: a scaffold-route refresh never runs it
+seed "$T/fs" nestjs scaffold
+commit_all "$T/fs" fs
+out=$(run "$T/fs" --apply)
+absent "coverage: a scaffold route never runs the coverage measurement" "Coverage floor" "$out"
+# the py hook keeps its exec bit through the refresh
+seed "$T/fp3" fastapi adopt
+chmod 644 "$T/fp3/.claude/hooks/user-prompt-guard.py"; commit_all "$T/fp3" fp3
+out=$(run "$T/fp3" --apply)
+eq "yes" "$([ -x "$T/fp3/.claude/hooks/user-prompt-guard.py" ] && echo yes || echo no)" "exec bit: user-prompt-guard.py is executable after the refresh"
+
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
 jobs_list="nestjs nextjs vite-react fastapi misc"

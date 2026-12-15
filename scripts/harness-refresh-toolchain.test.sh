@@ -267,4 +267,82 @@ printf 'import js from "@eslint/js";\nexport default wrap(js.configs.recommended
 out=$(refresh "$T/odd")
 case "$out" in *"ignores: ['scripts/"*) ok "open shape: manual ignore note printed" ;; *) no "open shape: no manual ignore note" ;; esac
 
+echo "== the adopt wrapper export (const tcConfig = [ ... ]; export default tcConfig;) gets the ignores only when it is unambiguous"
+# Every fixture already holds the complexity rule, so only the ignores step touches the config.
+RULE="  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },"
+tcfix() { # name, body: a seeded nextjs project whose eslint config is the given text
+  seed "$T/$1" nextjs && printf '%s\n' "$2" >"$T/$1/eslint.config.mjs"
+}
+tcfix tc-ok "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default tcConfig;"
+out=$(refresh "$T/tc-ok")
+has "tcConfig wrapper: seeded scripts ignored" 'check-comments' "$T/tc-ok/eslint.config.mjs"
+has "tcConfig wrapper: base copies ignored" "'.claude/.harness-base/**'" "$T/tc-ok/eslint.config.mjs"
+if awk '/^const tcConfig = \[$/ { a = 1 } a && /check-comments/ { f = 1 } /^\];$/ { a = 0 } END { exit !f }' "$T/tc-ok/eslint.config.mjs"; then ok "tcConfig wrapper: the ignores sit inside the tcConfig array"; else no "tcConfig wrapper: the ignores are not inside the array"; fi
+case "$out" in *"Added the ignores for the seeded harness files"*) ok "tcConfig wrapper: the edit is reported" ;; *) no "tcConfig wrapper: edit not reported: $out" ;; esac
+c1=$(cksum <"$T/tc-ok/eslint.config.mjs"); refresh "$T/tc-ok" >/dev/null; c2=$(cksum <"$T/tc-ok/eslint.config.mjs")
+if [ "$c1" = "$c2" ]; then ok "tcConfig wrapper: a second refresh changes no byte"; else no "tcConfig wrapper: second refresh changed the config"; fi
+
+untouched() { # name, label: the config is byte-identical after a refresh and the manual note is printed
+  local before after o
+  before=$(cksum <"$T/$1/eslint.config.mjs"); o=$(refresh "$T/$1"); after=$(cksum <"$T/$1/eslint.config.mjs")
+  if [ "$before" = "$after" ]; then ok "$2: the config is not written"; else no "$2: the config was changed"; fi
+  case "$o" in *"ignores: ['scripts/"*) ok "$2: the manual ignore note is printed" ;; *) no "$2: no manual ignore note: $o" ;; esac
+}
+tcfix tc-two "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+const tcConfig = [
+  js.configs.recommended,
+];
+
+export default tcConfig;"
+untouched tc-two "two tcConfig declarations"
+tcfix tc-reassign "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+tcConfig = [...tcConfig, { ignores: ['dist/**'] }];
+
+export default tcConfig;"
+untouched tc-reassign "a reassigned tcConfig"
+tcfix tc-nolit "import js from \"@eslint/js\";
+
+const tcConfig = build(js.configs.recommended,
+$RULE
+);
+
+export default tcConfig;"
+untouched tc-nolit "a tcConfig that is not an array literal"
+tcfix tc-noexport "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default [...tcConfig];"
+untouched tc-noexport "a tcConfig that is not the default export"
+# The old shape is unchanged: an array exported as the default still gets the ignores as the first element.
+tcfix tc-old "import js from \"@eslint/js\";
+
+export default [
+  js.configs.recommended,
+$RULE
+];"
+refresh "$T/tc-old" >/dev/null
+has "old export default [ form: seeded scripts ignored" 'check-comments' "$T/tc-old/eslint.config.mjs"
+if [ "$(sed -n '3p' "$T/tc-old/eslint.config.mjs")" = "export default [" ] && sed -n '4,5p' "$T/tc-old/eslint.config.mjs" | grep -q "ignores"; then ok "old export default [ form: ignores inserted right after the anchor"; else no "old export default [ form: no ignores block after the anchor"; fi
+
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED"; exit 1; fi

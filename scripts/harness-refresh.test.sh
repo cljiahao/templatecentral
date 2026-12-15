@@ -1480,6 +1480,15 @@ rt_fix "$T/rt-e-$RT" && {
   printf '{"hooks":{"x":"%s"}}\n' "$RT.sh" >"$T/rt-e-$RT/.claude/settings.local.json"; commit "$T/rt-e-$RT" retired
   out=$(run "$T/rt-e-$RT" --apply); check "$RT: settings.local.json that names the hook keeps it" yes "$(test -e "$T/rt-e-$RT/$RTP" && echo yes || echo no)"
 }
+# a retired hook still at the origin hash the project recorded is retired and removable even when that body is no row of the list (it is not SHADOW)
+RTBODY_KEEP=$RTBODY; RTBODY="$T/retired-alt-$RT.body"
+printf '#!/usr/bin/env bash\n# another released body of the retired %s hook\nexit 0\n' "$RT" >"$RTBODY"
+rt_fix "$T/rt-f-$RT" && {
+  commit "$T/rt-f-$RT" retired
+  out=$(run "$T/rt-f-$RT"); contains "$RT: a retired hook at its recorded origin hash is STALE in the plan" "STALE     $RTP" "$out"
+  out=$(run "$T/rt-f-$RT" --apply); check "$RT: a retired hook at its recorded origin hash is removed" no "$(test -e "$T/rt-f-$RT/$RTP" && echo yes || echo no)"
+}
+RTBODY=$RTBODY_KEEP
 done
 
 fi # shard-end recovery

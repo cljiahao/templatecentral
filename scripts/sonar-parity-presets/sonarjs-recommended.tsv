@@ -1,5 +1,5 @@
-# pin: npm eslint-plugin-sonarjs 4.2.2
-# version: eslint-plugin-sonarjs 4.2.2
+# pin: npm eslint-plugin-sonarjs 4.2.3
+# version: eslint-plugin-sonarjs 4.2.3
 # source: eslint-plugin-sonarjs configs.recommended (meta.docs.recommended true -> error, else off); name, key and requiresTypeChecking from each rule's generated-meta.js
 # columns: rule<TAB>level<TAB>sonar key<TAB>requires type information 0|1<TAB>name
 sonarjs/function-name	off	S100	0	Function and method names should comply with a naming convention
@@ -19,6 +19,7 @@ sonarjs/no-equals-in-for-termination	error	S888	0	Equality operators should not 
 sonarjs/no-extra-arguments	error	S930	0	Function calls should not pass extra arguments
 sonarjs/no-collapsible-if	off	S1066	0	Mergeable "if" statements should be combined
 sonarjs/expression-complexity	off	S1067	0	Expressions should not be too complex
+sonarjs/links-identical-texts-different-targets	error	S1101	0	Links with identical accessible names should have identical targets
 sonarjs/no-redundant-parentheses	off	S1110	0	Redundant pairs of parentheses should be removed
 sonarjs/no-labels	error	S1119	0	Labels should not be used
 sonarjs/no-nested-assignment	error	S1121	0	Assignments should not be made from within sub-expressions
@@ -167,7 +168,7 @@ sonarjs/no-undefined-argument	error	S4623	1	"undefined" should not be passed as 
 sonarjs/no-nested-template-literals	error	S4624	0	Template literals should not be nested
 sonarjs/prefer-promise-shorthand	error	S4634	0	Shorthand promises should be used
 sonarjs/os-command	off	S4721	0	OS commands should not be executed using a shell interpreter
-sonarjs/no-redundant-optional	error	S4782	1	Optional property declarations should not use both '?' and 'undefined' syntax
+sonarjs/no-redundant-optional	error	S4782	1	Optional properties should not redundantly include 'undefined'
 sonarjs/hashing	error	S4790	0	Weak hashing algorithms should not be used
 sonarjs/bool-param-default	off	S4798	0	Optional boolean parameters should have default value
 sonarjs/no-try-promise	error	S4822	1	Promise rejections should not be caught by "try" blocks

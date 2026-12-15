@@ -988,10 +988,10 @@ has "cannot prove it covers all source files or only tests" "$OUT" "partial late
 
 # --- preset pins: a snapshot must match the pin in versions.txt
 fresh_root pin_mismatch
-edit "$SC/shared/versions.txt" "s.replace('eslint-plugin-sonarjs         4.2.2', 'eslint-plugin-sonarjs         4.2.3')"
+edit "$SC/shared/versions.txt" "s.replace('eslint-plugin-sonarjs         4.2.3', 'eslint-plugin-sonarjs         4.2.4')"
 run "$T/control.tsv"
 check 1 "$EC" "a snapshot for another version than versions.txt pins fails"
-has "snapshot sonarjs-recommended was generated for npm eslint-plugin-sonarjs 4.2.2 but versions.txt pins 4.2.3; regenerate it" "$OUT" "pin mismatch message"
+has "snapshot sonarjs-recommended was generated for npm eslint-plugin-sonarjs 4.2.3 but versions.txt pins 4.2.4; regenerate it" "$OUT" "pin mismatch message"
 
 fresh_root pin_missing
 edit "scripts/sonar-parity-presets/eslint-recommended.tsv" "''.join(l for l in s.splitlines(True) if not l.startswith('# pin:'))"
