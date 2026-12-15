@@ -10,6 +10,7 @@
 # Seeded files: a path that is committed at HEAD, unchanged in the working tree, and whose HEAD blob has the sha256 recorded in .claude/harness.json is not counted (seeded-diff.sh --seeded-head holds the rule: the hash in .claude/harness.json decides). An edited seeded file, a copy at another path, a row naming a path outside the tree and every other file count as before. An unreadable table or harness file exits 2. A seeded file that templateCentral itself ships with a bug is not counted either.
 # Bootstrap (lib.sh adoption_bootstrap): on the first push of a harness adoption branch (the merge base has no harness, HEAD declares the adopt route) or of a harness refresh branch (the base has an older harness, HEAD keeps its route and records a strictly newer version), with every seeded path matching the manifest hash, a copy under .claude/.harness-base/<p> whose bytes hash to the manifest hash of the seeded file <p> is not counted. Budgets stay as they are, the exclude list is still read from the base only, and project lines still count. A copy that differs, a file under .claude/.harness-base/ with no seeded name, and every file of a normal pull request count as before.
 # During a granted bootstrap only, the project-root pnpm-lock.yaml and uv.lock (regular files, the two lockfiles check-supply-chain.sh reads) are not counted either; every other lockfile name or folder counts. check-supply-chain.sh judges the two. Will not catch: lockfile content attacks, a compromised shipped harness, hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
+# Also in a granted bootstrap, harness-owned files are not counted: the .harness-base copy of every manifest row (any path, root-level files included) whose bytes hash to that row; .claude/harness.json when clean at HEAD; .claude/gate-baseline.txt when clean at HEAD, valid (v3 header, rows of the eleven known gates) and either new or holding every merge-base line word for word (append-only; a changed, loosened or deleted row counts the file); and a project-root requirements*.txt that is a pip-compile style lock (every requirement hashed, lib.sh tc_hashed_requirements). Will not catch: content of a file at its exact seeded hash; the correctness of baseline record sizes; rows added to a manifest together with a file of that hash (the seeded-diff.sh limit).
 # Limits: bytes weigh 1 line per 4 KB, so a diff of many short lines and no huge line weighs its git line count; a change that git reports as zero lines and zero bytes (a mode change) weighs 0.
 # linguist-generated is read at the merge base from a scratch git directory that shares the object store but has no info/attributes, with core.attributesFile off, so neither a changed .gitattributes nor a local .git/info/attributes line can drop a file from the count.
 # Every git call reads a changed file's name literally (GIT_LITERAL_PATHSPECS=1), so a name that looks like pathspec magic is a plain file name; a changed path whose own diff has no hunk although git counted lines is an exit 2.
@@ -175,7 +176,8 @@ if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
   adopt_entries=$(adoption_bootstrap "$mb" "$here/..") || adopt_entries=""
   if [ -n "$adopt_entries" ]; then
     : > "$tmp/mirror.txt"
-    while IFS="$tab" read -r want p; do
+    mirror_entries=$(adoption_manifest_entries "$here/..") || die "cannot read the manifest rows"
+    while IFS=' ' read -r want p; do
       [ -n "$p" ] || continue
       m="$top/${proj_prefix}.claude/.harness-base/$p"
       if [ ! -f "$m" ] || [ -L "$m" ]; then continue; fi
@@ -183,7 +185,7 @@ if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
       [ "$have" = "$want" ] || continue
       printf '%s\n' "${proj_prefix}.claude/.harness-base/$p" >> "$tmp/mirror.txt"
     done <<ADOPT_LIST
-$adopt_entries
+$mirror_entries
 ADOPT_LIST
     if [ -s "$tmp/mirror.txt" ]; then
       awk -F '\t' 'NR == FNR { s[$0] = 1; next } { p = $0; sub(/^[^\t]*\t/, "", p); if (p in s) next; print }' "$tmp/mirror.txt" "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot drop the seeded mirror copies"
@@ -202,6 +204,36 @@ ADOPT_LIST
       left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
       mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
       printf 'check-change-size: bootstrap: %s lockfile(s) are not counted (the project-root pnpm-lock.yaml and uv.lock that check-supply-chain.sh reads; no other lockfile).\n' "$left" >&2
+    fi
+    # Granted bootstrap only: a project-root requirements*.txt that is a pip-compile style lock (every requirement hashed, tc_hashed_requirements in lib.sh) is a lockfile in all but name and is not counted either; check-supply-chain.sh reads requirements*.txt and judges it.
+    : > "$tmp/lock.txt"
+    while IFS="$tab" read -r _w p; do
+      case "$p" in "$proj_prefix"*) ;; *) continue ;; esac
+      case "${p#"$proj_prefix"}" in */*) continue ;; requirements*.txt) ;; *) continue ;; esac
+      if tc_hashed_requirements "$p"; then printf '%s\n' "$p" >> "$tmp/lock.txt"; fi
+    done < "$tmp/counted.txt"
+    # The harness-written records: the manifest, and the gate baseline that the adoption wrote. Each is counted unless it is exactly what a clean HEAD holds and passes its own check (below).
+    bl=${proj_prefix}.claude/gate-baseline.txt
+    mfp=${proj_prefix}.claude/harness.json
+    if grep -Fq -- "$tab$mfp" "$tmp/counted.txt" && git diff --quiet HEAD -- "$mfp" 2> /dev/null && [ -f "$mfp" ] && [ ! -L "$mfp" ]; then printf '%s\n' "$mfp" >> "$tmp/lock.txt"; fi
+    if grep -Fq -- "$tab$bl" "$tmp/counted.txt" && git diff --quiet HEAD -- "$bl" 2> /dev/null && [ -f "$bl" ] && [ ! -L "$bl" ]; then
+      git show "HEAD:$bl" > "$tmp/bl.head" 2> /dev/null || die "cannot read $bl at HEAD"
+      bl_ok=1
+      [ "$(head -n 1 "$tmp/bl.head")" = '# templatecentral gate baseline v3' ] || bl_ok=0
+      [ -n "$(tail -n +2 "$tmp/bl.head")" ] || bl_ok=0
+      [ -z "$(tail -n +2 "$tmp/bl.head" | baseline_rows_bad)" ] || bl_ok=0
+      # Present at the merge base: every line it had must still be there word for word, so only rows were added; a changed, loosened or deleted row counts the whole file.
+      if [ "$bl_ok" = 1 ] && git cat-file -e "$mb:$bl" 2> /dev/null; then
+        git show "$mb:$bl" > "$tmp/bl.base" 2> /dev/null || die "cannot read $bl at the merge base"
+        [ -z "$(grep -vxFf "$tmp/bl.head" "$tmp/bl.base")" ] || bl_ok=0
+      fi
+      if [ "$bl_ok" = 1 ]; then printf '%s\n' "$bl" >> "$tmp/lock.txt"; fi
+    fi
+    if [ -s "$tmp/lock.txt" ]; then
+      awk -F '\t' 'NR == FNR { s[$0] = 1; next } { p = $0; sub(/^[^\t]*\t/, "", p); if (p in s) next; print }' "$tmp/lock.txt" "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot drop the harness records"
+      left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
+      mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
+      printf 'check-change-size: bootstrap: %s harness record(s) are not counted (hashed requirements lock, harness.json, the adoption gate-baseline.txt).\n' "$left" >&2
     fi
   fi
 fi
