@@ -584,6 +584,7 @@ real_build() {
   printf '{ "stack": "%s" }\n' "$1" > "$D/.claude/harness.json"
   cp "$BUDGET" "$D/.claude/bundle-budget.txt"
   cd "$D" || return 1
+  # shellcheck disable=SC2119 # no arguments on purpose
   pnpm_install_retry > "$T/$2-install.log" 2>&1 || return 1
   cd "$OLDPWD" || return 1
   stub_ui "$D" || return 1

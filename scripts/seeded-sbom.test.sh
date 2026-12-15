@@ -514,6 +514,7 @@ if [ "$real_ok" -eq 1 ]; then
   mkdir -p "$D"
   TC_STACK=nextjs TC_PART=stack bash "$SH/tc-copy.sh" "$D" > /dev/null
   check 0 $? "nextjs scaffold copies"
+  # shellcheck disable=SC2119 # no arguments on purpose
   (cd "$D" && pnpm_install_retry > "$T/next-install.log" 2>&1)
   check 0 $? "nextjs scaffold installs: $(tail -n 3 "$T/next-install.log" | tr '\n' ' ')"
   run "$D"
@@ -530,6 +531,7 @@ if [ "$real_ok" -eq 1 ]; then
     mkdir -p "$D"
     TC_STACK=$stack TC_PART=stack bash "$SH/tc-copy.sh" "$D" > /dev/null
     check 0 $? "$stack scaffold copies"
+    # shellcheck disable=SC2119 # no arguments on purpose
     (cd "$D" && unset CI && pnpm_install_retry > "$T/$stack-install.log" 2>&1)
     check 0 $? "$stack scaffold installs: $(tail -n 3 "$T/$stack-install.log" | tr '\n' ' ')"
     run "$D"

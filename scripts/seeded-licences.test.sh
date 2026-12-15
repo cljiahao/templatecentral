@@ -777,6 +777,7 @@ if [ "$real_ok" -eq 1 ]; then
     mkdir -p "$D/.claude"
     cp "$LIST" "$D/.claude/allowed-licences.txt"
     cp "$EXC" "$D/.claude/licence-exceptions.txt"
+    # shellcheck disable=SC2119 # no arguments on purpose
     (cd "$D" && unset CI && pnpm_install_retry > "$T/$1-install.log" 2>&1)
     check 0 $? "$1 scaffold installs: $(tail -n 3 "$T/$1-install.log" | tr '\n' ' ')"
     run "$D"
