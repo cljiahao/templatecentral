@@ -345,6 +345,17 @@ mkr() { # mkr <name> <honest|forged|samever|omitted|stale>
     stale) put_manifest "$w" 8.1.0 stale ;;
     forged) put_manifest "$w" 8.1.0; printf '{\n  "templatecentral_version": "8.1.0",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n    "scripts/gate-baselined.sh": { "origin_hash": "%064d", "path": "scripts/gate-baselined.sh" }\n  }\n}\n' 0 > "$w/.claude/harness.json" ;;
     samever) put_manifest "$w" 8.0.0 ;;
+    tabdup) put_manifest "$w" 8.1.0 omitted
+      local tn; tn=$(printf 'scripts/gate-baselined.sh\tx')
+      cp "$w/scripts/gate-baselined.sh" "$w/$tn"; printf '%s\n' "$tn" >> "$w/.claude/seeded-paths.txt"
+      python3 - "$w/.claude/harness.json" "$tn" "$(sha "$w/$tn")" <<'PY'
+import sys
+p, tn, oh = sys.argv[1:4]
+s = open(p).read()
+i = s.index('"seeded_files": {\n') + len('"seeded_files": {\n')
+open(p, 'w').write(s[:i] + '    "%s": { "origin_hash": "%s", "path": "%s" },\n' % (tn, oh, tn) + s[i:])
+PY
+      ;;
   esac
   git -C "$w" add -A; git -C "$w" commit -q -m refresh; run "$w"
 }
@@ -358,6 +369,8 @@ check 1 "$EC" "wrapper refresh: a manifest that omits the wrapper but lists anot
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'the gate wrapper is changed')" "wrapper refresh: omitted names the wrapper ($OUT)"
 mkr wrap_refresh_stale stale
 check 1 "$EC" "wrapper refresh: a manifest row with a stale wrapper hash still flags ($OUT)"
+mkr wrap_refresh_tabdup tabdup
+check 1 "$EC" "wrapper refresh: a tab-named copy of the edited wrapper does not vouch for the edited wrapper ($OUT)"
 mkr wrap_refresh_same samever
 check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
 

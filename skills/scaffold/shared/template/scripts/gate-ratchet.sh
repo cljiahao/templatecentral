@@ -206,10 +206,10 @@ config_candidates() {
     if (n ~ /^(vitest|vite|jest|eslint)[.]config[.]/ || n ~ /^tsconfig.*[.]json$/ || n == ".coveragerc" || n == "pyproject.toml" || n == ".jscpd.json" || n == "test-count.txt" || n == "bundle-budget.txt" || n == "check-change-size.sh" || n == "test-budget.sh" || n == "gate-baselined.sh" || n == "pyrightconfig.json" || n == "knip.json" || n == "knip.jsonc") print }' "$1"
 }
 
-# vouched <bootstrap-output> <project-dir> <path relative to the project>: returns 0 only when the granted bootstrap lists exactly one row for the path and that row's hash equals the sha256 of the HEAD blob. adoption_bootstrap grants on any one matching seeded row, so a grant alone says nothing about this file; no row, a stale hash, two rows or an unreadable blob is no vouch (fail closed).
+# vouched <bootstrap-output> <project-dir> <path relative to the project>: returns 0 only when the granted bootstrap lists exactly one row for the path and that row's hash equals the sha256 of the HEAD blob. adoption_bootstrap grants on any one matching seeded row, so a grant alone says nothing about this file; no row, a stale hash, two rows, a matching row with extra tab-separated fields (a path holding a tab would otherwise pose as the real one) or an unreadable blob is no vouch (fail closed). Known limit: check (e) (al_baselined) still grants on any one matching manifest row, with no per-file vouch; it runs no seeded script.
 vouched() {
   local want have
-  want=$(printf '%s\n' "$1" | awk -F'\t' -v r="$3" '$2 == r { print $1; n++ } END { exit n == 1 ? 0 : 1 }') || return 1
+  want=$(printf '%s\n' "$1" | awk -F'\t' -v r="$3" '$2 == r { if (NF != 2) bad = 1; print $1; n++ } END { exit (n == 1 && !bad) ? 0 : 1 }') || return 1
   if command -v shasum > /dev/null 2>&1; then have=$(git -C "$2" cat-file blob "HEAD:./$3" 2> /dev/null | shasum -a 256 | cut -d' ' -f1); else have=$(git -C "$2" cat-file blob "HEAD:./$3" 2> /dev/null | sha256sum | cut -d' ' -f1); fi
   [ -n "$want" ] && [ "$want" = "$have" ]
 }
