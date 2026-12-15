@@ -289,7 +289,7 @@ if [ "$V" = ts ]; then
       const TOP = new Set("node_modules dist build out coverage .next .turbo .cache .output storybook-static vendor .venv venv __pycache__ .tox site-packages".split(" "));
       const ROOTS = ["src", "app", "pages", "lib", "test", "tests", "e2e"], SRC = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
       const strs = new Set();
-      for (const m of t.matchAll(/(?:\bignores\s*:\s*\[|globalIgnores\(\s*\[)([^\]]*)\]/g)) for (const s of m[1].matchAll(/([\x27"`])([^\x27"`\n]+)\1/g)) strs.add(s[2]);
+      for (const m of t.matchAll(/(?:\bignores\s*:\s*\[|globalIgnores\(\s*\[)([^\]]*)\]/g)) for (const s of m[1].matchAll(/([\x27"\x60])([^\x27"\x60\n]+)\1/g)) strs.add(s[2]);
       const allow = [], named = [];
       for (const s of strs) {
         const d = s.replace(/^\.\//, "").replace(/\/\*\*(\/\*)?$/, "").replace(/\/\*$/, "").replace(/\/$/, "");
