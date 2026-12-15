@@ -387,7 +387,8 @@ contains "lint: the manual note prints the old line" 'eslint src --format json' 
 rm -rf "$T/fl"
 # a project with no test runner and no test file gets no test:ci: the duplicate-tests gate exits 2 on a declared test script with no test file
 seed "$T/ft" nestjs adopt
-find "$T/ft" \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -print -delete >/dev/null
+find "$T/ft" \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -exec rm -f {} +
+eq "0" "$(find "$T/ft" \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -print | wc -l | tr -d ' ')" "test:ci fixture: no test file is left (GNU find refuses -delete with -prune, so rm runs through -exec)"
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ft/package.json"; commit_all "$T/ft" ft
 out=$(run "$T/ft" --apply)
 eq "undefined" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/ft/package.json")" "test:ci: a project with no tests is not given one"
