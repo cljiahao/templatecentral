@@ -445,6 +445,70 @@ cp "$T/fw/pnpm-workspace.yaml" "$T/fw.orig"; commit_all "$T/fw" fw
 out=$(run "$T/fw" --apply)
 eq "5" "$(tr -cd '\r' <"$T/fw/pnpm-workspace.yaml" | wc -c | tr -d ' ')" "workspace split: every line keeps its CR"
 eq "yes" "$(cmp -s "$T/fw.orig" "$T/fw/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: the old file is kept as .tc-bak"
+# lint rewire: a command split by tabs or runs of spaces is read like a plain one; --max-warnings in either spelling is dropped; a CRLF package.json is rewired too
+lintfix() { # name, lint command (JSON-escaped), line ending: a seeded adopt project whose package.json holds the given lint script
+  seed "$T/$1" nestjs adopt
+  printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "lint": "%s"\n  }\n}\n' "$2" | if [ "${3:-lf}" = crlf ]; then sed 's/$/\r/'; else cat; fi >"$T/$1/package.json"
+  commit_all "$T/$1" "$1"
+}
+scriptof() { node -e 'console.log(require(process.argv[1]).scripts[process.argv[2]])' "$T/$1/package.json" "$2"; }
+lintfix lt 'eslint\tsrc   lib  --fix' lf
+out=$(run "$T/lt" --apply)
+eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src lib --fix" "$(scriptof lt lint)" "lint: tabs and runs of spaces split like single spaces"
+eq "$(printf 'eslint\tsrc   lib  --fix')" "$(scriptof lt lint:project)" "lint: the old line is kept as written"
+lintfix lm 'eslint src --max-warnings 5' lf
+out=$(run "$T/lm" --apply)
+eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src" "$(scriptof lm lint)" "lint: --max-warnings N is dropped"
+lintfix lm2 'eslint --max-warnings=10 src' lf
+out=$(run "$T/lm2" --apply)
+eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src" "$(scriptof lm2 lint)" "lint: --max-warnings=N is dropped"
+lintfix lm3 'eslint src --max-warnings many' lf
+out=$(run "$T/lm3" --apply)
+eq "eslint src --max-warnings many" "$(scriptof lm3 lint)" "lint: --max-warnings without a number stays manual"
+contains "lint: the manual note names the script" "package.json script lint is not a plain eslint command" "$out"
+lintfix lc 'eslint src --max-warnings 0 --fix' crlf
+out=$(run "$T/lc" --apply)
+eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src --fix" "$(scriptof lc lint)" "lint: a CRLF package.json is rewired"
+eq "eslint src --max-warnings 0 --fix" "$(scriptof lc lint:project)" "lint: a CRLF package.json keeps the old line as lint:project"
+# a leftover pnpm-workspace.yaml.tc-bak of a run that stopped before the split: the same bytes are kept, the split finishes; another .tc-bak stops the step without a write
+wsfix() { # name: a seeded adopt project whose workspace file holds a range exclude
+  seed "$T/$1" nestjs adopt
+  printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/$1/package.json"
+  printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/$1/pnpm-workspace.yaml"
+}
+wsfix wb; cp "$T/wb/pnpm-workspace.yaml" "$T/wb.orig"; cp -p "$T/wb/pnpm-workspace.yaml" "$T/wb/pnpm-workspace.yaml.tc-bak"
+printf 'stale\n' >"$T/wb/pnpm-workspace.yaml.tc-new.1"; commit_all "$T/wb" wb
+out=$(run "$T/wb" --apply)
+eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/wb/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/wb/pnpm-workspace.yaml" && echo yes || echo no)" "stale .tc-bak (same bytes): the split finishes"
+eq "yes" "$(cmp -s "$T/wb.orig" "$T/wb/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "stale .tc-bak (same bytes): it is still the original file"
+eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-new.1")" "stale .tc-bak: a temp file of the earlier run is removed"
+eq "1" "$(grep -c '^sharp@0.35.4$' "$T/wb/.claude/release-age-exclude.txt")" "stale .tc-bak: the exclude is recorded once"
+commit_all "$T/wb" wb2; th=$(treehash "$T/wb")
+out=$(run "$T/wb" --apply); eq "$th" "$(treehash "$T/wb")" "stale .tc-bak: a rerun changes no byte"
+wsfix wd; cp "$T/wd/pnpm-workspace.yaml" "$T/wd.orig"; printf 'something else\n' >"$T/wd/pnpm-workspace.yaml.tc-bak"; commit_all "$T/wd" wd
+out=$(run "$T/wd" --apply)
+eq "yes" "$(grep -q '^  - sharp@0.35.4 || 0.35.5$' "$T/wd/pnpm-workspace.yaml" && echo yes || echo no)" "other .tc-bak: the range exclude is not split"
+eq "something else" "$(cat "$T/wd/pnpm-workspace.yaml.tc-bak")" "other .tc-bak: it is not overwritten"
+contains "other .tc-bak: the message says what to do" "is not a copy of the current" "$out"
+# env placeholders: a path with a space is written whole; a path with a .. segment is refused with a message and nothing outside the project is touched
+seed "$T/fe" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fe/package.json"
+mkdir -p "$T/fe/sub dir" "$T/fe/a..b" "$T/fe-out"
+printf 'PORT=3000\n' >"$T/fe/sub dir/.env.example"; printf 'PORT=3000\n' >"$T/fe/a..b/.env.example"; printf 'PORT=3000\n' >"$T/fe-out/.env.example"
+{ printf '#!/usr/bin/env bash\n'
+  printf '%s\n' "echo 'check-env-example: the code reads TC_SPACE but sub dir/.env.example does not list it. Add.' >&2" \
+    "echo 'check-env-example: the code reads TC_DOTS but a..b/.env.example does not list it. Add.' >&2" \
+    "echo 'check-env-example: the code reads TC_UP but ../fe-out/.env.example does not list it. Add.' >&2" \
+    "echo 'check-env-example: the code reads TC_DEEP but sub dir/../../fe-out/.env.example does not list it. Add.' >&2" \
+    "exit 1"; } >"$T/fe/scripts/check-env-example.sh"
+commit_all "$T/fe" fe
+out=$(run "$T/fe" --apply)
+contains "env path with a space: the placeholder is appended" "# TC_SPACE=" "$(cat "$T/fe/sub dir/.env.example")"
+contains "env path with a space: the output names the whole path" "to sub dir/.env.example" "$out"
+contains "env path with dots in a name: the placeholder is appended" "# TC_DOTS=" "$(cat "$T/fe/a..b/.env.example")"
+absent "env path with a .. segment: nothing outside the project is written" "TC_" "$(cat "$T/fe-out/.env.example")"
+contains "env path with a .. segment: the refusal is said" "was not appended to ../fe-out/.env.example" "$out"
+contains "env path with a .. segment in the middle: the refusal is said" "was not appended to sub dir/../../fe-out/.env.example" "$out"
 # the coverage run (the test suite) is adopt-only: a scaffold-route refresh never runs it
 seed "$T/fs" nestjs scaffold
 commit_all "$T/fs" fs

@@ -270,8 +270,8 @@ case "$out" in *"ignores: ['scripts/"*) ok "open shape: manual ignore note print
 echo "== the adopt wrapper export (const tcConfig = [ ... ]; export default tcConfig;) gets the ignores only when it is unambiguous"
 # Every fixture already holds the complexity rule, so only the ignores step touches the config.
 RULE="  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },"
-tcfix() { # name, body: a seeded nextjs project whose eslint config is the given text
-  seed "$T/$1" nextjs && printf '%s\n' "$2" >"$T/$1/eslint.config.mjs"
+tcfix() { # name, body [, stack]: a seeded project (nextjs unless a stack is given) whose eslint config is the given text
+  seed "$T/$1" "${3:-nextjs}" && printf '%s\n' "$2" >"$T/$1/eslint.config.mjs"
 }
 tcfix tc-ok "import js from \"@eslint/js\";
 
@@ -344,5 +344,125 @@ $RULE
 refresh "$T/tc-old" >/dev/null
 has "old export default [ form: seeded scripts ignored" 'check-comments' "$T/tc-old/eslint.config.mjs"
 if [ "$(sed -n '3p' "$T/tc-old/eslint.config.mjs")" = "export default [" ] && sed -n '4,5p' "$T/tc-old/eslint.config.mjs" | grep -q "ignores"; then ok "old export default [ form: ignores inserted right after the anchor"; else no "old export default [ form: no ignores block after the anchor"; fi
+
+echo "== the tcConfig wrapper on the other stacks"
+for st in vite-react nestjs; do
+  tcfix "tc-ok-$st" "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default tcConfig;" "$st"
+  out=$(refresh "$T/tc-ok-$st")
+  has "$st tcConfig wrapper: seeded scripts ignored" 'check-comments' "$T/tc-ok-$st/eslint.config.mjs"
+  if awk '/^const tcConfig = \[$/ { a = 1 } a && /check-comments/ { f = 1 } /^\];$/ { a = 0 } END { exit !f }' "$T/tc-ok-$st/eslint.config.mjs"; then ok "$st tcConfig wrapper: the ignores sit inside the array"; else no "$st tcConfig wrapper: the ignores are not inside the array"; fi
+  c1=$(cksum <"$T/tc-ok-$st/eslint.config.mjs"); refresh "$T/tc-ok-$st" >/dev/null; c2=$(cksum <"$T/tc-ok-$st/eslint.config.mjs")
+  if [ "$c1" = "$c2" ]; then ok "$st tcConfig wrapper: a second refresh changes no byte"; else no "$st tcConfig wrapper: second refresh changed the config"; fi
+  tcfix "tc-let-$st" "import js from \"@eslint/js\";
+
+let tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default tcConfig;" "$st"
+  untouched "tc-let-$st" "$st: a let tcConfig"
+done
+
+echo "== the tcConfig anchor fails closed on a declaration it cannot trust"
+tcfix tc-var "import js from \"@eslint/js\";
+
+var tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default tcConfig;"
+untouched tc-var "a var tcConfig"
+tcfix tc-crlf "x" nextjs
+printf 'import js from "@eslint/js";\r\n\r\nconst tcConfig = [\r\n  js.configs.recommended,\r\n%s\r\n];\r\n\r\nexport default tcConfig;\r\n' "$RULE" >"$T/tc-crlf/eslint.config.mjs"
+untouched tc-crlf "a CRLF tcConfig config"
+tcfix tc-comment "import js from \"@eslint/js\";
+
+/*
+const tcConfig = [
+*/
+$RULE
+export default tcConfig;"
+untouched tc-comment "a tcConfig declaration inside a block comment"
+tcfix tc-template "import js from \"@eslint/js\";
+
+const doc = \`
+const tcConfig = [
+\`;
+$RULE
+export default tcConfig;"
+untouched tc-template "a tcConfig declaration inside a template literal"
+tcfix tc-nested-tpl "import js from \"@eslint/js\";
+
+const doc = \`\${1 + 1} and
+const tcConfig = [
+\`;
+$RULE
+export default tcConfig;"
+untouched tc-nested-tpl "a tcConfig declaration after an interpolation inside a template literal"
+tcfix tc-prefix "/* header \"quote */
+const s = \"it's \\\`x\\\`\";
+const t2 = \`a \${s} b\`;
+// a note with a ' quote
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default tcConfig;"
+refresh "$T/tc-prefix" >/dev/null
+has "comments, strings and templates before the declaration do not hide it" 'check-comments' "$T/tc-prefix/eslint.config.mjs"
+tcfix tc-nested-arr "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+  { files: ['**/*.ts'], rules: { x: [1, [2, 3]] } },
+$RULE
+];
+
+export default tcConfig;"
+refresh "$T/tc-nested-arr" >/dev/null
+if [ "$(sed -n '3p' "$T/tc-nested-arr/eslint.config.mjs")" = "const tcConfig = [" ] && sed -n '4,5p' "$T/tc-nested-arr/eslint.config.mjs" | grep -q "ignores"; then ok "a nested array inside tcConfig: the ignores go right after the anchor"; else no "a nested array inside tcConfig: ignores misplaced"; fi
+c1=$(cksum <"$T/tc-nested-arr/eslint.config.mjs"); refresh "$T/tc-nested-arr" >/dev/null; c2=$(cksum <"$T/tc-nested-arr/eslint.config.mjs")
+if [ "$c1" = "$c2" ]; then ok "a nested array inside tcConfig: a second refresh changes no byte"; else no "a nested array inside tcConfig: second refresh changed the config"; fi
+tcfix tc-str-bracket "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+  { name: 'a ] b', rules: {} },
+$RULE
+];
+
+export default tcConfig;"
+refresh "$T/tc-str-bracket" >/dev/null
+if [ "$(sed -n '3p' "$T/tc-str-bracket/eslint.config.mjs")" = "const tcConfig = [" ] && sed -n '4,5p' "$T/tc-str-bracket/eslint.config.mjs" | grep -q "ignores"; then ok "a ] inside a string: the ignores still go right after the anchor"; else no "a ] inside a string: ignores misplaced"; fi
+tcfix tc-str-name "import js from \"@eslint/js\";
+
+// tcConfig is the list below ]
+const tcConfig = [
+  js.configs.recommended,
+$RULE
+];
+
+export default tcConfig;"
+untouched tc-str-name "tcConfig named in a comment"
+tcfix tc-str-name2 "import js from \"@eslint/js\";
+
+const tcConfig = [
+  js.configs.recommended,
+  { name: 'tcConfig ]' },
+$RULE
+];
+
+export default tcConfig;"
+untouched tc-str-name2 "tcConfig named in a string"
 
 if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED"; exit 1; fi

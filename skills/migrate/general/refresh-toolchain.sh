@@ -181,7 +181,35 @@ if [ "$V" = ts ]; then
   if [ -f "$ec" ] && [ "$(grep -Ec "$anchor_ed" "$ec")" -eq 1 ]; then anchor=$anchor_ed; fi
   # The adopt wrapper (const tcConfig = [ ... ]; export default tcConfig;) is anchored on its array only when no other anchor matches and tcConfig is declared once, exported once and named nowhere else, so a reassigned or doubled name is left to the manual note.
   anchor_tc='^const tcConfig = \[$'
-  if [ -f "$ec" ] && [ "$(grep -Ec "$anchor" "$ec")" -eq 0 ] && [ "$(grep -Ec "$anchor_tc" "$ec")" -eq 1 ] && [ "$(grep -Ecx 'export default tcConfig;' "$ec")" -eq 1 ] && [ "$(grep -Ec '(^|[^A-Za-z0-9_$])tcConfig([^A-Za-z0-9_$]|$)' "$ec")" -eq 2 ]; then anchor=$anchor_tc; fi
+  # tc_in_code <file>: succeeds when the first `const tcConfig = [` line starts in plain code, not inside a block comment, a string or a template literal (a decoy there would take the insert). A scan that cannot tell fails.
+  tc_in_code() {
+    node -e '
+      const t = require("fs").readFileSync(process.argv[1], "utf8"), at = t.search(/^const tcConfig = \[\r?$/m);
+      if (at < 0) process.exit(1);
+      let st = "c", q = "", depth = 0; const tpl = [];
+      for (let i = 0; i < at;) {
+        const c = t[i], n = t[i + 1];
+        if (st === "c") {
+          if (c === "/" && n === "/") { st = "l"; i += 2; continue; }
+          if (c === "/" && n === "*") { st = "b"; i += 2; continue; }
+          if (c === "\x27" || c === "\"") { st = "s"; q = c; }
+          else if (c === "\x60") st = "t";
+          else if (c === "{") depth++;
+          else if (c === "}") { if (tpl.length && depth - 1 === tpl[tpl.length - 1]) { tpl.pop(); st = "t"; } depth--; }
+        } else if (st === "l") { if (c === "\n") st = "c"; }
+        else if (st === "b") { if (c === "*" && n === "/") { st = "c"; i += 2; continue; } }
+        else if (st === "s") { if (c === "\\") { i += 2; continue; } if (c === q || c === "\n") st = "c"; }
+        else if (st === "t") {
+          if (c === "\\") { i += 2; continue; }
+          if (c === "\x60") st = "c";
+          else if (c === "$" && n === "{") { tpl.push(depth); depth++; st = "c"; i += 2; continue; }
+        }
+        i++;
+      }
+      process.exit(st === "c" && !tpl.length ? 0 : 1);
+    ' "$1" 2>/dev/null
+  }
+  if [ -f "$ec" ] && [ "$(grep -Ec "$anchor" "$ec")" -eq 0 ] && [ "$(grep -Ec "$anchor_tc" "$ec")" -eq 1 ] && [ "$(grep -Ecx 'export default tcConfig;' "$ec")" -eq 1 ] && [ "$(grep -Ec '(^|[^A-Za-z0-9_$])tcConfig([^A-Za-z0-9_$]|$)' "$ec")" -eq 2 ] && tc_in_code "$ec"; then anchor=$anchor_tc; fi
   if regular "$ec"; then
     # The seeded hooks, from seeded-paths.txt: the only .claude files the project lint skips (project hooks stay linted).
     sp=$P/.claude/seeded-paths.txt
