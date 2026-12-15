@@ -14,8 +14,7 @@ describe('AppController (e2e)', () => {
   afterAll(() => app.close());
 
   it('GET / returns 200 with the hello payload', async () => {
-    const result = await app.inject({ method: 'GET', url: '/' });
-    expect([result.statusCode, result.payload]).toEqual([200, 'Hello World!']);
+    expect(await app.inject('/')).toMatchObject({ statusCode: 200, payload: 'Hello World!' });
   });
 
   it('POST /examples rejects an invalid body with 400 in the project error shape (ZodValidationPipe)', async () => {

@@ -2025,6 +2025,8 @@ if grep -q '^-e ' "$f" 2>/dev/null; then
   echo '{"dependencies":[{"name":"myproj","skip_reason":"Dependency not found on PyPI and could not be audited: myproj (0.1.0)"}],"fixes":[]}'
   exit 1
 fi
+# a file that includes a hashed one with -r and holds unhashed pins is refused in --require-hashes mode, as pip-audit does
+if grep -Eq '^(-r|--requirement)[[:space:]]' "$f" 2>/dev/null; then echo "ERROR: Hashes are required in --require-hashes mode" >&2; exit 1; fi
 case "$f" in */req.txt) src="$FIXTURE" ;; *) src="${FIXTURE_REQ:-$FIXTURE}" ;; esac
 cat "$src"
 # real pip-audit exits 0 when clean and 1 when it finds vulnerabilities; PIP_RC overrides
@@ -2222,6 +2224,140 @@ expect_deps 1 "pnpm clean plus a vulnerable requirements.txt fails naming the Py
 printf '%s' "$PIP_CLEAN" > "$FIXTURE_REQ"
 expect_deps 0 "pnpm clean plus a clean requirements.txt passes" "pnpm-lock.yaml requirements.txt" "$PNPM_CLEAN" "" ""
 unset FIXTURE_REQ
+# Adoption baseline: TC_DEPS_ADOPT=1 (set only by harness-refresh --gate-baseline) records the advisories present at adoption in the allow-list with a 90-day expiry; every later run is the plain gate.
+PNPM_LOW_ADV='"4":{"id":4,"module_name":"debug","severity":"low","github_advisory_id":"GHSA-mmmm-nnnn-oooo"}'
+PNPM_TWO="{\"advisories\":{\"1\":{\"id\":1,\"module_name\":\"lodash\",\"severity\":\"high\",\"github_advisory_id\":\"GHSA-aaaa-bbbb-cccc\"},\"2\":{\"id\":2,\"module_name\":\"minimist\",\"severity\":\"moderate\",\"github_advisory_id\":\"GHSA-dddd-eeee-ffff\"}},$PNPM_META}"
+PNPM_THREE="{\"advisories\":{\"1\":{\"id\":1,\"module_name\":\"lodash\",\"severity\":\"high\",\"github_advisory_id\":\"GHSA-aaaa-bbbb-cccc\"},\"2\":{\"id\":2,\"module_name\":\"minimist\",\"severity\":\"moderate\",\"github_advisory_id\":\"GHSA-dddd-eeee-ffff\"},$PNPM_LOW_ADV},$PNPM_META}"
+# deps_in <dir> <fixture> [ENV=val ...]: run the gate in <dir>; sets DOUT and DRC.
+deps_in() {
+  local d=$1
+  printf '%s' "$2" > "$T/deps-fixture"
+  DOUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "${@:3}" FIXTURE="$T/deps-fixture" PATH="$DB:$PATH" bash "$KIT/ci-gates.sh" deps 2>&1)
+  DRC=$?
+}
+new_deps_dir() { local d; d=$(mktemp -d "$T/depsad.XXXX"); mkdir -p "$d/.claude"; touch "$d/pnpm-lock.yaml"; printf '%s' "$d"; }
+AD=$(new_deps_dir)
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: two advisories at adoption are recorded and the run passes" "$DOUT"
+grep -qi "^GHSA-aaaa-bbbb-cccc $FUT adopted" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: entry has the id, a 90-day expiry and a reason" "$DOUT"
+grep -qi "^GHSA-dddd-eeee-ffff $FUT adopted" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: second entry recorded" "$DOUT"
+deps_in "$AD" "$PNPM_TWO"
+check 0 "$DRC" "deps adopt: the plain gate passes on the recorded advisories" "$DOUT"
+deps_in "$AD" "$PNPM_THREE"
+check 1 "$DRC" "deps adopt: a third advisory not present at adoption fails" "$DOUT"
+grep -q "GHSA-mmmm-nnnn-oooo" <<<"$DOUT"; check 0 "$?" "deps adopt: the new advisory is named" "$DOUT"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: a second adoption run changes nothing and passes" "$DOUT"
+check 2 "$(grep -c '^GHSA-' "$AD/.claude/dep-audit-allow.txt")" "deps adopt: a second adoption run adds no line" "$DOUT"
+cp "$AD/.claude/dep-audit-allow.txt" "$T/allow.good"
+printf 'GHSA-aaaa-bbbb-cccc 2000-01-01 adopted old\nGHSA-dddd-eeee-ffff %s adopted ok\n' "$FUT" > "$AD/.claude/dep-audit-allow.txt"
+deps_in "$AD" "$PNPM_TWO"
+check 1 "$DRC" "deps adopt: an expired recorded entry fails" "$DOUT"
+grep -q "GHSA-aaaa-bbbb-cccc" <<<"$DOUT"; check 0 "$?" "deps adopt: the expired entry is named" "$DOUT"
+for bad in "GHSA-aaaa-bbbb-cccc $FUT" "GHSA-aaaa-bbbb-cccc" "GHSA-aaaa-bbbb-cccc adopted no date" "@@ garbled @@"; do
+  printf '%s\nGHSA-dddd-eeee-ffff %s adopted ok\n' "$bad" "$FUT" > "$AD/.claude/dep-audit-allow.txt"
+  deps_in "$AD" "$PNPM_TWO"
+  check 1 "$DRC" "deps adopt: line '$bad' fails closed" "$DOUT"
+done
+printf 'GHSA-aaaa-bbbb-cccc %s adopted a\nGHSA-dddd-eeee-ffff %s adopted b\n' "$(days_from_now 91)" "$FUT" > "$AD/.claude/dep-audit-allow.txt"
+deps_in "$AD" "$PNPM_TWO"
+check 1 "$DRC" "deps adopt: an expiry past the 90-day horizon fails" "$DOUT"
+AD=$(new_deps_dir)
+deps_in "$AD" "$PNPM_CLEAN" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: no advisories passes" "$DOUT"
+ex=0; [ -e "$AD/.claude/dep-audit-allow.txt" ] && ex=1; check 0 "$ex" "deps adopt: no advisories writes nothing" "$DOUT"
+AD=$(new_deps_dir)
+deps_in "$AD" "$PNPM_TWO"
+check 1 "$DRC" "deps adopt: without the adoption flag advisories still fail" "$DOUT"
+ex=0; [ -e "$AD/.claude/dep-audit-allow.txt" ] && ex=1; check 0 "$ex" "deps adopt: without the adoption flag nothing is written" "$DOUT"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: flag in a clean directory records" "$DOUT"
+AD=$(new_deps_dir)
+deps_in "$AD" "$PNPM_TWO" "CI=true"
+check 1 "$DRC" "deps adopt: plain run in CI fails" "$DOUT"
+DOUT=$(cd "$AD" && CI=true TC_DEPS_ADOPT=1 FIXTURE="$T/deps-fixture" PATH="$DB:$PATH" bash "$KIT/ci-gates.sh" deps 2>&1); DRC=$?
+check 1 "$DRC" "deps adopt: the adoption flag is refused in CI" "$DOUT"
+ex=0; [ -e "$AD/.claude/dep-audit-allow.txt" ] && ex=1; check 0 "$ex" "deps adopt: the refused flag writes nothing" "$DOUT"
+# ignoreGhsas in pnpm-workspace.yaml at adoption moves into the allow-list; added after adoption it fails.
+AD=$(new_deps_dir)
+printf 'packages:\n  - app\nauditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n    - "GHSA-zzzz-zzzz-zzzz"\nallowBuilds:\n  lefthook: false\n' > "$AD/pnpm-workspace.yaml"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: ignoreGhsas in pnpm-workspace.yaml is migrated and the run passes" "$DOUT"
+grep -q "auditConfig\|ignoreGhsas" "$AD/pnpm-workspace.yaml"; check 1 "$?" "deps adopt: the suppression is gone from pnpm-workspace.yaml" "$DOUT"
+grep -q "allowBuilds" "$AD/pnpm-workspace.yaml"; check 0 "$?" "deps adopt: the rest of pnpm-workspace.yaml is kept" "$DOUT"
+grep -qi "^GHSA-aaaa-bbbb-cccc $FUT .*pnpm-workspace.yaml" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the migrated entry has an expiry and names its source" "$DOUT"
+grep -q "GHSA-ZZZZ-ZZZZ-ZZZZ" "$AD/.claude/dep-audit-allow.txt"; check 1 "$?" "deps adopt: a migrated id matching no advisory is not recorded" "$DOUT"
+deps_in "$AD" "$PNPM_TWO"
+check 0 "$DRC" "deps adopt: the plain gate passes after the migration" "$DOUT"
+printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' >> "$AD/pnpm-workspace.yaml"
+deps_in "$AD" "$PNPM_TWO"
+check 1 "$DRC" "deps adopt: the same suppression added after adoption fails" "$DOUT"
+grep -q "advisory suppressions belong in .claude/dep-audit-allow.txt" <<<"$DOUT"; check 0 "$?" "deps adopt: the late suppression is named" "$DOUT"
+AD=$(new_deps_dir)
+printf 'auditConfig:\n  ignoreGhsas: [GHSA-aaaa-bbbb-cccc]\n  somethingElse: 1\n' > "$AD/pnpm-workspace.yaml"
+cp "$AD/pnpm-workspace.yaml" "$T/ws.before"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: an auditConfig block with other keys fails closed" "$DOUT"
+cmp -s "$T/ws.before" "$AD/pnpm-workspace.yaml"; check 0 "$?" "deps adopt: a refused migration leaves pnpm-workspace.yaml as it was" "$DOUT"
+AD=$(new_deps_dir)
+printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' > "$AD/pnpm-workspace.yaml"
+cp "$AD/pnpm-workspace.yaml" "$T/ws.before"
+deps_in "$AD" "$PNPM_CLEAN" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: an ignore with no advisory left passes" "$DOUT"
+ex=0; [ -e "$AD/.claude/dep-audit-allow.txt" ] && ex=1; check 0 "$ex" "deps adopt: an ignore with no advisory left records nothing" "$DOUT"
+printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' > "$AD/pnpm-workspace.yaml"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1 PNPM_RC=2
+check 1 "$DRC" "deps adopt: a failed audit fails" "$DOUT"
+# Python: -r requirements.txt (hashed) plus unhashed pins audits each file on its own.
+PY=$(mktemp -d "$T/depspy.XXXX"); mkdir -p "$PY/.claude"
+printf 'requests==2.33.0 \\\n    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000\n' > "$PY/requirements.txt"
+printf -- '-r requirements.txt\npytest==9.1.1\n' > "$PY/requirements-dev.txt"
+rm -f "$DB/argv"
+deps_in "$PY" "$PIP_CLEAN"
+check 0 "$DRC" "deps python: hashed -r include plus unhashed pins passes" "$DOUT"
+check 2 "$(grep -c -- '-r ' "$DB/argv")" "deps python: both requirements files are audited" "$DOUT"
+deps_in "$PY" "$PIP_VULN"
+check 1 "$DRC" "deps python: an advisory in the mixed file still fails" "$DOUT"
+grep -q "PYSEC-2099-1" <<<"$DOUT"; check 0 "$?" "deps python: the advisory is named" "$DOUT"
+printf -- '-r other/base.txt\npytest==9.1.1\n' > "$PY/requirements-dev.txt"
+deps_in "$PY" "$PIP_CLEAN"
+check 1 "$DRC" "deps python: an include of a file the gate does not audit fails closed" "$DOUT"
+deps_in "$PY" "$PIP_VULN" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps python: adoption records nothing for an unauditable file" "$DOUT"
+# Adoption is one-shot, and a failing run writes nothing.
+AD=$(new_deps_dir)
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+cp "$AD/.claude/dep-audit-allow.txt" "$T/allow.once"
+deps_in "$AD" "$PNPM_THREE" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: a second adoption run with a third advisory is refused" "$DOUT"
+grep -q "GHSA-MMMM-NNNN-OOOO" <<<"$DOUT"; check 0 "$?" "deps adopt: the refusal names the new advisory" "$DOUT"
+cmp -s "$T/allow.once" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the refused run leaves the allow file unchanged" "$DOUT"
+AD=$(new_deps_dir)
+git -C "$AD" init -q && : > "$AD/.claude/gate-baseline.txt" && git -C "$AD" add .claude/gate-baseline.txt
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: a project with a tracked gate baseline is past adoption and refused" "$DOUT"
+ex=0; [ -e "$AD/.claude/dep-audit-allow.txt" ] && ex=1; check 0 "$ex" "deps adopt: the refused project gets no allow file" "$DOUT"
+AD=$(new_deps_dir)
+printf 'GHSA-zzzz-zzzz-zzzz %s hand written\n' "$FUT" > "$AD/.claude/dep-audit-allow.txt"
+cp "$AD/.claude/dep-audit-allow.txt" "$T/allow.stale"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: a run that ends blocked by a stale entry fails" "$DOUT"
+cmp -s "$T/allow.stale" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: a failing run leaves the allow file untouched" "$DOUT"
+# One migrated id plus a different advisory: both recorded, each with its own reason.
+AD=$(new_deps_dir)
+printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' > "$AD/pnpm-workspace.yaml"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: a migrated id and another advisory are both recorded" "$DOUT"
+grep -qi "^GHSA-aaaa-bbbb-cccc $FUT adopted: .*migrated from pnpm-workspace.yaml" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the migrated entry carries the migration reason" "$DOUT"
+grep -qi "^GHSA-dddd-eeee-ffff $FUT adopted: .*present at adoption" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the other entry carries the adoption reason" "$DOUT"
+# -r include spellings.
+for inc in '--requirement=requirements.txt' '-rrequirements.txt' '--requirement requirements.txt'; do
+  PY=$(mktemp -d "$T/depspy.XXXX"); mkdir -p "$PY/.claude"
+  printf 'requests==2.33.0 \\\n    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000\n' > "$PY/requirements.txt"
+  printf '%s\npytest==9.1.1\n' "$inc" > "$PY/requirements-dev.txt"
+  deps_in "$PY" "$PIP_CLEAN"
+  check 0 "$DRC" "deps python: include spelled '$inc' is audited per file" "$DOUT"
+done
 check 1 "$(grep -c '^[[:space:]]*PIP_AUDIT_VERSION="' "$KIT/ci-gates.sh")" "ci-gates pins pip-audit once"
 
 # ── Summary ───────────────────────────────────────────────────────────────────

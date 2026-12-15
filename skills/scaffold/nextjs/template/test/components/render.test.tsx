@@ -42,82 +42,80 @@ function FieldHarness() {
   );
 }
 
-describe('components', () => {
-  const links = [
-    { label: 'Docs', href: '/docs' },
-    { label: 'Ext', href: 'https://x.test', target: '_blank' },
-  ];
-  const externalAnchor = /<a(?=[^>]*target="_blank")(?=[^>]*rel="noopener noreferrer")[^>]*>/;
-  const relAnchor = /<a[^>]*\srel=/;
-  const describedBy = /<input[^>]*aria-describedby="name-description"/;
-  const cases: [string, ReactElement, (string | RegExp)[], (string | RegExp)[]?][] = [
-    ['BrandLogo', h(BrandLogo), ['alt="Logo"']],
-    ['FloatingShape', h(FloatingShape), ['aria-hidden="true"']],
-    ['Solid', h(Pill, { variant: 'solid', children: 'Z' }), ['Z', 'text-background'], ['bg-card']],
-    ['Outline', h(Pill, { children: 'Tag' }), ['bg-card'], ['text-background']],
-    [
-      'Card',
-      h(CustomCard, { header: 'Title', description: 'About' }, 'Body'),
-      ['Title', 'About', 'Body'],
-    ],
-    ['ThemeToggleButton', h(ThemeToggleButton), ['aria-label="Toggle dark mode"']],
-    [
-      'Dialog',
-      h(CustomDialog, {
-        title: 'T',
-        description: 'Why',
-        trigger: h('b', null, 'Open'),
-        children: 'x',
-      }),
-      ['Open'],
-    ],
-    ['Media', h(MediaCard, { title: 'T', mediaPosition: 'left' }, 'media'), ['media', 'flex-row']],
-    ['Media bare', h(MediaCard, { title: 'Only', description: 'D' }), ['Only', '>D<'], ['media']],
-    ['Link', h(LinkList, { links }), ['href="/docs"', externalAnchor]],
-    ['Link int', h(LinkList, { links: links.slice(0, 1) }), ['href="/docs"'], [relAnchor]],
-    ['Field', h(FieldHarness), [describedBy, 'id="name-description"', 'for="name"', 'id="name"']],
-    [
-      'SiteFooter default',
-      h(SiteFooter),
-      ['<footer', '<p class="text-background text-sm">'],
-      ['<nav'],
-    ],
-    [
-      'SiteFooter custom',
-      h(SiteFooter, { creditText: 'Credit', links: [{ label: 'L', href: '/l' }] }),
-      ['Credit', 'href="/l"', 'aria-label="Footer"'],
-    ],
-    ['Providers', h(Providers, null, h('p', null, 'child')), ['<p>child</p>']],
-  ];
+const links = [
+  { label: 'Docs', href: '/docs' },
+  { label: 'Ext', href: 'https://x.test', target: '_blank' },
+];
+const externalAnchor = /<a(?=[^>]*target="_blank")(?=[^>]*rel="noopener noreferrer")[^>]*>/;
+const relAnchor = /<a[^>]*\srel=/;
+const describedBy = /<input[^>]*aria-describedby="name-description"/;
+const cases: [string, ReactElement, (string | RegExp)[], (string | RegExp)[]?][] = [
+  ['BrandLogo', h(BrandLogo), ['alt="Logo"']],
+  ['FloatingShape', h(FloatingShape), ['aria-hidden="true"']],
+  ['Solid', h(Pill, { variant: 'solid', children: 'Z' }), ['Z', 'text-background'], ['bg-card']],
+  ['Outline', h(Pill, { children: 'Tag' }), ['bg-card'], ['text-background']],
+  [
+    'Card',
+    h(CustomCard, { header: 'Title', description: 'About' }, 'Body'),
+    ['Title', 'About', 'Body'],
+  ],
+  ['ThemeToggleButton', h(ThemeToggleButton), ['aria-label="Toggle dark mode"']],
+  [
+    'Dialog',
+    h(CustomDialog, {
+      title: 'T',
+      description: 'Why',
+      trigger: h('b', null, 'Open'),
+      children: 'x',
+    }),
+    ['Open'],
+  ],
+  ['Media', h(MediaCard, { title: 'T', mediaPosition: 'left' }, 'media'), ['media', 'flex-row']],
+  ['Media bare', h(MediaCard, { title: 'Only', description: 'D' }), ['Only', '>D<'], ['media']],
+  ['Link', h(LinkList, { links }), ['href="/docs"', externalAnchor]],
+  ['Link int', h(LinkList, { links: links.slice(0, 1) }), ['href="/docs"'], [relAnchor]],
+  ['Field', h(FieldHarness), [describedBy, 'id="name-description"', 'for="name"', 'id="name"']],
+  [
+    'SiteFooter default',
+    h(SiteFooter),
+    ['<footer', '<p class="text-background text-sm">'],
+    ['<nav'],
+  ],
+  [
+    'SiteFooter custom',
+    h(SiteFooter, { creditText: 'Credit', links: [{ label: 'L', href: '/l' }] }),
+    ['Credit', 'href="/l"', 'aria-label="Footer"'],
+  ],
+  ['Providers', h(Providers, null, h('p', null, 'child')), ['<p>child</p>']],
+];
 
-  it.each(cases)('%s renders its own content and attributes', (_name, element, has, lacks = []) => {
-    const out = html(element);
-    has.forEach((match) => expect(out).toMatch(match));
-    lacks.forEach((match) => expect(out).not.toMatch(match));
-  });
+it.each(cases)('%s renders its own content and attributes', (_name, element, has, lacks = []) => {
+  const out = html(element);
+  has.forEach((match) => expect(out).toMatch(match));
+  lacks.forEach((match) => expect(out).not.toMatch(match));
+});
 
-  it.each([
-    ['/', false],
-    ['/dashboard/x', true],
-  ])('renders the navbar for %s', (path, isDashboard) => {
-    pathname.value = path;
-    expect(html(<Navbar />).includes('aria-current="page"')).toBe(isDashboard);
-  });
+it.each([
+  ['/', false],
+  ['/dashboard/x', true],
+])('renders the navbar for %s', (path, isDashboard) => {
+  pathname.value = path;
+  expect(html(<Navbar />).includes('aria-current="page"')).toBe(isDashboard);
+});
 
-  it('composes the pages from the layout', () => {
-    const out = html(
-      <>
-        <PublicLayout>
-          <Home />
-        </PublicLayout>
-        <DashboardLayout>
-          <p>dash</p>
-        </DashboardLayout>
-        <NotFound />
-      </>
-    );
-    expect(out).toContain('Page not found');
-  });
+it('composes the pages from the layout', () => {
+  const out = html(
+    <>
+      <PublicLayout>
+        <Home />
+      </PublicLayout>
+      <DashboardLayout>
+        <p>dash</p>
+      </DashboardLayout>
+      <NotFound />
+    </>
+  );
+  expect(out).toContain('Page not found');
 });
 
 describe('example feature', () => {
