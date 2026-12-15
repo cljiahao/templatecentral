@@ -155,7 +155,7 @@ case "$out" in *"lint-staged is kept"*) ok "kept lint-staged is reported" ;; *) 
 
 # lint-staged stays when another CI system runs it
 for ci in .gitlab-ci.yml Jenkinsfile .circleci/config.yml bitbucket-pipelines.yml; do
-  n=$(printf '%s' "$ci" | tr -c 'a-z' '_')
+  n=$(printf '%s' "$ci" | tr -c '[:lower:]' '_')
   seed "$T/ci$n" nextjs
   printf '{\n  "name": "f",\n  "scripts": {\n    "prepare": "%s install"\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "%s": "9.1.0",\n    "lint-staged": "15.0.0"\n  }\n}\n' "$OLDHM" "$OLDHM" >"$T/ci$n/package.json"
   mkdir -p "$T/ci$n/$(dirname "$ci")"; echo 'run: npx lint-staged' >"$T/ci$n/$ci"
