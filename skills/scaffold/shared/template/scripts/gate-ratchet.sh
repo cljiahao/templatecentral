@@ -224,7 +224,7 @@ while IFS= read -r p; do
   if [ "$name" = gate-baselined.sh ]; then
     # (f) the wrapper that forgives recorded findings: any byte of change is a weakening, unless the harness bootstrap (one predicate, same as (d)) grants a refresh whose seeded files all match the manifest.
     if [ "$(git rev-parse "$mb:./$p" 2> /dev/null)" != "$(git rev-parse "HEAD:./$p" 2> /dev/null)" ]; then
-      wpre=${p:0:$((${#p} - 24))} # strip the 24-character scripts/gate-baselined.sh by length, so any case spelling works
+      wpre=${p:0:$((${#p} - 25))} # strip the 25-character scripts/gate-baselined.sh by length, so any case spelling works
       if [ "${wrap_pre:-x}" != "$wpre" ]; then
         wrap_pre=$wpre
         if adoption_bootstrap "$mb" "${wpre:-.}" > /dev/null 2>&1; then wrap_state=yes; else wrap_state=no; fi

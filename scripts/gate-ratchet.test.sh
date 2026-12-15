@@ -318,6 +318,35 @@ mkw wrap_case; git -C "$T/wrap_case" checkout -q main; plumb "$T/wrap_case" "Scr
 plumb "$T/wrap_case" "Scripts/Gate-Baselined.sh" "y"; run "$T/wrap_case"
 check 1 "$EC" "wrapper: a case-variant wrapper change is flagged ($OUT)"
 
+# wrapper refresh: a harness refresh (older harness, newer version, same route) that edits the wrapper passes only when the manifest hash of the edited wrapper matches; a forged edit without it still flags.
+sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
+# put_manifest <repo> <version>: the harness manifest and path list for the wrapper, hashed from the work tree.
+put_manifest() {
+  local w=$1 v=$2
+  mkdir -p "$w/.claude"
+  printf 'scripts/gate-baselined.sh\n' > "$w/.claude/seeded-paths.txt"
+  printf '{\n  "templatecentral_version": "%s",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n    "scripts/gate-baselined.sh": { "origin_hash": "%s", "path": "scripts/gate-baselined.sh" }\n  }\n}\n' "$v" "$(sha "$w/scripts/gate-baselined.sh")" > "$w/.claude/harness.json"
+}
+mkr() { # mkr <name> <honest|forged|samever>
+  local w="$T/$1"
+  mk "$1"; git -C "$w" checkout -q main; cp "$SEED/gate-baselined.sh" "$w/scripts/"; put_manifest "$w" 8.0.0
+  git -C "$w" add -A; git -C "$w" commit -q -m harness; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
+  echo '# refreshed' >> "$w/scripts/gate-baselined.sh"
+  case "$2" in
+    honest) put_manifest "$w" 8.1.0 ;;
+    forged) put_manifest "$w" 8.1.0; printf '{\n  "templatecentral_version": "8.1.0",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n    "scripts/gate-baselined.sh": { "origin_hash": "%064d", "path": "scripts/gate-baselined.sh" }\n  }\n}\n' 0 > "$w/.claude/harness.json" ;;
+    samever) put_manifest "$w" 8.0.0 ;;
+  esac
+  git -C "$w" add -A; git -C "$w" commit -q -m refresh; run "$w"
+}
+mkr wrap_refresh_ok honest
+check 0 "$EC" "wrapper refresh: a refresh with a matching manifest hash and a newer version passes ($OUT)"
+mkr wrap_refresh_forged forged
+check 1 "$EC" "wrapper refresh: a manifest hash that does not match still flags ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'the gate wrapper is changed')" "wrapper refresh: forged names the wrapper ($OUT)"
+mkr wrap_refresh_same samever
+check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
+
 # (g) eslint global ignores: only a top-level object whose only keys are ignores (and name) is global; an ignores nested in a file-scoped object is scoped and is not baselined.
 al_with_eslint() {
   local name=$1 cfg=$2 w="$T/$1"
@@ -332,6 +361,11 @@ check 0 "$(base_ign "$T/ig_scoped" | grep -c 'src/x')" "ignores: a file-scoped i
 al_with_eslint ig_scoped_nested "export default [{ files: ['src/**'], ignores: ['src/x/**'] }, { ignores: ['dist/**'] }];"
 check 0 "$(base_ign "$T/ig_scoped_nested" | grep -c 'src/x')" "ignores: a scoped ignores beside a global one is not baselined"
 check 1 "$(base_ign "$T/ig_scoped_nested" | grep -c '^dist$')" "ignores: the top-level global ignores is read"
+al_with_eslint ig_scoped_braces "export default [{ files: ['**/*.ts'], languageOptions: { parserOptions: { project: true } }, rules: {}, ignores: ['src/x/**'] }];"
+check 0 "$(base_ign "$T/ig_scoped_braces" | grep -c 'src/x')" "ignores: a scoped ignores after nested braces is not global"
+al_with_eslint ig_scoped_inner "export default [{ files: ['**/*.ts'], settings: { ignores: ['src/z/**'] } }, { ignores: ['dist/**'] }];"
+check 0 "$(base_ign "$T/ig_scoped_inner" | grep -c 'src/z')" "ignores: an ignores inside a nested object of a scoped object is not global"
+check 1 "$(base_ign "$T/ig_scoped_inner" | grep -c '^dist$')" "ignores: the real global one beside it is read"
 al_with_eslint ig_global "export default [{ ignores: ['dist/**'] }, { rules: { semi: 'error' } }];"
 check 1 "$(base_ign "$T/ig_global" | grep -c '^dist$')" "ignores: a top-level ignores-only object is global"
 al_with_eslint ig_global_name "export default [{ name: 'g', ignores: ['dist/**'] }];"
