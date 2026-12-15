@@ -96,7 +96,7 @@ npm eslint-plugin-jsx-a11y        6.10.2
 npm eslint-plugin-no-unsanitized  4.1.5
 npm eslint-plugin-prettier        ^5.5.7
 npm eslint-plugin-react-hooks     ^7.1.1
-npm eslint-plugin-sonarjs         4.2.2
+npm eslint-plugin-sonarjs         4.2.3
 npm fastify                       ^5.12.8
 npm globals                       ^17.14.0
 npm jscpd                         5.4.3

@@ -299,7 +299,8 @@ mutate() { # name, sed args; the mutated script is checked against the removal a
   if [ "$bad" -eq 1 ]; then echo "ok   mutation $name is caught"; else echo "FAIL mutation $name: the checks still pass"; fail=1; fi
 }
 # Dropping the hash proof (detection and re-check) must remove a project's own file, so the keep case must fail.
-mutate no-hash-proof -e 's/^    if ! awk -F/    if false \&\& ! awk -F/' -e 's/^  awk -F .*SUPERSEDED" || return 1$/  true/'
+# shellcheck disable=SC2016 # the sed expressions are literal text for sed
+mutate no-hash-proof -e 's/^    if \[ "\$origin_ok" -eq 0 \] \&\& ! awk -F/    if false \&\& ! awk -F/' -e 's/^    awk -F .*SUPERSEDED" || return 1$/    true/'
 # Dropping the settings check must remove a file settings still wires.
 mutate_wired() {
   local m="$PLUG/skills/migrate/general/mut-wired.sh"

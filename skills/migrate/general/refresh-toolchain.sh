@@ -179,6 +179,9 @@ if [ "$V" = ts ]; then
   # A config that exports the array itself is anchored on that line; the const form (a config call assigned to a name, exported below) counts only when it is the sole such line.
   anchor_ed='^export default (\[|tseslint\.config\(|defineConfig\(\[?)$'
   if [ -f "$ec" ] && [ "$(grep -Ec "$anchor_ed" "$ec")" -eq 1 ]; then anchor=$anchor_ed; fi
+  # The adopt wrapper (const tcConfig = [ ... ]; export default tcConfig;) is anchored on its array only when no other anchor matches and tcConfig is declared once, exported once and named nowhere else, so a reassigned or doubled name is left to the manual note.
+  anchor_tc='^const tcConfig = \[$'
+  if [ -f "$ec" ] && [ "$(grep -Ec "$anchor" "$ec")" -eq 0 ] && [ "$(grep -Ec "$anchor_tc" "$ec")" -eq 1 ] && [ "$(grep -Ecx 'export default tcConfig;' "$ec")" -eq 1 ] && [ "$(grep -Ec '(^|[^A-Za-z0-9_$])tcConfig([^A-Za-z0-9_$]|$)' "$ec")" -eq 2 ]; then anchor=$anchor_tc; fi
   if regular "$ec"; then
     # The seeded hooks, from seeded-paths.txt: the only .claude files the project lint skips (project hooks stay linted).
     sp=$P/.claude/seeded-paths.txt

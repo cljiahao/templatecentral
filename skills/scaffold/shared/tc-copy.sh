@@ -415,6 +415,9 @@ TC_PATS
   { cat "$SK/template/.gitignore"; printf 'sbom.json\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
   append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
   rm -f -- "$srcl"
+  # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
+  fmt_sum() { local f; for f in knip.jsonc eslint.config.mjs package.json; do printf '%s:%s\n' "$f" "$(cksum < "$TGT/$f" 2>/dev/null)"; done; }
+  fmt_before=$(fmt_sum)
   if [ "$V" = ts ]; then
     # Prettier would reformat hash-guarded seeded files and fail the format check, so the ignore file lists what this stack's own one lists.
     [ -f "$SK/template/.prettierignore" ] || stop "$SK/template/.prettierignore is missing"
@@ -452,6 +455,87 @@ TC_PATS
         fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
         console.log("Declared " + added.join(", ") + " in devDependencies of " + f + ": run pnpm install to fetch it.");
       ' "$pj" "${pins[@]}" || stop "cannot declare jscpd and eslint-plugin-sonarjs in $pj (is it valid JSON?)"
+      # Seeded gate lines (adopt-install.md steps 7 and 7a): rewire check, test:ci and lint when the project's script is a plain known form; any other form stays a manual step with the reason named.
+      node - "$pj" "$SK/template/package.json" <<'JS' || stop "cannot rewire the scripts in $pj"
+const fs = require("fs"), path = require("path");
+const [f, tf] = process.argv.slice(2);
+const text = fs.readFileSync(f, "utf8"), pkg = JSON.parse(text), tpl = JSON.parse(fs.readFileSync(tf, "utf8"));
+if (pkg.scripts === undefined) pkg.scripts = {};
+const scripts = pkg.scripts && typeof pkg.scripts === "object" && !Array.isArray(pkg.scripts) ? pkg.scripts : null;
+if (!scripts) process.exit(0);
+const arg = "[^;|&<>$`()\\\\]*";
+const known = [
+  new RegExp("^prettier --check" + "( " + arg + ")?$"),
+  new RegExp("^eslint( " + arg + ")?$"),
+  /^tsc --noEmit$/,
+  /^node scripts\/check-route-logging\.mjs$/,
+  /^bash scripts\/gate-baselined\.sh [a-z-]+ -- [^;|&<>$`()\\]+$/,
+];
+const plainLink = (seg) => known.some((r) => r.test(seg));
+const plainChain = (line, depth) => {
+  if (/[;|<>$`()\\]/.test(line.replace(/ && /g, " "))) return false;
+  return line.split(" && ").every((raw) => {
+    const seg = raw.trim();
+    if (plainLink(seg)) return true;
+    const m = /^(?:pnpm run|pnpm|npm run) ([A-Za-z0-9:_-]+)$/.exec(seg);
+    return !!(m && depth === 0 && typeof scripts[m[1]] === "string" && plainChain(scripts[m[1]], 1));
+  });
+};
+const out = [];
+let changed = false;
+const manual = (name, why) => out.push("NOTE: package.json script " + name + " " + why + " (adopt-install.md steps 7 and 7a); the harness-live check and the first-push gate stay red until it carries the seeded line.");
+// A test:ci script makes check-duplicate-tests.sh read the project as one that declares tests, and it exits 2 when it finds no test file; vitest itself fails the same way. So a project with no runner and no test file does not get one.
+const holdsTests = () => {
+  const d = Object.assign({}, pkg.dependencies, pkg.devDependencies);
+  if (d.vitest || d.jest) return true;
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).some((e) => {
+    if (e.isDirectory()) return !["node_modules", ".git"].includes(e.name) && walk(path.join(dir, e.name));
+    return /\.(test|spec)\.[cm]?[jt]sx?$/.test(e.name);
+  });
+  return walk(path.dirname(f));
+};
+const move = (name, keep, why) => {
+  const want = tpl.scripts && tpl.scripts[name];
+  if (!want) return;
+  const cur = scripts[name];
+  if (cur === want) return;
+  if (cur === undefined && name === "test:ci" && !holdsTests()) { out.push("NOTE: package.json script test:ci was not added: the project has no vitest or jest dependency and no test file, and the duplicate-tests gate fails a project that declares tests without having any. Add the tests, then add the test:ci line of the stack's template/package.json (adopt-install.md step 7)."); return; }
+  if (cur === undefined) { scripts[name] = want; changed = true; out.push("Added package.json script " + name + " (seeded line)."); return; }
+  if (typeof cur !== "string" || !why(cur)) return manual(name, "is not a plain known form");
+  if (scripts[keep] !== undefined) return manual(name, "is not the seeded line and " + keep + " already exists, so the old line cannot be moved there");
+  scripts[keep] = cur; scripts[name] = want; changed = true;
+  out.push("Rewired package.json script " + name + " to the seeded line; the old line is kept as " + keep + ".");
+};
+move("check", "check:project", (c) => plainChain(c, 0));
+move("test:ci", "test:ci:project", (c) => /^vitest( run| --run)?( --coverage)?( --reporter=[A-Za-z-]+)?$/.test(c));
+const lint = scripts.lint;
+if (typeof lint === "string" && !lint.includes("gate-baselined.sh")) {
+  // Only paths, --fix, --cache and --max-warnings (either spelling) are understood; any other flag may take a separate value token, so it stays manual.
+  const t = lint.split(" ").filter((x) => x !== "");
+  const rest = [];
+  let ok = t[0] === "eslint" && !/[;|&<>$`()\\]/.test(lint);
+  for (let i = 1; ok && i < t.length; i++) {
+    const x = t[i];
+    if (x === "--cache" || /^--max-warnings=\d+$/.test(x)) continue;
+    if (x === "--max-warnings") { if (/^\d+$/.test(t[i + 1] || "")) i++; else ok = false; continue; }
+    if (x === "--fix" || !x.startsWith("-")) { rest.push(x); continue; }
+    ok = false;
+  }
+  if (!ok) manual("lint", "is not a plain eslint command (" + JSON.stringify(lint) + ")");
+  else if (scripts["lint:project"] !== undefined) manual("lint", "has a lint:project already, so the old line " + JSON.stringify(lint) + " cannot be moved there");
+  else {
+    scripts["lint:project"] = lint;
+    scripts.lint = ("bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 " + rest.join(" ")).trim();
+    changed = true;
+    out.push("Rewired package.json script lint to the gate-baselined wrapper (--cache and any --max-warnings dropped); the old line " + JSON.stringify(lint) + " is kept as lint:project.");
+  }
+}
+if (changed) {
+  const m = /^[ \t]+/m.exec(text);
+  fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
+}
+for (const l of out) console.log(l);
+JS
     else
       echo "No package.json in $TGT: declare jscpd (the version in the stack template) in the project's dev dependencies yourself."
     fi
@@ -472,7 +556,7 @@ TC_PATS
               lead = 0; print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';"; done = 1
             }
             print }
-          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nexport default [\n  ...[tcBase].flat(),\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
+          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nconst tcConfig = [\n  ...[tcBase].flat(),\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n\nexport default tcConfig;\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
         cat "$tmpe" > "$ec" || { rm -f -- "$tmpe"; stop "cannot write $ec"; }
         rm -f -- "$tmpe"
         echo "Added the sonarjs/cognitive-complexity rule (error, 15) as the last block of $ec."
@@ -500,6 +584,26 @@ TC_PATS
     # Entries minimumReleaseAgeExclude already holds are recorded once in the allow-list, so the supply-chain gate accepts exactly those; a later entry is refused. Refresh never writes here. Each accepted entry is printed for a human to review.
     rl="$TGT/.claude/release-age-exclude.txt"
     if [ -f "$TGT/pnpm-workspace.yaml" ] && [ ! -L "$TGT/pnpm-workspace.yaml" ]; then
+      # A range exclude (two exact versions joined by ||) is not a name the allow-list can hold: split each exact-version range into one list line per version, in place.
+      pw="$TGT/pnpm-workspace.yaml"
+      if grep -Eq '^[[:space:]]*-[[:space:]]+["'"'"']?(@?[A-Za-z0-9._/-]+)@[0-9][^ ]*([[:space:]]+\|\|[[:space:]]+[0-9][^ "'"'"']*)+["'"'"']?[[:space:]]*$' "$pw"; then
+        pwt="$pw.tc-new.$$"
+        tmpnew "$pwt" || stop "cannot create $pwt"
+        # The old file stays as .tc-bak so the split can be undone; an existing .tc-bak is never overwritten.
+        if [ -e "$pw.tc-bak" ] || [ -L "$pw.tc-bak" ]; then rm -f -- "$pwt"; stop "$pw.tc-bak already exists: move it away, then run this step again"; fi
+        cp -p -- "$pw" "$pw.tc-bak" || { rm -f -- "$pwt"; stop "cannot write $pw.tc-bak"; }
+        perl -ne '
+          my $eol = s/(\r?\n)\z// ? $1 : "";
+          if (/^([ \t]*)-[ \t]+(["\x27]?)(@?[A-Za-z0-9._\/-]+)@(\d[^\s"\x27|]*)((?:[ \t]+\|\|[ \t]+\d[^\s"\x27|]*)+)\2[ \t]*\z/) {
+            my ($i, $q, $n, $v, $r) = ($1, $2, $3, $4, $5);
+            my @v = ($v, map { s/^\s*\|\|\s*//r } split /(?=\s+\|\|)/, $r);
+            print "$i- $q$n\@$_$q$eol" for @v;
+            print STDERR "Split the range exclude $n\@" . join(" || ", @v) . " in pnpm-workspace.yaml into one entry per version (old file kept as pnpm-workspace.yaml.tc-bak).\n";
+          } else { print $_ . $eol }
+        ' "$pw" > "$pwt" || { rm -f -- "$pwt"; stop "cannot split the range excludes in $pw"; }
+        cat "$pwt" > "$pw" || { rm -f -- "$pwt"; stop "cannot write $pw"; }
+        rm -f -- "$pwt"
+      fi
       ex_ok=0
       ex=$(cd "$TGT" && bash "$SH/template/scripts/check-supply-chain.sh" --list-excludes) && ex_ok=1
       if [ "$ex_ok" -eq 0 ]; then
@@ -520,6 +624,21 @@ TC_PATS
         am_note=""
         rm -f -- "$srcl"
         printf 'Release-age exemption accepted at adoption (review each): %s\n' "${ex_pats[@]}"
+      fi
+    fi
+  fi
+  if [ "$V" = ts ]; then
+    # Format what this part wrote or edited with the project's own prettier, so the first push's prettier --check passes whatever its .prettierrc says (trailingComma and the like). Without an installed prettier the exact command is printed.
+    fmt_after=$(fmt_sum)
+    fmt_files=()
+    for f in knip.jsonc eslint.config.mjs package.json; do
+      if [ "$(printf '%s\n' "$fmt_before" | grep "^$f:")" != "$(printf '%s\n' "$fmt_after" | grep "^$f:")" ] && [ -f "$TGT/$f" ] && [ ! -L "$TGT/$f" ]; then fmt_files+=("$f"); fi
+    done
+    if [ "${#fmt_files[@]}" -gt 0 ]; then
+      if [ -x "$TGT/node_modules/.bin/prettier" ] && (cd "$TGT" && ./node_modules/.bin/prettier --write -- "${fmt_files[@]}" >/dev/null); then
+        echo "Formatted with the project's prettier: ${fmt_files[*]}."
+      else
+        echo "NOTE: run pnpm install, then pnpm exec prettier --write ${fmt_files[*]} (files this step wrote or edited; prettier --check fails on the first push until they are formatted)."
       fi
     fi
   fi
