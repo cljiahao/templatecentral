@@ -31,7 +31,7 @@ stub_sc() { printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%
 
 # stub_al <path> <the line `--version` prints>: a stub actionlint, the same shape as stub_sc.
 # shellcheck disable=SC2016 # the stub's own $1 must stay literal in the file it writes
-stub_al() { printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\necho actionlint >> ran.log\nexit 0\n' "$2" > "$1" && chmod +x "$1"; }
+stub_al() { printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\necho actionlint >> ran.log\necho "$*" >> al.args\nexit 0\n' "$2" > "$1" && chmod +x "$1"; }
 
 # mk_scratch <name>: a git repo with stub check scripts, a stub shellcheck, the script under test and the real
 # process-rule-checks.sh, committed on main. Every stub logs its name to ran.log and exits 0.
@@ -203,6 +203,33 @@ check 1 "$RC" "actionlint 1.7.11 on PATH: exit 1"
 check 1 "$(count_lines "local actionlint is 1.7.11 but the repo pins $AL_PIN")" "the message names both versions"
 check 0 "$(grep -c '^actionlint$' "$d/ran.log" 2> /dev/null)" "the wrong-version actionlint was never asked to lint"
 
+echo "case 6e: an actionlint finding fails preflight and shows the finding"
+d=$(mk_scratch c6e)
+# shellcheck disable=SC2016 # the stub's own $1 must stay literal in the file it writes
+printf '#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "%s"; exit 0; fi\necho actionlint >> ran.log\necho ".github/workflows/x.yml:3:1: STUB-FINDING [syntax-check]"\nexit 1\n' "$AL_PIN" > "$d/bin/actionlint"
+chmod +x "$d/bin/actionlint"
+run_in "$d"
+check 1 "$RC" "actionlint exits 1: preflight exits 1"
+check 1 "$(count_lines '^FAIL.*actionlint')" "FAIL line for the actionlint check"
+check 1 "$(count_lines 'STUB-FINDING')" "the finding is shown"
+
+echo "case 6f: actionlint gets both .yml and .yaml workflows, and one kind alone is enough"
+d=$(mk_scratch c6f)
+mkdir -p "$d/.github/workflows"
+: > "$d/.github/workflows/a.yml"
+: > "$d/.github/workflows/b.yaml"
+run_in "$d"
+check 0 "$RC" "exit 0"
+check 1 "$(grep -c 'workflows/a.yml' "$d/al.args")" "the .yml workflow is passed"
+check 1 "$(grep -c 'workflows/b.yaml' "$d/al.args")" "the .yaml workflow is passed"
+d=$(mk_scratch c6g)
+mkdir -p "$d/.github/workflows"
+: > "$d/.github/workflows/only.yaml"
+run_in "$d"
+check 0 "$RC" "only a .yaml workflow: exit 0"
+check 1 "$(grep -c 'workflows/only.yaml' "$d/al.args")" "the .yaml workflow is passed"
+check 0 "$(grep -c '\*' "$d/al.args")" "no unexpanded glob is passed"
+
 echo "case 7: the literal list in the real script"
 want=$(cat <<'WANT'
 bash scripts/lint-skills.sh skills/
@@ -210,7 +237,7 @@ bash scripts/install-shellcheck.sh --check
 shellcheck scripts/*.sh
 find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }
 for f in skills/scaffold/shared/tc-copy.sh skills/migrate/general/quality-baseline.sh skills/migrate/general/harness-live.sh skills/migrate/general/harness-refresh.sh skills/migrate/general/harness-merge.sh skills/review/review/review-scope.sh skills/cleanup/remove-example/remove-example.sh; do [ -x "$f" ] || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f is missing or not executable"; exit 1; }; bash -n "$f" && shellcheck "$f" || { echo "CI job validate-skills.yml, migrate/copy/review-scope/remove-example shellcheck steps: $f"; exit 1; }; done
-bash scripts/install-shellcheck.sh --check && bash scripts/install-actionlint.sh --check && actionlint -color .github/workflows/*.yml
+bash scripts/install-shellcheck.sh --check && bash scripts/install-actionlint.sh --check && (shopt -s nullglob; actionlint -color .github/workflows/*.yml .github/workflows/*.yaml)
 python3 scripts/check-fences.py --root .
 bash scripts/check-fences.test.sh
 bash scripts/workflow-job-ids.test.sh
