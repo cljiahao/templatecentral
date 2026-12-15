@@ -2265,11 +2265,11 @@ check 1 "$DRC" "deps adopt: an expiry past the 90-day horizon fails" "$DOUT"
 AD=$(new_deps_dir)
 deps_in "$AD" "$PNPM_CLEAN" TC_DEPS_ADOPT=1
 check 0 "$DRC" "deps adopt: no advisories passes" "$DOUT"
-[ ! -e "$AD/.claude/dep-audit-allow.txt" ]; check 0 "$?" "deps adopt: no advisories writes nothing" "$DOUT"
+[ -e "$AD/.claude/dep-audit-allow.txt" ]; check 1 "$?" "deps adopt: no advisories writes nothing" "$DOUT"
 AD=$(new_deps_dir)
 deps_in "$AD" "$PNPM_TWO"
 check 1 "$DRC" "deps adopt: without the adoption flag advisories still fail" "$DOUT"
-[ ! -e "$AD/.claude/dep-audit-allow.txt" ]; check 0 "$?" "deps adopt: without the adoption flag nothing is written" "$DOUT"
+[ -e "$AD/.claude/dep-audit-allow.txt" ]; check 1 "$?" "deps adopt: without the adoption flag nothing is written" "$DOUT"
 deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
 check 0 "$DRC" "deps adopt: flag in a clean directory records" "$DOUT"
 AD=$(new_deps_dir)
@@ -2277,7 +2277,7 @@ deps_in "$AD" "$PNPM_TWO" "CI=true"
 check 1 "$DRC" "deps adopt: plain run in CI fails" "$DOUT"
 DOUT=$(cd "$AD" && CI=true TC_DEPS_ADOPT=1 FIXTURE="$T/deps-fixture" PATH="$DB:$PATH" bash "$KIT/ci-gates.sh" deps 2>&1); DRC=$?
 check 1 "$DRC" "deps adopt: the adoption flag is refused in CI" "$DOUT"
-[ ! -e "$AD/.claude/dep-audit-allow.txt" ]; check 0 "$?" "deps adopt: the refused flag writes nothing" "$DOUT"
+[ -e "$AD/.claude/dep-audit-allow.txt" ]; check 1 "$?" "deps adopt: the refused flag writes nothing" "$DOUT"
 # ignoreGhsas in pnpm-workspace.yaml at adoption moves into the allow-list; added after adoption it fails.
 AD=$(new_deps_dir)
 printf 'packages:\n  - app\nauditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n    - "GHSA-zzzz-zzzz-zzzz"\nallowBuilds:\n  lefthook: false\n' > "$AD/pnpm-workspace.yaml"
@@ -2304,7 +2304,7 @@ printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' > "$AD/pnpm-w
 cp "$AD/pnpm-workspace.yaml" "$T/ws.before"
 deps_in "$AD" "$PNPM_CLEAN" TC_DEPS_ADOPT=1
 check 0 "$DRC" "deps adopt: an ignore with no advisory left passes" "$DOUT"
-[ ! -e "$AD/.claude/dep-audit-allow.txt" ]; check 0 "$?" "deps adopt: an ignore with no advisory left records nothing" "$DOUT"
+[ -e "$AD/.claude/dep-audit-allow.txt" ]; check 1 "$?" "deps adopt: an ignore with no advisory left records nothing" "$DOUT"
 printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' > "$AD/pnpm-workspace.yaml"
 deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1 PNPM_RC=2
 check 1 "$DRC" "deps adopt: a failed audit fails" "$DOUT"
