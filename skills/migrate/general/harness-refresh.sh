@@ -1078,10 +1078,14 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
   if [ "$ROUTE" = adopt ] && [ -f "$P/scripts/check-env-example.sh" ]; then
     # Names the code reads but .env.example lacks are appended as empty placeholders; .env is never read or written.
     envout=$(cd "$P" && bash scripts/check-env-example.sh 2>&1)
-    envlist=$(printf '%s\n' "$envout" | sed -n 's/^check-env-example: the code reads \([A-Za-z_][A-Za-z0-9_]*\) but \(.*\) does not list it\..*$/\2 \1/p')
+    envlist=$(printf '%s\n' "$envout" | sed -n 's/^check-env-example: the code reads \([A-Za-z_][A-Za-z0-9_]*\) but \(.*\) does not list it\..*$/\1 \2/p')
     if [ -n "$envlist" ]; then
-      while IFS=' ' read -r envfile envname; do
-        case "$envfile" in /*|*..*|*.env) continue ;; esac
+      # The name comes first and holds no space, so the rest of the line is the path whole, spaces kept.
+      while IFS=' ' read -r envname envfile; do
+        case "$envfile" in
+          /* | .. | ../* | */.. | */../*) echo "NOTE: '# $envname=' was not appended to $envfile: the path is absolute or holds a .. segment, and the refresh writes only inside the project. Add the line to that file yourself."; continue ;;
+          *.env) continue ;;
+        esac
         envp="$P/$envfile"
         if [ ! -f "$envp" ] || [ -L "$envp" ]; then continue; fi
         if [ -s "$envp" ] && [ "$(tail -c 1 "$envp" | wc -l)" -eq 0 ]; then printf '\n' >>"$envp"; fi
