@@ -507,7 +507,7 @@ add_root() {
   done
   { sed -n '1,/"seeded_files": {/p' "$mf"; printf '%s\n' "$rows" | sed '$!s/$/,/'; printf '  }\n}\n'; } > "$mf.new" && mv "$mf.new" "$mf"
 }
-ROOTS='azure-pipelines.yml .github/workflows/ci.yml docs/harness.md lefthook.yml .claude/seeded-paths.txt'
+ROOTS=(azure-pipelines.yml .github/workflows/ci.yml docs/harness.md lefthook.yml .claude/seeded-paths.txt)
 # hashed_reqs <file> <n>: a pip-compile style file, n pinned packages each with a continuation and a hash line.
 hashed_reqs() {
   local i hx
@@ -517,7 +517,7 @@ hashed_reqs() {
 
 # H1 nextjs shape: a refresh whose root-level base copies and harness.json change. Nothing counts but the project lines.
 refresh h1 9.9.8 9.9.9
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 commit_all "$D"
 cs; check 0 "$EC" "H1: root-level .harness-base copies and the manifest are not counted ($OUT)"
 # H4 the same push plus 900 project lines fails: budgets unchanged.
@@ -527,7 +527,7 @@ cs; check 1 "$EC" "H4: harness-owned files do not hide 900 project lines ($OUT)"
 
 # H2 appcentral shape: an adoption with a root azure-pipelines.yml copy and a new 300-row gate-baseline.txt.
 adopt h2
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 { printf '%s\n' "$HDR"; i=1; while [ "$i" -le 300 ]; do printf 'deadcode\tsrc/f%s.ts\t1\n' "$i"; i=$((i + 1)); done; } > "$D/.claude/gate-baseline.txt"
 commit_all "$D"
 cs; check 0 "$EC" "H2: root base copies and an adoption-created baseline are not counted ($OUT)"
@@ -565,13 +565,13 @@ cs; check 1 "$EC" "H3e: no grant (base has the harness, same manifest): a hashed
 
 # H5 a root-level .harness-base copy that differs from its manifest hash is counted.
 adopt h5
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 lines 900 "$D/.claude/.harness-base/.github/workflows/ci.yml"
 commit_all "$D"
 cs; check 1 "$EC" "H5: a differing ci.yml base copy is counted ($OUT)"
 # H5b a base copy of a path the manifest does not list is counted.
 adopt h5b
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 mkdir -p "$D/.claude/.harness-base/docs"
 lines 900 "$D/.claude/.harness-base/docs/unlisted.md"
 commit_all "$D"
@@ -598,19 +598,19 @@ cs; check 1 "$EC" "H6c: a deleted baseline row counts the file ($OUT)"
 
 # H7 a malformed manifest fails closed: no grant, so the copies count.
 adopt h7
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 printf '{ not json\n' > "$D/.claude/harness.json"
 commit_all "$D"
 cs; check 1 "$([ "$EC" -ne 0 ] && echo 1 || echo 0)" "H7: a malformed manifest fails closed ($OUT)"
 adopt h7b
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 sed -i.bak 's/"route": "adopt",/"route": "adopt",\n  "route": "adopt",/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
 commit_all "$D"
 cs; check 1 "$EC" "H7b: a doubled route key gives no grant ($OUT)"
 
 # H8 a normal push (the base holds the harness, manifest unchanged) gets no exemption.
 adopt h8 harness
-add_root "$D" $ROOTS
+add_root "$D" "${ROOTS[@]}"
 commit_all "$D"
 cs; check 1 "$EC" "H8: a non-bootstrap push counts root copies and the manifest ($OUT)"
 
