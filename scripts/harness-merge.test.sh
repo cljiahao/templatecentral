@@ -353,5 +353,15 @@ mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-devcentral.sh")"
 out=$(run "$d" .claude/verify-harness.sh); check "verify edited after record: refused exits 1" 1 $?
 check "verify edited after record: file untouched" "$(sha "$T/vh-appcentral.sh")" "$(sha "$d/.claude/verify-harness.sh")"
 
+# a re-baselined edit (regen-harness.sh stored the edited file's hash) reads as the seeded copy and is replaced; more than 20 dropped lines end with an "and N more" line
+{ echo '#!/usr/bin/env bash'; i=1; while [ "$i" -le 25 ]; do echo "echo project-only-line-$i"; i=$((i + 1)); done; } >"$T/vh-rebaselined.sh"
+d=$(fixture vh-rebase .claude/verify-harness.sh "$T/vh-rebaselined.sh" "$TPL_VH")
+mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-rebaselined.sh")"
+out=$(run "$d" .claude/verify-harness.sh); check "verify re-baselined: replaced, exit 0" 0 $?
+check "verify re-baselined: file is the template" "$(sha "$TPL_VH")" "$(sha "$d/.claude/verify-harness.sh")"
+contains "verify re-baselined: the first dropped line is named" "project-only-line-1" "$out"
+contains "verify re-baselined: the omitted count is named" "and 5 more line(s) not shown" "$out"
+case "$out" in *project-only-line-25*) echo "FAIL verify re-baselined: line 25 should be cut"; fail=1 ;; *) echo "ok   verify re-baselined: lines past 20 are cut" ;; esac
+
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"
