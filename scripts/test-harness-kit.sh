@@ -2324,6 +2324,40 @@ deps_in "$PY" "$PIP_CLEAN"
 check 1 "$DRC" "deps python: an include of a file the gate does not audit fails closed" "$DOUT"
 deps_in "$PY" "$PIP_VULN" TC_DEPS_ADOPT=1
 check 1 "$DRC" "deps python: adoption records nothing for an unauditable file" "$DOUT"
+# Adoption is one-shot, and a failing run writes nothing.
+AD=$(new_deps_dir)
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+cp "$AD/.claude/dep-audit-allow.txt" "$T/allow.once"
+deps_in "$AD" "$PNPM_THREE" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: a second adoption run with a third advisory is refused" "$DOUT"
+grep -q "GHSA-MMMM-NNNN-OOOO" <<<"$DOUT"; check 0 "$?" "deps adopt: the refusal names the new advisory" "$DOUT"
+cmp -s "$T/allow.once" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the refused run leaves the allow file unchanged" "$DOUT"
+AD=$(new_deps_dir)
+git -C "$AD" init -q && : > "$AD/.claude/gate-baseline.txt" && git -C "$AD" add .claude/gate-baseline.txt
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: a project with a tracked gate baseline is past adoption and refused" "$DOUT"
+ex=0; [ -e "$AD/.claude/dep-audit-allow.txt" ] && ex=1; check 0 "$ex" "deps adopt: the refused project gets no allow file" "$DOUT"
+AD=$(new_deps_dir)
+printf 'GHSA-zzzz-zzzz-zzzz %s hand written\n' "$FUT" > "$AD/.claude/dep-audit-allow.txt"
+cp "$AD/.claude/dep-audit-allow.txt" "$T/allow.stale"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 1 "$DRC" "deps adopt: a run that ends blocked by a stale entry fails" "$DOUT"
+cmp -s "$T/allow.stale" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: a failing run leaves the allow file untouched" "$DOUT"
+# One migrated id plus a different advisory: both recorded, each with its own reason.
+AD=$(new_deps_dir)
+printf 'auditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n' > "$AD/pnpm-workspace.yaml"
+deps_in "$AD" "$PNPM_TWO" TC_DEPS_ADOPT=1
+check 0 "$DRC" "deps adopt: a migrated id and another advisory are both recorded" "$DOUT"
+grep -qi "^GHSA-aaaa-bbbb-cccc $FUT adopted: .*migrated from pnpm-workspace.yaml" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the migrated entry carries the migration reason" "$DOUT"
+grep -qi "^GHSA-dddd-eeee-ffff $FUT adopted: .*present at adoption" "$AD/.claude/dep-audit-allow.txt"; check 0 "$?" "deps adopt: the other entry carries the adoption reason" "$DOUT"
+# -r include spellings.
+for inc in '--requirement=requirements.txt' '-rrequirements.txt' '--requirement requirements.txt'; do
+  PY=$(mktemp -d "$T/depspy.XXXX"); mkdir -p "$PY/.claude"
+  printf 'requests==2.33.0 \\\n    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000\n' > "$PY/requirements.txt"
+  printf '%s\npytest==9.1.1\n' "$inc" > "$PY/requirements-dev.txt"
+  deps_in "$PY" "$PIP_CLEAN"
+  check 0 "$DRC" "deps python: include spelled '$inc' is audited per file" "$DOUT"
+done
 check 1 "$(grep -c '^[[:space:]]*PIP_AUDIT_VERSION="' "$KIT/ci-gates.sh")" "ci-gates pins pip-audit once"
 
 # ── Summary ───────────────────────────────────────────────────────────────────

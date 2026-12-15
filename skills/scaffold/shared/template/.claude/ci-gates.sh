@@ -426,14 +426,14 @@ JS
       for f in ${reqs[@]+"${reqs[@]}"}; do
         src=$f
         # `-r other.txt` of a requirements file this gate audits on its own is dropped from the copy audited here: a hashed include next to unhashed pins makes pip-audit refuse the whole file (--require-hashes). An include of a file the gate does not audit stays, so that file fails closed.
-        if grep -Eq '^(-r|--requirement)[[:space:]]' "$f"; then
+        if grep -Eq '^(-r|--requirement)' "$f"; then
           n=$((n + 1))
           src="$tmp/req-$n.txt"
           : > "$src"
           while IFS= read -r line || [ -n "$line" ]; do
             inc=""
             case "$line" in
-              -r[[:space:]]*|--requirement[[:space:]]*|--requirement=*)
+              -r*|--requirement[=[:space:]]*)
                 inc=${line#--requirement=}; inc=${inc#-r}; inc=${inc#--requirement}
                 inc=${inc#"${inc%%[![:space:]]*}"}; inc=${inc%"${inc##*[![:space:]]}"}; inc=${inc#./} ;;
             esac
@@ -476,17 +476,6 @@ JS
       fi
       [ "$covered" -eq 1 ] || blocked="$blocked${blocked:+$'\n'}  - $pkg: $ids ($sev)"
     done < <(sort -u "$tmp/found")
-    if [ -s "$tmp/recorded" ]; then
-      sort -u "$tmp/recorded" > "$tmp/recorded.u"
-      mkdir -p "$(dirname "$allow")" || fail "cannot create the directory of $allow"
-      if [ -s "$allow" ]; then
-        [ -z "$(tail -c 1 "$allow")" ] || printf '\n' >> "$allow"
-      else
-        printf '# <advisory id> <YYYY-MM-DD expiry> <reason>. Entries written at adoption expire; upgrade the dependency or renew with a reason.\n' > "$allow"
-      fi
-      cat "$tmp/recorded.u" >> "$allow" || fail "cannot write $allow"
-      echo "deps adoption: recorded $(wc -l < "$tmp/recorded.u" | tr -d ' ') advisory id(s) in $allow, expiring $latest"
-    fi
     # An allowlist entry that matches no current advisory is stale: remove it, so the list cannot grow into a blanket pass.
     while IFS= read -r id; do
       [ -n "$id" ] || continue
@@ -495,6 +484,23 @@ JS
     if [ -n "$blocked" ]; then
       printf '%s\n' "$blocked" >&2
       fail "Known advisories (any severity, production or dev dependency), stale allowlist entries or unaudited packages (listed above). Upgrade the dependency; never allowlist it unless no fix exists. A human may allowlist an audited advisory in $allow with an expiry date (at most $MAX_EXPIRY_DAYS days) and a reason. Delete stale entries. Unaudited packages cannot be allowlisted: install the missing audit tool or make the package auditable, or remove it."
+    fi
+    if [ -s "$tmp/recorded" ]; then
+      sort -u "$tmp/recorded" > "$tmp/recorded.u"
+      # Adoption is one-shot: a later run would take advisories that appeared after adoption as old ones with a fresh expiry.
+      if grep -Eq '^[^#].*[[:space:]]adopted:' "$allow" 2>/dev/null || git ls-files --error-unmatch .claude/gate-baseline.txt >/dev/null 2>&1; then
+        echo "adoption already happened here (an adopted: entry in $allow, or a tracked .claude/gate-baseline.txt); these advisories need an entry written by hand with a real reason:" >&2
+        cut -d' ' -f1 "$tmp/recorded.u" | sed 's/^/  - /' >&2
+        fail "TC_DEPS_ADOPT is one-shot and found advisories it did not record at adoption. Upgrade the dependency, or add $allow entries by hand (id, expiry at most $MAX_EXPIRY_DAYS days out, reason)."
+      fi
+      mkdir -p "$(dirname "$allow")" || fail "cannot create the directory of $allow"
+      if [ -s "$allow" ]; then
+        [ -z "$(tail -c 1 "$allow")" ] || printf '\n' >> "$allow"
+      else
+        printf '# <advisory id> <YYYY-MM-DD expiry> <reason>. Entries written at adoption expire; upgrade the dependency or renew with a reason.\n' > "$allow"
+      fi
+      cat "$tmp/recorded.u" >> "$allow" || fail "cannot write $allow"
+      echo "deps adoption: recorded $(wc -l < "$tmp/recorded.u" | tr -d ' ') advisory id(s) in $allow, expiring $latest"
     fi
     ws_restore=""
     echo "deps: no unallowlisted advisories of any severity, every package audited"
