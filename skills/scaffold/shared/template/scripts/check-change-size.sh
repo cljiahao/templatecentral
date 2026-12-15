@@ -10,7 +10,7 @@
 # Seeded files: a path that is committed at HEAD, unchanged in the working tree, and whose HEAD blob has the sha256 recorded in .claude/harness.json is not counted (seeded-diff.sh --seeded-head holds the rule: the hash in .claude/harness.json decides). An edited seeded file, a copy at another path, a row naming a path outside the tree and every other file count as before. An unreadable table or harness file exits 2. A seeded file that templateCentral itself ships with a bug is not counted either.
 # Bootstrap (lib.sh adoption_bootstrap): on the first push of a harness adoption branch (the merge base has no harness, HEAD declares the adopt route) or of a harness refresh branch (the base has an older harness, HEAD keeps its route and records a strictly newer version), with every seeded path matching the manifest hash, a copy under .claude/.harness-base/<p> whose bytes hash to the manifest hash of the seeded file <p> is not counted. Budgets stay as they are, the exclude list is still read from the base only, and project lines still count. A copy that differs, a file under .claude/.harness-base/ with no seeded name, and every file of a normal pull request count as before.
 # During a granted bootstrap only, the project-root pnpm-lock.yaml and uv.lock (regular files, the two lockfiles check-supply-chain.sh reads) are not counted either; every other lockfile name or folder counts. check-supply-chain.sh judges the two. Will not catch: lockfile content attacks, a compromised shipped harness, hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
-# Also in a granted bootstrap, harness-owned files are not counted: the .harness-base copy of a manifest row only when the row's path is listed in .claude/seeded-paths.txt or is one of the named root files (lib.sh tc_root_seeded_name), is a regular file at HEAD whose blob hashes to the row, and the copy hashes to the row too (any other row counts its copy); .claude/harness.json when clean at HEAD, minus its lines of known shape (header keys, brackets, and each verified row once, in the exact one-line form the seeded manifest writes), every other line counting; .claude/gate-baseline.txt when clean at HEAD, valid (v3 header, rows of the eleven known gates) and either new or holding every merge-base line word for word (append-only; a changed, loosened or deleted row counts the file); and a project-root requirements*.txt that is a pip-compile style lock (every requirement hashed, lib.sh tc_hashed_requirements). Will not catch: content of a file at its exact seeded hash; the correctness of baseline record sizes; rows added to a manifest together with a named root file of that hash (the seeded-diff.sh limit); row order and duplicates in the append-only baseline check; a fully hashed requirements file with new packages (check-supply-chain.sh judges it).
+# Also in a granted bootstrap, harness-owned files are not counted: the .harness-base copy of a manifest row only when the row's path is listed in .claude/seeded-paths.txt or is one of the named root files (lib.sh tc_root_seeded_name), is a regular file at HEAD whose blob hashes to the row, and the copy hashes to the row too (any other row counts its copy); .claude/harness.json when clean at HEAD, minus its lines of known shape (the header keys and brackets byte for byte, and each added verified row once per path, only in the exact one-line form the seeded manifest writes: four spaces, key equal to path, 64 lowercase hex, no CR or tab, inside the first top-level seeded_files block, and not already a line of the base manifest), every other line counting; a deleted row, a CRLF, tab-indented, uppercase, ./ or ../ row, a row nested in another object or in a second seeded_files block, a row that was on the base and is re-added, and a repeat of a row all count, and a manifest that does not parse in that shape counts every changed line; .claude/gate-baseline.txt when clean at HEAD, valid (v3 header, rows of the eleven known gates) and either new or holding every merge-base line word for word (append-only; a changed, loosened or deleted row counts the file); and a project-root requirements*.txt that is a pip-compile style lock (every requirement hashed, lib.sh tc_hashed_requirements). Will not catch: a manifest row that is exactly the seeded form with a verified hash (that is the legitimate content, free once per path); content of a file at its exact seeded hash; the correctness of baseline record sizes; rows added to a manifest together with a named root file of that hash (the seeded-diff.sh limit); row order and duplicates in the append-only baseline check; a fully hashed requirements file with new packages (check-supply-chain.sh judges it).
 # Limits: bytes weigh 1 line per 4 KB, so a diff of many short lines and no huge line weighs its git line count; a change that git reports as zero lines and zero bytes (a mode change) weighs 0.
 # linguist-generated is read at the merge base from a scratch git directory that shares the object store but has no info/attributes, with core.attributesFile off, so neither a changed .gitattributes nor a local .git/info/attributes line can drop a file from the count.
 # Every git call reads a changed file's name literally (GIT_LITERAL_PATHSPECS=1), so a name that looks like pathspec magic is a plain file name; a changed path whose own diff has no hunk although git counted lines is an exit 2.
@@ -219,30 +219,65 @@ ADOPT_LIST
     if grep -Fq -- "$tab$mfp" "$tmp/counted.txt" && git diff --quiet HEAD -- "$mfp" 2> /dev/null && [ -f "$mfp" ] && [ ! -L "$mfp" ]; then
       printf '%s\n' "$mirror_entries" > "$tmp/ver.txt"
       git --attr-source="$mb" -c core.attributesFile=/dev/null diff --no-color --no-ext-diff --no-textconv --no-renames -U0 "$mb" -- "$mfp" > "$tmp/mf.diff" 2> "$tmp/err.txt" || die "git diff failed for $mfp: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
-      mf_w=$(LC_ALL=C awk -v vf="$tmp/ver.txt" '
-        BEGIN { while ((getline l < vf) > 0) v[l] = 1; close(vf) }
-        /^@@/ { hdr = 1; next }
-        hdr != 1 || $0 !~ /^[-+]/ { next }
-        { sg = substr($0, 1, 1); t = substr($0, 2); sub(/\r$/, "", t)
-          if (t ~ /^ *"templatecentral_version": "[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*",?$/) next
-          if (t ~ /^ *"stack": "[a-z0-9-]+",?$/) next
-          if (t ~ /^ *"seeded_at": "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]",?$/) next
-          if (t ~ /^ *"adoWiki": (true|false),?$/) next
-          if (t ~ /^ *"refresh": "partial",?$/) next
-          if (t ~ /^ *"route": "(scaffold|adopt)",?$/) next
-          if (t ~ /^ *"seeded_files": \{$/) next
-          if (t ~ /^ *[{}],?$/) next
-          if (t ~ /^ *"[^"]*": \{ "origin_hash": "[0-9a-f]+", "path": "[^"]*" \},?$/) {
-            r = t; sub(/^ *"[^"]*": \{ "origin_hash": "/, "", r); h = r; sub(/".*$/, "", h); sub(/^[0-9a-f]+", "path": "/, "", r); sub(/" \},?$/, "", r)
-            u = t; sub(/,$/, "", u)
-            # The exact line the seeded manifest writes: four spaces, key equal to the path, a 64-character hash.
-            if (length(h) == 64 && u == "    \"" r "\": { \"origin_hash\": \"" h "\", \"path\": \"" r "\" }") {
-              if (sg == "-") next
-              if (((h " " r) in v) && !(r in seen)) { seen[r] = 1; next }
+      # The merge-base manifest, for the rule that a row already on the base is never free again; none when the base has no manifest.
+      if git cat-file -e "$mb:$mfp" 2> /dev/null; then git show "$mb:$mfp" > "$tmp/mf.base" 2> /dev/null || die "cannot read $mfp at the merge base"; else : > "$tmp/mf.base"; fi
+      mf_w=$(LC_ALL=C awk -v vf="$tmp/ver.txt" -v bf="$tmp/mf.base" -v wf="$mfp" '
+        # rowkey(l): "hash path" when l is exactly the line the seeded manifest writes for a row (four spaces, key equal to the path, 64 lowercase hex, optional comma, no CR or tab), else "".
+        function rowkey(l,   u, r, h) {
+          u = l; sub(/,$/, "", u)
+          if (u !~ /^    "[^"]*": \{ "origin_hash": "[0-9a-f]+", "path": "[^"]*" \}$/) return ""
+          r = u; sub(/^    "[^"]*": \{ "origin_hash": "/, "", r); h = r; sub(/".*$/, "", h); sub(/^[0-9a-f]+", "path": "/, "", r); sub(/" \}$/, "", r)
+          if (length(h) == 64 && u == "    \"" r "\": { \"origin_hash\": \"" h "\", \"path\": \"" r "\" }") return h " " r
+          return ""
+        }
+        # hdr(l): a header line of the seeded shape, byte for byte (two spaces, no CR or tab). Braces are the manifest frame.
+        function hdr(l) {
+          if (l ~ /^  "templatecentral_version": "[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*",?$/) return 1
+          if (l ~ /^  "stack": "[a-z0-9-]+",?$/) return 1
+          if (l ~ /^  "seeded_at": "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]",?$/) return 1
+          if (l ~ /^  "adoWiki": (true|false),?$/) return 1
+          if (l ~ /^  "refresh": "partial",?$/) return 1
+          if (l ~ /^  "route": "(scaffold|adopt)",?$/) return 1
+          return 0
+        }
+        BEGIN {
+          while ((getline l < vf) > 0) v[l] = 1; close(vf)
+          while ((getline l < bf) > 0) { k = l; sub(/,$/, "", k); base[k] = 1 }; close(bf)
+          # Parse the manifest as it is now. Fail closed: any line outside the seeded shape, a repeated header key, a second seeded_files block, a row anywhere but the first top-level seeded_files block, or a block that never closes makes valid 0, and then every changed line counts.
+          valid = 1; st = 0; nb = 0; n = 0
+          while ((getline l < wf) > 0) w[++n] = l
+          close(wf)
+          if (n < 2 || w[1] != "{" || w[n] != "}") valid = 0
+          for (i = 2; i < n && valid; i++) {
+            l = w[i]
+            if (st == 1) {
+              if (rowkey(l) != "") okrow[i] = 1
+              else if (l == "  }" || l == "  },") st = 2
+              else valid = 0
+            } else if (l == "  \"seeded_files\": {") { if (nb++) valid = 0; st = 1 }
+            else if (hdr(l)) { k = l; sub(/^  "/, "", k); sub(/".*$/, "", k); if (k in hk) valid = 0; hk[k] = 1 }
+            else valid = 0
+          }
+          if (st != 2) valid = 0
+          if (!valid) for (i in okrow) delete okrow[i]
+        }
+        /^@@/ { hdrseen = 1; ln = $0; sub(/^@@ -[0-9,]+ \+/, "", ln); sub(/[ ,].*$/, "", ln); nl = ln + 0; next }
+        hdrseen != 1 || $0 !~ /^[-+]/ { next }
+        { sg = substr($0, 1, 1); t = substr($0, 2)
+          cur = (sg == "+") ? nl++ : 0
+          if (valid) {
+            if (t == "{" || t == "}" || t == "  }" || t == "  },") next
+            if (t == "  \"seeded_files\": {" || hdr(t)) next
+            rk = rowkey(t)
+            # A row is free only as an added line, at a seeded-block position, verified, not on the base, and once per path. A deleted row counts.
+            if (sg == "+" && rk != "" && (cur in okrow) && (rk in v)) {
+              u = t; sub(/,$/, "", u)
+              r = rk; sub(/^[0-9a-f]+ /, "", r)
+              if (!(u in base) && !(r in seen)) { seen[r] = 1; next }
             }
           }
-          n++; b += length($0) + 1 }
-        END { sw = int((b + 4095) / 4096); if (sw > n) n = sw; print n + 0 }' "$tmp/mf.diff") || die "cannot weigh $mfp"
+          cnt++; b += length($0) + 1 }
+        END { sw = int((b + 4095) / 4096); if (sw > cnt) cnt = sw; print cnt + 0 }' "$tmp/mf.diff") || die "cannot weigh $mfp"
       if [ "$mf_w" = 0 ]; then printf '%s\n' "$mfp" >> "$tmp/lock.txt"
       else
         awk -F '\t' -v mfp="$mfp" -v w="$mf_w" 'BEGIN { OFS = "\t" } { p = $0; sub(/^[^\t]*\t/, "", p); if (p == mfp) print w, p; else print }' "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot weigh $mfp"
