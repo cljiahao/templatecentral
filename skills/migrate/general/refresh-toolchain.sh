@@ -88,7 +88,7 @@ if [ "$V" = ts ]; then
       const used = [];
       for (const [n, v] of Object.entries(scripts)) if (n !== "prepare" && typeof v === "string" && v.includes(LS)) used.push("script " + n);
       const files = (d, re) => { try { return fs.readdirSync(P + "/" + d).filter((n) => re.test(n)).map((n) => d + "/" + n); } catch (e) { return []; } };
-      for (const c of ["lefthook.yml", ...files(".github/workflows", /\.ya?ml$/), ...files("azure-pipelines", /\.ya?ml$/), ...files(".", /^azure-pipelines.*\.ya?ml$/)]) {
+      for (const c of ["lefthook.yml", ".gitlab-ci.yml", "Jenkinsfile", ".circleci/config.yml", "bitbucket-pipelines.yml", ...files(".github/workflows", /\.ya?ml$/), ...files("azure-pipelines", /\.ya?ml$/), ...files(".", /^azure-pipelines.*\.ya?ml$/)]) {
         try { if (fs.readFileSync(P + "/" + c, "utf8").includes(LS)) used.push(c); } catch (e) {}
       }
       const lsHeld = LS in deps("dependencies") || LS in deps("devDependencies") || LS in pkg || cfgs.length;
@@ -99,7 +99,7 @@ if [ "$V" = ts ]; then
         for (const n of cfgs) fs.unlinkSync(P + "/" + n);
         out.push("removed lint-staged (" + ["package", ...(cfgs.length ? cfgs : []), "config"].filter((x, i, a) => !(x === "config" && a.length > 2)).join(", ") + "), which only the old hook manager ran; add any rule of it that you need to lefthook.yml");
       }
-      pkg.scripts = scripts;
+      if (Object.keys(scripts).length) pkg.scripts = scripts;
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
       console.log("Moved off the old hook manager in package.json: " + out.join("; ") + ". Run pnpm install to update the lockfile.");
