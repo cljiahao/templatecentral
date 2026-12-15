@@ -4,7 +4,7 @@
 # Scope: src/ and the test folders from scripts/py-test-dirs.sh for complexity; src/ without test code for literals. Findings print one per line as "path:line: message" with the fix; exit 0 clean, 1 a finding, 2 it could not run or the ruff config below is wrong.
 # The limits are fixed in this file and complexipy reads no config (--isolated) and honours no inline ignore comment (--no-ignore), so a project cannot loosen them from pyproject.toml or a comment; the ratchet gate and the protect-files hook guard this file.
 # Fails closed: a missing complexipy or python3 is an error with the install command, never a skip.
-# The ruff rules this gate relies on (C901, FIX001, FIX002, BLE, ASYNC, A) must stay in the lint select or extend-select array of the ruff config, and no ignore, extend-ignore, per-file-ignores, extend-per-file-ignores, external or unfixable entry may cover them (a per-file-ignores KEY that is a plain glob under .claude/, with no "..", is the harness's own files and is allowed). The config is parsed with tomllib (python3 3.11+) and the parsed tree is judged, so no TOML spelling hides a switch-off. The first of .ruff.toml, ruff.toml and pyproject.toml found is the file read; an "extend" key, a lint key the gate does not know, a file that does not parse and a python3 without tomllib all fail. Every one of these is a config failure that exits 2, never 1, so a gate baseline (which forgives only exit 1 findings) can never forgive a dropped rule.
+# The ruff rules this gate relies on (C901, FIX001, FIX002, BLE, ASYNC, A) must stay in the lint select or extend-select array of the ruff config, and no ignore, extend-ignore, per-file-ignores, extend-per-file-ignores, external or unfixable entry may cover them (a per-file-ignores KEY that is a plain glob under .claude/, with no "..", is the harness's own files and is allowed). The config is parsed with tomllib (python3, stdlib) and the parsed tree is judged, so no TOML spelling hides a switch-off. The first of .ruff.toml, ruff.toml and pyproject.toml found is the file read; an "extend" key, a lint key the gate does not know, a file that does not parse and a python3 without tomllib all fail. Every one of these is a config failure that exits 2, never 1, so a gate baseline (which forgives only exit 1 findings) can never forgive a dropped rule.
 # Will not catch: findings recorded in the gate baseline at adoption until they grow (a count is per file, so a fixed finding swapped for a new one in the same file passes), a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
 set -uo pipefail
 export LC_ALL=C
@@ -37,7 +37,7 @@ f, isrt = sys.argv[1], sys.argv[2] == "1"
 try:
     import tomllib
 except ImportError:
-    print("check-py-sonar: python3 has no tomllib, so the ruff config cannot be read. Fix: use Python 3.11 or newer (the project .venv)")
+    print("check-py-sonar: python3 has no tomllib, so the ruff config cannot be read. Fix: use the project .venv python3 (tomllib is in its standard library)")
     sys.exit(2)
 try:
     with open(f, "rb") as h:
