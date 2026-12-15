@@ -1,0 +1,1 @@
+- The seeded gate ratchet vouches for a gate helper only on a manifest row of exactly hash and path, and the adoption bootstrap refuses a manifest path with a control character, so a tab-named copy can no longer stand in for a tampered helper.
