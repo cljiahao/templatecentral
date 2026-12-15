@@ -2,7 +2,7 @@
 # scripts/seeded-py-sonar.test.sh — the seeded Python Sonar parity checks: each rule blocks a planted violation and a legitimate control passes.
 # Covers scripts/check-py-sonar.sh (cognitive complexity 15, python:S3776), scripts/check-dup-literals.py (duplicated literals, python:S1192), the ruff rules FIX001, FIX002, BLE001, ASYNC and A, and the jscpd calibration.
 # A stub complexipy prints a chosen report, so the tool is not needed for the stub runs; the real complexipy and ruff runs use the tools when installed.
-# check-py-sonar.sh runs check-dup-literals.py, which needs python 3.10 or newer (the seeded projects target 3.14), so every run of the gate is skipped with a note on an older python3. A skip of any part (python older than 3.10, no ruff, no complexipy) is a failure when CI is set, so CI proves the rules.
+# check-py-sonar.sh runs check-dup-literals.py, which needs python 3.11 or newer (tomllib) (the seeded projects target 3.14), so every run of the gate is skipped with a note on an older python3. A skip of any part (python older than 3.11, no ruff, no complexipy) is a failure when CI is set, so CI proves the rules.
 # Every run of the gate clears CI, GITHUB_ACTIONS and TF_BUILD.
 # Usage: bash scripts/seeded-py-sonar.test.sh
 set -uo pipefail
@@ -32,7 +32,7 @@ trap 'chmod -R u+rwx "$T" 2> /dev/null; rm -rf "$T"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 PYOK=0
-if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2> /dev/null; then PYOK=1; fi
+if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2> /dev/null; then PYOK=1; fi
 
 # skip <what>: a part that could not run is a note locally and a failure under CI.
 skip() {
@@ -241,8 +241,10 @@ fi
   }
   pfi_probe sel_dotdot 2 'a .claude/../src key hiding a C901 ignore fails' '".claude/../src/x.py" = ["C901"]'
   pfi_probe sel_dotdot_ok 2 'a .claude/ key with a .. segment fails even with an unrelated value' '".claude/../src/x.py" = ["S101"]'
-  pfi_probe sel_inline 2 'an inline harness key followed by a src key with C901 fails' '".claude/a/*.py" = ["E501"], "src/a.py" = ["C901"]'
-  pfi_probe sel_inline_ok 0 'an inline harness key with an unrelated src key passes' '".claude/a/*.py" = ["BLE001"], "src/a.py" = ["S101"]'
+  pfi_probe sel_inline 2 'a harness key then a src key with C901 fails' '".claude/a/*.py" = ["E501"]
+"src/a.py" = ["C901"]'
+  pfi_probe sel_inline_ok 0 'a harness key then an unrelated src key passes' '".claude/a/*.py" = ["BLE001"]
+"src/a.py" = ["S101"]'
   pfi_probe sel_multi_val 2 'a harness key then a multi-line src array naming BLE001 fails' '".claude/h/*.py" = ["BLE001"]
 "src/a.py" = [
   "S101",
@@ -284,12 +286,50 @@ fi
   printf '[lint]\nselect = ["E", "C901", "FIX001", "FIX002", "BLE", "ASYNC", "A"]\n' > "$D/.ruff.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 0 "$EC" ".ruff.toml wins over ruff.toml ($OUT)"
+  # Round 3: the config is parsed as TOML, so no spelling hides a switch-off.
+  GATED='"E", "F", "C901", "FIX001", "FIX002", "BLE", "ASYNC", "A"'
+  toml_probe() { # toml_probe <name> <file> <expected ec> <description> <content (printf %b)> [needle]
+    new_proj "$1"
+    printf '%b' "$5" > "$D/$2"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check "$3" "$EC" "ruff config: $4 ($OUT)"
+    [ -z "${6:-}" ] || has "$6" "$OUT" "ruff config: $4, message"
+  }
+  for hdr in '[ tool.ruff.lint ]' '[tool . ruff.lint]' '[tool."ruff".lint]' "[tool.'ruff'.lint]"; do
+    toml_probe "hdr_$RANDOM" pyproject.toml 2 "header $hdr with ignore C901 fails" "$hdr\nselect = [$GATED]\nignore = [\"C901\"]\n" 'names a rule this gate needs'
+  done
+  toml_probe dotted_root pyproject.toml 2 'root dotted keys with ignore C901 fail' "tool.ruff.lint.select = [$GATED]\ntool.ruff.lint.ignore = [\"C901\"]\n" 'names a rule this gate needs'
+  toml_probe dotted_tool pyproject.toml 2 '[tool] with ruff.lint.ignore fails' "[tool]\nruff.lint.select = [$GATED]\nruff.lint.ignore = [\"C901\"]\n" 'names a rule this gate needs'
+  toml_probe inline_tool pyproject.toml 2 'ruff={lint={...}} with ignore fails' "[tool]\nruff = { lint = { select = [$GATED], ignore = [\"C901\"] } }\n" 'names a rule this gate needs'
+  toml_probe esc_u pyproject.toml 2 'a \\u escape for C901 in ignore fails' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"\\\\u0043901\"]\n" 'names a rule this gate needs'
+  toml_probe esc_x pyproject.toml 2 'a \\x escape for C901 in ignore fails' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"\\\\x43901\"]\n" 'names a rule this gate needs'
+  toml_probe esc_sel pyproject.toml 0 'an escaped spelling of a gated rule in select counts' "[tool.ruff.lint]\nselect = [\"E\", \"\\\\u0043901\", \"FIX001\", \"FIX002\", \"BLE\", \"ASYNC\", \"A\"]\n"
+  toml_probe prefix_ign pyproject.toml 2 'ignoring the prefix F (covers FIX001) fails' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"F\"]\n" 'names a rule this gate needs'
+  toml_probe extra_ign pyproject.toml 2 'extend-ignore with BLE001 fails' "[tool.ruff.lint]\nselect = [$GATED]\nextend-ignore = [\"BLE001\"]\n" 'names a rule this gate needs'
+  toml_probe ext_pfi pyproject.toml 2 'extend-per-file-ignores with C901 fails' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.extend-per-file-ignores]\n\"src/*\" = [\"C901\"]\n" 'names a rule this gate needs'
+  toml_probe unf pyproject.toml 2 'unfixable with A001 fails' "[tool.ruff.lint]\nselect = [$GATED]\nunfixable = [\"A001\"]\n" 'names a rule this gate needs'
+  toml_probe legacy_ign pyproject.toml 2 'a legacy [tool.ruff] ignore of C901 fails' "[tool.ruff]\nignore = [\"C901\"]\n[tool.ruff.lint]\nselect = [$GATED]\n" 'names a rule this gate needs'
+  toml_probe unknown_key pyproject.toml 2 'an unknown key in the lint table fails' "[tool.ruff.lint]\nselect = [$GATED]\nswitch-off = [\"C901\"]\n" 'does not know'
+  toml_probe ext_pyproject pyproject.toml 2 'extend in [tool.ruff] fails' "[tool.ruff]\nextend = \"other.toml\"\n[tool.ruff.lint]\nselect = [$GATED]\n" '"extend" is set'
+  toml_probe ext_ruff ruff.toml 2 'extend in ruff.toml fails' "extend = \"other.toml\"\n[lint]\nselect = [$GATED]\n" '"extend" is set'
+  toml_probe ext_dotruff .ruff.toml 2 'extend in .ruff.toml fails' "extend = \"other.toml\"\n[lint]\nselect = [$GATED]\n" '"extend" is set'
+  toml_probe bad_toml ruff.toml 2 'an unparseable ruff.toml exits 2 for the parse error' "[lint\nselect = [\n" 'does not parse as TOML'
+  toml_probe bad_pyproject pyproject.toml 2 'an unparseable pyproject.toml exits 2 for the parse error' "[tool.ruff.lint\n" 'does not parse as TOML'
+  toml_probe ok_tests pyproject.toml 0 'tests/* = S101 passes' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.per-file-ignores]\n\"tests/*\" = [\"S101\"]\n"
+  toml_probe ok_ign pyproject.toml 0 'ignore E501 and D100 passes' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"E501\", \"D100\", \"ARG001\", \"F401\"]\n"
+  toml_probe ok_claude pyproject.toml 0 '.claude/** = S passes' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.per-file-ignores]\n\".claude/**\" = [\"S\"]\n"
+  toml_probe ok_spaced pyproject.toml 0 'a spaced header with the gated rules passes' "[ tool.ruff.lint ]\nselect = [$GATED]\n"
+  toml_probe ok_fixable pyproject.toml 0 'fixable = ["ALL"] passes' "[tool.ruff.lint]\nselect = [$GATED]\nfixable = [\"ALL\"]\n[tool.ruff.lint.pylint]\nmax-args = 7\n"
+  new_proj crlf_seeded
+  sed 's/$/\r/' "$PYPROJECT" > "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: the seeded pyproject.toml with CRLF line endings passes ($OUT)"
   new_proj sel_none
   rm "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 2 "$EC" "ruff config: a missing pyproject.toml fails closed ($OUT)"
 else
-  skip "python3 is older than 3.10, check-py-sonar.sh cannot run (the seeded projects target 3.14)"
+  skip "python3 is older than 3.11, check-py-sonar.sh cannot run (the seeded projects target 3.14)"
 fi
 
 # --- ruff rules, through the seeded pyproject.toml ---
@@ -357,7 +397,7 @@ if command -v complexipy > /dev/null 2>&1 && [ "$PYOK" -eq 1 ]; then
   EC=$?
   check 0 "$EC" "real complexipy: a simple function passes ($OUT)"
 else
-  skip "complexipy is not on the PATH or python3 is older than 3.10, the real complexipy run"
+  skip "complexipy is not on the PATH or python3 is older than 3.11, the real complexipy run"
 fi
 
 # --- jscpd calibration (Sonar CPD: 10 lines, 100 tokens, production code only) ---
