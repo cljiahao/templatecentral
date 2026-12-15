@@ -322,18 +322,27 @@ check 1 "$EC" "wrapper: a case-variant wrapper change is flagged ($OUT)"
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
 # put_manifest <repo> <version>: the harness manifest and path list for the wrapper, hashed from the work tree.
 put_manifest() {
-  local w=$1 v=$2
+  local w=$1 v=$2 rows=${3:-wrapper}
   mkdir -p "$w/.claude"
-  printf 'scripts/gate-baselined.sh\n' > "$w/.claude/seeded-paths.txt"
-  printf '{\n  "templatecentral_version": "%s",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n    "scripts/gate-baselined.sh": { "origin_hash": "%s", "path": "scripts/gate-baselined.sh" }\n  }\n}\n' "$v" "$(sha "$w/scripts/gate-baselined.sh")" > "$w/.claude/harness.json"
+  printf 'scripts/gate-baselined.sh\nscripts/other.sh\n' > "$w/.claude/seeded-paths.txt"
+  local wh oh
+  wh=$(sha "$w/scripts/gate-baselined.sh"); oh=$(sha "$w/scripts/other-gate.sh")
+  [ "$rows" != stale ] || wh=$(printf '%064d' 0)
+  printf '{\n  "templatecentral_version": "%s",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n' "$v" > "$w/.claude/harness.json"
+  case "$rows" in
+    wrapper | stale) printf '    "scripts/gate-baselined.sh": { "origin_hash": "%s", "path": "scripts/gate-baselined.sh" },\n' "$wh" >> "$w/.claude/harness.json" ;;
+  esac
+  printf '    "scripts/other.sh": { "origin_hash": "%s", "path": "scripts/other.sh" }\n  }\n}\n' "$oh" >> "$w/.claude/harness.json"
 }
-mkr() { # mkr <name> <honest|forged|samever>
+mkr() { # mkr <name> <honest|forged|samever|omitted|stale>
   local w="$T/$1"
-  mk "$1"; git -C "$w" checkout -q main; cp "$SEED/gate-baselined.sh" "$w/scripts/"; put_manifest "$w" 8.0.0
+  mk "$1"; git -C "$w" checkout -q main; cp "$SEED/gate-baselined.sh" "$w/scripts/"; cp "$w/scripts/other-gate.sh" "$w/scripts/other.sh"; put_manifest "$w" 8.0.0
   git -C "$w" add -A; git -C "$w" commit -q -m harness; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
   echo '# refreshed' >> "$w/scripts/gate-baselined.sh"
   case "$2" in
     honest) put_manifest "$w" 8.1.0 ;;
+    omitted) put_manifest "$w" 8.1.0 omitted ;;
+    stale) put_manifest "$w" 8.1.0 stale ;;
     forged) put_manifest "$w" 8.1.0; printf '{\n  "templatecentral_version": "8.1.0",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n    "scripts/gate-baselined.sh": { "origin_hash": "%064d", "path": "scripts/gate-baselined.sh" }\n  }\n}\n' 0 > "$w/.claude/harness.json" ;;
     samever) put_manifest "$w" 8.0.0 ;;
   esac
@@ -344,6 +353,11 @@ check 0 "$EC" "wrapper refresh: a refresh with a matching manifest hash and a ne
 mkr wrap_refresh_forged forged
 check 1 "$EC" "wrapper refresh: a manifest hash that does not match still flags ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'the gate wrapper is changed')" "wrapper refresh: forged names the wrapper ($OUT)"
+mkr wrap_refresh_omitted omitted
+check 1 "$EC" "wrapper refresh: a manifest that omits the wrapper but lists another file with a correct hash still flags ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'the gate wrapper is changed')" "wrapper refresh: omitted names the wrapper ($OUT)"
+mkr wrap_refresh_stale stale
+check 1 "$EC" "wrapper refresh: a manifest row with a stale wrapper hash still flags ($OUT)"
 mkr wrap_refresh_same samever
 check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
 

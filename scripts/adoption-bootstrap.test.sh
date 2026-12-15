@@ -75,6 +75,14 @@ baseline 'duplication\tsrc/app.ts\t4\n'
 commit_all "$D"
 rat; check 0 "$EC" "probe 1b: a duplication row in the adoption baseline passes the ratchet ($OUT)"
 
+# 1c the grant must vouch for the helpers that judge the baseline: a manifest without a row for lib.sh (others valid) is no baseline grant.
+adopt p1c
+baseline 'lint\tsrc/app.ts\t3\n'
+sed -i.b '/"scripts\/lib.sh": {/d' "$D/.claude/harness.json"; rm -f "$D/.claude/harness.json.b"
+commit_all "$D"
+rat; check 1 "$EC" "probe 1c: a manifest with no lib.sh row does not grant the adoption baseline ($OUT)"
+has "new baseline file" "$OUT" "probe 1c: the baseline is reported as a new file"
+
 # 2 the same with 900 project lines: change-size fails, budgets unchanged.
 adopt p2
 lines 900 "$D/src/big.ts"

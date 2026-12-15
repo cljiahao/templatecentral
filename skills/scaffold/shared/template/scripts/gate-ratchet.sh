@@ -6,7 +6,7 @@
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
 #   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). HEAD is read with a strict JSON parse (node): invalid JSON, a duplicate key, either key under a nested object, or a value that is not an integer of 1-9 digits is UNREADABLE (fail closed), so the value read is the value jscpd uses. The merge-base copy is read the same way: one that cannot be read exactly is UNREADABLE BASE (fail closed), not skipped. No node is UNREADABLE too.
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
-#   (f) scripts/gate-baselined.sh (the wrapper that forgives recorded findings) changes in any byte, or is deleted: WEAKENED (the human-applied allow-gate-change label can waive it). A granted adoption bootstrap (a refresh whose seeded files all match the manifest) skips it. Allow-list: the exact name gate-baselined.sh under any project prefix, any case.
+#   (f) scripts/gate-baselined.sh (the wrapper that forgives recorded findings) changes in any byte, or is deleted: WEAKENED (the human-applied allow-gate-change label can waive it). A granted adoption bootstrap skips it only when its verified rows hold this exact path with the hash of the HEAD blob; a grant on some other row does not. The same per-file vouch is required of gate-baseline.sh and lib.sh before check (d) accepts an adoption baseline. Allow-list: the exact name gate-baselined.sh under any project prefix, any case.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
@@ -186,7 +186,7 @@ off_count() { show "$1" "$2" | grep -cE "['\"]off['\"]|:[[:space:]]*0[,[:space:]
 # (a) gate rows and gate scripts.
 while IFS= read -r g; do
   [ -n "$g" ] || continue
-  dir=${g:0:$((${#g} - 17))} # strip the 17-character .claude/gates.txt by length, so any case spelling works
+  gsuf=.claude/gates.txt; dir=${g:0:$((${#g} - ${#gsuf}))} # strip the suffix by length, so any case spelling works
   if ! head_has "$g"; then finding WEAKENED "$g" "the gate list is gone"; continue; fi
   show HEAD "$g" > "$wd/gates.head"
   show "$mb" "$g" | while IFS= read -r l; do
@@ -204,6 +204,14 @@ done < <(grep -Ei '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
 config_candidates() {
   LC_ALL=C awk '{ n = $0; sub(/.*\//, "", n); n = tolower(n)
     if (n ~ /^(vitest|vite|jest|eslint)[.]config[.]/ || n ~ /^tsconfig.*[.]json$/ || n == ".coveragerc" || n == "pyproject.toml" || n == ".jscpd.json" || n == "test-count.txt" || n == "bundle-budget.txt" || n == "check-change-size.sh" || n == "test-budget.sh" || n == "gate-baselined.sh" || n == "pyrightconfig.json" || n == "knip.json" || n == "knip.jsonc") print }' "$1"
+}
+
+# vouched <bootstrap-output> <project-dir> <path relative to the project>: returns 0 only when the granted bootstrap lists exactly one row for the path and that row's hash equals the sha256 of the HEAD blob. adoption_bootstrap grants on any one matching seeded row, so a grant alone says nothing about this file; no row, a stale hash, two rows or an unreadable blob is no vouch (fail closed).
+vouched() {
+  local want have
+  want=$(printf '%s\n' "$1" | awk -F'\t' -v r="$3" '$2 == r { print $1; n++ } END { exit n == 1 ? 0 : 1 }') || return 1
+  if command -v shasum > /dev/null 2>&1; then have=$(git -C "$2" cat-file blob "HEAD:./$3" 2> /dev/null | shasum -a 256 | cut -d' ' -f1); else have=$(git -C "$2" cat-file blob "HEAD:./$3" 2> /dev/null | sha256sum | cut -d' ' -f1); fi
+  [ -n "$want" ] && [ "$want" = "$have" ]
 }
 
 # (b) thresholds and (c) switched-off tools, per tracked config of the merge base.
@@ -224,10 +232,12 @@ while IFS= read -r p; do
   if [ "$name" = gate-baselined.sh ]; then
     # (f) the wrapper that forgives recorded findings: any byte of change is a weakening, unless the harness bootstrap (one predicate, same as (d)) grants a refresh whose seeded files all match the manifest.
     if [ "$(git rev-parse "$mb:./$p" 2> /dev/null)" != "$(git rev-parse "HEAD:./$p" 2> /dev/null)" ]; then
-      wpre=${p:0:$((${#p} - 25))} # strip the 25-character scripts/gate-baselined.sh by length, so any case spelling works
+      wrel=scripts/gate-baselined.sh
+      wpre=${p:0:$((${#p} - ${#wrel}))} # strip the suffix by length, so any case spelling gives the project prefix
       if [ "${wrap_pre:-x}" != "$wpre" ]; then
-        wrap_pre=$wpre
-        if adoption_bootstrap "$mb" "${wpre:-.}" > /dev/null 2>&1; then wrap_state=yes; else wrap_state=no; fi
+        wrap_pre=$wpre; wrap_state=no
+        # the grant must also vouch for the wrapper itself: a manifest row for exactly this path, with the hash of the HEAD blob (an exact-case path only)
+        if [ "$p" = "${wpre}${wrel}" ] && wrap_out=$(adoption_bootstrap "$mb" "${wpre:-.}" 2> /dev/null) && vouched "$wrap_out" "${wpre:-.}" "$wrel"; then wrap_state=yes; fi
       fi
       [ "$wrap_state" = yes ] || finding WEAKENED "$p" "the gate wrapper is changed (it decides which findings a gate forgives); the allow-gate-change label waives this, so a person reviews the change"
     fi
@@ -264,9 +274,11 @@ done < <(config_candidates "$wd/base.paths")
 adoption_baseline_ok() {
   local b=$1 pre=$2 dir=${2:-.} bad
   if [ -z "${adopt_state:-}" ]; then
-    adoption_bootstrap "$mb" "$dir" > /dev/null && adopt_state=yes || adopt_state=no
+    adopt_out=$(adoption_bootstrap "$mb" "$dir") && adopt_state=yes || adopt_state=no
   fi
   [ "$adopt_state" = yes ] || return 1
+  # the helpers that judge the baseline are run from HEAD, so the manifest must vouch for each one (a row with the HEAD blob hash), not only grant on some other row
+  vouched "$adopt_out" "$dir" scripts/gate-baseline.sh && vouched "$adopt_out" "$dir" scripts/lib.sh || return 1
   show HEAD "$b" > "$wd/bl.new"
   [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
   bad=$(tail -n +2 "$wd/bl.new" | baseline_rows_bad) || die "$b: cannot check the baseline rows"
@@ -280,7 +292,7 @@ adoption_baseline_ok() {
 
 # (d) the gate baseline may only shrink: the merge-base copy of gate-baseline.sh judges growth. A new file, a missing base helper or an unreadable file fails closed.
 while IFS= read -r b; do
-  pre=${b:0:$((${#b} - 25))} # strip the 25-character .claude/gate-baseline.txt by length, so any case spelling works
+  bl=.claude/gate-baseline.txt; pre=${b:0:$((${#b} - ${#bl}))} # strip the suffix by length, so any case spelling works
   if ! grep -Fxq -- "$b" "$wd/base.paths"; then
     # Adoption bootstrap (lib.sh adoption_bootstrap): the first push of an adoption branch onto a base with no harness records the existing debt as a new baseline. Only that one case, and only a file that validates and holds known gates.
     if [ "$b" = "${pre}.claude/gate-baseline.txt" ] && adoption_baseline_ok "$b" "$pre"; then continue; fi
@@ -370,7 +382,7 @@ base_ignores() {
 }
 # al_baselined <allow-file-path> <entry>: returns 0 when the bootstrap is granted for the project that holds the file and the entry is an ignore at the merge base.
 al_baselined() {
-  local pre=${1:0:$((${#1} - 35))} # strip the 35-character .claude/complexity-ignore-allow.txt by length
+  local suf=.claude/complexity-ignore-allow.txt pre; pre=${1:0:$((${#1} - ${#suf}))} # strip the suffix by length
   [ "$1" = "${pre}.claude/complexity-ignore-allow.txt" ] || return 1
   if [ "${al_state_pre:-x}" != "$pre" ]; then
     al_state_pre=$pre
