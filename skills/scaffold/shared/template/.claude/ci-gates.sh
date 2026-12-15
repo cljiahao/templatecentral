@@ -237,8 +237,19 @@ EOF
     MAX_EXPIRY_DAYS=90
     allow=".claude/dep-audit-allow.txt"
     tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/deps.XXXXXX")
-    # fail() exits, so the trap covers every failure path
-    trap 'rm -rf "$tmp"' EXIT
+    # fail() exits, so the trap covers every failure path; it also puts back a pnpm-workspace.yaml that an adoption run rewrote when the run did not finish.
+    ws_restore=""
+    trap 'if [ -n "$ws_restore" ]; then cp "$tmp/ws.orig" pnpm-workspace.yaml; fi; rm -rf "$tmp"' EXIT
+    # Adoption baseline: only `harness-refresh.sh --gate-baseline` sets TC_DEPS_ADOPT . It records the advisories already in the lockfile as expiring allow-list entries, so the first push of an adopted project passes while a new advisory still fails. It never runs in CI.
+    adopt=0
+    if [ -n "${TC_DEPS_ADOPT:-}" ]; then
+      [ "$TC_DEPS_ADOPT" = 1 ] || fail "TC_DEPS_ADOPT must be 1 when set"
+      adopt=1
+      [ -z "${CI:-}${TF_BUILD:-}${GITHUB_ACTIONS:-}" ] || fail "TC_DEPS_ADOPT records the adoption baseline and never runs in CI"
+    fi
+    adopt_id_re='^(GHSA-[A-Za-z0-9-]+|CVE-[0-9]{4}-[0-9]+|PYSEC-[0-9]{4}-[0-9]+)$'
+    : > "$tmp/migrated"
+    : > "$tmp/recorded"
     need() { command -v "$1" >/dev/null 2>&1 || fail "$1 not found — install it before the deps gate"; }
     # pnpm's own suppression settings would bypass the expiring allowlist, so they are rejected; unparsed formats fail closed.
     for f in package.json5 package.yaml; do
@@ -258,6 +269,34 @@ EOF
       ' package.json || rc=$?
       [ "$rc" -ne 2 ] || fail "package.json is not valid JSON — the deps gate cannot check it for advisory suppressions"
       [ "$rc" -eq 0 ] || fail "advisory suppressions belong in $allow, not package.json"
+    fi
+    # Adoption: move a pnpm-workspace.yaml `auditConfig` block that holds only ignoreGhsas/ignoreCves id lists into the allow-list (written below with an expiry); any other shape stays a refusal.
+    if [ "$adopt" -eq 1 ] && [ -f pnpm-workspace.yaml ]; then
+      cp pnpm-workspace.yaml "$tmp/ws.orig"
+      rc=0
+      : > "$tmp/ws.new"
+      LC_ALL=C awk -v sq="'" -v ids="$tmp/migrated" -v out="$tmp/ws.new" -v re="$adopt_id_re" '
+        /^auditConfig[[:space:]]*:[[:space:]]*(#.*)?$/ { inb = 1; found = 1; next }
+        inb && /^[^[:space:]#]/ { inb = 0 }
+        inb {
+          line = $0; sub(/[[:space:]]+#.*$/, "", line)
+          if (line ~ /^[[:space:]]*$/) next
+          if (line ~ /^[[:space:]]+(ignoreGhsas|ignoreCves)[[:space:]]*:[[:space:]]*$/) next
+          if (line ~ /^[[:space:]]*-[[:space:]]+[^[:space:]]+[[:space:]]*$/) {
+            id = line; sub(/^[[:space:]]*-[[:space:]]+/, "", id); sub(/[[:space:]]+$/, "", id); gsub("^[\"" sq "]|[\"" sq "]$", "", id)
+            if (toupper(id) ~ re) { print toupper(id) > ids; next }
+          }
+          bad = 1; next
+        }
+        { print > out }
+        END { if (bad) exit 2; exit found ? 0 : 1 }
+      ' pnpm-workspace.yaml || rc=$?
+      if [ "$rc" -eq 2 ]; then fail "pnpm-workspace.yaml auditConfig holds more than ignoreGhsas/ignoreCves id lists; move its entries into $allow by hand (id, expiry date, reason)"; fi
+      [ "$rc" -le 1 ] || fail "cannot read pnpm-workspace.yaml (awk exit $rc)"
+      if [ "$rc" -eq 0 ]; then
+        cp "$tmp/ws.new" pnpm-workspace.yaml || fail "cannot rewrite pnpm-workspace.yaml"
+        ws_restore=1
+      fi
     fi
     # An optionally quoted key: audit, "audit" or 'audit'
     q="[\"']"
@@ -383,7 +422,30 @@ JS
         # The export is hash-pinned, so pip-audit has nothing to resolve or build.
         py_audit "$tmp/req.txt" uv.lock --no-deps --disable-pip
       fi
-      for f in ${reqs[@]+"${reqs[@]}"}; do py_audit "$f" "$f"; done
+      n=0
+      for f in ${reqs[@]+"${reqs[@]}"}; do
+        src=$f
+        # `-r other.txt` of a requirements file this gate audits on its own is dropped from the copy audited here: a hashed include next to unhashed pins makes pip-audit refuse the whole file (--require-hashes). An include of a file the gate does not audit stays, so that file fails closed.
+        if grep -Eq '^(-r|--requirement)' "$f"; then
+          n=$((n + 1))
+          src="$tmp/req-$n.txt"
+          : > "$src"
+          while IFS= read -r line || [ -n "$line" ]; do
+            inc=""
+            case "$line" in
+              -r*|--requirement[=[:space:]]*)
+                inc=${line#--requirement=}; inc=${inc#-r}; inc=${inc#--requirement}
+                inc=${inc#"${inc%%[![:space:]]*}"}; inc=${inc%"${inc##*[![:space:]]}"}; inc=${inc#./} ;;
+            esac
+            skip=0
+            if [ -n "$inc" ] && [ "$inc" != "$f" ]; then
+              for r in ${reqs[@]+"${reqs[@]}"}; do if [ "$r" = "$inc" ]; then skip=1; fi; done
+            fi
+            [ "$skip" -eq 1 ] || printf '%s\n' "$line" >> "$src"
+          done < "$f"
+        fi
+        py_audit "$src" "$f"
+      done
     fi
     [ "$audited" -eq 1 ] || fail "no lockfile found (pnpm-lock.yaml, uv.lock or requirements*.txt) — nothing to audit"
     blocked=""
@@ -397,6 +459,21 @@ JS
         printf '%s\n' "$id_upper" >> "$tmp/seen"
         if vgrep "$id_upper" -x -F -f "$tmp/allowed"; then covered=1; break; fi
       done
+      if [ "$covered" -eq 0 ] && [ "$adopt" -ne 0 ]; then
+        # Record the first id the allow-list can hold; a finding with no such id stays blocked.
+        for id in $ids; do
+          id_upper=$(printf '%s' "$id" | tr '[:lower:]' '[:upper:]')
+          vgrep "$id_upper" -E "$adopt_id_re" || continue
+          reason="adopted: $pkg ($sev) present at adoption; upgrade it or renew with a human reason"
+          for m in $ids; do
+            m_upper=$(printf '%s' "$m" | tr '[:lower:]' '[:upper:]')
+            if vgrep "$m_upper" -x -F -f "$tmp/migrated"; then reason="adopted: $pkg ($sev) migrated from pnpm-workspace.yaml audit ignore at adoption; upgrade it or renew with a human reason"; fi
+          done
+          printf '%s %s %s\n' "$id_upper" "$latest" "$reason" >> "$tmp/recorded"
+          covered=1
+          break
+        done
+      fi
       [ "$covered" -eq 1 ] || blocked="$blocked${blocked:+$'\n'}  - $pkg: $ids ($sev)"
     done < <(sort -u "$tmp/found")
     # An allowlist entry that matches no current advisory is stale: remove it, so the list cannot grow into a blanket pass.
@@ -408,6 +485,24 @@ JS
       printf '%s\n' "$blocked" >&2
       fail "Known advisories (any severity, production or dev dependency), stale allowlist entries or unaudited packages (listed above). Upgrade the dependency; never allowlist it unless no fix exists. A human may allowlist an audited advisory in $allow with an expiry date (at most $MAX_EXPIRY_DAYS days) and a reason. Delete stale entries. Unaudited packages cannot be allowlisted: install the missing audit tool or make the package auditable, or remove it."
     fi
+    if [ -s "$tmp/recorded" ]; then
+      sort -u "$tmp/recorded" > "$tmp/recorded.u"
+      # Adoption is one-shot: a later run would take advisories that appeared after adoption as old ones with a fresh expiry.
+      if grep -Eq '^[^#].*[[:space:]]adopted:' "$allow" 2>/dev/null || git ls-files --error-unmatch .claude/gate-baseline.txt >/dev/null 2>&1; then
+        echo "adoption already happened here (an adopted: entry in $allow, or a tracked .claude/gate-baseline.txt); these advisories need an entry written by hand with a real reason:" >&2
+        cut -d' ' -f1 "$tmp/recorded.u" | sed 's/^/  - /' >&2
+        fail "TC_DEPS_ADOPT is one-shot and found advisories it did not record at adoption. Upgrade the dependency, or add $allow entries by hand (id, expiry at most $MAX_EXPIRY_DAYS days out, reason)."
+      fi
+      mkdir -p "$(dirname "$allow")" || fail "cannot create the directory of $allow"
+      if [ -s "$allow" ]; then
+        [ -z "$(tail -c 1 "$allow")" ] || printf '\n' >> "$allow"
+      else
+        printf '# <advisory id> <YYYY-MM-DD expiry> <reason>. Entries written at adoption expire; upgrade the dependency or renew with a reason.\n' > "$allow"
+      fi
+      cat "$tmp/recorded.u" >> "$allow" || fail "cannot write $allow"
+      echo "deps adoption: recorded $(wc -l < "$tmp/recorded.u" | tr -d ' ') advisory id(s) in $allow, expiring $latest"
+    fi
+    ws_restore=""
     echo "deps: no unallowlisted advisories of any severity, every package audited"
     ;;
   workarounds)
