@@ -35,6 +35,7 @@ cat > "$T/bin/fake-sleep" <<'STUB'
 echo "$1" >> "$STUB_DIR/sleeps"
 STUB
 chmod +x "$T/bin/pnpm" "$T/bin/fake-sleep"
+PATH="$T/bin:$PATH"
 
 RACE='ERR_PNPM_NO_MATURE_MATCHING_VERSION No matching version found for lefthook-linux-x64@2.3.2 published by a date'
 OTHER='ERR_PNPM_FETCH_404 not found'
@@ -44,7 +45,7 @@ run_case() {
   export STUB_DIR="$T/$1"; shift
   rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"
   printf '%s\n' "$@" > "$STUB_DIR/plan"
-  OUT=$(PATH="$T/bin:$PATH" PNPM_RETRY_SLEEP="$T/bin/fake-sleep" pnpm_install_retry --ignore-scripts 2>&1)
+  OUT=$(PNPM_RETRY_SLEEP="$T/bin/fake-sleep" pnpm_install_retry --ignore-scripts 2>&1)
   EC=$?
   SLEEPS=0; [[ -f "$STUB_DIR/sleeps" ]] && SLEEPS=$(wc -l < "$STUB_DIR/sleeps" | tr -d ' ')
   TRIES=$(cat "$STUB_DIR/count")
@@ -85,7 +86,7 @@ check 1 "$(grep -c '^only-once$' <<< "$OUT")" "output appears exactly once"
 
 # Caller under set -e: rc comes back, caller not aborted.
 export STUB_DIR="$T/errexit"; rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"; printf '%s\n' "7:$OTHER" > "$STUB_DIR/plan"
-EE=$(set -e; export PATH="$T/bin:$PATH" PNPM_RETRY_SLEEP="$T/bin/fake-sleep"; rc=0; pnpm_install_retry >/dev/null 2>&1 || rc=$?; echo "survived rc=$rc")
+EE=$(set -e; export PNPM_RETRY_SLEEP="$T/bin/fake-sleep"; rc=0; pnpm_install_retry >/dev/null 2>&1 || rc=$?; echo "survived rc=$rc")
 check "survived rc=7" "$EE" "caller under set -e: not aborted, rc returned"
 
 # Temp files: private TMPDIR, must be empty after every exit path.
@@ -102,7 +103,7 @@ kill -TERM "$PPID"
 STUB
 chmod +x "$T/bin/term-sleep"
 export STUB_DIR="$T/leak-term"; rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"; printf '%s\n' "1:$RACE" > "$STUB_DIR/plan"
-PATH="$T/bin:$PATH" PNPM_RETRY_SLEEP="$T/bin/term-sleep" pnpm_install_retry >/dev/null 2>&1
+PNPM_RETRY_SLEEP="$T/bin/term-sleep" pnpm_install_retry >/dev/null 2>&1
 check 143 "$?" "TERM during sleep: rc 143"
 check 0 "$(leaks)" "no temp file after TERM during sleep"
 # The function leaks no trap into the caller.
