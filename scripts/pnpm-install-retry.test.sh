@@ -2,7 +2,8 @@
 # scripts/pnpm-install-retry.test.sh — pnpm_install_retry waits out the release-age publish race and nothing else.
 # A stub pnpm on a private PATH answers from a script of exit codes; the sleep is a stub that logs, so the test is fast
 # and never touches the network. Cases: race then success (retried, rc 0), race every time (cap, original message),
-# another error (no retry, same rc), success first time (no sleep), and the argument pass-through.
+# another error (no retry, same rc), success first time (no sleep), and the argument pass-through. Also: output printed
+# once, a caller under `set -e` gets the rc back, and no temp file survives success, the cap, another error or a TERM.
 # Usage: bash scripts/pnpm-install-retry.test.sh
 set -uo pipefail
 
@@ -34,6 +35,7 @@ cat > "$T/bin/fake-sleep" <<'STUB'
 echo "$1" >> "$STUB_DIR/sleeps"
 STUB
 chmod +x "$T/bin/pnpm" "$T/bin/fake-sleep"
+PATH="$T/bin:$PATH"
 
 RACE='ERR_PNPM_NO_MATURE_MATCHING_VERSION No matching version found for lefthook-linux-x64@2.3.2 published by a date'
 OTHER='ERR_PNPM_FETCH_404 not found'
@@ -43,7 +45,7 @@ run_case() {
   export STUB_DIR="$T/$1"; shift
   rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"
   printf '%s\n' "$@" > "$STUB_DIR/plan"
-  OUT=$(PATH="$T/bin:$PATH" PNPM_RETRY_SLEEP="$T/bin/fake-sleep" pnpm_install_retry --ignore-scripts 2>&1)
+  OUT=$(PNPM_RETRY_SLEEP="$T/bin/fake-sleep" pnpm_install_retry --ignore-scripts 2>&1)
   EC=$?
   SLEEPS=0; [[ -f "$STUB_DIR/sleeps" ]] && SLEEPS=$(wc -l < "$STUB_DIR/sleeps" | tr -d ' ')
   TRIES=$(cat "$STUB_DIR/count")
@@ -77,6 +79,35 @@ check 0 "$SLEEPS" "success first time: no sleep"
 run_case race-then-other "1:$RACE" "9:$OTHER"
 check 9 "$EC" "race then another error: that error's rc"
 check 2 "$TRIES" "race then another error: stops at the other error"
+
+# Output appears once (live stream, no second cat).
+run_case once "0:only-once"
+check 1 "$(grep -c '^only-once$' <<< "$OUT")" "output appears exactly once"
+
+# Caller under set -e: rc comes back, caller not aborted.
+export STUB_DIR="$T/errexit"; rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"; printf '%s\n' "7:$OTHER" > "$STUB_DIR/plan"
+EE=$(set -e; export PNPM_RETRY_SLEEP="$T/bin/fake-sleep"; rc=0; pnpm_install_retry >/dev/null 2>&1 || rc=$?; echo "survived rc=$rc")
+check "survived rc=7" "$EE" "caller under set -e: not aborted, rc returned"
+
+# Temp files: private TMPDIR, must be empty after every exit path.
+leaks() { find "$T/tmp" -name 'pnpm-retry.*' | wc -l | tr -d ' '; }
+mkdir -p "$T/tmp"
+export TMPDIR="$T/tmp"
+run_case leak-ok "0:fine";             check 0 "$(leaks)" "no temp file after success"
+run_case leak-cap "1:$RACE";           check 0 "$(leaks)" "no temp file after the retry cap"
+run_case leak-other "7:$OTHER";        check 0 "$(leaks)" "no temp file after another error"
+# Interrupt during the sleep: the sleep stub TERMs its parent (the function's subshell).
+cat > "$T/bin/term-sleep" <<'STUB'
+#!/usr/bin/env bash
+kill -TERM "$PPID"
+STUB
+chmod +x "$T/bin/term-sleep"
+export STUB_DIR="$T/leak-term"; rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"; printf '%s\n' "1:$RACE" > "$STUB_DIR/plan"
+PNPM_RETRY_SLEEP="$T/bin/term-sleep" pnpm_install_retry >/dev/null 2>&1
+check 143 "$?" "TERM during sleep: rc 143"
+check 0 "$(leaks)" "no temp file after TERM during sleep"
+# The function leaks no trap into the caller.
+check "" "$(trap -p EXIT INT TERM | grep -v 'rm -rf' || true)" "no trap leaked into the caller"
 
 echo "pnpm-install-retry.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
