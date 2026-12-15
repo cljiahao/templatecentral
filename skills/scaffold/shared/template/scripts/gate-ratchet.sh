@@ -256,7 +256,7 @@ adoption_baseline_ok() {
   show HEAD "$b" > "$wd/bl.new"
   [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
   bad=$(tail -n +2 "$wd/bl.new" | LC_ALL=C awk -F'\t' '
-    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint py-sonar route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     $0 == "" { print "empty row"; next }
     !($1 in ok) { print "unknown gate " $1; next }
     NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; next }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gate baseline: one rule. At adoption the number of findings per gate and file is recorded in .claude/gate-baseline.txt. A gate run then fails only when a file holds more findings than recorded (a file not recorded holds 0). Fixing findings lowers the count (prune); raising it takes the explicit rebaseline command.
-# Scope is closed: eleven gates, lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging and duplication (jscpd).
+# Scope is closed: twelve gates, lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging, py-sonar (scripts/check-py-sonar.sh: cognitive complexity and duplicated literals; its ruff config failures exit 2 and are never forgiven) and duplication (jscpd).
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--rc N]      stdin = the gate's output. Writes that gate's per-file counts. Refuses to raise a count the file already holds.
 #   rebaseline <gate> <adapter> [--rc N]  Like record, and may raise counts: the one documented way to re-baseline a gate. The gate ratchet still flags the file as grown.
@@ -380,7 +380,7 @@ cmd_apply() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging duplication"
+GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication"
 SKIP=
 SKIPKIND=
 RCV=0
@@ -446,9 +446,9 @@ gate_run() {
       : >"$W/out.txt"
       if [ "$RCV" -eq 0 ] && ! jscpd_lines "$W/jscpd/jscpd-report.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; : >"$W/out.txt"; fi
       return 0 ;;
-    duplicate-tests|exclude-reasons|deadcode|docs|test-budget|workflows|dockerfile|route-logging)
+    duplicate-tests|exclude-reasons|deadcode|docs|test-budget|workflows|dockerfile|route-logging|py-sonar)
       case "$g" in
-        deadcode) f=check-dead-code.sh ;; test-budget) f=test-budget.sh ;; route-logging) f=check-route-logging.mjs ;; *) f=check-$g.sh ;;
+        deadcode) f=check-dead-code.sh ;; test-budget) f=test-budget.sh ;; route-logging) f=check-route-logging.mjs ;; py-sonar) f=check-py-sonar.sh ;; *) f=check-$g.sh ;;
       esac
       [ -f "$ROOT/scripts/$f" ] || { SKIP="scripts/$f is missing"; return 1; }
       ADAPTER="colon"; TOOL="script"

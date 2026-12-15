@@ -196,30 +196,38 @@ fi
     sed -i.b "s/\"$code\", *//; s/, *\"$code\"//" "$D/pyproject.toml"
     rm -f "$D/pyproject.toml.b"
     run env CX_REPORT="$T/cx-ok.txt"
-    check 1 "$EC" "ruff config: dropping $code from select fails ($OUT)"
+    check 2 "$EC" "ruff config: dropping $code from select fails ($OUT)"
     has "ruff rule $code is not in [tool.ruff.lint] select" "$OUT" "ruff config: the finding names $code"
   done
   new_proj sel_pfi
   awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"BLE001\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
-  check 1 "$EC" "ruff config: a per-file-ignore for BLE001 fails ($OUT)"
+  check 2 "$EC" "ruff config: a per-file-ignore for BLE001 fails ($OUT)"
   has "a ruff ignore names a rule this gate needs" "$OUT" "ruff config: the ignore is named"
+  new_proj sel_harness
+  awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\".claude/hooks/*.py\" = [\"BLE001\"]"; print "\".claude/.harness-base/**/*.py\" = [\"BLE001\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: a BLE001 per-file-ignore for the harness folder .claude/ passes ($OUT)"
+  new_proj sel_harness_src
+  awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\".claude/hooks/*.py\" = [\"BLE001\"]"; print "\"src/**/*.py\" = [\"BLE001\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a harness ignore beside a src ignore still fails ($OUT)"
   new_proj sel_ign
   awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\"ASYNC251\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
-  check 1 "$EC" "ruff config: a global ignore for ASYNC251 fails ($OUT)"
+  check 2 "$EC" "ruff config: a global ignore for ASYNC251 fails ($OUT)"
   new_proj sel_single
   awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\047BLE001\047]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
-  check 1 "$EC" "ruff config: a single-quoted per-file-ignore for BLE001 fails ($OUT)"
+  check 2 "$EC" "ruff config: a single-quoted per-file-ignore for BLE001 fails ($OUT)"
   new_proj sel_all
   awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\"ALL\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
-  check 1 "$EC" "ruff config: ignore ALL fails ($OUT)"
+  check 2 "$EC" "ruff config: ignore ALL fails ($OUT)"
   new_proj sel_all_single
   awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\047ALL\047]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
-  check 1 "$EC" "ruff config: single-quoted ignore ALL fails ($OUT)"
+  check 2 "$EC" "ruff config: single-quoted ignore ALL fails ($OUT)"
   new_proj sel_other
   awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"S101\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
@@ -307,6 +315,123 @@ has '"minTokens": 100' "$J" "jscpd: minimum clone length is 100 tokens"
 has '"threshold": 3' "$J" "jscpd: the threshold stays 3 percent"
 for g in '**/tests/**' '**/test/**' '**/test_*.py' '**/*_test.py' '**/conftest.py'; do has "$g" "$J" "jscpd: test code is ignored ($g)"; done
 has '.venv/**' "$J" "jscpd: the virtualenv stays ignored"
+
+# --- adoption baseline (gate py-sonar) and the ruff rule forms ---
+# A stub complexipy and the real seeded scripts; the baseline is the shared .claude/gate-baseline.txt, written by gate-baseline.sh run record py-sonar.
+BSH="$SH/template/scripts"
+if [ "$PYOK" -eq 1 ]; then
+  new_bproj() { # new_bproj <name>: new_proj plus the baseline helpers
+    new_proj "$1"
+    cp "$BSH/gate-baseline.sh" "$BSH/gate-baselined.sh" "$BSH/lib.sh" "$D/scripts/"
+    mkdir -p "$D/.claude"
+  }
+  bgate() { # bgate [env...]: the wrapped gate as the pre-push hook runs it; sets OUT and EC
+    OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD STUB_ARGS="$D/args.txt" PATH="$T/bin:$PATH" "$@" bash scripts/gate-baselined.sh py-sonar -- bash scripts/check-py-sonar.sh 2>&1)
+    EC=$?
+  }
+  brec() { # brec [env...]: records the findings at adoption; sets OUT and EC
+    OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD STUB_ARGS="$D/args.txt" PATH="$T/bin:$PATH" "$@" bash scripts/gate-baseline.sh run record py-sonar 2>&1)
+    EC=$?
+  }
+  printf 'src/a.py:3 f1 20\nsrc/a.py:30 f2 18\nsrc/b.py:5 g 40\n' > "$T/cx-legacy.txt"
+  printf 'src/a.py:3 f1 20\nsrc/a.py:30 f2 18\nsrc/a.py:60 f3 17\nsrc/b.py:5 g 40\n' > "$T/cx-legacy-new-fn.txt"
+  printf 'src/a.py:3 f1 20\nsrc/a.py:30 f2 18\nsrc/b.py:5 g 40\nsrc/d.py:1 h 16\n' > "$T/cx-legacy-new-file.txt"
+  printf 'src/a.py:3 f1 20\nsrc/b.py:5 g 40\n' > "$T/cx-legacy-fixed.txt"
+
+  new_bproj bl
+  literal "$D/src/c.py" "alpha-one" 3
+  bgate env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  check 1 "$EC" "baseline: legacy findings with no baseline fail, the plain gate is unchanged ($OUT)"
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  check 0 "$EC" "baseline P1: adoption records the legacy complexity and literal findings ($OUT)"
+  has "py-sonar recorded 4 finding(s) in 3 file(s)" "$OUT" "baseline P1: the record counts findings per file"
+  bgate env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  check 0 "$EC" "baseline P1: the recorded findings pass ($OUT)"
+  bgate env CX_REPORT="$T/cx-legacy-new-fn.txt" CX_RC=1
+  check 1 "$EC" "baseline P2: a new complexity finding in a recorded file fails ($OUT)"
+  has "NEW py-sonar: src/a.py: 3 finding(s), baseline 2" "$OUT" "baseline P2: the file and the counts are named"
+  bgate env CX_REPORT="$T/cx-legacy-new-file.txt" CX_RC=1
+  check 1 "$EC" "baseline P2: a new finding in a new file fails ($OUT)"
+  literal "$D/src/c.py" "beta-two" 3
+  bgate env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  check 1 "$EC" "baseline P2: a new duplicated literal in a recorded file fails ($OUT)"
+  new_bproj bl2
+  literal "$D/src/c.py" "alpha-one" 3
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  bgate env CX_REPORT="$T/cx-legacy-fixed.txt" CX_RC=1
+  check 0 "$EC" "baseline: a fixed finding passes ($OUT)"
+  has "REMOVABLE" "$OUT" "baseline: the fixed finding is reported as removable"
+
+  # P3/P4: C901 may sit in select or extend-select; in neither the gate fails, with or without a baseline
+  new_bproj rules
+  printf 'src/ok.py:1 ok 3\n' > "$T/cx-ok.txt"
+  sed -i.b 's/"C901", *//' "$D/pyproject.toml" && rm -f "$D/pyproject.toml.b"
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "extend-select = [\"C901\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config P3: C901 only in extend-select is accepted ($OUT)"
+  sed -i.b '/^extend-select = /d' "$D/pyproject.toml" && rm -f "$D/pyproject.toml.b"
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "extend-select = [\"I\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config P4: C901 in neither select nor extend-select fails ($OUT)"
+  has "ruff rule C901 is not in [tool.ruff.lint] select or extend-select" "$OUT" "ruff config P4: the finding names both keys"
+  new_bproj rules2
+  printf '[tool.ruff.lint]\nextend-select = [\n  "FIX001", "FIX002",\n  "BLE", "ASYNC", "A",\n  "C901",\n]\n' > "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config P3: a multi-line extend-select array holds every needed code ($OUT)"
+  new_bproj rules3
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "extend-select = [\"C901\"]"; print "ignore = [\"C901\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config P4: extend-select does not hide a C901 ignore ($OUT)"
+  new_bproj rules4
+  literal "$D/src/c.py" "alpha-one" 3
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  sed -i.b 's/"C901", *//' "$D/pyproject.toml" && rm -f "$D/pyproject.toml.b"
+  bgate env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  check 1 "$EC" "ruff config P4: a recorded baseline does not forgive a dropped C901 ($OUT)"
+  new_bproj rules5
+  literal "$D/src/c.py" "alpha-one" 3
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  sed -i.b 's/"FIX001", *//' "$D/pyproject.toml" && rm -f "$D/pyproject.toml.b"
+  bgate env CX_REPORT="$T/cx-ok.txt" CX_RC=0
+  check 1 "$EC" "ruff config P4: a recorded baseline does not forgive a dropped FIX001 on a clean run ($OUT)"
+
+  # P5: a baseline entry raised outside adoption is growth; P6: a malformed baseline fails closed
+  new_bproj grow
+  literal "$D/src/c.py" "alpha-one" 3
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  g() { git -C "$D" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t "$@"; }
+  g init -q . && g add -A && g commit -q -m base
+  awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "py-sonar" && $2 == "src/b.py" { $3 = 2 } { print }' "$D/.claude/gate-baseline.txt" > "$D/b.new" && mv "$D/b.new" "$D/.claude/gate-baseline.txt"
+  g commit -q -am loosen
+  OUT=$(cd "$D" && bash scripts/gate-baseline.sh growth HEAD~1 HEAD 2>&1)
+  EC=$?
+  check 1 "$EC" "baseline P5: a raised py-sonar count after adoption is growth ($OUT)"
+  has "WEAKENED" "$OUT" "baseline P5: the growth is flagged"
+  new_bproj bad1
+  literal "$D/src/c.py" "alpha-one" 3
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  printf 'py-sonar\tsrc/zz.py\tmany\n' >> "$D/.claude/gate-baseline.txt"
+  bgate env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  check 2 "$EC" "baseline P6: a malformed baseline row fails closed ($OUT)"
+  printf 'not a baseline\n' > "$D/.claude/gate-baseline.txt"
+  bgate env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "baseline P6: a baseline with no header fails closed even on a clean run ($OUT)"
+  new_bproj bad2
+  literal "$D/src/c.py" "alpha-one" 3
+  brec env CX_REPORT="$T/cx-legacy.txt" CX_RC=1
+  OUT=$(cd "$D" && env -u CI PATH="/usr/bin:/bin" "$(command -v bash)" scripts/gate-baselined.sh py-sonar -- bash scripts/check-py-sonar.sh 2>&1)
+  EC=$?
+  nonzero_ec=$([ "$EC" -ne 0 ] && echo yes || echo no)
+  check yes "$nonzero_ec" "baseline: a missing complexipy fails closed under a baseline ($OUT)"
+  # P7: the fresh scaffold needs no baseline and is untouched: the seeded pre-push runs the wrapped gate, and a clean tree passes with no baseline file
+  new_bproj fresh
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "baseline P7: a fresh scaffold with no baseline file passes the plain gate ($OUT)"
+  bgate env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "baseline P7: the wrapped gate with no baseline file runs the plain command ($OUT)"
+  LH=$(cat "$SH/template-py/lefthook.yml")
+  has "bash scripts/gate-baselined.sh py-sonar -- bash scripts/check-py-sonar.sh" "$LH" "baseline: the seeded pre-push runs py-sonar through the baseline wrapper"
+fi
 
 echo "seeded-py-sonar: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

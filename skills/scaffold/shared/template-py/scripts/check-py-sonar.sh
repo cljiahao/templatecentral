@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Sonar parity checks that ruff cannot make for Python: cognitive complexity (python:S3776, limit 15, by complexipy) and duplicated string literals (python:S1192, 3 or more uses of a literal of 5 or more characters, by scripts/check-dup-literals.py).
-# Usage: bash scripts/check-py-sonar.sh
-# Scope: src/ and the test folders from scripts/py-test-dirs.sh for complexity; src/ without test code for literals. Findings print one per line as "path:line: message" with the fix; exit 0 clean, 1 a finding, 2 it could not run.
+# Usage: bash scripts/check-py-sonar.sh (the pre-push runs it through scripts/gate-baselined.sh py-sonar, so an adopted project's recorded findings are forgiven and only new ones fail)
+# Scope: src/ and the test folders from scripts/py-test-dirs.sh for complexity; src/ without test code for literals. Findings print one per line as "path:line: message" with the fix; exit 0 clean, 1 a finding, 2 it could not run or the ruff config below is wrong.
 # The limits are fixed in this file and complexipy reads no config (--isolated) and honours no inline ignore comment (--no-ignore), so a project cannot loosen them from pyproject.toml or a comment; the ratchet gate and the protect-files hook guard this file.
 # Fails closed: a missing complexipy or python3 is an error with the install command, never a skip.
-# The ruff rules this gate relies on (C901, FIX001, FIX002, BLE, ASYNC, A) must stay in pyproject.toml select, and no ruff ignore or per-file-ignores entry may name them; a missing entry or a listed ignore is a finding, so the rules cannot be dropped quietly.
-# Will not catch: a ruff.toml or .ruff.toml that overrides pyproject.toml, a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
+# The ruff rules this gate relies on (C901, FIX001, FIX002, BLE, ASYNC, A) must stay in the [tool.ruff.lint] select or extend-select array of pyproject.toml (both enforce a rule), and no ruff ignore or per-file-ignores entry may name them (a per-file-ignores glob under .claude/ is the harness's own files and is allowed). A missing entry or a listed ignore is a config failure that exits 2, never 1, so a gate baseline (which forgives only exit 1 findings) can never forgive a dropped rule.
+# Will not catch: findings recorded in the gate baseline at adoption until they grow (a count is per file, so a fixed finding swapped for a new one in the same file passes), a ruff.toml or .ruff.toml that overrides pyproject.toml, a regular expression that backtracks badly (Sonar python:S5852 is a security hotspot reviewed by a person, not a gate), a literal repeated across files, a literal built by concatenation, complexity of code outside src/ and the test folders, git commit --no-verify locally (CI still runs it when wired).
 set -uo pipefail
 export LC_ALL=C
 
@@ -23,22 +23,26 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-py-sonar.XXXXXX") || { echo "check-py-son
 trap 'rm -rf "$tmp"' EXIT
 
 fail=0
+cfg=0
 # ruff_lines: the lines of every [tool.ruff...] table except the select and extend-select arrays.
 ruff_lines() {
   awk '/^[[:space:]]*\[/ { on = ($0 ~ /^[[:space:]]*\[tool[.]ruff/); insel = 0; next }
     on { if ($0 ~ /^[[:space:]]*(extend-)?select[[:space:]]*=/) insel = 1; if (insel) { if ($0 ~ /]/) insel = 0; next } print }' pyproject.toml
 }
-awk '/^[[:space:]]*\[tool[.]ruff[.]lint\]/ { on = 1; next } /^[[:space:]]*\[/ { on = 0 } on && /^[[:space:]]*select[[:space:]]*=/ { s = 1 } s { print } s && /]/ { exit }' pyproject.toml | grep -oE '"[^"]+"' | tr -d '"' > "$tmp/selected.txt"
+awk '/^[[:space:]]*\[tool[.]ruff[.]lint\]/ { on = 1; next } /^[[:space:]]*\[/ { on = 0; s = 0 } on && /^[[:space:]]*(extend-)?select[[:space:]]*=/ { s = 1 } s { print } s && /]/ { s = 0 }' pyproject.toml | grep -oE '"[^"]+"' | tr -d '"' > "$tmp/selected.txt"
 for code in C901 FIX001 FIX002 BLE ASYNC A; do
   if ! grep -Fxq -- "$code" "$tmp/selected.txt"; then
-    echo "pyproject.toml: ruff rule $code is not in [tool.ruff.lint] select. Fix: add \"$code\" back to select, this gate needs it"
+    echo "pyproject.toml: ruff rule $code is not in [tool.ruff.lint] select or extend-select. Fix: add \"$code\" back to select (or extend-select), this gate needs it"
     fail=1
+    cfg=1
   fi
 done
-ruff_lines | grep -E "[\"'](ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)[\"']" > "$tmp/ignored.txt" || true
+# A per-file-ignores entry whose glob starts with .claude/ names the harness's own hooks and mirror, not project code, so it is not a loosened rule.
+ruff_lines | grep -vE "^[[:space:]]*[\"']\.claude/" | grep -E "[\"'](ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)[\"']" > "$tmp/ignored.txt" || true
 while IFS= read -r l; do
   echo "pyproject.toml: a ruff ignore names a rule this gate needs: $(printf '%s' "$l" | tr -s ' '). Fix: remove the code from the ignore list and fix the finding instead"
   fail=1
+  cfg=1
 done < "$tmp/ignored.txt"
 
 # $tests is a space separated list of folders (never user input), split on purpose.
@@ -70,4 +74,5 @@ fi
 cat "$tmp/dup.txt"
 [ "$lrc" -eq 1 ] && fail=1
 
+[ "$cfg" -eq 1 ] && exit 2
 exit "$fail"
