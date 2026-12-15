@@ -385,6 +385,17 @@ out=$(run "$T/fl" --apply)
 eq "eslint src --format json" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fl/package.json")" "lint: a flag with a separate value stays manual"
 contains "lint: the manual note prints the old line" 'eslint src --format json' "$out"
 rm -rf "$T/fl"
+# a project with no test runner and no test file gets no test:ci: the duplicate-tests gate exits 2 on a declared test script with no test file
+seed "$T/ft" nestjs adopt
+find "$T/ft" \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' \) -print -delete >/dev/null
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ft/package.json"; commit_all "$T/ft" ft
+out=$(run "$T/ft" --apply)
+eq "undefined" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/ft/package.json")" "test:ci: a project with no tests is not given one"
+contains "test:ci: the NOTE says why" "package.json script test:ci was not added" "$out"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "devDependencies": {"vitest": "4.0.0"}\n}\n' >"$T/ft/package.json"; commit_all "$T/ft" ft2
+out=$(run "$T/ft" --apply)
+eq "yes" "$(node -e 'console.log(typeof require(process.argv[1]).scripts["test:ci"] === "string" ? "yes" : "no")' "$T/ft/package.json")" "test:ci: a project with vitest is given the seeded line"
+rm -rf "$T/ft"
 # a CRLF workspace file keeps its CRs when a range exclude is split, and the old file is kept as .tc-bak
 seed "$T/fw" nestjs adopt
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fw/package.json"

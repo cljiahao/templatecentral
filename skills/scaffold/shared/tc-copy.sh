@@ -457,7 +457,7 @@ TC_PATS
       ' "$pj" "${pins[@]}" || stop "cannot declare jscpd and eslint-plugin-sonarjs in $pj (is it valid JSON?)"
       # Seeded gate lines (adopt-install.md steps 7 and 7a): rewire check, test:ci and lint when the project's script is a plain known form; any other form stays a manual step with the reason named.
       node - "$pj" "$SK/template/package.json" <<'JS' || stop "cannot rewire the scripts in $pj"
-const fs = require("fs");
+const fs = require("fs"), path = require("path");
 const [f, tf] = process.argv.slice(2);
 const text = fs.readFileSync(f, "utf8"), pkg = JSON.parse(text), tpl = JSON.parse(fs.readFileSync(tf, "utf8"));
 if (pkg.scripts === undefined) pkg.scripts = {};
@@ -484,11 +484,22 @@ const plainChain = (line, depth) => {
 const out = [];
 let changed = false;
 const manual = (name, why) => out.push("NOTE: package.json script " + name + " " + why + " (adopt-install.md steps 7 and 7a); the harness-live check and the first-push gate stay red until it carries the seeded line.");
+// A test:ci script makes check-duplicate-tests.sh read the project as one that declares tests, and it exits 2 when it finds no test file; vitest itself fails the same way. So a project with no runner and no test file does not get one.
+const holdsTests = () => {
+  const d = Object.assign({}, pkg.dependencies, pkg.devDependencies);
+  if (d.vitest || d.jest) return true;
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).some((e) => {
+    if (e.isDirectory()) return !["node_modules", ".git"].includes(e.name) && walk(path.join(dir, e.name));
+    return /\.(test|spec)\.[cm]?[jt]sx?$/.test(e.name);
+  });
+  return walk(path.dirname(f));
+};
 const move = (name, keep, why) => {
   const want = tpl.scripts && tpl.scripts[name];
   if (!want) return;
   const cur = scripts[name];
   if (cur === want) return;
+  if (cur === undefined && name === "test:ci" && !holdsTests()) { out.push("NOTE: package.json script test:ci was not added: the project has no vitest or jest dependency and no test file, and the duplicate-tests gate fails a project that declares tests without having any. Add the tests, then add the test:ci line of the stack's template/package.json (adopt-install.md step 7)."); return; }
   if (cur === undefined) { scripts[name] = want; changed = true; out.push("Added package.json script " + name + " (seeded line)."); return; }
   if (typeof cur !== "string" || !why(cur)) return manual(name, "is not a plain known form");
   if (scripts[keep] !== undefined) return manual(name, "is not the seeded line and " + keep + " already exists, so the old line cannot be moved there");
