@@ -7,10 +7,10 @@ pre-commit:
       run: bash scripts/hook-shim.sh check
     format-lint:
       glob: "*.py"
-      # ruff check --fix first, ruff format last, so a fix that removes code leaves no format failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
+      # ruff check --fix --show-fixes first, so a removed import is never silent, ruff format last, so a fix that removes code leaves no format failure. Seeded harness files matching the manifest hash stay out; project files are always linted.
       exclude:
         - .claude/.harness-base/**
-      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}'
+      run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix --show-fixes -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}'
       stage_fixed: true
     secret-scan:
       # Scans staged changes; a missing scanner warns with the install command, never a silent skip. The CI secret scan is the hard gate.
