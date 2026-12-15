@@ -2232,7 +2232,7 @@ PNPM_THREE="{\"advisories\":{\"1\":{\"id\":1,\"module_name\":\"lodash\",\"severi
 deps_in() {
   local d=$1
   printf '%s' "$2" > "$T/deps-fixture"
-  DOUT=$(cd "$d" && env "${@:3}" FIXTURE="$T/deps-fixture" PATH="$DB:$PATH" bash "$KIT/ci-gates.sh" deps 2>&1)
+  DOUT=$(cd "$d" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "${@:3}" FIXTURE="$T/deps-fixture" PATH="$DB:$PATH" bash "$KIT/ci-gates.sh" deps 2>&1)
   DRC=$?
 }
 new_deps_dir() { local d; d=$(mktemp -d "$T/depsad.XXXX"); mkdir -p "$d/.claude"; touch "$d/pnpm-lock.yaml"; printf '%s' "$d"; }
