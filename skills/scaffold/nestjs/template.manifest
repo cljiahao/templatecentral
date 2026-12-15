@@ -36,8 +36,6 @@ template/src/app.module.ts 644 - -
 template/src/common/constants/http.constants.ts 644 - -
 template/src/common/constants/index.ts 644 - -
 template/src/common/filters/http-exception.filter.ts 644 - -
-template/src/common/utils/date.utils.ts 644 - -
-template/src/common/utils/string.utils.ts 644 - -
 template/src/config/env.config.ts 644 - -
 template/src/config/index.ts 644 - -
 template/src/config/setups/security.setup.ts 644 - -
