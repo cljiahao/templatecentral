@@ -81,6 +81,20 @@ for stack in fastapi nestjs; do
   check 1 "$EC" "$stack: a mismatch fails in CI"
 done
 
+# --- the base comes from git config templatecentral.base when no argument or GATE_BASE names one (a project whose base is develop)
+new_app cfgbase fastapi
+git -C "$D" update-ref refs/remotes/origin/develop main
+git -C "$D" config templatecentral.base origin/develop
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+EC=$?
+check 0 "$EC" "templatecentral.base origin/develop is the base, not origin/main ($OUT)"
+hasnt "origin/main" "$OUT" "the run never names origin/main when the key is set"
+git -C "$D" config templatecentral.base origin/nope
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
+EC=$?
+check 2 "$EC" "a templatecentral.base that does not exist exits 2, no fall back to origin/main ($OUT)"
+has "templatecentral.base" "$OUT" "the failure names the key"
+
 # --- the seeded mirror in .claude/.harness-base is not an app
 for stack in fastapi nestjs; do
   new_app "mirror-$stack" "$stack"
