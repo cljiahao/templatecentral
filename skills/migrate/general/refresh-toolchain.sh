@@ -22,6 +22,12 @@ case "$STACK" in
 esac
 [ -d "$SK/template" ] || stop "$SK/template not found"
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+# add_release_age_exclude <entry>: appends one entry line to $rl, first ending an unterminated last line.
+add_release_age_exclude() {
+  local nl=
+  [ -z "$(tail -c 1 "$rl")" ] || nl=$'\n'
+  printf '%s%s\n' "$nl" "$1" >>"$rl"
+}
 # swap <tmp> <dest>: the temp file replaces the destination with its mode kept.
 swap() { cp -p -- "$2" "$1.mode" 2>/dev/null && cat "$1" >"$1.mode" && mv -- "$1.mode" "$2" && rm -f -- "$1"; }
 tver() { sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$SK/template/package.json" | head -n 1; }
@@ -106,7 +112,7 @@ if [ "$V" = ts ]; then
         printf '%s\n' "$ex" | while IFS= read -r e; do
           [ -n "$e" ] || continue
           grep -qxF -- "$e" "$rl" && continue
-          { [ -z "$(tail -c 1 "$rl")" ] || printf '\n'; printf '%s\n' "$e"; } >>"$rl" || exit 1
+          add_release_age_exclude "$e" || exit 1
           echo "Release-age exemption recorded in .claude/release-age-exclude.txt (review each): $e"
         done || stop "cannot write $rl"
       fi
@@ -162,7 +168,7 @@ if [ "$V" = ts ]; then
         if (s < 0 || e < 0) { unknown = true; continue; }
         const obj = t.slice(s, e + 1), m = /\bfiles\s*:\s*\[([^\]]*)\]/.exec(obj);
         if (!m) { if (/\bfiles\s*:/.test(obj)) unknown = true; else ALL.forEach((x) => cov.add(x)); continue; }
-        if (/\*\*\/\*[\x27"`]/.test(m[1]) || /[\x27"`]\*[\x27"`]/.test(m[1])) { ALL.forEach((x) => cov.add(x)); continue; }
+        if (/\*\*\/\*[\x27"\x60]/.test(m[1]) || /[\x27"\x60]\*[\x27"\x60]/.test(m[1])) { ALL.forEach((x) => cov.add(x)); continue; }
         const tok = new Set(m[1].match(/[A-Za-z]+/g) || []);
         ALL.filter((x) => tok.has(x)).forEach((x) => cov.add(x));
       }

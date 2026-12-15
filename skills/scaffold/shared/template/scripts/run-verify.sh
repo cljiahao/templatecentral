@@ -79,6 +79,7 @@ tpid=$!
 stop_group() {
   kill -TERM -- "-$1" 2> /dev/null || kill -TERM "$1" 2> /dev/null || true
 }
+# shellcheck disable=SC2329 # cleanup runs from the INT/TERM trap below; shellcheck 0.12 does not follow a trap in a script that ends in exit
 cleanup() {
   stop_group "$spid"
   stop_group "$tpid"
