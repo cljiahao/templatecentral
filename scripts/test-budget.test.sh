@@ -370,7 +370,7 @@ if [[ ! -r "$d/src/locked.test.ts" ]]; then
   has "cannot read src/locked.test.ts" "$OUT" "unreadable: names the file"
 fi
 chmod 644 "$d/src/locked.test.ts"
-# day-two allowance: added test LOC may not exceed added source LOC in the same change (strict 1:1)
+# day-two allowance: net added test LOC may not exceed max(net added source LOC, 40) per app in the same change
 gitq() { git -C "$1" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t "${@:2}" > /dev/null 2>&1; }
 lines() { awk -v n="$2" -v p="$3" 'BEGIN { for (i = 1; i <= n; i++) printf "%s%d\n", p, i }' > "$1"; }
 # base_repo <dir> <src> <test>: a committed project whose HEAD is also origin/main; src and test are exact line counts.
@@ -393,7 +393,7 @@ lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
 check 1 "$EC" "allowance: +100 source and +101 tests are refused (strict 1:1)"
 has "test LOC 136 vs source LOC 200" "$OUT" "allowance: the refusal names the totals"
 has "limit 35 (TEST_BUDGET_MAX_RATIO)" "$OUT" "allowance: the refusal names the limit"
-has "adds 101 test LOC but only 100 source LOC" "$OUT" "allowance: the refusal names both added counts"
+has "adds 101 test LOC but the allowance is 100 (added source 100, floor 40)" "$OUT" "allowance: the refusal names added tests, allowance, source and floor"
 
 d=$T/dt-b; base_repo "$d" 100 35
 lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"; run "$d"
@@ -411,8 +411,8 @@ check 1 "$EC" "allowance: -200 source and +50 tests are refused"
 d=$T/dt-f; base_repo "$d" 100 60
 run "$d"
 check 0 "$EC" "allowance: an app over the limit at the base with no change passes ($OUT)"
-lines "$d/test/b.test.ts" 10 "it('t',()=>{});//"; run "$d"
-check 1 "$EC" "allowance: more excess with no new source is refused"
+lines "$d/test/b.test.ts" 41 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "allowance: more excess past the floor with no new source is refused"
 
 # fail closed: no readable base ref
 d=$T/dt-g; base_repo "$d" 100 35
@@ -435,8 +435,8 @@ gitq "$d" config --local templatecentral.base origin/develop
 add_balanced "$d"; run "$d"
 check 0 "$EC" "base_config: develop configured, no origin/main, a 1:1 change passes ($OUT)"
 lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
-check 1 "$EC" "base_config: an unbalanced change is still refused (1:1 unchanged)"
-has "adds 101 test LOC but only 100 source LOC" "$OUT" "base_config: the refusal is the 1:1 one, not a base error"
+check 1 "$EC" "base_config: a change past the allowance is still refused"
+has "adds 101 test LOC but the allowance is 100" "$OUT" "base_config: the refusal is the allowance one, not a base error"
 d=$T/cfg-b; cfg_repo "$d" develop
 gitq "$d" update-ref refs/remotes/origin/other HEAD
 gitq "$d" config --local templatecentral.base origin/develop
@@ -464,6 +464,72 @@ has "the base ref origin/main cannot be read" "$OUT" "base_config: the default b
 d=$T/dt-h; mkdir -p "$d"; ts_project "$d" 10; put "$d" src/x.test.ts "$(printf 'it(1);\n%.0s' 1 2 3 4 5 6 7 8 9 10)"
 run "$d"
 check 1 "$EC" "allowance: outside a git repository an over-limit app is refused"
+
+# day-two floor: allowance = max(added source, 40) net test LOC per app per change
+floor_case() { # floor_case <name> <src-add> <test-add> <exit> [env...]
+  local n=$1 sa=$2 ta=$3 want=$4 dd=$T/fl-$1
+  base_repo "$dd" 100 35
+  [[ $sa -eq 0 ]] || lines "$dd/src/b.ts" "$sa" "export const b="
+  lines "$dd/test/b.test.ts" "$ta" "it('t',()=>{});//"
+  run "$dd"
+  check "$want" "$EC" "floor[$n]: +$sa source +$ta tests -> exit $want ($OUT)"
+}
+floor_case p1 7 30 0
+floor_case p2 7 41 1
+floor_case p3 100 100 0
+floor_case p4 100 101 1
+floor_case p5 0 40 0
+floor_case p6 0 41 1
+has "the allowance is 40 (added source 0, floor 40)" "$OUT" "floor[p6]: the refusal names the floor"
+# the floor is net per app: deleted tests do not hide added ones, and tests at the floor plus a deleted file still count net
+d=$T/fl-net; base_repo "$d" 100 35
+lines "$d/test/c.test.ts" 60 "it('t',()=>{});//"; lines "$d/test/a.test.ts" 20 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "floor[net]: +60 tests and -15 in an old file is net +45, past the floor"
+lines "$d/test/c.test.ts" 55 "it('t',()=>{});//"; run "$d"
+check 0 "$EC" "floor[net]: +55 tests and -15 in an old file is net +40, at the floor ($OUT)"
+# under the limit nothing changes: no allowance needed
+d=$T/fl-under; base_repo "$d" 100 10
+lines "$d/test/b.test.ts" 20 "it('t',()=>{});//"; run "$d"
+check 0 "$EC" "floor[p7]: an app under the limit passes as before ($OUT)"
+# the override: set but empty or not a number is an error; a larger value moves the floor
+d=$T/fl-env; base_repo "$d" 100 35; lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"
+OUT=$(TEST_BUDGET_DAY_TWO_FLOOR="" bash "$BUDGET" "$d" 2>&1); check 2 "$?" "floor[p10]: set but empty is an error"
+has "TEST_BUDGET_DAY_TWO_FLOOR must be" "$OUT" "floor[p10]: the error names the variable"
+OUT=$(TEST_BUDGET_DAY_TWO_FLOOR=abc bash "$BUDGET" "$d" 2>&1); check 2 "$?" "floor[p10]: a non-number is an error"
+OUT=$(TEST_BUDGET_DAY_TWO_FLOOR=50 bash "$BUDGET" "$d" 2>&1); check 0 "$?" "floor[env]: floor 50 allows +50 tests ($OUT)"
+# unreadable base still fails closed under the floor
+d=$T/fl-nobase; base_repo "$d" 100 35; gitq "$d" update-ref -d refs/remotes/origin/main
+lines "$d/test/b.test.ts" 5 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "floor[p8]: an unreadable base refuses even inside the floor"
+has "the base ref origin/main cannot be read" "$OUT" "floor[p8]: the missing base is named"
+# fastapi adoption: the base carries an old pretty-printed harness.json; the base is still measured and the allowance applies
+d=$T/fl-fastapi; mkdir -p "$d/.claude"
+cat > "$d/.claude/harness.json" <<'JSON'
+{
+  "templatecentral_version": "6.0.3",
+  "seeded_files": {
+    "AGENTS.md": {
+      "origin_hash": "2f33bdb42d76c7ad637653bf79b4a40bc11848640f130fae8b3e8cf2196c6e4d",
+      "path": "AGENTS.md"
+    }
+  }
+}
+JSON
+base_repo "$d" 100 35
+cat > "$d/.claude/harness.json" <<'JSON'
+{
+  "templatecentral_version": "8.0.0",
+  "seeded_files": {
+    "AGENTS.md": { "origin_hash": "2f33bdb42d76c7ad637653bf79b4a40bc11848640f130fae8b3e8cf2196c6e4d", "path": "AGENTS.md" }
+  }
+}
+JSON
+lines "$d/src/b.ts" 100 "export const b="; lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"; run "$d"
+check 0 "$EC" "floor[p9]: a pretty-printed base manifest does not remove the allowance ($OUT)"
+lacks "could not be measured" "$OUT" "floor[p9]: the base was measured"
+lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
+check 1 "$EC" "floor[p9]: the allowance is still enforced with that base"
+lacks "could not be measured" "$OUT" "floor[p9]: the refusal is the allowance one"
 
 
 # agreement with the plugin gate: same source and test lines per stack template

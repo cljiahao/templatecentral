@@ -106,6 +106,52 @@ order=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(p
 case "$order" in zod,eslint,axios,*) ok "unsorted devDependencies keep their order, new keys are appended" ;; *) no "devDependencies were reordered: $order" ;; esac
 has "unsorted fixture still gains knip" '"knip"' "$T/uns/package.json"
 
+echo "== eslint ignores that hide project code, and the old hook manager"
+# The old hook manager's name is spelled in two halves so the skills lint (which greps skills/ only) is not the reason this file avoids it.
+OLDHM="hus""ky"
+seed "$T/ign" nextjs
+d=$T/ign
+mkdir -p "$d/public" "$d/vendor-lib" "$d/.claude/hooks/local" "$d/backend/src" "$d/apps/web" "$d/packages/api"
+echo 'var d = 1;' >"$d/backend/src/m.js"; echo 'var e = 1;' >"$d/apps/web/m.js"; echo 'var f = 1;' >"$d/packages/api/m.js"
+echo 'var a = 1;' >"$d/public/app.js"; echo 'var b = 1;' >"$d/vendor-lib/x.js"; echo 'var c = 1;' >"$d/.claude/hooks/local/mine.js"
+printf 'import js from "@eslint/js";\n\nexport default [\n  js.configs.recommended,\n  { ignores: [\n    "public/**",\n    ".claude/hooks/**",\n    "node_modules/**",\n    "src/**",\n    "backend/src/**",\n    "apps/web/**",\n    "packages/api/**",\n  ] },\n];\n' >"$d/eslint.config.mjs"
+printf '{\n  "name": "fixture",\n  "scripts": {\n    "prepare": "%s install"\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "%s": "9.1.0",\n    "lint-staged": "15.0.0"\n  },\n  "lint-staged": { "*.ts": "eslint" }\n}\n' "$OLDHM" "$OLDHM" >"$d/package.json"
+printf '# Contributing\nRun the %s hook.\n' "$OLDHM" >"$d/CONTRIBUTING.md"
+mkdir -p "$d/.$OLDHM"; echo 'npx lint-staged' >"$d/.$OLDHM/pre-commit"
+(cd "$d" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm fixture)
+out=$(toolchain "$d")
+lacks "hooks glob narrowed: the directory glob is gone" "'.claude/hooks/**'" "$d/eslint.config.mjs"
+lacks "hooks glob narrowed: no double-quoted glob left" '".claude/hooks/**"' "$d/eslint.config.mjs"
+has "hooks glob narrowed: a seeded hook is named" ".claude/hooks/" "$d/eslint.config.mjs"
+has "hooks glob narrowed: the base copies are ignored" "'.claude/.harness-base/**'" "$d/eslint.config.mjs"
+lacks "hooks glob narrowed: the project hook stays linted" "local/mine.js" "$d/eslint.config.mjs"
+case "$out" in *"Narrowed the ignore .claude/hooks/**"*) ok "narrowing is reported" ;; *) no "narrowing not reported: $out" ;; esac
+has "other ignore recorded: public" "public" "$d/.claude/complexity-ignore-allow.txt"
+af=$d/.claude/complexity-ignore-allow.txt
+if grep -qxF 'public' "$af"; then ok "public is written as an exact line"; else no "public is not an exact line of the allow file"; fi
+for e in src backend/src apps/web packages/api; do
+  if grep -qxF -- "$e" "$af"; then no "$e was written to the allow file"; else ok "$e is not written to the allow file"; fi
+  case "$out" in *"ignores $e ("*"project code"*) ok "$e is named as project code" ;; *) no "$e is not named: $out" ;; esac
+done
+case "$out" in *"public"*"complexity-ignore-allow.txt"*) ok "the allow entry is reported with the commit step" ;; *) no "allow entry not reported: $out" ;; esac
+has "old hook manager: prepare moves to lefthook" 'lefthook install || true' "$d/package.json"
+lacks "old hook manager: dependency removed" "\"$OLDHM\": \"9.1.0\"" "$d/package.json"
+lacks "lint-staged dependency removed" '"lint-staged": "15.0.0"' "$d/package.json"
+lacks "lint-staged key removed" '"*.ts": "eslint"' "$d/package.json"
+case "$out" in *"CONTRIBUTING.md:2"*) ok "leftover doc reference listed" ;; *) no "doc reference not listed: $out" ;; esac
+if [ -e "$d/.$OLDHM/pre-commit" ]; then ok "the old hook folder is not deleted"; else no "the old hook folder was deleted"; fi
+c1=$(cat "$d/package.json" "$d/eslint.config.mjs" "$d/.claude/complexity-ignore-allow.txt" | cksum)
+out2=$(toolchain "$d")
+c2=$(cat "$d/package.json" "$d/eslint.config.mjs" "$d/.claude/complexity-ignore-allow.txt" | cksum)
+if [ "$c1" = "$c2" ]; then ok "a second run changes no byte"; else no "second run changed files"; fi
+case "$out2" in *"Narrowed"*|*"Moved off"*) no "second run repeats a report: $out2" ;; *) ok "a second run reports no change" ;; esac
+# lint-staged stays when something else runs it
+seed "$T/ls" nextjs
+printf '{\n  "name": "f",\n  "scripts": {\n    "prepare": "%s install",\n    "fmt": "lint-staged"\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "%s": "9.1.0",\n    "lint-staged": "15.0.0"\n  }\n}\n' "$OLDHM" "$OLDHM" >"$T/ls/package.json"
+out=$(toolchain "$T/ls")
+has "lint-staged kept when a script runs it" '"lint-staged": "15.0.0"' "$T/ls/package.json"
+case "$out" in *"lint-staged is kept"*) ok "kept lint-staged is reported" ;; *) no "kept lint-staged not reported: $out" ;; esac
+
 echo "== fastapi"
 seed "$T/fa" fastapi
 out=$(refresh "$T/fa")

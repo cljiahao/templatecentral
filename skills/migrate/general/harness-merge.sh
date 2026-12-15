@@ -5,9 +5,10 @@
 #   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook is replaced by the template's and named);
 #                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
 #                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
-#                            a project hook entry whose executed script (the command, or the script right after an interpreter) is a file retired in superseded-seeded.txt is dropped when the file is gone or byte-identical to a shipped body (a file with other content stays wired, with a note)
+#                            a project hook entry whose executed script (the command, or the script right after an interpreter) is a file retired in superseded-seeded.txt is dropped when the file is gone, byte-identical to a shipped body, or equal to the origin_hash .claude/harness.json records for it (a file with other content stays wired, with a note)
 #   CHANGELOG.md             refused when the project has one: its history is never replaced by the template
 #   .claude/verify-harness.sh  replaced when it is an unedited older release (its sha256 is on pristine-hashes.txt or superseded-seeded.txt for this path),
+#                            or equals the origin_hash .claude/harness.json records for it (the dropped lines are listed),
 #                            or when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
 #                            (a CRLF file is refused with that cause named: convert it to LF first)
 # Any other path is refused: merge it by hand. A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
@@ -61,6 +62,24 @@ TMPF=$(mktemp "$dir/.tc-merge.XXXXXX") || die "cannot create a temp file in $dir
 sha_of() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 mode_of() { if stat -f %Lp -- "$1" >/dev/null 2>&1; then stat -f %Lp -- "$1"; else stat -c %a -- "$1"; fi; }
 
+# recorded_hash: the origin_hash that the project's .claude/harness.json records for $REL (empty when unreadable or absent).
+recorded_hash() {
+  local hj=$P/.claude/harness.json
+  [ -f "$hj" ] && [ ! -L "$hj" ] || return 0
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -I -c 'import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    e = d["seeded_files"]
+    r = e.get(sys.argv[2]) or next((v for v in (e.values() if isinstance(e, dict) else e) if isinstance(v, dict) and v.get("path") == sys.argv[2]), None)
+    print(r["origin_hash"] if r else "")
+except Exception:
+    pass' "$hj" "$REL" 2>/dev/null
+  else
+    awk -v k="\"$REL\"" 'index($0, k) && /: *[{]/ { b = 1; next } b && /"origin_hash"/ { sub(/.*"origin_hash"[^"]*"/, ""); sub(/".*/, ""); print; exit } b && /[}]/ { exit }' "$hj"
+  fi
+}
+
 finish() {
   # <msg>: the temp file holds the merged content; give it the target's mode, rename it into place, remove the sidecar.
   local m
@@ -89,12 +108,27 @@ case "$REL" in
     # An unedited older seeded copy is the template with nothing of the project's in it: its sha256 is on the released list (or the superseded list) for this path.
     # It is replaced without the line check, because an older release may hold lines the new version dropped.
     GEN=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-    if have_sha=$(sha_of "$P/$REL") && awk -F '\t' -v h="$have_sha" -v p="$REL" '
+    have_sha=$(sha_of "$P/$REL") || have_sha=
+    rel_how=
+    if [ -n "$have_sha" ] && awk -F '\t' -v h="$have_sha" -v p="$REL" '
         FILENAME ~ /pristine-hashes[.]txt$/ && $1 == h && $3 == p && $4 != "masked" { f = 1 }
         FILENAME ~ /superseded-seeded[.]txt$/ && $1 == h && $2 == p { f = 1 }
         END { exit !f }' "$GEN/pristine-hashes.txt" "$GEN/superseded-seeded.txt" 2>/dev/null; then
+      rel_how="your file is an unedited older release of it"
+    elif [ -n "$have_sha" ] && [ "$(recorded_hash)" = "$have_sha" ]; then
+      # The project's own .claude/harness.json records this exact file as its seeded copy (the file is what was seeded or re-baselined with regen-harness.sh), so the template replaces it. Its lines that the template lacks are named, never dropped silently.
+      rel_how="your file is the copy .claude/harness.json records as seeded"
+    fi
+    if [ -n "$rel_how" ]; then
+      lost=$(awk 'NR == FNR { seen[$0] = 1; next } !($0 in seen) && $0 !~ /^[[:space:]]*$/ { print }' "$P/$SC" "$P/$REL")
       cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
-      finish "replaced $REL: your file is an unedited older release of it. Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh."
+      msg="replaced $REL: $rel_how."
+      if [ -n "$lost" ]; then
+        msg="$msg The template does not hold these $(printf '%s\n' "$lost" | wc -l | tr -d ' ') line(s) of the old file, so they are gone; put one back by hand if the project needs it:
+$(printf '%s\n' "$lost" | cut -c1-160 | head -n 20 | awk '{ printf "  %s\n", $0 }')"
+      fi
+      finish "$msg
+Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh."
     else
     # Every line of the project's file must be a line of the new version, in the same order and no more often (an ordered subsequence): a line that
     # exists in the new version but sits elsewhere, or is repeated, is the project's own change and is refused too. The new version is read in full first.
@@ -279,8 +313,24 @@ def executed_hook(h):
     return m.group(1) if m else None
 
 
+def recorded_hash(rel):
+    """The origin_hash the project's .claude/harness.json records for rel (the copy it was seeded or re-baselined with), or None."""
+    hj = os.path.join(proj_dir, ".claude", "harness.json")
+    try:
+        if os.path.islink(hj):
+            return None
+        with open(hj, encoding="utf-8") as f:
+            ent = json.load(f)["seeded_files"]
+        rec = ent.get(rel) if isinstance(ent, dict) else None
+        if rec is None:
+            rec = next((v for v in (ent.values() if isinstance(ent, dict) else ent) if isinstance(v, dict) and v.get("path") == rel), None)
+        return rec.get("origin_hash") if isinstance(rec, dict) else None
+    except Exception:
+        return None
+
+
 def retired_hit(h, rows, seeded):
-    """The retired hook script a project hook entry runs, when dropping the entry is safe: the file is gone, or is byte-identical to a shipped body (refresh then removes it). A file with other content is the project's own and stays wired."""
+    """The retired hook script a project hook entry runs, when dropping the entry is safe: the file is gone, is byte-identical to a shipped body (refresh then removes it), or is byte-identical to the copy .claude/harness.json records as seeded (the project never changed it). A file with other content is the project's own and stays wired."""
     for name in [executed_hook(h)]:
         if not name or name in seeded:
             continue
@@ -294,11 +344,12 @@ def retired_hit(h, rows, seeded):
             return rel
         try:
             with open(fp, "rb") as f:
-                if hashlib.sha256(f.read()).hexdigest() in rows[rel]:
-                    return rel
+                have = hashlib.sha256(f.read()).hexdigest()
         except OSError:
             return None
-        notes.append("kept your hook entry for %s: it is a retired seeded name but the file holds other content; delete the entry yourself once you no longer need it" % rel)
+        if have in rows[rel] or have == recorded_hash(rel):
+            return rel
+        notes.append("kept your hook entry for %s: a release retired that file, but it differs from every shipped body and from the copy .claude/harness.json records, so it holds your own changes. Move them into a .claude/hooks/local/ script, then delete this entry and the file" % rel)
         return None
     return None
 
@@ -366,7 +417,7 @@ def merge(tpl, proj):
                     raise Refuse("your settings.json: a hook under hooks.%s is not an object" % ev)
                 gone = retired_hit(h, retired, names)
                 if gone:
-                    notes.append("dropped your hook entry (%s) for %s: a release retired that file; the next refresh removes it" % (ev, gone))
+                    notes.append("dropped your hook entry (%s) for %s: a release retired that file and you did not change it; delete the file (git rm) if the refresh keeps it" % (ev, gone))
                     continue
                 hit = refs_seeded(h, names)
                 if hit:
