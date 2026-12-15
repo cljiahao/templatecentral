@@ -254,9 +254,45 @@ tc_lockfile_path() {
   return 1
 }
 
-# adoption_manifest_entries <project-dir>: prints "sha256 path" for every row of the HEAD manifest whose path is a plain relative path (not empty, not absolute, no ".."). Call it only after adoption_bootstrap granted; the bootstrap checks only the scripts, .lefthook and .claude rows against their files, so a caller that uses a row of another path must hash the file itself.
+# tc_root_seeded_name <path>: returns 0 for the closed list of root-level files the plugin seeds outside scripts/, .lefthook/ and .claude/ (the names tc-copy.sh records), plus the path list itself. seeded-paths.txt never lists these, so a manifest row for any other name is not a harness file.
+tc_root_seeded_name() {
+  case "$1" in
+    lefthook.yml | .gitleaks.toml | .github/workflows/ci.yml | azure-pipelines/templatecentral-gates.yml | azure-pipelines.yml | docs/harness.md | docs/adr/0001-test-each-behaviour-once.md | .github/dependabot.yml | AGENTS.md | CLAUDE.md | vitest.config.ts | vitest.config.mts | vite.config.ts | .claude/seeded-paths.txt) return 0 ;;
+  esac
+  return 1
+}
+
+# adoption_manifest_entries <project-dir>: prints "sha256 path" for every HEAD manifest row that the harness verifiably owns: the path is plain and relative, it is listed in .claude/seeded-paths.txt (under scripts/ one level deep, .lefthook/ or .claude/) or is one of the named root files (tc_root_seeded_name), and it is a regular file at HEAD whose blob hashes to the row. Any other row is left out, so whatever it points at is counted. Call it only after adoption_bootstrap granted. It returns 1 when the manifest or the path list cannot be read.
 adoption_manifest_entries() {
-  git -C "${1:-.}" show HEAD:./.claude/harness.json 2> /dev/null | tr -d '\r' | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p' | awk '{ p = $0; sub(/^[^ ]* /, "", p); if (p != "" && p !~ /^\// && p !~ /\.\./) print }'
+  local dir=${1:-.} hj allow h p line mode type have ok
+  hj=$(git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null) || return 1
+  allow=$(git -C "$dir" show HEAD:./.claude/seeded-paths.txt 2> /dev/null) || return 1
+  hj=$(printf '%s\n' "$hj" | tr -d '\r')
+  allow=$'\n'$(printf '%s\n' "$allow" | tr -d '\r')$'\n'
+  while IFS=' ' read -r h p; do
+    case "$p" in /* | *..* | "") continue ;; esac
+    ok=0
+    case "$p" in
+      scripts/*/*) ;;
+      scripts/* | .lefthook/* | .claude/*) case "$allow" in *$'\n'"$p"$'\n'*) ok=1 ;; esac ;;
+    esac
+    if [ "$ok" = 0 ] && tc_root_seeded_name "$p"; then ok=1; fi
+    [ "$ok" = 1 ] || continue
+    line=$(git -C "$dir" ls-tree HEAD -- "$p" 2> /dev/null)
+    mode=${line%% *}
+    type=${line#* }; type=${type%% *}
+    [ "$type" = blob ] || continue
+    [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
+    if command -v shasum > /dev/null 2>&1; then
+      have=$(git -C "$dir" cat-file blob "HEAD:./$p" 2> /dev/null | shasum -a 256 | cut -d' ' -f1)
+    else
+      have=$(git -C "$dir" cat-file blob "HEAD:./$p" 2> /dev/null | sha256sum | cut -d' ' -f1)
+    fi
+    [ -n "$have" ] && [ "$have" = "$h" ] || continue
+    printf '%s %s\n' "$h" "$p"
+  done <<ROWS
+$(printf '%s\n' "$hj" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
+ROWS
 }
 
 # tc_hashed_requirements <file>: returns 0 only for a regular file that is a pip-compile style lock: every logical line (a trailing backslash joins the next line, a comment is dropped) is either one of the plain index options (--index-url, --extra-index-url, --trusted-host) or a requirement that carries at least one --hash=sha256:<64 hex>, and at least one requirement exists. Anything else (an unhashed pin, -r, -e, -c, any other option) returns 1, so the file is an ordinary file. check-supply-chain.sh reads requirements*.txt, so the callers stop COUNTING such a file, never stop judging it.

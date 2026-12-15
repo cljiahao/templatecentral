@@ -656,5 +656,84 @@ commit_all "$D"
 rat; check 1 "$EC" "H11: an allow entry outside a bootstrap is WEAKENED ($OUT)"
 has "complexity allow-list entry added: public" "$OUT" "H11: names the entry"
 
+
+# ---- Review round 1: an exemption holds only for content the harness verifiably owns ----
+# add_row <dir> <path> <hash>: one more manifest row, whatever the path.
+add_row() {
+  local d=$1 mf="$1/.claude/harness.json" rows
+  rows=$(sed -n 's/^\( *"[^"]*": { "origin_hash".*}\),\{0,1\}$/\1/p' "$mf")
+  rows="$rows"$'\n'"    \"$2\": { \"origin_hash\": \"$3\", \"path\": \"$2\" }"
+  { sed -n '1,/"seeded_files": {/p' "$mf"; printf '%s\n' "$rows" | sed '$!s/$/,/'; printf '  }\n}\n'; } > "$mf.new" && mv "$mf.new" "$mf"
+}
+
+# R1 a manifest row for a path that is no harness file does not exempt its .harness-base copy.
+adopt r1
+add_root "$D" "${ROOTS[@]}"
+mkdir -p "$D/.claude/.harness-base/payload"
+lines 900 "$D/.claude/.harness-base/payload/x"
+add_row "$D" payload/x "$(sha "$D/.claude/.harness-base/payload/x")"
+commit_all "$D"
+cs; check 1 "$EC" "R1: a forged row hides no base copy ($OUT)"
+# R1b a row for a scripts/ path that seeded-paths.txt does not list, with the file at HEAD equal to the row.
+adopt r1b
+add_root "$D" "${ROOTS[@]}"
+lines 900 "$D/scripts/extra.sh"
+cp "$D/scripts/extra.sh" "$D/.claude/.harness-base/scripts/extra.sh"
+add_row "$D" scripts/extra.sh "$(sha "$D/scripts/extra.sh")"
+commit_all "$D"
+cs; check 1 "$EC" "R1b: a row outside seeded-paths.txt hides its base copy ($OUT)"
+# R1c a named root file whose HEAD content is not the row's hash: the base copy counts.
+adopt r1c
+add_root "$D" "${ROOTS[@]}"
+lines 900 "$D/.claude/.harness-base/lefthook.yml"
+add_row "$D" lefthook.yml "$(sha "$D/.claude/.harness-base/lefthook.yml")"
+commit_all "$D"
+cs; check 1 "$EC" "R1c: a base copy whose row hash is not what HEAD holds is counted ($OUT)"
+
+# R2 harness.json carries 900 lines of other keys: they count; so do 900 unverified rows.
+adopt r2
+add_root "$D" "${ROOTS[@]}"
+{ i=1; while [ "$i" -le 900 ]; do printf '  "junk%s": "payload",\n' "$i"; i=$((i + 1)); done; } > "$T/junk.txt"
+sed -i.bak "/\"route\": \"adopt\",/r $T/junk.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; check 1 "$EC" "R2: 900 unknown lines in harness.json count ($OUT)"
+adopt r2b
+add_root "$D" "${ROOTS[@]}"
+i=1; while [ "$i" -le 900 ]; do add_row "$D" "payload/f$i" "$(printf '%064d' "$i")"; i=$((i + 1)); done
+commit_all "$D"
+cs; check 1 "$EC" "R2b: 900 unverified manifest rows count ($OUT)"
+# R2c the legitimate manifest of an adoption with the root files still passes.
+adopt r2c
+add_root "$D" "${ROOTS[@]}"
+commit_all "$D"
+cs; check 0 "$EC" "R2c: a manifest of header keys and verified rows is not counted ($OUT)"
+
+# R3 ratchet: ignores the complexity gate never read do not baseline an allow entry.
+rb() { BASE_EXTRA=$1 adopt "$2"; mkdir -p "$D/.claude"; printf '%s\n' "$3" > "$D/.claude/complexity-ignore-allow.txt"; commit_all "$D"; rat; }
+rb 'printf "[tool.mypy]\nexclude = [\"legacy\"]\n" > pyproject.toml' r3a legacy
+check 1 "$EC" "R3a: a mypy exclude is not an ignore of the gate ($OUT)"
+rb 'printf "[tool.coverage.report]\nexclude_lines = [\"secret\"]\n" > pyproject.toml' r3b secret
+check 1 "$EC" "R3b: coverage exclude_lines is not an ignore of the gate ($OUT)"
+rb 'printf "export default [{ files: [\"src/**\"], ignores: [\"gen\"] }]\n" > eslint.config.mjs' r3c gen
+check 1 "$EC" "R3c: a file-scoped eslint ignores is not a global ignore ($OUT)"
+rb 'printf "[tool.pytest.ini_options]\nextend-exclude = [\"tmpdir\"]\n" > pyproject.toml' r3d tmpdir
+check 1 "$EC" "R3d: an extend-exclude outside the ruff tables is not an ignore ($OUT)"
+rb 'printf "export default [\n  { name: \"x\", ignores: [\"gen\"] },\n  { rules: {} }\n]\n" > eslint.config.mjs' r3e gen
+check 0 "$EC" "R3e: a global ignores object (name allowed) still baselines its entry ($OUT)"
+rb 'printf "import { globalIgnores } from \"eslint/config\"\nexport default [globalIgnores([\"gen\"])]\n" > eslint.config.mjs' r3f gen
+check 0 "$EC" "R3f: globalIgnores() still baselines its entry ($OUT)"
+rb 'printf "[tool.ruff.lint]\nexclude = [\n  \"gen\", # why\n]\n" > pyproject.toml' r3g gen
+check 0 "$EC" "R3g: a multi-line exclude in a ruff table still baselines its entry ($OUT)"
+
+# R4 a grep error while comparing the baseline with the merge base is fatal; it does not read as append-only.
+h6 r4
+commit_all "$D"
+mkdir -p "$T/badgrep"
+# shellcheck disable=SC2016 # the shim body is written out literally
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -vxFf ] && { echo "grep: simulated read error" >&2; exit 2; }; done\nexec %s "$@"\n' "$(command -v grep)" > "$T/badgrep/grep"
+chmod +x "$T/badgrep/grep"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF PATH="$T/badgrep:$PATH" bash scripts/check-change-size.sh origin/main 2>&1); EC=$?
+check 2 "$EC" "R4: a grep error on the baseline comparison is fatal ($OUT)"
+
 if [ "$FAIL" -ne 0 ]; then echo "adoption-bootstrap.test.sh: $FAIL failed, $PASS passed"; exit 1; fi
 echo "adoption-bootstrap.test.sh: $PASS passed"
