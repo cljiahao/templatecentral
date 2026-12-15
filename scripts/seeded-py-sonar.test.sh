@@ -362,6 +362,27 @@ fi
   printf '[lint]\nignore = ["C901"]\n' > "$D/.venv/lib/ruff.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 0 "$EC" "ruff config: a nested pyproject.toml without [tool.ruff] and configs under node_modules and .venv pass ($OUT)"
+  # A nested config under a vendor or cache name inside src/ is refused (exclude = [] makes ruff lint those folders); outside src/ the names stay skipped.
+  for vd in venv .venv node_modules site-packages __pycache__ .tox .mypy_cache .ruff_cache .pytest_cache; do
+    new_proj "nest_src_$vd"
+    printf '[tool.ruff]\nexclude = []\n[tool.ruff.lint]\nselect = [%s]\n' "$GATED" > "$D/pyproject.toml"
+    mkdir -p "$D/src/$vd/lib"
+    printf '[lint]\nignore = ["C901"]\n' > "$D/src/$vd/lib/ruff.toml"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check 2 "$EC" "ruff config: a nested src/$vd/lib/ruff.toml with exclude = [] fails ($OUT)"
+    has 'nested ruff config' "$OUT" "ruff config: src/$vd names the nested config"
+  done
+  new_proj nest_src_venv_default
+  mkdir -p "$D/src/venv"
+  printf '[lint]\nignore = ["C901"]\n' > "$D/src/venv/ruff.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a nested src/venv/ruff.toml fails even with the default exclude (fail closed) ($OUT)"
+  new_proj nest_out_src
+  printf '[tool.ruff]\nexclude = []\n[tool.ruff.lint]\nselect = [%s]\n' "$GATED" > "$D/pyproject.toml"
+  mkdir -p "$D/.venv/lib" "$D/venv" "$D/node_modules/p"
+  printf '[lint]\nignore = ["C901"]\n' | tee "$D/.venv/lib/ruff.toml" "$D/venv/ruff.toml" "$D/node_modules/p/ruff.toml" > /dev/null
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: a real .venv, venv and node_modules outside src/ stay skipped ($OUT)"
   new_proj ok_realseed_ruff
   printf '[lint]\nselect = [%s]\n' "$GATED" > "$D/ruff.toml"
   run env CX_REPORT="$T/cx-ok.txt"
