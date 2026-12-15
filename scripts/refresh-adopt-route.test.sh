@@ -287,6 +287,44 @@ seed "$T/py6" fastapi adopt
 printf '[tool.ruff]\nline-length = 100\n' >"$T/py6/pyproject.toml"; commit_all "$T/py6" pyproject
 out=$(run "$T/py6" --apply)
 eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;d=tomllib.load(open(sys.argv[1],"rb"))["tool"]["ruff"]["lint"];sys.exit(0 if "C901" in d["extend-select"] and d["mccabe"]["max-complexity"]==15 else 1)' "$T/py6/pyproject.toml" 2>/dev/null && echo yes || echo no)" "fastapi no lint table: created and parses"
+# keptlines <dir>: every line of the project's original pyproject.toml (the "pyproject" fixture commit) is still in the refreshed file, in order. Only appended or inserted lines are allowed; the allowed changes to an original line are a max-complexity value lowered to 15 and a single-line select or extend-select array that gained entries at the end and kept its leading entries and trailing comment.
+keptlines() {
+  local sha; sha=$(git -C "$1" log --format=%H --grep='^pyproject$' -n1) || { echo no; return; }
+  git -C "$1" show "$sha:pyproject.toml" >"$1/.orig.toml" 2>/dev/null || { echo no; return; }
+  "$T/nodebin/python3" -I - "$1/.orig.toml" "$1/pyproject.toml" <<'PY'
+import re, sys
+orig = open(sys.argv[1], newline="").read().split("\n")
+new = open(sys.argv[2], newline="").read().split("\n")
+arr = re.compile(r"^(\s*(?:extend-)?select\s*=\s*)\[([^\[\]]*)\](\s*#.*)?$")
+mc = re.compile(r"^\s*max-complexity\s*=\s*\d+\s*$")
+def same(a, b):
+    if a == b: return True
+    if mc.match(a) and mc.match(b): return True
+    ma, mb = arr.match(a), arr.match(b)
+    if not (ma and mb and ma.group(1) == mb.group(1) and (ma.group(3) or "") == (mb.group(3) or "")): return False
+    ia = [x.strip() for x in ma.group(2).split(",") if x.strip()]
+    ib = [x.strip() for x in mb.group(2).split(",") if x.strip()]
+    return ib[:len(ia)] == ia
+j = 0
+for line in orig:
+    if line == "" and j >= len(new): continue
+    while j < len(new) and not same(line, new[j]): j += 1
+    if j == len(new):
+        if line == "": continue
+        print("no"); sys.exit(0)
+    j += 1
+print("yes")
+PY
+}
+for d in py1 py2 py3 py4 py5 py5b py5c py6 pd-dot pd-dotm pd-inl pd-sub pi1 pi2; do
+  eq "yes" "$(keptlines "$T/$d")" "fastapi $d: every original pyproject line survives in order, only blocks are added"
+done
+contains "fastapi extend-select: the project's entry and comment stay beside the added codes" 'extend-select = ["I", "C901"' "$(cat "$T/py5b/pyproject.toml")"
+# the check itself: a rewritten original line fails it
+cp "$T/py5/pyproject.toml" "$T/py5/pyproject.toml.keep"
+sed 's/"E4"/"E5"/' "$T/py5/pyproject.toml.keep" >"$T/py5/pyproject.toml"
+eq "no" "$(keptlines "$T/py5")" "keptlines probe: a changed original entry is caught"
+mv "$T/py5/pyproject.toml.keep" "$T/py5/pyproject.toml"
 # TypeScript: seeded-style array config gets the rule as the last block
 seed "$T/ts1" nestjs adopt
 printf "import js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n" >"$T/ts1/eslint.config.mjs"

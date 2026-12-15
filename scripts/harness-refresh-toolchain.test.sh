@@ -212,6 +212,32 @@ select = ["E"]' ]; then ok "fastapi: a project ruff.toml is not rewritten"; else
 case "$out" in *"ruff.toml"*) ok "fastapi: ruff.toml project gets a NOTE" ;; *) no "fastapi: no ruff.toml NOTE: $out" ;; esac
 has "fastapi: requirements-dev still gains complexipy with ruff.toml" 'complexipy' "$T/fc/requirements-dev.txt"
 
+# The py-sonar gate wants the exact codes in select or extend-select, so a project that selects "C" or "ALL" still gets them written, and the gate passes after the refresh.
+mkdir -p "$T/stub"; printf '#!/usr/bin/env bash\nexit 0\n' >"$T/stub/complexipy"; chmod +x "$T/stub/complexipy"
+gate() { (cd "$1" && env -u CI PATH="$T/stub:$T/nodebin:/usr/bin:/bin" bash scripts/check-py-sonar.sh 2>&1); }
+for form in '"C"' '"ALL"' '"C9", "A001"'; do
+  tag=$(printf '%s' "$form" | tr -dc 'A-Za-z0-9')
+  mkdir -p "$T/fd$tag"; seed "$T/fd$tag" fastapi
+  printf '[tool.ruff.lint]\nselect = ["E", %s]\n' "$form" >"$T/fd$tag/pyproject.toml"
+  refresh "$T/fd$tag" >/dev/null
+  codes=$(tomlq "$T/fd$tag/pyproject.toml" 'd["tool"]["ruff"]["lint"]["extend-select"]')
+  case "$codes" in *"FIX001"*"ASYNC"*) ok "fastapi: select [$form] still gets the exact gate codes in extend-select" ;; *) no "fastapi: select [$form] extend-select lacks the gate codes: $codes" ;; esac
+  gout=$(gate "$T/fd$tag"); grc=$?
+  if [ "$grc" -eq 0 ]; then ok "fastapi: select [$form] refresh then the py-sonar gate passes"; else no "fastapi: select [$form] refresh then the gate exit $grc: $gout"; fi
+done
+mkdir -p "$T/fg"; seed "$T/fg" fastapi
+printf '[tool.ruff.lint]\r\nselect = ["E", "F"]\r\n' >"$T/fg/pyproject.toml"
+cp "$T/fg/pyproject.toml" "$T/fg.orig"
+out=$(refresh "$T/fg")
+if cmp -s "$T/fg/pyproject.toml" "$T/fg.orig"; then ok "fastapi: a CRLF pyproject.toml is left byte for byte"; else no "fastapi: the CRLF pyproject.toml changed"; fi
+case "$out" in *"CRLF"*) ok "fastapi: a CRLF pyproject.toml gets a NOTE" ;; *) no "fastapi: no CRLF NOTE: $out" ;; esac
+mkdir -p "$T/fh"; seed "$T/fh" fastapi
+printf '[project]\nname = "x"\nversion = "0.1.0"\n' >"$T/fh/pyproject.toml"
+refresh "$T/fh" >/dev/null
+codes=$(tomlq "$T/fh/pyproject.toml" 'd["tool"]["ruff"]["lint"]["extend-select"]')
+case "$codes" in *"C901"*) ok "fastapi: a pyproject with no [tool.ruff] table gets extend-select" ;; *) no "fastapi: no [tool.ruff] table, extend-select: $codes" ;; esac
+has "fastapi: the [project] table is kept" 'name = "x"' "$T/fh/pyproject.toml"
+
 echo "== pyright exclude keeps the harness mirror out (item 164)"
 mkdir -p "$T/pyx"; printf '{\n  "exclude": ["build"],\n  "typeCheckingMode": "strict"\n}\n' >"$T/pyx/pyrightconfig.json"
 PATH="$RUNPATH" bash "$ROOT/skills/migrate/general/refresh-toolchain.sh" "$T/pyx" fastapi "$ROOT/skills/scaffold/shared" >/dev/null 2>&1

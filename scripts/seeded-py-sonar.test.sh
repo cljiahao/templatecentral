@@ -197,7 +197,7 @@ fi
     rm -f "$D/pyproject.toml.b"
     run env CX_REPORT="$T/cx-ok.txt"
     check 2 "$EC" "ruff config: dropping $code from select fails ($OUT)"
-    has "ruff rule $code is not in [tool.ruff.lint] select" "$OUT" "ruff config: the finding names $code"
+    has "ruff rule $code is not in the lint select" "$OUT" "ruff config: the finding names $code"
   done
   new_proj sel_pfi
   awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"BLE001\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
@@ -232,6 +232,58 @@ fi
   awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print "\"src/**/*.py\" = [\"S101\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 0 "$EC" "ruff config: an ignore for an unrelated rule passes ($OUT)"
+  # The .claude/ exemption judges each quoted token on its own (round 2 probes).
+  pfi_probe() { # pfi_probe <name> <expected ec> <description> <lines appended under per-file-ignores>
+    new_proj "$1"
+    ADD="$4" awk '{ print } /^\[tool[.]ruff[.]lint[.]per-file-ignores\]/ { print ENVIRON["ADD"] }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check "$2" "$EC" "ruff config: $3 ($OUT)"
+  }
+  pfi_probe sel_dotdot 2 'a .claude/../src key hiding a C901 ignore fails' '".claude/../src/x.py" = ["C901"]'
+  pfi_probe sel_dotdot_ok 2 'a .claude/ key with a .. segment fails even with an unrelated value' '".claude/../src/x.py" = ["S101"]'
+  pfi_probe sel_inline 2 'an inline harness key followed by a src key with C901 fails' '".claude/a/*.py" = ["E501"], "src/a.py" = ["C901"]'
+  pfi_probe sel_inline_ok 0 'an inline harness key with an unrelated src key passes' '".claude/a/*.py" = ["BLE001"], "src/a.py" = ["S101"]'
+  pfi_probe sel_multi_val 2 'a harness key then a multi-line src array naming BLE001 fails' '".claude/h/*.py" = ["BLE001"]
+"src/a.py" = [
+  "S101",
+  "BLE001",
+]'
+  pfi_probe sel_harness_multi 0 'a multi-line harness array passes' '".claude/hooks/*.py" = [
+  "BLE001",
+  "ASYNC",
+]'
+  pfi_probe sel_harness_space 0 'a harness key with letters, digits and dashes passes' '".claude/.harness-base/hooks_2/**/*.py" = ["BLE001"]'
+  pfi_probe sel_harness_bad 2 'a harness key with a character outside the allow-list fails' '".claude/hooks/{a,b}.py" = ["BLE001"]'
+  new_proj sel_multi_ign
+  awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "ignore = [\n  \".claude/x\",\n  \"C901\",\n]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a multi-line ignore list with a .claude/ entry and C901 fails ($OUT)"
+  has '"C901"' "$OUT" "ruff config: the dropped-entry finding names C901"
+  # A ruff.toml or .ruff.toml replaces pyproject.toml for ruff, so it is the file judged.
+  for rt in ruff.toml .ruff.toml; do
+    new_proj "rt_ok_$rt"
+    printf 'line-length = 100\n\n[lint]\nselect = ["E", "F", "C901", "FIX001", "FIX002", "BLE", "ASYNC", "A"]\n' > "$D/$rt"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check 0 "$EC" "ruff config: a complete $rt passes ($OUT)"
+    new_proj "rt_drop_$rt"
+    printf '[lint]\nselect = ["E", "F"]\n' > "$D/$rt"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check 2 "$EC" "ruff config: a $rt without the gate rules fails even when pyproject.toml has them ($OUT)"
+    has "$rt: ruff rule C901 is not in the lint select" "$OUT" "ruff config: the $rt finding names the file"
+    new_proj "rt_ign_$rt"
+    printf '[lint]\nselect = ["E", "C901", "FIX001", "FIX002", "BLE", "ASYNC", "A"]\nignore = ["BLE001"]\n' > "$D/$rt"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check 2 "$EC" "ruff config: a $rt ignore for BLE001 fails ($OUT)"
+    new_proj "rt_top_$rt"
+    printf 'select = ["E", "C901", "FIX001", "FIX002", "BLE", "ASYNC", "A"]\nextend-select = ["I"]\n' > "$D/$rt"
+    run env CX_REPORT="$T/cx-ok.txt"
+    check 0 "$EC" "ruff config: a top-level select in $rt passes ($OUT)"
+  done
+  new_proj rt_both
+  printf '[lint]\nselect = ["E"]\n' > "$D/ruff.toml"
+  printf '[lint]\nselect = ["E", "C901", "FIX001", "FIX002", "BLE", "ASYNC", "A"]\n' > "$D/.ruff.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" ".ruff.toml wins over ruff.toml ($OUT)"
   new_proj sel_none
   rm "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
@@ -373,7 +425,7 @@ if [ "$PYOK" -eq 1 ]; then
   awk '{ print } /^\[tool[.]ruff[.]lint\]/ { print "extend-select = [\"I\"]" }' "$D/pyproject.toml" > "$D/p.new" && mv "$D/p.new" "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 2 "$EC" "ruff config P4: C901 in neither select nor extend-select fails ($OUT)"
-  has "ruff rule C901 is not in [tool.ruff.lint] select or extend-select" "$OUT" "ruff config P4: the finding names both keys"
+  has "ruff rule C901 is not in the lint select or extend-select" "$OUT" "ruff config P4: the finding names both keys"
   new_bproj rules2
   printf '[tool.ruff.lint]\nextend-select = [\n  "FIX001", "FIX002",\n  "BLE", "ASYNC", "A",\n  "C901",\n]\n' > "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"

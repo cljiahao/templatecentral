@@ -432,8 +432,13 @@ def header(name):
 def append(b):
     while lines and lines[-1] == "": lines.pop()
     lines.extend([""] + b + [""])
-def under(code, have): return any(h == "ALL" or code == h or code.startswith(h) for h in have)
+GATE = ("C901", "FIX001", "FIX002", "BLE", "ASYNC", "A")
+# The py-sonar gate reads select and extend-select for these exact codes ("C" or "ALL" do not count), so they match exactly; any other seeded code is covered by a broader prefix of the project.
+def under(code, have):
+    if code in GATE: return code in have
+    return any(h == "ALL" or code == h or code.startswith(h) for h in have)
 added = []
+wrote = []
 ruff = tool.get("ruff", {})
 lint = ruff.get("lint", {})
 if os.path.exists(os.path.join(root, "ruff.toml")) or os.path.exists(os.path.join(root, ".ruff.toml")):
@@ -469,7 +474,7 @@ else:
         elif "lint" in ruff: manual = True
         else: append(["[tool.ruff.lint]", "extend-select = " + arr])
         if manual: note("add " + ", ".join(miss) + " to extend-select under [tool.ruff.lint] in pyproject.toml yourself (the key is not one plain line): the py-sonar gate fails until they are selected.")
-        else: added.append("the seeded ruff rules " + ", ".join(miss))
+        else: added.append("the seeded ruff rules " + ", ".join(miss)); wrote = miss
     tidy = lint.get("flake8-tidy-imports", {})
     if not tidy: append(block("tool.ruff.lint.flake8-tidy-imports")); added.append("flake8-tidy-imports")
     if "banned-api" not in tidy: append(block("tool.ruff.lint.flake8-tidy-imports.banned-api")); added.append("flake8-tidy-imports banned-api")
@@ -504,7 +509,9 @@ out = "\n".join(lines)
 if not out.endswith("\n"): out += "\n"
 try:
     r = tomllib.loads(out)["tool"]
-    ok = r.get("ruff", {}).get("lint", {}).get("select") == lint.get("select")
+    rl = r.get("ruff", {}).get("lint", {})
+    got = [c for k in ("select", "extend-select") for c in rl.get(k, []) if isinstance(c, str)]
+    ok = rl.get("select") == lint.get("select") and all(c in got for c in wrote)
 except Exception:
     ok = False
 if not ok:
