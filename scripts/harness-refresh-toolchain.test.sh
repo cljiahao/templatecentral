@@ -153,6 +153,22 @@ out=$(toolchain "$T/ls")
 has "lint-staged kept when a script runs it" '"lint-staged": "15.0.0"' "$T/ls/package.json"
 case "$out" in *"lint-staged is kept"*) ok "kept lint-staged is reported" ;; *) no "kept lint-staged not reported: $out" ;; esac
 
+# lint-staged stays when another CI system runs it
+for ci in .gitlab-ci.yml Jenkinsfile .circleci/config.yml bitbucket-pipelines.yml; do
+  n=$(printf '%s' "$ci" | tr -c 'a-z' '_')
+  seed "$T/ci$n" nextjs
+  printf '{\n  "name": "f",\n  "scripts": {\n    "prepare": "%s install"\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "%s": "9.1.0",\n    "lint-staged": "15.0.0"\n  }\n}\n' "$OLDHM" "$OLDHM" >"$T/ci$n/package.json"
+  mkdir -p "$T/ci$n/$(dirname "$ci")"; echo 'run: npx lint-staged' >"$T/ci$n/$ci"
+  out=$(toolchain "$T/ci$n")
+  has "lint-staged kept when $ci runs it" '"lint-staged": "15.0.0"' "$T/ci$n/package.json"
+  case "$out" in *"lint-staged is kept: $ci"*) ok "$ci is named as the consumer" ;; *) no "$ci not named: $out" ;; esac
+done
+# the old manager held with no scripts at all: no empty scripts object is added
+seed "$T/noscr" nextjs
+printf '{\n  "name": "f",\n  "devDependencies": {\n    "%s": "9.1.0"\n  }\n}\n' "$OLDHM" >"$T/noscr/package.json"
+toolchain "$T/noscr" >/dev/null
+if node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(p.scripts && Object.keys(p.scripts).length===0 ? 1 : 0)' "$T/noscr/package.json"; then ok "no empty scripts object is added"; else no "an empty scripts object was added"; fi
+
 echo "== fastapi"
 seed "$T/fa" fastapi
 out=$(refresh "$T/fa")

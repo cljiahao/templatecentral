@@ -137,6 +137,9 @@ lint 1 "lefthook needle 'scripts/check-env-renamed.sh'" "dead lefthook needle fa
 # A run block cannot be read.
 printf 'pre-push:\n  commands:\n    blocky:\n      run: |\n        bash scripts/check-docs.sh\n' > "$T/block.yml"
 base 1 "UNREADABLE" "run block fails closed" --lefthook "$T/block.yml"
+# The python pre-commit ruff autofix prints each fix, so a removed import is never silent.
+if grep -q 'ruff check --fix --show-fixes ' "$PY"; then ok; else bad "template-py lefthook: ruff check --fix must carry --show-fixes"; fi
+python3 -I "$LINT" --gates "$GATES" --lefthook "$TS" --lefthook "$PY" --ci "$GH" --ci "$GHPY" --ci "$AZ" >/dev/null 2>&1 && ok || bad "the show-fixes format-lint command is accepted by the gate lint"
 
 echo "check-lefthook-gates tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

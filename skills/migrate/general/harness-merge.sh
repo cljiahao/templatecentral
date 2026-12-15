@@ -116,7 +116,10 @@ case "$REL" in
         END { exit !f }' "$GEN/pristine-hashes.txt" "$GEN/superseded-seeded.txt" 2>/dev/null; then
       rel_how="your file is an unedited older release of it"
     elif [ -n "$have_sha" ] && [ "$(recorded_hash)" = "$have_sha" ]; then
-      # The project's own .claude/harness.json records this exact file as its seeded copy (the file is what was seeded or re-baselined with regen-harness.sh), so the template replaces it. A re-baseline (regen-harness.sh) overwrites origin_hash with the file's current hash, so an edit that was re-baselined reads as the seeded copy: this is correct, because regen-harness.sh is human-run and accepting the file as seeded is that human's decision, and the original hash is not kept anywhere to compare with. The dropped lines below are the safeguard. Its lines that the template lacks are named, never dropped silently.
+      # The project's own .claude/harness.json records this exact file as its seeded copy (the file is what was seeded or re-baselined with regen-harness.sh), so the template replaces it.
+      # A re-baseline (regen-harness.sh) overwrites origin_hash with the file's current hash, so an edit that was re-baselined reads as the seeded copy.
+      # This is correct: regen-harness.sh is human-run, accepting the file as seeded is that human's decision, and the original hash is not kept anywhere to compare with.
+      # The dropped lines below are the safeguard: its lines that the template lacks are named, never dropped silently.
       rel_how="your file is the copy .claude/harness.json records as seeded"
     fi
     if [ -n "$rel_how" ]; then
@@ -124,9 +127,9 @@ case "$REL" in
       cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
       msg="replaced $REL: $rel_how."
       if [ -n "$lost" ]; then
-        msg="$msg The template does not hold these $(printf '%s\n' "$lost" | wc -l | tr -d ' ') line(s) of the old file, so they are gone; put one back by hand if the project needs it:
-$(printf '%s\n' "$lost" | cut -c1-160 | head -n 20 | awk '{ printf "  %s\n", $0 }')"
         nlost=$(printf '%s\n' "$lost" | wc -l | tr -d ' ')
+        msg="$msg The template does not hold these $nlost line(s) of the old file, so they are gone; put one back by hand if the project needs it:
+$(printf '%s\n' "$lost" | cut -c1-160 | head -n 20 | awk '{ printf "  %s\n", $0 }')"
         if [ "$nlost" -gt 20 ]; then msg="$msg
   ... and $((nlost - 20)) more line(s) not shown"; fi
       fi
