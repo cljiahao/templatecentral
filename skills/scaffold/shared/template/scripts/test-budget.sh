@@ -2,16 +2,21 @@
 # Test budget: test-budget.sh [-v] [--base REF] [project-dir]. Offline and read-only; plain text analysis, nothing installed.
 # Enforces ADR-0001. Exit 0 within budget, 1 when the ratio is over the limit, 2 on bad input or an internal failure.
 # Only one thing fails: test LOC per 100 source LOC above TEST_BUDGET_MAX_RATIO (default 35; set but empty is an error).
-# Day-two allowance: an app over the limit still passes when the test LOC added in the change are at most the source LOC added in the
-# same change (strict 1:1: +100 source allows +100 tests, +101 is refused). The change is the working tree against
+# Day-two allowance: an app over the limit still passes when the net test LOC added in the change are at most max(net added source LOC,
+# TEST_BUDGET_DAY_TWO_FLOOR) for that app (floor default 40; set but empty or not a whole number is an error). So +100 source allows
+# +100 tests and +101 is refused; +7 source allows +40 tests and +41 is refused; no source at all allows +40 tests. The floor is per app
+# per change, against the merge base. The change is the working tree against
 # the merge base of the base ref (--base REF, else BASE_REF, else the git config key templatecentral.base, resolved by resolve_base in lib.sh as check-change-size.sh does, else origin/main). Both ends are counted by this script's own rules, so the
 # base side is measured, not read from a file. Only allow-listed source earns allowance: code under the app's src folder (an app with no
 # src folder: code under app, lib, pages, components, server, services, utils, hooks or api), never a test file and never a path under
 # a fixtures, __fixtures__, mocks, __mocks__, generated, __generated__ or testdata folder. Both sides are NET growth per app,
 # so deleted source never raises the allowance and deleted tests never hide added ones. An unreadable base ref or merge base, or a templatecentral.base that is set but unusable, fails closed:
 # the breach stands and the message says why.
-# An app already over the limit at the base keeps its old excess; only test growth past the new source LOC is refused.
-# Will not catch (documented limits): padding inside the 1:1 allowance; source lines inflated with real but useless code; a rename or
+# An app already over the limit at the base keeps its old excess; only test growth past the allowance is refused. A base tree whose
+# own .claude/harness.json seeded-files.sh cannot read (an old pretty-printed manifest from before adoption) is measured without the
+# seeded exemption; every other base failure still fails closed.
+# Will not catch (documented limits): padding inside the allowance or the floor; repeated changes that each add up to the floor (every
+# push is measured against its own merge base, so many small pushes each get the floor); source lines inflated with real but useless code; a rename or
 # move, which is net zero for the app it leaves and an add for the app or folder it lands in; a base ref chosen by the caller (CI passes the pull request target).
 # Likely duplicates (a title repeated in one file or across files, near-identical assertion sets, a unit and an e2e
 # file naming the same route or imported function) are reported and never fail; -v lists them, plus a count of
@@ -22,7 +27,8 @@
 # Limits: tests in folders that match none of those patterns (spec/, e2e/, cypress/ without a .test. or .spec.
 # suffix) count as source or are ignored, as in the plugin's gate; size is counted by line, not by what a line holds.
 # A symlink to a file is read through, as in the plugin's gate; a symlink to a folder is skipped.
-# --counts (internal) prints "label TAB src TAB test TAB allowance-source" per app and exits 0; --no-base skips the day-two allowance.
+# --counts (internal) prints "label TAB src TAB test TAB allowance-source" per app and exits 0; --no-base skips the day-two allowance;
+# --no-seeded (internal, base measurement only) skips the seeded-file exemption.
 set -uo pipefail
 export LC_ALL=C
 
@@ -34,6 +40,7 @@ die() {
 VERBOSE=0
 COUNTS=0
 NOBASE=0
+NOSEEDED=0
 BASEREF=${BASE_REF:-}
 TARGET=
 while [ $# -gt 0 ]; do
@@ -43,6 +50,7 @@ while [ $# -gt 0 ]; do
     -v | --verbose) VERBOSE=1 ;;
     --counts) COUNTS=1 ;;
     --no-base) NOBASE=1 ;;
+    --no-seeded) NOSEEDED=1 ;;
     --base) [ $# -gt 0 ] && [ -n "$1" ] || die "--base needs a ref"; BASEREF=$1; shift ;;
     -*) die "unknown option: $arg" ;;
     *) [ -z "$TARGET" ] || die "one project folder at most"; TARGET=$arg ;;
@@ -64,6 +72,11 @@ case "$LIMIT" in
   '' | . | *[!0-9.]* | *.*.*) die "TEST_BUDGET_MAX_RATIO must be a number (got '$LIMIT')" ;;
 esac
 
+FLOOR=${TEST_BUDGET_DAY_TWO_FLOOR-40}
+case "$FLOOR" in
+  '' | *[!0-9]*) die "TEST_BUDGET_DAY_TWO_FLOOR must be a whole number (got '$FLOOR')" ;;
+esac
+
 # resolve_base (templatecentral.base) comes from the seeded lib.sh; a missing lib.sh fails closed, as in the other gates.
 case "$0" in */*) libdir=${0%/*} ;; *) libdir=. ;; esac
 . "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
@@ -83,7 +96,7 @@ SKIP='node_modules .next dist build __pycache__ coverage .venv venv .git .turbo'
 # Seeded harness files (manifest path whose hash still matches) are not project source.
 case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
 : > "$wd/seeded"
-if [ -f "$here/seeded-files.sh" ]; then
+if [ "$NOSEEDED" -eq 0 ] && [ -f "$here/seeded-files.sh" ]; then
   bash "$here/seeded-files.sh" list "$root" > "$wd/seeded" || die "cannot read the seeded file list (seeded-files.sh failed)"
 fi
 
@@ -493,13 +506,19 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
     elif ! [ -d "$wd/base/$prefix" ]; then
       why="the project folder does not exist at the merge base $mb"
     elif ! GIT_CEILING_DIRECTORIES=$wd bash "$here/test-budget.sh" --counts --no-base "$wd/base/$prefix" > "$wd/basecounts" 2> "$wd/baseerr"; then
-      why="the base tree could not be measured ($(head -n 1 "$wd/baseerr"))"
+      # An old pretty-printed base manifest only costs the seeded exemption; retry without it, any other failure stands.
+      if grep -q 'seeded-files: .*one-line entry shape' "$wd/baseerr" 2> /dev/null \
+        && GIT_CEILING_DIRECTORIES=$wd bash "$here/test-budget.sh" --counts --no-base --no-seeded "$wd/base/$prefix" > "$wd/basecounts" 2> "$wd/baseerr"; then
+        :
+      else
+        why="the base tree could not be measured ($(head -n 1 "$wd/baseerr"))"
+      fi
     fi
   fi
   if [ -n "$why" ]; then
     hdrnote="; the change cannot be measured ($why), so no day-two allowance applies: set --base or BASE_REF to a ref this checkout has"
   else
-    awk -F'\t' -v LIM="$LIMIT" -v BASEF="$wd/basecounts" '
+    awk -F'\t' -v LIM="$LIMIT" -v FLOOR="$FLOOR" -v BASEF="$wd/basecounts" '
       BEGIN { while ((getline l < BASEF) > 0) { split(l, X, "\t"); bs[X[1]] = X[2] + 0; bt[X[1]] = X[3] + 0; ba[X[1]] = X[4] + 0 } }
       {
         label = $1; src = $2 + 0; tst = $3 + 0; asrc = $4 + 0
@@ -507,9 +526,10 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
         dt = tst - bt[label]
         da = asrc - ba[label]
         if (da < 0) da = 0
-        if (dt <= da) next
+        al = (da > FLOOR + 0) ? da : FLOOR + 0
+        if (dt <= al) next
         printf "%s: test LOC %d vs source LOC %d: %.2f per 100 source LOC, limit %s (TEST_BUDGET_MAX_RATIO)\n", label, tst, src, 100 * tst / src, LIM
-        printf "%s: the change adds %d test LOC but only %d source LOC; with the app over the limit of %s per 100, added tests may not exceed added source (1:1)\n", label, dt, da, LIM
+        printf "%s: the change adds %d test LOC but the allowance is %d (added source %d, floor %d); with the app over the limit of %s per 100, added tests may not exceed the larger of added source and the floor\n", label, dt, al, da, FLOOR + 0, LIM
       }' "$wd/counts" > "$wd/refused" || die "analysis of the change failed"
     if [ -s "$wd/refused" ]; then
       awk 'NR % 2 == 1' "$wd/refused" > "$wd/b"
