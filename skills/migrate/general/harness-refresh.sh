@@ -23,6 +23,7 @@
 # A bare --baseline (no directory after it; --gate-baseline is the same flag) records the project's existing lint, type and check-script findings in
 # .claude/gate-baseline.txt with gate-baseline.sh, so the gates that call it fail only on new ones; --prune then drops entries that no longer match.
 # A dry run with it prints what would be recorded and writes nothing. It runs the project's own lint and type tools; see harness-refresh.md.
+# With --apply it also runs the seeded deps gate once with TC_DEPS_ADOPT=1, which records the advisories already in the lockfile in .claude/dep-audit-allow.txt (90-day expiry) and moves a pnpm-workspace.yaml auditConfig ignore list there; a dry run only says so.
 # Route: .claude/harness.json records "route": "scaffold" or "adopt" (tc-copy.sh TC_PART=manifest, TC_ROUTE). On "adopt" every --apply also runs
 # tc-copy.sh TC_PART=adopt, which appends the lines an adopted project's .gitignore, .prettierignore or requirements-dev.txt lack and, when package.json
 # lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (docs/quality-baseline.md or .claude/gate-baseline.txt alone = adopt; scaffold is never inferred, a stack guide copy proves nothing) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
@@ -520,6 +521,7 @@ if [ "$APPLY" -eq 0 ]; then
   if [ "$GB" -eq 1 ]; then
     echo "gate baseline (dry run): the project's own lint and type tools run now; only the baseline file is not written (the tools may write their own caches)"
     bash "$GBS" -C "$P" run dry || echo "gate baseline: the dry run could not finish"
+    echo "deps baseline (dry run): --apply also records the advisories in the lockfile in .claude/dep-audit-allow.txt (the dependency audit needs the network); nothing is audited now"
   fi
   if [ "$N_MOD" -gt 0 ]; then
     if [ "$N_MOD" -gt "$N_KEPT" ]; then echo "NEEDS YOU: --apply writes each MODIFIED file's new version beside it as <path>$NEWSUF; merge by hand."; fi
@@ -706,6 +708,8 @@ fi
 if [ "$GB" -eq 1 ]; then
   unsafe_path .claude/gate-baseline.txt && die "refusing: .claude/gate-baseline.txt resolves outside the project or is a symlink"
   unsafe_path scripts/gate-baseline.sh && die "refusing: scripts/gate-baseline.sh resolves outside the project or is a symlink"
+  unsafe_path .claude/dep-audit-allow.txt && die "refusing: .claude/dep-audit-allow.txt resolves outside the project or is a symlink"
+  unsafe_path pnpm-workspace.yaml && die "refusing: pnpm-workspace.yaml resolves outside the project or is a symlink"
   unsafe_path scripts/gate-baselined.sh && die "refusing: scripts/gate-baselined.sh resolves outside the project or is a symlink"
   if [ ! -f "$GBS" ] || [ ! -f "$SHARED/template/scripts/gate-baselined.sh" ]; then die "gate-baseline.sh or gate-baselined.sh not found in the shared template"; fi
   if [ "$PRUNE" -eq 1 ] && [ ! -f "$P/.claude/gate-baseline.txt" ]; then die "--prune needs an existing .claude/gate-baseline.txt"; fi
@@ -1058,6 +1062,11 @@ if [ "$GB" -eq 1 ]; then
   if [ "$PRUNE" -eq 1 ]; then GBMODE=prune; else GBMODE=record; fi
   echo "gate baseline ($GBMODE): the project's own lint and type tools run now"
   bash "$GBS" -C "$P" run "$GBMODE" || GBRC=1
+  if [ "$PRUNE" -eq 0 ] && [ -f "$P/.claude/ci-gates.sh" ]; then
+    # The deps gate records the advisories already in the lockfile (90-day expiring allow-list entries) and moves a pnpm-workspace.yaml audit ignore list there; see harness-refresh.md.
+    echo "deps baseline: the project's own dependency audit runs now (network)"
+    (cd "$P" && TC_DEPS_ADOPT=1 bash .claude/ci-gates.sh deps) || { echo "deps baseline: FAILED (output above); fix it, then run the refresh again or record the entries by hand"; GBRC=1; }
+  fi
   echo "Put .claude/gate-baseline.txt under review: it may only shrink after this change (the gate ratchet refuses growth once the merge base carries scripts/gate-baseline.sh; see harness-refresh.md)."
 fi
 
