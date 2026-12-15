@@ -21,7 +21,6 @@ Search these places before creating a new helper.
 
 | Need | Look in |
 |------|---------|
-| Utilities | `src/common/utils/` |
 | Validation | the `*.dto.ts` file of the module (nestjs-zod) |
 | Error handling | `src/common/filters/` |
 | Constants | `src/common/constants/` |

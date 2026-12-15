@@ -117,6 +117,50 @@ ts_helpers_skipped() {
   done
 }
 
+# step2_budget: the pristine scaffold, after the scaffold SKILL's Step 2 short-description edit (prettier / ruff format collapse the
+# multi-line default to one line, so source shrinks), must sit at least 2 points under the test-budget limit of 35. --no-base skips the
+# day-two allowance, which would otherwise mask a pristine breach.
+step2_budget() {
+  local c="$T/$ST-$HOST-step2"
+  cp -R "$P" "$c"
+  case $ST in
+    nestjs) python3 - "$c/src/config/env.config.ts" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r"PROJECT_DESCRIPTION: z\n\s+\.string\(\)\n\s+\.min\(1\)\n\s+\.default\('[^']*'\),", "PROJECT_DESCRIPTION: z.string().min(1).default('Todo API'),", s)
+open(p, "w").write(s)
+PY
+      ;;
+    fastapi) python3 - "$c/src/core/config.py" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'PROJECT_DESCRIPTION: str = Field\(\n\s+default="""\n.*?\n\s+"""\n\s+\)', 'PROJECT_DESCRIPTION: str = Field(default="Todo API")', s, flags=re.S)
+open(p, "w").write(s)
+PY
+      ;;
+  esac
+  local out rc
+  out=$(cd "$c" && clean env TEST_BUDGET_MAX_RATIO=33 bash scripts/test-budget.sh --no-base 2>&1)
+  rc=$?
+  if [ "$rc" -eq 0 ]; then ok; else bad "$ST/$HOST pristine scaffold is within 2 points of the test-budget limit after Step 2 (limit 33 here): $out"; fi
+  rm -rf "$c"
+}
+
+# orphan_files (nestjs): every seeded src file is named by another src file; only main.ts is an entry. A helper nothing imports is a dead
+# export that knip fails on the first push (scaffold-time knip needs an install, so this is the install-free proxy).
+orphan_files() {
+  local f b o
+  while read -r f; do
+    b=$(basename "$f" .ts)
+    [ "$b" = main ] && continue
+    [ "$b" = index ] && b=$(basename "$(dirname "$f")")
+    if ! grep -rqw --include='*.ts' --exclude="$(basename "$f")" -e "$b" "$P/src"; then o="$o $f"; fi
+  done < <(cd "$P" && find src -name '*.ts')
+  if [ -z "${o:-}" ]; then ok; else bad "$ST/$HOST seeded src file no other src file names (dead on first push):$o"; fi
+}
+
 for ST in nestjs nextjs vite-react fastapi; do
   for HOST in github azure; do
     P="$T/$ST-$HOST"
@@ -139,6 +183,7 @@ for ST in nestjs nextjs vite-react fastapi; do
     gate harness bash .claude/verify-harness.sh
     gate docs bash scripts/check-docs.sh
     gate testbudget bash scripts/test-budget.sh
+    step2_budget
     gate workarounds bash scripts/check-workarounds.sh origin/main
     gate workarounds-whole-scaffold bash scripts/check-workarounds.sh origin/root
     gate ratchet bash scripts/gate-ratchet.sh auto
@@ -159,14 +204,13 @@ for ST in nestjs nextjs vite-react fastapi; do
       nestjs)
         gate ignores bash -c 'git check-ignore -q coverage/x && git check-ignore -q blob/x'
         ts_helpers_skipped
-        gate test-budget-headroom env TEST_BUDGET_MAX_RATIO=32 bash scripts/test-budget.sh
+        orphan_files
         gate coverage-floor grep -Eq 'thresholds: [{] lines: 80' vitest.config.mts
         ;;
       nextjs)
         gate ignores bash -c 'git check-ignore -q coverage/x'
         ts_helpers_skipped
         gate eslint-no-debugger grep -Fq "'no-debugger': 'error'" eslint.config.mjs
-        gate test-budget-headroom env TEST_BUDGET_MAX_RATIO=33.5 bash scripts/test-budget.sh
         gate coverage-floor grep -Eq 'thresholds: [{] lines: 80' vitest.config.ts
         ;;
       vite-react)
