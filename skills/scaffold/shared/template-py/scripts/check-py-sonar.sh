@@ -72,8 +72,9 @@ for k in lint:
     if k not in KNOWN and not k.startswith(PREF):
         bad("the lint table has the key \"%s\", which this gate does not know and which could carry rule codes. Fix: remove it or move it to a key ruff documents" % k)
 sel = set()
-for lvl in (ruff, lint):
-    for k in ("select", "extend-select"): sel.update(strs(lvl.get(k)))
+for k in ("select", "extend-select"):
+    # ruff uses the lint table value when it is set and ignores the legacy top-level one, so judge only the effective array.
+    sel.update(strs(lint[k] if k in lint else ruff.get(k)))
 for code in GATE:
     if code not in sel:
         bad("ruff rule %s is not in the lint select or extend-select array. Fix: add \"%s\" back to select (or extend-select), this gate needs it" % (code, code))
@@ -93,6 +94,49 @@ for lvl in (ruff, lint):
                 if OKKEY.match(glob) and ".." not in glob: continue
                 bad("the per-file-ignores key \"%s\" is not a plain .claude/ glob. Fix: use a glob of letters, digits, _ . * / - under .claude/ with no \"..\" segment, or remove the entry" % glob)
             for t in strs(v): ign(t, k)
+ALLOWX = {".claude/.harness-base", "scripts/check-comments.py", "scripts/assertless_tests_py.py", "scripts/py-env.py", ".venv", "venv", "node_modules", ".git", "build", "dist", "__pycache__", ".tox", ".mypy_cache", ".ruff_cache", ".pytest_cache", "site-packages"}
+for lvl in (ruff, lint):
+    for k in ("exclude", "extend-exclude", "force-exclude"):
+        if k not in lvl: continue
+        v = lvl[k]
+        if isinstance(v, bool) and k == "force-exclude": continue
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            bad("%s is not an array of paths. Fix: write it as an array of plain paths" % k); continue
+        for e in v:
+            if e.rstrip("/") not in ALLOWX:
+                bad("%s lists \"%s\", which takes project code out of the gate. Fix: remove it; only the seeded harness files and build or vendor folders (.venv, node_modules, build, dist) may be excluded" % (k, e))
+    for k in ("include", "extend-include"):
+        if k in lvl:
+            bad("%s is set, which can narrow the files ruff lints. Fix: remove it" % k)
+SAFELINT = {"mccabe": {"max-complexity"}, "flake8-builtins": {"builtins-ignorelist", "builtins-allowed-modules", "builtins-strict-checking"}, "flake8-async": set(), "flake8-blind-except": set(), "flake8-fixme": set(), "flake8-todos": set()}
+for lvl in (ruff, lint):
+    for fam, allowed in SAFELINT.items():
+        if fam not in lvl: continue
+        t = tbl(lvl[fam], fam)
+        for k, v in t.items():
+            if k not in allowed:
+                bad("the %s table has the key \"%s\", which this gate does not know and which could switch off a gated rule. Fix: remove it" % (fam, k))
+            elif k == "max-complexity":
+                if isinstance(v, bool) or not isinstance(v, int) or v > 15:
+                    bad("mccabe max-complexity %r is above the limit 15 this gate needs. Fix: set max-complexity to 15 or lower" % (v,))
+            elif k in ("builtins-ignorelist", "builtins-allowed-modules") and v != []:
+                bad("%s.%s is not empty, which switches off the A rules for those names. Fix: remove it" % (fam, k))
+import os
+SKIP = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "site-packages", ".mypy_cache", ".ruff_cache", ".pytest_cache"}
+for root, dirs, files in os.walk("."):
+    dirs[:] = sorted(x for x in dirs if x not in SKIP and os.path.join(root, x) != "./.claude/.harness-base" and not os.path.islink(os.path.join(root, x)))
+    if root == ".": continue
+    for fn in files:
+        path = os.path.join(root, fn)[2:]
+        if fn in ("ruff.toml", ".ruff.toml"): nested = True
+        elif fn == "pyproject.toml":
+            try:
+                with open(path, "rb") as h: nested = "ruff" in tomllib.load(h).get("tool", {})
+            except Exception:
+                nested = True
+        else: continue
+        if nested:
+            bad("%s is a nested ruff config, and ruff applies the nearest config to each file, so it can switch off a gated rule under its folder. Fix: remove it and keep the ruff config at the project root" % path)
 print("\n".join(out))
 sys.exit(0)
 PY

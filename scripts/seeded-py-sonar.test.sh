@@ -302,7 +302,7 @@ fi
   toml_probe dotted_tool pyproject.toml 2 '[tool] with ruff.lint.ignore fails' "[tool]\nruff.lint.select = [$GATED]\nruff.lint.ignore = [\"C901\"]\n" 'names a rule this gate needs'
   toml_probe inline_tool pyproject.toml 2 'ruff={lint={...}} with ignore fails' "[tool]\nruff = { lint = { select = [$GATED], ignore = [\"C901\"] } }\n" 'names a rule this gate needs'
   toml_probe esc_u pyproject.toml 2 'a \\u escape for C901 in ignore fails' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"\\\\u0043901\"]\n" 'names a rule this gate needs'
-  toml_probe esc_x pyproject.toml 2 'a \\x escape for C901 in ignore fails' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"\\\\x43901\"]\n" 'names a rule this gate needs'
+  toml_probe esc_x pyproject.toml 2 'a \\x escape does not parse on python 3.13+ (TOML 1.0), so the file fails for the parse error' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"\\\\x43901\"]\n" 'does not parse as TOML'
   toml_probe esc_sel pyproject.toml 0 'an escaped spelling of a gated rule in select counts' "[tool.ruff.lint]\nselect = [\"E\", \"\\\\u0043901\", \"FIX001\", \"FIX002\", \"BLE\", \"ASYNC\", \"A\"]\n"
   toml_probe prefix_ign pyproject.toml 2 'ignoring the prefix F (covers FIX001) fails' "[tool.ruff.lint]\nselect = [$GATED]\nignore = [\"F\"]\n" 'names a rule this gate needs'
   toml_probe extra_ign pyproject.toml 2 'extend-ignore with BLE001 fails' "[tool.ruff.lint]\nselect = [$GATED]\nextend-ignore = [\"BLE001\"]\n" 'names a rule this gate needs'
@@ -324,6 +324,48 @@ fi
   sed 's/$/\r/' "$PYPROJECT" > "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
   check 0 "$EC" "ruff config: the seeded pyproject.toml with CRLF line endings passes ($OUT)"
+  # Round 4: effective select, file exclusion, linter settings, nested configs.
+  toml_probe legacy2 pyproject.toml 2 'a legacy top-level select with the gated rules plus [lint] select E fails' "[tool.ruff]\nselect = [$GATED]\n[tool.ruff.lint]\nselect = [\"E\"]\n" 'is not in the lint select'
+  toml_probe legacy2x pyproject.toml 2 'a legacy top-level extend-select is ignored when lint.extend-select is set' "[tool.ruff]\nextend-select = [\"C901\", \"FIX001\", \"FIX002\", \"BLE\", \"ASYNC\", \"A\"]\n[tool.ruff.lint]\nselect = [\"E\"]\nextend-select = [\"I\"]\n" 'is not in the lint select'
+  toml_probe ok_legacy pyproject.toml 0 'a legacy top-level select alone still passes' "[tool.ruff]\nselect = [$GATED]\n"
+  for ex in 'exclude = ["src"]' 'extend-exclude = ["src"]' 'exclude = ["src/**"]' 'exclude = ["*.py"]' 'extend-exclude = ["app"]' 'extend-exclude = ["src", ".venv"]'; do
+    toml_probe "ex_$RANDOM" pyproject.toml 2 "top-level $ex fails" "[tool.ruff]\n$ex\n[tool.ruff.lint]\nselect = [$GATED]\n" 'takes project code out of the gate'
+  done
+  toml_probe ex_lint pyproject.toml 2 'lint.exclude = ["src"] fails' "[tool.ruff.lint]\nselect = [$GATED]\nexclude = [\"src\"]\n" 'takes project code out of the gate'
+  toml_probe ex_force pyproject.toml 2 'force-exclude = ["src"] fails' "[tool.ruff]\nforce-exclude = [\"src\"]\n[tool.ruff.lint]\nselect = [$GATED]\n" 'takes project code out of the gate'
+  toml_probe ex_include pyproject.toml 2 'include narrowing the files fails' "[tool.ruff]\ninclude = [\"scripts/*.py\"]\n[tool.ruff.lint]\nselect = [$GATED]\n" 'include is set'
+  toml_probe ok_exclude pyproject.toml 0 'build and vendor folders may be excluded' "[tool.ruff]\nextend-exclude = [\".venv\", \"node_modules/\", \"build\", \".claude/.harness-base\", \"scripts/py-env.py\"]\nforce-exclude = true\n[tool.ruff.lint]\nselect = [$GATED]\n"
+  toml_probe mccabe_hi pyproject.toml 2 'mccabe max-complexity 1000 fails' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.mccabe]\nmax-complexity = 1000\n" 'max-complexity'
+  toml_probe mccabe_16 pyproject.toml 2 'mccabe max-complexity 16 fails' "[tool.ruff.lint.mccabe]\nmax-complexity = 16\n[tool.ruff.lint]\nselect = [$GATED]\n" 'max-complexity'
+  toml_probe ok_mccabe pyproject.toml 0 'mccabe max-complexity 15 and 10 pass' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.mccabe]\nmax-complexity = 10\n"
+  toml_probe builtins_ign pyproject.toml 2 'a builtins-ignorelist fails' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.flake8-builtins]\nbuiltins-ignorelist = [\"id\"]\n" 'is not empty'
+  toml_probe builtins_mod pyproject.toml 2 'builtins-allowed-modules fails' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.flake8-builtins]\nbuiltins-allowed-modules = [\"types\"]\n" 'is not empty'
+  toml_probe builtins_unk pyproject.toml 2 'an unknown key in flake8-builtins fails' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.flake8-builtins]\nnew-switch = true\n" 'does not know'
+  toml_probe ok_builtins pyproject.toml 0 'an empty builtins-ignorelist passes' "[tool.ruff.lint]\nselect = [$GATED]\n[tool.ruff.lint.flake8-builtins]\nbuiltins-ignorelist = []\n"
+  new_proj nest_ruff
+  printf '[lint]\nignore = ["C901"]\n' > "$D/src/ruff.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a nested src/ruff.toml fails ($OUT)"
+  has 'nested ruff config' "$OUT" "ruff config: the nested ruff.toml finding names it"
+  new_proj nest_dot
+  printf '[lint]\nignore = ["C901"]\n' > "$D/src/.ruff.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a nested src/.ruff.toml fails ($OUT)"
+  new_proj nest_pyproject
+  printf '[tool.ruff.lint]\nignore = ["C901"]\n' > "$D/src/pyproject.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 2 "$EC" "ruff config: a nested src/pyproject.toml with [tool.ruff] fails ($OUT)"
+  new_proj nest_ok
+  printf '[project]\nname = "x"\n' > "$D/src/pyproject.toml"
+  mkdir -p "$D/node_modules/p" "$D/.venv/lib"
+  printf '[lint]\nignore = ["C901"]\n' > "$D/node_modules/p/ruff.toml"
+  printf '[lint]\nignore = ["C901"]\n' > "$D/.venv/lib/ruff.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: a nested pyproject.toml without [tool.ruff] and configs under node_modules and .venv pass ($OUT)"
+  new_proj ok_realseed_ruff
+  printf '[lint]\nselect = [%s]\n' "$GATED" > "$D/ruff.toml"
+  run env CX_REPORT="$T/cx-ok.txt"
+  check 0 "$EC" "ruff config: a ruff.toml with all gated rules passes ($OUT)"
   new_proj sel_none
   rm "$D/pyproject.toml"
   run env CX_REPORT="$T/cx-ok.txt"
