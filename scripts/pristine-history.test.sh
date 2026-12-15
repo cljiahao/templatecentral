@@ -109,8 +109,8 @@ for h in post-edit-typecheck post-tool-failure; do
 done
 # control: an edited retired hook is project content and stays
 seed "$T/r3" || exit 1
-{ cat "$FIX/post-tool-failure.v5.7.0.body"; echo '# mine'; } >"$T/edited.body"
-record "$T/r3" .claude/hooks/post-tool-failure.sh "$T/edited.body"; commit "$T/r3" seed
+record "$T/r3" .claude/hooks/post-tool-failure.sh "$FIX/post-tool-failure.v5.7.0.body"
+echo '# mine' >>"$T/r3/.claude/hooks/post-tool-failure.sh"; commit "$T/r3" seed
 run "$T/r3" --apply >/dev/null
 check "2 control: an edited retired hook stays" yes "$(exists "$T/r3/.claude/hooks/post-tool-failure.sh")"
 
