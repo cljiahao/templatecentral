@@ -85,7 +85,7 @@ check 1 "$(grep -c '^only-once$' <<< "$OUT")" "output appears exactly once"
 
 # Caller under set -e: rc comes back, caller not aborted.
 export STUB_DIR="$T/errexit"; rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR"; printf '%s\n' "7:$OTHER" > "$STUB_DIR/plan"
-EE=$(set -e; PATH="$T/bin:$PATH" PNPM_RETRY_SLEEP="$T/bin/fake-sleep" rc=0; pnpm_install_retry >/dev/null 2>&1 || rc=$?; echo "survived rc=$rc")
+EE=$(set -e; export PATH="$T/bin:$PATH" PNPM_RETRY_SLEEP="$T/bin/fake-sleep"; rc=0; pnpm_install_retry >/dev/null 2>&1 || rc=$?; echo "survived rc=$rc")
 check "survived rc=7" "$EE" "caller under set -e: not aborted, rc returned"
 
 # Temp files: private TMPDIR, must be empty after every exit path.
