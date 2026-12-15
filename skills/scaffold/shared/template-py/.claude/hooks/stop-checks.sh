@@ -64,7 +64,7 @@ pass() {
 }
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; block "change detection"; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
-. "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1 || { IFS= read -r -t 5 -n 65536 raw; case "$raw" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) active=true ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; block "helper libs"; }
+if ! { . "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1; }; then IFS= read -r -t 5 -n 65536 raw; case "$raw" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) active=true ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; block "helper libs"; fi
 tc_read_stdin || exit 0
 # shellcheck disable=SC2154 # input is set by tc_read_stdin (lib-stdin.sh)
 raw=$input

@@ -284,7 +284,7 @@ while IFS= read -r b; do
     finding UNREADABLE "$b" "the merge base has no ${pre}scripts/gate-baseline.sh and lib.sh to judge growth with (fail closed)"; continue
   fi
   mkdir -p "$wd/gb"
-  git show "$mb:${pre}scripts/gate-baseline.sh" > "$wd/gb/gate-baseline.sh" 2> /dev/null && git show "$mb:${pre}scripts/lib.sh" > "$wd/gb/lib.sh" 2> /dev/null || die "cannot read the baseline helper at the merge base"
+  if ! { git show "$mb:${pre}scripts/gate-baseline.sh" > "$wd/gb/gate-baseline.sh" 2> /dev/null && git show "$mb:${pre}scripts/lib.sh" > "$wd/gb/lib.sh" 2> /dev/null; }; then die "cannot read the baseline helper at the merge base"; fi
   grc=0
   (cd "${pre:-.}" && bash "$wd/gb/gate-baseline.sh" -C . growth "$mb" HEAD > "$wd/gb.out" 2>&1) || grc=$?
   [ "$grc" -eq 0 ] && continue

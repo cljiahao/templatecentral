@@ -88,7 +88,8 @@ scan_stripped() {
   find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' \) \
     -not -name '*.test.*' -not -name '*.spec.*' -not -name '*.d.ts' -not -name 'test_*.py' -not -name '*_test.py' -not -name conftest.py -print0 > "$tmp/src.list" || die "find could not list every source file."
   if [ -s "$tmp/src.list" ]; then
-    xargs -0 awk -v s="$tmp/stripped" -v j="$tmp/joined" '
+    # The strip program lives in a file so xargs can run it as it is (a quoted heredoc: nothing in it is shell-expanded).
+    cat > "$tmp/strip.awk" <<'AWK' || die "cannot write the strip program."
       FNR == 1 { if (NR > 1) printf "\n" >> j; inblock = 0; py = (FILENAME ~ /[.]py$/) }
       {
         line = $0
@@ -118,7 +119,9 @@ scan_stripped() {
         print line >> s
         printf "%s ", line >> j
       }
-      END { printf "\n" >> j }' < "$tmp/src.list" || die "a source file could not be read."
+      END { printf "\n" >> j }
+AWK
+    xargs -0 awk -v s="$tmp/stripped" -v j="$tmp/joined" -f "$tmp/strip.awk" < "$tmp/src.list" || die "a source file could not be read."
   fi
 }
 
