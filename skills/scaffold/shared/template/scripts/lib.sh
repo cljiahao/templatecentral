@@ -254,6 +254,72 @@ tc_lockfile_path() {
   return 1
 }
 
+# tc_root_seeded_name <path>: returns 0 for the closed list of root-level files the plugin seeds outside scripts/, .lefthook/ and .claude/ (the names tc-copy.sh records), plus the path list itself. seeded-paths.txt never lists these, so a manifest row for any other name is not a harness file.
+tc_root_seeded_name() {
+  case "$1" in
+    lefthook.yml | .gitleaks.toml | .github/workflows/ci.yml | azure-pipelines/templatecentral-gates.yml | azure-pipelines.yml | docs/harness.md | docs/adr/0001-test-each-behaviour-once.md | .github/dependabot.yml | AGENTS.md | CLAUDE.md | vitest.config.ts | vitest.config.mts | vite.config.ts | .claude/seeded-paths.txt) return 0 ;;
+  esac
+  return 1
+}
+
+# adoption_manifest_entries <project-dir>: prints "sha256 path" for every HEAD manifest row that the harness verifiably owns: the path is plain and relative, it is listed in .claude/seeded-paths.txt (under scripts/ one level deep, .lefthook/ or .claude/) or is one of the named root files (tc_root_seeded_name), and it is a regular file at HEAD whose blob hashes to the row. Any other row is left out, so whatever it points at is counted. Call it only after adoption_bootstrap granted. It returns 1 when the manifest or the path list cannot be read.
+adoption_manifest_entries() {
+  local dir=${1:-.} hj allow h p line mode type have ok
+  hj=$(git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null) || return 1
+  allow=$(git -C "$dir" show HEAD:./.claude/seeded-paths.txt 2> /dev/null) || return 1
+  hj=$(printf '%s\n' "$hj" | tr -d '\r')
+  allow=$'\n'$(printf '%s\n' "$allow" | tr -d '\r')$'\n'
+  while IFS=' ' read -r h p; do
+    case "$p" in /* | *..* | "") continue ;; esac
+    ok=0
+    case "$p" in
+      scripts/*/*) ;;
+      scripts/* | .lefthook/* | .claude/*) case "$allow" in *$'\n'"$p"$'\n'*) ok=1 ;; esac ;;
+    esac
+    if [ "$ok" = 0 ] && tc_root_seeded_name "$p"; then ok=1; fi
+    [ "$ok" = 1 ] || continue
+    line=$(git -C "$dir" ls-tree HEAD -- "$p" 2> /dev/null)
+    mode=${line%% *}
+    type=${line#* }; type=${type%% *}
+    [ "$type" = blob ] || continue
+    [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
+    if command -v shasum > /dev/null 2>&1; then
+      have=$(git -C "$dir" cat-file blob "HEAD:./$p" 2> /dev/null | shasum -a 256 | cut -d' ' -f1)
+    else
+      have=$(git -C "$dir" cat-file blob "HEAD:./$p" 2> /dev/null | sha256sum | cut -d' ' -f1)
+    fi
+    [ -n "$have" ] && [ "$have" = "$h" ] || continue
+    printf '%s %s\n' "$h" "$p"
+  done <<ROWS
+$(printf '%s\n' "$hj" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
+ROWS
+}
+
+# tc_hashed_requirements <file>: returns 0 only for a regular file that is a pip-compile style lock: every logical line (a trailing backslash joins the next line, a comment is dropped) is either one of the plain index options (--index-url, --extra-index-url, --trusted-host) or a requirement that carries at least one --hash=sha256:<64 hex>, and at least one requirement exists. Anything else (an unhashed pin, -r, -e, -c, any other option) returns 1, so the file is an ordinary file. check-supply-chain.sh reads requirements*.txt, so the callers stop COUNTING such a file, never stop judging it.
+tc_hashed_requirements() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  LC_ALL=C awk '
+    { sub(/\r$/, ""); buf = (cont ? buf " " : "") $0 }
+    buf ~ /\\$/ { sub(/[ \t]*\\$/, "", buf); cont = 1; next }
+    { cont = 0; line = buf; sub(/(^|[ \t])#.*$/, "", line); gsub(/^[ \t]+|[ \t]+$/, "", line)
+      if (line == "") next
+      if (line ~ /^--(index-url|extra-index-url|trusted-host)[ =][^ ]+$/) next
+      if (line ~ /^-/) { bad = 1; next }
+      if (match(line, /--hash=sha256:[0-9a-f]+/) && RLENGTH == 78) n++; else bad = 1 }
+    END { exit (bad || cont || n == 0) ? 1 : 0 }
+  ' "$1"
+}
+
+# baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of one of the twelve known gates (a test-budget row adds TAB source count) with a positive whole count.
+baseline_rows_bad() {
+  LC_ALL=C awk -F'\t' '
+    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint py-sonar route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+    $0 == "" { print "empty row"; exit }
+    !($1 in ok) { print "unknown gate " $1; exit }
+    NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; exit }
+    $3 !~ /^[1-9][0-9]*$/ { print "bad count"; exit }'
+}
+
 # build_stamp_key: one hash over the path and content of every tracked and unignored file; an ignored file, a dependency or a tool upgrade does not change it. It fails (non-zero, no output) when git cannot list or hash them, so a caller treats that as a stale build.
 build_stamp_key() {
   local list

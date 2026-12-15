@@ -10,6 +10,7 @@
 # Seeded files: a path that is committed at HEAD, unchanged in the working tree, and whose HEAD blob has the sha256 recorded in .claude/harness.json is not counted (seeded-diff.sh --seeded-head holds the rule: the hash in .claude/harness.json decides). An edited seeded file, a copy at another path, a row naming a path outside the tree and every other file count as before. An unreadable table or harness file exits 2. A seeded file that templateCentral itself ships with a bug is not counted either.
 # Bootstrap (lib.sh adoption_bootstrap): on the first push of a harness adoption branch (the merge base has no harness, HEAD declares the adopt route) or of a harness refresh branch (the base has an older harness, HEAD keeps its route and records a strictly newer version), with every seeded path matching the manifest hash, a copy under .claude/.harness-base/<p> whose bytes hash to the manifest hash of the seeded file <p> is not counted. Budgets stay as they are, the exclude list is still read from the base only, and project lines still count. A copy that differs, a file under .claude/.harness-base/ with no seeded name, and every file of a normal pull request count as before.
 # During a granted bootstrap only, the project-root pnpm-lock.yaml and uv.lock (regular files, the two lockfiles check-supply-chain.sh reads) are not counted either; every other lockfile name or folder counts. check-supply-chain.sh judges the two. Will not catch: lockfile content attacks, a compromised shipped harness, hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
+# Also in a granted bootstrap, harness-owned files are not counted: the .harness-base copy of a manifest row only when the row's path is listed in .claude/seeded-paths.txt or is one of the named root files (lib.sh tc_root_seeded_name), is a regular file at HEAD whose blob hashes to the row, and the copy hashes to the row too (any other row counts its copy); .claude/harness.json when clean at HEAD, minus its lines of known shape (header keys, brackets, and each verified row once, in the exact one-line form the seeded manifest writes), every other line counting; .claude/gate-baseline.txt when clean at HEAD, valid (v3 header, rows of the eleven known gates) and either new or holding every merge-base line word for word (append-only; a changed, loosened or deleted row counts the file); and a project-root requirements*.txt that is a pip-compile style lock (every requirement hashed, lib.sh tc_hashed_requirements). Will not catch: content of a file at its exact seeded hash; the correctness of baseline record sizes; rows added to a manifest together with a named root file of that hash (the seeded-diff.sh limit); row order and duplicates in the append-only baseline check; a fully hashed requirements file with new packages (check-supply-chain.sh judges it).
 # Limits: bytes weigh 1 line per 4 KB, so a diff of many short lines and no huge line weighs its git line count; a change that git reports as zero lines and zero bytes (a mode change) weighs 0.
 # linguist-generated is read at the merge base from a scratch git directory that shares the object store but has no info/attributes, with core.attributesFile off, so neither a changed .gitattributes nor a local .git/info/attributes line can drop a file from the count.
 # Every git call reads a changed file's name literally (GIT_LITERAL_PATHSPECS=1), so a name that looks like pathspec magic is a plain file name; a changed path whose own diff has no hunk although git counted lines is an exit 2.
@@ -175,7 +176,8 @@ if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
   adopt_entries=$(adoption_bootstrap "$mb" "$here/..") || adopt_entries=""
   if [ -n "$adopt_entries" ]; then
     : > "$tmp/mirror.txt"
-    while IFS="$tab" read -r want p; do
+    mirror_entries=$(adoption_manifest_entries "$here/..") || die "cannot read the manifest rows"
+    while IFS=' ' read -r want p; do
       [ -n "$p" ] || continue
       m="$top/${proj_prefix}.claude/.harness-base/$p"
       if [ ! -f "$m" ] || [ -L "$m" ]; then continue; fi
@@ -183,7 +185,7 @@ if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
       [ "$have" = "$want" ] || continue
       printf '%s\n' "${proj_prefix}.claude/.harness-base/$p" >> "$tmp/mirror.txt"
     done <<ADOPT_LIST
-$adopt_entries
+$mirror_entries
 ADOPT_LIST
     if [ -s "$tmp/mirror.txt" ]; then
       awk -F '\t' 'NR == FNR { s[$0] = 1; next } { p = $0; sub(/^[^\t]*\t/, "", p); if (p in s) next; print }' "$tmp/mirror.txt" "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot drop the seeded mirror copies"
@@ -202,6 +204,74 @@ ADOPT_LIST
       left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
       mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
       printf 'check-change-size: bootstrap: %s lockfile(s) are not counted (the project-root pnpm-lock.yaml and uv.lock that check-supply-chain.sh reads; no other lockfile).\n' "$left" >&2
+    fi
+    # Granted bootstrap only: a project-root requirements*.txt that is a pip-compile style lock (every requirement hashed, tc_hashed_requirements in lib.sh) is a lockfile in all but name and is not counted either; check-supply-chain.sh reads requirements*.txt and judges it.
+    : > "$tmp/lock.txt"
+    while IFS="$tab" read -r _w p; do
+      case "$p" in "$proj_prefix"*) ;; *) continue ;; esac
+      case "${p#"$proj_prefix"}" in */*) continue ;; requirements*.txt) ;; *) continue ;; esac
+      if tc_hashed_requirements "$p"; then printf '%s\n' "$p" >> "$tmp/lock.txt"; fi
+    done < "$tmp/counted.txt"
+    # The harness-written records: the manifest, and the gate baseline that the adoption wrote. Each is counted unless it is exactly what a clean HEAD holds and passes its own check (below).
+    bl=${proj_prefix}.claude/gate-baseline.txt
+    mfp=${proj_prefix}.claude/harness.json
+    # harness.json: only lines of the known shape stay out (the header keys, brackets, and rows the harness verifiably owns: mirror_entries above). Every other line counts, an unverified row too, by lines or by 4 KB of bytes, whichever is more.
+    if grep -Fq -- "$tab$mfp" "$tmp/counted.txt" && git diff --quiet HEAD -- "$mfp" 2> /dev/null && [ -f "$mfp" ] && [ ! -L "$mfp" ]; then
+      printf '%s\n' "$mirror_entries" > "$tmp/ver.txt"
+      git --attr-source="$mb" -c core.attributesFile=/dev/null diff --no-color --no-ext-diff --no-textconv --no-renames -U0 "$mb" -- "$mfp" > "$tmp/mf.diff" 2> "$tmp/err.txt" || die "git diff failed for $mfp: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
+      mf_w=$(LC_ALL=C awk -v vf="$tmp/ver.txt" '
+        BEGIN { while ((getline l < vf) > 0) v[l] = 1; close(vf) }
+        /^@@/ { hdr = 1; next }
+        hdr != 1 || $0 !~ /^[-+]/ { next }
+        { sg = substr($0, 1, 1); t = substr($0, 2); sub(/\r$/, "", t)
+          if (t ~ /^ *"templatecentral_version": "[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*",?$/) next
+          if (t ~ /^ *"stack": "[a-z0-9-]+",?$/) next
+          if (t ~ /^ *"seeded_at": "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]",?$/) next
+          if (t ~ /^ *"adoWiki": (true|false),?$/) next
+          if (t ~ /^ *"refresh": "partial",?$/) next
+          if (t ~ /^ *"route": "(scaffold|adopt)",?$/) next
+          if (t ~ /^ *"seeded_files": \{$/) next
+          if (t ~ /^ *[{}],?$/) next
+          if (t ~ /^ *"[^"]*": \{ "origin_hash": "[0-9a-f]+", "path": "[^"]*" \},?$/) {
+            r = t; sub(/^ *"[^"]*": \{ "origin_hash": "/, "", r); h = r; sub(/".*$/, "", h); sub(/^[0-9a-f]+", "path": "/, "", r); sub(/" \},?$/, "", r)
+            u = t; sub(/,$/, "", u)
+            # The exact line the seeded manifest writes: four spaces, key equal to the path, a 64-character hash.
+            if (length(h) == 64 && u == "    \"" r "\": { \"origin_hash\": \"" h "\", \"path\": \"" r "\" }") {
+              if (sg == "-") next
+              if (((h " " r) in v) && !(r in seen)) { seen[r] = 1; next }
+            }
+          }
+          n++; b += length($0) + 1 }
+        END { sw = int((b + 4095) / 4096); if (sw > n) n = sw; print n + 0 }' "$tmp/mf.diff") || die "cannot weigh $mfp"
+      if [ "$mf_w" = 0 ]; then printf '%s\n' "$mfp" >> "$tmp/lock.txt"
+      else
+        awk -F '\t' -v mfp="$mfp" -v w="$mf_w" 'BEGIN { OFS = "\t" } { p = $0; sub(/^[^\t]*\t/, "", p); if (p == mfp) print w, p; else print }' "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot weigh $mfp"
+        mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
+      fi
+    fi
+    if grep -Fq -- "$tab$bl" "$tmp/counted.txt" && git diff --quiet HEAD -- "$bl" 2> /dev/null && [ -f "$bl" ] && [ ! -L "$bl" ]; then
+      git show "HEAD:$bl" > "$tmp/bl.head" 2> /dev/null || die "cannot read $bl at HEAD"
+      bl_ok=1
+      [ "$(head -n 1 "$tmp/bl.head")" = '# templatecentral gate baseline v3' ] || bl_ok=0
+      [ -n "$(tail -n +2 "$tmp/bl.head")" ] || bl_ok=0
+      bl_bad=$(tail -n +2 "$tmp/bl.head" | baseline_rows_bad) || die "cannot check the rows of $bl"
+      [ -z "$bl_bad" ] || bl_ok=0
+      # Present at the merge base: every line it had must still be there word for word, so only rows were added; a changed, loosened or deleted row counts the whole file.
+      if [ "$bl_ok" = 1 ] && git cat-file -e "$mb:$bl" 2> /dev/null; then
+        git show "$mb:$bl" > "$tmp/bl.base" 2> /dev/null || die "cannot read $bl at the merge base"
+        # grep exits 0 (a base line is gone: loosened), 1 (none gone) or 2 (an error); an error must not read as append-only.
+        bl_rc=0
+        bl_gone=$(grep -vxFf "$tmp/bl.head" "$tmp/bl.base") || bl_rc=$?
+        case "$bl_rc" in 0 | 1) ;; *) die "cannot compare $bl with the merge base" ;; esac
+        [ -z "$bl_gone" ] || bl_ok=0
+      fi
+      if [ "$bl_ok" = 1 ]; then printf '%s\n' "$bl" >> "$tmp/lock.txt"; fi
+    fi
+    if [ -s "$tmp/lock.txt" ]; then
+      awk -F '\t' 'NR == FNR { s[$0] = 1; next } { p = $0; sub(/^[^\t]*\t/, "", p); if (p in s) next; print }' "$tmp/lock.txt" "$tmp/counted.txt" > "$tmp/kept.txt" || die "cannot drop the harness records"
+      left=$(($(wc -l < "$tmp/counted.txt") - $(wc -l < "$tmp/kept.txt")))
+      mv "$tmp/kept.txt" "$tmp/counted.txt" || die "cannot update the counted list"
+      printf 'check-change-size: bootstrap: %s harness record(s) are not counted (hashed requirements lock, harness.json, the adoption gate-baseline.txt).\n' "$left" >&2
     fi
   fi
 fi
