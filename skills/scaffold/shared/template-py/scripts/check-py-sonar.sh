@@ -84,7 +84,7 @@ while IFS="$(printf '\t')" read -r kind val; do
       cfg=1
       ;;
     TOK)
-      if printf '%s\n' "$val" | grep -Eq '^(ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)$'; then
+      if [[ "$val" =~ ^(ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)$ ]]; then
         echo "$cfgfile: a ruff ignore names a rule this gate needs: \"$val\". Fix: remove the code from the ignore list and fix the finding instead"
         fail=1
         cfg=1
