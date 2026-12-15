@@ -12,18 +12,24 @@
 # Named without a test- prefix: check-tests-wired.sh treats every scripts/test-*.sh as a test.
 pnpm_install_retry() {
   local max="${PNPM_RETRY_MAX:-3}" delay="${PNPM_RETRY_DELAY:-75}" snooze="${PNPM_RETRY_SLEEP:-sleep}"
-  local out attempt=0 rc
-  out=$(mktemp "${TMPDIR:-/tmp}/pnpm-retry.XXXXXX") || return 1
-  while :; do
-    pnpm install "$@" > "$out" 2>&1
-    rc=$?
-    cat "$out"
-    if [[ "$rc" -eq 0 ]] || ! grep -q 'ERR_PNPM_NO_MATURE_MATCHING_VERSION' "$out" || [[ "$attempt" -ge "$max" ]]; then
-      rm -f "$out"
-      return "$rc"
-    fi
-    attempt=$((attempt + 1))
-    echo "pnpm-install-retry: release-age publish race (ERR_PNPM_NO_MATURE_MATCHING_VERSION); retry $attempt of $max in ${delay}s" >&2
-    "$snooze" "$delay"
-  done
+  # Body runs in a subshell: its traps and `set +e` never touch the caller, and its EXIT trap removes the temp file
+  # on every path (return, interrupt or terminate during the sleep). Output streams live through tee.
+  (
+    set +e
+    out=$(mktemp "${TMPDIR:-/tmp}/pnpm-retry.XXXXXX") || exit 1
+    trap 'rm -f "$out"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    attempt=0
+    while :; do
+      pnpm install "$@" 2>&1 | tee "$out"
+      rc=${PIPESTATUS[0]}
+      if [[ "$rc" -eq 0 ]] || ! grep -q 'ERR_PNPM_NO_MATURE_MATCHING_VERSION' "$out" || [[ "$attempt" -ge "$max" ]]; then
+        exit "$rc"
+      fi
+      attempt=$((attempt + 1))
+      echo "pnpm-install-retry: release-age publish race (ERR_PNPM_NO_MATURE_MATCHING_VERSION); retry $attempt of $max in ${delay}s" >&2
+      "$snooze" "$delay"
+    done
+  )
 }
