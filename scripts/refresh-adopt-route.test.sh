@@ -479,7 +479,7 @@ wsfix() { # name: a seeded adopt project whose workspace file holds a range excl
 wsfix wb; cp "$T/wb/pnpm-workspace.yaml" "$T/wb.orig"; cp -p "$T/wb/pnpm-workspace.yaml" "$T/wb/pnpm-workspace.yaml.tc-bak"
 printf 'stale\n' >"$T/wb/pnpm-workspace.yaml.tc-new.1"; printf 'mine\n' >"$T/wb/pnpm-workspace.yaml.tc-newer"; commit_all "$T/wb" wb
 out=$(run "$T/wb" --apply)
-eq "0" "$(ls "$T/wb" | grep -c '^pnpm-workspace.yaml.tc-new\.')" "stale .tc-bak: no .tc-new.* temp file is left behind"
+eq "0" "$(find "$T/wb" -maxdepth 1 -name 'pnpm-workspace.yaml.tc-new.*' | wc -l | tr -d ' ')" "stale .tc-bak: no .tc-new.* temp file is left behind"
 eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/wb/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/wb/pnpm-workspace.yaml" && echo yes || echo no)" "stale .tc-bak (same bytes): the split finishes"
 eq "yes" "$(cmp -s "$T/wb.orig" "$T/wb/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "stale .tc-bak (same bytes): it is still the original file"
 eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-new.1")" "stale .tc-bak: a temp file of the earlier run is removed"
