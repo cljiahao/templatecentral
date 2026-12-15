@@ -708,6 +708,22 @@ add_root "$D" "${ROOTS[@]}"
 commit_all "$D"
 cs; check 0 "$EC" "R2c: a manifest of header keys and verified rows is not counted ($OUT)"
 
+# R2d 900 junk-key rows that carry a real hash and path fail; R2e a repeated verified row counts.
+adopt r2d
+add_root "$D" "${ROOTS[@]}"
+lh=$(sha "$D/lefthook.yml")
+{ i=1; while [ "$i" -le 900 ]; do printf '    "junk%s %s": { "origin_hash": "%s", "path": "lefthook.yml" },\n' "$i" "$(printf 'x%.0s' $(seq 1 100))" "$lh"; i=$((i + 1)); done; } > "$T/junkrows.txt"
+sed -i.bak "/\"seeded_files\": {/r $T/junkrows.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; check 1 "$EC" "R2d: 900 junk-key rows with a real hash count ($OUT)"
+adopt r2e
+add_root "$D" "${ROOTS[@]}"
+lh=$(sha "$D/lefthook.yml")
+{ i=1; while [ "$i" -le 900 ]; do printf '    "lefthook.yml": { "origin_hash": "%s", "path": "lefthook.yml" },\n' "$lh"; i=$((i + 1)); done; } > "$T/duprows.txt"
+sed -i.bak "/\"seeded_files\": {/r $T/duprows.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; check 1 "$EC" "R2e: a verified row repeated 900 times counts every repeat ($OUT)"
+
 # R3 ratchet: ignores the complexity gate never read do not baseline an allow entry.
 rb() { BASE_EXTRA=$1 adopt "$2"; mkdir -p "$D/.claude"; printf '%s\n' "$3" > "$D/.claude/complexity-ignore-allow.txt"; commit_all "$D"; rat; }
 rb 'printf "[tool.mypy]\nexclude = [\"legacy\"]\n" > pyproject.toml' r3a legacy
