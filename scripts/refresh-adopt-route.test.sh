@@ -331,6 +331,51 @@ eq "no" "$([ -e "$T/ts5/knip.jsonc" ] && echo yes || echo no)" "knip: an existin
 # the seeded docs/harness.md names no stack-only doc: refresh and adopt never write docs/architecture.md, and check-docs fails on a backticked path that is missing
 eq "0" "$(grep -c 'docs/architecture\.md' "$ROOT/skills/scaffold/shared/template-late/docs/harness.md")" "seeded harness.md: no path to a doc the adopt route does not write"
 
+# First-push cleanliness (adopt route): scripts rewired, named eslint export, range excludes split, test-count, env placeholders, prettier over written files, exec bit
+seed "$T/fp1" nestjs adopt
+rm -f "$T/fp1/knip.jsonc"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "check": "prettier --check . && eslint . && tsc --noEmit",\n    "test:ci": "vitest run --coverage",\n    "lint": "eslint src --cache --fix"\n  }\n}\n' >"$T/fp1/package.json"
+printf "import js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n" >"$T/fp1/eslint.config.mjs"
+printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/fp1/pnpm-workspace.yaml"
+mkdir -p "$T/fp1/src" "$T/fp1/node_modules/.bin"
+printf 'export const k = process.env.TC_FP_KEY;\n' >"$T/fp1/src/a.ts"
+printf 'PORT=3000\n' >"$T/fp1/.env.example"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "$(dirname "$0")/../../.prettier-args"\n' >"$T/fp1/node_modules/.bin/prettier"; chmod +x "$T/fp1/node_modules/.bin/prettier"
+rm -f "$T/fp1/.claude/test-count.txt"
+commit_all "$T/fp1" fp1
+out=$(run "$T/fp1" --apply)
+want_check=$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$ROOT/skills/scaffold/nestjs/template/package.json")
+eq "$want_check" "$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$T/fp1/package.json")" "rewire: check is the seeded line"
+eq "prettier --check . && eslint . && tsc --noEmit" "$(node -e 'console.log(require(process.argv[1]).scripts["check:project"])' "$T/fp1/package.json")" "rewire: the old check is kept as check:project"
+eq "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$ROOT/skills/scaffold/nestjs/template/package.json")" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/fp1/package.json")" "rewire: test:ci is the seeded line"
+eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src --fix" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fp1/package.json")" "rewire: lint is wrapped and --cache dropped"
+contains "named export: the config exports tcConfig" "export default tcConfig;" "$(cat "$T/fp1/eslint.config.mjs")"
+absent "named export: no anonymous default export" "export default [" "$(cat "$T/fp1/eslint.config.mjs")"
+eq "sharp@0.35.4${NL:-
+}sharp@0.35.5" "$(grep '^sharp@' "$T/fp1/.claude/release-age-exclude.txt")" "range exclude: one exact entry per version recorded"
+eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/fp1/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/fp1/pnpm-workspace.yaml" && echo yes || echo no)" "range exclude: workspace file lists one version per line"
+eq "min_tests 1" "$(grep '^min_tests' "$T/fp1/.claude/test-count.txt" 2>/dev/null)" "test-count: created at min_tests 1"
+contains "env: placeholder appended" "# TC_FP_KEY=" "$(cat "$T/fp1/.env.example")"
+contains "env: listed in the output" "TC_FP_KEY" "$out"
+contains "coverage: no node_modules install gives the exact command" "set-coverage-floor.sh" "$out"
+contains "prettier: knip.jsonc and the edited files run through the project's prettier" "knip.jsonc" "$(cat "$T/fp1/.prettier-args" 2>/dev/null)"
+eq "yes" "$([ ! -e "$T/fp1/.env" ] && echo yes || echo no)" "env: no .env written"
+commit_all "$T/fp1" applied; th=$(treehash "$T/fp1")
+out=$(run "$T/fp1" --apply); eq "$th" "$(treehash "$T/fp1")" "first-push: a second --apply changes no byte"
+# a non-plain check or lint stays manual with a precise note
+seed "$T/fp2" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "check": "make check",\n    "lint": "next lint"\n  }\n}\n' >"$T/fp2/package.json"; commit_all "$T/fp2" fp2
+out=$(run "$T/fp2" --apply)
+eq "make check" "$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$T/fp2/package.json")" "rewire: a non-plain check is not touched"
+contains "rewire: the manual note names the script" "package.json script check is not a plain known form" "$out"
+contains "rewire: the manual note names lint" "package.json script lint is not a plain eslint command" "$out"
+# the py hook keeps its exec bit through the refresh
+seed "$T/fp3" fastapi adopt
+chmod 644 "$T/fp3/.claude/hooks/user-prompt-guard.py"; commit_all "$T/fp3" fp3
+out=$(run "$T/fp3" --apply)
+eq "yes" "$([ -x "$T/fp3/.claude/hooks/user-prompt-guard.py" ] && echo yes || echo no)" "exec bit: user-prompt-guard.py is executable after the refresh"
+
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
 jobs_list="nestjs nextjs vite-react fastapi misc"

@@ -1041,6 +1041,47 @@ if [ "$RECORD_ROUTE" -eq 1 ]; then
   rm -f -- "$rtmp" "$rtmp.m"
 fi
 
+# Adoption follow-ups the project needs before its first push: the test-count baseline, the coverage floor, and the env names the code reads. Each is a best-effort step: a project that cannot run yet (no install) gets a NOTE with the command, never a refusal.
+if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
+  tcf="$P/.claude/test-count.txt"
+  if [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ -f "$P/scripts/check-test-count.sh" ]; then
+    # The baseline file must exist for the test-count gate; 1 is the weakest valid value and a local run raises it to the real count.
+    if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). A local run raises it; lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
+      echo "wrote    .claude/test-count.txt (min_tests 1)"
+      if [ "$V" = py ] || [ -d "$P/node_modules" ]; then
+        if (cd "$P" && bash scripts/check-test-count.sh >/dev/null 2>&1); then echo "raised .claude/test-count.txt to the suite's test count: $(grep '^min_tests' "$tcf")"; else echo "NOTE: the suite did not run, so .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the tests pass."; fi
+      else echo "NOTE: run pnpm install, then bash scripts/check-test-count.sh to raise .claude/test-count.txt from min_tests 1 to the suite's test count."; fi
+    else echo "FAILED   .claude/test-count.txt"; FAILED=1; NWLIST="$NWLIST .claude/test-count.txt"; fi
+  fi
+  if [ -f "$P/scripts/set-coverage-floor.sh" ]; then
+    (cd "$P" && bash scripts/set-coverage-floor.sh --check >/dev/null 2>&1); cfrc=$?
+    if [ "$cfrc" -eq 1 ]; then
+      if [ "$V" = ts ] && [ ! -d "$P/node_modules" ]; then
+        echo "NOTE: no coverage floor is set and node_modules is missing: run pnpm install, then bash scripts/set-coverage-floor.sh (adopt-install.md step 9)."
+      else
+        cfout=$(cd "$P" && bash scripts/set-coverage-floor.sh 2>&1); cfrc=$?
+        if [ "$cfrc" -eq 0 ]; then echo "$cfout" | grep 'Coverage floor set at adoption' || echo "$cfout"; else echo "NOTE: the coverage floor was not set ($(printf '%s' "$cfout" | tail -n 1)): fix it, then run bash scripts/set-coverage-floor.sh (adopt-install.md step 9)."; fi
+      fi
+    elif [ "$cfrc" -eq 2 ]; then echo "NOTE: the coverage config could not be read, so no floor was set: run bash scripts/set-coverage-floor.sh (adopt-install.md step 9)."; fi
+  fi
+  if [ "$ROUTE" = adopt ] && [ -f "$P/scripts/check-env-example.sh" ]; then
+    # Names the code reads but .env.example lacks are appended as empty placeholders; .env is never read or written.
+    envout=$(cd "$P" && bash scripts/check-env-example.sh 2>&1)
+    envlist=$(printf '%s\n' "$envout" | sed -n 's/^check-env-example: the code reads \([A-Za-z_][A-Za-z0-9_]*\) but \(.*\) does not list it\..*$/\2 \1/p')
+    if [ -n "$envlist" ]; then
+      while IFS=' ' read -r envfile envname; do
+        case "$envfile" in /*|*..*|*.env) continue ;; esac
+        envp="$P/$envfile"
+        if [ ! -f "$envp" ] || [ -L "$envp" ]; then continue; fi
+        if [ -s "$envp" ] && [ "$(tail -c 1 "$envp" | wc -l)" -eq 0 ]; then printf '\n' >>"$envp"; fi
+        if printf '# %s=\n' "$envname" >>"$envp"; then echo "env placeholder: appended '# $envname=' to $envfile (empty, never a value: set it in your own .env)"; fi
+      done <<EOF
+$envlist
+EOF
+    fi
+  fi
+fi
+
 echo "live check:"
 bash "$GEN/harness-live.sh" "$P"
 LIVE=$?
