@@ -620,7 +620,8 @@ jobs:
       - name: Run actionlint over the workflows
         run: |
           bash scripts/install-actionlint.sh --install "$RUNNER_TEMP/actionlint"
-          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/*.yml
+          shopt -s nullglob
+          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/*.yml .github/workflows/*.yaml
       - name: Actionlint installer tests
         run: bash scripts/install-actionlint.test.sh
       - name: Run hooks.test.mjs
