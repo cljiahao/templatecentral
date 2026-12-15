@@ -493,7 +493,7 @@ lines "$d/test/b.test.ts" 20 "it('t',()=>{});//"; run "$d"
 check 0 "$EC" "floor[p7]: an app under the limit passes as before ($OUT)"
 # the override: set but empty or not a number is an error; a larger value moves the floor
 d=$T/fl-env; base_repo "$d" 100 35; lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"
-OUT=$(TEST_BUDGET_DAY_TWO_FLOOR= bash "$BUDGET" "$d" 2>&1); check 2 "$?" "floor[p10]: set but empty is an error"
+OUT=$(TEST_BUDGET_DAY_TWO_FLOOR="" bash "$BUDGET" "$d" 2>&1); check 2 "$?" "floor[p10]: set but empty is an error"
 has "TEST_BUDGET_DAY_TWO_FLOOR must be" "$OUT" "floor[p10]: the error names the variable"
 OUT=$(TEST_BUDGET_DAY_TWO_FLOOR=abc bash "$BUDGET" "$d" 2>&1); check 2 "$?" "floor[p10]: a non-number is an error"
 OUT=$(TEST_BUDGET_DAY_TWO_FLOOR=50 bash "$BUDGET" "$d" 2>&1); check 0 "$?" "floor[env]: floor 50 allows +50 tests ($OUT)"
