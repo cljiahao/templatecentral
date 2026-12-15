@@ -724,6 +724,95 @@ sed -i.bak "/\"seeded_files\": {/r $T/duprows.txt" "$D/.claude/harness.json" && 
 commit_all "$D"
 cs; check 1 "$EC" "R2e: a verified row repeated 900 times counts every repeat ($OUT)"
 
+# ---- harness.json row exemption: only the exact seeded byte form, at the seeded position, once, never a deletion ----
+# Threat: a change hides real line growth in .claude/harness.json behind the bootstrap-row exemption. Allow-list: a "+" row line is free only when it is byte-for-byte the seeded form (four spaces, key equal to path, 64 lowercase hex, optional comma, no CR), its path and hash are verified, it sits in the first top-level seeded_files block of a manifest whose every other line is a known header line, it was not a line of the base manifest, and its path was not free before in this change. Deleted rows, every other line, and a manifest that does not parse count in full.
+# Will not catch: a row that is the exact seeded form with a verified hash (that is the legitimate content); a one-time free row per path.
+# cnt <output>: the changed-line count a gate run reports, ok or over budget.
+cnt() { printf '%s' "$1" | sed -n -E 's/.*\(([0-9]+) lines in.*/\1/p; s/.*check-change-size: ([0-9]+) changed lines.*/\1/p' | head -n 1; }
+# atleast <n> <description>: the reported line count is at least n (the exemption did not hide the lines), or the gate could not read the manifest and exited 2 (fail closed).
+atleast() { local c; c=$(cnt "$OUT"); if [ "$EC" = 2 ] || { [ -n "$c" ] && [ "$c" -ge "$1" ]; }; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $2 — count [$c] below $1 ($OUT)"; fi; }
+mfrows() { grep -E '^ *"[^"]*": \{ "origin_hash"' "$D/.claude/harness.json" | sed 's/,$//'; }
+# M0 a fresh bootstrap that adds the exact seeded rows once, and an unrelated small change next to it, pass at their plain project size.
+adopt m0
+add_root "$D" "${ROOTS[@]}"
+commit_all "$D"
+cs; check 0 "$EC" "M0: a fresh bootstrap with the exact seeded rows once passes ($OUT)"
+c0=$(cnt "$OUT"); check 50 "$c0" "M0: the exact seeded rows cost no lines"
+adopt m0b
+add_root "$D" "${ROOTS[@]}"
+lines 30 "$D/src/more.ts"
+commit_all "$D"
+cs; check 0 "$EC" "M0b: an unrelated small change passes ($OUT)"
+check 80 "$(cnt "$OUT")" "M0b: only the project lines count"
+# M1 CRLF: the whole manifest, or only the rows, ends in CR LF. Not the seeded byte form, so every row counts.
+adopt m1
+add_root "$D" "${ROOTS[@]}"
+sed -i.bak 's/$/\r/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 61 "M1: a CRLF manifest counts its rows"
+adopt m1c
+add_root "$D" "${ROOTS[@]}"
+sed -i.bak '/origin_hash/s/$/\r/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 61 "M1c: CRLF rows count"
+# M2 tab-indented rows, M3 an uppercase key, M3b an uppercase hash.
+adopt m2
+add_root "$D" "${ROOTS[@]}"
+sed -i.bak '/origin_hash/s/^    /\t/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 61 "M2: tab-indented rows count"
+adopt m3
+add_root "$D" "${ROOTS[@]}"
+sed -i.bak '/origin_hash/s/"origin_hash"/"ORIGIN_HASH"/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 61 "M3: uppercase key rows count"
+adopt m3b
+add_root "$D" "${ROOTS[@]}"
+sed -i.bak '/origin_hash/s/: "\([0-9a-f]*\)"/: "\1"/; /origin_hash/{h;s/.*"origin_hash": "\([0-9a-f]*\)".*/\1/;y/abcdef/ABCDEF/;x;G;s/"origin_hash": "[0-9a-f]*"\(.*\)\n\(.*\)$/"origin_hash": "\2"\1/;}' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 52 "M3b: uppercase hash rows count"
+# M4 ./ and ../ path forms: two extra rows, each its own line.
+adopt m4
+add_root "$D" "${ROOTS[@]}"
+lh=$(sha "$D/lefthook.yml")
+printf '    "./lefthook.yml": { "origin_hash": "%s", "path": "./lefthook.yml" },\n    "../lefthook.yml": { "origin_hash": "%s", "path": "../lefthook.yml" },\n' "$lh" "$lh" > "$T/m4.txt"
+sed -i.bak "/\"seeded_files\": {/r $T/m4.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 52 "M4: ./ and ../ path forms count"
+# M6 the same row repeated: free at most once per path.
+adopt m6
+add_root "$D" "${ROOTS[@]}"
+lh=$(sha "$D/lefthook.yml")
+printf '    "lefthook.yml": { "origin_hash": "%s", "path": "lefthook.yml" },\n    "lefthook.yml": { "origin_hash": "%s", "path": "lefthook.yml" },\n' "$lh" "$lh" > "$T/m6.txt"
+sed -i.bak "/\"seeded_files\": {/r $T/m6.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 52 "M6: a repeated row counts every repeat"
+# M8 verified rows nested inside another object, with no seeded_files block holding them: not the seeded position.
+adopt m8
+add_root "$D" "${ROOTS[@]}"
+{ printf '{\n  "templatecentral_version": "9.9.9",\n  "stack": "nextjs",\n  "route": "adopt",\n  "evil": {\n'; mfrows | sed '$!s/$/,/'; printf '  },\n  "seeded_files": {\n  }\n}\n'; } > "$D/.claude/harness.json.new" && mv "$D/.claude/harness.json.new" "$D/.claude/harness.json"
+commit_all "$D"
+cs; atleast 61 "M8: rows nested in another object count"
+# M8b the rows sit in a second seeded_files block after an empty first one.
+adopt m8b
+add_root "$D" "${ROOTS[@]}"
+{ printf '{\n  "templatecentral_version": "9.9.9",\n  "stack": "nextjs",\n  "route": "adopt",\n  "seeded_files": {\n  },\n  "seeded_files": {\n'; mfrows | sed '$!s/$/,/'; printf '  }\n}\n'; } > "$D/.claude/harness.json.new" && mv "$D/.claude/harness.json.new" "$D/.claude/harness.json"
+commit_all "$D"
+cs; atleast 61 "M8b: rows of a second seeded_files block count"
+# M5 refresh: two base rows reordered (each is deleted and re-added; the base already had them), M7 a deleted exact row, M9 the legitimate refresh.
+refresh m9 9.9.8 9.9.9
+commit_all "$D"
+cs; check 0 "$EC" "M9: a legitimate refresh passes ($OUT)"
+check 51 "$(cnt "$OUT")" "M9: only the project lines and the replaced old row count"
+refresh m5 9.9.8 9.9.9
+{ sed -n '1,/"seeded_files": {/p' "$D/.claude/harness.json"; { mfrows | sed -n 2p; mfrows | sed -n 1p; mfrows | sed -n '3,$p'; } | sed '$!s/$/,/'; printf '  }\n}\n'; } > "$D/.claude/harness.json.new" && mv "$D/.claude/harness.json.new" "$D/.claude/harness.json"
+commit_all "$D"
+cs; atleast 53 "M5: base rows deleted and re-added count"
+refresh m7 9.9.8 9.9.9
+sed -i.bak '/"scripts\/lib.sh": {/d' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
+commit_all "$D"
+cs; atleast 52 "M7: a deleted exact row counts"
+
 # R3 ratchet: ignores the complexity gate never read do not baseline an allow entry.
 rb() { BASE_EXTRA=$1 adopt "$2"; mkdir -p "$D/.claude"; printf '%s\n' "$3" > "$D/.claude/complexity-ignore-allow.txt"; commit_all "$D"; rat; }
 rb 'printf "[tool.mypy]\nexclude = [\"legacy\"]\n" > pyproject.toml' r3a legacy
