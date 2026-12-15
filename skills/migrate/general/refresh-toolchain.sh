@@ -63,6 +63,55 @@ if [ "$V" = ts ]; then
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
       console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
     ' "$pj" $pins || stop "cannot edit $pj"
+    # The old hook manager (the one named in `prepare`) moves to lefthook: `prepare` becomes `lefthook install || true`, the manager leaves the dependencies, and lint-staged goes too when that manager was its only consumer (a script, lefthook.yml or a CI file that runs it keeps it).
+    # The hook folder is never deleted here (it may hold the project's own hooks): it is named, with every doc line that still mentions the old manager.
+    node -e '
+      const fs = require("fs"), path = require("path"), P = process.argv[1], f = P + "/package.json";
+      const OLD = "hus" + "ky", text = fs.readFileSync(f, "utf8"); let pkg;
+      try { pkg = JSON.parse(text); } catch (e) { process.exit(0); }
+      if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) process.exit(0);
+      const deps = (k) => pkg[k] && typeof pkg[k] === "object" ? pkg[k] : {};
+      const scripts = pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
+      const prep = typeof scripts.prepare === "string" ? scripts.prepare : "";
+      const named = /hus[k]y/.test(prep), held = OLD in deps("dependencies") || OLD in deps("devDependencies");
+      if (!named && !held) process.exit(0);
+      const out = [];
+      if (named) {
+        if (!/^hus[k]y(\s+install)?(\s+\S+)?(\s*\|\|\s*true)?$/.test(prep.trim())) {
+          console.log("NOTE: the prepare script is \"" + prep + "\" and names the old hook manager: set it to \"lefthook install || true\" yourself, then remove the old manager (and lint-staged, if only it used it) from package.json.");
+          process.exit(0);
+        }
+        scripts.prepare = "lefthook install || true"; out.push("set prepare to \"lefthook install || true\"");
+      }
+      for (const k of ["dependencies", "devDependencies"]) if (pkg[k] && OLD in pkg[k]) { delete pkg[k][OLD]; out.push("removed " + OLD + " from " + k); }
+      const LS = "lint-staged", cfgs = fs.readdirSync(P).filter((n) => /^(\.lintstagedrc(\.(json|ya?ml|[cm]?js))?|lint-staged\.config\.([cm]?[jt]s))$/.test(n) && fs.lstatSync(P + "/" + n).isFile());
+      const used = [];
+      for (const [n, v] of Object.entries(scripts)) if (n !== "prepare" && typeof v === "string" && v.includes(LS)) used.push("script " + n);
+      const files = (d, re) => { try { return fs.readdirSync(P + "/" + d).filter((n) => re.test(n)).map((n) => d + "/" + n); } catch (e) { return []; } };
+      for (const c of ["lefthook.yml", ...files(".github/workflows", /\.ya?ml$/), ...files("azure-pipelines", /\.ya?ml$/), ...files(".", /^azure-pipelines.*\.ya?ml$/)]) {
+        try { if (fs.readFileSync(P + "/" + c, "utf8").includes(LS)) used.push(c); } catch (e) {}
+      }
+      const lsHeld = LS in deps("dependencies") || LS in deps("devDependencies") || LS in pkg || cfgs.length;
+      if (lsHeld && used.length) console.log("NOTE: lint-staged is kept: " + used.join(", ") + " still runs it.");
+      else if (lsHeld) {
+        for (const k of ["dependencies", "devDependencies"]) if (pkg[k] && LS in pkg[k]) delete pkg[k][LS];
+        delete pkg[LS];
+        for (const n of cfgs) fs.unlinkSync(P + "/" + n);
+        out.push("removed lint-staged (" + ["package", ...(cfgs.length ? cfgs : []), "config"].filter((x, i, a) => !(x === "config" && a.length > 2)).join(", ") + "), which only the old hook manager ran; add any rule of it that you need to lefthook.yml");
+      }
+      pkg.scripts = scripts;
+      const m = /^[ \t]+/m.exec(text);
+      fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
+      console.log("Moved off the old hook manager in package.json: " + out.join("; ") + ". Run pnpm install to update the lockfile.");
+      const refs = [];
+      const docs = ["README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ...files("docs", /\.md$/)];
+      for (const d of docs) {
+        let lines; try { lines = fs.readFileSync(P + "/" + d, "utf8").split("\n"); } catch (e) { continue; }
+        lines.forEach((l, i) => { if (/hus[k]y/i.test(l)) refs.push(d + ":" + (i + 1)); });
+      }
+      if (fs.existsSync(P + "/." + OLD)) console.log("NOTE: ." + OLD + "/ is still in the project: once lefthook.yml holds the hooks you need from it, git rm -r it.");
+      if (refs.length) console.log("NOTE: these doc lines still name the old hook manager or its folder (the docs gate refuses a path that no longer exists): " + refs.slice(0, 20).join(", ") + (refs.length > 20 ? " and " + (refs.length - 20) + " more" : "") + ".");
+    ' "$P" || stop "cannot edit $pj"
   else
     echo "NOTE: no regular package.json: declare lefthook, prettier and knip (the ranges in the stack's template/package.json) yourself."
   fi
@@ -131,6 +180,30 @@ if [ "$V" = ts ]; then
   anchor_ed='^export default (\[|tseslint\.config\(|defineConfig\(\[?)$'
   if [ -f "$ec" ] && [ "$(grep -Ec "$anchor_ed" "$ec")" -eq 1 ]; then anchor=$anchor_ed; fi
   if regular "$ec"; then
+    # The seeded hooks, from seeded-paths.txt: the only .claude files the project lint skips (project hooks stay linted).
+    sp=$P/.claude/seeded-paths.txt
+    hooks=""
+    if regular "$sp"; then hooks=$(grep -E '^\.claude/[A-Za-z0-9._/-]+\.[cm]?[jt]s$' "$sp" | grep -vE '\.\.|\.d\.[cm]?ts$|^\.claude/\.harness-base/' || true); fi
+    # A project ignore of the whole .claude/hooks/** hides its own hooks from the complexity check: it is narrowed to the seeded hook files and the base copies, in place.
+    if grep -Eq "['\"]\.claude/hooks/\*\*['\"]" "$ec" && ! grep -Eq "['\"]\.claude/\*\*['\"]" "$ec"; then
+      if [ -z "$hooks" ]; then
+        echo "NOTE: eslint.config.mjs ignores .claude/hooks/**, which also hides your own hooks from the complexity check, and .claude/seeded-paths.txt lists no seeded hook to narrow it to: list the seeded hook files there instead of the glob yourself."
+      else
+        # shellcheck disable=SC2086
+        node -e '
+          const fs = require("fs"), f = process.argv[1], ents = process.argv.slice(2), t = fs.readFileSync(f, "utf8");
+          const ms = [...t.matchAll(/([\x27"])\.claude\/hooks\/\*\*\1/g)];
+          const manual = (why) => { console.log("NOTE: eslint.config.mjs ignores .claude/hooks/** (" + why + "), which also hides your own hooks from the complexity check: replace it with the seeded hook files " + ents.map((e) => "\x27" + e + "\x27").join(", ") + " yourself."); process.exit(0); };
+          if (ms.length !== 1) manual("it appears " + ms.length + " times");
+          const i = ms[0].index, j = i + ms[0][0].length, pb = t.slice(0, i).trimEnd().slice(-1), pa = t.slice(j).trimStart()[0] || "";
+          if (!(pb === "[" || pb === ",") || !(pa === "," || pa === "]" || pa === "/")) manual("it is not an element of an array");
+          const ls = t.lastIndexOf("\n", i - 1) + 1, lead = t.slice(ls, i), own = /^[ \t]*$/.test(lead);
+          const q = [".claude/.harness-base/**", ...ents].map((e) => "\x27" + e + "\x27");
+          fs.writeFileSync(f, t.slice(0, i) + q.join(own ? ",\n" + lead : ", ") + t.slice(j));
+          console.log("Narrowed the ignore .claude/hooks/** in eslint.config.mjs to the " + ents.length + " seeded hook file(s) and .claude/.harness-base/**: your own hooks under .claude/hooks/ are linted now (record any finding with scripts/gate-baseline.sh).");
+        ' "$ec" $hooks || stop "cannot edit $ec"
+      fi
+    fi
     ents=""
     if ! grep -q 'check-comments' "$ec"; then
       # Only the scripts the manifest seeds are ignored: a project's own script of the same name is project code and stays linted.
@@ -141,9 +214,6 @@ if [ "$V" = ts ]; then
       case $names in '') ;; *,*) ents="scripts/{$names}.mjs" ;; *) ents="scripts/$names.mjs" ;; esac
     fi
     if ! grep -Eq "['\"]\.claude/\*\*['\"]" "$ec"; then
-      sp=$P/.claude/seeded-paths.txt
-      hooks=""
-      if regular "$sp"; then hooks=$(grep -E '^\.claude/[A-Za-z0-9._/-]+\.[cm]?[jt]s$' "$sp" | grep -vE '\.\.|\.d\.[cm]?ts$|^\.claude/\.harness-base/' || true); fi
       for e in '.claude/.harness-base/**' $hooks; do
         grep -qF -- "'$e'" "$ec" || ents="${ents:+$ents$NL}$e"
       done
@@ -210,6 +280,43 @@ if [ "$V" = ts ]; then
         if [ -n "$blk" ]; then echo "Added the sonarjs/cognitive-complexity block (error, 15) for **/*.{$mexts} to eslint.config.mjs."; fi
       fi
     fi
+    # Any other ignore of tracked project source (public/**, a vendored folder) makes check-complexity-rule.sh fail: each such directory is named and recorded in the project's own
+    # .claude/complexity-ignore-allow.txt, which the check reads only while git tracks it (the human reviews and commits it). A source root, or .claude/hooks, is only named: it cannot be allow-listed.
+    node -e '
+      const fs = require("fs"), cp = require("child_process"), P = process.argv[1], t = fs.readFileSync(process.argv[2], "utf8");
+      let files; try { files = cp.execFileSync("git", ["-C", P, "-c", "core.quotePath=false", "ls-files"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); } catch (e) { process.exit(0); }
+      let seeded = new Set(); try { seeded = new Set(fs.readFileSync(P + "/.claude/seeded-paths.txt", "utf8").split("\n")); } catch (e) {}
+      const TOP = new Set("node_modules dist build out coverage .next .turbo .cache .output storybook-static vendor .venv venv __pycache__ .tox site-packages".split(" "));
+      const ROOTS = ["src", "app", "pages", "lib", "test", "tests", "e2e"], SRC = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+      // Project code, not a vendored asset folder: a path segment is a source root or apps/packages, the directory has its own package.json or pyproject.toml, or tracked source below it sits in a source-root directory.
+      const WS = ["apps", "packages"], tracked = new Set(files);
+      const isCode = (d, hit) => d.split("/").some((g) => ROOTS.includes(g) || WS.includes(g)) || tracked.has(d + "/package.json") || tracked.has(d + "/pyproject.toml") || hit.some((x) => x.slice(d.length + 1).split("/").slice(0, -1).some((g) => ROOTS.includes(g)));
+      const strs = new Set();
+      for (const m of t.matchAll(/(?:\bignores\s*:\s*\[|globalIgnores\(\s*\[)([^\]]*)\]/g)) for (const s of m[1].matchAll(/([\x27"\x60])([^\x27"\x60\n]+)\1/g)) strs.add(s[2]);
+      const allow = [], named = [];
+      for (const s of strs) {
+        const d = s.replace(/^\.\//, "").replace(/\/\*\*(\/\*)?$/, "").replace(/\/\*$/, "").replace(/\/$/, "");
+        if (!/^[A-Za-z0-9._@-]+(\/[A-Za-z0-9._@-]+)*$/.test(d) || TOP.has(d.split("/")[0]) || d.startsWith(".claude/.harness-base")) continue;
+        const hit = files.filter((x) => x.startsWith(d + "/") && SRC.test(x) && !seeded.has(x) && !x.startsWith(".claude/.harness-base/"));
+        if (!hit.length) continue;
+        const what = d + " (" + hit.length + " tracked source file(s), e.g. " + hit[0] + ")";
+        if (d === ".claude" || d === ".claude/hooks") named.push(what + ": it hides your own hooks; narrow it to the seeded hook files");
+        else if (isCode(d, hit)) named.push(what + ": it is project code (a source root, an app or package, or a workspace holding one), so it cannot be allow-listed; remove the ignore");
+        else allow.push(what.length ? [d, what] : null);
+      }
+      for (const n of named) console.log("NOTE: the eslint config ignores " + n + ". check-complexity-rule.sh fails on it.");
+      if (!allow.length) process.exit(0);
+      const af = P + "/.claude/complexity-ignore-allow.txt";
+      let have = "";
+      if (fs.existsSync(af)) { if (fs.lstatSync(af).isSymbolicLink() || !fs.lstatSync(af).isFile()) { console.log("NOTE: .claude/complexity-ignore-allow.txt is not a regular file, so the ignored directories were not recorded: " + allow.map((a) => a[0]).join(", ")); process.exit(0); } have = fs.readFileSync(af, "utf8"); }
+      else fs.mkdirSync(P + "/.claude", { recursive: true });
+      const known = new Set(have.split("\n").map((l) => l.trim().replace(/\/(\*\*)?$/, "")));
+      const add = allow.filter((a) => !known.has(a[0]));
+      if (!add.length) process.exit(0);
+      const head = have ? "" : "# Vendored or static asset directories that the eslint config ignores: one project-relative directory per line. Written by the refresh, review each line.\n";
+      fs.writeFileSync(af, have + (have && !have.endsWith("\n") ? "\n" : "") + head + add.map((a) => a[0] + "\n").join(""));
+      for (const a of add) console.log("NOTE: the eslint config ignores " + a[1] + ", which check-complexity-rule.sh refuses. Recorded " + a[0] + " in .claude/complexity-ignore-allow.txt: review it, then git add and commit that file (the check reads it only while git tracks it). If " + a[0] + " is project code, drop the ignore instead.");
+    ' "$P" "$ec" || stop "cannot read $ec"
   else
     echo "NOTE: no flat eslint.config.mjs: add { ignores: ['$ign'] } to the project's eslint config yourself."
   fi
