@@ -255,12 +255,7 @@ adoption_baseline_ok() {
   [ "$adopt_state" = yes ] || return 1
   show HEAD "$b" > "$wd/bl.new"
   [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
-  bad=$(tail -n +2 "$wd/bl.new" | LC_ALL=C awk -F'\t' '
-    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
-    $0 == "" { print "empty row"; next }
-    !($1 in ok) { print "unknown gate " $1; next }
-    NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; next }
-    $3 !~ /^[1-9][0-9]*$/ { print "bad count" }')
+  bad=$(tail -n +2 "$wd/bl.new" | baseline_rows_bad) || die "$b: cannot check the baseline rows"
   [ -n "$(tail -n +2 "$wd/bl.new")" ] || bad='the file has no rows'
   [ -z "$bad" ] || { printf 'gate-ratchet: %s: %s\n' "$b" "${bad%%$'\n'*}" >&2; return 1; }
   grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/head.paths" && grep -Fxq -- "${pre}scripts/lib.sh" "$wd/head.paths" || return 1
@@ -293,10 +288,45 @@ while IFS= read -r b; do
 done < <(grep -Ei '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
 
 # (e) the complexity ignore allow-list may only shrink: an entry that HEAD has and the merge base lacks is growth (a new file counts every entry). It is waived like any other finding, by the human-applied allow-gate-change label, so a person reviews each added directory.
+# One exception, a granted bootstrap (adoption_bootstrap, the same predicate as check (d)): an added entry that only records an ignore the project's own config already had at the merge base is a baseline, not a weakening. "Ignored at the merge base" is a plain read of that config: the directory is a quoted string (spelled E, E/, E/**, **/E or **/E/**, with or without ./) inside an ignores or exclude list of the project eslint.config.* or pyproject.toml. Any other entry is growth as before.
 al_entries() { show "$1" "$2" | sed -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d' -e 's#/\*\*$##' -e 's#/$##' | sort -u; }
+# base_ignores <project-prefix>: the paths the project config ignored at the merge base, one per line, with a leading ./ and **/ and a trailing /, /** taken off. Only what the complexity gate itself reads counts: the lists of a global eslint ignores object (a {} that holds nothing but ignores and name, so no files, rules or plugins key) or of globalIgnores([...]) in an eslint.config.*, and the exclude and extend-exclude lists inside the [tool.ruff] and [tool.ruff.*] tables of pyproject.toml. A file-scoped eslint ignores, a mypy or pytest exclude, coverage exclude_lines and anything this cannot parse give nothing, so the entry is not baselined.
+ign_norm() { sed -E "s/^[\"']//; s/[\"']\$//; s#^[.]/##; s#^[*][*]/##; s#/[*][*]\$##; s#/\$##"; }
+ign_strings() { grep -oE "[\"'][^\"']+[\"']" || [ "$?" = 1 ]; }
+base_ignores() {
+  local f obj rest
+  for f in eslint.config.mjs eslint.config.js eslint.config.cjs eslint.config.ts eslint.config.mts eslint.config.cts; do
+    show "$mb" "$1$f" | tr '\n' ' ' > "$wd/esl.one"
+    { grep -oE '\{[^{}]*\}' "$wd/esl.one" || [ "$?" = 1 ]; } | while IFS= read -r obj; do
+      rest=$(printf '%s' "$obj" | sed -E "s/ignores[[:space:]]*:[[:space:]]*\[[^]]*\]//; s/name[[:space:]]*:[[:space:]]*(\"[^\"]*\"|'[^']*')//; s/[][{}, ]//g")
+      case "$obj" in *ignores*) ;; *) continue ;; esac
+      [ -z "$rest" ] || continue
+      printf '%s' "$obj" | grep -oE 'ignores[[:space:]]*:[[:space:]]*\[[^]]*\]' | ign_strings
+    done
+    { grep -oE 'globalIgnores[[:space:]]*\([[:space:]]*\[[^]]*\]' "$wd/esl.one" || [ "$?" = 1 ]; } | ign_strings
+  done
+  show "$mb" "${1}pyproject.toml" | awk '
+    /^[[:space:]]*\[/ { insec = ($0 ~ /^[[:space:]]*\[tool\.ruff(\]|\.)/); cap = 0 }
+    insec && !cap && /^[[:space:]]*(extend-)?exclude[[:space:]]*=[[:space:]]*\[/ { cap = 1 }
+    cap { sub(/#.*$/, ""); print; if ($0 ~ /\]/) cap = 0 }' | ign_strings
+}
+# al_baselined <allow-file-path> <entry>: returns 0 when the bootstrap is granted for the project that holds the file and the entry is an ignore at the merge base.
+al_baselined() {
+  local pre=${1:0:$((${#1} - 35))} # strip the 35-character .claude/complexity-ignore-allow.txt by length
+  [ "$1" = "${pre}.claude/complexity-ignore-allow.txt" ] || return 1
+  if [ "${al_state_pre:-x}" != "$pre" ]; then
+    al_state_pre=$pre
+    if adoption_bootstrap "$mb" "${pre:-.}" > /dev/null 2>&1; then al_state=yes; else al_state=no; fi
+    base_ignores "$pre" | ign_norm | sort -u > "$wd/al.ign"
+  fi
+  [ "$al_state" = yes ] && grep -Fxq -- "$2" "$wd/al.ign"
+}
 while IFS= read -r a; do
   al_entries "$mb" "$a" > "$wd/al.base"; al_entries HEAD "$a" > "$wd/al.head"
-  while IFS= read -r l; do finding WEAKENED "$a" "complexity allow-list entry added: $l"; done < <(comm -13 "$wd/al.base" "$wd/al.head")
+  while IFS= read -r l; do
+    al_baselined "$a" "$l" && continue
+    finding WEAKENED "$a" "complexity allow-list entry added: $l"
+  done < <(comm -13 "$wd/al.base" "$wd/al.head")
 done < <(grep -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths")
 
 if [ "$weak" -ne 0 ]; then
