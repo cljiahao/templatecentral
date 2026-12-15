@@ -220,6 +220,8 @@ contains "node absent: the adopt part is reported FAILED" "FAILED   adopt part" 
 eq "$h0" "$(sha "$T/nn/package.json")" "node absent: package.json untouched"
 echo "== complexity rule: refresh adds it where the shape is closed"
 commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
+# lintsha <pyproject>: the keys the C901 step owns (select, ignore, mccabe), so a test that a file is "untouched" ignores the seeded rule set the toolchain step adds beside them
+lintsha() { "$T/nodebin/python3" -c 'import sys,tomllib,json;d=tomllib.load(open(sys.argv[1],"rb")).get("tool",{}).get("ruff",{}).get("lint",{});print(json.dumps([d.get("select"),d.get("ignore"),d.get("mccabe")],sort_keys=True))' "$1" | cksum; }
 # fastapi: C901 missing in a multi-line select, no mccabe section
 seed "$T/py1" fastapi adopt
 printf '[tool.ruff.lint]\nselect = [\n  "E4", "F",\n]\n' >"$T/py1/pyproject.toml"; commit_all "$T/py1" pyproject
@@ -231,8 +233,8 @@ out=$(run "$T/py1" --apply); eq "$th" "$(treehash "$T/py1")" "fastapi add: a sec
 # fastapi: already present
 seed "$T/py2" fastapi adopt
 printf '[tool.ruff.lint]\nselect = [\n  "E4", "C901",\n]\n\n[tool.ruff.lint.mccabe]\nmax-complexity = 15\n' >"$T/py2/pyproject.toml"; commit_all "$T/py2" pyproject
-h0=$(sha "$T/py2/pyproject.toml"); out=$(run "$T/py2" --apply)
-eq "$h0" "$(sha "$T/py2/pyproject.toml")" "fastapi present: pyproject.toml unchanged"
+h0=$(lintsha "$T/py2/pyproject.toml"); out=$(run "$T/py2" --apply)
+eq "$h0" "$(lintsha "$T/py2/pyproject.toml")" "fastapi present: pyproject.toml unchanged"
 # fastapi: stricter limit kept, higher one lowered and named
 seed "$T/py3" fastapi adopt
 printf '[tool.ruff.lint]\nselect = ["C901"]\n\n[tool.ruff.lint.mccabe]\nmax-complexity = 8\n' >"$T/py3/pyproject.toml"; commit_all "$T/py3" pyproject
@@ -254,7 +256,7 @@ seed "$T/py5b" fastapi adopt
 printf '[tool.ruff.lint]\nextend-select = ["I"]  # sort\n' >"$T/py5b/pyproject.toml"; commit_all "$T/py5b" pyproject
 out=$(run "$T/py5b" --apply)
 eq "yes" "$(pyl "$T/py5b/pyproject.toml" extend-select)" "fastapi single-line extend-select: C901 added and parses"
-contains "fastapi single-line extend-select: comment kept" '"C901"]  # sort' "$(cat "$T/py5b/pyproject.toml")"
+contains "fastapi single-line extend-select: comment kept" ']  # sort' "$(cat "$T/py5b/pyproject.toml")"
 seed "$T/py5c" fastapi adopt
 printf '[tool.ruff.lint]\nextend-select = []\n' >"$T/py5c/pyproject.toml"; commit_all "$T/py5c" pyproject
 out=$(run "$T/py5c" --apply)
@@ -263,20 +265,20 @@ eq "yes" "$(pyl "$T/py5c/pyproject.toml" extend-select)" "fastapi empty extend-s
 for fx in 'dot|[tool.ruff]\nlint.select = ["E"]\n' 'dotm|[tool.ruff]\nlint.mccabe.max-complexity = 8\nlint.select = ["C901"]\n' 'inl|[tool.ruff]\nlint = { select = ["E"] }\n' 'sub|[tool.ruff.lint]\nselect = ["C901"]\nmccabe.max-complexity = 8\n'; do
   n=${fx%%|*}; seed "$T/pd-$n" fastapi adopt
   printf '%b' "${fx#*|}" >"$T/pd-$n/pyproject.toml"; commit_all "$T/pd-$n" pyproject
-  h0=$(sha "$T/pd-$n/pyproject.toml"); out=$(run "$T/pd-$n" --apply)
-  eq "$h0" "$(sha "$T/pd-$n/pyproject.toml")" "fastapi $n keys: pyproject.toml untouched"
+  h0=$(lintsha "$T/pd-$n/pyproject.toml"); out=$(run "$T/pd-$n" --apply)
+  eq "$h0" "$(lintsha "$T/pd-$n/pyproject.toml")" "fastapi $n keys: pyproject.toml untouched"
   contains "fastapi $n keys: manual step printed" "select C901 and set max-complexity = 15" "$out"
 done
 # fastapi: C901 only in an ignore list or a comment gets its own message and no edit
 seed "$T/pi1" fastapi adopt
 printf '[tool.ruff.lint]\nselect = ["E4"]\nignore = ["C901"]\n' >"$T/pi1/pyproject.toml"; commit_all "$T/pi1" pyproject
-h0=$(sha "$T/pi1/pyproject.toml"); out=$(run "$T/pi1" --apply)
-eq "$h0" "$(sha "$T/pi1/pyproject.toml")" "fastapi ignore list: untouched"
+h0=$(lintsha "$T/pi1/pyproject.toml"); out=$(run "$T/pi1" --apply)
+eq "$h0" "$(lintsha "$T/pi1/pyproject.toml")" "fastapi ignore list: untouched"
 contains "fastapi ignore list: named" "C901 not added: found in an ignore list" "$out"
 seed "$T/pi2" fastapi adopt
 printf '[tool.ruff.lint]\n# C901 later\nselect = [\n  "E4",\n]\n' >"$T/pi2/pyproject.toml"; commit_all "$T/pi2" pyproject
-h0=$(sha "$T/pi2/pyproject.toml"); out=$(run "$T/pi2" --apply)
-eq "$h0" "$(sha "$T/pi2/pyproject.toml")" "fastapi comment: untouched"
+h0=$(lintsha "$T/pi2/pyproject.toml"); out=$(run "$T/pi2" --apply)
+eq "$h0" "$(lintsha "$T/pi2/pyproject.toml")" "fastapi comment: untouched"
 contains "fastapi comment: named" "C901 not added: found in a comment" "$out"
 # every edited fastapi fixture still parses
 for d in py1 py4; do eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;tomllib.load(open(sys.argv[1],"rb"))' "$T/$d/pyproject.toml" 2>/dev/null && echo yes || echo no)" "fastapi $d: edited pyproject re-parses"; done
@@ -284,7 +286,45 @@ for d in py1 py4; do eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;tom
 seed "$T/py6" fastapi adopt
 printf '[tool.ruff]\nline-length = 100\n' >"$T/py6/pyproject.toml"; commit_all "$T/py6" pyproject
 out=$(run "$T/py6" --apply)
-eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;d=tomllib.load(open(sys.argv[1],"rb"))["tool"]["ruff"]["lint"];sys.exit(0 if d["extend-select"]==["C901"] and d["mccabe"]["max-complexity"]==15 else 1)' "$T/py6/pyproject.toml" 2>/dev/null && echo yes || echo no)" "fastapi no lint table: created and parses"
+eq "yes" "$("$T/nodebin/python3" -c 'import sys,tomllib;d=tomllib.load(open(sys.argv[1],"rb"))["tool"]["ruff"]["lint"];sys.exit(0 if "C901" in d["extend-select"] and d["mccabe"]["max-complexity"]==15 else 1)' "$T/py6/pyproject.toml" 2>/dev/null && echo yes || echo no)" "fastapi no lint table: created and parses"
+# keptlines <dir>: every line of the project's original pyproject.toml (the "pyproject" fixture commit) is still in the refreshed file, in order. Only appended or inserted lines are allowed; the allowed changes to an original line are a max-complexity value lowered to 15 and a single-line select or extend-select array that gained entries at the end and kept its leading entries and trailing comment.
+keptlines() {
+  local sha; sha=$(git -C "$1" log --format=%H --grep='^pyproject$' -n1) || { echo no; return; }
+  git -C "$1" show "$sha:pyproject.toml" >"$1/.orig.toml" 2>/dev/null || { echo no; return; }
+  "$T/nodebin/python3" -I - "$1/.orig.toml" "$1/pyproject.toml" <<'PY'
+import re, sys
+orig = open(sys.argv[1], newline="").read().split("\n")
+new = open(sys.argv[2], newline="").read().split("\n")
+arr = re.compile(r"^(\s*(?:extend-)?select\s*=\s*)\[([^\[\]]*)\](\s*#.*)?$")
+mc = re.compile(r"^\s*max-complexity\s*=\s*\d+\s*$")
+def same(a, b):
+    if a == b: return True
+    if mc.match(a) and mc.match(b): return True
+    ma, mb = arr.match(a), arr.match(b)
+    if not (ma and mb and ma.group(1) == mb.group(1) and (ma.group(3) or "") == (mb.group(3) or "")): return False
+    ia = [x.strip() for x in ma.group(2).split(",") if x.strip()]
+    ib = [x.strip() for x in mb.group(2).split(",") if x.strip()]
+    return ib[:len(ia)] == ia
+j = 0
+for line in orig:
+    if line == "" and j >= len(new): continue
+    while j < len(new) and not same(line, new[j]): j += 1
+    if j == len(new):
+        if line == "": continue
+        print("no"); sys.exit(0)
+    j += 1
+print("yes")
+PY
+}
+for d in py1 py2 py3 py4 py5 py5b py5c py6 pd-dot pd-dotm pd-inl pd-sub pi1 pi2; do
+  eq "yes" "$(keptlines "$T/$d")" "fastapi $d: every original pyproject line survives in order, only blocks are added"
+done
+contains "fastapi extend-select: the project's entry and comment stay beside the added codes" 'extend-select = ["I", "C901"' "$(cat "$T/py5b/pyproject.toml")"
+# the check itself: a rewritten original line fails it
+cp "$T/py5/pyproject.toml" "$T/py5/pyproject.toml.keep"
+sed 's/"E4"/"E5"/' "$T/py5/pyproject.toml.keep" >"$T/py5/pyproject.toml"
+eq "no" "$(keptlines "$T/py5")" "keptlines probe: a changed original entry is caught"
+mv "$T/py5/pyproject.toml.keep" "$T/py5/pyproject.toml"
 # TypeScript: seeded-style array config gets the rule as the last block
 seed "$T/ts1" nestjs adopt
 printf "import js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n" >"$T/ts1/eslint.config.mjs"

@@ -310,10 +310,10 @@ tc_hashed_requirements() {
   ' "$1"
 }
 
-# baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of one of the eleven known gates (a test-budget row adds TAB source count) with a positive whole count.
+# baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of one of the twelve known gates (a test-budget row adds TAB source count) with a positive whole count.
 baseline_rows_bad() {
   LC_ALL=C awk -F'\t' '
-    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+    BEGIN { n = split("deadcode dockerfile docs duplicate-tests duplication exclude-reasons lint py-sonar route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     $0 == "" { print "empty row"; exit }
     !($1 in ok) { print "unknown gate " $1; exit }
     NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; exit }

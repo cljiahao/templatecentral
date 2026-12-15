@@ -326,11 +326,11 @@ fi
 # fastapi
 helpers='".claude/.harness-base" "scripts/check-comments.py" "scripts/assertless_tests_py.py" "scripts/py-env.py"'
 pt=$P/pyproject.toml
+pyx=""
+for c in python3 python3.14 python3.13 python3.12 python3.11; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "import tomllib" >/dev/null 2>&1; then pyx=$c; break; fi
+done
 if regular "$pt" && [ ! -e "$P/ruff.toml" ] && [ ! -e "$P/.ruff.toml" ]; then
-  pyx=""
-  for c in python3 python3.14 python3.13 python3.12 python3.11; do
-    if command -v "$c" >/dev/null 2>&1 && "$c" -c "import tomllib" >/dev/null 2>&1; then pyx=$c; break; fi
-  done
   if [ -z "$pyx" ]; then echo "NOTE: add the seeded helpers $helpers to extend-exclude under [tool.ruff] in pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
   else
     "$pyx" -I - "$pt" "$helpers" <<'PY' || stop "cannot edit $pt"
@@ -388,10 +388,158 @@ else
   echo "NOTE: add the seeded helpers $helpers to extend-exclude in the config ruff reads (ruff.toml, .ruff.toml or pyproject.toml) yourself: plain ruff check . fails on them otherwise."
 fi
 
+# The dev tools the seeded gates run (import-linter, vulture, complexipy) are pinned as the stack template pins them; an existing line of the project is never rewritten.
+rd=$P/requirements-dev.txt
+if regular "$rd"; then
+  for pkg in import-linter vulture complexipy; do
+    grep -iEq "^$pkg([<>=!~]|\$)" "$rd" && continue
+    line=$(grep -iE "^$pkg([<>=!~]|\$)" "$SK/template/requirements-dev.txt" | head -n 1)
+    [ -n "$line" ] || stop "$SK/template/requirements-dev.txt has no $pkg line"
+    nl=""; [ -z "$(tail -c 1 "$rd")" ] || nl=$'\n'
+    printf '%s%s\n' "$nl" "$line" >>"$rd" || stop "cannot write $rd"
+    echo "Added $line to requirements-dev.txt."
+  done
+else
+  echo "NOTE: no regular requirements-dev.txt: add import-linter, vulture and complexipy (pins in the stack template's requirements-dev.txt) to the project's dev dependencies yourself; the layer, dead-code and py-sonar gates need them."
+fi
+
+# The seeded gates read the template's ruff rule set, the tidy-imports and pylint settings, the pytest pythonpath and the vulture config. Each one is written only where the project has none; a project value stays and is reported.
+if regular "$pt" && [ -n "$pyx" ]; then
+  "$pyx" -I - "$pt" "$SK/template/pyproject.toml" "$P" <<'PY' || stop "cannot edit $pt"
+import os, re, sys, tomllib
+f, tpl, root = sys.argv[1:4]
+t = open(f, newline="").read()
+tt = open(tpl).read()
+td = tomllib.loads(tt)["tool"]
+def note(m): print("NOTE: " + m)
+try:
+    d = tomllib.loads(t)
+except Exception:
+    note("pyproject.toml does not parse, so the seeded ruff, pytest and vulture settings were not added: copy them from the stack template's pyproject.toml yourself."); sys.exit(0)
+if "\r" in t:
+    note("pyproject.toml has CRLF line endings, so the seeded ruff, pytest and vulture settings were not added: copy them from the stack template's pyproject.toml yourself."); sys.exit(0)
+tool = d.get("tool", {})
+lines = t.split("\n")
+def block(name):
+    tl = tt.split("\n")
+    i = next(k for k, l in enumerate(tl) if l.strip() == "[" + name + "]")
+    j = next((k for k in range(i + 1, len(tl)) if tl[k].startswith("[")), len(tl))
+    b = tl[i:j]
+    while b and b[-1] == "": b.pop()
+    return b
+def header(name):
+    return next((k for k, l in enumerate(lines) if l.strip() == "[" + name + "]"), None)
+def append(b):
+    while lines and lines[-1] == "": lines.pop()
+    lines.extend([""] + b + [""])
+GATE = ("C901", "FIX001", "FIX002", "BLE", "ASYNC", "A")
+# The py-sonar gate reads select and extend-select for these exact codes ("C" or "ALL" do not count), so they match exactly; any other seeded code is covered by a broader prefix of the project.
+def under(code, have):
+    if code in GATE: return code in have
+    return any(h == "ALL" or code == h or code.startswith(h) for h in have)
+added = []
+wrote = []
+ruff = tool.get("ruff", {})
+lint = ruff.get("lint", {})
+if os.path.exists(os.path.join(root, "ruff.toml")) or os.path.exists(os.path.join(root, ".ruff.toml")):
+    note("a ruff.toml is the ruff config, so the seeded rule set, tidy-imports and pylint settings were not added: copy them from the stack template's pyproject.toml into it yourself (the py-sonar gate fails until the rules are selected).")
+else:
+    want = td["ruff"]["lint"]["select"]
+    have = [c for k in ("select", "extend-select") for c in lint.get(k, []) if isinstance(c, str)]
+    miss = [c for c in want if not under(c, have)]
+    ign = [i for i in lint.get("ignore", []) if isinstance(i, str) and any(i.startswith(w) or w.startswith(i) for w in want)]
+    if ign: note("ignore in [tool.ruff.lint] names " + ", ".join(ign) + ", which the seeded rule set selects: left as the project has it; review whether the seeded gates still pass.")
+    manual = False
+    if miss:
+        arr = "[" + ", ".join('"%s"' % c for c in miss) + "]"
+        h = header("tool.ruff.lint")
+        k = None
+        if "extend-select" in lint and h is not None:
+            end = next((j for j in range(h + 1, len(lines)) if lines[j].lstrip().startswith("[")), len(lines))
+            ks = [j for j in range(h + 1, end) if re.match(r"extend-select\s*=", lines[j])]
+            k = ks[0] if len(ks) == 1 else None
+            if k is None: manual = True
+        if manual: pass
+        elif k is not None:
+            val = lines[k].split("=", 1)[1].strip()
+            one = re.match(r"^\[([^\[\]]*)\](\s*#.*)?$", val)
+            if val == "[":
+                lines[k + 1:k + 1] = ['  "%s",' % c for c in miss]
+            elif one:
+                inner = one.group(1).rstrip().rstrip(",").rstrip()
+                lines[k] = lines[k].split("=", 1)[0] + "= [" + (inner + ", " if inner else "") + ", ".join('"%s"' % c for c in miss) + "]" + (one.group(2) or "")
+            else: manual = True
+        elif "extend-select" in lint: manual = True
+        elif h is not None: lines.insert(h + 1, "extend-select = " + arr)
+        elif "lint" in ruff: manual = True
+        else: append(["[tool.ruff.lint]", "extend-select = " + arr])
+        if manual: note("add " + ", ".join(miss) + " to extend-select under [tool.ruff.lint] in pyproject.toml yourself (the key is not one plain line): the py-sonar gate fails until they are selected.")
+        else: added.append("the seeded ruff rules " + ", ".join(miss)); wrote = miss
+    tidy = lint.get("flake8-tidy-imports", {})
+    if not tidy: append(block("tool.ruff.lint.flake8-tidy-imports")); added.append("flake8-tidy-imports")
+    if "banned-api" not in tidy: append(block("tool.ruff.lint.flake8-tidy-imports.banned-api")); added.append("flake8-tidy-imports banned-api")
+    if "pylint" not in lint: append(block("tool.ruff.lint.pylint")); added.append("pylint max-args")
+    elif lint["pylint"].get("max-args") != 7: note("[tool.ruff.lint.pylint] max-args is not 7 (the Sonar S107 limit the seeded gates assume): left as the project has it.")
+    if "per-file-ignores" not in lint: append(block("tool.ruff.lint.per-file-ignores")); added.append("test per-file-ignores")
+dirs = [x for x in ("src", "test", "tests") if os.path.isdir(os.path.join(root, x))]
+if any(os.path.exists(os.path.join(root, x)) for x in ("pytest.ini", "tox.ini", "setup.cfg")) and "pytest" not in tool:
+    note("a pytest.ini, tox.ini or setup.cfg may hold the pytest config: make sure pythonpath there reaches " + ", ".join(dirs or ["src"]) + " so the tests import the code.")
+elif dirs:
+    ini = tool.get("pytest", {}).get("ini_options", {})
+    if "pythonpath" not in ini:
+        h = header("tool.pytest.ini_options")
+        pp = "pythonpath = [" + ", ".join('"%s"' % x for x in dirs) + "]"
+        if h is not None: lines.insert(h + 1, pp); added.append("pytest pythonpath")
+        elif "pytest" in tool: note("add " + pp + " under [tool.pytest.ini_options] in pyproject.toml yourself.")
+        else: append(["[tool.pytest.ini_options]", pp]); added.append("pytest pythonpath")
+if "vulture" not in tool and dirs:
+    ign_dec = td["vulture"]["ignore_decorators"]
+    append(["[tool.vulture]", "# Dead-code gate (scripts/check-dead-code.sh). Reads the source and test directories, so a helper only a test calls still counts as used.",
+            "paths = [" + ", ".join('"%s"' % x for x in dirs) + "]", "min_confidence = 60",
+            "# reason: FastAPI and pydantic call these through decorators, so no import names them",
+            "ignore_decorators = [" + ", ".join('"%s"' % x for x in ign_dec) + "]",
+            "# reason: pydantic reads these attributes by name",
+            'ignore_names = ["model_config", "cls"]'])
+    added.append("[tool.vulture]")
+elif "vulture" in tool: note("[tool.vulture] is the project's own: left as it is.")
+if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".importlinter")):
+    note("no importlinter config: add [tool.importlinter] with a layer contract that matches the project's layers (the stack template's pyproject.toml and docs/architecture.md show the shape); a contract cannot be derived from code, and a wrong one fails the first push.")
+if not added: sys.exit(0)
+out = "\n".join(lines)
+if not out.endswith("\n"): out += "\n"
+try:
+    r = tomllib.loads(out)["tool"]
+    rl = r.get("ruff", {}).get("lint", {})
+    got = [c for k in ("select", "extend-select") for c in rl.get(k, []) if isinstance(c, str)]
+    ok = rl.get("select") == lint.get("select") and all(c in got for c in wrote)
+except Exception:
+    ok = False
+if not ok:
+    note("the edit to pyproject.toml did not re-parse, so nothing was written: copy " + "; ".join(added) + " from the stack template's pyproject.toml yourself."); sys.exit(0)
+open(f, "w", newline="").write(out)
+print("Added to pyproject.toml: " + "; ".join(added) + ".")
+PY
+elif regular "$pt"; then
+  echo "NOTE: copy the ruff rule set, tidy-imports and pylint settings, pytest pythonpath and [tool.vulture] from the stack template's pyproject.toml into pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
+fi
+
 pc=$P/pyrightconfig.json
 if [ ! -e "$pc" ] && [ ! -L "$pc" ]; then
   if grep -q '^\[tool\.pyright\]' "$pt" 2>/dev/null; then
-    echo "NOTE: pyproject.toml has [tool.pyright] and no pyrightconfig.json: move it into pyrightconfig.json (adopt-install.md fastapi step 8) and add the seeded helpers to its exclude."
+    if [ -z "$pyx" ]; then
+      echo "NOTE: pyproject.toml has [tool.pyright] and no pyrightconfig.json: move it into pyrightconfig.json (adopt-install.md fastapi step 8) and add the seeded helpers to its exclude."
+    else
+      "$pyx" -I - "$pt" "$SK/template/pyrightconfig.json" "$pc" <<'PY' || stop "cannot write $pc"
+import json, sys, tomllib
+src, tpl, dst = sys.argv[1:4]
+c = json.load(open(tpl))
+mine = tomllib.load(open(src, "rb")).get("tool", {}).get("pyright", {})
+for k in ("venvPath", "venv", "pythonVersion", "pythonPlatform", "include", "exclude", "ignore"):
+    if k in mine: c[k] = mine[k]
+open(dst, "w").write(json.dumps(c, indent=2) + "\n")
+print("NOTE: wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml; the file wins over the table, so remove [tool.pyright] from pyproject.toml.")
+PY
+    fi
   else
     cp -- "$SK/template/pyrightconfig.json" "$pc" || stop "cannot write $pc"
     echo "Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project's own, then add the seeded helpers to its exclude."
