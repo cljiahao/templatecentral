@@ -301,6 +301,8 @@ scripts/seeded-format.test.sh	bash scripts/seeded-format.test.sh
 scripts/seeded-exec-bits.test.sh	bash scripts/seeded-exec-bits.test.sh
 scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 scripts/adoption-bootstrap.test.sh	bash scripts/adoption-bootstrap.test.sh
+scripts/change-size-deletions.test.sh	bash scripts/change-size-deletions.test.sh
+skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/change-size-deletions.test.sh
 scripts/seeded-py-test-dirs.test.sh	bash scripts/seeded-py-test-dirs.test.sh
 skills/scaffold/shared/template-py/*	bash scripts/seeded-py-test-dirs.test.sh
 scripts/seeded-shared-gates.test.sh	bash scripts/seeded-shared-gates.test.sh
@@ -404,6 +406,7 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-gates.test.sh	README.md
 @noread	bash scripts/seeded-change-size.test.sh	README.md
 @noread	bash scripts/adoption-bootstrap.test.sh	README.md
+@noread	bash scripts/change-size-deletions.test.sh	README.md
 @noread	bash scripts/seeded-shared-gates.test.sh	README.md CHANGELOG.md
 @noread	bash scripts/seeded-affected-tests.test.sh	README.md
 @noread	bash scripts/seeded-mutation-diff.test.sh	README.md
