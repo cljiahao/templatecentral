@@ -288,6 +288,9 @@ if [ "$V" = ts ]; then
       let seeded = new Set(); try { seeded = new Set(fs.readFileSync(P + "/.claude/seeded-paths.txt", "utf8").split("\n")); } catch (e) {}
       const TOP = new Set("node_modules dist build out coverage .next .turbo .cache .output storybook-static vendor .venv venv __pycache__ .tox site-packages".split(" "));
       const ROOTS = ["src", "app", "pages", "lib", "test", "tests", "e2e"], SRC = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+      // Project code, not a vendored asset folder: a path segment is a source root or apps/packages, the directory has its own package.json or pyproject.toml, or tracked source below it sits in a source-root directory.
+      const WS = ["apps", "packages"], tracked = new Set(files);
+      const isCode = (d, hit) => d.split("/").some((g) => ROOTS.includes(g) || WS.includes(g)) || tracked.has(d + "/package.json") || tracked.has(d + "/pyproject.toml") || hit.some((x) => x.slice(d.length + 1).split("/").slice(0, -1).some((g) => ROOTS.includes(g)));
       const strs = new Set();
       for (const m of t.matchAll(/(?:\bignores\s*:\s*\[|globalIgnores\(\s*\[)([^\]]*)\]/g)) for (const s of m[1].matchAll(/([\x27"\x60])([^\x27"\x60\n]+)\1/g)) strs.add(s[2]);
       const allow = [], named = [];
@@ -298,7 +301,7 @@ if [ "$V" = ts ]; then
         if (!hit.length) continue;
         const what = d + " (" + hit.length + " tracked source file(s), e.g. " + hit[0] + ")";
         if (d === ".claude" || d === ".claude/hooks") named.push(what + ": it hides your own hooks; narrow it to the seeded hook files");
-        else if (ROOTS.some((r) => d === r || d.startsWith(r + "/") || r.startsWith(d + "/"))) named.push(what + ": it is a project source root, so it cannot be allow-listed; remove the ignore");
+        else if (isCode(d, hit)) named.push(what + ": it is project code (a source root, an app or package, or a workspace holding one), so it cannot be allow-listed; remove the ignore");
         else allow.push(what.length ? [d, what] : null);
       }
       for (const n of named) console.log("NOTE: the eslint config ignores " + n + ". check-complexity-rule.sh fails on it.");

@@ -111,9 +111,10 @@ echo "== eslint ignores that hide project code, and the old hook manager"
 OLDHM="hus""ky"
 seed "$T/ign" nextjs
 d=$T/ign
-mkdir -p "$d/public" "$d/vendor-lib" "$d/.claude/hooks/local"
+mkdir -p "$d/public" "$d/vendor-lib" "$d/.claude/hooks/local" "$d/backend/src" "$d/apps/web" "$d/packages/api"
+echo 'var d = 1;' >"$d/backend/src/m.js"; echo 'var e = 1;' >"$d/apps/web/m.js"; echo 'var f = 1;' >"$d/packages/api/m.js"
 echo 'var a = 1;' >"$d/public/app.js"; echo 'var b = 1;' >"$d/vendor-lib/x.js"; echo 'var c = 1;' >"$d/.claude/hooks/local/mine.js"
-printf 'import js from "@eslint/js";\n\nexport default [\n  js.configs.recommended,\n  { ignores: [\n    "public/**",\n    ".claude/hooks/**",\n    "node_modules/**",\n    "src/**",\n  ] },\n];\n' >"$d/eslint.config.mjs"
+printf 'import js from "@eslint/js";\n\nexport default [\n  js.configs.recommended,\n  { ignores: [\n    "public/**",\n    ".claude/hooks/**",\n    "node_modules/**",\n    "src/**",\n    "backend/src/**",\n    "apps/web/**",\n    "packages/api/**",\n  ] },\n];\n' >"$d/eslint.config.mjs"
 printf '{\n  "name": "fixture",\n  "scripts": {\n    "prepare": "%s install"\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "%s": "9.1.0",\n    "lint-staged": "15.0.0"\n  },\n  "lint-staged": { "*.ts": "eslint" }\n}\n' "$OLDHM" "$OLDHM" >"$d/package.json"
 printf '# Contributing\nRun the %s hook.\n' "$OLDHM" >"$d/CONTRIBUTING.md"
 mkdir -p "$d/.$OLDHM"; echo 'npx lint-staged' >"$d/.$OLDHM/pre-commit"
@@ -126,7 +127,12 @@ has "hooks glob narrowed: the base copies are ignored" "'.claude/.harness-base/*
 lacks "hooks glob narrowed: the project hook stays linted" "local/mine.js" "$d/eslint.config.mjs"
 case "$out" in *"Narrowed the ignore .claude/hooks/**"*) ok "narrowing is reported" ;; *) no "narrowing not reported: $out" ;; esac
 has "other ignore recorded: public" "public" "$d/.claude/complexity-ignore-allow.txt"
-lacks "source root is not allow-listed" "src" "$d/.claude/complexity-ignore-allow.txt"
+af=$d/.claude/complexity-ignore-allow.txt
+if grep -qxF 'public' "$af"; then ok "public is written as an exact line"; else no "public is not an exact line of the allow file"; fi
+for e in src backend/src apps/web packages/api; do
+  if grep -qxF -- "$e" "$af"; then no "$e was written to the allow file"; else ok "$e is not written to the allow file"; fi
+  case "$out" in *"ignores $e ("*"project code"*) ok "$e is named as project code" ;; *) no "$e is not named: $out" ;; esac
+done
 case "$out" in *"public"*"complexity-ignore-allow.txt"*) ok "the allow entry is reported with the commit step" ;; *) no "allow entry not reported: $out" ;; esac
 has "old hook manager: prepare moves to lefthook" 'lefthook install || true' "$d/package.json"
 lacks "old hook manager: dependency removed" "\"$OLDHM\": \"9.1.0\"" "$d/package.json"
