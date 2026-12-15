@@ -350,12 +350,12 @@ else:
         if manual: pass
         elif k is not None:
             val = lines[k].split("=", 1)[1].strip()
-            one = re.match(r"^\[([^\[\]]*)\]\s*(#.*)?$", val)
+            one = re.match(r"^\[([^\[\]]*)\](\s*#.*)?$", val)
             if val == "[":
                 lines[k + 1:k + 1] = ['  "%s",' % c for c in miss]
             elif one:
                 inner = one.group(1).rstrip().rstrip(",").rstrip()
-                lines[k] = lines[k].split("=", 1)[0] + "= [" + (inner + ", " if inner else "") + ", ".join('"%s"' % c for c in miss) + "]" + (" " + one.group(2) if one.group(2) else "")
+                lines[k] = lines[k].split("=", 1)[0] + "= [" + (inner + ", " if inner else "") + ", ".join('"%s"' % c for c in miss) + "]" + (one.group(2) or "")
             else: manual = True
         elif "extend-select" in lint: manual = True
         elif h is not None: lines.insert(h + 1, "extend-select = " + arr)
