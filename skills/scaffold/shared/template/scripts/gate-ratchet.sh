@@ -6,11 +6,13 @@
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
 #   (b) no numeric threshold is lowered (floors: coverage lines and branches in vitest, vite and jest configs, fail_under in pyproject.toml and .coveragerc, min_tests in test-count.txt) or raised (limits: ruff max-complexity and max-args, max_gzip_kb in bundle-budget.txt, the change-size budget defaults, the test-budget ratio, the jscpd threshold, and minTokens and minLines in every tracked .jscpd.json, so a larger minimum clone size cannot hide duplication). A jscpd minTokens or minLines key the merge base lacks counts as the jscpd default (50 and 5): adding a higher value is a raise, and deleting a key falls back to that default (lower than the base is clean, higher is WEAKENED). HEAD is read with a strict JSON parse (node): invalid JSON, a duplicate key, either key under a nested object, or a value that is not an integer of 1-9 digits is UNREADABLE (fail closed), so the value read is the value jscpd uses. The merge-base copy is read the same way: one that cannot be read exactly is UNREADABLE BASE (fail closed), not skipped. No node is UNREADABLE too.
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
+#   (f) scripts/gate-baselined.sh (the wrapper that forgives recorded findings) changes in any byte, or is deleted: WEAKENED (the human-applied allow-gate-change label can waive it). A granted adoption bootstrap (a refresh whose seeded files all match the manifest) skips it. Allow-list: the exact name gate-baselined.sh under any project prefix, any case.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
 # Bootstrap: lib.sh adoption_bootstrap is the one predicate (adoption: merge base has no harness and no ratchet and HEAD declares the adopt route; refresh: the base has an older harness and HEAD keeps its route with a strictly newer version; either way every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header and rows of the eleven known gates. A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
+# Global eslint ignores (the entries check (e) may baseline) are read by an allow-list: a top-level object (no enclosing {}) holding only an ignores array of plain strings and an optional name, or globalIgnores([plain strings]). An ignores key in a file-scoped object, a nested object or a computed array is scoped and gives nothing. No node gives nothing. Limits: an ignores array built from variables or spreads, a config split over imports.
 # Will not catch: jscpd settings passed on the command line or in package.json; an ignore entry added to .jscpd.json (the exclude-reasons gate covers that); a new .jscpd.json with no merge-base copy; a ruff.toml or .ruff.toml that overrides pyproject.toml; hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; edits made in the same change to the checker itself (CI runs the merge-base copy).
 set -uo pipefail
 
@@ -201,7 +203,7 @@ done < <(grep -Ei '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
 # config_candidates <path-list>: the paths whose lower-cased file name is one the case below judges, found in one awk pass; the loop then forks only for those, not for every tracked file.
 config_candidates() {
   LC_ALL=C awk '{ n = $0; sub(/.*\//, "", n); n = tolower(n)
-    if (n ~ /^(vitest|vite|jest|eslint)[.]config[.]/ || n ~ /^tsconfig.*[.]json$/ || n == ".coveragerc" || n == "pyproject.toml" || n == ".jscpd.json" || n == "test-count.txt" || n == "bundle-budget.txt" || n == "check-change-size.sh" || n == "test-budget.sh" || n == "pyrightconfig.json" || n == "knip.json" || n == "knip.jsonc") print }' "$1"
+    if (n ~ /^(vitest|vite|jest|eslint)[.]config[.]/ || n ~ /^tsconfig.*[.]json$/ || n == ".coveragerc" || n == "pyproject.toml" || n == ".jscpd.json" || n == "test-count.txt" || n == "bundle-budget.txt" || n == "check-change-size.sh" || n == "test-budget.sh" || n == "gate-baselined.sh" || n == "pyrightconfig.json" || n == "knip.json" || n == "knip.jsonc") print }' "$1"
 }
 
 # (b) thresholds and (c) switched-off tools, per tracked config of the merge base.
@@ -209,7 +211,7 @@ while IFS= read -r p; do
   name=$(lc "${p##*/}")
   rules_for "$p" > "$wd/rules.txt"
   case "$name" in
-    vitest.config.* | vite.config.* | jest.config.* | .coveragerc | pyproject.toml | .jscpd.json | test-count.txt | bundle-budget.txt | check-change-size.sh | test-budget.sh | tsconfig*.json | pyrightconfig.json | eslint.config.* | knip.json | knip.jsonc) ;;
+    vitest.config.* | vite.config.* | jest.config.* | .coveragerc | pyproject.toml | .jscpd.json | test-count.txt | bundle-budget.txt | check-change-size.sh | test-budget.sh | gate-baselined.sh | tsconfig*.json | pyrightconfig.json | eslint.config.* | knip.json | knip.jsonc) ;;
     *) continue ;;
   esac
   if ! head_has "$p"; then
@@ -217,6 +219,18 @@ while IFS= read -r p; do
       tsconfig*.json) ;; # a tsconfig may be renamed or merged; the strict check below only judges files HEAD still has
       *) finding WEAKENED "$p" "the config the gates read is deleted"; continue ;;
     esac
+    continue
+  fi
+  if [ "$name" = gate-baselined.sh ]; then
+    # (f) the wrapper that forgives recorded findings: any byte of change is a weakening, unless the harness bootstrap (one predicate, same as (d)) grants a refresh whose seeded files all match the manifest.
+    if [ "$(git rev-parse "$mb:./$p" 2> /dev/null)" != "$(git rev-parse "HEAD:./$p" 2> /dev/null)" ]; then
+      wpre=${p:0:$((${#p} - 24))} # strip the 24-character scripts/gate-baselined.sh by length, so any case spelling works
+      if [ "${wrap_pre:-x}" != "$wpre" ]; then
+        wrap_pre=$wpre
+        if adoption_bootstrap "$mb" "${wpre:-.}" > /dev/null 2>&1; then wrap_state=yes; else wrap_state=no; fi
+      fi
+      [ "$wrap_state" = yes ] || finding WEAKENED "$p" "the gate wrapper is changed (it decides which findings a gate forgives); the allow-gate-change label waives this, so a person reviews the change"
+    fi
     continue
   fi
   while IFS='|' read -r re dir label; do
@@ -293,17 +307,61 @@ al_entries() { show "$1" "$2" | sed -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d'
 # base_ignores <project-prefix>: the paths the project config ignored at the merge base, one per line, with a leading ./ and **/ and a trailing /, /** taken off. Only what the complexity gate itself reads counts: the lists of a global eslint ignores object (a {} that holds nothing but ignores and name, so no files, rules or plugins key) or of globalIgnores([...]) in an eslint.config.*, and the exclude and extend-exclude lists inside the [tool.ruff] and [tool.ruff.*] tables of pyproject.toml. A file-scoped eslint ignores, a mypy or pytest exclude, coverage exclude_lines and anything this cannot parse give nothing, so the entry is not baselined.
 ign_norm() { sed -E "s/^[\"']//; s/[\"']\$//; s#^[.]/##; s#^[*][*]/##; s#/[*][*]\$##; s#/\$##"; }
 ign_strings() { grep -oE "[\"'][^\"']+[\"']" || [ "$?" = 1 ]; }
+# ESL_IGN: reads an eslint config on stdin with a small JS scanner (strings, template literals and comments are skipped, brackets are counted) and prints each string of a GLOBAL ignore, quoted, one per line. Global means an allow-list of two shapes only, both with no enclosing {} (a top-level element of the config array or call): an object that holds nothing but an ignores array of plain string literals and an optional name string, or globalIgnores([plain strings]). An ignores key inside any object that has files, rules, plugins or any other key, or inside a nested object, is a scoped ignore and prints nothing.
+IFS= read -r -d '' ESL_IGN << 'JS' || true
+const raw = require("fs").readFileSync(0, "utf8");
+const strEnd = (x, at) => { const q = x[at]; let j = at + 1; while (j < x.length && x[j] !== q) { if (x[j] === "\\") j++; j++; } return j + 1; };
+let t = "";
+for (let k = 0; k < raw.length;) {
+  const ch = raw[k];
+  if (ch === "/" && raw[k + 1] === "/") { while (k < raw.length && raw[k] !== "\n") k++; t += " "; continue; }
+  if (ch === "/" && raw[k + 1] === "*") { const e = raw.indexOf("*/", k + 2); k = e < 0 ? raw.length : e + 2; t += " "; continue; }
+  if (ch === '"' || ch === "'" || ch === "`") { const e = strEnd(raw, k); t += raw.slice(k, e); k = e; continue; }
+  t += ch; k++;
+}
+const n = t.length;
+const STR = "(?:\"[^\"\\\\\\n]*\"|'[^'\\\\\\n]*')";
+const LIST = "\\[((?:\\s*" + STR + "\\s*,?)*)\\s*\\]";
+const objRe = [new RegExp("^\\s*ignores\\s*:\\s*" + LIST + "\\s*,?\\s*(?:name\\s*:\\s*" + STR + "\\s*,?\\s*)?$"), new RegExp("^\\s*name\\s*:\\s*" + STR + "\\s*,\\s*ignores\\s*:\\s*" + LIST + "\\s*,?\\s*$")];
+const gRe = new RegExp("^\\s*" + LIST + "\\s*$");
+const out = [], stack = [], frames = [];
+let i = 0;
+const emit = (inner) => { for (const m of inner.matchAll(new RegExp(STR, "g"))) out.push(m[0]); };
+const braces = () => stack.filter((x) => x === "{").length;
+while (i < n) {
+  const c = t[i];
+  if (c === '"' || c === "'" || c === "`") { i = strEnd(t, i); continue; }
+  if (c === "{" || c === "[" || c === "(") { frames.push({ c, at: i, braces: braces() }); stack.push(c); i++; continue; }
+  if (c === "}" || c === "]" || c === ")") {
+    const f = frames.pop(); stack.pop();
+    if (f && f.c === "{" && f.braces === 0) {
+      const body = t.slice(f.at + 1, i);
+      for (const r of objRe) { const m = r.exec(body); if (m) { emit(m[1]); break; } }
+    }
+    i++; continue;
+  }
+  if (t.startsWith("globalIgnores", i) && !/[A-Za-z0-9_$]/.test(t[i - 1] || " ")) {
+    let j = i + 13; while (/\s/.test(t[j] || "")) j++;
+    if (t[j] === "(" && braces() === 0) {
+      let k = j + 1, d = 0, e = -1;
+      for (; k < n; k++) {
+        if (t[k] === '"' || t[k] === "'") { k = strEnd(t, k) - 1; continue; }
+        if (t[k] === "[") d++;
+        else if (t[k] === "]") { d--; if (d === 0) { e = k; break; } }
+      }
+      if (e > 0) { const m = gRe.exec(t.slice(j + 1, e + 1)); if (m) emit(m[1]); }
+    }
+    i += 13; continue;
+  }
+  i++;
+}
+console.log(out.join("\n"));
+JS
 base_ignores() {
-  local f obj rest
+  local f
   for f in eslint.config.mjs eslint.config.js eslint.config.cjs eslint.config.ts eslint.config.mts eslint.config.cts; do
-    show "$mb" "$1$f" | tr '\n' ' ' > "$wd/esl.one"
-    { grep -oE '\{[^{}]*\}' "$wd/esl.one" || [ "$?" = 1 ]; } | while IFS= read -r obj; do
-      rest=$(printf '%s' "$obj" | sed -E "s/ignores[[:space:]]*:[[:space:]]*\[[^]]*\]//; s/name[[:space:]]*:[[:space:]]*(\"[^\"]*\"|'[^']*')//; s/[][{}, ]//g")
-      case "$obj" in *ignores*) ;; *) continue ;; esac
-      [ -z "$rest" ] || continue
-      printf '%s' "$obj" | grep -oE 'ignores[[:space:]]*:[[:space:]]*\[[^]]*\]' | ign_strings
-    done
-    { grep -oE 'globalIgnores[[:space:]]*\([[:space:]]*\[[^]]*\]' "$wd/esl.one" || [ "$?" = 1 ]; } | ign_strings
+    command -v node > /dev/null 2>&1 || break
+    show "$mb" "$1$f" | node -e "$ESL_IGN" 2> /dev/null | grep -E '^["'"'"']' || [ "$?" = 1 ]
   done
   show "$mb" "${1}pyproject.toml" | awk '
     /^[[:space:]]*\[/ { insec = ($0 ~ /^[[:space:]]*\[tool\.ruff(\]|\.)/); cap = 0 }

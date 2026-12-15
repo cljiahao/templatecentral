@@ -1,0 +1,1 @@
+- Seeded `gate-ratchet.sh` now flags any change to `scripts/gate-baselined.sh`, and baselines only a top-level eslint `{ignores}` object as a global ignore (an `ignores` inside a file-scoped object is scoped). `check-py-sonar.sh` walks `src/` for nested ruff configs without skipping `venv`, `node_modules`, `site-packages` and cache folders.

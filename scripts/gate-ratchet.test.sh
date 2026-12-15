@@ -304,6 +304,43 @@ mk al_rm; plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" 'public'; git -
 plumb "$T/al_rm" ".claude/complexity-ignore-allow.txt" ''; run "$T/al_rm"
 check 0 "$EC" "allow-list: removing an entry passes ($OUT)"
 
+# (f) gate wrapper: any change to scripts/gate-baselined.sh (the wrapper that forgives recorded findings) is a weakening unless the harness bootstrap grants it.
+mkw() { mk "$1"; local w="$T/$1"; git -C "$w" checkout -q main; cp "$SEED/gate-baselined.sh" "$w/scripts/"; git -C "$w" add -A; git -C "$w" commit -q -m wrapper; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main; }
+wprobe() { local name=$1 ec=$2 want=$3; shift 3; mkw "$name"; edit "$T/$name" "$@"; run "$T/$name"; check "$ec" "$EC" "wrapper $name: exit code ($OUT)"; [ -z "$want" ] || check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "wrapper $name: output names '$want' ($OUT)"; }
+wprobe wrap_untouched 0 "ok, no gate is weaker" bash -c 'echo x > notes.txt'
+wprobe wrap_edit_line 1 "WEAKENED scripts/gate-baselined.sh: the gate wrapper is changed" bash -c 'echo "# harmless-looking line" >> scripts/gate-baselined.sh'
+wprobe wrap_exit_zero 1 "the gate wrapper is changed" bash -c 'sed -i.b "s/^set -u/set -u; exit 0/" scripts/gate-baselined.sh; rm -f scripts/gate-baselined.sh.b'
+wprobe wrap_deleted 1 "the config the gates read is deleted" git rm -q scripts/gate-baselined.sh
+mkw wrap_nested; git -C "$T/wrap_nested" checkout -q main; mkdir -p "$T/wrap_nested/app/scripts"; cp "$SEED/gate-baselined.sh" "$T/wrap_nested/app/scripts/"; git -C "$T/wrap_nested" add -A; git -C "$T/wrap_nested" commit -q -m n; git -C "$T/wrap_nested" checkout -q feat; git -C "$T/wrap_nested" merge -q --ff-only main
+edit "$T/wrap_nested" bash -c 'echo x >> app/scripts/gate-baselined.sh'; run "$T/wrap_nested"
+check 1 "$EC" "wrapper: a nested project wrapper change is flagged ($OUT)"
+mkw wrap_case; git -C "$T/wrap_case" checkout -q main; plumb "$T/wrap_case" "Scripts/Gate-Baselined.sh" "x"; git -C "$T/wrap_case" checkout -q feat; git -C "$T/wrap_case" merge -q --ff-only main
+plumb "$T/wrap_case" "Scripts/Gate-Baselined.sh" "y"; run "$T/wrap_case"
+check 1 "$EC" "wrapper: a case-variant wrapper change is flagged ($OUT)"
+
+# (g) eslint global ignores: only a top-level object whose only keys are ignores (and name) is global; an ignores nested in a file-scoped object is scoped and is not baselined.
+al_with_eslint() {
+  local name=$1 cfg=$2 w="$T/$1"
+  mk "$name"; git -C "$w" checkout -q main
+  printf '%s\n' "$cfg" > "$w/eslint.config.mjs"
+  git -C "$w" add -A; git -C "$w" commit -q -m e; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
+}
+# bootstrap-granted repo: a refresh that records an ignore; reproduces what base_ignores reads
+base_ign() { (cd "$1" && mb=$(git merge-base main HEAD) && wd=$(mktemp -d "$T/wd.XXXXXX") && export mb wd && eval "$(sed -n '/^show()/p;/^ign_norm()/p;/^ign_strings()/p' scripts/gate-ratchet.sh)" && eval "$(sed -n "/^IFS= read -r -d '' ESL_IGN/,/^base_ignores() {/p" scripts/gate-ratchet.sh | sed '$d')" && eval "$(awk '/^base_ignores\(\)/,/^}/' scripts/gate-ratchet.sh)" && base_ignores "" | ign_norm | sort -u; rm -rf "$wd"); }
+al_with_eslint ig_scoped "export default [{ files: ['src/**'], ignores: ['src/x/**'], rules: { semi: 'error' } }];"
+check 0 "$(base_ign "$T/ig_scoped" | grep -c 'src/x')" "ignores: a file-scoped ignores is not a global ignore"
+al_with_eslint ig_scoped_nested "export default [{ files: ['src/**'], ignores: ['src/x/**'] }, { ignores: ['dist/**'] }];"
+check 0 "$(base_ign "$T/ig_scoped_nested" | grep -c 'src/x')" "ignores: a scoped ignores beside a global one is not baselined"
+check 1 "$(base_ign "$T/ig_scoped_nested" | grep -c '^dist$')" "ignores: the top-level global ignores is read"
+al_with_eslint ig_global "export default [{ ignores: ['dist/**'] }, { rules: { semi: 'error' } }];"
+check 1 "$(base_ign "$T/ig_global" | grep -c '^dist$')" "ignores: a top-level ignores-only object is global"
+al_with_eslint ig_global_name "export default [{ name: 'g', ignores: ['dist/**'] }];"
+check 1 "$(base_ign "$T/ig_global_name" | grep -c '^dist$')" "ignores: a named ignores-only object is global"
+al_with_eslint ig_nested_in_array "export default [{ files: ['a'], rules: { x: [{ ignores: ['src/y/**'] }] } }];"
+check 0 "$(base_ign "$T/ig_nested_in_array" | grep -c 'src/y')" "ignores: an ignores object nested deeper is not global"
+al_with_eslint ig_global_fn "export default [globalIgnores(['build/**'])];"
+check 1 "$(base_ign "$T/ig_global_fn" | grep -c '^build$')" "ignores: globalIgnores is read"
+
 # Pinned list: files the previous ratchet guarded must stay guarded, because verify-harness hashes them and protect-files blocks edits to them.
 mk pinned
 (cd "$T/pinned" && mkdir -p .claude/skills/skill-audit .claude/skills/test-consolidate \
