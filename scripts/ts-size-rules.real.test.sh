@@ -7,6 +7,8 @@
 # Without network or tools a stack prints SKIPPED:; under CI (CI set or --require) a skip is a failure.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$ROOT/scripts/pnpm-install-retry.sh" || { echo "ts-size-rules.real.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
 SHARED="$ROOT/skills/scaffold/shared"
 PROBE="$ROOT/tests/fixtures/ts-size-probe/probe.ts"
 REQUIRE=0
@@ -40,7 +42,7 @@ for st in $STACKS; do
   d="$T/$st"
   if ! scaffold "$st" "$d"; then bad "$st: scaffold failed"; continue; fi
   command -v pnpm >/dev/null 2>&1 || { skip "$st" "pnpm missing"; continue; }
-  if ! (cd "$d" && pnpm install --ignore-scripts --store-dir "$T/pnpm-store" >"$T/$st.log" 2>&1); then skip "$st" "pnpm install failed ($(grep -v "^\s*$" "$T/$st.log" | tail -3 | tr "\n" " "))"; continue; fi
+  if ! (cd "$d" && pnpm_install_retry --ignore-scripts --store-dir "$T/pnpm-store" >"$T/$st.log" 2>&1); then skip "$st" "pnpm install failed ($(grep -v "^\s*$" "$T/$st.log" | tail -3 | tr "\n" " "))"; continue; fi
   cp "$PROBE" "$d/src/probe.ts"
   ids=$(rule_ids "$d")
   for r in $RULES; do

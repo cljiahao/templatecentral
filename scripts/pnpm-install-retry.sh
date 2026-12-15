@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# scripts/pnpm-install-retry.sh — `pnpm install` that waits out a release-age publish race. Sourced, never run.
+# Usage: source "$ROOT/scripts/pnpm-install-retry.sh"; pnpm_install_retry [pnpm install arguments]
+# Why: seeded JS stacks set minimumReleaseAge (7 days) and ship no lockfile. A release that publishes a parent and
+# its exact-pinned children minutes apart leaves a window, 7 days later, where the parent is mature and a child is
+# not. pnpm does not backtrack, so the install fails with ERR_PNPM_NO_MATURE_MATCHING_VERSION until the child ages in.
+# Behaviour: run `pnpm install`; its output (stdout and stderr) goes to this function's stdout. Only when the output
+# holds that one error code does it wait and retry, up to PNPM_RETRY_MAX more attempts (default 3), PNPM_RETRY_DELAY
+# seconds apart (default 75). Any other failure returns at once with its own output and exit code. After the last
+# attempt the original error and exit code are returned. The guard itself is never relaxed.
+# Injectable for tests: PNPM_RETRY_SLEEP names the sleep command (default sleep).
+# Named without a test- prefix: check-tests-wired.sh treats every scripts/test-*.sh as a test.
+pnpm_install_retry() {
+  local max="${PNPM_RETRY_MAX:-3}" delay="${PNPM_RETRY_DELAY:-75}" snooze="${PNPM_RETRY_SLEEP:-sleep}"
+  local out attempt=0 rc
+  out=$(mktemp "${TMPDIR:-/tmp}/pnpm-retry.XXXXXX") || return 1
+  while :; do
+    pnpm install "$@" > "$out" 2>&1
+    rc=$?
+    cat "$out"
+    if [[ "$rc" -eq 0 ]] || ! grep -q 'ERR_PNPM_NO_MATURE_MATCHING_VERSION' "$out" || [[ "$attempt" -ge "$max" ]]; then
+      rm -f "$out"
+      return "$rc"
+    fi
+    attempt=$((attempt + 1))
+    echo "pnpm-install-retry: release-age publish race (ERR_PNPM_NO_MATURE_MATCHING_VERSION); retry $attempt of $max in ${delay}s" >&2
+    "$snooze" "$delay"
+  done
+}

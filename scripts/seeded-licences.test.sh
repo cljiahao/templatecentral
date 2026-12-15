@@ -6,6 +6,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$REPO_ROOT/scripts/pnpm-install-retry.sh" || { echo "seeded-licences.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
 SH="$REPO_ROOT/skills/scaffold/shared"
 GATE="$SH/template/scripts/check-licences.sh"
 LIST="$SH/template/.claude/allowed-licences.txt"
@@ -775,7 +777,7 @@ if [ "$real_ok" -eq 1 ]; then
     mkdir -p "$D/.claude"
     cp "$LIST" "$D/.claude/allowed-licences.txt"
     cp "$EXC" "$D/.claude/licence-exceptions.txt"
-    (cd "$D" && env -u CI pnpm install > "$T/$1-install.log" 2>&1)
+    (cd "$D" && unset CI && pnpm_install_retry > "$T/$1-install.log" 2>&1)
     check 0 $? "$1 scaffold installs: $(tail -n 3 "$T/$1-install.log" | tr '\n' ' ')"
     run "$D"
   }

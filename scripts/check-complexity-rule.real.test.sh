@@ -5,6 +5,8 @@
 # Without network or tools a stack prints SKIPPED:; under CI (CI set or --require) a skip is a failure.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$ROOT/scripts/pnpm-install-retry.sh" || { echo "check-complexity-rule.real.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
 SHARED="$ROOT/skills/scaffold/shared"
 CHECK="$ROOT/skills/migrate/general/check-complexity-rule.sh"
 REQUIRE=0
@@ -48,7 +50,7 @@ for st in $STACKS; do
     if ! { python3 -m venv "$d/.venv" && "$d/.venv/bin/pip" install -q "$(grep -m1 '^ruff' "$d/requirements-dev.txt")"; } >"$T/$st.log" 2>&1; then skip "$st" "ruff install failed ($(tail -1 "$T/$st.log"))"; continue; fi
   else
     command -v pnpm >/dev/null 2>&1 || { skip "$st" "pnpm missing"; continue; }
-    if ! (cd "$d" && pnpm install --ignore-scripts --store-dir "$T/pnpm-store" >"$T/$st.log" 2>&1); then skip "$st" "pnpm install failed ($(grep -v "^\s*$" "$T/$st.log" | tail -3 | tr "\n" " "))"; continue; fi
+    if ! (cd "$d" && pnpm_install_retry --ignore-scripts --store-dir "$T/pnpm-store" >"$T/$st.log" 2>&1); then skip "$st" "pnpm install failed ($(grep -v "^\s*$" "$T/$st.log" | tail -3 | tr "\n" " "))"; continue; fi
   fi
   runcheck "$d"
   if [ "$rc" = 0 ]; then ok "$st: pristine scaffold passes the real check"; else bad "$st: pristine scaffold refused (exit $rc): $out"; fi

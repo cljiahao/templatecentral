@@ -7,6 +7,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$REPO_ROOT/scripts/pnpm-install-retry.sh" || { echo "seeded-bundle-size.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
 SH="$REPO_ROOT/skills/scaffold/shared"
 GATE="$SH/template/scripts/check-bundle-size.sh"
 BUDGET="$SH/template/.claude/bundle-budget.txt"
@@ -582,7 +584,7 @@ real_build() {
   printf '{ "stack": "%s" }\n' "$1" > "$D/.claude/harness.json"
   cp "$BUDGET" "$D/.claude/bundle-budget.txt"
   cd "$D" || return 1
-  pnpm install > "$T/$2-install.log" 2>&1 || return 1
+  pnpm_install_retry > "$T/$2-install.log" 2>&1 || return 1
   cd "$OLDPWD" || return 1
   stub_ui "$D" || return 1
   (cd "$D" && env NEXT_TELEMETRY_DISABLED=1 pnpm build > "$T/$2-build.log" 2>&1)
