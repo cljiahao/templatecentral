@@ -498,14 +498,26 @@ const move = (name, keep, why) => {
 move("check", "check:project", (c) => plainChain(c, 0));
 move("test:ci", "test:ci:project", (c) => /^vitest( run| --run)?( --coverage)?( --reporter=[A-Za-z-]+)?$/.test(c));
 const lint = scripts.lint;
-if (typeof lint === "string" && !lint.includes("gate-baselined.sh") && !/^bash scripts\/gate-baselined/.test(lint)) {
-  const t = lint.split(" ");
-  if (t[0] === "eslint" && !/[;|&<>$`()\\]/.test(lint) && !t.some((x) => x.startsWith("--cache") && x !== "--cache")) {
-    const rest = t.slice(1).filter((x) => x !== "--cache" && !x.startsWith("--max-warnings"));
+if (typeof lint === "string" && !lint.includes("gate-baselined.sh")) {
+  // Only paths, --fix, --cache and --max-warnings (either spelling) are understood; any other flag may take a separate value token, so it stays manual.
+  const t = lint.split(" ").filter((x) => x !== "");
+  const rest = [];
+  let ok = t[0] === "eslint" && !/[;|&<>$`()\\]/.test(lint);
+  for (let i = 1; ok && i < t.length; i++) {
+    const x = t[i];
+    if (x === "--cache" || /^--max-warnings=\d+$/.test(x)) continue;
+    if (x === "--max-warnings") { if (/^\d+$/.test(t[i + 1] || "")) i++; else ok = false; continue; }
+    if (x === "--fix" || !x.startsWith("-")) { rest.push(x); continue; }
+    ok = false;
+  }
+  if (!ok) manual("lint", "is not a plain eslint command (" + JSON.stringify(lint) + ")");
+  else if (scripts["lint:project"] !== undefined) manual("lint", "has a lint:project already, so the old line " + JSON.stringify(lint) + " cannot be moved there");
+  else {
+    scripts["lint:project"] = lint;
     scripts.lint = ("bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 " + rest.join(" ")).trim();
     changed = true;
-    out.push("Rewired package.json script lint to the gate-baselined wrapper (--cache dropped: the wrapper refuses it).");
-  } else manual("lint", "is not a plain eslint command");
+    out.push("Rewired package.json script lint to the gate-baselined wrapper (--cache and any --max-warnings dropped); the old line " + JSON.stringify(lint) + " is kept as lint:project.");
+  }
 }
 if (changed) {
   const m = /^[ \t]+/m.exec(text);
@@ -566,13 +578,17 @@ JS
       if grep -Eq '^[[:space:]]*-[[:space:]]+["'"'"']?(@?[A-Za-z0-9._/-]+)@[0-9][^ ]*([[:space:]]+\|\|[[:space:]]+[0-9][^ "'"'"']*)+["'"'"']?[[:space:]]*$' "$pw"; then
         pwt="$pw.tc-new.$$"
         tmpnew "$pwt" || stop "cannot create $pwt"
+        # The old file stays as .tc-bak so the split can be undone; an existing .tc-bak is never overwritten.
+        if [ -e "$pw.tc-bak" ] || [ -L "$pw.tc-bak" ]; then rm -f -- "$pwt"; stop "$pw.tc-bak already exists: move it away, then run this step again"; fi
+        cp -p -- "$pw" "$pw.tc-bak" || { rm -f -- "$pwt"; stop "cannot write $pw.tc-bak"; }
         perl -ne '
-          if (/^(\s*)-\s+(["\x27]?)(@?[A-Za-z0-9._\/-]+)@(\d[^\s"\x27|]*)((?:\s+\|\|\s+\d[^\s"\x27|]*)+)\2\s*$/) {
+          my $eol = s/(\r?\n)\z// ? $1 : "";
+          if (/^([ \t]*)-[ \t]+(["\x27]?)(@?[A-Za-z0-9._\/-]+)@(\d[^\s"\x27|]*)((?:[ \t]+\|\|[ \t]+\d[^\s"\x27|]*)+)\2[ \t]*\z/) {
             my ($i, $q, $n, $v, $r) = ($1, $2, $3, $4, $5);
             my @v = ($v, map { s/^\s*\|\|\s*//r } split /(?=\s+\|\|)/, $r);
-            print "$i- $q$n\@$_$q\n" for @v;
-            print STDERR "Split the range exclude $n\@" . join(" || ", @v) . " in pnpm-workspace.yaml into one entry per version.\n";
-          } else { print }
+            print "$i- $q$n\@$_$q$eol" for @v;
+            print STDERR "Split the range exclude $n\@" . join(" || ", @v) . " in pnpm-workspace.yaml into one entry per version (old file kept as pnpm-workspace.yaml.tc-bak).\n";
+          } else { print $_ . $eol }
         ' "$pw" > "$pwt" || { rm -f -- "$pwt"; stop "cannot split the range excludes in $pw"; }
         cat "$pwt" > "$pw" || { rm -f -- "$pwt"; stop "cannot write $pw"; }
         rm -f -- "$pwt"

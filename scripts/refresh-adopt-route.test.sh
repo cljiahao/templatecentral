@@ -370,6 +370,34 @@ out=$(run "$T/fp2" --apply)
 eq "make check" "$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$T/fp2/package.json")" "rewire: a non-plain check is not touched"
 contains "rewire: the manual note names the script" "package.json script check is not a plain known form" "$out"
 contains "rewire: the manual note names lint" "package.json script lint is not a plain eslint command" "$out"
+# lint flags with a separate value token: kept out of the paths, or manual; the old line is kept as lint:project
+for lv in "eslint src --max-warnings 0 --cache" "eslint src --max-warnings=5"; do
+  seed "$T/fl" nestjs adopt
+  printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "lint": "%s"\n  }\n}\n' "$lv" >"$T/fl/package.json"; commit_all "$T/fl" fl
+  out=$(run "$T/fl" --apply)
+  eq "bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 src" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fl/package.json")" "lint [$lv]: no stray value token becomes a path"
+  eq "$lv" "$(node -e 'console.log(require(process.argv[1]).scripts["lint:project"])' "$T/fl/package.json")" "lint [$lv]: the old line is kept as lint:project"
+  rm -rf "$T/fl"
+done
+seed "$T/fl" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "lint": "eslint src --format json"\n  }\n}\n' >"$T/fl/package.json"; commit_all "$T/fl" fl
+out=$(run "$T/fl" --apply)
+eq "eslint src --format json" "$(node -e 'console.log(require(process.argv[1]).scripts.lint)' "$T/fl/package.json")" "lint: a flag with a separate value stays manual"
+contains "lint: the manual note prints the old line" 'eslint src --format json' "$out"
+rm -rf "$T/fl"
+# a CRLF workspace file keeps its CRs when a range exclude is split, and the old file is kept as .tc-bak
+seed "$T/fw" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fw/package.json"
+printf 'minimumReleaseAge: 10080\r\nminimumReleaseAgeExclude:\r\n  - sharp@0.35.4 || 0.35.5\r\n  - other@1.0.0\r\n' >"$T/fw/pnpm-workspace.yaml"
+cp "$T/fw/pnpm-workspace.yaml" "$T/fw.orig"; commit_all "$T/fw" fw
+out=$(run "$T/fw" --apply)
+eq "5" "$(tr -cd '\r' <"$T/fw/pnpm-workspace.yaml" | wc -c | tr -d ' ')" "workspace split: every line keeps its CR"
+eq "yes" "$(cmp -s "$T/fw.orig" "$T/fw/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: the old file is kept as .tc-bak"
+# the coverage run (the test suite) is adopt-only: a scaffold-route refresh never runs it
+seed "$T/fs" nestjs scaffold
+commit_all "$T/fs" fs
+out=$(run "$T/fs" --apply)
+absent "coverage: a scaffold route never runs the coverage measurement" "Coverage floor" "$out"
 # the py hook keeps its exec bit through the refresh
 seed "$T/fp3" fastapi adopt
 chmod 644 "$T/fp3/.claude/hooks/user-prompt-guard.py"; commit_all "$T/fp3" fp3

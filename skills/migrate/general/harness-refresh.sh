@@ -396,7 +396,9 @@ if [ -s "$SUPERSEDED" ]; then
     if [ ! -f "$P/$old" ]; then add SHADOW "$old" - - "it is not a regular file; left alone. Remove it yourself, then run the refresh again"; continue; fi
     if [ ! -r "$P/$old" ]; then add SHADOW "$old" - - "it cannot be read, so it cannot be proven to be a shipped file; left alone. Fix its permissions, then run the refresh again"; continue; fi
     if ! h=$(sha "$P/$old" 2>/dev/null) || [ -z "$h" ]; then add SHADOW "$old" - - "its hash could not be computed; left alone"; continue; fi
-    if ! awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED"; then
+    origin_ok=0
+    if [ "$new" = "-" ] && printf '%s\n' "$records" | grep -qxF -- "$h $old"; then origin_ok=1; fi
+    if [ "$origin_ok" -eq 0 ] && ! awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED"; then
       add SHADOW "$old" - - "its content is not any file a release shipped, so it is project content and is kept; if it holds your own checks, move them into a .claude/hooks/local/ script, then delete it and any settings entry that names it, then run the refresh again; if it is a stale copy, delete it yourself"
       continue
     fi
@@ -513,6 +515,7 @@ done <"$RES"
 
 [ -z "$ROUTE_NOTE" ] || echo "note: $ROUTE_NOTE"
 [ -z "$ROUTE_NOTE_INFO" ] || echo "note: $ROUTE_NOTE_INFO"
+if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the project's test suite once with coverage (scripts/set-coverage-floor.sh) and writes the measured floor into the vitest, vite, jest or pytest coverage config when none is recorded; it also appends '# NAME=' lines to .env.example and may rewrite knip.jsonc, eslint.config.mjs and package.json with the project's prettier (a whole-file reformat)."; fi
 if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the adopt part (tc-copy.sh TC_PART=adopt): it appends the gate-output lines to .gitignore, the seeded files to .prettierignore (TypeScript), jscpd to package.json (TypeScript) and the dev tools to requirements-dev.txt (fastapi) when they are missing, and rewrites no other line (when package.json lacks jscpd it is re-serialised once to add it, sorted devDependencies; a second run changes no byte)."; fi
 
 if [ "$APPLY" -eq 0 ]; then
@@ -775,7 +778,9 @@ still_stale() {
   if [ ! -f "$P/$old" ] || [ -L "$P/$old" ] || [ ! -r "$P/$old" ]; then return 1; fi
   if unsafe_path "$old"; then return 1; fi
   if ! h=$(sha "$P/$old" 2>/dev/null) || [ -z "$h" ]; then return 1; fi
-  awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED" || return 1
+  if ! { [ "$new" = "-" ] && printf '%s\n' "$records" | grep -qxF -- "$h $old"; }; then
+    awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED" || return 1
+  fi
   if [ "$new" != "-" ] && { [ -z "$newsrc" ] || [ ! -f "$P/$new" ] || [ -L "$P/$new" ] || ! cmp -s -- "$newsrc" "$P/$new"; }; then return 1; fi
   if stale_wired "$old"; then return 1; fi
   return 0
@@ -1044,7 +1049,9 @@ fi
 # Adoption follow-ups the project needs before its first push: the test-count baseline, the coverage floor, and the env names the code reads. Each is a best-effort step: a project that cannot run yet (no install) gets a NOTE with the command, never a refusal.
 if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
   tcf="$P/.claude/test-count.txt"
-  if [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ -f "$P/scripts/check-test-count.sh" ]; then
+  if [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ ! -f "$P/scripts/check-test-count.sh" ]; then
+    echo "NOTE: .claude/test-count.txt was not created because scripts/check-test-count.sh is missing: refresh the harness scripts first, then run this again."
+  elif [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ]; then
     # The baseline file must exist for the test-count gate; 1 is the weakest valid value and a local run raises it to the real count.
     if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). A local run raises it; lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
       echo "wrote    .claude/test-count.txt (min_tests 1)"
@@ -1053,7 +1060,7 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
       else echo "NOTE: run pnpm install, then bash scripts/check-test-count.sh to raise .claude/test-count.txt from min_tests 1 to the suite's test count."; fi
     else echo "FAILED   .claude/test-count.txt"; FAILED=1; NWLIST="$NWLIST .claude/test-count.txt"; fi
   fi
-  if [ -f "$P/scripts/set-coverage-floor.sh" ]; then
+  if [ "$ROUTE" = adopt ] && [ -f "$P/scripts/set-coverage-floor.sh" ]; then
     (cd "$P" && bash scripts/set-coverage-floor.sh --check >/dev/null 2>&1); cfrc=$?
     if [ "$cfrc" -eq 1 ]; then
       if [ "$V" = ts ] && [ ! -d "$P/node_modules" ]; then
