@@ -551,6 +551,8 @@ jobs:
         run: bash scripts/seeded-change-size.test.sh
       - name: Seeded adoption first-push bootstrap
         run: bash scripts/adoption-bootstrap.test.sh
+      - name: Seeded harness is judged against the base commit
+        run: bash scripts/verify-harness-base.test.sh
       - name: Seeded change size counts deleted manifest frame lines
         run: bash scripts/change-size-deletions.test.sh
       - name: Seeded Python test folder resolver

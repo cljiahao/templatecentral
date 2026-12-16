@@ -30,6 +30,19 @@ steps:
   - bash: bash .claude/ci-gates.sh comments "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
     displayName: Comment hygiene gate
     env: { LABELS: $(LABELS) }
+  # The merge-base copy of verify-harness.sh runs with --base, so a PR cannot rewrite the check that judges its own harness files. A harness refresh is the one sanctioned change.
+  - bash: |
+      set -euo pipefail
+      branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+      branch="${branch#refs/heads/}"
+      if [ -n "$branch" ]; then
+        if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi
+        if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi
+        tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/verify-harness.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q 'verify-harness --base:' "$tmp"; then bash "$tmp" --base "origin/$branch"; else echo "the base branch predates the harness base check; the first harness refresh adds it"; fi
+      fi
+    displayName: Harness files match the base branch (a harness refresh is the only sanctioned change)
   # The merge-base copy of ci-gates.sh runs, so a PR cannot rewrite the entry point that judges it.
   - bash: |
       set -euo pipefail

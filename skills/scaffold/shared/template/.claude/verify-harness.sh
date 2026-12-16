@@ -4,6 +4,97 @@ set -euo pipefail
 # Paths below are project-relative: run from the project root, whatever directory the caller is in.
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$(basename "$here")" = .claude ] && cd "$here/.."
+
+# --base <ref|auto>: judge the committed enforcement layer against a trusted earlier commit, not against its own manifest.
+# The checks below read the file list, the hashes and this script from the commit under test, so a commit that replaces this script, deletes a hook or drops a manifest entry still passes them. This mode takes the baseline from the base instead:
+#   - CI passes origin/<base branch> and runs the base branch's copy of this script; the base's lib.sh and gate-ratchet.sh are read from the base too, never from HEAD.
+#   - auto (pre-push) takes @{upstream}, else origin/HEAD, origin/main or origin/master (lib.sh resolve_base). With none of them and a genuine first push, the base is the commit that first added .claude/harness.json: the scaffold-time hashes.
+# Every file gate-ratchet.sh --list-guarded names at the merge base must be at HEAD byte for byte (content and mode), and every base manifest entry of such a file must be at HEAD with the same hash. A harness refresh is the one sanctioned change: lib.sh adoption_bootstrap (the base's copy) grants it when HEAD's manifest records a strictly newer version on the same route and every seeded file matches its manifest hash.
+# Exit 0 clean, 1 drift, 2 a base that cannot be read (fail closed). A base with no harness, or one that predates lib.sh and gate-ratchet.sh, has nothing to compare with: it prints why and exits 0.
+if [ "${1:-}" = --base ]; then
+  # lefthook feeds this script on stdin (git show <base>:.claude/verify-harness.sh | bash -s -- --base auto): no child may read the rest of it.
+  exec 0</dev/null
+  hb_die() { echo "verify-harness --base: $1" >&2; exit 2; }
+  hb_arg=${2:-}
+  [ -n "$hb_arg" ] || hb_die "usage: verify-harness.sh --base <base-ref|auto>"
+  git rev-parse --verify -q HEAD >/dev/null 2>&1 || hb_die "this repository has no commit"
+  hb_tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify-harness-base.XXXXXX") || hb_die "cannot create a temporary folder"
+  trap 'rm -rf "$hb_tmp"' EXIT
+  hb_ref=$hb_arg
+  hb_mb=""
+  if [ "$hb_arg" = auto ]; then
+    [ -f scripts/lib.sh ] || hb_die "scripts/lib.sh is missing, so the base branch cannot be found"
+    hb_ref=$( set +eu; . scripts/lib.sh 2>/dev/null && resolve_base 2>/dev/null ) || hb_ref=""
+    if [ -z "$hb_ref" ]; then
+      hb_fp=0
+      ( set +eu; . scripts/lib.sh 2>/dev/null; first_push ) >/dev/null 2>&1 || hb_fp=$?
+      [ "$hb_fp" -eq 0 ] || hb_die "no base branch found, and this is not a genuine first push (a remote-tracking ref, upstream, shallow clone or CI run means a base should exist). Fix: fetch it (git fetch origin), or create main on the remote from the branch already pushed, then push again."
+      hb_mb=$(git log --diff-filter=A --format=%H --reverse -- .claude/harness.json 2>/dev/null) || hb_mb=""
+      hb_mb=${hb_mb%%$'\n'*}
+      if [ -z "$hb_mb" ]; then echo "verify-harness --base: first push, and no commit holds .claude/harness.json yet: nothing to compare with"; exit 0; fi
+    fi
+  fi
+  if [ -z "$hb_mb" ]; then
+    case "$hb_ref" in origin/?*) hb_cand="refs/remotes/$hb_ref" ;; *) hb_cand=$hb_ref ;; esac
+    hb_sha=$(git rev-parse --verify -q "$hb_cand^{commit}") || hb_die "the base $hb_ref was not found; fetch it (git fetch origin) and check out with full history"
+    hb_mb=$(git merge-base "$hb_sha" HEAD 2>/dev/null) || hb_die "no merge base between $hb_ref and HEAD; check out with full history"
+  fi
+  if ! git cat-file -e "$hb_mb:.claude/harness.json" 2>/dev/null; then echo "verify-harness --base: the base commit has no .claude/harness.json: nothing to compare with (an adoption is judged by the gate ratchet)"; exit 0; fi
+  for hb_f in lib.sh gate-ratchet.sh; do
+    if ! git show "$hb_mb:scripts/$hb_f" > "$hb_tmp/$hb_f" 2>/dev/null; then echo "verify-harness --base: SKIPPED: the base commit has no scripts/$hb_f, so it predates this check; a harness refresh adds it"; exit 0; fi
+  done
+  hb_tag() { awk -v t="$1" '{ printf "%s\t%s\n", t, $0 }'; }
+  hb_pairs() {
+    if command -v jq >/dev/null 2>&1; then jq -er '.seeded_files | to_entries[] | "\(.value.path)\t\(.value.origin_hash)"' "$1"
+    elif command -v node >/dev/null 2>&1; then node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const v of Object.values(m.seeded_files))console.log(v.path+"\t"+v.origin_hash)' "$1"
+    elif command -v python3 >/dev/null 2>&1; then python3 -I -c 'import json,sys;m=json.load(open(sys.argv[1]));[print(str(v["path"])+"\t"+str(v["origin_hash"])) for v in m["seeded_files"].values()]' "$1"
+    else echo "verify-harness: need jq, node, or python3" >&2; return 3; fi
+  }
+  git show "$hb_mb:.claude/harness.json" > "$hb_tmp/base.json" 2>/dev/null || hb_die "cannot read .claude/harness.json at the base commit"
+  hb_base_pairs=$(hb_pairs "$hb_tmp/base.json" 2>/dev/null) || hb_die "the base commit's .claude/harness.json cannot be parsed, so the baseline is unknown; restore it from git history (git checkout <good-commit> -- .claude/harness.json)"
+  [ -n "$hb_base_pairs" ] || hb_die "the base commit's .claude/harness.json lists no seeded file, so the baseline is unknown"
+  hb_list=$(bash "$hb_tmp/gate-ratchet.sh" --list-guarded "$hb_mb" 2>/dev/null) || hb_list=""
+  hb_guarded=$(printf '%s\n' "$hb_list" | awk -F'\t' 'NF >= 3 && $3 == 1 { print $2 }')
+  [ -n "$hb_guarded" ] || hb_die "the base commit's gate-ratchet.sh --list-guarded listed no enforcement file, so the baseline is unknown"
+  if ( set +eu; . "$hb_tmp/lib.sh" && adoption_bootstrap "$hb_mb" . ) >/dev/null 2>&1; then
+    echo "✓ harness refresh recorded in .claude/harness.json (a newer version on the same route, every seeded file at its manifest hash): the enforcement files may differ from the base"
+    exit 0
+  fi
+  hb_tree_base=$(git -c core.quotepath=false ls-tree -r "$hb_mb") || hb_die "cannot list the base commit"
+  hb_tree_head=$(git -c core.quotepath=false ls-tree -r HEAD) || hb_die "cannot list HEAD"
+  hb_found=$({
+    printf '%s\n' "$hb_guarded" | hb_tag G
+    printf '%s\n' "$hb_tree_head" | hb_tag H
+    printf '%s\n' "$hb_tree_base" | hb_tag B
+  } | awk -F'\t' '
+    $1 == "G" { g[$2] = 1; next }
+    $1 == "H" { split($2, a, " "); h[$3] = a[1] " " a[3]; next }
+    $1 == "B" { split($2, a, " "); if ($3 in g) { n++; v = a[1] " " a[3]; if (!($3 in h)) print "DELETED vs base: " $3; else if (h[$3] != v) print "CHANGED vs base: " $3 } }
+    END { print "COUNT " n + 0 }') || hb_die "awk failed comparing the trees"
+  hb_count=${hb_found##*COUNT }
+  hb_drift=$(printf '%s\n' "$hb_found" | grep -v '^COUNT ') || hb_drift=""
+  if git show HEAD:.claude/harness.json > "$hb_tmp/head.json" 2>/dev/null; then
+    if hb_head_pairs=$(hb_pairs "$hb_tmp/head.json" 2>/dev/null); then
+      hb_mdrift=$({
+        printf '%s\n' "$hb_guarded" | hb_tag G
+        printf '%s\n' "$hb_head_pairs" | hb_tag H
+        printf '%s\n' "$hb_base_pairs" | hb_tag B
+      } | awk -F'\t' '
+        $1 == "G" { g[$2] = 1; next }
+        $1 == "H" { h[$2] = $3; next }
+        $1 == "B" && ($2 in g) { if (!($2 in h)) print "MANIFEST ENTRY DROPPED vs base: " $2; else if (h[$2] != $3) print "MANIFEST HASH CHANGED vs base: " $2 }') || hb_die "awk failed comparing the manifests"
+      [ -z "$hb_mdrift" ] || hb_drift="$hb_drift${hb_drift:+$'\n'}$hb_mdrift"
+    else hb_drift="$hb_drift${hb_drift:+$'\n'}.claude/harness.json at HEAD cannot be parsed"; fi
+  else hb_drift="$hb_drift${hb_drift:+$'\n'}.claude/harness.json is missing at HEAD"; fi
+  if [ -n "$hb_drift" ]; then
+    printf '%s\n' "$hb_drift" >&2
+    echo "❌ the enforcement files differ from the base commit ${hb_mb:0:12}. Restore each file from the base (git checkout ${hb_mb:0:12} -- <file>). A real harness upgrade runs through the harness refresh; a change the owner approved lands by an owner review of this change." >&2
+    exit 1
+  fi
+  echo "✓ harness matches the base commit ${hb_mb:0:12} ($hb_count enforcement files)"
+  exit 0
+fi
+
 manifest=".claude/harness.json"
 [ -f "$manifest" ] || { echo "verify-harness: $manifest missing" >&2; exit 2; }
 
