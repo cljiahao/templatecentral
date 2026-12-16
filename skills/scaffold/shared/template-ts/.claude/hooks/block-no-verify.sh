@@ -6,6 +6,11 @@
 # mentions --no-verify); obfuscation, variables, aliases, eval, sh -c and subshells; any other tool or an edit made outside the agent.
 # Not parsed: a heredoc body or a trailing # comment that mentions --no-verify or -n (unquoted) may be refused falsely.
 # Also blocked by design: any git command that names core.hooksPath, even a read; echo LEFTHOOK=0 passes.
+# Also blocked: git push that force-updates or deletes main, uat or develop. Force = --force, --force-with-lease, --force-if-includes, a short flag cluster holding f, a +<ref> refspec;
+# delete = --delete, a cluster holding d, a :<ref> refspec; --mirror always. Refs are matched after refs/heads/ and after src: (HEAD:main, +HEAD:main, refs/heads/main), with or without a remote name.
+# A force or delete push with no ref (git push -f, git push -f origin, HEAD) targets the checked-out branch of $CLAUDE_PROJECT_DIR; --all with force blocks; a force push whose ref holds $ ` * ( cannot be verified and blocks.
+# Allowed: a plain git push, a push of any other branch or tag, a force-push of a feature branch, git commit on main.
+# Not caught (agent accident is the threat, not a hostile agent): a quoted ref (quoted text is dropped), a ref set by alias, variable or script, push.default or remote-side config, a force push of a detached HEAD, other tools.
 # Bad JSON on stdin passes; a missing interpreter blocks.
 # Stdin is read by lib-stdin.sh (bounded: 64 KiB chunks, 5 s each, 60 s in all; see there) and parsed by lib-json.sh; a payload that does not arrive complete, a NUL byte or a missing lib blocks.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
@@ -23,4 +28,36 @@ re="${g}(commit|push)${a}--no-verify(\$|[^[:alnum:]-])"; [[ $c =~ $re ]] && deny
 re="${g}commit${a}-[a-zA-Z]*n[a-zA-Z]*(\$|[[:space:]])"; [[ $c =~ $re ]] && deny "-n (--no-verify) on git commit bypasses the pre-commit hooks."
 re="${g}[^;&|]*core\\.[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]"; [[ $c =~ $re ]] && deny "core.hooksPath re-points or disables the git-hook layer."
 re='(^|[;&|(])[[:space:]]*((env|export)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(LEFTHOOK=0|LEFTHOOK_SKIP=|LEFTHOOK_EXCLUDE=|GIT_CONFIG_COUNT=|GIT_CONFIG_PARAMETERS=)'; [[ $c =~ $re ]] && deny "LEFTHOOK=0 / LEFTHOOK_SKIP / LEFTHOOK_EXCLUDE / GIT_CONFIG_COUNT / GIT_CONFIG_PARAMETERS disables or re-points the git-hook layer."
+push_check() {
+  local t force=0 del=0 all=0 skip=0 repo=0 pos=() refs r d plus cur
+  set -f
+  for t in $1; do
+    if [ $skip = 1 ]; then skip=0; continue; fi
+    case $t in
+      --repo=*) repo=1 ;; --repo) repo=1; skip=1 ;; -o|--push-option|--receive-pack|--exec) skip=1 ;;
+      --mirror) deny "force-push/delete on a protected branch: git push --mirror." ;;
+      --force|--force-with-lease|--force-with-lease=*|--force-if-includes) force=1 ;;
+      --delete) del=1 ;; --all|--branches) all=1 ;; --*) ;;
+      -*) [[ $t == *f* ]] && force=1; [[ $t == *d* ]] && del=1 ;;
+      *) pos+=("$t") ;;
+    esac
+  done
+  set +f
+  [ "$all$force" = 11 ] && deny "force-push/delete on a protected branch: --all with a force flag."
+  refs=("${pos[@]}"); [ "$repo" = 0 ] && refs=("${pos[@]:1}")
+  cur=$(git -C "${CLAUDE_PROJECT_DIR:-.}" symbolic-ref -q --short HEAD 2>/dev/null)
+  [ "${#refs[@]}" -eq 0 ] && [ "$force$del" != 00 ] && refs=(HEAD)
+  for r in "${refs[@]}"; do
+    plus=0; [[ $r == +* ]] && { plus=1; r=${r#+}; }
+    [ "$force$del$plus" = 000 ] && [[ $r != :* ]] && continue
+    [[ $r == *[\$\`*\(]* ]] && deny "force-push/delete on a protected branch: cannot verify the ref '$r'."
+    d=${r##*:}; d=${d#refs/heads/}; { [ "$d" = HEAD ] || [ "$d" = @ ]; } && d=$cur
+    case $d in main|uat|develop) deny "force-push/delete on a protected branch ($d)." ;; esac
+  done
+}
+rest=$c; re="${g}push(\$|[[:space:]][^;&|]*)"
+while [[ $rest =~ $re ]]; do
+  push_check "${BASH_REMATCH[3]}"
+  rest=${rest#*"${BASH_REMATCH[0]}"}
+done
 exit 0
