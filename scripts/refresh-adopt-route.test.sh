@@ -497,7 +497,8 @@ contains "other .tc-bak: the message says what to do" "is not a copy of the curr
 # env placeholders: a path with a space is written whole; a path with a .. segment is refused with a message and nothing outside the project is touched
 seed "$T/fe" nestjs adopt
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fe/package.json"
-mkdir -p "$T/fe/sub dir" "$T/fe/a..b" "$T/fe-out" "$T/fe-abs"
+mkdir -p "$T/fe/sub dir" "$T/fe/a..b" "$T/fe-out" "$T/fe-abs" "$T/fe/nest/deep" "$T/fe-lnk"
+printf 'PORT=3000\n' >"$T/fe/nest/deep/.env.example"; printf 'PORT=3000\n' >"$T/fe-lnk/.env.example"; ln -s "$T/fe-lnk" "$T/fe/linkdir"
 printf 'PORT=3000\n' >"$T/fe-abs/.env.example"
 printf 'PORT=3000\n' >"$T/fe/sub dir/.env.example"; printf 'PORT=3000\n' >"$T/fe/a..b/.env.example"; printf 'PORT=3000\n' >"$T/fe-out/.env.example"
 { printf '#!/usr/bin/env bash\n'
@@ -505,6 +506,8 @@ printf 'PORT=3000\n' >"$T/fe/sub dir/.env.example"; printf 'PORT=3000\n' >"$T/fe
     "echo 'check-env-example: the code reads TC_DOTS but a..b/.env.example does not list it. Add.' >&2" \
     "echo 'check-env-example: the code reads TC_UP but ../fe-out/.env.example does not list it. Add.' >&2" \
     "echo 'check-env-example: the code reads TC_DEEP but sub dir/../../fe-out/.env.example does not list it. Add.' >&2" \
+    "echo 'check-env-example: the code reads TC_NEST but nest/deep/.env.example does not list it. Add.' >&2" \
+    "echo 'check-env-example: the code reads TC_LNK but linkdir/.env.example does not list it. Add.' >&2" \
     "echo 'check-env-example: the code reads TC_ABS but $T/fe-abs/.env.example does not list it. Add.' >&2" \
     "exit 1"; } >"$T/fe/scripts/check-env-example.sh"
 commit_all "$T/fe" fe
@@ -516,6 +519,9 @@ absent "env path with a .. segment: nothing outside the project is written" "TC_
 contains "env path with a .. segment: the refusal is said" "was not appended to ../fe-out/.env.example" "$out"
 absent "env path that is absolute: nothing outside the project is written" "TC_" "$(cat "$T/fe-abs/.env.example")"
 contains "env path that is absolute: the refusal is said" "was not appended to $T/fe-abs/.env.example" "$out"
+contains "env path in a normal nested dir: the placeholder is appended" "# TC_NEST=" "$(cat "$T/fe/nest/deep/.env.example")"
+absent "env path through a dir symlink outside the project: nothing outside is written" "TC_" "$(cat "$T/fe-lnk/.env.example")"
+contains "env path through a dir symlink outside the project: the refusal is said" "was not appended to linkdir/.env.example" "$out"
 contains "env path with a .. segment in the middle: the refusal is said" "was not appended to sub dir/../../fe-out/.env.example" "$out"
 # the coverage run (the test suite) is adopt-only: a scaffold-route refresh never runs it
 seed "$T/fs" nestjs scaffold

@@ -427,7 +427,7 @@ const v = scripts[name];
 if (typeof v !== "string" || v.trim() === "") { console.log("missing"); process.exit(0); }
 if (["pre", "post"].some((x) => typeof scripts[x + name] === "string")) { console.log("hooked"); process.exit(0); }
 const AND = " && ";
-if (/[#$\\`;|<>()\n\r\t]/.test(v) || v.split(AND).join("").includes("&")) { console.log("noop"); process.exit(0); }
+if (/[#$\\`;|<>()\n\r]/.test(v) || v.split(AND).join("").includes("&")) { console.log("noop"); process.exit(0); }
 const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
 const has = (rx) => fs.readdirSync(dir).some((f) => rx.test(f));
 const isNext = !!deps["next"] || has(/^next\.config\./);
@@ -448,7 +448,7 @@ const isFile = (f, rx) => { if (f.includes("/") || !rx.test(f)) return false; tr
 const TSC = /^tsconfig[A-Za-z0-9._-]*\.json$/;
 function typesOk(part, base) {
   if (part === base) return true;
-  const m = part.startsWith(base + " ") ? part.slice(base.length + 1).split(" ") : null;
+  const m = part.startsWith(base) && /^[ \t]/.test(part.slice(base.length)) ? part.slice(base.length).replace(/^[ \t]+|[ \t]+$/g, "").split(/[ \t]+/) : null;
   return !!m && m.length === 2 && (m[0] === "-p" || m[0] === "--project") && isFile(m[1], TSC);
 }
 const CFG = new RegExp("^(" + CONFIG.families.join("|") + ")\\.config\\.(" + CONFIG.exts.join("|") + ")$");
@@ -492,7 +492,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
     case "$st" in
       ok) pass "package.json script $sc" ;;
       missing) fail "package.json script $sc" "lefthook.yml verify runs pnpm run $sc but package.json has no such script, so the first push stops with Missing script: $sc" "add the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7); if the project already has a different one, ask the user before replacing it" ;;
-      noop) fail "package.json script $sc" "the $sc script contains a character outside the seeded script (# \$ \\ backtick ; | > < ( ) a lone &, a newline, a carriage return or a tab), so a failing step can pass or be skipped" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one && -joined chain with no shell syntax" ;;
+      noop) fail "package.json script $sc" "the $sc script contains a character outside the seeded script (# \$ \\ backtick ; | > < ( ) a lone &, a newline or a carriage return), so a failing step can pass or be skipped" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one && -joined chain with no shell syntax" ;;
       nostack) fail "package.json script $sc" "no single stack is detected for $sc (the rule of harness-refresh.sh: next or next.config.* is nextjs, @nestjs/core or nest-cli.json is nestjs, vite or vite.config.* is vite-react; none or both of next and nest is refused), so the seeded line to compare with cannot be chosen" "add the stack's dependency to package.json, or run harness-refresh.sh <project> --stack <stack> after fixing the project layout" ;;
       hooked) fail "package.json script $sc" "package.json defines pre$sc or post$sc; npm and yarn always run them, and pnpm runs them when enable-pre-post-scripts is set, so they can change what $sc runs" "remove pre$sc and post$sc (chain the work as ${sc}:project instead, see migrate/general/adopt-install.md step 7)" ;;
       chain) fail "package.json script $sc" "the $sc script ends in pnpm run ${sc}:project but package.json has no non-empty ${sc}:project script" "add the ${sc}:project script, or drop the chained part (migrate/general/adopt-install.md step 7)" ;;
