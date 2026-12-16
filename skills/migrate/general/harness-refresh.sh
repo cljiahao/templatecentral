@@ -175,6 +175,9 @@ CI=none
 if [ -e "$P/azure-pipelines.yml" ] || [ -d "$P/azure-pipelines" ]; then
   if [ "$CI" = github ]; then CI=github+azure; else CI=azure; fi
 fi
+# "ci": "external" in .claude/harness.json, with no CI file in the repo: the pipeline lives outside it, so no CI template is selected, and CI files the project lacks are not re-added (their records are dropped below).
+CI_EXTERNAL=0
+if [ "$CI" = none ] && [ -f "$HJ" ] && [ ! -L "$HJ" ] && [ "$(tr -d '\n' <"$HJ" | grep -cE '"ci"[[:space:]]*:[[:space:]]*"external"')" -ge 1 ]; then CI=external; CI_EXTERNAL=1; fi
 SEL="template template-$V template-settings-$V template-late"
 case "$CI" in
   github) SEL="$SEL template-ci/github-$V" ;;
@@ -337,6 +340,8 @@ while IFS="$TAB" read -r tree rel mode ph; do
   case "$dest" in .claude/release-age-exclude.txt)
     if ! grep -qvE '^[[:space:]]*(#|$)' -- "$srcf"; then add SAME "$dest" "$srcf" "$mode" "allow-list: the entries are yours"; continue; fi ;;
   esac
+  # CHANGELOG.md is seeded once and then the project's running log: a present file is never an edit of the template.
+  case "$dest" in CHANGELOG.md) add SAME "$dest" "$srcf" "$mode" "the project's own changelog"; continue ;; esac
   if cmp -s -- "$srcf" "$P/$dest"; then
     if [ "$(mode_of "$P/$dest")" = "$mode" ]; then add SAME "$dest" "$srcf" "$mode" ""
     else add REPLACE "$dest" "$srcf" "$mode" "content identical; mode set to $mode"; fi
@@ -416,7 +421,8 @@ fi
 printf '%s\n' "$records" | while IFS= read -r line; do
   [ -n "$line" ] || continue
   p=${line#* }
-  case "$p" in .claude/seeded-paths.txt|AGENTS.md|CLAUDE.md|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md) continue ;; esac
+  # vite.config.ts and the vitest configs are the project's own: the scaffold records them because it edits their coverage block, and no template ships them, so they are never GONE.
+  case "$p" in .claude/seeded-paths.txt|AGENTS.md|CLAUDE.md|vite.config.ts|vitest.config.ts|vitest.config.mts|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md) continue ;; esac
   case "$managed$NL" in *"$NL$p$NL"*) continue ;; esac
   case "$stale_paths$NL" in *"$NL$p$NL"*) continue ;; esac
   if unsafe_path "$p"; then add GONE "$p" - - "record path is outside the project or under a symlink; ignored"; continue; fi
@@ -742,6 +748,12 @@ write_file() {
 WROTE=$(mktemp "${TMPDIR:-/tmp}/hrefresh-wrote.XXXXXX") || die "cannot create a temp file"
 GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a temp file"
 KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
+if [ "$CI_EXTERNAL" -eq 1 ]; then
+  # External CI: the CI paths the records still name but the project does not hold are dropped, so verify-harness.sh does not report them missing.
+  for cip in .github/workflows/ci.yml .github/dependabot.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml; do
+    [ -e "$P/$cip" ] || [ -L "$P/$cip" ] || { [ -f "$HJ" ] && grep -qF "\"$cip\"" "$HJ" && echo "$cip" >>"$GONEF"; }
+  done
+fi
 RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
 trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ"' EXIT
 NEWFILES=
@@ -1039,6 +1051,29 @@ echo "toolchain part (refresh-toolchain.sh):"
 if ! bash "$GEN/refresh-toolchain.sh" "$P" "$STACK" "$SHARED"; then
   echo "FAILED   toolchain part (read the refusal above)"; FAILED=1; NWLIST="$NWLIST toolchain-part"
 fi
+# The toolchain part may add entries to the release-age allow-list: its record and base copy follow the file, so a second refresh and verify-harness.sh see it unchanged.
+RAE=.claude/release-age-exclude.txt
+if [ -f "$HJ" ] && [ -f "$P/$RAE" ] && [ ! -L "$P/$RAE" ] && grep -qF "\"$RAE\"" "$HJ" && ! cmp -s -- "$P/$RAE" "$P/$BASE/$RAE" 2>/dev/null; then
+  RAEL=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rae.XXXXXX") || die "cannot create a temp file"
+  echo "$RAE" >"$RAEL"
+  if write_file "$P/$RAE" "$P/$BASE/$RAE" 644 && (cd "$P" && refresh_records "$RAEL" "" "$STATE"); then :
+  else echo "FAILED   could not re-record $RAE"; FAILED=1; NWLIST="$NWLIST $RAE(record)"; fi
+  rm -f -- "$RAEL"
+fi
+# The AGENTS.md line-1 marker is the schema floor the templates ship, not the plugin version (an older release stamped the plugin version into it). A complete run sets it to the shipped value; the rest of AGENTS.md stays the project's.
+if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; then
+  atpl="${SHARED%/shared}/$STACK/template-agents/AGENTS.md"
+  amark="<!-- templateCentral: $STACK@"
+  tline=$(head -n 1 "$atpl" 2>/dev/null | tr -d '\r')
+  aline=$(head -n 1 "$P/AGENTS.md" | tr -d '\r')
+  case "$tline" in "$amark"[0-9]*" -->") tver=${tline#"$amark"}; tver=${tver%" -->"} ;; *) tver= ;; esac
+  case "$aline" in "$amark"[0-9]*" -->") aver=${aline#"$amark"}; aver=${aver%" -->"} ;; *) aver= ;; esac
+  if [ -n "$tver" ] && [ -n "$aver" ] && [ "$aver" != "$tver" ]; then
+    atmp=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to AGENTS.md"
+    if { printf '%s\n' "$tline"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aver -> $tver)"; WLIST="$WLIST AGENTS.md"
+    else rm -f -- "$atmp"; echo "FAILED   AGENTS.md line-1 marker"; FAILED=1; NWLIST="$NWLIST AGENTS.md(marker)"; fi
+  fi
+fi
 # A manifest with no route takes the one --route named, so the next refresh reads it instead of asking.
 if [ "$RECORD_ROUTE" -eq 1 ]; then
   rtmp=$(mktemp "$HJ.tmp.XXXXXX") || die "cannot create a temp file next to .claude/harness.json"
@@ -1064,7 +1099,7 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
       else echo "NOTE: run pnpm install, then bash scripts/check-test-count.sh to raise .claude/test-count.txt from min_tests 1 to the suite's test count."; fi
     else echo "FAILED   .claude/test-count.txt"; FAILED=1; NWLIST="$NWLIST .claude/test-count.txt"; fi
   fi
-  if [ "$ROUTE" = adopt ] && [ -f "$P/scripts/set-coverage-floor.sh" ]; then
+  if [ -f "$P/scripts/set-coverage-floor.sh" ]; then
     (cd "$P" && bash scripts/set-coverage-floor.sh --check >/dev/null 2>&1); cfrc=$?
     if [ "$cfrc" -eq 1 ]; then
       if [ "$V" = ts ] && [ ! -d "$P/node_modules" ]; then
@@ -1075,7 +1110,7 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
       fi
     elif [ "$cfrc" -eq 2 ]; then echo "NOTE: the coverage config could not be read, so no floor was set: run bash scripts/set-coverage-floor.sh (adopt-install.md step 9)."; fi
   fi
-  if [ "$ROUTE" = adopt ] && [ -f "$P/scripts/check-env-example.sh" ]; then
+  if [ -f "$P/scripts/check-env-example.sh" ]; then
     # Names the code reads but .env.example lacks are appended as empty placeholders; .env is never read or written.
     envout=$(cd "$P" && bash scripts/check-env-example.sh 2>&1)
     envlist=$(printf '%s\n' "$envout" | sed -n 's/^check-env-example: the code reads \([A-Za-z_][A-Za-z0-9_]*\) but \(.*\) does not list it\..*$/\1 \2/p')
@@ -1141,7 +1176,7 @@ echo "---"
 if [ -s "$WROTE" ] && grep -q '\.md$' "$WROTE"; then echo "Run the project's formatter over the written Markdown files: the templates are unformatted."; fi
 if [ -n "$NEWFILES" ]; then
   echo "NEEDS YOU: merge each new version into your file, then delete the $NEWSUF file:${NEWFILES}"
-  echo "The refresh does not edit AGENTS.md: its line-1 marker and the version line are yours; see harness-refresh.md."
+  echo "The refresh edits only the AGENTS.md line-1 schema marker, and only on a complete run: the rest of AGENTS.md is yours; see harness-refresh.md."
 fi
 if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } END { exit !f }' "$RES" && [ -s "$WROTE" ]; then
   GATEW=$(grep -E '^\.claude/(hooks/|verify-harness\.sh$)' "$WROTE" | tr '\n' ' ')
@@ -1155,6 +1190,9 @@ awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
 if [ -s "$KEPTF" ]; then while IFS= read -r kp; do echo "NEEDS YOU: $kp: kept because the proof changed during the run; run the refresh again"; done <"$KEPTF"; fi
 [ "$N_GONE" -eq 0 ] || echo "GONE is not an error: $N_GONE file(s) were seeded by an earlier run and this version no longer seeds them, so the refresh leaves them as they are and deleted nothing. Keep a file that is yours or that your project uses. Delete one by hand only when you do not want it."
 if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh as one change."; fi
+if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ]; then
+  echo "NEXT before the first push: after that commit, run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once. It records what the docs-check, dead-code and deps gates already find; until then each of them refuses the push."
+fi
 if [ "$STATE" = partial ]; then
   echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 } $1 == "SHADOW" { printf "  kept for you     %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
   echo "Merge or fix those, then run this refresh again: the run that finds nothing open stamps the version and clears the partial record."
