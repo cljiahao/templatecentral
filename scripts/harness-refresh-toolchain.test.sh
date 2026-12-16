@@ -2,7 +2,12 @@
 # Behavioural test: a project with an older harness and none of the toolchain ends a harness-refresh.sh --apply with the tools configured.
 # One ok/FAIL line per assertion. Run from the repo root; foreground only.
 set -u
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+HERE=${PC_SCRIPT_DIR:-$(cd "$(dirname "$0")" && pwd)}
+ROOT=$(cd "$HERE/.." && pwd)
+# shellcheck source=scripts/parallel-cases.sh
+source "$HERE/parallel-cases.sh" || { echo "harness-refresh-toolchain.test: scripts/parallel-cases.sh missing" >&2; exit 2; }
+PC_COUNT_LABEL=harness-refresh-toolchain.test
+pc_chunked  # cuts this file at its #@pc-chunk markers and runs the pieces side by side
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 SCRIPT="$ROOT/skills/migrate/general/harness-refresh.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/refreshtool.XXXXXX") || exit 1
@@ -53,9 +58,29 @@ seed() {
 }
 refresh() { local d=$1; PATH="$RUNPATH" bash "$SCRIPT" "$d" --apply --allow-dirty 2>&1; }
 
-for st in nextjs vite-react nestjs; do
+# The old hook manager's name is spelled in two halves so the skills lint (which greps skills/ only) is not the reason this file avoids it.
+OLDHM="hus""ky"
+TOOL="$ROOT/skills/migrate/general/refresh-toolchain.sh"; SHARED="$ROOT/skills/scaffold/shared"
+toolchain() { PATH="$RUNPATH" bash "$TOOL" "$1" nextjs "$SHARED" 2>&1; }
+PYT=$T/nodebin/python3
+tomlq() { "$PYT" -I -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); print(eval(sys.argv[2]))' "$1" "$2" 2>&1; }
+TPL=$ROOT/skills/scaffold/fastapi/template/pyproject.toml
+mkdir -p "$T/stub"; printf '#!/usr/bin/env bash\nexit 0\n' >"$T/stub/complexipy"; chmod +x "$T/stub/complexipy"
+gate() { (cd "$1" && env -u CI PATH="$T/stub:$T/nodebin:/usr/bin:/bin" bash scripts/check-py-sonar.sh 2>&1); }
+RULE="  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },"
+tcfix() { # name, body [, stack]: a seeded project (nextjs unless a stack is given) whose eslint config is the given text
+  seed "$T/$1" "${3:-nextjs}" && printf '%s\n' "$2" >"$T/$1/eslint.config.mjs"
+}
+untouched() { # name, label: the config is byte-identical after a refresh and the manual note is printed
+  local before after o
+  before=$(cksum <"$T/$1/eslint.config.mjs"); o=$(refresh "$T/$1"); after=$(cksum <"$T/$1/eslint.config.mjs")
+  if [ "$before" = "$after" ]; then ok "$2: the config is not written"; else no "$2: the config was changed"; fi
+  case "$o" in *"ignores: ['scripts/"*) ok "$2: the manual ignore note is printed" ;; *) no "$2: no manual ignore note: $o" ;; esac
+}
+stack_checks() { # <stack>: seed a project of that stack, refresh it three times and check each result
+  local st=$1 d out out2 out3 c1 c2
   echo "== $st"
-  seed "$T/$st" "$st" || continue
+  seed "$T/$st" "$st" || return
   out=$(refresh "$T/$st")
   d=$T/$st
   has "$st: complexity rule applied (item 1)" "sonarjs" "$d/eslint.config.mjs"
@@ -78,21 +103,29 @@ for st in nextjs vite-react nestjs; do
   c2=$(cat "$d/package.json" "$d/eslint.config.mjs" "$d/pnpm-workspace.yaml" "$d/.claude/release-age-exclude.txt" | cksum)
   if [ "$c1" = "$c2" ]; then ok "$st: a second refresh changes no byte"; else no "$st: second refresh changed files"; fi
   [ -n "$out2$out3" ] || true
-done
+}
+#@pc-preamble-end
+stack_checks nextjs
 has "nextjs: route logging check shipped (item 4)" 'route' "$T/nextjs/scripts/check-route-logging.mjs"
 has "nextjs: route logging check recorded" 'scripts/check-route-logging.mjs' "$T/nextjs/.claude/harness.json"
+
+#@pc-chunk
+stack_checks vite-react
 if [ ! -e "$T/vite-react/scripts/check-route-logging.mjs" ]; then ok "vite-react: no route logging check"; else no "vite-react got check-route-logging.mjs"; fi
 
+#@pc-chunk
+stack_checks nestjs
+
+#@pc-chunk
 echo "== release age floor"
 seed "$T/age" nextjs && printf 'minimumReleaseAge: 60\nallowBuilds:\n  sharp: true\n' >"$T/age/pnpm-workspace.yaml" && refresh "$T/age" >/dev/null
 has "a release age under the floor is raised" 'minimumReleaseAge: 10080' "$T/age/pnpm-workspace.yaml"
 has "allowBuilds keeps the project entry" 'sharp: true' "$T/age/pnpm-workspace.yaml"
 has "allowBuilds gains lefthook" 'lefthook: false' "$T/age/pnpm-workspace.yaml"
 
+#@pc-chunk
 echo "== package.json shapes (items 156, 157)"
 # The toolchain part is run on its own: the adopt part that precedes it in a refresh has its own package.json rules.
-TOOL="$ROOT/skills/migrate/general/refresh-toolchain.sh"; SHARED="$ROOT/skills/scaffold/shared"
-toolchain() { PATH="$RUNPATH" bash "$TOOL" "$1" nextjs "$SHARED" 2>&1; }
 mkdir -p "$T/bad"; printf '{ "name": "broken",\n  "devDependencies": {\n' >"$T/bad/package.json"; printf 'packages:\n  - "."\n' >"$T/bad/pnpm-workspace.yaml"
 bad_sum=$(cksum <"$T/bad/package.json")
 out=$(toolchain "$T/bad"); rc=$?
@@ -107,9 +140,8 @@ order=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(p
 case "$order" in zod,eslint,axios,*) ok "unsorted devDependencies keep their order, new keys are appended" ;; *) no "devDependencies were reordered: $order" ;; esac
 has "unsorted fixture still gains knip" '"knip"' "$T/uns/package.json"
 
+#@pc-chunk
 echo "== eslint ignores that hide project code, and the old hook manager"
-# The old hook manager's name is spelled in two halves so the skills lint (which greps skills/ only) is not the reason this file avoids it.
-OLDHM="hus""ky"
 seed "$T/ign" nextjs
 d=$T/ign
 mkdir -p "$d/public" "$d/vendor-lib" "$d/.claude/hooks/local" "$d/backend/src" "$d/apps/web" "$d/packages/api"
@@ -146,6 +178,7 @@ out2=$(toolchain "$d")
 c2=$(cat "$d/package.json" "$d/eslint.config.mjs" "$d/.claude/complexity-ignore-allow.txt" | cksum)
 if [ "$c1" = "$c2" ]; then ok "a second run changes no byte"; else no "second run changed files"; fi
 case "$out2" in *"Narrowed"*|*"Moved off"*) no "second run repeats a report: $out2" ;; *) ok "a second run reports no change" ;; esac
+#@pc-chunk
 # lint-staged stays when something else runs it
 seed "$T/ls" nextjs
 printf '{\n  "name": "f",\n  "scripts": {\n    "prepare": "%s install",\n    "fmt": "lint-staged"\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "%s": "9.1.0",\n    "lint-staged": "15.0.0"\n  }\n}\n' "$OLDHM" "$OLDHM" >"$T/ls/package.json"
@@ -169,6 +202,7 @@ printf '{\n  "name": "f",\n  "devDependencies": {\n    "%s": "9.1.0"\n  }\n}\n' 
 toolchain "$T/noscr" >/dev/null
 if node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(p.scripts && Object.keys(p.scripts).length===0 ? 1 : 0)' "$T/noscr/package.json"; then ok "no empty scripts object is added"; else no "an empty scripts object was added"; fi
 
+#@pc-chunk
 echo "== fastapi"
 seed "$T/fa" fastapi
 out=$(refresh "$T/fa")
@@ -187,9 +221,6 @@ c2=$(cat "$T/fa/pyproject.toml" "$T/fa/pyrightconfig.json" "$T/fa/requirements-d
 if [ "$c1" = "$c2" ]; then ok "fastapi: a second refresh changes no byte"; else no "fastapi: second refresh changed files"; fi
 
 echo "== fastapi: seeded rule set, dev tools and tool config (adoption)"
-PYT=$T/nodebin/python3
-tomlq() { "$PYT" -I -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); print(eval(sys.argv[2]))' "$1" "$2" 2>&1; }
-TPL=$ROOT/skills/scaffold/fastapi/template/pyproject.toml
 miss=$("$PYT" -I - "$T/fa/pyproject.toml" "$TPL" <<'PY'
 import sys, tomllib
 mine = tomllib.load(open(sys.argv[1], "rb"))["tool"]["ruff"]["lint"]
@@ -228,9 +259,9 @@ select = ["E"]' ]; then ok "fastapi: a project ruff.toml is not rewritten"; else
 case "$out" in *"ruff.toml"*) ok "fastapi: ruff.toml project gets a NOTE" ;; *) no "fastapi: no ruff.toml NOTE: $out" ;; esac
 has "fastapi: requirements-dev still gains complexipy with ruff.toml" 'complexipy' "$T/fc/requirements-dev.txt"
 
+has "pyright: a refreshed fastapi project excludes the harness mirror" '.claude/.harness-base' "$T/fa/pyrightconfig.json"
+#@pc-chunk
 # The py-sonar gate wants the exact codes in select or extend-select, so a project that selects "C" or "ALL" still gets them written, and the gate passes after the refresh.
-mkdir -p "$T/stub"; printf '#!/usr/bin/env bash\nexit 0\n' >"$T/stub/complexipy"; chmod +x "$T/stub/complexipy"
-gate() { (cd "$1" && env -u CI PATH="$T/stub:$T/nodebin:/usr/bin:/bin" bash scripts/check-py-sonar.sh 2>&1); }
 for form in '"C"' '"ALL"' '"C9", "A001"'; do
   tag=$(printf '%s' "$form" | tr -dc 'A-Za-z0-9')
   mkdir -p "$T/fd$tag"; seed "$T/fd$tag" fastapi
@@ -254,25 +285,23 @@ codes=$(tomlq "$T/fh/pyproject.toml" 'd["tool"]["ruff"]["lint"]["extend-select"]
 case "$codes" in *"C901"*) ok "fastapi: a pyproject with no [tool.ruff] table gets extend-select" ;; *) no "fastapi: no [tool.ruff] table, extend-select: $codes" ;; esac
 has "fastapi: the [project] table is kept" 'name = "x"' "$T/fh/pyproject.toml"
 
+#@pc-chunk
 echo "== pyright exclude keeps the harness mirror out (item 164)"
 mkdir -p "$T/pyx"; printf '{\n  "exclude": ["build"],\n  "typeCheckingMode": "strict"\n}\n' >"$T/pyx/pyrightconfig.json"
 PATH="$RUNPATH" bash "$ROOT/skills/migrate/general/refresh-toolchain.sh" "$T/pyx" fastapi "$ROOT/skills/scaffold/shared" >/dev/null 2>&1
 has "pyright: an explicit exclude gains the harness mirror" '.claude/.harness-base' "$T/pyx/pyrightconfig.json"
 has "pyright: the project's own exclude entry is kept" '"build"' "$T/pyx/pyrightconfig.json"
-has "pyright: a refreshed fastapi project excludes the harness mirror" '.claude/.harness-base' "$T/fa/pyrightconfig.json"
 
+#@pc-chunk
 echo "== unsupported shape prints a manual step"
 seed "$T/odd" nextjs
 printf 'import js from "@eslint/js";\nexport default wrap(js.configs.recommended);\n' >"$T/odd/eslint.config.mjs"
 out=$(refresh "$T/odd")
 case "$out" in *"ignores: ['scripts/"*) ok "open shape: manual ignore note printed" ;; *) no "open shape: no manual ignore note" ;; esac
 
+#@pc-chunk
 echo "== the adopt wrapper export (const tcConfig = [ ... ]; export default tcConfig;) gets the ignores only when it is unambiguous"
 # Every fixture already holds the complexity rule, so only the ignores step touches the config.
-RULE="  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },"
-tcfix() { # name, body [, stack]: a seeded project (nextjs unless a stack is given) whose eslint config is the given text
-  seed "$T/$1" "${3:-nextjs}" && printf '%s\n' "$2" >"$T/$1/eslint.config.mjs"
-}
 tcfix tc-ok "import js from \"@eslint/js\";
 
 const tcConfig = [
@@ -289,12 +318,6 @@ case "$out" in *"Added the ignores for the seeded harness files"*) ok "tcConfig 
 c1=$(cksum <"$T/tc-ok/eslint.config.mjs"); refresh "$T/tc-ok" >/dev/null; c2=$(cksum <"$T/tc-ok/eslint.config.mjs")
 if [ "$c1" = "$c2" ]; then ok "tcConfig wrapper: a second refresh changes no byte"; else no "tcConfig wrapper: second refresh changed the config"; fi
 
-untouched() { # name, label: the config is byte-identical after a refresh and the manual note is printed
-  local before after o
-  before=$(cksum <"$T/$1/eslint.config.mjs"); o=$(refresh "$T/$1"); after=$(cksum <"$T/$1/eslint.config.mjs")
-  if [ "$before" = "$after" ]; then ok "$2: the config is not written"; else no "$2: the config was changed"; fi
-  case "$o" in *"ignores: ['scripts/"*) ok "$2: the manual ignore note is printed" ;; *) no "$2: no manual ignore note: $o" ;; esac
-}
 tcfix tc-two "import js from \"@eslint/js\";
 
 const tcConfig = [
@@ -345,6 +368,7 @@ refresh "$T/tc-old" >/dev/null
 has "old export default [ form: seeded scripts ignored" 'check-comments' "$T/tc-old/eslint.config.mjs"
 if [ "$(sed -n '3p' "$T/tc-old/eslint.config.mjs")" = "export default [" ] && sed -n '4,5p' "$T/tc-old/eslint.config.mjs" | grep -q "ignores"; then ok "old export default [ form: ignores inserted right after the anchor"; else no "old export default [ form: no ignores block after the anchor"; fi
 
+#@pc-chunk
 echo "== the tcConfig wrapper on the other stacks"
 for st in vite-react nestjs; do
   tcfix "tc-ok-$st" "import js from \"@eslint/js\";
@@ -371,6 +395,7 @@ export default tcConfig;" "$st"
   untouched "tc-let-$st" "$st: a let tcConfig"
 done
 
+#@pc-chunk
 echo "== the tcConfig anchor fails closed on a declaration it cannot trust"
 tcfix tc-var "import js from \"@eslint/js\";
 
@@ -465,4 +490,5 @@ $RULE
 export default tcConfig;"
 untouched tc-str-name2 "tcConfig named in a string"
 
-if [ "$fail" -eq 0 ]; then echo "all ok"; else echo "FAILED"; exit 1; fi
+#@pc-footer
+exit $fail
