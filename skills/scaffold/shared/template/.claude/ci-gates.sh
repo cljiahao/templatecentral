@@ -366,19 +366,36 @@ for dep in deps:
         ids = [vuln.get("id")] + list(vuln.get("aliases") or [])
         print(name + "|n/a|" + (" ".join(i for i in ids if i) or "unnamed"))
 PY
-    # One pip-audit run: $1 requirements file, $2 label for messages, remaining arguments are extra pip-audit flags.
+    # One pip-audit run: $1 requirements file, $2 label for messages, $3 private work folder, remaining arguments are extra pip-audit flags. Each run keeps its own files, so several run at the same time; the findings are collected from the folders after every run has ended.
     py_audit() {
-      local file=$1 label=$2 rc arc
-      shift 2
+      local file=$1 label=$2 w=$3 rc arc
+      shift 3
+      mkdir -p "$w" || fail "cannot create a work folder for the audit ($label)"
       # pip-audit reports no severity, so every known vulnerability counts.
       # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
-      pipx run "pip-audit==${PIP_AUDIT_VERSION}" -r "$file" "$@" --format json --progress-spinner off > "$tmp/report.json" 2> "$tmp/err.txt"
+      pipx run "pip-audit==${PIP_AUDIT_VERSION}" -r "$file" "$@" --format json --progress-spinner off > "$w/report.json" 2> "$w/err.txt"
       arc=$?
-      python3 -I "$tmp/pa.py" "$tmp/report.json" > "$tmp/run.txt"; rc=$?
+      python3 -I "$tmp/pa.py" "$w/report.json" > "$w/run.txt"; rc=$?
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label)"
-      [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label)"; }
-      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label)"; }
-      cat "$tmp/run.txt" >> "$tmp/found"
+      [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label)"; }
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label)"; }
+    }
+    # The pip-audit runs of one gate run go out together: each waits on the package index, so the wall time is the slowest run, not their sum. A run that fails fails the gate, and the findings of all runs are read afterwards, as before.
+    pa_pids=()
+    pa_n=0
+    py_audit_bg() {
+      pa_n=$((pa_n + 1))
+      ( py_audit "$1" "$2" "$tmp/pa.$pa_n" "${@:3}" ) &
+      pa_pids+=("$!")
+    }
+    py_audit_wait() {
+      local pid bad=0
+      for pid in ${pa_pids[@]+"${pa_pids[@]}"}; do wait "$pid" || bad=1; done
+      [ "$bad" -eq 0 ] || exit 1
+      for f in "$tmp"/pa.*/run.txt; do
+        [ -f "$f" ] || continue
+        cat "$f" >> "$tmp/found"
+      done
     }
     reqs=()
     for f in requirements*.txt; do if [ -f "$f" ]; then reqs+=("$f"); fi; done
@@ -415,12 +432,16 @@ JS
     if [ -f uv.lock ] || [ "${#reqs[@]}" -gt 0 ]; then
       audited=1
       need pipx
+      # Several runs start together, so pipx must have built its pip-audit environment before they do; a cold start of two runs at once would write the same cache folder. A failure here is ignored: the runs below fail on their own.
+      if [ "$(( ${#reqs[@]} + $([ -f uv.lock ] && echo 1 || echo 0) ))" -gt 1 ]; then
+        pipx run "pip-audit==${PIP_AUDIT_VERSION}" --version > /dev/null 2>&1 < /dev/null || true
+      fi
       if [ -f uv.lock ]; then
         need uv
         # --no-emit-project: a packaged project exports itself as "-e .", which pip-audit can only skip.
         uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export)"; }
         # The export is hash-pinned, so pip-audit has nothing to resolve or build.
-        py_audit "$tmp/req.txt" uv.lock --no-deps --disable-pip
+        py_audit_bg "$tmp/req.txt" uv.lock --no-deps --disable-pip
       fi
       n=0
       for f in ${reqs[@]+"${reqs[@]}"}; do
@@ -444,8 +465,9 @@ JS
             [ "$skip" -eq 1 ] || printf '%s\n' "$line" >> "$src"
           done < "$f"
         fi
-        py_audit "$src" "$f"
+        py_audit_bg "$src" "$f"
       done
+      py_audit_wait
     fi
     [ "$audited" -eq 1 ] || fail "no lockfile found (pnpm-lock.yaml, uv.lock or requirements*.txt) — nothing to audit"
     blocked=""
