@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash) — block the accidental ways an agent weakens the git-hook layer. Exit 2 = block.
 # Blocked in a Bash command: git commit/push with --no-verify, git commit with -n (also in a cluster such as -an), git -c core.hooksPath=… or
-# git config core.hooksPath, and LEFTHOOK=0 / LEFTHOOK_SKIP= / LEFTHOOK_EXCLUDE= as an env prefix (also after env or export).
+# git config core.hooksPath, and LEFTHOOK=0 / LEFTHOOK_SKIP= / LEFTHOOK_EXCLUDE= / GIT_CONFIG_COUNT= / GIT_CONFIG_PARAMETERS= as an env prefix (also after env or export).
 # Documented limits, deliberately not caught: quoted text is dropped before the check (so a quoted flag or core.hooksPath passes, and so does a commit message that
 # mentions --no-verify); obfuscation, variables, aliases, eval, sh -c and subshells; any other tool or an edit made outside the agent.
 # Not parsed: a heredoc body or a trailing # comment that mentions --no-verify or -n (unquoted) may be refused falsely.
@@ -22,5 +22,5 @@ deny() { echo "BLOCKED: $1 Fix the failure instead." >&2; exit 2; }
 re="${g}(commit|push)${a}--no-verify(\$|[^[:alnum:]-])"; [[ $c =~ $re ]] && deny "--no-verify on git commit/push bypasses the git hooks."
 re="${g}commit${a}-[a-zA-Z]*n[a-zA-Z]*(\$|[[:space:]])"; [[ $c =~ $re ]] && deny "-n (--no-verify) on git commit bypasses the pre-commit hooks."
 re="${g}[^;&|]*core\\.[Hh][Oo][Oo][Kk][Ss][Pp][Aa][Tt][Hh]"; [[ $c =~ $re ]] && deny "core.hooksPath re-points or disables the git-hook layer."
-re='(^|[;&|(])[[:space:]]*((env|export)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(LEFTHOOK=0|LEFTHOOK_SKIP=|LEFTHOOK_EXCLUDE=)'; [[ $c =~ $re ]] && deny "LEFTHOOK=0 / LEFTHOOK_SKIP / LEFTHOOK_EXCLUDE disables the git-hook layer."
+re='(^|[;&|(])[[:space:]]*((env|export)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(LEFTHOOK=0|LEFTHOOK_SKIP=|LEFTHOOK_EXCLUDE=|GIT_CONFIG_COUNT=|GIT_CONFIG_PARAMETERS=)'; [[ $c =~ $re ]] && deny "LEFTHOOK=0 / LEFTHOOK_SKIP / LEFTHOOK_EXCLUDE / GIT_CONFIG_COUNT / GIT_CONFIG_PARAMETERS disables or re-points the git-hook layer."
 exit 0

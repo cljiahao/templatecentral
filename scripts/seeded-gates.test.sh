@@ -282,6 +282,15 @@ dc
 check 0 "$RC" "diffcover passes when the report has lines"
 has "covers the changed source lines" "$OUT" "diffcover prints one success line"
 
+# No fetchable base: skipped with a note locally, still a failure in CI.
+dc_repo dc-nobase src/more.ts
+git -C "$R" update-ref -d refs/remotes/origin/main
+dc
+check 0 "$RC" "diffcover skips locally when no base ref is fetchable"
+has "no base ref" "$OUT" "diffcover no-base skip says why"
+OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?
+check 1 "$RC" "diffcover still fails in CI when the base is missing"
+
 dc_repo dc-docs README.md
 printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
 dc
@@ -314,10 +323,15 @@ for form in main origin/main refs/heads/main refs/remotes/origin/main; do
   has "--compare-branch=origin/main " "$OUT" "base form [$form] resolves to origin/main"
   hasnt "origin/origin" "$OUT" "base form [$form] never doubles the prefix"
 done
-OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
-check 1 "$RC" "diffcover with an unknown base ref fails"
+# An unknown base ref cannot be told from an offline clone cheaply, so locally it skips with a note and in CI (CI set) it fails.
+OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
+check 1 "$RC" "diffcover with an unknown base ref fails in CI"
 has "origin/nosuch not found" "$OUT" "an unknown base ref is named once, as origin/nosuch"
 hasnt "origin/origin" "$OUT" "an unknown base ref is not doubled"
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
+check 0 "$RC" "diffcover with an unknown base ref skips locally"
+has "no base ref" "$OUT" "the local skip names the missing base ref"
+has "origin/nosuch not found" "$OUT" "the local skip names origin/nosuch once"
 dclocal 1
 check 0 "$RC" "diffcover skips when TC_LOCAL_RUN=1 marks a local run and the output is missing ($OUT)"
 has "TC_LOCAL_RUN=1 marks a local run" "$OUT" "diffcover local skip says why"
