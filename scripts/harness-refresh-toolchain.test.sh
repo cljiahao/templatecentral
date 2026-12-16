@@ -244,7 +244,7 @@ has "fastapi: pylint max-args written" 'max-args = 7' "$T/fa/pyproject.toml"
 has "fastapi: test per-file-ignores written" 'S101' "$T/fa/pyproject.toml"
 has "fastapi: pytest pythonpath written" 'pythonpath' "$T/fa/pyproject.toml"
 has "fastapi: vulture config written" '[tool.vulture]' "$T/fa/pyproject.toml"
-for dep in 'import-linter==2.17' 'vulture>=2.16' 'complexipy>=9.0.0'; do has "fastapi: requirements-dev pins $dep" "$dep" "$T/fa/requirements-dev.txt"; done
+for dep in 'import-linter==2.17' 'vulture>=2.16' 'complexipy>=9.0.0' 'pytest-xdist>=3.8.0'; do has "fastapi: requirements-dev pins $dep" "$dep" "$T/fa/requirements-dev.txt"; done
 case "$out" in *importlinter*) ok "fastapi: importlinter left to the project with a NOTE" ;; *) no "fastapi: no importlinter NOTE: $out" ;; esac
 mkdir -p "$T/fb"; seed "$T/fb" fastapi
 printf '[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F"]\nignore = ["S101"]\n\n[tool.pytest.ini_options]\npythonpath = ["app"]\n\n[tool.pyright]\nvenvPath = "."\nvenv = ".env"\npythonVersion = "3.12"\n' >"$T/fb/pyproject.toml"

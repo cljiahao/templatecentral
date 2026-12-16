@@ -419,10 +419,10 @@ else
   echo "NOTE: add the seeded helpers $helpers to extend-exclude in the config ruff reads (ruff.toml, .ruff.toml or pyproject.toml) yourself: plain ruff check . fails on them otherwise."
 fi
 
-# The dev tools the seeded gates run (import-linter, vulture, complexipy) are pinned as the stack template pins them; an existing line of the project is never rewritten.
+# The dev tools the seeded gates run (import-linter, vulture, complexipy, and pytest-xdist for the parallel pre-push test run) are pinned as the stack template pins them; an existing line of the project is never rewritten.
 rd=$P/requirements-dev.txt
 if regular "$rd"; then
-  for pkg in import-linter vulture complexipy; do
+  for pkg in import-linter vulture complexipy pytest-xdist; do
     grep -iEq "^$pkg([<>=!~]|\$)" "$rd" && continue
     line=$(grep -iE "^$pkg([<>=!~]|\$)" "$SK/template/requirements-dev.txt" | head -n 1)
     [ -n "$line" ] || stop "$SK/template/requirements-dev.txt has no $pkg line"
@@ -431,7 +431,7 @@ if regular "$rd"; then
     echo "Added $line to requirements-dev.txt."
   done
 else
-  echo "NOTE: no regular requirements-dev.txt: add import-linter, vulture and complexipy (pins in the stack template's requirements-dev.txt) to the project's dev dependencies yourself; the layer, dead-code and py-sonar gates need them."
+  echo "NOTE: no regular requirements-dev.txt: add import-linter, vulture, complexipy and pytest-xdist (pins in the stack template's requirements-dev.txt) to the project's dev dependencies yourself; the layer, dead-code and py-sonar gates need them."
 fi
 
 # The seeded gates read the template's ruff rule set, the tidy-imports and pylint settings, the pytest pythonpath and the vulture config. Each one is written only where the project has none; a project value stays and is reported.

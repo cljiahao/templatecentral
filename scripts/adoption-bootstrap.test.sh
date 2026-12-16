@@ -75,6 +75,17 @@ baseline 'duplication\tsrc/app.ts\t4\n'
 commit_all "$D"
 rat; check 0 "$EC" "probe 1b: a duplication row in the adoption baseline passes the ratchet ($OUT)"
 
+# 1b2 the adoption baseline may hold the bundle-size and licences rows; a row for a gate the harness does not know is still refused.
+adopt p1b2
+baseline 'bundle-size\t.\t876544\nlicences\ts3transfer MIT\t1\n'
+commit_all "$D"
+rat; check 0 "$EC" "probe 1b2: bundle-size and licences rows in the adoption baseline pass the ratchet ($OUT)"
+adopt p1b3
+baseline 'bundle-size\t.\t876544\nfrobnicate\tx\t1\n'
+commit_all "$D"
+rat; check 1 "$EC" "probe 1b3: a row for an unknown gate is still refused ($OUT)"
+has "new baseline file" "$OUT" "probe 1b3: the baseline is reported as a new file"
+
 # 1c the grant must vouch for the helpers that judge the baseline: a manifest without a row for lib.sh (others valid) is no baseline grant.
 adopt p1c
 baseline 'lint\tsrc/app.ts\t3\n'

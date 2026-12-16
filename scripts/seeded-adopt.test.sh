@@ -397,7 +397,7 @@ has "pyright>=" "$rd" "adopt adds pyright to requirements-dev.txt"
 has "pytest-cov>=" "$rd" "adopt adds pytest-cov"
 has "lefthook>=" "$rd" "adopt adds lefthook"
 check "1" "$(grep -c '^pytest>=8$' "$A2/requirements-dev.txt")" "adopt keeps the project's pytest line"
-for pat in .coverage coverage.xml htmlcov/; do check "1" "$(grep -cxF -- "$pat" "$A2/.gitignore")" "adopt adds $pat for fastapi"; done
+for pat in /dist/ .coverage coverage.xml htmlcov/; do check "1" "$(grep -cxF -- "$pat" "$A2/.gitignore")" "adopt adds $pat for fastapi"; done
 before=$(cat "$A2/requirements-dev.txt")
 TC_STACK=fastapi TC_PART=adopt bash "$SHARED/tc-copy.sh" "$A2" > /dev/null 2>&1
 check "$before" "$(cat "$A2/requirements-dev.txt")" "a second adopt leaves requirements-dev.txt as it was"
