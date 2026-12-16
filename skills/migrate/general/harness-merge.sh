@@ -11,6 +11,8 @@
 #                            or equals the origin_hash .claude/harness.json records for it (the dropped lines are listed),
 #                            or when the project's lines are all in the new version, in the same order and no more often; otherwise refused, naming each line
 #                            (a CRLF file is refused with that cause named: convert it to LF first)
+#                            when the replacement drops a NAME=value line (guard=...), each tracked file outside .claude/ that reads that name is named in a WARN, with the supported replacement; project code is never edited
+# .claude/hooks/stop-checks.sh and lefthook.yml have no merge: the refusal names the one supported step (take the template whole, after a diff)
 # Any other path is refused: merge it by hand. A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
 # The kept top-level settings keys can act: "env" sets environment variables for the tools Claude Code starts, and "statusLine" names a command Claude Code runs. They stay on the closed list
 # because they are the project's own settings, not a guard; the merge copies them as the project wrote them, so review them in the diff.
@@ -34,6 +36,8 @@ case "$REL" in *"$NL"*|/*|..|../*|*/..|*/../*|'') die "bad path: $REL" ;; esac
 [ "$P" != / ] || die "the project directory is the filesystem root"
 case "$REL" in
   .claude/settings.json|CHANGELOG.md|.claude/verify-harness.sh) ;;
+  .claude/hooks/stop-checks.sh|lefthook.yml)
+    refuse "$REL has no line merge: a merge would keep your lines the template dropped. Run: diff $REL $REL$NEWSUF; then take the template whole with: mv -f $REL$NEWSUF $REL (your own changes to $REL are lost, so copy any you need into the new file first; for stop-checks.sh put project steps in .claude/hooks/local/), then run: bash .claude/regen-harness.sh" ;;
   *) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;;
 esac
 SC=$REL$NEWSUF
@@ -78,6 +82,16 @@ except Exception:
   else
     awk -v k="\"$REL\"" 'index($0, k) && /: *[{]/ { b = 1; next } b && /"origin_hash"/ { sub(/.*"origin_hash"[^"]*"/, ""); sub(/".*/, ""); print; exit } b && /[}]/ { exit }' "$hj"
   fi
+}
+
+# dropped_refs <lines>: for each column-0 NAME= key among the dropped lines, the tracked files outside .claude/ that mention NAME=, as "  file:line: text" (at most 10 per key; none when the project is not a git checkout).
+dropped_refs() {
+  local key
+  command -v git >/dev/null 2>&1 && git -C "$P" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  printf '%s\n' "$1" | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort -u | while IFS= read -r key; do
+    (cd "$P" && git ls-files -z -- . ':(exclude).claude' | xargs -0 grep -HnIE -- "(^|[^A-Za-z0-9_])$key=" 2>/dev/null) | head -n 10 | cut -c1-160 |
+      awk -v k="$key" '{ printf "  %s  (reads %s=)\n", $0, k }'
+  done
 }
 
 finish() {
@@ -132,6 +146,14 @@ case "$REL" in
 $(printf '%s\n' "$lost" | cut -c1-160 | head -n 20 | awk '{ printf "  %s\n", $0 }')"
         if [ "$nlost" -gt 20 ]; then msg="$msg
   ... and $((nlost - 20)) more line(s) not shown"; fi
+      fi
+      # A dropped NAME=value line can be read by project code (a test that greps verify-harness.sh for guard=): name each reader.
+      refs=$(dropped_refs "$lost")
+      if [ -n "$refs" ]; then
+        msg="$msg
+WARN: project files outside .claude/ read a line that the new $REL no longer holds, so they will fail until changed (this merge never edits project code):
+$refs
+  Replacement: the guarded files are listed by: bash scripts/gate-ratchet.sh --list-guarded HEAD"
       fi
       finish "$msg
 Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh."
