@@ -17,7 +17,7 @@
 # Bundle: an app over its max_gzip_kb budget at adoption records its gzip total in bytes as one entry (file = the frontend folder, "." unless BUNDLE_DIR is set). check-bundle-size.sh reads that entry itself and passes while the total stays within it; growth, or a project with no entry, fails as before. Recording needs an existing build (it never builds); with none, run --gate-baseline again after a build.
 # Licences: one entry per package name and licence not accepted at adoption (file = "<package name> <licence>", version dropped, count 1). check-licences.sh reads the entries itself: a baselined pair passes, any other package or licence fails. Installed dependencies are needed to record.
 # Neither gate is judged by "run check" or "run prune": their scripts read the baseline themselves, so CI runs the same rule. Recording runs the script with TC_BASELINE_OFF=1 (the script then ignores the baseline, which can only make it stricter).
-# Dockerfile: with hadolint not installed the entry is not recorded (the built-in rules alone find fewer findings than CI does); a NOTE says to install hadolint and run --gate-baseline again.
+# Dockerfile: when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), the entry is not recorded, because the built-in rules alone find fewer findings than CI does; a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network; nothing is read from .env files.
 # Will not catch (documented limits, the gate is a standard check and not a loophole chase):
@@ -502,8 +502,7 @@ gate_run() {
           done
           [ "$found" -eq 1 ] || { SKIP="no workflow or pipeline file"; return 1; } ;;
         dockerfile)
-          if [ -z "$(find "$ROOT" \( -name node_modules -o -name .git -o -name .venv \) -prune -o -type f \( -name Dockerfile -o -name 'Dockerfile.*' \) -print -quit)" ]; then SKIP="no Dockerfile"; return 1; fi
-          if [ "$RUNMODE" != check ] && [ "$RUNMODE" != prune ] && ! command -v hadolint >/dev/null 2>&1; then SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded (CI runs hadolint and finds more). Install hadolint, then re-run --gate-baseline"; return 1; fi ;;
+          if [ -z "$(find "$ROOT" \( -name node_modules -o -name .git -o -name .venv \) -prune -o -type f \( -name Dockerfile -o -name 'Dockerfile.*' \) -print -quit)" ]; then SKIP="no Dockerfile"; return 1; fi ;;
         route-logging)
           command -v node >/dev/null 2>&1 || { SKIP="node not found"; SKIPKIND=cannot; return 1; } ;;
       esac
@@ -511,7 +510,10 @@ gate_run() {
         docs) (cd "$ROOT" && bash scripts/check-docs.sh --raw) >"$W/out.txt" 2>&1; RCV=$? ;;
         route-logging) (cd "$ROOT" && node scripts/check-route-logging.mjs) >"$W/out.txt" 2>&1; RCV=$? ;;
         *) (cd "$ROOT" && bash "scripts/$f") >"$W/out.txt" 2>&1; RCV=$? ;;
-      esac ;;
+      esac
+      if [ "$g" = dockerfile ] && [ "$RUNMODE" != check ] && [ "$RUNMODE" != prune ] && grep -q 'hadolint is not installed' "$W/out.txt" 2>/dev/null; then
+        SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded (CI runs hadolint and finds more). Install hadolint, then re-run --gate-baseline"; return 1
+      fi ;;
   esac
   return 0
 }
