@@ -402,7 +402,7 @@ if [ "$PART" = adopt ]; then
   gi_common=".agents${NL}.claude/skill-usage.log${NL}diff-cover.txt${NL}sbom.json"
   case "$V" in
     ts) gi_stack="/coverage${NL}*.tsbuildinfo${NL}/dist${NL}/dist/" ;;
-    py) gi_stack=".coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
+    py) gi_stack="/dist/${NL}.coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
   esac
   gi_pats=()
   while IFS= read -r l; do [ -z "$l" ] || gi_pats+=("$l"); done <<TC_PATS
@@ -416,7 +416,7 @@ TC_PATS
   append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
   rm -f -- "$srcl"
   # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
-  fmt_sum() { local f; for f in knip.jsonc eslint.config.mjs package.json; do printf '%s:%s\n' "$f" "$(cksum < "$TGT/$f" 2>/dev/null)"; done; }
+  fmt_sum() { local f; for f in knip.jsonc eslint.config.mjs package.json; do printf '%s:%s\n' "$f" "$(cksum 2>/dev/null < "$TGT/$f")"; done; }
   fmt_before=$(fmt_sum)
   if [ "$V" = ts ]; then
     # Prettier would reformat hash-guarded seeded files and fail the format check, so the ignore file lists what this stack's own one lists.
@@ -576,7 +576,7 @@ JS
         "{$NL  \"\$schema\": "*"$NL  // reason: "*"$NL  \"entry\": "*"$NL  // reason: "*"$NL  \"ignore\": "*",") ;;
         *) stop "$kt does not start with the \$schema, entry and ignore keys this step copies" ;;
       esac
-      { printf '%s\n' "${kh%,}"; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
+      { printf '%s\n' "$kh"; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
       echo "Wrote $kn from the stack template (\$schema, entry and ignore only): run pnpm add -D knip and pnpm exec knip, then record its findings in the gate baseline (adopt-install.md step 10)."
     fi
   fi

@@ -184,7 +184,14 @@ IGNORE:.claude/.harness-base'); mkdir -p "$d/.claude/.harness-base/hooks/local";
 run "P3: ignoring .claude/.harness-base/** is accepted" "$d" "" 0; contains "P3 names the base copies" ".claude/.harness-base/**" "$out"
 d=$(newts p3b 'RULE error 15
 IGNORE:.claude/hooks'); mkdir -p "$d/.claude/hooks/local"; echo 'module.exports = 1;' >"$d/.claude/hooks/local/own.cjs"; gitc "$d" add -A
-run "P3: a base-copy exemption does not cover .claude/hooks (project hook)" "$d" "" 1
+run "P3: ignoring only .claude/hooks/** (harness-owned path) is accepted" "$d" "" 0; contains "P3b names the harness path" ".claude/**" "$out"
+d=$(newts p3c 'RULE error 15
+IGNORE:.claude'); mkdir -p "$d/.claude/hooks/local"; echo 'module.exports = 1;' >"$d/.claude/hooks/local/own.cjs"; gitc "$d" add -A
+run "P3: ignoring .claude/** is accepted" "$d" "" 0
+d=$(newts p3d 'RULE error 15
+IGNORE:.claude
+IGNORE:src'); gitc "$d" add -A
+run "P3: ignoring .claude/** and src/** still fails on src" "$d" "" 1; contains "P3d names src, not .claude" "ignores project code in: src/lib/a.ts" "$out"
 run "P4: ignoring src/** is refused" "$(newts p4 'RULE error 15
 IGNORE:src')" "" 1; contains "P4 names src" "ignores project code in: src/lib/a.ts" "$out"
 d=$(newts p5 'RULE error 15
@@ -239,7 +246,7 @@ check "allow-list mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-
 d=$(newts p5m 'RULE error 15
 IGNORE:public'); mkdir -p "$d/public" "$d/.claude"; echo 'var a = 1;' >"$d/public/app.js"; printf 'public\n' >"$d/.claude/complexity-ignore-allow.txt"; gitc "$d" add -A
 run "revert proof: without the allow-list reader the entry no longer excuses public" "$d" "$T/mut-ual.sh" 1
-sed 's/ || f.startsWith(BASE)//' "$SCRIPT" >"$T/mut-base.sh"
+sed 's/ || f.startsWith(BASE) || f.startsWith(".claude\/")//' "$SCRIPT" >"$T/mut-base.sh"
 check "base mutant differs from the script" 1 "$(cmp -s "$SCRIPT" "$T/mut-base.sh"; echo $?)"
 run "revert proof: without the base exemption the base copy is project code" "$(d=$(newts p3m 'RULE error 15
 IGNORE:.claude/.harness-base'); mkdir -p "$d/.claude/.harness-base/x"; echo 'module.exports = 1;' >"$d/.claude/.harness-base/x/own.cjs"; gitc "$d" add -A; echo "$d")" "$T/mut-base.sh" 1
@@ -247,8 +254,7 @@ d=$(newts p8 'RULE error 15
 IGNORE:.claude/hooks'); seedfile "$d" .claude/hooks/user-prompt-guard.cjs template-ts/.claude/hooks/user-prompt-guard.cjs
 run "P8: a seeded hook listed in seeded-paths.txt is accepted when the hook directory is ignored" "$d" "" 0
 mkdir -p "$d/.claude/hooks/local"; echo 'module.exports = 1;' >"$d/.claude/hooks/local/own.cjs"; gitc "$d" add -A
-run "P8: a project hook under .claude/hooks/local/ stays refused" "$d" "" 1; contains "P8 names the project hook" "ignores project code in: .claude/hooks/local/own.cjs" "$out"
-case "$out" in *user-prompt-guard*) echo "FAIL P8: the seeded hook is named as project code"; fail=1 ;; *) echo "ok   P8: the seeded hook is not named" ;; esac
+run "P8: a project hook under .claude/hooks/local/ is harness territory and accepted" "$d" "" 0
 for shape in 'const eslintConfig = defineConfig([' 'export default defineConfig([' 'export default defineConfig(' 'export default tseslint.config(' 'export default ['; do
   d=$(newts "p7$RANDOM" 'RULE error 15'); close='])'; case "$shape" in *'(') close=')' ;; 'export default [') close=']' ;; esac
   { printf "import sonarjs from 'eslint-plugin-sonarjs';\n\n%s\n  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },\n%s;\n" "$shape" "$close"; case "$shape" in const*) echo "export default eslintConfig;" ;; esac; } >"$d/eslint.config.mjs"

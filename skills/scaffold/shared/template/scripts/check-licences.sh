@@ -7,6 +7,7 @@
 # LICENCES_SCOPE=prod|all applies to Python only and defaults to prod: Python checks only the packages named in the hashed requirements.txt (the environment may also hold dev tools), because that file is what the deploy installs. all checks everything installed.
 # The Python reading lives in scripts/py-env.py next to this script, shared with generate-sbom.sh. In GitHub Actions and Azure Pipelines the list-path overrides are refused.
 # Strict by design: several Python licence classifiers on one package are joined with AND, so a dual-licensed package that lists two classifiers needs both allowed.
+# Adoption baseline: gate-baseline.sh records the not-allowed licences found at adoption (entries "licences", "<package name> <licence>"); those pairs pass, anything else fails. 'Apache License 2.0' is read as Apache-2.0.
 # Exit: 0 ok, 1 a licence is not allowed, 2 the check could not run.
 # Usage: bash scripts/check-licences.sh        Env: ALLOWED_LICENCES_FILE, LICENCE_EXCEPTIONS_FILE override the list paths.
 set -uo pipefail
@@ -79,7 +80,7 @@ list_python() {
 # A package whose name matches a pattern in the exceptions file may also use that exception's licence.
 judge() {
   awk -F '\t' -v allow_file="$allow" -v exc_file="$exc" -v data_file="$1" '
-    function norm(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return tolower(s) }
+    function norm(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); s = tolower(s); if (s == "apache license 2.0") s = "apache-2.0"; return s }
     function glob2re(g,   i, c, r) {
       r = "^"
       for (i = 1; i <= length(g); i++) {
@@ -195,6 +196,14 @@ if [ "$?" -gt 1 ]; then die "cannot read the licence findings"; fi
 bad_count=$(wc -l < "$tmp/bad.tsv" | tr -d ' ')
 if [ "$bad_count" -gt 0 ]; then
   if ! sort -u "$tmp/bad.tsv" > "$tmp/bad.sorted" 2> /dev/null || [ ! -s "$tmp/bad.sorted" ]; then cp "$tmp/bad.tsv" "$tmp/bad.sorted" || die "cannot read the licence findings"; fi
+  # Adoption baseline: "licences" entries in .claude/gate-baseline.txt, file = "<package name> <licence>" (version dropped). A listed pair passes; any other finding fails. TC_BASELINE_OFF=1 ignores the file.
+  root=$PWD; bl_file=$root/.claude/gate-baseline.txt
+  if [ -z "${TC_BASELINE_OFF:-}" ] && [ -f "$bl_file" ] && [ ! -L "$bl_file" ]; then
+    awk -F '\t' 'FILENAME == ARGV[1] { if ($1 == "licences") ok[$2] = 1; next } { n = $1; sub(/@[^@\/]+$/, "", n); if (!((n " " $2) in ok)) print }' "$bl_file" "$tmp/bad.sorted" > "$tmp/bad.new" 2> /dev/null || die "cannot read $bl_file"
+    base_n=$(($(wc -l < "$tmp/bad.sorted") - $(wc -l < "$tmp/bad.new")))
+    cp "$tmp/bad.new" "$tmp/bad.sorted" || die "cannot read the licence findings"
+    if [ ! -s "$tmp/bad.sorted" ]; then echo "check-licences: ok ($total packages, $stacks; $base_n not-allowed licence(s) are in the adoption baseline $bl_file)"; exit 0; fi
+  fi
   while IFS="$(printf '\t')" read -r pkg lic; do
     printf 'check-licences: %s has licence %s, which is not in %s. Replace the package, or add the licence to the list (or one package to %s) after a human decision (legal review).\n' "$pkg" "$lic" "$allow" "${LICENCE_EXCEPTIONS_FILE:-.claude/licence-exceptions.txt}" >&2
   done < "$tmp/bad.sorted"

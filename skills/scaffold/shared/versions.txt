@@ -145,6 +145,7 @@ pip pyright             >=1.1.414
 pip pytest              >=9.2.0
 pip pytest-asyncio      >=1.4.1
 pip pytest-cov          >=7.1.0
+pip pytest-xdist        >=3.8.0
 pip uv                  ==0.13.7
 pip vulture             >=2.16
 pip python-multipart    >=0.0.33

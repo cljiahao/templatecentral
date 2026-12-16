@@ -154,6 +154,11 @@ azure_injection() {
 }
 
 if [ "${#files[@]}" -eq 0 ]; then
+  # External CI: only a default run (no file argument) of a project whose regular, non-symlink .claude/harness.json records top-level "ci": "external" (two-space indent, the exact string) and that holds no workflow file passes, with a NOTE. Any other state still fails.
+  if [ "$#" -eq 0 ] && [ -f .claude/harness.json ] && [ ! -L .claude/harness.json ] && [ "$(grep -cE '^  "ci"[[:space:]]*:[[:space:]]*"external"[[:space:]]*,?[[:space:]]*$' .claude/harness.json)" -eq 1 ]; then
+    echo "check-workflows: NOTE no workflow or pipeline file in the repo: .claude/harness.json records \"ci\": \"external\", so the pipeline is checked where it runs."
+    exit 0
+  fi
   echo "check-workflows: no workflow or pipeline file found" >&2
   exit 1
 fi

@@ -244,4 +244,68 @@ check "H6 the run after that exits 0" 0 "$rc"
 check "H6 the run after that changes no byte" "$th" "$(treehash "$T/h6")"
 check "H6 your edit is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h6/docs/CONSTITUTION.md")"
 
+echo "== J1 external CI: no CI template is re-added and no record is left to go missing"
+seed "$T/j1" || exit 1
+(cd "$T/j1" && rm -rf .github && sed -i.bak 's/^{$/{\n  "ci": "external",/' .claude/harness.json && rm -f .claude/harness.json.bak)
+commit "$T/j1" external
+out=$(run "$T/j1"); contains "J1 dry-run header names external CI" "ci external" "$out"
+out=$(run "$T/j1" --apply); rc=$?
+check "J1 apply exits 0" 0 "$rc"
+check "J1 no workflow file is re-added" no "$([ -e "$T/j1/.github/workflows/ci.yml" ] && echo yes || echo no)"
+check "J1 no CI record is left in harness.json" 0 "$(grep -c '\.github/' "$T/j1/.claude/harness.json")"
+check "J1 harness.json still records external" 1 "$(grep -c '"ci": "external"' "$T/j1/.claude/harness.json")"
+check "J1 check-workflows passes with a NOTE" 0 "$(cd "$T/j1" && bash scripts/check-workflows.sh >/dev/null 2>&1; echo $?)"
+(cd "$T/j1" && sed -i.bak '/"ci": "external"/d' .claude/harness.json && rm -f .claude/harness.json.bak)
+check "J1 check-workflows still fails once the marker is gone" 1 "$(cd "$T/j1" && bash scripts/check-workflows.sh >/dev/null 2>&1; echo $?)"
+# A nested "ci": "external" is not the declaration: neither script treats it as external.
+seed "$T/j1n" || exit 1
+(cd "$T/j1n" && rm -rf .github && sed -i.bak 's/^{$/{\n  "extra": {\n    "ci": "external"\n  },/' .claude/harness.json && rm -f .claude/harness.json.bak)
+commit "$T/j1n" nested
+out=$(run "$T/j1n"); absent "J1 nested ci external: refresh does not treat it as external" "ci external" "$out"
+check "J1 nested ci external: check-workflows still fails" 1 "$(cd "$T/j1n" && bash scripts/check-workflows.sh >/dev/null 2>&1; echo $?)"
+
+echo "== J2 a complete refresh sets the AGENTS.md schema marker; the changelog and vite.config.ts are the project's"
+seed "$T/j2" || exit 1
+sed -i.bak "1s/@[0-9][0-9.]* -->/@0.0.9 -->/" "$T/j2/AGENTS.md" && rm -f "$T/j2/AGENTS.md.bak"
+CL=CHANGELOG; CL=$CL.md
+printf '\n## 1.2.3\n- our own entry\n' >>"$T/j2/$CL"
+sed -i.bak 's/^\(  "seeded_files": {\)$/\1\n    "vite.config.ts": { "origin_hash": "0000000000000000000000000000000000000000000000000000000000000000", "path": "vite.config.ts" },/' "$T/j2/.claude/harness.json" && rm -f "$T/j2/.claude/harness.json.bak"
+set_old_version "$T/j2"; commit "$T/j2" edited
+out=$(run "$T/j2")
+check "J2 dry-run: vite.config.ts is not GONE" 0 "$(printf '%s\n' "$out" | grep -cE '^GONE +vite\.config\.ts')"
+check "J2 dry-run: the changelog is not MODIFIED" 0 "$(printf '%s\n' "$out" | grep -cE "^MODIFIED +$CL")"
+out=$(run "$T/j2" --apply); rc=$?
+check "J2 apply exits 0" 0 "$rc"
+check "J2 line-1 marker is set to the schema floor the templates ship" "$(head -n 1 "$ROOT/skills/scaffold/nestjs/template-agents/AGENTS.md")" "$(head -n 1 "$T/j2/AGENTS.md")"
+check "J2 the rest of AGENTS.md is untouched" 1 "$(grep -c '^## Commands' "$T/j2/AGENTS.md")"
+check "J2 your changelog entry is kept" 1 "$(grep -c 'our own entry' "$T/j2/$CL")"
+contains "J2 apply ends with the gate-baseline next step" "--gate-baseline" "$out"
+contains "J2 apply names the step before the first push" "NEXT before the first push" "$out"
+commit "$T/j2" refreshed; th=$(treehash "$T/j2")
+out=$(run "$T/j2" --apply); rc=$?
+check "J2 second run exits 0" 0 "$rc"
+check "J2 second run changes no byte" "$th" "$(treehash "$T/j2")"
+# A project marker newer than the template's is never downgraded.
+seed "$T/j2n" || exit 1
+sed -i.bak "1s/@[0-9][0-9.]* -->/@99.0.0 -->/" "$T/j2n/AGENTS.md" && rm -f "$T/j2n/AGENTS.md.bak"
+set_old_version "$T/j2n"; commit "$T/j2n" newer
+out=$(run "$T/j2n" --apply)
+contains "J2 newer marker stays" "@99.0.0 -->" "$(head -n 1 "$T/j2n/AGENTS.md")"
+absent "J2 newer marker is not reported as written" "line-1 schema marker" "$out"
+
+echo "== J3 the scaffold route also appends the env names the code reads"
+seed "$T/j3" || exit 1
+sed -i.bak 's/"route": *"adopt"/"route": "scaffold"/' "$T/j3/.claude/harness.json" && rm -f "$T/j3/.claude/harness.json.bak"
+mkdir -p "$T/j3/src"; printf 'export const x = process.env.TC_J3_NAME;\n' >"$T/j3/src/j3.ts"
+[ -f "$T/j3/.env.example" ] || printf '# example\n' >"$T/j3/.env.example"
+set_old_version "$T/j3"; commit "$T/j3" env
+out=$(run "$T/j3" --apply)
+contains "J3 the env name is appended on the scaffold route" "# TC_J3_NAME=" "$(cat "$T/j3/.env.example")"
+
+echo "== J4 first apply of the adopt part prints no knip.jsonc open error"
+mkdir -p "$T/j4"; for p in base stack agents settings late; do TC_STACK=nestjs TC_PART=$p bash "$COPY" "$T/j4" >/dev/null 2>&1; done
+out=$(TC_STACK=nestjs TC_PART=adopt bash "$COPY" "$T/j4" 2>&1)
+absent "J4 no open error for knip.jsonc" "No such file" "$out"
+check "J4 knip.jsonc is in prettier's shape (trailing comma kept)" 1 "$(grep -c '^  "ignore": \[.*\],$' "$T/j4/knip.jsonc")"
+
 exit "$fail"

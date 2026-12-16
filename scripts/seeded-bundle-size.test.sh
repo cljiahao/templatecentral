@@ -77,6 +77,31 @@ case "$OUT" in
   *) check ordered "$OUT" "biggest files are listed largest first" ;;
 esac
 
+# Adoption baseline: record the over-budget total, then pass while it does not grow, fail past it.
+fixture bl nextjs 40
+echo '{}' > "$D/package.json"
+mkdir -p "$D/scripts"; cp "$SH/template/scripts/"* "$D/scripts/"
+blob 90 "$D/.next/static/chunks/main.js"
+run "$D"
+check 1 "$EC" "baseline: an app over budget with no baseline fails"
+BLOUT=$(cd "$D" && bash scripts/gate-baseline.sh run record bundle-size 2>&1)
+has "bundle-size recorded" "$BLOUT" "baseline: run record writes the bundle-size entry ($BLOUT)"
+has "bundle-size" "$(cat "$D/.claude/gate-baseline.txt")" "baseline: the entry is in .claude/gate-baseline.txt"
+run "$D"
+check 0 "$EC" "baseline: the recorded bundle passes ($OUT)"
+has "adoption baseline" "$OUT" "baseline: the pass says it used the baseline"
+run "$D" TC_BASELINE_OFF=1
+check 1 "$EC" "baseline: TC_BASELINE_OFF=1 ignores the baseline"
+blob 30 "$D/.next/static/chunks/more.js"
+run "$D"
+check 1 "$EC" "baseline: a bundle that grew past the recorded size fails"
+blob 5 "$D/.next/static/chunks/more.js"
+rm -f "$D/.next/static/chunks/more.js"
+rm -rf "$D/.next"
+BLOUT=$(cd "$D" && bash scripts/gate-baseline.sh run record bundle-size 2>&1)
+has "build the app" "$BLOUT" "baseline: no build output records nothing and says to build"
+has "bundle-size" "$(cat "$D/.claude/gate-baseline.txt")" "baseline: a failed measurement leaves the recorded entry"
+
 fixture vite-ok vite-react 100
 blob 40 "$D/dist/assets/index-abc.js"
 blob 10 "$D/dist/assets/index-abc.css"

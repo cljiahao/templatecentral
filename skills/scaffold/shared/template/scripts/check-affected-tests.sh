@@ -8,6 +8,8 @@
 # The optional second argument is the name of the remote being pushed to (the hook passes its own first argument). Any name other than origin runs the full suite, because the base is read from origin only. The two git calls that reach the remote read no stdin, never prompt for a password or a host key (GIT_TERMINAL_PROMPT=0, ssh BatchMode added to the ssh command already set) and put -- before the remote name, so a remote that needs a login falls back to the full suite instead of hanging. A remote that answers with more than one default-branch line runs the full suite.
 # Origin URL: the related run needs one plain https://, ssh:// or user@host:path URL with no push URL and no insteadOf or pushInsteadOf rewrite reaching it. A local path, file://, http://, git:// or a loopback host runs the full suite. Residual: an origin URL rewritten by editing it to another network host the attacker controls is not detected, because the URL is local git config.
 # Limit: the script judges HEAD against the remote default branch, not the tips named on the pre-push stdin. A push of another local branch is judged by the checked-out branch. CI runs the full suite on every pushed branch.
+# The full py run uses pytest-xdist (-n auto) when it is installed and the suite has at least 200 test functions: measured on an adopted 913-test project, 305 s serial and 121 s on 8 workers, because a few slow tests overlap. A failed parallel run is repeated serially, and that result decides.
+# Why a red parallel run is repeated serially: a suite whose tests share state (one database file, one port) can fail only under parallel workers, and that must not block a push. The cost is paid on a red push only: the parallel run plus the full serial run (121 s plus 305 s in the measured project, against 305 s before); a green push pays the parallel run alone.
 # Nothing here changes a threshold, a floor or a CI step. A test that the related run skips still runs in CI.
 set -uo pipefail
 
@@ -29,6 +31,15 @@ split_dirs() {
   set +f
 }
 
+# A suite this size or larger runs on all cores when pytest-xdist is importable. Below it the worker start-up costs more than it saves, which is why the seeded suite stays serial. The same tests run, coverage is combined by pytest-cov, and a failed parallel run is repeated serially so a test that only fails under parallel load cannot block a push or hide a failure.
+XDIST_MIN_TESTS=200
+xdist_wanted() {
+  local n
+  python -c 'import xdist' > /dev/null 2>&1 || return 1
+  n=$(grep -r -h -E '^[[:space:]]*(async[[:space:]]+)?def[[:space:]]+test_' --include='*.py' "${pdirs_a[@]%/}" 2> /dev/null | wc -l | tr -d ' ')
+  [ "${n:-0}" -ge "$XDIST_MIN_TESTS" ]
+}
+
 run_full() {
   case "$stack" in
     ts) pnpm run test:ci ;;
@@ -37,6 +48,11 @@ run_full() {
       pdirs=$(bash scripts/py-test-dirs.sh) || exit 1
       split_dirs "$pdirs"
       [ "${#pdirs_a[@]}" -gt 0 ] || exit 1
+      if xdist_wanted; then
+        echo "check-affected-tests: the suite has at least $XDIST_MIN_TESTS tests and pytest-xdist is installed: running it on all cores"
+        python -m pytest "${pdirs_a[@]}" --cov=src -q -n auto && return 0
+        echo "check-affected-tests: the parallel run failed; the serial run decides"
+      fi
       python -m pytest "${pdirs_a[@]}" --cov=src -q
       ;;
   esac
