@@ -1,0 +1,1 @@
+- The seeded harness docs now state two known limits: deleting `lefthook.yml` disables every local pre-push job (CI refuses it with `DELETED vs base`), and pre-push on a large project test suite can take longer than the 2 minute budget while CI still runs the full suite.

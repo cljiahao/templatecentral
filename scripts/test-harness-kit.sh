@@ -366,6 +366,76 @@ LEFTHOOK=1 git push
 FOO=1 git push
 git status
 CASES
+# Force-push / delete of a protected branch (main, uat, develop): refused; every other push form passes.
+while IFS= read -r c; do
+  [[ -n "$c" ]] && expect_bash 2 "$c"
+done <<'CASES'
+git push --force origin main
+git push -f origin main
+git push origin main --force
+git push --force-with-lease origin main
+git push --force-with-lease=main:abc origin main
+git push --force-if-includes origin main
+git push origin +main
+git push origin +HEAD:main
+git push origin HEAD:main -f
+git push --force origin HEAD:refs/heads/uat
+git push -f origin refs/heads/develop
+git push -fu origin main
+git push -uf origin main
+git push --delete origin main
+git push origin --delete uat
+git push -d origin develop
+git push origin :main
+git push origin :refs/heads/main
+git push origin feat/x :main
+git push -f origin feat/x main
+git -C sub push -f origin main
+git add . && git push --force origin main
+git push --repo=origin -f main
+git push -f origin refs/heads/*:refs/heads/*
+git push -f origin $BRANCH
+git push --mirror
+git push --all --force
+CASES
+while IFS= read -r c; do
+  [[ -n "$c" ]] && expect_bash 0 "$c"
+done <<'CASES'
+git push
+git push origin main
+git push origin feat/x
+git push -u origin feat/x
+git push -f origin feat/x
+git push --force-with-lease origin feat/x
+git push origin +feat/x
+git push --delete origin feat/x
+git push origin :feat/x
+git push -f origin HEAD:feat/x
+git push -f origin feat/main
+git push origin main-fix --force
+git push origin HEAD
+git push --tags
+git push -f origin v1.0
+git commit -m "git push -f origin main"
+git commit --allow-empty -m x
+git log --oneline
+CASES
+for v in ts py; do
+  run_hook "$KIT/block-no-verify.$v.sh" "$FEAT" "$(tool_json Bash command 'git push --force origin main')"
+  check "2 yes" "$EC $(ok_if grep -q 'BLOCKED: force-push/delete on a protected branch' "$T/err")" "block-no-verify.$v names the protected-branch block"
+done
+# Current-branch forms depend on the branch the project is on: a force-push with no explicit ref targets the checked-out branch.
+MAINR=$(new_repo main)
+for v in ts py; do
+  for spec in "2|git push -f" "2|git push --force origin" "2|git push -f origin HEAD" "0|git push" "0|git push origin" "0|git commit -m x" "0|git push origin feat/x -f"; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$MAINR" "$(tool_json Bash command "${spec#*|}")"
+    check "${spec%%|*}" "$EC" "block-no-verify.$v on main: ${spec#*|}" "$(cat "$T/err")"
+  done
+  for spec in "0|git push -f" "0|git push --force origin" "0|git push -f origin HEAD"; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$FEAT" "$(tool_json Bash command "${spec#*|}")"
+    check "${spec%%|*}" "$EC" "block-no-verify.$v on a feature branch: ${spec#*|}" "$(cat "$T/err")"
+  done
+done
 # Documented limits: these pass by design (see the hook header).
 expect_bash 0 'bash -c "git commit --no-verify -m x"'
 # The verdict must not depend on the machine: a missing JSON reader blocks, bad JSON passes, a 70 KB command is judged whole.
