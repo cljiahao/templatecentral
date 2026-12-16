@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/verify-harness-base.test.sh — verify-harness.sh --base: the committed enforcement layer is judged against the base commit, never against its own manifest, script or guarded list.
 # Usage: bash scripts/verify-harness-base.test.sh
-# Threat model: an agent accident, not a hostile agent. An agent that meets a failing gate "fixes" it by replacing verify-harness.sh with exit 0, deleting a hook or lefthook.yml, dropping the harness-integrity step, or dropping an entry from the manifest, and commits that. Hostile local git or reflog rewrites are out of scope.
+# Threat model: an agent accident, not a hostile agent. An agent that meets a failing gate "fixes" it by replacing verify-harness.sh with exit 0, deleting a hook or lefthook.yml (pre-push cannot catch the lefthook.yml case: lefthook runs nothing without its config, so CI is the catch), dropping the harness-integrity step, or dropping an entry from the manifest, and commits that. Hostile local git or reflog rewrites are out of scope.
 # Each numbered probe is one case of the probe list in the PR body. The fixtures are throwaway git repositories that hold the real seeded scripts; the checker runs the way lefthook and CI run it: the base commit's copy of verify-harness.sh, fed on stdin.
 # the wrapper texts are read through indirect expansion
 # shellcheck disable=SC2034
@@ -86,7 +86,7 @@ commit_all "$D"
 run_base; check 1 "$EC" "probe 2: a deleted hook is refused ($OUT)"
 has "DELETED vs base: .claude/hooks/block-env-access.sh" "$OUT" "probe 2: names the hook"
 
-# 2b lefthook.yml removed.
+# 2b lefthook.yml removed. This probe calls verify-harness.sh --base directly, which refuses the deletion. In a real push lefthook never runs the check once lefthook.yml is gone, so CI is the catch.
 seed p2b; base_here
 (cd "$D" && git rm -q lefthook.yml)
 commit_all "$D"
