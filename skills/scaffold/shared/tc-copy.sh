@@ -504,10 +504,12 @@ const move = (name, keep, why) => {
   if (typeof cur !== "string" || !why(cur)) return manual(name, "is not a plain known form");
   if (scripts[keep] !== undefined) return manual(name, "is not the seeded line and " + keep + " already exists, so the old line cannot be moved there");
   scripts[keep] = cur; scripts[name] = want; changed = true;
-  out.push("Rewired package.json script " + name + " to the seeded line; the old line is kept as " + keep + ".");
+  out.push("Rewired package.json script " + name + " to the seeded line; the old line is kept as " + keep + (name === "test:ci" ? ", not chained: pre-push runs the unit tests only, so run " + keep + " (an e2e that needs a database) in the project's pipeline. If pre-push stops with Hook timed out in 10000ms, a unit test is waiting for a service: mock it." : "."));
 };
 move("check", "check:project", (c) => plainChain(c, 0));
-move("test:ci", "test:ci:project", (c) => /^vitest( run| --run)?( --coverage)?( --reporter=[A-Za-z-]+)?$/.test(c));
+// A plain vitest or jest unit run, optionally followed by more plain runners (a second e2e command that may need a database): the whole line moves to test:ci:project and is not chained, so pre-push runs the unit tests only.
+const runner = /^(?:vitest|jest)(?: [A-Za-z0-9=:@./,"'*{}_-]+)*$/;
+move("test:ci", "test:ci:project", (c) => /^vitest( run| --run)?( --coverage)?( --reporter=[A-Za-z-]+)?$/.test(c) || (!/[;|<>$`()\\]/.test(c.replace(/ && /g, " ")) && c.includes(" && ") && runner.test(c.split(" && ")[0].trim()) && c.split(" && ").slice(1).every((x) => /^[A-Za-z0-9@][^;|&<>$`()\\]*$/.test(x.trim()))));
 const lint = scripts.lint;
 if (typeof lint === "string" && !lint.includes("gate-baselined.sh")) {
   // Only paths, --fix, --cache and --max-warnings (either spelling) are understood; any other flag may take a separate value token, so it stays manual.

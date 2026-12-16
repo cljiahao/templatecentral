@@ -117,4 +117,4 @@ printf '\n' >> AGENTS.md
 cat "<skill-dir>/fastapi/template-tail/task-management.md" >> AGENTS.md
 ```
 
-Then, whatever the answers above, run kit Steps **E through H**: the scaffold is not finished until Step H is done or skipped. Use the scaffold Step 1 answer on removing example code. If yes, once the user confirms the project runs, load the cleanup utility with `cat "<skill-dir>/../cleanup/SKILL.md"`.
+Then, whatever the answers above, run kit Steps **E through G**: the scaffold is not finished until Step G is done or skipped. Use the scaffold Step 1 answer on removing example code. If yes, once the user confirms the project runs, load the cleanup utility with `cat "<skill-dir>/../cleanup/SKILL.md"`.
