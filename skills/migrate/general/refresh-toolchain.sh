@@ -519,7 +519,7 @@ else:
         gmiss = [g for g in tpfi if isinstance(pfi, dict) and g not in pfi]
         if gmiss:
             h = header("tool.ruff.lint.per-file-ignores")
-            if h is None: note("add " + ", ".join('"%s" = [%s]' % (g, ", ".join('"%s"' % c for c in tpfi[g])) for g in gmiss) + " to per-file-ignores under [tool.ruff.lint] in pyproject.toml yourself (the key is not a table of its own): the day-two test is refused on S101 otherwise.")
+            if h is None: note("per-file-ignores in pyproject.toml is not a table of its own, so these entries were not added. Add " + "; ".join('%s = [%s]' % ('"%s"' % g, ", ".join('"%s"' % c for c in tpfi[g])) for g in gmiss) + " to that per-file-ignores table, or put them under a new [tool.ruff.lint.per-file-ignores] header and remove the inline key. The day-two test is refused on S101 otherwise.")
             else:
                 lines[h + 1:h + 1] = ['"%s" = [%s]' % (g, ", ".join('"%s"' % c for c in tpfi[g])) for g in gmiss]
                 added.append("test per-file-ignores " + ", ".join(gmiss))

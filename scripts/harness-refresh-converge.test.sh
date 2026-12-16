@@ -257,6 +257,12 @@ check "J1 harness.json still records external" 1 "$(grep -c '"ci": "external"' "
 check "J1 check-workflows passes with a NOTE" 0 "$(cd "$T/j1" && bash scripts/check-workflows.sh >/dev/null 2>&1; echo $?)"
 (cd "$T/j1" && sed -i.bak '/"ci": "external"/d' .claude/harness.json && rm -f .claude/harness.json.bak)
 check "J1 check-workflows still fails once the marker is gone" 1 "$(cd "$T/j1" && bash scripts/check-workflows.sh >/dev/null 2>&1; echo $?)"
+# A nested "ci": "external" is not the declaration: neither script treats it as external.
+seed "$T/j1n" || exit 1
+(cd "$T/j1n" && rm -rf .github && sed -i.bak 's/^{$/{\n  "extra": {\n    "ci": "external"\n  },/' .claude/harness.json && rm -f .claude/harness.json.bak)
+commit "$T/j1n" nested
+out=$(run "$T/j1n"); absent "J1 nested ci external: refresh does not treat it as external" "ci external" "$out"
+check "J1 nested ci external: check-workflows still fails" 1 "$(cd "$T/j1n" && bash scripts/check-workflows.sh >/dev/null 2>&1; echo $?)"
 
 echo "== J2 a complete refresh sets the AGENTS.md schema marker; the changelog and vite.config.ts are the project's"
 seed "$T/j2" || exit 1
@@ -279,6 +285,13 @@ commit "$T/j2" refreshed; th=$(treehash "$T/j2")
 out=$(run "$T/j2" --apply); rc=$?
 check "J2 second run exits 0" 0 "$rc"
 check "J2 second run changes no byte" "$th" "$(treehash "$T/j2")"
+# A project marker newer than the template's is never downgraded.
+seed "$T/j2n" || exit 1
+sed -i.bak "1s/@[0-9][0-9.]* -->/@99.0.0 -->/" "$T/j2n/AGENTS.md" && rm -f "$T/j2n/AGENTS.md.bak"
+set_old_version "$T/j2n"; commit "$T/j2n" newer
+out=$(run "$T/j2n" --apply)
+contains "J2 newer marker stays" "@99.0.0 -->" "$(head -n 1 "$T/j2n/AGENTS.md")"
+absent "J2 newer marker is not reported as written" "line-1 schema marker" "$out"
 
 echo "== J3 the scaffold route also appends the env names the code reads"
 seed "$T/j3" || exit 1

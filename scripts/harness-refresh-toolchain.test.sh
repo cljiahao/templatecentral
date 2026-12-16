@@ -262,6 +262,10 @@ printf '[tool.ruff.lint]\nselect = ["E", "F"]\n\n[tool.ruff.lint.per-file-ignore
 out=$(refresh "$T/fd")
 has "fastapi: a project per-file-ignores table gains the test glob" '"test/**/*.py" = ["S101", "S105"]' "$T/fd/pyproject.toml"
 has "fastapi: the project's own per-file glob is kept" '"scripts/*.py" = ["T201"]' "$T/fd/pyproject.toml"
+mkdir -p "$T/fi"; seed "$T/fi" fastapi
+printf '[tool.ruff.lint]\nselect = ["E", "F"]\nper-file-ignores = {"scripts/*.py" = ["T201"]}\n' >"$T/fi/pyproject.toml"
+out=$(refresh "$T/fi")
+case "$out" in *'"test/**/*.py" = ["S101", "S105"]'*) ok "fastapi: inline per-file-ignores NOTE gives the exact entry" ;; *) no "fastapi: NOTE lacks the exact entry: $out" ;; esac
 mkdir -p "$T/fc"; seed "$T/fc" fastapi
 printf '[tool.ruff.lint]\nselect = ["E"]\n' >"$T/fc/ruff.toml"
 out=$(refresh "$T/fc")

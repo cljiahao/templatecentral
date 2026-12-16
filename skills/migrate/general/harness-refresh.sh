@@ -175,9 +175,9 @@ CI=none
 if [ -e "$P/azure-pipelines.yml" ] || [ -d "$P/azure-pipelines" ]; then
   if [ "$CI" = github ]; then CI=github+azure; else CI=azure; fi
 fi
-# "ci": "external" in .claude/harness.json, with no CI file in the repo: the pipeline lives outside it, so no CI template is selected, and CI files the project lacks are not re-added (their records are dropped below).
+# "ci": "external" in .claude/harness.json (the same top-level, two-space-indent line check-workflows.sh accepts; keep the two patterns equal), with no CI file in the repo: the pipeline lives outside it, so no CI template is selected, and CI files the project lacks are not re-added (their records are dropped below).
 CI_EXTERNAL=0
-if [ "$CI" = none ] && [ -f "$HJ" ] && [ ! -L "$HJ" ] && [ "$(tr -d '\n' <"$HJ" | grep -cE '"ci"[[:space:]]*:[[:space:]]*"external"')" -ge 1 ]; then CI=external; CI_EXTERNAL=1; fi
+if [ "$CI" = none ] && [ -f "$HJ" ] && [ ! -L "$HJ" ] && [ "$(grep -cE '^  "ci"[[:space:]]*:[[:space:]]*"external"[[:space:]]*,?[[:space:]]*$' "$HJ")" -eq 1 ]; then CI=external; CI_EXTERNAL=1; fi
 SEL="template template-$V template-settings-$V template-late"
 case "$CI" in
   github) SEL="$SEL template-ci/github-$V" ;;
@@ -1060,7 +1060,7 @@ if [ -f "$HJ" ] && [ -f "$P/$RAE" ] && [ ! -L "$P/$RAE" ] && grep -qF "\"$RAE\""
   else echo "FAILED   could not re-record $RAE"; FAILED=1; NWLIST="$NWLIST $RAE(record)"; fi
   rm -f -- "$RAEL"
 fi
-# The AGENTS.md line-1 marker is the schema floor the templates ship, not the plugin version (an older release stamped the plugin version into it). A complete run sets it to the shipped value; the rest of AGENTS.md stays the project's.
+# The AGENTS.md line-1 marker is the schema floor the templates ship, not the plugin version (an older release stamped the plugin version into it). A complete run sets it to the shipped value when the project's is older (a newer one is never downgraded); the rest of AGENTS.md stays the project's.
 if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; then
   atpl="${SHARED%/shared}/$STACK/template-agents/AGENTS.md"
   amark="<!-- templateCentral: $STACK@"
@@ -1068,7 +1068,7 @@ if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; 
   aline=$(head -n 1 "$P/AGENTS.md" | tr -d '\r')
   case "$tline" in "$amark"[0-9]*" -->") tver=${tline#"$amark"}; tver=${tver%" -->"} ;; *) tver= ;; esac
   case "$aline" in "$amark"[0-9]*" -->") aver=${aline#"$amark"}; aver=${aver%" -->"} ;; *) aver= ;; esac
-  if [ -n "$tver" ] && [ -n "$aver" ] && [ "$aver" != "$tver" ]; then
+  if [ -n "$tver" ] && [ -n "$aver" ] && [ "$aver" != "$tver" ] && [ "$(printf '%s\n%s\n' "$aver" "$tver" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$aver" ]; then
     atmp=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to AGENTS.md"
     if { printf '%s\n' "$tline"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aver -> $tver)"; WLIST="$WLIST AGENTS.md"
     else rm -f -- "$atmp"; echo "FAILED   AGENTS.md line-1 marker"; FAILED=1; NWLIST="$NWLIST AGENTS.md(marker)"; fi
