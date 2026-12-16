@@ -323,8 +323,9 @@ scripts/expect-expect.real.test.sh	bash scripts/expect-expect.real.test.sh
 tests/fixtures/expect-expect-probe/*	bash scripts/expect-expect.real.test.sh
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --check-shards-selftest
-scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 1/2
-scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 2/2
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 1/3
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 2/3
+scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 3/3
 scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
 scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh

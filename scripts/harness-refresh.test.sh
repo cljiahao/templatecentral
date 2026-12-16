@@ -6,15 +6,15 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 # Sharding. The cases below sit in groups, each wrapped in `if shard_run "<name>"; then` ... `fi # shard-end <name>`.
-# `--shard 1/2` or `--shard 2/2` runs only the groups assigned to that shard in SHARD_OF; without the flag every group runs.
+# `--shard 1/3`, `--shard 2/3` or `--shard 3/3` runs only the groups assigned to that shard in SHARD_OF; without the flag every group runs.
 # Nothing may sit outside a group after the first one, so a case cannot run in no shard, and no exit may sit inside a group or
 # between groups, so each group runs to its end and the only exit is the last line: `--check-shards` proves that layout
-# and that SHARD_OF assigns each group to exactly one of the two shards; `--check-shards-selftest` proves the check refuses each breakage.
-SHARD_OF="classify-apply=1 pristine-manifest=1 recovery=2"
+# and that SHARD_OF assigns each group to exactly one of the three shards; `--check-shards-selftest` proves the check refuses each breakage.
+SHARD_OF="classify-apply=1 pristine-manifest=2 recovery=3"
 SHARD_SEL=""
 SHARD_RAN=""
 shard_check() { # shard_check <script file>
-  local f=$1 groups table g e n s1=0 s2=0
+  local f=$1 groups table g e n s1=0 s2=0 s3=0
   groups=$(awk '
     function bad(m) { print "FAIL shard layout, line " NR ": " m; err = 1 }
     # strip_line: keep only unquoted code, as the shell reads its words. An escaped letter or _ is kept without its backslash, since \exit and e\xit both run exit (a <<\EOF heredoc reads as <<EOF, the same delimiter).
@@ -123,12 +123,12 @@ shard_check() { # shard_check <script file>
     }' "$f") || { echo "$groups"; return 1; }
   table=$(sed -n 's/^SHARD_OF="\(.*\)"$/\1/p' "$f")
   for g in $groups; do
-    n=0; for e in $table; do [ "${e%%=*}" = "$g" ] && { n=$((n + 1)); case "${e#*=}" in 1) s1=$((s1 + 1)) ;; 2) s2=$((s2 + 1)) ;; *) echo "FAIL shard layout: group $g is assigned to shard [${e#*=}], not 1 or 2"; return 1 ;; esac; }; done
+    n=0; for e in $table; do [ "${e%%=*}" = "$g" ] && { n=$((n + 1)); case "${e#*=}" in 1) s1=$((s1 + 1)) ;; 2) s2=$((s2 + 1)) ;; 3) s3=$((s3 + 1)) ;; *) echo "FAIL shard layout: group $g is assigned to shard [${e#*=}], not 1, 2 or 3"; return 1 ;; esac; }; done
     [ "$n" = 1 ] || { echo "FAIL shard layout: group $g has $n entries in SHARD_OF, want exactly 1"; return 1; }
   done
   for e in $table; do case " $groups" in *" ${e%%=*} "*) ;; *) echo "FAIL shard layout: SHARD_OF names ${e%%=*}, which is not a group"; return 1 ;; esac; done
-  if [ "$s1" -eq 0 ] || [ "$s2" -eq 0 ]; then echo "FAIL shard layout: a shard has no group"; return 1; fi
-  echo "ok   shard layout: groups [${groups% }] cover the file once; shard 1 holds $s1, shard 2 holds $s2"
+  if [ "$s1" -eq 0 ] || [ "$s2" -eq 0 ] || [ "$s3" -eq 0 ]; then echo "FAIL shard layout: a shard has no group"; return 1; fi
+  echo "ok   shard layout: groups [${groups% }] cover the file once; shard 1 holds $s1, shard 2 holds $s2, shard 3 holds $s3"
 }
 shard_selftest() { # each broken copy of this file must be refused; the unbroken copy must pass
   local d bad=0 name cmd
@@ -145,10 +145,10 @@ shard_selftest() { # each broken copy of this file must be refused; the unbroken
 group never closed|/^fi # shard-end recovery$/d
 stray case outside every group|s/^echo "shard .*$/check stray 1 1/
 group name repeated|s/pristine-manifest/classify-apply/g
-group missing from SHARD_OF|s/ recovery=2"$/"/
+group missing from SHARD_OF|s/ recovery=3"$/"/
 SHARD_OF names no group|s/^SHARD_OF="/SHARD_OF="ghost=1 /
-group on shard 3|s/recovery=2/recovery=3/
-shard 2 left empty|s/=2/=1/g
+group on shard 4|s/recovery=3/recovery=4/
+shard 3 left empty|s/=3/=1/g
 group nested in a group|s/^fi # shard-end classify-apply$/# gone/
 last line not exit|s/^exit \$fail$/exit 0/
 lone exit between groups|s/^fi # shard-end classify-apply$/&\nexit $fail/
@@ -248,11 +248,11 @@ OK
 case "${1:-}" in
   --check-shards) shard_check "$0"; exit $? ;;
   --check-shards-selftest) shard_selftest; exit $? ;;
-  --shard) SHARD_SEL=${2:-}; [ $# -eq 2 ] || { echo "FAIL --shard takes one value, 1/2 or 2/2"; exit 2; } ;;
+  --shard) SHARD_SEL=${2:-}; [ $# -eq 2 ] || { echo "FAIL --shard takes one value, 1/3, 2/3 or 3/3"; exit 2; } ;;
   "") ;;
-  *) echo "usage: harness-refresh.test.sh [--shard 1/2 | --shard 2/2 | --check-shards | --check-shards-selftest]"; exit 2 ;;
+  *) echo "usage: harness-refresh.test.sh [--shard 1/3 | --shard 2/3 | --shard 3/3 | --check-shards | --check-shards-selftest]"; exit 2 ;;
 esac
-case "$SHARD_SEL" in "" | 1/2 | 2/2) ;; *) echo "FAIL --shard must be 1/2 or 2/2, not [$SHARD_SEL]"; exit 2 ;; esac
+case "$SHARD_SEL" in "" | 1/3 | 2/3 | 3/3) ;; *) echo "FAIL --shard must be 1/3, 2/3 or 3/3, not [$SHARD_SEL]"; exit 2 ;; esac
 # shard_run <group>: true when this run owns the group; a group missing from SHARD_OF fails the run
 shard_run() {
   local e s=""
