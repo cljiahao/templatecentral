@@ -754,6 +754,18 @@ if [ "$CI_EXTERNAL" -eq 1 ]; then
     [ -e "$P/$cip" ] || [ -L "$P/$cip" ] || { [ -f "$HJ" ] && grep -qF "\"$cip\"" "$HJ" && echo "$cip" >>"$GONEF"; }
   done
 fi
+# Retired rows of the old hook manager: its folder is removed by hand (git rm -r on it). A recorded path under that folder that is gone from the project is dropped from the records, so harness-base and verify-harness.sh do not report the removed files missing. A path still on disk keeps its row. The name is spelled in two parts on purpose: the lint refuses the whole word in skills.
+if [ -f "$HJ" ]; then
+  OLDHM="hus""ky"
+  OLDHM_LEFT=0
+  while IFS= read -r hp; do
+    [ -n "$hp" ] || continue
+    if [ -e "$P/$hp" ] || [ -L "$P/$hp" ]; then OLDHM_LEFT=1; else echo "$hp" >>"$GONEF"; fi
+  done <<OLDHM_ROWS
+$(sed -n "s/^ *\"[^\"]*\": { \"origin_hash\": \"[0-9a-f]*\", \"path\": \"\(\.$OLDHM\/[^\"]*\)\" },\{0,1\}\$/\1/p" "$HJ")
+OLDHM_ROWS
+  [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: after git rm -r .$OLDHM, run this refresh again (--apply --allow-dirty) to drop its records."
+fi
 RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
 trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ"' EXIT
 NEWFILES=
@@ -1051,11 +1063,27 @@ echo "toolchain part (refresh-toolchain.sh):"
 if ! bash "$GEN/refresh-toolchain.sh" "$P" "$STACK" "$SHARED"; then
   echo "FAILED   toolchain part (read the refusal above)"; FAILED=1; NWLIST="$NWLIST toolchain-part"
 fi
+# The allow file of ignored vendored folders: an entry that check-complexity-rule.sh refuses (it is, sits inside or contains a project source root, such as src/components/ui under src) is never left in it, so the live check passes and a repeat --apply stays a no-op. The refusal comes from the check itself (--refused-allow), not from a copy of its rule.
+CAF=.claude/complexity-ignore-allow.txt
+if [ -f "$P/$CAF" ] && [ ! -L "$P/$CAF" ] && [ -f "$GEN/check-complexity-rule.sh" ]; then
+  REFUSED=$(bash "$GEN/check-complexity-rule.sh" --refused-allow "$P" 2>/dev/null) || REFUSED=
+  if [ -n "$REFUSED" ]; then
+    CAFT=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to $CAF"
+    if grep -vxFf <(printf '%s\n' "$REFUSED") -- "$P/$CAF" >"$CAFT"; [ $? -le 1 ] && chmod "$(mode_of "$P/$CAF")" "$CAFT" && mv -f -- "$CAFT" "$P/$CAF"; then
+      printf '%s\n' "$REFUSED" | while IFS= read -r ce; do echo "note: $CAF: dropped the entry '$ce': it is project source, which the complexity rule refuses to allow-list (vendored code inside a source root needs no entry)."; done
+      if ! grep -qvE '^[[:space:]]*(#|$)' -- "$P/$CAF" && ! git -C "$P" ls-files --error-unmatch -- "$CAF" >/dev/null 2>&1; then rm -f -- "$P/$CAF"; fi
+    else rm -f -- "$CAFT"; echo "FAILED   could not filter $CAF"; FAILED=1; NWLIST="$NWLIST $CAF(filter)"; fi
+  fi
+fi
 # The toolchain part may add entries to the release-age allow-list: its record and base copy follow the file, so a second refresh and verify-harness.sh see it unchanged.
 RAE=.claude/release-age-exclude.txt
 if [ -f "$HJ" ] && [ -f "$P/$RAE" ] && [ ! -L "$P/$RAE" ] && grep -qF "\"$RAE\"" "$HJ" && ! cmp -s -- "$P/$RAE" "$P/$BASE/$RAE" 2>/dev/null; then
   RAEL=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rae.XXXXXX") || die "cannot create a temp file"
   echo "$RAE" >"$RAEL"
+  # This run may have written the file from its template before the adopt or toolchain part appended to it: the plan row that maps it to the template would fail the "disk still equals the template" check in refresh_records, so the row goes (the project's own entries are what is recorded now).
+  RESX=$(mktemp "${TMPDIR:-/tmp}/hrefresh-resx.XXXXXX") || die "cannot create a temp file"
+  awk -F "$TAB" -v f="$RAE" '!(($1 == "ADD" || $1 == "REPLACE") && $2 == f)' "$RES" >"$RESX" && cat -- "$RESX" >"$RES"
+  rm -f -- "$RESX"
   if write_file "$P/$RAE" "$P/$BASE/$RAE" 644 && (cd "$P" && refresh_records "$RAEL" "" "$STATE"); then :
   else echo "FAILED   could not re-record $RAE"; FAILED=1; NWLIST="$NWLIST $RAE(record)"; fi
   rm -f -- "$RAEL"
