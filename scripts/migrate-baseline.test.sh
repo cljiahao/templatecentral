@@ -421,5 +421,23 @@ printf 'not a manifest\n' >"$RS/.claude/harness.json"
 printf 'app/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-seeded.txt"
 runrs check >/dev/null; check "seeded lint: an unreadable manifest fails closed" 2 $?
 
+# ---- dockerfile: no hadolint, no entry recorded; one NOTE ----
+DK=$(newproj dk); mkdir -p "$DK/scripts" "$DK/.claude" "$T/nohl"
+printf 'FROM node\n' >"$DK/Dockerfile"
+printf '#!/bin/sh\ncommand -v hadolint >/dev/null 2>&1 || echo "WARNING check-dockerfile: hadolint is not installed, so the Dockerfile was only linted by the built-in rules" >&2\necho "Dockerfile:1: DL3006 info: tag the image"\nexit 1\n' >"$DK/scripts/check-dockerfile.sh"
+nohl_path="$T/nohl:/usr/bin:/bin"
+out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1); rc=$?
+check "dockerfile: no hadolint exits 0" 0 "$rc"
+contains "dockerfile: no hadolint prints the NOTE" "Install hadolint, then re-run --gate-baseline" "$out"
+check "dockerfile: no hadolint records no file" "no" "$([ -e "$DK/$BL" ] && echo yes || echo no)"
+printf '#!/bin/sh\nexit 0\n' >"$T/nohl/hadolint"; chmod +x "$T/nohl/hadolint"
+out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
+contains "dockerfile: with hadolint the finding is recorded" "dockerfile recorded 1 finding(s)" "$out"
+# a check script that prints no hadolint warning (it found its findings without needing hadolint) is recorded as it is
+rm -f "$T/nohl/hadolint" "$DK/$BL"
+printf '#!/bin/sh\necho "Dockerfile:1: DL3006 info: tag the image"\nexit 1\n' >"$DK/scripts/check-dockerfile.sh"
+out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
+contains "dockerfile: no hadolint warning from the check, the finding is recorded" "dockerfile recorded 1 finding(s)" "$out"
+
 if [ "$fail" -eq 0 ]; then echo "migrate-baseline: all probes passed"; else echo "migrate-baseline: FAILED"; fi
 exit "$fail"
