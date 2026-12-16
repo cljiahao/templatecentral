@@ -239,7 +239,9 @@ EOF
     tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/deps.XXXXXX")
     # fail() exits, so the trap covers every failure path; it also puts back a pnpm-workspace.yaml that an adoption run rewrote when the run did not finish.
     ws_restore=""
-    trap 'if [ -n "$ws_restore" ]; then cp "$tmp/ws.orig" pnpm-workspace.yaml; fi; rm -rf "$tmp"' EXIT
+    # pa_pids holds the pip-audit jobs started below; an early exit stops them and their children before the work folder goes, so none writes into a deleted folder.
+    pa_pids=()
+    trap 'if [ -n "$ws_restore" ]; then cp "$tmp/ws.orig" pnpm-workspace.yaml; fi; for p in ${pa_pids[@]+"${pa_pids[@]}"}; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$tmp"' EXIT
     # Adoption baseline: only `harness-refresh.sh --gate-baseline` sets TC_DEPS_ADOPT . It records the advisories already in the lockfile as expiring allow-list entries, so the first push of an adopted project passes while a new advisory still fails. It never runs in CI.
     adopt=0
     if [ -n "${TC_DEPS_ADOPT:-}" ]; then
@@ -381,7 +383,6 @@ PY
       { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label)"; }
     }
     # The pip-audit runs of one gate run go out together: each waits on the package index, so the wall time is the slowest run, not their sum. A run that fails fails the gate, and the findings of all runs are read afterwards, as before.
-    pa_pids=()
     pa_n=0
     py_audit_bg() {
       pa_n=$((pa_n + 1))

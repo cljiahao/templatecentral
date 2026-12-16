@@ -9,6 +9,7 @@
 # Origin URL: the related run needs one plain https://, ssh:// or user@host:path URL with no push URL and no insteadOf or pushInsteadOf rewrite reaching it. A local path, file://, http://, git:// or a loopback host runs the full suite. Residual: an origin URL rewritten by editing it to another network host the attacker controls is not detected, because the URL is local git config.
 # Limit: the script judges HEAD against the remote default branch, not the tips named on the pre-push stdin. A push of another local branch is judged by the checked-out branch. CI runs the full suite on every pushed branch.
 # The full py run uses pytest-xdist (-n auto) when it is installed and the suite has at least 200 test functions: measured on an adopted 913-test project, 305 s serial and 121 s on 8 workers, because a few slow tests overlap. A failed parallel run is repeated serially, and that result decides.
+# Why a red parallel run is repeated serially: a suite whose tests share state (one database file, one port) can fail only under parallel workers, and that must not block a push. The cost is paid on a red push only: the parallel run plus the full serial run (121 s plus 305 s in the measured project, against 305 s before); a green push pays the parallel run alone.
 # Nothing here changes a threshold, a floor or a CI step. A test that the related run skips still runs in CI.
 set -uo pipefail
 
