@@ -264,6 +264,23 @@ printf 'max_gzip_kb 100\n' > "$D/.claude/bundle-budget.txt"; commit_all "$D" bud
 printf 'max_gzip_kb 90\n' > "$D/.claude/bundle-budget.txt"
 commit_all "$D"
 run_base; check 1 "$EC" "probe tc-f2: another guarded numeric file stays refused ($OUT)"
+# h: the 7-digit boundary passes as a raise.
+tc_seed t8 12
+printf 'min_tests 1234567\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 0 "$EC" "probe tc-h: min_tests 1234567 passes as a raise ($OUT)"
+# i: documents the upgrade limit: a base whose verify-harness.sh lacks the allow-list refuses the first raise (the base copy judges it).
+seed t9
+cp "$TPL/.claude/ci-gates.sh" "$D/.claude/ci-gates.sh"
+sed 's/hb_ratchet_raised "\$hb_p"/false/' "$TPL/.claude/verify-harness.sh" > "$D/.claude/verify-harness.sh"
+if cmp -s "$D/.claude/verify-harness.sh" "$TPL/.claude/verify-harness.sh"; then check 0 1 "probe tc-i: the old-base fixture differs from the seeded script"; else check 0 0 "probe tc-i: the old-base fixture differs from the seeded script"; fi
+printf 'min_tests 10\n' > "$D/.claude/test-count.txt"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D" oldbase
+base_here
+printf 'min_tests 12\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-i: a raise over a base without the allow-list is refused until the upgrade lands ($OUT)"
 # g: unchanged.
 tc_seed t7 10
 echo 'export const b = 2' >> "$D/src/app.ts"
