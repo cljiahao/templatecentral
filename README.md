@@ -121,16 +121,6 @@ Four user-invocable skills:
 
 Three agent utilities, loaded internally and not invoked directly: `test`, `review`, `cleanup`.
 
-## Works with
-
-[superpowers](https://github.com/obra/superpowers) is strongly recommended for complex multi-file features (brainstorm → plan → execute). Simple one- or two-file tasks go straight to a templatecentral skill.
-
-```bash
-claude plugin marketplace add obra/superpowers
-```
-
-Optional: [caveman](https://github.com/JuliusBrussee/caveman) cuts output tokens during exploration and Q&A (`claude plugin marketplace add JuliusBrussee/caveman`).
-
 ## More
 
 <details>

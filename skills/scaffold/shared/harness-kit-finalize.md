@@ -95,21 +95,3 @@ Then run these agent skills in order. They are **on by default** — skipping re
 **Skipping these steps:** use the scaffold Step 1 answer on post-scaffold checks. If the user asks to skip and has not already confirmed it, warn: "Skipping post-scaffold validation means undetected issues may exist in the project. This is not recommended." Ask for explicit confirmation before proceeding. Only skip these steps if the user confirms.
 
 **If any agent reports failures:** Stop there and do not run the next agent. Report the specific errors to the user and wait for them to be resolved before re-running that agent.
-
----
-
-## Step H. Install Claude Code plugins
-
-**Claude Code users only.** `marketplace add` only registers a source; then install. **Off by default** — install only when the scaffold Step 1 answer on Claude Code plugins is yes, or the user asks now. Installs are user-scoped.
-
-```bash
-claude plugin marketplace add JuliusBrussee/caveman
-claude plugin install caveman
-claude plugin marketplace add obra/superpowers
-claude plugin install superpowers
-```
-
-- **caveman** — compresses Claude output prose, reducing token cost in development sessions. Disable with `/caveman off` when writing committed files (`AGENTS.md`, `CLAUDE.md`, docs).
-- **superpowers** — brainstorm → plan → implement for features touching 3+ files. Skip for one-liners.
-
-**No interactive user** (headless run): skip this step unless the run's instructions say to install the plugins, and note the skip in your final report. An unattended run does not change user-scoped Claude Code configuration on its own.
