@@ -185,6 +185,7 @@ adoption_bootstrap() {
   entries=$(printf '%s\n' "$hj" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p')
   [ -n "$entries" ] || { adoption_refuse "the manifest lists no seeded file"; return 1; }
   allow=$'\n'$(git -C "$dir" show HEAD:./.claude/seeded-paths.txt 2> /dev/null | tr -d '\r')$'\n'
+  # read -r h p trims leading and trailing spaces of a path; a trimmed path then fails the hash match (fails closed).
   while IFS=' ' read -r h p; do
     case "$p" in
       *[[:cntrl:]]*) adoption_refuse "a manifest path holds a control character"; return 1 ;;
