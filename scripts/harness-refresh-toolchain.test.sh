@@ -167,6 +167,12 @@ for e in src backend/src apps/web packages/api; do
   case "$out" in *"ignores $e ("*"project code"*) ok "$e is named as project code" ;; *) no "$e is not named: $out" ;; esac
 done
 case "$out" in *"public"*"complexity-ignore-allow.txt"*) ok "the allow entry is reported with the commit step" ;; *) no "allow entry not reported: $out" ;; esac
+mkdir -p "$d/src/components/ui"; echo 'export const v = 1;' >"$d/src/components/ui/button.tsx"
+printf 'export default [\n  { ignores: ["src/components/ui/**"] },\n];\n' >"$d/eslint.config.mjs"
+(cd "$d" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm ui)
+out2=$(toolchain "$d")
+case "$out2" in *"it cannot be allow-listed"*) no "the vendor shadcn folder is flagged as project code: $out2" ;; *) ok "the vendor shadcn folder ignore is not flagged as project code" ;; esac
+if grep -qxF 'src/components/ui' "$d/.claude/complexity-ignore-allow.txt"; then ok "src/components/ui is recorded in the allow file"; else no "src/components/ui not recorded"; fi
 has "old hook manager: prepare moves to lefthook" 'lefthook install || true' "$d/package.json"
 lacks "old hook manager: dependency removed" "\"$OLDHM\": \"9.1.0\"" "$d/package.json"
 lacks "lint-staged dependency removed" '"lint-staged": "15.0.0"' "$d/package.json"
@@ -251,6 +257,15 @@ has "fastapi: pyrightconfig written from [tool.pyright]" '"venv": ".env"' "$T/fb
 has "fastapi: pyrightconfig keeps the project python" '"pythonVersion": "3.12"' "$T/fb/pyrightconfig.json"
 has "fastapi: pyrightconfig strict" '"strict"' "$T/fb/pyrightconfig.json"
 case "$out" in *"[tool.pyright]"*"wins"*) ok "fastapi: NOTE says the file wins over [tool.pyright]" ;; *) no "fastapi: no pyright NOTE: $out" ;; esac
+mkdir -p "$T/fd"; seed "$T/fd" fastapi
+printf '[tool.ruff.lint]\nselect = ["E", "F"]\n\n[tool.ruff.lint.per-file-ignores]\n"scripts/*.py" = ["T201"]\n' >"$T/fd/pyproject.toml"
+out=$(refresh "$T/fd")
+has "fastapi: a project per-file-ignores table gains the test glob" '"test/**/*.py" = ["S101", "S105"]' "$T/fd/pyproject.toml"
+has "fastapi: the project's own per-file glob is kept" '"scripts/*.py" = ["T201"]' "$T/fd/pyproject.toml"
+mkdir -p "$T/fi"; seed "$T/fi" fastapi
+printf '[tool.ruff.lint]\nselect = ["E", "F"]\nper-file-ignores = {"scripts/*.py" = ["T201"]}\n' >"$T/fi/pyproject.toml"
+out=$(refresh "$T/fi")
+case "$out" in *'"test/**/*.py" = ["S101", "S105"]'*) ok "fastapi: inline per-file-ignores NOTE gives the exact entry" ;; *) no "fastapi: NOTE lacks the exact entry: $out" ;; esac
 mkdir -p "$T/fc"; seed "$T/fc" fastapi
 printf '[tool.ruff.lint]\nselect = ["E"]\n' >"$T/fc/ruff.toml"
 out=$(refresh "$T/fc")

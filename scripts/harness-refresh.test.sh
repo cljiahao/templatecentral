@@ -824,7 +824,7 @@ commit "$T/vm" ver
 out=$(run "$T/vm" --apply)
 check "a file waits: version stays as it was" "0.0.1" "$(recver "$T/vm")"
 contains "a file waits: the run says the version is not bumped" "version not bumped: 1 file(s) wait for merge" "$out"
-contains "a file waits: AGENTS.md marker is named as the project's" "The refresh does not edit AGENTS.md: its line-1 marker and the version line are yours" "$out"
+contains "a file waits: AGENTS.md marker is named as the project's" "The refresh edits only the AGENTS.md line-1 schema marker, and only on a complete run: the rest of AGENTS.md is yours" "$out"
 absent "control: no 'not bumped' line when nothing waits" "version not bumped" "$(run "$T/c")"
 
 # plan notes where a seeded file lands next to the project's own CI or hook manager.

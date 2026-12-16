@@ -312,7 +312,7 @@ if [ "$V" = ts ]; then
       fi
     fi
     # Any other ignore of tracked project source (public/**, a vendored folder) makes check-complexity-rule.sh fail: each such directory is named and recorded in the project's own
-    # .claude/complexity-ignore-allow.txt, which the check reads only while git tracks it (the human reviews and commits it). A source root, or .claude/hooks, is only named: it cannot be allow-listed.
+    # .claude/complexity-ignore-allow.txt, which the check reads only while git tracks it (the human reviews and commits it). src/components/ui is the vendor-generated shadcn folder the harness docs name: it is recorded, not flagged as project code. A source root, or .claude/hooks, is only named: it cannot be allow-listed.
     node -e '
       const fs = require("fs"), cp = require("child_process"), P = process.argv[1], t = fs.readFileSync(process.argv[2], "utf8");
       let files; try { files = cp.execFileSync("git", ["-C", P, "-c", "core.quotePath=false", "ls-files"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); } catch (e) { process.exit(0); }
@@ -332,7 +332,7 @@ if [ "$V" = ts ]; then
         if (!hit.length) continue;
         const what = d + " (" + hit.length + " tracked source file(s), e.g. " + hit[0] + ")";
         if (d === ".claude" || d === ".claude/hooks") named.push(what + ": it hides your own hooks; narrow it to the seeded hook files");
-        else if (isCode(d, hit)) named.push(what + ": it is project code (a source root, an app or package, or a workspace holding one), so it cannot be allow-listed; remove the ignore");
+        else if (d !== "src/components/ui" && isCode(d, hit)) named.push(what + ": it is project code (a source root, an app or package, or a workspace holding one), so it cannot be allow-listed; remove the ignore");
         else allow.push(what.length ? [d, what] : null);
       }
       for (const n of named) console.log("NOTE: the eslint config ignores " + n + ". check-complexity-rule.sh fails on it.");
@@ -512,6 +512,17 @@ else:
     if "pylint" not in lint: append(block("tool.ruff.lint.pylint")); added.append("pylint max-args")
     elif lint["pylint"].get("max-args") != 7: note("[tool.ruff.lint.pylint] max-args is not 7 (the Sonar S107 limit the seeded gates assume): left as the project has it.")
     if "per-file-ignores" not in lint: append(block("tool.ruff.lint.per-file-ignores")); added.append("test per-file-ignores")
+    else:
+        # The project has its own per-file-ignores table: only the template's test globs it lacks are added, each with the template's codes; a glob it already has is its own.
+        pfi = lint["per-file-ignores"]
+        tpfi = td["ruff"]["lint"]["per-file-ignores"]
+        gmiss = [g for g in tpfi if isinstance(pfi, dict) and g not in pfi]
+        if gmiss:
+            h = header("tool.ruff.lint.per-file-ignores")
+            if h is None: note("per-file-ignores in pyproject.toml is not a table of its own, so these entries were not added. Add " + "; ".join('%s = [%s]' % ('"%s"' % g, ", ".join('"%s"' % c for c in tpfi[g])) for g in gmiss) + " to that per-file-ignores table, or put them under a new [tool.ruff.lint.per-file-ignores] header and remove the inline key. The day-two test is refused on S101 otherwise.")
+            else:
+                lines[h + 1:h + 1] = ['"%s" = [%s]' % (g, ", ".join('"%s"' % c for c in tpfi[g])) for g in gmiss]
+                added.append("test per-file-ignores " + ", ".join(gmiss))
 dirs = [x for x in ("src", "test", "tests") if os.path.isdir(os.path.join(root, x))]
 if any(os.path.exists(os.path.join(root, x)) for x in ("pytest.ini", "tox.ini", "setup.cfg")) and "pytest" not in tool:
     note("a pytest.ini, tox.ini or setup.cfg may hold the pytest config: make sure pythonpath there reaches " + ", ".join(dirs or ["src"]) + " so the tests import the code.")
