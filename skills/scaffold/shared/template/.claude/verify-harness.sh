@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # --base <ref|auto>: judge the committed enforcement layer against a trusted earlier commit, not against its own manifest.
 # The checks below read the file list, the hashes and this script from the commit under test, so a commit that replaces this script, deletes a hook or drops a manifest entry still passes them. This mode takes the baseline from the base instead:
 #   - CI passes origin/<base branch> and runs the base branch's copy of this script; the base's lib.sh and gate-ratchet.sh are read from the base too, never from HEAD.
-#   - auto (pre-push) takes @{upstream}, else origin/HEAD, origin/main or origin/master (lib.sh resolve_base). With none of them and a genuine first push, the base is the commit that first added .claude/harness.json: the scaffold-time hashes.
+#   - auto (pre-push) takes the remote default branch: origin/HEAD, else origin/main, else origin/master. It never takes the branch's own upstream, so an earlier push of the branch cannot become its own baseline. With none of them and a genuine first push, the base is the commit that first added .claude/harness.json: the scaffold-time hashes.
 # Every file gate-ratchet.sh --list-guarded names at the merge base must be at HEAD byte for byte (content and mode), and every base manifest entry of such a file must be at HEAD with the same hash. A harness refresh is the one sanctioned change: lib.sh adoption_bootstrap (the base's copy) grants it when HEAD's manifest records a strictly newer version on the same route and every seeded file matches its manifest hash.
 # Exit 0 clean, 1 drift, 2 a base that cannot be read (fail closed). A base with no harness, or one that predates lib.sh and gate-ratchet.sh, has nothing to compare with: it prints why and exits 0.
 if [ "${1:-}" = --base ]; then
@@ -24,7 +24,7 @@ if [ "${1:-}" = --base ]; then
   hb_mb=""
   if [ "$hb_arg" = auto ]; then
     [ -f scripts/lib.sh ] || hb_die "scripts/lib.sh is missing, so the base branch cannot be found"
-    hb_ref=$( set +eu; . scripts/lib.sh 2>/dev/null && resolve_base 2>/dev/null ) || hb_ref=""
+    hb_ref=$( set +eu; . scripts/lib.sh 2>/dev/null && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2>/dev/null ) || hb_ref=""
     if [ -z "$hb_ref" ]; then
       hb_fp=0
       ( set +eu; . scripts/lib.sh 2>/dev/null; first_push ) >/dev/null 2>&1 || hb_fp=$?

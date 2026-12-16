@@ -169,6 +169,13 @@ has "harness matches the base commit" "$OUT" "probe 6: the match is reported"
 # 6b the same through an explicit base ref (the CI form).
 run_base origin/main; check 0 "$EC" "probe 6b: origin/main as the base passes ($OUT)"
 
+# 6c the branch's own upstream is never the baseline: a tamper already on origin/work must still be refused against origin/main.
+seed p6c; base_here
+printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"
+commit_all "$D" tamper
+(cd "$D" && git update-ref refs/remotes/origin/work HEAD && git config branch.work.remote origin && git config branch.work.merge refs/heads/work)
+run_base; check 1 "$EC" "probe 6c: a tamper that is already the upstream tip is still refused ($OUT)"
+
 # 7 first push to an empty remote: no remote-tracking ref at all, so the base is the commit that first added harness.json.
 seed p7
 echo 'export const b = 2' >> "$D/src/app.ts"
