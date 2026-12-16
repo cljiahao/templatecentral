@@ -272,6 +272,7 @@ run_base; check 0 "$EC" "probe tc-h: min_tests 1234567 passes as a raise ($OUT)"
 # i: documents the upgrade limit: a base whose verify-harness.sh lacks the allow-list refuses the first raise (the base copy judges it).
 seed t9
 cp "$TPL/.claude/ci-gates.sh" "$D/.claude/ci-gates.sh"
+# shellcheck disable=SC2016 # the pattern is literal script text, not an expansion
 sed 's/hb_ratchet_raised "\$hb_p"/false/' "$TPL/.claude/verify-harness.sh" > "$D/.claude/verify-harness.sh"
 if cmp -s "$D/.claude/verify-harness.sh" "$TPL/.claude/verify-harness.sh"; then check 0 1 "probe tc-i: the old-base fixture differs from the seeded script"; else check 0 0 "probe tc-i: the old-base fixture differs from the seeded script"; fi
 printf 'min_tests 10\n' > "$D/.claude/test-count.txt"
