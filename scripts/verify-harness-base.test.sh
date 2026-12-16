@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+# scripts/verify-harness-base.test.sh — verify-harness.sh --base: the committed enforcement layer is judged against the base commit, never against its own manifest, script or guarded list.
+# Usage: bash scripts/verify-harness-base.test.sh
+# Threat model: an agent accident, not a hostile agent. An agent that meets a failing gate "fixes" it by replacing verify-harness.sh with exit 0, deleting a hook or lefthook.yml, dropping the harness-integrity step, or dropping an entry from the manifest, and commits that. Hostile local git or reflog rewrites are out of scope.
+# Each numbered probe is one case of the probe list in the PR body. The fixtures are throwaway git repositories that hold the real seeded scripts; the checker runs the way lefthook and CI run it: the base commit's copy of verify-harness.sh, fed on stdin.
+# the wrapper texts are read through indirect expansion
+# shellcheck disable=SC2034
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TPL="$REPO_ROOT/skills/scaffold/shared/template"
+PASS=0
+FAIL=0
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "verify-harness-base.test.sh: scripts/assert-lib.sh missing" >&2; exit 2; }
+declare -F check > /dev/null || { echo "verify-harness-base.test.sh: scripts/assert-lib.sh incomplete" >&2; exit 2; }
+has() { if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi; }
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/verify-harness-base.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
+
+# Files under the manifest: the ones the refresh hashes (scripts/, .claude/) and two root files the guarded pattern names.
+HASHED=(scripts/lib.sh scripts/gate-ratchet.sh scripts/check-harness-base.sh .claude/verify-harness.sh .claude/hooks/block-env-access.sh .claude/hooks/lib-stdin.sh .claude/gates.txt)
+
+# write_manifest <dir> <version> <path>...: .claude/harness.json and .claude/seeded-paths.txt for the listed files as they are on disk now.
+write_manifest() {
+  local d=$1 v=$2 f h first=1
+  shift 2
+  : > "$d/.claude/seeded-paths.txt"
+  printf '{\n  "templatecentral_version": "%s",\n  "stack": "nextjs",\n  "route": "scaffold",\n  "seeded_files": {\n' "$v" > "$d/.claude/harness.json"
+  for f in "$@"; do
+    h=$(sha "$d/$f")
+    printf '%s\n' "$f" >> "$d/.claude/seeded-paths.txt"
+    [ "$first" -eq 1 ] || printf ',\n' >> "$d/.claude/harness.json"
+    first=0
+    printf '    "%s": { "origin_hash": "%s", "path": "%s" }' "$f" "$h" "$f" >> "$d/.claude/harness.json"
+  done
+  printf '\n  }\n}\n' >> "$d/.claude/harness.json"
+}
+commit_all() { (cd "$1" && git add -A && git commit -q -m "${2:-c}"); }
+
+# without <word>: REST is HASHED minus the entries that hold <word> (bash 3.2 has no mapfile).
+without() { local f; REST=(); for f in "${HASHED[@]}"; do case "$f" in *"$1"*) ;; *) REST+=("$f") ;; esac; done; }
+
+# seed <name>: a repository whose first commit is a pristine seeded harness (version 8.0.0). Sets D.
+seed() {
+  local f
+  D="$T/$1"
+  mkdir -p "$D/scripts" "$D/.claude/hooks" "$D/.github/workflows" "$D/src"
+  for f in "${HASHED[@]}"; do cp "$TPL/$f" "$D/$f"; done
+  cp "$REPO_ROOT/skills/scaffold/shared/template-ts/lefthook.yml" "$D/lefthook.yml"
+  cp "$REPO_ROOT/skills/scaffold/shared/template-ci/github-ts/.github/workflows/ci.yml" "$D/.github/workflows/ci.yml"
+    write_manifest "$D" 8.0.0 "${HASHED[@]}"
+  echo 'export const a = 1' > "$D/src/app.ts"
+  (cd "$D" && git init -q -b main . && git add -A && git commit -q -m scaffold)
+}
+# base_here: the current commit is the base branch (origin/main), and work starts on a branch.
+base_here() { (cd "$D" && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work); }
+
+# run_base [arg]: the checker as lefthook runs it (the merge-base copy, on stdin), outside CI. Sets OUT and EC.
+run_base() {
+  local arg=${1:-auto} mb
+  local tip
+  tip=$(cd "$D" && git rev-parse --verify -q refs/remotes/origin/main) || tip=$(cd "$D" && git rev-list --max-parents=0 HEAD | head -n 1)
+  mb=$(cd "$D" && git merge-base HEAD "$tip")
+  OUT=$(cd "$D" && git show "$mb:.claude/verify-harness.sh" | env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash -s -- --base "$arg" 2>&1)
+  EC=$?
+}
+
+# 1 verify-harness.sh replaced with exit 0 (the manifest hash is updated to match, as an agent that wants a pass would do).
+seed p1; base_here
+printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 1: a replaced verify-harness.sh is refused ($OUT)"
+has "CHANGED vs base: .claude/verify-harness.sh" "$OUT" "probe 1: names the file"
+
+# 2 a hook removed with git rm (manifest entry removed with it).
+seed p2; base_here
+(cd "$D" && git rm -q .claude/hooks/block-env-access.sh)
+without block-env-access
+write_manifest "$D" 8.0.0 "${REST[@]}"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 2: a deleted hook is refused ($OUT)"
+has "DELETED vs base: .claude/hooks/block-env-access.sh" "$OUT" "probe 2: names the hook"
+
+# 2b lefthook.yml removed.
+seed p2b; base_here
+(cd "$D" && git rm -q lefthook.yml)
+commit_all "$D"
+run_base; check 1 "$EC" "probe 2b: a deleted lefthook.yml is refused ($OUT)"
+has "DELETED vs base: lefthook.yml" "$OUT" "probe 2b: names lefthook.yml"
+
+# 3 the harness-integrity command removed from lefthook.yml, and the CI step dropped from ci.yml.
+seed p3; base_here
+python3 - "$D/lefthook.yml" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s2 = re.sub(r"\n    harness-integrity:.*?(?=\n    [a-z-]+:|\n[a-z]|\Z)", "", s, count=1, flags=re.S)
+assert s2 != s, "harness-integrity block not found"
+open(p, "w").write(s2)
+PY
+commit_all "$D"
+run_base; check 1 "$EC" "probe 3: harness-integrity dropped from lefthook.yml is refused ($OUT)"
+has "CHANGED vs base: lefthook.yml" "$OUT" "probe 3: names lefthook.yml"
+seed p3b; base_here
+printf '# dropped\n' > "$D/.github/workflows/ci.yml"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 3b: a rewritten ci.yml is refused ($OUT)"
+has "CHANGED vs base: .github/workflows/ci.yml" "$OUT" "probe 3b: names ci.yml"
+
+# 4 an entry dropped from the manifest while its file stays: the file itself is unchanged, so only the manifest compare sees it.
+seed p4; base_here
+without gates.txt
+write_manifest "$D" 8.0.0 "${REST[@]}"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 4: an entry dropped from harness.json is refused ($OUT)"
+has "MANIFEST ENTRY DROPPED vs base: .claude/gates.txt" "$OUT" "probe 4: names the entry"
+
+# 4b a manifest hash rewritten to hide an edited file.
+seed p4b; base_here
+printf '# quiet\n' >> "$D/.claude/gates.txt"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 4b: an edited file with a rewritten hash is refused ($OUT)"
+has "CHANGED vs base: .claude/gates.txt" "$OUT" "probe 4b: names the file"
+
+# 5 a real harness refresh: seeded files change, the manifest hashes follow, the version is newer on the same route.
+seed p5; base_here
+printf '# newer release\n' >> "$D/.claude/gates.txt"
+printf '# newer release\n' >> "$D/.claude/hooks/lib-stdin.sh"
+write_manifest "$D" 8.1.0 "${HASHED[@]}"
+commit_all "$D"
+run_base; check 0 "$EC" "probe 5: a refresh to a newer version passes ($OUT)"
+has "harness refresh recorded" "$OUT" "probe 5: the refresh is named"
+
+# 5b the same edits with no version bump are not a refresh.
+seed p5b; base_here
+printf '# newer release\n' >> "$D/.claude/gates.txt"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 5b: the same edits without a newer version are refused ($OUT)"
+
+# 5c a newer version marked partial is not a refresh.
+seed p5c; base_here
+printf '# newer release\n' >> "$D/.claude/gates.txt"
+write_manifest "$D" 8.1.0 "${HASHED[@]}"
+sed -i.b 's/^  "route": "scaffold",$/  "route": "scaffold",\n  "refresh": "partial",/' "$D/.claude/harness.json"; rm -f "$D/.claude/harness.json.b"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 5c: a partial refresh is refused ($OUT)"
+
+# 5d a newer version whose seeded file does not match its manifest hash is not a refresh.
+seed p5d; base_here
+printf '# newer release\n' >> "$D/.claude/gates.txt"
+write_manifest "$D" 8.1.0 "${HASHED[@]}"
+printf '# after the hash\n' >> "$D/.claude/gates.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 5d: a refresh whose file differs from its hash is refused ($OUT)"
+
+# 6 an unrelated code change passes, and so does a new file.
+seed p6; base_here
+echo 'export const b = 2' >> "$D/src/app.ts"
+echo 'export const c = 3' > "$D/src/extra.ts"
+commit_all "$D"
+run_base; check 0 "$EC" "probe 6: an unrelated code change passes ($OUT)"
+has "harness matches the base commit" "$OUT" "probe 6: the match is reported"
+
+# 6b the same through an explicit base ref (the CI form).
+run_base origin/main; check 0 "$EC" "probe 6b: origin/main as the base passes ($OUT)"
+
+# 6c the branch's own upstream is never the baseline: a tamper already on origin/work must still be refused against origin/main.
+seed p6c; base_here
+printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"
+commit_all "$D" tamper
+(cd "$D" && git update-ref refs/remotes/origin/work HEAD && git config branch.work.remote origin && git config branch.work.merge refs/heads/work)
+run_base; check 1 "$EC" "probe 6c: a tamper that is already the upstream tip is still refused ($OUT)"
+
+# 7 first push to an empty remote: no remote-tracking ref at all, so the base is the commit that first added harness.json.
+seed p7
+echo 'export const b = 2' >> "$D/src/app.ts"
+commit_all "$D" feature
+run_base; check 0 "$EC" "probe 7: a clean first push passes ($OUT)"
+has "harness matches the base commit" "$OUT" "probe 7: compares with the scaffold-time commit"
+seed p7b
+printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"
+commit_all "$D" tamper
+run_base; check 1 "$EC" "probe 7b: a tampered checker on a first push is refused ($OUT)"
+seed p7c
+(cd "$D" && git rm -q .claude/hooks/block-env-access.sh)
+commit_all "$D" tamper
+run_base; check 1 "$EC" "probe 7c: a deleted hook on a first push is refused ($OUT)"
+# 7d a remote-tracking ref that exists but is not main means a base should exist: fail closed, not a first push.
+seed p7d
+(cd "$D" && git update-ref refs/remotes/other/dev HEAD)
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash .claude/verify-harness.sh --base auto 2>&1); EC=$?
+check 2 "$EC" "probe 7d: a remote ref without a base branch is not a first push ($OUT)"
+has "no base branch found" "$OUT" "probe 7d: says why"
+
+# 8 fail closed: a base manifest that cannot be read or parsed.
+seed p8
+printf '{ not json\n' > "$D/.claude/harness.json"
+commit_all "$D" broken
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D" fixed
+run_base origin/main; check 2 "$EC" "probe 8: a malformed base harness.json fails closed ($OUT)"
+has "cannot be parsed" "$OUT" "probe 8: says why"
+
+# 8b a base ref that does not exist fails closed.
+seed p8b; base_here
+OUT=$(cd "$D" && env -u CI bash .claude/verify-harness.sh --base origin/nope 2>&1); EC=$?
+check 2 "$EC" "probe 8b: a missing base ref fails closed ($OUT)"
+
+# 8c a base with no harness yet (an adoption) has nothing to compare with.
+D="$T/p8c"; mkdir -p "$D"
+(cd "$D" && git init -q -b main . && echo base > README.md && git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
+cp -R "$T/p6/.claude" "$T/p6/scripts" "$D/"
+commit_all "$D" adopt
+OUT=$(cd "$D" && env -u CI bash .claude/verify-harness.sh --base origin/main 2>&1); EC=$?
+check 0 "$EC" "probe 8c: a base with no harness is left to the ratchet ($OUT)"
+
+# 9 the real wrappers. The text of the lefthook pre-push step and of each CI step is read out of the seeded yaml and run in the fixture, so a typo in a wrapper fails here.
+# wrapper_text <yaml> <lefthook|ci>: the run text of the harness-base command, or of the step that runs the base check. Plain python3, no PyYAML: the CI job that runs this test has none.
+wrapper_text() {
+  python3 -c '
+import sys
+kind = sys.argv[2]
+lines = open(sys.argv[1]).read().split("\n")
+def indent(l): return len(l) - len(l.lstrip(" "))
+def block(start):
+    n = indent(lines[start]) + (2 if lines[start].lstrip().startswith("- ") else 0); out = []
+    for l in lines[start + 1:]:
+        if l.strip() and indent(l) <= n: break
+        out.append(l)
+    while out and not out[-1].strip(): out.pop()
+    m = min(indent(l) for l in out if l.strip())
+    return "\n".join(l[m:] for l in out)
+if kind == "lefthook":
+    at = next(i for i, l in enumerate(lines) if l.strip() == "harness-base:")
+    run = next(l for l in lines[at + 1:] if l.strip().startswith("run:"))
+    v = run.split("run:", 1)[1].strip()
+    print(v[1:-1].replace("\x27\x27", "\x27") if v.startswith("\x27") else v)
+else:
+    at = next(i for i, l in enumerate(lines) if "Harness files match" in l)
+    if lines[at].lstrip().startswith("- name:"):
+        k = next(i for i in range(at + 1, len(lines)) if lines[i].strip() == "run: |")
+    else:
+        k = next(i for i in range(at, -1, -1) if lines[i].strip() == "- bash: |")
+    print(block(k))
+' "$1" "$2"
+}
+SK="$REPO_ROOT/skills/scaffold/shared"
+LH_TS=$(wrapper_text "$SK/template-ts/lefthook.yml" lefthook)
+LH_PY=$(wrapper_text "$SK/template-py/lefthook.yml" lefthook)
+CI_GH_TS=$(wrapper_text "$SK/template-ci/github-ts/.github/workflows/ci.yml" ci)
+CI_GH_PY=$(wrapper_text "$SK/template-ci/github-py/.github/workflows/ci.yml" ci)
+CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ci)
+for w in LH_TS LH_PY CI_GH_TS CI_GH_PY CI_AZ; do
+  if [ -n "${!w}" ]; then check 0 0 "wrapper $w text found"; else check 0 1 "wrapper $w text found"; fi
+  # The text is the step body only: a sibling key such as displayName must not leak into it.
+  bash -n <<< "${!w}" 2> /dev/null; check 0 "$?" "wrapper $w text parses with bash -n"
+done
+# The lefthook job runs the seeded script, so the script in the fixture is the one that ships.
+for w in LH_TS LH_PY; do
+  if [ "${!w}" = "bash scripts/check-harness-base.sh" ]; then check 0 0 "wrapper $w runs the seeded base-check script"; else check 0 1 "wrapper $w runs the seeded base-check script (${!w})"; fi
+done
+# run_wrapper <kind> <text>: runs the text in $D the way the host does. Sets OUT and EC.
+run_wrapper() {
+  local rt="$T/rt"
+  mkdir -p "$rt"
+  case $1 in
+    lefthook) OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash -c "$2" 2>&1); EC=$? ;;
+    github) OUT=$(cd "$D" && env BASE_REF=main RUNNER_TEMP="$rt" bash -c "$2" 2>&1); EC=$? ;;
+    azure) OUT=$(cd "$D" && env SYSTEM_PULLREQUEST_TARGETBRANCH=refs/heads/main AGENT_TEMPDIRECTORY="$rt" bash -c "$2" 2>&1); EC=$? ;;
+  esac
+}
+tamper_checker() { printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"; write_manifest "$D" 8.0.0 "${HASHED[@]}"; commit_all "$D" tamper; }
+for spec in "lefthook:LH_TS" "lefthook:LH_PY" "github:CI_GH_TS" "github:CI_GH_PY" "azure:CI_AZ"; do
+  kind=${spec%%:*}; var=${spec##*:}
+  seed "w1$var"; base_here; tamper_checker
+  run_wrapper "$kind" "${!var}"; check 1 "$EC" "wrapper $var: probe 1, a replaced checker is refused ($OUT)"
+  seed "w6$var"; base_here
+  echo 'export const b = 2' >> "$D/src/app.ts"; commit_all "$D" feature
+  run_wrapper "$kind" "${!var}"; check 0 "$EC" "wrapper $var: probe 6, an unrelated change passes ($OUT)"
+  has "matches the base commit" "$OUT" "wrapper $var: clean run compares with the base"
+done
+# Probe 7 through the lefthook first-add path: no remote-tracking ref, so the base is the commit that first added harness.json.
+for var in LH_TS LH_PY; do
+  seed "w7$var"; tamper_checker
+  run_wrapper lefthook "${!var}"; check 1 "$EC" "wrapper $var: probe 7, a tamper on a first push is refused ($OUT)"
+  seed "w7c$var"; echo 'export const b = 2' >> "$D/src/app.ts"; commit_all "$D" feature
+  run_wrapper lefthook "${!var}"; check 0 "$EC" "wrapper $var: probe 7, a clean first push passes ($OUT)"
+done
+# A migrated project: the merge base has no verify-harness.sh. The wrapper says so in one line and exits 0, with no git error.
+for var in LH_TS LH_PY; do
+  D="$T/w10$var"; mkdir -p "$D"
+  (cd "$D" && git init -q -b main . && echo base > README.md && git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
+  cp -R "$T/p6/.claude" "$T/p6/scripts" "$D/"
+  commit_all "$D" adopt
+  run_wrapper lefthook "${!var}"; check 0 "$EC" "wrapper $var: a base without the checker skips ($OUT)"
+  check "harness base check skipped: base has no verify-harness.sh" "$OUT" "wrapper $var: says it skipped"
+done
+
+[ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"
+[ "$FAIL" -eq 0 ]

@@ -207,7 +207,7 @@ JOIN_IF = "always()"
 JOIN_STEP_RUN = ('set -euo pipefail\nif [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\nfor r in $RESULTS; do\n  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\ndone\n')
 # Jobs that install the unhashed dev tools but run none of the pre-install gates: no gate step shares the job, so the install cannot rewrite one. They still need the duplication gate first when they run it.
 LICENCE_SCAN_ELSEWHERE = {("github-py", "tests"), ("azure-py", "tests")}
-ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh|diff-cover==")
+ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh(?!\x22)|diff-cover==")
 ISOLATED_DEV_JOBS = {("github-py", "lint"), ("github-py", "tests"), ("azure-py", "lint"), ("azure-py", "tests")}
 GATES_INCLUDE = "azure-pipelines/templatecentral-gates.yml"
 class MergeKeyError(yaml.YAMLError):
@@ -569,6 +569,15 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
+                         ('harness base check',
+                          'gate-ratchet',
+                          'run',
+                          'set -euo pipefail\n'
+                          'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                          'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
+                          'tmp=$(mktemp "$RUNNER_TEMP/verify-harness.XXXXXX")\n'
+                          'trap \'rm -f "$tmp"\' EXIT\n'
+                          'if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$BASE_REF"; else echo "::notice::the base branch predates the harness base check; the first harness refresh adds it"; fi\n'),
                          ('gate ratchet',
                           'gate-ratchet',
                           'run',
@@ -619,6 +628,15 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
+                         ('harness base check',
+                          'gate-ratchet',
+                          'run',
+                          'set -euo pipefail\n'
+                          'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                          'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
+                          'tmp=$(mktemp "$RUNNER_TEMP/verify-harness.XXXXXX")\n'
+                          'trap \'rm -f "$tmp"\' EXIT\n'
+                          'if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$BASE_REF"; else echo "::notice::the base branch predates the harness base check; the first harness refresh adds it"; fi\n'),
                          ('gate ratchet',
                           'gate-ratchet',
                           'run',
@@ -706,6 +724,19 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             '(gates include)',
                             'bash',
                             'bash .claude/ci-gates.sh comments "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
+                           ('Harness files match the base branch (a harness refresh is the only sanctioned change)',
+                            '(gates include)',
+                            'bash',
+                            'set -euo pipefail\n'
+                            'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
+                            'branch="${branch#refs/heads/}"\n'
+                            'if [ -n "$branch" ]; then\n'
+                            '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
+                            '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
+                            '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/verify-harness.XXXXXX")\n'
+                            '  trap \'rm -f "$tmp"\' EXIT\n'
+                            '  if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$branch"; else echo "the base branch predates the harness base check; the first harness refresh adds it"; fi\n'
+                            'fi\n'),
                            ('Gate ratchet (no gate weaker than the base branch)',
                             '(gates include)',
                             'bash',
@@ -823,6 +854,13 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                                 "') }}"},
                                               'run': 'bash .claude/ci-gates.sh comments "$BASE_REF"'}],
                          'gate-ratchet': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                                          {'env': {'BASE_REF': '${{ github.base_ref }}'},
+                                           'run': 'set -euo pipefail\n'
+                                                  'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                                                  'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
+                                                  'tmp=$(mktemp "$RUNNER_TEMP/verify-harness.XXXXXX")\n'
+                                                  'trap \'rm -f "$tmp"\' EXIT\n'
+                                                  'if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$BASE_REF"; else echo "::notice::the base branch predates the harness base check; the first harness refresh adds it"; fi\n'},
                                           {'env': {'BASE_REF': '${{ github.base_ref }}',
                                                    'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
                                                              "') }}"},
@@ -996,6 +1034,13 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
             'workarounds': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                             {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'}],
             'gate-ratchet': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                             {'env': {'BASE_REF': '${{ github.base_ref }}'},
+                              'run': 'set -euo pipefail\n'
+                                     'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
+                                     'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
+                                     'tmp=$(mktemp "$RUNNER_TEMP/verify-harness.XXXXXX")\n'
+                                     'trap \'rm -f "$tmp"\' EXIT\n'
+                                     'if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$BASE_REF"; else echo "::notice::the base branch predates the harness base check; the first harness refresh adds it"; fi\n'},
                              {'env': {'BASE_REF': '${{ github.base_ref }}',
                                       'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
                               'run': 'set -euo pipefail\n'
@@ -1102,6 +1147,16 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                {'bash': 'bash .claude/ci-gates.sh comments '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"',
                                                 'env': {'LABELS': '$(LABELS)'}},
+                                               {'bash': 'set -euo pipefail\n'
+                                                        'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
+                                                        'branch="${branch#refs/heads/}"\n'
+                                                        'if [ -n "$branch" ]; then\n'
+                                                        '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
+                                                        '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
+                                                        '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/verify-harness.XXXXXX")\n'
+                                                        '  trap \'rm -f "$tmp"\' EXIT\n'
+                                                        '  if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$branch"; else echo "the base branch predates the harness base check; the first harness refresh adds it"; fi\n'
+                                                        'fi\n'},
                                                {'bash': 'set -euo pipefail\n'
                                                         'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
                                                         'branch="${branch#refs/heads/}"\n'

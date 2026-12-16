@@ -37,6 +37,9 @@ pre-push:
       run: bash scripts/hook-shim.sh check
     harness-integrity:
       run: bash .claude/verify-harness.sh
+    harness-base:
+      # The enforcement files must equal the merge base with the remote default branch, read from that commit, so a commit that replaces verify-harness.sh cannot judge itself.
+      run: bash scripts/check-harness-base.sh
     docs-check:
       run: bash scripts/check-docs.sh
     deps:
