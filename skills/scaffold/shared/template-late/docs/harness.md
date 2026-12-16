@@ -87,7 +87,7 @@ On Next.js and Vite + React, the src/components/ui folder is for vendor-generate
 
 **Branch source:** always fork from an up-to-date `main`. Before branching run `git fetch -p`, then update `main` (`git checkout main && git pull --ff-only`). Fork the feature from the freshly pulled `main`.
 
-Direct commits and force-pushes to `main`/`uat`/`develop` are not blocked by a hook; the PR route in `AGENTS.md` and branch protection on the remote cover them.
+`block-no-verify.sh` refuses `git push` forms that force-update or delete `main`/`uat`/`develop` (`--force`, `-f`, `--force-with-lease`, `+<ref>`, `--delete`, `:<ref>`, `--mirror`). A force-push of any other branch passes. Direct commits to those branches are not blocked by a hook; the PR route in `AGENTS.md` and branch protection on the remote cover them. The hook sees only a plain `git push` typed in a Bash command: aliases, scripts that call git and quoted refs pass.
 
 The route table for this deployment (for example develop/uat, develop/staging/live, or trunk) belongs in `AGENTS.md` under `## Git Workflow`, below the marker comment. The fetch-first step is universal; the route clause is not.
 
