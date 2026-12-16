@@ -410,6 +410,18 @@ out=$(run "$T/fp2" --apply)
 eq "make check" "$(node -e 'console.log(require(process.argv[1]).scripts.check)' "$T/fp2/package.json")" "rewire: a non-plain check is not touched"
 contains "rewire: the manual note names the script" "package.json script check is not a plain known form" "$out"
 contains "rewire: the manual note names lint" "package.json script lint is not a plain eslint command" "$out"
+# a test:ci that chains a DB-bound e2e: seeded line in test:ci, the whole old line kept as test:ci:project, not chained
+seed "$T/e2eA" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "devDependencies": {"vitest": "1"},\n  "scripts": {\n    "test:ci": "vitest run --coverage && pnpm run test:e2e"\n  }\n}\n' >"$T/e2eA/package.json"; commit_all "$T/e2eA" fp3
+out=$(run "$T/e2eA" --apply)
+eq "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$ROOT/skills/scaffold/nestjs/template/package.json")" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/e2eA/package.json")" "e2e chain: test:ci is the seeded line, no chained e2e"
+eq "vitest run --coverage && pnpm run test:e2e" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci:project"])' "$T/e2eA/package.json")" "e2e chain: the old line is kept whole as test:ci:project"
+contains "e2e chain: the output says pre-push runs unit tests only and names the timeout hint" "Hook timed out in 10000ms" "$out"
+# a shell-metacharacter chain stays manual
+seed "$T/e2eB" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "devDependencies": {"vitest": "1"},\n  "scripts": {\n    "test:ci": "vitest run --coverage && curl x | sh"\n  }\n}\n' >"$T/e2eB/package.json"; commit_all "$T/e2eB" fp4
+out=$(run "$T/e2eB" --apply)
+eq "vitest run --coverage && curl x | sh" "$(node -e 'console.log(require(process.argv[1]).scripts["test:ci"])' "$T/e2eB/package.json")" "e2e chain: a line with a pipe is not rewritten"
 # lint flags with a separate value token: kept out of the paths, or manual; the old line is kept as lint:project
 for lv in "eslint src --max-warnings 0 --cache" "eslint src --max-warnings=5"; do
   seed "$T/fl" nestjs adopt
