@@ -363,5 +363,39 @@ contains "verify re-baselined: the first dropped line is named" "project-only-li
 contains "verify re-baselined: the omitted count is named" "and 5 more line(s) not shown" "$out"
 case "$out" in *project-only-line-25*) echo "FAIL verify re-baselined: line 25 should be cut"; fail=1 ;; *) echo "ok   verify re-baselined: lines past 20 are cut" ;; esac
 
+# ---- a dropped NAME= line that project code reads is named in a WARN (appcentral: a test greps verify-harness.sh for guard=)
+{ echo '#!/usr/bin/env bash'; echo "guard='no-em-dash'"; echo 'echo only-text-line'; } >"$T/vh-guard.sh"
+warnfix() { # <name> <file to add to the project, relative> <content>
+  local d; d=$(fixture "$1" .claude/verify-harness.sh "$T/vh-guard.sh" "$TPL_VH")
+  mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-guard.sh")"
+  mkdir -p "$d/$(dirname "$2")"; printf '%s\n' "$3" >"$d/$2"
+  git -C "$d" init -q && git -C "$d" add -A -f && echo "$d"
+}
+d=$(warnfix wg1 test/architecture/no-em-dash.test.ts "const m = text.match(/^guard='(.+)'\$/m); // ^guard=")
+out=$(run "$d" .claude/verify-harness.sh); check "dropped-key WARN: merge exits 0" 0 $?
+contains "dropped-key WARN: warns" "WARN: project files outside .claude/" "$out"
+contains "dropped-key WARN: names file:line" "test/architecture/no-em-dash.test.ts:1:" "$out"
+contains "dropped-key WARN: names the replacement" "gate-ratchet.sh --list-guarded HEAD" "$out"
+check "dropped-key WARN: project file untouched" 1 "$(grep -c 'guard=' "$d/test/architecture/no-em-dash.test.ts")"
+d=$(warnfix wg2 src/readme.txt "nothing here reads that")
+out=$(run "$d" .claude/verify-harness.sh); check "no reader: merge exits 0" 0 $?
+case "$out" in *WARN:*) echo "FAIL no reader: should not WARN"; fail=1 ;; *) echo "ok   no reader: no WARN" ;; esac
+d=$(warnfix wg3 .claude/hooks/local/x.sh "grep '^guard=' x")
+out=$(run "$d" .claude/verify-harness.sh); check "reader under .claude: merge exits 0" 0 $?
+case "$out" in *WARN:*) echo "FAIL reader under .claude: should be ignored"; fail=1 ;; *) echo "ok   reader under .claude: ignored" ;; esac
+d=$(fixture wg4 .claude/verify-harness.sh "$T/vh-guard.sh" "$TPL_VH"); mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-guard.sh")"
+out=$(run "$d" .claude/verify-harness.sh); check "not a git checkout: merge exits 0" 0 $?
+case "$out" in *WARN:*) echo "FAIL not a git checkout: should not WARN"; fail=1 ;; *) echo "ok   not a git checkout: no WARN" ;; esac
+
+# ---- stop-checks.sh and lefthook.yml: no line merge; the refusal names the one supported step and writes nothing
+for f in .claude/hooks/stop-checks.sh lefthook.yml; do
+  d=$T/nm-$(basename "$f"); mkdir -p "$d/$(dirname "$f")"; echo mine >"$d/$f"; echo new >"$d/$f.templatecentral-new"
+  out=$(run "$d" "$f"); check "$f: refused exits 1" 1 $?
+  contains "$f: names the diff step" "diff $f $f.templatecentral-new" "$out"
+  contains "$f: names the take-whole step" "mv -f $f.templatecentral-new $f" "$out"
+  check "$f: file untouched" mine "$(cat "$d/$f")"
+  check "$f: sidecar kept" yes "$([ -e "$d/$f.templatecentral-new" ] && echo yes || echo no)"
+done
+
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"
