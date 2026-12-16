@@ -5,6 +5,7 @@
 # The stack comes from harness.json, which the gate ratchet freezes as content and verify-harness.sh hashes, so moving the app into a subfolder cannot turn the gate into a skip: set BUNDLE_DIR to the frontend folder.
 # The folder read is fixed (.next/static for Next.js, dist for Vite) and a tracked dist or .next is refused, so the gate measures a fresh build only: ci-gates.sh deletes both before it builds, and a build that wrote elsewhere leaves nothing to measure and exits 2.
 # Will not catch: a build that emits a large bundle some other way than into those folders (a second output, a server-rendered payload), or a harness.json whose frozen "stack" was wrong from the start (the ratchet and verify-harness only catch a change to it).
+# Adoption baseline: a project already over budget when the harness was adopted records its gzip total with gate-baseline.sh (entry "bundle-size", the frontend folder, bytes); it then passes while the total does not grow past that, and fails above it. Raising the entry is a baseline growth the gate ratchet reports.
 # Exit: 0 within budget (or no browser bundle), 1 over budget, 2 it could not measure (no build, bad budget, unreadable output).
 # A trailing '# comment' on the budget line is allowed. A second max_gzip_kb line or a carriage return in the budget file is refused. In CI the budget-file override is refused.
 # With --build the gate first deletes dist and .next in the frontend folder and runs pnpm run build there (a baselined vite-react project runs its type check through gate-baselined.sh and then vite build, see baselined_types_build), so a stale folder (after outDir moved, or a leftover build) can never pass; ci-gates.sh and the pre-push hook both run it this way, one shared path. Without it the gate measures what is already built.
@@ -127,6 +128,15 @@ total=$(awk -F '\t' '{ s += $1 } END { print s + 0 }' "$tmp/sizes.txt") || die "
 budget=$((max_kb * 1024))
 total_kb=$(((total + 1023) / 1024))
 if [ "$total" -gt "$budget" ]; then
+  # Adoption baseline: a bundle already over budget when the harness was adopted passes while it does not grow past the bytes recorded in .claude/gate-baseline.txt ("bundle-size", the frontend folder, bytes). TC_BASELINE_OFF=1 ignores it (gate-baseline.sh uses that to measure).
+  bl_key=${BUNDLE_DIR:-.}; bl_key=${bl_key#./}; bl_key=${bl_key%/}; if [ -z "$bl_key" ]; then bl_key=.; fi
+  bl_file=$root/.claude/gate-baseline.txt
+  bl_bytes=''
+  if [ -z "${TC_BASELINE_OFF:-}" ] && [ -f "$bl_file" ] && [ ! -L "$bl_file" ]; then bl_bytes=$(awk -F '\t' -v k="$bl_key" '$1 == "bundle-size" && $2 == k && $3 ~ /^[1-9][0-9]*$/ { print $3; exit }' "$bl_file"); fi
+  if [ -n "$bl_bytes" ] && [ "$total" -le "$bl_bytes" ]; then
+    echo "check-bundle-size: ok ($stack, $total_kb KB gzip of JS and CSS rounded up; over the $max_kb KB budget but within the adoption baseline of $bl_bytes bytes in .claude/gate-baseline.txt)"
+    exit 0
+  fi
   printf 'check-bundle-size: %s emits %s bytes gzip of JS and CSS (%s KB rounded up; budget %s KB in %s).\n' "$stack" "$total" "$total_kb" "$max_kb" "$budget_file" >&2
   printf 'check-bundle-size: biggest files:\n' >&2
   sort -rn "$tmp/sizes.txt" > "$tmp/sizes-sorted.txt"

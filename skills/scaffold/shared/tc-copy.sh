@@ -402,7 +402,7 @@ if [ "$PART" = adopt ]; then
   gi_common=".agents${NL}.claude/skill-usage.log${NL}diff-cover.txt${NL}sbom.json"
   case "$V" in
     ts) gi_stack="/coverage${NL}*.tsbuildinfo${NL}/dist${NL}/dist/" ;;
-    py) gi_stack=".coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
+    py) gi_stack="/dist/${NL}.coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
   esac
   gi_pats=()
   while IFS= read -r l; do [ -z "$l" ] || gi_pats+=("$l"); done <<TC_PATS

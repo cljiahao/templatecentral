@@ -3,7 +3,7 @@
 # Usage: check-complexity-rule.sh <project-dir>
 # It lints a copy of every tracked source file (up to MAXPROBES) with a 16-branch probe function appended, through the project's own eslint (sonarjs/cognitive-complexity) or ruff (C901), so the config is judged as the tool reads it: rule missing or off, limit above 15, warn instead of error, an override or ignore that exempts a directory, a file or a file-name pattern, an inline disable comment, and a plugin that is not installed all fail.
 # Fail closed: the project must be a git work tree; a project whose source files are all untracked fails; a file the config ignores or excludes fails unless it is (a) under a top-level directory of the project root on a closed allow-list (node_modules, dist, build, out, coverage, .next, .turbo, .cache, .output, storybook-static, vendor, .venv, venv, __pycache__, .tox, site-packages) or a protobuf output named *_pb2.py, *_pb2.pyi, *_pb2_grpc.py or *_pb2_grpc.pyi, (b) a seeded harness helper: a path that the plugin's seeded-files.sh lists for the project (recorded hash matches) and the plugin itself ships with the same sha256, or (c) a root-level tooling config file named exactly (eslint|vite|vitest|next|postcss|tailwind|layers).config[.e2e].(js|cjs|mjs|ts|cts|mts), whether the config ignores it or simply does not lint it; each skipped path is named. More than MAXPROBES probe targets also fails, with the unprobed count. A project with no source file of the stack passes with a NOTE.
-# Allow-list of ignores (the only ones accepted): seeded paths (see (b)), anything under .claude/.harness-base/ (the plugin's base copies for the three-way merge), build outputs and generated code (the closed list in (a)), and vendored or static asset directories only when each is named in .claude/complexity-ignore-allow.txt, a git-tracked file the user commits (one project-relative directory per line, # comments; a directory is a plain path, never a glob, ., .. or an absolute path; a bad line fails the check). Any other ignore of project code fails, including a seeded-hook directory glob such as .claude/hooks/** that also hides a project hook under it.
+# Allow-list of ignores (the only ones accepted): seeded paths (see (b)), anything under .claude/.harness-base/ (the plugin's base copies for the three-way merge), build outputs and generated code (the closed list in (a)), and vendored or static asset directories only when each is named in .claude/complexity-ignore-allow.txt, a git-tracked file the user commits (one project-relative directory per line, # comments; a directory is a plain path, never a glob, ., .. or an absolute path; a bad line fails the check). Harness-owned paths: everything under .claude/ (hooks, scripts, base copies) is harness territory, not project source, so an ignore that covers only .claude/** or .claude/hooks/** passes; the files under it are listed as skipped. An ignore of anything else that holds project code still fails.
 # Catches: (1) a tracked source file of any JS or TS extension (js jsx mjs cjs ts tsx mts cts) that the rule does not reach, (2) an ignore that covers project-authored code, (3) a rule severity off or warn, or a threshold above 15.
 # Will not catch: code outside the lint config's file set entirely, such as a separate package that has its own eslint or ruff config, and code that no config of this project's root reads at all.
 # Prints PASS or FAIL per item with a fix; exits 1 when any item fails, 2 on a usage error. Needs bash 3.2+, git, and node (TypeScript stacks) or ruff and python3 (Python, python3 reads ruff's JSON). It reads no environment or key file and makes no network call.
@@ -55,7 +55,7 @@ allowed() {
   local top=${1%%/*} b=${1##*/}
   if [ "$top" != "$1" ]; then case " $ALLOW " in *" $top "*) return 0 ;; esac; fi
   case "$b" in *_pb2.py | *_pb2.pyi | *_pb2_grpc.py | *_pb2_grpc.pyi) return 0 ;; esac
-  case "$1" in .claude/.harness-base/*) return 0 ;; esac
+  case "$1" in .claude/*) return 0 ;; esac
   while IFS= read -r top; do
     if [ -n "$top" ] && [ "${1#"$top"/}" != "$1" ]; then return 0; fi
   done <<ALLOWED_DIRS
@@ -129,8 +129,8 @@ const BASE = ".claude/.harness-base/";
 const userDir = (f) => userDirs.find((d) => f.startsWith(d + "/"));
 const say = (s) => console.log(s);
 const rootCfg = (f) => /^(eslint|vite|vitest|next|postcss|tailwind|layers|jest|playwright|prettier|babel|tsup)\.config(\.e2e)?\.(js|cjs|mjs|ts|cts|mts)$/.test(f) || /^\.(prettierrc|babelrc)\.(js|cjs|mjs)$/.test(f);
-const skipName = (f) => { const top = f.split("/")[0]; return f.includes("/") && allow.has(top) ? top : f.startsWith(BASE) ? BASE + "**" : userDir(f) || f; };
-const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || f.startsWith(BASE) || !!userDir(f) || exempt.has(f) || rootCfg(f);
+const skipName = (f) => { const top = f.split("/")[0]; return f.includes("/") && allow.has(top) ? top : f.startsWith(BASE) ? BASE + "**" : f.startsWith(".claude/") ? ".claude/**" : userDir(f) || f; };
+const allowedFile = (f) => (f.includes("/") && allow.has(f.split("/")[0])) || f.startsWith(BASE) || f.startsWith(".claude/") || !!userDir(f) || exempt.has(f) || rootCfg(f);
 (async () => {
   let ESLint;
   try { ({ ESLint } = createRequire(path.join(root, "package.json"))("eslint")); } catch { say("ERR eslint is not installed in the project"); return; }

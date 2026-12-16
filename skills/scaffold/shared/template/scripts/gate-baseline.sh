@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gate baseline: one rule. At adoption the number of findings per gate and file is recorded in .claude/gate-baseline.txt. A gate run then fails only when a file holds more findings than recorded (a file not recorded holds 0). Fixing findings lowers the count (prune); raising it takes the explicit rebaseline command.
-# Scope is closed: twelve gates, lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging, py-sonar (scripts/check-py-sonar.sh: cognitive complexity and duplicated literals; its ruff config failures exit 2 and are never forgiven) and duplication (jscpd).
+# Scope is closed: fourteen gates, bundle-size and licences (the two that are not per-file findings, see Bundle and Licences below), lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging, py-sonar (scripts/check-py-sonar.sh: cognitive complexity and duplicated literals; its ruff config failures exit 2 and are never forgiven) and duplication (jscpd).
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--rc N]      stdin = the gate's output. Writes that gate's per-file counts. Refuses to raise a count the file already holds.
 #   rebaseline <gate> <adapter> [--rc N]  Like record, and may raise counts: the one documented way to re-baseline a gate. The gate ratchet still flags the file as grown.
@@ -10,10 +10,14 @@
 #   growth <base-ref> [<head-ref>]        Exit 1 when the file at head has a count the file at <base-ref> lacks or holds lower; prints WEAKENED lines in the format gate-ratchet.sh uses.
 #   run <record|rebaseline|dry|check|prune> [gate]   Runs the project's own gates and applies the command to each; dry writes nothing.
 #   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 unusable baseline or unknown tool.
-# Adapters: colon "path:line[:col]: message" (eslint json converted to this form, ruff concise, the script gates; a leading "FAIL " is dropped) and hadolint "path:line CODE level: message"; tsc "path(line,col): error TSnnnn: message"; pyright "  path:line:col - error: message"; excl "check-exclude-reasons: path:line message" and the one project-wide "no coverage, Sonar or mutation config found" finding under the file "."; budget (test-budget.sh); jscpd (duplication: the json report of jscpd, see below).
+# Adapters: bundle (check-bundle-size.sh over budget: "emits N bytes gzip"), lic (check-licences.sh "<pkg@version> has licence <licence>, which is not in ...") colon "path:line[:col]: message" (eslint json converted to this form, ruff concise, the script gates; a leading "FAIL " is dropped) and hadolint "path:line CODE level: message"; tsc "path(line,col): error TSnnnn: message"; pyright "  path:line:col - error: message"; excl "check-exclude-reasons: path:line message" and the one project-wide "no coverage, Sonar or mutation config found" finding under the file "."; budget (test-budget.sh); jscpd (duplication: the json report of jscpd, see below).
 # A finding line gives its file; the line number and the message are never recorded, so moved code still matches. Colour escapes and carriage returns are stripped first. A line that is not a finding is ignored.
 # A tool that exits with a code other than its finding code (eslint, ruff, pyright and scripts 1; tsc 1 or 2), or exits non-zero with no finding line it can read, fails: a crashed tool is never a clean run.
 # Duplication: the one gate that reads a report file, not text. jscpd runs with its json reporter into a temp dir, --threshold 100 (jscpd's own percentage threshold is not the rule here, the per-file count is), --absolute and the project's .jscpd.json, at the pinned JSCPD_VERSION. The adapter reads only that report: {"duplicates": [{"firstFile": {"name", "start"}, "secondFile": {...}}], "statistics": {...}}. Each clone counts once for each side's file. Any report it cannot read (not JSON, a key missing, a name that is empty or holds a tab), a missing report, or an exit code other than 0 fails: a crashed or absent jscpd is never a clean run. Nothing but the report is read, so jscpd's console text and stderr are ignored.
+# Bundle: an app over its max_gzip_kb budget at adoption records its gzip total in bytes as one entry (file = the frontend folder, "." unless BUNDLE_DIR is set). check-bundle-size.sh reads that entry itself and passes while the total stays within it; growth, or a project with no entry, fails as before. Recording needs an existing build (it never builds); with none, run --gate-baseline again after a build.
+# Licences: one entry per package name and licence not accepted at adoption (file = "<package name> <licence>", version dropped, count 1). check-licences.sh reads the entries itself: a baselined pair passes, any other package or licence fails. Installed dependencies are needed to record.
+# Neither gate is judged by "run check" or "run prune": their scripts read the baseline themselves, so CI runs the same rule. Recording runs the script with TC_BASELINE_OFF=1 (the script then ignores the baseline, which can only make it stricter).
+# Dockerfile: with hadolint not installed the entry is not recorded (the built-in rules alone find fewer findings than CI does); a NOTE says to install hadolint and run --gate-baseline again.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network; nothing is read from .env files.
 # Will not catch (documented limits, the gate is a standard check and not a loophole chase):
@@ -91,6 +95,27 @@ parse() {
           t = bp[1] + 0; s = bp[5]; sub(/:$/, "", s); s += 0; lim = bp[12] + 0
           n = t - int(lim * s / 100); src = s
           if (n < 1) n = 1
+        }
+      } else if (ad == "bundle") {
+        if (match(line, /^check-bundle-size: [^ ]+ emits [0-9]+ bytes gzip /)) {
+          split(substr(line, 20), bp, " ")
+          f = ENVIRON["GB_KEY"]; n = bp[3] + 0
+          if (f == "" || f ~ /\t/ || n < 1) f = ""
+        }
+      } else if (ad == "lic") {
+        pre = "check-licences: "
+        if (index(line, pre) == 1) {
+          rest = substr(line, length(pre) + 1)
+          hp = index(rest, " has licence ")
+          tail = 0
+          for (q = 1; q <= length(rest); q++) if (substr(rest, q, 17) == ", which is not in") tail = q
+          if (hp > 1 && tail > hp + 13) {
+            pk = substr(rest, 1, hp - 1); lc = substr(rest, hp + 13, tail - hp - 13)
+            sub(/@[^@]*$/, "", pk)
+            f = pk " " lc
+            if (f in seenlic) f = ""
+            else seenlic[f] = 1
+          }
         }
       } else {
         if (match(line, /:[0-9]+ [A-Z]+[0-9]+ (error|warning|info|style): /)) f = substr(line, 1, RSTART - 1)
@@ -256,7 +281,7 @@ gate_args() {
   [ $# -ge 2 ] || die "usage: gate-baseline.sh $CMD <gate> <adapter> [--rc N]"
   GATE=$1; ADAPTER=$2; shift 2
   valid_gate "$GATE" || die "bad gate name '$GATE'"
-  case "$ADAPTER" in colon|tsc|pyright|excl|budget) ;; *) die "unknown adapter '$ADAPTER' (colon, tsc, pyright, excl, budget)" ;; esac
+  case "$ADAPTER" in colon|tsc|pyright|excl|budget|bundle|lic) ;; *) die "unknown adapter '$ADAPTER' (colon, tsc, pyright, excl, budget, bundle, lic)" ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
       --rc) shift; [ $# -gt 0 ] || die "--rc needs a number"; RC=$1; case "$RC" in ''|*[!0-9]*) die "--rc needs a number" ;; esac ;;
@@ -344,7 +369,7 @@ adapter_for() {
     tsc) echo tsc ;;
     pyright) echo pyright ;;
     jscpd) echo colon ;;
-    script) case "$1" in exclude-reasons) echo excl ;; test-budget) echo budget ;; *) echo colon ;; esac ;;
+    script) case "$1" in exclude-reasons) echo excl ;; test-budget) echo budget ;; bundle-size) echo bundle ;; licences) echo lic ;; *) echo colon ;; esac ;;
   esac
 }
 
@@ -380,7 +405,9 @@ cmd_apply() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication"
+GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication bundle-size licences"
+RUNMODE=
+BKEY=
 SKIP=
 SKIPKIND=
 RCV=0
@@ -446,6 +473,20 @@ gate_run() {
       : >"$W/out.txt"
       if [ "$RCV" -eq 0 ] && ! jscpd_lines "$W/jscpd/jscpd-report.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; : >"$W/out.txt"; fi
       return 0 ;;
+    bundle-size)
+      [ -f "$ROOT/scripts/check-bundle-size.sh" ] || { SKIP="scripts/check-bundle-size.sh is missing"; return 1; }
+      [ -f "$ROOT/package.json" ] || { SKIP="no package.json"; return 1; }
+      ADAPTER=bundle; TOOL=script
+      (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-bundle-size.sh) >"$W/out.txt" 2>&1; RCV=$?
+      if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; return 1; fi
+      return 0 ;;
+    licences)
+      [ -f "$ROOT/scripts/check-licences.sh" ] || { SKIP="scripts/check-licences.sh is missing"; return 1; }
+      [ -f "$ROOT/package.json" ] || [ -f "$ROOT/requirements.txt" ] || [ -f "$ROOT/pyproject.toml" ] || { SKIP="no package.json, requirements.txt or pyproject.toml"; return 1; }
+      ADAPTER=lic; TOOL=script
+      (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-licences.sh) >"$W/out.txt" 2>&1; RCV=$?
+      if [ "$RCV" -eq 2 ]; then SKIP="the licences were not read, so no licences entry is recorded; install the dependencies, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; return 1; fi
+      return 0 ;;
     duplicate-tests|exclude-reasons|deadcode|docs|test-budget|workflows|dockerfile|route-logging|py-sonar)
       case "$g" in
         deadcode) f=check-dead-code.sh ;; test-budget) f=test-budget.sh ;; route-logging) f=check-route-logging.mjs ;; py-sonar) f=check-py-sonar.sh ;; *) f=check-$g.sh ;;
@@ -461,7 +502,8 @@ gate_run() {
           done
           [ "$found" -eq 1 ] || { SKIP="no workflow or pipeline file"; return 1; } ;;
         dockerfile)
-          if [ -z "$(find "$ROOT" \( -name node_modules -o -name .git -o -name .venv \) -prune -o -type f \( -name Dockerfile -o -name 'Dockerfile.*' \) -print -quit)" ]; then SKIP="no Dockerfile"; return 1; fi ;;
+          if [ -z "$(find "$ROOT" \( -name node_modules -o -name .git -o -name .venv \) -prune -o -type f \( -name Dockerfile -o -name 'Dockerfile.*' \) -print -quit)" ]; then SKIP="no Dockerfile"; return 1; fi
+          if [ "$RUNMODE" != check ] && [ "$RUNMODE" != prune ] && ! command -v hadolint >/dev/null 2>&1; then SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded (CI runs hadolint and finds more). Install hadolint, then re-run --gate-baseline"; return 1; fi ;;
         route-logging)
           command -v node >/dev/null 2>&1 || { SKIP="node not found"; SKIPKIND=cannot; return 1; } ;;
       esac
@@ -482,9 +524,17 @@ cmd_run() {
     case " $GATES " in *" $only "*) ;; *) die "unknown gate '$only'" ;; esac
   fi
   if [ "$mode" = check ] || [ "$mode" = prune ]; then validate_file "$BPATH" "$BREL" || exit 2; fi
+  RUNMODE=$mode
+  BKEY=${BUNDLE_DIR:-.}; BKEY=${BKEY#./}; BKEY=${BKEY%/}; [ -n "$BKEY" ] || BKEY=.
+  export GB_KEY=$BKEY
   for g in $GATES; do
     if [ -n "$only" ] && [ "$g" != "$only" ]; then continue; fi
     GATE=$g
+    case "$g:$mode" in
+      bundle-size:check|bundle-size:prune|licences:check|licences:prune)
+        [ -z "$only" ] || echo "gate-baseline: $g is judged by its own script, which reads $BREL itself, not by run $mode"
+        continue ;;
+    esac
     case "$g" in lint|types) seeded_set || exit 2 ;; *) unset GB_SEEDED ;; esac
     rec=0
     if [ -f "$BPATH" ] && [ -n "$(gate_lines "$g")" ]; then rec=1; fi

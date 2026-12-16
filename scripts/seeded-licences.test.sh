@@ -75,6 +75,29 @@ check 1 "$EC" "a licence outside the list fails"
 has "copyleft-lib@1.2.3 has licence GPL-3.0-only" "$OUT" "message names the package and its licence"
 has "human decision" "$OUT" "message says how to fix"
 
+pnpm_fixture apache "$(report 'Apache License 2.0' s3transfer)"
+run "$D" PATH="$D/stub:$PATH"
+check 0 "$EC" "the spelling 'Apache License 2.0' is read as Apache-2.0 ($OUT)"
+
+# Adoption baseline: record the findings at adoption, then pass them and fail anything new.
+pnpm_fixture bl "$(report OFL-1.1 font-lib)"
+mkdir -p "$D/scripts"; cp "$RUN_SCRIPTS/"* "$D/scripts/"
+run "$D" PATH="$D/stub:$PATH"
+check 1 "$EC" "baseline: a not-allowed licence with no baseline fails"
+BLOUT=$(cd "$D" && PATH="$D/stub:$PATH" bash scripts/gate-baseline.sh run record licences 2>&1)
+has "licences recorded 1 finding(s)" "$BLOUT" "baseline: run record writes the licence entry ($BLOUT)"
+has "font-lib OFL-1.1" "$(cat "$D/.claude/gate-baseline.txt")" "baseline: the entry is the package name and licence"
+run "$D" PATH="$D/stub:$PATH"
+check 0 "$EC" "baseline: a baselined licence passes ($OUT)"
+printf '#!/bin/sh\necho %s\n' "'$(printf '{"OFL-1.1":[{"name":"font-lib","versions":["9.9.9"]}],"GPL-3.0-only":[{"name":"new-lib","versions":["1.0.0"]}]}')'" > "$D/stub/pnpm"
+run "$D" PATH="$D/stub:$PATH"
+check 1 "$EC" "baseline: a new licence finding next to a baselined one fails"
+has "new-lib@1.0.0 has licence GPL-3.0-only" "$OUT" "baseline: the new finding is named"
+case "$OUT" in *font-lib*) check named "$OUT" "baseline: the baselined package is not named" ;; *) check named named "baseline: the baselined package is not named" ;; esac
+printf '#!/bin/sh\necho %s\n' "'$(printf '{"GPL-3.0-only":[{"name":"font-lib","versions":["9.9.9"]}]}')'" > "$D/stub/pnpm"
+run "$D" PATH="$D/stub:$PATH"
+check 1 "$EC" "baseline: a baselined package with a different licence fails"
+
 pnpm_fixture unknown "$(report Unknown mystery-lib)"
 run "$D" PATH="$D/stub:$PATH"
 check 1 "$EC" "an unknown licence fails"
