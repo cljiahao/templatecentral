@@ -562,6 +562,24 @@ out=$(run "$T/cx2" --apply)
 eq "no" "$(present "$T/cx2/.claude/complexity-ignore-allow.txt")" "allow file: only a refused entry leaves no allow file"
 commit_all "$T/cx2" cx3; th=$(treehash "$T/cx2")
 out=$(run "$T/cx2" --apply); eq "$th" "$(treehash "$T/cx2")" "allow file: a repeat --apply with only a refused entry changes no byte"
+# the gate and the refresh route share one predicate: per entry, the gate refuses it as source exactly when --refused-allow lists it
+CCR="$ROOT/skills/migrate/general/check-complexity-rule.sh"
+seed "$T/cx3" nextjs scaffold; mkdir -p "$T/cx3/src/components/ui" "$T/cx3/public"; echo 'export const v = 1;' >"$T/cx3/src/components/ui/button.tsx"
+for ent in src src/components/ui 'src/components/ui/**' src/lib public vendor-lib 'public/'; do
+  printf '%s\n' "$ent" >"$T/cx3/.claude/complexity-ignore-allow.txt"; commit_all "$T/cx3" "e"
+  g=$(bash "$CCR" "$T/cx3" 2>&1 | grep -c 'project source root'); r=$(bash "$CCR" --refused-allow "$T/cx3" | wc -l | tr -d ' ')
+  if [ "$g" -gt 0 ]; then g=1; fi
+  eq "$g" "$r" "same predicate for gate and refresh: entry '$ent'"
+done
+printf 'src\n' >"$T/cx3/.claude/complexity-ignore-allow.txt"; eq "src" "$(bash "$CCR" --refused-allow "$T/cx3")" "refresh route lists an entry the gate refuses"
+# a CRLF allow file: the refused entry is dropped, the legitimate one kept
+seed "$T/cx4" nextjs scaffold; mkdir -p "$T/cx4/src/components/ui" "$T/cx4/public"
+echo 'export const v = 1;' >"$T/cx4/src/components/ui/button.tsx"; echo 'var a = 1;' >"$T/cx4/public/app.js"
+printf 'public\r\nsrc/components/ui\r\n' >"$T/cx4/.claude/complexity-ignore-allow.txt"
+commit_all "$T/cx4" cx
+out=$(run "$T/cx4" --apply); af=$(tr -d '\r' <"$T/cx4/.claude/complexity-ignore-allow.txt")
+absent "CRLF allow file: the refused entry is dropped" "src/components/ui" "$af"
+contains "CRLF allow file: the legitimate entry is kept" "public" "$af"
 
 # 2. the first apply ends complete when the toolchain part appends to release-age-exclude.txt that this run added
 seed "$T/ra" nestjs adopt

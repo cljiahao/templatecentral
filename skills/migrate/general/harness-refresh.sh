@@ -1069,7 +1069,7 @@ if [ -f "$P/$CAF" ] && [ ! -L "$P/$CAF" ] && [ -f "$GEN/check-complexity-rule.sh
   REFUSED=$(bash "$GEN/check-complexity-rule.sh" --refused-allow "$P" 2>/dev/null) || REFUSED=
   if [ -n "$REFUSED" ]; then
     CAFT=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to $CAF"
-    if grep -vxFf <(printf '%s\n' "$REFUSED") -- "$P/$CAF" >"$CAFT"; [ $? -le 1 ] && chmod "$(mode_of "$P/$CAF")" "$CAFT" && mv -f -- "$CAFT" "$P/$CAF"; then
+    if awk 'NR==FNR { r[$0]; next } { l=$0; sub(/\r$/, "", l); if (!(l in r)) print }' <(printf '%s\n' "$REFUSED") "$P/$CAF" >"$CAFT"; [ $? -le 1 ] && chmod "$(mode_of "$P/$CAF")" "$CAFT" && mv -f -- "$CAFT" "$P/$CAF"; then
       printf '%s\n' "$REFUSED" | while IFS= read -r ce; do echo "note: $CAF: dropped the entry '$ce': it is project source, which the complexity rule refuses to allow-list (vendored code inside a source root needs no entry)."; done
       if ! grep -qvE '^[[:space:]]*(#|$)' -- "$P/$CAF" && ! git -C "$P" ls-files --error-unmatch -- "$CAF" >/dev/null 2>&1; then rm -f -- "$P/$CAF"; fi
     else rm -f -- "$CAFT"; echo "FAILED   could not filter $CAF"; FAILED=1; NWLIST="$NWLIST $CAF(filter)"; fi

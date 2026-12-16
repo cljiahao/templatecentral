@@ -94,20 +94,34 @@ JS
     case "$d" in */*/*) ;; src/*) printf '%s\n' "$d" ;; */*) ;; *) printf '%s\n' "$d" ;; esac
   done
 }
-# userallow: the project's own allow-list of vendored or static asset directories (.claude/complexity-ignore-allow.txt). It counts only while git tracks it, so the user committed it. Prints one directory per line; a line that is not a plain relative directory prints BAD:<line>. Without the file it prints nothing.
+# allow_verdict <entry> <roots>: the ONE accept/refuse predicate for an allow-list entry, shared by the gate (userallow) and
+# the refresh route (refused_allow). Strips a trailing /** and /, then prints "plain" (accepted), "root:<r>" (is, sits inside
+# or contains the project source root <r>) or "notplain" (not a plain relative directory). It never checks git: the "not
+# tracked by git" test lives only in userallow (the gate path); the refresh runs before the user commits the file, so it skips it.
+allow_verdict() {
+  local l=$1 roots=$2 r
+  l=${l%/\*\*}; l=${l%/}
+  if printf '%s' "$l" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$l" | grep -Eq '(^|/)\.\.?(/|$)'; then
+    r=$(printf '%s\n' "$roots" | awk -v e="$l" '$0 == e || index(e, $0 "/") == 1 || index($0, e "/") == 1 { print; exit }')
+    if [ -n "$r" ]; then printf 'root:%s\n' "$r"; else printf 'plain\n'; fi
+  else printf 'notplain\n'; fi
+}
+# userallow: the project's own allow-list of vendored or static asset directories (.claude/complexity-ignore-allow.txt).
 userallow() {
-  local f=.claude/complexity-ignore-allow.txt l r roots
+  local f=.claude/complexity-ignore-allow.txt l e v roots
   if [ ! -f "$P/$f" ] || [ -L "$P/$f" ]; then return 0; fi
   if ! git -C "$P" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then echo "BAD:$f is not tracked by git (git add it, the user commits it)"; return 0; fi
   roots=$(srcroots | sort -u)
   while IFS= read -r l || [ -n "$l" ]; do
     l=${l%$'\r'}
     case "$l" in '' | '#'*) continue ;; esac
-    l=${l%/\*\*}; l=${l%/}
-    if printf '%s' "$l" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$l" | grep -Eq '(^|/)\.\.?(/|$)'; then
-      r=$(printf '%s\n' "$roots" | awk -v e="$l" '$0 == e || index(e, $0 "/") == 1 || index($0, e "/") == 1 { print; exit }')
-      if [ -n "$r" ]; then echo "BAD:entry '$l' is, sits inside or contains the project source root '$r'; the allow-list is for vendored or static asset directories, never project source"; else printf '%s\n' "$l"; fi
-    else echo "BAD:entry '$l' is not a plain relative directory"; fi
+    e=${l%/\*\*}; e=${e%/}
+    v=$(allow_verdict "$l" "$roots")
+    case "$v" in
+      plain) printf '%s\n' "$e" ;;
+      root:*) echo "BAD:entry '$e' is, sits inside or contains the project source root '${v#root:}'; the allow-list is for vendored or static asset directories, never project source" ;;
+      *) echo "BAD:entry '$e' is not a plain relative directory" ;;
+    esac
   done <"$P/$f"
 }
 check_typescript() {
@@ -273,19 +287,16 @@ check_python() {
   fi
 }
 
-# refused_allow: the entries of the allow file that userallow refuses as project source, whether or not git tracks the file yet.
+# refused_allow: the entries of the allow file that allow_verdict refuses as project source (same predicate as userallow),
+# whether or not git tracks the file yet (the tracked-by-git check is gate-only, see allow_verdict).
 refused_allow() {
-  local f=.claude/complexity-ignore-allow.txt l e r roots
+  local f=.claude/complexity-ignore-allow.txt l roots
   if [ ! -f "$P/$f" ] || [ -L "$P/$f" ]; then return 0; fi
   roots=$(srcroots | sort -u)
   while IFS= read -r l || [ -n "$l" ]; do
     l=${l%$'\r'}
     case "$l" in '' | '#'*) continue ;; esac
-    e=${l%/\*\*}; e=${e%/}
-    if printf '%s' "$e" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$e" | grep -Eq '(^|/)\.\.?(/|$)'; then
-      r=$(printf '%s\n' "$roots" | awk -v e="$e" '$0 == e || index(e, $0 "/") == 1 || index($0, e "/") == 1 { print; exit }')
-      if [ -n "$r" ]; then printf '%s\n' "$l"; fi
-    fi
+    case "$(allow_verdict "$l" "$roots")" in root:*) printf '%s\n' "$l" ;; esac
   done <"$P/$f"
 }
 if [ "$REFUSED_ONLY" -eq 1 ]; then refused_allow; exit 0; fi
