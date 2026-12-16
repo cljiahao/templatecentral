@@ -8,7 +8,7 @@
 #   skill, and the stdout of session-context.sh for each SessionStart source. Bytes; tokens are an estimate, bytes/4.
 # Fails (exit 1) when
 #   - a stack's always-loaded bytes (startup source) exceed LOAD_MAX_BYTES (4000, 1,000 tokens; the message names the 3 largest files), or its AGENTS.md exceeds
-#     AGENTS_MAX_BYTES (3100: about 2,400 for the stack file plus 700 for the shared tail);
+#     AGENTS_MAX_BYTES (2500: about 1,800 for the stack file plus 700 for the shared tail);
 #   - session-context.sh prints more than three lines on compact (the branch line aside) or more than one elsewhere;
 #   - a sentence of 8 or more words appears in two always-loaded files;
 #   - a hook fixture exceeds its cap: Stop output 2,000 chars; comment-check 10 findings
@@ -26,7 +26,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 LOAD_MAX_BYTES=${LOAD_MAX_BYTES:-4000}
-AGENTS_MAX_BYTES=${AGENTS_MAX_BYTES:-3100}
+AGENTS_MAX_BYTES=${AGENTS_MAX_BYTES:-2500}
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 for tool in git node python3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "measure-seeded-load: $tool not found" >&2; exit 2; }

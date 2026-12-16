@@ -674,6 +674,8 @@ jobs:
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
       - name: Adopted docs baseline tests
         run: bash scripts/adopt-docs-baseline.test.sh
+      - name: AGENTS.md trim tests
+        run: bash scripts/agents-trim.test.sh
       - name: Adopt parity tests
         run: bash scripts/adopt-parity.test.sh
       - name: Import-boundary gate tests, fastapi

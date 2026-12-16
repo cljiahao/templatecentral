@@ -1,6 +1,6 @@
 # Harness reference
 
-Reference detail for the rules in `AGENTS.md` (`## AI Harness`, `## Skills Security`, `## Git Workflow`). `AGENTS.md` keeps the rules an agent obeys on every turn; this file keeps the explanation. Seeded by templateCentral and safe to extend.
+Reference detail for the harness pointer in `AGENTS.md` (`## AI Harness`). `AGENTS.md` keeps the rules an agent obeys on every turn; this file keeps the explanation. Seeded by templateCentral and safe to extend.
 
 ## AI Harness
 
@@ -75,17 +75,18 @@ On Next.js and Vite + React, the src/components/ui folder is for vendor-generate
 
 **Files:** project skills in `.claude/skills/`; manifest in `.claude/harness.json`.
 
-**Context load order** (context only, not enforcement; broad to specific): managed policy → `~/.claude/CLAUDE.md` → `CLAUDE.md` `@AGENTS.md` (optional, Claude Code) → `AGENTS.md` → `.claude/rules/**/*.md` without `paths:` (loaded at launch) → rules with `paths:` (loaded when a matching file is read or edited). `docs/CONSTITUTION.md` is read on demand and is not injected at session start; its security invariants that no hook or CI check enforces are restated in `AGENTS.md` (`## Security`, `## Skills Security`). Hard enforcement: PreToolUse hooks in `settings.json` only.
+**Context load order** (context only, not enforcement; broad to specific): managed policy → `~/.claude/CLAUDE.md` → `CLAUDE.md` `@AGENTS.md` (optional, Claude Code) → `AGENTS.md` → `.claude/rules/**/*.md` without `paths:` (loaded at launch) → rules with `paths:` (loaded when a matching file is read or edited). `docs/CONSTITUTION.md` is read on demand and is not injected at session start; its security invariants that no hook or CI check enforces are restated in `AGENTS.md` (`## Security`) and here (`## Skills Security`). Hard enforcement: PreToolUse hooks in `settings.json` only.
 
 ## Skills Security
 
 - Review `SKILL.md` content before installing any third-party skill; treat skills like packages.
 - Scope `allowed-tools:` in skill frontmatter to the minimum needed (for example `Bash(git *)`, not `Bash`).
 - Never install skills that hardcode secrets or make outbound network calls without an explicit allow-list.
+- Never vendor a third-party skill. A workflow done twice becomes a project skill.
 
 ## Git Workflow
 
-**Branch source:** always fork from an up-to-date `main`. Before branching run `git fetch -p`, then update `main` (`git checkout main && git pull --ff-only`). Fork the feature from the freshly pulled `main`.
+**Branch source:** always fork from an up-to-date `main`. Before branching run `git fetch -p`, then update `main` (`git checkout main && git pull --ff-only`). Fork the feature from the freshly pulled `main`. Fix stale docs in the same change (`scripts/check-docs.sh`). Merge only the verified commit: `scripts/check-head-match.sh <sha>`, then `gh pr merge --match-head-commit <sha>`. A failing gate: fix its cause, never suppress; change gates only in their own reviewed change.
 
 Direct commits and force-pushes to `main`/`uat`/`develop` are not blocked by a hook; the PR route in `AGENTS.md` and branch protection on the remote cover them.
 

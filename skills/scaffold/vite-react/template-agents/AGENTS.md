@@ -22,8 +22,5 @@ Vite 8 · React 19 · TypeScript strict · shadcn/ui · Tailwind CSS 4 · React 
 - Local gates: lint (complexity ≤15), types, coverage floor, duplication ≤3%; CI only: dependency audit (network); no hotspot check
 - Gate fails: fix the code, never exclude or suppress; baselines move only via `scripts/gate-baseline.sh` or `scripts/set-coverage-floor.sh`; never weaken or skip a gate. See `docs/harness.md`
 
-## Skills
-Plugin: `templatecentral:add` (feature, page, form, auth), `templatecentral:standards`. Project: `/vite-verify`.
-
 ## Project-Specific Notes
 <!-- [[post-harness]] — reserved for meta-harness integration (see FUTURE.md) -->

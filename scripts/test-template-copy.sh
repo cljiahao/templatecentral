@@ -1656,7 +1656,7 @@ out=$(run_tail nextjs "$tgt"); ec=$?
 check 0 "$ec" "agents_tail_idempotent: the re-run exits 0 ($out)"
 check 1 "$(cmp -s "$T/tail-idem.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_idempotent: a second identical run changes nothing"
 check 1 "$([[ "$(grep -c 'BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_idempotent: one BEGIN marker"
-sed 's/^## Skills Security$/## Skills Security EDITED/' "$T/tail-idem.once" > "$tgt/AGENTS.md"
+sed 's/^## Security$/## Security EDITED/' "$T/tail-idem.once" > "$tgt/AGENTS.md"
 run_tail nextjs "$tgt" >/dev/null
 check 1 "$(cmp -s "$T/tail-idem.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_idempotent: an edit inside the markers is overwritten, the text outside kept"
 tgt="$T/tail-heading"; rm -rf "$tgt"; mkdir -p "$tgt"; printf '## AI Harness\nold\n' > "$tgt/AGENTS.md"

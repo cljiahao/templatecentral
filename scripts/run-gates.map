@@ -353,6 +353,8 @@ scripts/pnpm-install-retry.sh	bash scripts/expect-expect.real.test.sh
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
 scripts/day-two-gates.test.sh	bash scripts/day-two-gates.test.sh
 scripts/adopt-docs-baseline.test.sh	bash scripts/adopt-docs-baseline.test.sh
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh
 scripts/adopt-parity.test.sh	bash scripts/adopt-parity.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
 scripts/review-scope.test.sh	bash scripts/review-scope.test.sh

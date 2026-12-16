@@ -14,7 +14,7 @@ Run `tc-copy.sh` of `harness-kit.md` Step 0 as `TC_STACK=<stack> TC_PART=late ba
 
 - `FUTURE.md` — design seams for AI collaboration patterns not yet activated.
 - `docs/CONSTITUTION.md` — binding invariants; wins over `AGENTS.md` and all skill guidance.
-- `docs/harness.md` — the reference detail behind the short `## AI Harness` / `## Git Workflow` tail of Step G, which points to it.
+- `docs/harness.md` — the reference detail behind the short `## AI Harness` tail of Step G, which points to it.
 - `.claude/skills/skill-audit/SKILL.md` — the Step B5 skill.
 
 ---
@@ -71,7 +71,7 @@ ln -s .claude .agents
 
 ## Step G. Post-scaffold agent workflow
 
-**AGENTS.md tail — managed block, single source:** the `## AI Harness` / `## Skills Security` / `## Git Workflow` tail comes only from this step. After the stack-specific AGENTS.md is written, `TC_PART=tail` writes `<skill-dir>/shared/template-tail/AGENTS-tail.md` between the `<!-- BEGIN:templatecentral-tail … -->` and `<!-- END:templatecentral-tail -->` lines (a migration runs `<skill-dir>/../scaffold/shared/tc-copy.sh`: change only that path). A re-run replaces the block and adds no second copy; repo rules go outside the markers. On malformed markers, or an `## AI Harness` heading with no markers, it stops and writes nothing: wrap the existing generic tail in the two marker lines by hand, then re-run.
+**AGENTS.md tail — managed block, single source:** the short `## AI Harness` / `## Security` tail (a pointer to `docs/harness.md` and `docs/CONSTITUTION.md`) comes only from this step. After the stack-specific AGENTS.md is written, `TC_PART=tail` writes `<skill-dir>/shared/template-tail/AGENTS-tail.md` between the `<!-- BEGIN:templatecentral-tail … -->` and `<!-- END:templatecentral-tail -->` lines (a migration runs `<skill-dir>/../scaffold/shared/tc-copy.sh`: change only that path). A re-run replaces the block and adds no second copy; repo rules go outside the markers. On malformed markers, or an `## AI Harness` heading with no markers, it stops and writes nothing: wrap the existing generic tail in the two marker lines by hand, then re-run.
 
 ```bash
 TC_STACK=<stack> TC_PART=tail bash "<skill-dir>/shared/tc-copy.sh" "<target>"
