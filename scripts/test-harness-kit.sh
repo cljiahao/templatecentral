@@ -2125,6 +2125,13 @@ expect_deps 1 "pip-audit, vulnerable requirement fails" requirements.txt "$PIP_V
 expect_deps 0 "pip-audit, clean passes" requirements.txt "$PIP_CLEAN" "" ""
 expect_deps 0 "pip-audit, allowlist matches a GHSA alias" requirements.txt "$PIP_VULN" "GHSA-gggg-hhhh-iiii $FUT reason\n" ""
 expect_deps 1 "pip-audit, unparseable output fails" requirements.txt "Traceback" "" "returned no report"
+# Two requirements files are audited together: both reports are read, and either one failing fails the gate.
+expect_deps 0 "pip-audit, two requirements files both clean pass" "requirements.txt requirements-dev.txt" "$PIP_CLEAN" "" ""
+expect_deps 1 "pip-audit, two requirements files, a finding in the second fails" "requirements.txt requirements-dev.txt" "$PIP_VULN" "" "PYSEC-2099-1"
+PIP_RC=1 expect_deps 1 "pip-audit, two requirements files, an unreachable index fails" "requirements.txt requirements-dev.txt" "" "" "returned no report"
+rm -f "$DB/argv"
+expect_deps 0 "pip-audit, two requirements files audited" "requirements.txt requirements-dev.txt" "$PIP_CLEAN" "" ""
+check 2 "$(grep -c -e '-r ' "$DB/argv")" "deps: each of two requirements files gets its own pip-audit run" "$(cat "$DB/argv")"
 expect_deps 1 "no lockfile fails" "" "$PNPM_CLEAN" "" "no lockfile found"
 NOTOOLS=$(mktemp -d "$T/bin.XXXX")
 for b in bash node python3 date grep tr mktemp rm cat sort sed dirname touch uniq; do
