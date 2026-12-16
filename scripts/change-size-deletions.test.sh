@@ -81,7 +81,7 @@ mf '/"stack"/d'
 commit_all "$D"
 cs; exactly 52 "D4: a deleted header line counts"
 
-# D5 control: a deleted seeded row counts.
+# D6: a deleted seeded row counts.
 refresh d6
 mf '/"scripts\/lib.sh": {/d'
 commit_all "$D"

@@ -729,6 +729,8 @@ svx_refused 'tsc -p outside the project' check "$PRE && $LNT && $TYP -p ../tscon
 svx_refused 'tsc -p a file not named tsconfig' check "$PRE && $LNT && $TYP -p empty.json"
 svx vite-react; : >"$T/svx/tsconfig.app.json"; set_pkg "$T/svx" check "$PRE && $LNT && $TYP -p tsconfig.app.json"; svx_accepted 'control, tsc -p an existing tsconfig' check
 svx vite-react; : >"$T/svx/tsconfig.app.json"; set_pkg "$T/svx" check "$PRE && $LNT && $TYP --project tsconfig.app.json"; svx_accepted 'control, tsc --project an existing tsconfig' check
+svx vite-react; : >"$T/svx/tsconfig.app.json"; set_pkg "$T/svx" check "$PRE && $LNT && $TYP"$'\t'"-p"$'\t\t'"tsconfig.app.json"; svx_accepted 'control, tsc -p separated by tabs and several spaces' check
+svx vite-react; : >"$T/svx/tsconfig.app.json"; set_pkg "$T/svx" check "$PRE && $LNT && $TYP   --project  tsconfig.app.json"; svx_accepted 'control, tsc --project separated by several spaces' check
 # test:ci: same closed rule, plus --config and the chained project script
 svx_refused 'test:ci --config a missing file' test:ci 'vitest --run --coverage --reporter=dot --config vitest.config.ts'
 svx_refused 'test:ci --config a file not named vitest*.config.*' test:ci 'vitest --run --coverage --reporter=dot --config empty.ts'

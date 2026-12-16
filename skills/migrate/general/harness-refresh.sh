@@ -1088,6 +1088,13 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
         esac
         envp="$P/$envfile"
         if [ ! -f "$envp" ] || [ -L "$envp" ]; then continue; fi
+        # A directory symlink in the path would point the write outside the project: resolve the parent and refuse unless it is under $P.
+        envdir=$(cd -P "$(dirname "$envp")" 2>/dev/null && pwd -P) || continue
+        proot=$(cd -P "$P" 2>/dev/null && pwd -P) || continue
+        case "$envdir/" in
+          "$proot"/*) ;;
+          *) echo "NOTE: '# $envname=' was not appended to $envfile: its folder resolves outside the project (a symlink), and the refresh writes only inside the project. Add the line to that file yourself."; continue ;;
+        esac
         if [ -s "$envp" ] && [ "$(tail -c 1 "$envp" | wc -l)" -eq 0 ]; then printf '\n' >>"$envp"; fi
         if printf '# %s=\n' "$envname" >>"$envp"; then echo "env placeholder: appended '# $envname=' to $envfile (empty, never a value: set it in your own .env)"; fi
       done <<EOF

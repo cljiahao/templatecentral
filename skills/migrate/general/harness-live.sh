@@ -427,7 +427,7 @@ const v = scripts[name];
 if (typeof v !== "string" || v.trim() === "") { console.log("missing"); process.exit(0); }
 if (["pre", "post"].some((x) => typeof scripts[x + name] === "string")) { console.log("hooked"); process.exit(0); }
 const AND = " && ";
-if (/[#$\\`;|<>()\n\r\t]/.test(v) || v.split(AND).join("").includes("&")) { console.log("noop"); process.exit(0); }
+if (/[#$\\`;|<>()\n\r]/.test(v) || v.split(AND).join("").includes("&")) { console.log("noop"); process.exit(0); }
 const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
 const has = (rx) => fs.readdirSync(dir).some((f) => rx.test(f));
 const isNext = !!deps["next"] || has(/^next\.config\./);
@@ -448,7 +448,7 @@ const isFile = (f, rx) => { if (f.includes("/") || !rx.test(f)) return false; tr
 const TSC = /^tsconfig[A-Za-z0-9._-]*\.json$/;
 function typesOk(part, base) {
   if (part === base) return true;
-  const m = part.startsWith(base + " ") ? part.slice(base.length + 1).split(" ") : null;
+  const m = part.startsWith(base) && /^\s/.test(part.slice(base.length)) ? part.slice(base.length).trim().split(/\s+/) : null;
   return !!m && m.length === 2 && (m[0] === "-p" || m[0] === "--project") && isFile(m[1], TSC);
 }
 const CFG = new RegExp("^(" + CONFIG.families.join("|") + ")\\.config\\.(" + CONFIG.exts.join("|") + ")$");
