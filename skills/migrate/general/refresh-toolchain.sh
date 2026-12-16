@@ -437,7 +437,7 @@ fi
 # The seeded gates read the template's ruff rule set, the tidy-imports and pylint settings, the pytest pythonpath and the vulture config. Each one is written only where the project has none; a project value stays and is reported.
 if regular "$pt" && [ -n "$pyx" ]; then
   "$pyx" -I - "$pt" "$SK/template/pyproject.toml" "$P" <<'PY' || stop "cannot edit $pt"
-import os, re, sys, tomllib
+import ast, os, re, sys, tomllib
 f, tpl, root = sys.argv[1:4]
 t = open(f, newline="").read()
 tt = open(tpl).read()
@@ -545,7 +545,39 @@ if "vulture" not in tool and dirs:
     added.append("[tool.vulture]")
 elif "vulture" in tool: note("[tool.vulture] is the project's own: left as it is.")
 if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".importlinter")):
-    note("no importlinter config: add [tool.importlinter] with a layer contract that matches the project's layers (the stack template's pyproject.toml and docs/architecture.md show the shape); a contract cannot be derived from code, and a wrong one fails the first push.")
+    # Baseline contract: the seeded layer order (the stack template's contract), cut to the layers this project has and to the order its own imports already keep. A layer that a lower layer imports is left out of the contract, never ignored, so the first push passes and a new upward import is refused.
+    seeded = [x.strip().strip('",') for x in re.search(r"^layers = \[(.*)\]", tt, re.M).group(1).split(",")]
+    sdir = os.path.join(root, "src")
+    pkgs = sorted(n for n in (os.listdir(sdir) if os.path.isdir(sdir) else []) if os.path.isfile(os.path.join(sdir, n, "__init__.py")))
+    layers = [x for x in seeded if x in pkgs]
+    def uses(pkg):
+        found = set()
+        for dp, dn, fn in os.walk(os.path.join(sdir, pkg)):
+            for n in fn:
+                if not n.endswith(".py"): continue
+                try: tree = ast.parse(open(os.path.join(dp, n), encoding="utf-8").read())
+                except Exception: continue
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import): found.update(a.name.split(".")[0] for a in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module: found.add(node.module.split(".")[0])
+        return found
+    deps = {x: uses(x) for x in layers}
+    while True:
+        bad = next((j for j in range(len(layers)) if any(layers[i] in deps[layers[j]] for i in range(j))), None)
+        if bad is None: break
+        layers.pop(bad)
+    partial = len(layers) < 2
+    if partial and pkgs: layers = layers or pkgs[:1]
+    if layers:
+        append(["[tool.importlinter]", "root_packages = [" + ", ".join('"%s"' % x for x in layers) + "]", "",
+                "[[tool.importlinter.contracts]]",
+                'name = "Layer rule: a layer imports only the layers below it (written by the refresh from the layers present)"',
+                'type = "layers"', "# Highest first; a package may import only layers listed after it. Add a layer here once its imports follow the order.",
+                "layers = [" + ", ".join('"%s"' % x for x in layers) + "]"])
+        added.append("[tool.importlinter] layers " + " > ".join(layers))
+        if partial: note("[tool.importlinter] covers only " + ", ".join(layers) + ": the project has no second seeded layer (api, logic, models, core, utils, constants) whose imports keep the order. Add more layers to the contract when the code has them.")
+    else:
+        note("no importlinter config and no package with an __init__.py under src/: add [tool.importlinter] with a layer contract by hand (adopt-install.md fastapi step 3); the first push is refused until it exists.")
 if not added: sys.exit(0)
 out = "\n".join(lines)
 if not out.endswith("\n"): out += "\n"
