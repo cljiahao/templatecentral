@@ -241,7 +241,14 @@ EOF
     ws_restore=""
     # pa_pids holds the pip-audit jobs started below; an early exit stops them and their children before the work folder goes, so none writes into a deleted folder.
     pa_pids=()
-    trap 'if [ -n "$ws_restore" ]; then cp "$tmp/ws.orig" pnpm-workspace.yaml; fi; for p in ${pa_pids[@]+"${pa_pids[@]}"}; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$tmp"' EXIT
+    pa_stop() {
+      local pid
+      for pid in ${pa_pids[@]+"${pa_pids[@]}"}; do
+        pkill -P "$pid" 2> /dev/null
+        kill "$pid" 2> /dev/null
+      done
+    }
+    trap 'if [ -n "$ws_restore" ]; then cp "$tmp/ws.orig" pnpm-workspace.yaml; fi; pa_stop; rm -rf "$tmp"' EXIT
     # Adoption baseline: only `harness-refresh.sh --gate-baseline` sets TC_DEPS_ADOPT . It records the advisories already in the lockfile as expiring allow-list entries, so the first push of an adopted project passes while a new advisory still fails. It never runs in CI.
     adopt=0
     if [ -n "${TC_DEPS_ADOPT:-}" ]; then
