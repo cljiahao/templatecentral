@@ -291,6 +291,7 @@ scripts/check-lefthook-gates.py	bash scripts/check-lefthook-gates.test.sh
 scripts/seeded-licences.test.sh	bash scripts/seeded-licences.test.sh
 scripts/seeded-sbom.test.sh	bash scripts/seeded-sbom.test.sh
 scripts/seeded-bundle-size.test.sh	bash scripts/seeded-bundle-size.test.sh
+# The skills/ rows in this block are shadowed for path selection by skills/* @all above (first match wins). They exist for the map_command lookup by gate command and for the --check audit; path selection comes from @all.
 scripts/seeded-test-count.test.sh	bash scripts/seeded-test-count.test.sh
 scripts/seeded-test-baseline.test.sh	bash scripts/seeded-test-baseline.test.sh
 skills/scaffold/*/template/.claude/test-count.txt	bash scripts/seeded-test-baseline.test.sh
