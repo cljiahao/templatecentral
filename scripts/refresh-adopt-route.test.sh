@@ -361,7 +361,7 @@ contains "knip: knip.jsonc written" '"entry": ["scripts/*.mjs", ".claude/hooks/*
 contains "knip: harness-base ignored" '"ignore": [".claude/.harness-base/**"]' "$kj"
 contains "knip: reason comments kept" "// reason: " "$kj"
 absent "knip: no scaffold example entries" "ignoreIssues" "$kj"
-eq "yes" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"").replace(/,(\s*[}\]])/g,"$1");JSON.parse(t)' "$T/ts4/knip.jsonc" 2>/dev/null && echo yes || echo no)" "knip: written file is valid JSONC"
+eq "yes" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"").replace(/,(?=\s*[}\]])/g,"");JSON.parse(t)' "$T/ts4/knip.jsonc" 2>/dev/null && echo yes || echo no)" "knip: written file is valid JSONC"
 seed "$T/ts5" nestjs adopt
 rm -f "$T/ts5/knip.jsonc"
 printf '{ "entry": ["mine.ts"] }\n' >"$T/ts5/knip.json"
