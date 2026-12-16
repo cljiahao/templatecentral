@@ -231,7 +231,7 @@ kind = sys.argv[2]
 lines = open(sys.argv[1]).read().split("\n")
 def indent(l): return len(l) - len(l.lstrip(" "))
 def block(start):
-    n = indent(lines[start]); out = []
+    n = indent(lines[start]) + (2 if lines[start].lstrip().startswith("- ") else 0); out = []
     for l in lines[start + 1:]:
         if l.strip() and indent(l) <= n: break
         out.append(l)
@@ -260,6 +260,8 @@ CI_GH_PY=$(wrapper_text "$SK/template-ci/github-py/.github/workflows/ci.yml" ci)
 CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ci)
 for w in LH_TS LH_PY CI_GH_TS CI_GH_PY CI_AZ; do
   if [ -n "${!w}" ]; then check 0 0 "wrapper $w text found"; else check 0 1 "wrapper $w text found"; fi
+  # The text is the step body only: a sibling key such as displayName must not leak into it.
+  bash -n <<< "${!w}" 2> /dev/null; check 0 "$?" "wrapper $w text parses with bash -n"
 done
 # The lefthook job runs the seeded script, so the script in the fixture is the one that ships.
 for w in LH_TS LH_PY; do
