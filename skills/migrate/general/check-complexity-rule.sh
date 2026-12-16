@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Complexity rule check: prove the project's own lint config refuses a new function of complexity 16, in every directory that holds linted source. It never writes to the project.
 # Usage: check-complexity-rule.sh <project-dir>
+#        check-complexity-rule.sh --refused-allow <project-dir>   prints each .claude/complexity-ignore-allow.txt entry this check would refuse as project source (tracked or not), one per line; judges nothing else and never writes. harness-refresh.sh filters what it records through it.
 # It lints a copy of every tracked source file (up to MAXPROBES) with a 16-branch probe function appended, through the project's own eslint (sonarjs/cognitive-complexity) or ruff (C901), so the config is judged as the tool reads it: rule missing or off, limit above 15, warn instead of error, an override or ignore that exempts a directory, a file or a file-name pattern, an inline disable comment, and a plugin that is not installed all fail.
 # Fail closed: the project must be a git work tree; a project whose source files are all untracked fails; a file the config ignores or excludes fails unless it is (a) under a top-level directory of the project root on a closed allow-list (node_modules, dist, build, out, coverage, .next, .turbo, .cache, .output, storybook-static, vendor, .venv, venv, __pycache__, .tox, site-packages) or a protobuf output named *_pb2.py, *_pb2.pyi, *_pb2_grpc.py or *_pb2_grpc.pyi, (b) a seeded harness helper: a path that the plugin's seeded-files.sh lists for the project (recorded hash matches) and the plugin itself ships with the same sha256, or (c) a root-level tooling config file named exactly (eslint|vite|vitest|next|postcss|tailwind|layers).config[.e2e].(js|cjs|mjs|ts|cts|mts), whether the config ignores it or simply does not lint it; each skipped path is named. More than MAXPROBES probe targets also fails, with the unprobed count. A project with no source file of the stack passes with a NOTE.
 # Allow-list of ignores (the only ones accepted): seeded paths (see (b)), anything under .claude/.harness-base/ (the plugin's base copies for the three-way merge), build outputs and generated code (the closed list in (a)), and vendored or static asset directories only when each is named in .claude/complexity-ignore-allow.txt, a git-tracked file the user commits (one project-relative directory per line, # comments; a directory is a plain path, never a glob, ., .. or an absolute path; a bad line fails the check). Harness-owned paths: everything under .claude/ (hooks, scripts, base copies) is harness territory, not project source, so an ignore that covers only .claude/** or .claude/hooks/** passes; the files under it are listed as skipped. An ignore of anything else that holds project code still fails.
@@ -9,7 +10,9 @@
 # Prints PASS or FAIL per item with a fix; exits 1 when any item fails, 2 on a usage error. Needs bash 3.2+, git, and node (TypeScript stacks) or ruff and python3 (Python, python3 reads ruff's JSON). It reads no environment or key file and makes no network call.
 set -u
 
-if ! { [ $# -eq 1 ] && [ -d "$1" ]; }; then echo "usage: check-complexity-rule.sh <project-dir>" >&2; exit 2; fi
+REFUSED_ONLY=0
+if [ "${1:-}" = --refused-allow ]; then REFUSED_ONLY=1; shift; fi
+if ! { [ $# -eq 1 ] && [ -d "$1" ]; }; then echo "usage: check-complexity-rule.sh [--refused-allow] <project-dir>" >&2; exit 2; fi
 P=$(cd "$1" && pwd -P) || exit 2
 FAILS=0
 MAXPROBES=2000
@@ -91,20 +94,34 @@ JS
     case "$d" in */*/*) ;; src/*) printf '%s\n' "$d" ;; */*) ;; *) printf '%s\n' "$d" ;; esac
   done
 }
-# userallow: the project's own allow-list of vendored or static asset directories (.claude/complexity-ignore-allow.txt). It counts only while git tracks it, so the user committed it. Prints one directory per line; a line that is not a plain relative directory prints BAD:<line>. Without the file it prints nothing.
+# allow_verdict <entry> <roots>: the ONE accept/refuse predicate for an allow-list entry, shared by the gate (userallow) and
+# the refresh route (refused_allow). Strips a trailing /** and /, then prints "plain" (accepted), "root:<r>" (is, sits inside
+# or contains the project source root <r>) or "notplain" (not a plain relative directory). It never checks git: the "not
+# tracked by git" test lives only in userallow (the gate path); the refresh runs before the user commits the file, so it skips it.
+allow_verdict() {
+  local l=$1 roots=$2 r
+  l=${l%/\*\*}; l=${l%/}
+  if printf '%s' "$l" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$l" | grep -Eq '(^|/)\.\.?(/|$)'; then
+    r=$(printf '%s\n' "$roots" | awk -v e="$l" '$0 == e || index(e, $0 "/") == 1 || index($0, e "/") == 1 { print; exit }')
+    if [ -n "$r" ]; then printf 'root:%s\n' "$r"; else printf 'plain\n'; fi
+  else printf 'notplain\n'; fi
+}
+# userallow: the project's own allow-list of vendored or static asset directories (.claude/complexity-ignore-allow.txt).
 userallow() {
-  local f=.claude/complexity-ignore-allow.txt l r roots
+  local f=.claude/complexity-ignore-allow.txt l e v roots
   if [ ! -f "$P/$f" ] || [ -L "$P/$f" ]; then return 0; fi
   if ! git -C "$P" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then echo "BAD:$f is not tracked by git (git add it, the user commits it)"; return 0; fi
   roots=$(srcroots | sort -u)
   while IFS= read -r l || [ -n "$l" ]; do
     l=${l%$'\r'}
     case "$l" in '' | '#'*) continue ;; esac
-    l=${l%/\*\*}; l=${l%/}
-    if printf '%s' "$l" | grep -Eq '^[A-Za-z0-9._@-]+(/[A-Za-z0-9._@-]+)*$' && ! printf '%s' "$l" | grep -Eq '(^|/)\.\.?(/|$)'; then
-      r=$(printf '%s\n' "$roots" | awk -v e="$l" '$0 == e || index(e, $0 "/") == 1 || index($0, e "/") == 1 { print; exit }')
-      if [ -n "$r" ]; then echo "BAD:entry '$l' is, sits inside or contains the project source root '$r'; the allow-list is for vendored or static asset directories, never project source"; else printf '%s\n' "$l"; fi
-    else echo "BAD:entry '$l' is not a plain relative directory"; fi
+    e=${l%/\*\*}; e=${e%/}
+    v=$(allow_verdict "$l" "$roots")
+    case "$v" in
+      plain) printf '%s\n' "$e" ;;
+      root:*) echo "BAD:entry '$e' is, sits inside or contains the project source root '${v#root:}'; the allow-list is for vendored or static asset directories, never project source" ;;
+      *) echo "BAD:entry '$e' is not a plain relative directory" ;;
+    esac
   done <"$P/$f"
 }
 check_typescript() {
@@ -270,6 +287,19 @@ check_python() {
   fi
 }
 
+# refused_allow: the entries of the allow file that allow_verdict refuses as project source (same predicate as userallow),
+# whether or not git tracks the file yet (the tracked-by-git check is gate-only, see allow_verdict).
+refused_allow() {
+  local f=.claude/complexity-ignore-allow.txt l roots
+  if [ ! -f "$P/$f" ] || [ -L "$P/$f" ]; then return 0; fi
+  roots=$(srcroots | sort -u)
+  while IFS= read -r l || [ -n "$l" ]; do
+    l=${l%$'\r'}
+    case "$l" in '' | '#'*) continue ;; esac
+    case "$(allow_verdict "$l" "$roots")" in root:*) printf '%s\n' "$l" ;; esac
+  done <"$P/$f"
+}
+if [ "$REFUSED_ONLY" -eq 1 ]; then refused_allow; exit 0; fi
 SEEDED=$(seeded_exempt)
 UALL=$(userallow)
 UABAD=$(printf '%s\n' "$UALL" | sed -n 's/^BAD://p' | head -n 1)
