@@ -22,7 +22,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
 
 # Files under the manifest: the ones the refresh hashes (scripts/, .claude/) and two root files the guarded pattern names.
-HASHED=(scripts/lib.sh scripts/gate-ratchet.sh .claude/verify-harness.sh .claude/hooks/block-env-access.sh .claude/hooks/lib-stdin.sh .claude/gates.txt)
+HASHED=(scripts/lib.sh scripts/gate-ratchet.sh scripts/check-harness-base.sh .claude/verify-harness.sh .claude/hooks/block-env-access.sh .claude/hooks/lib-stdin.sh .claude/gates.txt)
 
 # write_manifest <dir> <version> <path>...: .claude/harness.json and .claude/seeded-paths.txt for the listed files as they are on disk now.
 write_manifest() {
@@ -223,19 +223,33 @@ OUT=$(cd "$D" && env -u CI bash .claude/verify-harness.sh --base origin/main 2>&
 check 0 "$EC" "probe 8c: a base with no harness is left to the ratchet ($OUT)"
 
 # 9 the real wrappers. The text of the lefthook pre-push step and of each CI step is read out of the seeded yaml and run in the fixture, so a typo in a wrapper fails here.
-# wrapper_text <yaml> <lefthook|ci>: the run text of the harness-integrity command, or of the step that runs the base check.
+# wrapper_text <yaml> <lefthook|ci>: the run text of the harness-base command, or of the step that runs the base check. Plain python3, no PyYAML: the CI job that runs this test has none.
 wrapper_text() {
   python3 -c '
-import sys, yaml
-d = yaml.safe_load(open(sys.argv[1]))
-if sys.argv[2] == "lefthook":
-    print(d["pre-push"]["commands"]["harness-integrity"]["run"])
+import sys
+kind = sys.argv[2]
+lines = open(sys.argv[1]).read().split("\n")
+def indent(l): return len(l) - len(l.lstrip(" "))
+def block(start):
+    n = indent(lines[start]); out = []
+    for l in lines[start + 1:]:
+        if l.strip() and indent(l) <= n: break
+        out.append(l)
+    while out and not out[-1].strip(): out.pop()
+    m = min(indent(l) for l in out if l.strip())
+    return "\n".join(l[m:] for l in out)
+if kind == "lefthook":
+    at = next(i for i, l in enumerate(lines) if l.strip() == "harness-base:")
+    run = next(l for l in lines[at + 1:] if l.strip().startswith("run:"))
+    v = run.split("run:", 1)[1].strip()
+    print(v[1:-1].replace("\x27\x27", "\x27") if v.startswith("\x27") else v)
 else:
-    steps = [s for j in d["jobs"].values() for s in j.get("steps", [])] if "jobs" in d else d["steps"]
-    for s in steps:
-        if "Harness files match" in (s.get("name") or s.get("displayName") or ""):
-            print(s.get("run") or s.get("bash"))
-            break
+    at = next(i for i, l in enumerate(lines) if "Harness files match" in l)
+    if lines[at].lstrip().startswith("- name:"):
+        k = next(i for i in range(at + 1, len(lines)) if lines[i].strip() == "run: |")
+    else:
+        k = next(i for i in range(at, -1, -1) if lines[i].strip() == "- bash: |")
+    print(block(k))
 ' "$1" "$2"
 }
 SK="$REPO_ROOT/skills/scaffold/shared"
@@ -247,11 +261,9 @@ CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/templatecentral-gate
 for w in LH_TS LH_PY CI_GH_TS CI_GH_PY CI_AZ; do
   if [ -n "${!w}" ]; then check 0 0 "wrapper $w text found"; else check 0 1 "wrapper $w text found"; fi
 done
-# The plain verify-harness.sh line that opens the lefthook step needs the full gate file set, which the minimal fixture lacks; the base part after it is what is under test.
+# The lefthook job runs the seeded script, so the script in the fixture is the one that ships.
 for w in LH_TS LH_PY; do
-  n=$(printf '%s\n' "${!w}" | grep -cx 'bash .claude/verify-harness.sh')
-  check 1 "$n" "wrapper $w runs the plain check once"
-  printf -v "$w" '%s' "$(printf '%s\n' "${!w}" | grep -vx 'bash .claude/verify-harness.sh')"
+  if [ "${!w}" = "bash scripts/check-harness-base.sh" ]; then check 0 0 "wrapper $w runs the seeded base-check script"; else check 0 1 "wrapper $w runs the seeded base-check script (${!w})"; fi
 done
 # run_wrapper <kind> <text>: runs the text in $D the way the host does. Sets OUT and EC.
 run_wrapper() {
