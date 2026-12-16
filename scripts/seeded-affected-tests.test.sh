@@ -49,6 +49,8 @@ cat > "$T/stubs/python" <<'STUB'
 #!/usr/bin/env bash
 echo "python $*" >> "$FAKE_LOG"
 case "$*" in
+  *"import xdist"*) exit "${FAKE_XDIST_RC:-1}" ;;
+  *"-n auto"*) exit "${FAKE_PAR_RC:-0}" ;;
   *"pytest test/ "*) exit "${FAKE_FULL_RC:-0}" ;;
   *)
     [ "${FAKE_RELATED_RC:-0}" -eq 0 ] || echo "FAILED test/test_a.py::test_a"
@@ -387,6 +389,31 @@ repo pytests-both-full py
 (cd "$D" && mkdir tests && echo "def test_x(): assert 1" > tests/test_x.py && echo "A = 2" > src/pkg/a.py) && commit
 run py
 has "python -m pytest test/ tests/ --cov=src -q" "$LOG" "py test/ and tests/: the full suite runs on both folders"
+# pytest-xdist: the full py run goes parallel only when xdist imports and the suite has 200 test functions or more; a failed parallel run is repeated serially and that result decides.
+big_suite() { (cd "$D" && for i in $(seq 1 210); do echo "def test_n$i(): pass"; done > test/test_many.py && echo "A = 2" > src/pkg/a.py) && commit; }
+repo xdist-big py
+big_suite
+run py FAKE_XDIST_RC=0
+has "python -m pytest test/ --cov=src -q -n auto" "$LOG" "py xdist: a big suite with xdist installed runs parallel"
+check 1 "$(printf '%s\n' "$LOG" | grep -c 'pytest')" "py xdist: a passing parallel run is not repeated"
+check 0 "$EC" "py xdist: exit code of a passing parallel run"
+repo xdist-big-fail py
+big_suite
+run py FAKE_XDIST_RC=0 FAKE_PAR_RC=1 FAKE_FULL_RC=0
+has "python -m pytest test/ --cov=src -q -n auto" "$LOG" "py xdist: failed parallel run was tried"
+has "the serial run decides" "$OUT" "py xdist: failed parallel run says the serial run decides"
+check 1 "$(printf '%s\n' "$LOG" | grep -c -x 'python -m pytest test/ --cov=src -q')" "py xdist: failed parallel run is followed by one serial run"
+check 0 "$EC" "py xdist: the serial result decides (pass)"
+run py FAKE_XDIST_RC=0 FAKE_PAR_RC=1 FAKE_FULL_RC=1
+check 1 "$EC" "py xdist: serial failure after a failed parallel run fails the push"
+repo xdist-big-none py
+big_suite
+run py
+lacks "-n auto" "$LOG" "py xdist: not installed runs serial"
+repo xdist-small py
+(cd "$D" && echo "A = 2" > src/pkg/a.py) && commit
+run py FAKE_XDIST_RC=0
+lacks "-n auto" "$LOG" "py xdist: a small suite stays serial"
 repo pytests-both-mention py
 (cd "$D" && mkdir tests && echo "def test_x(): assert 1" > tests/test_x.py && echo "import test_x" > test/test_z.py) && commit
 run py
