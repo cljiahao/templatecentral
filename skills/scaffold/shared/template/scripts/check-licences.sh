@@ -197,9 +197,9 @@ bad_count=$(wc -l < "$tmp/bad.tsv" | tr -d ' ')
 if [ "$bad_count" -gt 0 ]; then
   if ! sort -u "$tmp/bad.tsv" > "$tmp/bad.sorted" 2> /dev/null || [ ! -s "$tmp/bad.sorted" ]; then cp "$tmp/bad.tsv" "$tmp/bad.sorted" || die "cannot read the licence findings"; fi
   # Adoption baseline: "licences" entries in .claude/gate-baseline.txt, file = "<package name> <licence>" (version dropped). A listed pair passes; any other finding fails. TC_BASELINE_OFF=1 ignores the file.
-  bl_file=.claude/gate-baseline.txt
+  root=$PWD; bl_file=$root/.claude/gate-baseline.txt
   if [ -z "${TC_BASELINE_OFF:-}" ] && [ -f "$bl_file" ] && [ ! -L "$bl_file" ]; then
-    awk -F '\t' 'FILENAME == ARGV[1] { if ($1 == "licences") ok[$2] = 1; next } { n = $1; sub(/@[^@]*$/, "", n); if (!((n " " $2) in ok)) print }' "$bl_file" "$tmp/bad.sorted" > "$tmp/bad.new" 2> /dev/null || die "cannot read $bl_file"
+    awk -F '\t' 'FILENAME == ARGV[1] { if ($1 == "licences") ok[$2] = 1; next } { n = $1; sub(/@[^@\/]+$/, "", n); if (!((n " " $2) in ok)) print }' "$bl_file" "$tmp/bad.sorted" > "$tmp/bad.new" 2> /dev/null || die "cannot read $bl_file"
     base_n=$(($(wc -l < "$tmp/bad.sorted") - $(wc -l < "$tmp/bad.new")))
     cp "$tmp/bad.new" "$tmp/bad.sorted" || die "cannot read the licence findings"
     if [ ! -s "$tmp/bad.sorted" ]; then echo "check-licences: ok ($total packages, $stacks; $base_n not-allowed licence(s) are in the adoption baseline $bl_file)"; exit 0; fi

@@ -98,6 +98,17 @@ printf '#!/bin/sh\necho %s\n' "'$(printf '{"GPL-3.0-only":[{"name":"font-lib","v
 run "$D" PATH="$D/stub:$PATH"
 check 1 "$EC" "baseline: a baselined package with a different licence fails"
 
+# a scoped name keeps its scope: @acme/font-lib is baselined as "@acme/font-lib OFL-1.1", and another scoped package is still a new finding.
+pnpm_fixture blscope "$(report OFL-1.1 @acme/font-lib)"
+mkdir -p "$D/scripts"; cp "$RUN_SCRIPTS/"* "$D/scripts/"
+(cd "$D" && PATH="$D/stub:$PATH" bash scripts/gate-baseline.sh run record licences > /dev/null 2>&1)
+has "@acme/font-lib OFL-1.1" "$(cat "$D/.claude/gate-baseline.txt")" "baseline: a scoped package is recorded with its scope"
+run "$D" PATH="$D/stub:$PATH"
+check 0 "$EC" "baseline: a baselined scoped package passes ($OUT)"
+printf '#!/bin/sh\necho %s\n' "'$(printf '{"OFL-1.1":[{"name":"@acme/other-lib","versions":["1.2.3"]}]}')'" > "$D/stub/pnpm"
+run "$D" PATH="$D/stub:$PATH"
+check 1 "$EC" "baseline: another scoped package with the same licence fails ($OUT)"
+
 pnpm_fixture unknown "$(report Unknown mystery-lib)"
 run "$D" PATH="$D/stub:$PATH"
 check 1 "$EC" "an unknown licence fails"

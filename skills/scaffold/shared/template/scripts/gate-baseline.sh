@@ -111,7 +111,7 @@ parse() {
           for (q = 1; q <= length(rest); q++) if (substr(rest, q, 17) == ", which is not in") tail = q
           if (hp > 1 && tail > hp + 13) {
             pk = substr(rest, 1, hp - 1); lc = substr(rest, hp + 13, tail - hp - 13)
-            sub(/@[^@]*$/, "", pk)
+            sub(/@[^@\/]+$/, "", pk)
             f = pk " " lc
             if (f in seenlic) f = ""
             else seenlic[f] = 1
