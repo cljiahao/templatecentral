@@ -178,6 +178,99 @@ commit_all "$D" tamper
 (cd "$D" && git update-ref refs/remotes/origin/work HEAD && git config branch.work.remote origin && git config branch.work.merge refs/heads/work)
 run_base; check 1 "$EC" "probe 6c: a tamper that is already the upstream tip is still refused ($OUT)"
 
+# 6d test-count.txt is a raise-only ratchet. check-test-count.sh raises it and says "commit it", so a raise must pass the base check; anything else stays refused.
+# tc_seed <name> <count>: a seeded repository whose base holds .claude/test-count.txt (and ci-gates.sh, whose mention of it puts the file on the guarded list), on a work branch. Sets D.
+tc_seed() {
+  seed "$1"
+  cp "$TPL/.claude/ci-gates.sh" "$D/.claude/ci-gates.sh"
+  printf '# baseline\nmin_tests %s\n' "$2" > "$D/.claude/test-count.txt"
+  commit_all "$D" baseline
+  base_here
+}
+# a: a raise, committed.
+tc_seed t1 10
+printf '# baseline\nmin_tests 12\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 0 "$EC" "probe tc-a: a raise 10 to 12 passes ($OUT)"
+has "raise-only ratchet" "$OUT" "probe tc-a: the raise is named"
+# a2: the same raise through the explicit base ref (the CI form), and with a trailing comment on the line.
+printf '# baseline\nmin_tests 15 # raised by the gate\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base origin/main; check 0 "$EC" "probe tc-a2: a raise with a trailing comment passes against origin/main ($OUT)"
+# b: a lowered value.
+tc_seed t2 12
+printf '# baseline\nmin_tests 10\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-b: a lowered count is refused ($OUT)"
+has "CHANGED vs base: .claude/test-count.txt" "$OUT" "probe tc-b: names the file"
+# c: the file deleted.
+tc_seed t3 12
+(cd "$D" && git rm -q .claude/test-count.txt)
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-c: a deleted file is refused ($OUT)"
+has "DELETED vs base: .claude/test-count.txt" "$OUT" "probe tc-c: names the file"
+# d: a garbled value, a second min_tests line, a stray line, a carriage return, a zero and a leading zero.
+tc_n=0
+for bad in 'min_tests abc' 'min_tests 12x' 'min_tests' 'min_tests 0' 'min_tests 012' 'min_tests 12 13' 'min_tests -3' 'min_tests 12345678' $'min_tests 12\r'; do
+  tc_n=$((tc_n + 1))
+  tc_seed "t4$tc_n" 12
+  printf '%s\n' "$bad" > "$D/.claude/test-count.txt"
+  commit_all "$D"
+  run_base; check 1 "$EC" "probe tc-d$tc_n: [$bad] is refused ($OUT)"
+done
+tc_seed t4m 12
+printf 'min_tests 13\nmin_tests 14\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-d: two min_tests lines are refused ($OUT)"
+tc_seed t4s 12
+printf 'min_tests 13\nsurprise 1\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-d: a stray line is refused ($OUT)"
+# d2: a symlink in place of the file, and a mode change.
+tc_seed t4l 12
+printf 'min_tests 13\n' > "$D/real.txt"; rm "$D/.claude/test-count.txt"; ln -s ../real.txt "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-d: a symlink is refused ($OUT)"
+tc_seed t4x 12
+printf '# baseline\nmin_tests 13\n' > "$D/.claude/test-count.txt"; chmod +x "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-d: a mode change is refused ($OUT)"
+# d3: a base that is itself unparsable cannot judge a raise, so any change is refused.
+tc_seed t4b 12
+printf 'garbage\n' > "$D/.claude/test-count.txt"; commit_all "$D" garble
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+printf 'min_tests 13\n' > "$D/.claude/test-count.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-d: a raise over an unparsable base is refused ($OUT)"
+# e: a raise plus an ordinary code change.
+tc_seed t5 10
+printf '# baseline\nmin_tests 12\n' > "$D/.claude/test-count.txt"
+echo 'export const b = 2' >> "$D/src/app.ts"
+commit_all "$D"
+run_base; check 0 "$EC" "probe tc-e: a raise with a code change passes ($OUT)"
+# f: a raise plus an edit to verify-harness.sh: the raise does not shelter the other file.
+tc_seed t6 10
+printf '# baseline\nmin_tests 12\n' > "$D/.claude/test-count.txt"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-f: a raise plus an edited verify-harness.sh is refused ($OUT)"
+has "CHANGED vs base: .claude/verify-harness.sh" "$OUT" "probe tc-f: names verify-harness.sh"
+case "$OUT" in *"CHANGED vs base: .claude/test-count.txt"*) check 0 1 "probe tc-f: the raise itself is not named as drift" ;; *) check 0 0 "probe tc-f: the raise itself is not named as drift" ;; esac
+# f2: other guarded files get no raise rule: a numeric edit of bundle-budget.txt is refused.
+tc_seed t6b 10
+printf 'max_gzip_kb 100\n' > "$D/.claude/bundle-budget.txt"; commit_all "$D" budget
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+printf 'max_gzip_kb 90\n' > "$D/.claude/bundle-budget.txt"
+commit_all "$D"
+run_base; check 1 "$EC" "probe tc-f2: another guarded numeric file stays refused ($OUT)"
+# g: unchanged.
+tc_seed t7 10
+echo 'export const b = 2' >> "$D/src/app.ts"
+commit_all "$D"
+run_base; check 0 "$EC" "probe tc-g: an unchanged file passes ($OUT)"
+has "harness matches the base commit" "$OUT" "probe tc-g: the match is reported"
+
 # 7 first push to an empty remote: no remote-tracking ref at all, so the base is the commit that first added harness.json.
 seed p7
 echo 'export const b = 2' >> "$D/src/app.ts"

@@ -10,6 +10,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 #   - CI passes origin/<base branch> and runs the base branch's copy of this script; the base's lib.sh and gate-ratchet.sh are read from the base too, never from HEAD.
 #   - auto (pre-push) takes the remote default branch: origin/HEAD, else origin/main, else origin/master. It never takes the branch's own upstream, so an earlier push of the branch cannot become its own baseline. With none of them and a genuine first push, the base is the commit that first added .claude/harness.json: the scaffold-time hashes.
 # Every file gate-ratchet.sh --list-guarded names at the merge base must be at HEAD byte for byte (content and mode), and every base manifest entry of such a file must be at HEAD with the same hash. A harness refresh is the one sanctioned change: lib.sh adoption_bootstrap (the base's copy) grants it when HEAD's manifest records a strictly newer version on the same route and every seeded file matches its manifest hash.
+# One allow-list entry: .claude/test-count.txt, the min_tests baseline that check-test-count.sh raises and tells the agent to commit. A guarded raise-only ratchet file may differ from the base only when the base copy and the HEAD copy are both plain files (mode 100644) read as check-test-count.sh reads them (LF only, exactly one min_tests line, other lines comments, a whole number above 0 of 7 digits at most) AND the HEAD value is at or above the base value. A lowered value, a deleted file, a garbled or unreadable value on either side, a symlink or a mode change stays drift. The direction is also judged by gate-ratchet.sh check (b) (floor: min_tests), which runs on its own; this mode repeats the read so it never depends on that run. No other guarded file is exempt: the coverage floors live in vitest, jest and pyproject configs the guarded list does not name, and bundle-budget.txt is a limit, not a floor; both stay with gate-ratchet.sh.
+# Will not catch: a raise followed by deleting tests in a later commit. check-test-count.sh (the count of tests that ran against the baseline) catches that, not this mode.
 # --base auto resolves the base with the working tree's scripts/lib.sh, so a tampered lib.sh only changes which base is picked, and that change is caught on the next run.
 # Exit 0 clean, 1 drift, 2 a base that cannot be read (fail closed). A base with no harness, or one that predates lib.sh and gate-ratchet.sh, has nothing to compare with: it prints why and exits 0.
 if [ "${1:-}" = --base ]; then
@@ -61,6 +63,27 @@ if [ "${1:-}" = --base ]; then
     echo "✓ harness refresh recorded in .claude/harness.json (a newer version on the same route, every seeded file at its manifest hash): the enforcement files may differ from the base"
     exit 0
   fi
+  # hb_ratchet_value <ref> <path>: the min_tests number of a test-count file, read as check-test-count.sh reads it. Returns 1 for anything else: not a plain file (mode 100644), a carriage return, not exactly one min_tests line, a line that is neither a comment nor that line, a value that is not a whole number of 1-7 digits above 0 with no leading zero.
+  hb_ratchet_value() {
+    local mode
+    mode=$(git -c core.quotepath=false ls-tree "$1" -- "$2" 2>/dev/null | awk -F'[ \t]' 'NR == 1 { print $1 }')
+    [ "$mode" = 100644 ] || return 1
+    git show "$1:$2" > "$hb_tmp/ratchet.txt" 2>/dev/null || return 1
+    if grep -q "$(printf '\r')" "$hb_tmp/ratchet.txt"; then return 1; fi
+    [ "$(awk '$1 == "min_tests" { n++ } END { print n + 0 }' "$hb_tmp/ratchet.txt")" -eq 1 ] || return 1
+    awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ || $1 == "min_tests" { next } { bad = 1 } END { exit bad ? 1 : 0 }' "$hb_tmp/ratchet.txt" || return 1
+    hb_val=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$hb_tmp/ratchet.txt") || return 1
+    case "$hb_val" in '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) return 1 ;; esac
+    return 0
+  }
+  # hb_ratchet_raised <path>: 0 when the file is readable at the base and at HEAD and the HEAD value is at or above the base value. Sets hb_rb and hb_rh.
+  hb_ratchet_raised() {
+    hb_ratchet_value "$hb_mb" "$1" || return 1
+    hb_rb=$hb_val
+    hb_ratchet_value HEAD "$1" || return 1
+    hb_rh=$hb_val
+    [ "$hb_rh" -ge "$hb_rb" ]
+  }
   hb_tree_base=$(git -c core.quotepath=false ls-tree -r "$hb_mb") || hb_die "cannot list the base commit"
   hb_tree_head=$(git -c core.quotepath=false ls-tree -r HEAD) || hb_die "cannot list HEAD"
   hb_found=$({
@@ -74,6 +97,21 @@ if [ "${1:-}" = --base ]; then
     END { print "COUNT " n + 0 }') || hb_die "awk failed comparing the trees"
   hb_count=${hb_found##*COUNT }
   hb_drift=$(printf '%s\n' "$hb_found" | grep -v '^COUNT ') || hb_drift=""
+  # The one allow-list entry: a recognised raise-only ratchet file may differ from the base when its value only rose (see the header of this mode).
+  hb_kept=""
+  hb_note=""
+  printf '%s\n' "$hb_drift" > "$hb_tmp/drift.txt"
+  while IFS= read -r hb_line; do
+    [ -n "$hb_line" ] || continue
+    case "$hb_line" in
+      "CHANGED vs base: .claude/test-count.txt" | "CHANGED vs base: "*/.claude/test-count.txt)
+        hb_p=${hb_line#CHANGED vs base: }
+        if hb_ratchet_raised "$hb_p"; then hb_note="$hb_note${hb_note:+$'\n'}✓ $hb_p: min_tests $hb_rb -> $hb_rh, a raise-only ratchet that only rose (gate-ratchet.sh still judges it)"; continue; fi ;;
+    esac
+    hb_kept="$hb_kept${hb_kept:+$'\n'}$hb_line"
+  done < "$hb_tmp/drift.txt"
+  hb_drift=$hb_kept
+  [ -z "$hb_note" ] || printf '%s\n' "$hb_note"
   if git show HEAD:.claude/harness.json > "$hb_tmp/head.json" 2>/dev/null; then
     if hb_head_pairs=$(hb_pairs "$hb_tmp/head.json" 2>/dev/null); then
       hb_mdrift=$({
