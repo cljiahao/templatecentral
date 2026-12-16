@@ -84,7 +84,6 @@ jobs:
             - remove example code: no
             - adoWiki: false
             - post-scaffold checks (kit Step G utilities): skip. You confirm the skip here; the quality gates below replace them.
-            - Claude Code plugins (kit Step H): no. The run must not touch ~/.claude.
             The repo guard blocks creating env files. Where the guide documents the headless
             skip for the env-file copy, take it; that is expected, not a deviation.
             Then run that stack's quality

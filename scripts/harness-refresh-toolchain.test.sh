@@ -14,6 +14,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/refreshtool.XXXXXX") || exit 1
 trap '[ -d "$T" ] && rm -rf "$T"' EXIT
 fail=0
 ok() { echo "ok   $1"; }
+eq() { if [ "$1" = "$2" ]; then ok "$3"; else no "$3: expected [$1] got [$2]"; fi; }
 no() { echo "FAIL $1"; fail=1; }
 has() { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else no "$1: [$2] not in $3"; fi; }
 lacks() { if grep -qF -- "$2" "$3" 2>/dev/null; then no "$1: [$2] found in $3"; else ok "$1"; fi; }
@@ -245,7 +246,29 @@ has "fastapi: test per-file-ignores written" 'S101' "$T/fa/pyproject.toml"
 has "fastapi: pytest pythonpath written" 'pythonpath' "$T/fa/pyproject.toml"
 has "fastapi: vulture config written" '[tool.vulture]' "$T/fa/pyproject.toml"
 for dep in 'import-linter==2.17' 'vulture>=2.16' 'complexipy>=9.0.0' 'pytest-xdist>=3.8.0'; do has "fastapi: requirements-dev pins $dep" "$dep" "$T/fa/requirements-dev.txt"; done
-case "$out" in *importlinter*) ok "fastapi: importlinter left to the project with a NOTE" ;; *) no "fastapi: no importlinter NOTE: $out" ;; esac
+case "$out" in *importlinter*) ok "fastapi: no src package, so no contract is invented and a NOTE says so" ;; *) no "fastapi: no importlinter NOTE: $out" ;; esac
+# importlinter baseline: the seeded layer order cut to the layers present and to the order the imports already keep
+mkdir -p "$T/ilA"; seed "$T/ilA" fastapi
+rm -rf "$T/ilA/src"
+for l in api core models database; do mkdir -p "$T/ilA/src/$l"; : >"$T/ilA/src/$l/__init__.py"; done
+printf 'from models.m import X\n' >"$T/ilA/src/api/a.py"
+printf 'import os\n' >"$T/ilA/src/core/cfg.py"
+printf 'from core.cfg import Y\nfrom database.q import Z\n' >"$T/ilA/src/models/m.py"
+out=$(refresh "$T/ilA")
+has "fastapi: importlinter contract written" '[[tool.importlinter.contracts]]' "$T/ilA/pyproject.toml"
+eq "['api', 'models', 'core']" "$(tomlq "$T/ilA/pyproject.toml" 'd["tool"]["importlinter"]["contracts"][0]["layers"]')" "fastapi: contract layers are the seeded order cut to the layers present, and an upward import drops its layer"
+eq "['api', 'models', 'core']" "$(tomlq "$T/ilA/pyproject.toml" 'd["tool"]["importlinter"]["root_packages"]')" "fastapi: root_packages are the contract layers only"
+if grep -q ignore_imports "$T/ilA/pyproject.toml"; then no "fastapi: ignore_imports written"; else ok "fastapi: no ignore_imports is ever written"; fi
+c1=$(cksum <"$T/ilA/pyproject.toml"); refresh "$T/ilA" >/dev/null
+if [ "$c1" = "$(cksum <"$T/ilA/pyproject.toml")" ]; then ok "fastapi: second refresh keeps the contract byte for byte"; else no "fastapi: second refresh changed the contract"; fi
+# a core that imports api breaks api > core: core is left out, never ignored
+mkdir -p "$T/ilB"; seed "$T/ilB" fastapi
+rm -rf "$T/ilB/src"
+for l in api core; do mkdir -p "$T/ilB/src/$l"; : >"$T/ilB/src/$l/__init__.py"; done
+printf 'import core.cfg\n' >"$T/ilB/src/api/a.py"; printf 'from api.a import q\n' >"$T/ilB/src/core/cfg.py"
+out=$(refresh "$T/ilB")
+eq "['api']" "$(tomlq "$T/ilB/pyproject.toml" 'd["tool"]["importlinter"]["contracts"][0]["layers"]')" "fastapi: a layer the project already imports upward is left out of the contract"
+case "$out" in *"covers only api"*) ok "fastapi: a one-layer contract says it is partial" ;; *) no "fastapi: no partial NOTE: $out" ;; esac
 mkdir -p "$T/fb"; seed "$T/fb" fastapi
 printf '[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F"]\nignore = ["S101"]\n\n[tool.pytest.ini_options]\npythonpath = ["app"]\n\n[tool.pyright]\nvenvPath = "."\nvenv = ".env"\npythonVersion = "3.12"\n' >"$T/fb/pyproject.toml"
 rm -f "$T/fb/pyrightconfig.json"
