@@ -113,7 +113,7 @@ printf '\n' >> AGENTS.md
 cat "<skill-dir>/vite-react/template-tail/task-management.md" >> AGENTS.md
 ```
 
-Then, whatever the answers above, run kit Steps **E through H**: the scaffold is not finished until Step H is done or skipped.
+Then, whatever the answers above, run kit Steps **E through G**: the scaffold is not finished until Step G is done or skipped.
 
 ### 8. Optional: Remove example code
 
