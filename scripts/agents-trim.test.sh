@@ -4,6 +4,7 @@
 # Per stack: (1) a fresh scaffold holds no `## Skills`, a tail under 1,100 bytes and the whole file under 3,100 bytes;
 # (2) an old-format project (seeded Skills section, old long tail, a project note, hashes recorded) loses the Skills section and the old tail, keeps the note,
 #     and its harness.json record and base snapshot match the file while every other record is untouched; a second run changes nothing;
+# (2b) a 7.2.2-sized project (old stack file with Skills, project notes, the 5 KB 7.2.2 tail; 8-12 KB) migrates to at most 6 KB, the harness.json record and base snapshot match, and verify-harness.sh passes; sizes are printed;
 # (3) an edited Skills section stays, with a NOTE, while the tail is still refreshed; (4) a tail without markers is a NOTE and the file's tail is untouched.
 set -uo pipefail
 
@@ -29,6 +30,7 @@ seed() {
   for part in base stack agents settings late; do
     TC_STACK=$s TC_PART=$part TC_CI="" bash "$COPY" "$d" > /dev/null 2>&1 || { echo "FAIL: seed $s part $part"; FAIL=$((FAIL + 1)); return 1; }
   done
+  if [[ "${SEED_CI:-}" == 1 ]]; then TC_STACK=$s TC_PART=ci TC_CI=github bash "$COPY" "$d" > /dev/null 2>&1 || { echo "FAIL: seed $s part ci"; FAIL=$((FAIL + 1)); return 1; }; fi
   sed -i.bak 's/__TC_PROJECT_TITLE__/Demo/' "$d/AGENTS.md" && rm -f "$d/AGENTS.md.bak"
   printf '@AGENTS.md\n' > "$d/CLAUDE.md"
   case "$s" in fastapi) skill=api-verify ;; nestjs) skill=nest-verify ;; nextjs) skill=next-verify ;; *) skill=vite-verify ;; esac
@@ -90,6 +92,22 @@ for s in nextjs nestjs vite-react fastapi; do
   check 0 "$(diff "$T/$s-before.json" "$o/.claude/harness.json" | grep -c '^>' | awk '{print ($1 == 1) ? 0 : 1}')" "$s old: only the AGENTS.md record changed"
   before=$(sha "$o/AGENTS.md")
   out=$(bash "$TRIM" "$o" 2>&1); check "$before" "$(sha "$o/AGENTS.md")" "$s old: a second run changes nothing"
+
+  # a 7.2.2-sized project: the full old stack file (Skills list) plus the long 7.2.2 tail, 8 KB or more, markers around the tail
+  v="$T/$s-v722"; SEED_CI=1 seed "$v" "$s" || continue
+  { sed 's/__TC_PROJECT_TITLE__/Demo/' "$FIX/v722-$s.md"; cat "$FIX/project-notes.md"; printf '\n%s\n' "$BM"; cat "$FIX/v722-tail.md"; printf '%s\n' "$EM"; } > "$v/AGENTS.md"; rerecord "$v"
+  git -C "$v" init -q -b main && git -C "$v" add -A && git -C "$v" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m "chore: scaffold"
+  old_bytes=$(wc -c < "$v/AGENTS.md" | tr -d ' ')
+  check 1 "$((old_bytes >= 8000 && old_bytes <= 12000))" "$s v722: old file is 8-12 KB ($old_bytes bytes)"
+  check 1 "$(grep -c '^## Skills Security$' "$v/AGENTS.md")" "$s v722: fixture holds the long tail"
+  out=$(bash "$TRIM" "$v" 2>&1); check 0 "$?" "$s v722: exit 0 ($out)"
+  new_bytes=$(wc -c < "$v/AGENTS.md" | tr -d ' ')
+  echo "size[$s]: $old_bytes -> $new_bytes bytes"
+  check 1 "$((new_bytes <= 6144))" "$s v722: migrated AGENTS.md is at most 6 KB ($new_bytes bytes)"
+  check 0 "$(grep -c '^## Skills$\|^## Skills Security\|^## Git Workflow\|^## Skill capture' "$v/AGENTS.md")" "$s v722: Skills list and long tail sections gone"
+  check "$(sha "$v/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$v/.claude/harness.json")" "$s v722: harness.json record matches the file"
+  check "$(sha "$v/AGENTS.md")" "$(sha "$v/.claude/.harness-base/AGENTS.md")" "$s v722: base snapshot matches"
+  vh=$(cd "$v" && bash .claude/verify-harness.sh 2>&1); check 0 "$?" "$s v722: verify-harness.sh passes (${vh##*$'\n'})"
 
   # project-edited Skills section
   e="$T/$s-edited"; seed "$e" "$s" || continue
