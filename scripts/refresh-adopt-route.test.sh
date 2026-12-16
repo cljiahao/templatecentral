@@ -547,13 +547,97 @@ out=$(run "$T/fp3" --apply)
 eq "yes" "$([ -x "$T/fp3/.claude/hooks/user-prompt-guard.py" ] && echo yes || echo no)" "exec bit: user-prompt-guard.py is executable after the refresh"
 
 }
+
+# route_defects: the three route defects the real-project migrate proof found (complexity allow entry, partial first apply, retired .husky rows)
+route_defects() {
+echo "== route defects (real-project proof)"
+commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
+# 1. a vendored folder inside the source root is never written to the allow file (the complexity rule refuses it), and a repeat apply is a no-op
+seed "$T/cx" nextjs scaffold
+mkdir -p "$T/cx/src/components/ui" "$T/cx/public"
+echo 'export const v = 1;' >"$T/cx/src/components/ui/button.tsx"; echo 'var a = 1;' >"$T/cx/public/app.js"
+printf 'import sonarjs from "eslint-plugin-sonarjs";\nexport default [sonarjs.configs.recommended, { ignores: ["src/components/ui/**", "public/**"] }];\n' >"$T/cx/eslint.config.mjs"
+commit_all "$T/cx" cx
+out=$(run "$T/cx" --apply)
+if [ -f "$T/cx/.claude/complexity-ignore-allow.txt" ]; then af=$(cat "$T/cx/.claude/complexity-ignore-allow.txt"); else af=""; fi
+absent "allow file: no entry the complexity rule refuses (src/components/ui)" "src/components/ui" "$af"
+contains "allow file: a legitimate entry is kept (public)" "public" "$af"
+contains "allow file: the refused entry is reported dropped" "dropped the entry 'src/components/ui'" "$out"
+commit_all "$T/cx" cx2; th=$(treehash "$T/cx")
+out=$(run "$T/cx" --apply); eq "$th" "$(treehash "$T/cx")" "allow file: a repeat --apply changes no byte"
+# only the refused entry: no leftover allow file
+seed "$T/cx2" nextjs scaffold
+mkdir -p "$T/cx2/src/components/ui"; echo 'export const v = 1;' >"$T/cx2/src/components/ui/button.tsx"
+printf 'import sonarjs from "eslint-plugin-sonarjs";\nexport default [sonarjs.configs.recommended, { ignores: ["src/components/ui/**"] }];\n' >"$T/cx2/eslint.config.mjs"
+commit_all "$T/cx2" cx
+out=$(run "$T/cx2" --apply)
+eq "no" "$(present "$T/cx2/.claude/complexity-ignore-allow.txt")" "allow file: only a refused entry leaves no allow file"
+commit_all "$T/cx2" cx3; th=$(treehash "$T/cx2")
+out=$(run "$T/cx2" --apply); eq "$th" "$(treehash "$T/cx2")" "allow file: a repeat --apply with only a refused entry changes no byte"
+# the gate and the refresh route share one predicate: per entry, the gate refuses it as source exactly when --refused-allow lists it
+CCR="$ROOT/skills/migrate/general/check-complexity-rule.sh"
+seed "$T/cx3" nextjs scaffold; mkdir -p "$T/cx3/src/components/ui" "$T/cx3/public"; echo 'export const v = 1;' >"$T/cx3/src/components/ui/button.tsx"
+for ent in src src/components/ui 'src/components/ui/**' src/lib public vendor-lib 'public/'; do
+  printf '%s\n' "$ent" >"$T/cx3/.claude/complexity-ignore-allow.txt"; commit_all "$T/cx3" "e"
+  g=$(bash "$CCR" "$T/cx3" 2>&1 | grep -c 'project source root'); r=$(bash "$CCR" --refused-allow "$T/cx3" | wc -l | tr -d ' ')
+  if [ "$g" -gt 0 ]; then g=1; fi
+  eq "$g" "$r" "same predicate for gate and refresh: entry '$ent'"
+done
+printf 'src\n' >"$T/cx3/.claude/complexity-ignore-allow.txt"; eq "src" "$(bash "$CCR" --refused-allow "$T/cx3")" "refresh route lists an entry the gate refuses"
+# a CRLF allow file: the refused entry is dropped, the legitimate one kept
+seed "$T/cx4" nextjs scaffold; mkdir -p "$T/cx4/src/components/ui" "$T/cx4/public"
+echo 'export const v = 1;' >"$T/cx4/src/components/ui/button.tsx"; echo 'var a = 1;' >"$T/cx4/public/app.js"
+printf 'public\r\nsrc/components/ui\r\n' >"$T/cx4/.claude/complexity-ignore-allow.txt"
+commit_all "$T/cx4" cx
+out=$(run "$T/cx4" --apply); af=$(tr -d '\r' <"$T/cx4/.claude/complexity-ignore-allow.txt")
+absent "CRLF allow file: the refused entry is dropped" "src/components/ui" "$af"
+contains "CRLF allow file: the legitimate entry is kept" "public" "$af"
+
+# 2. the first apply ends complete when the toolchain part appends to release-age-exclude.txt that this run added
+seed "$T/ra" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ra/package.json"
+printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/ra/pnpm-workspace.yaml"
+rm -f "$T/ra/.claude/release-age-exclude.txt" "$T/ra/.claude/.harness-base/.claude/release-age-exclude.txt"
+sed -i.bak '/release-age-exclude/d' "$T/ra/.claude/harness.json" "$T/ra/.claude/seeded-paths.txt"; rm -f "$T/ra"/.claude/*.bak
+commit_all "$T/ra" ra
+out=$(run "$T/ra" --apply)
+absent "first apply: no FAILED line" "FAILED" "$out"
+absent "first apply: not recorded as partial" '"refresh": "partial"' "$(cat "$T/ra/.claude/harness.json")"
+eq "yes" "$(grep -q '^sharp@0.35.4$' "$T/ra/.claude/release-age-exclude.txt" && echo yes || echo no)" "first apply: the exclude entries are written"
+commit_all "$T/ra" ra2; th=$(treehash "$T/ra")
+out=$(run "$T/ra" --apply); eq "$th" "$(treehash "$T/ra")" "first apply: a second --apply changes no byte"
+
+# 3. the documented git rm -r .husky leaves no retired manifest rows behind
+seed "$T/hu" nextjs scaffold
+mkdir -p "$T/hu/.husky" "$T/hu/.claude/.harness-base/.husky"
+printf '#!/bin/sh\nnpx lint-staged\n' >"$T/hu/.husky/pre-commit"; printf 'x\n' >"$T/hu/.husky/commit-msg"
+for f in .husky/pre-commit .husky/commit-msg; do cp "$T/hu/$f" "$T/hu/.claude/.harness-base/$f"; done
+(cd "$T/hu" && for f in .husky/pre-commit .husky/commit-msg; do
+  h=$(sha "$f")
+  awk -v f="$f" -v h="$h" '/^  [}]/ && !d && inf { sub(/[^,]$/, "&,", prev); print prev; prev = ""; printf "    \"%s\": { \"origin_hash\": \"%s\", \"path\": \"%s\" }\n", f, h, f; d = 1; print; inf = 0; next } { if (NR > 1 && prev != "") print prev; prev = $0 } /"seeded_files": [{]/ { inf = 1 } END { if (prev != "") print prev }' .claude/harness.json >.claude/harness.json.new
+  mv .claude/harness.json.new .claude/harness.json
+done; printf '%s\n%s\n' .husky/pre-commit .husky/commit-msg >>.claude/seeded-paths.txt)
+eq "2" "$(grep -c '"\.husky/' "$T/hu/.claude/harness.json")" "husky fixture: two retired rows are recorded"
+commit_all "$T/hu" hu
+(cd "$T/hu" && git rm -rq .husky && rm -rf .claude/.harness-base/.husky)
+out=$(run "$T/hu" --apply --allow-dirty)
+eq "0" "$(grep -c '"\.husky/' "$T/hu/.claude/harness.json")" "husky: the retired rows leave harness.json"
+eq "0" "$(grep -c '^\.husky/' "$T/hu/.claude/seeded-paths.txt")" "husky: the retired rows leave seeded-paths.txt"
+# a row whose file is still present is kept, and the user is told how to finish
+seed "$T/hv" nextjs scaffold
+mkdir -p "$T/hv/.husky"; printf 'x\n' >"$T/hv/.husky/pre-commit"
+(cd "$T/hv" && h=$(sha .husky/pre-commit) && awk -v h="$h" '/^  [}]/ && !d && inf { sub(/[^,]$/, "&,", prev); print prev; prev = ""; printf "    \".husky/pre-commit\": { \"origin_hash\": \"%s\", \"path\": \".husky/pre-commit\" }\n", h; d = 1; print; inf = 0; next } { if (NR > 1 && prev != "") print prev; prev = $0 } /"seeded_files": [{]/ { inf = 1 } END { if (prev != "") print prev }' .claude/harness.json >.claude/harness.json.new && mv .claude/harness.json.new .claude/harness.json)
+commit_all "$T/hv" hv
+out=$(run "$T/hv" --apply)
+eq "1" "$(grep -c '"\.husky/' "$T/hv/.claude/harness.json")" "husky present: the row stays while the file exists"
+}
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
-jobs_list="nestjs nextjs vite-react fastapi misc"
+jobs_list="nestjs nextjs vite-react fastapi misc rd"
 for st in $jobs_list; do
   echo "start $st"
   (
     fail=0
-    if [ "$st" = misc ]; then misc_cases; else stack_case "$st"; fi
+    case "$st" in misc) misc_cases ;; rd) route_defects ;; *) stack_case "$st" ;; esac
     [ "$fail" -eq 0 ] || : >"$T/failed-$st"
   ) >"$T/out-$st" 2>&1 &
   eval "pid_$(echo "$st" | tr - _)=$!"
