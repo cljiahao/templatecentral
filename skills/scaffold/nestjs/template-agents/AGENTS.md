@@ -21,8 +21,5 @@ NestJS 11 · Fastify · Zod + nestjs-zod · Swagger · TypeScript strict · Vite
 - Local gates: lint (complexity ≤15), types, coverage floor, duplication ≤3%; CI only: dependency audit (network); no hotspot check
 - Gate fails: fix the code, never exclude or suppress; baselines move only via `scripts/gate-baseline.sh` or `scripts/set-coverage-floor.sh`; never weaken or skip a gate. See `docs/harness.md`
 
-## Skills
-Plugin: `templatecentral:add` (auth, database, endpoint), `templatecentral:migrate`, `templatecentral:standards`. Project: `/nest-verify`.
-
 ## Project-Specific Notes
 <!-- [[post-harness]] — reserved for meta-harness integration (see FUTURE.md) -->

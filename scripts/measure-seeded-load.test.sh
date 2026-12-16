@@ -113,7 +113,7 @@ done
 # Unenforced invariants stay in the always-loaded layer, and the docs say the constitution is read on demand.
 SH="$REPO_ROOT/skills/scaffold/shared"
 check 1 "$(grep -c 'Authenticate every route that reads or changes user data' "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the authenticate-before-logic line"
-check 1 "$(grep -c 'never install one that hardcodes secrets or makes outbound calls' "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the skills-security line"
+check 1 "$(grep -c 'Never install skills that hardcode secrets or make outbound network calls' "$SH/template-late/docs/harness.md")" "harness.md keeps the skills-security line (the tail only points to it)"
 check 1 "$(grep -c "allow-list, fail closed, test every fix" "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the check-writing rules line"
 check 6 "$(grep -c "^check-" "$SH/template/.claude/review-checklist.txt")" "the review checklist keeps the six check-writing lines"
 check 4 "$(grep -l 'CI only: dependency audit (network); no hotspot check' "$REPO_ROOT"/skills/scaffold/*/template-agents/AGENTS.md | wc -l | tr -d ' ')" "every stack gate line states that no gate checks hotspots"
