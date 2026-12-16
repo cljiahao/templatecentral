@@ -10,6 +10,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 #   - CI passes origin/<base branch> and runs the base branch's copy of this script; the base's lib.sh and gate-ratchet.sh are read from the base too, never from HEAD.
 #   - auto (pre-push) takes the remote default branch: origin/HEAD, else origin/main, else origin/master. It never takes the branch's own upstream, so an earlier push of the branch cannot become its own baseline. With none of them and a genuine first push, the base is the commit that first added .claude/harness.json: the scaffold-time hashes.
 # Every file gate-ratchet.sh --list-guarded names at the merge base must be at HEAD byte for byte (content and mode), and every base manifest entry of such a file must be at HEAD with the same hash. A harness refresh is the one sanctioned change: lib.sh adoption_bootstrap (the base's copy) grants it when HEAD's manifest records a strictly newer version on the same route and every seeded file matches its manifest hash.
+# --base auto resolves the base with the working tree's scripts/lib.sh, so a tampered lib.sh only changes which base is picked, and that change is caught on the next run.
 # Exit 0 clean, 1 drift, 2 a base that cannot be read (fail closed). A base with no harness, or one that predates lib.sh and gate-ratchet.sh, has nothing to compare with: it prints why and exits 0.
 if [ "${1:-}" = --base ]; then
   # lefthook feeds this script on stdin (git show <base>:.claude/verify-harness.sh | bash -s -- --base auto): no child may read the rest of it.

@@ -42,7 +42,11 @@ pre-push:
         bash .claude/verify-harness.sh
         b=$(git merge-base HEAD refs/remotes/origin/HEAD 2>/dev/null || git merge-base HEAD refs/remotes/origin/main 2>/dev/null || git merge-base HEAD refs/remotes/origin/master 2>/dev/null || git log --diff-filter=A --format=%H --reverse -- .claude/harness.json | head -n 1)
         [ -n "$b" ] || b=HEAD
-        git show "$b:.claude/verify-harness.sh" | bash -s -- --base auto
+        if git cat-file -e "$b:.claude/verify-harness.sh" 2>/dev/null; then
+          git show "$b:.claude/verify-harness.sh" | bash -s -- --base auto
+        else
+          echo "harness base check skipped: base has no verify-harness.sh"
+        fi
     docs-check:
       run: bash scripts/check-docs.sh
     deps:

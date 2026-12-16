@@ -3,6 +3,8 @@
 # Usage: bash scripts/verify-harness-base.test.sh
 # Threat model: an agent accident, not a hostile agent. An agent that meets a failing gate "fixes" it by replacing verify-harness.sh with exit 0, deleting a hook or lefthook.yml, dropping the harness-integrity step, or dropping an entry from the manifest, and commits that. Hostile local git or reflog rewrites are out of scope.
 # Each numbered probe is one case of the probe list in the PR body. The fixtures are throwaway git repositories that hold the real seeded scripts; the checker runs the way lefthook and CI run it: the base commit's copy of verify-harness.sh, fed on stdin.
+# the wrapper texts are read through indirect expansion
+# shellcheck disable=SC2034
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -219,6 +221,74 @@ cp -R "$T/p6/.claude" "$T/p6/scripts" "$D/"
 commit_all "$D" adopt
 OUT=$(cd "$D" && env -u CI bash .claude/verify-harness.sh --base origin/main 2>&1); EC=$?
 check 0 "$EC" "probe 8c: a base with no harness is left to the ratchet ($OUT)"
+
+# 9 the real wrappers. The text of the lefthook pre-push step and of each CI step is read out of the seeded yaml and run in the fixture, so a typo in a wrapper fails here.
+# wrapper_text <yaml> <lefthook|ci>: the run text of the harness-integrity command, or of the step that runs the base check.
+wrapper_text() {
+  python3 -c '
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+if sys.argv[2] == "lefthook":
+    print(d["pre-push"]["commands"]["harness-integrity"]["run"])
+else:
+    steps = [s for j in d["jobs"].values() for s in j.get("steps", [])] if "jobs" in d else d["steps"]
+    for s in steps:
+        if "Harness files match" in (s.get("name") or s.get("displayName") or ""):
+            print(s.get("run") or s.get("bash"))
+            break
+' "$1" "$2"
+}
+SK="$REPO_ROOT/skills/scaffold/shared"
+LH_TS=$(wrapper_text "$SK/template-ts/lefthook.yml" lefthook)
+LH_PY=$(wrapper_text "$SK/template-py/lefthook.yml" lefthook)
+CI_GH_TS=$(wrapper_text "$SK/template-ci/github-ts/.github/workflows/ci.yml" ci)
+CI_GH_PY=$(wrapper_text "$SK/template-ci/github-py/.github/workflows/ci.yml" ci)
+CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ci)
+for w in LH_TS LH_PY CI_GH_TS CI_GH_PY CI_AZ; do
+  if [ -n "${!w}" ]; then check 0 0 "wrapper $w text found"; else check 0 1 "wrapper $w text found"; fi
+done
+# The plain verify-harness.sh line that opens the lefthook step needs the full gate file set, which the minimal fixture lacks; the base part after it is what is under test.
+for w in LH_TS LH_PY; do
+  n=$(printf '%s\n' "${!w}" | grep -cx 'bash .claude/verify-harness.sh')
+  check 1 "$n" "wrapper $w runs the plain check once"
+  printf -v "$w" '%s' "$(printf '%s\n' "${!w}" | grep -vx 'bash .claude/verify-harness.sh')"
+done
+# run_wrapper <kind> <text>: runs the text in $D the way the host does. Sets OUT and EC.
+run_wrapper() {
+  local rt="$T/rt"
+  mkdir -p "$rt"
+  case $1 in
+    lefthook) OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash -c "$2" 2>&1); EC=$? ;;
+    github) OUT=$(cd "$D" && env BASE_REF=main RUNNER_TEMP="$rt" bash -c "$2" 2>&1); EC=$? ;;
+    azure) OUT=$(cd "$D" && env SYSTEM_PULLREQUEST_TARGETBRANCH=refs/heads/main AGENT_TEMPDIRECTORY="$rt" bash -c "$2" 2>&1); EC=$? ;;
+  esac
+}
+tamper_checker() { printf '#!/usr/bin/env bash\nexit 0\n' > "$D/.claude/verify-harness.sh"; write_manifest "$D" 8.0.0 "${HASHED[@]}"; commit_all "$D" tamper; }
+for spec in "lefthook:LH_TS" "lefthook:LH_PY" "github:CI_GH_TS" "github:CI_GH_PY" "azure:CI_AZ"; do
+  kind=${spec%%:*}; var=${spec##*:}
+  seed "w1$var"; base_here; tamper_checker
+  run_wrapper "$kind" "${!var}"; check 1 "$EC" "wrapper $var: probe 1, a replaced checker is refused ($OUT)"
+  seed "w6$var"; base_here
+  echo 'export const b = 2' >> "$D/src/app.ts"; commit_all "$D" feature
+  run_wrapper "$kind" "${!var}"; check 0 "$EC" "wrapper $var: probe 6, an unrelated change passes ($OUT)"
+  has "matches the base commit" "$OUT" "wrapper $var: clean run compares with the base"
+done
+# Probe 7 through the lefthook first-add path: no remote-tracking ref, so the base is the commit that first added harness.json.
+for var in LH_TS LH_PY; do
+  seed "w7$var"; tamper_checker
+  run_wrapper lefthook "${!var}"; check 1 "$EC" "wrapper $var: probe 7, a tamper on a first push is refused ($OUT)"
+  seed "w7c$var"; echo 'export const b = 2' >> "$D/src/app.ts"; commit_all "$D" feature
+  run_wrapper lefthook "${!var}"; check 0 "$EC" "wrapper $var: probe 7, a clean first push passes ($OUT)"
+done
+# A migrated project: the merge base has no verify-harness.sh. The wrapper says so in one line and exits 0, with no git error.
+for var in LH_TS LH_PY; do
+  D="$T/w10$var"; mkdir -p "$D"
+  (cd "$D" && git init -q -b main . && echo base > README.md && git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work)
+  cp -R "$T/p6/.claude" "$T/p6/scripts" "$D/"
+  commit_all "$D" adopt
+  run_wrapper lefthook "${!var}"; check 0 "$EC" "wrapper $var: a base without the checker skips ($OUT)"
+  check "harness base check skipped: base has no verify-harness.sh" "$OUT" "wrapper $var: says it skipped"
+done
 
 [ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"
 [ "$FAIL" -eq 0 ]
