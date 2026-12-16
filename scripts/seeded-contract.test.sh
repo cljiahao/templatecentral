@@ -374,7 +374,7 @@ touch -t 202101010000 "$A/src/app.module.ts"
 run "$D"
 check 1 "$EC" "nestjs: a dist/ older than its src/ fails ($OUT)"
 has "is older than" "$OUT" "nestjs: the stale message says dist/ is older"
-has "Rebuild (pnpm build)" "$OUT" "nestjs: the stale message says how to fix"
+has "Run pnpm build" "$OUT" "nestjs: the stale message says how to fix"
 runci "$D"
 check 1 "$EC" "nestjs: a stale dist/ fails in CI too"
 touch -t 202201010000 "$A/dist/app.module.js"
@@ -392,6 +392,7 @@ rm -r "$A/dist"
 run "$D"
 check 1 "$EC" "nestjs: a missing dist/ with a src/ fails ($OUT)"
 has "is missing" "$OUT" "nestjs: the missing-dist message says so"
+has "Run pnpm build" "$OUT" "nestjs: the missing-dist message says how to fix"
 
 # --- cpu time of the largest fixture: a 4 MB contract
 new_app large nestjs

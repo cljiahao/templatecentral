@@ -512,6 +512,11 @@ JS
     ;;
   diffcover)
     # The CI step runs diff-cover with the DIFF_COVER_FAIL_UNDER floor and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
+    # No fetchable base (offline, no remote) skips locally; CI still fails.
+    if [ -n "$branch" ] && [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ] && ! git rev-parse --verify -q "$bref^{commit}" >/dev/null; then
+      echo "diffcover: no base ref ($base not found, offline or no remote); diffcover skipped"
+      exit 0
+    fi
     pr_only
     changed=$(git diff --name-only --diff-filter=d "$bref"...HEAD) || fail "cannot diff against $base"
     if srcall=$(printf '%s\n' "$changed" | grep -E '^src/.*[.](py|ts|tsx|js|jsx|mjs|cjs)$'); then :; else

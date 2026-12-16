@@ -39,6 +39,11 @@ await blocks("chained after &&",       beforeFeature, { command: "pnpm lint && g
 await blocks("bash via args.cmd",      beforeFeature, { cmd: "git commit --no-verify -m x" });
 await blocks("LEFTHOOK=0 git commit",  beforeFeature, { command: 'LEFTHOOK=0 git commit -m "x"' });
 await blocks("LEFTHOOK_EXCLUDE commit", beforeFeature, { command: "LEFTHOOK_EXCLUDE=lint git commit -m msg" });
+await blocks("LEFTHOOK_SKIP push",     beforeFeature, { command: "LEFTHOOK_SKIP=pre-push git push" });
+await blocks("GIT_CONFIG_COUNT push",  beforeFeature, { command: "GIT_CONFIG_COUNT=1 git push" });
+await blocks("GIT_CONFIG_PARAMETERS push", beforeFeature, { command: "GIT_CONFIG_PARAMETERS=\"'core.hookspath=/x'\" git push" });
+await allows("FOO=1 git push",         beforeFeature, { command: "FOO=1 git push" });
+await allows("LEFTHOOK=1 git push",    beforeFeature, { command: "LEFTHOOK=1 git push" });
 await blocks("git -c core.hooksPath",  beforeFeature, { command: "git -c core.hooksPath=/dev/null commit -m msg" });
 await blocks("git config core.hooksPath", beforeFeature, { command: "git config core.hooksPath /dev/null" });
 await blocks("GIT_CONFIG_* hooksPath", beforeFeature, { command: "GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit -m y" });

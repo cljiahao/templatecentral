@@ -282,6 +282,15 @@ dc
 check 0 "$RC" "diffcover passes when the report has lines"
 has "covers the changed source lines" "$OUT" "diffcover prints one success line"
 
+# No fetchable base: skipped with a note locally, still a failure in CI.
+dc_repo dc-nobase src/more.ts
+git -C "$R" update-ref -d refs/remotes/origin/main
+dc
+check 0 "$RC" "diffcover skips locally when no base ref is fetchable"
+has "no base ref" "$OUT" "diffcover no-base skip says why"
+OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?
+check 1 "$RC" "diffcover still fails in CI when the base is missing"
+
 dc_repo dc-docs README.md
 printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
 dc

@@ -189,10 +189,10 @@ stale_dist_check() {
   done < "$tmp/all.z"
   [ "$any" -eq 1 ] || return 0
   if [ ! -f "$ref" ]; then
-    fail "$dir (nestjs): $(at "$dir" dist/) is missing, so the contract cannot be generated from the code. Build first (pnpm build), then run the gate again."
+    fail "$dir (nestjs): $(at "$dir" dist/) is missing, so the contract cannot be generated from the code. Run pnpm build, then run the gate again."
     failed_stale=1
   elif [ -n "$newest" ]; then
-    fail "$dir (nestjs): $(at "$dir" dist/) is older than $newest, so it does not match the code (a branch switch leaves a stale build). Rebuild (pnpm build), then run the gate again."
+    fail "$dir (nestjs): $(at "$dir" dist/) is older than $newest, so it does not match the code (a branch switch leaves a stale build). Run pnpm build, then run the gate again."
     failed_stale=1
   fi
   return 0

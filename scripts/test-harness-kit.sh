@@ -348,6 +348,9 @@ git config core.hooksPath .x
 LEFTHOOK=0 git push
 FOO=1 LEFTHOOK_SKIP=a git push
 export LEFTHOOK_EXCLUDE=lint; git commit -m x
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push
+GIT_CONFIG_COUNT=1 git push
+GIT_CONFIG_PARAMETERS="'core.hookspath=/x'" git push
 CASES
 while IFS= read -r c; do
   [[ -n "$c" ]] && expect_bash 0 "$c"
@@ -360,6 +363,7 @@ git commit -m x
 git commit --amend --no-edit
 echo LEFTHOOK=0
 LEFTHOOK=1 git push
+FOO=1 git push
 git status
 CASES
 # Documented limits: these pass by design (see the hook header).
@@ -429,13 +433,19 @@ GH_PAT="ghp_$(printf 'a%.0s' {1..36})"
 GH_FINE="github_pat_$(printf 'a%.0s' {1..82})"
 ANT_KEY="sk-ant-$(printf 'a%.0s' {1..90})"
 
-# Input that is not a JSON object fails open (exit 0, silent) in the python hook, including nesting deep enough to raise RecursionError.
-python3 -c "print('[' * 200000)" > "$T/stdin"
-err=$(python3 "$KIT/user-prompt-guard.py" < "$T/stdin" 2>&1 >/dev/null)
-check "0:" "$?:$err" "user-prompt-guard [python3] deeply nested JSON fails open"
-printf '[]' > "$T/stdin"
-err=$(python3 "$KIT/user-prompt-guard.py" < "$T/stdin" 2>&1 >/dev/null)
-check "0:" "$?:$err" "user-prompt-guard [python3] a JSON array fails open"
+# Input that is not a JSON object with a string prompt fails closed (exit 2, one-line reason), in both runtimes, including nesting deep enough to raise RecursionError.
+python3 -c "print('[' * 200000)" > "$T/deep"
+printf 'not json at all {{{' > "$T/garbage"
+: > "$T/empty"
+printf '[]' > "$T/array"
+printf '{"prompt": 5}' > "$T/badprompt"
+for case in deep garbage empty array badprompt; do
+  for rt in node python3; do
+    if [ "$rt" = node ]; then err=$(node "$KIT/user-prompt-guard.cjs" < "$T/$case" 2>&1 >/dev/null); else err=$(python3 "$KIT/user-prompt-guard.py" < "$T/$case" 2>&1 >/dev/null); fi
+    ec=$?
+    check "2:1:Blocked" "$ec:$(printf '%s\n' "$err" | wc -l | tr -d ' '):${err%%:*}" "user-prompt-guard [$rt] $case input fails closed with a one-line reason"
+  done
+done
 PEM_BLOCK="-----BEGIN RSA PRIVATE KEY-----"
 for p in 'connect with postgres://admin:S3cret@prod-db.example.com:5432/app' 'redis://:hunter2@cache.internal:6379' \
   "$AWS_KEY" "$GH_PAT" "$GH_FINE" "$ANT_KEY" "$PEM_BLOCK" 'mongodb+srv://u:p@cluster0.mongodb.net/x' \
@@ -469,8 +479,8 @@ for p in "$AWS_KEY" 'postgres://admin:S3cret@prod-db.example.com:5432/app'; do
   done
 done
 printf 'not json' > "$T/stdin"
-node "$KIT/user-prompt-guard.cjs" < "$T/stdin" >/dev/null 2>&1; check 0 "$?" "user-prompt-guard [node] malformed JSON"
-python3 "$KIT/user-prompt-guard.py" < "$T/stdin" >/dev/null 2>&1; check 0 "$?" "user-prompt-guard [python3] malformed JSON"
+node "$KIT/user-prompt-guard.cjs" < "$T/stdin" >/dev/null 2>&1; check 2 "$?" "user-prompt-guard [node] malformed JSON fails closed"
+python3 "$KIT/user-prompt-guard.py" < "$T/stdin" >/dev/null 2>&1; check 2 "$?" "user-prompt-guard [python3] malformed JSON fails closed"
 
 # ── Stop hook (against mocked pnpm + python) ──────────
 

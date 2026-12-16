@@ -198,8 +198,12 @@ async function bashCommandReason(rawCmd, cwd, env) {
   const scan = normalise(cmd);
   const lower = cmd.toLowerCase();
 
-  if (/(^|[^A-Za-z0-9_])LEFTHOOK(_EXCLUDE)?=/.test(scan) && /(^|[^A-Za-z0-9_-])git(\s|$)/.test(scan)) {
-    return "LEFTHOOK=0 / LEFTHOOK_EXCLUDE disables the pre-commit hook layer — the same bypass as --no-verify. Fix the failure instead.";
+  // Blocked env names, the same list as the seeded block-no-verify.sh: LEFTHOOK=0, LEFTHOOK_SKIP, LEFTHOOK_EXCLUDE, GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS.
+  if (/(^|[^A-Za-z0-9_])(LEFTHOOK=0|LEFTHOOK_SKIP=|LEFTHOOK_EXCLUDE=)/.test(scan) && /(^|[^A-Za-z0-9_-])git(\s|$)/.test(scan)) {
+    return "LEFTHOOK=0 / LEFTHOOK_SKIP / LEFTHOOK_EXCLUDE disables the pre-commit hook layer — the same bypass as --no-verify. Fix the failure instead.";
+  }
+  if (/(^|[^A-Za-z0-9_])GIT_CONFIG_(COUNT|PARAMETERS)=/.test(scan) && /(^|[^A-Za-z0-9_-])git(\s|$)/.test(scan)) {
+    return "GIT_CONFIG_COUNT / GIT_CONFIG_PARAMETERS can override core.hooksPath and disable the git-hook layer. Fix the failure instead.";
   }
   if (/git_config_(parameters|key_[0-9]+)/.test(lower) && lower.includes("hookspath")) {
     return "GIT_CONFIG_* overriding core.hooksPath disables the git-hook layer. Fix the failure instead.";

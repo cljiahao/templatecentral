@@ -1,8 +1,15 @@
 #!/usr/bin/env node
 // UserPromptSubmit — LLM02 credential-leak detection. Exit 2 = block.
-const input = require('fs').readFileSync(0, 'utf8');
+// Fails closed: input that is not a JSON object with a string prompt blocks.
 let prompt = '';
-try { prompt = (JSON.parse(input || '{}').prompt) || ''; } catch { process.exit(0); }
+try {
+  const payload = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  if (typeof payload?.prompt !== 'string') throw new Error('no prompt');
+  prompt = payload.prompt;
+} catch {
+  process.stderr.write('Blocked: user-prompt-guard could not read the prompt (stdin is not a JSON object with a string "prompt"). Nothing was sent to the model.\n');
+  process.exit(2);
+}
 
 const credentials = [
   [/AKIA[0-9A-Z]{16}/, 'AWS access key ID'],

@@ -4,13 +4,19 @@ import json
 import re
 import sys
 
+# Fails closed: input that is not a JSON object with a string prompt blocks.
 # Named tuple on purpose: ruff formats an inline `except A, B:` without parentheses, a SyntaxError before Python 3.14.
 BAD_INPUT = (ValueError, RecursionError)
 try:
     payload = json.load(sys.stdin)
 except BAD_INPUT:
-    sys.exit(0)
-prompt = (payload.get("prompt", "") if isinstance(payload, dict) else "") or ""
+    payload = None
+prompt = payload.get("prompt") if isinstance(payload, dict) else None
+if not isinstance(prompt, str):
+    sys.stderr.write(
+        'Blocked: user-prompt-guard could not read the prompt (stdin is not a JSON object with a string "prompt"). Nothing was sent to the model.\n'
+    )
+    sys.exit(2)
 
 credentials = [
     (r"AKIA[0-9A-Z]{16}", "AWS access key ID"),
