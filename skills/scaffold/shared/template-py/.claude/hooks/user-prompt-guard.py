@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-# UserPromptSubmit — LLM02 credential-leak detection. Exit 2 = block.
+# UserPromptSubmit — LLM02 credential-leak detection; exit 2 blocks, and input that is not a JSON object with a string prompt blocks too.
 import json
 import re
 import sys
 
-# Fails closed: input that is not a JSON object with a string prompt blocks.
 # Named tuple on purpose: ruff formats an inline `except A, B:` without parentheses, a SyntaxError before Python 3.14.
 BAD_INPUT = (ValueError, RecursionError)
 try:

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// UserPromptSubmit — LLM02 credential-leak detection. Exit 2 = block.
-// Fails closed: input that is not a JSON object with a string prompt blocks.
+// UserPromptSubmit — LLM02 credential-leak detection; exit 2 blocks, and input that is not a JSON object with a string prompt blocks too.
 let prompt = '';
 try {
   const payload = JSON.parse(require('fs').readFileSync(0, 'utf8'));
