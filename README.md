@@ -95,14 +95,14 @@ The details, such as how the branch guard reads the right folder in a worktree, 
 
 ## Proof, not promises
 
-Counts are from running each suite on the 7.2.2 tree. The [CHANGELOG](CHANGELOG.md) records the defects they caught.
+Counts are from running each suite on the 8.0.0 tree. The [CHANGELOG](CHANGELOG.md) records the defects they caught.
 
 | Evidence | Result |
 |:---|:---|
-| Harness kit regression suite (`scripts/test-harness-kit.sh`) | 772 tests pass |
-| OpenCode adapter hook matrix | 157 tests pass |
+| Harness kit regression suite (`scripts/test-harness-kit.sh`) | 1376 tests pass |
+| OpenCode adapter hook matrix | 152 tests pass |
 | Repo guard tests (`scripts/pre-guard.test.sh`) | 131 tests pass |
-| Copy script and template trees (`scripts/test-template-copy.sh`) | 1153 tests pass |
+| Copy script and template trees (`scripts/test-template-copy.sh`) | 1643 tests pass |
 | End-to-end sweeps | A real project per stack, built from the skill files: install, format, lint, typecheck, tests with coverage, harness and hook checks all pass |
 | Real databases | PostgreSQL 18.3 and MongoDB 8.2 caught that 20 concurrent duplicate sign-ups all succeeded on a fresh Mongo database; now 1 of 20 is stored |
 
