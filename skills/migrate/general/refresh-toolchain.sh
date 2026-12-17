@@ -5,6 +5,7 @@
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
 # fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
+# fastapi importlinter baseline: layers are the seeded order cut to the regular packages under src/; a layer a higher layer reaches by any import chain (through any package under src/) is left out. Limit: a namespace package (a src/ directory without __init__.py) is never a layer; it only counts as a link in a chain, and a NOTE names it when it carries a seeded layer name.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
 set -u
@@ -545,12 +546,20 @@ if "vulture" not in tool and dirs:
     added.append("[tool.vulture]")
 elif "vulture" in tool: note("[tool.vulture] is the project's own: left as it is.")
 if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".importlinter")):
-    # Baseline contract: the seeded layer order (the stack template's contract), cut to the layers this project has and to the order its own imports already keep. A layer that a lower layer imports is left out of the contract, never ignored, so the first push passes and a new upward import is refused.
+    # The reachability walk counts every package under src/ as a chain link, so the baseline is deliberately over-conservative: it may drop a layer that import-linter would keep (a drop), and never writes a contract that reports BROKEN.
+    # Baseline contract: the seeded layer order (the stack template's contract), cut to the layers this project has and to the order its own imports already keep. A layer that a higher layer can reach, directly or through any chain of packages under src/ (a layer or not), is left out of the contract, never ignored, so the first push passes and a new upward import is refused. Limit: a directory under src/ without __init__.py (a namespace package) is never a layer, because import-linter needs a regular root package; it still counts as a link in a chain, and a NOTE names the ones that carry a seeded layer name.
     seeded = [x.strip().strip('",') for x in re.search(r"^layers = \[(.*)\]", tt, re.M).group(1).split(",")]
     sdir = os.path.join(root, "src")
-    pkgs = sorted(n for n in (os.listdir(sdir) if os.path.isdir(sdir) else []) if os.path.isfile(os.path.join(sdir, n, "__init__.py")))
+    def has_py(d):
+        return any(n.endswith(".py") for _, _, fn in os.walk(d) for n in fn)
+    dirs_under = sorted(n for n in (os.listdir(sdir) if os.path.isdir(sdir) else []) if os.path.isdir(os.path.join(sdir, n)) and has_py(os.path.join(sdir, n)))
+    pkgs = [n for n in dirs_under if os.path.isfile(os.path.join(sdir, n, "__init__.py"))]
+    nspace = [n for n in dirs_under if n not in pkgs]
     layers = [x for x in seeded if x in pkgs]
+    skipped_ns = [x for x in seeded if x in nspace]
+    if skipped_ns: note("src/" + ", src/".join(skipped_ns) + " has no __init__.py (a namespace package), so it cannot be a layer of the importlinter contract: add an __init__.py, then add the layer to the contract by hand.")
     def uses(pkg):
+        # Relative imports resolve to the package they name: "from ..core import x" in src/api/v1/m.py is "core"; one dot stays inside the package and is skipped.
         found = set()
         for dp, dn, fn in os.walk(os.path.join(sdir, pkg)):
             for n in fn:
@@ -560,12 +569,21 @@ if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".import
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import): found.update(a.name.split(".")[0] for a in node.names)
                     elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module: found.add(node.module.split(".")[0])
+                    elif isinstance(node, ast.ImportFrom) and node.level > 1:
+                        depth = len(os.path.relpath(dp, os.path.join(sdir, pkg)).split(os.sep)) if dp != os.path.join(sdir, pkg) else 0
+                        if node.level - 1 > depth:
+                            if node.module: found.add(node.module.split(".")[0])
+                            else: found.update(a.name for a in node.names)
         return found
-    deps = {x: uses(x) for x in layers}
-    while True:
-        bad = next((j for j in range(len(layers)) if any(layers[i] in deps[layers[j]] for i in range(j))), None)
-        if bad is None: break
-        layers.pop(bad)
+    edges = {x: uses(x) & set(dirs_under) - {x} for x in dirs_under}
+    reach = {}
+    for x in dirs_under:
+        seen, todo = set(), list(edges[x])
+        while todo:
+            y = todo.pop()
+            if y not in seen: seen.add(y); todo.extend(edges[y])
+        reach[x] = seen
+    layers = [layers[j] for j in range(len(layers)) if not any(layers[i] in reach[layers[j]] for i in range(j))]
     partial = len(layers) < 2
     if partial and pkgs: layers = layers or pkgs[:1]
     if layers:
