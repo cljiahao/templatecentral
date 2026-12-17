@@ -641,6 +641,19 @@ contains "control, complexity rule refused: passes" "PASS complexity rule (eslin
 seed "$T/ph1"; printf 'fastapi==0.115.0\n' >"$T/ph1/requirements.txt"
 out=$(run "$T/ph1"); check "unhashed requirements.txt: exits 1" 1 $?
 contains "unhashed requirements.txt: names the exact command" "uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$out"
+contains "unhashed requirements.txt: names the requirements.in creation step" "if requirements.in is missing, create it from the current requirements first" "$out"
+contains "unhashed requirements.txt: fix exit is a FAIL line" "FAIL requirements.txt hashes" "$out"
+case "$out" in *"--require-hashes"*) echo "FAIL no Dockerfile: Dockerfile step printed without a Dockerfile"; fail=1 ;; *) echo "ok   no Dockerfile: no Dockerfile step" ;; esac
+# The printed text alone must lead to a clean check: run the printed requirements.in command literally, then compile when uv can reach an index.
+seed "$T/ph3"; printf '# top\nfastapi==0.115.0 \\\n  # c\n--index-url https://pypi.org/simple\n\nuvicorn==0.30.0\n' >"$T/ph3/requirements.txt"; printf 'FROM python:3.12\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\n' >"$T/ph3/Dockerfile"
+out=$(run "$T/ph3"); check "unhashed requirements.txt with Dockerfile: exits 1" 1 $?
+contains "unhashed requirements.txt with Dockerfile: names the --require-hashes step" "pip install --require-hashes -r requirements.txt" "$out"
+mkcmd=$(printf '%s\n' "$out" | grep '^FAIL requirements.txt hashes' | sed -E "s/.*requirements first: (.*) > requirements\.in \(keep.*/\1/")
+(cd "$T/ph3" && bash -c "$mkcmd > requirements.in")
+check "printed requirements.in command: keeps the two requirements, drops comment, option and blank lines" "fastapi==0.115.0|uvicorn==0.30.0" "$(tr '\n' '|' <"$T/ph3/requirements.in" | sed 's/|$//')"
+if command -v uv >/dev/null 2>&1 && (cd "$T/ph3" && UV_CACHE_DIR="$T/uvcache" UV_HTTP_TIMEOUT=20 UV_HTTP_RETRIES=0 uv pip compile requirements.in --universal --generate-hashes -o requirements.txt >/dev/null 2>&1); then
+  out=$(run "$T/ph3"); contains "printed fix run literally: hashes check passes" "PASS requirements.txt carries hashes" "$out"
+else echo "skip printed fix compile: uv or its index is not reachable (the text is asserted above)"; fi
 seed "$T/ph2"; printf 'fastapi==0.115.0 \\\n    --hash=sha256:%s\n' "$(printf 'a%.0s' $(seq 64))" >"$T/ph2/requirements.txt"; cx_stub "$T/ph2" py
 out=$(run "$T/ph2"); check "control, hashed requirements.txt: exits 0" 0 $?
 contains "control, hashed requirements.txt: passes" "PASS requirements.txt carries hashes" "$out"

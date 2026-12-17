@@ -537,7 +537,12 @@ if [ -f "$P/requirements.txt" ] && ! [ -f "$P/package.json" ]; then
     { l = $0; sub(/\r$/, "", l); sub(/[ \t]#.*$/, "", l); buf = buf " " l; if (l ~ /\\[ \t]*$/) next; chk(buf); buf = "" }
     END { if (buf != "") chk(buf); print (n > 0 && bad == 0) ? "ok" : "bad" }' "$P/requirements.txt")
   if [ "$hs" = ok ]; then pass "requirements.txt carries hashes"
-  else fail "requirements.txt hashes" "a requirement has no --hash=<alg>:<hex> entry (or the file lists none), and the licences, sbom and supplychain gates need a fully hashed lock" "list the direct dependencies in requirements.in, then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt"; fi
+  else
+    # Steps in order: 1 requirements.in (only when absent), 2 compile, 3 Dockerfile. The grep in step 1 keeps requirement lines and drops comments, blank lines and option lines (-r, --index-url, ...): re-add an index option to requirements.in by hand if the project needs one.
+    lockfix="if requirements.in is missing, create it from the current requirements first: grep -vE '^[[:space:]]*(#|-|\$)' requirements.txt | sed -E 's/[[:space:]]*\\\\\$//' > requirements.in (keep the direct dependencies, edit out pinned transitive ones if you want). Then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt"
+    if ls "$P"/Dockerfile* >/dev/null 2>&1 && grep -qi 'requirements' "$P"/Dockerfile* 2>/dev/null; then lockfix="$lockfix. Then make the Dockerfile install with hashes: pip install --require-hashes -r requirements.txt (check-supply-chain.sh refuses a requirements.txt install without --require-hashes)"; fi
+    fail "requirements.txt hashes" "a requirement has no --hash=<alg>:<hex> entry (or the file lists none), and the licences, sbom and supplychain gates need a fully hashed lock" "$lockfix"
+  fi
   # The coverage floor of a fresh fastapi scaffold is in pyproject.toml; a project moved by the refresh route may hold none. The refresh never measures coverage itself (it needs the project's tests to pass), so a missing floor is a required step that every rerun reports until it is set. The pre-push check runs the same --check.
   if [ -f "$P/scripts/set-coverage-floor.sh" ] && { [ -f "$P/pyproject.toml" ] || [ -f "$P/.coveragerc" ]; }; then
     if fl=$(cd "$P" && bash scripts/set-coverage-floor.sh --check 2>&1); then pass "coverage floor recorded"

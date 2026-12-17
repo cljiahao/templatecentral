@@ -514,7 +514,7 @@ refused() {
   check 2 "$EC" "$1 is refused"
   has "requirements.txt line $3 '$4'" "$OUT" "message names line $3 for $1"
   has "name==version with hashes" "$OUT" "message says the lock must list every package as name==version with hashes for $1"
-  has "Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "message names the exact compile command for $1"
+  has "Then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "message names the exact compile command for $1"
   hasnt "Create the environment and install first" "$OUT" "no install hint for $1"
 }
 H=$'    --hash=sha256:aa\n'
