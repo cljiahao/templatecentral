@@ -385,6 +385,7 @@ awk -v f="$T/big.txt" '/^## Git Workflow/ { print; while ((getline l < f) > 0) p
 out=$(bash "$TRIM" "$b" 2>&1)
 check 1 "$(grep -c '^NOTE     AGENTS.md is [0-9]* bytes after the trim' <<< "$out")" "size NOTE: printed when kept lines leave the file over 6 KB"
 check 1 "$(grep -c 'delete the .## Project notes kept from the old tail. heading' <<< "$out")" "size NOTE: says how to finish by hand"
+check 0 "$(grep -c 'kept lines above are the extra' <<< "$out")" "size NOTE: does not blame the kept lines"
 out=$(bash "$TRIM" "$T/minor-wrap-nextjs" 2>&1); check 0 "$(grep -c 'bytes after the trim' <<< "$out")" "size NOTE: not printed on a small file"
 
 # Commands: every unrewritten match is noted; prose is left alone; continuation rules
@@ -426,6 +427,43 @@ check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh lint -- ruff check docs/
 check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh types -- pyright test/' <<< "$cl")" "minors: a trailing comment ending in a backslash does not continue"
 check 0 "$(grep -c 'Commands line [0-9]*, column [0-9]* calls ruff check in a form.*(ruff check src/)$' <<< "$out")" "minors: no NOTE for a line after a double backslash"
 twice "$a" "minors commands"
+
+# outside a fence: prose with a tool word stays quiet; bare command lines (indented code, $ prompt, bullet) are rewritten; a quoted # is no comment
+a="$T/minor-cmds2"; seed "$a" fastapi || true
+mkdir -p "$a/scripts"; : > "$a/scripts/gate-baselined.sh"
+awk '/^## Commands/ { print
+  print "Run uvx ruff check first, then read the report."
+  print "ruff check is slow; pyright is slower."
+  print ""
+  print "    ruff check src/"
+  print ""
+  print "$ pyright src/"
+  print "- ruff check src/ test/"
+  print "- ruff check the report"
+  print "```bash"
+  print "echo \"a #1\" \\"
+  print "ruff check src/"
+  print "```"; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new" && mv "$a/AGENTS.new" "$a/AGENTS.md"; rerecord "$a"
+out=$(bash "$TRIM" "$a" 2>&1)
+cl=$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md")
+check 1 "$(grep -cxF 'Run uvx ruff check first, then read the report.' <<< "$cl")" "minors2: prose with uvx ruff check unchanged"
+check 0 "$(grep -c 'uvx\|Run uvx\|first, then' <<< "$out")" "minors2: no NOTE for prose ($out)"
+check 1 "$(grep -cxF 'ruff check is slow; pyright is slower.' <<< "$cl")" "minors2: prose at line start unchanged"
+check 1 "$(grep -cxF -- '    bash scripts/gate-baselined.sh lint -- ruff check src/' <<< "$cl")" "minors2: indented code line wrapped"
+check 1 "$(grep -cxF -- '$ bash scripts/gate-baselined.sh types -- pyright src/' <<< "$cl")" "minors2: dollar-prompt line wrapped"
+check 1 "$(grep -cxF -- '- bash scripts/gate-baselined.sh lint -- ruff check src/ test/' <<< "$cl")" "minors2: bullet command wrapped"
+check 1 "$(grep -cxF -- '- ruff check the report' <<< "$cl")" "minors2: bullet prose unchanged"
+check 1 "$(grep -cxF -- 'ruff check src/' <<< "$cl")" "minors2: line after a quoted-# continuation unchanged"
+check 1 "$(grep -c '^NOTE .*left as it is (ruff check src/)' <<< "$out")" "minors2: NOTE for the continuation after a quoted #"
+twice "$a" "minors2 commands"
+
+# CRLF file: the line-1 marker keeps its carriage return when it is updated
+m="$T/minor-crlf-marker"; seed "$m" fastapi || true
+sed -i.bak '1s/@[0-9.]*/@1.0.0/' "$m/AGENTS.md" && rm -f "$m/AGENTS.md.bak"
+sed -i.bak 's/$/\r/' "$m/AGENTS.md" && rm -f "$m/AGENTS.md.bak"; rerecord "$m"
+bash "$TRIM" "$m" > /dev/null 2>&1
+check "$(head -n 1 "$REPO_ROOT/skills/scaffold/fastapi/template-agents/AGENTS.md")"$'\r' "$(head -n 1 "$m/AGENTS.md")" "crlf marker: line 1 updated and keeps its CR"
+check 1 "$(sed -n 2p "$m/AGENTS.md" | grep -c $'\r$')" "crlf marker: line 2 untouched"
 
 # refusals
 check 2 "$(bash "$TRIM" "$T/nope" > /dev/null 2>&1; echo $?)" "a missing folder exits 2"

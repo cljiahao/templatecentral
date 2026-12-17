@@ -71,9 +71,23 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
   cnotes=$(mktemp "$P/.AGENTS.cnotes.XXXXXX") || { rm -f -- "$tmp"; die "cannot create a temp file in $P"; }
   if cp -p "$AG" "$tmp" && awk -v nf="$cnotes" '
-    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate, nb, tb) {
+    # commentpos(s): column of the `#` that starts a shell comment (at the start of a word, outside quotes), or 0.
+    function commentpos(s,   i, n, ch, q, esc, pv) {
+      n = length(s); q = ""; esc = 0; pv = " "
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (esc) { esc = 0 }
+        else if (ch == "\\" && q != "\047") esc = 1
+        else if (q == "" && (ch == "\047" || ch == "\"")) q = ch
+        else if (ch == q) q = ""
+        else if (q == "" && ch == "#" && (pv == " " || pv == "\t")) return i
+        pv = ch
+      }
+      return 0
+    }
+    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate, nb, tb, lsb, rest, shaped) {
       out = ""; off = 0
-      c = (line ~ /^[ \t]*#/) ? 1 : index(line, " #")
+      c = commentpos(line)
       if (!c) c = length(line) + 2
       while (match(substr(line, off + 1), /(ruff check|pyright)/)) {
         p = off + RSTART; len = RLENGTH; tool = substr(line, p, len)
@@ -86,12 +100,16 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
         else if (match(pre, /[.A-Za-z0-9_\/-]*\/$/)) { st = RSTART; ok = 0 }
         b = substr(line, 1, st - 1)
         if (b ~ /gate-baselined\.sh (lint|types) -- $/) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
-        if (ok && b !~ /(^|[`(;|]|&&|\$) *$/) ok = 0
+        if (ok && b !~ /(^|[`(;|]|&&|\$) *$/ && b !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+$/) ok = 0
         if (ok && cont && b ~ /^[ \t]*$/ && !contcmd) ok = 0
-        if (ok && !fence) {
-          # Outside a code fence only text inside a backtick span is a command; plain prose that starts with a tool word is left alone, with no NOTE.
+        # Outside a code fence a match is a command only inside a backtick span, after a `$ ` prompt, on an indented code line, or at the start of a line (bare or after a bullet)
+        # when what follows looks like arguments. Anything else is prose: left alone, with no NOTE.
+        if (!fence) {
           tb = b; nb = gsub(/`/, "", tb)
-          if (nb % 2 == 0) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
+          lsb = (b ~ /^[ \t]*(([-*+]|[0-9]+[.)]|\$)[ \t]+)?$/)
+          rest = substr(line, p + len)
+          shaped = (rest ~ /^[ \t]*$/ || rest ~ /^[ \t]+(-|\.|[A-Za-z0-9_.\/-]*\/|[A-Za-z0-9_.-]+\.(py|toml|md|txt)([ \t]|$)|(src|tests?|app|lib)([ \t]|$))/)
+          if (!(nb % 2 == 1 || (lsb && (b ~ /\$[ \t]+$/ || b ~ /^(    |\t)/ || shaped)))) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
         }
         if (!ok) {
           t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; print "NOTE     Commands line " ln ", column " p " calls " tool " in a form this script does not rewrite: left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf
@@ -109,7 +127,7 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
     # contcmd: the previous line ended `&&`, `;` or `|` before its backslash, so the continuation line starts a new command.
     function continues(s,   x, r) {
       sub(/\r$/, "", s)
-      if (s ~ /^[ \t]*#/ || index(s, " #")) return 0
+      if (commentpos(s)) return 0
       if (!match(s, /\\+$/)) return 0
       return RLENGTH % 2 == 1
     }
@@ -230,7 +248,7 @@ case "$st" in
       fi
       if [ "$kept" -gt 0 ]; then
         size=$(wc -c < "$AG" | tr -d ' ')
-        [ "$size" -le 6144 ] || echo "NOTE     AGENTS.md is $size bytes after the trim (the lean target is 6144): the kept lines above are the extra. Finish by hand: fold each into the section it belongs to or delete what is stale, then delete the '## Project notes kept from the old tail' heading. Nothing re-trims them."
+        [ "$size" -le 6144 ] || echo "NOTE     AGENTS.md is $size bytes after the trim, over the lean target of 6144. Finish by hand: fold each kept line above into the section it belongs to, delete what is stale or the project text you no longer need, then delete the '## Project notes kept from the old tail' heading. Nothing re-trims them."
       fi
       echo "ok       managed tail refreshed"
     else
@@ -251,7 +269,7 @@ want=$(head -n 1 "$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" 2>/dev/
 have=$(head -n 1 "$AG" | tr -d '\r')
 if [ -n "$want" ] && [ "$have" != "$want" ]; then
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
-  cr=""; [ "$(head -n 1 "$AG" | tail -c 1 | od -An -c | tr -d ' ')" = '\r' ] && cr=$'\r'
+  cr=""; case "$(head -n 1 "$AG")" in *$'\r') cr=$'\r' ;; esac
   if { printf '%s%s\n' "$want" "$cr"; tail -n +2 "$AG"; } > "$tmp" && cat "$tmp" > "$AG"; then rm -f -- "$tmp"; echo "updated  AGENTS.md line 1: $have -> $want"; else rm -f -- "$tmp"; die "updating the line-1 marker failed"; fi
 fi
 
