@@ -507,7 +507,7 @@ const move = (name, keep, why) => {
   out.push("Rewired package.json script " + name + " to the seeded line; the old line is kept as " + keep + (name === "test:ci" ? ", not chained: pre-push runs the unit tests only, so run " + keep + " (an e2e that needs a database) in the project's pipeline. If pre-push stops with Hook timed out in 10000ms, a unit test is waiting for a service: mock it." : "."));
 };
 move("check", "check:project", (c) => plainChain(c, 0));
-// A plain vitest or jest unit run, optionally followed by more plain runners (a second e2e command that may need a database): the whole line moves to test:ci:project and is not chained, so pre-push runs the unit tests only.
+// A plain vitest or jest unit run, optionally followed by more plain runners (a second e2e command that may need a database): the whole line moves to test:ci:project and is not chained, so pre-push runs the unit tests only. Nothing seeded runs test:ci:project, neither the pre-push hook nor the seeded pipeline files: the project's own pipeline must run it (the printed message and adopt-install.md step 7 say so).
 const runner = /^(?:vitest|jest)(?: [A-Za-z0-9=:@./,"'*{}_-]+)*$/;
 move("test:ci", "test:ci:project", (c) => /^vitest( run| --run)?( --coverage)?( --reporter=[A-Za-z-]+)?$/.test(c) || (!/[;|<>$`()\\]/.test(c.replace(/ && /g, " ")) && c.includes(" && ") && runner.test(c.split(" && ")[0].trim()) && c.split(" && ").slice(1).every((x) => /^[A-Za-z0-9@][^;|&<>$`()\\]*$/.test(x.trim()))));
 const lint = scripts.lint;
