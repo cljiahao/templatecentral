@@ -3,5 +3,14 @@
   "venv": ".venv",
   "pythonVersion": "3.14",
   "pythonPlatform": "Linux",
-  "typeCheckingMode": "strict"
+  "typeCheckingMode": "strict",
+  "exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.*",
+    "scripts/check-comments.py",
+    "scripts/assertless_tests_py.py",
+    "scripts/py-env.py",
+    ".claude/.harness-base"
+  ]
 }
