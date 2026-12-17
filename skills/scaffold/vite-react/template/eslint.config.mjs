@@ -30,6 +30,11 @@ export default tseslint.config(
   ...layers,
   noUnsanitized.configs.recommended,
   {
+    files: ['**/*.{js,jsx,mjs,cjs,mts,cts}'],
+    plugins: { sonarjs: sonarjsPlugin },
+    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },
+  },
+  {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
