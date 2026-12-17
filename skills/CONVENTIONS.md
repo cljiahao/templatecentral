@@ -39,10 +39,7 @@ A leaf that tells the agent to write a file verbatim keeps that file as a real f
 - **`# tc-only` and `# tc-end` are reserved:** `tc-copy.sh` and `strip-stack-blocks.sh` refuse a file in a template tree that holds any line starting `#`, optional spaces, then `tc-only` or `tc-end`, unless it is an exact stack marker (`# tc-only: <stack> [<stack> ...]` or `# tc-end`). An ordinary comment must not start with either word.
 - **Snapshot rule:** a slice that moves fences adds rows to its own `tests/golden/fences/moved.d/<slice>.tsv` and never edits `tests/golden/fences/<skill>.tsv`. `python3 scripts/check-fences.py --root .` must pass.
 - **Deleted fences:** a slice that deletes copy-verbatim fences adds one row per fence to its own `tests/golden/fences/deleted.d/<slice>.tsv` (file, heading, index, sha256 of the snapshot row), needs the `fence-snapshot-change` label, and never edits `<skill>.tsv`.
-
-### Paths in seeded docs
-
-The seeded docs check (`scripts/check-docs.sh`) fails a backticked token in a scaffolded project's `docs/**/*.md` when the token holds a slash, ends in a slash or a known file extension, and names a path the project does not hold. A doc written for all four stacks therefore names only paths every stack seeds. Prose that points at a folder uses words ("the src folder"), not the slashed form (`refs/`, `src/`). Examples pass: a token with `<`, `{`, `*`, a space or a `path/to` prefix, a generated folder (`dist/`, `node_modules/`) and `.claude/harness.json`, which the scaffold writes at run time. Lint-enforced by `check_seeded_docs_paths_exist`, which reads the shared late docs and each stack's `docs/` against that stack's seeded trees.
+- **Paths in seeded docs:** `scripts/check-docs.sh` fails a backticked token in a project's `docs/**/*.md` that has a slash, ends in `/` or a file extension, and names a path the project lacks, so a doc shared by four stacks names only paths all seed; point at a folder in words ("the src folder"), not `refs/` or `src/`. Examples (`<`, `{`, `*`, space, `path/to`), generated folders and `.claude/harness.json` pass. Lint-enforced by `check_seeded_docs_paths_exist`.
 
 ### Version floors
 
