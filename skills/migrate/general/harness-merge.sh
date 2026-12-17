@@ -147,8 +147,17 @@ $(printf '%s\n' "$lost" | cut -c1-160 | head -n 20 | awk '{ printf "  %s\n", $0 
         if [ "$nlost" -gt 20 ]; then msg="$msg
   ... and $((nlost - 20)) more line(s) not shown"; fi
       fi
-      # A dropped NAME=value line can be read by project code (a test that greps verify-harness.sh for guard=): name each reader.
-      refs=$(dropped_refs "$lost")
+      # The 7.x guard='<regex>' line is read by project tests (appcentral: a test greps verify-harness.sh for it). Keep that interface: when a dropped line is guard= and a tracked file outside .claude/ reads it, the merged file gets one marked block.
+      # The block starts as guard='^$', which matches no guarded file, so verify-harness.sh refuses it until regen-harness.sh (the human step printed below) rewrites it from verify-harness.sh --guard-line: one list, gate-ratchet.sh --list-guarded. No path list is written here.
+      lost_other=$lost
+      if printf '%s\n' "$lost" | grep -q '^guard=' && [ -n "$(dropped_refs 'guard=')" ]; then
+        lost_other=$(printf '%s\n' "$lost" | grep -v '^guard=' || true)
+        printf '%s\n' '# begin templatecentral compat guard= (read by project code; rewritten by regen-harness.sh from --guard-line, checked by verify-harness.sh)' "guard='^\$'" '# end templatecentral compat guard=' >> "$TMPF" || refuse "cannot append the guard= block"
+        msg="$msg
+NOTE: project files outside .claude/ read the old guard= line, so $REL ends with a marked compat block holding it. After the step below the line lists the files gate-ratchet.sh --list-guarded names, and verify-harness.sh refuses a block that misses one."
+      fi
+      # Any other dropped NAME=value line can be read by project code too: name each reader.
+      refs=$(dropped_refs "$lost_other")
       if [ -n "$refs" ]; then
         msg="$msg
 WARN: project files outside .claude/ read a line that the new $REL no longer holds, so they will fail until changed (this merge never edits project code):

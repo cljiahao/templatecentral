@@ -363,20 +363,28 @@ contains "verify re-baselined: the first dropped line is named" "project-only-li
 contains "verify re-baselined: the omitted count is named" "and 5 more line(s) not shown" "$out"
 case "$out" in *project-only-line-25*) echo "FAIL verify re-baselined: line 25 should be cut"; fail=1 ;; *) echo "ok   verify re-baselined: lines past 20 are cut" ;; esac
 
-# ---- a dropped NAME= line that project code reads is named in a WARN (appcentral: a test greps verify-harness.sh for guard=)
+# ---- a dropped NAME= line that project code reads is named in a WARN; a dropped guard= line gets the compat block instead (see harness-compat-guard.test.sh)
 { echo '#!/usr/bin/env bash'; echo "guard='no-em-dash'"; echo 'echo only-text-line'; } >"$T/vh-guard.sh"
-warnfix() { # <name> <file to add to the project, relative> <content>
-  local d; d=$(fixture "$1" .claude/verify-harness.sh "$T/vh-guard.sh" "$TPL_VH")
-  mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-guard.sh")"
+{ echo '#!/usr/bin/env bash'; echo "limit='5'"; echo 'echo only-text-line'; } >"$T/vh-limit.sh"
+warnfix() { # <name> <file to add to the project, relative> <content> [old verify-harness body, default vh-guard.sh]
+  local old=${4:-$T/vh-guard.sh} d; d=$(fixture "$1" .claude/verify-harness.sh "$old" "$TPL_VH")
+  mkharness "$d" .claude/verify-harness.sh "$(sha "$old")"
   mkdir -p "$d/$(dirname "$2")"; printf '%s\n' "$3" >"$d/$2"
   git -C "$d" init -q && git -C "$d" add -A -f && echo "$d"
 }
-d=$(warnfix wg1 test/architecture/no-em-dash.test.ts "const m = text.match(/^guard='(.+)'\$/m); // ^guard=")
+d=$(warnfix wg1 test/architecture/no-em-dash.test.ts "const m = text.match(/^limit='(.+)'\$/m); // ^limit=" "$T/vh-limit.sh")
 out=$(run "$d" .claude/verify-harness.sh); check "dropped-key WARN: merge exits 0" 0 $?
 contains "dropped-key WARN: warns" "WARN: project files outside .claude/" "$out"
 contains "dropped-key WARN: names file:line" "test/architecture/no-em-dash.test.ts:1:" "$out"
 contains "dropped-key WARN: names the replacement" "gate-ratchet.sh --list-guarded HEAD" "$out"
-check "dropped-key WARN: project file untouched" 1 "$(grep -c 'guard=' "$d/test/architecture/no-em-dash.test.ts")"
+check "dropped-key WARN: project file untouched" 1 "$(grep -c 'limit=' "$d/test/architecture/no-em-dash.test.ts")"
+check "dropped-key WARN: no compat block for another key" 0 "$(grep -c '^# begin templatecentral compat guard=' "$d/.claude/verify-harness.sh")"
+d=$(warnfix wg1g test/architecture/no-em-dash.test.ts "const m = text.match(/^guard='(.+)'\$/m); // ^guard=")
+out=$(run "$d" .claude/verify-harness.sh); check "guard= reader: merge exits 0" 0 $?
+contains "guard= reader: the compat block is named" "ends with a marked compat block" "$out"
+check "guard= reader: one marked block with one guard= line" "1 1 1" "$(grep -c '^# begin templatecentral compat guard=' "$d/.claude/verify-harness.sh") $(grep -c '^# end templatecentral compat guard=' "$d/.claude/verify-harness.sh") $(grep -c '^guard=' "$d/.claude/verify-harness.sh")"
+check "guard= reader: the starting line matches nothing" "guard='^\$'" "$(grep '^guard=' "$d/.claude/verify-harness.sh")"
+check "guard= reader: project file untouched" 1 "$(grep -c 'guard=' "$d/test/architecture/no-em-dash.test.ts")"
 d=$(warnfix wg2 src/readme.txt "nothing here reads that")
 out=$(run "$d" .claude/verify-harness.sh); check "no reader: merge exits 0" 0 $?
 case "$out" in *WARN:*) echo "FAIL no reader: should not WARN"; fail=1 ;; *) echo "ok   no reader: no WARN" ;; esac

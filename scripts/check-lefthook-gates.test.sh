@@ -106,6 +106,22 @@ for key in 'skip: true' 'only: true' 'skip: [merge]' 'only: [ref: main]' 'enable
 done
 sub "$TS" "$T/key-allowed-job.yml" '      run: pnpm install --frozen-lockfile' $'      run: pnpm install --frozen-lockfile\n      skip: true'
 base 1 "BAD KEY" "skip under an allow-listed job fails" --lefthook "$T/key-allowed-job.yml"
+# use_stdin: allowed only as "use_stdin: true" on the pre-push verify job (the seeded configs carry it there).
+for cfg in "$TS" "$PY"; do grep -q '^      use_stdin: true$' "$cfg" || bad "$cfg lost use_stdin: true on verify"; done
+for v in 'false' '"true"' 'yes' '1' ''; do
+  sub "$TS" "$T/stdin-val.yml" $'      use_stdin: true\n' $'      use_stdin: '"$v"$'\n'
+  base 1 "BAD KEY" "verify use_stdin value [$v] fails" --lefthook "$T/stdin-val.yml"
+done
+sub "$TS" "$T/stdin-other.yml" '      run: pnpm install --frozen-lockfile' $'      run: pnpm install --frozen-lockfile\n      use_stdin: true'
+base 1 "job 'lockfile' has use_stdin: true" "use_stdin on another job fails" --lefthook "$T/stdin-other.yml"
+sub "$TS" "$T/stdin-gate.yml" "$GATE_RUN"$'\n' "$GATE_RUN"$'\n      use_stdin: true\n'
+base 1 "job 'comment-shape' has use_stdin" "use_stdin on a gate job fails" --lefthook "$T/stdin-gate.yml"
+printf '    verify:\n      run: bash scripts/other.sh\n      use_stdin: true\n' > "$T/frag-stdin.yml"
+lint 1 "has use_stdin" "use_stdin in an extra job fragment fails" --gates "$GATES" --lefthook "$TS" --lefthook "$PY" --extra-job "$T/frag-stdin.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
+sub "$TS" "$T/stdin-conv.yml" $'      run: bash .lefthook/commit-msg.sh {1}' $'      run: bash .lefthook/commit-msg.sh {1}\n      use_stdin: true'
+base 1 "job 'conventional' has use_stdin" "use_stdin on a commit-msg job fails" --lefthook "$T/stdin-conv.yml"
+sub "$TS" "$T/stdin-gone.yml" $'      use_stdin: true\n' '' 
+base 0 - "verify without use_stdin still passes the lint (run-verify then sees no stdin and runs the full set)" --lefthook "$T/stdin-gone.yml"
 printf 'pre-push:\n  skip: true\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookskip.yml"
 base 1 "BAD HOOK" "skip on a hook block fails" --lefthook "$T/hookskip.yml"
 printf 'pre-rebase:\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookname.yml"
