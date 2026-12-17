@@ -132,6 +132,7 @@ tamper() { # <name> <label> <sed script or function> <expected text>
   check "3 $label: exit 1" 1 "$rc"
   contains "3 $label: named" "$expect" "$o"
 }
+# shellcheck disable=SC2329  # called inside eval strings
 VH() { echo "$T/$1/.claude/verify-harness.sh"; }
 tamper t1 "pattern shortened to one path" "sed -i.bak \"s/^guard=.*/guard='^(\\\\.claude\\\\/settings\\\\.json)\$'/\" \"\$(VH t1)\" && rm -f \"\$(VH t1).bak\"" "GUARD LINE SHORT"
 tamper t2 "second guard= line before the block" "{ printf \"guard='.*'\\n\"; cat \"\$(VH t2)\"; } >\"\$T/t2.new\" && cp \"\$T/t2.new\" \"\$(VH t2)\"" "GUARD BLOCK MALFORMED"
