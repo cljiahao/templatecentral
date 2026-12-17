@@ -498,9 +498,13 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
       chain) fail "package.json script $sc" "the $sc script ends in pnpm run ${sc}:project but package.json has no non-empty ${sc}:project script" "add the ${sc}:project script, or drop the chained part (migrate/general/adopt-install.md step 7)" ;;
       weak) case "$sc" in
           check) need='it must equal the seeded chain of prettier --check, eslint and tsc --noEmit (tsc may add -p or --project tsconfig*.json that exists), optionally followed by && pnpm run check:project' ;;
-          *) need='it must be the seeded vitest --coverage line (or a jest --coverage line), optionally with --config vitest.config.* or vite.config.* (a regular file at the project root; a coverage config under another name must be renamed or merged first), optionally followed by && pnpm run test:ci:project; any other runner (mocha, node --test) cannot be the primary runner because the coverage gate reads only vitest or jest coverage, so keep the seeded vitest line and chain the project runner as test:ci:project' ;;
+          *) need='it must be the seeded vitest --coverage line (or a jest --coverage line), optionally with --config vitest.config.* or vite.config.* (a regular file at the project root; a coverage config under another name must be renamed or merged first), optionally followed by && pnpm run test:ci:project; any other runner (mocha, node --test) cannot be the primary runner because the coverage gate reads only vitest or jest coverage, so keep the seeded vitest line as test:ci and keep the project runner as test:ci:project, which only the project'\''s own pipeline runs (the seeded pre-push and CI run test:ci only)' ;;
         esac
-        fail "package.json script $sc" "the $sc script is not equal in strength to the seeded one: $need" "use the $sc script of skills/scaffold/<stack>/template/package.json; to keep a project script, move it to ${sc}:project and chain it (migrate/general/adopt-install.md step 7)" ;;
+        case "$sc" in
+          check) keep="move it to check:project and chain it" ;;
+          *) keep="move it to test:ci:project, unchained: the project's own pipeline runs it" ;;
+        esac
+        fail "package.json script $sc" "the $sc script is not equal in strength to the seeded one: $need" "use the $sc script of skills/scaffold/<stack>/template/package.json; to keep a project script, $keep (migrate/general/adopt-install.md step 7)" ;;
       *) fail "package.json script $sc" "package.json is not readable JSON" "make package.json valid JSON" ;;
     esac
   done

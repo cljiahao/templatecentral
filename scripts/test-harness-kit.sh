@@ -375,7 +375,6 @@ git push -f origin main
 git push origin main --force
 git push --force-with-lease origin main
 git push --force-with-lease=main:abc origin main
-git push --force-if-includes origin main
 git push origin +main
 git push origin +HEAD:main
 git push origin HEAD:main -f
@@ -434,6 +433,28 @@ for v in ts py; do
   for spec in "0|git push -f" "0|git push --force origin" "0|git push -f origin HEAD"; do
     run_hook "$KIT/block-no-verify.$v.sh" "$FEAT" "$(tool_json Bash command "${spec#*|}")"
     check "${spec%%|*}" "$EC" "block-no-verify.$v on a feature branch: ${spec#*|}" "$(cat "$T/err")"
+  done
+done
+# Minors: --force-if-includes alone is no force; -o ends a short cluster; a no-ref force push outside a git repo blocks.
+NOREPO=$(mktemp -d "$T/norepo.XXXX")
+for v in ts py; do
+  for spec in "0|git push --force-if-includes origin main" "0|git push --force-if-includes" "0|git push -ofoo origin main" "0|git push -o foo origin main" "0|git push -ouf origin main" "0|git push -oxf origin main" "0|git push -vo fd origin main"; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$MAINR" "$(tool_json Bash command "${spec#*|}")"
+    check "${spec%%|*}" "$EC" "block-no-verify.$v on main (must allow): ${spec#*|}" "$(cat "$T/err")"
+  done
+  for spec in "2|git push --force-if-includes --force origin main" "2|git push --force-if-includes --force-with-lease origin main" "2|git push -fo foo origin main" "2|git push -vf origin main" "2|git push -ov -f origin main" "2|git push -o foo -f origin main" "2|git push -df origin main" "2|git push -f" "2|git push -of x -f"; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$MAINR" "$(tool_json Bash command "${spec#*|}")"
+    check "${spec%%|*}" "$EC" "block-no-verify.$v on main (must block): ${spec#*|}" "$(cat "$T/err")"
+  done
+  for spec in "2|git push -f" "2|git push --force origin" "2|git push -f origin HEAD" "2|git push --delete" "0|git push" "0|git push origin feat/x" "0|git push -f origin feat/x" "0|git push --force-if-includes"; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$NOREPO" "$(tool_json Bash command "${spec#*|}")"
+    check "${spec%%|*}" "$EC" "block-no-verify.$v outside a git repo: ${spec#*|}" "$(cat "$T/err")"
+  done
+  run_hook "$KIT/block-no-verify.$v.sh" "$NOREPO" "$(tool_json Bash command 'git push -f')"
+  check "2 yes" "$EC $(ok_if grep -q 'not a git repo' "$T/err")" "block-no-verify.$v outside a git repo names the reason"
+  for c in 'git push --delete origin :HEAD' 'git push -f origin @'; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$NOREPO" "$(tool_json Bash command "$c")"
+    check "2 yes" "$EC $(ok_if grep -q 'not a git repo' "$T/err")" "block-no-verify.$v outside a git repo blocks with the reason: $c"
   done
 done
 # Documented limits: these pass by design (see the hook header).

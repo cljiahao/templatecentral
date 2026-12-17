@@ -269,6 +269,25 @@ printf 'import core.cfg\n' >"$T/ilB/src/api/a.py"; printf 'from api.a import q\n
 out=$(refresh "$T/ilB")
 eq "['api']" "$(tomlq "$T/ilB/pyproject.toml" 'd["tool"]["importlinter"]["contracts"][0]["layers"]')" "fastapi: a layer the project already imports upward is left out of the contract"
 case "$out" in *"covers only api"*) ok "fastapi: a one-layer contract says it is partial" ;; *) no "fastapi: no partial NOTE: $out" ;; esac
+# indirect chain: core reaches api through a non-layer package (helpers), so core is left out; a namespace dir is never a layer but its NOTE is printed
+mkdir -p "$T/ilC"; seed "$T/ilC" fastapi
+rm -rf "$T/ilC/src"
+for l in api models core helpers; do mkdir -p "$T/ilC/src/$l"; : >"$T/ilC/src/$l/__init__.py"; done
+mkdir -p "$T/ilC/src/logic"; printf 'from api import a\n' >"$T/ilC/src/logic/l.py"
+printf 'import models.m\n' >"$T/ilC/src/api/a.py"; printf 'import os\n' >"$T/ilC/src/models/m.py"
+printf 'import helpers.h\n' >"$T/ilC/src/core/cfg.py"; printf 'from api.a import q\n' >"$T/ilC/src/helpers/h.py"
+out=$(refresh "$T/ilC")
+eq "['api', 'models']" "$(tomlq "$T/ilC/pyproject.toml" 'd["tool"]["importlinter"]["contracts"][0]["layers"]')" "fastapi: a layer that reaches a higher layer through a chain is left out"
+case "$out" in *"src/logic has no __init__.py"*) ok "fastapi: a namespace package with a seeded layer name gets a NOTE" ;; *) no "fastapi: no namespace NOTE: $out" ;; esac
+# relative imports: core/sub/s.py does "from ...helpers import h" (level 3 inside a subpackage resolves to the top-level package helpers), helpers imports api: core is left out
+mkdir -p "$T/ilD"; seed "$T/ilD" fastapi
+rm -rf "$T/ilD/src"
+for l in api models core helpers; do mkdir -p "$T/ilD/src/$l"; : >"$T/ilD/src/$l/__init__.py"; done
+mkdir -p "$T/ilD/src/core/sub"; : >"$T/ilD/src/core/sub/__init__.py"
+printf 'from ...helpers import h\n' >"$T/ilD/src/core/sub/s.py"; printf 'from api.a import q\n' >"$T/ilD/src/helpers/h.py"
+printf 'import models.m\n' >"$T/ilD/src/api/a.py"; printf 'import os\n' >"$T/ilD/src/models/m.py"
+refresh "$T/ilD" >/dev/null
+eq "['api', 'models']" "$(tomlq "$T/ilD/pyproject.toml" 'd["tool"]["importlinter"]["contracts"][0]["layers"]')" "fastapi: a relative import that leaves its package counts as a chain link"
 mkdir -p "$T/fb"; seed "$T/fb" fastapi
 printf '[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F"]\nignore = ["S101"]\n\n[tool.pytest.ini_options]\npythonpath = ["app"]\n\n[tool.pyright]\nvenvPath = "."\nvenv = ".env"\npythonVersion = "3.12"\n' >"$T/fb/pyproject.toml"
 rm -f "$T/fb/pyrightconfig.json"

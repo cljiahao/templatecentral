@@ -707,6 +707,8 @@ svx_refused() {
 }
 svx_accepted() { out=$(run "$T/svx"); check "$1: exits 0" 0 $?; contains "$1: script passes" "PASS package.json script $2" "$out"; }
 PRE='prettier --check .'; LNT='bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 .'; TYP='bash scripts/gate-baselined.sh types -- tsc --noEmit'
+svx_refused 'check weak: hint says chain check:project' check 'eslint .' 'move it to check:project and chain it'
+svx_refused 'test:ci weak: hint is unchained' test:ci 'mocha' "move it to test:ci:project, unchained: the project's own pipeline runs it"
 svx_refused 'check with # comment' check "$PRE && eslint . # && tsc --noEmit"
 svx_refused 'check with # after the seeded chain' check "$PRE && $LNT && $TYP # && tsc --noEmit"
 svx_refused 'eslint --ignore-pattern' check "$PRE && bash scripts/gate-baselined.sh lint -- eslint --ignore-pattern \"**/*\" . && $TYP"
@@ -736,8 +738,8 @@ svx_refused 'test:ci --config a missing file' test:ci 'vitest --run --coverage -
 svx_refused 'test:ci --config a file not named vitest*.config.*' test:ci 'vitest --run --coverage --reporter=dot --config empty.ts'
 svx_refused 'test:ci --config outside the project' test:ci 'vitest --run --coverage --reporter=dot --config ../vitest.config.ts'
 svx_refused 'test:ci a repeated flag' test:ci 'vitest --run --coverage --coverage --reporter=dot'
-svx_refused 'test:ci mocha as the primary runner' test:ci 'mocha' 'chain the project runner as test:ci:project'
-svx_refused 'test:ci node --test as the primary runner' test:ci 'node --test' 'chain the project runner as test:ci:project'
+svx_refused 'test:ci mocha as the primary runner' test:ci 'mocha' 'keep the project runner as test:ci:project'
+svx_refused 'test:ci node --test as the primary runner' test:ci 'node --test' 'keep the project runner as test:ci:project'
 svx_refused "test:ci \$X" test:ci "vitest --run --coverage \$X"
 svx vite-react; : >"$T/svx/vitest.config.ts"; set_pkg "$T/svx" test:ci 'vitest --run --coverage --reporter=dot --config vitest.config.ts'; svx_accepted 'control, vitest --config an existing vitest.config.ts' test:ci
 svx vite-react; set_pkg "$T/svx" test:ci 'jest --ci --coverage'; set_pkg "$T/svx" drop-dep; printf 'module.exports = { coverageThreshold: { global: { lines: 80 } } };\n' >"$T/svx/jest.config.js"; svx_accepted 'control, a jest --coverage line with a floor in jest.config.js' test:ci
