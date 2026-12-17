@@ -66,18 +66,22 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # A lint run given explicit paths after "--" (the staged files of a commit) sees only those files, so the baseline entries of every other file would read as "found 0". The paths go to the reader as a scope, which narrows only the advisory REMOVABLE note; a new finding is judged on all of them as before.
-unset GB_SCOPE
+SCOPE_ARGS=()
 if [ "$GATE" = lint ] && [ "$IDX" -gt 0 ]; then
   scoped=0
+  unscoped=0
   : >"$W/scope"
   for ((si = IDX + 1; si <= $#; si++)); do
     a=${!si}
     if [ "$scoped" -eq 1 ]; then
       a=${a#./}
-      printf '%s\n' "${a%/}" >>"$W/scope"
+      a=${a%/}
+      # Anything but a plain relative path (the project root, an absolute path, a parent path) may cover every file, so the run stays unscoped.
+      case "$a" in "" | . | /* | .. | ../* | */.. | */../*) unscoped=1 ;; esac
+      printf '%s\n' "$a" >>"$W/scope"
     elif [ "$a" = -- ]; then scoped=1; fi
   done
-  if [ "$scoped" -eq 1 ] && [ -s "$W/scope" ]; then export GB_SCOPE=$W/scope; fi
+  if [ "$scoped" -eq 1 ] && [ "$unscoped" -eq 0 ] && [ -s "$W/scope" ]; then SCOPE_ARGS=(--scope "$W/scope"); fi
 fi
 
 CMDV=("$@")
@@ -91,7 +95,7 @@ case "$TOOL" in
   *) "${CMDV[@]}" >"$W/out" 2>"$W/err"; rc=$? ;;
 esac
 
-bash "$READER" -C "$ROOT" apply "$GATE" --tool "$TOOL" --rc "$rc" --out "$W/out" --err "$W/err"
+bash "$READER" -C "$ROOT" apply "$GATE" ${SCOPE_ARGS[@]+"${SCOPE_ARGS[@]}"} --tool "$TOOL" --rc "$rc" --out "$W/out" --err "$W/err"
 arc=$?
 
 if [ "$TOOL" != eslint ]; then

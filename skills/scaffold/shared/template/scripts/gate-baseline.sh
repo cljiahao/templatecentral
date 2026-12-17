@@ -9,7 +9,7 @@
 #   validate                              Exit 1 when the file is missing, not v3, unsorted, duplicated or unparsable (a missing or corrupt file fails closed).
 #   growth <base-ref> [<head-ref>]        Exit 1 when the file at head has a count the file at <base-ref> lacks or holds lower; prints WEAKENED lines in the format gate-ratchet.sh uses.
 #   run <record|rebaseline|dry|check|prune> [gate]   Runs the project's own gates and applies the command to each; dry writes nothing.
-#   apply <gate> --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 unusable baseline or unknown tool.
+#   apply <gate> [--scope FILE] --tool NAME --rc N --out FILE --err FILE   Judges the captured output of a wired gate command (used by gate-baselined.sh). Exit 0 pass, 1 fail, 2 unusable baseline or unknown tool.
 # Adapters: bundle (check-bundle-size.sh over budget: "emits N bytes gzip"), lic (check-licences.sh "<pkg@version> has licence <licence>, which is not in ...") colon "path:line[:col]: message" (eslint json converted to this form, ruff concise, the script gates; a leading "FAIL " is dropped) and hadolint "path:line CODE level: message"; tsc "path(line,col): error TSnnnn: message"; pyright "  path:line:col - error: message"; excl "check-exclude-reasons: path:line message" and the one project-wide "no coverage, Sonar or mutation config found" finding under the file "."; budget (test-budget.sh); jscpd (duplication: the json report of jscpd, see below).
 # A finding line gives its file; the line number and the message are never recorded, so moved code still matches. Colour escapes and carriage returns are stripped first. A line that is not a finding is ignored.
 # A tool that exits with a code other than its finding code (eslint, ruff, pyright and scripts 1; tsc 1 or 2), or exits non-zero with no finding line it can read, fails: a crashed tool is never a clean run.
@@ -217,9 +217,11 @@ load() {
 }
 
 # compare_gate: $W/cur.tsv against the gate's recorded lines. Prints NEW lines to stderr and REMOVABLE notes to stdout; returns 1 on a new finding.
+SCOPEF=
+# compare_gate reads SCOPEF, set only by apply from its --scope argument; an exported variable of the same name is never read.
 compare_gate() {
   gate_lines "$GATE" >"$W/old.tsv"
-  awk -F'\t' -v g="$GATE" -v sum="$W/sum" -v scopef="${GB_SCOPE:-}" '
+  awk -F'\t' -v g="$GATE" -v sum="$W/sum" -v scopef="${SCOPEF:-}" '
     BEGIN { if (scopef != "") while ((getline l < scopef) > 0) if (l != "") { ns++; sc[ns] = l } }
     function in_scope(f,   i) {
       if (ns == 0) return 1
@@ -396,6 +398,7 @@ cmd_apply() {
   valid_gate "$g" || die "bad gate name '$g'"
   while [ $# -gt 0 ]; do
     case "$1" in
+      --scope) shift; [ $# -gt 0 ] || die "--scope needs a file"; [ -f "$1" ] || die "--scope needs a file"; SCOPEF=$1 ;;
       --tool) shift; [ $# -gt 0 ] || die "--tool needs a name"; t=$1 ;;
       --rc) shift; [ $# -gt 0 ] || die "--rc needs a number"; rc=$1 ;;
       --out) shift; [ $# -gt 0 ] || die "--out needs a file"; of=$1 ;;
