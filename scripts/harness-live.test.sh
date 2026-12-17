@@ -645,12 +645,12 @@ contains "unhashed requirements.txt: names the requirements.in creation step" "i
 contains "unhashed requirements.txt: fix exit is a FAIL line" "FAIL requirements.txt hashes" "$out"
 case "$out" in *"--require-hashes"*) echo "FAIL no Dockerfile: Dockerfile step printed without a Dockerfile"; fail=1 ;; *) echo "ok   no Dockerfile: no Dockerfile step" ;; esac
 # The printed text alone must lead to a clean check: run the printed requirements.in command literally, then compile when uv can reach an index.
-seed "$T/ph3"; printf '# top\nfastapi==0.115.0 \\\n  # c\n--index-url https://pypi.org/simple\n\nuvicorn==0.30.0\n' >"$T/ph3/requirements.txt"; printf 'FROM python:3.12\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\n' >"$T/ph3/Dockerfile"
+seed "$T/ph3"; printf '# top\nfastapi==0.115.0 \\\n  # c\n--index-url https://pypi.org/simple\n\nuvicorn==0.30.0  # web server\nvcs @ git+https://x.example/r.git  # keep\n' >"$T/ph3/requirements.txt"; printf 'FROM python:3.12\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\n' >"$T/ph3/Dockerfile"
 out=$(run "$T/ph3"); check "unhashed requirements.txt with Dockerfile: exits 1" 1 $?
 contains "unhashed requirements.txt with Dockerfile: names the --require-hashes step" "pip install --require-hashes -r requirements.txt" "$out"
 mkcmd=$(printf '%s\n' "$out" | grep '^FAIL requirements.txt hashes' | sed -E "s/.*requirements first: (.*) > requirements\.in \(this drops.*/\1/")
 (cd "$T/ph3" && bash -c "$mkcmd > requirements.in")
-check "printed requirements.in command: keeps the two requirements, drops comment, option and blank lines" "fastapi==0.115.0|uvicorn==0.30.0" "$(tr '\n' '|' <"$T/ph3/requirements.in" | sed 's/|$//')"
+check "printed requirements.in command: keeps the two requirements, drops comment (also an inline one), option and blank lines" "fastapi==0.115.0|uvicorn==0.30.0|vcs @ git+https://x.example/r.git  # keep" "$(tr '\n' '|' <"$T/ph3/requirements.in" | sed 's/|$//')"
 if command -v uv >/dev/null 2>&1 && (cd "$T/ph3" && UV_CACHE_DIR="$T/uvcache" UV_HTTP_TIMEOUT=20 UV_HTTP_RETRIES=0 uv pip compile requirements.in --universal --generate-hashes -o requirements.txt >/dev/null 2>&1); then
   out=$(run "$T/ph3"); contains "printed fix run literally: hashes check passes" "PASS requirements.txt carries hashes" "$out"
 else echo "skip printed fix compile: uv or its index is not reachable (the text is asserted above)"; fi
