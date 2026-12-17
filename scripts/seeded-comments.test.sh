@@ -151,7 +151,13 @@ inline_rule a.ts placement 3 'export function f() {\n  const v = 1;\n  // reason
 inline_clean a.ts '// reason: keep the value stable\nexport const v = 1;\n'
 inline_rule a.py placement 3 'def f():\n    v = 1\n    # reason: keep the value stable\n    return v\n'
 inline_clean a.py '# reason: keep the value stable\nA = 1\n'
-inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nconst b = 2;\n'
+inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nb();\n'
+inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nletters.push(x);\n'
+inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nvariants();\n'
+inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nconstants.init();\n'
+inline_rule a.ts placement 2 'const a = 1;\n// not a declaration target\nvarName = 1;\n'
+inline_clean a.ts '// reason: the unexported limit\nconst MAX = 10;\n'
+inline_clean a.ts '// reason: the mutable counter\nlet count = 0;\nexport const c = count;\n'
 # directive lookalikes are prose and stay judged
 inline_rule a.ts aside 1 '// This explains the thing @ts-ignore (aside here)\nexport const a = 1;\n'
 inline_rule a.ts aside 1 '// pragma is the thing (aside)\nexport const a = 1;\n'
@@ -223,7 +229,7 @@ inline_rule a.ts length 1 '// one\n\n// two\n\n// three\n\n// four\nexport const
 inline_rule a.py length 1 '# one\n\n# two\n\n# three\n\n# four\nA = 1\n'
 
 
-inline_rule a.ts placement 2 'export const z = 0;\n// Not exported.\nconst MAX = 10;\n'
+inline_rule a.ts placement 2 'export const z = 0;\n// Not a declaration.\nMAX();\n'
 inline_rule a.ts placement 3 'export const v = {\n  a: 1,\n  // property\n  b: 2,\n};\n'
 inline_rule a.ts placement 3 'export const v = [\n  1,\n  // element\n  2,\n];\n'
 inline_rule a.ts placement 3 'export class C {\n  a = 1;\n  // method\n  m() {\n    return 1;\n  }\n}\n'
