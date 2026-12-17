@@ -659,6 +659,42 @@ seed "$T/m4" nextjs scaffold
 commit_all "$T/m4" m4
 out=$(run "$T/m4" --apply)
 absent "stale env name control: no NOTE when the check passes" "stale .env.example" "$out"
+# first-commit order after a refresh: the printed NEXT steps, followed in order, give a commit the seeded pre-commit gates accept
+step_pos() { printf '%s\n' "$2" | grep -n "$1" | head -n 1 | cut -d: -f1; }
+seed "$T/n1" nextjs scaffold
+mkdir -p "$T/n1/docs"; printf '# Guide\n\nSee [the entry point](src/missing/file.ts).\n' >"$T/n1/docs/guide.md"
+commit_all "$T/n1" n1
+(cd "$T/n1" && PATH="$RUNPATH" bash scripts/check-docs.sh docs/guide.md >/dev/null 2>&1); eq "1" "$?" "NEXT order: the docs check refuses the file before any baseline"
+out=$(run "$T/n1" --apply)
+contains "NEXT order: the baseline step is numbered" "NEXT before the first push, in this order:" "$out"
+bp=$(step_pos 'gate-baseline\` once, before the commit' "$out"); cp=$(step_pos 'Commit the refresh as one change' "$out")
+eq "yes" "$([ -n "$bp" ] && [ -n "$cp" ] && [ "$bp" -lt "$cp" ] && echo yes || echo no)" "NEXT order: --gate-baseline is printed before the commit step"
+out=$(run "$T/n1" --apply --allow-dirty --gate-baseline)
+(cd "$T/n1" && PATH="$RUNPATH" bash scripts/check-docs.sh docs/guide.md >/dev/null 2>&1); eq "0" "$?" "NEXT order: after the baseline step the docs check passes, so the first commit is accepted"
+absent "NEXT order: no baseline step once it is recorded" "NEXT before the first push" "$out"
+# stale .env.example names, real seeded gate: listed in NEXT, never deleted, gone after the step, a new stale name is still refused
+seed "$T/n2" nextjs scaffold
+mkdir -p "$T/n2/src"; printf 'export const k = process.env.APP_KEY;\n' >"$T/n2/src/index.ts"
+printf 'APP_KEY=\nOLD_A=1\nOLD_B=2\n' >"$T/n2/.env.example"
+commit_all "$T/n2" n2
+(cd "$T/n2" && PATH="$RUNPATH" bash scripts/check-env-example.sh >/dev/null 2>&1); eq "1" "$?" "stale env: the seeded gate refuses before the step"
+out=$(run "$T/n2" --apply)
+contains "stale env: NEXT names both stale names" "Stale: OLD_A in .env.example; OLD_B in .env.example." "$out"
+contains "stale env: the lines stay in the file" "OLD_B=2" "$(cat "$T/n2/.env.example")"
+ep=$(step_pos 'Delete the stale line' "$out"); gp=$(step_pos 'gate-baseline\` once' "$out"); cp=$(step_pos 'Commit the refresh as one change' "$out")
+eq "yes" "$([ -n "$ep" ] && [ -n "$gp" ] && [ -n "$cp" ] && [ "$ep" -lt "$gp" ] && [ "$gp" -lt "$cp" ] && echo yes || echo no)" "stale env: removal, baseline, commit come in that order"
+grep -vE '^OLD_[AB]=' "$T/n2/.env.example" >"$T/n2/.env.new" && mv "$T/n2/.env.new" "$T/n2/.env.example"
+(cd "$T/n2" && PATH="$RUNPATH" bash scripts/check-env-example.sh >/dev/null 2>&1); eq "0" "$?" "stale env: after the printed step the seeded gate passes"
+printf 'NEW_STALE=1\n' >>"$T/n2/.env.example"
+(cd "$T/n2" && PATH="$RUNPATH" bash scripts/check-env-example.sh >/dev/null 2>&1); eq "1" "$?" "stale env: a NEW stale name is still refused"
+# a stale name with a baseline already recorded: NEXT still names the removal, and only that
+seed "$T/n3" nextjs scaffold
+mkdir -p "$T/n3/src"; printf 'export const k = process.env.APP_KEY;\n' >"$T/n3/src/index.ts"
+printf 'APP_KEY=\nOLD_A=1\n' >"$T/n3/.env.example"; printf '# baseline\n' >"$T/n3/.claude/gate-baseline.txt"
+commit_all "$T/n3" n3
+out=$(run "$T/n3" --apply)
+contains "stale env with a baseline: NEXT names the removal" "NEXT before the first commit, in this order:" "$out"
+absent "stale env with a baseline: no baseline step" "gate-baseline\` once" "$out"
 seed "$T/m5" nextjs scaffold
 mkdir -p "$T/m5/.claude/.harness-base/.claude/hooks"; printf 'old\n' >"$T/m5/.claude/.harness-base/.claude/hooks/post-edit-typecheck.sh"
 seed "$T/m6" nextjs scaffold
