@@ -329,10 +329,14 @@ urlcase second-url config --add remote.origin.url https://example.test/second.gi
 urlcase insteadof config url.https://other.test/.insteadOf https://example.test/
 urlcase pushinsteadof config url.https://other.test/.pushInsteadOf https://example.test/
 urlcase file-url config remote.origin.url "file://$T/x.git"
+has "is a local path" "$OUT" "url [file-url]: named as a local path"
 urlcase local-path config remote.origin.url "$T/x.git"
+has "is a local path" "$OUT" "url [local-path]: named as a local path"
 urlcase relative-path config remote.origin.url "../x.git"
+has "is a local path" "$OUT" "url [relative-path]: named as a local path"
 urlcase insteadof-space config "url.https://x y/.insteadOf" https://example.test/
 urlcase http config remote.origin.url http://example.test/x.git
+has "not a plain https, ssh or user@host:path URL" "$OUT" "url [http]: other URLs keep the general reason"
 urlcase git-proto config remote.origin.url git://example.test/x.git
 urlcase ext config remote.origin.url "ext::sh -c true"
 urlcase localhost config remote.origin.url https://localhost/x.git

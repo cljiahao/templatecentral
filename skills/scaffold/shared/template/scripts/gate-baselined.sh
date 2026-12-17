@@ -65,6 +65,21 @@ trap 'rm -rf "$W"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# A lint run given explicit paths after "--" (the staged files of a commit) sees only those files, so the baseline entries of every other file would read as "found 0". The paths go to the reader as a scope, which narrows only the advisory REMOVABLE note; a new finding is judged on all of them as before.
+unset GB_SCOPE
+if [ "$GATE" = lint ] && [ "$IDX" -gt 0 ]; then
+  scoped=0
+  : >"$W/scope"
+  for ((si = IDX + 1; si <= $#; si++)); do
+    a=${!si}
+    if [ "$scoped" -eq 1 ]; then
+      a=${a#./}
+      printf '%s\n' "${a%/}" >>"$W/scope"
+    elif [ "$a" = -- ]; then scoped=1; fi
+  done
+  if [ "$scoped" -eq 1 ] && [ -s "$W/scope" ]; then export GB_SCOPE=$W/scope; fi
+fi
+
 CMDV=("$@")
 case "$TOOL" in
   eslint) CMDV=("${@:1:IDX}" --format json "${@:IDX+1}") ;;

@@ -219,7 +219,13 @@ load() {
 # compare_gate: $W/cur.tsv against the gate's recorded lines. Prints NEW lines to stderr and REMOVABLE notes to stdout; returns 1 on a new finding.
 compare_gate() {
   gate_lines "$GATE" >"$W/old.tsv"
-  awk -F'\t' -v g="$GATE" -v sum="$W/sum" '
+  awk -F'\t' -v g="$GATE" -v sum="$W/sum" -v scopef="${GB_SCOPE:-}" '
+    BEGIN { if (scopef != "") while ((getline l < scopef) > 0) if (l != "") { ns++; sc[ns] = l } }
+    function in_scope(f,   i) {
+      if (ns == 0) return 1
+      for (i = 1; i <= ns; i++) if (f == sc[i] || index(f, sc[i] "/") == 1) return 1
+      return 0
+    }
     FILENAME == oldf { b[$1] = $2 + 0; bs[$1] = $3; next }
     { c[$1] = $2 + 0; cs[$1] = $3 }
     END {
@@ -228,7 +234,7 @@ compare_gate() {
         if (f in bs && bs[f] != "" && cs[f] != "" && cs[f] + 0 <= bs[f] + 0) continue
         printf "NEW %s: %s: %d finding(s), baseline %d\n", g, f, c[f], b[f] + 0; nn++
       }
-      for (f in b) if (b[f] > c[f] + 0) { printf "REMOVABLE %s: %s: baseline %d, found %d\n", g, f, b[f], c[f] + 0; nr++ }
+      for (f in b) if (b[f] > c[f] + 0 && in_scope(f)) { printf "REMOVABLE %s: %s: baseline %d, found %d\n", g, f, b[f], c[f] + 0; nr++ }
       print nn + 0, nr + 0 > sum
     }' oldf="$W/old.tsv" "$W/old.tsv" "$W/cur.tsv" >"$W/report" 2>&1
   read -r NNEW NREM <"$W/sum"
