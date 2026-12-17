@@ -375,7 +375,6 @@ git push -f origin main
 git push origin main --force
 git push --force-with-lease origin main
 git push --force-with-lease=main:abc origin main
-git push --force-if-includes origin main
 git push origin +main
 git push origin +HEAD:main
 git push origin HEAD:main -f
