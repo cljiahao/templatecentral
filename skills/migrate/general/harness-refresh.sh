@@ -1191,6 +1191,8 @@ EOF
       while IFS= read -r envsl; do echo "NOTE: stale .env.example name(s): $envsl are not read by any code. The refresh deletes nothing; remove the line(s) yourself if they are really unused."; done <<EOF
 $envstale
 EOF
+      # The seeded pre-commit env-example check has no baseline and refuses the first commit while a listed name stays: the removal is an ordered step in NEXT below.
+      ENVSTALE_STEPS="${ENVSTALE_STEPS:+$ENVSTALE_STEPS$NL}$envstale"
     fi
   fi
 fi
@@ -1249,10 +1251,32 @@ fi
 awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
 if [ -s "$KEPTF" ]; then while IFS= read -r kp; do echo "NEEDS YOU: $kp: kept because the proof changed during the run; run the refresh again"; done <"$KEPTF"; fi
 [ "$N_GONE" -eq 0 ] || echo "GONE is not an error: $N_GONE file(s) were seeded by an earlier run and this version no longer seeds them, so the refresh leaves them as they are and deleted nothing. Keep a file that is yours or that your project uses. Delete one by hand only when you do not want it."
-if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh as one change."; fi
-# The NEXT line is printed only while the baseline file does not exist: once .claude/gate-baseline.txt is recorded there is nothing left to do.
-if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ]; then
-  echo "NEXT before the first push: after that commit, run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once. It records what the docs-check, dead-code and deps gates already find; until then each of them refuses the push."
+# NEXT lists every step the first commit needs, in an order a user can follow with no refusal: the pre-commit env-example check has no baseline (stale names go first) and the pre-commit docs-check needs the recorded baseline, so both come before the commit.
+# The baseline step is printed only while .claude/gate-baseline.txt does not exist: once it is recorded there is nothing left to do.
+NEXT_BASE=0
+if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ]; then NEXT_BASE=1; fi
+NEXT_ENV=0
+if [ "$FAILED" -eq 0 ] && [ -n "${ENVSTALE_STEPS:-}" ]; then NEXT_ENV=1; fi
+if [ "$FAILED" -eq 0 ]; then
+  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
+  else echo "Review with git diff, then commit the refresh as one change."; fi
+fi
+if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ]; then
+  if [ "$NEXT_BASE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
+  nstep=0
+  if [ "$NEXT_ENV" -eq 1 ]; then
+    nstep=$((nstep + 1))
+    stale_list=
+    while IFS= read -r envsl; do [ -n "$envsl" ] && stale_list="${stale_list:+$stale_list; }$envsl"; done <<EOF
+$ENVSTALE_STEPS
+EOF
+    echo "  $nstep. Delete the stale line(s) from the listed .env.example file(s) by hand; the pre-commit env-example check refuses the commit while they stay, and the refresh deletes nothing. Stale: $stale_list."
+  fi
+  if [ "$NEXT_BASE" -eq 1 ]; then
+    nstep=$((nstep + 1))
+    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+  fi
+  echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE" -eq 1 ] && echo ', with .claude/gate-baseline.txt')."
 fi
 if [ "$STATE" = partial ]; then
   echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 } $1 == "SHADOW" { printf "  kept for you     %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
