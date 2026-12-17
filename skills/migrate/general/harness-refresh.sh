@@ -245,6 +245,13 @@ fill_placeholders() {
       }
     }' "$1" "$2" >"$3"
 }
+# filled_only <template> <project file>: every template line that holds no __TC_ token and no [Fill in: ...] marker is in the project file, in the template's order, whole. The project then only filled in the marked lines or added lines of its own; a template line it reworded or dropped, or one a newer template added, fails this and the file stays MODIFIED.
+filled_only() {
+  awk '
+    NR == FNR { if (index($0, "__TC_") == 0 && index($0, "[Fill in") == 0) t[++nt] = $0; next }
+    { if (i < nt && $0 == t[i + 1]) i++ }
+    END { exit !(nt > 0 && i == nt) }' "$1" "$2"
+}
 # reviewed_ok <rel> <template file>: the project settled this file against exactly this template: the refresh wrote its sidecar for this template version (.claude/harness-reviewed.txt), the sidecar is gone now, and the project file differs from what it was when the sidecar was written (a missing sidecar alone is not a review).
 RV=.claude/harness-reviewed.txt
 reviewed_ok() {
@@ -332,6 +339,7 @@ while IFS="$TAB" read -r tree rel mode ph; do
         printf '%s\t%s\n' "$dest" "$srcf" >>"$RESD/tplmap"
         add REPLACE "$dest" "$gf" "$mode" "unedited release text of $pv; your placeholder values are kept"
       elif reviewed_ok "$dest" "$srcf"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; settled by you against this template"
+      elif filled_only "$srcf" "$P/$dest"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; you filled in its [Fill in:] lines"
       else add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; project text differs"; fi
     fi
     continue
@@ -422,8 +430,9 @@ fi
 printf '%s\n' "$records" | while IFS= read -r line; do
   [ -n "$line" ] || continue
   p=${line#* }
+  # scripts/export-openapi.* is written by the stack tree (nestjs, fastapi), not the shared manifest, and is recorded: it is seeded, so never GONE.
   # vite.config.ts and the vitest configs are the project's own: the scaffold records them because it edits their coverage block, and no template ships them, so they are never GONE.
-  case "$p" in .claude/seeded-paths.txt|AGENTS.md|CLAUDE.md|vite.config.ts|vitest.config.ts|vitest.config.mts|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md) continue ;; esac
+  case "$p" in .claude/seeded-paths.txt|AGENTS.md|CLAUDE.md|vite.config.ts|vitest.config.ts|vitest.config.mts|.claude/skills/*-verify/SKILL.md|.claude/skills/next-migrate/SKILL.md|scripts/export-openapi.mjs|scripts/export-openapi.py) continue ;; esac
   case "$managed$NL" in *"$NL$p$NL"*) continue ;; esac
   case "$stale_paths$NL" in *"$NL$p$NL"*) continue ;; esac
   if unsafe_path "$p"; then add GONE "$p" - - "record path is outside the project or under a symlink; ignored"; continue; fi

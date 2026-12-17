@@ -213,7 +213,8 @@ echo "== H6 a refresh run twice in a row with no change of yours is a no-op; the
 seed "$T/h6" || exit 1
 # an older-seed project: the release-age exemptions it already holds, an edited seeded file, an old recorded version
 printf 'packages:\n  - "."\n\nminimumReleaseAge: 1440\nminimumReleaseAgeExclude:\n  - some-pkg\n  - "@scope/other@1.2.3"\n' >"$T/h6/pnpm-workspace.yaml"
-printf 'Our own rule: every change has a ticket.\n' >>"$T/h6/docs/CONSTITUTION.md"
+# a reworded template line is an edit; lines the project only adds or fills in are not (section K)
+sed -i.bak 's/^## 1. Purpose/## 1. Our purpose/' "$T/h6/docs/CONSTITUTION.md" && rm -f "$T/h6/docs/CONSTITUTION.md.bak"
 set_old_version "$T/h6"; commit "$T/h6" older-seed
 out=$(run "$T/h6" --apply); rc=$?
 check "H6 first run exits 1 (project files wait)" 1 "$rc"
@@ -242,7 +243,7 @@ commit "$T/h6" finished; th=$(treehash "$T/h6")
 out=$(run "$T/h6" --apply); rc=$?
 check "H6 the run after that exits 0" 0 "$rc"
 check "H6 the run after that changes no byte" "$th" "$(treehash "$T/h6")"
-check "H6 your edit is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h6/docs/CONSTITUTION.md")"
+check "H6 your edit is untouched" 1 "$(grep -c '^## 1. Our purpose' "$T/h6/docs/CONSTITUTION.md")"
 
 echo "== J1 external CI: no CI template is re-added and no record is left to go missing"
 seed "$T/j1" || exit 1
@@ -307,5 +308,22 @@ mkdir -p "$T/j4"; for p in base stack agents settings late; do TC_STACK=nestjs T
 out=$(TC_STACK=nestjs TC_PART=adopt bash "$COPY" "$T/j4" 2>&1)
 absent "J4 no open error for knip.jsonc" "No such file" "$out"
 check "J4 knip.jsonc is in prettier's shape (trailing comma kept)" 1 "$(grep -c '^  "ignore": \[.*\],$' "$T/j4/knip.jsonc")"
+
+echo "== K a fresh scaffold needs no refresh: the stack's own files are not GONE, a filled CONSTITUTION is kept, the toolchain part writes nothing"
+for ks in nestjs fastapi vite-react; do
+  kd="$T/k-$ks"; mkdir -p "$kd"
+  for p in base stack agents settings late; do TC_STACK=$ks TC_PART=$p bash "$COPY" "$kd" >/dev/null 2>&1 || { echo "FAIL K seed $ks part $p"; fail=1; }; done
+  TC_STACK=$ks TC_PART=ci TC_CI=github bash "$COPY" "$kd" >/dev/null 2>&1 || { echo "FAIL K seed $ks ci"; fail=1; }
+  TC_ROUTE=scaffold TC_STACK=$ks TC_PART=manifest bash "$COPY" "$kd" >/dev/null 2>&1 || { echo "FAIL K seed $ks manifest"; fail=1; }
+  sed -i.bak 's/__TC_PROJECT_TITLE__/Demo App/; s/^\[Fill in: [^]]*\]$/Filled in by the project./; s/\[Fill in: [^]]*\]/filled/' "$kd/docs/CONSTITUTION.md" && rm -f "$kd/docs/CONSTITUTION.md.bak"
+  (cd "$kd" && git init -q -b main) && commit "$kd" seed
+  before=$(sha "$kd/pyrightconfig.json" 2>/dev/null; sha "$kd/eslint.config.mjs" 2>/dev/null)
+  out=$(run "$kd" --stack "$ks")
+  absent "K $ks dry run: scripts/export-openapi is not GONE" "GONE      scripts/export-openapi" "$out"
+  absent "K $ks dry run: a filled CONSTITUTION needs no --keep" "MODIFIED  docs/CONSTITUTION.md" "$out"
+  out=$(run "$kd" --stack "$ks" --apply)
+  absent "K $ks apply: the toolchain part changes no config" "Added the" "$out"
+  check "K $ks apply: eslint and pyright configs keep their bytes" "$before" "$(sha "$kd/pyrightconfig.json" 2>/dev/null; sha "$kd/eslint.config.mjs" 2>/dev/null)"
+done
 
 exit "$fail"

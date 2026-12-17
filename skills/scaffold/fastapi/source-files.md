@@ -30,7 +30,7 @@ In `src/core/config.py`, update the `CommonSettings` defaults:
 - `PROJECT_DESCRIPTION` — Set to a relevant one-sentence description
 - `PROJECT_VERSION` — Set to `"v0.1.0"` (or user's preferred version)
 
-`CommonSettings` loads `src/.env`, whose values win over these defaults, so set the same `PROJECT_NAME` and `PROJECT_VERSION` in `src/.env.default` too.
+`CommonSettings` loads `src/.env`, whose values win over these defaults, so set the same `PROJECT_NAME` and `PROJECT_VERSION` in `src/.env.default` and in the root `.env.example` too (both ship `My Project` and `v1.0.0`).
 
 ### 3. Create environment file
 

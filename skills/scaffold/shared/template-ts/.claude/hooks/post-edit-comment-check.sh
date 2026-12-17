@@ -114,7 +114,11 @@ scan() {
   [ -n "$texts" ] || return 0
   keep=$(printf '%s\n' "$texts" | cut -f3- | grep -nEf "$patterns" | while IFS= read -r m; do
     body=${m#*:}
+    # the standards allow-list applies at the comment start and after a `Word(` prefix such as TODO(UTF-8)
+    lead=${body%%"("*}; rest=$body
+    case "$lead" in (*[!A-Za-z]*|"") ;; (*) [ "$lead" != "$body" ] && rest=${body#*"("} ;; esac
     case "$body" in (UTF-*|SHA-*|AES-*|RSA-*|ISO-*|RFC-*|TLS-*|SSL-*|HTTP-*|DES-*|MD-*|HMAC-*|CRC-*|ECDSA-*|PBKDF-*|BASE-*|HS-*|RS-*|ES-*|PS-*|EC-*|PKCS-*) continue ;; esac
+    case "$rest" in (UTF-*|SHA-*|AES-*|RSA-*|ISO-*|RFC-*|TLS-*|SSL-*|HTTP-*|DES-*|MD-*|HMAC-*|CRC-*|ECDSA-*|PBKDF-*|BASE-*|HS-*|RS-*|ES-*|PS-*|EC-*|PKCS-*) continue ;; esac
     printf '%s ' "${m%%:*}"
   done)
   [ -n "$keep" ] || return 0
