@@ -35,13 +35,26 @@ restore_strays() {
   local h
   [ -s "$tmp/hidden.txt" ] || return 0
   while IFS= read -r -d '' h; do
-    [ -e "$h.tc-hidden" ] && mv -- "$h.tc-hidden" "$h"
+    # never overwrite a file re-created under the original name while it was hidden: the hidden copy stays and is named
+    if [ -e "$h.tc-hidden" ]; then
+      if [ -e "$h" ] || [ -L "$h" ]; then printf 'check-dead-code: NOTE: %s was re-created during the run; the hidden build output stays at %s.tc-hidden\n' "$h" "$h" >&2
+      else mv -n -- "$h.tc-hidden" "$h"; fi
+    fi
   done < "$tmp/hidden.txt"
   : > "$tmp/hidden.txt"
+}
+# A run killed with SIGKILL never reaches the trap, so its <name>.tc-hidden files stay behind. Put each back when the original is absent (an original that exists again is left alone).
+restore_stale() {
+  local h
+  while IFS= read -r -d '' h; do
+    [ -f "$h" ] && [ ! -L "$h" ] && [ ! -e "${h%.tc-hidden}" ] && [ ! -L "${h%.tc-hidden}" ] && mv -n -- "$h" "${h%.tc-hidden}"
+  done < <(find . \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.js.tc-hidden' -o -name '*.jsx.tc-hidden' -o -name '*.mjs.tc-hidden' -o -name '*.cjs.tc-hidden' \) -print0 2> /dev/null)
+  return 0
 }
 trap 'restore_strays; rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM HUP
 
+restore_stale
 git -c core.quotepath=false ls-files -z --cached --others --exclude-standard > "$tmp/all.z" 2> "$tmp/err.txt" || die "git ls-files failed: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
 
 # Counts matches of extended pattern $2 in file $1; stops the run when the file cannot be read.
