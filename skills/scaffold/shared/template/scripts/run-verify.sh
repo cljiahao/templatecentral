@@ -6,7 +6,7 @@
 # A python project whose imports resolve only from a subfolder declares it once in pyproject.toml, as pytest itself reads it: [tool.pytest.ini_options] pythonpath = ["src"]. It is exported as PYTHONPATH for both parts; without it the scaffold layout runs as before.
 # Push edges: the verify job reads the pre-push stdin (lefthook use_stdin) and sorts each line "<local ref> <local sha> <remote ref> <remote sha>" into an allow-list of forms before anything runs. update: both shas set. new branch: remote sha all zeros. delete: local sha all zeros. Any other line (not four fields, a sha that is not 40 or 64 hex digits or whose length differs from the other, a remote ref outside refs/, a line with both shas zero, a blank line) fails closed, exit 1, and nothing runs.
 # A push whose every line is a delete sends no content: it prints one note and exits 0 without running either part, and leaves a marker in the git directory so the coverage step that follows in the same lefthook command skips too (check-shared-gates.sh coverage reads and removes it). A push with any other line runs as always, whatever deletes come with it. A new branch with no other ref proving a base, pushed to a remote that lists no branch (or whose branches cannot be listed), is a first push with no base: TC_FORCE_FULL=1 makes check-affected-tests.sh run the full suite, never the related run.
-# Will not catch: git push --no-verify, LEFTHOOK=0 or hooks removed locally (CI runs the full gates and is the backstop); a run with no stdin lines at all (a manual run, a terminal) is judged as before.
+# Will not catch: git push --no-verify, LEFTHOOK=0 or hooks removed locally (CI runs the full gates and is the backstop); the diff gates that skip on a first push (changelog, coverage diff-cover, gate-ratchet, workarounds, change-size, contract) still skip there, so CI is the backstop for them. A run with no stdin lines at all (a manual run, a terminal) knows no base, so it runs both parts with the full suite.
 # Exit: 0 both parts passed or the push only deletes, 1 a part failed, the usage is wrong or a ref line is malformed, 2 it could not run (no temporary folder).
 set -uo pipefail
 
@@ -93,7 +93,10 @@ if [ "$n_ref" -gt 0 ] && [ "$n_del" -eq "$n_ref" ]; then
   [ -z "$gitdir_marker" ] || printf '%s\n' "$PPID" > "$gitdir_marker"
   exit 0
 fi
-if [ "$n_new" -gt 0 ] && [ "$n_have_base" -eq 0 ]; then
+if [ "$n_ref" -eq 0 ]; then
+  echo "run-verify: no pre-push ref lines on stdin (a manual run), so there is no base to compare with: the full suite runs, never the related run"
+  export TC_FORCE_FULL=1
+elif [ "$n_new" -gt 0 ] && [ "$n_have_base" -eq 0 ]; then
   export GIT_TERMINAL_PROMPT=0
   sshc=${GIT_SSH_COMMAND:-}
   [ -n "$sshc" ] || sshc=$(git config --get core.sshCommand 2> /dev/null) || sshc=""

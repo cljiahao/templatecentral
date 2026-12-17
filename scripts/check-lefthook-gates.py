@@ -39,7 +39,9 @@ ALLOW = {
 
 # Keys a job may hold: lefthook's own job options, none of which skips or disables the job. skip and only are not here.
 # Accepted: glob, exclude and files narrow the staged files a job sees, so a glob that matches nothing leaves the job idle. They are lefthook's scope keys, the seeded jobs use glob, and the CI gates run the same checks on the whole tree, so this lint does not pin them.
-JOB_KEYS = {"run", "glob", "exclude", "files", "root", "env", "tags", "fail_text", "piped", "stage_fixed", "priority", "interactive", "use_stdin"}
+JOB_KEYS = {"run", "glob", "exclude", "files", "root", "env", "tags", "fail_text", "piped", "stage_fixed", "priority", "interactive"}
+# use_stdin hands the push's ref lines to a job. It is allowed on exactly one job, with exactly one value: the pre-push verify job, use_stdin: true. That job passes the lines to run-verify.sh, which classifies them and fails closed. Anywhere else it would feed a job input it does not read, so it is rejected.
+STDIN_ALLOW = {("pre-push", "verify"): "true"}
 # Keys of a hook block and the hook names a config may define.
 HOOK_KEYS = {"commands", "parallel", "scripts"}
 # The scripts block: lefthook skips every pre-push command when a push adds or changes no file (a push that only deletes), but always runs a script. So the one check that must see a deletion-only push is a script. This is the whole allow-list: a pre-push entry with this exact name and the single key runner: bash. A script is not a job, so no other script, hook or runner is accepted.
@@ -66,11 +68,12 @@ def code_lines(path):
 
 
 def jobs(path):
-    """Yield (job name, run text or None for a block, job keys) for each job in a lefthook config or job fragment; hook-level problems come back as (None, message, None)."""
+    """Yield (job name, run text or None for a block, job keys, hook, use_stdin value) for each job in a lefthook config or job fragment; hook-level problems come back as (None, message, None)."""
     name = None
     keys = None
     cur = None
     hook = False
+    hname = None
     section = None
     out = []
     for ln in code_lines(path):
@@ -80,13 +83,14 @@ def jobs(path):
         m = re.match(r"^\s*([\w-]+):(.*)$", ln)
         if ind == 0 and m:
             hook = True
+            hname = m.group(1)
             section = None
             cur = None
             if m.group(1) not in HOOKS:
-                out.append((None, f"hook '{m.group(1)}' is not one of {sorted(HOOKS)}", None))
+                out.append((None, f"hook '{m.group(1)}' is not one of {sorted(HOOKS)}", None, None, None))
             continue
         if hook and ind == 2 and m and m.group(1) not in HOOK_KEYS:
-            out.append((None, f"hook key '{m.group(1)}' is not one of {sorted(HOOK_KEYS)}", None))
+            out.append((None, f"hook key '{m.group(1)}' is not one of {sorted(HOOK_KEYS)}", None, None, None))
         if hook and ind == 2 and m:
             section = m.group(1)
             cur = None
@@ -96,11 +100,13 @@ def jobs(path):
         if ind == 4 and m and not m.group(2).strip():
             name = m.group(1)
             keys = []
-            cur = {"name": name, "run": None, "keys": keys}
+            cur = {"name": name, "run": None, "keys": keys, "hook": hname, "stdin": None}
             out.append(cur)
             continue
         if ind == 6 and m and cur is not None:
             keys.append(m.group(1))
+            if m.group(1) == "use_stdin":
+                cur["stdin"] = m.group(2).strip()
             if m.group(1) == "run":
                 run = m.group(2).strip()
                 if run in ("|", ">", "|-", ">-", "|+", ">+"):
@@ -114,7 +120,7 @@ def jobs(path):
         if isinstance(o, tuple):
             yield o
         else:
-            yield o["name"], None if o.get("block") else (o["run"] if o["run"] is not None else ""), o["keys"]
+            yield o["name"], None if o.get("block") else (o["run"] if o["run"] is not None else ""), o["keys"], o["hook"], o["stdin"]
 
 
 def script_entries(path):
@@ -170,13 +176,15 @@ def check(gates, lefthooks, extra_jobs, extra_rows, ci_files):
     texts = {}
     for f in list(lefthooks) + list(extra_jobs):
         texts[f] = "\n".join(code_lines(f))
-        for name, run, keys in jobs(f):
+        for name, run, keys, jhook, stdin in jobs(f):
             if name is None:
                 errs.append(f"BAD HOOK: {f}: {run}")
                 continue
             for k in keys:
-                if k not in JOB_KEYS:
+                if k not in JOB_KEYS and k != "use_stdin":
                     errs.append(f"BAD KEY: {f} job '{name}' has key '{k}', which is not on the job key list (skip and only would switch the gate off)")
+            if "use_stdin" in keys and STDIN_ALLOW.get((jhook, name)) != stdin:
+                errs.append(f"BAD KEY: {f} {jhook} job '{name}' has use_stdin: {stdin}; use_stdin is allowed only as 'use_stdin: true' on the pre-push verify job")
             if run is None:
                 errs.append(f"UNREADABLE: {f} job '{name}' uses a run block; write the command on one line")
                 continue

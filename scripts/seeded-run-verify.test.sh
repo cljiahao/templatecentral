@@ -103,7 +103,7 @@ has "tests-ran in the repo root" "$OUT" "tests run from the repo root as before"
 
 # ---- ref classification on the pre-push stdin (the push edge cases) ----
 # Threat model: an agent or developer pushes ungated content through a pre-push edge case that the gate treats as "nothing to check". Each stdin line is "<local ref> <local sha> <remote ref> <remote sha>" and must be one of an allow-listed set of forms: update, new branch with a base, new branch with no base (empty remote), delete. Anything else fails closed.
-# Will not catch: git push --no-verify, LEFTHOOK=0 or lefthook uninstalled (CI is the backstop), and a push where lefthook hands the job no stdin (a manual run, which is judged as before).
+# Will not catch: git push --no-verify, LEFTHOOK=0 or lefthook uninstalled (CI is the backstop), and a push where lefthook hands the job no stdin (a manual run, which runs the full suite).
 # Unit part: stub parts, the real run-verify.sh, a fixture repository whose "remote" is a local bare repository.
 A=1111111111111111111111111111111111111111
 B=2222222222222222222222222222222222222222
@@ -176,9 +176,10 @@ runin "$T/full.git" "(delete) $Z refs/heads/old $B
 # a deletion line can never excuse a malformed content line
 runin "$T/full.git" "(delete) $Z refs/heads/old $B
 refs/heads/x nothex refs/heads/x $B"; check 1 "$EC" "P4: a delete line does not excuse a malformed one"
-# no stdin lines at all (a manual run): judged as before
-run ts origin; check 0 "$EC" "no stdin: a manual run is judged as before"
-has "tests-ran ts origin full=no" "$OUT" "no stdin: the tests part runs as before"
+# no stdin lines at all (a manual run): no base is known, both parts run and the suite is the full one
+run ts origin; check 0 "$EC" "no stdin: a manual run passes"
+has "static-ran run check" "$OUT" "no stdin: the static part runs"
+has "tests-ran ts origin full=1" "$OUT" "no stdin: the tests part runs the full suite"
 
 
 # ---- live part: the real lefthook, the real seeded verify job, real run-verify.sh and check-shared-gates.sh ----
@@ -237,6 +238,26 @@ PY
     live_commit c2; live_push origin main; check 0 "$EC" "P2 ($stack, live): a content push after a deletion passes ($OUT)"
     has "tests-ran" "$OUT" "P2 ($stack, live): the next content push is gated"
     lacks "coverage skipped: the push only deletes" "$OUT" "P2 ($stack, live): no stale skip on the next push"
+    # P2a deletion with the other cheap pre-push jobs present as the real seeded scripts: all of them exit 0 on an empty file set (no false failure), and the push passes
+    live_seed "p2a$stack" "$stack" full
+    for sc in check-workarounds.sh check-change-size.sh check-contract.sh check-docs.sh gate-ratchet.sh; do cp "$SK/template/scripts/$sc" "$D/scripts/"; done
+    docname=README; printf '# demo\n' > "$D/$docname.md"
+    printf '    workarounds:\n      run: bash scripts/check-workarounds.sh\n    change-size:\n      run: bash scripts/check-change-size.sh\n    contract:\n      run: bash scripts/check-contract.sh\n    docs-check:\n      run: bash scripts/check-docs.sh\n    gate-ratchet:\n      run: bash scripts/gate-ratchet.sh auto\n    changelog:\n      run: bash scripts/check-shared-gates.sh changelog\n' >> "$D/lefthook.yml"
+    (cd "$D" && git add -A && git commit -q -m jobs)
+    live_push origin :old; check 0 "$EC" "P2a ($stack, live): a pure deletion with the other pre-push jobs present passes ($OUT)"
+    lacks "tests-ran" "$OUT" "P2a ($stack, live): still no test part"
+    has "change-size" "$OUT" "P2a ($stack, live): the other jobs ran"
+    lacks "FAIL" "$OUT" "P2a ($stack, live): no other job reports a failure"
+    # P2b no stdin at all (a manual lefthook run pre-push): both parts run, the suite is the full one, never a skip
+    live_seed "p2b$stack" "$stack" full; live_commit c7
+    OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS PATH="$D/bin:$PATH" "$LHBIN" run pre-push < /dev/null 2>&1); EC=$?
+    check 0 "$EC" "P2b ($stack, live): a manual run with no stdin passes ($OUT)"
+    has "static-ran" "$OUT" "P2b ($stack, live): the static part ran"
+    has "full=1" "$OUT" "P2b ($stack, live): the tests ran as the full suite"
+    lacks "only deletes" "$OUT" "P2b ($stack, live): not taken for a deletion"
+    : > "$D/bad-lint"
+    OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS PATH="$D/bin:$PATH" "$LHBIN" run pre-push < /dev/null 2>&1); EC=$?
+    check 1 "$EC" "P2b ($stack, live): a manual run with no stdin still refuses a lint error ($OUT)"
     # P3 mixed push: delete old, update main with content; a planted lint error refuses it
     live_seed "p3$stack" "$stack" full; live_commit c3; : > "$D/bad-lint"
     live_push origin :old main; check 1 "$EC" "P3 ($stack, live): a delete plus a content update with a lint error is refused ($OUT)"
