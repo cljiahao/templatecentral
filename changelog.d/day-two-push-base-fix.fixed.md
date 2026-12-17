@@ -1,1 +1,0 @@
-- Pre-push gates that refuse for a missing base (second push to a remote with no `main`) now print one shared fix line from `missing_base_fix` in `scripts/lib.sh`, and the first-push docs and scaffold Step 4 say to push `main` first.

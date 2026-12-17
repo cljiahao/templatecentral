@@ -1,1 +1,0 @@
-- `check-contract.sh` reads the base from `git config templatecentral.base` like the other seeded gates, so a project whose base is `develop` no longer fails with `base ref 'origin/main' not found`; `harness-merge.sh` ends a dropped-lines list longer than 20 with an "and N more line(s) not shown" line, and documents why a re-baselined `.claude/verify-harness.sh` is replaced.

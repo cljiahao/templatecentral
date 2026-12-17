@@ -1,1 +1,0 @@
-- The refresh and adopt routes no longer append an env placeholder through a directory symlink that points outside the project, `harness-live.sh` accepts a `tsc -p` typecheck gate written with tabs or several spaces, and a mislabelled case in the change-size deletion test now says D6.

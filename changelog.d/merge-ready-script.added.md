@@ -1,1 +1,0 @@
-- Merge-queue proof script `scripts/merge-ready.sh`: prints READY only when the latest green CI runs tested the PR head merged onto the current main tip, so a clean PR needs no merge-main round.

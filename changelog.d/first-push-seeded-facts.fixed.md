@@ -1,1 +1,0 @@
-- The seeded manifest records `scripts/gate-baseline.sh` and `scripts/gate-baselined.sh`, and the first-push gate check accepts the baseline wrapper and the CI base-ref argument in the seeded gate lines.

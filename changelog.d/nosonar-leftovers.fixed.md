@@ -1,1 +1,0 @@
-- `/tc-audit` implementation notes no longer list `NOSONAR` among the suppressions the outcome scan counts; the seeded harness dropped that marker.
