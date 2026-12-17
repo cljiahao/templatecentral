@@ -2046,8 +2046,8 @@ check_seeded_docs_paths_exist() {
     for r in $RUNTIME_FILES; do mkdir -p "$d/${r%/*}"; [[ -e "$d/$r" ]] || : > "$d/$r"; done
     [[ -f "$d/README.md" ]] || printf '# stand-in\n' > "$d/README.md"
     if [[ ! -f "$d/scripts/check-docs.sh" ]]; then out="$out$st: scripts/check-docs.sh is not seeded"$'\n'; rm -rf "$d"; continue; fi
-    res=$(cd "$d" && files=$(find docs -name '*.md' | LC_ALL=C sort | tr '\n' ' ') && { [[ -z "$files" ]] || bash scripts/check-docs.sh --raw $files; } 2>&1) && rc=0 || rc=$?
-    [[ "$rc" -eq 0 ]] || out="$out$(sed "s|^|$st: |" <<<"$res")"$'\n'
+    res=$(cd "$d" && files=() && while IFS= read -r f; do files+=("$f"); done < <(find docs -name '*.md' | LC_ALL=C sort) && { ((${#files[@]} == 0)) || bash scripts/check-docs.sh --raw "${files[@]}"; } 2>&1) && rc=0 || rc=$?
+    [[ "$rc" -eq 0 ]] || out="$out$st: ${res//$'\n'/$'\n'$st: }"$'\n'
     rm -rf "$d"
   done
   report "$out" \
