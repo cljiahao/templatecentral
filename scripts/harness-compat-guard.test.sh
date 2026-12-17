@@ -139,6 +139,9 @@ tamper t2 "second guard= line before the block" "{ printf \"guard='.*'\\n\"; cat
 tamper t3 "end marker removed" "sed -i.bak '/^# end templatecentral compat guard=/d' \"\$(VH t3)\" && rm -f \"\$(VH t3).bak\"" "GUARD BLOCK MALFORMED"
 tamper t4 "block doubled" "cat \"\$T/t4/.claude/verify-harness.sh\" | sed -n '/^# begin templatecentral compat guard=/,/^# end templatecentral compat guard=/p' >>\"\$(VH t4)\"" "GUARD BLOCK MALFORMED"
 tamper t5 "guard line emptied" "sed -i.bak \"s/^guard=.*/guard=''/\" \"\$(VH t5)\" && rm -f \"\$(VH t5).bak\"" "GUARD BLOCK MALFORMED"
+tamper t8 "extra line inside the block ending in a quote" "sed -i.bak \"s/^guard=.*/guard='.*|^\\\$'\\\\
+echo 'x'/\" \"\$(VH t8)\" && rm -f \"\$(VH t8).bak\"" "GUARD BLOCK MALFORMED"
+tamper t9 "pattern wider than the guarded set" "sed -i.bak \"s/^guard=.*/guard='^.*\\\$'/\" \"\$(VH t9)\" && rm -f \"\$(VH t9).bak\"" "GUARD LINE WIDE"
 # without re-blessing the hash, the existing integrity check catches the edit too
 cp -R "$T/p" "$T/t6"
 sed -i.bak "s/^guard=.*/guard='^\$'/" "$T/t6/.claude/verify-harness.sh" && rm -f "$T/t6/.claude/verify-harness.sh.bak"
