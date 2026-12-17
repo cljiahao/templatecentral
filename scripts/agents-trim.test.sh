@@ -338,7 +338,7 @@ done
 # a tool at the start of a backslash-continuation line is no command start: unchanged, with a NOTE
 for keep in "  ruff check src/" "  pyright src/"; do
   check 1 "$(grep -cxF -- "$keep" <<< "$cl")" "fastapi forms: continuation line unchanged [$keep]"
-  check 1 "$(grep -cF "left as it is ($(sed 's/^ *//' <<< "$keep"))" <<< "$out")" "fastapi forms: NOTE for continuation [$keep]"
+  check 1 "$(grep -cF "left as it is (${keep#"${keep%%[! ]*}"})" <<< "$out")" "fastapi forms: NOTE for continuation [$keep]"
 done
 check 1 "$(grep -cxF -- "uv run \\" <<< "$cl")" "fastapi forms: continued uv run line unchanged"
 check 1 "$(grep -cxF -- "FOO=2 \\" <<< "$cl")" "fastapi forms: continued env line unchanged"
