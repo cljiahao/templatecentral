@@ -707,6 +707,8 @@ svx_refused() {
 }
 svx_accepted() { out=$(run "$T/svx"); check "$1: exits 0" 0 $?; contains "$1: script passes" "PASS package.json script $2" "$out"; }
 PRE='prettier --check .'; LNT='bash scripts/gate-baselined.sh lint -- eslint --max-warnings=0 .'; TYP='bash scripts/gate-baselined.sh types -- tsc --noEmit'
+svx_refused 'check weak: hint says chain check:project' check 'eslint .' 'move it to check:project and chain it'
+svx_refused 'test:ci weak: hint is unchained' test:ci 'mocha' "move it to test:ci:project, unchained: the project's own pipeline runs it"
 svx_refused 'check with # comment' check "$PRE && eslint . # && tsc --noEmit"
 svx_refused 'check with # after the seeded chain' check "$PRE && $LNT && $TYP # && tsc --noEmit"
 svx_refused 'eslint --ignore-pattern' check "$PRE && bash scripts/gate-baselined.sh lint -- eslint --ignore-pattern \"**/*\" . && $TYP"

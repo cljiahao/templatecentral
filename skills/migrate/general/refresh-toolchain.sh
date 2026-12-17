@@ -546,6 +546,7 @@ if "vulture" not in tool and dirs:
     added.append("[tool.vulture]")
 elif "vulture" in tool: note("[tool.vulture] is the project's own: left as it is.")
 if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".importlinter")):
+    # The reachability walk counts every package under src/ as a chain link, so the baseline is deliberately over-conservative: it may drop a layer that import-linter would keep (a drop), and never writes a contract that reports BROKEN.
     # Baseline contract: the seeded layer order (the stack template's contract), cut to the layers this project has and to the order its own imports already keep. A layer that a higher layer can reach, directly or through any chain of packages under src/ (a layer or not), is left out of the contract, never ignored, so the first push passes and a new upward import is refused. Limit: a directory under src/ without __init__.py (a namespace package) is never a layer, because import-linter needs a regular root package; it still counts as a link in a chain, and a NOTE names the ones that carry a seeded layer name.
     seeded = [x.strip().strip('",') for x in re.search(r"^layers = \[(.*)\]", tt, re.M).group(1).split(",")]
     sdir = os.path.join(root, "src")
@@ -558,6 +559,7 @@ if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".import
     skipped_ns = [x for x in seeded if x in nspace]
     if skipped_ns: note("src/" + ", src/".join(skipped_ns) + " has no __init__.py (a namespace package), so it cannot be a layer of the importlinter contract: add an __init__.py, then add the layer to the contract by hand.")
     def uses(pkg):
+        # Relative imports resolve to the package they name: "from ..core import x" in src/api/v1/m.py is "core"; one dot stays inside the package and is skipped.
         found = set()
         for dp, dn, fn in os.walk(os.path.join(sdir, pkg)):
             for n in fn:
@@ -567,6 +569,11 @@ if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".import
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import): found.update(a.name.split(".")[0] for a in node.names)
                     elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module: found.add(node.module.split(".")[0])
+                    elif isinstance(node, ast.ImportFrom) and node.level > 1:
+                        depth = len(os.path.relpath(dp, os.path.join(sdir, pkg)).split(os.sep)) if dp != os.path.join(sdir, pkg) else 0
+                        if node.level - 1 > depth:
+                            if node.module: found.add(node.module.split(".")[0])
+                            else: found.update(a.name for a in node.names)
         return found
     edges = {x: uses(x) & set(dirs_under) - {x} for x in dirs_under}
     reach = {}
