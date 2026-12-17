@@ -64,34 +64,51 @@ else
 fi
 
 # Commands (fastapi): a plain `ruff check` or `pyright` in the Commands section exits 1 on an adopted tree whose findings the gate baseline forgives, so it is routed
-# through scripts/gate-baselined.sh, the entry point the seeded gates use. Only a ruff check / pyright call in that section changes, and only when the project has the script.
+# through scripts/gate-baselined.sh, the entry point the seeded gates use. Allow-list of the forms rewritten (every match on a line, each judged on its own): the bare tool, or
+# the tool after `uv run `, `poetry run `, `pipenv run ` or `[path/]python[3] [-I] -m `, at the start of the line or after a backtick, `(`, `;`, `|`, `&&` or `$`. The wrapper goes before the
+# whole command. Any other form (a path to the tool, an env prefix, another runner) is left as it is and named in a NOTE: the wrapper needs the bare tool word. Text after a `#` is not read.
 if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$AG" ]; then
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
-  if cp -p "$AG" "$tmp" && awk '
-    function wrap(line, re, gate,   s, l, r, rest, e, cmd, k) {
-      if (!match(line, re)) return line
-      s = RSTART; l = RLENGTH
-      rest = substr(line, s + l)
-      e = length(rest) + 1
-      for (k = 1; k <= length(rest); k++) {
-        r = substr(rest, k)
-        if (r ~ /^( #|;| \|| &&| ·|`)/) { e = k; break }
+  cnotes=$(mktemp "$P/.AGENTS.cnotes.XXXXXX") || { rm -f -- "$tmp"; die "cannot create a temp file in $P"; }
+  if cp -p "$AG" "$tmp" && awk -v nf="$cnotes" '
+    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate) {
+      out = ""; off = 0
+      c = (line ~ /^[ \t]*#/) ? 1 : index(line, " #")
+      if (!c) c = length(line) + 2
+      while (match(substr(line, off + 1), /(ruff check|pyright)/)) {
+        p = off + RSTART; len = RLENGTH; tool = substr(line, p, len)
+        if (p > c) break
+        post = substr(line, p + len, 1)
+        if (post ~ /[A-Za-z0-9_.-]/) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
+        pre = substr(line, 1, p - 1)
+        st = p; ok = 1
+        if (match(pre, /((uv|poetry|pipenv) run |[.A-Za-z0-9_\/-]*python[0-9.]* (-I )?-m )$/)) st = RSTART
+        else if (match(pre, /[.A-Za-z0-9_\/-]*\/$/)) { st = RSTART; ok = 0 }
+        b = substr(line, 1, st - 1)
+        if (b ~ /gate-baselined\.sh (lint|types) -- $/) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
+        if (ok && b !~ /(^|[`(;|]|&&|\$) *$/) ok = 0
+        if (!ok) {
+          if (!noted) { t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; print "NOTE     Commands line " ln " calls " tool " in a form this script does not rewrite: left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf; noted = 1 }
+          out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue
+        }
+        gate = (tool == "pyright") ? "types" : "lint"
+        out = out substr(line, off + 1, st - 1 - off) "bash scripts/gate-baselined.sh " gate " -- " substr(line, st, p + len - st)
+        off = p + len - 1
       }
-      return substr(line, 1, s - 1) "bash scripts/gate-baselined.sh " gate " -- " substr(line, s, l) substr(rest, 1, e - 1) substr(rest, e)
+      return out substr(line, off + 1)
     }
     /^[[:space:]]*(```|~~~)/ { fence = !fence }
     !fence && /^## / { cmds = ($0 ~ /^## Commands[[:space:]\r]*$/) }
-    cmds {
-      if ($0 !~ /gate-baselined.sh lint/) $0 = wrap($0, "([.A-Za-z0-9_/-]*python[0-9.]* -m )?ruff check", "lint")
-      if ($0 !~ /gate-baselined.sh types/) $0 = wrap($0, "([.A-Za-z0-9_/-]*python[0-9.]* -m )?pyright", "types")
-    }
+    { noted = 0 }
+    cmds { $0 = wrapline($0, NR) }
     { print }' "$AG" > "$tmp"; then
     if ! cmp -s "$AG" "$tmp"; then
       cat "$tmp" > "$AG" && echo "rewrote  Commands: plain ruff check / pyright now run through scripts/gate-baselined.sh (the entry point that honours the gate baseline)"
     fi
-    rm -f -- "$tmp"
+    [ ! -s "$cnotes" ] || cat "$cnotes"
+    rm -f -- "$tmp" "$cnotes"
   else
-    rm -f -- "$tmp"; die "rewriting the Commands section failed; AGENTS.md is unchanged"
+    rm -f -- "$tmp" "$cnotes"; die "rewriting the Commands section failed; AGENTS.md is unchanged"
   fi
 fi
 

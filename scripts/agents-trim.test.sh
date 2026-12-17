@@ -293,6 +293,33 @@ for form in bash backtick; do
   check "$(sha "$a/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$a/.claude/harness.json")" "fastapi $form: record matches"
   twice "$a" "fastapi $form"
 done
+# every allow-listed form is wrapped before the whole command; a form off the list stays as it is, with a NOTE; each match on a line is judged on its own
+a="$T/fastapi-cmd-forms"; seed "$a" fastapi || true
+mkdir -p "$a/scripts"; : > "$a/scripts/gate-baselined.sh"
+awk '/^## Commands/ { print; print "```bash"
+  print "uv run pyright src/"
+  print "poetry run ruff check src/"
+  print "python -I -m ruff check src/"
+  print "/usr/bin/python3 -m pyright src/"
+  print "bash scripts/gate-baselined.sh lint -- ruff check src/ && ruff check test/"
+  print "ruff check src/ && ruff check test/ && pyright src/   # ruff check and pyright in a comment"
+  print ".venv/bin/ruff check src/"
+  print "npx pyright src/"
+  print "FOO=1 ruff check src/"
+  print "```"; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new" && mv "$a/AGENTS.new" "$a/AGENTS.md"; rerecord "$a"
+out=$(bash "$TRIM" "$a" 2>&1)
+cl=$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md")
+W='bash scripts/gate-baselined.sh'
+for want in "$W types -- uv run pyright src/" "$W lint -- poetry run ruff check src/" "$W lint -- python -I -m ruff check src/" "$W types -- /usr/bin/python3 -m pyright src/" \
+  "$W lint -- ruff check src/ && $W lint -- ruff check test/" "$W lint -- ruff check src/ && $W lint -- ruff check test/ && $W types -- pyright src/   # ruff check and pyright in a comment"; do
+  check 1 "$(grep -cxF "$want" <<< "$cl")" "fastapi forms: [$want]"
+done
+for keep in ".venv/bin/ruff check src/" "npx pyright src/" "FOO=1 ruff check src/"; do
+  check 1 "$(grep -cxF "$keep" <<< "$cl")" "fastapi forms: unchanged [$keep]"
+  check 1 "$(grep -c "^NOTE .*Commands line .*($keep)" <<< "$out")" "fastapi forms: NOTE names [$keep]"
+done
+check 0 "$(grep -c 'bin/bash\|run bash\|-- bash' <<< "$cl")" "fastapi forms: no wrapper spliced inside a command"
+twice "$a" "fastapi forms"
 # without the wrapper script the Commands stay as they are
 a="$T/fastapi-cmd-noscript"; seed "$a" fastapi || true
 rm -f "$a/scripts/gate-baselined.sh"
