@@ -59,7 +59,9 @@ if [ "$V" = ts ]; then
       const scripts = Object.assign({}, pkg.scripts);
       if (!scripts.prepare) { scripts.prepare = "lefthook install || true"; pkg.scripts = scripts; added.push("script prepare"); }
       if (!added.length) process.exit(0);
-      pkg.devDependencies = dev;
+      // A devDependencies block the project keeps sorted stays sorted; an unsorted one only gets the new names appended.
+      const ks = Object.keys(pkg.devDependencies || {}), sorted = ks.every((k, i) => i === 0 || ks[i - 1] <= k);
+      pkg.devDependencies = sorted ? Object.fromEntries(Object.entries(dev).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) : dev;
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
       console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
@@ -338,7 +340,7 @@ if [ "$V" = ts ]; then
         else if (d !== "src/components/ui" && isCode(d, hit)) named.push(what + ": it is project code (a source root, an app or package, or a workspace holding one), so it cannot be allow-listed; remove the ignore");
         else allow.push(what.length ? [d, what] : null);
       }
-      for (const n of named) console.log("NOTE: the eslint config ignores " + n + ". check-complexity-rule.sh fails on it.");
+      for (const n of named) console.log("NOTE: the eslint config ignores " + n + ". check-complexity-rule.sh fails while this ignore stays (run it to confirm).");
       if (!allow.length) process.exit(0);
       const af = P + "/.claude/complexity-ignore-allow.txt";
       let have = "";
@@ -349,8 +351,12 @@ if [ "$V" = ts ]; then
       if (!add.length) process.exit(0);
       const head = have ? "" : "# Vendored or static asset directories that the eslint config ignores: one project-relative directory per line. Written by the refresh, review each line.\n";
       fs.writeFileSync(af, have + (have && !have.endsWith("\n") ? "\n" : "") + head + add.map((a) => a[0] + "\n").join(""));
-      for (const a of add) console.log("NOTE: the eslint config ignores " + a[1] + ", which check-complexity-rule.sh refuses. Recorded " + a[0] + " in .claude/complexity-ignore-allow.txt: review it, then git add and commit that file (the check reads it only while git tracks it). If " + a[0] + " is project code, drop the ignore instead.");
-    ' "$P" "$ec" || stop "cannot read $ec"
+      // An entry the check itself refuses (inside a source root) is not a record to review: the refresh drops it from the file, so it gets one honest line, not "Recorded" and then "dropped".
+      let refused = new Set(); try { refused = new Set(cp.execFileSync("bash", [process.argv[3], "--refused-allow", P], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean)); } catch (e) {}
+      for (const a of add) console.log(refused.has(a[0])
+        ? "NOTE: the eslint config ignores " + a[1] + ": vendored code inside a source root needs no allow-list entry, so the refresh drops it from the allow file; the check passes without one."
+        : "NOTE: the eslint config ignores " + a[1] + ", which check-complexity-rule.sh refuses. Recorded " + a[0] + " in .claude/complexity-ignore-allow.txt: review it, then git add and commit that file (the check reads it only while git tracks it). If " + a[0] + " is project code, drop the ignore instead.");
+    ' "$P" "$ec" "$(dirname -- "$0")/check-complexity-rule.sh" || stop "cannot read $ec"
   else
     echo "NOTE: no flat eslint.config.mjs: add { ignores: ['$ign'] } to the project's eslint config yourself."
   fi

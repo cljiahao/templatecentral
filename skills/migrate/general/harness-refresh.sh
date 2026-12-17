@@ -1278,6 +1278,10 @@ EOF
   fi
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE" -eq 1 ] && echo ', with .claude/gate-baseline.txt')."
 fi
+# Day one: the changelog gate refuses the first push that changes src/ without an entry; the refresh creates no fragment (the entry text is the project's), so it says where it goes.
+if [ "$APPLY" -eq 1 ] && [ -f "$P/.claude/ci-gates.sh" ] && ! compgen -G "$P/changelog.d/*" >/dev/null; then
+  echo "note: the changelog gate refuses a push that changes src/ with no entry: add a non-empty changelog.d/<slug>.<added|changed|removed|fixed|security>.md fragment (or edit CHANGELOG.md) in that commit."
+fi
 if [ "$STATE" = partial ]; then
   echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 } $1 == "SHADOW" { printf "  kept for you     %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
   echo "Merge or fix those, then run this refresh again: the run that finds nothing open stamps the version and clears the partial record."

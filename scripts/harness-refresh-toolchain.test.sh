@@ -140,6 +140,10 @@ toolchain "$T/uns" >/dev/null
 order=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).devDependencies).join(","))' "$T/uns/package.json")
 case "$order" in zod,eslint,axios,*) ok "unsorted devDependencies keep their order, new keys are appended" ;; *) no "devDependencies were reordered: $order" ;; esac
 has "unsorted fixture still gains knip" '"knip"' "$T/uns/package.json"
+mkdir -p "$T/srt"; printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "axios": "1.0.0",\n    "eslint": "9.0.0",\n    "vitest": "3.0.0"\n  }\n}\n' >"$T/srt/package.json"
+toolchain "$T/srt" >/dev/null
+order=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).devDependencies).join(","))' "$T/srt/package.json")
+case "$order" in axios,eslint,knip,lefthook,prettier,vitest) ok "sorted devDependencies stay sorted after the new keys go in" ;; *) no "sorted devDependencies were left unsorted: $order" ;; esac
 
 #@pc-chunk
 echo "== eslint ignores that hide project code, and the old hook manager"
