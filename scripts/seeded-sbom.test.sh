@@ -222,7 +222,7 @@ dist alpha 1.0 'License-Expression: MIT'
 run "$D"
 check 1 "$EC" "a form feed in a lock comment is refused, not read as a line break"
 has "requirements.txt line 3: byte 0x0c is not allowed" "$OUT" "message names the line and the byte"
-has "Then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "a refused lock names the exact compile command"
+has "Fix: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt" "$OUT" "a refused lock names the exact compile command"
 # The compile hint prints once when the message already names the command, and never for an unreadable file.
 if [ "$(id -u)" != 0 ]; then
   raw_env_fixture py-unreadable $'alpha==1.0 \\\n    --hash=sha256:aa\n'
