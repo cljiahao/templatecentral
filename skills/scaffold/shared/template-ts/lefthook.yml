@@ -83,4 +83,6 @@ pre-push:
     verify:
       # Runs the static checks, which is pnpm run check, and the tests at the same time, then the diff-cover check on the report the tests wrote. The tests are the ones that import a changed file: test:ci with its 80% line floor, limited by vitest to the changed files; the full test:ci runs when a changed file is a config, lockfile, setup file or anything else outside the related-run allow-list. A failing part stops the other at once. The coverage check fails on changed source lines under the CI diff-cover floor, on a missing or older report, a missing or wrong-version diff-cover or an unreadable base; a first push is skipped. The full suite runs in CI.
       run: bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage
+      # The pre-push stdin, one line per ref, goes to run-verify.sh, which sorts each line into update, new branch or delete and fails closed on anything else; a push that only deletes refs sends no content and skips the checks.
+      use_stdin: true
       fail_text: A static check, a test or a coverage gate above failed; fix its cause. If the output says the script check or test:ci is missing, package.json lacks the seeded script; copy it from the stack template package.json (migrate adopt-install.md step 7), never define it as a no-op.

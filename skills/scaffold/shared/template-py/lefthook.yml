@@ -88,3 +88,5 @@ pre-push:
     verify:
       # Runs ruff and pyright through gate-baselined.sh and the tests at the same time, then the diff-cover check on the report the tests wrote. The tests are only the changed test files when the push changes nothing else, and the full pytest run in every other case, with --cov applying the 80% line floor set as fail_under in pyproject.toml. A failed partial run is followed by the full run. scripts/py-test-dirs.sh resolves test/ and tests/ and fails when a folder holds no tests. A failing part stops the other at once. The coverage check fails on changed source lines under the CI diff-cover floor, on a missing or older report, a missing or wrong-version diff-cover or an unreadable base; a first push is skipped. CI always runs the full suite.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/run-verify.sh py {1} && bash scripts/check-shared-gates.sh coverage'
+      # The pre-push stdin, one line per ref, goes to run-verify.sh, which sorts each line into update, new branch or delete and fails closed on anything else; a push that only deletes refs sends no content and skips the checks.
+      use_stdin: true

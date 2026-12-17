@@ -96,6 +96,16 @@ case "$mode" in
     bash .claude/ci-gates.sh changelog "$branch"
     ;;
   coverage)
+    # run-verify.sh leaves a marker holding the pid of the shell that runs both commands when the push only deletes remote refs. It counts for that one shell only and is removed when read, so an old marker never skips a later push.
+    marker=$(git rev-parse --git-path tc-delete-only-push) || die "cannot locate the git directory"
+    if [ -f "$marker" ]; then
+      marker_pid=$(cat "$marker" 2> /dev/null) || marker_pid=""
+      rm -f "$marker"
+      if [ -n "$marker_pid" ] && [ "$marker_pid" = "$PPID" ]; then
+        echo "check-shared-gates: coverage skipped: the push only deletes remote refs and sends no content"
+        exit 0
+      fi
+    fi
     # An adopted project must hold a line coverage floor in its own config; this runs before the first-push skip so a missing floor never passes silently.
     [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with templatecentral:migrate"
     bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"
