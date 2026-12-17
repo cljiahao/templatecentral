@@ -1266,7 +1266,11 @@ if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ]; then
   nstep=0
   if [ "$NEXT_ENV" -eq 1 ]; then
     nstep=$((nstep + 1))
-    echo "  $nstep. Delete the stale line(s) from .env.example by hand; the pre-commit env-example check refuses the commit while they stay, and the refresh deletes nothing. Stale: $(printf '%s\n' "$ENVSTALE_STEPS" | paste -sd ';' - | sed 's/;/; /g')."
+    stale_list=
+    while IFS= read -r envsl; do [ -n "$envsl" ] && stale_list="${stale_list:+$stale_list; }$envsl"; done <<EOF
+$ENVSTALE_STEPS
+EOF
+    echo "  $nstep. Delete the stale line(s) from the listed .env.example file(s) by hand; the pre-commit env-example check refuses the commit while they stay, and the refresh deletes nothing. Stale: $stale_list."
   fi
   if [ "$NEXT_BASE" -eq 1 ]; then
     nstep=$((nstep + 1))
