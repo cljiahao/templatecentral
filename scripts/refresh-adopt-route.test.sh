@@ -630,6 +630,52 @@ mkdir -p "$T/hv/.husky"; printf 'x\n' >"$T/hv/.husky/pre-commit"
 commit_all "$T/hv" hv
 out=$(run "$T/hv" --apply)
 eq "1" "$(grep -c '"\.husky/' "$T/hv/.claude/harness.json")" "husky present: the row stays while the file exists"
+
+# 4. minors: a user comment keeps the allow file; NEXT is not reprinted once the baseline exists; stale .env.example names are only listed; a retired hook's base copy goes; the external-CI step is named
+seed "$T/m1" nextjs scaffold
+mkdir -p "$T/m1/src/components/ui"; echo 'export const v = 1;' >"$T/m1/src/components/ui/button.tsx"
+printf 'import sonarjs from "eslint-plugin-sonarjs";\nexport default [sonarjs.configs.recommended, { ignores: ["src/components/ui/**"] }];\n' >"$T/m1/eslint.config.mjs"
+commit_all "$T/m1" m1
+printf '# our vendored folders, reviewed by the platform team\nsrc/components/ui\n' >"$T/m1/.claude/complexity-ignore-allow.txt"
+out=$(run "$T/m1" --apply --allow-dirty)
+eq "yes" "$(present "$T/m1/.claude/complexity-ignore-allow.txt")" "allow file: a user comment keeps the file when the refused entry goes"
+contains "allow file: the user comment survives" "# our vendored folders, reviewed by the platform team" "$(cat "$T/m1/.claude/complexity-ignore-allow.txt" 2>/dev/null)"
+absent "allow file: the refused entry is gone from the kept file" "src/components/ui" "$(grep -v '^#' "$T/m1/.claude/complexity-ignore-allow.txt" 2>/dev/null)"
+seed "$T/m2" nextjs scaffold
+commit_all "$T/m2" m2
+out=$(run "$T/m2" --apply)
+contains "NEXT control: printed while no baseline exists" "NEXT before the first push" "$out"
+printf '# baseline\n' >"$T/m2/.claude/gate-baseline.txt"; commit_all "$T/m2" m2b
+out=$(run "$T/m2" --apply)
+absent "NEXT: not printed once the baseline file exists" "NEXT before the first push" "$out"
+seed "$T/m3" nextjs scaffold
+printf 'PORT=3000\nOLD_UNUSED_KEY=1\n' >"$T/m3/.env.example"
+printf '#!/usr/bin/env bash\necho "check-env-example: .env.example sets OLD_UNUSED_KEY but no code reads it. Remove the line." >&2\nexit 1\n' >"$T/m3/scripts/check-env-example.sh"
+commit_all "$T/m3" m3
+out=$(run "$T/m3" --apply)
+contains "stale env name: the NOTE names it" "stale .env.example name(s): OLD_UNUSED_KEY in .env.example" "$out"
+contains "stale env name: the line stays in the file" "OLD_UNUSED_KEY=1" "$(cat "$T/m3/.env.example")"
+seed "$T/m4" nextjs scaffold
+commit_all "$T/m4" m4
+out=$(run "$T/m4" --apply)
+absent "stale env name control: no NOTE when the check passes" "stale .env.example" "$out"
+seed "$T/m5" nextjs scaffold
+mkdir -p "$T/m5/.claude/.harness-base/.claude/hooks"; printf 'old\n' >"$T/m5/.claude/.harness-base/.claude/hooks/post-edit-typecheck.sh"
+seed "$T/m6" nextjs scaffold
+mkdir -p "$T/m6/.claude/hooks" "$T/m6/.claude/.harness-base/.claude/hooks"; printf 'mine\n' >"$T/m6/.claude/hooks/post-edit-typecheck.sh"; printf 'old\n' >"$T/m6/.claude/.harness-base/.claude/hooks/post-edit-typecheck.sh"
+commit_all "$T/m5" m5; commit_all "$T/m6" m6
+out=$(run "$T/m5" --apply); run "$T/m6" --apply >/dev/null
+eq "no" "$(present "$T/m5/.claude/.harness-base/.claude/hooks/post-edit-typecheck.sh")" "retired hook: the base copy goes when the hook is gone"
+eq "yes" "$(present "$T/m6/.claude/.harness-base/.claude/hooks/post-edit-typecheck.sh")" "retired hook control: a kept project file keeps its base copy"
+seed "$T/m7" nextjs scaffold
+rm -rf "$T/m7/.github"; sed -i.bak '/"ci"/d' "$T/m7/.claude/harness.json"; rm -f "$T/m7/.claude/harness.json.bak"
+commit_all "$T/m7" m7
+out=$(run "$T/m7" --apply)
+contains "external CI: the step is named" '"ci": "external",' "$out"
+seed "$T/m8" nextjs scaffold
+commit_all "$T/m8" m8
+out=$(run "$T/m8" --apply)
+absent "external CI control: no NOTE while the CI workflow exists" '"ci": "external",' "$out"
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
 jobs_list="nestjs nextjs vite-react fastapi misc rd"

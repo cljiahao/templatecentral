@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Harness refresh: bring the seeded harness files of a project up to the current templateCentral templates without losing local edits.
 # Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>] [--route <scaffold|adopt>] [--keep <path>]
+# Known limits, by design: (1) with no node_modules the coverage floor of a TypeScript project is only a NOTE with the set-coverage-floor.sh command, because nothing can be measured; (2) tc-copy.sh TC_PART=manifest records version 0.0.0 and a partial status for a project with weakened or modified seeded files and no earlier manifest, since a modified file cannot claim the plugin version; (3) a stale .env.example name is listed, never deleted.
 # Default is a dry run: one line per file, nothing written. Classes:
 #   SAME     identical to the current template
 #   REPLACE  not identical, and identical to a file a released version shipped (replaced on --apply)
@@ -754,6 +755,16 @@ if [ "$CI_EXTERNAL" -eq 1 ]; then
     [ -e "$P/$cip" ] || [ -L "$P/$cip" ] || { [ -f "$HJ" ] && grep -qF "\"$cip\"" "$HJ" && echo "$cip" >>"$GONEF"; }
   done
 fi
+# A hook the templates retired outright (a superseded-seeded.txt row with "-" as its replacement) that is gone from the project leaves no live file: the plugin's base copy under .claude/.harness-base and the records of it go with it. Only a path the rows name, and only when the project file is absent, so a kept project file keeps its base copy.
+if [ -f "$HJ" ] && [ -s "$SUPERSEDED" ]; then
+  while IFS="$TAB" read -r rsh_ rold rnew _; do
+    case "$rsh_" in ''|'#'*) continue ;; esac
+    [ "$rnew" = "-" ] || continue
+    case "$rold" in *[\"\\]* | *"$TAB"* | /* | *..*) continue ;; esac
+    [ ! -e "$P/$rold" ] && [ ! -L "$P/$rold" ] || continue
+    if [ -e "$P/$BASE/$rold" ] || [ -L "$P/$BASE/$rold" ] || grep -qF "\"$rold\"" "$HJ"; then echo "$rold" >>"$GONEF"; fi
+  done <"$SUPERSEDED"
+fi
 # Retired rows of the old hook manager: its folder is removed by hand (git rm -r on it). A recorded path under that folder that is gone from the project is dropped from the records, so harness-base and verify-harness.sh do not report the removed files missing. A path still on disk keeps its row. The name is spelled in two parts on purpose: the lint refuses the whole word in skills.
 if [ -f "$HJ" ]; then
   OLDHM="hus""ky"
@@ -1071,7 +1082,8 @@ if [ -f "$P/$CAF" ] && [ ! -L "$P/$CAF" ] && [ -f "$GEN/check-complexity-rule.sh
     CAFT=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to $CAF"
     if awk 'NR==FNR { r[$0]; next } { l=$0; sub(/\r$/, "", l); if (!(l in r)) print }' <(printf '%s\n' "$REFUSED") "$P/$CAF" >"$CAFT"; [ $? -le 1 ] && chmod "$(mode_of "$P/$CAF")" "$CAFT" && mv -f -- "$CAFT" "$P/$CAF"; then
       printf '%s\n' "$REFUSED" | while IFS= read -r ce; do echo "note: $CAF: dropped the entry '$ce': it is project source, which the complexity rule refuses to allow-list (vendored code inside a source root needs no entry)."; done
-      if ! grep -qvE '^[[:space:]]*(#|$)' -- "$P/$CAF" && ! git -C "$P" ls-files --error-unmatch -- "$CAF" >/dev/null 2>&1; then rm -f -- "$P/$CAF"; fi
+      # The file is deleted only when nothing is left but blank lines and the header the refresh wrote itself: any other comment line is the project's own text and keeps the file.
+      if ! grep -qvE '^[[:space:]]*$|^# Vendored or static asset directories that the eslint config ignores: one project-relative directory per line\. Written by the refresh, review each line\.$' -- "$P/$CAF" && ! git -C "$P" ls-files --error-unmatch -- "$CAF" >/dev/null 2>&1; then rm -f -- "$P/$CAF"; fi
     else rm -f -- "$CAFT"; echo "FAILED   could not filter $CAF"; FAILED=1; NWLIST="$NWLIST $CAF(filter)"; fi
   fi
 fi
@@ -1164,12 +1176,23 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
 $envlist
 EOF
     fi
+    # Names .env.example lists that no code reads any more are only reported: the refresh never deletes a line of the project's own file.
+    envstale=$(printf '%s\n' "$envout" | sed -n 's/^check-env-example: \(.*\) sets \(.*\) but no code reads it\..*$/\2 in \1/p')
+    if [ -n "$envstale" ]; then
+      while IFS= read -r envsl; do echo "NOTE: stale .env.example name(s): $envsl are not read by any code. The refresh deletes nothing; remove the line(s) yourself if they are really unused."; done <<EOF
+$envstale
+EOF
+    fi
   fi
 fi
 
 echo "live check:"
 bash "$GEN/harness-live.sh" "$P"
 LIVE=$?
+# No CI file and no "ci": "external" record: the live check fails on the CI workflow row. The step is named here, so the owner of an external pipeline does not have to find it.
+if [ "$LIVE" -ne 0 ] && [ "$CI" = none ] && [ -f "$HJ" ]; then
+  echo "NOTE: no CI workflow in the repo, so the live check fails on 'CI workflow'. If the pipeline lives outside this repository, add the line  \"ci\": \"external\",  as a top-level key of .claude/harness.json (two-space indent, a string, nothing else on the line); otherwise add the CI file the templates ship. Then run the refresh again."
+fi
 
 GBRC=0
 if [ "$GB" -eq 1 ]; then
@@ -1218,7 +1241,8 @@ awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
 if [ -s "$KEPTF" ]; then while IFS= read -r kp; do echo "NEEDS YOU: $kp: kept because the proof changed during the run; run the refresh again"; done <"$KEPTF"; fi
 [ "$N_GONE" -eq 0 ] || echo "GONE is not an error: $N_GONE file(s) were seeded by an earlier run and this version no longer seeds them, so the refresh leaves them as they are and deleted nothing. Keep a file that is yours or that your project uses. Delete one by hand only when you do not want it."
 if [ "$FAILED" -eq 0 ]; then echo "Review with git diff, then commit the refresh as one change."; fi
-if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ]; then
+# The NEXT line is printed only while the baseline file does not exist: once .claude/gate-baseline.txt is recorded there is nothing left to do.
+if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ]; then
   echo "NEXT before the first push: after that commit, run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once. It records what the docs-check, dead-code and deps gates already find; until then each of them refuses the push."
 fi
 if [ "$STATE" = partial ]; then

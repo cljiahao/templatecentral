@@ -547,5 +547,19 @@ $RULE
 export default tcConfig;"
 untouched tc-str-name2 "tcConfig named in a string"
 
+#@pc-chunk
+echo "== the seeded-hook ignore NOTE is printed only for an ignore that is really missing"
+# A config the refresh cannot edit (CRLF) falls back to the manual NOTE. A seeded hook it already ignores (single or double quotes) or that is gone from the project is not listed.
+seed "$T/ig" nextjs
+d=$T/ig
+mkdir -p "$d/.claude/hooks"; : >"$d/.claude/hooks/kept-guard.js"
+printf '.claude/hooks/kept-guard.js\n.claude/hooks/gone-guard.js\n.claude/hooks/new-guard.js\n' >>"$d/.claude/seeded-paths.txt"; : >"$d/.claude/hooks/new-guard.js"
+printf 'import js from "@eslint/js";\r\n\r\nexport default [\r\n  js.configs.recommended,\r\n  { ignores: [".claude/hooks/kept-guard.js", ".claude/.harness-base/**"] },\r\n];\r\n' >"$d/eslint.config.mjs"
+out=$(toolchain "$d")
+case "$out" in *"new-guard.js"*"without it plain eslint"*) ok "ignore NOTE: a seeded hook with no ignore is listed" ;; *) no "ignore NOTE: the missing hook is not listed: $out" ;; esac
+note=$(printf '%s\n' "$out" | grep "without it plain eslint")
+case "$note" in *kept-guard.js*) no "ignore NOTE: a hook the config already ignores is listed again: $note" ;; *) ok "ignore NOTE: a double-quoted ignore counts as present" ;; esac
+case "$note" in *gone-guard.js*) no "ignore NOTE: a hook that is gone from the project is listed: $note" ;; *) ok "ignore NOTE: a seeded hook absent from the project is not listed" ;; esac
+
 #@pc-footer
 exit $fail

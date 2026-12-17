@@ -64,7 +64,26 @@ out=$(printf 'a.ts:1:1: x\n' | gb "$P" check lint colon --rc 0); check "rc 0 doe
 FIXED=$(printf '%s\n' "$OLD" | sed '/Missing return/d')
 out=$(printf '%s\n' "$FIXED" | gb "$P" check lint colon); check "a fixed finding passes" 0 $?
 contains "fixed finding is removable" "REMOVABLE lint: src/b.ts: baseline 1, found 0" "$out"
+# the same hint is not repeated: the second run names the count and not the file again, and a changed set prints in full again
+gitc -C "$P" rev-parse --git-dir >/dev/null 2>&1 || { gitc -C "$P" init -q; }
+printf '%s\n' "$FIXED" | gb "$P" check lint colon >/dev/null
+out=$(printf '%s\n' "$FIXED" | gb "$P" check lint colon)
+contains "removable hint, repeat run: the count line stays" "fewer findings than recorded" "$out"
+absent "removable hint, repeat run: the per-file line is not printed again" "REMOVABLE lint: src/b.ts" "$out"
+out=$(printf '%s\n' "$FIXED" | sed '/Unused/d' | gb "$P" check lint colon)
+contains "removable hint, set changed: printed in full again" "REMOVABLE lint: src/b.ts" "$out"
 absent "control: nothing removable when all still present" "REMOVABLE" "$(printf '%s\n' "$OLD" | gb "$P" check lint colon)"
+# an empty set stores no key: the same set coming back prints in full again (the OLD run above emptied the set)
+printf '%s\n' "$FIXED" | gb "$P" check lint colon >/dev/null
+out=$(printf '%s\n' "$FIXED" | gb "$P" check lint colon); absent "empty set control: an unchanged set is not repeated" "REMOVABLE lint: src/b.ts" "$out"
+printf '%s\n' "$OLD" | gb "$P" check lint colon >/dev/null
+out=$(printf '%s\n' "$FIXED" | gb "$P" check lint colon); contains "empty set: the returning set prints in full again" "REMOVABLE lint: src/b.ts" "$out"
+# the stored key of a gate is dropped by line start: a gate whose name ends in this gate's name keeps its key
+seenf="$(gitc -C "$P" rev-parse --absolute-git-dir)/tc-gate-baseline-removable-seen"
+printf 'xlint 111-222\n' >>"$seenf"
+printf '%s\n' "$FIXED" | sed '/Unused/d' | gb "$P" check lint colon >/dev/null
+contains "suffix gate: the key of a gate ending in this gate's name is kept" "xlint 111-222" "$(cat "$seenf")"
+check "suffix gate: this gate has exactly one key line" 1 "$(grep -c '^lint ' "$seenf")"
 cp "$P/$BL" "$T/before-prune.txt"
 out=$(printf '%s\nsrc/new.ts:1:1: Brand new [Error/new]\n' "$FIXED" | gb "$P" prune lint colon); check "prune exits 0" 0 $?
 contains "prune reports" "pruned: 1 file(s) removed, 0 lowered" "$out"

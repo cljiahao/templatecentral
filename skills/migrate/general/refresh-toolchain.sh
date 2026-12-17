@@ -246,8 +246,10 @@ if [ "$V" = ts ]; then
       case $names in '') ;; *,*) ents="scripts/{$names}.mjs" ;; *) ents="scripts/$names.mjs" ;; esac
     fi
     if ! grep -Eq "['\"]\.claude/\*\*['\"]" "$ec"; then
+      # An entry is listed only when the config lacks it in both quote styles and, for a seeded hook, the file is still in the project (a hook the records name but the project no longer has needs no ignore).
       for e in '.claude/.harness-base/**' $hooks; do
-        grep -qF -- "'$e'" "$ec" || ents="${ents:+$ents$NL}$e"
+        case $e in .claude/.harness-base/*) ;; *) [ -e "$P/$e" ] || continue ;; esac
+        grep -qF -- "'$e'" "$ec" || grep -qF -- "\"$e\"" "$ec" || ents="${ents:+$ents$NL}$e"
       done
     fi
     cx=$(node -e '
