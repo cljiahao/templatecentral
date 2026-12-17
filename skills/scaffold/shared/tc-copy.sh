@@ -149,7 +149,8 @@ if [ "$PART" = tail ]; then
   BEGIN_M='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
   END_M='<!-- END:templatecentral-tail -->'
   AG="$TGT/AGENTS.md"
-  wrapped=$(printf '%s\n%s\n%s\n' "$BEGIN_M" "$out" "$END_M")
+  # Blank lines after BEGIN and before END keep the block prettier-clean (`prettier --check .` runs over AGENTS.md).
+  wrapped=$(printf '%s\n\n%s\n\n%s\n' "$BEGIN_M" "$out" "$END_M")
   # One pass: marker counts, first line numbers, whether `## AI Harness` sits outside a code fence (heuristic), and line count.
   scan=$(awk '
     /^[[:space:]]*(```|~~~)/ { fence = !fence }
@@ -195,8 +196,11 @@ if [ "$PART" = tail ]; then
   tmpn=$(mktemp "$rdir/.AGENTS.tail.XXXXXX") || stop "cannot create a temp file in $rdir"
   tmpo=$(mktemp "$rdir/.AGENTS.new.XXXXXX") || stop "cannot create a temp file in $rdir"
   printf '%s\n' "$wrapped" > "$tmpn" || stop "cannot write the temp file in $rdir"
+  # A blank line is added before BEGIN and after END only when the line there holds text (markdown needs one around an HTML comment block).
   if cp -p "$real" "$tmpo" && awk -v b="$bl" -v e="$el" -v nf="$tmpn" -v nonl="$nonl" -v tot="$tot" '
-      NR == b { while ((getline l < nf) > 0) print l; close(nf) }
+      NR == b { if (NR > 1 && prev !~ /^[[:space:]]*$/) print ""; while ((getline l < nf) > 0) print l; close(nf) }
+      NR == e + 1 && $0 !~ /^[[:space:]]*$/ { print "" }
+      NR < b { prev = $0 }
       NR < b || NR > e { if (nonl && NR == tot) printf "%s", $0; else print }' "$AG" > "$tmpo" && mv "$tmpo" "$real"; then
     rm -f "$tmpn"
     trap - EXIT INT TERM
