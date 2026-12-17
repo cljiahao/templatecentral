@@ -127,6 +127,10 @@ for s in nextjs nestjs vite-react fastapi; do
   check 0 "$(grep -c '^## Skills$' "$n/AGENTS.md")" "$s nomark: Skills section still removed"
   check 1 "$(grep -c '^## Git Workflow' "$n/AGENTS.md")" "$s nomark: unmarked tail left alone"
   check 1 "$(grep -c '^NOTE .*no templatecentral-tail markers' <<< "$out")" "$s nomark: NOTE printed"
+  hl=$(grep -n '^## AI Harness' "$n/AGENTS.md" | head -1 | cut -d: -f1)
+  check 1 "$(grep -c "AGENTS.md line $hl is '## AI Harness'" <<< "$out")" "$s nomark: NOTE names the exact heading line"
+  check 1 "$(grep -cF "$BM" <<< "$out")" "$s nomark: NOTE prints the exact BEGIN marker"
+  check 1 "$(grep -cF "$EM" <<< "$out")" "$s nomark: NOTE prints the exact END marker"
 done
 
 # refusals

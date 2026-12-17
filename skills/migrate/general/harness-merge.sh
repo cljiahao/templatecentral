@@ -37,7 +37,7 @@ case "$REL" in *"$NL"*|/*|..|../*|*/..|*/../*|'') die "bad path: $REL" ;; esac
 case "$REL" in
   .claude/settings.json|CHANGELOG.md|.claude/verify-harness.sh) ;;
   .claude/hooks/stop-checks.sh|lefthook.yml)
-    refuse "$REL has no line merge: a merge would keep your lines the template dropped. Run: diff $REL $REL$NEWSUF; then take the template whole with: mv -f $REL$NEWSUF $REL (your own changes to $REL are lost, so copy any you need into the new file first; for stop-checks.sh put project steps in .claude/hooks/local/), then run: bash .claude/regen-harness.sh" ;;
+    refuse "$REL has no line merge: a merge would keep your lines the template dropped. Run: diff $REL $REL$NEWSUF; then take the template whole with: mv -f $REL$NEWSUF $REL (your own content in $REL is replaced, so first keep it: cp $REL $REL.mine, and after the mv copy your own jobs or steps from $REL.mine into the new file; for stop-checks.sh put project steps in .claude/hooks/local/), then run: bash .claude/regen-harness.sh. Until regen-harness.sh has run, verify-harness.sh can print MISSING for a retired hook: that is the stale record, not a lost file" ;;
   *) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;;
 esac
 SC=$REL$NEWSUF

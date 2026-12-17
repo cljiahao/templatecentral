@@ -6,7 +6,7 @@
 #      release seeded (a row for the project's stack in superseded-agents-skills.txt). A section the project edited stays,
 #      and a NOTE says so. A project with no such section is left alone.
 #   2. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). Text outside the
-#      markers is never touched. A tail with no markers is a NOTE: wrap it in the markers by hand, then run this again.
+#      markers is never touched. A tail with no markers is a NOTE that names the exact line of `## AI Harness` and the two marker lines to insert (the wrap stays a hand step: text inside the markers is overwritten); then run this again.
 #   3. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
 #      drift. Only the AGENTS.md entry changes; no other file's record is touched.
 # A second run changes nothing. Exit 0 done (NOTEs are not failures), 2 on a bad project or usage.
@@ -62,7 +62,13 @@ fi
 if grep -qE '^<!-- BEGIN:templatecentral-tail' "$AG"; then
   if out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$P" 2>&1); then echo "ok       managed tail refreshed"; else echo "NOTE     tail not refreshed: $out"; fi
 else
-  echo "NOTE     no templatecentral-tail markers: wrap the generic tail (## AI Harness to the end of it) in the BEGIN/END marker lines, then run this again."
+  # The wrap is a human step on purpose: text inside the markers is overwritten, so the script never decides where the project's own text ends. The NOTE names the exact line.
+  hl=$(awk '/^[[:space:]]*(```|~~~)/ { fence = !fence } !fence && /^## AI Harness[[:space:]]*$/ { print NR; exit }' "$AG")
+  if [ -n "$hl" ]; then
+    echo "NOTE     no templatecentral-tail markers: AGENTS.md line $hl is '## AI Harness'. Insert the line '<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->' above line $hl and the line '<!-- END:templatecentral-tail -->' after the last line of that tail (the end of the file when nothing of yours follows it), then run this again. Keep any rule of yours outside the two lines."
+  else
+    echo "NOTE     no templatecentral-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is."
+  fi
 fi
 
 after=$(sha "$AG")
