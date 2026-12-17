@@ -211,6 +211,51 @@ done
 check 3 "$KNIP_CFGS" "all three TypeScript stacks ship a knip.jsonc"
 has '"@router.*"' "$(cat "$PYPROJECT")" "the vulture config skips route decorators"
 
+# Build outputs: a build that emits .js beside the .ts sources must not change the result.
+# The stub knip mimics real knip, which resolves './lib/logger' to logger.js before logger.ts: with logger.js present it reports logger.ts as an unused file. It also reports every src/lib/orphan.ts it can see.
+new_ts buildout
+cat > "$A/node_modules/.bin/knip" << 'STUB'
+#!/usr/bin/env bash
+f=''
+[ -f src/lib/logger.js ] && f='{"name":"src/lib/logger.ts"}'
+o=''
+[ -f src/lib/orphan.ts ] && o='{"name":"src/lib/orphan.ts"}'
+printf '{"issues":['
+[ -n "$f" ] && printf '{"file":"src/lib/logger.ts","files":[%s],"exports":[],"types":[],"dependencies":[],"devDependencies":[]}' "$f"
+[ -n "$f" ] && [ -n "$o" ] && printf ','
+[ -n "$o" ] && printf '{"file":"src/lib/orphan.ts","files":[%s],"exports":[],"types":[],"dependencies":[],"devDependencies":[]}' "$o"
+printf ']}\n'
+[ -n "$f$o" ] && exit 1
+exit 0
+STUB
+mkdir -p "$A/src/lib"
+printf 'export const logger = {};\n' > "$A/src/lib/logger.ts"
+printf 'import "./lib/logger";\n' > "$A/src/server.ts"
+printf 'node_modules\nsrc/**/*.js\n' > "$D/.gitignore"
+git -C "$D" add -A
+run "$D"
+check 0 "$EC" "build output: clean before the build ($OUT)"
+printf 'exports.logger = {};\n' > "$A/src/lib/logger.js"
+printf 'require("./lib/logger");\n' > "$A/src/server.js"
+run "$D"
+check 0 "$EC" "build output: .js emitted beside .ts leaves the result unchanged ($OUT)"
+check 1 "$([ -f "$A/src/lib/logger.js" ] && [ -f "$A/src/server.js" ] && [ ! -e "$A/src/lib/logger.js.tc-hidden" ] && echo 1)" "build output: the emitted files are back in place and no .tc-hidden is left"
+printf 'export const unused = 1;\n' > "$A/src/lib/orphan.ts"
+git -C "$D" add src/lib/orphan.ts
+run "$D"
+check 1 "$EC" "build output: a planted unused tracked .ts is still reported ($OUT)"
+has "src/lib/orphan.ts:1: unused file" "$OUT" "build output: the unused file is named"
+hasnt "src/lib/logger.ts" "$OUT" "build output: the used .ts is not reported"
+# A tracked .js with a .ts beside it is source, not build output: it stays.
+git -C "$D" add -f src/lib/logger.js
+run "$D"
+check 1 "$EC" "build output: a tracked .js beside a .ts is not hidden ($OUT)"
+has "src/lib/logger.ts:1: unused file" "$OUT" "build output: the tracked .js still shadows the .ts"
+# A .js with no .ts beside it is not hidden.
+printf 'x\n' > "$A/src/lib/gen.js"
+run "$D"
+check 1 "$([ -f "$A/src/lib/gen.js" ] && echo 1)" "build output: a .js with no .ts beside it is untouched"
+
 # Real vulture, seeded config: a route handler stays clean, an unused function is caught.
 REAL_VULTURE=$(command -v vulture 2> /dev/null || true)
 if [[ -n "$REAL_VULTURE" ]]; then
