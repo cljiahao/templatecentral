@@ -1,0 +1,1 @@
+- The v8 minors list is closed: every item was re-checked against main and the one still open was documentation only. The adoption note now says what happens to comments around a moved `auditConfig` block.
