@@ -41,7 +41,9 @@ ALLOW = {
 # Accepted: glob, exclude and files narrow the staged files a job sees, so a glob that matches nothing leaves the job idle. They are lefthook's scope keys, the seeded jobs use glob, and the CI gates run the same checks on the whole tree, so this lint does not pin them.
 JOB_KEYS = {"run", "glob", "exclude", "files", "root", "env", "tags", "fail_text", "piped", "stage_fixed", "priority", "interactive", "use_stdin"}
 # Keys of a hook block and the hook names a config may define.
-HOOK_KEYS = {"commands", "parallel"}
+HOOK_KEYS = {"commands", "parallel", "scripts"}
+# The scripts block: lefthook skips every pre-push command when a push adds or changes no file (a push that only deletes), but always runs a script. So the one check that must see a deletion-only push is a script. This is the whole allow-list: a pre-push entry with this exact name and the single key runner: bash. A script is not a job, so no other script, hook or runner is accepted.
+SCRIPT_ALLOW = {("pre-push", "../../scripts/check-harness-base.sh"): {"runner": "bash"}}
 HOOKS = {"pre-commit", "commit-msg", "pre-push"}
 
 NEUTRALISERS = re.compile(r"\|\|\s*(?:true|:|/bin/true|exit\s+0)(?![\w-])|;\s*(?:true|:|exit\s+0)(?![\w-])")
@@ -69,6 +71,7 @@ def jobs(path):
     keys = None
     cur = None
     hook = False
+    section = None
     out = []
     for ln in code_lines(path):
         if not ln.strip():
@@ -77,11 +80,19 @@ def jobs(path):
         m = re.match(r"^\s*([\w-]+):(.*)$", ln)
         if ind == 0 and m:
             hook = True
+            section = None
+            cur = None
             if m.group(1) not in HOOKS:
                 out.append((None, f"hook '{m.group(1)}' is not one of {sorted(HOOKS)}", None))
             continue
         if hook and ind == 2 and m and m.group(1) not in HOOK_KEYS:
             out.append((None, f"hook key '{m.group(1)}' is not one of {sorted(HOOK_KEYS)}", None))
+        if hook and ind == 2 and m:
+            section = m.group(1)
+            cur = None
+            continue
+        if section != "commands" and section is not None:
+            continue
         if ind == 4 and m and not m.group(2).strip():
             name = m.group(1)
             keys = []
@@ -104,6 +115,47 @@ def jobs(path):
             yield o
         else:
             yield o["name"], None if o.get("block") else (o["run"] if o["run"] is not None else ""), o["keys"]
+
+
+def script_entries(path):
+    """Return (hook, script name, {key: value}) for every entry of a scripts block, and (hook, None, message) for a line of the block that is not a plain entry."""
+    out = []
+    hook = None
+    section = None
+    entry = None
+    for ln in code_lines(path):
+        if not ln.strip():
+            continue
+        ind = len(ln) - len(ln.lstrip())
+        m = re.match(r"^\s*([\w-]+):(.*)$", ln)
+        if ind == 0:
+            hook = m.group(1) if m else None
+            section = None
+            entry = None
+            continue
+        if ind == 2:
+            section = m.group(1) if m else None
+            entry = None
+            if section == "scripts" and m.group(2).strip():
+                out.append((hook, None, f"unreadable scripts line {ln.strip()!r}; write the scripts as a block, one name line per script"))
+            continue
+        if section != "scripts":
+            continue
+        if ind == 4:
+            nm = re.match(r"^\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s:'\"]+)):\s*$", ln)
+            if not nm:
+                out.append((hook, None, f"unreadable scripts line {ln.strip()!r}; write each script as a name line with its keys indented below it"))
+                entry = None
+                continue
+            entry = (hook, nm.group(1) or nm.group(2) or nm.group(3), {})
+            out.append(entry)
+            continue
+        km = re.match(r"^\s*([\w-]+):\s*(.*?)\s*$", ln) if ind == 6 else None
+        if entry is None or not km:
+            out.append((hook, None, f"unreadable scripts line {ln.strip()!r}"))
+            continue
+        entry[2][km.group(1)] = km.group(2)
+    return out
 
 
 def has(text, needle):
@@ -142,6 +194,11 @@ def check(gates, lefthooks, extra_jobs, extra_rows, ci_files):
             tail = run[min(ends):].replace("|| exit 1", "").replace("&&", "")
             if re.search(r"[|;&]", tail):
                 errs.append(f"TAIL: {f} job '{name}' has a || , ; , | or & after the gate command; only '|| exit 1' and '&&' may follow it")
+        for hook, sname, info in script_entries(f):
+            if sname is None:
+                errs.append(f"UNREADABLE: {f} {hook} scripts: {info}")
+            elif SCRIPT_ALLOW.get((hook, sname)) != info:
+                errs.append(f"BAD SCRIPT: {f} {hook} script '{sname}' is not the one allowed script entry (name {', '.join(n for _, n in SCRIPT_ALLOW)} under pre-push, holding only runner: bash); lefthook never skips a script, so each one is an extra gate command that no gates.txt row covers")
     lh_all = "\n".join(texts.values())
     for gid, lh, ci in rows:
         if lh != "-" and not has(lh_all, lh):

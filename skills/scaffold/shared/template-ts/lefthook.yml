@@ -33,12 +33,13 @@ commit-msg:
 pre-push:
   # Parallel: the jobs write to different places. The coverage check reads the report the tests write, so it runs inside verify, after the tests.
   parallel: true
+  scripts:
+    # The harness base check. A script, not a command, because lefthook skips every pre-push command when the push has no added or changed file, so a push that only deletes a file would reach no command at all; a script always runs. The path is relative to .lefthook/pre-push/ and reaches scripts/check-harness-base.sh, which compares HEAD with the merge base with the remote default branch, read from that commit, so a commit that replaces verify-harness.sh cannot judge itself, and fails when the base cannot be read. A listed script that is missing fails the push.
+    "../../scripts/check-harness-base.sh":
+      runner: bash
   commands:
     harness-integrity:
       run: bash .claude/verify-harness.sh
-    harness-base:
-      # The enforcement files must equal the merge base with the remote default branch, read from that commit, so a commit that replaces verify-harness.sh cannot judge itself.
-      run: bash scripts/check-harness-base.sh
     docs-check:
       run: bash scripts/check-docs.sh
     deps:
