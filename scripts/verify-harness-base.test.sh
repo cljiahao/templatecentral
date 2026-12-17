@@ -334,7 +334,7 @@ OUT=$(cd "$D" && env -u CI bash .claude/verify-harness.sh --base origin/main 2>&
 check 0 "$EC" "probe 8c: a base with no harness is left to the ratchet ($OUT)"
 
 # 9 the real wrappers. The text of the lefthook pre-push step and of each CI step is read out of the seeded yaml and run in the fixture, so a typo in a wrapper fails here.
-# wrapper_text <yaml> <lefthook|ci>: the run text of the harness-base command, or of the step that runs the base check. Plain python3, no PyYAML: the CI job that runs this test has none.
+# wrapper_text <yaml> <lefthook|ci>: the runner and script of the base-check script entry, or of the step that runs the base check. Plain python3, no PyYAML: the CI job that runs this test has none.
 wrapper_text() {
   python3 -c '
 import sys
@@ -350,10 +350,10 @@ def block(start):
     m = min(indent(l) for l in out if l.strip())
     return "\n".join(l[m:] for l in out)
 if kind == "lefthook":
-    at = next(i for i, l in enumerate(lines) if l.strip() == "harness-base:")
-    run = next(l for l in lines[at + 1:] if l.strip().startswith("run:"))
-    v = run.split("run:", 1)[1].strip()
-    print(v[1:-1].replace("\x27\x27", "\x27") if v.startswith("\x27") else v)
+    # The base check is a lefthook script, not a command: lefthook skips every command when the push only deletes files. Its text is the runner and the script.
+    at = next(i for i, l in enumerate(lines) if l.strip() == "\"../../scripts/check-harness-base.sh\":")
+    runner = next(l for l in lines[at + 1:] if l.strip().startswith("runner:"))
+    print(runner.split("runner:", 1)[1].strip() + " scripts/check-harness-base.sh")
 else:
     at = next(i for i, l in enumerate(lines) if "Harness files match" in l)
     if lines[at].lstrip().startswith("- name:"):
@@ -414,6 +414,100 @@ for var in LH_TS LH_PY; do
   run_wrapper lefthook "${!var}"; check 0 "$EC" "wrapper $var: a base without the checker skips ($OUT)"
   check "harness base check skipped: base has no verify-harness.sh" "$OUT" "wrapper $var: says it skipped"
 done
+
+# 11 the real lefthook, on a real push. lefthook skips every pre-push command and job when the push adds or changes no file, so a push that only deletes a protected file used to reach no check at all. The base check is a lefthook script, which is never skipped.
+# The fixture keeps the seeded pre-push header and its scripts entry (and a harness-base command if the seeded file still has one), and swaps the seeded commands for one command that has a glob, so the run-or-skip behaviour of the other jobs is visible without pnpm. A real bare remote with origin/HEAD set is needed: without origin/HEAD lefthook falls back to every file and runs everything.
+for f in template-ts template-py; do
+  grep -q '^    "\.\./\.\./scripts/check-harness-base\.sh":' "$SK/$f/lefthook.yml"; check 0 "$?" "probe 11: $f/lefthook.yml lists the base check as a script"
+  if grep -q '^    harness-base:' "$SK/$f/lefthook.yml"; then check 0 1 "probe 11: $f/lefthook.yml has no harness-base command"; else check 0 0 "probe 11: $f/lefthook.yml has no harness-base command"; fi
+done
+LHBIN=${LEFTHOOK_BIN:-$(command -v lefthook || true)}
+[ -n "$LHBIN" ] || LHBIN=$(ls /tmp/claude-502/gatevenv/bin/lefthook 2> /dev/null || true)
+if [ -z "$LHBIN" ] || ! "$LHBIN" version > /dev/null 2>&1; then
+  echo "verify-harness-base.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes 11a-11h are skipped"
+else
+  # live_seed <name> [ts|py]: a pristine seeded repository with protect-files.sh, a plain src/old.ts, a bare remote with origin/HEAD set, lefthook installed, and a work branch. Sets D.
+  live_seed() {
+    local name=$1 stack=${2:-ts} lh="$SK/template-$2/lefthook.yml"
+    [ -f "$lh" ] || lh="$SK/template-ts/lefthook.yml"
+    seed "$name"
+    cp "$SK/template-$stack/.claude/hooks/protect-files.sh" "$D/.claude/hooks/protect-files.sh" 2> /dev/null || cp "$SK/template-ts/.claude/hooks/protect-files.sh" "$D/.claude/hooks/protect-files.sh"
+    echo 'export const old = 1' > "$D/src/old.ts"
+    echo '# readme' > "$D/README.md"
+    python3 - "$lh" "$D/lefthook.yml" <<'PY'
+import sys
+src = open(sys.argv[1]).read().split("\n")
+at = next(i for i, l in enumerate(src) if l.startswith("pre-push:"))
+head = []
+for l in src[at:]:
+    if l.strip() == "commands:": break
+    head.append(l)
+tail = ["  commands:", "    ts-job:", "      glob: \"*.ts\"", "      run: echo ts-job-ran"]
+# An older seeded file ran the base check as a command: keep it as it was, so the fixture shows what that shape did.
+for i, l in enumerate(src):
+    if l.strip() == "harness-base:":
+        tail += [l, next(x for x in src[i + 1:] if x.strip().startswith("run:"))]
+open(sys.argv[2], "w").write("\n".join(head + tail) + "\n")
+PY
+    write_manifest "$D" 8.0.0 "${HASHED[@]}" .claude/hooks/protect-files.sh
+    (cd "$D" && git add -A && git commit -q -m seed2 \
+      && git clone -q --bare . "$T/$name.git" && git remote add origin "$T/$name.git" && git fetch -q origin \
+      && git remote set-head origin main && git checkout -q -b work \
+      && "$LHBIN" install > /dev/null 2>&1)
+  }
+  # live_push: git push origin work, with lefthook's hook. Sets OUT and EC.
+  live_push() { OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS git push origin work 2>&1); EC=$?; }
+  live_commit() { (cd "$D" && git add -A && git commit -q -m "${1:-c}"); }
+  for stack in ts py; do
+    # 11a deletion only: the case that used to be skipped
+    live_seed "l1$stack" "$stack"; (cd "$D" && git rm -q .claude/hooks/protect-files.sh); live_commit del
+    live_push; check 1 "$EC" "probe 11a ($stack): a deletion-only push of protect-files.sh is refused ($OUT)"
+    has "DELETED vs base: .claude/hooks/protect-files.sh" "$OUT" "probe 11a ($stack): names the deleted hook"
+    # 11b another protected guard script
+    live_seed "l2$stack" "$stack"; (cd "$D" && git rm -q .claude/hooks/block-env-access.sh); live_commit del
+    live_push; check 1 "$EC" "probe 11b ($stack): a deletion-only push of another guard script is refused ($OUT)"
+    has "DELETED vs base: .claude/hooks/block-env-access.sh" "$OUT" "probe 11b ($stack): names the deleted hook"
+    # 11c deletion plus an edit
+    live_seed "l3$stack" "$stack"; (cd "$D" && git rm -q .claude/hooks/protect-files.sh && echo 'export const b = 2' >> src/app.ts); live_commit del-edit
+    live_push; check 1 "$EC" "probe 11c ($stack): a deletion plus an edit is refused ($OUT)"
+    has "DELETED vs base: .claude/hooks/protect-files.sh" "$OUT" "probe 11c ($stack): names the deleted hook"
+    # 11d deletion plus a rename (the rename is an add and a delete)
+    live_seed "l3r$stack" "$stack"; (cd "$D" && git rm -q .claude/hooks/protect-files.sh && git mv src/old.ts src/older.ts); live_commit del-rename
+    live_push; check 1 "$EC" "probe 11d ($stack): a deletion plus a rename is refused ($OUT)"
+    has "DELETED vs base: .claude/hooks/protect-files.sh" "$OUT" "probe 11d ($stack): names the deleted hook"
+    # 11e deletion in the first of two commits, the second commit only adds a file back elsewhere
+    live_seed "l4$stack" "$stack"; (cd "$D" && git rm -q .claude/hooks/protect-files.sh); live_commit del
+    (cd "$D" && echo '# more' >> README.md); live_commit docs
+    live_push; check 1 "$EC" "probe 11e ($stack): a deletion split across two commits is refused ($OUT)"
+    has "DELETED vs base: .claude/hooks/protect-files.sh" "$OUT" "probe 11e ($stack): names the deleted hook"
+    # 11f deletion in the first commit, a delete-only second commit
+    live_seed "l4b$stack" "$stack"; (cd "$D" && git rm -q .claude/hooks/protect-files.sh); live_commit del
+    (cd "$D" && git rm -q src/old.ts); live_commit del2
+    live_push; check 1 "$EC" "probe 11f ($stack): two delete-only commits are refused ($OUT)"
+    # 11g the first push of a new branch: the remote has no such branch yet
+    live_seed "l5$stack" "$stack"; (cd "$D" && git checkout -q -b fresh && git rm -q .claude/hooks/protect-files.sh); live_commit del
+    OUT=$(cd "$D" && env -u CI git push origin fresh 2>&1); EC=$?
+    check 1 "$EC" "probe 11g ($stack): the first push of a new branch that deletes a protected file is refused ($OUT)"
+    has "DELETED vs base: .claude/hooks/protect-files.sh" "$OUT" "probe 11g ($stack): names the deleted hook"
+    # 11h must allow: a deletion-only push of an ordinary file
+    live_seed "l6$stack" "$stack"; (cd "$D" && git rm -q src/old.ts); live_commit del-old
+    live_push; check 0 "$EC" "probe 11h ($stack): a deletion-only push of a normal file passes ($OUT)"
+    has "matches the base commit" "$OUT" "probe 11h ($stack): the base check ran"
+    # 11i must allow: an edit-only push. The glob job runs for a .ts edit and skips for a .md edit.
+    live_seed "l7$stack" "$stack"; (cd "$D" && echo 'export const b = 2' >> src/old.ts); live_commit edit-ts
+    live_push; check 0 "$EC" "probe 11i ($stack): an edit-only push passes ($OUT)"
+    has "ts-job-ran" "$OUT" "probe 11i ($stack): the glob job still runs for a ts edit"
+    has "matches the base commit" "$OUT" "probe 11i ($stack): the base check ran"
+    live_seed "l7m$stack" "$stack"; (cd "$D" && echo more >> README.md); live_commit edit-md
+    live_push; check 0 "$EC" "probe 11i ($stack): a markdown-only push passes ($OUT)"
+    if [[ "$OUT" == *ts-job-ran* ]]; then check 0 1 "probe 11i ($stack): the glob job skips for a markdown edit"; else check 0 0 "probe 11i ($stack): the glob job skips for a markdown edit"; fi
+    # 11j must allow: an empty push (nothing new to send) passes quickly
+    live_seed "l8$stack" "$stack"
+    START=$(date +%s); live_push; END=$(date +%s)
+    check 0 "$EC" "probe 11j ($stack): an empty push passes ($OUT)"
+    [ $((END - START)) -le 20 ]; check 0 "$?" "probe 11j ($stack): an empty push is quick"
+  done
+fi
 
 [ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"
 [ "$FAIL" -eq 0 ]

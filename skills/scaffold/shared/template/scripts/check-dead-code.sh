@@ -3,6 +3,7 @@
 # An app is found by its tracked files, in any folder: a package.json that names next, vite or @nestjs/core, or has a knip config; a requirements*.txt, requirements.in or pyproject.toml that names fastapi.
 # A TypeScript app needs knip.json or knip.jsonc and knip in node_modules (pnpm exec knip). A fastapi app needs [tool.vulture] in pyproject.toml and vulture in .venv/bin or on the PATH.
 # Findings print one per line as "path:line: message" so scripts/gate-baselined.sh deadcode can forgive the ones recorded at adoption. Allowed leftovers are config entries only: ignoreIssues, ignoreDependencies, ignoreUnresolved and entry in knip.jsonc, ignore_names, ignore_decorators and exclude in [tool.vulture], each with a comment saying why.
+# A build that emits .js beside the .ts sources never changes the result: those gitignored build outputs are hidden from knip while it runs.
 # Fails closed: an app with no config, a missing tool (one line, never a skip), a tool that crashed or printed nothing readable.
 # Nothing checked (exit 0, own line): no TypeScript or fastapi app in the tracked files.
 # Exit: 0 clean or nothing checked, 1 a finding or a missing rule, 2 it could not run (no git, unreadable input).
@@ -29,7 +30,17 @@ command -v git > /dev/null 2>&1 || die "git is not installed"
 top=$(git rev-parse --show-toplevel 2> /dev/null) || die "not a git repository"
 cd "$top" || die "cannot enter $top"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-dead-code.XXXXXX") || die "cannot create a temporary folder in ${TMPDIR:-/tmp}"
-trap 'rm -rf "$tmp"' EXIT
+# Build outputs hidden from knip (see hide_strays) go back on exit, on every path.
+restore_strays() {
+  local h
+  [ -s "$tmp/hidden.txt" ] || return 0
+  while IFS= read -r -d '' h; do
+    [ -e "$h.tc-hidden" ] && mv -- "$h.tc-hidden" "$h"
+  done < "$tmp/hidden.txt"
+  : > "$tmp/hidden.txt"
+}
+trap 'restore_strays; rm -rf "$tmp"' EXIT
+trap 'exit 130' INT TERM HUP
 
 git -c core.quotepath=false ls-files -z --cached --others --exclude-standard > "$tmp/all.z" 2> "$tmp/err.txt" || die "git ls-files failed: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
 
@@ -89,6 +100,32 @@ knip_lines() {
   ' "$1"
 }
 
+# knip resolves an extensionless import to a .js file before the .ts file beside it, so a build that emits .js next to the .ts sources (tsc without an outDir) would make knip report the .ts file as unused. Hides each gitignored, untracked .js/.mjs/.cjs/.jsx file that has a same-name TypeScript source in the working tree (renamed to <name>.tc-hidden until the run ends). A .js with no .ts beside it, and any tracked .js, stay as they are.
+: > "$tmp/hidden.txt"
+hide_strays() {
+  local dir=$1 p stem ext src found
+  git -c core.quotepath=false ls-files -z --others --ignored --exclude-standard --directory -- "$dir" > "$tmp/ign.z" 2> "$tmp/err.txt" || die "git ls-files failed: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
+  while IFS= read -r -d '' p; do
+    case "$p" in
+      */) continue ;;
+      *.js) stem=${p%.js} ext='ts tsx' ;;
+      *.jsx) stem=${p%.jsx} ext='tsx' ;;
+      *.mjs) stem=${p%.mjs} ext='mts' ;;
+      *.cjs) stem=${p%.cjs} ext='cts' ;;
+      *) continue ;;
+    esac
+    [ -f "$p" ] && [ ! -L "$p" ] || continue
+    found=0
+    for src in $ext; do
+      if [ -f "$stem.$src" ] && grep -a -z -F -x -q -e "$stem.$src" "$tmp/all.z"; then found=1; fi
+    done
+    [ "$found" -eq 1 ] || continue
+    [ ! -e "$p.tc-hidden" ] || continue
+    mv -- "$p" "$p.tc-hidden" || die "cannot hide the build output $p"
+    printf '%s\0' "$p" >> "$tmp/hidden.txt"
+  done < "$tmp/ign.z"
+}
+
 # Checks the TypeScript app folder $1.
 check_ts() {
   local dir=$1 label=$1 cfg='' out rc
@@ -104,8 +141,10 @@ check_ts() {
     return
   fi
   out=$tmp/knip.json
+  hide_strays "$dir"
   (cd "$dir" && node_modules/.bin/knip --reporter json --no-progress) > "$out" 2> "$tmp/knip.err"
   rc=$?
+  restore_strays
   checked=$((checked + 1))
   if [ "$rc" -gt 1 ]; then
     fail "$label: knip exited $rc. Output: $(head -n 3 "$tmp/knip.err" | tr '\n' ' ')"
