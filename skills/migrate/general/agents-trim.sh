@@ -66,7 +66,7 @@ fi
 # Commands (fastapi): a plain `ruff check` or `pyright` in the Commands section exits 1 on an adopted tree whose findings the gate baseline forgives, so it is routed
 # through scripts/gate-baselined.sh, the entry point the seeded gates use. Allow-list of the forms rewritten (every match on a line, each judged on its own): the bare tool, or
 # the tool after `uv run `, `poetry run `, `pipenv run ` or `[path/]python[3] [-I] -m `, at the start of the line or after a backtick, `(`, `;`, `|`, `&&` or `$`. The wrapper goes before the
-# whole command. Any other form (a path to the tool, an env prefix, another runner) is left as it is and named in a NOTE: the wrapper needs the bare tool word. Text after a `#` is not read.
+# whole command. Any other form (a path to the tool, an env prefix, another runner) is left as it is and named in a NOTE: the wrapper needs the bare tool word. A match at the start of a line that continues the previous line (it ends in a backslash) is no command start, so that line is left as it is with a NOTE. Text after a `#` is not read.
 if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$AG" ]; then
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
   cnotes=$(mktemp "$P/.AGENTS.cnotes.XXXXXX") || { rm -f -- "$tmp"; die "cannot create a temp file in $P"; }
@@ -87,6 +87,7 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
         b = substr(line, 1, st - 1)
         if (b ~ /gate-baselined\.sh (lint|types) -- $/) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
         if (ok && b !~ /(^|[`(;|]|&&|\$) *$/) ok = 0
+        if (ok && cont && b ~ /^[ \t]*$/) ok = 0
         if (!ok) {
           if (!noted) { t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; print "NOTE     Commands line " ln " calls " tool " in a form this script does not rewrite: left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf; noted = 1 }
           out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue
@@ -99,9 +100,9 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
     }
     /^[[:space:]]*(```|~~~)/ { fence = !fence }
     !fence && /^## / { cmds = ($0 ~ /^## Commands[[:space:]\r]*$/) }
-    { noted = 0 }
+    { noted = 0; cont = prevcont; orig = $0 }
     cmds { $0 = wrapline($0, NR) }
-    { print }' "$AG" > "$tmp"; then
+    { prevcont = (orig ~ /\\[ \t\r]*$/); print }' "$AG" > "$tmp"; then
     if ! cmp -s "$AG" "$tmp"; then
       cat "$tmp" > "$AG" && echo "rewrote  Commands: plain ruff check / pyright now run through scripts/gate-baselined.sh (the entry point that honours the gate baseline)"
     fi

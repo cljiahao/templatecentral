@@ -306,6 +306,19 @@ awk '/^## Commands/ { print; print "```bash"
   print ".venv/bin/ruff check src/"
   print "npx pyright src/"
   print "FOO=1 ruff check src/"
+  print "pipenv run ruff check src/"
+  print "python -m pyright src/"
+  print "true && ruff check src/"
+  print "true; pyright src/"
+  print "echo x | ruff check -"
+  print "out=$(ruff check src/)"
+  print "uv run \\"
+  print "  ruff check src/"
+  print "FOO=2 \\"
+  print "  pyright src/"
+  print "ruff check src/ \\"
+  print ""
+  print "pyright src/"
   print "```"; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new" && mv "$a/AGENTS.new" "$a/AGENTS.md"; rerecord "$a"
 out=$(bash "$TRIM" "$a" 2>&1)
 cl=$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md")
@@ -318,6 +331,17 @@ for keep in ".venv/bin/ruff check src/" "npx pyright src/" "FOO=1 ruff check src
   check 1 "$(grep -cxF "$keep" <<< "$cl")" "fastapi forms: unchanged [$keep]"
   check 1 "$(grep -c "^NOTE .*Commands line .*($keep)" <<< "$out")" "fastapi forms: NOTE names [$keep]"
 done
+for want in "$W lint -- pipenv run ruff check src/" "$W types -- python -m pyright src/" "true && $W lint -- ruff check src/" "true; $W types -- pyright src/" "echo x | $W lint -- ruff check -" \
+  "out=\$($W lint -- ruff check src/)" "$W lint -- ruff check src/ \\" "$W types -- pyright src/"; do
+  check 1 "$(grep -cxF -- "$want" <<< "$cl")" "fastapi forms: [$want]"
+done
+# a tool at the start of a backslash-continuation line is no command start: unchanged, with a NOTE
+for keep in "  ruff check src/" "  pyright src/"; do
+  check 1 "$(grep -cxF -- "$keep" <<< "$cl")" "fastapi forms: continuation line unchanged [$keep]"
+  check 1 "$(grep -cF "left as it is ($(sed 's/^ *//' <<< "$keep"))" <<< "$out")" "fastapi forms: NOTE for continuation [$keep]"
+done
+check 1 "$(grep -cxF -- "uv run \\" <<< "$cl")" "fastapi forms: continued uv run line unchanged"
+check 1 "$(grep -cxF -- "FOO=2 \\" <<< "$cl")" "fastapi forms: continued env line unchanged"
 check 0 "$(grep -c 'bin/bash\|run bash\|-- bash' <<< "$cl")" "fastapi forms: no wrapper spliced inside a command"
 twice "$a" "fastapi forms"
 # without the wrapper script the Commands stay as they are
