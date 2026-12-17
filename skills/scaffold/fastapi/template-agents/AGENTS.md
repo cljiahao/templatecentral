@@ -5,7 +5,7 @@
 FastAPI · Python 3.14 · Pydantic v2 · Uvicorn · Ruff · pytest · pyright
 
 ## Commands
-`python src/main.py` (localhost:8000) · `python -m pytest test/ --cov=src -v` · `ruff check src/ test/` · `ruff format src/ test/` · `python -m pyright src/` · `lefthook run pre-push` (gates)
+`python src/main.py` (localhost:8000) · `python -m pytest test/ --cov=src -v` · `bash scripts/gate-baselined.sh lint -- ruff check src/ test/` · `ruff format src/ test/` · `bash scripts/gate-baselined.sh types -- python -I -m pyright src/` · `lefthook run pre-push` (gates)
 
 ## Architecture
 - Layered api → models; details in `.claude/rules/fastapi.md`

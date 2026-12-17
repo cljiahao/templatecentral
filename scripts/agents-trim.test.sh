@@ -7,7 +7,12 @@
 # (2b) a 7.2.2-sized project (old stack file with Skills, project notes, the 5 KB 7.2.2 tail; 8-12 KB) migrates to at most 6 KB, the harness.json record and base snapshot match, and verify-harness.sh passes; sizes are printed;
 # (5) the managed tail is prettier-formatted: after a scaffold and after a trim (tight tail, text hard against the markers, project Skills section, CRLF file) `prettier --check AGENTS.md` passes when prettier is found
 #     (PRETTIER=<bin>, prettier on PATH, an npx cache copy, or npx), the blank-line rules hold either way (one blank line after BEGIN, before END and around each tail heading), a second trim is byte-identical, and the tail names no retired hook;
-# (3) an edited Skills section stays, with a NOTE, while the tail is still refreshed; (4) a tail without markers is a NOTE and the file's tail is untouched.
+# (3) an edited Skills section stays, with a NOTE, while the tail is still refreshed;
+# (a) an old tail with no markers is recognised as templateCentral's (allow-list of seeded lines), wrapped and trimmed to the lean size, prettier-clean and idempotent;
+# (b) a project line inside the old tail (wrapped or not) is moved above the block under a notes heading and named in the output, never dropped;
+# (c) a tail under `## AI Harness` that is not templateCentral's text is left alone with a NOTE, and a file with no tail gets a NOTE;
+# (e) the Commands section names the command that honours the gate baseline (seeded fastapi and JS stacks), and trim routes an adopted fastapi project's plain ruff check / pyright through scripts/gate-baselined.sh.
+# shellcheck disable=SC2016 # the checks grep for literal backticks inside single quotes
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -60,6 +65,48 @@ oldformat() {
   rerecord "$d"
 }
 
+# ---- (5) the managed tail is prettier-formatted and a second trim changes nothing
+# Prettier: PRETTIER, else prettier on PATH, else a copy in the npx cache, else npx (needs the network). None found: only the blank-line rules run.
+PRET=${PRETTIER:-}
+[[ -n "$PRET" ]] || PRET=$(command -v prettier || true)
+if [[ -z "$PRET" ]]; then
+  for c in "$HOME"/.npm/_npx/*/node_modules/.bin/prettier; do [[ -x "$c" ]] && { PRET=$c; break; }; done
+fi
+if [[ -z "$PRET" ]] && command -v npx > /dev/null 2>&1 && npx --yes prettier@3 --version > /dev/null 2>&1; then PRET="npx --yes prettier@3"; fi
+echo "== prettier tail (prettier: ${PRET:-none, blank-line rules only})"
+# pcheck <file> <description>: prettier --check passes on the managed tail block (skipped without prettier). The stack body above it is formatted by the scaffold's Step 2, not by the tail part, so only the block is checked.
+pcheck() {
+  [[ -n "$PRET" ]] || return 0
+  local blk="$T/tail-block.md" out
+  tr -d '\r' < "$1" | sed -n '/^<!-- BEGIN:templatecentral-tail/,/^<!-- END:templatecentral-tail/p' > "$blk"
+  # shellcheck disable=SC2086
+  out=$($PRET --no-config --no-editorconfig --check "$blk" 2>&1); check 0 "$?" "$2: prettier --check on the tail block ($out)"
+}
+# rules <file> <description>: blank line after BEGIN, before END and around each `## ` heading inside the tail.
+rules() {
+  local bad
+  bad=$(tr -d '\r' < "$1" | awk -v bm="$BM" -v em="$EM" '
+    { l[NR] = $0 } $0 == bm { b = NR } $0 == em { e = NR }
+    END {
+      if (!b || !e) { print "no markers"; exit }
+      if (l[b + 1] != "") print "no blank line after BEGIN"
+      if (b > 1 && l[b - 1] != "") print "no blank line before BEGIN"
+      if (e < NR && l[e + 1] != "") print "no blank line after END"
+      if (l[e - 1] != "") print "no blank line before END"
+      for (i = b + 1; i < e; i++) if (l[i] ~ /^## /) { if (l[i - 1] != "" && i - 1 != b) print "no blank before: " l[i]; if (l[i + 1] != "") print "no blank after: " l[i] }
+    }')
+  check "" "$bad" "$2: blank-line rules"
+}
+# twice <dir> <description>: a second trim leaves AGENTS.md byte-identical.
+twice() { local b; b=$(sha "$1/AGENTS.md"); bash "$TRIM" "$1" > /dev/null 2>&1; check "$b" "$(sha "$1/AGENTS.md")" "$2: a second trim changes nothing"; }
+# tighten <dir>: the text an older tc-copy.sh wrote: no blank line after BEGIN, before END or around headings; project text hard against both markers.
+tighten() {
+  awk -v bm="$BM" -v em="$EM" '
+    $0 == bm { print "Team rule: keep migrations reversible."; print; t = 1; next }
+    $0 == em { print; print "Trailing team rule: ask before deleting data."; t = 0; next }
+    t && $0 == "" { next }
+    { print }' "$1/AGENTS.md" > "$1/AGENTS.new" && mv "$1/AGENTS.new" "$1/AGENTS.md"
+}
 for s in nextjs nestjs vite-react fastapi; do
   echo "== $s"
   f="$T/$s-fresh"; seed "$f" "$s" || continue
@@ -122,61 +169,65 @@ for s in nextjs nestjs vite-react fastapi; do
   check 0 "$(grep -c '^## Git Workflow' "$e/AGENTS.md")" "$s edited: tail still refreshed"
   check "$(sha "$e/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$e/.claude/harness.json")" "$s edited: record matches"
 
-  # old tail without markers
+  # (a) old tail without markers: recognised as templateCentral's, wrapped and trimmed to the lean tail
   n="$T/$s-nomark"; seed "$n" "$s" || continue; oldformat "$n" "$s"
   awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$n/AGENTS.md" > "$n/AGENTS.new" && mv "$n/AGENTS.new" "$n/AGENTS.md"; rerecord "$n"
   out=$(bash "$TRIM" "$n" 2>&1)
   check 0 "$(grep -c '^## Skills$' "$n/AGENTS.md")" "$s nomark: Skills section still removed"
-  check 1 "$(grep -c '^## Git Workflow' "$n/AGENTS.md")" "$s nomark: unmarked tail left alone"
-  check 1 "$(grep -c '^NOTE .*no templatecentral-tail markers' <<< "$out")" "$s nomark: NOTE printed"
-  hl=$(grep -n '^## AI Harness' "$n/AGENTS.md" | head -1 | cut -d: -f1)
-  check 1 "$(grep -c "AGENTS.md line $hl is '## AI Harness'" <<< "$out")" "$s nomark: NOTE names the exact heading line"
-  check 1 "$(grep -cF "$BM" <<< "$out")" "$s nomark: NOTE prints the exact BEGIN marker"
-  check 1 "$(grep -cF "$EM" <<< "$out")" "$s nomark: NOTE prints the exact END marker"
+  check 0 "$(grep -c '^## Git Workflow' "$n/AGENTS.md")" "$s nomark: unmarked old tail replaced"
+  check 1 "$(grep -c '^wrapped ' <<< "$out")" "$s nomark: wrap reported ($out)"
+  check 0 "$(grep -c '^kept ' <<< "$out")" "$s nomark: nothing of the project's moved"
+  check 0 "$(grep -c '^NOTE' <<< "$out")" "$s nomark: no NOTE"
+  check 1 "$(grep -c "^$BM\$" "$n/AGENTS.md")" "$s nomark: one BEGIN marker"
+  check 1 "$(grep -c "^$EM\$" "$n/AGENTS.md")" "$s nomark: one END marker"
+  check 1 "$(grep -c 'Team rule: keep migrations reversible' "$n/AGENTS.md")" "$s nomark: project note kept"
+  check "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | shasum | cut -d' ' -f1)" "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$n/AGENTS.md" | shasum | cut -d' ' -f1)" "$s nomark: tail equals a fresh scaffold's tail"
+  check 1 "$(( $(wc -c < "$n/AGENTS.md") <= 6144 ))" "$s nomark: lean size"
+  check "$(sha "$n/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$n/.claude/harness.json")" "$s nomark: record matches"
+  nb=$(sha "$n/AGENTS.md"); bash "$TRIM" "$n" > /dev/null 2>&1; check "$nb" "$(sha "$n/AGENTS.md")" "$s nomark: a second trim changes nothing"
+  rules "$n/AGENTS.md" "$s nomark"; pcheck "$n/AGENTS.md" "$s nomark"
+
+  # (b) a project line inside the old tail (unmarked, then hand-wrapped) is moved out above the block, named in the output, never dropped
+  for kind in unmarked marked; do
+    m="$T/$s-keep-$kind"; seed "$m" "$s" || continue; oldformat "$m" "$s"
+    awk -v bm="$BM" -v em="$EM" -v kind="$kind" '
+      $0 == bm && kind == "unmarked" { next } $0 == em && kind == "unmarked" { next }
+      { print } /^## Git Workflow/ { print "Our rule: deploys freeze on Fridays." }
+      /^## Security/ { print "Capture notes go in docs/notes.md." }' "$m/AGENTS.md" > "$m/AGENTS.new" && mv "$m/AGENTS.new" "$m/AGENTS.md"; rerecord "$m"
+    out=$(bash "$TRIM" "$m" 2>&1); check 0 "$?" "$s keep $kind: exit 0"
+    check 1 "$(grep -c '^Our rule: deploys freeze on Fridays.$' "$m/AGENTS.md")" "$s keep $kind: first project line kept once"
+    check 1 "$(grep -c '^Capture notes go in docs/notes.md.$' "$m/AGENTS.md")" "$s keep $kind: second project line kept once"
+    check 2 "$(grep -c '^kept \|^           old line ' <<< "$out" | awk '{print ($1 == 3) ? 2 : $1}')" "$s keep $kind: both lines named in the output ($out)"
+    check 1 "$(grep -c 'Our rule: deploys freeze on Fridays' <<< "$out")" "$s keep $kind: output names the line"
+    check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$m/AGENTS.md" | grep -c 'deploys freeze\|Capture notes')" "$s keep $kind: nothing of the project's inside the managed block"
+    check 1 "$(grep -c '^## Project notes kept from the old tail' "$m/AGENTS.md")" "$s keep $kind: notes heading added"
+    check 0 "$(grep -c '^## Git Workflow\|^## Skills Security' "$m/AGENTS.md")" "$s keep $kind: old tail sections gone"
+    twice "$m" "$s keep $kind"; rules "$m/AGENTS.md" "$s keep $kind"; pcheck "$m/AGENTS.md" "$s keep $kind"
+    check 1 "$(grep -c '^## Project notes kept from the old tail' "$m/AGENTS.md")" "$s keep $kind: still one notes heading after a second run"
+  done
+
+  # (c) an arbitrary tail under `## AI Harness` is not templateCentral's: left alone, with a NOTE
+  x="$T/$s-arb"; seed "$x" "$s" || continue; oldformat "$x" "$s"
+  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$x/AGENTS.md" > "$x/AGENTS.new" && mv "$x/AGENTS.new" "$x/AGENTS.md"
+  awk '/^## AI Harness/ { print; getline; print; print "We run our own hooks from tools/hooks: see the wiki."; next } { print }' "$x/AGENTS.md" > "$x/AGENTS.new" && mv "$x/AGENTS.new" "$x/AGENTS.md"; rerecord "$x"
+  xb=$(sed -n '/^## AI Harness/,$p' "$x/AGENTS.md" | shasum); out=$(bash "$TRIM" "$x" 2>&1)
+  check 1 "$(grep -c '^NOTE .*no templatecentral-tail markers' <<< "$out")" "$s arbitrary: NOTE printed"
+  check 1 "$(grep -c 'We run our own hooks' <<< "$out")" "$s arbitrary: NOTE names the foreign line"
+  check 1 "$(grep -c '^## Git Workflow' "$x/AGENTS.md")" "$s arbitrary: tail left alone"
+  check 0 "$(grep -c 'BEGIN:templatecentral-tail' "$x/AGENTS.md")" "$s arbitrary: no marker added"
+  check "$xb" "$(sed -n '/^## AI Harness/,$p' "$x/AGENTS.md" | shasum)" "$s arbitrary: the tail is byte-identical"
+  hl=$(grep -n '^## AI Harness' "$x/AGENTS.md" | head -1 | cut -d: -f1)
+  check 1 "$(grep -c "line $hl" <<< "$out")" "$s arbitrary: NOTE names the heading line"
+  check 1 "$(grep -cF "$BM" <<< "$out")" "$s arbitrary: NOTE prints the exact BEGIN marker"
+  check 1 "$(grep -cF "$EM" <<< "$out")" "$s arbitrary: NOTE prints the exact END marker"
+  # no tail at all: nothing to wrap
+  y="$T/$s-nohead"; seed "$y" "$s" || continue
+  awk -v bm="$BM" '$0 == bm { exit } { print }' "$y/AGENTS.md" > "$y/AGENTS.new" && mv "$y/AGENTS.new" "$y/AGENTS.md"; rerecord "$y"
+  yb=$(sha "$y/AGENTS.md"); out=$(bash "$TRIM" "$y" 2>&1)
+  check 1 "$(grep -c "^NOTE .*no '## AI Harness' heading" <<< "$out")" "$s noheading: NOTE printed"
+  check "$yb" "$(sha "$y/AGENTS.md")" "$s noheading: AGENTS.md untouched"
 done
 
-# ---- (5) the managed tail is prettier-formatted and a second trim changes nothing
-# Prettier: PRETTIER, else prettier on PATH, else a copy in the npx cache, else npx (needs the network). None found: only the blank-line rules run.
-PRET=${PRETTIER:-}
-[[ -n "$PRET" ]] || PRET=$(command -v prettier || true)
-if [[ -z "$PRET" ]]; then
-  for c in "$HOME"/.npm/_npx/*/node_modules/.bin/prettier; do [[ -x "$c" ]] && { PRET=$c; break; }; done
-fi
-if [[ -z "$PRET" ]] && command -v npx > /dev/null 2>&1 && npx --yes prettier@3 --version > /dev/null 2>&1; then PRET="npx --yes prettier@3"; fi
-echo "== prettier tail (prettier: ${PRET:-none, blank-line rules only})"
-# pcheck <file> <description>: prettier --check passes on the managed tail block (skipped without prettier). The stack body above it is formatted by the scaffold's Step 2, not by the tail part, so only the block is checked.
-pcheck() {
-  [[ -n "$PRET" ]] || return 0
-  local blk="$T/tail-block.md" out
-  tr -d '\r' < "$1" | sed -n '/^<!-- BEGIN:templatecentral-tail/,/^<!-- END:templatecentral-tail/p' > "$blk"
-  # shellcheck disable=SC2086
-  out=$($PRET --no-config --no-editorconfig --check "$blk" 2>&1); check 0 "$?" "$2: prettier --check on the tail block ($out)"
-}
-# rules <file> <description>: blank line after BEGIN, before END and around each `## ` heading inside the tail.
-rules() {
-  local bad
-  bad=$(tr -d '\r' < "$1" | awk -v bm="$BM" -v em="$EM" '
-    { l[NR] = $0 } $0 == bm { b = NR } $0 == em { e = NR }
-    END {
-      if (!b || !e) { print "no markers"; exit }
-      if (l[b + 1] != "") print "no blank line after BEGIN"
-      if (b > 1 && l[b - 1] != "") print "no blank line before BEGIN"
-      if (e < NR && l[e + 1] != "") print "no blank line after END"
-      if (l[e - 1] != "") print "no blank line before END"
-      for (i = b + 1; i < e; i++) if (l[i] ~ /^## /) { if (l[i - 1] != "" && i - 1 != b) print "no blank before: " l[i]; if (l[i + 1] != "") print "no blank after: " l[i] }
-    }')
-  check "" "$bad" "$2: blank-line rules"
-}
-# twice <dir> <description>: a second trim leaves AGENTS.md byte-identical.
-twice() { local b; b=$(sha "$1/AGENTS.md"); bash "$TRIM" "$1" > /dev/null 2>&1; check "$b" "$(sha "$1/AGENTS.md")" "$2: a second trim changes nothing"; }
-# tighten <dir>: the text an older tc-copy.sh wrote: no blank line after BEGIN, before END or around headings; project text hard against both markers.
-tighten() {
-  awk -v bm="$BM" -v em="$EM" '
-    $0 == bm { print "Team rule: keep migrations reversible."; print; t = 1; next }
-    $0 == em { print; print "Trailing team rule: ask before deleting data."; t = 0; next }
-    t && $0 == "" { next }
-    { print }' "$1/AGENTS.md" > "$1/AGENTS.new" && mv "$1/AGENTS.new" "$1/AGENTS.md"
-}
 for s in nextjs nestjs vite-react fastapi; do
   echo "== $s tail format"
   f="$T/$s-pfresh"; seed "$f" "$s" || continue
@@ -208,6 +259,45 @@ for s in nextjs nestjs vite-react fastapi; do
   check 1 "$(grep -c 'Team rule: keep migrations reversible.' "$c/AGENTS.md")" "$s crlf: project rule kept"
   twice "$c" "$s crlf"
 done
+
+# ---- (e) Commands name the command that honours the gate baseline
+echo "== commands"
+for s in nextjs nestjs vite-react fastapi; do
+  f="$T/$s-cmds"; seed "$f" "$s" || continue
+  cl=$(sed -n '/^## Commands/,/^## /p' "$f/AGENTS.md")
+  if [[ "$s" == fastapi ]]; then
+    check 1 "$(grep -c 'gate-baselined.sh lint -- ruff check src/ test/' <<< "$cl")" "$s commands: lint through the baseline wrapper"
+    check 1 "$(grep -c 'gate-baselined.sh types -- python -I -m pyright src/' <<< "$cl")" "$s commands: types through the baseline wrapper"
+    check 0 "$(grep -c '` · `ruff check\|^`ruff check' <<< "$cl")" "$s commands: no plain ruff check"
+  else
+    check 1 "$(grep -c 'pnpm check' <<< "$cl")" "$s commands: pnpm check (wrapped lint) named"
+    check 0 "$(grep -c 'pnpm lint\|eslint' <<< "$cl")" "$s commands: no plain lint command"
+    check 1 "$(grep -c 'gate-baselined.sh lint -- eslint' "$REPO_ROOT/skills/scaffold/$s/template/package.json")" "$s commands: seeded check runs the baselined lint"
+  fi
+done
+# an adopted fastapi project with the wrapper script: plain ruff / pyright calls in Commands are routed through it; a second trim changes nothing
+for form in bash backtick; do
+  a="$T/fastapi-cmd-$form"; seed "$a" fastapi || continue
+  mkdir -p "$a/scripts"; : > "$a/scripts/gate-baselined.sh"
+  if [[ "$form" == bash ]]; then
+    awk '/^## Commands/ { print; print "```bash"; print "python src/main.py          # dev"; print ".venv/bin/python -m ruff check src/          # lint (after: pip install)"; print "pyright src/ && ruff format src/"; print "```"; skip = 1; next } skip && /^## / { skip = 0 } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new"
+  else
+    awk '/^## Commands/ { print; print "`ruff check src/ test/` · `ruff format src/` · `python -m pyright src/`"; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new"
+  fi
+  mv "$a/AGENTS.new" "$a/AGENTS.md"; rerecord "$a"
+  out=$(bash "$TRIM" "$a" 2>&1)
+  check 1 "$(grep -c '^rewrote  Commands' <<< "$out")" "fastapi $form: Commands rewrite reported ($out)"
+  check 1 "$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md" | grep -c 'bash scripts/gate-baselined.sh lint -- .*ruff check')" "fastapi $form: ruff check wrapped"
+  check 1 "$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md" | grep -c 'bash scripts/gate-baselined.sh types -- .*pyright')" "fastapi $form: pyright wrapped"
+  check 1 "$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md" | grep -c 'ruff format src/')" "fastapi $form: ruff format untouched"
+  check "$(sha "$a/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$a/.claude/harness.json")" "fastapi $form: record matches"
+  twice "$a" "fastapi $form"
+done
+# without the wrapper script the Commands stay as they are
+a="$T/fastapi-cmd-noscript"; seed "$a" fastapi || true
+rm -f "$a/scripts/gate-baselined.sh"
+sed -i.bak 's|`bash scripts/gate-baselined.sh lint -- ruff check src/ test/`|`ruff check src/ test/`|' "$a/AGENTS.md" && rm -f "$a/AGENTS.md.bak"; rerecord "$a"
+bash "$TRIM" "$a" > /dev/null 2>&1; check 1 "$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md" | grep -cF '`ruff check src/ test/`')" "fastapi no script: plain ruff check kept"
 
 # refusals
 check 2 "$(bash "$TRIM" "$T/nope" > /dev/null 2>&1; echo $?)" "a missing folder exits 2"

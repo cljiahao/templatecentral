@@ -5,9 +5,13 @@
 #   1. Removes the templateCentral-generated `## Skills` section, only when its text is byte-identical to a section a past
 #      release seeded (a row for the project's stack in superseded-agents-skills.txt). A section the project edited stays,
 #      and a NOTE says so. A project with no such section is left alone.
-#   2. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). Text outside the
-#      markers is never touched. A tail with no markers is a NOTE that names the exact line of `## AI Harness` and the two marker lines to insert (the wrap stays a hand step: text inside the markers is overwritten); then run this again.
-#   3. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
+#   2. Commands (fastapi): with scripts/gate-baselined.sh present, a plain `ruff check` or `pyright` call in `## Commands` is routed through
+#      `bash scripts/gate-baselined.sh lint|types -- ...`, the entry point that honours the gate baseline.
+#   3. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). An unmarked tail is wrapped first, but only when
+#      its `## AI Harness` text is made of lines a release seeded (superseded-agents-tail.txt, plus the current tail file); anything else is a NOTE and the file stays.
+#      A line inside the block that is not on that list is the project's: it moves above the block under `## Project notes kept from the old tail` and is listed,
+#      never overwritten. Text outside the markers is never touched.
+#   4. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
 #      drift. Only the AGENTS.md entry changes; no other file's record is touched.
 # A second run changes nothing. Exit 0 done (NOTEs are not failures), 2 on a bad project or usage.
 # AGENTS.md must be a regular file with the templateCentral marker on line 1; a symlink is a NOTE and the run changes nothing.
@@ -59,17 +63,150 @@ else
   fi
 fi
 
-if grep -qE '^<!-- BEGIN:templatecentral-tail' "$AG"; then
-  if out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$P" 2>&1); then echo "ok       managed tail refreshed"; else echo "NOTE     tail not refreshed: $out"; fi
-else
-  # The wrap is a human step on purpose: text inside the markers is overwritten, so the script never decides where the project's own text ends. The NOTE names the exact line.
-  hl=$(awk '/^[[:space:]]*(```|~~~)/ { fence = !fence } !fence && /^## AI Harness[[:space:]]*$/ { print NR; exit }' "$AG")
-  if [ -n "$hl" ]; then
-    echo "NOTE     no templatecentral-tail markers: AGENTS.md line $hl is '## AI Harness'. Insert the line '<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->' above line $hl and the line '<!-- END:templatecentral-tail -->' after the last line of that tail (the end of the file when nothing of yours follows it), then run this again. Keep any rule of yours outside the two lines."
+# Commands (fastapi): a plain `ruff check` or `pyright` in the Commands section exits 1 on an adopted tree whose findings the gate baseline forgives, so it is routed
+# through scripts/gate-baselined.sh, the entry point the seeded gates use. Only a ruff check / pyright call in that section changes, and only when the project has the script.
+if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$AG" ]; then
+  tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
+  if cp -p "$AG" "$tmp" && awk '
+    function wrap(line, re, gate,   s, l, r, rest, e, cmd, k) {
+      if (!match(line, re)) return line
+      s = RSTART; l = RLENGTH
+      rest = substr(line, s + l)
+      e = length(rest) + 1
+      for (k = 1; k <= length(rest); k++) {
+        r = substr(rest, k)
+        if (r ~ /^( #|;| \|| &&| ·|`)/) { e = k; break }
+      }
+      return substr(line, 1, s - 1) "bash scripts/gate-baselined.sh " gate " -- " substr(line, s, l) substr(rest, 1, e - 1) substr(rest, e)
+    }
+    /^[[:space:]]*(```|~~~)/ { fence = !fence }
+    !fence && /^## / { cmds = ($0 ~ /^## Commands[[:space:]\r]*$/) }
+    cmds {
+      if ($0 !~ /gate-baselined.sh lint/) $0 = wrap($0, "([.A-Za-z0-9_/-]*python[0-9.]* -m )?ruff check", "lint")
+      if ($0 !~ /gate-baselined.sh types/) $0 = wrap($0, "([.A-Za-z0-9_/-]*python[0-9.]* -m )?pyright", "types")
+    }
+    { print }' "$AG" > "$tmp"; then
+    if ! cmp -s "$AG" "$tmp"; then
+      cat "$tmp" > "$AG" && echo "rewrote  Commands: plain ruff check / pyright now run through scripts/gate-baselined.sh (the entry point that honours the gate baseline)"
+    fi
+    rm -f -- "$tmp"
   else
-    echo "NOTE     no templatecentral-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is."
+    rm -f -- "$tmp"; die "rewriting the Commands section failed; AGENTS.md is unchanged"
   fi
 fi
+
+# The managed tail. A block already between the templatecentral-tail markers is replaced; an unmarked tail is wrapped first, but only when it is a templateCentral tail:
+# its `## AI Harness` section must hold nothing but lines a release seeded (superseded-agents-tail.txt, plus the current tail file). Any other line inside the block is
+# the project's: it is moved above the block under `## Project notes kept from the old tail` and listed, never overwritten. A tail that is not recognised stays as it is, with a NOTE.
+TAILF="$HERE/../../scaffold/shared/template-tail/AGENTS-tail.md"
+KNOWN="$HERE/superseded-agents-tail.txt"
+[ -f "$TAILF" ] && [ -f "$KNOWN" ] || die "cannot find the tail file or superseded-agents-tail.txt"
+BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
+EM='<!-- END:templatecentral-tail -->'
+prep=$(mktemp "$P/.AGENTS.prep.XXXXXX") || die "cannot create a temp file in $P"
+rep=$(mktemp "$P/.AGENTS.rep.XXXXXX") || { rm -f -- "$prep"; die "cannot create a temp file in $P"; }
+trap 'rm -f -- "$prep" "$rep"; [ -z "${tdir:-}" ] || rm -rf -- "$tdir"' EXIT
+awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -v rep="$rep" '
+  function norm(s) { sub(/\r$/, "", s); sub(/[ \t]+$/, "", s); gsub(/type-check \((`[^`]*`|[^)]*)\)/, "type-check (@TC@)", s); return s }
+  function isfence(s) { return s ~ /^[ \t]*(```|~~~)/ }
+  function isknown(s) { return s != "" && !isfence(s) && (s in K) }
+  function plain(s) { sub(/\r$/, "", s); return s }
+  BEGIN {
+    while ((getline l < known) > 0) if (l !~ /^@@/) K[l] = 1
+    while ((getline l < tailf) > 0) { l = norm(l); if (l != "") K[l] = 1 }
+  }
+  { L[NR] = $0 }
+  END {
+    n = NR
+    for (i = 1; i <= n; i++) { F[i] = fence; if (isfence(L[i])) fence = !fence }
+    for (i = 1; i <= n; i++) {
+      if (F[i] || isfence(L[i])) continue
+      t = plain(L[i]); sub(/[ \t]+$/, "", t)
+      if (t == bm) { nb++; if (!bl) bl = i }
+      if (t == em) { ne++; if (!el) el = i }
+      if (t ~ /^## AI Harness$/ && !h) h = i
+    }
+    mode = ""
+    if (nb == 0 && ne == 0) {
+      if (!h) { print "STATUS\tnoheading" > rep; exit }
+      stop = n + 1; last = h; sec = 1; bad = 0; body = 0
+      for (i = h + 1; i <= n; i++) {
+        t = norm(L[i])
+        if (t == "") continue
+        if (!F[i] && !isfence(L[i])) {
+          if (t ~ /^##* / && !(t in K)) { stop = i; break }
+          if (t ~ /^<!--/) { stop = i; break }
+          if (t ~ /^##* /) sec = 0
+        }
+        if (sec) { if (isknown(t)) body++; else if (!bad) bad = i }
+        if (isknown(t)) last = i
+      }
+      if (bad || !body) { print "STATUS\tarbitrary\t" h > rep; if (bad) print "BAD\t" bad "\t" plain(L[bad]) >> rep; exit }
+      mode = "wrap"; lo = h + 1; hi = last
+    } else if (nb == 1 && ne == 1 && bl < el) { mode = "marked"; lo = bl + 1; hi = el - 1 }
+    else { print "STATUS\tmalformed" > rep; exit }
+    head = ""; np = 0; prevk = 0
+    for (i = lo; i <= hi; i++) {
+      t = norm(L[i])
+      if (t == "") continue
+      if (!F[i] && !isfence(L[i]) && t ~ /^##* /) { head = t; sub(/^##* /, "", head); head = "## " head }
+      if (isknown(t)) continue
+      np++; PL[np] = plain(L[i]); PN[np] = i; PH[np] = (head == "" ? "the managed tail" : head)
+    }
+    start = (mode == "wrap") ? h : bl
+    for (i = 1; i < start; i++) print L[i] > out
+    if (np) {
+      if (start > 1 && norm(L[start - 1]) != "") print "" > out
+      print "## Project notes kept from the old tail" > out
+      print "" > out
+      print "These lines sat inside the templateCentral-managed tail, which is overwritten. They are kept here: fold each into the right section above, then delete this heading." > out
+      cur = ""
+      for (k = 1; k <= np; k++) {
+        if (PH[k] != cur) { cur = PH[k]; print "" > out; print "### Was under \"" cur "\"" > out; print "" > out }
+        else if (PN[k] != PN[k - 1] + 1) print "" > out
+        print PL[k] > out
+        print "KEEP\t" PN[k] "\t" PL[k] >> rep
+      }
+      print "" > out
+    }
+    if (mode == "wrap") {
+      print bm > out; print "" > out; print em > out
+      for (i = hi + 1; i <= n; i++) print L[i] > out
+      print "STATUS\twrapped\t" h "\t" hi >> rep
+    } else {
+      for (i = start; i <= n; i++) print L[i] > out
+      print "STATUS\tmarked" >> rep
+    }
+  }' "$AG" || { echo "NOTE     could not read the tail of AGENTS.md: left as it is."; }
+st=$(awk -F'[\t]' '$1 == "STATUS" { print $2; exit }' "$rep")
+case "$st" in
+  wrapped | marked)
+    tdir=$(mktemp -d "$P/.agents-trim.XXXXXX") || die "cannot create a temp folder in $P"
+    cp -p "$prep" "$tdir/AGENTS.md"
+    if out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$tdir" 2>&1); then
+      if ! cmp -s "$AG" "$tdir/AGENTS.md"; then cat "$tdir/AGENTS.md" > "$AG" || die "writing AGENTS.md failed"; fi
+      if [ "$st" = wrapped ]; then
+        read -r wl we < <(awk -F'\t' '$1 == "STATUS" { print $3, $4; exit }' "$rep")
+        echo "wrapped  the unmarked templateCentral tail (old lines ${wl}-${we}) in the templatecentral-tail markers"
+      fi
+      kept=$(grep -c '^KEEP' "$rep")
+      if [ "$kept" -gt 0 ]; then
+        echo "kept     $kept line(s) inside the old tail that templateCentral did not write: moved above the managed block under '## Project notes kept from the old tail':"
+        awk -F'\t' '$1 == "KEEP" { t = $3; if (length(t) > 100) t = substr(t, 1, 97) "..."; print "           old line " $2 ": " t }' "$rep"
+      fi
+      echo "ok       managed tail refreshed"
+    else
+      echo "NOTE     tail not refreshed: $out"
+    fi ;;
+  arbitrary)
+    bad=$(awk -F'\t' '$1 == "BAD" { print "line " $2 ": " substr($3, 1, 140); exit }' "$rep")
+    hl=$(awk -F'\t' '$1 == "STATUS" { print $3; exit }' "$rep")
+    echo "NOTE     no templatecentral-tail markers, and the tail under '## AI Harness' (AGENTS.md line $hl) is not the text templateCentral seeded${bad:+ ($bad)}: left as it is, nothing wrapped. To adopt the lean tail yourself, put the line '$BM' above that heading and the line '$EM' after the last line of the tail, keeping your own rules outside the two lines; then run this again (anything inside is replaced, and agents-trim moves lines it does not recognise out first)." ;;
+  noheading)
+    echo "NOTE     no templatecentral-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is." ;;
+  *)
+    out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$P" 2>&1) && echo "ok       managed tail refreshed" || echo "NOTE     tail not refreshed: $out" ;;
+esac
 
 after=$(sha "$AG")
 mf="$P/.claude/harness.json"
