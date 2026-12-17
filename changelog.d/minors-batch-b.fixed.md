@@ -1,2 +1,0 @@
-- Seeded Python helpers `py-env.py`, `check-comments.py`, `check-exclude-reasons.py` and `duplicate_tests_py.py` are split into small pure functions so every function stays at cognitive complexity 15 or lower (Sonar S3776); output and exit codes are unchanged, proven by the characterisation section of `scripts/seeded-comments.test.sh`, which replays about 1,600 stored cases recorded from the helpers before the split.
-- The `check-duplicate-tests` parse-error message names the `python3` the gate resolves from the path, not a project `.venv` it never uses.

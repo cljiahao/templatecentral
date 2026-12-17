@@ -1,3 +1,0 @@
-- The seeded boundary tests name each case before it runs, run every helper, ratchet, eslint and tsc call with no stdin and a CPU limit, and fail with a named message when a limit is hit.
-- The seeded boundary tests run the four stacks at the same time, each in its own scratch folder with its own output and count, and print each stack in a fixed order, so the step stays inside the CI job limit.
-- The seeded boundary tests fail the run when a stack fails, dies before it writes its count, is killed by a signal, ends with a non-zero status (a missing function or an early return), passes no case without being skipped, or writes a count that is not two whole numbers; the stacks are stopped when the run is interrupted or terminated.

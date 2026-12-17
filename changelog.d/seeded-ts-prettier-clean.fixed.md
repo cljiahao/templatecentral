@@ -1,1 +1,0 @@
-- Seeded nextjs and vite-react `.ts`, `.tsx` and `.css` files are now already prettier-formatted, so `pnpm format` on a fresh scaffold changes nothing and the footer class assert no longer breaks `pnpm test`. `scripts/seeded-format.test.sh` now checks those extensions too.
