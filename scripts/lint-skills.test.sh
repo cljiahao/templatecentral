@@ -2103,6 +2103,29 @@ fails seeded_agents_path_missing_vite_react "Seeded AGENTS.md: every path" agent
 fails seeded_agents_path_missing_fastapi "Seeded AGENTS.md: every path" agents_path_gone_fastapi "fastapi: .claude/rules/zz-gone.md"
 passes seeded_agents_paths_clean_control "Seeded AGENTS.md: every path" agents_path_untouched
 
+# Seeded docs: a backticked path prefix the stacks do not all seed fails, as check-docs.sh would fail it; example forms, generated folders and real files pass.
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_prefix() { printf 'Pull the refs/ folder first.\n\nRun `refs/zz-gone/` now.\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_file() { printf '\nSee `scripts/zz-gone.sh`.\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_stack() { printf '\nSee `src/zz-gone/`.\n' >> "$S/scaffold/fastapi/template/docs/architecture.md"; }
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_examples() { printf '\nSee `dist/` and `node_modules/x/`, `path/to/zz/`, `src/<name>/`, `a/*/`, `.claude/harness.json` and `scripts/check-docs.sh`.\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+fails seeded_docs_path_prefix_fails "Seeded docs: every path" docs_path_prefix "refs/zz-gone/"
+fails seeded_docs_path_file_fails "Seeded docs: every path" docs_path_file "scripts/zz-gone.sh"
+fails seeded_docs_path_stack_specific_fails "Seeded docs: every path" docs_path_stack "src/zz-gone/"
+passes seeded_docs_path_examples_pass "Seeded docs: every path" docs_path_examples
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_deep() { printf '\nSee `scripts/zz-gone.sh`.\n' >> "$S/scaffold/shared/template-late/docs/adr/0001-test-each-behaviour-once.md"; }
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_soft() { printf '\nSee `src/zz-gone`.\n' >> "$S/scaffold/fastapi/template/docs/architecture.md"; }
+# shellcheck disable=SC2016 # the backticks are literal doc text the mutation appends
+docs_path_forms() { printf '\nSee [up](../AGENTS.md) and `src/…/x.ts` and `.../x.ts`.\n\n```\nscripts/zz-gone.sh\n```\n\n    scripts/zz-gone2.sh\n\n<!-- `scripts/zz-gone3.sh` -->\n\n``scripts/zz-gone4.sh``\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+fails seeded_docs_path_deep_fails "Seeded docs: every path" docs_path_deep "scripts/zz-gone.sh"
+fails seeded_docs_path_soft_fails "Seeded docs: every path" docs_path_soft "src/zz-gone"
+passes seeded_docs_path_forms_pass "Seeded docs: every path" docs_path_forms
+
 # Migrate docs: the {stack}@ and $stack@ forms of a stale marker fail too.
 migrate_stale_brace_literal() { printf 'Write {stack}@5.0.0 as the marker.\n' >> "$S/migrate/general/implementation.md"; }
 migrate_stale_dollar_literal() { printf "Write \$stack@5.0.0 as the marker.\n" >> "$S/migrate/general/implementation.md"; }

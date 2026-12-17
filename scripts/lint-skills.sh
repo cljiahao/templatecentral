@@ -2021,6 +2021,40 @@ check_seeded_agents_paths_exist() {
     "Every path in the four seeded AGENTS.md files exists in the seeded tree"
 }
 
+check_seeded_docs_paths_exist() {
+  # A scaffolded project runs scripts/check-docs.sh over its docs/**/*.md, and a path a doc names that the project does not
+  # hold fails it (this broke PRs 406 and 409 with backticked `refs/` and `src/` prose). Rule: for each stack, assemble the
+  # trees that stack receives (its template, template-agents, the shared template, template-ci, template-late, and the
+  # language's template-ts or template-py and template-settings-*), drop the .tmpl suffix, add empty stand-ins for the files
+  # the scaffold writes at run time (RUNTIME_FILES), and run the seeded check-docs.sh --raw itself on every docs/**/*.md.
+  # Because it is the same script, the lint cannot disagree with it: relative and ../ paths, fences, indented code, comments,
+  # multi-backtick spans, ellipsis forms and soft spans (src/foo with no extension) all follow its rules.
+  # Known gap: a file a generator creates after the scaffold (create-next-app and the like) is not in the trees, so a doc that
+  # names one fails here; add it to RUNTIME_FILES, or reword the doc.
+  header "Seeded docs: every path a doc names is seeded"
+  local out="" st lang t d r res rc
+  local RUNTIME_FILES=".claude/harness.json"
+  local trees
+  for st in nextjs nestjs vite-react fastapi; do
+    lang=ts; [[ "$st" == fastapi ]] && lang=py
+    d=$(mktemp -d) || { out="$out$st: cannot create a temp folder"$'\n'; continue; }
+    for t in "$SKILLS_DIR/scaffold/shared/template" "$SKILLS_DIR/scaffold/shared/template-ci" "$SKILLS_DIR/scaffold/shared/template-late" \
+             "$SKILLS_DIR/scaffold/shared/template-$lang" "$SKILLS_DIR/scaffold/shared/template-settings-$lang" "$SKILLS_DIR/scaffold/$st/template" "$SKILLS_DIR/scaffold/$st/template-agents"; do
+      [[ -d "$t" ]] && cp -R "$t/." "$d/"
+    done
+    while IFS= read -r -d '' r; do mv "$r" "${r%.tmpl}"; done < <(find "$d" -name '*.tmpl' -print0)
+    for r in $RUNTIME_FILES; do mkdir -p "$d/${r%/*}"; [[ -e "$d/$r" ]] || : > "$d/$r"; done
+    [[ -f "$d/README.md" ]] || printf '# stand-in\n' > "$d/README.md"
+    if [[ ! -f "$d/scripts/check-docs.sh" ]]; then out="$out$st: scripts/check-docs.sh is not seeded"$'\n'; rm -rf "$d"; continue; fi
+    res=$(cd "$d" && files=() && while IFS= read -r f; do files+=("$f"); done < <(find docs -name '*.md' | LC_ALL=C sort) && { ((${#files[@]} == 0)) || bash scripts/check-docs.sh --raw "${files[@]}"; } 2>&1) && rc=0 || rc=$?
+    [[ "$rc" -eq 0 ]] || out="$out$st: ${res//$'\n'/$'\n'$st: }"$'\n'
+    rm -rf "$d"
+  done
+  report "$out" \
+    "A seeded doc names a path a scaffolded project would not hold, so its own check-docs.sh fails it — reword the doc so it names no such path (say 'the src folder', not the slashed form), or seed the path" \
+    "Every path the seeded docs name exists in every stack's seeded tree (checked by the seeded check-docs.sh itself)"
+}
+
 check_template_fragments_say_merge() {
   # A template file that is a fragment of a file the scaffold already ships (same relative path under
   # scaffold/<stack>/template, different content) must be merged, not copied: a step that says only "Copy"
@@ -2778,6 +2812,7 @@ check_harness_version_matches_plugin
 check_agents_marker_not_drifted_to_semver
 check_migrate_marker_literals_current
 check_seeded_agents_paths_exist
+check_seeded_docs_paths_exist
 check_template_fragments_say_merge
 echo ""
 
