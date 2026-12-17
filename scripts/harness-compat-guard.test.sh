@@ -142,6 +142,9 @@ tamper t5 "guard line emptied" "sed -i.bak \"s/^guard=.*/guard=''/\" \"\$(VH t5)
 tamper t8 "extra line inside the block ending in a quote" "sed -i.bak \"s/^guard=.*/guard='.*|^\\\$'\\\\
 echo 'x'/\" \"\$(VH t8)\" && rm -f \"\$(VH t8).bak\"" "GUARD BLOCK MALFORMED"
 tamper t9 "pattern wider than the guarded set" "sed -i.bak \"s/^guard=.*/guard='^.*\\\$'/\" \"\$(VH t9)\" && rm -f \"\$(VH t9).bak\"" "GUARD LINE WIDE"
+# a guarded path holding a quote cannot be written in a guard= line: the run names that cause, not a wide pattern
+tamper t10 "guarded path with a quote under a wide pattern" "sed -i.bak \"s/^guard=.*/guard='^.*\\\$'/\" \"\$(VH t10)\" && rm -f \"\$(VH t10).bak\"; printf '#!/usr/bin/env bash\\nexit 0\\n' > \"\$T/t10/.claude/hooks/it's.sh\"; (cd \"\$T/t10\" && git add -A -f)" "holds a quote or control character"
+out=$(verify "$T/t10"); absent "3 guarded path with a quote: no misleading WIDE message" "GUARD LINE WIDE" "$out"
 # without re-blessing the hash, the existing integrity check catches the edit too
 cp -R "$T/p" "$T/t6"
 sed -i.bak "s/^guard=.*/guard='^\$'/" "$T/t6/.claude/verify-harness.sh" && rm -f "$T/t6/.claude/verify-harness.sh.bak"

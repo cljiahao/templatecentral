@@ -19,7 +19,9 @@ helper=$(dirname "${BASH_SOURCE[0]}")/py-env.py
 
 # lock_fix <message>: the exact command that repairs a refused hashed lock. Empty for any other message, for one that
 # already names the command or a Fix, and for a file that cannot be opened (py-env says it must be a readable requirements.txt), where recompiling would not help.
-lock_fix() { case "$1" in *"--universal --generate-hashes"* | *"Fix:"* | *"must be a readable requirements.txt"*) return 0 ;; *"hashed lock"*) printf ' Fix: if requirements.in is missing, first run: grep -vE '"'"'^[[:space:]]*(#|-|$)'"'"' requirements.txt | sed -E '"'"'s/[[:space:]]*\\\\$//'"'"' > requirements.in (the same command harness-live.sh prints; it drops every option line, so re-add any -e editable, -r include or --index-url line to requirements.in by hand). Then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt, and install in the Dockerfile with pip install --require-hashes -r requirements.txt.' ;; esac; }
+# has_dockerfile: a Dockerfile or Dockerfile.* within five folders of the project root (not under node_modules, .venv or .git), so the Dockerfile step is printed only for a project that builds an image.
+has_dockerfile() { [ -n "$(find . -maxdepth 5 \( -name node_modules -o -name .venv -o -name .git \) -prune -o -type f \( -name Dockerfile -o -name 'Dockerfile.*' \) -print -quit 2>/dev/null)" ]; }
+lock_fix() { case "$1" in *"--universal --generate-hashes"* | *"Fix:"* | *"must be a readable requirements.txt"*) return 0 ;; *"hashed lock"*) printf ' Fix: if requirements.in is missing, first run: grep -vE '"'"'^[[:space:]]*(#|-|$)'"'"' requirements.txt | sed -E '"'"'s/[[:space:]]*\\\\$//'"'"' > requirements.in (the same command harness-live.sh prints; it drops every option line, so re-add any -e editable, -r include or --index-url line to requirements.in by hand). Then run: uv pip compile requirements.in --universal --generate-hashes -o requirements.txt.'; has_dockerfile && printf '%s' ' Install it in the Dockerfile with pip install --require-hashes -r requirements.txt.' ;; esac; }
 die() {
   printf 'check-licences: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2

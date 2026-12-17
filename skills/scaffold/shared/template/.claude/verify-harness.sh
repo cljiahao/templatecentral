@@ -223,8 +223,10 @@ $guarded
 EOF_CG
     # Exactly the line --guard-line prints: a wider pattern (^.*$) would exempt files the list does not guard, so it fails too.
     if [ "$cg_drift" -eq 0 ]; then
-      cg_want=$(gl_make 2>&1) || cg_want=""
-      if [ "$cg_body" != "$cg_want" ]; then echo "GUARD LINE WIDE: the guard= line in .claude/verify-harness.sh is not the line 'verify-harness.sh --guard-line' prints; run: bash .claude/regen-harness.sh (a human step)" >&2; cg_drift=1; fi
+      cg_rc=0; cg_want=$(gl_make 2>&1) || cg_rc=$?
+      if [ "$cg_rc" -ne 0 ]; then
+        printf '%s\n' "$cg_want" >&2; cg_drift=1   # the real cause (a path that cannot be written, or no guarded file), not a wide pattern
+      elif [ "$cg_body" != "$cg_want" ]; then echo "GUARD LINE WIDE: the guard= line in .claude/verify-harness.sh is not the line 'verify-harness.sh --guard-line' prints; run: bash .claude/regen-harness.sh (a human step)" >&2; cg_drift=1; fi
     fi
   fi
 fi
