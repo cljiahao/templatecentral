@@ -33,7 +33,7 @@ for (const m of prompt.matchAll(dbUrl)) {
   }
 }
 // Obvious `password: value` or `password=value`: a 8+ character literal with a digit. Prose, placeholders, env lookups and code expressions do not match.
-if (/(password|passwd)["']?[ \t]*[:=][ \t]*["']?(?=[A-Za-z0-9!@#%^&*_+=~-]*[0-9])[A-Za-z0-9!@#%^&*_+=~-]{8,}(?![A-Za-z0-9!@#%^&*_+=~.\[(-])/i.test(prompt)) {
+if (/(password|passwd)["']?[ \t]*[:=][ \t]*["']?(?=[A-Za-z0-9!@#%^&*_+=~-]*[0-9])[A-Za-z0-9!@#%^&*_+=~-]{8,}(?![A-Za-z0-9!@#%^&*_+=~\[(-]|\.[A-Za-z0-9_\[(])/i.test(prompt)) {
   process.stderr.write('Blocked: your prompt looks like it contains a password assignment. Nothing was sent to the model. Remove the value and send it again; refer to it by the environment variable name (the value lives only in your own untracked .env). If it is a live credential, rotate it.\n');
   process.exit(2);
 }

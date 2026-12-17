@@ -44,7 +44,7 @@ for m in db_url.finditer(prompt):
         sys.exit(2)
 # Obvious `password: value` or `password=value`: a 8+ character literal with a digit. Prose, placeholders, env lookups and code expressions do not match.
 if re.search(
-    r"""(password|passwd)["']?[ \t]*[:=][ \t]*["']?(?=[A-Za-z0-9!@#%^&*_+=~-]*[0-9])[A-Za-z0-9!@#%^&*_+=~-]{8,}(?![A-Za-z0-9!@#%^&*_+=~.\[(-])""",
+    r"""(password|passwd)["']?[ \t]*[:=][ \t]*["']?(?=[A-Za-z0-9!@#%^&*_+=~-]*[0-9])[A-Za-z0-9!@#%^&*_+=~-]{8,}(?![A-Za-z0-9!@#%^&*_+=~\[(-]|\.[A-Za-z0-9_\[(])""",
     prompt,
     re.IGNORECASE,
 ):

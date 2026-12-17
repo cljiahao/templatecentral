@@ -541,13 +541,13 @@ PEM_BLOCK="-----BEGIN RSA PRIVATE KEY-----"
 for p in 'connect with postgres://admin:S3cret@prod-db.example.com:5432/app' 'redis://:hunter2@cache.internal:6379' \
   "$AWS_KEY" "$GH_PAT" "$GH_FINE" "$ANT_KEY" "$PEM_BLOCK" 'mongodb+srv://u:p@cluster0.mongodb.net/x' \
   'local postgres://u:p@localhost/db and prod mysql://root:pw@10.0.0.5/db' \
-  'password: hunter2hunter2' 'DB_PASSWORD=Sup3rS3cret!' 'login with "password": "hunter2hunter2"' "passwd = 'abc12345xyz'"; do
+  'password: hunter2hunter2' 'DB_PASSWORD=Sup3rS3cret!' 'login with "password": "hunter2hunter2"' "passwd = 'abc12345xyz'" 'set password: abcdefgh12.' 'password: abcdefgh12.'$'\n''next line'; do
   expect_prompt 2 "$p"
 done
 # A password word in prose, a placeholder, an env lookup or a short value is not a credential.
 # shellcheck disable=SC2016 # the ${...} prompt is literal text under test
 for p in 'how do I reset your password?' 'password: required' 'the password: must be long enough' 'password: process.env.DB_PASSWORD1' \
-  'password = os.environ["PASSWORD2"]' 'password: <your-password-1>' 'password: ${DB_PASSWORD1}' 'password: abc123' 'password: config.db2password'; do
+  'password = os.environ["PASSWORD2"]' 'password: <your-password-1>' 'password: ${DB_PASSWORD1}' 'password: abc123' 'password: config.db2password' 'password: abcdefgh12.db2'; do
   expect_prompt 0 "$p"
 done
 # Injection phrases are not scanned: the hook checks credentials only.
@@ -1343,6 +1343,8 @@ for v in ts py; do
   cc_case $v "TODO with a parenthesised ticket" "narration or reference" "$C TODO(JIRA-123) wire the retry"$'\n'"$X"$'\n'
   cc_case $v "FIXME with a short ticket" "narration or reference" "$C FIXME(AB-7) wire the retry"$'\n'"$X"$'\n'
   cc_case $v "TODO with an ADR id is flagged as an ADR restatement, not a ticket" "ADR restated" "$C TODO(ADR-0007) wire the retry"$'\n'"$X"$'\n'
+  cc_case $v "TODO with a protocol id is allow-listed" - "$C TODO(UTF-8) decode the body"$'\n'"$X"$'\n'
+  cc_case $v "TODO with a hash id is allow-listed" - "$C TODO(SHA-256) hash the body"$'\n'"$X"$'\n'
   cc_case $v "plain TODO" - "$C TODO wire the retry"$'\n'"$X"$'\n'
   cc_case $v "SHA-256 is not a ticket" - "$C SHA-256 digest"$'\n'"$X"$'\n'
   cc_case $v "AES-256 is not a ticket" - "$C AES-256 key"$'\n'"$X"$'\n'
