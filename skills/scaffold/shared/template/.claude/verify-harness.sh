@@ -105,7 +105,7 @@ if [ "${1:-}" = --base ]; then
   while IFS= read -r hb_line; do
     [ -n "$hb_line" ] || continue
     case "$hb_line" in
-      "CHANGED vs base: .claude/test-count.txt" | "CHANGED vs base: "*/.claude/test-count.txt)
+      "CHANGED vs base: .claude/test-count.txt")
         hb_p=${hb_line#CHANGED vs base: }
         if hb_ratchet_raised "$hb_p"; then hb_note="$hb_note${hb_note:+$'\n'}✓ $hb_p: min_tests $hb_rb -> $hb_rh, a raise-only ratchet that only rose (gate-ratchet.sh still judges it)"; continue; fi ;;
     esac
