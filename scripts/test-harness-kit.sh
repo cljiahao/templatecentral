@@ -439,7 +439,7 @@ done
 # Minors: --force-if-includes alone is no force; -o ends a short cluster; a no-ref force push outside a git repo blocks.
 NOREPO=$(mktemp -d "$T/norepo.XXXX")
 for v in ts py; do
-  for spec in "0|git push --force-if-includes origin main" "0|git push --force-if-includes" "0|git push -ofoo origin main" "0|git push -o foo origin main" "0|git push -ouf origin main" "0|git push -vo fd origin main"; do
+  for spec in "0|git push --force-if-includes origin main" "0|git push --force-if-includes" "0|git push -ofoo origin main" "0|git push -o foo origin main" "0|git push -ouf origin main" "0|git push -oxf origin main" "0|git push -vo fd origin main"; do
     run_hook "$KIT/block-no-verify.$v.sh" "$MAINR" "$(tool_json Bash command "${spec#*|}")"
     check "${spec%%|*}" "$EC" "block-no-verify.$v on main (must allow): ${spec#*|}" "$(cat "$T/err")"
   done
@@ -453,6 +453,10 @@ for v in ts py; do
   done
   run_hook "$KIT/block-no-verify.$v.sh" "$NOREPO" "$(tool_json Bash command 'git push -f')"
   check "2 yes" "$EC $(ok_if grep -q 'not a git repo' "$T/err")" "block-no-verify.$v outside a git repo names the reason"
+  for c in 'git push --delete origin :HEAD' 'git push -f origin @'; do
+    run_hook "$KIT/block-no-verify.$v.sh" "$NOREPO" "$(tool_json Bash command "$c")"
+    check "2 yes" "$EC $(ok_if grep -q 'not a git repo' "$T/err")" "block-no-verify.$v outside a git repo blocks with the reason: $c"
+  done
 done
 # Documented limits: these pass by design (see the hook header).
 expect_bash 0 'bash -c "git commit --no-verify -m x"'
