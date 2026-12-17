@@ -4,7 +4,10 @@
 # Each part writes to its own log, and the logs print one after the other when the run ends, the failed part first. When one part fails the other is stopped at once, so a broken push still fails fast.
 # The two parts write to different places: the static checks write the type-check cache, the tests write coverage/. A project that does not ignore coverage/ in its lint and format configs can see its own report as a finding; the seeded configs ignore it.
 # A python project whose imports resolve only from a subfolder declares it once in pyproject.toml, as pytest itself reads it: [tool.pytest.ini_options] pythonpath = ["src"]. It is exported as PYTHONPATH for both parts; without it the scaffold layout runs as before.
-# Exit: 0 both parts passed, 1 a part failed or the usage is wrong, 2 it could not run (no temporary folder).
+# Push edges: the verify job reads the pre-push stdin (lefthook use_stdin) and sorts each line "<local ref> <local sha> <remote ref> <remote sha>" into an allow-list of forms before anything runs. update: both shas set. new branch: remote sha all zeros. delete: local sha all zeros. Any other line (not four fields, a sha that is not 40 or 64 hex digits or whose length differs from the other, a remote ref outside refs/, a line with both shas zero, a blank line) fails closed, exit 1, and nothing runs.
+# A push whose every line is a delete sends no content: it prints one note and exits 0 without running either part, and leaves a marker in the git directory so the coverage step that follows in the same lefthook command skips too (check-shared-gates.sh coverage reads and removes it). A push with any other line runs as always, whatever deletes come with it. A new branch with no other ref proving a base, pushed to a remote that lists no branch (or whose branches cannot be listed), is a first push with no base: TC_FORCE_FULL=1 makes check-affected-tests.sh run the full suite, never the related run.
+# Will not catch: git push --no-verify, LEFTHOOK=0 or hooks removed locally (CI runs the full gates and is the backstop); the diff gates that skip on a first push (changelog, coverage diff-cover, gate-ratchet, workarounds, change-size, contract) still skip there, so CI is the backstop for them. A run with no stdin lines at all (a manual run, a terminal) knows no base, so it runs both parts with the full suite.
+# Exit: 0 both parts passed or the push only deletes, 1 a part failed, the usage is wrong or a ref line is malformed, 2 it could not run (no temporary folder).
 set -uo pipefail
 
 stack=${1:-}
@@ -45,6 +48,67 @@ py_pythonpath() {
   done < <(printf '%s\n' "$entries")
   printf '%s\n' "$out"
 }
+
+# Pre-push ref lines. Reads stdin unless it is a terminal; a hook push always ends it, and a pipe that stays silent is given up on after 5 s, with no lines, as a manual run.
+refs_fail() {
+  echo "run-verify: the pre-push ref line is not a form the verify job knows ($1); refusing the push. Expected '<local ref> <local sha> refs/... <remote sha>' with 40 or 64 hex digit shas, one of them all zeros only for a new branch or a delete." >&2
+  exit 1
+}
+is_zero_sha() { case "$1" in *[!0]*) return 1 ;; esac; }
+is_sha() { [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; }
+n_ref=0
+n_del=0
+n_new=0
+n_have_base=0
+gitdir_marker=$(git rev-parse --git-path tc-delete-only-push 2> /dev/null) || gitdir_marker=""
+[ -z "$gitdir_marker" ] || rm -f "$gitdir_marker"
+read_ref_lines() {
+  local line rc lref lsha rref rsha extra
+  [ ! -t 0 ] || return 0
+  while :; do
+    line=""
+    IFS= read -r -t 5 line
+    rc=$?
+    if [ "$rc" -ne 0 ] && [ -z "$line" ]; then break; fi
+    read -r lref lsha rref rsha extra < <(printf '%s\n' "$line")
+    [ -n "$lref" ] && [ -n "$lsha" ] && [ -n "$rref" ] && [ -n "$rsha" ] && [ -z "$extra" ] || refs_fail "[$line]"
+    is_sha "$lsha" && is_sha "$rsha" && [ "${#lsha}" -eq "${#rsha}" ] || refs_fail "[$line]"
+    case "$rref" in refs/?*) ;; *) refs_fail "[$line]" ;; esac
+    n_ref=$((n_ref + 1))
+    if is_zero_sha "$lsha"; then
+      is_zero_sha "$rsha" && refs_fail "[$line]"
+      n_del=$((n_del + 1))
+      n_have_base=$((n_have_base + 1))
+    elif is_zero_sha "$rsha"; then
+      n_new=$((n_new + 1))
+    else
+      n_have_base=$((n_have_base + 1))
+    fi
+    [ "$rc" -eq 0 ] || break
+  done
+}
+read_ref_lines
+if [ "$n_ref" -gt 0 ] && [ "$n_del" -eq "$n_ref" ]; then
+  echo "run-verify: the push only deletes $n_del remote ref(s) and sends no content, so there is nothing to check"
+  [ -z "$gitdir_marker" ] || printf '%s\n' "$PPID" > "$gitdir_marker"
+  exit 0
+fi
+if [ "$n_ref" -eq 0 ]; then
+  echo "run-verify: no pre-push ref lines on stdin (a manual run), so there is no base to compare with: the full suite runs, never the related run"
+  export TC_FORCE_FULL=1
+elif [ "$n_new" -gt 0 ] && [ "$n_have_base" -eq 0 ]; then
+  export GIT_TERMINAL_PROMPT=0
+  sshc=${GIT_SSH_COMMAND:-}
+  [ -n "$sshc" ] || sshc=$(git config --get core.sshCommand 2> /dev/null) || sshc=""
+  [ -n "$sshc" ] || sshc=${GIT_SSH:-}
+  [ -n "$sshc" ] || sshc=ssh
+  export GIT_SSH_COMMAND="$sshc -o BatchMode=yes"
+  heads=$(git ls-remote --heads -- "${2:-origin}" < /dev/null 2> /dev/null) || heads=""
+  if [ -z "$heads" ]; then
+    echo "run-verify: first push, the remote lists no branch (or cannot be read), so there is no base to compare with: the full suite runs, never the related run"
+    export TC_FORCE_FULL=1
+  fi
+fi
 
 if [ "$stack" = py ]; then
   d=$(bash scripts/py-test-dirs.sh) || exit 1
