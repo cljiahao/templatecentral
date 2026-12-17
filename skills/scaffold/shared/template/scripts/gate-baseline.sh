@@ -236,13 +236,13 @@ compare_gate() {
   # The per-file REMOVABLE lines are an offer to prune, not a finding: they print in full the first time a given set shows up and as the count line alone while the set is unchanged, so a push does not repeat the same hint. The seen-key sits in the git directory (never a tracked file) and a failed read or write only means the full list prints again.
   grep '^REMOVABLE' "$W/report" | LC_ALL=C sort >"$W/removable"
   rkey=; rfile=
-  if [ -s "$W/removable" ] && rgd=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$rgd" ]; then
-    rkey="$GATE $(cksum <"$W/removable" | tr ' ' '-')"; rfile="$rgd/tc-gate-baseline-removable-seen"
-  fi
+  if rgd=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$rgd" ]; then rfile="$rgd/tc-gate-baseline-removable-seen"; fi
+  [ -s "$W/removable" ] && [ -n "$rfile" ] && rkey="$GATE $(cksum <"$W/removable" | tr ' ' '-')"
   if [ -n "$rkey" ] && [ -f "$rfile" ] && [ ! -L "$rfile" ] && grep -qxF -- "$rkey" "$rfile" 2>/dev/null; then :
   else
     sed 's/^/gate-baseline: /' "$W/removable"
-    if [ -n "$rkey" ] && [ ! -L "$rfile" ]; then { grep -vF -- "$GATE " "$rfile" 2>/dev/null; printf '%s\n' "$rkey"; } >"$W/seen.new" 2>/dev/null && cat "$W/seen.new" >"$rfile" 2>/dev/null; fi
+    # The gate's own stored key is dropped by its line start (awk index, a fixed prefix), never by a substring: a gate whose name ends in this gate's name keeps its key. An empty set stores no key, so the full list prints again when the same set returns.
+    if [ -n "$rfile" ] && [ ! -L "$rfile" ]; then { awk -v p="$GATE " 'index($0, p) != 1' "$rfile" 2>/dev/null; [ -z "$rkey" ] || printf '%s\n' "$rkey"; } >"$W/seen.new" 2>/dev/null && cat "$W/seen.new" >"$rfile" 2>/dev/null; fi
   fi
   if [ "$NNEW" -gt 0 ]; then echo "gate-baseline: $GATE has findings beyond $BREL. Fix them; the baseline may not grow." >&2; return 1; fi
   if [ "$NREM" -gt 0 ]; then echo "gate-baseline: $GATE has $NREM file(s) with fewer findings than recorded; run prune to lower the counts."; fi

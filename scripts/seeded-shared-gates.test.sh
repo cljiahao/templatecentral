@@ -239,6 +239,12 @@ for st in ts py; do
     nocatfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/a.md"; }
     badcatfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/a.tweaked.md"; }
     upperfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/A.fixed.md"; }
+    outsidefrag() { mkdir -p "$D/docs" && echo '- fix a thing' > "$D/docs/a.fixed.md"; }
+    catfrag() { mkdir -p "$D/changelog.d" && echo '- a thing' > "$D/changelog.d/a.$1.md"; }
+    addedfrag() { catfrag added; }
+    changedfrag() { catfrag changed; }
+    removedfrag() { catfrag removed; }
+    securityfrag() { catfrag security; }
     nestedfrag() { mkdir -p "$D/changelog.d/sub" && echo '- fix a thing' > "$D/changelog.d/sub/a.fixed.md"; }
     cl_case frag-new 0 newfrag
     cl_case frag-nested-only 1 nestedfrag
@@ -246,6 +252,12 @@ for st in ts py; do
     cl_case frag-no-category 1 nocatfrag
     cl_case frag-unknown-category 1 badcatfrag
     cl_case frag-uppercase-slug 1 upperfrag
+    # A fragment outside changelog.d/ is no evidence; each category the assembler knows is.
+    cl_case frag-outside-dir 1 outsidefrag
+    cl_case frag-category-added 0 addedfrag
+    cl_case frag-category-changed 0 changedfrag
+    cl_case frag-category-removed 0 removedfrag
+    cl_case frag-category-security 0 securityfrag
     # A git error on the whitespace-insensitive CHANGELOG.md compare (exit 2 or more) must fail closed with a message, not count as a change.
     mkdir -p "$T/gitfail"
     # shellcheck disable=SC2016
