@@ -248,6 +248,9 @@ check 1 "$([ -f "$A/src/lib/logger.js" ] && [ ! -e "$A/src/lib/logger.js.tc-hidd
 printf 'exports.logger = 2;\n' > "$A/src/lib/logger.js.tc-hidden"
 run "$D"
 check 1 "$([ "$(cat "$A/src/lib/logger.js")" = 'exports.logger = {};' ] && [ -f "$A/src/lib/logger.js.tc-hidden" ] && echo 1)" "stale hidden: a leftover is not restored over an existing original"
+run "$D"
+has "logger.js.tc-hidden" "$OUT" "stale hidden: both files existing prints a NOTE naming the stale one"
+has "delete the stale" "$OUT" "stale hidden: the NOTE says what to delete"
 rm -f "$A/src/lib/logger.js.tc-hidden"
 printf 'export const unused = 1;\n' > "$A/src/lib/orphan.ts"
 git -C "$D" add src/lib/orphan.ts

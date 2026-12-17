@@ -15,7 +15,7 @@ if (!(MAX >= 1 && MAX_LINE >= 1 && MAX_REASON >= 1 && MAX_TAGS >= 1)) {
   process.exit(2);
 }
 
-const DECL = /^(export|declare|abstract|async|function|class|interface|type|enum|namespace|const|let|var|@)/;
+const DECL = /^(?:(?:export|declare|abstract|async|function|class|interface|type|enum|namespace|const|let|var)\b|@)/;
 const DIRECTIVE =
   /^(eslint-|@ts-|prettier-ignore|istanbul |c8 |v8 |biome-ignore|gitleaks:allow|@vitest-environment|@jest-environment|\/?\s*<reference|[#@]?__PURE__|@vite-ignore|webpack|#(end)?region)/;
 const SUPPRESS =
