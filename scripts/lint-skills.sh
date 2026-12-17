@@ -2021,6 +2021,50 @@ check_seeded_agents_paths_exist() {
     "Every path in the four seeded AGENTS.md files exists in the seeded tree"
 }
 
+check_seeded_docs_paths_exist() {
+  # The seeded docs check (scripts/check-docs.sh) reads every `docs/**/*.md` of the project and fails a backticked token that
+  # holds a slash and ends in a slash or a known file extension when the path is not in the project. A doc written for four
+  # stacks must therefore name only paths all four seed (this broke PRs 406 and 409 with `refs/` and `src/` prose).
+  # Rule, mirroring that check: in the shared docs and each stack's docs, a backticked token with a slash, no space and none of
+  # < > * { } $ | ; & : " = ? ! , ~ ' (those are examples), not starting with / or http, no path/to prefix and no ellipsis segment,
+  # that ends in / or a known extension, must exist in the seeded tree of every stack that receives the doc (a .tmpl suffix counts),
+  # unless a segment is a generated folder (node_modules dist build .next coverage .venv ...) or it is a file the scaffold writes at run time.
+  header "Seeded docs: every path a backticked token names is seeded"
+  local out="" st f tok b last seg skip hit t lang d ext
+  local tick; tick=$(printf '\140')
+  local gen=" node_modules dist build .next coverage .venv venv __pycache__ .pytest_cache .ruff_cache .mypy_cache .pyright htmlcov .turbo .stryker-tmp .mutmut-cache .git "
+  local exts="md mdx ts tsx js jsx mjs cjs py json yml yaml toml sh css scss sql html txt env example ini cfg lock svg png jpg gif ico prisma"
+  local written=" .claude/harness.json "
+  for st in nextjs nestjs vite-react fastapi; do
+    lang=ts; [[ "$st" == fastapi ]] && lang=py
+    for f in "$SKILLS_DIR/scaffold/shared/template-late/docs/"*.md "$SKILLS_DIR/scaffold/shared/template-late/docs/"*/*.md "$SKILLS_DIR/scaffold/$st/template/docs/"*.md; do
+      [[ -f "$f" ]] || continue
+      while IFS= read -r tok; do
+        case "$tok" in */*) ;; *) continue ;; esac
+        case "$tok" in /* | http* | *" "* | *"<"* | *">"* | *"*"* | *"{"* | *"}"* | *'$'* | *"|"* | *";"* | *"&"* | *":"* | *'"'* | *"="* | *"?"* | *"!"* | *","* | *"~"* | *"'"* | path/to | path/to/* | */.../* | .../* | */... ) continue ;; esac
+        case "$tok" in *…*) continue ;; esac
+        b="${tok%%#*}"; b="${b%/}"; last="${b##*/}"
+        [[ -n "$b" ]] || continue
+        if [[ "${tok: -1}" != "/" ]]; then
+          ext="${last##*.}"; [[ "$last" == *.* && " $exts " == *" $ext "* ]] || continue
+        fi
+        skip=""
+        for seg in ${b//\// }; do [[ "$gen" == *" $seg "* ]] && skip=1; done
+        [[ -z "$skip" && "$written" != *" $b "* ]] || continue
+        hit=""
+        for t in "$SKILLS_DIR/scaffold/$st/template" "$SKILLS_DIR/scaffold/$st/template-agents" "$SKILLS_DIR/scaffold/shared/template" "$SKILLS_DIR/scaffold/shared/template-ci" \
+                 "$SKILLS_DIR/scaffold/shared/template-late" "$SKILLS_DIR/scaffold/shared/template-$lang" "$SKILLS_DIR/scaffold/shared/template-settings-$lang"; do
+          if [[ -e "$t/$b" || -e "$t/$b.tmpl" ]]; then hit=1; break; fi
+        done
+        [[ -n "$hit" ]] || out="$out${f#"$SKILLS_DIR/"}: [$st] $tok"$'\n'
+      done < <(grep -o "${tick}[^${tick}]*${tick}" "$f" | tr -d "$tick")
+    done
+  done
+  report "$out" \
+    "A seeded doc names a path (a backticked token ending in / or a file extension) that a scaffolded project would not hold — check-docs.sh fails it. Reword so the doc names no path prefix (say 'the src folder', not the slashed form), or seed the path" \
+    "Every backticked path in the seeded docs exists in every stack's seeded tree"
+}
+
 check_template_fragments_say_merge() {
   # A template file that is a fragment of a file the scaffold already ships (same relative path under
   # scaffold/<stack>/template, different content) must be merged, not copied: a step that says only "Copy"
@@ -2778,6 +2822,7 @@ check_harness_version_matches_plugin
 check_agents_marker_not_drifted_to_semver
 check_migrate_marker_literals_current
 check_seeded_agents_paths_exist
+check_seeded_docs_paths_exist
 check_template_fragments_say_merge
 echo ""
 

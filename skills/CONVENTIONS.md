@@ -40,6 +40,10 @@ A leaf that tells the agent to write a file verbatim keeps that file as a real f
 - **Snapshot rule:** a slice that moves fences adds rows to its own `tests/golden/fences/moved.d/<slice>.tsv` and never edits `tests/golden/fences/<skill>.tsv`. `python3 scripts/check-fences.py --root .` must pass.
 - **Deleted fences:** a slice that deletes copy-verbatim fences adds one row per fence to its own `tests/golden/fences/deleted.d/<slice>.tsv` (file, heading, index, sha256 of the snapshot row), needs the `fence-snapshot-change` label, and never edits `<skill>.tsv`.
 
+### Paths in seeded docs
+
+The seeded docs check (`scripts/check-docs.sh`) fails a backticked token in a scaffolded project's `docs/**/*.md` when the token holds a slash, ends in a slash or a known file extension, and names a path the project does not hold. A doc written for all four stacks therefore names only paths every stack seeds. Prose that points at a folder uses words ("the src folder"), not the slashed form (`refs/`, `src/`). Examples pass: a token with `<`, `{`, `*`, a space or a `path/to` prefix, a generated folder (`dist/`, `node_modules/`) and `.claude/harness.json`, which the scaffold writes at run time. Lint-enforced by `check_seeded_docs_paths_exist`, which reads the shared late docs and each stack's `docs/` against that stack's seeded trees.
+
 ### Version floors
 
 Version floors and the reasons for them live only in `.claude/rules/<stack>.md`. Skill prose points there instead of restating a floor. Install commands and requirement lines keep their floors, in a fence or in inline code. Lint-enforced: a `≥X.Y` in skill prose outside fences and inline code fails.

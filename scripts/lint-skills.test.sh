@@ -2103,6 +2103,16 @@ fails seeded_agents_path_missing_vite_react "Seeded AGENTS.md: every path" agent
 fails seeded_agents_path_missing_fastapi "Seeded AGENTS.md: every path" agents_path_gone_fastapi "fastapi: .claude/rules/zz-gone.md"
 passes seeded_agents_paths_clean_control "Seeded AGENTS.md: every path" agents_path_untouched
 
+# Seeded docs: a backticked path prefix the stacks do not all seed fails, as check-docs.sh would fail it; example forms, generated folders and real files pass.
+docs_path_prefix() { printf 'Pull the refs/ folder first.\n\nRun `refs/zz-gone/` now.\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+docs_path_file() { printf '\nSee `scripts/zz-gone.sh`.\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+docs_path_stack() { printf '\nSee `src/zz-gone/`.\n' >> "$S/scaffold/fastapi/template/docs/architecture.md"; }
+docs_path_examples() { printf '\nSee `dist/` and `node_modules/x/`, `path/to/zz/`, `src/<name>/`, `a/*/`, `.claude/harness.json` and `scripts/check-docs.sh`.\n' >> "$S/scaffold/shared/template-late/docs/harness.md"; }
+fails seeded_docs_path_prefix_fails "Seeded docs: every path" docs_path_prefix "refs/zz-gone/"
+fails seeded_docs_path_file_fails "Seeded docs: every path" docs_path_file "scripts/zz-gone.sh"
+fails seeded_docs_path_stack_specific_fails "Seeded docs: every path" docs_path_stack "src/zz-gone/"
+passes seeded_docs_path_examples_pass "Seeded docs: every path" docs_path_examples
+
 # Migrate docs: the {stack}@ and $stack@ forms of a stale marker fail too.
 migrate_stale_brace_literal() { printf 'Write {stack}@5.0.0 as the marker.\n' >> "$S/migrate/general/implementation.md"; }
 migrate_stale_dollar_literal() { printf "Write \$stack@5.0.0 as the marker.\n" >> "$S/migrate/general/implementation.md"; }

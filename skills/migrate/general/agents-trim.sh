@@ -71,7 +71,7 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
   cnotes=$(mktemp "$P/.AGENTS.cnotes.XXXXXX") || { rm -f -- "$tmp"; die "cannot create a temp file in $P"; }
   if cp -p "$AG" "$tmp" && awk -v nf="$cnotes" '
-    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate) {
+    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate, nb, tb) {
       out = ""; off = 0
       c = (line ~ /^[ \t]*#/) ? 1 : index(line, " #")
       if (!c) c = length(line) + 2
@@ -87,9 +87,14 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
         b = substr(line, 1, st - 1)
         if (b ~ /gate-baselined\.sh (lint|types) -- $/) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
         if (ok && b !~ /(^|[`(;|]|&&|\$) *$/) ok = 0
-        if (ok && cont && b ~ /^[ \t]*$/) ok = 0
+        if (ok && cont && b ~ /^[ \t]*$/ && !contcmd) ok = 0
+        if (ok && !fence) {
+          # Outside a code fence only text inside a backtick span is a command; plain prose that starts with a tool word is left alone, with no NOTE.
+          tb = b; nb = gsub(/`/, "", tb)
+          if (nb % 2 == 0) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
+        }
         if (!ok) {
-          if (!noted) { t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; print "NOTE     Commands line " ln " calls " tool " in a form this script does not rewrite: left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf; noted = 1 }
+          t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; print "NOTE     Commands line " ln ", column " p " calls " tool " in a form this script does not rewrite: left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf
           out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue
         }
         gate = (tool == "pyright") ? "types" : "lint"
@@ -100,9 +105,17 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
     }
     /^[[:space:]]*(```|~~~)/ { fence = !fence }
     !fence && /^## / { cmds = ($0 ~ /^## Commands[[:space:]\r]*$/) }
-    { noted = 0; cont = prevcont; orig = $0 }
+    # A line continues onto the next only when it ends in an odd run of backslashes (nothing after them but a CR) and is not a comment: a `#` comment ends at the newline, `\\` is a literal backslash and `\ ` escapes a space.
+    # contcmd: the previous line ended `&&`, `;` or `|` before its backslash, so the continuation line starts a new command.
+    function continues(s,   x, r) {
+      sub(/\r$/, "", s)
+      if (s ~ /^[ \t]*#/ || index(s, " #")) return 0
+      if (!match(s, /\\+$/)) return 0
+      return RLENGTH % 2 == 1
+    }
+    { cont = prevcont; contcmd = prevcmd; orig = $0 }
     cmds { $0 = wrapline($0, NR) }
-    { prevcont = (orig ~ /\\[ \t\r]*$/); print }' "$AG" > "$tmp"; then
+    { prevcont = continues(orig); x = orig; sub(/\r$/, "", x); prevcmd = prevcont && (x ~ /(&&|;|\|)[ \t]*\\$/); print }' "$AG" > "$tmp"; then
     if ! cmp -s "$AG" "$tmp"; then
       cat "$tmp" > "$AG" && echo "rewrote  Commands: plain ruff check / pyright now run through scripts/gate-baselined.sh (the entry point that honours the gate baseline)"
     fi
@@ -147,7 +160,7 @@ awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -
     mode = ""
     if (nb == 0 && ne == 0) {
       if (!h) { print "STATUS\tnoheading" > rep; exit }
-      stop = n + 1; last = h; sec = 1; bad = 0; body = 0
+      stop = n + 1; last = h; sec = 1; bad = 0; body = 0; lastany = h
       for (i = h + 1; i <= n; i++) {
         t = norm(L[i])
         if (t == "") continue
@@ -158,9 +171,10 @@ awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -
         }
         if (sec) { if (isknown(t)) body++; else if (!bad) bad = i }
         if (isknown(t)) last = i
+        lastany = i
       }
       if (bad || !body) { print "STATUS\tarbitrary\t" h > rep; if (bad) print "BAD\t" bad "\t" plain(L[bad]) >> rep; exit }
-      mode = "wrap"; lo = h + 1; hi = last
+      mode = "wrap"; lo = h + 1; hi = lastany
     } else if (nb == 1 && ne == 1 && bl < el) { mode = "marked"; lo = bl + 1; hi = el - 1 }
     else { print "STATUS\tmalformed" > rep; exit }
     head = ""; np = 0; prevk = 0
@@ -172,9 +186,11 @@ awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -
       np++; PL[np] = plain(L[i]); PN[np] = i; PH[np] = (head == "" ? "the managed tail" : head)
     }
     start = (mode == "wrap") ? h : bl
-    for (i = 1; i < start; i++) print L[i] > out
+    pe = start - 1
+    while (pe > 0 && norm(L[pe]) == "") pe--
+    for (i = 1; i <= pe; i++) print L[i] > out
+    if (pe > 0) print ((pe + 1 < start) ? L[pe + 1] : "") > out
     if (np) {
-      if (start > 1 && norm(L[start - 1]) != "") print "" > out
       print "## Project notes kept from the old tail" > out
       print "" > out
       print "These lines sat inside the templateCentral-managed tail, which is overwritten. They are kept here: fold each into the right section above, then delete this heading." > out
@@ -212,6 +228,10 @@ case "$st" in
         echo "kept     $kept line(s) inside the old tail that templateCentral did not write: moved above the managed block under '## Project notes kept from the old tail':"
         awk -F'\t' '$1 == "KEEP" { t = $3; if (length(t) > 100) t = substr(t, 1, 97) "..."; print "           old line " $2 ": " t }' "$rep"
       fi
+      if [ "$kept" -gt 0 ]; then
+        size=$(wc -c < "$AG" | tr -d ' ')
+        [ "$size" -le 6144 ] || echo "NOTE     AGENTS.md is $size bytes after the trim (the lean target is 6144): the kept lines above are the extra. Finish by hand: fold each into the section it belongs to or delete what is stale, then delete the '## Project notes kept from the old tail' heading. Nothing re-trims them."
+      fi
       echo "ok       managed tail refreshed"
     else
       echo "NOTE     tail not refreshed: $out"
@@ -225,6 +245,15 @@ case "$st" in
   *)
     out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$P" 2>&1) && echo "ok       managed tail refreshed" || echo "NOTE     tail not refreshed: $out" ;;
 esac
+
+# The line-1 marker names the schema floor the templates ship; bring it to that value (only line 1 changes).
+want=$(head -n 1 "$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" 2>/dev/null | tr -d '\r' | sed -n "s/^\(<!-- templateCentral: $STACK@[0-9][0-9.]* -->\)$/\1/p")
+have=$(head -n 1 "$AG" | tr -d '\r')
+if [ -n "$want" ] && [ "$have" != "$want" ]; then
+  tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
+  cr=""; [ "$(head -n 1 "$AG" | tail -c 1 | od -An -c | tr -d ' ')" = '\r' ] && cr=$'\r'
+  if { printf '%s%s\n' "$want" "$cr"; tail -n +2 "$AG"; } > "$tmp" && cat "$tmp" > "$AG"; then rm -f -- "$tmp"; echo "updated  AGENTS.md line 1: $have -> $want"; else rm -f -- "$tmp"; die "updating the line-1 marker failed"; fi
+fi
 
 after=$(sha "$AG")
 mf="$P/.claude/harness.json"

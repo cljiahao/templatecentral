@@ -74,6 +74,7 @@ if [[ -z "$PRET" ]]; then
 fi
 if [[ -z "$PRET" ]] && command -v npx > /dev/null 2>&1 && npx --yes prettier@3 --version > /dev/null 2>&1; then PRET="npx --yes prettier@3"; fi
 echo "== prettier tail (prettier: ${PRET:-none, blank-line rules only})"
+[[ -n "$PRET" ]] || echo "SKIP: prettier --check not run: no PRETTIER, no prettier on PATH, no copy in the npx cache, and npx could not fetch prettier@3 (offline or npx missing); only the blank-line rules run"
 # pcheck <file> <description>: prettier --check passes on the managed tail block (skipped without prettier). The stack body above it is formatted by the scaffold's Step 2, not by the tail part, so only the block is checked.
 pcheck() {
   [[ -n "$PRET" ]] || return 0
@@ -349,6 +350,82 @@ a="$T/fastapi-cmd-noscript"; seed "$a" fastapi || true
 rm -f "$a/scripts/gate-baselined.sh"
 sed -i.bak 's|`bash scripts/gate-baselined.sh lint -- ruff check src/ test/`|`ruff check src/ test/`|' "$a/AGENTS.md" && rm -f "$a/AGENTS.md.bak"; rerecord "$a"
 bash "$TRIM" "$a" > /dev/null 2>&1; check 1 "$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md" | grep -cF '`ruff check src/ test/`')" "fastapi no script: plain ruff check kept"
+
+# ---- minors: marker, blank lines, trailing lines, size NOTE, every NOTE, prose, continuation rules
+echo "== trim minors"
+s=fastapi
+# the line-1 marker is brought to the schema floor the templates ship; the blank lines before BEGIN collapse to one
+m="$T/minor-marker"; seed "$m" "$s" || true
+sed -i.bak '1s/@[0-9.]*/@1.0.0/' "$m/AGENTS.md" && rm -f "$m/AGENTS.md.bak"
+awk -v bm="$BM" '$0 == bm { print ""; print "" } { print }' "$m/AGENTS.md" > "$m/AGENTS.new" && mv "$m/AGENTS.new" "$m/AGENTS.md"; rerecord "$m"
+out=$(bash "$TRIM" "$m" 2>&1)
+check "$(head -n 1 "$REPO_ROOT/skills/scaffold/$s/template-agents/AGENTS.md")" "$(head -n 1 "$m/AGENTS.md")" "marker: line 1 updated ($out)"
+check 1 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "marker: update reported"
+check 0 "$(awk -v bm="$BM" '$0 == bm { print (p == "" && q == "") ? 1 : 0 } { q = p; p = $0 }' "$m/AGENTS.md" | grep -c 1)" "blank lines: at most one before BEGIN"
+twice "$m" "marker"
+check "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$m/.claude/harness.json")" "$(sha "$m/AGENTS.md")" "marker: record matches"
+
+# wrap mode: project lines after the last seeded line of the old tail move up under their heading
+for s in nextjs fastapi; do
+  w="$T/minor-wrap-$s"; seed "$w" "$s" || continue; oldformat "$w" "$s"
+  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
+  printf '\nTrailing project rule: tag every release.\n' >> "$w/AGENTS.md"; rerecord "$w"
+  out=$(bash "$TRIM" "$w" 2>&1)
+  check 1 "$(grep -c '^Trailing project rule: tag every release.$' "$w/AGENTS.md")" "$s wrap trailing: line kept once ($out)"
+  check 0 "$(sed -n "/^$EM\$/,\$p" "$w/AGENTS.md" | grep -c 'Trailing project rule')" "$s wrap trailing: not left after END"
+  check 1 "$(grep -c '^### Was under "## ' "$w/AGENTS.md")" "$s wrap trailing: kept under its heading"
+  twice "$w" "$s wrap trailing"
+done
+
+# marked mode: an old line no allow-list knows stays in the notes; when the file is then over 6 KB a NOTE gives the size and the hand steps
+s=nextjs
+b="$T/minor-big"; seed "$b" "$s" || true; oldformat "$b" "$s"
+for i in $(seq 1 120); do printf 'Project rule number %s: keep this sentence long enough to count toward the size.\n' "$i"; done > "$T/big.txt"
+awk -v f="$T/big.txt" '/^## Git Workflow/ { print; while ((getline l < f) > 0) print l; next } { print }' "$b/AGENTS.md" > "$b/AGENTS.new" && mv "$b/AGENTS.new" "$b/AGENTS.md"; rerecord "$b"
+out=$(bash "$TRIM" "$b" 2>&1)
+check 1 "$(grep -c '^NOTE     AGENTS.md is [0-9]* bytes after the trim' <<< "$out")" "size NOTE: printed when kept lines leave the file over 6 KB"
+check 1 "$(grep -c 'delete the .## Project notes kept from the old tail. heading' <<< "$out")" "size NOTE: says how to finish by hand"
+out=$(bash "$TRIM" "$T/minor-wrap-nextjs" 2>&1); check 0 "$(grep -c 'bytes after the trim' <<< "$out")" "size NOTE: not printed on a small file"
+
+# Commands: every unrewritten match is noted; prose is left alone; continuation rules
+a="$T/minor-cmds"; seed "$a" fastapi || true
+mkdir -p "$a/scripts"; : > "$a/scripts/gate-baselined.sh"
+awk '/^## Commands/ { print
+  print "ruff check is slow; pyright is slower, so run both in CI."
+  print "Run `ruff check src/` and `pyright src/` before a push."
+  print "```bash"
+  print ".venv/bin/ruff check src/ && npx pyright src/"
+  print "FOO=1 ruff check src/ && FOO=2 ruff check test/"
+  print "true && \\"
+  print "  ruff check src/"
+  print "echo a; \\"
+  print "ruff check src/"
+  print "echo a | \\"
+  print "  pyright src/"
+  print "echo done \\\\"
+  print "ruff check src/"
+  print "echo done \\ "
+  print "ruff check test/"
+  print "# a comment ending in a backslash \\"
+  print "ruff check docs/"
+  print "echo x # trailing comment \\"
+  print "pyright test/"
+  print "```"; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new" && mv "$a/AGENTS.new" "$a/AGENTS.md"; rerecord "$a"
+out=$(bash "$TRIM" "$a" 2>&1)
+cl=$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md")
+check 1 "$(grep -cxF 'ruff check is slow; pyright is slower, so run both in CI.' <<< "$cl")" "minors: prose with a tool word unchanged"
+check 1 "$(grep -cF 'Run `bash scripts/gate-baselined.sh lint -- ruff check src/` and `bash scripts/gate-baselined.sh types -- pyright src/` before a push.' <<< "$cl")" "minors: backticked commands in prose wrapped"
+check 1 "$(grep -cxF -- '.venv/bin/ruff check src/ && npx pyright src/' <<< "$cl")" "minors: two off-list forms unchanged"
+check 2 "$(grep -c '^NOTE .*Commands line .*(\.venv/bin/ruff check src/ && npx pyright' <<< "$out")" "minors: both unrewritten matches on one line are noted"
+check 2 "$(grep -c '^NOTE .*(FOO=1 ruff check src/ && FOO=2 ruff check test/)' <<< "$out")" "minors: both env-prefixed matches on one line are noted"
+check 1 "$(grep -cxF -- '  bash scripts/gate-baselined.sh lint -- ruff check src/' <<< "$cl")" "minors: tool after 'true && \\' continuation wrapped"
+check 2 "$(grep -cxF -- 'bash scripts/gate-baselined.sh lint -- ruff check src/' <<< "$cl")" "minors: tool after 'echo a; \\' and after a double backslash wrapped"
+check 1 "$(grep -cxF -- '  bash scripts/gate-baselined.sh types -- pyright src/' <<< "$cl")" "minors: tool after 'echo a | \\' wrapped"
+check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh lint -- ruff check test/' <<< "$cl")" "minors: backslash-space is no continuation (no false NOTE)"
+check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh lint -- ruff check docs/' <<< "$cl")" "minors: a comment line ending in a backslash does not continue"
+check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh types -- pyright test/' <<< "$cl")" "minors: a trailing comment ending in a backslash does not continue"
+check 0 "$(grep -c 'Commands line [0-9]*, column [0-9]* calls ruff check in a form.*(ruff check src/)$' <<< "$out")" "minors: no NOTE for a line after a double backslash"
+twice "$a" "minors commands"
 
 # refusals
 check 2 "$(bash "$TRIM" "$T/nope" > /dev/null 2>&1; echo $?)" "a missing folder exits 2"
