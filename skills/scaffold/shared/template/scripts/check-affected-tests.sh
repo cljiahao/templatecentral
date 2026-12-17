@@ -99,6 +99,9 @@ re_ssh='^ssh://([A-Za-z0-9][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?
 re_scp='^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._/~+@-]+$'
 re_loop='(^|[/@])(localhost|127\.[0-9.]+|0\.0\.0\.0)([:/]|$)'
 if ! [[ $urls =~ $re_https || $urls =~ $re_ssh || $urls =~ $re_scp ]]; then
+  case "$urls" in
+    /* | ./* | ../* | file://*) full_because "the $remote is a local path, and the plain-URL allow-list rejects local-path origins, so the full suite runs" ;;
+  esac
   full_because "the $remote URL is not a plain https, ssh or user@host:path URL"
 fi
 if [[ $urls =~ $re_loop ]]; then

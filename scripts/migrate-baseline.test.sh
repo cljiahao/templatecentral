@@ -458,5 +458,64 @@ printf '#!/bin/sh\necho "Dockerfile:1: DL3006 info: tag the image"\nexit 1\n' >"
 out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
 contains "dockerfile: no hadolint warning from the check, the finding is recorded" "dockerfile recorded 1 finding(s)" "$out"
 
+# ---- a lint run on staged files only: the other recorded files are not offered as removable ----
+WS=$(mkwp wrapscope)
+mkdir -p "$WS/bin"
+cat >"$WS/bin/ruff" <<'STUB'
+#!/usr/bin/env bash
+for f in "$@"; do case "$f" in -*) ;; *) [ -f "$f" ] && [ -s "$f" ] && echo "$f:1:1: F401 unused import" ;; esac; done
+exit 0
+STUB
+chmod +x "$WS/bin/ruff"
+printf 'x\n' >"$WS/a.py"; printf 'x\n' >"$WS/b.py"
+printf 'a.py:1:1: F401 x\nb.py:1:1: F401 x\nsub/c.py:1:1: F401 x\n' | gb "$WS" record lint colon >/dev/null
+sr() { (cd "$WS" && PATH="$WS/bin:$PATH" bash scripts/gate-baselined.sh lint -- "$@" 2>&1); }
+out=$(sr ruff check -- a.py); check "staged-only run: the recorded count passes" 0 $?
+absent "staged-only run: a file outside the run is not offered as removable" "REMOVABLE" "$out"
+out=$(sr ruff check a.py); check "control, no -- paths: a whole-repo style run still passes" 0 $?
+contains "control, no -- paths: a file outside the run is offered as removable" "REMOVABLE lint: b.py" "$out"
+: >"$WS/a.py"
+out=$(sr ruff check -- a.py); check "staged-only run: a fixed staged file passes" 0 $?
+contains "staged-only run: a fixed staged file is still offered as removable" "REMOVABLE lint: a.py: baseline 1, found 0" "$out"
+absent "staged-only run: and only that file" "REMOVABLE lint: b.py" "$out"
+mkdir -p "$WS/sub"; : >"$WS/sub/c.py"
+out=$(sr ruff check -- sub/); check "a staged directory path passes" 0 $?
+contains "a directory in scope covers the files below it" "REMOVABLE lint: sub/c.py" "$out"
+printf 'x\n' >"$WS/a.py"; printf 'x\n' >"$WS/new.py"; printf 'x\n' >"$WS/sub/c.py"
+out=$(sr ruff check -- a.py new.py); check "staged-only run: a new finding still fails" 1 $?
+contains "staged-only run: the new finding is named" "NEW lint: new.py" "$out"
+
+# scope edges: a finding outside the scope still fails, and anything that is not a plain path list stays unscoped
+WT=$(mkwp wrapedge)
+mkdir -p "$WT/bin" "$WT/sub" "$WT/subx"
+cat >"$WT/bin/ruff" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${STUB_EXTRA:-}" ] || printf '%b\n' "$STUB_EXTRA"
+for f in "$@"; do case "$f" in -*) ;; *) [ -f "$f" ] && [ -s "$f" ] && echo "$f:1:1: F401 unused import" ;; esac; done
+exit 0
+STUB
+chmod +x "$WT/bin/ruff"
+printf 'x\n' >"$WT/a.py"; printf 'x\n' >"$WT/b.py"; printf 'x\n' >"$WT/sub/c.py"; printf 'x\n' >"$WT/subx/d.py"
+printf 'a.py:1:1: F401 x\nb.py:1:1: F401 x\nsub/c.py:1:1: F401 x\nsubx/d.py:1:1: F401 x\n' | gb "$WT" record lint colon >/dev/null
+st() { (cd "$WT" && PATH="$WT/bin:$PATH" bash scripts/gate-baselined.sh lint -- "$@" 2>&1); }
+out=$(STUB_EXTRA='b.py:5:1: F401 x\nb.py:6:1: F401 x' st ruff check -- a.py); check "bypass: a finding above the baseline outside the scope fails" 1 $?
+contains "bypass: it is a NEW finding" "NEW lint: b.py: 2 finding(s), baseline 1" "$out"
+out=$(st ruff check --); check "empty list after --: passes" 0 $?
+contains "empty list after --: treated as unscoped" "REMOVABLE lint: " "$(: >"$WT/b.py"; st ruff check --)"
+printf 'x\n' >"$WT/b.py"
+: >"$WT/a.py"; : >"$WT/b.py"
+out=$(st ruff check -- ./a.py); check "./a.py passes" 0 $?
+contains "./a.py is normalised to a.py" "REMOVABLE lint: a.py" "$out"
+absent "./a.py: other files stay quiet" "REMOVABLE lint: b.py" "$out"
+out=$(st ruff check -- .); contains "scope . means everything" "REMOVABLE lint: b.py" "$out"
+out=$(st ruff check -- ./); contains "scope ./ means everything" "REMOVABLE lint: b.py" "$out"
+: >"$WT/sub/c.py"; : >"$WT/subx/d.py"
+out=$(st ruff check -- sub/); contains "sub/ covers sub/c.py" "REMOVABLE lint: sub/c.py" "$out"
+absent "sub/ does not match the sibling subx/" "REMOVABLE lint: subx/d.py" "$out"
+# an exported GB_SCOPE never narrows a direct apply
+: >"$WT/o.txt"; : >"$WT/e.txt"; printf 'zzz\n' >"$WT/scope.txt"
+out=$(cd "$WT" && GB_SCOPE="$WT/scope.txt" bash scripts/gate-baseline.sh -C "$WT" apply lint --tool ruff --rc 0 --out "$WT/o.txt" --err "$WT/e.txt" 2>&1); check "direct apply with an inherited GB_SCOPE passes" 0 $?
+contains "direct apply ignores an inherited GB_SCOPE" "REMOVABLE lint: b.py" "$out"
+
 if [ "$fail" -eq 0 ]; then echo "migrate-baseline: all probes passed"; else echo "migrate-baseline: FAILED"; fi
 exit "$fail"
