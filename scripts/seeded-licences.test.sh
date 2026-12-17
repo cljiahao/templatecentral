@@ -519,6 +519,14 @@ refused() {
   has "re-add any -e editable, -r include or --index-url line" "$OUT" "message tells the user to re-add dropped option lines for $1"
   hasnt "Create the environment and install first" "$OUT" "no install hint for $1"
 }
+# The Dockerfile install step is printed only for a project that has a Dockerfile.
+raw_env_fixture py-nodocker $'ok==1.0\n'
+dist ok 1.0 'License-Expression: MIT'
+run "$D"
+hasnt "--require-hashes" "$OUT" "no Dockerfile: the refused-lock message has no Dockerfile step"
+printf 'FROM python:3.12\n' > "$D/Dockerfile"
+run "$D"
+has "Install it in the Dockerfile with pip install --require-hashes -r requirements.txt" "$OUT" "a Dockerfile: the refused-lock message names the --require-hashes install"
 H=$'    --hash=sha256:aa\n'
 refused 'an editable' $'ok==1.0 \\\n'"$H"$'-e ./pkg\n' 3 '-e ./pkg'
 refused 'an editable with an include' $'-e . -r o.txt\n' 1 '-e . -r o.txt'
