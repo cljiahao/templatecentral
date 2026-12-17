@@ -1279,7 +1279,9 @@ EOF
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE" -eq 1 ] && echo ', with .claude/gate-baseline.txt')."
 fi
 # Day one: the changelog gate refuses the first push that changes src/ without an entry; the refresh creates no fragment (the entry text is the project's), so it says where it goes.
-if [ "$APPLY" -eq 1 ] && [ -f "$P/.claude/ci-gates.sh" ] && ! compgen -G "$P/changelog.d/*" >/dev/null; then
+HAVE_FRAG=0
+for cf in "$P"/changelog.d/*.md; do [ -f "$cf" ] && [ "${cf##*/}" != README.md ] && HAVE_FRAG=1; done
+if [ "$APPLY" -eq 1 ] && [ -f "$P/.claude/ci-gates.sh" ] && [ "$HAVE_FRAG" -eq 0 ]; then
   echo "note: the changelog gate refuses a push that changes src/ with no entry: add a non-empty changelog.d/<slug>.<added|changed|removed|fixed|security>.md fragment (or edit CHANGELOG.md) in that commit."
 fi
 if [ "$STATE" = partial ]; then

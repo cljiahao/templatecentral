@@ -565,7 +565,11 @@ contains "allow file: a legitimate entry is kept (public)" "public" "$af"
 contains "allow file: the refused entry is reported dropped" "dropped the entry 'src/components/ui'" "$out"
 absent "allow file: the refused entry is never reported as Recorded" "Recorded src/components/ui" "$out"
 contains "day one: the apply says where the first changelog entry goes" "add a non-empty changelog.d/<slug>.<added|changed|removed|fixed|security>.md fragment" "$out"
-mkdir -p "$T/cx/changelog.d"; echo 'x' >"$T/cx/changelog.d/a.added.md"
+mkdir -p "$T/cx/changelog.d"; echo 'readme' >"$T/cx/changelog.d/README.md"; commit_all "$T/cx" cxr
+out=$(run "$T/cx" --apply)
+contains "day one: a README-only changelog.d still gets the hint" "add a non-empty changelog.d/<slug>" "$out"
+echo 'x' >"$T/cx/changelog.d/a.added.md"
+commit_all "$T/cx" cxf
 out=$(run "$T/cx" --apply)
 absent "day one: no changelog hint once a fragment exists" "add a non-empty changelog.d/" "$out"
 commit_all "$T/cx" cx2; th=$(treehash "$T/cx")
