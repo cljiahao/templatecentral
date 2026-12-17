@@ -236,9 +236,16 @@ for st in ts py; do
     delfrag() { rm -f "$D/changelog.d/old.fixed.md"; }
     keptedit() { echo "- change" >> "$D/CHANGELOG.md"; }
     wsedit() { printf '\n  \n' >> "$D/CHANGELOG.md"; }
+    nocatfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/a.md"; }
+    badcatfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/a.tweaked.md"; }
+    upperfrag() { mkdir -p "$D/changelog.d" && echo '- fix a thing' > "$D/changelog.d/A.fixed.md"; }
     nestedfrag() { mkdir -p "$D/changelog.d/sub" && echo '- fix a thing' > "$D/changelog.d/sub/a.fixed.md"; }
     cl_case frag-new 0 newfrag
     cl_case frag-nested-only 1 nestedfrag
+    # The fragment name is an allow-list: <slug>.<category>.md. A name without or with an unknown category, or an upper-case slug, is no evidence.
+    cl_case frag-no-category 1 nocatfrag
+    cl_case frag-unknown-category 1 badcatfrag
+    cl_case frag-uppercase-slug 1 upperfrag
     # A git error on the whitespace-insensitive CHANGELOG.md compare (exit 2 or more) must fail closed with a message, not count as a change.
     mkdir -p "$T/gitfail"
     # shellcheck disable=SC2016

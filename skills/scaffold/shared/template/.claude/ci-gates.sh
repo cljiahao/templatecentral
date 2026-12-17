@@ -136,14 +136,20 @@ case "$gate" in
     ;;
   changelog)
     pr_only
-    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. A fragment is a regular file directly under changelog.d/ (allow-list); a nested path such as changelog.d/sub/n.md is refused. A git error on the CHANGELOG.md compare (exit 2 or more) fails the gate, never counts as a change. Does not catch: a meaningless entry, or one about a different change; a CHANGELOG.md edit that adds only whitespace-different prose (treated as unchanged).
+    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. A fragment is a regular file directly under changelog.d/ named <slug>.<added|changed|removed|fixed|security>.md (allow-list); a nested path such as changelog.d/sub/n.md or a name without the category such as n.md is refused. A git error on the CHANGELOG.md compare (exit 2 or more) fails the gate, never counts as a change. Does not catch: a meaningless entry, or one about a different change; a CHANGELOG.md edit that adds only whitespace-different prose (treated as unchanged).
     changed=$(git diff --name-only "$bref"...HEAD) || fail "cannot diff against $base"
     if vgrep "$changed" -E '^src/'; then
       cl_ok=0
       added=$(git diff --name-only --diff-filter=AM -z "$bref"...HEAD -- changelog.d | tr '\0' '\n') || fail "cannot diff against $base"
       while IFS= read -r f; do
-        case "$f" in changelog.d/*.md) ;; *) continue ;; esac
+        case "$f" in changelog.d/*) ;; *) continue ;; esac
         case "${f#changelog.d/}" in */*) continue ;; esac
+        # Allow-list of the file name, the one changelog.d/README.md of templateCentral documents: <slug>.<added|changed|removed|fixed|security>.md, the slug of lower-case letters, digits and '-' starting with a letter or digit. Any other character (a newline included) is refused.
+        fn=${f#changelog.d/}
+        case "$fn" in *[!a-z0-9.-]* | [!a-z0-9]*) continue ;; esac
+        case "$fn" in *.added.md | *.changed.md | *.removed.md | *.fixed.md | *.security.md) ;; *) continue ;; esac
+        fslug=${fn%.*.md}
+        case "$fslug" in '' | *.*) continue ;; esac
         [ "$f" != changelog.d/README.md ] || continue
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         grep '[^[:space:]]' "$f" >/dev/null && { cl_ok=1; break; }
@@ -158,7 +164,7 @@ EOF
       fi
       if [ "$cl_ok" -eq 0 ]; then
         bypassed skip-changelog && exit 0
-        fail "src/ changed but no changelog entry was added. Add a non-empty changelog.d/ fragment or edit CHANGELOG.md, or apply the 'skip-changelog' label."
+        fail "src/ changed but no changelog entry was added. Add a non-empty changelog.d/<slug>.<added|changed|removed|fixed|security>.md fragment or edit CHANGELOG.md, or apply the 'skip-changelog' label."
       fi
     fi
     ;;
