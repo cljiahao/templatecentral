@@ -1633,10 +1633,10 @@ base, tail, cmd, got = sys.argv[1:]
 body = open(tail, "rb").read().replace(b"see delta table for stack command", cmd.encode())
 BEGIN = b"<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->\n"
 END = b"<!-- END:templatecentral-tail -->\n"
-want = open(base, "rb").read() + b"\n" + BEGIN + body.rstrip(b"\n") + b"\n" + END
+want = open(base, "rb").read() + b"\n" + BEGIN + b"\n" + body.rstrip(b"\n") + b"\n\n" + END
 print("ok" if open(got, "rb").read() == want else "differs")
 PY
-)" "agents_tail[$st]: the appended bytes are one blank line, then the marker-wrapped tail with the command filled"
+)" "agents_tail[$st]: the appended bytes are one blank line, then the marker-wrapped tail (a blank line inside each marker) with the command filled"
 done
 # an unknown or empty STACK appends nothing
 for bad in rails ''; do
@@ -1685,7 +1685,7 @@ printf '```md\n## Harness\n```\n' > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
 check 0 "$ec" "agents_tail_heading_in_fence: a heading inside a code fence is ignored ($out)"
 tgt="$T/tail-nonl"; rm -rf "$tgt"; mkdir -p "$tgt"; printf 'top\n' > "$tgt/AGENTS.md"
-run_tail nextjs "$tgt" >/dev/null; printf 'last line without newline' >> "$tgt/AGENTS.md"; chmod 640 "$tgt/AGENTS.md"
+run_tail nextjs "$tgt" >/dev/null; printf '\nlast line without newline' >> "$tgt/AGENTS.md"; chmod 640 "$tgt/AGENTS.md"
 cp "$tgt/AGENTS.md" "$T/tail-nonl.once"
 run_tail nextjs "$tgt" >/dev/null
 check 1 "$(cmp -s "$T/tail-nonl.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_no_final_newline: bytes after END are unchanged, including a missing final newline"

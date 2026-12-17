@@ -5,6 +5,8 @@
 # (2) an old-format project (seeded Skills section, old long tail, a project note, hashes recorded) loses the Skills section and the old tail, keeps the note,
 #     and its harness.json record and base snapshot match the file while every other record is untouched; a second run changes nothing;
 # (2b) a 7.2.2-sized project (old stack file with Skills, project notes, the 5 KB 7.2.2 tail; 8-12 KB) migrates to at most 6 KB, the harness.json record and base snapshot match, and verify-harness.sh passes; sizes are printed;
+# (5) the managed tail is prettier-formatted: after a scaffold and after a trim (tight tail, text hard against the markers, project Skills section, CRLF file) `prettier --check AGENTS.md` passes when prettier is found
+#     (PRETTIER=<bin>, prettier on PATH, an npx cache copy, or npx), the blank-line rules hold either way (one blank line after BEGIN, before END and around each tail heading), a second trim is byte-identical, and the tail names no retired hook;
 # (3) an edited Skills section stays, with a NOTE, while the tail is still refreshed; (4) a tail without markers is a NOTE and the file's tail is untouched.
 set -uo pipefail
 
@@ -131,6 +133,80 @@ for s in nextjs nestjs vite-react fastapi; do
   check 1 "$(grep -c "AGENTS.md line $hl is '## AI Harness'" <<< "$out")" "$s nomark: NOTE names the exact heading line"
   check 1 "$(grep -cF "$BM" <<< "$out")" "$s nomark: NOTE prints the exact BEGIN marker"
   check 1 "$(grep -cF "$EM" <<< "$out")" "$s nomark: NOTE prints the exact END marker"
+done
+
+# ---- (5) the managed tail is prettier-formatted and a second trim changes nothing
+# Prettier: PRETTIER, else prettier on PATH, else a copy in the npx cache, else npx (needs the network). None found: only the blank-line rules run.
+PRET=${PRETTIER:-}
+[[ -n "$PRET" ]] || PRET=$(command -v prettier || true)
+if [[ -z "$PRET" ]]; then
+  for c in "$HOME"/.npm/_npx/*/node_modules/.bin/prettier; do [[ -x "$c" ]] && { PRET=$c; break; }; done
+fi
+if [[ -z "$PRET" ]] && command -v npx > /dev/null 2>&1 && npx --yes prettier@3 --version > /dev/null 2>&1; then PRET="npx --yes prettier@3"; fi
+echo "== prettier tail (prettier: ${PRET:-none, blank-line rules only})"
+# pcheck <file> <description>: prettier --check passes on the managed tail block (skipped without prettier). The stack body above it is formatted by the scaffold's Step 2, not by the tail part, so only the block is checked.
+pcheck() {
+  [[ -n "$PRET" ]] || return 0
+  local blk="$T/tail-block.md" out
+  tr -d '\r' < "$1" | sed -n '/^<!-- BEGIN:templatecentral-tail/,/^<!-- END:templatecentral-tail/p' > "$blk"
+  # shellcheck disable=SC2086
+  out=$($PRET --no-config --no-editorconfig --check "$blk" 2>&1); check 0 "$?" "$2: prettier --check on the tail block ($out)"
+}
+# rules <file> <description>: blank line after BEGIN, before END and around each `## ` heading inside the tail.
+rules() {
+  local bad
+  bad=$(tr -d '\r' < "$1" | awk -v bm="$BM" -v em="$EM" '
+    { l[NR] = $0 } $0 == bm { b = NR } $0 == em { e = NR }
+    END {
+      if (!b || !e) { print "no markers"; exit }
+      if (l[b + 1] != "") print "no blank line after BEGIN"
+      if (b > 1 && l[b - 1] != "") print "no blank line before BEGIN"
+      if (e < NR && l[e + 1] != "") print "no blank line after END"
+      if (l[e - 1] != "") print "no blank line before END"
+      for (i = b + 1; i < e; i++) if (l[i] ~ /^## /) { if (l[i - 1] != "" && i - 1 != b) print "no blank before: " l[i]; if (l[i + 1] != "") print "no blank after: " l[i] }
+    }')
+  check "" "$bad" "$2: blank-line rules"
+}
+# twice <dir> <description>: a second trim leaves AGENTS.md byte-identical.
+twice() { local b; b=$(sha "$1/AGENTS.md"); bash "$TRIM" "$1" > /dev/null 2>&1; check "$b" "$(sha "$1/AGENTS.md")" "$2: a second trim changes nothing"; }
+# tighten <dir>: the text an older tc-copy.sh wrote: no blank line after BEGIN, before END or around headings; project text hard against both markers.
+tighten() {
+  awk -v bm="$BM" -v em="$EM" '
+    $0 == bm { print "Team rule: keep migrations reversible."; print; t = 1; next }
+    $0 == em { print; print "Trailing team rule: ask before deleting data."; t = 0; next }
+    t && $0 == "" { next }
+    { print }' "$1/AGENTS.md" > "$1/AGENTS.new" && mv "$1/AGENTS.new" "$1/AGENTS.md"
+}
+for s in nextjs nestjs vite-react fastapi; do
+  echo "== $s tail format"
+  f="$T/$s-pfresh"; seed "$f" "$s" || continue
+  rules "$f/AGENTS.md" "$s scaffold"; pcheck "$f/AGENTS.md" "$s scaffold"
+  check 0 "$(grep -c 'type-check (`' "$f/AGENTS.md" | awk '{print ($1 == 1) ? 0 : 1}')" "$s scaffold: tail names the Stop-gate type-check"
+  check 0 "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | grep -c 'type-check (.*) after each edit')" "$s scaffold: tail no longer says hooks type-check after each edit"
+  check 1 "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | grep -c 'Stop-gate runs the type-check')" "$s scaffold: tail says the Stop-gate runs the type-check"
+  # a re-run of the tail part leaves the file as it is
+  b=$(sha "$f/AGENTS.md"); TC_STACK=$s TC_PART=tail TC_CI="" bash "$COPY" "$f" > /dev/null 2>&1; check "$b" "$(sha "$f/AGENTS.md")" "$s scaffold: a second tail part changes nothing"
+
+  # tight tail with project text hard against both markers
+  t="$T/$s-ptight"; seed "$t" "$s" || continue; tighten "$t"
+  check 1 "$(grep -c '^Team rule: keep migrations reversible.$' "$t/AGENTS.md")" "$s tight: fixture holds the rule above BEGIN"
+  out=$(bash "$TRIM" "$t" 2>&1); check 0 "$?" "$s tight: exit 0 ($out)"
+  rules "$t/AGENTS.md" "$s tight"; pcheck "$t/AGENTS.md" "$s tight"
+  check 1 "$(grep -c '^Team rule: keep migrations reversible.$' "$t/AGENTS.md")" "$s tight: rule above BEGIN kept"
+  check 1 "$(grep -c '^Trailing team rule: ask before deleting data.$' "$t/AGENTS.md")" "$s tight: rule below END kept"
+  twice "$t" "$s tight"
+
+  # project Skills section (seeded text) plus tight tail
+  k="$T/$s-pskills"; seed "$k" "$s" || continue; oldformat "$k" "$s"
+  bash "$TRIM" "$k" > /dev/null 2>&1; rules "$k/AGENTS.md" "$s skills"; pcheck "$k/AGENTS.md" "$s skills"; twice "$k" "$s skills"
+
+  # CRLF file: the tail block is rewritten, project lines keep their CRLF, a second trim changes nothing
+  c="$T/$s-pcrlf"; seed "$c" "$s" || continue; tighten "$c"
+  sed -i.bak 's/$/\r/' "$c/AGENTS.md" && rm -f "$c/AGENTS.md.bak"
+  out=$(bash "$TRIM" "$c" 2>&1); check 0 "$?" "$s crlf: exit 0 ($out)"
+  rules "$c/AGENTS.md" "$s crlf"
+  check 1 "$(grep -c 'Team rule: keep migrations reversible.' "$c/AGENTS.md")" "$s crlf: project rule kept"
+  twice "$c" "$s crlf"
 done
 
 # refusals
