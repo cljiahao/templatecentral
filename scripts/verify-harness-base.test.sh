@@ -516,7 +516,7 @@ PY
     live_seed "l8$stack" "$stack"
     START=$(date +%s); live_push; END=$(date +%s)
     check 0 "$EC" "probe 11j ($stack): an empty push passes ($OUT)"
-    [ $((END - START)) -le 20 ]; check 0 "$?" "probe 11j ($stack): an empty push is quick"
+    quick=1; [ $((END - START)) -le 20 ] && quick=0; check 0 "$quick" "probe 11j ($stack): an empty push is quick"
     # 11k fail fast, with names that sort the wrong way (zz-cheap-gate after a-verify by name, so only priority puts the gate first): a failing cheap gate stops the push before the verify job starts; a passing one lets verify run (the control)
     for gate in fail pass; do
       live_seed "l9$gate$stack" "$stack"
