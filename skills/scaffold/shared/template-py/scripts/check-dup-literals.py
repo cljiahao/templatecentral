@@ -70,7 +70,7 @@ def duplicates(path: Path) -> list[str]:
             and len(node.value) >= MIN_LENGTH
         ):
             seen[node.value].append(node.lineno)
-    out = []
+    out: list[str] = []
     for value, lines in seen.items():
         if len(lines) > MAX_ALLOWED:
             first = min(lines)

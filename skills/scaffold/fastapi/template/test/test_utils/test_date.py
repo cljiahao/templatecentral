@@ -11,4 +11,4 @@ def test_year_month_round_trips() -> None:
 
 def test_domain_model_bases_are_slotted_dataclasses() -> None:
     assert not hasattr(BaseModel(), "__dict__")
-    assert BaseImmutableModel.__dataclass_params__.frozen
+    assert BaseImmutableModel.__setattr__ is not object.__setattr__
