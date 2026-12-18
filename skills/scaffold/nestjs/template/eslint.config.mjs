@@ -16,6 +16,7 @@ export default tseslint.config(
       'eslint.config.mjs',
       'vitest.config.mts',
       'vitest.config.e2e.mts',
+      'dist/**',
       'coverage/**',
       '.claude/**',
       'scripts/{check-comments,duplicate-tests-ts,export-openapi}.mjs',
