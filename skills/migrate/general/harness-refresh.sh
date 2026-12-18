@@ -170,6 +170,10 @@ elif [ -n "$ROUTE_ARG" ]; then
   ROUTE=$ROUTE_ARG
 fi
 
+# First apply: an adopt-route --apply on a manifest that has no "applied": true line (every --apply writes it once the live check has run, so the next run is a later one; the test-count file cannot serve, because it is not written when scripts/check-test-count.sh is missing). The live check then prints the items that harness-refresh.md orders after this run (lefthook install, hooks, prettier, the settings merge) as NOTEs with the next command; everything else keeps its FAIL, and so does every later run.
+FIRST_APPLY=0
+if [ "$APPLY" -eq 1 ] && [ "$ROUTE" = adopt ] && [ -f "$HJ" ] && ! grep -Eq '^[[:space:]]*"applied":[[:space:]]*true,?[[:space:]]*$' "$HJ"; then FIRST_APPLY=1; fi
+
 # CI host from what the project already has; none means CI files are not managed.
 CI=none
 [ -e "$P/.github/workflows/ci.yml" ] && CI=github
@@ -1187,8 +1191,8 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
   if [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ ! -f "$P/scripts/check-test-count.sh" ]; then
     echo "NOTE: .claude/test-count.txt was not created because scripts/check-test-count.sh is missing: refresh the harness scripts first, then run this again."
   elif [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ]; then
-    # The baseline file must exist for the test-count gate; 1 is the weakest valid value and a local run raises it to the real count.
-    if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). A local run raises it; lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
+    # The baseline file must exist for the test-count gate; 1 is the weakest valid value; this run raises it when the suite can run, and after that only a by-hand run of check-test-count.sh does (no hook).
+    if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). Run bash scripts/check-test-count.sh by hand after a full test run to raise it (no hook does); lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
       echo "wrote    .claude/test-count.txt (min_tests 1)"
       if [ "$V" = py ] || [ -d "$P/node_modules" ]; then
         if (cd "$P" && bash scripts/check-test-count.sh >/dev/null 2>&1); then echo "raised .claude/test-count.txt to the suite's test count: $(grep '^min_tests' "$tcf")"; else echo "NOTE: the suite did not run, so .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the tests pass."; fi
@@ -1245,12 +1249,23 @@ EOF
 fi
 
 echo "live check:"
-bash "$GEN/harness-live.sh" "$P" >"${WROTE}.live" 2>&1; LIVE=$?
+LIVEFLAG=; [ "$FIRST_APPLY" -ne 1 ] || LIVEFLAG=--first-apply
+bash "$GEN/harness-live.sh" "$P" $LIVEFLAG >"${WROTE}.live" 2>&1; LIVE=$?
 cat "${WROTE}.live"
+# The live check names an older pre-push shape in one NOTE; NEXT carries the same step so it is not missed (harness-live.sh is the one place that reads lefthook.yml).
+NEXT_PRE=0
+if grep -q '^NOTE: lefthook.yml pre-push has no jobs: entry named harness-base' "${WROTE}.live"; then NEXT_PRE=1; fi
 if [ "$LIVE" -ne 0 ]; then
-  echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again."
+  echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again. On a first adopt apply the lefthook, git hook, prettier and settings-merge items print as NOTE lines with the next command instead; a FAIL there is real."
 fi
 rm -f -- "${WROTE}.live"
+# An --apply that ends with no FAILED line records that it ran, so the next run is not a first apply (a top-level line like the route and ci records). A partial apply leaves no marker, so the next run is still a first apply.
+if [ "$APPLY" -eq 1 ] && [ "$FAILED" -eq 0 ] && [ -f "$HJ" ] && [ ! -L "$HJ" ] && ! grep -Eq '^[[:space:]]*"applied":[[:space:]]*true,?[[:space:]]*$' "$HJ"; then
+  atmp=$(mktemp "$HJ.tmp.XXXXXX" 2>/dev/null) || atmp=
+  if [ -n "$atmp" ] && awk '/"seeded_files": [{]/ && !d { print "  \"applied\": true,"; d = 1 } { print } END { exit !d }' "$HJ" >"$atmp" && [ -s "$atmp" ] && cp -p -- "$HJ" "$atmp.m" && cat "$atmp" >"$atmp.m" && mv -- "$atmp.m" "$HJ"; then :
+  else echo "FAILED   could not record the applied marker in .claude/harness.json"; FAILED=1; NWLIST="$NWLIST .claude/harness.json(applied)"; fi
+  [ -z "$atmp" ] || rm -f -- "$atmp" "$atmp.m"
+fi
 if [ -n "$DEFER_NOTES" ] && ! bash "$GEN/check-complexity-rule.sh" "$P" >/dev/null 2>&1; then printf '%s\n' "$DEFER_NOTES"; fi
 # No CI file and no "ci": "external" record: the live check fails on the CI workflow row. The step is named here, so the owner of an external pipeline does not have to find it.
 if [ "$LIVE" -ne 0 ] && [ "$CI" = none ] && [ -f "$HJ" ]; then
@@ -1331,17 +1346,19 @@ if [ -s "$KEPTF" ]; then while IFS= read -r kp; do echo "NEEDS YOU: $kp: kept be
 # The baseline step is printed only while .claude/gate-baseline.txt does not exist: once it is recorded there is nothing left to do.
 [ "$APPLY" -ne 1 ] || [ "$FAILED" -ne 0 ] || set_base_cfg
 NEXT_BASE=0
-if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ]; then NEXT_BASE=1; fi
+# Printed on the adopt route, and on a scaffold route that needed the adopt part (a toolchain gap): those record findings of tools the project did not run before. A clean scaffold has none to record, and the live check does not read the file.
+if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ] && { [ "$ROUTE" = adopt ] || [ "$TOOLGAP" -eq 1 ]; }; then NEXT_BASE=1; fi
 NEXT_ENV=0
 if [ "$FAILED" -eq 0 ] && [ -n "${ENVSTALE_STEPS:-}" ]; then NEXT_ENV=1; fi
 NEXT_REGEN=0
 if [ "$GREGEN" -eq 1 ]; then NEXT_REGEN=1; fi
+[ "$FAILED" -eq 0 ] || NEXT_PRE=0
 if [ "$FAILED" -eq 0 ]; then
-  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
+  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
   else echo "Review with git diff, then commit the refresh as one change."; fi
 fi
-if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ]; then
-  if [ "$NEXT_BASE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
+if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then
+  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
   nstep=0
   if [ "$NEXT_ENV" -eq 1 ]; then
     nstep=$((nstep + 1))
@@ -1370,6 +1387,10 @@ EOF2
   if [ "$NEXT_REGEN" -eq 1 ]; then
     nstep=$((nstep + 1))
     echo "  $nstep. Run \`bash .claude/regen-harness.sh\` in the project (a human step; it re-hashes the seeded files and rewrites the guard= line): the refresh could not rewrite the guard= line or re-record the verify-harness.sh hash itself (see the guard line message above), and the first push is refused with GUARD LINE SHORT or MODIFIED until it runs."
+  fi
+  if [ "$NEXT_PRE" -eq 1 ]; then
+    nstep=$((nstep + 1))
+    echo "  $nstep. Take the pre-push base check into lefthook.yml: its pre-push has no \`jobs:\` entry named \`harness-base\` (an older shape, for example a \`scripts:\` key), so the seeded base check does not run before a push. Merge lefthook.yml$NEWSUF when it waits, or copy the pre-push \`harness-base\` job of the stack template lefthook.yml and the .lefthook/pre-push/harness-base wrapper; the refresh never rewrites lefthook.yml, and your own jobs stay. Then run \`bash scripts/check-harness-base.sh\` once by hand."
   fi
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE" -eq 1 ] && echo ', with .claude/gate-baseline.txt')."
 fi

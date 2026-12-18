@@ -133,14 +133,18 @@ p = sys.argv[1]
 t = open(p).read().split("\n")
 open(p, "w").write("\n".join(l for l in t if "user-prompt-guard.js" not in l))
 PY
-h0=$(treehash "$T/clean")
 out=$(run "$SCRIPT" "$T/clean"); rc=$?
 check "clean dry run exits 0" 0 $rc
 absent "clean dry run: no superseded line" "superseded files" "$out"
+cp -R "$T/clean" "$T/clean-before"
 out=$(run "$SCRIPT" "$T/clean" --apply)
 absent "clean apply: nothing removed" "removed " "$out"
 absent "clean apply: no stale file reported" "NEEDS YOU: $OLD" "$out"
-check "clean apply: tree unchanged" "$h0" "$(treehash "$T/clean")"
+# the first adopt-route apply records the one "applied" line in the manifest; nothing else changes, and a second apply changes no byte
+check "clean apply: only the manifest changed" "Files $T/clean-before/.claude/harness.json and $T/clean/.claude/harness.json differ" "$(diff -rq -x .git "$T/clean-before" "$T/clean")"
+h1=$(treehash "$T/clean")
+out=$(run "$SCRIPT" "$T/clean" --apply --allow-dirty)
+check "clean apply: a second apply leaves the tree unchanged" "$h1" "$(treehash "$T/clean")"
 
 echo "-- known shipped file is removed and the .cjs guard runs"
 STARTED=$(date +%s)
