@@ -313,9 +313,9 @@ for shape in mid eof; do
   mkdir -p "$T/pm-$shape" "$T/pn-$shape"; seed "$T/pm-$shape" fastapi; seed "$T/pn-$shape" fastapi
   rm -f "$T/pm-$shape/pyrightconfig.json" "$T/pn-$shape/pyrightconfig.json"
   if [ "$shape" = mid ]; then
-    printf "$PRE\n$TBL\n$POST" >"$T/pm-$shape/pyproject.toml"; printf "$PRE\n$POST" >"$T/pn-$shape/pyproject.toml"
+    printf "%b\n%b\n%b" "$PRE" "$TBL" "$POST" >"$T/pm-$shape/pyproject.toml"; printf "%b\n%b" "$PRE" "$POST" >"$T/pn-$shape/pyproject.toml"
   else
-    printf "$PRE\n$POST\n$TBL" >"$T/pm-$shape/pyproject.toml"; printf "$PRE\n$POST" >"$T/pn-$shape/pyproject.toml"
+    printf "%b\n%b\n%b" "$PRE" "$POST" "$TBL" >"$T/pm-$shape/pyproject.toml"; printf "%b\n%b" "$PRE" "$POST" >"$T/pn-$shape/pyproject.toml"
   fi
   refresh "$T/pm-$shape" >/dev/null; refresh "$T/pn-$shape" >/dev/null
   eq "$(cat "$T/pn-$shape/pyproject.toml")" "$(cat "$T/pm-$shape/pyproject.toml")" "fastapi: table at $shape removed, every other byte of pyproject.toml as without it"
