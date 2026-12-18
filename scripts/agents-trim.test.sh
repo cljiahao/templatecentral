@@ -472,6 +472,36 @@ check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh types -- pyright test/' 
 check 0 "$(grep -c 'Commands line [0-9]*, column [0-9]* calls ruff check in a form.*(ruff check src/)$' <<< "$out")" "minors: no NOTE for a line after a double backslash"
 twice "$a" "minors commands"
 
+# comment lines and `&&` continuations: a comment stays a comment, a `&&` continuation stays valid shell; an argument line cannot be wrapped and the NOTE says why
+a="$T/minor-cmds-cc"; seed "$a" fastapi || true
+mkdir -p "$a/scripts"; : > "$a/scripts/gate-baselined.sh"
+awk '/^## Commands/ { print
+  print "```bash"
+  print "# ruff check src/ and pyright src/"
+  print "true &&"
+  print "  ruff check src/"
+  print "pyright src/ &&"
+  print "  echo ok"
+  print "true && \\"
+  print "  # a comment inside the continuation"
+  print "  ruff check docs/"
+  print "uv run \\"
+  print "  ruff check lib/"
+  print "```"; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$a/AGENTS.md" > "$a/AGENTS.new" && mv "$a/AGENTS.new" "$a/AGENTS.md"; rerecord "$a"
+out=$(bash "$TRIM" "$a" 2>&1)
+cl=$(sed -n '/^## Commands/,/^## /p' "$a/AGENTS.md")
+check 1 "$(grep -cxF -- '# ruff check src/ and pyright src/' <<< "$cl")" "cc: a full comment line is left a comment, unwrapped"
+check 0 "$(grep -c 'Commands line [0-9]*, column [0-9]* calls .*# ruff' <<< "$out")" "cc: no NOTE for a comment line"
+check 1 "$(grep -cxF -- 'true &&' <<< "$cl")" "cc: the && line keeps its operator"
+check 1 "$(grep -cxF -- '  bash scripts/gate-baselined.sh lint -- ruff check src/' <<< "$cl")" "cc: the command after a bare && line is wrapped"
+check 1 "$(grep -cxF -- 'bash scripts/gate-baselined.sh types -- pyright src/ &&' <<< "$cl")" "cc: a tool before a trailing && is wrapped, the && stays"
+check 1 "$(grep -cxF -- '  # a comment inside the continuation' <<< "$cl")" "cc: a comment inside a continuation stays a comment"
+check 1 "$(grep -cxF -- '  bash scripts/gate-baselined.sh lint -- ruff check docs/' <<< "$cl")" "cc: the command after that comment is wrapped"
+check 1 "$(grep -cxF -- '  ruff check lib/' <<< "$cl")" "cc: an argument line of a continued command is left as it is"
+check 1 "$(grep -c '^NOTE .*Commands line .*it continues the previous line after .*the wrapper must go before that whole command.*(ruff check lib/)' <<< "$out")" "cc: the NOTE says why the argument line is not wrapped"
+check 0 "$(bash -n <(sed -n '/^```bash/,/^```/p' "$a/AGENTS.md" | sed '1d;$d') 2>&1 | wc -l | tr -d ' ')" "cc: the rewritten block is valid shell"
+twice "$a" "cc commands"
+
 # outside a fence: prose with a tool word stays quiet; bare command lines (indented code, $ prompt, bullet) are rewritten; a quoted # is no comment
 a="$T/minor-cmds2"; seed "$a" fastapi || true
 mkdir -p "$a/scripts"; : > "$a/scripts/gate-baselined.sh"

@@ -5,6 +5,7 @@
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
 # fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
+# fastapi pyright: pyrightconfig.json is written from the template (strict) with the project's own venvPath, venv, pythonVersion, pythonPlatform, include and exclude from [tool.pyright] when pyproject.toml has one; typeCheckingMode is forced strict, an ignore list is never written for project code, and every other key or sub-table of the table is named in the NOTE as not carried over. The table and its sub-tables are then removed from pyproject.toml (the file wins), changing only their lines (the span ends at the table's last key line; comments and blank lines after it stay; at most one separating blank line goes); a file already present beside a table only loses the table. When the table is in a form the header pattern does not find (a quoted or dotted key, an inline table) or the edit would not re-parse with every other table equal (limit: a header with a quoted first key such as ["a/b"] right after the table), pyproject.toml is untouched and a NOTE says to remove the table by hand; invalid TOML is a NOTE too (nothing written, nothing removed) when the text has any form of the table, including a quoted header such as [tool.\"pyright\"]; a pyrightconfig.json that is a symlink or a directory is a NOTE naming it, nothing written or removed.
 # fastapi importlinter baseline: layers are the seeded order cut to the regular packages under src/; a layer a higher layer reaches by any import chain (through any package under src/) is left out. Limit: a namespace package (a src/ directory without __init__.py) is never a layer; it only counts as a link in a chain, and a NOTE names it when it carries a seeded layer name.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
@@ -624,26 +625,93 @@ elif regular "$pt"; then
 fi
 
 pc=$P/pyrightconfig.json
-if [ ! -e "$pc" ] && [ ! -L "$pc" ]; then
-  if grep -q '^\[tool\.pyright\]' "$pt" 2>/dev/null; then
-    if [ -z "$pyx" ]; then
-      echo "NOTE: pyproject.toml has [tool.pyright] and no pyrightconfig.json: move it into pyrightconfig.json (adopt-install.md fastapi step 8) and add the seeded helpers to its exclude."
-    else
-      "$pyx" -I - "$pt" "$SK/template/pyrightconfig.json" "$pc" <<'PY' || stop "cannot write $pc"
-import json, sys, tomllib
-src, tpl, dst = sys.argv[1:4]
-c = json.load(open(tpl))
-mine = tomllib.load(open(src, "rb")).get("tool", {}).get("pyright", {})
-for k in ("venvPath", "venv", "pythonVersion", "pythonPlatform", "include", "exclude", "ignore"):
-    if k in mine: c[k] = mine[k]
-open(dst, "w").write(json.dumps(c, indent=2) + "\n")
-print("NOTE: wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml; the file wins over the table, so remove [tool.pyright] from pyproject.toml. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors.")
+WMSG='Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project'"'"'s own, then add the seeded helpers to its exclude. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors.'
+if [ -n "$pyx" ] && regular "$pt"; then
+  # One script for the write and the removal, so both read the table with the same header pattern. The file is written from the template (strict) with the project's venvPath, venv, pythonVersion, pythonPlatform, include and exclude;
+  # typeCheckingMode is forced strict and an ignore list is never written. The table (and its sub-tables) is removed only when the header pattern found it and the edited file re-parses with every other table equal; else pyproject.toml is untouched and a NOTE says so.
+  "$pyx" -I - "$pt" "$SK/template/pyrightconfig.json" "$pc" "$WMSG" <<'PY' || stop "cannot write $pc"
+import json, os, re, sys, tomllib
+src, tpl, dst, wmsg = sys.argv[1:5]
+KEYS = ("venvPath", "venv", "pythonVersion", "pythonPlatform", "include", "exclude")
+PYR = re.compile(r'^\s*\[\s*tool\s*\.\s*pyright\s*(\.[^\]]*)?\]\s*(#.*)?$')
+HDR = re.compile(r'^\s*\[\[?\s*[A-Za-z0-9_][\w.\- "\']*\]\]?\s*(#.*)?$')
+STRICT = "Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors."
+raw = open(src, newline="").read()
+lines = raw.splitlines(keepends=True)
+bare = [l.rstrip("\r\n") for l in lines]
+try:
+    data = tomllib.loads(raw)
+except Exception:
+    data = None
+tool = data.get("tool", {}) if data else {}
+has = isinstance(tool, dict) and "pyright" in tool
+mine = tool["pyright"] if has and isinstance(tool["pyright"], dict) else {}
+LOOSE = re.compile(r'^\s*(\[\s*(tool|"tool"|\'tool\')\s*\.\s*("pyright"|\'pyright\'|pyright)|("pyright"|\'pyright\'|pyright)\s*[.=])')
+if data is None and any(PYR.match(l) or LOOSE.match(l) for l in bare):
+    print("NOTE: pyproject.toml is not valid TOML, so its [tool.pyright] table was not read: nothing was written or removed. Fix pyproject.toml and refresh again, or write pyrightconfig.json yourself."); sys.exit(0)
+exists = os.path.isfile(dst) and not os.path.islink(dst)
+if os.path.lexists(dst) and not exists:
+    print("NOTE: " + dst + " is not a regular file (a symlink or a directory): nothing was written and pyproject.toml was not changed. Make it a regular file or remove it, then refresh again."); sys.exit(0)
+carried = []
+if not exists:
+    c = json.load(open(tpl))
+    for k in KEYS:
+        if k in mine:
+            c[k] = mine[k]; carried.append(k)
+    open(dst, "w").write(json.dumps(c, indent=2) + "\n")
+    if not has:
+        print(wmsg)
+if not has:
+    sys.exit(0)
+left = [k for k in mine if k not in carried]
+def remove():
+    out, i, n = [], 0, len(lines)
+    while i < n:
+        if not PYR.match(bare[i]):
+            out.append(lines[i]); i += 1; continue
+        j = i + 1
+        while j < n and not HDR.match(bare[j]): j += 1
+        last = i
+        for k in range(i + 1, j):
+            if bare[k].strip() and not bare[k].lstrip().startswith("#"): last = k
+        i = last + 1
+        prev_blank = not out or not out[-1].strip()
+        if i < n and not bare[i].strip() and prev_blank: i += 1
+        elif i >= n and out and not out[-1].strip(): out.pop()
+    return "".join(out)
+if not any(PYR.match(l) for l in bare):
+    why = "it is in a form this script does not remove (a quoted or dotted key, or an inline table)"; new = None
+else:
+    new = remove()
+    try:
+        a, b = tomllib.loads(raw), tomllib.loads(new)
+        ta = a.get("tool", {}); ta.pop("pyright", None)
+        if not ta: a.pop("tool", None)
+        ok = a == b
+    except Exception:
+        ok = False
+    if not ok:
+        why = "removing it would change something else (a header form this script cannot tell from a value)"; new = None
+head = "wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml" if not exists else "pyrightconfig.json already exists and wins over [tool.pyright]; nothing was copied into it"
+detail = (" Carried into the file: " + (", ".join(carried) or "none") + ". Not carried over: " + (", ".join(left) or "none") + " (typeCheckingMode is forced strict and an ignore list is never written for project code; check the file for anything else).") if not exists else (" Settings the table held: " + (", ".join(mine) or "none") + ".")
+if new is None:
+    print("NOTE: " + head + ", but the [tool.pyright] table is still in pyproject.toml, which was left untouched (" + why + "): remove it by hand, the file wins over it." + detail + (" " + STRICT if not exists else ""))
+    sys.exit(0)
+open(src, "w", newline="").write(new)
+if not exists:
+    print("NOTE: " + head + (" and removed [tool.pyright] from pyproject.toml" if left else " and moved [tool.pyright] out of pyproject.toml") + " (the file wins over the table, so the table was removed)." + detail + " " + STRICT)
+else:
+    print("NOTE: " + head + "; the table was removed from pyproject.toml." + detail)
 PY
-    fi
+elif [ ! -e "$pc" ] && [ ! -L "$pc" ]; then
+  if grep -Eq '^[[:space:]]*\[[[:space:]]*tool[[:space:]]*\.[[:space:]]*pyright' "$pt" 2>/dev/null; then
+    echo "NOTE: pyproject.toml has [tool.pyright] and no pyrightconfig.json, and no python 3.11+ is here to move it: move it into pyrightconfig.json (adopt-install.md fastapi step 8), remove the table, and add the seeded helpers to the file's exclude."
   else
     cp -- "$SK/template/pyrightconfig.json" "$pc" || stop "cannot write $pc"
-    echo "Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project's own, then add the seeded helpers to its exclude. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors."
+    echo "$WMSG"
   fi
+elif regular "$pt" && grep -Eq '^[[:space:]]*\[[[:space:]]*tool[[:space:]]*\.[[:space:]]*pyright' "$pt" 2>/dev/null; then
+  echo "NOTE: pyproject.toml still has [tool.pyright] beside pyrightconfig.json, which wins over it: remove the table yourself (no python 3.11+ here to edit it safely)."
 fi
 if regular "$pc"; then
   node -e '

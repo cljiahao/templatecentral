@@ -302,7 +302,102 @@ case "$out" in *"S101"*) ok "fastapi: project ignore of a seeded rule is reporte
 has "fastapi: pyrightconfig written from [tool.pyright]" '"venv": ".env"' "$T/fb/pyrightconfig.json"
 has "fastapi: pyrightconfig keeps the project python" '"pythonVersion": "3.12"' "$T/fb/pyrightconfig.json"
 has "fastapi: pyrightconfig strict" '"strict"' "$T/fb/pyrightconfig.json"
-case "$out" in *"[tool.pyright]"*"wins"*) ok "fastapi: NOTE says the file wins over [tool.pyright]" ;; *) no "fastapi: no pyright NOTE: $out" ;; esac
+has "fastapi: pyrightconfig gets the seeded excludes" 'scripts/assertless_tests_py.py' "$T/fb/pyrightconfig.json"
+nohas() { if grep -qF -- "$2" "$3" 2>/dev/null; then no "$1: [$2] found in $3"; else ok "$1"; fi; }
+nohas "fastapi: [tool.pyright] removed from pyproject.toml" 'tool.pyright' "$T/fb/pyproject.toml"
+case "$out" in *" moved [tool.pyright]"*"Carried into the file: venvPath, venv, pythonVersion"*) ok "fastapi: NOTE names the table that moved and what was carried" ;; *) no "fastapi: no move NOTE: $out" ;; esac
+# pyfx <name> <pyproject-content>: a seeded fastapi project with no pyrightconfig.json and that pyproject.toml
+pyfx() { mkdir -p "$T/$1"; seed "$T/$1" fastapi; rm -f "$T/$1/pyrightconfig.json"; printf '%s' "$2" >"$T/$1/pyproject.toml"; }
+RUFF=$'[tool.ruff]\nline-length = 100\n'
+TBL=$'[tool.pyright]\nvenvPath = "."\nvenv = ".env"\n\n[tool.pyright.defineConstant]\nDEBUG = true\n'
+POST=$'[tool.ruff.lint]\nselect = ["E", "F"]\n'
+# every shape: the pyproject.toml after the refresh equals the one of the same file that never had the table (both refreshed)
+same() { # same <name> <with-table> <reference>
+  pyfx "$1-w" "$2"; pyfx "$1-r" "$3"; refresh "$T/$1-w" >/dev/null; refresh "$T/$1-r" >/dev/null
+  eq "$(cksum <"$T/$1-r/pyproject.toml")" "$(cksum <"$T/$1-w/pyproject.toml")" "fastapi: $1: only the table's bytes are gone"
+  c1=$(cat "$T/$1-w/pyproject.toml" "$T/$1-w/pyrightconfig.json" | cksum); out=$(refresh "$T/$1-w")
+  eq "$c1" "$(cat "$T/$1-w/pyproject.toml" "$T/$1-w/pyrightconfig.json" | cksum)" "fastapi: $1: a second refresh changes nothing"
+  case "$out" in *"[tool.pyright]"*) no "fastapi: $1: second refresh printed a pyright NOTE: $out" ;; *) ok "fastapi: $1: second refresh prints no pyright NOTE" ;; esac
+}
+same mid "$RUFF"$'\n'"$TBL"$'\n'"$POST" "$RUFF"$'\n'"$POST"
+# table at EOF: refresh once without it (the toolchain edits land), append the table after n blank lines, refresh again; only the table and one separating blank line go
+eofsame() { # eofsame <name> <base> <appended> <suffix that must remain after the base's refresh>
+  pyfx "$1" "$2"; refresh "$T/$1" >/dev/null; cp "$T/$1/pyproject.toml" "$T/$1.base"; printf '%s' "$3" >>"$T/$1/pyproject.toml"; rm -f "$T/$1/pyrightconfig.json"; refresh "$T/$1" >/dev/null
+  { cat "$T/$1.base"; printf '%s' "$4"; } >"$T/$1.want"
+  eq "$(cksum <"$T/$1.want")" "$(cksum <"$T/$1/pyproject.toml")" "fastapi: $1: only the table and one separating blank line are gone"
+  has "fastapi: $1: the file carries the project venv" '"venv": ".env"' "$T/$1/pyrightconfig.json"
+}
+eofsame eof "$RUFF"$'\n'"$POST" $'\n'"$TBL" ""
+eofsame eof-blanks "$RUFF"$'\n'"$POST" $'\n\n\n'"$TBL" $'\n\n'
+eofsame eof-crlf $'[tool.ruff]\r\nline-length = 100\r\n\r\n[tool.ruff.lint]\r\nselect = ["E", "F"]\r\n' $'\r\n[tool.pyright]\r\nvenv = ".env"\r\n' ""
+same comment "$RUFF"$'\n'"$TBL"$'# ruff lint settings\n'"$POST" "$RUFF"$'\n# ruff lint settings\n'"$POST"
+same comment-blank "$RUFF"$'\n'"$TBL"$'\n# ruff lint settings\n'"$POST" "$RUFF"$'\n# ruff lint settings\n'"$POST"
+same array "$RUFF"$'\n'"$TBL"$'\n[[tool.mine.item]]\nname = "a"\n' "$RUFF"$'\n[[tool.mine.item]]\nname = "a"\n'
+same multiline "$RUFF"$'\n[tool.pyright]\nvenv = ".env"\nexclude = [\n  "build",\n  # a comment inside\n  "dist",\n]\n\n'"$POST" "$RUFF"$'\n'"$POST"
+same spaced "$RUFF"$'\n[ tool . pyright ]\nvenv = ".env"\n\n'"$POST" "$RUFF"$'\n'"$POST"
+same indented "$RUFF"$'\n  [tool.pyright]\n  venv = ".env"\n\n'"$POST" "$RUFF"$'\n'"$POST"
+same subonly "$RUFF"$'\n[tool.pyright.defineConstant]\nDEBUG = true\n\n'"$POST" "$RUFF"$'\n'"$POST"
+# CRLF in the middle: line endings of every other line stay
+same crlf-mid $'[tool.ruff]\r\nline-length = 100\r\n\r\n[tool.pyright]\r\nvenv = ".env"\r\n\r\n[tool.ruff.lint]\r\nselect = ["E"]\r\n' $'[tool.ruff]\r\nline-length = 100\r\n\r\n[tool.ruff.lint]\r\nselect = ["E"]\r\n'
+# basic is never carried; ignore is never carried and the NOTE says so; other keys are named
+pyfx basic $'[tool.pyright]\ntypeCheckingMode = "basic"\nignore = ["legacy"]\nreportMissingImports = false\nvenv = ".env"\n'
+out=$(refresh "$T/basic")
+has "fastapi: basic: the file is strict" '"strict"' "$T/basic/pyrightconfig.json"
+nohas "fastapi: basic: no basic in the file" '"basic"' "$T/basic/pyrightconfig.json"
+nohas "fastapi: ignore is not copied" 'legacy' "$T/basic/pyrightconfig.json"
+case "$out" in *"removed [tool.pyright] from pyproject.toml"*) ok "fastapi: NOTE says removed (not moved) when keys were left behind" ;; *) no "fastapi: removed wording: $out" ;; esac
+case "$out" in *" moved [tool.pyright]"*) no "fastapi: NOTE says moved while keys were left behind" ;; *) ok "fastapi: NOTE does not say moved while keys were left behind" ;; esac
+case "$out" in *"Not carried over: typeCheckingMode, ignore, reportMissingImports"*) ok "fastapi: NOTE names typeCheckingMode, ignore and the other key as not carried" ;; *) no "fastapi: not-carried list: $out" ;; esac
+# fail-safe: a pyright config the line parser cannot remove leaves pyproject.toml byte-identical, still overlays, and never says it moved
+for shape in 'quoted|["tool"."pyright"]|["tool"."pyright"]\nvenv = ".env"\n' 'dotted|pyright.venv|[tool]\npyright.venv = ".env"\n' 'inline|pyright = {|[tool]\npyright = { venv = ".env" }\n' 'quotedhdr|["a/b"]|[tool.pyright]\nvenv = ".env"\n\n["a/b"]\nx = 1\n'; do
+  n=${shape%%|*}; rest=${shape#*|}; mark=${rest%%|*}; body=$(printf '%b' "${rest#*|}")
+  pyfx "fs-$n" "$RUFF"$'\n'"$body"; out=$(refresh "$T/fs-$n")
+  has "fastapi: fail-safe $n: the file still carries the project venv" '"venv": ".env"' "$T/fs-$n/pyrightconfig.json"
+  has "fastapi: fail-safe $n: the table is still in pyproject.toml" "$mark" "$T/fs-$n/pyproject.toml"
+  case "$out" in *"left untouched"*"remove it by hand"*) ok "fastapi: fail-safe $n: NOTE says to remove it by hand" ;; *) no "fastapi: fail-safe $n: NOTE: $out" ;; esac
+  case "$out" in *"moved [tool.pyright]"*) no "fastapi: fail-safe $n: NOTE claims a move" ;; *) ok "fastapi: fail-safe $n: NOTE claims no move" ;; esac
+done
+# invalid TOML with a pyright table: a NOTE, nothing written, nothing removed, the run still exits 0
+pyfx bad $'[tool.pyright]\nvenv = \n'
+before=$(cat "$T/bad/pyproject.toml"); out=$(refresh "$T/bad")
+eq "$before" "$(cat "$T/bad/pyproject.toml")" "fastapi: invalid TOML: pyproject.toml untouched"
+if [ -e "$T/bad/pyrightconfig.json" ]; then no "fastapi: invalid TOML: a file was written"; else ok "fastapi: invalid TOML: no file written"; fi
+case "$out" in *"not valid TOML"*"nothing was written or removed"*) ok "fastapi: invalid TOML: NOTE printed" ;; *) no "fastapi: invalid TOML: $out" ;; esac
+# invalid TOML with a quoted or spaced pyright header: the same NOTE, nothing written
+bq=0
+for hdr in '[tool."pyright"]' '[ tool . "pyright" ]'; do
+  bq=$((bq + 1)); pyfx "badq$bq" "$hdr"$'\nvenv = \n'; before=$(cat "$T/badq$bq/pyproject.toml"); out=$(refresh "$T/badq$bq")
+  if [ -e "$T/badq$bq/pyrightconfig.json" ]; then no "fastapi: invalid TOML $hdr: a file was written"; else ok "fastapi: invalid TOML $hdr: no file written"; fi
+  eq "$before" "$(cat "$T/badq$bq/pyproject.toml")" "fastapi: invalid TOML $hdr: pyproject.toml untouched"
+  case "$out" in *"not valid TOML"*) ok "fastapi: invalid TOML $hdr: NOTE printed" ;; *) no "fastapi: invalid TOML $hdr: $out" ;; esac
+done
+# a pyrightconfig.json that is a dangling symlink or a directory is no config: nothing written, the table stays, the NOTE names the path
+for kind in symlink dir; do
+  pyfx "nr-$kind" "$RUFF"$'\n'"$TBL"
+  if [ "$kind" = symlink ]; then ln -s "$T/nowhere.json" "$T/nr-$kind/pyrightconfig.json"; else mkdir "$T/nr-$kind/pyrightconfig.json"; fi
+  out=$(refresh "$T/nr-$kind")
+  has "fastapi: $kind at pyrightconfig.json: the table stays" '[tool.pyright]' "$T/nr-$kind/pyproject.toml"
+  case "$out" in *"pyrightconfig.json is not a regular file"*"nothing was written"*) ok "fastapi: $kind at pyrightconfig.json: NOTE names the path" ;; *) no "fastapi: $kind at pyrightconfig.json: $out" ;; esac
+done
+# a symlink to an existing regular file is no regular config either: the target stays byte-identical, the table stays, the NOTE names the path
+pyfx nr-live "$RUFF"$'\n'"$TBL"; printf '{\n  "typeCheckingMode": "strict"\n}\n' >"$T/nr-live.target"; ln -s "$T/nr-live.target" "$T/nr-live/pyrightconfig.json"
+want=$(cksum <"$T/nr-live.target"); out=$(refresh "$T/nr-live")
+eq "$want" "$(cksum <"$T/nr-live.target")" "fastapi: symlink to a regular file: the target is byte-unchanged"
+has "fastapi: symlink to a regular file: the table stays" '[tool.pyright]' "$T/nr-live/pyproject.toml"
+case "$out" in *"/nr-live/pyrightconfig.json is not a regular file"*) ok "fastapi: symlink to a regular file: NOTE names the path" ;; *) no "fastapi: symlink to a regular file: $out" ;; esac
+if [ -e "$T/nowhere.json" ]; then no "fastapi: the dangling link was written through"; else ok "fastapi: the dangling link was not written through"; fi
+# a file already present beside a table: table removed, file kept as it was, NOTE
+mkdir -p "$T/pf"; seed "$T/pf" fastapi
+printf '[tool.ruff]\nline-length = 100\n\n[tool.pyright]\nvenv = ".other"\n' >"$T/pf/pyproject.toml"
+out=$(refresh "$T/pf")
+nohas "fastapi: file present: table removed" 'tool.pyright' "$T/pf/pyproject.toml"
+nohas "fastapi: file present: file kept as it was" '.other' "$T/pf/pyrightconfig.json"
+case "$out" in *"already exists and wins"*"the table was removed"*) ok "fastapi: file present: NOTE printed" ;; *) no "fastapi: file present: no NOTE: $out" ;; esac
+mkdir -p "$T/fn"; seed "$T/fn" fastapi
+rm -f "$T/fn/pyrightconfig.json"
+out=$(refresh "$T/fn")
+has "fastapi: neither pyrightconfig.json nor [tool.pyright]: the stack template's file is written" '"strict"' "$T/fn/pyrightconfig.json"
+case "$out" in *"Wrote pyrightconfig.json from the stack template"*) ok "fastapi: neither: written from the template, said so" ;; *) no "fastapi: neither: no write line: $out" ;; esac
 mkdir -p "$T/fd"; seed "$T/fd" fastapi
 printf '[tool.ruff.lint]\nselect = ["E", "F"]\n\n[tool.ruff.lint.per-file-ignores]\n"scripts/*.py" = ["T201"]\n' >"$T/fd/pyproject.toml"
 out=$(refresh "$T/fd")
