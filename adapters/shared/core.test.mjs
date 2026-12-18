@@ -53,6 +53,29 @@ r = await judge({ kind: "prompt", text: "postgres://u:pw@db.example.com/x" });
 check("prompt: remote DB URL blocked", r.block === true && /database or broker URL/.test(r.message));
 r = await judge({ kind: "prompt", text: "postgres://u:pw@localhost/x and add a login page" });
 check("prompt: loopback DB URL allowed", r.block === false);
+// password assignment rule: verdicts must equal the seeded user-prompt-guard.cjs on the same inputs
+const cjs = fileURLToPath(new URL("../../skills/scaffold/shared/template-ts/.claude/hooks/user-prompt-guard.cjs", import.meta.url));
+const pwProbes = [
+  ["password=Sup3rS3cret99", true],
+  ["PASSWORD=hunter2xyz", true],
+  ["db_password=Sup3rS3cret99", true],
+  ["passwd: \"Sup3rS3cret99\"", true],
+  ["password=changeme", false],
+  ["password: process.env.X", false],
+  ["password=process.env.DB_PASS1", false],
+  ["password=short1", false],
+  ["password = getSecret(1234567890)", false],
+  ["set the password for the admin user", false],
+  ["postgres://u:pw@localhost/x and add a login page", false],
+];
+for (const [text, want] of pwProbes) {
+  const core = await judge({ kind: "prompt", text });
+  const hook = spawnSync("node", [cjs], { input: JSON.stringify({ prompt: text }), encoding: "utf8" });
+  check(`password probe core: ${text}`, core.block === want, ` (got ${core.block})`);
+  check(`password probe parity with cjs: ${text}`, core.block === (hook.status === 2), ` (core ${core.block}, cjs ${hook.status})`);
+}
+r = await judge({ kind: "prompt", text: "password=Sup3rS3cret99" });
+check("prompt: password message", r.block === true && /password assignment/.test(r.message));
 r = await judge({ kind: "prompt", text: undefined });
 check("prompt: missing text allowed", r.block === false);
 r = await judge({ kind: "nope" });

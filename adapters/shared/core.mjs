@@ -321,7 +321,10 @@ async function bashCommandReason(rawCmd, cwd, env) {
   return null;
 }
 
-// LLM02 inline-credential check, same patterns and loopback exemption as the seeded user-prompt-guard.cjs.
+// LLM02 inline-credential check, same patterns, password-assignment rule and loopback exemption as the seeded user-prompt-guard.cjs.
+// Documented limits (shared with the cjs/py guards): the password rule only matches a literal of 8+ characters from
+// [A-Za-z0-9!@#%^&*_+=~-] that holds a digit, so digit-free passwords ("changeme"), short ones, values with spaces or
+// other characters, env lookups and code expressions pass; loopback DB URLs pass. A heuristic, not a secret scanner.
 const CREDENTIALS = [
   [/AKIA[0-9A-Z]{16}/, 'AWS access key ID'],
   [/ghp_[A-Za-z0-9]{36}/, 'GitHub personal access token'],
@@ -331,6 +334,8 @@ const CREDENTIALS = [
 ];
 const DB_URL = /(mongodb(\+srv)?|postgres(ql)?|mysql|redis|amqp):\/\/[^:\/\s@]*:[^@\s\/]+@(\[[^\]\s]*\]|[^\/:\s?#,]+)/gi;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+// Identical to the regex in user-prompt-guard.cjs and .py; the parity test in core.test.mjs keeps them in step.
+const PASSWORD_ASSIGN = /(password|passwd)["']?[ \t]*[:=][ \t]*["']?(?=[A-Za-z0-9!@#%^&*_+=~-]*[0-9])[A-Za-z0-9!@#%^&*_+=~-]{8,}(?![A-Za-z0-9!@#%^&*_+=~\[(-]|\.[A-Za-z0-9_\[(])/i;
 
 function promptCredentialReason(prompt) {
   if (typeof prompt !== "string" || !prompt) return null;
@@ -343,6 +348,9 @@ function promptCredentialReason(prompt) {
     if (!LOOPBACK.has(m[4].toLowerCase())) {
       return "your prompt looks like it contains a database or broker URL with an embedded password. Nothing was sent to the model. Replace the URL with the environment variable name (DATABASE_URL) and send it again; if it is a live credential, rotate it.";
     }
+  }
+  if (PASSWORD_ASSIGN.test(prompt)) {
+    return "your prompt looks like it contains a password assignment. Nothing was sent to the model. Remove the value and send it again; refer to it by the environment variable name (the value lives only in your own untracked .env). If it is a live credential, rotate it.";
   }
   return null;
 }
