@@ -831,6 +831,31 @@ out=$(runp "$T/f4" --apply --allow-dirty); rc=$?
 contains "second apply, test-count.txt absent: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
 absent "second apply, test-count.txt absent: no first-apply NOTE" "NOTE lefthook binary:" "$out"
 eq "1" "$rc" "second apply, test-count.txt absent, exits 1"
+# a partial first apply (manifest unwritable) writes no marker, so the next apply is still the first and keeps the downgrade
+if [ "$(id -u)" -ne 0 ]; then
+  seed "$T/f5" nestjs adopt
+  commit_all "$T/f5" f5
+  chmod a-w "$T/f5/.claude"
+  out=$(runp "$T/f5" --apply); rc=$?
+  chmod u+w "$T/f5/.claude"
+  eq "1" "$rc" "partial first apply exits 1"
+  eq "0" "$(grep -c '"applied"' "$T/f5/.claude/harness.json")" "partial first apply writes no applied marker"
+  commit_all "$T/f5" f5b
+  out=$(runp "$T/f5" --apply --allow-dirty)
+  contains "apply after a partial first apply is still first: lefthook binary is a NOTE" "NOTE lefthook binary:" "$out"
+  eq "1" "$(grep -c '"applied": true' "$T/f5/.claude/harness.json")" "the complete apply writes the marker once"
+fi
+# a pretty-printed manifest that already holds the marker: kept once, and the apply is not first
+seed "$T/f6" nestjs adopt
+python3 - "$T/f6/.claude/harness.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["applied"] = True; json.dump(d, open(p, "w"), indent=2)
+PY
+commit_all "$T/f6" f6
+out=$(runp "$T/f6" --apply)
+absent "pretty-printed marker: the apply is not first (no lefthook NOTE)" "NOTE lefthook binary:" "$out"
+contains "pretty-printed marker: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
+eq "1" "$(grep -c '"applied"' "$T/f6/.claude/harness.json")" "pretty-printed marker: kept once after the apply"
 # a scaffold route never takes the first-apply downgrade, even with test-count.txt missing
 seed "$T/f3" nestjs scaffold
 rm -f "$T/f3/.claude/test-count.txt"; commit_all "$T/f3" f3

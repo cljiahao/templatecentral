@@ -172,7 +172,7 @@ fi
 
 # First apply: an adopt-route --apply on a manifest that has no "applied": true line (every --apply writes it once the live check has run, so the next run is a later one; the test-count file cannot serve, because it is not written when scripts/check-test-count.sh is missing). The live check then prints the items that harness-refresh.md orders after this run (lefthook install, hooks, prettier, the settings merge) as NOTEs with the next command; everything else keeps its FAIL, and so does every later run.
 FIRST_APPLY=0
-if [ "$APPLY" -eq 1 ] && [ "$ROUTE" = adopt ] && [ -f "$HJ" ] && ! grep -q '^  "applied": true,[[:space:]]*$' "$HJ"; then FIRST_APPLY=1; fi
+if [ "$APPLY" -eq 1 ] && [ "$ROUTE" = adopt ] && [ -f "$HJ" ] && ! grep -Eq '^[[:space:]]*"applied":[[:space:]]*true,?[[:space:]]*$' "$HJ"; then FIRST_APPLY=1; fi
 
 # CI host from what the project already has; none means CI files are not managed.
 CI=none
@@ -1259,8 +1259,8 @@ if [ "$LIVE" -ne 0 ]; then
   echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again. On a first adopt apply the lefthook, git hook, prettier and settings-merge items print as NOTE lines with the next command instead; a FAIL there is real."
 fi
 rm -f -- "${WROTE}.live"
-# Every --apply records that it ran, so the next run is not a first apply (a top-level line like the route and ci records; refresh_records and the readers keep it).
-if [ "$APPLY" -eq 1 ] && [ -f "$HJ" ] && [ ! -L "$HJ" ] && ! grep -q '^  "applied": true,[[:space:]]*$' "$HJ"; then
+# An --apply that ends with no FAILED line records that it ran, so the next run is not a first apply (a top-level line like the route and ci records). A partial apply leaves no marker, so the next run is still a first apply.
+if [ "$APPLY" -eq 1 ] && [ "$FAILED" -eq 0 ] && [ -f "$HJ" ] && [ ! -L "$HJ" ] && ! grep -Eq '^[[:space:]]*"applied":[[:space:]]*true,?[[:space:]]*$' "$HJ"; then
   atmp=$(mktemp "$HJ.tmp.XXXXXX" 2>/dev/null) || atmp=
   if [ -n "$atmp" ] && awk '/"seeded_files": [{]/ && !d { print "  \"applied\": true,"; d = 1 } { print } END { exit !d }' "$HJ" >"$atmp" && [ -s "$atmp" ] && cp -p -- "$HJ" "$atmp.m" && cat "$atmp" >"$atmp.m" && mv -- "$atmp.m" "$HJ"; then :
   else echo "FAILED   could not record the applied marker in .claude/harness.json"; FAILED=1; NWLIST="$NWLIST .claude/harness.json(applied)"; fi
