@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # Harness live check: prove the seeded harness is wired and fires in a project, not only present. It never writes to the project.
-# Usage: harness-live.sh <project-dir>
+# Usage: harness-live.sh <project-dir> [--first-apply]
 # Prints PASS or FAIL per item; exits 1 when any item fails, 2 on a usage error. It reads no environment or key file.
 # Needs bash 3.2+, git, and python3 or node to read .claude/settings.json.
 # CI external: a project whose CI runs outside the repo (a central pipeline) records "ci": "external" at the top level of .claude/harness.json. Only when the repo has no workflow file does harness-live then print a NOTE (naming the key and the file) instead of a FAIL for the missing CI file. Allow-list: the only accepted form is a top-level "ci" whose value is exactly the string "external"; any other value, a malformed or unreadable harness.json, a symlinked harness.json or a duplicate top-level key is a FAIL that names the allowed value, and a "ci" key below the top level is not read. A workflow file that exists is checked for ci-gates.sh and verify-harness.sh as before; the key never skips a check on a file that is present.
 # Documented limits (not caught): whether the external pipeline really runs the gates; a person adding the key in their own reviewed commit.
 set -u
 
-if ! { [ $# -eq 1 ] && [ -d "$1" ]; }; then echo "usage: harness-live.sh <project-dir>" >&2; exit 2; fi
+# --first-apply (passed only by harness-refresh.sh on the first --apply of a project): a FAIL for a step that harness-refresh.md orders after that run prints as a NOTE with the next command, so the run is not refused for work that is not due yet. The allow-list is closed: lefthook binary, a git hook not installed, prettier binary, a hook not registered while .claude/settings.json.templatecentral-new waits, and verify-harness.sh while any .templatecentral-new file waits. Every other item keeps its FAIL, and so does every item on a later run (no flag).
+# Documented limit: the flag is a claim by the caller, not proof; it only turns the named items into NOTEs and the pre-push, pre-commit and CI gates check them again.
+FIRSTAPPLY=0
+if [ $# -eq 2 ] && [ "$2" = "--first-apply" ]; then FIRSTAPPLY=1; set -- "$1"; fi
+if ! { [ $# -eq 1 ] && [ -d "$1" ]; }; then echo "usage: harness-live.sh <project-dir> [--first-apply]" >&2; exit 2; fi
 P=$(cd "$1" && pwd -P) || exit 2
 
 FAILS=0
 pass() { echo "PASS $1"; }
 # fail <item> <what is wrong> [<fix>]: every FAIL line states a fix; the fallback points to the guide that defines the item.
 fail() { echo "FAIL $1: $2. Fix: ${3:-see skills/scaffold/shared/harness-kit-enforcement.md for this item}"; FAILS=$((FAILS + 1)); }
+# later <item> <what is wrong> <fix>: a step the guide orders after the first apply. A NOTE with the next command on a first apply, a FAIL on any later run.
+later() { if [ "$FIRSTAPPLY" -eq 1 ]; then echo "NOTE $1: $2. Next: $3 (a later step of harness-refresh.md; this is a FAIL on the next run until it is done)"; else fail "$1" "$2" "$3"; fi; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # Resolve a tool from the project first, then PATH.
@@ -358,13 +364,17 @@ hook_runs_lefthook() {
 
 # 1. lefthook binary, config and wired git hooks
 lh=$(resolve lefthook)
-if [ -n "$lh" ]; then pass "lefthook binary ($lh)"; else fail "lefthook binary" "not in node_modules/.bin, .venv/bin or PATH" "install lefthook as a dev dependency (pnpm add -D lefthook, or pip install lefthook in the project environment) or put the binary on PATH, then run lefthook install"; fi
+if [ -n "$lh" ]; then pass "lefthook binary ($lh)"; else later "lefthook binary" "not in node_modules/.bin, .venv/bin or PATH" "install lefthook as a dev dependency (pnpm add -D lefthook, or pip install lefthook in the project environment) or put the binary on PATH, then run lefthook install"; fi
 if [ -f "$P/lefthook.yml" ]; then
   for h in pre-commit pre-push; do
     if { section_lines "$P/lefthook.yml" "$h" | grep -Eq '^[[:space:]]+commands:' && section_lines "$P/lefthook.yml" "$h" | grep -Eq '^[[:space:]]{4}[A-Za-z0-9_-]+:'; } \
       || { section_lines "$P/lefthook.yml" "$h" | grep -Eq '^[[:space:]]+jobs:' && section_lines "$P/lefthook.yml" "$h" | grep -Eq '^[[:space:]]{4}-[[:space:]]'; }; then pass "lefthook.yml $h defines commands"
     else fail "lefthook.yml $h" "no $h section with a non-empty commands or jobs block" "add a $h section with at least one command to lefthook.yml; skills/scaffold/shared/template-ts/lefthook.yml is the model"; fi
   done
+  # The seeded pre-push runs the base check as the jobs: entry named harness-base. An adopted project keeps an older lefthook.yml until the user takes the template, so a missing entry is a NOTE here; this script never rewrites lefthook.yml, and project-owned jobs are not read.
+  if section_lines "$P/lefthook.yml" pre-push | grep -Eq '^[[:space:]]*[A-Za-z]' && ! section_lines "$P/lefthook.yml" pre-push | grep -Eq '^[[:space:]]{4}-[[:space:]]+name:[[:space:]]+harness-base[[:space:]]*$'; then
+    echo "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base (an older shape, for example a scripts: key): the seeded base check does not run before a push. Merge lefthook.yml.templatecentral-new when it waits, or take the pre-push jobs entry from the stack template lefthook.yml, then run bash scripts/check-harness-base.sh once by hand. This script does not rewrite lefthook.yml."
+  fi
   gls=$(gitleaks_state "$P/lefthook.yml")
   case "$gls" in
     ok) pass "lefthook.yml pre-commit runs gitleaks" ;;
@@ -384,7 +394,11 @@ if [ -f "$P/lefthook.yml" ]; then
     for h in pre-commit commit-msg pre-push; do
       grep -Eq "^$h:" "$P/lefthook.yml" || continue
       if [ -f "$hooks_dir/$h" ] && [ -x "$hooks_dir/$h" ] && hook_runs_lefthook "$hooks_dir/$h"; then pass "git hook $h executable and calls lefthook"
-      else fail "git hook $h" "lefthook.yml defines it but $hooks_dir/$h is missing, not executable, or does not run lefthook before any top-level exit" "install lefthook first (the lefthook binary item above), then run lefthook install in the project"; fi
+      else
+        # Only a missing hook file is a step that is not due yet; a file that exists and does not run lefthook (or is not executable) is a changed hook and stays a FAIL.
+        if [ ! -e "$hooks_dir/$h" ]; then hookfn=later; else hookfn=fail; fi
+        $hookfn "git hook $h" "lefthook.yml defines it but $hooks_dir/$h is missing, not executable, or does not run lefthook before any top-level exit" "install lefthook first (the lefthook binary item above), then run lefthook install in the project"
+      fi
     done
   else fail "git hooks" "not a git repository" "run git init, then install lefthook and run lefthook install"; fi
 else fail "lefthook.yml" "missing" "run harness-refresh.sh <project> --apply to add it, or copy it from the stack template"; fi
@@ -392,7 +406,7 @@ else fail "lefthook.yml" "missing" "run harness-refresh.sh <project> --apply to 
 # 1b. stack tools the seeded hooks call. A TS project whose lefthook.yml runs prettier needs it installed; a FastAPI project needs a hashed requirements.txt for the licences, sbom and supplychain gates.
 if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ] && grep -v '^[[:space:]]*#' "$P/lefthook.yml" | sed 's/[[:space:]]#.*$//' | grep -q 'prettier'; then
   # The seeded format step runs pnpm exec prettier, which reads node_modules/.bin only, so a binary on PATH does not count.
-  if [ -x "$P/node_modules/.bin/prettier" ]; then pass "prettier binary ($P/node_modules/.bin/prettier)"; else fail "prettier binary" "lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found" "pnpm add -D prettier (the seeded format check calls pnpm exec prettier)"; fi
+  if [ -x "$P/node_modules/.bin/prettier" ]; then pass "prettier binary ($P/node_modules/.bin/prettier)"; else later "prettier binary" "lefthook.yml runs prettier but it is not in node_modules/.bin, so the format step (pnpm exec prettier) fails with command not found" "pnpm add -D prettier (the seeded format check calls pnpm exec prettier)"; fi
 fi
 # pkg_script_state <package.json> <check|test:ci>: ok, missing, noop, weak, hooked, chain or unreadable for one script the seeded verify command runs. Closed allow-list: the script is split on " && " only and each part must equal, token for token, an entry of a fixed per-stack table taken from the stack templates' package.json (tests/harness-live.test.sh proves the table equals them). The only variations: tsc -p/--project <tsconfig*.json, a regular file, no symlink>, vitest --config <vitest.config.* or vite.config.* with an extension the ratchet parses, a regular file at the project root, no symlink>, a jest line (no --config: the ratchet guards no jest threshold), and a last part "pnpm run check:project" / "pnpm run test:ci:project" when that script exists. Any other token, and any "#", "$", backslash, backtick, ";", "|", ">", "<", "(", ")", newline or lone "&", is refused. precheck, postcheck, pretest:ci and posttest:ci are refused (hooked).
 pkg_script_state() {
@@ -589,7 +603,10 @@ if [ -f "$P/.claude/settings.json" ]; then
     esac
     want="/.claude/hooks/$(basename "$file")"
     if printf '%s\n' "$reg" | awk -v w="$want" -v e="$event" '$1 == e { n = length($NF) - length(w) + 1; if (n > 0 && substr($NF, n) == w) f = 1 } END { exit !f }'; then pass "hook $name executable and registered under $event"
-    else fail "hook $name" "not registered under $event in .claude/settings.json" "register it under $event in .claude/settings.json; when .claude/settings.json.templatecentral-new waits next to it, merge that file first"; fi
+    else
+      # A pending settings merge (the sidecar waits) is the documented step that registers it; with no sidecar it is real drift.
+      if [ -e "$P/.claude/settings.json.templatecentral-new" ]; then regfn=later; else regfn=fail; fi
+      $regfn "hook $name" "not registered under $event in .claude/settings.json" "register it under $event in .claude/settings.json; when .claude/settings.json.templatecentral-new waits next to it, merge that file first"; fi
   done
 else fail ".claude/settings.json" "missing" "run harness-refresh.sh <project> --apply to add it"; fi
 if [ -f "$P/.claude/settings.local.json" ]; then
@@ -627,7 +644,12 @@ echo "NOTE: the other hooks are not fired; their content is covered by the .clau
 # 3c. integrity: seeded guard files still hash to their origin, which also catches a hook replaced by a no-op
 if [ -f "$P/.claude/verify-harness.sh" ]; then
   if vout=$(cd "$P" && bash .claude/verify-harness.sh 2>&1); then pass "verify-harness.sh: enforcement files match their origin hashes"
-  else fail "verify-harness.sh" "$(printf '%s' "$vout" | tr '\n' ' ' | cut -c1-200)" "merge every .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"; fi
+  else
+    # With a merge still pending (any .templatecentral-new file waits in .claude, scripts, .lefthook or next to lefthook.yml) the documented next step is that merge, so a first apply says NOTE; with none waiting the mismatch is real.
+    pending=$(find "$P/.claude" "$P/scripts" "$P/.lefthook" -name '*.templatecentral-new' -print -quit 2>/dev/null)
+    if [ -z "$pending" ] && [ -e "$P/lefthook.yml.templatecentral-new" ]; then pending=1; fi
+    if [ -n "$pending" ]; then vfn=later; else vfn=fail; fi
+    $vfn "verify-harness.sh" "$(printf '%s' "$vout" | tr '\n' ' ' | cut -c1-200)" "merge every .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"; fi
 else fail ".claude/verify-harness.sh" "missing" "run harness-refresh.sh <project> --apply to add it"; fi
 
 # 4. CI workflow runs the gates

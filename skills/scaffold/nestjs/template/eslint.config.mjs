@@ -13,9 +13,9 @@ const sonarjsPlugin = sonarjs.configs.recommended.plugins.sonarjs;
 export default tseslint.config(
   {
     ignores: [
-      'eslint.config.mjs',
       'vitest.config.mts',
       'vitest.config.e2e.mts',
+      'dist/**',
       'coverage/**',
       '.claude/**',
       'scripts/{check-comments,duplicate-tests-ts,export-openapi}.mjs',
@@ -131,5 +131,5 @@ export default tseslint.config(
   {
     files: ['**/*.{mjs,cjs,js}'],
     ...tseslint.configs.disableTypeChecked,
-  },
+  }
 );

@@ -683,7 +683,7 @@ out=$(run "$T/m1" --apply --allow-dirty)
 eq "yes" "$(present "$T/m1/.claude/complexity-ignore-allow.txt")" "allow file: a user comment keeps the file when the refused entry goes"
 contains "allow file: the user comment survives" "# our vendored folders, reviewed by the platform team" "$(cat "$T/m1/.claude/complexity-ignore-allow.txt" 2>/dev/null)"
 absent "allow file: the refused entry is gone from the kept file" "src/components/ui" "$(grep -v '^#' "$T/m1/.claude/complexity-ignore-allow.txt" 2>/dev/null)"
-seed "$T/m2" nextjs scaffold
+seed "$T/m2" nextjs adopt
 commit_all "$T/m2" m2
 out=$(run "$T/m2" --apply)
 contains "NEXT control: printed while no baseline exists" "NEXT before the first push" "$out"
@@ -703,7 +703,7 @@ out=$(run "$T/m4" --apply)
 absent "stale env name control: no NOTE when the check passes" "stale .env.example" "$out"
 # first-commit order after a refresh: the printed NEXT steps, followed in order, give a commit the seeded pre-commit gates accept
 step_pos() { printf '%s\n' "$2" | grep -nF -- "$1" | head -n 1 | cut -d: -f1; }
-seed "$T/n1" nextjs scaffold
+seed "$T/n1" nextjs adopt
 mkdir -p "$T/n1/docs"; printf '# Guide\n\nSee [the entry point](src/missing/file.ts).\n' >"$T/n1/docs/guide.md"
 commit_all "$T/n1" n1
 (cd "$T/n1" && PATH="$RUNPATH" bash scripts/check-docs.sh docs/guide.md >/dev/null 2>&1); eq "1" "$?" "NEXT order: the docs check refuses the file before any baseline"
@@ -715,7 +715,7 @@ out=$(run "$T/n1" --apply --allow-dirty --gate-baseline)
 (cd "$T/n1" && PATH="$RUNPATH" bash scripts/check-docs.sh docs/guide.md >/dev/null 2>&1); eq "0" "$?" "NEXT order: after the baseline step the docs check passes, so the first commit is accepted"
 absent "NEXT order: no baseline step once it is recorded" "NEXT before the first push" "$out"
 # stale .env.example names, real seeded gate: listed in NEXT, never deleted, gone after the step, a new stale name is still refused
-seed "$T/n2" nextjs scaffold
+seed "$T/n2" nextjs adopt
 mkdir -p "$T/n2/src"; printf 'export const k = process.env.APP_KEY;\n' >"$T/n2/src/index.ts"
 printf 'APP_KEY=\nOLD_A=1\nOLD_B=2\n' >"$T/n2/.env.example"
 commit_all "$T/n2" n2
@@ -763,6 +763,104 @@ seed "$T/m8" nextjs scaffold
 commit_all "$T/m8" m8
 out=$(run "$T/m8" --apply)
 absent "external CI control: no NOTE while the CI workflow exists" '"ci": "external",' "$out"
+# NEXT gating: the gate-baseline step is for the adopt route (or a toolchain gap), not for a clean scaffold refresh
+seed "$T/g1" nextjs scaffold
+commit_all "$T/g1" g1
+out=$(run "$T/g1" --apply)
+absent "scaffold route, no baseline file: no gate-baseline NEXT step" 'gate-baseline` once' "$out"
+absent "scaffold route, no baseline file: no NEXT list for it" "NEXT before the first push" "$out"
+seed "$T/g2" nextjs adopt
+commit_all "$T/g2" g2
+out=$(run "$T/g2" --apply)
+contains "adopt route, no baseline file: the gate-baseline NEXT step is printed" 'gate-baseline` once' "$out"
+# an older pre-push shape is named in NEXT and the live check; a jobs-shape file gets neither
+seed "$T/g3" nextjs scaffold
+awk '/^pre-push:/ { print; print "  scripts:"; print "    harness-base:"; print "      runner: bash"; next } /^    - name: harness-base$/ { skip = 2 } skip > 0 { skip--; next } { print }' "$T/g3/lefthook.yml" >"$T/g3/lefthook.new" && mv "$T/g3/lefthook.new" "$T/g3/lefthook.yml"
+eq "0" "$(grep -c '^    - name: harness-base$' "$T/g3/lefthook.yml")" "old pre-push shape: the fixture has no harness-base job"
+commit_all "$T/g3" g3
+out=$(run "$T/g3" --apply)
+contains "old pre-push shape: the live check prints the NOTE" "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base" "$out"
+contains "old pre-push shape: NEXT names the step" "Take the pre-push base check into lefthook.yml" "$out"
+contains "old pre-push shape: NEXT names the sidecar" "lefthook.yml.templatecentral-new" "$(printf '%s\n' "$out" | grep 'Take the pre-push base check')"
+eq "no" "$(grep -q 'harness-base' "$T/g3/lefthook.yml" && grep -q '^    - name: harness-base$' "$T/g3/lefthook.yml" && echo yes || echo no)" "old pre-push shape: lefthook.yml itself is not rewritten"
+seed "$T/g4" nextjs scaffold
+commit_all "$T/g4" g4
+out=$(run "$T/g4" --apply)
+absent "jobs-shape pre-push: no live NOTE" "pre-push has no jobs: entry named harness-base" "$out"
+absent "jobs-shape pre-push: no NEXT step" "Take the pre-push base check" "$out"
+# a refresh ADDs a missing scripts/lib.sh from the manifest copy (check-harness-base.sh sources it)
+seed "$T/g5" nextjs scaffold
+rm -f "$T/g5/scripts/lib.sh"; commit_all "$T/g5" g5
+out=$(run "$T/g5" --apply)
+eq "1" "$(printf '%s\n' "$out" | grep -cE '^ADD +scripts/lib\.sh')" "a missing scripts/lib.sh is reported ADD"
+eq "yes" "$(present "$T/g5/scripts/lib.sh")" "a missing scripts/lib.sh is written"
+eq "0" "$(cmp -s "$T/g5/scripts/lib.sh" "$ROOT/skills/scaffold/shared/template/scripts/lib.sh"; echo $?)" "the written scripts/lib.sh equals the template"
+# first apply (adopt route, manifest without the "applied" line): later-step live items are NOTEs; a second apply and real drift keep the FAIL
+runp() { local d=$1; shift; PATH="$T/nodebin:/usr/bin:/bin" bash "$SCRIPT" "$d" "$@" 2>&1; }
+seed "$T/f1" nestjs adopt
+rm -f "$T/f1/.claude/test-count.txt"; commit_all "$T/f1" f1
+out=$(runp "$T/f1" --apply)
+contains "first apply: lefthook binary is a NOTE" "NOTE lefthook binary:" "$out"
+absent "first apply: no FAIL for the lefthook binary" "FAIL lefthook binary" "$out"
+eq "yes" "$(present "$T/f1/.claude/test-count.txt")" "first apply writes .claude/test-count.txt"
+commit_all "$T/f1" f1b
+out=$(runp "$T/f1" --apply --allow-dirty); rc=$?
+contains "second apply: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
+eq "1" "$rc" "second apply with lefthook still missing exits 1"
+seed "$T/f2" nestjs adopt
+rm -f "$T/f2/.claude/test-count.txt"
+python3 - "$T/f2/.claude/settings.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["disableAllHooks"] = True; json.dump(d, open(p, "w"), indent=2)
+PY
+commit_all "$T/f2" f2
+out=$(runp "$T/f2" --apply)
+contains "first apply: real settings drift is a FAIL" "FAIL settings.json disableAllHooks" "$out"
+commit_all "$T/f2" f2b
+out=$(runp "$T/f2" --apply --allow-dirty)
+contains "second apply: real settings drift is a FAIL" "FAIL settings.json disableAllHooks" "$out"
+# the refresh re-adds a missing check-test-count.sh, so the file-absent state is simulated: test-count.txt gone before the second apply, which is still a later one (the manifest marker, not that file, says so)
+seed "$T/f4" nestjs adopt
+rm -f "$T/f4/.claude/test-count.txt" "$T/f4/scripts/check-test-count.sh"; commit_all "$T/f4" f4
+out=$(runp "$T/f4" --apply)
+contains "first apply, test-count inputs absent: lefthook binary is a NOTE" "NOTE lefthook binary:" "$out"
+rm -f "$T/f4/.claude/test-count.txt" "$T/f4/scripts/check-test-count.sh"
+contains "first apply records the applied marker" '"applied": true,' "$(cat "$T/f4/.claude/harness.json")"
+commit_all "$T/f4" f4b
+out=$(runp "$T/f4" --apply --allow-dirty); rc=$?
+contains "second apply, test-count.txt absent: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
+absent "second apply, test-count.txt absent: no first-apply NOTE" "NOTE lefthook binary:" "$out"
+eq "1" "$rc" "second apply, test-count.txt absent, exits 1"
+# a partial first apply (manifest unwritable) writes no marker, so the next apply is still the first and keeps the downgrade
+if [ "$(id -u)" -ne 0 ]; then
+  seed "$T/f5" nestjs adopt
+  commit_all "$T/f5" f5
+  chmod a-w "$T/f5/.claude"
+  out=$(runp "$T/f5" --apply); rc=$?
+  chmod u+w "$T/f5/.claude"
+  eq "1" "$rc" "partial first apply exits 1"
+  eq "0" "$(grep -c '"applied"' "$T/f5/.claude/harness.json")" "partial first apply writes no applied marker"
+  commit_all "$T/f5" f5b
+  out=$(runp "$T/f5" --apply --allow-dirty)
+  contains "apply after a partial first apply is still first: lefthook binary is a NOTE" "NOTE lefthook binary:" "$out"
+  eq "1" "$(grep -c '"applied": true' "$T/f5/.claude/harness.json")" "the complete apply writes the marker once"
+fi
+# a pretty-printed manifest that already holds the marker: kept once, and the apply is not first
+seed "$T/f6" nestjs adopt
+python3 - "$T/f6/.claude/harness.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["applied"] = True; json.dump(d, open(p, "w"), indent=2)
+PY
+commit_all "$T/f6" f6
+out=$(runp "$T/f6" --apply)
+absent "pretty-printed marker: the apply is not first (no lefthook NOTE)" "NOTE lefthook binary:" "$out"
+contains "pretty-printed marker: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
+eq "1" "$(grep -c '"applied"' "$T/f6/.claude/harness.json")" "pretty-printed marker: kept once after the apply"
+# a scaffold route never takes the first-apply downgrade, even with test-count.txt missing
+seed "$T/f3" nestjs scaffold
+rm -f "$T/f3/.claude/test-count.txt"; commit_all "$T/f3" f3
+out=$(runp "$T/f3" --apply)
+contains "scaffold route: lefthook binary stays a FAIL" "FAIL lefthook binary" "$out"
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
 jobs_list="nestjs nextjs vite-react fastapi misc rd"

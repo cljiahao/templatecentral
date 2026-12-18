@@ -5,11 +5,12 @@ import json
 import os
 import sys
 import tempfile
+from typing import Any
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "src")
 
 
-def build() -> dict:
+def build() -> dict[str, Any]:
     """Imports the app with its logs on stderr and no .env file in reach, so the document does not depend on the machine."""
     sys.path.insert(0, os.path.abspath(SRC))
     with tempfile.TemporaryDirectory() as empty, contextlib.redirect_stdout(sys.stderr):

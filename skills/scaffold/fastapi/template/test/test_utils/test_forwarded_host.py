@@ -12,7 +12,7 @@ def host_for(trusted: str, client: tuple[str, int] | None) -> bytes | None:
     async def inner(scope: Any, *_args: Any) -> None:
         seen.update(scope)
 
-    async def noop(*_args: Any) -> None:
+    async def noop(*_args: Any) -> Any:
         return None
 
     headers = [(b"host", b"internal"), (b"x-forwarded-host", b"public.test, other")]
