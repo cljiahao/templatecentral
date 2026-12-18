@@ -59,19 +59,22 @@ if [ "$V" = ts ]; then
         if ((pkg.dependencies && pkg.dependencies[name]) || dev[name]) continue;
         dev[name] = pin.slice(i + 1); added.push(pin);
       }
-      // A lefthook range whose floor is below the seeded min_version keeps a lock that the first commit refuses ("required lefthook version ... is higher than current"): it is raised to the seeded range, or ^min_version when that is lower. A range that meets it, or has no readable floor, stays.
-      const raised = [], lhMin = (process.env.LH_MIN || "").split(".").map(Number);
+      // One rule for every seeded package: a declared range whose floor is below the floor the seeded template range requires (lefthook: also its lefthook.yml min_version) keeps a lock the seeded hooks refuse ("required lefthook version ... is higher than current"), so it is raised to the seeded range, or ^floor when that is lower. Only within the same major (a lower major is the project own choice); a range that meets the floor, or has no readable floor, stays.
+      const raised = [], parts = (v) => String(v || "").split(".").map(Number);
       const floorOf = (r) => { const m = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(r); return m ? [+m[1], +(m[2] || 0), +(m[3] || 0)] : null; };
       const below = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== (b[i] || 0)) return a[i] < (b[i] || 0); } return false; };
-      const lhPin = pins.find((x) => x.startsWith("lefthook@"));
-      const holder = pkg.dependencies && typeof pkg.dependencies.lefthook === "string" ? pkg.dependencies : typeof dev.lefthook === "string" ? dev : null;
-      if (holder && lhMin.length && lhMin.every((n) => Number.isFinite(n)) && !/^(workspace|file|link|git|https?):/.test(holder.lefthook)) {
-        const fl = floorOf(holder.lefthook), seeded = lhPin ? lhPin.slice("lefthook@".length) : "", sf = floorOf(seeded);
-        if (fl && below(fl, lhMin)) {
-          const to = sf && !below(sf, lhMin) ? seeded : "^" + process.env.LH_MIN;
-          raised.push("Raised lefthook from " + holder.lefthook + " to " + to + " in package.json (the seeded lefthook.yml needs lefthook " + process.env.LH_MIN + " or newer): run pnpm install first, or the first commit is refused with required lefthook version " + process.env.LH_MIN + " is higher than current.");
-          holder.lefthook = to;
-        }
+      for (const pin of pins) {
+        const i = pin.lastIndexOf("@"), name = pin.slice(0, i), seeded = pin.slice(i + 1), sf = floorOf(seeded);
+        const holder = pkg.dependencies && typeof pkg.dependencies[name] === "string" ? pkg.dependencies : typeof dev[name] === "string" ? dev : null;
+        if (!holder || !sf || /^(workspace|file|link|git|https?|npm):/.test(holder[name])) continue;
+        let need = sf, needText = null;
+        const mv = name === "lefthook" ? parts(process.env.LH_MIN) : [];
+        if (mv.length && mv.every((n) => Number.isFinite(n)) && below(sf, mv)) { need = [mv[0], mv[1] || 0, mv[2] || 0]; needText = process.env.LH_MIN; }
+        const fl = floorOf(holder[name]);
+        if (!fl || fl[0] !== need[0] || !below(fl, need)) continue;
+        const to = needText ? "^" + needText : seeded, why = name === "lefthook" ? "the seeded lefthook.yml needs lefthook " + process.env.LH_MIN : "the seeded template declares " + seeded;
+        raised.push("Raised " + name + " from " + holder[name] + " to " + to + " in package.json (" + why + " or newer): run pnpm install first, or the seeded hooks can refuse the first commit.");
+        holder[name] = to;
       }
       const scripts = Object.assign({}, pkg.scripts);
       if (!scripts.prepare) { scripts.prepare = "lefthook install || true"; pkg.scripts = scripts; added.push("script prepare"); }

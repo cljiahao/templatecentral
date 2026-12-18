@@ -684,6 +684,16 @@ lhproj lh-none ""
 rm -f "$T/lh-none/package.json"; printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "eslint": "9.0.0"\n  }\n}\n' >"$T/lh-none/package.json"
 toolchain "$T/lh-none" >/dev/null
 eq "$(sed -n 's/^[[:space:]]*"lefthook":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/skills/scaffold/nextjs/template/package.json" | head -n 1)" "$(lhver "$T/lh-none")" "an absent lefthook gets the seeded range"
+# The same rule covers every seeded package: prettier below the seeded floor is raised, one on another major is the project own choice and stays.
+SEEDPR=$(sed -n 's/^[[:space:]]*"prettier":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/skills/scaffold/nextjs/template/package.json" | head -n 1)
+seed "$T/pr-low" nextjs
+printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "prettier": "^3.0.0"\n  }\n}\n' >"$T/pr-low/package.json"
+toolchain "$T/pr-low" >/dev/null
+eq "$SEEDPR" "$(sed -n 's/^[[:space:]]*"prettier":[[:space:]]*"\([^"]*\)".*/\1/p' "$T/pr-low/package.json")" "prettier ^3.0.0 is raised to the seeded range"
+seed "$T/pr-maj" nextjs
+printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "prettier": "^2.8.0"\n  }\n}\n' >"$T/pr-maj/package.json"
+toolchain "$T/pr-maj" >/dev/null
+eq "^2.8.0" "$(sed -n 's/^[[:space:]]*"prettier":[[:space:]]*"\([^"]*\)".*/\1/p' "$T/pr-maj/package.json")" "prettier on another major is left alone"
 lhproj lh-dep "^2.2.0"
 node -e 'const f=process.argv[1],p=JSON.parse(require("fs").readFileSync(f,"utf8"));p.dependencies={lefthook:p.devDependencies.lefthook};delete p.devDependencies.lefthook;require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$T/lh-dep/package.json"
 toolchain "$T/lh-dep" >/dev/null

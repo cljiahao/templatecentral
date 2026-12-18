@@ -1129,9 +1129,9 @@ TCOUT=$(mktemp "${TMPDIR:-/tmp}/hrefresh-tc.XXXXXX") || die "cannot create a tem
 bash "$GEN/refresh-toolchain.sh" "$P" "$STACK" "$SHARED" >"$TCOUT" 2>&1; TCRC=$?
 # The "ignore stays" NOTEs say the complexity check fails: they print after the live check, and only when check-complexity-rule.sh really fails.
 DEFER_NOTES=$(grep 'check-complexity-rule.sh fails while this ignore stays' "$TCOUT" || true)
-# A lefthook range raised to meet the seeded min_version only takes effect after pnpm install; NEXT carries that step.
+# A package range raised to meet the seeded floor (lefthook: its min_version) only takes effect after pnpm install; NEXT carries that step.
 NEXT_LH=0
-if grep -q '^Raised lefthook ' "$TCOUT"; then NEXT_LH=1; fi
+if grep -q '^Raised [^ ]* from ' "$TCOUT"; then NEXT_LH=1; fi
 grep -v 'check-complexity-rule.sh fails while this ignore stays' "$TCOUT" || true
 rm -f -- "$TCOUT"
 if [ "$TCRC" -ne 0 ]; then
