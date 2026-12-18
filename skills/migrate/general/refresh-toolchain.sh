@@ -5,7 +5,7 @@
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
 # fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
-# fastapi pyright: pyrightconfig.json is written from the template (strict) with the project's own venvPath, venv, pythonVersion, pythonPlatform, include and exclude from [tool.pyright] when pyproject.toml has one; typeCheckingMode is forced strict, an ignore list is never written for project code, and every other key or sub-table of the table is named in the NOTE as not carried over. The table and its sub-tables are then removed from pyproject.toml (the file wins), changing only their lines (the span ends at the table's last key line; comments and blank lines after it stay; at most one separating blank line goes); a file already present beside a table only loses the table. When the table is in a form the header pattern does not find (a quoted or dotted key, an inline table) or the edit would not re-parse with every other table equal (limit: a header with a quoted first key such as ["a/b"] right after the table), pyproject.toml is untouched and a NOTE says to remove the table by hand; invalid TOML is a NOTE too (nothing written, nothing removed).
+# fastapi pyright: pyrightconfig.json is written from the template (strict) with the project's own venvPath, venv, pythonVersion, pythonPlatform, include and exclude from [tool.pyright] when pyproject.toml has one; typeCheckingMode is forced strict, an ignore list is never written for project code, and every other key or sub-table of the table is named in the NOTE as not carried over. The table and its sub-tables are then removed from pyproject.toml (the file wins), changing only their lines (the span ends at the table's last key line; comments and blank lines after it stay; at most one separating blank line goes); a file already present beside a table only loses the table. When the table is in a form the header pattern does not find (a quoted or dotted key, an inline table) or the edit would not re-parse with every other table equal (limit: a header with a quoted first key such as ["a/b"] right after the table), pyproject.toml is untouched and a NOTE says to remove the table by hand; invalid TOML is a NOTE too (nothing written, nothing removed) when the text has any form of the table, including a quoted header such as [tool.\"pyright\"]; a pyrightconfig.json that is a symlink or a directory is a NOTE naming it, nothing written or removed.
 # fastapi importlinter baseline: layers are the seeded order cut to the regular packages under src/; a layer a higher layer reaches by any import chain (through any package under src/) is left out. Limit: a namespace package (a src/ directory without __init__.py) is never a layer; it only counts as a link in a chain, and a NOTE names it when it carries a seeded layer name.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
@@ -646,9 +646,12 @@ except Exception:
 tool = data.get("tool", {}) if data else {}
 has = isinstance(tool, dict) and "pyright" in tool
 mine = tool["pyright"] if has and isinstance(tool["pyright"], dict) else {}
-if data is None and any(PYR.match(l) for l in bare):
+LOOSE = re.compile(r'^\s*(\[\s*(tool|"tool"|\'tool\')\s*\.\s*("pyright"|\'pyright\'|pyright)|("pyright"|\'pyright\'|pyright)\s*[.=])')
+if data is None and any(PYR.match(l) or LOOSE.match(l) for l in bare):
     print("NOTE: pyproject.toml is not valid TOML, so its [tool.pyright] table was not read: nothing was written or removed. Fix pyproject.toml and refresh again, or write pyrightconfig.json yourself."); sys.exit(0)
-exists = os.path.lexists(dst)
+exists = os.path.isfile(dst) and not os.path.islink(dst)
+if os.path.lexists(dst) and not exists:
+    print("NOTE: " + dst + " is not a regular file (a symlink or a directory): nothing was written and pyproject.toml was not changed. Make it a regular file or remove it, then refresh again."); sys.exit(0)
 carried = []
 if not exists:
     c = json.load(open(tpl))
@@ -696,7 +699,7 @@ if new is None:
     sys.exit(0)
 open(src, "w", newline="").write(new)
 if not exists:
-    print("NOTE: " + head + " and moved [tool.pyright] out of pyproject.toml (the file wins over the table, so the table was removed)." + detail + " " + STRICT)
+    print("NOTE: " + head + (" and removed [tool.pyright] from pyproject.toml" if left else " and moved [tool.pyright] out of pyproject.toml") + " (the file wins over the table, so the table was removed)." + detail + " " + STRICT)
 else:
     print("NOTE: " + head + "; the table was removed from pyproject.toml." + detail)
 PY

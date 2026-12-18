@@ -305,7 +305,7 @@ has "fastapi: pyrightconfig strict" '"strict"' "$T/fb/pyrightconfig.json"
 has "fastapi: pyrightconfig gets the seeded excludes" 'scripts/assertless_tests_py.py' "$T/fb/pyrightconfig.json"
 nohas() { if grep -qF -- "$2" "$3" 2>/dev/null; then no "$1: [$2] found in $3"; else ok "$1"; fi; }
 nohas "fastapi: [tool.pyright] removed from pyproject.toml" 'tool.pyright' "$T/fb/pyproject.toml"
-case "$out" in *"moved [tool.pyright]"*"Carried into the file: venvPath, venv, pythonVersion"*) ok "fastapi: NOTE names the table that moved and what was carried" ;; *) no "fastapi: no move NOTE: $out" ;; esac
+case "$out" in *" moved [tool.pyright]"*"Carried into the file: venvPath, venv, pythonVersion"*) ok "fastapi: NOTE names the table that moved and what was carried" ;; *) no "fastapi: no move NOTE: $out" ;; esac
 # pyfx <name> <pyproject-content>: a seeded fastapi project with no pyrightconfig.json and that pyproject.toml
 pyfx() { mkdir -p "$T/$1"; seed "$T/$1" fastapi; rm -f "$T/$1/pyrightconfig.json"; printf '%s' "$2" >"$T/$1/pyproject.toml"; }
 RUFF=$'[tool.ruff]\nline-length = 100\n'
@@ -345,6 +345,8 @@ out=$(refresh "$T/basic")
 has "fastapi: basic: the file is strict" '"strict"' "$T/basic/pyrightconfig.json"
 nohas "fastapi: basic: no basic in the file" '"basic"' "$T/basic/pyrightconfig.json"
 nohas "fastapi: ignore is not copied" 'legacy' "$T/basic/pyrightconfig.json"
+case "$out" in *"removed [tool.pyright] from pyproject.toml"*) ok "fastapi: NOTE says removed (not moved) when keys were left behind" ;; *) no "fastapi: removed wording: $out" ;; esac
+case "$out" in *" moved [tool.pyright]"*) no "fastapi: NOTE says moved while keys were left behind" ;; *) ok "fastapi: NOTE does not say moved while keys were left behind" ;; esac
 case "$out" in *"Not carried over: typeCheckingMode, ignore, reportMissingImports"*) ok "fastapi: NOTE names typeCheckingMode, ignore and the other key as not carried" ;; *) no "fastapi: not-carried list: $out" ;; esac
 # fail-safe: a pyright config the line parser cannot remove leaves pyproject.toml byte-identical, still overlays, and never says it moved
 for shape in 'quoted|["tool"."pyright"]|["tool"."pyright"]\nvenv = ".env"\n' 'dotted|pyright.venv|[tool]\npyright.venv = ".env"\n' 'inline|pyright = {|[tool]\npyright = { venv = ".env" }\n' 'quotedhdr|["a/b"]|[tool.pyright]\nvenv = ".env"\n\n["a/b"]\nx = 1\n'; do
@@ -361,6 +363,23 @@ before=$(cat "$T/bad/pyproject.toml"); out=$(refresh "$T/bad")
 eq "$before" "$(cat "$T/bad/pyproject.toml")" "fastapi: invalid TOML: pyproject.toml untouched"
 if [ -e "$T/bad/pyrightconfig.json" ]; then no "fastapi: invalid TOML: a file was written"; else ok "fastapi: invalid TOML: no file written"; fi
 case "$out" in *"not valid TOML"*"nothing was written or removed"*) ok "fastapi: invalid TOML: NOTE printed" ;; *) no "fastapi: invalid TOML: $out" ;; esac
+# invalid TOML with a quoted or spaced pyright header: the same NOTE, nothing written
+bq=0
+for hdr in '[tool."pyright"]' '[ tool . "pyright" ]'; do
+  bq=$((bq + 1)); pyfx "badq$bq" "$hdr"$'\nvenv = \n'; before=$(cat "$T/badq$bq/pyproject.toml"); out=$(refresh "$T/badq$bq")
+  if [ -e "$T/badq$bq/pyrightconfig.json" ]; then no "fastapi: invalid TOML $hdr: a file was written"; else ok "fastapi: invalid TOML $hdr: no file written"; fi
+  eq "$before" "$(cat "$T/badq$bq/pyproject.toml")" "fastapi: invalid TOML $hdr: pyproject.toml untouched"
+  case "$out" in *"not valid TOML"*) ok "fastapi: invalid TOML $hdr: NOTE printed" ;; *) no "fastapi: invalid TOML $hdr: $out" ;; esac
+done
+# a pyrightconfig.json that is a dangling symlink or a directory is no config: nothing written, the table stays, the NOTE names the path
+for kind in symlink dir; do
+  pyfx "nr-$kind" "$RUFF"$'\n'"$TBL"
+  if [ "$kind" = symlink ]; then ln -s "$T/nowhere.json" "$T/nr-$kind/pyrightconfig.json"; else mkdir "$T/nr-$kind/pyrightconfig.json"; fi
+  out=$(refresh "$T/nr-$kind")
+  has "fastapi: $kind at pyrightconfig.json: the table stays" '[tool.pyright]' "$T/nr-$kind/pyproject.toml"
+  case "$out" in *"pyrightconfig.json is not a regular file"*"nothing was written"*) ok "fastapi: $kind at pyrightconfig.json: NOTE names the path" ;; *) no "fastapi: $kind at pyrightconfig.json: $out" ;; esac
+done
+if [ -e "$T/nowhere.json" ]; then no "fastapi: the dangling link was written through"; else ok "fastapi: the dangling link was not written through"; fi
 # a file already present beside a table: table removed, file kept as it was, NOTE
 mkdir -p "$T/pf"; seed "$T/pf" fastapi
 printf '[tool.ruff]\nline-length = 100\n\n[tool.pyright]\nvenv = ".other"\n' >"$T/pf/pyproject.toml"
