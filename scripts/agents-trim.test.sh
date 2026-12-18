@@ -533,7 +533,11 @@ while IFS='|' read -r name stack skills keep; do
   if grep -q '^## Skills$' "$FIX/real/$name.md"; then check "$skills" "$(grep -c '^removed  ## Skills section' <<< "$out")" "real $name: Skills outcome reported"; fi
   check 1 "$(grep -cF -- "$keep" "$r/AGENTS.md")" "real $name: project text kept once ($keep)"
   check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | grep -cF -- "$keep")" "real $name: project text not inside the managed block"
-  check 0 "$(grep -c '^## Git Workflow$\|^## Skills Security$\|^## Skill capture$' "$r/AGENTS.md" | awk '{print ($1 <= 1) ? 0 : 1}')" "real $name: old tail sections gone from the file"
+  # an old tail heading that holds only project text stays once, above the block (item: seeded heading with only project lines); none is repeated or left inside the block
+  for hd in '## Git Workflow' '## Skills Security' '## Skill capture'; do
+    check 1 "$(grep -cxF -- "$hd" "$r/AGENTS.md" | awk '{print ($1 <= 1) ? 1 : 0}')" "real $name: '$hd' at most once"
+    check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | grep -cxF -- "$hd")" "real $name: '$hd' not inside the managed block"
+  done
   check "$mk" "$(head -n 1 "$r/AGENTS.md")" "real $name: marker not lowered"
   check "$(sed -n "/^$BM\$/,/^$EM\$/p" "$fresh/AGENTS.md" | sha256sum | cut -d' ' -f1)" "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | sha256sum | cut -d' ' -f1)" "real $name: managed block equals a fresh scaffold's"
   # the seeded part: the whole file when it fits, else the figure the NOTE gives
