@@ -2,6 +2,8 @@
 # Behavioural test: harness-refresh.sh --apply converges on an adopted project in at most two runs, infers the route when the evidence is clear, and a settled file stays settled.
 # Builds its own fixtures from the plugin's templates; no release tags are needed. One ok/FAIL line per assertion. Run from the repo root; foreground only.
 set -u
+# fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
+export TC_REFRESH_SKIP_BUILD_CHECK=1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/refreshconv.XXXXXX") || exit 1

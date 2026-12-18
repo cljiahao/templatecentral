@@ -13,11 +13,14 @@
 #                            (a CRLF file is refused with that cause named: convert it to LF first)
 #                            when the replacement drops a NAME=value line (guard=...), each tracked file outside .claude/ that reads that name is named in a WARN, with the supported replacement; project code is never edited
 # .claude/hooks/stop-checks.sh and lefthook.yml have no merge: the refusal names the one supported step (take the template whole, after a diff)
-# Any other path is refused: merge it by hand. A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
+# Any other path is taken whole when .claude/harness.json records it as seeded and the project's file is that recorded copy (or a shipped release body): the project never edited it, so the template replaces it,
+# the manifest row gets the new hash (and the .claude/.harness-base copy follows), so the file stays a seeded file: the comment-shape and test-budget skips and verify-harness.sh read it as seeded again.
+# A file that differs from the recorded copy holds the project's edits and is refused: merge it by hand. A template with a __TC_ placeholder is refused too (the refresh fills those). A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
 # The kept top-level settings keys can act: "env" sets environment variables for the tools Claude Code starts, and "statusLine" names a command Claude Code runs. They stay on the closed list
 # because they are the project's own settings, not a guard; the merge copies them as the project wrote them, so review them in the diff.
 # A broad project allow rule (Bash(*), a bare Read) covers a seeded deny rule, so the settings merge refuses until a human removes or narrows it; the merge never edits it.
 # It never edits .claude/harness.json: the merged file differs from its recorded hash until a human runs .claude/regen-harness.sh, which is the human check of the merge.
+# The take-the-template path for any other path reads the recorded hash with python3; without python3 it finds none and refuses (fail-safe: merge by hand).
 # Exit 0 merged, 1 refused, 2 usage error. Needs bash 3.2+, cmp, awk, mv, and python3 for settings.json. No secret or .env file is read.
 set -u
 
@@ -32,13 +35,17 @@ REL=$2
 if ! P=$(cd -P -- "$PROJ" 2>/dev/null && pwd -P); then die "cannot enter $PROJ"; fi
 NL='
 '
+TAKE=0
 case "$REL" in *"$NL"*|/*|..|../*|*/..|*/../*|'') die "bad path: $REL" ;; esac
 [ "$P" != / ] || die "the project directory is the filesystem root"
 case "$REL" in
   .claude/settings.json|CHANGELOG.md|.claude/verify-harness.sh) ;;
   .claude/hooks/stop-checks.sh|lefthook.yml)
     refuse "$REL has no line merge: a merge would keep your lines the template dropped. Run: diff $REL $REL$NEWSUF; then take the template whole with: mv -f $REL$NEWSUF $REL (your own content in $REL is replaced, so first keep it: cp $REL $REL.mine, and after the mv copy your own jobs or steps from $REL.mine into the new file; for stop-checks.sh put project steps in .claude/hooks/local/), then run: bash .claude/regen-harness.sh. Until regen-harness.sh has run, verify-harness.sh can print MISSING for a retired hook: that is the stale record, not a lost file" ;;
-  *) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;;
+  *)
+    # Any other path is taken whole only when it is a seeded file the manifest records and the project never changed it (checked below, once the files are read).
+    case "$REL" in *\"*|*\\*|*"	"*) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;; esac
+    TAKE=1 ;;
 esac
 SC=$REL$NEWSUF
 
@@ -52,6 +59,29 @@ if [ -L "$P/.claude" ]; then refuse ".claude is a symlink"; fi
 for f in "$REL" "$SC"; do
   if [ -L "$P/$f" ]; then refuse "$f is a symlink"; fi
 done
+if [ "$TAKE" -eq 1 ]; then
+  # The take path writes beside the target and into .claude: no parent directory of the target may be a link, so no write leaves the project.
+  pd=$(dirname -- "$REL"); acc=
+  if [ "$pd" != . ]; then
+    oldifs=$IFS; IFS=/
+    for comp in $pd; do
+      acc=${acc:+$acc/}$comp
+      case "$comp" in ''|.|..) IFS=$oldifs; refuse "$REL has a path part that is not a plain directory name" ;; esac
+      if [ -L "$P/$acc" ]; then IFS=$oldifs; refuse "$acc is a symlink, so a write to $REL could leave the project"; fi
+    done
+    IFS=$oldifs
+  fi
+  [ ! -L "$P/.claude/.harness-base" ] || refuse ".claude/.harness-base is a symlink"
+  # the base copy lives under .harness-base/<dir>: no folder on that path may be a link either
+  if [ "$pd" != . ]; then
+    acc=; oldifs=$IFS; IFS=/
+    for comp in $pd; do
+      acc=${acc:+$acc/}$comp
+      if [ -L "$P/.claude/.harness-base/$acc" ]; then IFS=$oldifs; refuse ".claude/.harness-base/$acc is a symlink, so the base copy of $REL could leave the project"; fi
+    done
+    IFS=$oldifs
+  fi
+fi
 [ -f "$P/$SC" ] || refuse "$SC does not exist: run harness-refresh.sh --apply first, it writes that file"
 [ -f "$P/$REL" ] || refuse "$REL does not exist, so there is nothing to merge into; copy $SC to $REL by hand if you want the template as it is"
 
@@ -531,5 +561,47 @@ PY
     [ -s "$TMPF" ] || refuse "the settings merge produced nothing"
     finish "merged $REL: $out
 Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.sh && bash .claude/verify-harness.sh." ;;
+
+  *)
+    [ "$TAKE" -eq 1 ] || refuse "internal: no merge for $REL"
+    HJF=$P/.claude/harness.json
+    rec=$(recorded_hash)
+    [ -n "$rec" ] || refuse "$REL is not a seeded file that .claude/harness.json records, so there is no safe merge: merge $SC into $REL by hand and delete the $SC file"
+    have=$(sha_of "$P/$REL") || have=
+    GEN=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    if [ "$have" != "$rec" ] && ! awk -F '\t' -v h="$have" -v p="$REL" 'FILENAME ~ /pristine-hashes[.]txt$/ && $1 == h && $3 == p && $4 != "masked" { f = 1 } END { exit !f }' "$GEN/pristine-hashes.txt" 2>/dev/null; then
+      refuse "$REL differs from the copy .claude/harness.json records as seeded, so it holds your own changes and taking the template would lose them: diff $REL $SC, merge the lines you need into $SC by hand, then take it with: mv -f $SC $REL and bash .claude/regen-harness.sh (a human step), or keep your file with the refresh --keep step"
+    fi
+    if grep -q '__TC_' "$P/$SC"; then refuse "$SC holds a __TC_ placeholder, which only the refresh fills; run harness-refresh.sh --apply, or merge by hand"; fi
+    [ -f "$HJF" ] && [ ! -L "$HJF" ] || refuse ".claude/harness.json is missing or a symlink"
+    newh=$(sha_of "$P/$SC") || refuse "cannot hash $SC"
+    HJT=$(mktemp "$P/.claude/.tc-merge-hj.XXXXXX") || die "cannot create a temp file in $P/.claude"
+    trap '[ -z "$TMPF" ] || rm -f -- "$TMPF"; [ -z "${HJT:-}" ] || rm -f -- "$HJT"' EXIT
+    awk -v p="$REL" -v h="$newh" '
+      { if (match($0, /"origin_hash": "[0-9a-f]*", "path": "/) && substr($0, RSTART + RLENGTH, length(p) + 1) == p "\"") {
+          $0 = substr($0, 1, RSTART - 1) "\"origin_hash\": \"" h "\", \"path\": \"" substr($0, RSTART + RLENGTH); n++ }
+        print }
+      END { if (n != 1) exit 3 }' "$HJF" >"$HJT" || refuse "cannot record the new hash: .claude/harness.json has no single one-line entry for $REL (run bash .claude/regen-harness.sh by hand after taking the file)"
+    cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
+    basef=$P/.claude/.harness-base/$REL
+    if [ -L "$basef" ]; then refuse ".claude/.harness-base copy of $REL is a symlink"; fi
+    chmod "$(mode_of "$HJF")" "$HJT" || refuse "cannot set the mode of the new .claude/harness.json"
+    chmod -- "$(mode_of "$P/$REL")" "$TMPF" || refuse "cannot set the mode of the new $REL"
+    # Manifest first, then the file; the old manifest is put back when the file cannot be replaced, so a failure leaves both as they were.
+    HJB=$(mktemp "$P/.claude/.tc-merge-hb.XXXXXX") || die "cannot create a temp file in $P/.claude"
+    trap '[ -z "$TMPF" ] || rm -f -- "$TMPF"; [ -z "${HJT:-}" ] || rm -f -- "$HJT"; [ -z "${HJB:-}" ] || rm -f -- "$HJB"' EXIT
+    cp -p -- "$HJF" "$HJB" || refuse "cannot back up .claude/harness.json"
+    mv -f -- "$HJT" "$HJF" || refuse "cannot write .claude/harness.json"
+    HJT=
+    if ! mv -f -- "$TMPF" "$P/$REL"; then
+      mv -f -- "$HJB" "$HJF" && HJB= || echo "harness-merge: WARNING: could not restore .claude/harness.json from $HJB; run: bash .claude/regen-harness.sh (a human step)" >&2
+      refuse "cannot write $REL (the manifest is as it was)"
+    fi
+    TMPF=
+    rm -f -- "$HJB"; HJB=
+    if [ -f "$basef" ]; then cp -- "$P/$SC" "$basef" || echo "harness-merge: WARNING: could not update $basef; run bash scripts/check-harness-base.sh" >&2; fi
+    if rm -f -- "$P/$SC" && [ ! -e "$P/$SC" ]; then rmmsg="Replaced $REL and removed $SC."; else rmmsg="Replaced $REL."; echo "harness-merge: WARNING: could not remove $SC; delete it yourself." >&2; fi
+    echo "took the template for $REL: your file matched the copy .claude/harness.json records as seeded (or a shipped release body), and the manifest row now holds the new hash, so it stays a seeded file. $rmmsg Next: git add $REL .claude/harness.json (no regen-harness.sh step is needed for this file)."
+
 esac
 exit 0

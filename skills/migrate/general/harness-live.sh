@@ -640,7 +640,7 @@ if [ "${#ci[@]}" -eq 0 ]; then
   case "$cim" in
     external) echo "NOTE: CI runs outside this repo: .claude/harness.json records \"ci\": \"external\", so the missing workflow file is not a FAIL. This script cannot check that the external pipeline runs .claude/ci-gates.sh and .claude/verify-harness.sh; a reviewer must." ;;
     bad\ *) fail "CI marker" "no workflow file, and \"ci\" in .claude/harness.json is not accepted (${cim#bad }); the only allowed value is the string \"external\" at the top level" "set \"ci\": \"external\" at the top level of .claude/harness.json, or remove the key and add a CI workflow" ;;
-    *) fail "CI workflow" "no .github/workflows or azure-pipelines file" "add a CI workflow that runs bash .claude/ci-gates.sh and bash .claude/verify-harness.sh; create .github/workflows/ci.yml (or azure-pipelines.yml) from the stack template" ;;
+    *) fail "CI workflow" "no .github/workflows or azure-pipelines file" "add a CI workflow that runs bash .claude/ci-gates.sh and bash .claude/verify-harness.sh; create .github/workflows/ci.yml (or azure-pipelines.yml) from the stack template. If the pipeline lives outside this repository, add the line  \"ci\": \"external\",  as a top-level key of .claude/harness.json instead (two-space indent, a string) and run this again" ;;
   esac
 else
   if grep -hv '^[[:space:]]*#' "${ci[@]}" | grep -q 'ci-gates.sh'; then pass "CI runs .claude/ci-gates.sh"; else fail "CI gates" "no workflow line outside a comment runs .claude/ci-gates.sh" "add a CI step that runs bash .claude/ci-gates.sh"; fi
