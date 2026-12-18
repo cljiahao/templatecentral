@@ -35,7 +35,7 @@ an explicit `## Human Approval Override` section in the PR description.
 
 ## 5. Git & PR Invariants
 
-- Branch from `main`. Protected branches (`main`, `uat`, `develop`) — no direct commits.
+- Branch from `main`. No direct commits to `main`, `uat`, `develop` (hooks block only force-push).
 - [Fill in: PR requirements for `uat` and `main`, e.g. a filled PR template, or delete this line]
 
 ## 6. Agent Governance Rules
@@ -56,7 +56,7 @@ a `## Protected File Changes` heading. Agents edit them only with that approval.
 
 - Run the quality gate ([Fill in: the stack's quality-gate command]) before declaring any task done.
 - Do not use `--no-verify` on commits; it bypasses the pre-commit hooks.
-- Work on a feature branch. Do not commit directly to `main`, `uat` or `develop`.
+- Work on a feature branch (section 5 has the branch rule).
 
 ### Agent working rules
 

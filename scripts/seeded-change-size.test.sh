@@ -981,5 +981,59 @@ for bad in HEAD~1 refs/heads/main main origin/nope refs/tags/v1 -x 'origin/devel
 done
 (cd "$D" && git config --local --unset templatecentral.base)
 
+# Push-base probes. The gate never diffs against a bare 'main': with no key it takes origin/HEAD, then origin/main, then origin/master, and with none it fails closed.
+# (a) a repository with only a develop branch and a remote default branch develop (no origin/main, no local main ref the gate may use): the base is origin/develop.
+adopt pb1 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/develop main && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop && git branch -q -m main trunk)
+gate
+check 0 "$EC" "push base (a): origin/HEAD naming develop is the base, no bad revision ($OUT)"
+has "ok (10 lines in 1 files" "$OUT" "push base (a): the diff is measured against origin/develop"
+# (a2) a remote main only: origin/main is the base, a local main is not needed.
+adopt pb2 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/main main && git branch -q -m main trunk)
+gate
+check 0 "$EC" "push base (a2): origin/main with no local main is the base ($OUT)"
+# (b) the key wins over origin/HEAD.
+(cd "$D" && git update-ref refs/remotes/origin/develop HEAD && git config --local templatecentral.base origin/develop)
+gate
+has "ok (0 lines" "$OUT" "push base (b): templatecentral.base is used over origin/main"
+(cd "$D" && git config --local --unset templatecentral.base)
+# (c) a remote that holds only a feature branch: no base resolves, the gate fails closed and names the fix. An empty diff is never read as nothing changed.
+adopt pb3 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/feature main && git branch -q -m main trunk)
+gate
+check 2 "$EC" "push base (c): no resolvable base fails closed ($OUT)"
+has "git config templatecentral.base" "$OUT" "push base (c): the message names the fix"
+has "none of the templatecentral.base key" "$OUT" "push base (c): the gate stops at the resolver, not at a guessed origin/main"
+# (d) the key also wins when a caller passes its own candidate list, so every gate reads one base.
+(cd "$D" && git update-ref refs/remotes/origin/develop HEAD && git update-ref refs/remotes/origin/main HEAD && git config --local templatecentral.base origin/develop)
+# shellcheck disable=SC1091
+OUT=$(cd "$D" && . scripts/lib.sh && resolve_base refs/remotes/origin/main 2>&1)
+check "origin/develop" "$OUT" "push base (d): templatecentral.base wins over a caller's candidate list"
+(cd "$D" && git config --local --unset templatecentral.base)
+# shellcheck disable=SC1091
+OUT=$(cd "$D" && . scripts/lib.sh && resolve_base refs/remotes/origin/main 2>&1)
+check "origin/main" "$OUT" "push base (d): without the key the caller's candidate list is used"
+# (e) a feature branch with an upstream and two pushes: the change is measured against main, never against the branch's own upstream.
+adopt pb4 3 100
+(cd "$D" && git update-ref refs/remotes/origin/main main && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b feature)
+lines 10 "$D/src-a.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/feature HEAD && git config branch.feature.remote origin && git config branch.feature.merge refs/heads/feature)
+lines 10 "$D/src-b.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/feature HEAD)
+lines 10 "$D/src-c.txt"
+commit_all
+gate
+check 0 "$EC" "push base (e): a feature branch with an upstream passes ($OUT)"
+has "ok (30 lines in 3 files" "$OUT" "push base (e): the change is measured against main, not the branch's upstream"
+
 echo "seeded-change-size.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -45,7 +45,7 @@ if [ "${1:-}" = --list-guarded ]; then
 fi
 
 base_ref=${1:-}
-[ -n "$base_ref" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks the upstream or origin/main)"
+[ -n "$base_ref" ] || die "usage: gate-ratchet.sh <base-ref|auto> (for example origin/main; auto picks templatecentral.base, origin/HEAD, origin/main or origin/master)"
 if [ "$base_ref" = auto ]; then
   base_ref=$(resolve_base) || base_ref=""
   if [ -z "$base_ref" ]; then

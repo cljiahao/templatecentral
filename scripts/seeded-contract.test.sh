@@ -333,6 +333,7 @@ check 2 "$?" "a deleted remote-tracking ref (upstream still configured) is not a
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)
 check 2 "$?" "a remote-tracking ref that is not the base is not a first push ($OUT)"
 has "GATE_BASE" "$OUT" "the no-base failure names the supported way to set the base"
+has "no templatecentral.base key, origin/HEAD, origin/main or origin/master" "$OUT" "the no-base failure stops at the resolver, not at a guessed origin/main"
 new_app fplocal fastapi
 (cd "$D" && git update-ref refs/heads/origin/main HEAD)
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash "$GATE" 2>&1)

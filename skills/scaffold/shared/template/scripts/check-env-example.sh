@@ -137,18 +137,39 @@ scan_sources() {
   grep -hoE \
     "process[.]env[?]?[.][A-Za-z_][A-Za-z0-9_]*|process[.]env[?]?\\[[[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|import[.]meta[.]env[?]?[.][A-Za-z_][A-Za-z0-9_]*|os[.]environ[.]get\\([[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|os[.]getenv\\([[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*|os[.]environ\\[[[:space:]]*[\"'][A-Za-z_][A-Za-z0-9_]*" \
     "$tmp/stripped" 2> /dev/null | sed -E "s/^.*[.\\[(][[:space:]]*[\"']?//"
-  # Settings modules: zod schema keys (env*.ts) and pydantic settings fields (config*.py, settings*.py).
-  # A list or dict field defaulting to an empty literal is computed after load, and a ClassVar is a constant: neither is read from the environment.
-  find "${sources[@]}" \( -name node_modules -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'env*.ts' -o -name 'env*.js' \) -not -name '*.test.*' -exec grep -hoE '^[[:space:]]+[A-Z][A-Z0-9_]*:[[:space:]]*z([.]|$)' {} + 2> /dev/null \
-    | sed -E 's/^[[:space:]]+//; s/:.*$//'
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=' {} + 2> /dev/null \
-    | grep -vE '^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[[:space:]]*(typing[.])?ClassVar([[]|[[:space:]]|=|$)|=[[:space:]]*(\[\]|\{\})[[:space:]]*$' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*:.*$//'
+  scan_settings
+  cat "$tmp/settings.names"
 }
 
-scan_pyfields() {
-  # Lowercase annotated names in pydantic settings modules: pydantic reads them from the environment under any case, so database_url reads DATABASE_URL.
-  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'config*.py' -o -name 'settings*.py' \) -not -name 'test_*' -exec grep -hE '^[[:space:]]+[a-z_][a-z0-9_]*[[:space:]]*:[[:space:]]*[A-Za-z_]' {} + 2> /dev/null \
-    | grep -vE ':[[:space:]]*(typing[.])?ClassVar([[]|[[:space:]]|=|$)' | sed -E 's/^[[:space:]]+//; s/[[:space:]]*:.*$//'
+scan_settings() {
+  # Settings modules: zod schema keys (env*.ts, env*.js) and pydantic settings fields (config*.py, settings*.py). One find lists the files and one awk reads them all, so the check starts no process per file or per kind.
+  # A list or dict field defaulting to an empty literal is computed after load, and a ClassVar is a constant: neither is read from the environment.
+  # Upper-case names go to "settings.names" (read by the code), lower-case annotated names to "pyfields": pydantic reads them from the environment under any case, so database_url reads DATABASE_URL.
+  : > "$tmp/settings.names"
+  : > "$tmp/pyfields"
+  find "${sources[@]}" \( -name node_modules -o -name __pycache__ -o -name __tests__ -o -name __mocks__ "${gen[@]}" \) -prune -o -type f \( -name 'env*.ts' -o -name 'env*.js' -o -name 'config*.py' -o -name 'settings*.py' \) -print0 > "$tmp/settings.list" 2> /dev/null
+  [ -s "$tmp/settings.list" ] || return 0
+  xargs -0 awk -v names="$tmp/settings.names" -v fields="$tmp/pyfields" '
+    FNR == 1 {
+      base = FILENAME
+      sub(/^.*\//, "", base)
+      kind = ""
+      if (base ~ /^env.*[.](ts|js)$/ && base !~ /[.]test[.]/) kind = "zod"
+      else if (base ~ /^(config|settings).*[.]py$/ && base !~ /^test_/) kind = "py"
+    }
+    kind == "zod" && /^[[:space:]]+[A-Z][A-Z0-9_]*:[[:space:]]*z([.]|$)/ {
+      n = $0; sub(/^[[:space:]]+/, "", n); sub(/:.*$/, "", n); print n >> names
+    }
+    kind == "py" {
+      if ($0 ~ /^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=/) {
+        if ($0 !~ /^[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[[:space:]]*(typing[.])?ClassVar([[]|[[:space:]]|=|$)/ && $0 !~ /=[[:space:]]*(\[\]|\{\})[[:space:]]*$/) {
+          n = $0; sub(/^[[:space:]]+/, "", n); sub(/[[:space:]]*:.*$/, "", n); print n >> names
+        }
+      }
+      if ($0 ~ /^[[:space:]]+[a-z_][a-z0-9_]*[[:space:]]*:[[:space:]]*[A-Za-z_]/ && $0 !~ /:[[:space:]]*(typing[.])?ClassVar([[]|[[:space:]]|=|$)/) {
+        n = $0; sub(/^[[:space:]]+/, "", n); sub(/[[:space:]]*:.*$/, "", n); print n >> fields
+      }
+    }' < "$tmp/settings.list" 2> /dev/null || true
 }
 
 check_project() {
@@ -163,7 +184,6 @@ check_project() {
   : > "$tmp/pyfields"
   if [ "${#sources[@]}" -gt 0 ]; then
     scan_sources > "$tmp/code.raw"
-    scan_pyfields > "$tmp/pyfields"
     echo "check-env-example: scanned ${sources[*]}"
   else
     echo "check-env-example: no src, app or lib directory found, so no source was scanned."

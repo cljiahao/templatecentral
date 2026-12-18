@@ -670,7 +670,7 @@ JS
       chmod +x "$tmp/hadolint"
       PATH="$tmp:$PATH"
     fi
-    bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above)."
+    bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above). Findings that were already there before this change are recorded once, on a machine with hadolint installed: bash scripts/gate-baseline.sh run record dockerfile, then commit .claude/gate-baseline.txt."
     ;;
   licences)
     gate_script scripts/check-licences.sh
