@@ -15,6 +15,7 @@ trap '[ -d "$T" ] && rm -rf "$T"' EXIT
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
 contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in [$3]"; fail=1 ;; esac; }
+absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in [$3]"; fail=1 ;; *) echo "ok   $1" ;; esac; }
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 # fixture <name> <rel> <project content file> <template file>: a project dir with the project's file and the sidecar
 fixture() { local d=$T/$1; mkdir -p "$d/$(dirname "$2")"; cp "$3" "$d/$2"; cp "$4" "$d/$2.templatecentral-new"; echo "$d"; }
@@ -140,6 +141,7 @@ check "verify control: naive mv drops the line" 0 "$(grep -c 'guard=project-extr
 
 # ---- path and link safety
 d=$(fixture p1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
+echo a >"$d/AGENTS.md"; echo b >"$d/AGENTS.md.templatecentral-new"
 out=$(run "$d" AGENTS.md); check "other path refused" 1 $?
 contains "other path: by hand" "by hand" "$out"
 rm "$d/.claude/settings.json.templatecentral-new"; ln -s "$TPL_TS" "$d/.claude/settings.json.templatecentral-new"
@@ -404,6 +406,70 @@ for f in .claude/hooks/stop-checks.sh lefthook.yml; do
   check "$f: file untouched" mine "$(cat "$d/$f")"
   check "$f: sidecar kept" yes "$([ -e "$d/$f.templatecentral-new" ] && echo yes || echo no)"
 done
+
+# ---- any other seeded file: taken whole when it equals the manifest copy, recorded again so it stays exempt
+SF="$ROOT/skills/scaffold/shared/template/scripts/seeded-files.sh"
+mkseed() { # <dir> <rel> <recorded-hash>: a manifest with the target row and a second row that must not change
+  mkdir -p "$1/.claude"
+  printf '{\n  "seeded_files": {\n    "a": { "origin_hash": "%s", "path": "%s" },\n    "b": { "origin_hash": "%s", "path": ".claude/other.sh" }\n  }\n}\n' "$3" "$2" "$(printf x | sha /dev/stdin)" >"$1/.claude/harness.json"; printf '%s\n' "$2" ".claude/other.sh" >"$1/.claude/seeded-paths.txt"
+}
+printf 'old seeded body\n' >"$T/old-body.sh"; printf 'new template body\n' >"$T/new-body.sh"
+d=$(fixture tk1 scripts/check-route-logging.mjs "$T/old-body.sh" "$T/new-body.sh"); mkdir -p "$d/.claude/.harness-base/scripts"; cp "$T/old-body.sh" "$d/.claude/.harness-base/scripts/check-route-logging.mjs"
+mkseed "$d" scripts/check-route-logging.mjs "$(sha "$T/old-body.sh")"
+before=$(sha "$d/.claude/harness.json")
+check "take: control, the seeded list names it before the take" 1 "$(bash "$SF" list "$d" | grep -c check-route-logging)"
+out=$(run "$d" scripts/check-route-logging.mjs); check "take: unedited seeded file exits 0" 0 $?
+check "take: file is the template" "new template body" "$(cat "$d/scripts/check-route-logging.mjs")"
+check "take: sidecar removed" no "$([ -e "$d/scripts/check-route-logging.mjs.templatecentral-new" ] && echo yes || echo no)"
+check "take: manifest row holds the new hash" 1 "$(grep -c "\"origin_hash\": \"$(sha "$T/new-body.sh")\", \"path\": \"scripts/check-route-logging.mjs\"" "$d/.claude/harness.json")"
+check "take: other manifest row untouched" 1 "$(grep -c '"path": ".claude/other.sh"' "$d/.claude/harness.json")"
+check "take: manifest keeps one row per line" 6 "$(wc -l <"$d/.claude/harness.json" | tr -d ' ')"
+check "take: base copy follows" "new template body" "$(cat "$d/.claude/.harness-base/scripts/check-route-logging.mjs")"
+check "take: still listed as seeded (exempt from comment-shape)" 1 "$(bash "$SF" list "$d" | grep -c check-route-logging)"
+check "take: manifest changed" no "$([ "$before" = "$(sha "$d/.claude/harness.json")" ] && echo yes || echo no)"
+# control: a hand cp leaves the old hash, so the file drops out of the seeded list and its own regex is judged
+dc=$(fixture tk1c scripts/check-route-logging.mjs "$T/old-body.sh" "$T/new-body.sh"); mkseed "$dc" scripts/check-route-logging.mjs "$(sha "$T/old-body.sh")"
+cp "$dc/scripts/check-route-logging.mjs.templatecentral-new" "$dc/scripts/check-route-logging.mjs"
+check "take control: a hand cp is no longer listed as seeded" 0 "$(bash "$SF" list "$dc" | grep -c check-route-logging)"
+# edited since seeding: refused, nothing written
+d=$(fixture tk2 scripts/check-route-logging.mjs "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/check-route-logging.mjs "$(printf 'something else\n' | sha /dev/stdin)"
+out=$(run "$d" scripts/check-route-logging.mjs); check "take: edited file exits 1" 1 $?
+contains "take: edited file names the cause" "holds your own changes" "$out"
+check "take: edited file untouched" "old seeded body" "$(cat "$d/scripts/check-route-logging.mjs")"
+check "take: edited file keeps its sidecar" yes "$([ -e "$d/scripts/check-route-logging.mjs.templatecentral-new" ] && echo yes || echo no)"
+# a path the manifest does not record
+d=$(fixture tk3 scripts/mine.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/check-route-logging.mjs deadbeef
+out=$(run "$d" scripts/mine.sh); check "take: unrecorded path exits 1" 1 $?
+contains "take: unrecorded path says merge by hand" "by hand" "$out"
+# a template with a placeholder
+printf 'x __TC_NAME__\n' >"$T/ph.sh"
+d=$(fixture tk4 scripts/p.sh "$T/old-body.sh" "$T/ph.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+out=$(run "$d" scripts/p.sh); check "take: placeholder template exits 1" 1 $?
+check "take: placeholder refusal leaves the file" "old seeded body" "$(cat "$d/scripts/p.sh")"
+
+# a symlinked parent directory: the take writes nothing outside the project
+d=$(fixture tk5 scripts/p.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+mkdir -p "$T/elsewhere"; cp -R "$d/scripts/." "$T/elsewhere/"; rm -rf "$d/scripts"; ln -s "$T/elsewhere" "$d/scripts"
+out=$(run "$d" scripts/p.sh); check "take: symlinked parent exits 1" 1 $?
+contains "take: symlinked parent names the link" "scripts is a symlink" "$out"
+check "take: nothing was written outside the project" "old seeded body" "$(cat "$T/elsewhere/p.sh")"
+check "take: no temp file left outside" 0 "$(find "$T/elsewhere" -name '.tc-merge*' | wc -l | tr -d ' ')"
+# a symlinked folder under .harness-base is refused too, and nothing is written through it
+d=$(fixture tk7 scripts/p.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+mkdir -p "$T/basefar"; rm -rf "$d/.claude/.harness-base/scripts"; mkdir -p "$d/.claude/.harness-base"; ln -s "$T/basefar" "$d/.claude/.harness-base/scripts"
+out=$(run "$d" scripts/p.sh); check "take: symlinked base subfolder exits 1" 1 $?
+contains "take: symlinked base subfolder names the link" ".claude/.harness-base/scripts is a symlink" "$out"
+check "take: nothing was written through the base link" 0 "$(find "$T/basefar" -type f | wc -l | tr -d ' ')"
+check "take: the project file is untouched" "old seeded body" "$(cat "$d/scripts/p.sh")"
+# the pristine-list branch: the file is a shipped release body that the manifest no longer records
+SCB="$ROOT/tests/fixtures/pristine-history/session-context.v6.0.0.body"
+d=$(fixture tk6 .claude/hooks/session-context.sh "$SCB" "$T/new-body.sh"); mkseed "$d" .claude/hooks/session-context.sh "$(printf 'not this one\n' | sha /dev/stdin)"
+out=$(run "$d" .claude/hooks/session-context.sh); check "take: a shipped release body is taken" 0 $?
+check "take: shipped body file is the template" "new template body" "$(cat "$d/.claude/hooks/session-context.sh")"
+check "take: shipped body row holds the new hash" 1 "$(grep -c "\"origin_hash\": \"$(sha "$T/new-body.sh")\", \"path\": \".claude/hooks/session-context.sh\"" "$d/.claude/harness.json")"
+contains "take: success line says the file matched the manifest copy" "your file matched the copy" "$out"
+absent "take: success line makes no claim about lost edits" "no edit of yours is lost" "$out"
+check "take: no temp or backup left in .claude" 0 "$(find "$d/.claude" -name '.tc-merge*' | wc -l | tr -d ' ')"
 
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"

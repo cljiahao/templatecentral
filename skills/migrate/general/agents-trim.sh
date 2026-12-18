@@ -2,18 +2,20 @@
 # agents-trim.sh <project-dir> — bring an existing project's AGENTS.md to the lean v8 shape.
 #
 # What it does, in order:
-#   1. Removes the templateCentral-generated `## Skills` section, only when its text is byte-identical to a section a past
-#      release seeded (a row for the project's stack in superseded-agents-skills.txt). A section the project edited stays,
-#      and a NOTE says so. A project with no such section is left alone.
+#   1. Removes the templateCentral-generated `## Skills` section when its text, ignoring whitespace, table alignment and emphasis marks, equals a section a past
+#      release seeded (a row for the project's stack in superseded-agents-skills.txt: raw hash or formatting-blind hash). A section the project edited stays, and a NOTE says so.
 #   2. Commands (fastapi): with scripts/gate-baselined.sh present, a plain `ruff check` or `pyright` call in `## Commands` is routed through
 #      `bash scripts/gate-baselined.sh lint|types -- ...`, the entry point that honours the gate baseline.
-#   3. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). An unmarked tail is wrapped first, but only when
-#      its `## AI Harness` text is made of lines a release seeded (superseded-agents-tail.txt, plus the current tail file); anything else is a NOTE and the file stays.
+#   3. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). An unmarked tail is wrapped automatically when its
+#      `## AI Harness` section holds at least 3 lines a release seeded (superseded-agents-tail.txt, plus the current tail file); fewer is a NOTE that prints the exact wrap command.
 #      A line inside the block that is not on that list is the project's: it moves above the block under `## Project notes kept from the old tail` and is listed,
-#      never overwritten. Text outside the markers is never touched.
-#   4. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
+#      never overwritten. A heading templateCentral seeds whose section holds only project lines stays where it is, heading and lines, above the block. Text outside the markers is never touched.
+#   4. Raises an older line-1 marker to the schema floor the templates ship (the line written is the higher of the existing marker and the floor, so a marker is never lowered: it is a schema floor, not the plugin version).
+#   5. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
 #      drift. Only the AGENTS.md entry changes; no other file's record is touched.
-# A second run changes nothing. Exit 0 done (NOTEs are not failures), 2 on a bad project or usage.
+#   6. Sizes the result against the lean target (6144 bytes). The seeded part over target is a FAIL (exit 1); a file over target only because of project-owned text is a NOTE
+#      that names the project-owned bytes.
+# A second run changes nothing. Exit 0 done (NOTEs are not failures), 1 when the seeded part is over target, 2 on a bad project or usage.
 # AGENTS.md must be a regular file with the templateCentral marker on line 1; a symlink is a NOTE and the run changes nothing.
 set -uo pipefail
 
@@ -35,6 +37,7 @@ sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha2
 STACK=$(head -n 1 "$AG" | tr -d '\r' | sed -n 's/^<!-- templateCentral: \([a-z-]*\)@[0-9][0-9.]* -->$/\1/p')
 case "$STACK" in nextjs | nestjs | vite-react | fastapi) ;; *) die "AGENTS.md line 1 holds no templateCentral marker naming a stack" ;; esac
 before=$(sha "$AG")
+SIZEFAIL=0
 
 # The section: from `## Skills` (outside a code fence) to the line before the next `## ` heading, trailing blank lines left out of the text.
 bounds=$(awk '
@@ -50,11 +53,13 @@ else
   set -- $bounds
   s=$1 t=$2 e=$3
   want=$(sed -n "${s},${t}p" "$AG" | sha)
-  if awk -F'\t' -v st="$STACK" -v h="$want" '$1 == st && $2 == h { f = 1 } END { exit !f }' "$LIST"; then
+  # The same text with whitespace, `|`, `\`, `*`, `_` and `-` removed: what a formatter (Prettier: table padding, rewrapped lines, `*` to `_`) leaves of a seeded section.
+  wantn=$(sed -n "${s},${t}p" "$AG" | tr -d '[:space:]|\\*_-' | sha)
+  if awk -F'\t' -v st="$STACK" -v h="$want" -v hn="$wantn" '$1 == st && ($2 == h || $3 == hn) { f = 1 } END { exit !f }' "$LIST"; then
     tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
     # Drop the section and the blank lines after it, so the headings around it keep one blank line between them.
     if cp -p "$AG" "$tmp" && awk -v s="$s" -v e="$e" 'NR < s || NR >= e' "$AG" > "$tmp" && mv -f -- "$tmp" "$AG"; then
-      echo "removed  ## Skills section (unchanged from what templateCentral seeded)"
+      echo "removed  ## Skills section (what templateCentral seeded, apart from formatting)"
     else
       rm -f -- "$tmp"; die "removing the ## Skills section failed; AGENTS.md is unchanged"
     fi
@@ -155,8 +160,8 @@ EM='<!-- END:templatecentral-tail -->'
 prep=$(mktemp "$P/.AGENTS.prep.XXXXXX") || die "cannot create a temp file in $P"
 rep=$(mktemp "$P/.AGENTS.rep.XXXXXX") || { rm -f -- "$prep"; die "cannot create a temp file in $P"; }
 trap 'rm -f -- "$prep" "$rep"; [ -z "${tdir:-}" ] || rm -rf -- "$tdir"' EXIT
-awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -v rep="$rep" '
-  function norm(s) { sub(/\r$/, "", s); sub(/[ \t]+$/, "", s); gsub(/type-check \((`[^`]*`|[^)]*)\)/, "type-check (@TC@)", s); return s }
+awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -v rep="$rep" '
+  function norm(s) { sub(/\r$/, "", s); sub(/[ \t]+$/, "", s); gsub(/type-check \((`[^`]*`|[^)]*)\)/, "type-check (@TC@)", s); gsub(/type-check `[^`]*`/, "type-check (@TC@)", s); return s }
   function isfence(s) { return s ~ /^[ \t]*(```|~~~)/ }
   function isknown(s) { return s != "" && !isfence(s) && (s in K) }
   function plain(s) { sub(/\r$/, "", s); return s }
@@ -178,28 +183,37 @@ awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -
     mode = ""
     if (nb == 0 && ne == 0) {
       if (!h) { print "STATUS\tnoheading" > rep; exit }
-      stop = n + 1; last = h; sec = 1; bad = 0; body = 0; lastany = h
+      stop = n + 1; body = 0; lastany = h
       for (i = h + 1; i <= n; i++) {
         t = norm(L[i])
         if (t == "") continue
         if (!F[i] && !isfence(L[i])) {
-          if (t ~ /^##* / && !(t in K)) { stop = i; break }
-          if (t ~ /^<!--/) { stop = i; break }
-          if (t ~ /^##* /) sec = 0
+          if (t ~ /^##? / && !(t in K)) { stop = i; break }
+          if (t ~ /^<!--/ && !(t in K) && t !~ /^<!-- Per-repo/) { stop = i; break }
+          if (isknown(t)) body++
         }
-        if (sec) { if (isknown(t)) body++; else if (!bad) bad = i }
-        if (isknown(t)) last = i
         lastany = i
       }
-      if (bad || !body) { print "STATUS\tarbitrary\t" h > rep; if (bad) print "BAD\t" bad "\t" plain(L[bad]) >> rep; exit }
+      if (body < minseeded) { print "STATUS\tarbitrary\t" h "\t" lastany "\t" body > rep; exit }
       mode = "wrap"; lo = h + 1; hi = lastany
     } else if (nb == 1 && ne == 1 && bl < el) { mode = "marked"; lo = bl + 1; hi = el - 1 }
     else { print "STATUS\tmalformed" > rep; exit }
-    head = ""; np = 0; prevk = 0
+    # A seeded heading whose section holds only project lines (no line a release seeded) is the project'"'"'s section: it stays in place, heading and lines, above the block.
+    sec = 0
+    for (i = lo; i <= hi; i++) {
+      t = norm(L[i])
+      if (t == "") { S[i] = sec; continue }
+      if (!F[i] && !isfence(L[i]) && t ~ /^## /) { sec++; SH[sec] = i; SK[sec] = isknown(t); SB[sec] = 0; SP[sec] = 0; SE[sec] = i }
+      else if (sec) { if (isknown(t)) SB[sec]++; else SP[sec]++; SE[sec] = i }
+      S[i] = sec
+    }
+    for (k = 1; k <= sec; k++) KIP[k] = (SK[k] && SB[k] == 0 && SP[k] > 0)
+    head = ""; np = 0; prevk = 0; nip = 0
     for (i = lo; i <= hi; i++) {
       t = norm(L[i])
       if (t == "") continue
-      if (!F[i] && !isfence(L[i]) && t ~ /^##* /) { head = t; sub(/^##* /, "", head); head = "## " head }
+      if (S[i] && KIP[S[i]]) { if (i > SH[S[i]]) { nip++; IPL[nip] = i } ; continue }
+      if (!F[i] && !isfence(L[i]) && t ~ /^## /) head = t
       if (isknown(t)) continue
       np++; PL[np] = plain(L[i]); PN[np] = i; PH[np] = (head == "" ? "the managed tail" : head)
     }
@@ -208,6 +222,12 @@ awk -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -
     while (pe > 0 && norm(L[pe]) == "") pe--
     for (i = 1; i <= pe; i++) print L[i] > out
     if (pe > 0) print ((pe + 1 < start) ? L[pe + 1] : "") > out
+    for (k = 1; k <= sec; k++) if (KIP[k]) {
+      if (ipdone++) print "" > out
+      print plain(L[SH[k]]) > out
+      for (i = SH[k] + 1; i <= SE[k]; i++) { print L[i] > out; if (norm(L[i]) != "") print "INPLACE\t" i "\t" plain(L[i]) >> rep }
+    }
+    if (nip) print "" > out
     if (np) {
       print "## Project notes kept from the old tail" > out
       print "" > out
@@ -246,37 +266,71 @@ case "$st" in
         echo "kept     $kept line(s) inside the old tail that templateCentral did not write: moved above the managed block under '## Project notes kept from the old tail':"
         awk -F'\t' '$1 == "KEEP" { t = $3; if (length(t) > 100) t = substr(t, 1, 97) "..."; print "           old line " $2 ": " t }' "$rep"
       fi
-      if [ "$kept" -gt 0 ]; then
-        size=$(wc -c < "$AG" | tr -d ' ')
-        [ "$size" -le 6144 ] || echo "NOTE     AGENTS.md is $size bytes after the trim, over the lean target of 6144. Finish by hand: fold each kept line above into the section it belongs to, delete what is stale or the project text you no longer need, then delete the '## Project notes kept from the old tail' heading. Nothing re-trims them."
-      fi
+      inpl=$(grep -c '^INPLACE' "$rep")
+      if [ "$inpl" -gt 0 ]; then echo "kept     $inpl project line(s) in place, under their own headings above the managed block (a heading templateCentral seeds, but holding only project text)"; fi
       echo "ok       managed tail refreshed"
     else
       echo "NOTE     tail not refreshed: $out"
     fi ;;
   arbitrary)
-    bad=$(awk -F'\t' '$1 == "BAD" { print "line " $2 ": " substr($3, 1, 140); exit }' "$rep")
     hl=$(awk -F'\t' '$1 == "STATUS" { print $3; exit }' "$rep")
-    echo "NOTE     no templatecentral-tail markers, and the tail under '## AI Harness' (AGENTS.md line $hl) is not the text templateCentral seeded${bad:+ ($bad)}: left as it is, nothing wrapped. To adopt the lean tail yourself, put the line '$BM' above that heading and the line '$EM' after the last line of the tail, keeping your own rules outside the two lines; then run this again (anything inside is replaced, and agents-trim moves lines it does not recognise out first)." ;;
+    he=$(awk -F'\t' '$1 == "STATUS" { print $4; exit }' "$rep")
+    nk=$(awk -F'\t' '$1 == "STATUS" { print $5; exit }' "$rep")
+    echo "NOTE     no templatecentral-tail markers, and the '## AI Harness' section (AGENTS.md lines $hl-$he) holds only ${nk:-0} line(s) templateCentral seeded (3 needed to call it templateCentral's tail): not wrapped. If those lines are the tail, run this to wrap them, then run agents-trim.sh again (lines it does not recognise are moved out, never overwritten):"
+    echo "           awk -v h=$hl -v e=$he -v bm='$BM' -v em='$EM' 'NR == h { print bm; print \"\" } { print } NR == e { print \"\"; print em }' \"$AG\" > \"$AG.wrap\" && mv \"$AG.wrap\" \"$AG\" && bash \"$HERE/agents-trim.sh\" \"$P\"" ;;
   noheading)
     echo "NOTE     no templatecentral-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is." ;;
   *)
     out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$P" 2>&1) && echo "ok       managed tail refreshed" || echo "NOTE     tail not refreshed: $out" ;;
 esac
 
-# The line-1 marker names the schema floor the templates ship; bring it to that value (only line 1 changes).
+# The line-1 marker is the schema floor the templates ship (not the plugin version: migrate reads it as "this harness shape or later"). An older marker is raised to that floor; a
+# marker at or above it is never lowered (only line 1 changes).
 want=$(head -n 1 "$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" 2>/dev/null | tr -d '\r' | sed -n "s/^\(<!-- templateCentral: $STACK@[0-9][0-9.]* -->\)$/\1/p")
 have=$(head -n 1 "$AG" | tr -d '\r')
-if [ -n "$want" ] && [ "$have" != "$want" ]; then
+wv=${want#"<!-- templateCentral: $STACK@"}; wv=${wv% -->}
+hv=${have#"<!-- templateCentral: $STACK@"}; hv=${hv% -->}
+if [ -n "$want" ] && [ "$have" != "$want" ] && [ "$(printf '%s\n%s\n' "$hv" "$wv" | sort -t. -k1,1n -k2,2n -k3,3n | awk 'NR == 1')" = "$hv" ]; then
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
   cr=""; case "$(head -n 1 "$AG")" in *$'\r') cr=$'\r' ;; esac
   if { printf '%s%s\n' "$want" "$cr"; tail -n +2 "$AG"; } > "$tmp" && cat "$tmp" > "$AG"; then rm -f -- "$tmp"; echo "updated  AGENTS.md line 1: $have -> $want"; else rm -f -- "$tmp"; die "updating the line-1 marker failed"; fi
 fi
 
+# Size against the lean target (6144 bytes). Project text is the project's: it is kept, so an over-target file caused by it is a NOTE, never a FAIL. Seeded part = the file minus the project-owned text,
+# which is the `## Project notes kept from the old tail` and `## Project-Specific Notes` sections, a kept `## Skills` section, every section whose heading the stack's template does not ship, and the text after the END marker.
+# A FAIL needs the seeded part itself over the target (a template section grown by a project is counted as seeded; the NOTE names the biggest).
+LEAN=6144
+size=$(wc -c < "$AG" | tr -d ' ')
+sizes=$(LC_ALL=C awk -v tpl="$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" -v bm="$BM" -v em="$EM" '
+  { sub(/\r$/, "", $0) }
+  BEGIN {
+    while ((getline l < tpl) > 0) if (l ~ /^## /) { sub(/[ \t]+$/, "", l); S[l] = 1 }
+    S["## File Layout"] = 1; S["## Rules (always)"] = 1; S["## Rules"] = 1; S["## Layout"] = 1
+    delete S["## Project-Specific Notes"]
+  }
+  /^[ \t]*(```|~~~)/ { fence = !fence }
+  !fence && $0 == bm { blk = 1; cur = "block"; own = 0 }
+  { bytes = length($0) + 1 }
+  !fence && /^## / && !blk { h = $0; sub(/[ \t]+$/, "", h); own = !(h in S); cur = h }
+  blk { tail_b += bytes }
+  !blk { if (own) { proj += bytes } else { seeded += bytes; sec[cur] += bytes } }
+  !fence && $0 == em { blk = 0; own = 1; cur = "after the tail" }
+  END { best = ""; for (k in sec) if (sec[k] > bmax) { bmax = sec[k]; best = k } ; printf "%d %d %d %s\n", seeded + tail_b, proj, tail_b, best }' "$AG")
+# shellcheck disable=SC2086 # the four fields are split on purpose
+set -- $sizes; seeded=$1; proj=$2; tailb=$3; big=${*:4}
+if [ "$size" -gt "$LEAN" ] || [ "$proj" -gt 0 ]; then
+  if [ "$seeded" -le "$LEAN" ]; then
+    [ "$size" -le "$LEAN" ] || echo "NOTE     AGENTS.md is $size bytes, over the lean target of $LEAN, because $proj bytes of it are project-owned text (kept sections and notes: not trimmed, yours to shorten). The seeded part is $seeded bytes, inside the target; nothing to fix in it."
+  else
+    echo "FAIL     the seeded part of AGENTS.md is $seeded bytes after the trim, over the lean target of $LEAN (project-owned text, $proj bytes, not counted; managed tail $tailb bytes; biggest seeded section: ${big:-none}). Shorten that section, or move its text under '## Project-Specific Notes'."
+    SIZEFAIL=1
+  fi
+fi
+
 after=$(sha "$AG")
 mf="$P/.claude/harness.json"
-if [ "$before" = "$after" ]; then echo "ok       AGENTS.md unchanged; nothing to re-record"; exit 0; fi
-if [ ! -f "$mf" ] || [ -L "$mf" ]; then echo "NOTE     no .claude/harness.json: nothing to re-record"; exit 0; fi
+if [ "$before" = "$after" ]; then echo "ok       AGENTS.md unchanged; nothing to re-record"; exit "$SIZEFAIL"; fi
+if [ ! -f "$mf" ] || [ -L "$mf" ]; then echo "NOTE     no .claude/harness.json: nothing to re-record"; exit "$SIZEFAIL"; fi
 if grep -q '^ *"AGENTS.md": { "origin_hash": "[0-9a-f]*", "path": "AGENTS.md" },\{0,1\}$' "$mf"; then
   tmp=$(mktemp "$P/.claude/harness.json.XXXXXX") || die "cannot create a temp file in $P/.claude"
   if cp -p "$mf" "$tmp" && sed "s/^\( *\"AGENTS.md\": { \"origin_hash\": \"\)[0-9a-f]*\(\", \"path\": \"AGENTS.md\" }\)/\1$after\2/" "$mf" > "$tmp" && mv -f -- "$tmp" "$mf"; then
@@ -288,4 +342,4 @@ if grep -q '^ *"AGENTS.md": { "origin_hash": "[0-9a-f]*", "path": "AGENTS.md" },
 else
   echo "NOTE     .claude/harness.json has no one-line AGENTS.md entry: run the kit's TC_PART=finish call to re-record it."
 fi
-exit 0
+exit "$SIZEFAIL"
