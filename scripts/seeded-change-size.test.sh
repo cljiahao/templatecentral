@@ -1010,6 +1010,16 @@ commit_all
 gate
 check 2 "$EC" "push base (c): no resolvable base fails closed ($OUT)"
 has "git config templatecentral.base" "$OUT" "push base (c): the message names the fix"
+has "none of the templatecentral.base key" "$OUT" "push base (c): the gate stops at the resolver, not at a guessed origin/main"
+# (d) the key also wins when a caller passes its own candidate list, so every gate reads one base.
+(cd "$D" && git update-ref refs/remotes/origin/develop HEAD && git update-ref refs/remotes/origin/main HEAD && git config --local templatecentral.base origin/develop)
+# shellcheck disable=SC1091
+OUT=$(cd "$D" && . scripts/lib.sh && resolve_base refs/remotes/origin/main 2>&1)
+check "origin/develop" "$OUT" "push base (d): templatecentral.base wins over a caller's candidate list"
+(cd "$D" && git config --local --unset templatecentral.base)
+# shellcheck disable=SC1091
+OUT=$(cd "$D" && . scripts/lib.sh && resolve_base refs/remotes/origin/main 2>&1)
+check "origin/main" "$OUT" "push base (d): without the key the caller's candidate list is used"
 
 echo "seeded-change-size.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

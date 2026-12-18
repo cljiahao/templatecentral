@@ -73,13 +73,21 @@ git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
 if [ -z "$base_given" ] && git config --local --get templatecentral.base > /dev/null 2>&1; then
   base=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
 elif [ -z "$base_given" ]; then
-  # No base named and no key: the remote's default branch (origin/HEAD), else origin/main, else origin/master, so a repository whose default branch is develop is measured against it. None found keeps origin/main, and the missing-base message below names the fix.
-  base=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || base=origin/main
+  # No base named and no key: the remote's default branch (origin/HEAD), else origin/main, else origin/master, so a repository whose default branch is develop is measured against it. None found leaves base empty, and the check below ends the run there: a first push passes, anything else fails with the fix.
+  base=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || base=
 fi
 # Every path below is relative to the top of the repository, so work from there whatever folder the run started in; an exclude-file override is made absolute first.
 case "${CHANGE_SIZE_EXCLUDE_FILE:-}" in '' | /*) ;; *) CHANGE_SIZE_EXCLUDE_FILE=$PWD/$CHANGE_SIZE_EXCLUDE_FILE ;; esac
 top=$(git rev-parse --show-toplevel 2> /dev/null) || die "cannot find the top of the repository (a bare repository has none)"
 cd "$top" || die "cannot enter the top of the repository $top"
+# Nothing resolved: a genuine first push has no change to size; any other push stops here with the fix, never with an empty diff.
+if [ -z "$base" ]; then
+  if first_push; then
+    printf 'check-change-size: first push: no base branch yet, so there is no change to measure against one\n'
+    exit 0
+  fi
+  die "base ref 'origin/main' not found (none of the templatecentral.base key, origin/HEAD, origin/main or origin/master resolves) and this is not a first push, so the change size cannot be measured. $(missing_base_fix) Or pass another base ref as the first argument. With no origin (a cloned project whose remote was removed), the base ref argument is the way: for example the commit before the adoption commit."
+fi
 # A tag or a local branch named origin/<branch> must not stand in for the remote-tracking branch, so an origin/<branch> base is read as refs/remotes/origin/<branch>.
 bref=$base
 case "$base" in

@@ -130,6 +130,10 @@ sub "$TS" "$T/nopipe.yml" $'  piped: true\n' '' || bad "piped probe did not edit
 base 1 "pre-push must hold piped: true" "pre-push with no piped key fails" --lefthook "$T/nopipe.yml"
 sub "$TS" "$T/both.yml" $'  piped: true\n' $'  piped: true\n  parallel: true\n' || bad "both probe did not edit the config"
 base 1 "pre-push must hold piped: true" "pre-push piped plus parallel fails" --lefthook "$T/both.yml"
+sub "$TS" "$T/nopri.yml" $'    workarounds:\n      priority: 6\n' $'    workarounds:\n' || bad "priority probe did not edit the config"
+base 1 "without a numeric priority" "pre-push command without priority fails" --lefthook "$T/nopri.yml"
+sub "$TS" "$T/lowverify.yml" $'      priority: 100\n' $'      priority: 1\n' || bad "verify priority probe did not edit the config"
+base 1 "verify must hold the highest priority" "pre-push verify not last by priority fails" --lefthook "$T/lowverify.yml"
 printf 'pre-rebase:\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookname.yml"
 base 1 "BAD HOOK" "an unknown hook name fails" --lefthook "$T/hookname.yml"
 

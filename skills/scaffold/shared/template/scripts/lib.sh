@@ -29,23 +29,22 @@ full_ref() {
 # origin/main, origin/master. Returns 1 with no output when none exists: the caller fails or judges the whole
 # content, never HEAD. A key that is set but is not an existing remote-tracking ref of origin returns 1 with a
 # message on stderr and never falls through to the next candidate. A caller that needs a shorter list passes the
-# candidates as arguments (the key is then not read).
+# candidates as arguments (the key still wins when it is set).
 resolve_base() {
   local cand full cfg
-  if [ "$#" -eq 0 ]; then
-    if cfg=$(git config --local --get templatecentral.base 2> /dev/null); then
-      case "$cfg" in
-        '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "templatecentral.base '$cfg' is not a plain branch name: set it to origin/<branch>" >&2; return 1 ;;
-        origin/?*) cand=refs/remotes/$cfg ;;
-        refs/remotes/origin/?*) cand=$cfg ;;
-        *) echo "templatecentral.base '$cfg' is not a remote-tracking ref of origin: set it to origin/<branch>" >&2; return 1 ;;
-      esac
-      git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || { echo "templatecentral.base '$cfg' does not exist here: fetch it (git fetch origin), or unset the key" >&2; return 1; }
-      printf '%s\n' "${cand#refs/remotes/}"
-      return 0
-    fi
-    set -- '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master
+  # The git config key wins with or without candidates, so every gate reads one base.
+  if cfg=$(git config --local --get templatecentral.base 2> /dev/null); then
+    case "$cfg" in
+      '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "templatecentral.base '$cfg' is not a plain branch name: set it to origin/<branch>" >&2; return 1 ;;
+      origin/?*) cand=refs/remotes/$cfg ;;
+      refs/remotes/origin/?*) cand=$cfg ;;
+      *) echo "templatecentral.base '$cfg' is not a remote-tracking ref of origin: set it to origin/<branch>" >&2; return 1 ;;
+    esac
+    git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || { echo "templatecentral.base '$cfg' does not exist here: fetch it (git fetch origin), or unset the key" >&2; return 1; }
+    printf '%s\n' "${cand#refs/remotes/}"
+    return 0
   fi
+  [ "$#" -gt 0 ] || set -- '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master
   for cand in "$@"; do
     git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || continue
     full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue

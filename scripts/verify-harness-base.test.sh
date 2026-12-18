@@ -505,7 +505,7 @@ PY
     START=$(date +%s); live_push; END=$(date +%s)
     check 0 "$EC" "probe 11j ($stack): an empty push passes ($OUT)"
     [ $((END - START)) -le 20 ]; check 0 "$?" "probe 11j ($stack): an empty push is quick"
-    # 11k fail fast: a failing cheap gate stops the push before the verify job starts; a passing one lets verify run (the control)
+    # 11k fail fast, with names that sort the wrong way (zz-cheap-gate after a-verify by name, so only priority puts the gate first): a failing cheap gate stops the push before the verify job starts; a passing one lets verify run (the control)
     for gate in fail pass; do
       live_seed "l9$gate$stack" "$stack"
       python3 - "$D/lefthook.yml" "$gate" "$D/verify-ran" <<'PY'
@@ -513,7 +513,7 @@ import sys
 p, gate, marker = sys.argv[1:4]
 src = open(p).read().split("\n")
 at = next(i for i, l in enumerate(src) if l.strip() == "commands:")
-tail = ["  commands:", "    cheap-gate:", "      run: " + ("echo cheap-gate-failed; exit 1" if gate == "fail" else "echo cheap-gate-ok"), "    verify:", "      run: touch " + marker]
+tail = ["  commands:", "    zz-cheap-gate:", "      priority: 1", "      run: " + ("echo cheap-gate-failed; exit 1" if gate == "fail" else "echo cheap-gate-ok"), "    a-verify:", "      priority: 100", "      run: touch " + marker]
 open(p, "w").write("\n".join(src[:at] + tail) + "\n")
 PY
       echo 'export const k = 1' > "$D/src/k.ts"; live_commit k

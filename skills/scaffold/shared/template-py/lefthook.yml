@@ -32,7 +32,7 @@ commit-msg:
     conventional:
       run: bash .lefthook/commit-msg.sh {1}
 pre-push:
-  # Piped: the jobs run one after another and the first failure stops the push, so a push that fails a cheap gate never waits for the tests. Keep verify last: it holds the full test run, and the cheap gates before it take under 25 s together. The coverage check reads the report the tests write, so it runs inside verify.
+  # Piped: the jobs run one after another and the first failure stops the push, so a push that fails a cheap gate never waits for the tests. Lefthook sorts commands by name, so every job holds a priority and verify holds the highest; it has the full test run, and the cheap gates before it take under 25 s together. The coverage check reads the report the tests write, so it runs inside verify.
   piped: true
   scripts:
     # The harness base check. A script, not a command, because lefthook skips every pre-push command when the push has no added or changed file, so a push that only deletes a file would reach no command at all; a script always runs. The file is .lefthook/pre-push/harness-base, a one-line wrapper that runs scripts/check-harness-base.sh, which compares HEAD with the merge base with the remote default branch, read from that commit, so a commit that replaces verify-harness.sh cannot judge itself, and fails when the base cannot be read. A listed script that is missing fails the push.
@@ -40,54 +40,72 @@ pre-push:
       runner: bash
   commands:
     hook-shim:
+      priority: 1
       run: bash scripts/hook-shim.sh check
     harness-integrity:
+      priority: 2
       run: bash .claude/verify-harness.sh
     docs-check:
+      priority: 3
       run: bash scripts/check-docs.sh
     deps:
+      priority: 4
       # Fails on a known advisory of any severity in production or dev dependencies, or a stale or expired entry in .claude/dep-audit-allow.txt; the same gate runs in CI. Needs network access to the package registry and pipx for Python.
       run: bash .claude/ci-gates.sh deps
       fail_text: Upgrade the dependency named above. Do not allowlist it; a human adds an entry to .claude/dep-audit-allow.txt only when no fix exists. A registry or network failure also stops the push; retry online.
     test-budget:
+      priority: 5
       run: bash scripts/gate-baselined.sh test-budget -- bash scripts/test-budget.sh
     gate-ratchet:
+      priority: 6
       # Fails when a coverage threshold, an exclude or another gate setting is weaker than on the base branch; the same check runs in CI.
       run: bash scripts/gate-ratchet.sh auto
     workarounds:
+      priority: 7
       # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains, judged against origin/HEAD, origin/main or origin/master.
       run: bash scripts/check-workarounds.sh
     duplicate-tests:
+      priority: 8
       # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
       run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
+      priority: 9
       # Fails when a coverage, Sonar or mutation exclude has no reason: line above it, or hides a whole source scope.
       run: bash scripts/gate-baselined.sh exclude-reasons -- bash scripts/check-exclude-reasons.sh
     changelog:
+      priority: 10
       # Fails when src/ changed with no changelog.d/ fragment and no CHANGELOG.md edit, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog
     duplication:
+      priority: 11
       # Fails when duplicated production source is over the threshold in .jscpd.json, with the jscpd version the project or the CI file pins.
       run: bash scripts/check-shared-gates.sh duplication
     comment-shape:
+      priority: 12
       # Fails on a comment this branch adds that is long, a parenthetical aside, inside a function body, or a bare disable. Needs the project's own typescript in node_modules for TS files.
       run: bash scripts/check-comments.sh
     dead-code:
+      priority: 13
       # Fails on an unused Python function found by vulture; a baseline forgives what an adopted project already had.
       run: bash scripts/gate-baselined.sh deadcode -- bash scripts/check-dead-code.sh
     py-sonar:
+      priority: 14
       # Fails on a function over cognitive complexity 15 or a literal of 5 or more characters used 3 or more times in one file; needs complexipy from requirements-dev.txt; a baseline forgives what an adopted project already had.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh py-sonar -- bash scripts/check-py-sonar.sh'
     importlinter:
+      priority: 15
       # Fails when a fastapi layer imports a layer it must not, per docs/architecture.md; the TypeScript stacks print a nothing-checked line.
       run: bash scripts/check-import-layers.sh
     contract:
+      priority: 16
       # Fails when the OpenAPI document the code produces differs from the committed openapi.json; a nestjs app needs pnpm build first.
       run: bash scripts/check-contract.sh
     change-size:
+      priority: 17
       # Fails when the branch changes more lines or files than the change-size budget, so reviews stay small.
       run: bash scripts/check-change-size.sh
     verify:
+      priority: 100
       # Runs ruff and pyright through gate-baselined.sh and the tests at the same time, then the diff-cover check on the report the tests wrote. The tests are only the changed test files when the push changes nothing else, and the full pytest run in every other case, with --cov applying the 80% line floor set as fail_under in pyproject.toml. A failed partial run is followed by the full run. scripts/py-test-dirs.sh resolves test/ and tests/ and fails when a folder holds no tests. A failing part stops the other at once. The coverage check fails on changed source lines under the CI diff-cover floor, on a missing or older report, a missing or wrong-version diff-cover or an unreadable base; a first push is skipped. CI always runs the full suite.
       run: '[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/run-verify.sh py {1} && bash scripts/check-shared-gates.sh coverage'
       # The pre-push stdin, one line per ref, goes to run-verify.sh, which sorts each line into update, new branch or delete and fails closed on anything else; a push that only deletes refs sends no content and skips the checks.

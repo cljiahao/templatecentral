@@ -43,11 +43,16 @@ base=${1:-${GATE_BASE:-origin/main}}
 if [ -z "${1:-}${GATE_BASE:-}" ] && git config --local --get templatecentral.base > /dev/null 2>&1; then
   base=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
 elif [ -z "${1:-}${GATE_BASE:-}" ]; then
-  # No base named and no key: origin/HEAD, else origin/main, else origin/master. None found keeps origin/main, and the missing-base message below names the fix.
-  base=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || base=origin/main
+  # No base named and no key: origin/HEAD, else origin/main, else origin/master. None found leaves base empty, and the check below ends the run there: a first push passes, anything else fails with the fix.
+  base=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || base=
+fi
+if [ -z "$base" ]; then
+  # Nothing resolved: a genuine first push has nothing to compare and the contract match below judges the whole content; any other push stops here with the fix.
+  first_push > /dev/null 2>&1 || die "no base branch found (no templatecentral.base key, origin/HEAD, origin/main or origin/master) and this is not a first push, so a changed generator cannot be detected. $(missing_base_fix) Or name the base yourself: pass it as the argument or set GATE_BASE=<branch>."
 fi
 mb=
-bref=$(full_ref "$base")
+bref=
+[ -z "$base" ] || bref=$(full_ref "$base")
 if git rev-parse --verify --quiet "${bref}^{commit}" > /dev/null 2>&1; then
   mb=$(git merge-base "$bref" HEAD 2> /dev/null) || mb=
 fi

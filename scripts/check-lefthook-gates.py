@@ -115,6 +115,8 @@ def jobs(path):
             keys.append(m.group(1))
             if m.group(1) == "use_stdin":
                 cur["stdin"] = m.group(2).strip()
+            if m.group(1) == "priority":
+                cur["priority"] = m.group(2).strip()
             if m.group(1) == "run":
                 run = m.group(2).strip()
                 if run in ("|", ">", "|-", ">-", "|+", ">+"):
@@ -128,6 +130,14 @@ def jobs(path):
     pp = hookkeys.get("pre-push")
     if pp is not None and (pp.get("piped") != "true" or pp.get("parallel", "false") != "false"):
         out.append((None, "pre-push must hold piped: true and no parallel: true, so the first failing gate stops the push before the tests run", None, None, None))
+    # Lefthook sorts commands by name, not by their place in the file, so only priority fixes the order: every pre-push command needs a number and verify, which holds the tests, needs the highest.
+    ppcmds = [o for o in out if isinstance(o, dict) and o["hook"] == "pre-push"]
+    pri = {o["name"]: o.get("priority", "") for o in ppcmds}
+    bad = [n for n, v in pri.items() if not re.fullmatch(r"\d+", v)]
+    if bad:
+        out.append((None, "pre-push command without a numeric priority (lefthook sorts by name, so the tests could run before the cheap gates): " + ", ".join(bad), None, None, None))
+    elif "verify" in pri and any(int(v) >= int(pri["verify"]) for n, v in pri.items() if n != "verify"):
+        out.append((None, "pre-push verify must hold the highest priority, so every cheap gate runs before the tests", None, None, None))
     for o in out:
         if isinstance(o, tuple):
             yield o
