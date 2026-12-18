@@ -494,8 +494,8 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
     && ! BASEREF=$(cd "$root" && resolve_base 2> "$wd/baseerr"); then
     why="git config templatecentral.base names no usable base: $(head -n 1 "$wd/baseerr")"
   elif [ -z "${BASEGIVEN:-}" ] && ! git -C "$root" config --local --get templatecentral.base > /dev/null 2>&1 \
-    && { BASEREF=$(cd "$root" && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || BASEREF=origin/main; } \
-    && ! git -C "$root" rev-parse --verify -q "$BASEREF^{commit}" > /dev/null 2>&1; then why="the base ref $BASEREF cannot be read"
+    && ! BASEREF=$(cd "$root" && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null); then
+    BASEREF=origin/main; why="the base ref $BASEREF cannot be read (none of the templatecentral.base key, origin/HEAD, origin/main or origin/master resolves), so no day-two allowance is granted"
   elif ! git -C "$root" rev-parse --verify -q "$BASEREF^{commit}" > /dev/null 2>&1; then why="the base ref $BASEREF cannot be read"
   elif ! mb=$(git -C "$root" merge-base "$BASEREF" HEAD 2> /dev/null) || [ -z "$mb" ]; then why="no merge base between $BASEREF and HEAD"
   elif ! prefix=$(git -C "$root" rev-parse --show-prefix 2> /dev/null); then why="cannot locate $root in its repository"

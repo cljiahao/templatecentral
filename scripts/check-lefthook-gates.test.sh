@@ -137,12 +137,16 @@ base 1 "verify must hold the highest priority" "pre-push verify not last by prio
 printf 'pre-rebase:\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookname.yml"
 base 1 "BAD HOOK" "an unknown hook name fails" --lefthook "$T/hookname.yml"
 
-# The scripts block: lefthook skips every pre-push command on a push that adds or changes no file but never skips a script, so the one script entry is the only way the harness base check sees a deletion-only push. Exactly one entry, one runner, one hook is allowed.
-SCRIPT_NAME='    "harness-base":'
-sub "$TS" "$T/scr-extra.yml" "$SCRIPT_NAME"$'\n      runner: bash\n' "$SCRIPT_NAME"$'\n      runner: bash\n    "../../scripts/evil.sh":\n      runner: bash\n'
-base 1 "BAD SCRIPT: $T/scr-extra.yml pre-push script '../../scripts/evil.sh'" "a second script entry fails" --lefthook "$T/scr-extra.yml"
-sub "$TS" "$T/scr-renamed.yml" "$SCRIPT_NAME" '    "harness-base-evil":'
-base 1 "BAD SCRIPT" "a renamed script entry fails" --lefthook "$T/scr-renamed.yml"
+# The jobs list: lefthook skips every pre-push command on a push that adds or changes no file but never skips a script job, so the one script job is the only way the harness base check sees a deletion-only push, and jobs run before commands in file order. Exactly one job, one runner, one hook is allowed.
+JOB_BLOCK=$'    - name: harness-base\n      script: harness-base\n      runner: bash\n'
+sub "$TS" "$T/scr-extra.yml" "$JOB_BLOCK" "$JOB_BLOCK"$'    - name: evil\n      script: ../../scripts/evil.sh\n      runner: bash\n'
+base 1 "BAD SCRIPT: $T/scr-extra.yml pre-push script '../../scripts/evil.sh'" "a second script job fails" --lefthook "$T/scr-extra.yml"
+sub "$TS" "$T/scr-run.yml" "$JOB_BLOCK" "$JOB_BLOCK"$'    - name: sneaky\n      run: bash scripts/evil.sh\n'
+base 1 "UNREADABLE" "a run job in the jobs list fails" --lefthook "$T/scr-run.yml"
+sub "$TS" "$T/scr-renamed.yml" '      script: harness-base' '      script: harness-base-evil'
+base 1 "BAD SCRIPT" "a renamed script fails" --lefthook "$T/scr-renamed.yml"
+sub "$TS" "$T/scr-name.yml" '    - name: harness-base' '    - name: something-else'
+base 1 "BAD SCRIPT" "a job name that differs from its script fails" --lefthook "$T/scr-name.yml"
 for runner in 'sh' '"bash -c true"' 'true' '"bash -n"'; do
   sub "$TS" "$T/scr-runner.yml" "      runner: bash" "      runner: $runner"
   base 1 "BAD SCRIPT" "script runner [$runner] fails" --lefthook "$T/scr-runner.yml"
@@ -151,29 +155,29 @@ for key in 'skip: true' 'only: true' 'env: {X: 1}' 'tags: x'; do
   sub "$TS" "$T/scr-key.yml" "      runner: bash" $'      runner: bash\n      '"$key"
   base 1 "BAD SCRIPT" "script key [$key] fails" --lefthook "$T/scr-key.yml"
 done
-sub "$TS" "$T/scr-flow.yml" $'  scripts:\n' $'  scripts: {"harness-base": {runner: "bash -c true"}}\n  x:\n' || bad "flow probe did not edit the config"
-base 1 "scripts" "a flow-style scripts block fails" --lefthook "$T/scr-flow.yml"
-sub "$TS" "$T/scr-entryflow.yml" $'    "harness-base":\n      runner: bash\n' $'    "harness-base": {runner: "bash -c true"}\n'
-base 1 "UNREADABLE" "a flow-style script entry fails" --lefthook "$T/scr-entryflow.yml"
+sub "$TS" "$T/scr-flow.yml" $'  jobs:\n' $'  jobs: [{name: harness-base, script: harness-base, runner: "bash -c true"}]\n  x:\n' || bad "flow probe did not edit the config"
+base 1 "jobs" "a flow-style jobs list fails" --lefthook "$T/scr-flow.yml"
+sub "$TS" "$T/scr-entryflow.yml" "$JOB_BLOCK" $'    - {name: harness-base, script: harness-base, runner: "bash -c true"}\n'
+base 1 "UNREADABLE" "a flow-style job entry fails" --lefthook "$T/scr-entryflow.yml"
 python3 -I - "$TS" "$T/scr-removed.yml" <<'PYGONE'
 import re, sys
 s = open(sys.argv[1]).read()
-s2 = re.sub(r"  scripts:\n(?:    [^\n]*\n|      [^\n]*\n)+", "", s, count=1)
+s2 = re.sub(r"  jobs:\n(?:    [^\n]*\n|      [^\n]*\n)+", "", s, count=1)
 assert s2 != s
 open(sys.argv[2], "w").write(s2)
 PYGONE
-lint 1 "gate 'harnessbase' lefthook needle" "removing the script entry leaves a dead needle" --gates "$GATES" --lefthook "$T/scr-removed.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
+lint 1 "gate 'harnessbase' lefthook needle" "removing the script job leaves a dead needle" --gates "$GATES" --lefthook "$T/scr-removed.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
 python3 -I - "$TS" "$T/scr-commented.yml" <<'PYCOM'
 import sys
 s = open(sys.argv[1]).read()
-s2 = s.replace('    "harness-base":\n      runner: bash\n', '    # "harness-base":\n    #   runner: bash\n', 1)
-s2 = s2.replace("  scripts:\n", "  # scripts:\n", 1)
+s2 = s.replace('    - name: harness-base\n      script: harness-base\n      runner: bash\n', '    # - name: harness-base\n    #   script: harness-base\n    #   runner: bash\n', 1)
+s2 = s2.replace("  jobs:\n", "  # jobs:\n", 1)
 assert s2 != s
 open(sys.argv[2], "w").write(s2)
 PYCOM
-lint 1 "gate 'harnessbase' lefthook needle" "commenting the script entry out leaves a dead needle" --gates "$GATES" --lefthook "$T/scr-commented.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
-printf 'pre-commit:\n  scripts:\n    "harness-base":\n      runner: bash\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/scr-hook.yml"
-base 1 "BAD SCRIPT" "the script entry under another hook fails" --lefthook "$T/scr-hook.yml"
+lint 1 "gate 'harnessbase' lefthook needle" "commenting the script job out leaves a dead needle" --gates "$GATES" --lefthook "$T/scr-commented.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
+printf 'pre-commit:\n  jobs:\n    - name: harness-base\n      script: harness-base\n      runner: bash\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/scr-hook.yml"
+base 1 "BAD SCRIPT" "the script job under another hook fails" --lefthook "$T/scr-hook.yml"
 
 # 'exit 1' and an ordinary 'true' word are not neutralisers.
 sed 's#^\(      run: bash scripts/check-comments.sh\)$#\1 --note true-positive || exit 1#' "$TS" > "$T/okexit.yml"

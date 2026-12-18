@@ -25,8 +25,8 @@ full_ref() {
 
 # Prints the base as origin/<branch>, trying in order: the git config key templatecentral.base (set in this
 # repository's own config; it must name a remote-tracking ref of origin, as origin/<branch> or
-# refs/remotes/origin/<branch>), @{upstream} (only when it is a remote-tracking ref of origin), origin/HEAD,
-# origin/main, origin/master. Returns 1 with no output when none exists: the caller fails or judges the whole
+# refs/remotes/origin/<branch>), origin/HEAD, origin/main, origin/master (never the branch's own upstream: a pushed
+# feature branch would then be measured only against its last push). Returns 1 with no output when none exists: the caller fails or judges the whole
 # content, never HEAD. A key that is set but is not an existing remote-tracking ref of origin returns 1 with a
 # message on stderr and never falls through to the next candidate. A caller that needs a shorter list passes the
 # candidates as arguments (the key still wins when it is set).
@@ -44,7 +44,7 @@ resolve_base() {
     printf '%s\n' "${cand#refs/remotes/}"
     return 0
   fi
-  [ "$#" -gt 0 ] || set -- '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master
+  [ "$#" -gt 0 ] || set -- refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master
   for cand in "$@"; do
     git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || continue
     full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue

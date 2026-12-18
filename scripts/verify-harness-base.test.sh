@@ -87,6 +87,18 @@ commit_all "$D"
 run_base; check 1 "$EC" "probe 2: a deleted hook is refused ($OUT)"
 has "DELETED vs base: .claude/hooks/block-env-access.sh" "$OUT" "probe 2: names the hook"
 
+# 2a the base check reads the same base as every gate: templatecentral.base wins, and a key that names nothing stops the push.
+seed p2a; base_here
+cp "$TPL/scripts/check-harness-base.sh" "$TPL/scripts/lib.sh" "$D/scripts/"
+commit_all "$D"
+(cd "$D" && git update-ref refs/remotes/origin/develop "$(git rev-list --max-parents=0 HEAD | head -n 1)" && git config --local templatecentral.base origin/develop)
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
+has "matches the base commit" "$OUT" "probe 2a: the key's base (the first commit, a pristine harness) is read ($OUT)"
+check 0 "$EC" "probe 2a: a base that holds the pristine harness passes"
+(cd "$D" && git config --local templatecentral.base origin/nope)
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
+check 2 "$EC" "probe 2a: a key that names no usable base stops the push ($OUT)"
+
 # 2b lefthook.yml removed. This probe calls verify-harness.sh --base directly, which refuses the deletion. In a real push lefthook never runs the check once lefthook.yml is gone, so CI is the catch.
 seed p2b; base_here
 (cd "$D" && git rm -q lefthook.yml)
@@ -417,7 +429,7 @@ done
 # 11 the real lefthook, on a real push. lefthook skips every pre-push command and job when the push adds or changes no file, so a push that only deletes a protected file used to reach no check at all. The base check is a lefthook script, which is never skipped.
 # The fixture keeps the seeded pre-push header and its scripts entry (and a harness-base command if the seeded file still has one), and swaps the seeded commands for one command that has a glob, so the run-or-skip behaviour of the other jobs is visible without pnpm. A real bare remote with origin/HEAD set is needed: without origin/HEAD lefthook falls back to every file and runs everything.
 for f in template-ts template-py; do
-  grep -q '^    "harness-base":' "$SK/$f/lefthook.yml"; check 0 "$?" "probe 11: $f/lefthook.yml lists the base check as a script"
+  grep -q '^    - name: harness-base$' "$SK/$f/lefthook.yml" && grep -q '^      script: harness-base$' "$SK/$f/lefthook.yml"; check 0 "$?" "probe 11: $f/lefthook.yml lists the base check as a script job"
   if grep -q '^    harness-base:' "$SK/$f/lefthook.yml"; then check 0 1 "probe 11: $f/lefthook.yml has no harness-base command"; else check 0 0 "probe 11: $f/lefthook.yml has no harness-base command"; fi
 done
 LHBIN=${LEFTHOOK_BIN:-$(command -v lefthook || true)}
@@ -516,17 +528,35 @@ at = next(i for i, l in enumerate(src) if l.strip() == "commands:")
 tail = ["  commands:", "    zz-cheap-gate:", "      priority: 1", "      run: " + ("echo cheap-gate-failed; exit 1" if gate == "fail" else "echo cheap-gate-ok"), "    a-verify:", "      priority: 100", "      run: touch " + marker]
 open(p, "w").write("\n".join(src[:at] + tail) + "\n")
 PY
+      # Land the fixture on main first, so the base check sees an unchanged lefthook.yml and only the order is under test.
+      (cd "$D" && git add -A && git commit -q -m fixture && git push -q --no-verify origin work:main && git fetch -q origin)
       echo 'export const k = 1' > "$D/src/k.ts"; live_commit k
       live_push
       if [ "$gate" = fail ]; then
         check 1 "$EC" "probe 11k ($stack): a failing cheap gate refuses the push ($OUT)"
         check 0 "$([ -e "$D/verify-ran" ] && echo 1 || echo 0)" "probe 11k ($stack): the verify job never started after the failing gate"
       else
-        # The fixture edits lefthook.yml after the base commit, so the harness-base script (it runs after the commands) refuses this push; only the order matters here.
+        # The fixture edits lefthook.yml after the base commit, so the harness-base job (it runs first) may refuse this push; only the order of the commands matters here.
         has "cheap-gate-ok" "$OUT" "probe 11k ($stack): the passing cheap gate ran"
         check 1 "$([ -e "$D/verify-ran" ] && echo 1 || echo 0)" "probe 11k ($stack): the verify job runs after a passing gate"
       fi
     done
+    # 11l the base job runs before every command, whatever the names: a failing base check stops the push before a command (here one named to sort first, with the lowest priority) or the verify job starts
+    live_seed "l10$stack" "$stack"
+    python3 - "$D/lefthook.yml" "$D/verify-ran" <<'PY'
+import sys
+p, marker = sys.argv[1:3]
+src = open(p).read().split("\n")
+at = next(i for i, l in enumerate(src) if l.strip() == "commands:")
+tail = ["  commands:", "    a-first:", "      priority: 1", "      run: touch " + marker + "-first", "    zz-verify:", "      priority: 100", "      run: touch " + marker]
+open(p, "w").write("\n".join(src[:at] + tail) + "\n")
+PY
+    (cd "$D" && git add -A && git commit -q -m fixture-edit)
+    (cd "$D" && git rm -q .claude/hooks/protect-files.sh); echo 'export const k = 1' > "$D/src/k.ts"; live_commit del-and-edit
+    live_push
+    check 1 "$EC" "probe 11l ($stack): a failing base check refuses the push ($OUT)"
+    has "DELETED vs base: .claude/hooks/protect-files.sh" "$OUT" "probe 11l ($stack): the base check ran"
+    check 0 "$([ -e "$D/verify-ran-first" ] || [ -e "$D/verify-ran" ] && echo 1 || echo 0)" "probe 11l ($stack): no command started after the failing base check"
   done
 fi
 

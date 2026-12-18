@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# lefthook pre-push script entry "harness-base": runs the harness base check, scripts/check-harness-base.sh.
+# lefthook pre-push script job "harness-base": runs the harness base check, scripts/check-harness-base.sh.
 # A script entry always runs, even on a push that only deletes files. It is a plain file name here, not a path with .., because lefthook labels a script by its name and prints the output of a path-named script twice.
 bash scripts/check-harness-base.sh

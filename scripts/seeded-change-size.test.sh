@@ -1020,6 +1020,20 @@ check "origin/develop" "$OUT" "push base (d): templatecentral.base wins over a c
 # shellcheck disable=SC1091
 OUT=$(cd "$D" && . scripts/lib.sh && resolve_base refs/remotes/origin/main 2>&1)
 check "origin/main" "$OUT" "push base (d): without the key the caller's candidate list is used"
+# (e) a feature branch with an upstream and two pushes: the change is measured against main, never against the branch's own upstream.
+adopt pb4 3 100
+(cd "$D" && git update-ref refs/remotes/origin/main main && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b feature)
+lines 10 "$D/src-a.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/feature HEAD && git config branch.feature.remote origin && git config branch.feature.merge refs/heads/feature)
+lines 10 "$D/src-b.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/feature HEAD)
+lines 10 "$D/src-c.txt"
+commit_all
+gate
+check 0 "$EC" "push base (e): a feature branch with an upstream passes ($OUT)"
+has "ok (30 lines in 3 files" "$OUT" "push base (e): the change is measured against main, not the branch's upstream"
 
 echo "seeded-change-size.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
