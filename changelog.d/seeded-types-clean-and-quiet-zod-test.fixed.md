@@ -1,2 +1,3 @@
 - Seeded fastapi tests, `scripts/export-openapi.py` and `check-dup-literals.py` are now pyright-strict clean (`core.logging.redact_sensitive` is public), so a clean fastapi scaffold baselines to zero types findings; the nestjs `branches.spec.ts` silences and asserts the filter logger instead of printing Zod stack traces.
 - The seeded nestjs `eslint.config.mjs` ignores `dist/**`, so a build no longer adds lint findings to a gate baseline.
+- The seeded nestjs `eslint.config.mjs` is now linted itself instead of ignored, which keeps the lint-exclusion count within the limit.
