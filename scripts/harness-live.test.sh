@@ -849,7 +849,7 @@ for hook in precheck postcheck pretest:ci posttest:ci; do
   case "$hook" in *check) sc=check ;; *) sc=test:ci ;; esac
   contains "$hook script defined: refused" "FAIL package.json script $sc: package.json defines pre$sc or post$sc" "$out"
   case "$sc" in
-    test:ci) contains "$hook script defined: test:ci hint is unchained" "move the project's test:ci work to test:ci:project, unchained: only the project's own pipeline runs it" "$out"; case "$out" in *"chain the work as test:ci:project"*) echo "FAIL $hook script defined: test:ci hint still says chain"; fail=1 ;; esac ;;
+    test:ci) contains "$hook script defined: test:ci hint is unchained" "move the project's test:ci work to test:ci:project, unchained by default (chain it with && pnpm run test:ci:project only for a tool the seeded test:ci does not run, such as jest or mocha): only the project's own pipeline runs it" "$out"; contains "$hook script defined: test:ci hint points at step 7" "see migrate/general/adopt-install.md step 7" "$out"; case "$out" in *"chain the work as test:ci:project"*) echo "FAIL $hook script defined: test:ci hint still says chain"; fail=1 ;; esac ;;
     *) contains "$hook script defined: check hint chains" "chain the work as check:project instead" "$out" ;;
   esac
 done
