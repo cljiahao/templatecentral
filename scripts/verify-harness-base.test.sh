@@ -48,9 +48,10 @@ without() { local f; REST=(); for f in "${HASHED[@]}"; do case "$f" in *"$1"*) ;
 seed() {
   local f
   D="$T/$1"
-  mkdir -p "$D/scripts" "$D/.claude/hooks" "$D/.github/workflows" "$D/src"
+  mkdir -p "$D/scripts" "$D/.claude/hooks" "$D/.github/workflows" "$D/src" "$D/.lefthook/pre-push"
   for f in "${HASHED[@]}"; do cp "$TPL/$f" "$D/$f"; done
   cp "$REPO_ROOT/skills/scaffold/shared/template-ts/lefthook.yml" "$D/lefthook.yml"
+  cp "$TPL/.lefthook/pre-push/harness-base" "$D/.lefthook/pre-push/harness-base"
   cp "$REPO_ROOT/skills/scaffold/shared/template-ci/github-ts/.github/workflows/ci.yml" "$D/.github/workflows/ci.yml"
     write_manifest "$D" 8.0.0 "${HASHED[@]}"
   echo 'export const a = 1' > "$D/src/app.ts"
@@ -350,10 +351,8 @@ def block(start):
     m = min(indent(l) for l in out if l.strip())
     return "\n".join(l[m:] for l in out)
 if kind == "lefthook":
-    # The base check is a lefthook script, not a command: lefthook skips every command when the push only deletes files. Its text is the runner and the script.
-    at = next(i for i, l in enumerate(lines) if l.strip() == "\"../../scripts/check-harness-base.sh\":")
-    runner = next(l for l in lines[at + 1:] if l.strip().startswith("runner:"))
-    print(runner.split("runner:", 1)[1].strip() + " scripts/check-harness-base.sh")
+    # The base check is a lefthook script, not a command: lefthook skips every command when the push only deletes files. The lefthook step is the wrapper file .lefthook/pre-push/harness-base; its text is its last command line.
+    print([l for l in lines if l.strip() and not l.lstrip().startswith("#")][-1].strip())
 else:
     at = next(i for i, l in enumerate(lines) if "Harness files match" in l)
     if lines[at].lstrip().startswith("- name:"):
@@ -364,8 +363,8 @@ else:
 ' "$1" "$2"
 }
 SK="$REPO_ROOT/skills/scaffold/shared"
-LH_TS=$(wrapper_text "$SK/template-ts/lefthook.yml" lefthook)
-LH_PY=$(wrapper_text "$SK/template-py/lefthook.yml" lefthook)
+LH_TS=$(wrapper_text "$SK/template/.lefthook/pre-push/harness-base" lefthook)
+LH_PY=$(wrapper_text "$SK/template/.lefthook/pre-push/harness-base" lefthook)
 CI_GH_TS=$(wrapper_text "$SK/template-ci/github-ts/.github/workflows/ci.yml" ci)
 CI_GH_PY=$(wrapper_text "$SK/template-ci/github-py/.github/workflows/ci.yml" ci)
 CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ci)
@@ -418,7 +417,7 @@ done
 # 11 the real lefthook, on a real push. lefthook skips every pre-push command and job when the push adds or changes no file, so a push that only deletes a protected file used to reach no check at all. The base check is a lefthook script, which is never skipped.
 # The fixture keeps the seeded pre-push header and its scripts entry (and a harness-base command if the seeded file still has one), and swaps the seeded commands for one command that has a glob, so the run-or-skip behaviour of the other jobs is visible without pnpm. A real bare remote with origin/HEAD set is needed: without origin/HEAD lefthook falls back to every file and runs everything.
 for f in template-ts template-py; do
-  grep -q '^    "\.\./\.\./scripts/check-harness-base\.sh":' "$SK/$f/lefthook.yml"; check 0 "$?" "probe 11: $f/lefthook.yml lists the base check as a script"
+  grep -q '^    "harness-base":' "$SK/$f/lefthook.yml"; check 0 "$?" "probe 11: $f/lefthook.yml lists the base check as a script"
   if grep -q '^    harness-base:' "$SK/$f/lefthook.yml"; then check 0 1 "probe 11: $f/lefthook.yml has no harness-base command"; else check 0 0 "probe 11: $f/lefthook.yml has no harness-base command"; fi
 done
 LHBIN=${LEFTHOOK_BIN:-$(command -v lefthook || true)}

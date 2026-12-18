@@ -72,6 +72,9 @@ done
 git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
 if [ -z "$base_given" ] && git config --local --get templatecentral.base > /dev/null 2>&1; then
   base=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+elif [ -z "$base_given" ]; then
+  # No base named and no key: the remote's default branch (origin/HEAD), else origin/main, else origin/master, so a repository whose default branch is develop is measured against it. None found keeps origin/main, and the missing-base message below names the fix.
+  base=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || base=origin/main
 fi
 # Every path below is relative to the top of the repository, so work from there whatever folder the run started in; an exclude-file override is made absolute first.
 case "${CHANGE_SIZE_EXCLUDE_FILE:-}" in '' | /*) ;; *) CHANGE_SIZE_EXCLUDE_FILE=$PWD/$CHANGE_SIZE_EXCLUDE_FILE ;; esac

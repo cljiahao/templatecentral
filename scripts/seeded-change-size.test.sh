@@ -981,5 +981,35 @@ for bad in HEAD~1 refs/heads/main main origin/nope refs/tags/v1 -x 'origin/devel
 done
 (cd "$D" && git config --local --unset templatecentral.base)
 
+# Push-base probes. The gate never diffs against a bare 'main': with no key it takes origin/HEAD, then origin/main, then origin/master, and with none it fails closed.
+# (a) a repository with only a develop branch and a remote default branch develop (no origin/main, no local main ref the gate may use): the base is origin/develop.
+adopt pb1 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/develop main && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop && git branch -q -m main trunk)
+gate
+check 0 "$EC" "push base (a): origin/HEAD naming develop is the base, no bad revision ($OUT)"
+has "ok (10 lines in 1 files" "$OUT" "push base (a): the diff is measured against origin/develop"
+# (a2) a remote main only: origin/main is the base, a local main is not needed.
+adopt pb2 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/main main && git branch -q -m main trunk)
+gate
+check 0 "$EC" "push base (a2): origin/main with no local main is the base ($OUT)"
+# (b) the key wins over origin/HEAD.
+(cd "$D" && git update-ref refs/remotes/origin/develop HEAD && git config --local templatecentral.base origin/develop)
+gate
+has "ok (0 lines" "$OUT" "push base (b): templatecentral.base is used over origin/main"
+(cd "$D" && git config --local --unset templatecentral.base)
+# (c) a remote that holds only a feature branch: no base resolves, the gate fails closed and names the fix. An empty diff is never read as nothing changed.
+adopt pb3 3 100
+lines 10 "$D/src-app.txt"
+commit_all
+(cd "$D" && git update-ref refs/remotes/origin/feature main && git branch -q -m main trunk)
+gate
+check 2 "$EC" "push base (c): no resolvable base fails closed ($OUT)"
+has "git config templatecentral.base" "$OUT" "push base (c): the message names the fix"
+
 echo "seeded-change-size.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

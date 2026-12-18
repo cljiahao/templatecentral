@@ -551,6 +551,8 @@ jobs:
         run: bash scripts/seeded-exec-bits.test.sh
       - name: Seeded change size gate
         run: bash scripts/seeded-change-size.test.sh
+      - name: Seeded scripts keep temp files out of the project folder
+        run: bash scripts/seeded-tmp-files.test.sh
       - name: Seeded adoption first-push bootstrap
         run: bash scripts/adoption-bootstrap.test.sh
       - name: Seeded harness is judged against the base commit

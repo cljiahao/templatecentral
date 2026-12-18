@@ -42,6 +42,9 @@ base=${1:-${GATE_BASE:-origin/main}}
 # No base named: the git config key templatecentral.base (the base the adopt guide names, e.g. origin/develop) is read the same way as in check-change-size.sh; a key that names no usable base is a failure, never a fall back to origin/main.
 if [ -z "${1:-}${GATE_BASE:-}" ] && git config --local --get templatecentral.base > /dev/null 2>&1; then
   base=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+elif [ -z "${1:-}${GATE_BASE:-}" ]; then
+  # No base named and no key: origin/HEAD, else origin/main, else origin/master. None found keeps origin/main, and the missing-base message below names the fix.
+  base=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || base=origin/main
 fi
 mb=
 bref=$(full_ref "$base")

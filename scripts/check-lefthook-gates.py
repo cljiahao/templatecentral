@@ -45,7 +45,7 @@ STDIN_ALLOW = {("pre-push", "verify"): "true"}
 # Keys of a hook block and the hook names a config may define.
 HOOK_KEYS = {"commands", "parallel", "scripts"}
 # The scripts block: lefthook skips every pre-push command when a push adds or changes no file (a push that only deletes), but always runs a script. So the one check that must see a deletion-only push is a script. This is the whole allow-list: a pre-push entry with this exact name and the single key runner: bash. A script is not a job, so no other script, hook or runner is accepted.
-SCRIPT_ALLOW = {("pre-push", "../../scripts/check-harness-base.sh"): {"runner": "bash"}}
+SCRIPT_ALLOW = {("pre-push", "harness-base"): {"runner": "bash"}}
 HOOKS = {"pre-commit", "commit-msg", "pre-push"}
 
 NEUTRALISERS = re.compile(r"\|\|\s*(?:true|:|/bin/true|exit\s+0)(?![\w-])|;\s*(?:true|:|exit\s+0)(?![\w-])")
@@ -81,6 +81,12 @@ def jobs(path):
             continue
         ind = len(ln) - len(ln.lstrip())
         m = re.match(r"^\s*([\w-]+):(.*)$", ln)
+        if ind == 0 and m and m.group(1) == "min_version" and re.fullmatch(r"\d+[.]\d+[.]\d+", m.group(2).strip()):
+            # The one allowed top-level key besides a hook: lefthook stops an older binary at once. It runs nothing, so it is not a job.
+            hook = False
+            section = None
+            cur = None
+            continue
         if ind == 0 and m:
             hook = True
             hname = m.group(1)

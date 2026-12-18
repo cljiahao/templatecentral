@@ -128,10 +128,10 @@ printf 'pre-rebase:\n  commands:\n    docs-check:\n      run: bash scripts/check
 base 1 "BAD HOOK" "an unknown hook name fails" --lefthook "$T/hookname.yml"
 
 # The scripts block: lefthook skips every pre-push command on a push that adds or changes no file but never skips a script, so the one script entry is the only way the harness base check sees a deletion-only push. Exactly one entry, one runner, one hook is allowed.
-SCRIPT_NAME='    "../../scripts/check-harness-base.sh":'
+SCRIPT_NAME='    "harness-base":'
 sub "$TS" "$T/scr-extra.yml" "$SCRIPT_NAME"$'\n      runner: bash\n' "$SCRIPT_NAME"$'\n      runner: bash\n    "../../scripts/evil.sh":\n      runner: bash\n'
 base 1 "BAD SCRIPT: $T/scr-extra.yml pre-push script '../../scripts/evil.sh'" "a second script entry fails" --lefthook "$T/scr-extra.yml"
-sub "$TS" "$T/scr-renamed.yml" "$SCRIPT_NAME" '    "../../scripts/check-harness-base.sh-evil":'
+sub "$TS" "$T/scr-renamed.yml" "$SCRIPT_NAME" '    "harness-base-evil":'
 base 1 "BAD SCRIPT" "a renamed script entry fails" --lefthook "$T/scr-renamed.yml"
 for runner in 'sh' '"bash -c true"' 'true' '"bash -n"'; do
   sub "$TS" "$T/scr-runner.yml" "      runner: bash" "      runner: $runner"
@@ -141,9 +141,9 @@ for key in 'skip: true' 'only: true' 'env: {X: 1}' 'tags: x'; do
   sub "$TS" "$T/scr-key.yml" "      runner: bash" $'      runner: bash\n      '"$key"
   base 1 "BAD SCRIPT" "script key [$key] fails" --lefthook "$T/scr-key.yml"
 done
-sub "$TS" "$T/scr-flow.yml" $'  scripts:\n' $'  scripts: {"../../scripts/check-harness-base.sh": {runner: "bash -c true"}}\n  x:\n' || bad "flow probe did not edit the config"
+sub "$TS" "$T/scr-flow.yml" $'  scripts:\n' $'  scripts: {"harness-base": {runner: "bash -c true"}}\n  x:\n' || bad "flow probe did not edit the config"
 base 1 "scripts" "a flow-style scripts block fails" --lefthook "$T/scr-flow.yml"
-sub "$TS" "$T/scr-entryflow.yml" $'    "../../scripts/check-harness-base.sh":\n      runner: bash\n' $'    "../../scripts/check-harness-base.sh": {runner: "bash -c true"}\n'
+sub "$TS" "$T/scr-entryflow.yml" $'    "harness-base":\n      runner: bash\n' $'    "harness-base": {runner: "bash -c true"}\n'
 base 1 "UNREADABLE" "a flow-style script entry fails" --lefthook "$T/scr-entryflow.yml"
 python3 -I - "$TS" "$T/scr-removed.yml" <<'PYGONE'
 import re, sys
@@ -156,13 +156,13 @@ lint 1 "gate 'harnessbase' lefthook needle" "removing the script entry leaves a 
 python3 -I - "$TS" "$T/scr-commented.yml" <<'PYCOM'
 import sys
 s = open(sys.argv[1]).read()
-s2 = s.replace('    "../../scripts/check-harness-base.sh":\n      runner: bash\n', '    # "../../scripts/check-harness-base.sh":\n    #   runner: bash\n', 1)
+s2 = s.replace('    "harness-base":\n      runner: bash\n', '    # "harness-base":\n    #   runner: bash\n', 1)
 s2 = s2.replace("  scripts:\n", "  # scripts:\n", 1)
 assert s2 != s
 open(sys.argv[2], "w").write(s2)
 PYCOM
 lint 1 "gate 'harnessbase' lefthook needle" "commenting the script entry out leaves a dead needle" --gates "$GATES" --lefthook "$T/scr-commented.yml" --ci "$GH" --ci "$GHPY" --ci "$AZ"
-printf 'pre-commit:\n  scripts:\n    "../../scripts/check-harness-base.sh":\n      runner: bash\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/scr-hook.yml"
+printf 'pre-commit:\n  scripts:\n    "harness-base":\n      runner: bash\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/scr-hook.yml"
 base 1 "BAD SCRIPT" "the script entry under another hook fails" --lefthook "$T/scr-hook.yml"
 
 # 'exit 1' and an ordinary 'true' word are not neutralisers.
