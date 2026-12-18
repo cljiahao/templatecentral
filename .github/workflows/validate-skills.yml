@@ -678,12 +678,26 @@ jobs:
         run: bash skills/migrate/general/gen-pristine-hashes.sh --check
       - name: Adopted docs baseline tests
         run: bash scripts/adopt-docs-baseline.test.sh
-      - name: AGENTS.md trim tests
-        run: bash scripts/agents-trim.test.sh
       - name: Adopt parity tests
         run: bash scripts/adopt-parity.test.sh
       - name: Import-boundary gate tests, fastapi
         run: bash scripts/seeded-boundaries.test.sh --stack fastapi
+
+  agents-trim-tests:
+    name: AGENTS.md trim tests
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: AGENTS.md trim tests
+        run: bash scripts/agents-trim.test.sh
 
   seeded-gate-tests:
     name: Seeded gate tests
@@ -901,6 +915,7 @@ jobs:
       - template-copy-tests
       - version-docs-tests
       - harness-tests
+      - agents-trim-tests
       - harness-refresh-tests-1
       - harness-refresh-tests-2
       - harness-refresh-tests-3
