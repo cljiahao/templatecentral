@@ -2,22 +2,22 @@
 # AGENTS.md — demo
 
 ## Stack
-FastAPI 0.136+ · Python 3.13 · Pydantic v2 · Uvicorn · Ruff · pytest · pyright
+FastAPI · Python 3.14 · Pydantic v2 · Uvicorn · Ruff · pytest · pyright
 
 ## Commands
 ```bash
 python src/main.py          # dev server (http://localhost:8000)
-pytest test/ -v             # run tests (from project root)
+pytest test/ -v             # run tests
 ruff check src/             # lint
 ruff format src/            # format
 python -m pyright src/      # type check
 ```
 
 ## Architecture
-- Layered flow: `api/` (routers → services) → `models/` (never reversed)
-- Pydantic schemas with camelCase aliases (`BaseSchema`)
-- Centralized exception → HTTP response mapping in `error_handler.py`
-- Routers are thin — accept body, call service, return result
+- Layers: routers → services → models; a lower layer never imports a higher one.
+- `core/config.py` is the only reader of `os.environ`.
+- Every route sets `response_model`; services convert schemas to domain models.
+- Full detail: `docs/architecture.md`.
 
 ## Skills
 
@@ -41,19 +41,18 @@ Add new project skills here whenever you repeat a workflow more than once.
 
 ## Rules (always)
 - Type annotations on all public function parameters and return types
-- All user input validated with Pydantic at every boundary; use `response_model` to strip internal fields
-- snake_case files/functions/variables; PascalCase classes; UPPER_SNAKE_CASE constants
-- No secrets in code — use env vars; document in `.env.example`
-- Comments explain *why*, not *what* — no commented-out code, no change-narration (`# was X, now Y`); own-line over trailing. See `templatecentral:standards (code-standards)`
+- All user input validated with Pydantic at every boundary
+- snake_case files and functions; PascalCase classes; UPPER_SNAKE_CASE constants
+- No secrets in code — use env vars
 
 ## AI Harness
 PreToolUse (Edit/Write/NotebookEdit): blocks secrets only (exit 2): `.env*` (except `.env.example`), `secrets/`, cert files (`.pem`/`.key`/`.secret`), `credentials.json`/`.netrc`; asks for human approval before editing CI/CD definitions (`.github/workflows/`, `.github/actions/`, `.azuredevops/`, `azure-pipelines/`, `azure-pipelines*.y[a]ml`, `.gitlab-ci.yml`, `Jenkinsfile`) and governance files (AGENTS.md, CLAUDE.md, `.claude/settings.json`, `.claude/hooks/`); project-specific guards live in `.claude/hooks/local/`, which re-sync never overwrites; a second Bash guard blocks `--no-verify`, hook-layer bypasses (`LEFTHOOK=0`, `git -c core.hooksPath=…`, `git config core.hooksPath`), commits to protected branches, and force-pushes to them (incl. `--force-with-lease`, `HEAD:main`). Skills, specs, and all app code are unrestricted. SessionStart (startup/resume/clear/compact): re-injects AGENTS.md routing context + universal invariants so they survive compaction (PostCompact stdout is also injected as context and fires after compaction, but SessionStart additionally covers resume/startup, so it's the seeded mechanism here).
 UserPromptSubmit: pattern-checks incoming prompts for injection phrases; exit 2 blocks the prompt.
 PostToolUse: incremental type-check `python -m pyright src/` and a comment-hygiene scan (change-narration comments, oversized comment blocks — patterns from `.claude/comment-hygiene-patterns.txt`) after every Edit/Write. Both feedback-only — findings reach Claude as `additionalContext`, never a block.
 Stop hook: runs the full test suite when there are uncommitted changes; exit 2 feeds failures to Claude via stderr; exit 0 on pass (Claude Code caps consecutive Stop continuations — 8 by default). SubagentStop: type-gates a subagent's uncommitted changes (read-only Explore/Plan agents skipped).
-Hook wiring: every `settings.json` hook is `"command": "<bin>", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/<script>"]` — an array-valued `command` is silently ignored by Claude Code.
+Hook wiring: every `settings.json` hook is `"command": "<bin>", "args": ["<script>"]`; an array-valued `command` is ignored.
 Git hooks (lefthook): pre-commit runs format/lint/typecheck + gitleaks secret-scan on staged files, plus a readme-coupling staleness warning and a comment-hygiene warning; commit-msg enforces Conventional Commits; pre-push runs the quality gate. Hard-local; coverage/changed-line/comment-hygiene gates run in CI.
-CI (the CI host — the project's own pipelines, which already cover the harness gates, so no templateCentral gates template is seeded): the gitleaks secret scan comes from the shared SHARED_TEMPLATES `gitleaks_scan_job`, and the harness integrity check from its `verify_harness_job` (runs `.claude/verify-harness.sh`; needs only Node), included by the project pipeline; the project pipeline also owns lint, typecheck, tests, changed-line coverage and lockfile-in-sync. No build pipeline or build-validation policy is defined for this repo yet — until one is, the git hooks above are the only gate.
+CI (the team's own pipelines, which already cover the harness gates, so no templateCentral gates template is seeded): a shared pipeline template runs the secret scan and the harness integrity check, and the project pipeline also owns lint, tests and the deploy.
 Project skills: `.claude/skills/` | Manifest: `.claude/harness.json`
 Context load order (context only — not enforcement, broad → specific): managed policy → `~/.claude/CLAUDE.md` → `CLAUDE.md` `@AGENTS.md` (optional, Claude Code) → this file → `.claude/rules/*.md` (lazy per-directory). Hard enforcement: PreToolUse hooks in `settings.json` only.
 
@@ -78,6 +77,11 @@ Route (trunk): topic branch (`feat/…`, `fix/…`, `chore/…`) → PR → `mai
 
 ## Project-Specific Notes
 <!-- [[post-harness]] — reserved for trace capture and meta-harness integration (v5.0+) -->
+
+- `docs/overview.md` — product background and glossary. Read before starting unrelated work.
+- `TODO.md` — backlog of improvements. Check before picking new work.
+- Builds run in the team's own pipeline, not in GitHub Actions; the pipeline owns lint, tests and deploy.
+- The dev server pins a bundler flag because the default one breaks hydration for the UI kit in use.
 
 ## Task Management
 

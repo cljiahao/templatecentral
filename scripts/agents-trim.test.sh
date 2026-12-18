@@ -390,6 +390,36 @@ for s in nextjs fastapi; do
   twice "$w" "$s wrap trailing"
 done
 
+# a seeded heading whose section holds only project lines stays in place, heading and lines, above the block; a seeded heading that also holds seeded lines moves its project lines to the notes section
+for s in nextjs fastapi; do
+  w="$T/minor-inplace-$s"; seed "$w" "$s" || continue; oldformat "$w" "$s"
+  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
+  # ## Security: drop every line under it, put two project lines there; ## Git Workflow keeps its seeded lines and gains one project line
+  awk '
+    /^## / { sec = ($0 == "## Security"); if (sec) { print; print ""; print "Own rule A: review every dependency bump by hand."; print "Own rule B: no direct pushes to the release branch."; print ""; next } }
+    sec { next }
+    { print }
+    /^## Git Workflow$/ { print ""; print "Own rule C: tag every release." }
+  ' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"; rerecord "$w"
+  hs=$(grep -c '^## Security$' "$w/AGENTS.md"); gw=$(grep -c '^## Git Workflow$' "$w/AGENTS.md")
+  out=$(bash "$TRIM" "$w" 2>&1); ec=$?
+  check 0 "$ec" "$s in place: exit 0 ($out)"
+  if [[ "$hs" -ge 1 ]]; then
+    check 1 "$(grep -c '^Own rule A: review every dependency bump by hand.$' "$w/AGENTS.md")" "$s in place: project line A kept once"
+    check 1 "$(grep -c '^Own rule B: no direct pushes to the release branch.$' "$w/AGENTS.md")" "$s in place: project line B kept once"
+    check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$w/AGENTS.md" | grep -c '^Own rule [AB]')" "$s in place: lines not inside the managed block"
+    check 1 "$(awk -v bm="$BM" '$0 == bm { exit } /^## Security$/ { n++ } END { print n + 0 }' "$w/AGENTS.md")" "$s in place: the heading stays above the block with its lines"
+    check 0 "$(grep -c '^### Was under "## Security"' "$w/AGENTS.md")" "$s in place: no notes entry for it"
+    check 1 "$(grep -c '^kept     2 project line(s) in place' <<< "$out")" "$s in place: reported"
+    check 1 "$(awk '/^## Security$/ { f = 1; next } f && /^Own rule A/ { a = 1 } f && /^Own rule B/ { if (a) ok = 1 } /^## / && !/^## Security$/ { f = 0 } END { print ok + 0 }' "$w/AGENTS.md" | awk 'NR == 1')" "$s in place: lines sit under their heading"
+  fi
+  if [[ "$gw" -ge 1 ]]; then
+    check 1 "$(grep -c '^Own rule C: tag every release.$' "$w/AGENTS.md")" "$s mixed: project line C kept once"
+    check 1 "$(grep -c '^### Was under "## Git Workflow"' "$w/AGENTS.md")" "$s mixed: project line C moved to the notes section"
+  fi
+  rules "$w/AGENTS.md" "$s in place"; pcheck "$w/AGENTS.md" "$s in place"; twice "$w" "$s in place"
+done
+
 # project text that leaves the file over 6 KB is not a FAIL: the NOTE says how many bytes are project-owned and that the seeded part is inside the target
 s=nextjs
 b="$T/minor-big"; seed "$b" "$s" || true; oldformat "$b" "$s"
@@ -514,6 +544,16 @@ while IFS='|' read -r name stack skills keep; do
   check "$(sha "$r/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$r/.claude/harness.json")" "real $name: record matches"
   check "$(sha "$r/AGENTS.md")" "$(sha "$r/.claude/.harness-base/AGENTS.md")" "real $name: base snapshot matches"
   rules "$r/AGENTS.md" "real $name"; pcheck "$r/AGENTS.md" "real $name"; twice "$r" "real $name"
+done <<< "$REAL"
+
+# a real file whose line-1 marker is above the schema floor (nextjs@6.1.0 from a later release) keeps it through the wrap path too: the marker written is max(existing, floor)
+while IFS='|' read -r name stack skills keep; do
+  r="$T/real-hi-$name"; seed "$r" "$stack" || continue
+  cp "$FIX/real/$name.md" "$r/AGENTS.md"
+  sed -i.bak "1s/@[0-9.]*/@6.1.0/" "$r/AGENTS.md" && rm -f "$r/AGENTS.md.bak"; rerecord "$r"
+  out=$(bash "$TRIM" "$r" 2>&1)
+  check "<!-- templateCentral: $stack@6.1.0 -->" "$(head -n 1 "$r/AGENTS.md")" "real $name: a marker above the floor is not lowered ($out)"
+  check 0 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "real $name: no marker update reported above the floor"
 done <<< "$REAL"
 
 # a prettier-formatted seeded Skills section (columns re-aligned, wrapped) still counts as templateCentral's text

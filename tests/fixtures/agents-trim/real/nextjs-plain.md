@@ -6,29 +6,22 @@
 > ALL async. `middleware.ts` is replaced by `proxy.ts`. Verify before writing route handlers.
 
 ## Stack
-
-Next.js 16 · App Router · TypeScript strict · shadcn/ui · TanStack Query v5
-React Hook Form · Zod v4 · Vitest · pnpm 11 · Node ≥24
+Next.js 16 · App Router · TypeScript strict · Tailwind CSS 4 · Vitest · pnpm · Node ≥24
 
 ## Commands
-
 ```bash
-pnpm dev          # dev server — http://localhost:3000
-pnpm build        # production build
-pnpm test         # run test suite
-pnpm check        # format + lint + typecheck
+pnpm dev          # dev server
+pnpm test         # unit tests
+pnpm check        # lint, typecheck, test
 ```
 
 ## File Layout
-
-src/app/ — app router (pages, layouts, route handlers)
-src/app/api/ — API route handlers
-src/features/<name>/ — feature modules: api/, components/, hooks/, types.ts
-src/components/ui/ — shadcn primitives (CLI-managed, do not edit directly)
-src/components/widgets/ — reusable composed components (project-owned)
-proxy.ts + src/lib/auth.ts — auth layer
-src/integrations/database/ — database layer (after `templatecentral:add (database)`)
-src/lib/constants/env.ts — environment constants
+```
+src/app/               — routes, layouts and pages
+src/components/       — shared UI components
+src/features/         — feature modules (api, hooks, components)
+src/lib/              — clients, constants and utilities
+```
 
 ## Skills
 
@@ -55,11 +48,8 @@ Add new project skills here whenever you repeat a workflow more than once.
 | `templatecentral:standards`      | drift check, validation patterns                             |
 
 ## Rules (always)
-
-- TypeScript strict — no `any`, no `@ts-ignore`
-- All user input validated with Zod at every boundary
-- DB writes via repository layer only
-- `z.input<typeof Schema>` for form types; `z.infer` for post-parse output
+- Named exports only in application code
+- Validate every request body with Zod
 - No secrets in `NEXT_PUBLIC_*` variables
 
 ## AI Harness
@@ -78,5 +68,9 @@ Context load order (context only — not enforcement, broad → specific): manag
 - Never install skills that hardcode secrets or make outbound network calls without an explicit allow-list.
 
 ## Project-Specific Notes
-
 <!-- [[post-harness]] — reserved for trace capture and meta-harness integration (v5.0+) -->
+
+- `docs/overview.md` — product background and glossary. Read before starting unrelated work.
+- `TODO.md` — backlog of improvements. Check before picking new work.
+- Builds run in the team's own pipeline, not in GitHub Actions; the pipeline owns lint, tests and deploy.
+- The dev server pins a bundler flag because the default one breaks hydration for the UI kit in use.

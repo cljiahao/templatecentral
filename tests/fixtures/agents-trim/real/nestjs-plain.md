@@ -3,25 +3,18 @@
 # AGENTS.md — demo
 
 ## Stack
-
-NestJS 11 · Fastify · Zod + nestjs-zod · Swagger · TypeScript strict · Vitest · pnpm · Node ≥24
+NestJS 11 · Fastify · Zod · Swagger · TypeScript strict · Vitest · pnpm · Node ≥24
 
 ## Commands
-
 ```bash
 pnpm start:dev    # dev server with hot reload
-pnpm build        # compile TypeScript
-pnpm test         # run unit tests
-pnpm test:e2e     # run e2e tests
-pnpm check        # format + lint + typecheck
+pnpm test         # unit tests
+pnpm check        # lint, typecheck, test
 ```
 
 ## Architecture
-
-- `src/modules/<name>/` — one module per feature (controller → service → optional repository)
-- DTOs use `createZodDto` from `nestjs-zod` (no class-validator)
-- Global pipes/filters in `app.module.ts`; auth guards at controller level
-- Swagger `@ApiTags()` + `@ApiOperation()` on every endpoint
+- Controller → service; no business logic in controllers.
+- Every endpoint is documented with Swagger decorators.
 
 ## Skills
 
@@ -46,12 +39,9 @@ Add new project skills here whenever you repeat a workflow more than once.
 | `templatecentral:standards`      | drift check, validation patterns                                  |
 
 ## Rules (always)
-
-- TypeScript strict — no `any`, no `@ts-ignore`
-- All user input validated with Zod (`createZodDto`) at every boundary
-- kebab-case filenames, PascalCase classes, camelCase methods; named exports only
-- No secrets in code — use env vars; document in `.env.example`
-- Comments explain _why_, not _what_ — no commented-out code, no change-narration (`// was X, now Y`); own-line over trailing. See `templatecentral:standards (code-standards)`
+- DTOs come from `createZodDto`
+- One module per feature
+- No secrets in code — use env vars
 
 ## AI Harness
 
@@ -59,9 +49,9 @@ PreToolUse (Edit/Write/NotebookEdit): blocks secrets only (exit 2): `.env*` (exc
 UserPromptSubmit: pattern-checks incoming prompts for injection phrases; exit 2 blocks the prompt.
 PostToolUse: incremental type-check `pnpm exec tsc --noEmit --incremental` and a comment-hygiene scan (change-narration comments, oversized comment blocks — patterns from `.claude/comment-hygiene-patterns.txt`) after every Edit/Write. Both feedback-only — findings reach Claude as `additionalContext`, never a block.
 Stop hook: runs the full test suite when there are uncommitted changes; exit 2 feeds failures to Claude via stderr; exit 0 on pass (Claude Code caps consecutive Stop continuations — 8 by default). SubagentStop: type-gates a subagent's uncommitted changes (read-only Explore/Plan agents skipped).
-Hook wiring: every `settings.json` hook is `"command": "<bin>", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/<script>"]` — an array-valued `command` is silently ignored by Claude Code.
+Hook wiring: every `settings.json` hook is `"command": "<bin>", "args": ["<script>"]`; an array-valued `command` is ignored.
 Git hooks (lefthook): pre-commit runs format/lint/typecheck + gitleaks secret-scan on staged files, plus a readme-coupling staleness warning and a comment-hygiene warning; commit-msg enforces Conventional Commits; pre-push runs the quality gate. Hard-local; coverage/changed-line/comment-hygiene gates run in CI.
-CI (the CI host — the project's own pipelines, which already cover the harness gates, so no templateCentral gates template is seeded): the shared SHARED_TEMPLATES `pr_hygiene_pipeline` runs the gitleaks secret scan (`gitleaks_scan_job`) and the harness integrity check (`verify_harness_job`, which runs `.claude/verify-harness.sh`); the project pipeline also owns lint, typecheck, tests, changed-line coverage and lockfile-in-sync. No build pipeline or build-validation policy is defined for this repo yet — until one is, the git hooks above are the only gate.
+CI (the team's own pipelines, which already cover the harness gates, so no templateCentral gates template is seeded): a shared pipeline template runs the secret scan and the harness integrity check, and the project pipeline also owns lint, tests and the deploy.
 Project skills: `.claude/skills/` | Manifest: `.claude/harness.json`
 Context load order (context only — not enforcement, broad → specific): managed policy → `~/.claude/CLAUDE.md` → `CLAUDE.md` `@AGENTS.md` (optional, Claude Code) → this file → `.claude/rules/*.md` (lazy per-directory). Hard enforcement: PreToolUse hooks in `settings.json` only.
 
@@ -88,8 +78,12 @@ Route (trunk): topic branch (`feat/…`, `fix/…`, `chore/…`) → PR → `mai
 - Don't vendor third-party plugin skills — re-author the workflow as a project skill tuned to this repo.
 
 ## Project-Specific Notes
-
 <!-- [[post-harness]] — reserved for trace capture and meta-harness integration (v5.0+) -->
+
+- `docs/overview.md` — product background and glossary. Read before starting unrelated work.
+- `TODO.md` — backlog of improvements. Check before picking new work.
+- Builds run in the team's own pipeline, not in GitHub Actions; the pipeline owns lint, tests and deploy.
+- The dev server pins a bundler flag because the default one breaks hydration for the UI kit in use.
 
 ## Task Management
 

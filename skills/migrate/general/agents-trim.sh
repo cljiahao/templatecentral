@@ -9,8 +9,8 @@
 #   3. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). An unmarked tail is wrapped automatically when its
 #      `## AI Harness` section holds at least 3 lines a release seeded (superseded-agents-tail.txt, plus the current tail file); fewer is a NOTE that prints the exact wrap command.
 #      A line inside the block that is not on that list is the project's: it moves above the block under `## Project notes kept from the old tail` and is listed,
-#      never overwritten. Text outside the markers is never touched.
-#   4. Raises an older line-1 marker to the schema floor the templates ship (never lowers one: the marker is a schema floor, not the plugin version).
+#      never overwritten. A heading templateCentral seeds whose section holds only project lines stays where it is, heading and lines, above the block. Text outside the markers is never touched.
+#   4. Raises an older line-1 marker to the schema floor the templates ship (the line written is the higher of the existing marker and the floor, so a marker is never lowered: it is a schema floor, not the plugin version).
 #   5. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
 #      drift. Only the AGENTS.md entry changes; no other file's record is touched.
 #   6. Sizes the result against the lean target (6144 bytes). The seeded part over target is a FAIL (exit 1); a file over target only because of project-owned text is a NOTE
@@ -198,10 +198,21 @@ awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -
       mode = "wrap"; lo = h + 1; hi = lastany
     } else if (nb == 1 && ne == 1 && bl < el) { mode = "marked"; lo = bl + 1; hi = el - 1 }
     else { print "STATUS\tmalformed" > rep; exit }
-    head = ""; np = 0; prevk = 0
+    # A seeded heading whose section holds only project lines (no line a release seeded) is the project'"'"'s section: it stays in place, heading and lines, above the block.
+    sec = 0
+    for (i = lo; i <= hi; i++) {
+      t = norm(L[i])
+      if (t == "") { S[i] = sec; continue }
+      if (!F[i] && !isfence(L[i]) && t ~ /^## /) { sec++; SH[sec] = i; SK[sec] = isknown(t); SB[sec] = 0; SP[sec] = 0; SE[sec] = i }
+      else if (sec) { if (isknown(t)) SB[sec]++; else SP[sec]++; SE[sec] = i }
+      S[i] = sec
+    }
+    for (k = 1; k <= sec; k++) KIP[k] = (SK[k] && SB[k] == 0 && SP[k] > 0)
+    head = ""; np = 0; prevk = 0; nip = 0
     for (i = lo; i <= hi; i++) {
       t = norm(L[i])
       if (t == "") continue
+      if (S[i] && KIP[S[i]]) { if (i > SH[S[i]]) { nip++; IPL[nip] = i } ; continue }
       if (!F[i] && !isfence(L[i]) && t ~ /^## /) head = t
       if (isknown(t)) continue
       np++; PL[np] = plain(L[i]); PN[np] = i; PH[np] = (head == "" ? "the managed tail" : head)
@@ -211,6 +222,12 @@ awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -
     while (pe > 0 && norm(L[pe]) == "") pe--
     for (i = 1; i <= pe; i++) print L[i] > out
     if (pe > 0) print ((pe + 1 < start) ? L[pe + 1] : "") > out
+    for (k = 1; k <= sec; k++) if (KIP[k]) {
+      if (ipdone++) print "" > out
+      print plain(L[SH[k]]) > out
+      for (i = SH[k] + 1; i <= SE[k]; i++) { print L[i] > out; if (norm(L[i]) != "") print "INPLACE\t" i "\t" plain(L[i]) >> rep }
+    }
+    if (nip) print "" > out
     if (np) {
       print "## Project notes kept from the old tail" > out
       print "" > out
@@ -249,6 +266,8 @@ case "$st" in
         echo "kept     $kept line(s) inside the old tail that templateCentral did not write: moved above the managed block under '## Project notes kept from the old tail':"
         awk -F'\t' '$1 == "KEEP" { t = $3; if (length(t) > 100) t = substr(t, 1, 97) "..."; print "           old line " $2 ": " t }' "$rep"
       fi
+      inpl=$(grep -c '^INPLACE' "$rep")
+      if [ "$inpl" -gt 0 ]; then echo "kept     $inpl project line(s) in place, under their own headings above the managed block (a heading templateCentral seeds, but holding only project text)"; fi
       echo "ok       managed tail refreshed"
     else
       echo "NOTE     tail not refreshed: $out"

@@ -3,27 +3,22 @@
 # AGENTS.md — demo
 
 ## Stack
-
-Vite 8 · React 19 · TypeScript strict · shadcn/ui · Tailwind CSS 4 · React Router 8
-TanStack React Query 5 · React Hook Form + Zod · Vitest · pnpm · Node ≥24
-Client-side SPA — no SSR, no API route handlers.
+Vite 8 · React 19 · TypeScript strict · Tailwind CSS 4 · React Router 8 · Vitest · pnpm · Node ≥24
 
 ## Commands
-
 ```bash
 pnpm dev          # dev server
-pnpm build        # production build (tsc -b && vite build)
-pnpm test         # run tests
-pnpm check        # format + lint + typecheck
+pnpm test         # unit tests
+pnpm check        # lint, typecheck, test
 ```
 
 ## File Layout
-
-src/features/<name>/ — feature modules (api/, components/, hooks/, types.ts)
-src/components/ui/ — shadcn primitives (CLI-managed, do not edit directly)
-src/components/widgets/ — reusable composed components (project-owned)
-src/router.tsx — route definitions (not filesystem convention)
-src/lib/constants/env.ts — centralized VITE_* env access
+```
+src/pages/            — route components
+src/features/         — feature modules (api, hooks, components)
+src/components/       — shared UI
+src/lib/              — clients and utilities
+```
 
 ## Skills
 
@@ -48,12 +43,9 @@ Add new project skills here whenever you repeat a workflow more than once.
 | `templatecentral:standards`     | drift check, validation patterns                                   |
 
 ## Rules (always)
-
-- `VITE_*` env vars are shipped to the browser — never API keys, tokens, or secrets
-- All user input / API responses validated with Zod at every boundary
-- Named exports only (except tooling configs); `function` declarations for components
-- No secrets in code or `VITE_*` vars — use server-side proxy for sensitive calls
-- Comments explain _why_, not _what_ — no commented-out code, no change-narration (`// was X, now Y`); own-line over trailing. See `templatecentral:standards (code-standards)`
+- Named exports only in application code
+- Validate forms with Zod
+- No secrets in `VITE_*` variables
 
 ## AI Harness
 
@@ -61,9 +53,9 @@ PreToolUse (Edit/Write/NotebookEdit): blocks secrets only (exit 2): `.env*` (exc
 UserPromptSubmit: pattern-checks incoming prompts for injection phrases; exit 2 blocks the prompt.
 PostToolUse: incremental type-check (`pnpm exec tsc --noEmit --incremental`) and a comment-hygiene scan (change-narration comments, oversized comment blocks — patterns from `.claude/comment-hygiene-patterns.txt`) after every Edit/Write. Both feedback-only — findings reach Claude as `additionalContext`, never a block.
 Stop hook: runs the full test suite when there are uncommitted changes; exit 2 feeds failures to Claude via stderr; exit 0 on pass (Claude Code caps consecutive Stop continuations — 8 by default). SubagentStop: type-gates a subagent's uncommitted changes (read-only Explore/Plan agents skipped).
-Hook wiring: every `settings.json` hook is `"command": "<bin>", "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/<script>"]` — an array-valued `command` is silently ignored by Claude Code.
-Git hooks: none — lefthook was removed from this repo (a pull request: Demo does not support it), so commit-time format/lint/typecheck/secret-scan run only via the Claude Code hooks above and CI.
-CI (the CI host — the project's own pipelines, which already cover the harness gates, so no templateCentral gates template is seeded): the shared SHARED_TEMPLATES `pr_hygiene_pipeline` runs the gitleaks secret scan (`gitleaks_scan_job`) and the harness integrity check (`verify_harness_job`, which runs `.claude/verify-harness.sh`); the project pipeline also owns lint, typecheck, tests, changed-line coverage and lockfile-in-sync. No build pipeline or build-validation policy is defined for this repo yet — until one is, the git hooks above are the only gate.
+Hook wiring: every `settings.json` hook is `"command": "<bin>", "args": ["<script>"]`; an array-valued `command` is ignored.
+Git hooks: none — the hook runner was removed from this repo, so commit-time format, lint and typecheck run only via the Claude Code hooks above and CI.
+CI (the team's own pipelines, which already cover the harness gates, so no templateCentral gates template is seeded): a shared pipeline template runs the secret scan and the harness integrity check, and the project pipeline also owns lint, tests and the deploy.
 Project skills: `.claude/skills/` | Manifest: `.claude/harness.json`
 Context load order (context only — not enforcement, broad → specific): managed policy → `~/.claude/CLAUDE.md` → `CLAUDE.md` `@AGENTS.md` (optional, Claude Code) → this file → `.claude/rules/*.md` (lazy per-directory). Hard enforcement: PreToolUse hooks in `settings.json` only.
 
@@ -88,5 +80,9 @@ Before branching: `git fetch -p` then update `main` (`git checkout main && git p
 - Don't vendor third-party plugin skills — re-author the workflow as a project skill tuned to this repo.
 
 ## Project-Specific Notes
-
 <!-- [[post-harness]] — reserved for trace capture and meta-harness integration (v5.0+) -->
+
+- `docs/overview.md` — product background and glossary. Read before starting unrelated work.
+- `TODO.md` — backlog of improvements. Check before picking new work.
+- Builds run in the team's own pipeline, not in GitHub Actions; the pipeline owns lint, tests and deploy.
+- The dev server pins a bundler flag because the default one breaks hydration for the UI kit in use.
