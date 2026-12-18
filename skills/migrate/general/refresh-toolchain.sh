@@ -5,6 +5,7 @@
 # TypeScript: lefthook, prettier, knip and the `prepare` script in package.json; `lefthook: false` under allowBuilds and minimumReleaseAge in pnpm-workspace.yaml;
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
 # fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
+# fastapi pyright: pyrightconfig.json is written from the template (strict) with the project's own venvPath, venv, pythonVersion, pythonPlatform, include, exclude and ignore from [tool.pyright] when pyproject.toml has one; the [tool.pyright] table and its sub-tables are then removed from pyproject.toml (the file wins), every other byte unchanged; a file already present with a table beside it only loses the table.
 # fastapi importlinter baseline: layers are the seeded order cut to the regular packages under src/; a layer a higher layer reaches by any import chain (through any package under src/) is left out. Limit: a namespace package (a src/ directory without __init__.py) is never a layer; it only counts as a link in a chain, and a NOTE names it when it carries a seeded layer name.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
@@ -626,11 +627,61 @@ fi
 pc=$P/pyrightconfig.json
 if [ ! -e "$pc" ] && [ ! -L "$pc" ]; then
   if grep -q '^\[tool\.pyright\]' "$pt" 2>/dev/null; then
-    # pyright reads pyrightconfig.json and ignores [tool.pyright] once the file exists, so a seeded file would silently replace the project's own settings: write none.
-    echo "NOTE: pyproject.toml has [tool.pyright], so no pyrightconfig.json was written (pyright would use the file and ignore that section). Edit [tool.pyright] yourself: set typeCheckingMode = \"strict\" and add the seeded helpers scripts/check-comments.py, scripts/assertless_tests_py.py, scripts/py-env.py and .claude/.harness-base to its exclude. Plain \`pyright src/\` can then report errors the project never had; use the baselined wrapper \`bash scripts/gate-baselined.sh types -- pyright src/\`."
+    if [ -z "$pyx" ]; then
+      echo "NOTE: pyproject.toml has [tool.pyright] and no pyrightconfig.json: move it into pyrightconfig.json (adopt-install.md fastapi step 8) and add the seeded helpers to its exclude."
+    else
+      "$pyx" -I - "$pt" "$SK/template/pyrightconfig.json" "$pc" <<'PY' || stop "cannot write $pc"
+import json, sys, tomllib
+src, tpl, dst = sys.argv[1:4]
+c = json.load(open(tpl))
+mine = tomllib.load(open(src, "rb")).get("tool", {}).get("pyright", {})
+for k in ("venvPath", "venv", "pythonVersion", "pythonPlatform", "include", "exclude", "ignore"):
+    if k in mine: c[k] = mine[k]
+open(dst, "w").write(json.dumps(c, indent=2) + "\n")
+print("NOTE: wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml; the file wins over the table, so the table is removed from pyproject.toml next. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors.")
+PY
+    fi
   else
     cp -- "$SK/template/pyrightconfig.json" "$pc" || stop "cannot write $pc"
     echo "Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project's own, then add the seeded helpers to its exclude. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors."
+  fi
+fi
+# The [tool.pyright] table (and its sub-tables) is removed once pyrightconfig.json exists: the file wins, so two configs hide which one runs. Only those lines go; the edit must re-parse, keep every other table equal and drop the table, else nothing is written.
+if regular "$pc" && regular "$pt" && grep -Eq '^[[:space:]]*\[[[:space:]]*tool[[:space:]]*\.[[:space:]]*pyright[[:space:]]*(\.[^]]*)?\]' "$pt"; then
+  if [ -z "$pyx" ]; then
+    echo "NOTE: pyproject.toml still has [tool.pyright] beside pyrightconfig.json, which wins over it: remove the table yourself (no python 3.11+ here to edit it safely)."
+  else
+    "$pyx" -I - "$pt" <<'PY' || stop "cannot edit $pt"
+import re, sys, tomllib
+f = sys.argv[1]
+raw = open(f, newline="").read()
+lines = raw.splitlines(keepends=True)
+hdr = re.compile(r'^\s*\[\[?\s*[A-Za-z_][\w.\- "\']*\]\]?\s*(#.*)?$')
+pyr = re.compile(r'^\s*\[\s*tool\s*\.\s*pyright\s*(\.[^\]]*)?\]\s*(#.*)?$')
+out, i, n = [], 0, len(lines)
+while i < n:
+    ln = lines[i].rstrip("\r\n")
+    if not pyr.match(ln):
+        out.append(lines[i]); i += 1; continue
+    j = i + 1
+    while j < n and not hdr.match(lines[j].rstrip("\r\n")): j += 1
+    while j < n and not lines[j].strip(): j += 1
+    if j >= n:
+        while out and not out[-1].strip(): out.pop()
+    i = j
+new = "".join(out)
+try:
+    a, b = tomllib.loads(raw), tomllib.loads(new)
+    t = a.get("tool", {}); t.pop("pyright", None)
+    if not t: a.pop("tool", None)
+    ok = a == b
+except Exception:
+    ok = False
+if not ok:
+    print("NOTE: pyproject.toml has [tool.pyright] beside pyrightconfig.json, which wins over it, and the table could not be removed safely: remove it yourself."); sys.exit(0)
+open(f, "w", newline="").write(new)
+print("NOTE: moved [tool.pyright] out of pyproject.toml: pyrightconfig.json wins over the table, so the table was removed (the settings it held are in the file where the project had set them; check strictness and excludes there).")
+PY
   fi
 fi
 if regular "$pc"; then

@@ -299,9 +299,38 @@ out=$(refresh "$T/fb")
 has "fastapi: project pythonpath kept" 'pythonpath = ["app"]' "$T/fb/pyproject.toml"
 has "fastapi: project ignore kept" 'ignore = ["S101"]' "$T/fb/pyproject.toml"
 case "$out" in *"S101"*) ok "fastapi: project ignore of a seeded rule is reported" ;; *) no "fastapi: ignored seeded rule not reported: $out" ;; esac
-if [ -e "$T/fb/pyrightconfig.json" ]; then no "fastapi: pyrightconfig.json written next to [tool.pyright]"; else ok "fastapi: no pyrightconfig.json beside an existing [tool.pyright]"; fi
-has "fastapi: the project's [tool.pyright] is left as it was" 'venv = ".env"' "$T/fb/pyproject.toml"
-case "$out" in *"[tool.pyright]"*"no pyrightconfig.json was written"*) ok "fastapi: NOTE names the existing [tool.pyright] section" ;; *) no "fastapi: no pyright NOTE: $out" ;; esac
+has "fastapi: pyrightconfig written from [tool.pyright]" '"venv": ".env"' "$T/fb/pyrightconfig.json"
+has "fastapi: pyrightconfig keeps the project python" '"pythonVersion": "3.12"' "$T/fb/pyrightconfig.json"
+has "fastapi: pyrightconfig strict" '"strict"' "$T/fb/pyrightconfig.json"
+has "fastapi: pyrightconfig gets the seeded excludes" 'scripts/assertless_tests_py.py' "$T/fb/pyrightconfig.json"
+if grep -q 'tool.pyright' "$T/fb/pyproject.toml"; then no "fastapi: [tool.pyright] still in pyproject.toml"; else ok "fastapi: [tool.pyright] removed from pyproject.toml"; fi
+case "$out" in *"moved [tool.pyright]"*) ok "fastapi: NOTE names the table that moved" ;; *) no "fastapi: no move NOTE: $out" ;; esac
+# the rest of pyproject.toml is byte-identical to a refresh of the same file that never had the table: table in the middle (with a sub-table, before [tool.ruff.lint]) and at EOF
+PRE='[tool.ruff]\nline-length = 100\n'
+TBL='[tool.pyright]\nvenvPath = "."\nvenv = ".env"\n\n[tool.pyright.defineConstant]\nDEBUG = true\n'
+POST='[tool.ruff.lint]\nselect = ["E", "F"]\n'
+for shape in mid eof; do
+  mkdir -p "$T/pm-$shape" "$T/pn-$shape"; seed "$T/pm-$shape" fastapi; seed "$T/pn-$shape" fastapi
+  rm -f "$T/pm-$shape/pyrightconfig.json" "$T/pn-$shape/pyrightconfig.json"
+  if [ "$shape" = mid ]; then
+    printf "$PRE\n$TBL\n$POST" >"$T/pm-$shape/pyproject.toml"; printf "$PRE\n$POST" >"$T/pn-$shape/pyproject.toml"
+  else
+    printf "$PRE\n$POST\n$TBL" >"$T/pm-$shape/pyproject.toml"; printf "$PRE\n$POST" >"$T/pn-$shape/pyproject.toml"
+  fi
+  refresh "$T/pm-$shape" >/dev/null; refresh "$T/pn-$shape" >/dev/null
+  eq "$(cat "$T/pn-$shape/pyproject.toml")" "$(cat "$T/pm-$shape/pyproject.toml")" "fastapi: table at $shape removed, every other byte of pyproject.toml as without it"
+  has "fastapi: table at $shape: file written with the project venv" '"venv": ".env"' "$T/pm-$shape/pyrightconfig.json"
+  c1=$(cat "$T/pm-$shape/pyproject.toml" "$T/pm-$shape/pyrightconfig.json" | cksum); out=$(refresh "$T/pm-$shape")
+  eq "$c1" "$(cat "$T/pm-$shape/pyproject.toml" "$T/pm-$shape/pyrightconfig.json" | cksum)" "fastapi: table at $shape: a second refresh changes nothing"
+  case "$out" in *"moved [tool.pyright]"*) no "fastapi: table at $shape: second refresh printed the move NOTE again" ;; *) ok "fastapi: table at $shape: second refresh prints no move NOTE" ;; esac
+done
+# a file already present beside a table: table removed, file kept as it was, NOTE
+mkdir -p "$T/pf"; seed "$T/pf" fastapi
+printf '[tool.ruff]\nline-length = 100\n\n[tool.pyright]\nvenv = ".other"\n' >"$T/pf/pyproject.toml"
+out=$(refresh "$T/pf")
+if grep -q 'tool.pyright' "$T/pf/pyproject.toml"; then no "fastapi: file present: table still in pyproject.toml"; else ok "fastapi: file present: table removed"; fi
+if grep -q '.other' "$T/pf/pyrightconfig.json"; then no "fastapi: file present: file was rewritten from the table"; else ok "fastapi: file present: file kept as it was"; fi
+case "$out" in *"moved [tool.pyright]"*) ok "fastapi: file present: NOTE printed" ;; *) no "fastapi: file present: no NOTE: $out" ;; esac
 mkdir -p "$T/fn"; seed "$T/fn" fastapi
 rm -f "$T/fn/pyrightconfig.json"
 out=$(refresh "$T/fn")
