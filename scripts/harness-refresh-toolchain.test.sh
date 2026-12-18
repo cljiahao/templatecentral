@@ -299,7 +299,7 @@ out=$(refresh "$T/fb")
 has "fastapi: project pythonpath kept" 'pythonpath = ["app"]' "$T/fb/pyproject.toml"
 has "fastapi: project ignore kept" 'ignore = ["S101"]' "$T/fb/pyproject.toml"
 case "$out" in *"S101"*) ok "fastapi: project ignore of a seeded rule is reported" ;; *) no "fastapi: ignored seeded rule not reported: $out" ;; esac
-[ ! -e "$T/fb/pyrightconfig.json" ] && ok "fastapi: no pyrightconfig.json beside an existing [tool.pyright]" || no "fastapi: pyrightconfig.json written next to [tool.pyright]"
+if [ -e "$T/fb/pyrightconfig.json" ]; then no "fastapi: pyrightconfig.json written next to [tool.pyright]"; else ok "fastapi: no pyrightconfig.json beside an existing [tool.pyright]"; fi
 has "fastapi: the project's [tool.pyright] is left as it was" 'venv = ".env"' "$T/fb/pyproject.toml"
 case "$out" in *"[tool.pyright]"*"no pyrightconfig.json was written"*) ok "fastapi: NOTE names the existing [tool.pyright] section" ;; *) no "fastapi: no pyright NOTE: $out" ;; esac
 mkdir -p "$T/fn"; seed "$T/fn" fastapi
