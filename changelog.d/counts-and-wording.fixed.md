@@ -1,1 +1,0 @@
-- Wording only: the CONTRIBUTING.md timeout job counts match the workflows, the gate-ratchet first-push message and `first_push` comment say remote-tracking refs, and the seeded fastapi `pyproject.toml` comments name the gate that guards `omit` entries.

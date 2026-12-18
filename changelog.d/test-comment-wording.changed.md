@@ -1,1 +1,0 @@
-- Comments in five of the repo's own test scripts now say what each case proves or which defect it guards against, instead of naming the review step that added it. No test logic, case name or expected output changes.

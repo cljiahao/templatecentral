@@ -1,1 +1,0 @@
-- The harness-live, template-copy and version-check test scripts now run their independent cases in parallel through a shared `scripts/parallel-cases.sh` helper. Every case still runs, output stays in file order, and any failing case still fails the script. Timing-sensitive pieces (the seeded hook stdin bound) run alone after the parallel pool, so the 5 second bound is unchanged.

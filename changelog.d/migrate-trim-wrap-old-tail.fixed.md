@@ -1,2 +1,0 @@
-- `agents-trim.sh` wraps an old templateCentral AGENTS.md tail that has no `templatecentral-tail` markers, so the trim reaches the lean size without a hand wrap. A tail is recognised only when its `## AI Harness` text is made of lines a release seeded (`superseded-agents-tail.txt`); any other tail stays as it is with a NOTE naming the foreign line.
-  Any line inside the tail (wrapped or marked) that templateCentral did not write is moved above the block under `## Project notes kept from the old tail` and listed in the output, never overwritten.

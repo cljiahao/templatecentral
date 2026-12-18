@@ -1,1 +1,0 @@
-- The change-size gate no longer lets a change hide line growth as deleted frame or header lines of `.claude/harness.json` during a bootstrap: a deleted brace, `seeded_files` opener or header key counts unless an added line of the same key in the same diff replaces it (an honest refresh), one credit per added line.

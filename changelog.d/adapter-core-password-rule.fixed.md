@@ -1,1 +1,0 @@
-- The shared adapter core (OpenCode, Codex and Pi guards) now blocks an obvious `password=value` / `password: value` literal in a prompt, with the same rule as the seeded `user-prompt-guard` hooks; a parity test runs the same probes through the cjs hook and the core.

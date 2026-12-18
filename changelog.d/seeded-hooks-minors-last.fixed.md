@@ -1,2 +1,0 @@
-- A staged-only lint run in the seeded pre-commit no longer offers every other baselined file as removable: the REMOVABLE note covers only the files the run was given. A new finding is still judged on every file.
-- The seeded pre-push verify failure text names the stale generated types after a branch switch and says to delete them and rebuild; the affected-tests note names a local-path or file URL origin as such. Full suite still runs on those origins.
