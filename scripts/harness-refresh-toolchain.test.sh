@@ -379,6 +379,12 @@ for kind in symlink dir; do
   has "fastapi: $kind at pyrightconfig.json: the table stays" '[tool.pyright]' "$T/nr-$kind/pyproject.toml"
   case "$out" in *"pyrightconfig.json is not a regular file"*"nothing was written"*) ok "fastapi: $kind at pyrightconfig.json: NOTE names the path" ;; *) no "fastapi: $kind at pyrightconfig.json: $out" ;; esac
 done
+# a symlink to an existing regular file is no regular config either: the target stays byte-identical, the table stays, the NOTE names the path
+pyfx nr-live "$RUFF"$'\n'"$TBL"; printf '{\n  "typeCheckingMode": "strict"\n}\n' >"$T/nr-live.target"; ln -s "$T/nr-live.target" "$T/nr-live/pyrightconfig.json"
+want=$(cksum <"$T/nr-live.target"); out=$(refresh "$T/nr-live")
+eq "$want" "$(cksum <"$T/nr-live.target")" "fastapi: symlink to a regular file: the target is byte-unchanged"
+has "fastapi: symlink to a regular file: the table stays" '[tool.pyright]' "$T/nr-live/pyproject.toml"
+case "$out" in *"$T/nr-live/pyrightconfig.json is not a regular file"*) ok "fastapi: symlink to a regular file: NOTE names the path" ;; *) no "fastapi: symlink to a regular file: $out" ;; esac
 if [ -e "$T/nowhere.json" ]; then no "fastapi: the dangling link was written through"; else ok "fastapi: the dangling link was not written through"; fi
 # a file already present beside a table: table removed, file kept as it was, NOTE
 mkdir -p "$T/pf"; seed "$T/pf" fastapi
