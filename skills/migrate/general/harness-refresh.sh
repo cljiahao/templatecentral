@@ -37,7 +37,7 @@
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
 # Every variable an EXIT trap reads starts empty, so an early exit (--keep, a die) never trips set -u.
-TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF=''
+TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF='' TCOUT='' GREGEN=0
 
 NEWSUF=.templatecentral-new
 NL='
@@ -571,7 +571,7 @@ if [ -d "$P/.git" ] || [ -f "$P/.git" ]; then
   if [ -z "$(git -C "$P" config --get templatecentral.base 2>/dev/null)" ] && ! git -C "$P" rev-parse --verify --quiet refs/heads/main >/dev/null 2>&1; then
     DEFB=$(git -C "$P" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)
     case "$DEFB" in
-      ''|origin/main) [ "$DEFB" = origin/main ] || echo "NOTE: this repository has no local main and no origin/HEAD: tell the seeded pre-push which branch to diff against with: git config templatecentral.base origin/<default-branch>" ;;
+      '') echo "NOTE: this repository has no local main and no origin/HEAD: tell the seeded pre-push which branch to diff against with this command (pick the default branch from git branch -r): git config templatecentral.base origin/<default-branch>" ;;
       *[!A-Za-z0-9._/-]*) echo "NOTE: origin/HEAD names an unusual branch ($DEFB): set it yourself with: git config templatecentral.base <ref>" ;;
       *) git -C "$P" config templatecentral.base "$DEFB" && echo "git config templatecentral.base = $DEFB (the default branch is not main; the seeded pre-push diffs against it; change it with git config templatecentral.base <ref>)" ;;
     esac
@@ -761,11 +761,17 @@ if [ "$GB" -eq 1 ]; then
         vite-react) [ -d "$P/${BUNDLE_DIR:-.}/dist" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output dist)" ;;
       esac
     else
-      if [ -z "${VIRTUAL_ENV:-}" ] && [ ! -d "$P/.venv" ]; then GBNEED="$GBNEED${NL}  - install the dependencies into the project's virtual environment (.venv): python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt"; fi
+      # A usable environment is any of: an active VIRTUAL_ENV, a venv folder in the project (.venv, venv, env), a poetry environment, or a python that can import the project's framework.
+      PYOK=0
+      [ -z "${VIRTUAL_ENV:-}" ] || PYOK=1
+      for pvd in .venv venv env; do [ ! -f "$P/$pvd/pyvenv.cfg" ] || PYOK=1; done
+      if [ "$PYOK" -eq 0 ] && command -v poetry >/dev/null 2>&1 && [ -n "$(cd "$P" && poetry env info -p 2>/dev/null)" ]; then PYOK=1; fi
+      if [ "$PYOK" -eq 0 ] && command -v python3 >/dev/null 2>&1 && (cd "$P" && python3 -c 'import fastapi' >/dev/null 2>&1); then PYOK=1; fi
+      if [ "$PYOK" -eq 0 ]; then GBNEED="$GBNEED${NL}  - install the dependencies into a virtual environment the run can see (activate it, or create .venv): python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt (a poetry or uv environment works when it is active or poetry can name it)"; fi
       jvv=$(sed -n 's/^JSCPD_VERSION="\{0,1\}\([0-9][0-9.]*\)"\{0,1\}$/\1/p' "$P/.claude/ci-gates.sh" 2>/dev/null | head -n 1)
       if [ -n "$jvv" ] && command -v npx >/dev/null 2>&1 && ! (cd "$P" && npx --offline "jscpd@$jvv" --version >/dev/null 2>&1); then GBNEED="$GBNEED${NL}  - prime the jscpd cache (network, once): npx jscpd@$jvv --version"; fi
     fi
-    if [ -n "$GBNEED" ]; then die "--gate-baseline needs the project installed and built first, or it records an incomplete baseline that the ratchet later refuses to complete. Do this, then run it again (nothing was written):$GBNEED"; fi
+    if [ -n "$GBNEED" ]; then die "--gate-baseline needs the project installed and built first, or it records an incomplete baseline that the ratchet later refuses to complete. Do this, then run it again (nothing was written):$GBNEED${NL}If this project is installed and built in a way this check cannot see, set TC_REFRESH_SKIP_BUILD_CHECK=1 for the run."; fi
   fi
 fi
 if [ -n "$BASEDIR" ]; then
@@ -822,7 +828,7 @@ OLDHM_ROWS
   [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: after git rm -r .$OLDHM, run this refresh again (--apply --allow-dirty) to drop its records."
 fi
 RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
-trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ"' EXIT
+trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" ${WROTE:+"$WROTE.live"} "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ" "$TCOUT"' EXIT
 NEWFILES=
 FAILED=0
 WLIST=
@@ -1242,10 +1248,9 @@ echo "live check:"
 bash "$GEN/harness-live.sh" "$P" >"${WROTE}.live" 2>&1; LIVE=$?
 cat "${WROTE}.live"
 if [ "$LIVE" -ne 0 ]; then
-  grep '^FAIL' "${WROTE}.live" >"${WROTE}.livefail" || true
-  echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline)is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again."
+  echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again."
 fi
-rm -f -- "${WROTE}.live" "${WROTE}.livefail"
+rm -f -- "${WROTE}.live"
 if [ -n "$DEFER_NOTES" ] && ! bash "$GEN/check-complexity-rule.sh" "$P" >/dev/null 2>&1; then printf '%s\n' "$DEFER_NOTES"; fi
 # No CI file and no "ci": "external" record: the live check fails on the CI workflow row. The step is named here, so the owner of an external pipeline does not have to find it.
 if [ "$LIVE" -ne 0 ] && [ "$CI" = none ] && [ -f "$HJ" ]; then
@@ -1284,10 +1289,10 @@ if [ "$GB" -eq 1 ]; then
           if [ -n "$VHROW" ] && [ "$VHROW" = "$VHPRE" ]; then
             HJN=$(mktemp "$P/.claude/.tc-refresh.XXXXXX") || die "cannot create a temp file in $P/.claude"
             if awk -v h="$(sha "$VHF")" '{ if (match($0, /"origin_hash": "[0-9a-f]*", "path": ".claude\/verify-harness.sh"/)) { $0 = substr($0, 1, RSTART - 1) "\"origin_hash\": \"" h "\", \"path\": \".claude/verify-harness.sh\"" substr($0, RSTART + RLENGTH); n++ } print } END { if (n != 1) exit 3 }' "$HJ" >"$HJN" && chmod "$(mode_of "$HJ")" "$HJN" && mv -f -- "$HJN" "$HJ"; then echo "guard line: re-recorded the .claude/verify-harness.sh hash in .claude/harness.json (no other row is touched)"
-            else rm -f -- "$HJN"; echo "guard line: could not re-record the verify-harness.sh hash; run: bash .claude/regen-harness.sh (a human step)"; GBRC=1; fi
-          else echo "guard line: .claude/verify-harness.sh differed from its manifest hash before this run, so the hash is left as it is; run: bash .claude/regen-harness.sh (a human step)"; fi
-        else rm -f -- "$GLT"; echo "guard line: FAILED to rewrite the guard= block; run: bash .claude/regen-harness.sh (a human step), or the first push is refused with GUARD LINE SHORT"; GBRC=1; fi ;;
-      *) echo "guard line: could not derive it (bash .claude/verify-harness.sh --guard-line failed); run: bash .claude/regen-harness.sh (a human step), or the first push is refused with GUARD LINE SHORT"; GBRC=1 ;;
+            else rm -f -- "$HJN"; echo "guard line: could not re-record the verify-harness.sh hash; run: bash .claude/regen-harness.sh (a human step)"; GBRC=1; GREGEN=1; fi
+          else echo "guard line: .claude/verify-harness.sh differed from its manifest hash before this run, so the hash is left as it is; run: bash .claude/regen-harness.sh (a human step)"; GREGEN=1; fi
+        else rm -f -- "$GLT"; echo "guard line: FAILED to rewrite the guard= block; run: bash .claude/regen-harness.sh (a human step), or the first push is refused with GUARD LINE SHORT"; GBRC=1; GREGEN=1; fi ;;
+      *) echo "guard line: could not derive it (bash .claude/verify-harness.sh --guard-line failed); run: bash .claude/regen-harness.sh (a human step), or the first push is refused with GUARD LINE SHORT"; GBRC=1; GREGEN=1 ;;
     esac
   fi
   echo "Put .claude/gate-baseline.txt under review: it may only shrink after this change (the gate ratchet refuses growth once the merge base carries scripts/gate-baseline.sh; see harness-refresh.md)."
@@ -1324,16 +1329,18 @@ if [ -s "$KEPTF" ]; then while IFS= read -r kp; do echo "NEEDS YOU: $kp: kept be
 [ "$N_GONE" -eq 0 ] || echo "GONE is not an error: $N_GONE file(s) were seeded by an earlier run and this version no longer seeds them, so the refresh leaves them as they are and deleted nothing. Keep a file that is yours or that your project uses. Delete one by hand only when you do not want it."
 # NEXT lists every step the first commit needs, in an order a user can follow with no refusal: the pre-commit env-example check has no baseline (stale names go first) and the pre-commit docs-check needs the recorded baseline, so both come before the commit.
 # The baseline step is printed only while .claude/gate-baseline.txt does not exist: once it is recorded there is nothing left to do.
-[ "$APPLY" -ne 1 ] || set_base_cfg
+[ "$APPLY" -ne 1 ] || [ "$FAILED" -ne 0 ] || set_base_cfg
 NEXT_BASE=0
 if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ]; then NEXT_BASE=1; fi
 NEXT_ENV=0
 if [ "$FAILED" -eq 0 ] && [ -n "${ENVSTALE_STEPS:-}" ]; then NEXT_ENV=1; fi
+NEXT_REGEN=0
+if [ "$GREGEN" -eq 1 ]; then NEXT_REGEN=1; fi
 if [ "$FAILED" -eq 0 ]; then
-  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
+  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
   else echo "Review with git diff, then commit the refresh as one change."; fi
 fi
-if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ]; then
+if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ]; then
   if [ "$NEXT_BASE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
   nstep=0
   if [ "$NEXT_ENV" -eq 1 ]; then
@@ -1347,8 +1354,9 @@ EOF
       [ -n "$envsl" ] || continue
       efile=${envsl##* in }; enames=$(printf '%s' "${envsl% in *}" | tr ',' ' ')
       eexp=
-      for en in $enames; do case "$en" in *[!A-Za-z0-9_]*|'') ;; *) eexp="$eexp -e '/^[#[:space:]]*$en=/d'" ;; esac; done
-      [ -z "$eexp" ] || echo "     sed -i.tc-bak$eexp \"$efile\" && rm \"$efile.tc-bak\""
+      for en in $enames; do case "$en" in *[!A-Za-z0-9_]*|'') ;; *) eexp="$eexp -e '/^$en=/d'" ;; esac; done
+      qf=$(printf '%q' "$efile"); qb=$(printf '%q' "$efile.tc-bak")
+      [ -z "$eexp" ] || echo "     sed -i.tc-bak$eexp $qf && rm $qb"
     done <<EOF2
 $ENVSTALE_STEPS
 EOF2
@@ -1357,7 +1365,11 @@ EOF2
     nstep=$((nstep + 1))
     echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
-    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It also rewrites the guard= line of verify-harness.sh when a merge added one, so no regen-harness.sh step follows. It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It also rewrites the guard= line of verify-harness.sh when a merge added one, and re-records that file's hash, so no regen-harness.sh step follows unless the run prints one. It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+  fi
+  if [ "$NEXT_REGEN" -eq 1 ]; then
+    nstep=$((nstep + 1))
+    echo "  $nstep. Run \`bash .claude/regen-harness.sh\` in the project (a human step; it re-hashes the seeded files and rewrites the guard= line): the refresh could not rewrite the guard= line or re-record the verify-harness.sh hash itself (see the guard line message above), and the first push is refused with GUARD LINE SHORT or MODIFIED until it runs."
   fi
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE" -eq 1 ] && echo ', with .claude/gate-baseline.txt')."
 fi

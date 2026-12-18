@@ -20,6 +20,7 @@
 # because they are the project's own settings, not a guard; the merge copies them as the project wrote them, so review them in the diff.
 # A broad project allow rule (Bash(*), a bare Read) covers a seeded deny rule, so the settings merge refuses until a human removes or narrows it; the merge never edits it.
 # It never edits .claude/harness.json: the merged file differs from its recorded hash until a human runs .claude/regen-harness.sh, which is the human check of the merge.
+# The take-the-template path for any other path reads the recorded hash with python3; without python3 it finds none and refuses (fail-safe: merge by hand).
 # Exit 0 merged, 1 refused, 2 usage error. Needs bash 3.2+, cmp, awk, mv, and python3 for settings.json. No secret or .env file is read.
 set -u
 
@@ -58,6 +59,20 @@ if [ -L "$P/.claude" ]; then refuse ".claude is a symlink"; fi
 for f in "$REL" "$SC"; do
   if [ -L "$P/$f" ]; then refuse "$f is a symlink"; fi
 done
+if [ "$TAKE" -eq 1 ]; then
+  # The take path writes beside the target and into .claude: no parent directory of the target may be a link, so no write leaves the project.
+  pd=$(dirname -- "$REL"); acc=
+  if [ "$pd" != . ]; then
+    oldifs=$IFS; IFS=/
+    for comp in $pd; do
+      acc=${acc:+$acc/}$comp
+      case "$comp" in ''|.|..) IFS=$oldifs; refuse "$REL has a path part that is not a plain directory name" ;; esac
+      if [ -L "$P/$acc" ]; then IFS=$oldifs; refuse "$acc is a symlink, so a write to $REL could leave the project"; fi
+    done
+    IFS=$oldifs
+  fi
+  [ ! -L "$P/.claude/.harness-base" ] || refuse ".claude/.harness-base is a symlink"
+fi
 [ -f "$P/$SC" ] || refuse "$SC does not exist: run harness-refresh.sh --apply first, it writes that file"
 [ -f "$P/$REL" ] || refuse "$REL does not exist, so there is nothing to merge into; copy $SC to $REL by hand if you want the template as it is"
 
@@ -560,11 +575,24 @@ Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.s
       END { if (n != 1) exit 3 }' "$HJF" >"$HJT" || refuse "cannot record the new hash: .claude/harness.json has no single one-line entry for $REL (run bash .claude/regen-harness.sh by hand after taking the file)"
     cp -- "$P/$SC" "$TMPF" || refuse "cannot copy $SC"
     basef=$P/.claude/.harness-base/$REL
-    if [ -L "$P/.claude/.harness-base" ] || [ -L "$basef" ]; then refuse ".claude/.harness-base or its copy of $REL is a symlink"; fi
+    if [ -L "$basef" ]; then refuse ".claude/.harness-base copy of $REL is a symlink"; fi
     chmod "$(mode_of "$HJF")" "$HJT" || refuse "cannot set the mode of the new .claude/harness.json"
+    chmod -- "$(mode_of "$P/$REL")" "$TMPF" || refuse "cannot set the mode of the new $REL"
+    # Manifest first, then the file; the old manifest is put back when the file cannot be replaced, so a failure leaves both as they were.
+    HJB=$(mktemp "$P/.claude/.tc-merge-hb.XXXXXX") || die "cannot create a temp file in $P/.claude"
+    trap '[ -z "$TMPF" ] || rm -f -- "$TMPF"; [ -z "${HJT:-}" ] || rm -f -- "$HJT"; [ -z "${HJB:-}" ] || rm -f -- "$HJB"' EXIT
+    cp -p -- "$HJF" "$HJB" || refuse "cannot back up .claude/harness.json"
+    mv -f -- "$HJT" "$HJF" || refuse "cannot write .claude/harness.json"
+    HJT=
+    if ! mv -f -- "$TMPF" "$P/$REL"; then
+      mv -f -- "$HJB" "$HJF" && HJB= || echo "harness-merge: WARNING: could not restore .claude/harness.json from $HJB; run: bash .claude/regen-harness.sh (a human step)" >&2
+      refuse "cannot write $REL (the manifest is as it was)"
+    fi
+    TMPF=
+    rm -f -- "$HJB"; HJB=
     if [ -f "$basef" ]; then cp -- "$P/$SC" "$basef" || echo "harness-merge: WARNING: could not update $basef; run bash scripts/check-harness-base.sh" >&2; fi
-    finish "took the template for $REL: your file is the copy .claude/harness.json records as seeded (no edit of yours is lost), and the manifest row now holds the new hash, so it stays a seeded file. Next: git add $REL .claude/harness.json (no regen-harness.sh step is needed for this file)."
-    if mv -f -- "$HJT" "$HJF"; then HJT=; else echo "harness-merge: WARNING: $REL was replaced but .claude/harness.json could not be written; run: bash .claude/regen-harness.sh (a human step)" >&2; exit 1; fi
+    if rm -f -- "$P/$SC" && [ ! -e "$P/$SC" ]; then rmmsg="Replaced $REL and removed $SC."; else rmmsg="Replaced $REL."; echo "harness-merge: WARNING: could not remove $SC; delete it yourself." >&2; fi
+    echo "took the template for $REL: your file matched the copy .claude/harness.json records as seeded (or a shipped release body), and the manifest row now holds the new hash, so it stays a seeded file. $rmmsg Next: git add $REL .claude/harness.json (no regen-harness.sh step is needed for this file)."
 
 esac
 exit 0

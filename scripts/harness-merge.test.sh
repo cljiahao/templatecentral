@@ -15,6 +15,7 @@ trap '[ -d "$T" ] && rm -rf "$T"' EXIT
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] got [$3]"; fail=1; fi; }
 contains() { case "$3" in *"$2"*) echo "ok   $1" ;; *) echo "FAIL $1: [$2] not in [$3]"; fail=1 ;; esac; }
+absent() { case "$3" in *"$2"*) echo "FAIL $1: [$2] found in [$3]"; fail=1 ;; *) echo "ok   $1" ;; esac; }
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 # fixture <name> <rel> <project content file> <template file>: a project dir with the project's file and the sidecar
 fixture() { local d=$T/$1; mkdir -p "$d/$(dirname "$2")"; cp "$3" "$d/$2"; cp "$4" "$d/$2.templatecentral-new"; echo "$d"; }
@@ -445,6 +446,23 @@ printf 'x __TC_NAME__\n' >"$T/ph.sh"
 d=$(fixture tk4 scripts/p.sh "$T/old-body.sh" "$T/ph.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
 out=$(run "$d" scripts/p.sh); check "take: placeholder template exits 1" 1 $?
 check "take: placeholder refusal leaves the file" "old seeded body" "$(cat "$d/scripts/p.sh")"
+
+# a symlinked parent directory: the take writes nothing outside the project
+d=$(fixture tk5 scripts/p.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+mkdir -p "$T/elsewhere"; cp -R "$d/scripts/." "$T/elsewhere/"; rm -rf "$d/scripts"; ln -s "$T/elsewhere" "$d/scripts"
+out=$(run "$d" scripts/p.sh); check "take: symlinked parent exits 1" 1 $?
+contains "take: symlinked parent names the link" "scripts is a symlink" "$out"
+check "take: nothing was written outside the project" "old seeded body" "$(cat "$T/elsewhere/p.sh")"
+check "take: no temp file left outside" 0 "$(find "$T/elsewhere" -name '.tc-merge*' | wc -l | tr -d ' ')"
+# the pristine-list branch: the file is a shipped release body that the manifest no longer records
+SCB="$ROOT/tests/fixtures/pristine-history/session-context.v6.0.0.body"
+d=$(fixture tk6 .claude/hooks/session-context.sh "$SCB" "$T/new-body.sh"); mkseed "$d" .claude/hooks/session-context.sh "$(printf 'not this one\n' | sha /dev/stdin)"
+out=$(run "$d" .claude/hooks/session-context.sh); check "take: a shipped release body is taken" 0 $?
+check "take: shipped body file is the template" "new template body" "$(cat "$d/.claude/hooks/session-context.sh")"
+check "take: shipped body row holds the new hash" 1 "$(grep -c "\"origin_hash\": \"$(sha "$T/new-body.sh")\", \"path\": \".claude/hooks/session-context.sh\"" "$d/.claude/harness.json")"
+contains "take: success line says the file matched the manifest copy" "your file matched the copy" "$out"
+absent "take: success line makes no claim about lost edits" "no edit of yours is lost" "$out"
+check "take: no temp or backup left in .claude" 0 "$(find "$d/.claude" -name '.tc-merge*' | wc -l | tr -d ' ')"
 
 [ "$fail" -eq 0 ] && echo "all harness-merge checks passed"
 exit "$fail"

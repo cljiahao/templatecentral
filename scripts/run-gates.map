@@ -338,6 +338,7 @@ scripts/regen-harness-retired.test.sh	bash scripts/regen-harness-retired.test.sh
 scripts/pristine-history.test.sh	bash scripts/pristine-history.test.sh
 tests/fixtures/pristine-history/*	bash scripts/pristine-history.test.sh
 tests/fixtures/pristine-history/*	bash scripts/harness-compat-guard.test.sh
+tests/fixtures/pristine-history/*	bash scripts/harness-merge.test.sh
 scripts/harness-merge.test.sh	bash scripts/harness-merge.test.sh
 scripts/harness-compat-guard.test.sh	bash scripts/harness-compat-guard.test.sh
 scripts/harness-compat-guard.test.sh	bash scripts/harness-merge.test.sh

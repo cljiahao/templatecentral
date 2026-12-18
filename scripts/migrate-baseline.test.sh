@@ -529,5 +529,22 @@ check "NB no baseline file was written" no "$([ -e "$T/nb/$BL" ] && echo yes || 
 out=$(bash "$REFRESH" "$T/nb" --apply --allow-dirty --gate-baseline 2>&1)
 absent "NB with the preflight skipped (fixtures only) the refusal does not print" "needs the project installed and built first" "$out"
 
+contains "NB the refusal names the escape" "TC_REFRESH_SKIP_BUILD_CHECK=1" "$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV bash "$REFRESH" "$T/nb" --apply --allow-dirty --gate-baseline 2>&1)"
+
+# ---- python: a virtual environment the project folder does not hold is accepted; none at all is refused ----
+rm -rf "$T/pe" && cp -R "$A" "$T/pe" && rm -rf "$T/pe/node_modules" "$T/pe/dist" "$T/pe/.next" "$T/pe/.venv" && rm -f "$T/pe/$BL" "$T/pe/package.json"
+printf 'fastapi\n' >"$T/pe/requirements.txt"; mkdir -p "$T/pe/src"
+out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV PATH="$T/nopy:$PATH" bash "$REFRESH" "$T/pe" --stack fastapi --apply --allow-dirty --gate-baseline 2>&1)
+if printf '%s' "$out" | grep -q 'needs the project installed and built first'; then
+  contains "PY no environment: the refusal names the virtual environment step" "virtual environment the run can see" "$out"
+  out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK VIRTUAL_ENV="$T/elsewhere-venv" bash "$REFRESH" "$T/pe" --stack fastapi --apply --allow-dirty --gate-baseline 2>&1)
+  absent "PY an active VIRTUAL_ENV is accepted" "virtual environment the run can see" "$out"
+  mkdir -p "$T/pe/venv"; : >"$T/pe/venv/pyvenv.cfg"
+  out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV bash "$REFRESH" "$T/pe" --stack fastapi --apply --allow-dirty --gate-baseline 2>&1)
+  absent "PY a venv/ folder with pyvenv.cfg is accepted" "virtual environment the run can see" "$out"
+else
+  echo "FAIL PY fixture did not take the python route: $(printf '%s' "$out" | head -n 3)"; fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then echo "migrate-baseline: all probes passed"; else echo "migrate-baseline: FAILED"; fi
 exit "$fail"

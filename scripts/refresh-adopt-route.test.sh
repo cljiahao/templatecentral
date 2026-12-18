@@ -702,6 +702,15 @@ contains "stale env: NEXT names both stale names" "Stale: OLD_A in .env.example;
 contains "stale env: the lines stay in the file" "OLD_B=2" "$(cat "$T/n2/.env.example")"
 ep=$(step_pos 'Delete the stale line' "$out"); gp=$(step_pos 'gate-baseline` once' "$out"); cp=$(step_pos 'Commit the refresh as one change' "$out")
 eq "yes" "$([ -n "$ep" ] && [ -n "$gp" ] && [ -n "$cp" ] && [ "$ep" -lt "$gp" ] && [ "$gp" -lt "$cp" ] && echo yes || echo no)" "stale env: removal, baseline, commit come in that order"
+contains "stale env: the printed sed matches only uncommented NAME= lines" "-e '/^OLD_A=/d'" "$out"
+absent "stale env: the printed sed no longer matches commented lines" "[#[:space:]]*OLD_A" "$out"
+printf '# OLD_A=kept comment\n' >>"$T/n2/.env.example"
+sedcmd=$(printf '%s\n' "$out" | grep 'sed -i.tc-bak' | head -n 1 | sed 's/^ *//')
+(cd "$T/n2" && eval "$sedcmd" >/dev/null 2>&1)
+contains "stale env: the printed command removes the stale line" "OLD_A" "$(grep -c '^OLD_A=' "$T/n2/.env.example" | sed 's/^0$/OLD_A/')"
+contains "stale env: the printed command keeps a commented line" "# OLD_A=kept comment" "$(cat "$T/n2/.env.example")"
+eq "no" "$(present "$T/n2/.env.example.tc-bak")" "stale env: the printed command removes its backup"
+printf 'OLD_A=1\nOLD_B=2\n' >>"$T/n2/.env.example"
 grep -vE '^OLD_[AB]=' "$T/n2/.env.example" >"$T/n2/.env.new" && mv "$T/n2/.env.new" "$T/n2/.env.example"
 (cd "$T/n2" && PATH="$RUNPATH" bash scripts/check-env-example.sh >/dev/null 2>&1); eq "0" "$?" "stale env: after the printed step the seeded gate passes"
 printf 'NEW_STALE=1\n' >>"$T/n2/.env.example"

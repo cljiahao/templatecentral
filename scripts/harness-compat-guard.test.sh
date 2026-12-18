@@ -127,13 +127,26 @@ seed "$T/gb" 1 || exit 1
 bash "$GEN/harness-merge.sh" "$T/gb" .claude/verify-harness.sh >/dev/null 2>&1
 (cd "$T/gb" && bash .claude/regen-harness.sh >/dev/null 2>&1)
 (cd "$T/gb" && git add -A -f && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm adopt >/dev/null 2>&1)
-out=$(TC_REFRESH_SKIP_BUILD_CHECK=1 bash "$GEN/harness-refresh.sh" "$T/gb" --apply --allow-dirty --gate-baseline 2>&1)
+out=$(TC_REFRESH_SKIP_BUILD_CHECK=1 bash "$GEN/harness-refresh.sh" "$T/gb" --apply --allow-dirty --gate-baseline 2>&1); RUN2D=$out
 contains "2d the run says it rewrote the guard line" "guard line: rewrote the guard= block" "$out"
 check "2d the baseline file exists" yes "$([ -f "$T/gb/.claude/gate-baseline.txt" ] && echo yes || echo no)"
 check "2d the file line is what --guard-line prints now" "$(cd "$T/gb" && bash .claude/verify-harness.sh --guard-line)" "$(grep '^guard=' "$T/gb/.claude/verify-harness.sh")"
 check "2d one guard= line" 1 "$(grep -c '^guard=' "$T/gb/.claude/verify-harness.sh")"
 out=$(verify "$T/gb"); contains "2d verify-harness does not report GUARD LINE SHORT" "harness integrity OK" "$out"
 absent "2d no GUARD LINE SHORT" "GUARD LINE SHORT" "$out"
+
+echo "== 2e a drifted verify-harness.sh is not re-recorded, and NEXT asks for regen-harness.sh"
+# shellcheck disable=SC2016  # the backticks are literal text in the NEXT line
+check "2e the clean run printed no regen step" 0 "$(printf '%s\n' "$RUN2D" | grep -c 'Run `bash .claude/regen-harness.sh`')"
+seed "$T/gd" 1 || exit 1
+bash "$GEN/harness-merge.sh" "$T/gd" .claude/verify-harness.sh >/dev/null 2>&1
+(cd "$T/gd" && bash .claude/regen-harness.sh >/dev/null 2>&1)
+printf '# local note\n' >>"$T/gd/.claude/verify-harness.sh"
+(cd "$T/gd" && git add -A -f && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm adopt >/dev/null 2>&1)
+out=$(TC_REFRESH_SKIP_BUILD_CHECK=1 bash "$GEN/harness-refresh.sh" "$T/gd" --apply --allow-dirty --gate-baseline 2>&1)
+contains "2e the run says the hash is left as it is" "differed from its manifest hash before this run" "$out"
+# shellcheck disable=SC2016  # the backticks are literal text in the NEXT line
+contains "2e NEXT asks for regen-harness.sh" 'Run `bash .claude/regen-harness.sh`' "$out"
 
 echo "== 3 tamper: each edit is refused even with the manifest hash re-blessed"
 tamper() { # <name> <label> <sed script or function> <expected text>
