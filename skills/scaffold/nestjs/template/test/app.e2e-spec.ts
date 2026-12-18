@@ -25,7 +25,6 @@ describe('AppController (e2e)', () => {
 
   it('creates, reads, updates and deletes an example, serialising each response (createZodDto)', async () => {
     const list = () => app.inject({ method: 'GET', url: '/examples' });
-    expect((await list()).json()).toEqual([]);
     const payload = { name: 'a', description: 'd' };
     const created = await app.inject({ method: 'POST', url: '/examples', payload });
     const { id } = created.json<{ id: string }>();

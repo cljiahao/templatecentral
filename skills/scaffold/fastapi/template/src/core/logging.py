@@ -24,7 +24,7 @@ _SENSITIVE_KEYS = {
 }
 
 
-def _redact_sensitive(
+def redact_sensitive(
     _logger: Any, _method_name: str, event_dict: dict[str, Any]
 ) -> dict[str, Any]:
     """Redact sensitive values by key, recursing into nested dicts and sequences."""
@@ -72,7 +72,7 @@ _shared_processors: list[Any] = [
     structlog.processors.TimeStamper(fmt="iso"),
     structlog.processors.StackInfoRenderer(),
     structlog.processors.UnicodeDecoder(),
-    _redact_sensitive,
+    redact_sensitive,
 ]
 
 

@@ -6,6 +6,7 @@ import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter
 it('logs a serialisation failure, zod or not, and answers', () => {
   const reply = { status: vi.fn().mockReturnValue({ send: vi.fn() }) };
   const host = { switchToHttp: () => ({ getResponse: () => reply }) } as never;
+  vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   const error = new ZodSerializationException(new ZodError([]));
   const run = () => new HttpExceptionFilter().catch(error, host);
   run();
