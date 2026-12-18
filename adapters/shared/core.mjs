@@ -334,7 +334,8 @@ const CREDENTIALS = [
 ];
 const DB_URL = /(mongodb(\+srv)?|postgres(ql)?|mysql|redis|amqp):\/\/[^:\/\s@]*:[^@\s\/]+@(\[[^\]\s]*\]|[^\/:\s?#,]+)/gi;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
-// Identical to the regex in user-prompt-guard.cjs and .py; the parity test in core.test.mjs keeps them in step.
+// Identical to the regex in user-prompt-guard.cjs; the parity test in core.test.mjs runs the cjs hook. The py hook
+// (user-prompt-guard.py:47) carries the same pattern text, checked by review, not by test.
 const PASSWORD_ASSIGN = /(password|passwd)["']?[ \t]*[:=][ \t]*["']?(?=[A-Za-z0-9!@#%^&*_+=~-]*[0-9])[A-Za-z0-9!@#%^&*_+=~-]{8,}(?![A-Za-z0-9!@#%^&*_+=~\[(-]|\.[A-Za-z0-9_\[(])/i;
 
 function promptCredentialReason(prompt) {

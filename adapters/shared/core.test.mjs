@@ -71,6 +71,7 @@ const pwProbes = [
 for (const [text, want] of pwProbes) {
   const core = await judge({ kind: "prompt", text });
   const hook = spawnSync("node", [cjs], { input: JSON.stringify({ prompt: text }), encoding: "utf8" });
+  check(`password probe cjs ran: ${text}`, hook.error === undefined && typeof hook.status === "number", ` (error ${hook.error}, status ${hook.status})`);
   check(`password probe core: ${text}`, core.block === want, ` (got ${core.block})`);
   check(`password probe parity with cjs: ${text}`, core.block === (hook.status === 2), ` (core ${core.block}, cjs ${hook.status})`);
 }
