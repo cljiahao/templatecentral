@@ -505,6 +505,28 @@ PY
     START=$(date +%s); live_push; END=$(date +%s)
     check 0 "$EC" "probe 11j ($stack): an empty push passes ($OUT)"
     [ $((END - START)) -le 20 ]; check 0 "$?" "probe 11j ($stack): an empty push is quick"
+    # 11k fail fast: a failing cheap gate stops the push before the verify job starts; a passing one lets verify run (the control)
+    for gate in fail pass; do
+      live_seed "l9$gate$stack" "$stack"
+      python3 - "$D/lefthook.yml" "$gate" "$D/verify-ran" <<'PY'
+import sys
+p, gate, marker = sys.argv[1:4]
+src = open(p).read().split("\n")
+at = next(i for i, l in enumerate(src) if l.strip() == "commands:")
+tail = ["  commands:", "    cheap-gate:", "      run: " + ("echo cheap-gate-failed; exit 1" if gate == "fail" else "echo cheap-gate-ok"), "    verify:", "      run: touch " + marker]
+open(p, "w").write("\n".join(src[:at] + tail) + "\n")
+PY
+      echo 'export const k = 1' > "$D/src/k.ts"; live_commit k
+      live_push
+      if [ "$gate" = fail ]; then
+        check 1 "$EC" "probe 11k ($stack): a failing cheap gate refuses the push ($OUT)"
+        check 0 "$([ -e "$D/verify-ran" ] && echo 1 || echo 0)" "probe 11k ($stack): the verify job never started after the failing gate"
+      else
+        # The fixture edits lefthook.yml after the base commit, so the harness-base script (it runs after the commands) refuses this push; only the order matters here.
+        has "cheap-gate-ok" "$OUT" "probe 11k ($stack): the passing cheap gate ran"
+        check 1 "$([ -e "$D/verify-ran" ] && echo 1 || echo 0)" "probe 11k ($stack): the verify job runs after a passing gate"
+      fi
+    done
   done
 fi
 

@@ -32,8 +32,8 @@ commit-msg:
     conventional:
       run: bash .lefthook/commit-msg.sh {1}
 pre-push:
-  # Parallel: the jobs write to different places. The coverage check reads the report the tests write, so it runs inside verify, after the tests.
-  parallel: true
+  # Piped: the jobs run one after another and the first failure stops the push, so a push that fails a cheap gate never waits for the tests. Keep verify last: it holds the full test run, and the cheap gates before it take under 25 s together. The coverage check reads the report the tests write, so it runs inside verify.
+  piped: true
   scripts:
     # The harness base check. A script, not a command, because lefthook skips every pre-push command when the push has no added or changed file, so a push that only deletes a file would reach no command at all; a script always runs. The file is .lefthook/pre-push/harness-base, a one-line wrapper that runs scripts/check-harness-base.sh, which compares HEAD with the merge base with the remote default branch, read from that commit, so a commit that replaces verify-harness.sh cannot judge itself, and fails when the base cannot be read. A listed script that is missing fails the push.
     "harness-base":

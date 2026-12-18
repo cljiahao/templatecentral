@@ -32,8 +32,8 @@ ALLOW = {
     ("lockfile", "pnpm install --frozen-lockfile"): "keeps the lockfile in step with package.json; not a gate",
     ("conventional", "bash .lefthook/commit-msg.sh {1}"): "commit-message format helper",
     ("hook-shim", "bash scripts/hook-shim.sh check"): "checks the installed git hooks still call lefthook; local housekeeping",
-    ("verify", VERIFY_TS): "pre-push static checks and test run in parallel, then the coverage check; CI runs the full suite as its own steps, not a gate id",
-    ("verify", VERIFY_PY): "pre-push lint, type and test run in parallel, then the coverage check; CI runs the full suite as its own steps, not a gate id",
+    ("verify", VERIFY_TS): "pre-push static checks and test run in parallel (inside run-verify.sh, after the cheap gates passed), then the coverage check; CI runs the full suite as its own steps, not a gate id",
+    ("verify", VERIFY_PY): "pre-push lint, type and test run in parallel (inside run-verify.sh, after the cheap gates passed), then the coverage check; CI runs the full suite as its own steps, not a gate id",
     ("secret-scan", SECRET_SCAN): "if/else form: a missing scanner prints an install line instead of failing; the CI secret scan is the hard gate",
 }
 
@@ -43,7 +43,7 @@ JOB_KEYS = {"run", "glob", "exclude", "files", "root", "env", "tags", "fail_text
 # use_stdin hands the push's ref lines to a job. It is allowed on exactly one job, with exactly one value: the pre-push verify job, use_stdin: true. That job passes the lines to run-verify.sh, which classifies them and fails closed. Anywhere else it would feed a job input it does not read, so it is rejected.
 STDIN_ALLOW = {("pre-push", "verify"): "true"}
 # Keys of a hook block and the hook names a config may define.
-HOOK_KEYS = {"commands", "parallel", "scripts"}
+HOOK_KEYS = {"commands", "parallel", "piped", "scripts"}
 # The scripts block: lefthook skips every pre-push command when a push adds or changes no file (a push that only deletes), but always runs a script. So the one check that must see a deletion-only push is a script. This is the whole allow-list: a pre-push entry with this exact name and the single key runner: bash. A script is not a job, so no other script, hook or runner is accepted.
 SCRIPT_ALLOW = {("pre-push", "harness-base"): {"runner": "bash"}}
 HOOKS = {"pre-commit", "commit-msg", "pre-push"}
@@ -76,6 +76,7 @@ def jobs(path):
     hname = None
     section = None
     out = []
+    hookkeys = {}
     for ln in code_lines(path):
         if not ln.strip():
             continue
@@ -98,6 +99,7 @@ def jobs(path):
         if hook and ind == 2 and m and m.group(1) not in HOOK_KEYS:
             out.append((None, f"hook key '{m.group(1)}' is not one of {sorted(HOOK_KEYS)}", None, None, None))
         if hook and ind == 2 and m:
+            hookkeys.setdefault(hname, {})[m.group(1)] = m.group(2).strip()
             section = m.group(1)
             cur = None
             continue
@@ -122,6 +124,10 @@ def jobs(path):
                 if len(run) >= 2 and run[0] == run[-1] and run[0] in "'\"":
                     run = run[1:-1]
                 cur["run"] = run
+    # Fail fast: a pre-push hook runs its jobs one after another and stops at the first failure, so a push that fails a cheap gate never waits for the full test run. parallel: true would start the tests beside the gates.
+    pp = hookkeys.get("pre-push")
+    if pp is not None and (pp.get("piped") != "true" or pp.get("parallel", "false") != "false"):
+        out.append((None, "pre-push must hold piped: true and no parallel: true, so the first failing gate stops the push before the tests run", None, None, None))
     for o in out:
         if isinstance(o, tuple):
             yield o

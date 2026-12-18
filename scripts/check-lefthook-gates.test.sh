@@ -124,6 +124,12 @@ sub "$TS" "$T/stdin-gone.yml" $'      use_stdin: true\n' ''
 base 0 - "verify without use_stdin still passes the lint (run-verify then sees no stdin and runs the full set)" --lefthook "$T/stdin-gone.yml"
 printf 'pre-push:\n  skip: true\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookskip.yml"
 base 1 "BAD HOOK" "skip on a hook block fails" --lefthook "$T/hookskip.yml"
+sub "$TS" "$T/par.yml" $'  piped: true\n' $'  parallel: true\n' || bad "parallel probe did not edit the config"
+base 1 "pre-push must hold piped: true" "pre-push parallel: true instead of piped fails" --lefthook "$T/par.yml"
+sub "$TS" "$T/nopipe.yml" $'  piped: true\n' '' || bad "piped probe did not edit the config"
+base 1 "pre-push must hold piped: true" "pre-push with no piped key fails" --lefthook "$T/nopipe.yml"
+sub "$TS" "$T/both.yml" $'  piped: true\n' $'  piped: true\n  parallel: true\n' || bad "both probe did not edit the config"
+base 1 "pre-push must hold piped: true" "pre-push piped plus parallel fails" --lefthook "$T/both.yml"
 printf 'pre-rebase:\n  commands:\n    docs-check:\n      run: bash scripts/check-docs.sh\n' > "$T/hookname.yml"
 base 1 "BAD HOOK" "an unknown hook name fails" --lefthook "$T/hookname.yml"
 

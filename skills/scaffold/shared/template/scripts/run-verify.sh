@@ -7,6 +7,7 @@
 # Push edges: the verify job reads the pre-push stdin (lefthook use_stdin) and sorts each line "<local ref> <local sha> <remote ref> <remote sha>" into an allow-list of forms before anything runs. update: both shas set. new branch: remote sha all zeros. delete: local sha all zeros. Any other line (not four fields, a sha that is not 40 or 64 hex digits or whose length differs from the other, a remote ref outside refs/, a line with both shas zero, a blank line) fails closed, exit 1, and nothing runs.
 # A push whose every line is a delete sends no content: it prints one note and exits 0 without running either part, and leaves a marker in the git directory so the coverage step that follows in the same lefthook command skips too (check-shared-gates.sh coverage reads and removes it). A push with any other line runs as always, whatever deletes come with it. A new branch with no other ref proving a base, pushed to a remote that lists no branch (or whose branches cannot be listed), is a first push with no base: TC_FORCE_FULL=1 makes check-affected-tests.sh run the full suite, never the related run.
 # Will not catch: git push --no-verify, LEFTHOOK=0 or hooks removed locally (CI runs the full gates and is the backstop); the diff gates that skip on a first push (changelog, coverage diff-cover, gate-ratchet, workarounds, change-size, contract) still skip there, so CI is the backstop for them. A run with no stdin lines at all (a manual run, a terminal) knows no base, so it runs both parts with the full suite.
+# Time: when the tests ran to the end, it prints how long the pre-push took without them (the harness: the gates before verify and the static checks) against the 120 s pre-push budget, and how long the project's own tests took. Tests that make up the time after a harness within budget print a NOTE with the command that shows the slowest tests, not a failure; a harness over budget prints a WARNING. Nothing here fails the push, raises the budget or skips a gate.
 # Exit: 0 both parts passed or the push only deletes, 1 a part failed, the usage is wrong or a ref line is malformed, 2 it could not run (no temporary folder).
 set -uo pipefail
 
@@ -133,10 +134,60 @@ static_part() {
   esac
 }
 
+PREPUSH_BUDGET=120
+# TC_PREPUSH_BUDGET can only lower the budget (a probe uses 1); a larger or non-numeric value leaves 120.
+case "${TC_PREPUSH_BUDGET:-}" in '' | *[!0-9]*) ;; *) [ "$TC_PREPUSH_BUDGET" -ge "$PREPUSH_BUDGET" ] || PREPUSH_BUDGET=$TC_PREPUSH_BUDGET ;; esac
+# lefthook_age: seconds the lefthook process above this script has run, so the gates that ran before verify count as harness time. Falls back to this script's own run time when no lefthook ancestor is found.
+lefthook_age() {
+  local pid=$$ i=0 comm et d h m sec
+  while [ "$i" -lt 8 ] && [ "$pid" -gt 1 ]; do
+    pid=$(ps -o ppid= -p "$pid" 2> /dev/null | tr -d ' ') || break
+    [ -n "$pid" ] || break
+    comm=$(ps -o comm= -p "$pid" 2> /dev/null) || break
+    case "${comm##*/}" in
+      lefthook*)
+        et=$(ps -o etime= -p "$pid" 2> /dev/null | tr -d ' ')
+        d=0
+        case "$et" in *-*) d=${et%%-*}; et=${et#*-} ;; esac
+        case "$et" in
+          *:*:*) h=${et%%:*}; m=${et#*:}; sec=${m#*:}; m=${m%%:*} ;;
+          *:*) h=0; m=${et%%:*}; sec=${et#*:} ;;
+          *) return 1 ;;
+        esac
+        case "$d$h$m$sec" in *[!0-9]*) return 1 ;; esac
+        echo $((10#$d * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$sec))
+        return 0
+        ;;
+    esac
+    i=$((i + 1))
+  done
+  return 1
+}
+# report_time <tests seconds>: the harness and project-test split of this push.
+report_time() {
+  local tests=$1 total harness slow
+  total=$(lefthook_age) || total=$SECONDS
+  [ "$total" -ge "$tests" ] || total=$tests
+  harness=$((total - tests))
+  if [ "$harness" -gt "$PREPUSH_BUDGET" ]; then
+    echo "run-verify: WARNING pre-push harness ${harness} s is over the ${PREPUSH_BUDGET} s budget; project tests ${tests} s. Time each job of the pre-push block in lefthook.yml to find the slow gate; do not skip one."
+  elif [ "$total" -gt "$PREPUSH_BUDGET" ]; then
+    case "$stack" in
+      py) slow="pytest --durations=20" ;;
+      *) slow="pnpm exec vitest run --reporter=verbose (it prints every test with its time; read the slowest files)" ;;
+    esac
+    echo "run-verify: NOTE pre-push: harness ${harness} s (budget ${PREPUSH_BUDGET} s ok); project tests ${tests} s, which is the project's own suite. Find the slowest tests with: ${slow}. Speed up or split them and keep the coverage; this is a task to fix, not to bypass (no --no-verify, no skipped gate)."
+  else
+    echo "run-verify: pre-push so far: harness ${harness} s (budget ${PREPUSH_BUDGET} s ok); project tests ${tests} s"
+  fi
+}
+
 # Each part is its own process group (job control), so stopping a part stops the runner it started too.
 set -m
 static_part > "$tmp/static.log" 2>&1 &
 spid=$!
+tests_start=$SECONDS
+tests_secs=0
 bash scripts/check-affected-tests.sh "$stack" "${2:-origin}" > "$tmp/tests.log" 2>&1 &
 tpid=$!
 
@@ -173,6 +224,7 @@ while [ "$sdone" = 0 ] || [ "$tdone" = 0 ]; do
     wait "$tpid"
     trc=$?
     tdone=1
+    tests_secs=$((SECONDS - tests_start))
     if [ "$trc" != 0 ] && [ "$sdone" = 0 ]; then
       stop_group "$spid"
       wait "$spid" 2> /dev/null
@@ -198,5 +250,6 @@ elif [ "$trc" != 0 ]; then
 else
   cat "$tmp/static.log"
   cat "$tmp/tests.log"
+  report_time "$tests_secs"
 fi
 exit "$status"
