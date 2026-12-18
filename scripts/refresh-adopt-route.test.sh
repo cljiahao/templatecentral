@@ -795,7 +795,7 @@ out=$(run "$T/g5" --apply)
 eq "1" "$(printf '%s\n' "$out" | grep -cE '^ADD +scripts/lib\.sh')" "a missing scripts/lib.sh is reported ADD"
 eq "yes" "$(present "$T/g5/scripts/lib.sh")" "a missing scripts/lib.sh is written"
 eq "0" "$(cmp -s "$T/g5/scripts/lib.sh" "$ROOT/skills/scaffold/shared/template/scripts/lib.sh"; echo $?)" "the written scripts/lib.sh equals the template"
-# first apply (adopt route, no .claude/test-count.txt yet): later-step live items are NOTEs; a second apply and real drift keep the FAIL
+# first apply (adopt route, manifest without the "applied" line): later-step live items are NOTEs; a second apply and real drift keep the FAIL
 runp() { local d=$1; shift; PATH="$T/nodebin:/usr/bin:/bin" bash "$SCRIPT" "$d" "$@" 2>&1; }
 seed "$T/f1" nestjs adopt
 rm -f "$T/f1/.claude/test-count.txt"; commit_all "$T/f1" f1
@@ -819,6 +819,18 @@ contains "first apply: real settings drift is a FAIL" "FAIL settings.json disabl
 commit_all "$T/f2" f2b
 out=$(runp "$T/f2" --apply --allow-dirty)
 contains "second apply: real settings drift is a FAIL" "FAIL settings.json disableAllHooks" "$out"
+# the refresh re-adds a missing check-test-count.sh, so the file-absent state is simulated: test-count.txt gone before the second apply, which is still a later one (the manifest marker, not that file, says so)
+seed "$T/f4" nestjs adopt
+rm -f "$T/f4/.claude/test-count.txt" "$T/f4/scripts/check-test-count.sh"; commit_all "$T/f4" f4
+out=$(runp "$T/f4" --apply)
+contains "first apply, test-count inputs absent: lefthook binary is a NOTE" "NOTE lefthook binary:" "$out"
+rm -f "$T/f4/.claude/test-count.txt" "$T/f4/scripts/check-test-count.sh"
+contains "first apply records the applied marker" '"applied": true,' "$(cat "$T/f4/.claude/harness.json")"
+commit_all "$T/f4" f4b
+out=$(runp "$T/f4" --apply --allow-dirty); rc=$?
+contains "second apply, test-count.txt absent: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
+absent "second apply, test-count.txt absent: no first-apply NOTE" "NOTE lefthook binary:" "$out"
+eq "1" "$rc" "second apply, test-count.txt absent, exits 1"
 # a scaffold route never takes the first-apply downgrade, even with test-count.txt missing
 seed "$T/f3" nestjs scaffold
 rm -f "$T/f3/.claude/test-count.txt"; commit_all "$T/f3" f3
