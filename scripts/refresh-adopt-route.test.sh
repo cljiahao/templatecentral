@@ -2,6 +2,8 @@
 # Behavioural test: harness-refresh.sh reads the route from .claude/harness.json and, on "adopt", runs the adopt part on --apply.
 # One ok/FAIL line per assertion. Run from the repo root; foreground only.
 set -u
+# fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
+export TC_REFRESH_SKIP_BUILD_CHECK=1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/adoptroute.XXXXXX") || exit 1
@@ -456,7 +458,15 @@ printf 'minimumReleaseAge: 10080\r\nminimumReleaseAgeExclude:\r\n  - sharp@0.35.
 cp "$T/fw/pnpm-workspace.yaml" "$T/fw.orig"; commit_all "$T/fw" fw
 out=$(run "$T/fw" --apply)
 eq "5" "$(tr -cd '\r' <"$T/fw/pnpm-workspace.yaml" | wc -c | tr -d ' ')" "workspace split: every line keeps its CR"
-eq "yes" "$(cmp -s "$T/fw.orig" "$T/fw/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: the old file is kept as .tc-bak"
+eq "no" "$(present "$T/fw/pnpm-workspace.yaml.tc-bak")" "workspace split: git holds the original, so no .tc-bak is left behind"
+case "$out" in *"Removed pnpm-workspace.yaml.tc-bak: git holds the original"*) echo "ok   workspace split: the removal is named" ;; *) echo "FAIL workspace split: the removal is not named: $out"; fail=1 ;; esac
+# control: a workspace file git does not hold keeps its .tc-bak (the only copy of the original)
+seed "$T/fu" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fu/package.json"
+printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/fu/pnpm-workspace.yaml"
+cp "$T/fu/pnpm-workspace.yaml" "$T/fu.orig"
+out=$(run "$T/fu" --apply --allow-dirty)
+eq "yes" "$(cmp -s "$T/fu.orig" "$T/fu/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: an untracked original is kept as .tc-bak (control)"
 # lint rewire: a command split by tabs or runs of spaces is read like a plain one; --max-warnings in either spelling is dropped; a CRLF package.json is rewired too
 lintfix() { # name, lint command (JSON-escaped), line ending: a seeded adopt project whose package.json holds the given lint script
   seed "$T/$1" nestjs adopt
@@ -493,7 +503,7 @@ printf 'stale\n' >"$T/wb/pnpm-workspace.yaml.tc-new.1"; printf 'mine\n' >"$T/wb/
 out=$(run "$T/wb" --apply)
 eq "0" "$(find "$T/wb" -maxdepth 1 -name 'pnpm-workspace.yaml.tc-new.*' | wc -l | tr -d ' ')" "stale .tc-bak: no .tc-new.* temp file is left behind"
 eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/wb/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/wb/pnpm-workspace.yaml" && echo yes || echo no)" "stale .tc-bak (same bytes): the split finishes"
-eq "yes" "$(cmp -s "$T/wb.orig" "$T/wb/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "stale .tc-bak (same bytes): it is still the original file"
+eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-bak")" "stale .tc-bak (same bytes): git holds the original, so the copy is removed"
 eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-new.1")" "stale .tc-bak: a temp file of the earlier run is removed"
 eq "mine" "$(cat "$T/wb/pnpm-workspace.yaml.tc-newer" 2>/dev/null)" "stale .tc-bak: a user file named .tc-newer is untouched"
 eq "1" "$(grep -c '^sharp@0.35.4$' "$T/wb/.claude/release-age-exclude.txt")" "stale .tc-bak: the exclude is recorded once"

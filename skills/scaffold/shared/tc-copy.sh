@@ -406,17 +406,17 @@ if [ "$PART" = adopt ]; then
   gi_common=".agents${NL}.claude/skill-usage.log${NL}diff-cover.txt${NL}sbom.json"
   case "$V" in
     ts) gi_stack="/coverage${NL}*.tsbuildinfo${NL}/dist${NL}/dist/" ;;
-    py) gi_stack="/dist/${NL}.coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
+    py) gi_stack="/dist/${NL}.coverage${NL}.coverage.*${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
   esac
   gi_pats=()
   while IFS= read -r l; do [ -z "$l" ] || gi_pats+=("$l"); done <<TC_PATS
 $gi_common
 $gi_stack
 TC_PATS
-  # Patterns not in the stack's own .gitignore (sbom.json) come from this script, so source them from a temp list that holds both.
+  # Patterns not in the stack's own .gitignore (sbom.json, .coverage.* that pytest-xdist and pytest-cov write per worker) come from this script, so source them from a temp list that holds both.
   srcl="$TGT/.gitignore.tc-src.$$"
   tmpnew "$srcl" || stop "cannot create $srcl"
-  { cat "$SK/template/.gitignore"; printf 'sbom.json\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
+  { cat "$SK/template/.gitignore"; printf 'sbom.json\n.coverage.*\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
   append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
   rm -f -- "$srcl"
   # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
@@ -611,6 +611,10 @@ JS
         ' "$pw" > "$pwt" || { rm -f -- "$pwt"; stop "cannot split the range excludes in $pw"; }
         cat "$pwt" > "$pw" || { rm -f -- "$pwt"; stop "cannot write $pw"; }
         rm -f -- "$pwt"
+        # When git holds the original (tracked, and HEAD has the same bytes), the backup is redundant and would stay as an untracked file: remove it and say how to undo.
+        if git -C "$TGT" ls-files --error-unmatch -- pnpm-workspace.yaml >/dev/null 2>&1 && [ "$(git -C "$TGT" show HEAD:pnpm-workspace.yaml 2>/dev/null | cksum)" = "$(cksum < "$pw.tc-bak")" ]; then
+          rm -f -- "$pw.tc-bak" && echo "Removed pnpm-workspace.yaml.tc-bak: git holds the original (undo the split with: git checkout -- pnpm-workspace.yaml)."
+        fi
       fi
       ex_ok=0
       ex=$(cd "$TGT" && bash "$SH/template/scripts/check-supply-chain.sh" --list-excludes) && ex_ok=1
