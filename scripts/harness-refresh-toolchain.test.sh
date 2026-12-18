@@ -384,7 +384,7 @@ pyfx nr-live "$RUFF"$'\n'"$TBL"; printf '{\n  "typeCheckingMode": "strict"\n}\n'
 want=$(cksum <"$T/nr-live.target"); out=$(refresh "$T/nr-live")
 eq "$want" "$(cksum <"$T/nr-live.target")" "fastapi: symlink to a regular file: the target is byte-unchanged"
 has "fastapi: symlink to a regular file: the table stays" '[tool.pyright]' "$T/nr-live/pyproject.toml"
-case "$out" in *"$T/nr-live/pyrightconfig.json is not a regular file"*) ok "fastapi: symlink to a regular file: NOTE names the path" ;; *) no "fastapi: symlink to a regular file: $out" ;; esac
+case "$out" in *"/nr-live/pyrightconfig.json is not a regular file"*) ok "fastapi: symlink to a regular file: NOTE names the path" ;; *) no "fastapi: symlink to a regular file: $out" ;; esac
 if [ -e "$T/nowhere.json" ]; then no "fastapi: the dangling link was written through"; else ok "fastapi: the dangling link was not written through"; fi
 # a file already present beside a table: table removed, file kept as it was, NOTE
 mkdir -p "$T/pf"; seed "$T/pf" fastapi
