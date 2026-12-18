@@ -454,6 +454,13 @@ out=$(run "$d" scripts/p.sh); check "take: symlinked parent exits 1" 1 $?
 contains "take: symlinked parent names the link" "scripts is a symlink" "$out"
 check "take: nothing was written outside the project" "old seeded body" "$(cat "$T/elsewhere/p.sh")"
 check "take: no temp file left outside" 0 "$(find "$T/elsewhere" -name '.tc-merge*' | wc -l | tr -d ' ')"
+# a symlinked folder under .harness-base is refused too, and nothing is written through it
+d=$(fixture tk7 scripts/p.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+mkdir -p "$T/basefar"; rm -rf "$d/.claude/.harness-base/scripts"; mkdir -p "$d/.claude/.harness-base"; ln -s "$T/basefar" "$d/.claude/.harness-base/scripts"
+out=$(run "$d" scripts/p.sh); check "take: symlinked base subfolder exits 1" 1 $?
+contains "take: symlinked base subfolder names the link" ".claude/.harness-base/scripts is a symlink" "$out"
+check "take: nothing was written through the base link" 0 "$(find "$T/basefar" -type f | wc -l | tr -d ' ')"
+check "take: the project file is untouched" "old seeded body" "$(cat "$d/scripts/p.sh")"
 # the pristine-list branch: the file is a shipped release body that the manifest no longer records
 SCB="$ROOT/tests/fixtures/pristine-history/session-context.v6.0.0.body"
 d=$(fixture tk6 .claude/hooks/session-context.sh "$SCB" "$T/new-body.sh"); mkseed "$d" .claude/hooks/session-context.sh "$(printf 'not this one\n' | sha /dev/stdin)"

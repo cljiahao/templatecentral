@@ -220,6 +220,29 @@ h0=$(sha "$T/nn/package.json")
 out=$(PATH="$T/bin:/usr/bin:/bin" bash "$SCRIPT" "$T/nn" --apply 2>&1); eq "1" "$?" "node absent: --apply exits 1"
 contains "node absent: the adopt part is reported FAILED" "FAILED   adopt part" "$out"
 eq "$h0" "$(sha "$T/nn/package.json")" "node absent: package.json untouched"
+
+echo "== the base config: written once, only after a clean apply, and only from origin/HEAD"
+# nobase <dir>: a committed project whose only local branch is dev, so there is no local main
+nobase() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm nb >/dev/null 2>&1; git branch -m dev); }
+basecfg() { git -C "$1" config --get templatecentral.base 2>/dev/null || echo unset; }
+seed "$T/bc1" nestjs adopt; nobase "$T/bc1"
+(cd "$T/bc1" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
+out=$(run "$T/bc1" --apply)
+eq "origin/main" "$(basecfg "$T/bc1")" "base config: origin/HEAD = origin/main is written (no local main)"
+contains "base config: the write is announced" "git config templatecentral.base = origin/main" "$out"
+git -C "$T/bc1" config templatecentral.base origin/mine
+out=$(run "$T/bc1" --apply --allow-dirty)
+eq "origin/mine" "$(basecfg "$T/bc1")" "base config: a later apply does not rewrite a value that is set"
+absent "base config: a later apply does not announce a write" "git config templatecentral.base =" "$out"
+seed "$T/bc2" nestjs adopt; nobase "$T/bc2"
+out=$(run "$T/bc2" --apply)
+eq "unset" "$(basecfg "$T/bc2")" "base config: no origin/HEAD writes nothing"
+contains "base config: the NOTE prints the exact command" "git config templatecentral.base origin/<default-branch>" "$out"
+seed "$T/bc3" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/bc3/package.json"; nobase "$T/bc3"
+(cd "$T/bc3" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
+out=$(PATH="$T/bin:/usr/bin:/bin" bash "$SCRIPT" "$T/bc3" --apply 2>&1); eq "1" "$?" "base config: the failing apply exits 1"
+eq "unset" "$(basecfg "$T/bc3")" "base config: a failed apply writes nothing"
 echo "== complexity rule: refresh adds it where the shape is closed"
 commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # lintsha <pyproject>: the keys the C901 step owns (select, ignore, mccabe), so a test that a file is "untouched" ignores the seeded rule set the toolchain step adds beside them

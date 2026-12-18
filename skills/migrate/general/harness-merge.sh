@@ -72,6 +72,15 @@ if [ "$TAKE" -eq 1 ]; then
     IFS=$oldifs
   fi
   [ ! -L "$P/.claude/.harness-base" ] || refuse ".claude/.harness-base is a symlink"
+  # the base copy lives under .harness-base/<dir>: no folder on that path may be a link either
+  if [ "$pd" != . ]; then
+    acc=; oldifs=$IFS; IFS=/
+    for comp in $pd; do
+      acc=${acc:+$acc/}$comp
+      if [ -L "$P/.claude/.harness-base/$acc" ]; then IFS=$oldifs; refuse ".claude/.harness-base/$acc is a symlink, so the base copy of $REL could leave the project"; fi
+    done
+    IFS=$oldifs
+  fi
 fi
 [ -f "$P/$SC" ] || refuse "$SC does not exist: run harness-refresh.sh --apply first, it writes that file"
 [ -f "$P/$REL" ] || refuse "$REL does not exist, so there is nothing to merge into; copy $SC to $REL by hand if you want the template as it is"
