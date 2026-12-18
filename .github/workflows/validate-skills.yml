@@ -136,8 +136,6 @@ jobs:
         run: bash scripts/harness-refresh.test.sh --check-shards-selftest
       - name: Harness refresh tests, shard 1 of 3
         run: bash scripts/harness-refresh.test.sh --shard 1/3
-      - name: Harness refresh convergence tests
-        run: bash scripts/harness-refresh-converge.test.sh
 
   harness-refresh-tests-2:
     name: Harness refresh tests, shard 2/3
@@ -158,20 +156,8 @@ jobs:
         run: bash scripts/harness-refresh.test.sh --check-shards-selftest
       - name: Harness refresh tests, shard 2 of 3
         run: bash scripts/harness-refresh.test.sh --shard 2/3
-      - name: Harness refresh toolchain tests
-        run: bash scripts/harness-refresh-toolchain.test.sh
-      - name: Unsupported stack stop tests
-        run: bash scripts/adopt-unsupported-stack.test.sh
-      - name: Harness merge tests
-        run: bash scripts/harness-merge.test.sh
-      - name: Harness compat guard= tests
-        run: bash scripts/harness-compat-guard.test.sh
-      - name: Harness refresh manifest key tests
-        run: bash scripts/harness-refresh-keys.test.sh
-      - name: Regen-harness retired rows tests
-        run: bash scripts/regen-harness-retired.test.sh
-      - name: Pristine history tests
-        run: bash scripts/pristine-history.test.sh
+      - name: Harness refresh convergence tests
+        run: bash scripts/harness-refresh-converge.test.sh
 
   harness-refresh-tests-3:
     name: Harness refresh tests, shard 3/3
@@ -194,6 +180,34 @@ jobs:
         run: bash scripts/harness-refresh.test.sh --shard 3/3
       - name: Harness refresh superseded-file tests
         run: bash scripts/harness-refresh-stale-guard.test.sh
+      - name: Unsupported stack stop tests
+        run: bash scripts/adopt-unsupported-stack.test.sh
+      - name: Harness merge tests
+        run: bash scripts/harness-merge.test.sh
+      - name: Harness compat guard= tests
+        run: bash scripts/harness-compat-guard.test.sh
+      - name: Harness refresh manifest key tests
+        run: bash scripts/harness-refresh-keys.test.sh
+      - name: Regen-harness retired rows tests
+        run: bash scripts/regen-harness-retired.test.sh
+      - name: Pristine history tests
+        run: bash scripts/pristine-history.test.sh
+
+  harness-refresh-toolchain-tests:
+    name: Harness refresh toolchain tests
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Harness refresh toolchain tests
+        run: bash scripts/harness-refresh-toolchain.test.sh
 
   seeded-boundaries-nextjs:
     name: Import-boundary gate tests, nextjs
@@ -919,6 +933,7 @@ jobs:
       - harness-refresh-tests-1
       - harness-refresh-tests-2
       - harness-refresh-tests-3
+      - harness-refresh-toolchain-tests
       - complexity-real-tests
       - refresh-adopt-route-tests
       - lint-negative-tests-1
