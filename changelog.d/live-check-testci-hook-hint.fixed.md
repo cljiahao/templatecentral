@@ -1,0 +1,1 @@
+- The live check's hint for a `pretest:ci` or `posttest:ci` script now matches the seeded design: move the project's test:ci work to `test:ci:project`, unchained, because only the project's own pipeline runs it. It no longer tells adopters to chain it. The hint for `precheck` and `postcheck` is unchanged.

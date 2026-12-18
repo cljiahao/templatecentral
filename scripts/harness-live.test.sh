@@ -848,6 +848,10 @@ for hook in precheck postcheck pretest:ci posttest:ci; do
   svx vite-react; set_pkg "$T/svx" "$hook" 'true'; out=$(run "$T/svx"); check "$hook script defined: exits 1" 1 $?
   case "$hook" in *check) sc=check ;; *) sc=test:ci ;; esac
   contains "$hook script defined: refused" "FAIL package.json script $sc: package.json defines pre$sc or post$sc" "$out"
+  case "$sc" in
+    test:ci) contains "$hook script defined: test:ci hint is unchained" "move the project's test:ci work to test:ci:project, unchained: only the project's own pipeline runs it" "$out"; case "$out" in *"chain the work as test:ci:project"*) echo "FAIL $hook script defined: test:ci hint still says chain"; fail=1 ;; esac ;;
+    *) contains "$hook script defined: check hint chains" "chain the work as check:project instead" "$out" ;;
+  esac
 done
 # BOM and optionalDependencies
 svx vite-react; set_pkg "$T/svx" bom; svx_accepted 'control, package.json with a BOM' check
