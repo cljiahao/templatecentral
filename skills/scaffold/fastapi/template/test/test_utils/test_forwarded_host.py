@@ -2,6 +2,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from starlette.types import Message
 
 from app import ForwardedHostMiddleware
 
@@ -12,12 +13,15 @@ def host_for(trusted: str, client: tuple[str, int] | None) -> bytes | None:
     async def inner(scope: Any, *_args: Any) -> None:
         seen.update(scope)
 
-    async def noop(*_args: Any) -> None:
+    async def receive() -> Message:
+        return {"type": "http.request"}
+
+    async def send(_message: Message) -> None:
         return None
 
     headers = [(b"host", b"internal"), (b"x-forwarded-host", b"public.test, other")]
     scope = {"type": "http", "headers": headers, "client": client}
-    asyncio.run(ForwardedHostMiddleware(inner, trusted=trusted)(scope, noop, noop))
+    asyncio.run(ForwardedHostMiddleware(inner, trusted=trusted)(scope, receive, send))
     return next((v for k, v in seen["headers"] if k == b"host"), None)
 
 
