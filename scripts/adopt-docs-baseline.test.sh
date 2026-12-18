@@ -5,6 +5,8 @@
 # Probes: the old link passes, a new link fails (also behind 25 recorded ones), a hand-raised count is growth, a fixed link is stale and pruned,
 # a malformed, linked or unreadable baseline exits 2, a missing wrapper exits 2, and a scaffold (no baseline) is unchanged.
 set -uo pipefail
+# fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
+export TC_REFRESH_SKIP_BUILD_CHECK=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHARED="$REPO_ROOT/skills/scaffold/shared"
