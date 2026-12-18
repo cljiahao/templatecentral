@@ -1,3 +1,4 @@
     mutation:
+      priority: 50
       # Runs the seeded mutation tool on the whole source files this branch touches and fails on a surviving mutant; prints a not-set-up line when templatecentral:add mutation-testing has not run.
       run: bash scripts/check-mutation-diff.sh

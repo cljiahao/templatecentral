@@ -301,6 +301,7 @@ skills/scaffold/shared/template/scripts/check-head-match.sh	bash scripts/seeded-
 scripts/seeded-format.test.sh	bash scripts/seeded-format.test.sh
 scripts/seeded-exec-bits.test.sh	bash scripts/seeded-exec-bits.test.sh
 scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
+scripts/seeded-tmp-files.test.sh	bash scripts/seeded-tmp-files.test.sh
 scripts/adoption-bootstrap.test.sh	bash scripts/adoption-bootstrap.test.sh
 scripts/verify-harness-base.test.sh	bash scripts/verify-harness-base.test.sh
 skills/scaffold/shared/template/.claude/verify-harness.sh	bash scripts/verify-harness-base.test.sh

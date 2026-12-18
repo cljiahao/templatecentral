@@ -4,6 +4,9 @@ coverage
 pnpm-lock.yaml
 .claude
 
+# pnpm's own atomic-write temp file (pnpm audit and pnpm licenses write _tmp_<pid>_<hex> in the project root while the other pre-push jobs run). No setting moves it, so a parallel prettier --check . must not read it: it is gone before prettier opens it.
+_tmp_*
+
 # Enforcement-layer config — human-reviewed, never auto-formatted.
 # Prettier would otherwise rewrite these (yaml quoting/whitespace), drifting them from the
 # harness-integrity baseline and failing verify-harness.sh on the first push / in CI.

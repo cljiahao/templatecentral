@@ -310,6 +310,7 @@ nfiles=$(wc -l < "$specs" | tr -d ' ')
 if [ "${first:-0}" = 1 ]; then
   nseeded=$(wc -l < "$wd/seeded.lst" | tr -d ' ')
   printf 'check-comments: %s: %s project files equal their seeded copy and are left out; %s source files are judged.\n' "${wclabel:-first push}" "$nseeded" "$nfiles"
+  if [ "$ci" = 0 ]; then printf 'check-comments: hint: this mode judges every tracked source file, not only your changes. Once the remote base branch is fetched (git fetch origin), a run judges only the files this branch changed.\n'; fi
 fi
 if [ "$nfiles" = 0 ]; then
   if [ "$all" = 1 ] && [ "$src_seen" = 0 ]; then

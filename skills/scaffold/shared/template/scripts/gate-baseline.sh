@@ -253,7 +253,7 @@ compare_gate() {
     if [ -n "$rfile" ] && [ ! -L "$rfile" ]; then { awk -v p="$GATE " 'index($0, p) != 1' "$rfile" 2>/dev/null; [ -z "$rkey" ] || printf '%s\n' "$rkey"; } >"$W/seen.new" 2>/dev/null && cat "$W/seen.new" >"$rfile" 2>/dev/null; fi
   fi
   if [ "$NNEW" -gt 0 ]; then echo "gate-baseline: $GATE has findings beyond $BREL. Fix them; the baseline may not grow." >&2; return 1; fi
-  if [ "$NREM" -gt 0 ]; then echo "gate-baseline: $GATE has $NREM file(s) with fewer findings than recorded; run prune to lower the counts."; fi
+  if [ "$NREM" -gt 0 ]; then echo "gate-baseline: $GATE has $NREM file(s) with fewer findings than recorded; lower the counts with: bash scripts/gate-baseline.sh run prune $GATE"; fi
   echo "gate-baseline: $GATE ok (no new finding)"
   return 0
 }
@@ -531,7 +531,7 @@ gate_run() {
         *) (cd "$ROOT" && bash "scripts/$f") >"$W/out.txt" 2>&1; RCV=$? ;;
       esac
       if [ "$g" = dockerfile ] && [ "$RUNMODE" != check ] && [ "$RUNMODE" != prune ] && grep -q 'hadolint is not installed' "$W/out.txt" 2>/dev/null; then
-        SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded (CI runs hadolint and finds more). Install hadolint, then re-run --gate-baseline"; return 1
+        SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded, and CI (which always runs hadolint) will report the Dockerfile findings until one is. Install hadolint, then re-run --gate-baseline (or only this gate: bash scripts/gate-baseline.sh run record dockerfile), and commit .claude/gate-baseline.txt"; return 1
       fi ;;
   esac
   return 0
