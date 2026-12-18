@@ -672,10 +672,31 @@ lhproj() { # name, range ("" = no lefthook): a project that holds the range and 
 }
 lhproj lh-low "^2.2.0"
 out=$(toolchain "$T/lh-low")
-eq "^$MINV" "$(lhver "$T/lh-low")" "lefthook ^2.2.0 is raised to the seeded min_version"
+SEEDLH=$(sed -n 's/^[[:space:]]*"lefthook":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/skills/scaffold/nextjs/template/package.json" | head -n 1)
+# the code raises to the seeded range when its floor meets min_version, else to ^min_version
+case "$SEEDLH" in "^$MINV") WANTLH=$SEEDLH ;; *) WANTLH="^$MINV" ;; esac
+eq "$WANTLH" "$(lhver "$T/lh-low")" "lefthook ^2.2.0 is raised to the seeded range (the seeded min_version floor)"
 case "$out" in *"Raised lefthook from ^2.2.0"*"pnpm install"*) ok "the raise is said aloud with the pnpm install step" ;; *) no "no raise message: $out" ;; esac
 before=$(cksum <"$T/lh-low/package.json"); toolchain "$T/lh-low" >/dev/null
 eq "$before" "$(cksum <"$T/lh-low/package.json")" "a second run leaves the raised range alone"
+# Ranges outside the allow-list stay untouched and each prints one NOTE naming the package, its range and the manual step.
+probe() { # name, range, expected NOTE fragment ("" = a raise): the range is kept, the output carries the fragment
+  lhproj "$1" "$2"; local o; o=$(toolchain "$T/$1")
+  if [ -n "$3" ]; then
+    eq "$2" "$(lhver "$T/$1")" "lefthook $2 is left untouched"
+    case "$o" in *"NOTE: lefthook is declared as \"$2\""*"$3"*) ok "lefthook $2: NOTE with the manual step" ;; *) no "lefthook $2: no NOTE with [$3]: $o" ;; esac
+  fi
+}
+probe lh-lt "<3.0.0" "not a single"
+probe lh-x "2.x" "not a single"
+probe lh-ws "workspace:*" "not a single"
+probe lh-rc "^2.2.2-rc.1" "not a single"
+probe lh-maj "^1.0.0" "on another major"
+case "$(toolchain "$T/lh-maj")" in *"bump the major by hand"*"pnpm install"*) ok "another major: the NOTE says bump the major by hand" ;; *) no "no bump-the-major step" ;; esac
+lhproj lh-tilde "~2.2.0"
+out=$(toolchain "$T/lh-tilde")
+eq "$WANTLH" "$(lhver "$T/lh-tilde")" "lefthook ~2.2.0 is raised"
+case "$out" in *"The operator changes to ^ (a ~ range before)"*) ok "the raise says a ~ range became ^" ;; *) no "no operator note: $out" ;; esac
 lhproj lh-high "^2.3.2"
 out=$(toolchain "$T/lh-high")
 eq "^2.3.2" "$(lhver "$T/lh-high")" "lefthook ^2.3.2 is left alone"

@@ -368,10 +368,11 @@ if [ -n "$lh" ]; then pass "lefthook binary ($lh)"; else later "lefthook binary"
 # The installed binary must meet min_version of the project's lefthook.yml: an older one refuses every commit ("required lefthook version ... is higher than current"). An unreadable version (a stub binary) or a min_version that is not x.y.z is not judged.
 if [ -n "$lh" ] && [ -f "$P/lefthook.yml" ]; then
   lh_min=$(sed -n 's/^min_version:[[:space:]]*\([0-9][0-9]*\(\.[0-9][0-9]*\)*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$P/lefthook.yml" | head -n 1)
+  if [ -z "$lh_min" ] && grep -q '^min_version:' "$P/lefthook.yml"; then echo "NOTE lefthook min_version: the min_version line of lefthook.yml is not a plain X.Y.Z version the check can read, so the installed lefthook is not judged against it"; fi
   lh_have=$("$lh" version 2>/dev/null | head -n 1 | sed -n 's/^[^0-9]*\([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/p')
   if [ -n "$lh_min" ] && [ -n "$lh_have" ]; then
     lh_old=$(awk -v a="$lh_have" -v b="$lh_min" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); for (i = 1; i <= (n > m ? n : m); i++) { p = x[i] + 0; q = y[i] + 0; if (p != q) { print (p < q); exit } } print 0 }')
-    if [ "$lh_old" = 1 ]; then later "lefthook version" "the installed lefthook is $lh_have but lefthook.yml sets min_version $lh_min, so every commit is refused with required lefthook version $lh_min is higher than current" "run pnpm install (or pnpm update lefthook when package.json still allows only $lh_have) so the installed lefthook is $lh_min or newer"
+    if [ "$lh_old" = 1 ]; then later "lefthook version" "the installed lefthook is $lh_have but lefthook.yml sets min_version $lh_min, so every commit is refused with required lefthook version $lh_min is higher than current" "upgrade lefthook to $lh_min or newer: pnpm install (pnpm update lefthook when package.json still allows only $lh_have) for node_modules, or pip install -U lefthook for .venv, or update the binary on PATH"
     else pass "lefthook version $lh_have meets min_version $lh_min"; fi
   fi
 fi

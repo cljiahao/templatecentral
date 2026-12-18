@@ -1131,7 +1131,8 @@ bash "$GEN/refresh-toolchain.sh" "$P" "$STACK" "$SHARED" >"$TCOUT" 2>&1; TCRC=$?
 DEFER_NOTES=$(grep 'check-complexity-rule.sh fails while this ignore stays' "$TCOUT" || true)
 # A package range raised to meet the seeded floor (lefthook: its min_version) only takes effect after pnpm install; NEXT carries that step.
 NEXT_LH=0
-if grep -q '^Raised [^ ]* from ' "$TCOUT"; then NEXT_LH=1; fi
+NEXT_LH_WHY=
+if grep -q '^Raised [^ ]* from ' "$TCOUT"; then NEXT_LH=1; NEXT_LH_WHY="the refresh raised the package.json range of $(sed -n 's/^Raised \([^ ]*\) from .*/\1/p' "$TCOUT" | tr '\n' ' ' | sed 's/ $//; s/ /, /g')"; fi
 grep -v 'check-complexity-rule.sh fails while this ignore stays' "$TCOUT" || true
 rm -f -- "$TCOUT"
 if [ "$TCRC" -ne 0 ]; then
@@ -1257,7 +1258,7 @@ bash "$GEN/harness-live.sh" "$P" $LIVEFLAG >"${WROTE}.live" 2>&1; LIVE=$?
 cat "${WROTE}.live"
 # The live check names an older pre-push shape in one NOTE; NEXT carries the same step so it is not missed (harness-live.sh is the one place that reads lefthook.yml).
 NEXT_PRE=0
-if grep -q '^NOTE lefthook version:' "${WROTE}.live"; then NEXT_LH=1; fi
+if grep -q '^NOTE lefthook version:' "${WROTE}.live"; then NEXT_LH=1; NEXT_LH_WHY="${NEXT_LH_WHY:-the installed lefthook is older than lefthook.yml min_version}"; fi
 if grep -q '^NOTE: lefthook.yml pre-push has no jobs: entry named harness-base' "${WROTE}.live"; then NEXT_PRE=1; fi
 if [ "$LIVE" -ne 0 ]; then
   echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again. On a first adopt apply the lefthook, git hook, prettier and settings-merge items print as NOTE lines with the next command instead; a FAIL there is real."
@@ -1367,7 +1368,7 @@ if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] ||
   nstep=0
   if [ "$NEXT_LH" -eq 1 ]; then
     nstep=$((nstep + 1))
-    echo "  $nstep. Run \`pnpm install\`: the refresh raised the lefthook range (or the installed lefthook is older than lefthook.yml min_version), and the first commit is refused with \"required lefthook version ... is higher than current\" until the installed lefthook meets it."
+    echo "  $nstep. Run \`pnpm install\`: $NEXT_LH_WHY, and the first commit can be refused (for lefthook with \"required lefthook version ... is higher than current\") until the installed version meets the seeded floor."
   fi
   if [ "$NEXT_ENV" -eq 1 ]; then
     nstep=$((nstep + 1))
