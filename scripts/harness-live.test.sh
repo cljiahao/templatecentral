@@ -1173,5 +1173,18 @@ printf 'x\n' >"$T/fa9/.gitleaks.toml.templatecentral-new"
 out=$(run_first "$T/fa9"); check "first apply, only another file's sidecar: exit 1" 1 $?
 contains "first apply: another file's sidecar does not downgrade the hook row" "FAIL hook session-context: not registered" "$out"
 
+#@pc-chunk
+# lefthook version: the installed binary must meet min_version of lefthook.yml.
+lhstub() { mkdir -p "$T/bin-$1"; printf '#!/usr/bin/env bash\necho %s\n' "$1" >"$T/bin-$1/lefthook"; chmod +x "$T/bin-$1/lefthook"; cp "$T/bin/gitleaks" "$T/bin-$1/gitleaks"; }
+lhstub 2.2.0; lhstub 2.3.2
+seed "$T/lv0"
+out=$(PATH="$T/bin-2.2.0:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv0" 2>&1); check "installed 2.2.0 against min_version 2.2.2: exit 1" 1 $?
+contains "installed 2.2.0 against min 2.2.2: FAIL with a fix hint" "FAIL lefthook version: the installed lefthook is 2.2.0 but lefthook.yml sets min_version 2.2.2" "$out"
+contains "the lefthook version hint names pnpm install" "Fix: run pnpm install" "$out"
+out=$(PATH="$T/bin-2.3.2:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv0" 2>&1); check "installed 2.3.2 against min_version 2.2.2: exit 0" 0 $?
+contains "installed 2.3.2 passes the lefthook version row" "PASS lefthook version 2.3.2 meets min_version 2.2.2" "$out"
+out=$(PATH="$T/bin-2.2.0:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv0" --first-apply 2>&1)
+contains "first apply: the old lefthook is a NOTE, not a FAIL" "NOTE lefthook version:" "$out"
+
 #@pc-footer
 exit $fail

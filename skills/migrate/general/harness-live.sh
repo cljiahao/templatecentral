@@ -365,6 +365,16 @@ hook_runs_lefthook() {
 # 1. lefthook binary, config and wired git hooks
 lh=$(resolve lefthook)
 if [ -n "$lh" ]; then pass "lefthook binary ($lh)"; else later "lefthook binary" "not in node_modules/.bin, .venv/bin or PATH" "install lefthook as a dev dependency (pnpm add -D lefthook, or pip install lefthook in the project environment) or put the binary on PATH, then run lefthook install"; fi
+# The installed binary must meet min_version of the project's lefthook.yml: an older one refuses every commit ("required lefthook version ... is higher than current"). An unreadable version (a stub binary) or a min_version that is not x.y.z is not judged.
+if [ -n "$lh" ] && [ -f "$P/lefthook.yml" ]; then
+  lh_min=$(sed -n 's/^min_version:[[:space:]]*\([0-9][0-9]*\(\.[0-9][0-9]*\)*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$P/lefthook.yml" | head -n 1)
+  lh_have=$("$lh" version 2>/dev/null | head -n 1 | sed -n 's/^[^0-9]*\([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/p')
+  if [ -n "$lh_min" ] && [ -n "$lh_have" ]; then
+    lh_old=$(awk -v a="$lh_have" -v b="$lh_min" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); for (i = 1; i <= (n > m ? n : m); i++) { p = x[i] + 0; q = y[i] + 0; if (p != q) { print (p < q); exit } } print 0 }')
+    if [ "$lh_old" = 1 ]; then later "lefthook version" "the installed lefthook is $lh_have but lefthook.yml sets min_version $lh_min, so every commit is refused with required lefthook version $lh_min is higher than current" "run pnpm install (or pnpm update lefthook when package.json still allows only $lh_have) so the installed lefthook is $lh_min or newer"
+    else pass "lefthook version $lh_have meets min_version $lh_min"; fi
+  fi
+fi
 if [ -f "$P/lefthook.yml" ]; then
   for h in pre-commit pre-push; do
     if { section_lines "$P/lefthook.yml" "$h" | grep -Eq '^[[:space:]]+commands:' && section_lines "$P/lefthook.yml" "$h" | grep -Eq '^[[:space:]]{4}[A-Za-z0-9_-]+:'; } \

@@ -1129,6 +1129,9 @@ TCOUT=$(mktemp "${TMPDIR:-/tmp}/hrefresh-tc.XXXXXX") || die "cannot create a tem
 bash "$GEN/refresh-toolchain.sh" "$P" "$STACK" "$SHARED" >"$TCOUT" 2>&1; TCRC=$?
 # The "ignore stays" NOTEs say the complexity check fails: they print after the live check, and only when check-complexity-rule.sh really fails.
 DEFER_NOTES=$(grep 'check-complexity-rule.sh fails while this ignore stays' "$TCOUT" || true)
+# A lefthook range raised to meet the seeded min_version only takes effect after pnpm install; NEXT carries that step.
+NEXT_LH=0
+if grep -q '^Raised lefthook ' "$TCOUT"; then NEXT_LH=1; fi
 grep -v 'check-complexity-rule.sh fails while this ignore stays' "$TCOUT" || true
 rm -f -- "$TCOUT"
 if [ "$TCRC" -ne 0 ]; then
@@ -1254,6 +1257,7 @@ bash "$GEN/harness-live.sh" "$P" $LIVEFLAG >"${WROTE}.live" 2>&1; LIVE=$?
 cat "${WROTE}.live"
 # The live check names an older pre-push shape in one NOTE; NEXT carries the same step so it is not missed (harness-live.sh is the one place that reads lefthook.yml).
 NEXT_PRE=0
+if grep -q '^NOTE lefthook version:' "${WROTE}.live"; then NEXT_LH=1; fi
 if grep -q '^NOTE: lefthook.yml pre-push has no jobs: entry named harness-base' "${WROTE}.live"; then NEXT_PRE=1; fi
 if [ "$LIVE" -ne 0 ]; then
   echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again. On a first adopt apply the lefthook, git hook, prettier and settings-merge items print as NOTE lines with the next command instead; a FAIL there is real."
@@ -1353,13 +1357,18 @@ if [ "$FAILED" -eq 0 ] && [ -n "${ENVSTALE_STEPS:-}" ]; then NEXT_ENV=1; fi
 NEXT_REGEN=0
 if [ "$GREGEN" -eq 1 ]; then NEXT_REGEN=1; fi
 [ "$FAILED" -eq 0 ] || NEXT_PRE=0
+[ "$FAILED" -eq 0 ] || NEXT_LH=0
 if [ "$FAILED" -eq 0 ]; then
-  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
+  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
   else echo "Review with git diff, then commit the refresh as one change."; fi
 fi
-if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then
+if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then
   if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
   nstep=0
+  if [ "$NEXT_LH" -eq 1 ]; then
+    nstep=$((nstep + 1))
+    echo "  $nstep. Run \`pnpm install\`: the refresh raised the lefthook range (or the installed lefthook is older than lefthook.yml min_version), and the first commit is refused with \"required lefthook version ... is higher than current\" until the installed lefthook meets it."
+  fi
   if [ "$NEXT_ENV" -eq 1 ]; then
     nstep=$((nstep + 1))
     stale_list=

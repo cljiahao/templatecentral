@@ -660,5 +660,39 @@ note=$(printf '%s\n' "$out" | grep "without it plain eslint")
 case "$note" in *kept-guard.js*) no "ignore NOTE: a hook the config already ignores is listed again: $note" ;; *) ok "ignore NOTE: a double-quoted ignore counts as present" ;; esac
 case "$note" in *gone-guard.js*) no "ignore NOTE: a hook that is gone from the project is listed: $note" ;; *) ok "ignore NOTE: a seeded hook absent from the project is not listed" ;; esac
 
+#@pc-chunk
+echo "== an existing lefthook range below the seeded min_version is raised"
+# The seeded lefthook.yml sets min_version; a lock below it refuses the first commit. The version is read from the seeded file, so the expectation is read from it too.
+MINV=$(sed -n 's/^min_version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$SHARED/template-ts/lefthook.yml" | head -n 1)
+[ -n "$MINV" ] || no "the seeded lefthook.yml has no min_version"
+lhver() { sed -n 's/^[[:space:]]*"lefthook":[[:space:]]*"\([^"]*\)".*/\1/p' "$1/package.json"; }
+lhproj() { # name, range ("" = no lefthook): a project that holds the range and nothing else of the toolchain
+  seed "$T/$1" nextjs
+  if [ -n "$2" ]; then printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "lefthook": "%s"\n  }\n}\n' "$2" >"$T/$1/package.json"; fi
+}
+lhproj lh-low "^2.2.0"
+out=$(toolchain "$T/lh-low")
+eq "^$MINV" "$(lhver "$T/lh-low")" "lefthook ^2.2.0 is raised to the seeded min_version"
+case "$out" in *"Raised lefthook from ^2.2.0"*"pnpm install"*) ok "the raise is said aloud with the pnpm install step" ;; *) no "no raise message: $out" ;; esac
+before=$(cksum <"$T/lh-low/package.json"); toolchain "$T/lh-low" >/dev/null
+eq "$before" "$(cksum <"$T/lh-low/package.json")" "a second run leaves the raised range alone"
+lhproj lh-high "^2.3.2"
+out=$(toolchain "$T/lh-high")
+eq "^2.3.2" "$(lhver "$T/lh-high")" "lefthook ^2.3.2 is left alone"
+case "$out" in *"Raised lefthook"*) no "a range that meets min_version was reported raised: $out" ;; *) ok "no raise message for a range that meets min_version" ;; esac
+lhproj lh-none ""
+rm -f "$T/lh-none/package.json"; printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "eslint": "9.0.0"\n  }\n}\n' >"$T/lh-none/package.json"
+toolchain "$T/lh-none" >/dev/null
+eq "$(sed -n 's/^[[:space:]]*"lefthook":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/skills/scaffold/nextjs/template/package.json" | head -n 1)" "$(lhver "$T/lh-none")" "an absent lefthook gets the seeded range"
+lhproj lh-dep "^2.2.0"
+node -e 'const f=process.argv[1],p=JSON.parse(require("fs").readFileSync(f,"utf8"));p.dependencies={lefthook:p.devDependencies.lefthook};delete p.devDependencies.lefthook;require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$T/lh-dep/package.json"
+toolchain "$T/lh-dep" >/dev/null
+eq "^$MINV" "$(lhver "$T/lh-dep")" "a lefthook held under dependencies is raised there"
+case "$(cat "$T/lh-dep/package.json")" in *'"devDependencies": {}'*) no "an empty devDependencies block was added" ;; *) ok "raising under dependencies adds no empty devDependencies" ;; esac
+seed "$T/lh-ap" nextjs
+printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "lefthook": "^2.2.0"\n  }\n}\n' >"$T/lh-ap/package.json"
+out=$(refresh "$T/lh-ap")
+case "$out" in *"Run \`pnpm install\`"*) ok "the refresh NEXT list carries the pnpm install step" ;; *) no "no pnpm install step in NEXT: $out" ;; esac
+
 #@pc-footer
 exit $fail

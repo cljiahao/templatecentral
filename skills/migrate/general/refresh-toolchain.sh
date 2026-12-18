@@ -42,8 +42,10 @@ if [ "$V" = ts ]; then
       v=$(tver "$dep"); [ -n "$v" ] || stop "$SK/template/package.json has no $dep version"
       pins="$pins $dep@$v"
     done
+    # The seeded lefthook.yml names the oldest lefthook it runs under (min_version); it is read from there, never copied.
+    LHMIN=$(sed -n 's/^min_version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$SH/template-ts/lefthook.yml" 2>/dev/null | head -n 1)
     # shellcheck disable=SC2086
-    node -e '
+    LH_MIN=$LHMIN node -e '
       const fs = require("fs"), f = process.argv[1], pins = process.argv.slice(2);
       const text = fs.readFileSync(f, "utf8"); let pkg;
       try { pkg = JSON.parse(text); } catch (e) { pkg = null; }
@@ -57,15 +59,30 @@ if [ "$V" = ts ]; then
         if ((pkg.dependencies && pkg.dependencies[name]) || dev[name]) continue;
         dev[name] = pin.slice(i + 1); added.push(pin);
       }
+      // A lefthook range whose floor is below the seeded min_version keeps a lock that the first commit refuses ("required lefthook version ... is higher than current"): it is raised to the seeded range, or ^min_version when that is lower. A range that meets it, or has no readable floor, stays.
+      const raised = [], lhMin = (process.env.LH_MIN || "").split(".").map(Number);
+      const floorOf = (r) => { const m = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(r); return m ? [+m[1], +(m[2] || 0), +(m[3] || 0)] : null; };
+      const below = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== (b[i] || 0)) return a[i] < (b[i] || 0); } return false; };
+      const lhPin = pins.find((x) => x.startsWith("lefthook@"));
+      const holder = pkg.dependencies && typeof pkg.dependencies.lefthook === "string" ? pkg.dependencies : typeof dev.lefthook === "string" ? dev : null;
+      if (holder && lhMin.length && lhMin.every((n) => Number.isFinite(n)) && !/^(workspace|file|link|git|https?):/.test(holder.lefthook)) {
+        const fl = floorOf(holder.lefthook), seeded = lhPin ? lhPin.slice("lefthook@".length) : "", sf = floorOf(seeded);
+        if (fl && below(fl, lhMin)) {
+          const to = sf && !below(sf, lhMin) ? seeded : "^" + process.env.LH_MIN;
+          raised.push("Raised lefthook from " + holder.lefthook + " to " + to + " in package.json (the seeded lefthook.yml needs lefthook " + process.env.LH_MIN + " or newer): run pnpm install first, or the first commit is refused with required lefthook version " + process.env.LH_MIN + " is higher than current.");
+          holder.lefthook = to;
+        }
+      }
       const scripts = Object.assign({}, pkg.scripts);
       if (!scripts.prepare) { scripts.prepare = "lefthook install || true"; pkg.scripts = scripts; added.push("script prepare"); }
-      if (!added.length) process.exit(0);
+      if (!added.length && !raised.length) process.exit(0);
       // A devDependencies block the project keeps sorted stays sorted; an unsorted one only gets the new names appended.
       const ks = Object.keys(pkg.devDependencies || {}), sorted = ks.every((k, i) => i === 0 || ks[i - 1] <= k);
-      pkg.devDependencies = sorted ? Object.fromEntries(Object.entries(dev).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) : dev;
+      if (added.length || holder === dev) pkg.devDependencies = sorted ? Object.fromEntries(Object.entries(dev).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) : dev;
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
-      console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
+      if (added.length) console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
+      for (const r of raised) console.log(r);
     ' "$pj" $pins || stop "cannot edit $pj"
     # The old hook manager (the one named in `prepare`) moves to lefthook: `prepare` becomes `lefthook install || true`, the manager leaves the dependencies, and lint-staged goes too when that manager was its only consumer (a script, lefthook.yml or a CI file that runs it keeps it).
     # The hook folder is never deleted here (it may hold the project's own hooks): it is named, with every doc line that still mentions the old manager.
