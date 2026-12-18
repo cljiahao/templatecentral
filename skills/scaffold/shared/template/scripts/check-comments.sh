@@ -193,7 +193,12 @@ else
     head_rev=$(git rev-parse --verify -q 'HEAD^{commit}' 2> /dev/null) || die "cannot read HEAD"
     equal_head=0
     # Only remote-tracking refs are a base. A candidate that stands at HEAD is skipped: a ref written by hand at HEAD would empty the diff, as it does in check-workarounds.sh.
-    for cand in "$head_ref" origin/main origin/master; do
+    # The git config key templatecentral.base wins, resolved by resolve_base in lib.sh as every other gate does; a key that names no usable base stops the run.
+    candidates="$head_ref origin/main origin/master"
+    if git config --local --get templatecentral.base > /dev/null 2>&1; then
+      candidates=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+    fi
+    for cand in $candidates; do
       [ -n "$cand" ] || continue
       full=$(qualify_base "$cand") || continue
       cand_rev=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || continue

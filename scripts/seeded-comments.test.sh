@@ -1050,6 +1050,46 @@ lacks "nothing to check" "$OUT" "a forged local main: no pass message"
 (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main "$("${GIT[@]}" rev-list --max-parents=0 HEAD)")
 gate_diff "$d"
 check 1 "$EC" "control: a real remote-tracking origin/main is the base and the old violation is judged ($OUT)"
+# The git config key templatecentral.base is the base here as in every other gate (resolve_base in lib.sh): a repository with no origin/HEAD whose base branch is not main or master.
+d=$T/cfgbase
+repo "$d" fastapi
+(cd "$d" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+printf 'B = 1  # old violation\n' > "$d/b.py"
+commit_all "$d" base
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/chore/x HEAD && "${GIT[@]}" checkout -q -b topic)
+printf 'C = 1\n' > "$d/c.py"
+commit_all "$d" topic
+gate_diff "$d"
+check 2 "$EC" "no key, no origin/HEAD, base chore/x: fails closed ($OUT)"
+has "no remote base branch is readable" "$OUT" "no key: the refusal says no base branch is readable"
+has "git config templatecentral.base origin/<branch>" "$OUT" "no key: the refusal keeps the hint"
+(cd "$d" && "${GIT[@]}" config templatecentral.base origin/chore/x)
+gate_diff "$d"
+check 0 "$EC" "templatecentral.base=origin/chore/x: the gate passes against it, the old violation is not judged ($OUT)"
+(cd "$d" && "${GIT[@]}" config templatecentral.base refs/remotes/origin/chore/x)
+gate_diff "$d"
+check 0 "$EC" "templatecentral.base=refs/remotes/origin/chore/x: the long form passes ($OUT)"
+printf 'D = 1  # bad\n' > "$d/d.py"
+commit_all "$d" bad
+gate_diff "$d"
+check 1 "$EC" "templatecentral.base set: a new violation after the base is judged ($OUT)"
+has "d.py:1" "$OUT" "templatecentral.base set: the violation is reported"
+(cd "$d" && "${GIT[@]}" config templatecentral.base origin/nope)
+gate_diff "$d"
+check 2 "$EC" "templatecentral.base names a missing ref: exit 2, no fall through ($OUT)"
+has "names no usable base" "$OUT" "templatecentral.base missing ref: the refusal names the key"
+(cd "$d" && "${GIT[@]}" config templatecentral.base main)
+gate_diff "$d"
+check 2 "$EC" "templatecentral.base that is not origin/<branch>: exit 2 ($OUT)"
+# origin/HEAD still works as before, and the key wins over it.
+(cd "$d" && "${GIT[@]}" config --unset templatecentral.base && "${GIT[@]}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/chore/x)
+gate_diff "$d"
+check 1 "$EC" "origin/HEAD without a key: still the base, the new violation is judged ($OUT)"
+has "d.py:1" "$OUT" "origin/HEAD: the violation is reported"
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/other HEAD~1 && "${GIT[@]}" config templatecentral.base origin/other)
+gate_diff "$d"
+check 1 "$EC" "the key wins over origin/HEAD: the diff starts at origin/other ($OUT)"
+has "origin/other" "$OUT" "the key wins over origin/HEAD: the report names origin/other as the base"
 # A symlink at a seeded path is not a regular file, so it is judged, never left out.
 d=$T/fp-pylink
 pyonly "$d"
