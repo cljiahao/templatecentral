@@ -6,7 +6,7 @@
 # A block is at most MAX_COMMENT_LINES lines (JSDoc @tag lines at most MAX_TAG_LINES, Python docstring section entries such as Args not counted), a line at most MAX_LINE_CHARS characters, no parenthetical aside, not wholly in brackets.
 # A tool directive is exempt from placement. A suppressing one (eslint-disable, @ts-ignore, @ts-expect-error, @ts-nocheck, istanbul/c8/v8 ignore, biome-ignore, gitleaks:allow, noqa, type: ignore, pyright: ignore, pylint: disable, nosec, pragma: no cover) needs " -- reason" of three words, at most MAX_REASON_CHARS characters.
 # A licence header at the top (its first line starts with Copyright, SPDX-License-Identifier, Licensed under or a standard licence phrase, at most 40 lines) is exempt. Shebangs are never judged.
-# Base ref: the argument, else BASE_REF, else the merge base with the default branch; only a remote-tracking ref (origin/<branch>) counts, and CI needs the argument or the pipeline target variable.
+# Base ref: the argument, else BASE_REF, else the git config key templatecentral.base, else the merge base with the default branch; only a remote-tracking ref (origin/<branch>) counts, and CI needs the argument or the pipeline target variable.
 # With no remote base (first push) or a base standing at HEAD, every tracked source file not equal to its seeded copy is judged as new. On a push to the target branch in CI there is nothing to compare: the gate says so and exits 0.
 # Exit 0 clean, 1 findings, 2 cannot run (missing runtime or reader, no base, unreadable file), always with one line naming the cause. "nothing checked" is printed when the change holds no judged file.
 # Will not catch: comment-like text inside string, template or regex literals; JSX text not after a tag on its line; a multi-line parenthetical aside; a docstring section entry that restates code; a column-0 comment inside a multi-line expression; unchanged lines in base-ref mode; languages not listed; a developer editing outside git or committing with --no-verify and never opening a pull request.
@@ -193,7 +193,12 @@ else
     head_rev=$(git rev-parse --verify -q 'HEAD^{commit}' 2> /dev/null) || die "cannot read HEAD"
     equal_head=0
     # Only remote-tracking refs are a base. A candidate that stands at HEAD is skipped: a ref written by hand at HEAD would empty the diff, as it does in check-workarounds.sh.
-    for cand in "$head_ref" origin/main origin/master; do
+    # The git config key templatecentral.base wins, resolved by resolve_base in lib.sh as every other gate does; a key that names no usable base stops the run.
+    candidates="$head_ref origin/main origin/master"
+    if git config --local --get templatecentral.base > /dev/null 2>&1; then
+      candidates=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+    fi
+    for cand in $candidates; do
       [ -n "$cand" ] || continue
       full=$(qualify_base "$cand") || continue
       cand_rev=$(git rev-parse --verify -q "$full^{commit}" 2> /dev/null) || continue
