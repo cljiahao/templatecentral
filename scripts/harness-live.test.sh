@@ -1081,5 +1081,93 @@ check "every FAIL line carries a Fix" 0 "$nofix"
 contains "a FAIL is present to make the check real" "FAIL lefthook binary" "$all"
 contains "lefthook FAIL names the install step before lefthook install" "install lefthook as a dev dependency" "$all"
 case "$all" in *"install lefthook as a dev dependency"*"then run lefthook install"*) echo "ok   lefthook install step precedes lefthook install" ;; *) echo "FAIL lefthook install step order"; fail=1 ;; esac
+#@pc-chunk
+# Pre-push shape note and the first-apply allow-list. harness-live.sh never rewrites lefthook.yml; an older pre-push shape gets a NOTE only.
+run_first() { PATH="$LIVEPATH" bash "$SCRIPT" "$1" --first-apply 2>&1; }
+mkdir -p "$T/bin-gl" && cp "$T/bin/gitleaks" "$T/bin-gl/gitleaks"
+NOLH="$T/bin-gl:$NODEDIR:/usr/bin:/bin"
+run_nolh_first() { PATH="$NOLH" bash "$SCRIPT" "$1" --first-apply 2>&1; }
+run_nolh() { PATH="$NOLH" bash "$SCRIPT" "$1" 2>&1; }
+bash "$SCRIPT" "$T/nope" --bogus >/dev/null 2>&1; check "an unknown flag exits 2" 2 $?
+seed "$T/pp0"
+out=$(run "$T/pp0"); check "pre-push jobs shape with harness-base: exits 0" 0 $?
+case "$out" in *"harness-base"*) echo "FAIL jobs shape prints no harness-base NOTE"; fail=1 ;; *) echo "ok   jobs shape prints no harness-base NOTE" ;; esac
+seed "$T/pp1"
+awk '/^pre-push:/ { print; print "  scripts:"; print "    harness-base:"; print "      runner: bash"; next } /^    - name: harness-base$/ { skip = 2 } skip > 0 { skip--; next } { print }' "$T/pp1/lefthook.yml" >"$T/pp1/lefthook.new" && mv "$T/pp1/lefthook.new" "$T/pp1/lefthook.yml"
+check "fixture pp1 lost the jobs entry" 0 "$(grep -c '^    - name: harness-base$' "$T/pp1/lefthook.yml")"
+out=$(run "$T/pp1")
+# the edited lefthook.yml also differs from its origin hash, which verify-harness.sh reports; the NOTE adds no FAIL of its own
+check "old scripts: shape adds no FAIL besides the verify-harness hash" 1 "$(printf '%s\n' "$out" | grep -c '^FAIL ')"
+contains "old scripts: shape gets the harness-base NOTE" "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base" "$out"
+contains "the NOTE names the sidecar" "lefthook.yml.templatecentral-new" "$out"
+contains "the NOTE says the file is not rewritten" "does not rewrite lefthook.yml" "$out"
+seed "$T/pp2"
+sed -i.bak 's/^    - name: harness-base$/    - name: harness-base-extra/' "$T/pp2/lefthook.yml"; rm -f "$T/pp2/lefthook.yml.bak"
+out=$(run "$T/pp2"); contains "a different job name does not count as harness-base" "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base" "$out"
+seed "$T/pp3"
+sed -i.bak 's/^    - name: harness-base$/    # - name: harness-base/' "$T/pp3/lefthook.yml"; rm -f "$T/pp3/lefthook.yml.bak"
+out=$(run "$T/pp3"); contains "a commented-out entry does not count" "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base" "$out"
+seed "$T/pp4"; sed -i.bak '/^pre-push:/,$d' "$T/pp4/lefthook.yml"; rm -f "$T/pp4/lefthook.yml.bak"
+out=$(run "$T/pp4"); check "no pre-push at all still exits 1" 1 $?
+case "$out" in *"NOTE: lefthook.yml pre-push has no jobs"*) echo "FAIL no pre-push: only the FAIL, no NOTE"; fail=1 ;; *) echo "ok   no pre-push: only the FAIL, no NOTE" ;; esac
+
+# first apply: later-step items are NOTEs with the next command; everything else keeps its FAIL
+seed "$T/fa1"
+out=$(run_nolh_first "$T/fa1"); check "first apply, lefthook not installed yet: exit 0" 0 $?
+contains "first apply: lefthook binary is a NOTE" "NOTE lefthook binary:" "$out"
+contains "first apply: the NOTE names the next command" "Next: install lefthook" "$out"
+case "$out" in *"FAIL lefthook binary"*) echo "FAIL first apply: no FAIL for the lefthook binary"; fail=1 ;; *) echo "ok   first apply: no FAIL for the lefthook binary" ;; esac
+out=$(run_nolh "$T/fa1"); check "second apply, lefthook still missing: exit 1" 1 $?
+contains "second apply: lefthook binary is a FAIL" "FAIL lefthook binary" "$out"
+seed "$T/fa2"; rm -f "$T/fa2/.git/hooks/pre-commit"
+out=$(run_first "$T/fa2"); check "first apply, git hook not installed yet: exit 0" 0 $?
+contains "first apply: the missing git hook is a NOTE" "NOTE git hook pre-commit:" "$out"
+contains "first apply: the NOTE names lefthook install" "lefthook install" "$out"
+out=$(run "$T/fa2"); check "second apply, hook still missing: exit 1" 1 $?
+contains "second apply: the missing git hook is a FAIL" "FAIL git hook pre-commit" "$out"
+seed "$T/fa2b"; printf '#!/bin/sh\nexit 0\n' >"$T/fa2b/.git/hooks/commit-msg"
+out=$(run_first "$T/fa2b"); check "first apply, a hook that skips lefthook: exit 1" 1 $?
+contains "first apply: a present hook that skips lefthook stays a FAIL" "FAIL git hook commit-msg" "$out"
+seed "$T/fa3"; tpl_pkg nestjs "$T/fa3"
+out=$(run_first "$T/fa3")
+check "first apply, prettier not installed yet: no FAIL for it" 0 "$(printf '%s\n' "$out" | grep -c '^FAIL prettier binary')"
+contains "first apply: prettier binary is a NOTE" "NOTE prettier binary:" "$out"
+out=$(run "$T/fa3"); check "second apply, prettier still missing: exit 1" 1 $?
+contains "second apply: prettier binary is a FAIL" "FAIL prettier binary" "$out"
+# settings merge pending: a sidecar waits next to .claude/settings.json
+seed "$T/fa4"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/fa4/.claude/settings.json"; rm -f "$T/fa4/.claude/settings.json.bak"
+cp "$SH/template-settings-ts/.claude/settings.json" "$T/fa4/.claude/settings.json.templatecentral-new"
+out=$(run_first "$T/fa4"); check "first apply, settings merge pending: exit 0" 0 $?
+contains "first apply: the unregistered hook is a NOTE while the sidecar waits" "NOTE hook session-context:" "$out"
+contains "first apply: verify-harness is a NOTE while a sidecar waits" "NOTE verify-harness.sh:" "$out"
+out=$(run "$T/fa4"); check "second apply, settings merge still pending: exit 1" 1 $?
+contains "second apply: the unregistered hook is a FAIL" "FAIL hook session-context: not registered" "$out"
+contains "second apply: verify-harness is a FAIL" "FAIL verify-harness.sh" "$out"
+# real drift with no sidecar stays a FAIL on a first apply
+seed "$T/fa5"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/fa5/.claude/settings.json"; rm -f "$T/fa5/.claude/settings.json.bak"
+out=$(run_first "$T/fa5"); check "first apply, drift and no sidecar: exit 1" 1 $?
+contains "first apply: unregistered hook without a sidecar is a FAIL" "FAIL hook session-context: not registered" "$out"
+contains "first apply: verify-harness without a sidecar is a FAIL" "FAIL verify-harness.sh" "$out"
+# disableAllHooks, a non-executable hook, a no-op guard: never downgraded, sidecar or not
+seed "$T/fa6"; python3 - "$T/fa6/.claude/settings.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["disableAllHooks"] = True; json.dump(d, open(p, "w"))
+PY
+cp "$SH/template-settings-ts/.claude/settings.json" "$T/fa6/.claude/settings.json.templatecentral-new"
+out=$(run_first "$T/fa6"); check "first apply, disableAllHooks with a sidecar: exit 1" 1 $?
+contains "first apply: disableAllHooks stays a FAIL" "FAIL settings.json disableAllHooks" "$out"
+seed "$T/fa7"; chmod -x "$T/fa7/.claude/hooks/stop-checks.sh"
+out=$(run_first "$T/fa7"); check "first apply, non-executable hook: exit 1" 1 $?
+contains "first apply: a non-executable hook stays a FAIL" "FAIL hook stop-checks" "$out"
+seed "$T/fa8"; printf '#!/usr/bin/env bash\nexit 0\n' >"$T/fa8/.claude/hooks/protect-files.sh"
+cp "$SH/template-settings-ts/.claude/settings.json" "$T/fa8/.claude/settings.json.templatecentral-new"
+out=$(run_first "$T/fa8"); check "first apply, no-op guard with a sidecar: exit 1" 1 $?
+contains "first apply: a no-op guard stays a FAIL" "FAIL protect-files guard" "$out"
+# a sidecar of another file is not a settings merge: the unregistered hook stays a FAIL
+seed "$T/fa9"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/fa9/.claude/settings.json"; rm -f "$T/fa9/.claude/settings.json.bak"
+printf 'x\n' >"$T/fa9/.gitleaks.toml.templatecentral-new"
+out=$(run_first "$T/fa9"); check "first apply, only another file's sidecar: exit 1" 1 $?
+contains "first apply: another file's sidecar does not downgrade the hook row" "FAIL hook session-context: not registered" "$out"
+
 #@pc-footer
 exit $fail
