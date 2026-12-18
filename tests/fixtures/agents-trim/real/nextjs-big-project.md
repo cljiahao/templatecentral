@@ -6,7 +6,7 @@
 
 # Demo
 
-Next.js project scaffolded from templateCentral, with a service layer, a worker process and its own deploy pipeline.
+Next.js project scaffolded from templateCentral, with a service layer and a worker process.
 
 ## Build & Dev
 
@@ -29,7 +29,7 @@ pnpm verify       # lint, typecheck, test
 ## Conventions
 
 - Every new env var is added to `.env.example` and `src/lib/config.ts` together.
-- A `TODO(governance):` needs a resolution plan.
+- A `TODO(owner):` comment names who resolves it.
 
 ## Workflow
 
@@ -44,28 +44,20 @@ pnpm verify       # lint, typecheck, test
 
 ## Git Workflow
 
-**Branch source:** Always fork from `main`. Never from a long-lived side branch.
-Before branching: `git fetch -p` then update `main` (`git checkout main && git pull --ff-only`). Fork the feature FROM the freshly-pulled `main`.
+**Branch source:** Always fork from `main`. Before branching run `git fetch -p`, then update `main` (`git checkout main && git pull --ff-only`) and fork from it.
 
-**Two routes: pick one per branch:**
+**One route per branch:**
 
 ```
-feat/* (or fix/*, chore/*)  →  main  (normal route: squash merge)
-hotfix/*                    →  main  (incident route: see docs/hotfix.md)
+feat/* (or fix/*, chore/*)  →  main  (pull request, squash merge)
 ```
 
-Pushing a `feat/*` branch triggers the project pipeline directly (no pull request
-needed): a full build plus an ephemeral per-branch preview environment, torn down
-by a nightly sweep once the branch is gone. `fix/*`/`chore/*` branches get no
-preview, only whatever the pull request gate runs. That `feat/*` preview is the
-default testing step. A `sandbox` branch is a deliberate target for major changes
-only: a change that needs weeks in a shared environment goes `feat/*` → `sandbox`,
-then the same branch takes the normal route. `sandbox` is never promoted, and the
-pull request into it must not delete its source branch.
+Release notes live in docs/release.md. Every pull request runs the project pipeline: build, lint and tests.
+Short-lived branches are deleted after the merge. Example branch names: `feat/example-a`, `fix/example-b`.
 
 ## Active Notes
 
-- A move of the primary database to a new host is planned: network change plus local-dev auth change.
+- The example notes page in docs/notes.md lists open tasks for the next sprint.
 
 ## Scoped Agent Instructions
 
@@ -76,8 +68,8 @@ Coding agents load the closest `AGENTS.md` to the files being edited. Scoped fil
 
 ## AI Harness
 
-PreToolUse (Edit/Write/NotebookEdit, `protect-files.sh`): hard-blocks secrets only (exit 2): `.env*` (except `.env.example`), `secrets/`, cert files (`.pem`/`.key`), `credentials.json`. Asks for human approval before writing instruction, harness and CI files: `AGENTS.md`/`CLAUDE.md` (any depth), `docs/rules.md`, `.claude/settings*.json`, `.claude/hooks/*`, `.claude/harness.json` + verifier scripts, `.claude/dep-audit-allow.txt`, `.git-hooks/*`, `Dockerfile`, `src/lib/session.ts`. PreToolUse (Bash, `block-no-verify.sh`): blocks `--no-verify` on commit/merge/rebase (push exempt: see docs/rules.md), hook-layer bypasses, commits and force-pushes to `main`, and `rm -rf` on source dirs.
-Project-local guards live in `.claude/hooks/local/` with their own `settings.json` entries, which re-sync never overwrites: `protect-files-local.sh` (`src/lib/session.ts`, `src/integrations/factories.ts`), `git-guard-local.sh` (side-branch names, decrypting secret reads) and `session-context-local.sh`. The canonical hooks match templateCentral, except `block-no-verify.sh` keeps the push exemption.
+PreToolUse (Edit/Write/NotebookEdit, `protect-files.sh`): hard-blocks secrets only (exit 2): `.env*` (except `.env.example`), `secrets/`, cert files (`.pem`/`.key`), `credentials.json`. Asks for human approval before writing instruction, harness and CI files: `AGENTS.md`/`CLAUDE.md` (any depth), `docs/rules.md`, `.claude/settings*.json`, `.claude/hooks/*`, `.claude/harness.json` + verifier scripts, `.claude/dep-audit-allow.txt`, `.git-hooks/*`, `Dockerfile`, `src/example/a.ts`. PreToolUse (Bash, `block-no-verify.sh`): blocks `--no-verify` on commit/merge/rebase (example exemption listed in docs/rules.md), hook-layer bypasses, commits and force-pushes to `main`, and `rm -rf` on source dirs.
+Project-local guards live in `.claude/hooks/local/` with their own `settings.json` entries, which re-sync never overwrites: `protect-files-local.sh` (`src/example/a.ts`, `src/example/b.ts`), `git-guard-local.sh` (example branch-name checks) and `session-context-local.sh`. The canonical hooks match templateCentral, except `block-no-verify.sh` differs in one example rule.
 UserPromptSubmit (`user-prompt-guard.cjs`): blocks prompt-injection phrases and inline credentials (cloud keys, access tokens, PEM blocks, DB URLs with credentials).
 PostToolUse: incremental type-check (`pnpm exec tsc --noEmit --incremental`), a comment-hygiene scan (patterns in `.claude/comment-hygiene-patterns.txt`) and `local/post-edit-advisories.sh` (vendored `src/components/ui/*`, `.env.example` docs coupling) after every Edit/Write. Feedback-only: findings reach Claude as `additionalContext`, never a block.
 Stop: runs `pnpm test` (single pass) when the tree has uncommitted changes; exit 2 feeds failures back (`stop_hook_active` guard prevents loops). SubagentStop: type-gates a subagent's uncommitted TS changes (Explore/Plan skipped). SessionStart (startup/resume/clear/compact) re-injects `docs/rules.md` plus the always-on invariants.
