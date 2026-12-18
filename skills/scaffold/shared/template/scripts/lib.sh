@@ -25,27 +25,26 @@ full_ref() {
 
 # Prints the base as origin/<branch>, trying in order: the git config key templatecentral.base (set in this
 # repository's own config; it must name a remote-tracking ref of origin, as origin/<branch> or
-# refs/remotes/origin/<branch>), @{upstream} (only when it is a remote-tracking ref of origin), origin/HEAD,
-# origin/main, origin/master. Returns 1 with no output when none exists: the caller fails or judges the whole
+# refs/remotes/origin/<branch>), origin/HEAD, origin/main, origin/master (never the branch's own upstream: a pushed
+# feature branch would then be measured only against its last push). Returns 1 with no output when none exists: the caller fails or judges the whole
 # content, never HEAD. A key that is set but is not an existing remote-tracking ref of origin returns 1 with a
 # message on stderr and never falls through to the next candidate. A caller that needs a shorter list passes the
-# candidates as arguments (the key is then not read).
+# candidates as arguments (the key still wins when it is set).
 resolve_base() {
   local cand full cfg
-  if [ "$#" -eq 0 ]; then
-    if cfg=$(git config --local --get templatecentral.base 2> /dev/null); then
-      case "$cfg" in
-        '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "templatecentral.base '$cfg' is not a plain branch name: set it to origin/<branch>" >&2; return 1 ;;
-        origin/?*) cand=refs/remotes/$cfg ;;
-        refs/remotes/origin/?*) cand=$cfg ;;
-        *) echo "templatecentral.base '$cfg' is not a remote-tracking ref of origin: set it to origin/<branch>" >&2; return 1 ;;
-      esac
-      git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || { echo "templatecentral.base '$cfg' does not exist here: fetch it (git fetch origin), or unset the key" >&2; return 1; }
-      printf '%s\n' "${cand#refs/remotes/}"
-      return 0
-    fi
-    set -- '@{upstream}' refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master
+  # The git config key wins with or without candidates, so every gate reads one base.
+  if cfg=$(git config --local --get templatecentral.base 2> /dev/null); then
+    case "$cfg" in
+      '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "templatecentral.base '$cfg' is not a plain branch name: set it to origin/<branch>" >&2; return 1 ;;
+      origin/?*) cand=refs/remotes/$cfg ;;
+      refs/remotes/origin/?*) cand=$cfg ;;
+      *) echo "templatecentral.base '$cfg' is not a remote-tracking ref of origin: set it to origin/<branch>" >&2; return 1 ;;
+    esac
+    git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || { echo "templatecentral.base '$cfg' does not exist here: fetch it (git fetch origin), or unset the key" >&2; return 1; }
+    printf '%s\n' "${cand#refs/remotes/}"
+    return 0
   fi
+  [ "$#" -gt 0 ] || set -- refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master
   for cand in "$@"; do
     git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || continue
     full=$(git rev-parse --symbolic-full-name "$cand" 2> /dev/null) || continue
@@ -93,7 +92,7 @@ merge origin"*) return 2 ;;
 
 # One shared fix line for every gate that refuses because no base branch exists. The usual cause: the remote holds only a feature branch, so origin/main was never created and fetching it cannot work. Prints the line, never decides anything.
 missing_base_fix() {
-  printf '%s' "Fix: the remote has no base branch (origin/main), so this push has nothing to compare with, and git fetch cannot create it. Create main on the remote host from the branch already pushed (new branch main, set as default), run git fetch origin, then push again. A first push to an empty remote avoids this: git push -u origin HEAD:main. If the remote's default branch is not main, fetch it (git fetch origin) and name it as the base, as the gate's own line says."
+  printf '%s' "Fix: the remote has no base branch (origin/main), so this push has nothing to compare with, and git fetch cannot create it. Create main on the remote host from the branch already pushed (new branch main, set as default), run git fetch origin, then push again. A first push to an empty remote avoids this: git push -u origin HEAD:main. If the remote's default branch is not main, fetch it (git fetch origin) and name it as the base once: git config templatecentral.base origin/<branch>."
 }
 
 # Prints the message to stderr and exits 2. A caller that defines its own die before sourcing keeps it.

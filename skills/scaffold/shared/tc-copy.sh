@@ -273,7 +273,7 @@ if [ "$PART" = manifest ]; then
         if [ -f "$ht/$hk" ]; then printf '%s\n' "$hk"; break; fi
       done
     done
-    printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .gitleaks.toml .claude/comment-hygiene-patterns.txt \
+    printf '%s\n' lefthook.yml .lefthook/commit-msg.sh .lefthook/pre-push/harness-base .gitleaks.toml .claude/comment-hygiene-patterns.txt \
       .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml .claude/ci-gates.sh .claude/gates.txt \
       .claude/verify-harness.sh .claude/regen-harness.sh scripts/check-docs.sh scripts/test-budget.sh scripts/gate-ratchet.sh \
       scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/run-verify.sh scripts/check-harness-base.sh scripts/set-coverage-floor.sh scripts/smoke.sh scripts/check-head-match.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-dead-code.sh scripts/check-workarounds.sh scripts/scan-secrets.sh scripts/lib.sh scripts/seeded-diff.sh scripts/check-route-logging.mjs scripts/gate-baseline.sh scripts/gate-baselined.sh scripts/remove-harness.sh scripts/check-bundle-size.sh scripts/check-test-count.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/seeded-files.sh scripts/check-change-size.sh scripts/check-licences.sh scripts/generate-sbom.sh scripts/py-env.py scripts/check-py-sonar.sh scripts/check-dup-literals.py scripts/py-test-dirs.sh scripts/hook-shim.sh scripts/check-contract.sh scripts/check-import-layers.sh scripts/export-openapi.py scripts/export-openapi.mjs .claude/allowed-licences.txt .claude/bundle-budget.txt .claude/change-size-exclude.txt .claude/licence-exceptions.txt .claude/review-checklist.txt .claude/review-checklist-stack.txt .claude/agents/code-reviewer.md .claude/registry-hosts.txt .claude/release-age-exclude.txt \
@@ -406,17 +406,17 @@ if [ "$PART" = adopt ]; then
   gi_common=".agents${NL}.claude/skill-usage.log${NL}diff-cover.txt${NL}sbom.json"
   case "$V" in
     ts) gi_stack="/coverage${NL}*.tsbuildinfo${NL}/dist${NL}/dist/" ;;
-    py) gi_stack="/dist/${NL}.coverage${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
+    py) gi_stack="/dist/${NL}.coverage${NL}.coverage.*${NL}coverage.xml${NL}htmlcov/${NL}.pytest_cache/${NL}.pyright/${NL}.ruff_cache/" ;;
   esac
   gi_pats=()
   while IFS= read -r l; do [ -z "$l" ] || gi_pats+=("$l"); done <<TC_PATS
 $gi_common
 $gi_stack
 TC_PATS
-  # Patterns not in the stack's own .gitignore (sbom.json) come from this script, so source them from a temp list that holds both.
+  # Patterns not in the stack's own .gitignore (sbom.json, .coverage.* that pytest-xdist and pytest-cov write per worker) come from this script, so source them from a temp list that holds both.
   srcl="$TGT/.gitignore.tc-src.$$"
   tmpnew "$srcl" || stop "cannot create $srcl"
-  { cat "$SK/template/.gitignore"; printf 'sbom.json\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
+  { cat "$SK/template/.gitignore"; printf 'sbom.json\n.coverage.*\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
   append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
   rm -f -- "$srcl"
   # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
@@ -611,6 +611,10 @@ JS
         ' "$pw" > "$pwt" || { rm -f -- "$pwt"; stop "cannot split the range excludes in $pw"; }
         cat "$pwt" > "$pw" || { rm -f -- "$pwt"; stop "cannot write $pw"; }
         rm -f -- "$pwt"
+        # When git holds the original (tracked, and HEAD has the same bytes), the backup is redundant and would stay as an untracked file: remove it and say how to undo.
+        if git -C "$TGT" ls-files --error-unmatch -- pnpm-workspace.yaml >/dev/null 2>&1 && [ "$(git -C "$TGT" show HEAD:pnpm-workspace.yaml 2>/dev/null | cksum)" = "$(cksum < "$pw.tc-bak")" ]; then
+          rm -f -- "$pw.tc-bak" && echo "Removed pnpm-workspace.yaml.tc-bak: git holds the original (undo the split with: git checkout -- pnpm-workspace.yaml)."
+        fi
       fi
       ex_ok=0
       ex=$(cd "$TGT" && bash "$SH/template/scripts/check-supply-chain.sh" --list-excludes) && ex_ok=1

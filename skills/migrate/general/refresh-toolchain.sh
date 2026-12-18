@@ -617,7 +617,7 @@ except Exception:
 if not ok:
     note("the edit to pyproject.toml did not re-parse, so nothing was written: copy " + "; ".join(added) + " from the stack template's pyproject.toml yourself."); sys.exit(0)
 open(f, "w", newline="").write(out)
-print("Added to pyproject.toml: " + "; ".join(added) + ".")
+print("Added to pyproject.toml: " + "; ".join(added) + ". Ruff strictness changed: plain `ruff check .` can now report findings the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh lint -- ruff check src/`, which stays green on the recorded debt and refuses new findings.")
 PY
 elif regular "$pt"; then
   echo "NOTE: copy the ruff rule set, tidy-imports and pylint settings, pytest pythonpath and [tool.vulture] from the stack template's pyproject.toml into pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
@@ -637,12 +637,12 @@ mine = tomllib.load(open(src, "rb")).get("tool", {}).get("pyright", {})
 for k in ("venvPath", "venv", "pythonVersion", "pythonPlatform", "include", "exclude", "ignore"):
     if k in mine: c[k] = mine[k]
 open(dst, "w").write(json.dumps(c, indent=2) + "\n")
-print("NOTE: wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml; the file wins over the table, so remove [tool.pyright] from pyproject.toml.")
+print("NOTE: wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml; the file wins over the table, so remove [tool.pyright] from pyproject.toml. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors.")
 PY
     fi
   else
     cp -- "$SK/template/pyrightconfig.json" "$pc" || stop "cannot write $pc"
-    echo "Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project's own, then add the seeded helpers to its exclude."
+    echo "Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project's own, then add the seeded helpers to its exclude. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors."
   fi
 fi
 if regular "$pc"; then

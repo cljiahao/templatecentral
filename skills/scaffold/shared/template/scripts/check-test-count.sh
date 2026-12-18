@@ -3,7 +3,7 @@
 # The count is what the runner itself reports as run: vitest passed plus failed, pytest testcases without a skipped child. Skipped, todo, xfail-as-skip and filtered tests never count; a failing test still does, the test steps own pass or fail. No source is grepped.
 # The baseline is .claude/test-count.txt, one line "min_tests <whole number above 0>", an optional trailing '# comment' on that line, and any other line a comment. The file must be a regular file with LF line endings and exactly one min_tests line.
 # A count below the baseline fails (exit 1) and prints both numbers. Lowering the baseline is a deliberate edit of that file in the same commit that removes the test; the gate never lowers it.
-# A count above the baseline passes. Run locally the gate raises min_tests to the new count; with --no-write (CI) it only reports, so a CI run never edits a tracked file.
+# A count above the baseline passes. Run by hand the gate raises min_tests to the new count; with --no-write (CI) it only reports, so a CI run never edits a tracked file. No git hook runs it, so pre-commit and pre-push never raise the baseline on any stack.
 # Fails closed (exit 2): an unknown stack, a missing or malformed baseline, a runner that wrote no report, an unparseable report, a count of zero, an unknown option.
 # --report FILE reads the vitest JSON report (--reporter=json) or the pytest junit XML a CI job already wrote, instead of running the suite. Without it the gate runs the runner once.
 # The stack is the top-level "stack" key of .claude/harness.json (a frozen file) at the two-space indent the template writes; any other indent fails closed (exit 2). Never a guess: vitest for nextjs, vite-react and nestjs, pytest for fastapi. Run it from the project root.
@@ -119,7 +119,7 @@ if [ "$count" -gt "$baseline" ]; then
     cat "$tmp/baseline.new" > "$baseline_file" || die "cannot write $baseline_file"
     echo "check-test-count: ok, $count tests ran; baseline raised $baseline -> $count in $baseline_file (commit it)."
   else
-    echo "check-test-count: ok, $count tests ran, baseline $baseline in $baseline_file (a local run raises it)."
+    echo "check-test-count: ok, $count tests ran, baseline $baseline in $baseline_file (CI only reports; no hook raises it, run bash scripts/check-test-count.sh by hand after a full test run, then commit the file)."
   fi
   exit 0
 fi

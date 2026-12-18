@@ -4,7 +4,7 @@
 #   (a) empty remote, first push: no gate prints the fix, none refuses for a missing base.
 #   (b) remote holds a feature branch only, second push: every gate still refuses, with the shared fix.
 #   (c) remote has main, day-two push: no gate prints the fix.
-#   (d) remote default branch is trunk, not main: the gates that read origin/HEAD run as before; the two that default to origin/main still refuse, with the shared fix.
+#   (d) remote default branch is trunk, not main: every gate takes origin/HEAD as the base and runs. The refusal with the shared fix is case (b), where nothing resolves.
 # Usage: bash scripts/seeded-day-two-push.test.sh
 set -uo pipefail
 
@@ -108,10 +108,11 @@ for g in check-comments check-workarounds gate-ratchet check-shared-gates; do
   gate "$D" "$g"
   hasnt "$FIXLINE" "$OUT" "(d) $g: origin/HEAD is the base, as before ($OUT)"
 done
+# change-size and contract read origin/HEAD too, so a trunk default is their base and they pass.
 for g in check-change-size check-contract; do
   gate "$D" "$g"
-  if [ "$EC" -ne 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: (d) $g: defaults to origin/main as before, so it still refuses ($OUT)"; fi
-  has "$FIXLINE" "$OUT" "(d) $g: refusal carries the shared fix"
+  check 0 "$EC" "(d) $g: origin/HEAD naming trunk is the base and the gate passes ($OUT)"
+  hasnt "$FIXLINE" "$OUT" "(d) $g: no missing-base fix when origin/HEAD resolves"
 done
 
 echo "seeded-day-two-push: $PASS passed, $FAIL failed"

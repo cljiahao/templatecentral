@@ -46,6 +46,21 @@ run ts origin; check 0 "$EC" "both parts pass: exit 0 ($OUT)"
 has "static-ran run check" "$OUT" "control: the static part runs pnpm run check"
 has "tests-ran ts origin" "$OUT" "control: the tests part runs with the stack and the remote"
 
+# time split: the tests' time is reported apart from the harness's, against the 120 s budget
+has "pre-push so far: harness" "$OUT" "time: a fast run prints the harness and project test split"
+has "(budget 120 s ok); project tests" "$OUT" "time: the line names the 120 s budget and the project tests"
+lacks "NOTE" "$OUT" "time: a fast run prints no NOTE"
+TC_PREPUSH_BUDGET=1 TSLEEP=3 run ts origin; check 0 "$EC" "time: tests over the budget do not fail the push"
+has "NOTE pre-push: harness" "$OUT" "time: tests over the budget print the NOTE"
+has "which is the project's own suite" "$OUT" "time: the NOTE names the cause"
+has "vitest run --reporter=verbose" "$OUT" "time: the ts NOTE names the command for the slowest tests"
+has "not to bypass" "$OUT" "time: the NOTE says it is a task to fix"
+TC_PREPUSH_BUDGET=999 TSLEEP=1 run ts origin
+has "(budget 120 s ok)" "$OUT" "time: the budget cannot be raised by the variable"
+# a harness over budget warns and still exits 0; the stub lefthook stands in as the ancestor that has run for ever
+TC_PREPUSH_BUDGET=1 TSLEEP=1 SSLEEP=1 run ts origin
+lacks "WARNING pre-push harness" "$OUT" "time: harness inside budget prints no warning"
+
 # each part failing fails the run and the failed part's log is shown
 SRC=1 run ts origin; check 1 "$EC" "a failing static part exits 1"
 has "static checks FAILED" "$OUT" "a failing static part is named"
@@ -78,6 +93,7 @@ printf '#!/usr/bin/env bash\necho "test/"\n' > "$T/scripts/py-test-dirs.sh"
 printf '#!/usr/bin/env bash\necho "static-ran $PYTHONPATH"\nexit 0\n' > "$T/scripts/gate-baselined.sh"
 cat > "$T/scripts/check-affected-tests.sh" <<'STUB'
 #!/usr/bin/env bash
+sleep "${TSLEEP:-0}"
 IFS=: read -r -a pp <<< "${PYTHONPATH:-}"
 for e in ${pp[@]+"${pp[@]}"}; do [ -d "$e/app" ] && { echo "tests-ran pythonpath $PYTHONPATH"; exit 0; }; done
 [ -d app ] && { echo "tests-ran in the repo root"; exit 0; }
@@ -99,6 +115,8 @@ rm -rf "$T/src" "$T/pyproject.toml"
 mkdir -p "$T/app"
 run py origin; check 0 "$EC" "scaffold layout (no pythonpath, nothing under src) is unchanged"
 has "tests-ran in the repo root" "$OUT" "tests run from the repo root as before"
+TC_PREPUSH_BUDGET=1 TSLEEP=3 run py origin
+has "pytest --durations=20" "$OUT" "time: the py NOTE names pytest --durations=20"
 
 
 # ---- ref classification on the pre-push stdin (the push edge cases) ----

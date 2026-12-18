@@ -2,6 +2,8 @@
 # Behavioural test: harness-refresh.sh reads the route from .claude/harness.json and, on "adopt", runs the adopt part on --apply.
 # One ok/FAIL line per assertion. Run from the repo root; foreground only.
 set -u
+# fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
+export TC_REFRESH_SKIP_BUILD_CHECK=1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/adoptroute.XXXXXX") || exit 1
@@ -218,6 +220,29 @@ h0=$(sha "$T/nn/package.json")
 out=$(PATH="$T/bin:/usr/bin:/bin" bash "$SCRIPT" "$T/nn" --apply 2>&1); eq "1" "$?" "node absent: --apply exits 1"
 contains "node absent: the adopt part is reported FAILED" "FAILED   adopt part" "$out"
 eq "$h0" "$(sha "$T/nn/package.json")" "node absent: package.json untouched"
+
+echo "== the base config: written once, only after a clean apply, and only from origin/HEAD"
+# nobase <dir>: a committed project whose only local branch is dev, so there is no local main
+nobase() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm nb >/dev/null 2>&1; git branch -m dev); }
+basecfg() { git -C "$1" config --get templatecentral.base 2>/dev/null || echo unset; }
+seed "$T/bc1" nestjs adopt; nobase "$T/bc1"
+(cd "$T/bc1" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
+out=$(run "$T/bc1" --apply)
+eq "origin/main" "$(basecfg "$T/bc1")" "base config: origin/HEAD = origin/main is written (no local main)"
+contains "base config: the write is announced" "git config templatecentral.base = origin/main" "$out"
+git -C "$T/bc1" config templatecentral.base origin/mine
+out=$(run "$T/bc1" --apply --allow-dirty)
+eq "origin/mine" "$(basecfg "$T/bc1")" "base config: a later apply does not rewrite a value that is set"
+absent "base config: a later apply does not announce a write" "git config templatecentral.base =" "$out"
+seed "$T/bc2" nestjs adopt; nobase "$T/bc2"
+out=$(run "$T/bc2" --apply)
+eq "unset" "$(basecfg "$T/bc2")" "base config: no origin/HEAD writes nothing"
+contains "base config: the NOTE prints the exact command" "git config templatecentral.base origin/<default-branch>" "$out"
+seed "$T/bc3" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/bc3/package.json"; nobase "$T/bc3"
+(cd "$T/bc3" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
+out=$(PATH="$T/bin:/usr/bin:/bin" bash "$SCRIPT" "$T/bc3" --apply 2>&1); eq "1" "$?" "base config: the failing apply exits 1"
+eq "unset" "$(basecfg "$T/bc3")" "base config: a failed apply writes nothing"
 echo "== complexity rule: refresh adds it where the shape is closed"
 commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # lintsha <pyproject>: the keys the C901 step owns (select, ignore, mccabe), so a test that a file is "untouched" ignores the seeded rule set the toolchain step adds beside them
@@ -456,7 +481,15 @@ printf 'minimumReleaseAge: 10080\r\nminimumReleaseAgeExclude:\r\n  - sharp@0.35.
 cp "$T/fw/pnpm-workspace.yaml" "$T/fw.orig"; commit_all "$T/fw" fw
 out=$(run "$T/fw" --apply)
 eq "5" "$(tr -cd '\r' <"$T/fw/pnpm-workspace.yaml" | wc -c | tr -d ' ')" "workspace split: every line keeps its CR"
-eq "yes" "$(cmp -s "$T/fw.orig" "$T/fw/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: the old file is kept as .tc-bak"
+eq "no" "$(present "$T/fw/pnpm-workspace.yaml.tc-bak")" "workspace split: git holds the original, so no .tc-bak is left behind"
+case "$out" in *"Removed pnpm-workspace.yaml.tc-bak: git holds the original"*) echo "ok   workspace split: the removal is named" ;; *) echo "FAIL workspace split: the removal is not named: $out"; fail=1 ;; esac
+# control: a workspace file git does not hold keeps its .tc-bak (the only copy of the original)
+seed "$T/fu" nestjs adopt
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/fu/package.json"
+printf 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude:\n  - sharp@0.35.4 || 0.35.5\n' >"$T/fu/pnpm-workspace.yaml"
+cp "$T/fu/pnpm-workspace.yaml" "$T/fu.orig"
+out=$(run "$T/fu" --apply --allow-dirty)
+eq "yes" "$(cmp -s "$T/fu.orig" "$T/fu/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "workspace split: an untracked original is kept as .tc-bak (control)"
 # lint rewire: a command split by tabs or runs of spaces is read like a plain one; --max-warnings in either spelling is dropped; a CRLF package.json is rewired too
 lintfix() { # name, lint command (JSON-escaped), line ending: a seeded adopt project whose package.json holds the given lint script
   seed "$T/$1" nestjs adopt
@@ -493,7 +526,7 @@ printf 'stale\n' >"$T/wb/pnpm-workspace.yaml.tc-new.1"; printf 'mine\n' >"$T/wb/
 out=$(run "$T/wb" --apply)
 eq "0" "$(find "$T/wb" -maxdepth 1 -name 'pnpm-workspace.yaml.tc-new.*' | wc -l | tr -d ' ')" "stale .tc-bak: no .tc-new.* temp file is left behind"
 eq "yes" "$(grep -q '^  - sharp@0.35.4$' "$T/wb/pnpm-workspace.yaml" && grep -q '^  - sharp@0.35.5$' "$T/wb/pnpm-workspace.yaml" && echo yes || echo no)" "stale .tc-bak (same bytes): the split finishes"
-eq "yes" "$(cmp -s "$T/wb.orig" "$T/wb/pnpm-workspace.yaml.tc-bak" && echo yes || echo no)" "stale .tc-bak (same bytes): it is still the original file"
+eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-bak")" "stale .tc-bak (same bytes): git holds the original, so the copy is removed"
 eq "no" "$(present "$T/wb/pnpm-workspace.yaml.tc-new.1")" "stale .tc-bak: a temp file of the earlier run is removed"
 eq "mine" "$(cat "$T/wb/pnpm-workspace.yaml.tc-newer" 2>/dev/null)" "stale .tc-bak: a user file named .tc-newer is untouched"
 eq "1" "$(grep -c '^sharp@0.35.4$' "$T/wb/.claude/release-age-exclude.txt")" "stale .tc-bak: the exclude is recorded once"
@@ -692,6 +725,15 @@ contains "stale env: NEXT names both stale names" "Stale: OLD_A in .env.example;
 contains "stale env: the lines stay in the file" "OLD_B=2" "$(cat "$T/n2/.env.example")"
 ep=$(step_pos 'Delete the stale line' "$out"); gp=$(step_pos 'gate-baseline` once' "$out"); cp=$(step_pos 'Commit the refresh as one change' "$out")
 eq "yes" "$([ -n "$ep" ] && [ -n "$gp" ] && [ -n "$cp" ] && [ "$ep" -lt "$gp" ] && [ "$gp" -lt "$cp" ] && echo yes || echo no)" "stale env: removal, baseline, commit come in that order"
+contains "stale env: the printed sed matches only uncommented NAME= lines" "-e '/^OLD_A=/d'" "$out"
+absent "stale env: the printed sed no longer matches commented lines" "[#[:space:]]*OLD_A" "$out"
+printf '# OLD_A=kept comment\n' >>"$T/n2/.env.example"
+sedcmd=$(printf '%s\n' "$out" | grep 'sed -i.tc-bak' | head -n 1 | sed 's/^ *//')
+(cd "$T/n2" && eval "$sedcmd" >/dev/null 2>&1)
+contains "stale env: the printed command removes the stale line" "OLD_A" "$(grep -c '^OLD_A=' "$T/n2/.env.example" | sed 's/^0$/OLD_A/')"
+contains "stale env: the printed command keeps a commented line" "# OLD_A=kept comment" "$(cat "$T/n2/.env.example")"
+eq "no" "$(present "$T/n2/.env.example.tc-bak")" "stale env: the printed command removes its backup"
+printf 'OLD_A=1\nOLD_B=2\n' >>"$T/n2/.env.example"
 grep -vE '^OLD_[AB]=' "$T/n2/.env.example" >"$T/n2/.env.new" && mv "$T/n2/.env.new" "$T/n2/.env.example"
 (cd "$T/n2" && PATH="$RUNPATH" bash scripts/check-env-example.sh >/dev/null 2>&1); eq "0" "$?" "stale env: after the printed step the seeded gate passes"
 printf 'NEW_STALE=1\n' >>"$T/n2/.env.example"
