@@ -626,20 +626,8 @@ fi
 pc=$P/pyrightconfig.json
 if [ ! -e "$pc" ] && [ ! -L "$pc" ]; then
   if grep -q '^\[tool\.pyright\]' "$pt" 2>/dev/null; then
-    if [ -z "$pyx" ]; then
-      echo "NOTE: pyproject.toml has [tool.pyright] and no pyrightconfig.json: move it into pyrightconfig.json (adopt-install.md fastapi step 8) and add the seeded helpers to its exclude."
-    else
-      "$pyx" -I - "$pt" "$SK/template/pyrightconfig.json" "$pc" <<'PY' || stop "cannot write $pc"
-import json, sys, tomllib
-src, tpl, dst = sys.argv[1:4]
-c = json.load(open(tpl))
-mine = tomllib.load(open(src, "rb")).get("tool", {}).get("pyright", {})
-for k in ("venvPath", "venv", "pythonVersion", "pythonPlatform", "include", "exclude", "ignore"):
-    if k in mine: c[k] = mine[k]
-open(dst, "w").write(json.dumps(c, indent=2) + "\n")
-print("NOTE: wrote pyrightconfig.json (strict) from [tool.pyright] in pyproject.toml; the file wins over the table, so remove [tool.pyright] from pyproject.toml. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors.")
-PY
-    fi
+    # pyright reads pyrightconfig.json and ignores [tool.pyright] once the file exists, so a seeded file would silently replace the project's own settings: write none.
+    echo "NOTE: pyproject.toml has [tool.pyright], so no pyrightconfig.json was written (pyright would use the file and ignore that section). Edit [tool.pyright] yourself: set typeCheckingMode = \"strict\" and add the seeded helpers scripts/check-comments.py, scripts/assertless_tests_py.py, scripts/py-env.py and .claude/.harness-base to its exclude. Plain \`pyright src/\` can then report errors the project never had; use the baselined wrapper \`bash scripts/gate-baselined.sh types -- pyright src/\`."
   else
     cp -- "$SK/template/pyrightconfig.json" "$pc" || stop "cannot write $pc"
     echo "Wrote pyrightconfig.json from the stack template: set venvPath, venv and pythonVersion to the project's own, then add the seeded helpers to its exclude. Strictness changed: plain `pyright src/` can now report errors the project never had; use the baselined wrapper `bash scripts/gate-baselined.sh types -- pyright src/`, which stays green on the recorded debt and refuses new errors."

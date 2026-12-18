@@ -90,7 +90,7 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
       }
       return 0
     }
-    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate, nb, tb, lsb, rest, shaped) {
+    function wrapline(line, ln,   out, off, c, p, len, tool, post, pre, st, ok, b, gate, nb, tb, lsb, rest, shaped, ccont) {
       out = ""; off = 0
       c = commentpos(line)
       if (!c) c = length(line) + 2
@@ -106,7 +106,8 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
         b = substr(line, 1, st - 1)
         if (b ~ /gate-baselined\.sh (lint|types) -- $/) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
         if (ok && b !~ /(^|[`(;|]|&&|\$) *$/ && b !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+$/) ok = 0
-        if (ok && cont && b ~ /^[ \t]*$/ && !contcmd) ok = 0
+        ccont = 0
+        if (ok && cont && b ~ /^[ \t]*$/ && !contcmd) { ok = 0; ccont = 1 }
         # Outside a code fence a match is a command only inside a backtick span, after a `$ ` prompt, on an indented code line, or at the start of a line (bare or after a bullet)
         # when what follows looks like arguments. Anything else is prose: left alone, with no NOTE.
         if (!fence) {
@@ -117,7 +118,8 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
           if (!(nb % 2 == 1 || (lsb && (b ~ /\$[ \t]+$/ || b ~ /^(    |\t)/ || shaped)))) { out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue }
         }
         if (!ok) {
-          t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; print "NOTE     Commands line " ln ", column " p " calls " tool " in a form this script does not rewrite: left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf
+          t = line; gsub(/^[ \t]+/, "", t); if (length(t) > 100) t = substr(t, 1, 97) "..."; why = ccont ? "in a form not rewritten: it continues the previous line after `\\`, so it is an argument of the command that line starts, and the wrapper must go before that whole command, on an earlier line (a wrap here would put `bash scripts/gate-baselined.sh` inside the command)" : "in a form this script does not rewrite"
+          print "NOTE     Commands line " ln ", column " p " calls " tool " " why ": left as it is (" t "). Run it through `bash scripts/gate-baselined.sh " ((tool == "pyright") ? "types" : "lint") " -- <the command>` yourself, with the bare tool word (the wrapper needs it)." >> nf
           out = out substr(line, off + 1, p + len - 1 - off); off = p + len - 1; continue
         }
         gate = (tool == "pyright") ? "types" : "lint"

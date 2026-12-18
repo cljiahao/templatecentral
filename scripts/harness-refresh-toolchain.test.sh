@@ -299,10 +299,14 @@ out=$(refresh "$T/fb")
 has "fastapi: project pythonpath kept" 'pythonpath = ["app"]' "$T/fb/pyproject.toml"
 has "fastapi: project ignore kept" 'ignore = ["S101"]' "$T/fb/pyproject.toml"
 case "$out" in *"S101"*) ok "fastapi: project ignore of a seeded rule is reported" ;; *) no "fastapi: ignored seeded rule not reported: $out" ;; esac
-has "fastapi: pyrightconfig written from [tool.pyright]" '"venv": ".env"' "$T/fb/pyrightconfig.json"
-has "fastapi: pyrightconfig keeps the project python" '"pythonVersion": "3.12"' "$T/fb/pyrightconfig.json"
-has "fastapi: pyrightconfig strict" '"strict"' "$T/fb/pyrightconfig.json"
-case "$out" in *"[tool.pyright]"*"wins"*) ok "fastapi: NOTE says the file wins over [tool.pyright]" ;; *) no "fastapi: no pyright NOTE: $out" ;; esac
+[ ! -e "$T/fb/pyrightconfig.json" ] && ok "fastapi: no pyrightconfig.json beside an existing [tool.pyright]" || no "fastapi: pyrightconfig.json written next to [tool.pyright]"
+has "fastapi: the project's [tool.pyright] is left as it was" 'venv = ".env"' "$T/fb/pyproject.toml"
+case "$out" in *"[tool.pyright]"*"no pyrightconfig.json was written"*) ok "fastapi: NOTE names the existing [tool.pyright] section" ;; *) no "fastapi: no pyright NOTE: $out" ;; esac
+mkdir -p "$T/fn"; seed "$T/fn" fastapi
+rm -f "$T/fn/pyrightconfig.json"
+out=$(refresh "$T/fn")
+has "fastapi: neither pyrightconfig.json nor [tool.pyright]: the stack template's file is written" '"strict"' "$T/fn/pyrightconfig.json"
+case "$out" in *"Wrote pyrightconfig.json from the stack template"*) ok "fastapi: neither: written from the template, said so" ;; *) no "fastapi: neither: no write line: $out" ;; esac
 mkdir -p "$T/fd"; seed "$T/fd" fastapi
 printf '[tool.ruff.lint]\nselect = ["E", "F"]\n\n[tool.ruff.lint.per-file-ignores]\n"scripts/*.py" = ["T201"]\n' >"$T/fd/pyproject.toml"
 out=$(refresh "$T/fd")
