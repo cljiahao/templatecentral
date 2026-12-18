@@ -1,11 +1,11 @@
 # Seeded `## Skills` sections of AGENTS.md that templateCentral wrote and a later release dropped (v8 AGENTS.md trim).
 # agents-trim.sh removes the section from a project only when its sha256 is on a row for that stack; any edited section is left alone.
-# Columns (tab separated): stack, sha256 of the section text (the heading line through its last non-blank line, each line ending in a newline).
-fastapi	3d9ee7403c8177dd55f46058e59d6ada2b65ae16bb26addf2710dbb4246a0842
-fastapi	6d8fce3bd4da43bfcea725a4a4b62ea6576fa9454d9fe79c5d78d9de3f89d16d
-nestjs	70b08784dcb782e62df7c84c078b0c60c65efb8702602937f30e76e8005d8466
-nestjs	ab19713412d2a645973c9389a792cd0005b951b7b38da4cd0b5c0cb28c7d5100
-nextjs	0f6aad391edd7da6d925dbeea5a58db85b34dacd34505800a61805ac61d1460d
-nextjs	36af2302579549a20fa3031c475ec2c1ea4645ab587d802073b2963120f4038a
-vite-react	a0b3b329ead93364b17138e99d810b60b4f689c990d3483ce788909f8205d555
-vite-react	a62fcd18d2523f83c328ab57679c059a82d84e17dcaf99f924976d70d2fe8c97
+# Columns (tab separated): stack, sha256 of the section text (the heading line through its last non-blank line, each line ending in a newline), sha256 of the same text with whitespace, `|`, `\`, `*`, `_` and `-` removed (`tr -d '[:space:]|\\*_-'`): the form a formatter such as Prettier leaves (table padding, rewrapped lines, `*` to `_`).
+fastapi	3d9ee7403c8177dd55f46058e59d6ada2b65ae16bb26addf2710dbb4246a0842	949bbc202c6d5886e641f5474dffe8e25da0e647086097f90f4303ca0dfca7d3
+fastapi	6d8fce3bd4da43bfcea725a4a4b62ea6576fa9454d9fe79c5d78d9de3f89d16d	6caa2eaf44395c20678b061d2a6c9633f878b389884eb971d7c7f6248fd3b53d
+nestjs	70b08784dcb782e62df7c84c078b0c60c65efb8702602937f30e76e8005d8466	aaa1854bb43b9d318b3292b8f242dac610f920b9751463a0a1687224c2b8f8df
+nestjs	ab19713412d2a645973c9389a792cd0005b951b7b38da4cd0b5c0cb28c7d5100	2b4d786acdc980384c804dd4e70c36b12ab625dc446937505e683a0b36076c48
+nextjs	0f6aad391edd7da6d925dbeea5a58db85b34dacd34505800a61805ac61d1460d	be4828a50556551306eb34ce9675f2d9044151de8670936796c1aa1955380bcf
+nextjs	36af2302579549a20fa3031c475ec2c1ea4645ab587d802073b2963120f4038a	97ecea15b2d8030c5877598f77ee54ffd9d2b9bf55ff6e2c4f071c3113517c77
+vite-react	a0b3b329ead93364b17138e99d810b60b4f689c990d3483ce788909f8205d555	dea71c7441f6c3857f18e7c71544e3560b8c89fdf6ae227db7095785654e9689
+vite-react	a62fcd18d2523f83c328ab57679c059a82d84e17dcaf99f924976d70d2fe8c97	f6161a189c6b383a35590d2683c0647e505635a42ead7ae853beacd7ac6e176e
