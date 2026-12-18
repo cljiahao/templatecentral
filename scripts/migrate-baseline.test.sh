@@ -2,6 +2,8 @@
 # Behavioural test for skills/scaffold/shared/template/scripts/gate-baseline.sh (format v3: a count per gate and file), gate-baselined.sh and the bare --baseline of harness-refresh.sh.
 # Each behaviour has a clean control and a case that fails when the behaviour is reverted. No network; the tools are stubs.
 set -u
+# fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
+export TC_REFRESH_SKIP_BUILD_CHECK=1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 G="$ROOT/skills/scaffold/shared/template/scripts/gate-baseline.sh"
 REFRESH="$ROOT/skills/migrate/general/harness-refresh.sh"
@@ -516,6 +518,37 @@ absent "sub/ does not match the sibling subx/" "REMOVABLE lint: subx/d.py" "$out
 : >"$WT/o.txt"; : >"$WT/e.txt"; printf 'zzz\n' >"$WT/scope.txt"
 out=$(cd "$WT" && GB_SCOPE="$WT/scope.txt" bash scripts/gate-baseline.sh -C "$WT" apply lint --tool ruff --rc 0 --out "$WT/o.txt" --err "$WT/e.txt" 2>&1); check "direct apply with an inherited GB_SCOPE passes" 0 $?
 contains "direct apply ignores an inherited GB_SCOPE" "REMOVABLE lint: b.py" "$out"
+
+# ---- a baseline recorded before install and build is refused before any write ----
+rm -rf "$T/nb" && cp -R "$A" "$T/nb" && rm -rf "$T/nb/node_modules" "$T/nb/dist" "$T/nb/.next" "$T/nb/.venv" && rm -f "$T/nb/$BL"
+out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV bash "$REFRESH" "$T/nb" --apply --allow-dirty --gate-baseline 2>&1); rc=$?
+check "NB --gate-baseline on a project that is not installed and built exits 2" 2 "$rc"
+contains "NB the refusal says install and build first" "needs the project installed and built first" "$out"
+contains "NB the refusal says nothing was written" "nothing was written" "$out"
+check "NB no baseline file was written" no "$([ -e "$T/nb/$BL" ] && echo yes || echo no)"
+out=$(bash "$REFRESH" "$T/nb" --apply --allow-dirty --gate-baseline 2>&1)
+absent "NB with the preflight skipped (fixtures only) the refusal does not print" "needs the project installed and built first" "$out"
+
+contains "NB the refusal names the escape" "TC_REFRESH_SKIP_BUILD_CHECK=1" "$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV bash "$REFRESH" "$T/nb" --apply --allow-dirty --gate-baseline 2>&1)"
+
+# ---- python: a virtual environment the project folder does not hold is accepted; none at all is refused ----
+rm -rf "$T/pe" && cp -R "$A" "$T/pe" && rm -rf "$T/pe/node_modules" "$T/pe/dist" "$T/pe/.next" "$T/pe/.venv" && rm -f "$T/pe/$BL" "$T/pe/package.json"
+printf 'fastapi\n' >"$T/pe/requirements.txt"; mkdir -p "$T/pe/src"
+# host-independent: a python3 that cannot import fastapi and a poetry with no environment, whatever the host has
+REALPY=$(command -v python3); mkdir -p "$T/nopy"
+printf '#!/bin/sh\ncase "$*" in *"import fastapi"*) exit 1 ;; esac\nexec %s "$@"\n' "$REALPY" >"$T/nopy/python3"
+printf '#!/bin/sh\nexit 0\n' >"$T/nopy/poetry"; chmod +x "$T/nopy/python3" "$T/nopy/poetry"
+out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV PATH="$T/nopy:$PATH" bash "$REFRESH" "$T/pe" --stack fastapi --apply --allow-dirty --gate-baseline 2>&1)
+if printf '%s' "$out" | grep -q 'needs the project installed and built first'; then
+  contains "PY no environment: the refusal names the virtual environment step" "virtual environment the run can see" "$out"
+  out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK VIRTUAL_ENV="$T/elsewhere-venv" PATH="$T/nopy:$PATH" bash "$REFRESH" "$T/pe" --stack fastapi --apply --allow-dirty --gate-baseline 2>&1)
+  absent "PY an active VIRTUAL_ENV is accepted" "virtual environment the run can see" "$out"
+  mkdir -p "$T/pe/venv"; : >"$T/pe/venv/pyvenv.cfg"
+  out=$(env -u TC_REFRESH_SKIP_BUILD_CHECK -u VIRTUAL_ENV PATH="$T/nopy:$PATH" bash "$REFRESH" "$T/pe" --stack fastapi --apply --allow-dirty --gate-baseline 2>&1)
+  absent "PY a venv/ folder with pyvenv.cfg is accepted" "virtual environment the run can see" "$out"
+else
+  echo "FAIL PY fixture did not take the python route: $(printf '%s' "$out" | head -n 3)"; fail=1
+fi
 
 if [ "$fail" -eq 0 ]; then echo "migrate-baseline: all probes passed"; else echo "migrate-baseline: FAILED"; fi
 exit "$fail"
