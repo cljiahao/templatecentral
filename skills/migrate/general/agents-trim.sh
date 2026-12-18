@@ -271,7 +271,7 @@ want=$(head -n 1 "$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" 2>/dev/
 have=$(head -n 1 "$AG" | tr -d '\r')
 wv=${want#"<!-- templateCentral: $STACK@"}; wv=${wv% -->}
 hv=${have#"<!-- templateCentral: $STACK@"}; hv=${hv% -->}
-if [ -n "$want" ] && [ "$have" != "$want" ] && [ "$(printf '%s\n%s\n' "$hv" "$wv" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$hv" ]; then
+if [ -n "$want" ] && [ "$have" != "$want" ] && [ "$(printf '%s\n%s\n' "$hv" "$wv" | sort -t. -k1,1n -k2,2n -k3,3n | awk 'NR == 1')" = "$hv" ]; then
   tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
   cr=""; case "$(head -n 1 "$AG")" in *$'\r') cr=$'\r' ;; esac
   if { printf '%s%s\n' "$want" "$cr"; tail -n +2 "$AG"; } > "$tmp" && cat "$tmp" > "$AG"; then rm -f -- "$tmp"; echo "updated  AGENTS.md line 1: $have -> $want"; else rm -f -- "$tmp"; die "updating the line-1 marker failed"; fi
@@ -297,7 +297,8 @@ sizes=$(LC_ALL=C awk -v tpl="$HERE/../../scaffold/$STACK/template-agents/AGENTS.
   !blk { if (own) { proj += bytes } else { seeded += bytes; sec[cur] += bytes } }
   !fence && $0 == em { blk = 0; own = 1; cur = "after the tail" }
   END { best = ""; for (k in sec) if (sec[k] > bmax) { bmax = sec[k]; best = k } ; printf "%d %d %d %s\n", seeded + tail_b, proj, tail_b, best }' "$AG")
-read -r seeded proj tailb big <<< "$sizes"
+# shellcheck disable=SC2086 # the four fields are split on purpose
+set -- $sizes; seeded=$1; proj=$2; tailb=$3; big=${*:4}
 if [ "$size" -gt "$LEAN" ] || [ "$proj" -gt 0 ]; then
   if [ "$seeded" -le "$LEAN" ]; then
     [ "$size" -le "$LEAN" ] || echo "NOTE     AGENTS.md is $size bytes, over the lean target of $LEAN, because $proj bytes of it are project-owned text (kept sections and notes: not trimmed, yours to shorten). The seeded part is $seeded bytes, inside the target; nothing to fix in it."
