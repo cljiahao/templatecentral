@@ -10,7 +10,8 @@
 # (3) an edited Skills section stays, with a NOTE, while the tail is still refreshed;
 # (a) an old tail with no markers is recognised as templateCentral's (allow-list of seeded lines), wrapped and trimmed to the lean size, prettier-clean and idempotent;
 # (b) a project line inside the old tail (wrapped or not) is moved above the block under a notes heading and named in the output, never dropped;
-# (c) a tail under `## AI Harness` that is not templateCentral's text is left alone with a NOTE, and a file with no tail gets a NOTE;
+# (c) a tail under `## AI Harness` with fewer than 3 seeded lines is left alone, the NOTE prints a ready wrap command that works, and a file with no tail gets a NOTE;
+# (r) real AGENTS.md files (scrubbed copies of seven adopted projects): no hand step, the seeded part inside 6144 bytes, project lines kept, prettier-clean, idempotent, marker never lowered, over-target size caused by project text is a NOTE not a FAIL; a prettier-formatted Skills section still matches;
 # (e) the Commands section names the command that honours the gate baseline (seeded fastapi and JS stacks), and trim routes an adopted fastapi project's plain ruff check / pyright through scripts/gate-baselined.sh.
 # shellcheck disable=SC2016 # the checks grep for literal backticks inside single quotes
 set -uo pipefail
@@ -207,20 +208,25 @@ for s in nextjs nestjs vite-react fastapi; do
     check 1 "$(grep -c '^## Project notes kept from the old tail' "$m/AGENTS.md")" "$s keep $kind: still one notes heading after a second run"
   done
 
-  # (c) an arbitrary tail under `## AI Harness` is not templateCentral's: left alone, with a NOTE
-  x="$T/$s-arb"; seed "$x" "$s" || continue; oldformat "$x" "$s"
-  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$x/AGENTS.md" > "$x/AGENTS.new" && mv "$x/AGENTS.new" "$x/AGENTS.md"
-  awk '/^## AI Harness/ { print; getline; print; print "We run our own hooks from tools/hooks: see the wiki."; next } { print }' "$x/AGENTS.md" > "$x/AGENTS.new" && mv "$x/AGENTS.new" "$x/AGENTS.md"; rerecord "$x"
-  xb=$(sed -n '/^## AI Harness/,$p' "$x/AGENTS.md" | shasum); out=$(bash "$TRIM" "$x" 2>&1)
+  # (c) a tail under `## AI Harness` with fewer than 3 seeded lines is not recognised: left alone, and the NOTE prints the exact wrap command
+  x="$T/$s-arb"; seed "$x" "$s" || continue
+  awk -v bm="$BM" '$0 == bm { exit } { print }' "$x/AGENTS.md" > "$x/AGENTS.new" && mv "$x/AGENTS.new" "$x/AGENTS.md"
+  printf '## AI Harness\n\nWe run our own hooks from tools/hooks: see the wiki.\nWe also gate merges by hand.\n' >> "$x/AGENTS.md"; rerecord "$x"
+  xb=$(sha "$x/AGENTS.md"); out=$(bash "$TRIM" "$x" 2>&1)
   check 1 "$(grep -c '^NOTE .*no templatecentral-tail markers' <<< "$out")" "$s arbitrary: NOTE printed"
-  check 1 "$(grep -c 'We run our own hooks' <<< "$out")" "$s arbitrary: NOTE names the foreign line"
-  check 1 "$(grep -c '^## Git Workflow' "$x/AGENTS.md")" "$s arbitrary: tail left alone"
   check 0 "$(grep -c 'BEGIN:templatecentral-tail' "$x/AGENTS.md")" "$s arbitrary: no marker added"
-  check "$xb" "$(sed -n '/^## AI Harness/,$p' "$x/AGENTS.md" | shasum)" "$s arbitrary: the tail is byte-identical"
+  check "$xb" "$(sha "$x/AGENTS.md")" "$s arbitrary: AGENTS.md is byte-identical"
   hl=$(grep -n '^## AI Harness' "$x/AGENTS.md" | head -1 | cut -d: -f1)
-  check 1 "$(grep -c "line $hl" <<< "$out")" "$s arbitrary: NOTE names the heading line"
-  check 1 "$(grep -cF "$BM" <<< "$out")" "$s arbitrary: NOTE prints the exact BEGIN marker"
-  check 1 "$(grep -cF "$EM" <<< "$out")" "$s arbitrary: NOTE prints the exact END marker"
+  check 1 "$(grep -c "lines $hl-" <<< "$out")" "$s arbitrary: NOTE names the heading line"
+  # the printed command is ready to run: run it, then trim again; the foreign lines end under the notes heading, the tail is templateCentral's
+  cmd=$(grep -m1 "^ *awk -v h=" <<< "$out" | sed 's/^ *//')
+  check 1 "$(grep -c "mv .*AGENTS.md" <<< "$cmd")" "$s arbitrary: NOTE prints a ready command"
+  (cd "$x" && eval "$cmd") > /dev/null 2>&1; check 0 "$?" "$s arbitrary: the printed command runs"
+  check 1 "$(grep -c "^$BM\$" "$x/AGENTS.md")" "$s arbitrary: the command wrapped the section"
+  out=$(bash "$TRIM" "$x" 2>&1); check 0 "$?" "$s arbitrary: trim after the wrap exits 0 ($out)"
+  check 1 "$(grep -c '^We run our own hooks from tools/hooks' "$x/AGENTS.md")" "$s arbitrary: foreign line kept"
+  check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$x/AGENTS.md" | grep -c 'tools/hooks')" "$s arbitrary: foreign line not inside the block"
+  twice "$x" "$s arbitrary"
   # no tail at all: nothing to wrap
   y="$T/$s-nohead"; seed "$y" "$s" || continue
   awk -v bm="$BM" '$0 == bm { exit } { print }' "$y/AGENTS.md" > "$y/AGENTS.new" && mv "$y/AGENTS.new" "$y/AGENTS.md"; rerecord "$y"
@@ -354,7 +360,7 @@ bash "$TRIM" "$a" > /dev/null 2>&1; check 1 "$(sed -n '/^## Commands/,/^## /p' "
 # ---- minors: marker, blank lines, trailing lines, size NOTE, every NOTE, prose, continuation rules
 echo "== trim minors"
 s=fastapi
-# the line-1 marker is brought to the schema floor the templates ship; the blank lines before BEGIN collapse to one
+# the line-1 marker is a schema floor, not the plugin version: an older marker is raised to the floor the templates ship, a newer one is never lowered; the blank lines before BEGIN collapse to one
 m="$T/minor-marker"; seed "$m" "$s" || true
 sed -i.bak '1s/@[0-9.]*/@1.0.0/' "$m/AGENTS.md" && rm -f "$m/AGENTS.md.bak"
 awk -v bm="$BM" '$0 == bm { print ""; print "" } { print }' "$m/AGENTS.md" > "$m/AGENTS.new" && mv "$m/AGENTS.new" "$m/AGENTS.md"; rerecord "$m"
@@ -364,6 +370,13 @@ check 1 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "marker: update rep
 check 0 "$(awk -v bm="$BM" '$0 == bm { print (p == "" && q == "") ? 1 : 0 } { q = p; p = $0 }' "$m/AGENTS.md" | grep -c 1)" "blank lines: at most one before BEGIN"
 twice "$m" "marker"
 check "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$m/.claude/harness.json")" "$(sha "$m/AGENTS.md")" "marker: record matches"
+for mk in 6.1.0 8.0.0; do
+  m2="$T/minor-marker-$mk"; seed "$m2" "$s" || true
+  sed -i.bak "1s/@[0-9.]*/@$mk/" "$m2/AGENTS.md" && rm -f "$m2/AGENTS.md.bak"; rerecord "$m2"
+  out=$(bash "$TRIM" "$m2" 2>&1)
+  check "<!-- templateCentral: $s@$mk -->" "$(head -n 1 "$m2/AGENTS.md")" "marker $mk: a newer marker is never lowered ($out)"
+  check 0 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "marker $mk: no update reported"
+done
 
 # wrap mode: project lines after the last seeded line of the old tail move up under their heading
 for s in nextjs fastapi; do
@@ -377,16 +390,47 @@ for s in nextjs fastapi; do
   twice "$w" "$s wrap trailing"
 done
 
-# marked mode: an old line no allow-list knows stays in the notes; when the file is then over 6 KB a NOTE gives the size and the hand steps
+# a seeded heading whose section holds only project lines stays in place, heading and lines, above the block; a seeded heading that also holds seeded lines moves its project lines to the notes section
+for s in nextjs fastapi; do
+  w="$T/minor-inplace-$s"; seed "$w" "$s" || continue; oldformat "$w" "$s"
+  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
+  # ## Security: drop every line under it, put two project lines there; ## Git Workflow keeps its seeded lines and gains one project line
+  awk '
+    /^## / { sec = ($0 == "## Security"); if (sec) { print; print ""; print "Own rule A: review every dependency bump by hand."; print "Own rule B: no direct pushes to the release branch."; print ""; next } }
+    sec { next }
+    { print }
+    /^## Git Workflow$/ { print ""; print "Own rule C: tag every release." }
+  ' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"; rerecord "$w"
+  hs=$(grep -c '^## Security$' "$w/AGENTS.md"); gw=$(grep -c '^## Git Workflow$' "$w/AGENTS.md")
+  out=$(bash "$TRIM" "$w" 2>&1); ec=$?
+  check 0 "$ec" "$s in place: exit 0 ($out)"
+  if [[ "$hs" -ge 1 ]]; then
+    check 1 "$(grep -c '^Own rule A: review every dependency bump by hand.$' "$w/AGENTS.md")" "$s in place: project line A kept once"
+    check 1 "$(grep -c '^Own rule B: no direct pushes to the release branch.$' "$w/AGENTS.md")" "$s in place: project line B kept once"
+    check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$w/AGENTS.md" | grep -c '^Own rule [AB]')" "$s in place: lines not inside the managed block"
+    check 1 "$(awk -v bm="$BM" '$0 == bm { exit } /^## Security$/ { n++ } END { print n + 0 }' "$w/AGENTS.md")" "$s in place: the heading stays above the block with its lines"
+    check 0 "$(grep -c '^### Was under "## Security"' "$w/AGENTS.md")" "$s in place: no notes entry for it"
+    check 1 "$(grep -c '^kept     2 project line(s) in place' <<< "$out")" "$s in place: reported"
+    check 1 "$(awk '/^## Security$/ { f = 1; next } f && /^Own rule A/ { a = 1 } f && /^Own rule B/ { if (a) ok = 1 } /^## / && !/^## Security$/ { f = 0 } END { print ok + 0 }' "$w/AGENTS.md" | awk 'NR == 1')" "$s in place: lines sit under their heading"
+  fi
+  if [[ "$gw" -ge 1 ]]; then
+    check 1 "$(grep -c '^Own rule C: tag every release.$' "$w/AGENTS.md")" "$s mixed: project line C kept once"
+    check 1 "$(grep -c '^### Was under "## Git Workflow"' "$w/AGENTS.md")" "$s mixed: project line C moved to the notes section"
+  fi
+  rules "$w/AGENTS.md" "$s in place"; pcheck "$w/AGENTS.md" "$s in place"; twice "$w" "$s in place"
+done
+
+# project text that leaves the file over 6 KB is not a FAIL: the NOTE says how many bytes are project-owned and that the seeded part is inside the target
 s=nextjs
 b="$T/minor-big"; seed "$b" "$s" || true; oldformat "$b" "$s"
 for i in $(seq 1 120); do printf 'Project rule number %s: keep this sentence long enough to count toward the size.\n' "$i"; done > "$T/big.txt"
 awk -v f="$T/big.txt" '/^## Git Workflow/ { print; while ((getline l < f) > 0) print l; next } { print }' "$b/AGENTS.md" > "$b/AGENTS.new" && mv "$b/AGENTS.new" "$b/AGENTS.md"; rerecord "$b"
-out=$(bash "$TRIM" "$b" 2>&1)
-check 1 "$(grep -c '^NOTE     AGENTS.md is [0-9]* bytes after the trim' <<< "$out")" "size NOTE: printed when kept lines leave the file over 6 KB"
-check 1 "$(grep -c 'delete the .## Project notes kept from the old tail. heading' <<< "$out")" "size NOTE: says how to finish by hand"
-check 0 "$(grep -c 'kept lines above are the extra' <<< "$out")" "size NOTE: does not blame the kept lines"
-out=$(bash "$TRIM" "$T/minor-wrap-nextjs" 2>&1); check 0 "$(grep -c 'bytes after the trim' <<< "$out")" "size NOTE: not printed on a small file"
+out=$(bash "$TRIM" "$b" 2>&1); check 0 "$?" "size NOTE: project-owned size is not a failure ($out)"
+check 1 "$(grep -c '^NOTE     AGENTS.md is [0-9]* bytes, over the lean target of 6144, because [0-9]* bytes of it are project-owned' <<< "$out")" "size NOTE: names the project-owned bytes"
+check 1 "$(grep -c 'The seeded part is [0-9]* bytes, inside the target' <<< "$out")" "size NOTE: says the seeded part fits"
+check 0 "$(grep -c '^FAIL' <<< "$out")" "size NOTE: no FAIL"
+check 1 "$(grep -c '^Project rule number 120:' "$b/AGENTS.md")" "size NOTE: project lines kept"
+out=$(bash "$TRIM" "$T/minor-wrap-nextjs" 2>&1); check 0 "$(grep -c 'lean target' <<< "$out")" "size NOTE: not printed on a small file"
 
 # Commands: every unrewritten match is noted; prose is left alone; continuation rules
 a="$T/minor-cmds"; seed "$a" fastapi || true
@@ -464,6 +508,72 @@ sed -i.bak 's/$/\r/' "$m/AGENTS.md" && rm -f "$m/AGENTS.md.bak"; rerecord "$m"
 bash "$TRIM" "$m" > /dev/null 2>&1
 check "$(head -n 1 "$REPO_ROOT/skills/scaffold/fastapi/template-agents/AGENTS.md")"$'\r' "$(head -n 1 "$m/AGENTS.md")" "crlf marker: line 1 updated and keeps its CR"
 check 1 "$(sed -n 2p "$m/AGENTS.md" | grep -c $'\r$')" "crlf marker: line 2 untouched"
+
+# ---- real AGENTS.md files (names and project text scrubbed): no hand step, the seeded part inside the lean target, project text kept, prettier-clean, idempotent
+# fixture|stack|Skills removed (1) or kept with a NOTE (0)|a project line that must survive
+echo "== real files"
+REAL="nextjs-plain|nextjs|1|> STOP — Next.js 16 breaking changes
+vite-react-plain|vite-react|1|Git hooks: none
+nestjs-plain|nestjs|1|Route (trunk): topic branch
+fastapi-edited-skills|fastapi|0|Route (trunk): topic branch
+nextjs-edited-skills|nextjs|0|PR route: 
+fastapi-big-project|fastapi|0|Route for this repo:
+nextjs-big-project|nextjs|1|Hard rule: **No skill may be installed"
+while IFS='|' read -r name stack skills keep; do
+  r="$T/real-$name"; seed "$r" "$stack" || continue
+  cp "$FIX/real/$name.md" "$r/AGENTS.md"; rerecord "$r"
+  fresh="$T/real-fresh-$stack"; [[ -d "$fresh" ]] || seed "$fresh" "$stack"
+  mk=$(head -n 1 "$r/AGENTS.md")
+  out=$(bash "$TRIM" "$r" 2>&1); ec=$?
+  check 0 "$ec" "real $name: exit 0 ($out)"
+  check 0 "$(grep -c 'run this to wrap\|^NOTE .*no templatecentral-tail markers\|^FAIL' <<< "$out")" "real $name: no hand step, no FAIL"
+  check 1 "$(grep -c '^wrapped ' <<< "$out")" "real $name: tail wrapped by the script"
+  check 1 "$(grep -c "^$BM\$" "$r/AGENTS.md")" "real $name: one BEGIN marker"
+  check "$skills" "$(grep -c '^## Skills$' "$r/AGENTS.md" | awk '{print ($1 == 0) ? 1 : 0}')" "real $name: Skills section removed only when it is templateCentral's text"
+  if grep -q '^## Skills$' "$FIX/real/$name.md"; then check "$skills" "$(grep -c '^removed  ## Skills section' <<< "$out")" "real $name: Skills outcome reported"; fi
+  check 1 "$(grep -cF -- "$keep" "$r/AGENTS.md")" "real $name: project text kept once ($keep)"
+  check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | grep -cF -- "$keep")" "real $name: project text not inside the managed block"
+  # an old tail heading that holds only project text stays once, above the block (item: seeded heading with only project lines); none is repeated or left inside the block
+  for hd in '## Git Workflow' '## Skills Security' '## Skill capture'; do
+    check 1 "$(grep -cxF -- "$hd" "$r/AGENTS.md" | awk '{print ($1 <= 1) ? 1 : 0}')" "real $name: '$hd' at most once"
+    check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | grep -cxF -- "$hd")" "real $name: '$hd' not inside the managed block"
+  done
+  check "$mk" "$(head -n 1 "$r/AGENTS.md")" "real $name: marker not lowered"
+  check "$(sed -n "/^$BM\$/,/^$EM\$/p" "$fresh/AGENTS.md" | sha256sum | cut -d' ' -f1)" "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | sha256sum | cut -d' ' -f1)" "real $name: managed block equals a fresh scaffold's"
+  # the seeded part: the whole file when it fits, else the figure the NOTE gives
+  total=$(wc -c < "$r/AGENTS.md" | tr -d ' ')
+  if [[ "$total" -le 6144 ]]; then seeded=$total; else seeded=$(sed -n 's/.*The seeded part is \([0-9]*\) bytes, inside the target.*/\1/p' <<< "$out"); fi
+  check 1 "$(( ${seeded:-99999} <= 6144 ))" "real $name: seeded part inside the lean target (${seeded:-none} of $total bytes)"
+  if [[ "$total" -gt 6144 ]]; then check 1 "$(grep -c "^NOTE     AGENTS.md is $total bytes, over the lean target of 6144, because [0-9]* bytes of it are project-owned" <<< "$out")" "real $name: over-target size is a NOTE naming the project-owned bytes"; fi
+  check "$(sha "$r/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$r/.claude/harness.json")" "real $name: record matches"
+  check "$(sha "$r/AGENTS.md")" "$(sha "$r/.claude/.harness-base/AGENTS.md")" "real $name: base snapshot matches"
+  rules "$r/AGENTS.md" "real $name"; pcheck "$r/AGENTS.md" "real $name"; twice "$r" "real $name"
+done <<< "$REAL"
+
+# a real file whose line-1 marker is above the schema floor (nextjs@6.1.0 from a later release) keeps it through the wrap path too: the marker written is max(existing, floor)
+while IFS='|' read -r name stack skills keep; do
+  r="$T/real-hi-$name"; seed "$r" "$stack" || continue
+  cp "$FIX/real/$name.md" "$r/AGENTS.md"
+  sed -i.bak "1s/@[0-9.]*/@6.1.0/" "$r/AGENTS.md" && rm -f "$r/AGENTS.md.bak"; rerecord "$r"
+  out=$(bash "$TRIM" "$r" 2>&1)
+  check "<!-- templateCentral: $stack@6.1.0 -->" "$(head -n 1 "$r/AGENTS.md")" "real $name: a marker above the floor is not lowered ($out)"
+  check 0 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "real $name: no marker update reported above the floor"
+done <<< "$REAL"
+
+# a prettier-formatted seeded Skills section (columns re-aligned, wrapped) still counts as templateCentral's text
+if [[ -n "$PRET" ]]; then
+  for s in nextjs nestjs vite-react fastapi; do
+    pf="$T/pretty-$s"; seed "$pf" "$s" || continue; oldformat "$pf" "$s"
+    awk '/^## Skills$/ { p = 1 } /^## / && !/^## Skills$/ { if (p) exit } p { print }' "$pf/AGENTS.md" > "$T/skills-section.md"
+    # shellcheck disable=SC2086
+    $PRET --no-config --no-editorconfig --prose-wrap always --print-width 60 --write "$T/skills-section.md" > /dev/null 2>&1
+    awk -v f="$T/skills-section.md" '/^## Skills$/ { while ((getline l < f) > 0) print l; skip = 1; next } skip && /^## / { skip = 0; print "" } !skip { print }' "$pf/AGENTS.md" > "$pf/AGENTS.new" && mv "$pf/AGENTS.new" "$pf/AGENTS.md"; rerecord "$pf"
+    check 1 "$(grep -c '^## Skills$' "$pf/AGENTS.md")" "$s prettier skills: fixture holds a Skills section"
+    out=$(bash "$TRIM" "$pf" 2>&1)
+    check 0 "$(grep -c '^## Skills$' "$pf/AGENTS.md")" "$s prettier skills: reformatted Skills section removed ($out)"
+    check 0 "$(grep -c 'Skills section differs' <<< "$out")" "$s prettier skills: no NOTE"
+  done
+fi
 
 # refusals
 check 2 "$(bash "$TRIM" "$T/nope" > /dev/null 2>&1; echo $?)" "a missing folder exits 2"
