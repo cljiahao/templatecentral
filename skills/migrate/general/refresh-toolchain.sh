@@ -42,8 +42,10 @@ if [ "$V" = ts ]; then
       v=$(tver "$dep"); [ -n "$v" ] || stop "$SK/template/package.json has no $dep version"
       pins="$pins $dep@$v"
     done
+    # The seeded lefthook.yml names the oldest lefthook it runs under (min_version); it is read from there, never copied.
+    LHMIN=$(sed -n 's/^min_version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$SH/template-ts/lefthook.yml" 2>/dev/null | head -n 1)
     # shellcheck disable=SC2086
-    node -e '
+    LH_MIN=$LHMIN node -e '
       const fs = require("fs"), f = process.argv[1], pins = process.argv.slice(2);
       const text = fs.readFileSync(f, "utf8"); let pkg;
       try { pkg = JSON.parse(text); } catch (e) { pkg = null; }
@@ -57,15 +59,38 @@ if [ "$V" = ts ]; then
         if ((pkg.dependencies && pkg.dependencies[name]) || dev[name]) continue;
         dev[name] = pin.slice(i + 1); added.push(pin);
       }
+      // One rule for every seeded package: a declared range whose floor is below the floor the seeded template range requires (lefthook: also its lefthook.yml min_version) keeps a lock the seeded hooks refuse ("required lefthook version ... is higher than current"), so it is raised to the seeded range, or ^floor when that is lower.
+      // Allow-list: only one comparator of the form ^X.Y.Z, ~X.Y.Z, >=X.Y.Z, =X.Y.Z, vX.Y.Z or X.Y.Z (no prerelease) is judged, and only on the seeded major. Every other range stays as it is and prints a NOTE with the manual step.
+      const raised = []; let devTouched = false;
+      const plain = (r) => { const m = /^(\^|~|>=|=|v)?(\d+)\.(\d+)\.(\d+)$/.exec(String(r).trim()); return m ? { op: m[1] || "", v: [+m[2], +m[3], +m[4]] } : null; };
+      const below = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] < b[i]; } return false; };
+      const mvText = /^\d+\.\d+\.\d+$/.test(process.env.LH_MIN || "") ? process.env.LH_MIN : "";
+      for (const pin of pins) {
+        const i = pin.lastIndexOf("@"), name = pin.slice(0, i), seeded = pin.slice(i + 1), sp = plain(seeded);
+        const holder = pkg.dependencies && typeof pkg.dependencies[name] === "string" ? pkg.dependencies : typeof dev[name] === "string" ? dev : null;
+        if (!holder || !sp) continue;
+        const cur = holder[name], cp = plain(cur);
+        let need = sp.v, needText = "";
+        if (name === "lefthook" && mvText) { const mv = mvText.split(".").map(Number); if (below(sp.v, mv)) { need = mv; needText = mvText; } }
+        const manual = "make sure " + name + " " + need.join(".") + " or newer installs (the seeded range is " + seeded + ")";
+        if (!cp) { console.log("NOTE: " + name + " is declared as \"" + cur + "\" in package.json, which is not a single ^, ~, >=, = or exact X.Y.Z version, so it is left as it is (seeded range " + seeded + "): " + manual + ", then run pnpm install."); continue; }
+        if (cp.v[0] !== need[0]) { console.log("NOTE: " + name + " is declared as \"" + cur + "\" in package.json, on another major than the seeded " + seeded + ", so it is left as it is: bump the major by hand if the seeded hooks need " + need.join(".") + " or newer, then run pnpm install."); continue; }
+        if (!below(cp.v, need)) continue;
+        const to = needText ? "^" + needText : seeded, why = name === "lefthook" ? "the seeded lefthook.yml needs lefthook " + mvText : "the seeded template declares " + seeded;
+        const opn = cp.op === "^" ? "" : " The operator changes to ^ (" + (cp.op === "~" ? "a ~ range" : cp.op === ">=" ? "a >= range" : "an exact pin") + " before).";
+        raised.push("Raised " + name + " from " + cur + " to " + to + " in package.json (" + why + " or newer)." + opn + " Run pnpm install first, or the seeded hooks can refuse the first commit.");
+        holder[name] = to; if (holder === dev) devTouched = true;
+      }
       const scripts = Object.assign({}, pkg.scripts);
       if (!scripts.prepare) { scripts.prepare = "lefthook install || true"; pkg.scripts = scripts; added.push("script prepare"); }
-      if (!added.length) process.exit(0);
+      if (!added.length && !raised.length) process.exit(0);
       // A devDependencies block the project keeps sorted stays sorted; an unsorted one only gets the new names appended.
       const ks = Object.keys(pkg.devDependencies || {}), sorted = ks.every((k, i) => i === 0 || ks[i - 1] <= k);
-      pkg.devDependencies = sorted ? Object.fromEntries(Object.entries(dev).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) : dev;
+      if (added.length || devTouched) pkg.devDependencies = sorted ? Object.fromEntries(Object.entries(dev).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) : dev;
       const m = /^[ \t]+/m.exec(text);
       fs.writeFileSync(f, JSON.stringify(pkg, null, m ? m[0] : 2) + (text.endsWith("\n") ? "\n" : ""));
-      console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
+      if (added.length) console.log("Declared " + added.join(", ") + " in package.json: run pnpm install to fetch them.");
+      for (const r of raised) console.log(r);
     ' "$pj" $pins || stop "cannot edit $pj"
     # The old hook manager (the one named in `prepare`) moves to lefthook: `prepare` becomes `lefthook install || true`, the manager leaves the dependencies, and lint-staged goes too when that manager was its only consumer (a script, lefthook.yml or a CI file that runs it keeps it).
     # The hook folder is never deleted here (it may hold the project's own hooks): it is named, with every doc line that still mentions the old manager.

@@ -1173,5 +1173,22 @@ printf 'x\n' >"$T/fa9/.gitleaks.toml.templatecentral-new"
 out=$(run_first "$T/fa9"); check "first apply, only another file's sidecar: exit 1" 1 $?
 contains "first apply: another file's sidecar does not downgrade the hook row" "FAIL hook session-context: not registered" "$out"
 
+#@pc-chunk
+# lefthook version: the installed binary must meet min_version of lefthook.yml.
+lhstub() { mkdir -p "$T/bin-$1"; printf '#!/usr/bin/env bash\necho %s\n' "$1" >"$T/bin-$1/lefthook"; chmod +x "$T/bin-$1/lefthook"; cp "$T/bin/gitleaks" "$T/bin-$1/gitleaks"; }
+lhstub 2.2.0; lhstub 2.3.2
+seed "$T/lv0"
+out=$(PATH="$T/bin-2.2.0:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv0" 2>&1); check "installed 2.2.0 against min_version 2.2.2: exit 1" 1 $?
+contains "installed 2.2.0 against min 2.2.2: FAIL with a fix hint" "FAIL lefthook version: the installed lefthook is 2.2.0 but lefthook.yml sets min_version 2.2.2" "$out"
+contains "the lefthook version hint names pnpm install" "Fix: upgrade lefthook to 2.2.2 or newer: pnpm install" "$out"
+out=$(PATH="$T/bin-2.3.2:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv0" 2>&1); check "installed 2.3.2 against min_version 2.2.2: exit 0" 0 $?
+contains "installed 2.3.2 passes the lefthook version row" "PASS lefthook version 2.3.2 meets min_version 2.2.2" "$out"
+seed "$T/lv1"; sed -i.bak 's/^min_version:.*/min_version: 2.x/' "$T/lv1/lefthook.yml"; rm -f "$T/lv1/lefthook.yml.bak"
+out=$(PATH="$T/bin-2.2.0:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv1" 2>&1)  # the edited lefthook.yml may trip other rows; only the version row is judged here
+contains "unreadable min_version: a NOTE says it was not judged" "NOTE lefthook min_version:" "$out"
+case "$out" in *"FAIL lefthook version"*) echo "FAIL unreadable min_version must not fail"; fail=1 ;; *) echo "ok   unreadable min_version gives no FAIL" ;; esac
+out=$(PATH="$T/bin-2.2.0:$NODEDIR:/usr/bin:/bin" bash "$SCRIPT" "$T/lv0" --first-apply 2>&1)
+contains "first apply: the old lefthook is a NOTE, not a FAIL" "NOTE lefthook version:" "$out"
+
 #@pc-footer
 exit $fail
