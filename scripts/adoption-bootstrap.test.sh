@@ -173,11 +173,41 @@ baseline 'lint\tsrc/app.ts\tmany\n'
 commit_all "$D"
 rat; check 1 "$EC" "probe 7: a non-numeric count is refused ($OUT)"
 
+# 7d a header-only baseline (a clean project, zero recorded debt) inside a granted bootstrap: ok.
 adopt p7d
 printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
 commit_all "$D"
-rat; check 1 "$EC" "probe 7: a header-only baseline is refused ($OUT)"
-has "has no rows" "$OUT" "probe 7: the header-only message says no rows"
+rat; check 0 "$EC" "probe 7d: a header-only baseline in a granted bootstrap passes ($OUT)"
+# 7e the same file with no bootstrap (base has the harness): refused as a new baseline file.
+adopt p7e harness
+printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 1 "$EC" "probe 7e: a header-only baseline with no bootstrap is refused ($OUT)"
+has "new baseline file" "$OUT" "probe 7e: reported as a new baseline file"
+# 7f header plus a blank line, and a header with no final newline: refused.
+adopt p7f
+printf '%s\n\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 1 "$EC" "probe 7f: header and a blank line is refused ($OUT)"
+adopt p7g
+printf '%s' "$HDR" > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 1 "$EC" "probe 7g: a header with no final newline is refused ($OUT)"
+# 7h an empty file and an altered header-only file: unusable (exit 2).
+adopt p7h
+: > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 2 "$EC" "probe 7h: an empty baseline exits 2 ($OUT)"
+adopt p7i
+printf '# templatecentral gate baseline v2\n' > "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 2 "$EC" "probe 7i: an altered header-only baseline exits 2 ($OUT)"
+# 7j header-only, but a helper the manifest does not vouch for (no lib.sh row): no grant, refused.
+adopt p7j
+printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+sed -i.b '/"scripts\/lib.sh": {/d' "$D/.claude/harness.json"; rm -f "$D/.claude/harness.json.b"
+commit_all "$D"
+rat; check 1 "$EC" "probe 7j: header-only with no lib.sh vouch is refused ($OUT)"
 
 # 8 a malformed baseline header is an unusable file: exit 2.
 adopt p8
