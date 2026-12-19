@@ -514,6 +514,7 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
     printf '%s\n' "$lh_live" | grep -Eq "$rx" || continue
     if ! have node; then fail "package.json script $sc" "node is not available to read package.json" "install node, then rerun"; continue; fi
     st=$(pkg_script_state "$P/package.json" "$sc")
+    # shellcheck disable=SC1091 # the project's own scripts/lib.sh, read at run time
     case "$st" in
       ok) pass "package.json script $sc" ;;
       missing) if [ "$sc" = test:ci ] && have node && (. "$P/scripts/lib.sh" 2>/dev/null && declare -F ts_no_tests >/dev/null && ts_no_tests "$P"); then
