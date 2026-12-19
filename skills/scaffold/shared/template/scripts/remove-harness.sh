@@ -72,7 +72,7 @@ is_removable() {
     .claude/review-checklist.txt | .claude/review-checklist-stack.txt) return 0 ;;
     .claude/allowed-licences.txt | .claude/bundle-budget.txt | .claude/change-size-exclude.txt | .claude/licence-exceptions.txt) return 0 ;;
     .github/dependabot.yml | .github/workflows/ci.yml | .gitleaks.toml | .jscpd.json) return 0 ;;
-    azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml | lefthook.yml) return 0 ;;
+    azure-pipelines.yml | azure-pipelines/templatecentral-gates.yml | azure-pipelines/templatecentral-code-gates.yml | azure-pipelines/templatecentral-test-gates.yml | lefthook.yml) return 0 ;;
     docs/harness.md | docs/adr/0001-test-each-behaviour-once.md) return 0 ;;
     scripts/check-dockerfile.sh | scripts/check-dead-code.sh | scripts/check-docs.sh | scripts/check-env-example.sh | scripts/seeded-diff.sh) return 0 ;;
     scripts/check-comments.sh | scripts/check-comments.mjs | scripts/check-comments.py) return 0 ;;

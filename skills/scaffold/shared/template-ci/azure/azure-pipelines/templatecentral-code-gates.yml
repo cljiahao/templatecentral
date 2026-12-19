@@ -1,0 +1,17 @@
+# Include after your install steps; the starter pipelines already run these gates.
+steps:
+# tc-only: nestjs nextjs vite-react
+  - bash: pnpm exec jscpd
+    displayName: Duplication (production source <= 3%, per .jscpd.json)
+# tc-end
+  - bash: bash .claude/ci-gates.sh deadcode
+    displayName: Dead code (knip for TypeScript, vulture for Python)
+# tc-only: fastapi
+  - bash: npx --yes "jscpd@${JSCPD_VERSION}"
+    displayName: Duplication (production source <= 3%, per .jscpd.json)
+    env:
+      JSCPD_VERSION: "5.4.3"
+      NPM_CONFIG_PREFER_OFFLINE: "true"
+  - bash: bash .claude/ci-gates.sh importlinter
+    displayName: Import layers (import-linter enforces docs/architecture.md)
+# tc-end
