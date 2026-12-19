@@ -704,7 +704,7 @@ check_scaffold_seeds_complete_harness() {
   [[ -f "$kit_dir/template-ts/.claude/hooks/user-prompt-guard.cjs" ]] || missing+="$kit_dir/template-ts/.claude/hooks/user-prompt-guard.cjs — template file not found"$'\n'
   [[ -f "$kit_dir/template-py/.claude/hooks/user-prompt-guard.py" ]] || missing+="$kit_dir/template-py/.claude/hooks/user-prompt-guard.py — template file not found"$'\n'
   for p in github-ts/.github/workflows/ci.yml github-py/.github/workflows/ci.yml azure/azure-pipelines/templatecentral-gates.yml \
-    azure-ts/azure-pipelines.yml azure-py/azure-pipelines.yml; do
+    azure/azure-pipelines/templatecentral-code-gates.yml azure/azure-pipelines/templatecentral-test-gates.yml azure-ts/azure-pipelines.yml azure-py/azure-pipelines.yml; do
     [[ -f "$kit_dir/template-ci/$p" ]] || missing+="$kit_dir/template-ci/$p — template file not found"$'\n'
   done
   for p in template-settings-ts/.claude/settings.json template-settings-py/.claude/settings.json \

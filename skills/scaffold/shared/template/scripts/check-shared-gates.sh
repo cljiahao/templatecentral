@@ -26,10 +26,14 @@ count_lines() {
   awk 'NF { c++ } END { print c + 0 }'
 }
 
+# The CI files a pin is read from, in order: the root pipelines first, then the Azure steps templates, which carry their own copy of each pin for a project whose root pipeline is its own. The steps templates are read only when no root file declares the pin.
+CI_ROOT_FILES=".github/workflows/ci.yml azure-pipelines.yml"
+CI_STEP_FILES="azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml"
+
 # A CI file path that exists as a link, a directory or anything but a regular file is a refusal, never "no CI file": that would send the gate to the fallback pins.
 check_ci_paths() {
   local f
-  for f in .github/workflows/ci.yml azure-pipelines.yml; do
+  for f in $CI_ROOT_FILES $CI_STEP_FILES; do
     if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then die "$f exists but is not a regular file (a link or a folder); replace it with the CI file itself"; fi
   done
 }
@@ -51,21 +55,40 @@ gates_var() {
 
 # Prints the value of a top-level variable (NAME: "value") from the CI file this project has. The names are a closed list: the first argument is the spelling the GitHub and Azure Python files use, the optional second is the Azure TypeScript spelling. Any other spelling is not read and the check fails. Comment lines never match, and the check fails when the key is declared more than once, so an extra line cannot pick the version.
 ci_var() {
-  local f n v all="" found="" count
+  local f n v all="" found="" count files
   check_ci_paths
-  for f in .github/workflows/ci.yml azure-pipelines.yml; do
-    [ -f "$f" ] || continue
-    found=1
-    for n in "$@"; do
-      v=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
-      [ -z "$v" ] || all="$all$v"$'\n'
+  for files in "$CI_ROOT_FILES" "$CI_STEP_FILES"; do
+    for f in $files; do
+      [ -f "$f" ] || continue
+      [ "$files" != "$CI_ROOT_FILES" ] || found=1
+      for n in "$@"; do
+        v=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
+        [ -z "$v" ] || { all="$all$v"$'\n'; found=1; }
+      done
     done
+    [ -z "$all" ] || break
   done
   [ -n "$found" ] || { gates_var "$1"; return; }
   count=$(printf '%s' "$all" | count_lines)
   [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from templatecentral"
   [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from templatecentral"
-  printf '%s\n' "${all%%$'\n'*}"
+  v=${all%%$'\n'*}
+  [ "$files" != "$CI_ROOT_FILES" ] || ci_var_agrees "$v" "$@"
+  printf '%s\n' "$v"
+}
+
+# Fails when an included step template declares the pin with another value than the root pipeline did. $1 is the root value, the rest are the spellings.
+ci_var_agrees() {
+  local want=$1 f n other
+  shift
+  for f in $CI_STEP_FILES; do
+    [ -f "$f" ] || continue
+    for n in "$@"; do
+      other=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
+      [ "$(printf '%s' "$other" | count_lines)" -le 1 ] || die "$n is declared more than once in $f; keep exactly one declaration"
+      [ -z "$other" ] || [ "$other" = "$want" ] || die "$n is $want in the root pipeline but $other in $f; make the two values equal"
+    done
+  done
 }
 
 # Sets branch to the base branch name (origin/<branch>) or prints a first-push skip and exits 0. The first-push decision is gate-ratchet.sh's own: it is asked, not repeated here.
@@ -131,11 +154,14 @@ case "$mode" in
     check_ci_paths
     floors=""
     have_ci=""
-    for f in .github/workflows/ci.yml azure-pipelines.yml; do
-      [ -f "$f" ] || continue
-      have_ci=1
-      v=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f")
-      [ -z "$v" ] || floors="$floors$v"$'\n'
+    for files in "$CI_ROOT_FILES" "$CI_STEP_FILES"; do
+      for f in $files; do
+        [ -f "$f" ] || continue
+        [ "$files" != "$CI_ROOT_FILES" ] || have_ci=1
+        v=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f")
+        [ -z "$v" ] || { floors="$floors$v"$'\n'; have_ci=1; }
+      done
+      [ -z "$floors" ] || break
     done
     nfloor=$(printf '%s' "$floors" | count_lines)
     [ "$nfloor" -le 1 ] || die "the CI file has $nfloor diff-cover command lines with --fail-under; keep exactly one, restore the CI file from templatecentral"

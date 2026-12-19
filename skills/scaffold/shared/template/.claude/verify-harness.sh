@@ -392,7 +392,7 @@ gate_file_ok() {
 }
 hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
-az_text=$(code_of azure-pipelines.yml azure-pipelines/templatecentral-gates.yml)
+az_text=$(code_of azure-pipelines.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml)
 listed=0
 # The language helpers a stack ships are fixed by its stack (the same HEAD-read value as above): fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
 case "$stack" in
