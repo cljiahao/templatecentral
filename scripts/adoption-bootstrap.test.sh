@@ -475,24 +475,32 @@ commit_all "$D"
 cs; check 1 "$EC" "E3: no grant (seeded file edited), the lockfile counts ($OUT)"
 adopt e4
 mkdir -p "$D/frontend"
-lines 2000 "$D/bun.lock"
 lines 2000 "$D/requirements.txt"
-lines 2000 "$D/package-lock.json"
+lines 2000 "$D/package-lock.json.bak"
+lines 2000 "$D/src/yarn.lock.ts"
 commit_all "$D"
-cs; check 1 "$EC" "E4: root package-lock.json, bun.lock, requirements.txt are counted even when granted ($OUT)"
+cs; check 1 "$EC" "E4: root requirements.txt, package-lock.json.bak and src/yarn.lock.ts are counted even when granted ($OUT)"
 adopt e5
 mkdir -p "$D/frontend"
 lines 2000 "$D/frontend/package-lock.json"
 commit_all "$D"
 cs; check 1 "$EC" "E5: a nested package-lock.json is counted under a grant ($OUT)"
 adopt e5b
-lines 2000 "$D/yarn.lock"
+lines 2000 "$D/src/app.ts"
 commit_all "$D"
-cs; check 1 "$EC" "E5b: a root yarn.lock is counted under a grant ($OUT)"
-adopt e5c
-lines 2000 "$D/poetry.lock"
+cs; check 1 "$EC" "E5b: a normal source file is counted under a grant ($OUT)"
+for lk in package-lock.json npm-shrinkwrap.json yarn.lock bun.lock bun.lockb poetry.lock Pipfile.lock pdm.lock; do
+  adopt "e5c-$lk"
+  lines 2000 "$D/$lk"
+  commit_all "$D"
+  cs; check 0 "$EC" "E5c: a root $lk is not counted under a grant ($OUT)"
+  has "lockfile" "$OUT" "E5c: the $lk exemption is reported"
+done
+adopt e5c2
+mkdir -p "$D/web"
+lines 2000 "$D/web/yarn.lock"
 commit_all "$D"
-cs; check 1 "$EC" "E5c: a root poetry.lock is counted under a grant ($OUT)"
+cs; check 1 "$EC" "E5c2: a nested yarn.lock is counted under a grant ($OUT)"
 adopt e5d
 mkdir -p "$D/web"
 lines 2000 "$D/web/pnpm-lock.yaml"

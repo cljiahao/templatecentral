@@ -14,5 +14,11 @@ uv.lock
 */uv.lock
 poetry.lock
 */poetry.lock
+npm-shrinkwrap.json
+*/npm-shrinkwrap.json
+Pipfile.lock
+*/Pipfile.lock
+pdm.lock
+*/pdm.lock
 requirements.txt
 */requirements.txt
