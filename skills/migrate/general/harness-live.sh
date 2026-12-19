@@ -514,9 +514,14 @@ if [ -f "$P/package.json" ] && [ -f "$P/lefthook.yml" ]; then
     printf '%s\n' "$lh_live" | grep -Eq "$rx" || continue
     if ! have node; then fail "package.json script $sc" "node is not available to read package.json" "install node, then rerun"; continue; fi
     st=$(pkg_script_state "$P/package.json" "$sc")
+    # shellcheck disable=SC1091 # the project's own scripts/lib.sh, read at run time
     case "$st" in
       ok) pass "package.json script $sc" ;;
-      missing) fail "package.json script $sc" "lefthook.yml verify runs pnpm run $sc but package.json has no such script, so the first push stops with Missing script: $sc" "add the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7); if the project already has a different one, ask the user before replacing it" ;;
+      missing) if [ "$sc" = test:ci ] && have node && (. "$P/scripts/lib.sh" 2>/dev/null && declare -F ts_no_tests >/dev/null && ts_no_tests "$P"); then
+          echo "NOTE package.json script test:ci: not added, the project has no vitest or jest dependency and no test file; the first push skips the tests until it has some. Add the tests, then the test:ci line of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7)"
+        else
+          fail "package.json script $sc" "lefthook.yml verify runs pnpm run $sc but package.json has no such script, so the first push stops with Missing script: $sc" "add the $sc script of skills/scaffold/<stack>/template/package.json (migrate/general/adopt-install.md step 7); if the project already has a different one, ask the user before replacing it"
+        fi ;;
       noop) fail "package.json script $sc" "the $sc script contains a character outside the seeded script (# \$ \\ backtick ; | > < ( ) a lone &, a newline or a carriage return), so a failing step can pass or be skipped" "restore the $sc script of skills/scaffold/<stack>/template/package.json, one && -joined chain with no shell syntax" ;;
       nostack) fail "package.json script $sc" "no single stack is detected for $sc (the rule of harness-refresh.sh: next or next.config.* is nextjs, @nestjs/core or nest-cli.json is nestjs, vite or vite.config.* is vite-react; none or both of next and nest is refused), so the seeded line to compare with cannot be chosen" "add the stack's dependency to package.json, or run harness-refresh.sh <project> --stack <stack> after fixing the project layout" ;;
       hooked) case "$sc" in

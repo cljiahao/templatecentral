@@ -129,6 +129,11 @@ case "$mode" in
         exit 0
       fi
     fi
+    # A TS project with no tests yet (no test:ci script, no vitest or jest dependency, no test file) has no floor and no report; run-verify.sh skipped its tests for the same reason.
+    if [ ! -f pyproject.toml ] && ts_no_tests .; then
+      echo "check-shared-gates: coverage skipped: no tests yet (no test:ci script, no vitest or jest dependency, no test file)"
+      exit 0
+    fi
     # An adopted project must hold a line coverage floor in its own config; this runs before the first-push skip so a missing floor never passes silently.
     [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with templatecentral:migrate"
     bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"

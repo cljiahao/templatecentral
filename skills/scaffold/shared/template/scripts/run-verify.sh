@@ -188,7 +188,13 @@ static_part > "$tmp/static.log" 2>&1 &
 spid=$!
 tests_start=$SECONDS
 tests_secs=0
-bash scripts/check-affected-tests.sh "$stack" "${2:-origin}" > "$tmp/tests.log" 2>&1 &
+if [ "$stack" = ts ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh 2> /dev/null && declare -F ts_no_tests > /dev/null && ts_no_tests .); then
+  # The project has no test:ci script, no vitest or jest dependency and no test file (the state tc-copy.sh adopt leaves it in with a NOTE): there is nothing to run, so the tests part passes and the coverage check skips the same way. Adding a test, a runner or the test:ci line ends this.
+  echo "run-verify: NOTE no tests yet (no test:ci script, no vitest or jest dependency, no test file): the tests are skipped. Add tests and the test:ci line of the stack template package.json (migrate adopt-install.md step 7) and they run." > "$tmp/tests.log"
+  true &
+else
+  bash scripts/check-affected-tests.sh "$stack" "${2:-origin}" > "$tmp/tests.log" 2>&1 &
+fi
 tpid=$!
 
 stop_group() {
