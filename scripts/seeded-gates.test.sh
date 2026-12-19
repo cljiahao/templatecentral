@@ -1226,5 +1226,21 @@ OUT=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh mutatio
 check 1 "$?" "mutation gate fails when the listed gate has no script ($OUT)"
 has "scripts/check-mutation-diff.sh is missing" "$OUT" "mutation gate names the missing script"
 
+# ---- Next.js: the baselined type check runs `next typegen` first (a clean checkout has no .next/types), only for a Next project.
+tg_repo() {
+  newrepo "$1"
+  mkdir -p "$R/node_modules/.bin" "$R/fakebin"
+  # shellcheck disable=SC2016 # the fake next script body is literal text
+  printf '#!/usr/bin/env bash\n[ "$1" = typegen ] && : > "$PWD/typegen.ran"\n' > "$R/node_modules/.bin/next"
+  printf '#!/usr/bin/env bash\n[ -e typegen.ran ] || { echo "src/app/layout.tsx(1,1): error TS2304: Cannot find name LayoutProps." >&2; exit 2; }\nexit 0\n' > "$R/fakebin/tsc"
+  chmod +x "$R/node_modules/.bin/next" "$R/fakebin/tsc"
+}
+tg_repo tg-next
+echo 'export default {}' > "$R/next.config.ts"
+OUT=$(cd "$R" && clean env PATH="$R/fakebin:$PATH" bash scripts/gate-baselined.sh types -- tsc --noEmit 2>&1)
+check 0 "$?" "next project: typegen runs before tsc, so a clean checkout passes ($OUT)"
+tg_repo tg-plain
+OUT=$(cd "$R" && clean env PATH="$R/fakebin:$PATH" bash scripts/gate-baselined.sh types -- tsc --noEmit 2>&1)
+check 2 "$?" "no next.config: typegen is not run ($OUT)"
 echo "seeded-gates: $PASS passed, $FAIL failed, $SKIPPED skipped"
 [[ "$FAIL" -eq 0 ]]

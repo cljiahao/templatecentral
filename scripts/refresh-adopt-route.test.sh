@@ -358,8 +358,17 @@ out=$(run "$T/ts1" --apply)
 contains "ts add: rule written" "'sonarjs/cognitive-complexity': ['error', 15]" "$(cat "$T/ts1/eslint.config.mjs")"
 contains "ts add: plugin declared" '"eslint-plugin-sonarjs"' "$(cat "$T/ts1/package.json")"
 eq "yes" "$(node --check "$T/ts1/eslint.config.mjs" 2>/dev/null && echo yes || echo no)" "ts add: config still parses"
+contains "ts add: coverage report is ignored by eslint" "{ ignores: ['coverage/**'] }" "$(cat "$T/ts1/eslint.config.mjs")"
 commit_all "$T/ts1" applied; th=$(treehash "$T/ts1")
 out=$(run "$T/ts1" --apply); eq "$th" "$(treehash "$T/ts1")" "ts add: a second --apply changes no byte"
+# TypeScript: a .gitignore that ignores .env.example (create-next-app's .env*) gets the negation, once
+seed "$T/ts-env" nextjs adopt
+printf '.env*\n' >>"$T/ts-env/.gitignore"; commit_all "$T/ts-env" envignore
+out=$(run "$T/ts-env" --apply)
+eq "no" "$(git -C "$T/ts-env" check-ignore -q .env.example && echo yes || echo no)" ".env* ignore: .env.example is no longer ignored after --apply"
+eq "1" "$(grep -cxF '!.env.example' "$T/ts-env/.gitignore")" ".env* ignore: the negation is written once"
+commit_all "$T/ts-env" applied; out=$(run "$T/ts-env" --apply)
+eq "1" "$(grep -cxF '!.env.example' "$T/ts-env/.gitignore")" ".env* ignore: a second --apply adds no second negation"
 # TypeScript: config that already names the rule is left alone, a lower limit stays
 seed "$T/ts2" nestjs adopt
 printf "export default [{ rules: { 'sonarjs/cognitive-complexity': ['error', 8] } }];\n" >"$T/ts2/eslint.config.mjs"; commit_all "$T/ts2" eslint
