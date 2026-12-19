@@ -725,5 +725,28 @@ printf '{\n  "name": "fixture",\n  "scripts": {},\n  "devDependencies": {\n    "
 out=$(refresh "$T/lh-ap")
 case "$out" in *"Run \`pnpm install\`"*) ok "the refresh NEXT list carries the pnpm install step" ;; *) no "no pnpm install step in NEXT: $out" ;; esac
 
+# Adopt formatting: the eslint ignores this part appends are formatted with the project's own prettier, only the touched files, and only when it is installed
+seed "$T/fmtA" nextjs
+seed "$T/fmtB" nextjs
+for n in fmtA fmtB; do
+  printf 'import js from "@eslint/js";\n\nexport default [\n  js.configs.recommended,\n];\n' >"$T/$n/eslint.config.mjs"
+  printf 'export default [];\n' >"$T/$n/layers.config.mjs"
+  (cd "$T/$n" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm fmt)
+done
+mkdir -p "$T/fmtA/node_modules/.bin"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >>"$(dirname "$0")/../../.prettier-args"\nfor f in "$@"; do [ -f "$f" ] && sed "s/\x27/\\"/g" "$f" >"$f.t" && mv "$f.t" "$f"; done\nexit 0\n' >"$T/fmtA/node_modules/.bin/prettier"
+chmod +x "$T/fmtA/node_modules/.bin/prettier"
+out=$(toolchain "$T/fmtA")
+has "format: the touched eslint config went through the project's prettier" "eslint.config.mjs" "$T/fmtA/.prettier-args"
+lacks "format: single-quoted ignores are gone after prettier" "'.claude/.harness-base/**'" "$T/fmtA/eslint.config.mjs"
+lacks "format: a file the step did not touch is not formatted" "layers.config.mjs" "$T/fmtA/.prettier-args"
+case "$out" in *"Formatted with the project's prettier"*) ok "format: the run says it formatted" ;; *) no "format: no formatted line: $out" ;; esac
+out=$(toolchain "$T/fmtB")
+rc=$?
+eq "0" "$rc" "format: no prettier installed still succeeds"
+has "format: no prettier prints the exact command" "pnpm exec prettier --write" <(printf '%s\n' "$out")
+has "format: no prettier still adds the ignores" "'.claude/.harness-base/**'" "$T/fmtB/eslint.config.mjs"
+
 #@pc-footer
 exit $fail
