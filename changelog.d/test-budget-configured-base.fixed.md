@@ -1,1 +1,0 @@
-- The seeded `scripts/test-budget.sh` now reads the base branch from `git config templatecentral.base` the way `check-change-size.sh` does (`--base`, then `BASE_REF`, then the key, then `origin/main`), so a project whose base is `develop` no longer fails with "the base ref origin/main cannot be read". An unusable key still fails closed; the 1:1 budget is unchanged.

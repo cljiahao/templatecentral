@@ -1,1 +1,0 @@
-- Seeded `scripts/check-head-match.sh <verified-sha> [remote] [branch]`: passes only when local HEAD, the verified sha and the remote branch head are one commit (git only, any host, fails closed on a short sha, an unreachable remote or a missing branch), plus a seeded AGENTS.md line to merge only the verified and reviewed commit and to use the host's head-matched merge option.

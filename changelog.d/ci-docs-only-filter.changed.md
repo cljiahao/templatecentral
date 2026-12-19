@@ -1,1 +1,0 @@
-- CI skips the heavy test jobs on a pull request that changes only plain docs (`README.md`, `CHANGELOG.md`, `FUTURE.md`, `CONTRIBUTING.md`, `docs/**/*.md`, `changelog.d/*.md`), through a new `changes` job and `scripts/ci-docs-only.sh`; every other change, every push to main and any doubt runs the full set.

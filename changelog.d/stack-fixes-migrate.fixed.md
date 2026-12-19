@@ -1,1 +1,0 @@
-- Migrate: the fastapi refresh writes a baseline `[tool.importlinter]` layer contract (seeded layer order cut to the layers present and kept by the code), and a nestjs `test:ci` that chains a second runner such as a database-bound e2e moves whole to `test:ci:project` unchained, so the first push needs no hand step.

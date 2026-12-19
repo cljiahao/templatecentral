@@ -1,1 +1,0 @@
-- The pnpm install retry helper streams pnpm output live (shown once), returns its exit code under a caller's `set -e`, and removes its temp file on every exit path including an interrupt.

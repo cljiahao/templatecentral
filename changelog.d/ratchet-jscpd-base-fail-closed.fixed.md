@@ -1,1 +1,0 @@
-- The seeded `gate-ratchet.sh` fails closed when the merge-base `.jscpd.json` cannot be read exactly (a BOM, invalid JSON, a duplicate key, a nested key or a non-integer `minTokens` or `minLines`). It reports `UNREADABLE BASE` and exits 1 instead of skipping the key, so a raise can no longer pass behind a broken base copy.

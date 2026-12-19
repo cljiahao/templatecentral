@@ -1,1 +1,0 @@
-- Documented three gate-ratchet limits (a chmod-only change to `gate-baselined.sh`, a new wrapper plus a lefthook or CI repoint, eslint ignores built through an IIFE) and the space-trimming of `read -r h p` in `adoption_bootstrap`; comments only, no rule change.
