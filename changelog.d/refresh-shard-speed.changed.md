@@ -1,1 +1,0 @@
-- `harness-refresh-toolchain.test.sh` runs its 14 case groups side by side through `parallel-cases.sh` (`pc_chunked`), with the same 183 cases; the CI shard step no longer runs them one after another.

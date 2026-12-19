@@ -1,1 +1,0 @@
-- Seeded eslint configs of nextjs, nestjs and vite-react set `vitest/expect-expect` to error (`@vitest/eslint-plugin`, pinned exact), so a TypeScript test with no assertion fails lint; `scripts/expect-expect.real.test.sh` proves it per stack.

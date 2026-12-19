@@ -1,3 +1,0 @@
-- The plugin's own CI runs actionlint 1.7.12 over `.github/workflows/*.yml`, pinned by a sha256 checksum that is checked before the download runs.
-- The ecosystem refresh workflow writes its changelog fragment without a shell lint warning (same text), and `scripts/run-gates.map` lists the new `eslint-effective.test.sh` gate.
-- The seeded `block-no-verify` hook header quotes no CPU figures, and the one CPU bound a test enforces is in `scripts/test-harness-kit.sh`, where both hooks answer a 13 KB nested wrapper in at most 2 CPU seconds; this corrects the earlier note that said a test enforces no bound.

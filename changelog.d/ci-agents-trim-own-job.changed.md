@@ -1,1 +1,0 @@
-- CI: the `AGENTS.md trim tests` step moves out of the `quick-checks` job into its own `agents-trim-tests` job that runs in parallel, so `quick-checks` fits its 10-minute limit again. No test changed, no limit raised.

@@ -1,1 +1,0 @@
-- The seeded comment-shape gate (`check-comments.sh`) now honours the `templatecentral.base` git config key through `resolve_base`, as every other gate does, so a repository with no `origin/HEAD` whose base branch is not `main` or `master` no longer fails its first push; with no key and no readable base it still fails closed with the same hint.

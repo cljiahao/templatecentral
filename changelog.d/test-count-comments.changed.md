@@ -1,1 +1,0 @@
-- The seeded `check-test-count.sh` comments now name the `.venv` python candidate and why its space-split test-folder list is safe.

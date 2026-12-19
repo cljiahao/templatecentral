@@ -1,1 +1,0 @@
-- README proof counts are refreshed from fresh runs on the 8.0.0 tree: harness kit 1376, OpenCode hook matrix 152, repo guard 131, template copy 1643.
