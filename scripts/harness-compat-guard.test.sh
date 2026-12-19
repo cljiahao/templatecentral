@@ -183,6 +183,38 @@ sed -i.bak "s/^guard=.*/guard='^\$'/" "$T/t7/.claude/verify-harness.sh" && rm -f
 (cd "$T/t7" && bash .claude/regen-harness.sh >/dev/null 2>&1)
 check "3 regen restores the line from the list" "$GOOD" "$(grep '^guard=' "$T/t7/.claude/verify-harness.sh")"
 
+echo "== 5 the old hook manager folder stays exempt while git tracks it"
+OLDHM="hus""ky"
+cp -R "$T/p" "$T/h"
+mkdir -p "$T/h/.$OLDHM"; printf '#!/usr/bin/env sh\nexit 0\n' >"$T/h/.$OLDHM/pre-commit"; printf 'notes\n' >"$T/h/.$OLDHM/notes.txt"
+mkdir -p "$T/h/.$OLDHM-x" "$T/h/.$OLDHM/sp ace" "$T/h/.$OLDHM/we(ird)+[x]"
+printf 'x\n' >"$T/h/.$OLDHM-x/f"; printf 'x\n' >"$T/h/.$OLDHM/sp ace/c.d"; printf 'x\n' >"$T/h/.$OLDHM/we(ird)+[x]/f"
+(cd "$T/h" && git add -A -f)
+out=$(verify "$T/h"); check "5 a tracked hook-manager folder the line misses exits 1" 1 $?
+contains "5 the line is named wide (it must list the folder)" "GUARD LINE WIDE" "$out"
+(cd "$T/h" && bash .claude/regen-harness.sh >/dev/null 2>&1)
+out=$(verify "$T/h"); check "5 after regen verify-harness exits 0" 0 $?
+check "5 the consumer matches the folder's hook" "match .$OLDHM/pre-commit" "$(consume "$T/h" ".$OLDHM/pre-commit")"
+check "5 the consumer matches the folder notes" "match .$OLDHM/notes.txt" "$(consume "$T/h" ".$OLDHM/notes.txt")"
+check "5 a sibling folder .$OLDHM-x is not on the line" "nomatch .$OLDHM-x/f" "$(consume "$T/h" ".$OLDHM-x/f")"
+check "5 a name with a space matches" "match .$OLDHM/sp ace/c.d" "$(consume "$T/h" ".$OLDHM/sp ace/c.d")"
+check "5 a name with regex characters matches exactly" "match .$OLDHM/we(ird)+[x]/f" "$(consume "$T/h" ".$OLDHM/we(ird)+[x]/f")"
+check "5 regex characters do not widen the match" "nomatch .$OLDHM/weird/f" "$(consume "$T/h" ".$OLDHM/weird/f")"
+check "5 a near-name does not match" "nomatch .$OLDHM/other" "$(consume "$T/h" ".$OLDHM/other")"
+check "5 an untracked-name sibling does not match" "nomatch x.$OLDHM/pre-commit" "$(consume "$T/h" "x.$OLDHM/pre-commit")"
+# a tracked name the line cannot hold: skipped with a NOTE, verify does not fail
+printf 'x\n' >"$T/h/.$OLDHM/it's"; printf 'x\n' >"$T/h/.$OLDHM/tab	x"; (cd "$T/h" && git add -A -f)
+out=$(verify "$T/h"); check "5 an unwritable tracked name does not fail verify" 0 $?
+contains "5 the NOTE names the skipped file" "NOTE: not exempt in the guard= line" "$out"
+contains "5 the NOTE names the quote name" "it's" "$out"
+check "5 regen still works with it" 0 "$(cd "$T/h" && bash .claude/regen-harness.sh >/dev/null 2>&1; echo $?)"
+(cd "$T/h" && git rm -rqf ".$OLDHM")
+out=$(verify "$T/h"); check "5 after git rm the old line is wide again, exit 1" 1 $?
+(cd "$T/h" && bash .claude/regen-harness.sh >/dev/null 2>&1)
+out=$(verify "$T/h"); check "5 after regen verify-harness exits 0" 0 $?
+check "5 the line is back to the guarded files only" "nomatch .$OLDHM/pre-commit" "$(consume "$T/h" ".$OLDHM/pre-commit")"
+check "5 the line equals the one before the folder existed" "$LINE" "$(grep '^guard=' "$T/h/.claude/verify-harness.sh")"
+
 echo "== 4 clean control: nothing reads guard=, so no block"
 seed "$T/c" 0 || exit 1
 out=$(bash "$GEN/harness-merge.sh" "$T/c" .claude/verify-harness.sh 2>&1); check "4 merge exits 0" 0 $?

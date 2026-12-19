@@ -138,7 +138,7 @@ if [ "$V" = ts ]; then
         let lines; try { lines = fs.readFileSync(P + "/" + d, "utf8").split("\n"); } catch (e) { continue; }
         lines.forEach((l, i) => { if (/hus[k]y/i.test(l)) refs.push(d + ":" + (i + 1)); });
       }
-      if (fs.existsSync(P + "/." + OLD)) console.log("NOTE: ." + OLD + "/ is still in the project: once lefthook.yml holds the hooks you need from it, git rm -r it.");
+      if (fs.existsSync(P + "/." + OLD)) console.log("NOTE: ." + OLD + "/ is still in the project: keep it through the adoption change; once that has merged, git rm -r it in its own change together with the README/docs lines that name it.");
       if (refs.length) console.log("NOTE: these doc lines still name the old hook manager or its folder (the docs gate refuses a path that no longer exists): " + refs.slice(0, 20).join(", ") + (refs.length > 20 ? " and " + (refs.length - 20) + " more" : "") + ".");
     ' "$P" || stop "cannot edit $pj"
   else
