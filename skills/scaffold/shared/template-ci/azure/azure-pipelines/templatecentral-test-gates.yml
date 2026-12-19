@@ -1,0 +1,19 @@
+# Include right after the step that writes the coverage report; the starter pipelines already run these gates.
+steps:
+  - bash: bash .claude/ci-gates.sh testcount
+    displayName: Test count (the suite runs at least the tests in .claude/test-count.txt)
+  - bash: |
+      set -euo pipefail
+      target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}
+      pipx run "diff-cover==${DIFF_COVER_VERSION}" "${COVERAGE_REPORT}" --compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt
+    displayName: Changed-line coverage (>= 80%)
+    env:
+# tc-only: nestjs nextjs vite-react
+      COVERAGE_REPORT: coverage/cobertura-coverage.xml
+# tc-end
+      DIFF_COVER_VERSION: "11.0.3"
+# tc-only: fastapi
+      COVERAGE_REPORT: coverage.xml
+# tc-end
+  - bash: bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+    displayName: Changed source has covered lines (fails closed on an empty report)

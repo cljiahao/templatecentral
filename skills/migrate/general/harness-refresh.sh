@@ -805,7 +805,7 @@ GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a t
 KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
 if [ "$CI_EXTERNAL" -eq 1 ]; then
   # External CI: the CI paths the records still name but the project does not hold are dropped, so verify-harness.sh does not report them missing.
-  for cip in .github/workflows/ci.yml .github/dependabot.yml azure-pipelines/templatecentral-gates.yml azure-pipelines.yml; do
+  for cip in .github/workflows/ci.yml .github/dependabot.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml azure-pipelines.yml; do
     [ -e "$P/$cip" ] || [ -L "$P/$cip" ] || { [ -f "$HJ" ] && grep -qF "\"$cip\"" "$HJ" && echo "$cip" >>"$GONEF"; }
   done
 fi

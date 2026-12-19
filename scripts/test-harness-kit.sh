@@ -1869,6 +1869,38 @@ while IFS='|' read -r gid lh ci; do
 done <<< "$gate_lines"
 gate_verify() { vcommit "$GV"; (cd "$GV" && bash "$KIT/verify-harness.sh" 2>&1); }
 out=$(gate_verify); check 0 "$?" "verify-harness passes when every runner has every listed gate"
+# Azure adoption: a project-owned root pipeline plus the seeded steps templates. Gates the gates file does not carry (code, test) come from the two new templates or the root file; with none of them the Azure check names each missing gate.
+AZ_LATE='deadcode importlinter testcount diffcover duplication'
+az_split() { # az_split <ci-file-for-late-gates|none>: the gates file holds every needle but the late ones, which go to the named file
+  local late=$1 ci gid
+  : > "$GV/azure-pipelines/templatecentral-gates.yml"; rm -f "$GV/azure-pipelines.yml" "$GV/azure-pipelines/templatecentral-code-gates.yml" "$GV/azure-pipelines/templatecentral-test-gates.yml"
+  while IFS='|' read -r gid lh ci; do
+    [[ "$ci" != "-" ]] || continue
+    if [[ " $AZ_LATE " == *" $gid "* ]]; then [[ "$late" == none ]] || echo "- bash: $ci" >> "$GV/$late"; else echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-gates.yml"; fi
+  done <<< "$gate_lines"
+}
+az_split none
+while IFS='|' read -r gid lh ci; do
+  [[ "$ci" != "-" ]] || continue
+  case "$gid" in deadcode | importlinter | duplication) echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-code-gates.yml" ;; esac
+done <<< "$gate_lines"
+out=$(gate_verify); check 1 "$?" "verify-harness: the code-gates file alone leaves testcount and diffcover missing"
+check 1 "$(grep -c 'GATE MISSING: testcount is not run by the Azure pipeline files' <<<"$out")" "verify-harness: the Azure check names testcount when no Azure file runs it"
+check 1 "$(grep -c 'GATE MISSING: diffcover is not run by the Azure pipeline files' <<<"$out")" "verify-harness: the Azure check names diffcover when no Azure file runs it"
+az_split none
+out=$(gate_verify); check 1 "$?" "verify-harness: an Azure gates file without the late gates is refused"
+for g in deadcode testcount diffcover duplication; do check 1 "$(grep -c "GATE MISSING: $g is not run by the Azure pipeline files" <<<"$out")" "verify-harness: the Azure check names $g when the gates file lacks it"; done
+az_split azure-pipelines.yml
+out=$(gate_verify); check 0 "$?" "verify-harness: an adopted project whose own root pipeline runs the late gates passes ($out)"
+az_split none
+while IFS='|' read -r gid lh ci; do
+  [[ "$ci" != "-" ]] || continue
+  case "$gid" in deadcode | importlinter | duplication) echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-code-gates.yml" ;; testcount | diffcover) echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-test-gates.yml" ;; esac
+done <<< "$gate_lines"
+out=$(gate_verify); check 0 "$?" "verify-harness: the seeded code-gates and test-gates templates satisfy the late Azure gates beside the gates file ($out)"
+rm -f "$GV/azure-pipelines.yml" "$GV/azure-pipelines/templatecentral-code-gates.yml" "$GV/azure-pipelines/templatecentral-test-gates.yml"
+: > "$GV/azure-pipelines/templatecentral-gates.yml"
+while IFS='|' read -r gid lh ci; do [[ "$ci" == "-" ]] || echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-gates.yml"; done <<< "$gate_lines"
 # Speed property: gate ids, settings rules and the blank-file check each run in a fixed number of calls, never one per gate, rule or file. One awk per gate made verify-harness take minutes on a loaded machine.
 AWKREAL=$(command -v awk)
 mkdir -p "$T/awkshim"

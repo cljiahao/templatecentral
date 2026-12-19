@@ -526,6 +526,48 @@ for ci in github-ts github-py azure-ts azure-py; do
     has "jscpd@$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$(cat "$D/.fake.log")" "$ci: the jscpd pin reaches npx"
   fi
 done
+# ---- the Azure steps templates carry their own pins: each equals ci-gates.sh and the root starters, and an adopted project with a hand-written root pipeline reads them ----
+AZ_STEPS="$SH/template-ci/azure/azure-pipelines"
+az_pins() { sed -E -n "s/^[[:space:]]*$2:[[:space:]]*\"([^\"]*)\".*/\1/p" "$1" | sort -u; }
+check "$(gv DIFF_COVER_VERSION)" "$(az_pins "$AZ_STEPS/templatecentral-test-gates.yml" DIFF_COVER_VERSION)" "azure test-gates: the diff-cover pin equals ci-gates.sh (every stack block)"
+check "$(gv DIFF_COVER_FAIL_UNDER)" "$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$AZ_STEPS/templatecentral-test-gates.yml" | sort -u)" "azure test-gates: the diff-cover floor equals ci-gates.sh"
+check "$(gv JSCPD_VERSION)" "$(az_pins "$AZ_STEPS/templatecentral-code-gates.yml" JSCPD_VERSION)" "azure code-gates: the jscpd pin equals ci-gates.sh (every stack block)"
+for ci in azure-ts azure-py; do
+  check "$(gv DIFF_COVER_VERSION)" "$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$SH/template-ci/$ci/azure-pipelines.yml")" "$ci: the root diff-cover pin equals the pin in azure test-gates"
+done
+check "$(gv JSCPD_VERSION)" "$(az_pins "$SH/template-ci/azure-py/azure-pipelines.yml" JSCPD_VERSION)" "azure-py: the root jscpd pin equals the pin in azure code-gates"
+for st in ts py; do
+  case "$st" in ts) stack=nestjs ;; *) stack=fastapi ;; esac
+  repo "az-adopt-$st" "$st"
+  rm -rf "$D/.github"
+  printf 'steps:\n  - bash: echo my own pipeline\n' > "$D/azure-pipelines.yml"
+  mkdir -p "$D/azure-pipelines"
+  change_src
+  report 100
+  run "$D" coverage
+  check 1 "$EC" "$st adopted Azure: a hand-written root pipeline and no test-gates file has no diff-cover pin ($OUT)"
+  has "DIFF_COVER_VERSION is not declared" "$OUT" "$st adopted Azure: the refusal names the missing pin"
+  cp "$SH/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$D/azure-pipelines/"
+  run "$D" coverage
+  check 1 "$EC" "$st adopted Azure: the gates file alone does not declare the pin ($OUT)"
+  bash "$SH/strip-stack-blocks.sh" "$stack" "$AZ_STEPS/templatecentral-test-gates.yml" > "$D/azure-pipelines/templatecentral-test-gates.yml"
+  run "$D" coverage
+  check 0 "$EC" "$st adopted Azure: the pin and floor come from the seeded test-gates file ($OUT)"
+  has "--fail-under=80" "$(cat "$D/.fake.log")" "$st adopted Azure: the test-gates floor reaches diff-cover"
+  if [ "$st" = py ]; then
+    run "$D" duplication
+    check 1 "$EC" "py adopted Azure: no jscpd pin without the code-gates file ($OUT)"
+    bash "$SH/strip-stack-blocks.sh" "$stack" "$AZ_STEPS/templatecentral-code-gates.yml" > "$D/azure-pipelines/templatecentral-code-gates.yml"
+    run "$D" duplication
+    check 0 "$EC" "py adopted Azure: the jscpd pin comes from the seeded code-gates file ($OUT)"
+    has "jscpd@$(gv JSCPD_VERSION)" "$(cat "$D/.fake.log")" "py adopted Azure: the code-gates pin reaches npx"
+  fi
+  # a root pipeline that declares the pin wins over the template files, so a fresh scaffold (pin in both) is not read as declared twice
+  cp "$SH/template-ci/azure-ts/azure-pipelines.yml" "$D/azure-pipelines.yml"
+  run "$D" coverage
+  check 0 "$EC" "$st Azure: a root pin beside the test-gates pin is not a double declaration ($OUT)"
+done
+
 # ---- pin and floor readers: exactly one declaration, comments ignored (the real-file loop above is the control) ----
 prepend() { # prepend <file> <line>
   { printf '%s\n' "$2"; cat "$1"; } > "$1.new" && mv "$1.new" "$1"
