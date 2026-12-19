@@ -184,15 +184,23 @@ guarded=$(printf '%s\n' "$listing" | awk -F'\t' '$3 == 1 { print $2 }')
 
 # Compat guard= line: a project test may read `guard='<regex>'` from this file (the 7.x interface). A migrate merge adds one marked block holding that line; regen-harness.sh rewrites it from `--guard-line`, so the list is still derived once, by gate-ratchet.sh --list-guarded.
 # --guard-line prints the line for the guarded files listed now: each path escaped whole, so the regex matches those files and nothing else. A path holding a quote or a control character cannot be written inside the quoted line: exit 2.
+# gl_old_tracked <ok|skip>: the tracked files of the old hook manager's folder, read NUL-safe; "ok" prints the paths the guard= line can hold, "skip" those it cannot (a quote or a control character, a newline included), which are left off the line.
+gl_old_tracked() {
+  local gl_q
+  git ls-files -z -- ".hus""ky" 2> /dev/null | while IFS= read -r -d '' gl_q; do
+    case "$gl_q" in *\'* | *[[:cntrl:]]*) [ "$1" = skip ] && printf '%s\n' "$gl_q" | tr '[:cntrl:]' '?' ;; *) [ "$1" = ok ] && printf '%s\n' "$gl_q" ;; esac
+  done
+  return 0
+}
 gl_make() { # prints the guard= line for the guarded files listed now; 2 if a path cannot be written in it
-  local gl_val="" gl_p gl_old="hus""ky"
+  local gl_val="" gl_p
   # The hook folder of the old hook manager is exempt while git tracks it (the 7.x line listed it, and a project test that exempts the guarded files from a text check would otherwise fail on files the adoption keeps until its own follow-up change removes them). Each tracked path is escaped whole like the guarded ones; once the folder is removed from git the line drops it, which regen-harness.sh and the refresh rewrite.
   while IFS= read -r gl_p; do
     [ -n "$gl_p" ] || continue
     case "$gl_p" in *\'* | *[[:cntrl:]]*) echo "verify-harness: --guard-line: the guarded path '$gl_p' holds a quote or control character, so it cannot be written in a guard= line" >&2; return 2 ;; esac
     gl_val="$gl_val${gl_val:+|}$(printf '%s' "$gl_p" | sed 's/[][\\.*+?(){}|^$]/\\&/g')"
   done <<EOF_GL
-$({ printf '%s\n' "$guarded"; git -c core.quotepath=false ls-files -- ".$gl_old" 2> /dev/null || true; } | LC_ALL=C sort -u)
+$({ printf '%s\n' "$guarded"; gl_old_tracked ok; } | LC_ALL=C sort -u)
 EOF_GL
   [ -n "$gl_val" ] || { echo "verify-harness: --guard-line: no guarded file is listed" >&2; return 2; }
   printf "guard='^(%s)\$'\n" "$gl_val"
@@ -200,6 +208,11 @@ EOF_GL
 if [ "${1:-}" = --guard-line ]; then
   gl_make || exit 2
   exit 0
+fi
+# A tracked name in the old hook folder that the line cannot hold is left off it and never fails the run: the folder is kept on purpose until its own removal change.
+if grep -q '^# begin templatecentral compat guard=' .claude/verify-harness.sh 2> /dev/null; then
+  gl_skipped=$(gl_old_tracked skip)
+  [ -z "$gl_skipped" ] || printf 'NOTE: not exempt in the guard= line (a quote or control character in the name): %s\n' "$(printf '%s' "$gl_skipped" | tr '\n' ' ')" >&2
 fi
 # With the block present it must be well formed and its pattern must cover every guarded file: a short or edited pattern fails closed, and a longer one only widens what a project test exempts. A project that has no block is not checked.
 cg_begin='# begin templatecentral compat guard='
