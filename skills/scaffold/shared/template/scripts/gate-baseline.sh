@@ -466,6 +466,7 @@ gate_run() {
     types)
       if [ -f "$ROOT/tsconfig.json" ]; then
         gate_node_ok || return 1
+        if ls "$ROOT"/next.config.* >/dev/null 2>&1 && [ -x "$ROOT/node_modules/.bin/next" ]; then (cd "$ROOT" && ./node_modules/.bin/next typegen >/dev/null 2>&1) || true; fi
         ADAPTER=tsc; TOOL=tsc; (cd "$ROOT" && pnpm exec tsc --noEmit --incremental false --pretty false) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       elif [ -f "$ROOT/pyrightconfig.json" ] || grep -q 'tool.pyright' "$ROOT/pyproject.toml" 2>/dev/null; then
         bin=$(py_bin pyright)

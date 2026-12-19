@@ -419,6 +419,12 @@ TC_PATS
   { cat "$SK/template/.gitignore"; printf 'sbom.json\n.coverage.*\n'; } > "$srcl" || { rm -f -- "$srcl"; stop "cannot read $SK/template/.gitignore"; }
   append_missing "$TGT/.gitignore" "$srcl" "${gi_pats[@]}"
   rm -f -- "$srcl"
+  # A project .gitignore with a broad pattern (create-next-app's .env*) also ignores .env.example, which the env-example gate needs committed: add the negation when git says it is ignored.
+  if git -C "$TGT" rev-parse --git-dir > /dev/null 2>&1 && git -C "$TGT" check-ignore -q .env.example 2> /dev/null; then
+    if [ -n "$(tail -c 1 "$TGT/.gitignore")" ]; then printf '\n' >> "$TGT/.gitignore" || stop "cannot write $TGT/.gitignore"; fi
+    printf '!.env.example\n' >> "$TGT/.gitignore" || stop "cannot write $TGT/.gitignore"
+    echo "Appended to $TGT/.gitignore: !.env.example (the project's patterns ignored it, so it could never be committed)."
+  fi
   # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
   fmt_sum() { local f; for f in knip.jsonc eslint.config.mjs package.json; do printf '%s:%s\n' "$f" "$(cksum 2>/dev/null < "$TGT/$f")"; done; }
   fmt_before=$(fmt_sum)
@@ -562,10 +568,10 @@ JS
               lead = 0; print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';"; done = 1
             }
             print }
-          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nconst tcConfig = [\n  ...[tcBase].flat(),\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n\nexport default tcConfig;\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
+          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nconst tcConfig = [\n  ...[tcBase].flat(),\n  { ignores: ['coverage/**'] },\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n\nexport default tcConfig;\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
         cat "$tmpe" > "$ec" || { rm -f -- "$tmpe"; stop "cannot write $ec"; }
         rm -f -- "$tmpe"
-        echo "Added the sonarjs/cognitive-complexity rule (error, 15) as the last block of $ec."
+        echo "Added the sonarjs/cognitive-complexity rule (error, 15) and the coverage/** ignore as the last blocks of $ec."
       fi
     else
       echo "$ec_manual"

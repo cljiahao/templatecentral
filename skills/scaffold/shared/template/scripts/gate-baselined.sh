@@ -27,6 +27,11 @@ if [ "$GATE" = lint ] || [ "$GATE" = types ]; then
 fi
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || die "cannot find the project root"
+
+# Next.js writes types the app uses (LayoutProps, PageProps, route types) into .next/types only on build or typegen, so a clean checkout fails tsc with TS2304. Generate them first; a Next without typegen, or a failure, leaves tsc to report.
+if [ "$GATE" = types ] && [ "$TOOL" = tsc ] && ls "$ROOT"/next.config.* > /dev/null 2>&1 && [ -x "$ROOT/node_modules/.bin/next" ]; then
+  (cd "$ROOT" && ./node_modules/.bin/next typegen > /dev/null 2>&1) || true
+fi
 BASE="$ROOT/.claude/gate-baseline.txt"
 READER="$ROOT/scripts/gate-baseline.sh"
 
