@@ -566,6 +566,16 @@ for st in ts py; do
   cp "$SH/template-ci/azure-ts/azure-pipelines.yml" "$D/azure-pipelines.yml"
   run "$D" coverage
   check 0 "$EC" "$st Azure: a root pin beside the test-gates pin is not a double declaration ($OUT)"
+  sed "s/DIFF_COVER_VERSION: \"[^\"]*\"/DIFF_COVER_VERSION: \"0.0.1\"/" "$D/azure-pipelines/templatecentral-test-gates.yml" > "$D/azure-pipelines/tg.new" && mv "$D/azure-pipelines/tg.new" "$D/azure-pipelines/templatecentral-test-gates.yml"
+  run "$D" coverage
+  check 1 "$EC" "$st Azure: a root pin and a test-gates pin with different values are refused ($OUT)"
+  has "0.0.1 in azure-pipelines/templatecentral-test-gates.yml" "$OUT" "$st Azure: the refusal names both values and the template file"
+  if [ "$st" = py ]; then
+    cp "$SH/template-ci/azure-py/azure-pipelines.yml" "$D/azure-pipelines.yml"
+    sed "s/JSCPD_VERSION: \"[^\"]*\"/JSCPD_VERSION: \"0.0.1\"/" "$D/azure-pipelines/templatecentral-code-gates.yml" > "$D/azure-pipelines/cg.new" && mv "$D/azure-pipelines/cg.new" "$D/azure-pipelines/templatecentral-code-gates.yml"
+    run "$D" duplication
+    check 1 "$EC" "py Azure: a root jscpd pin and a code-gates pin with different values are refused ($OUT)"
+  fi
 done
 
 # ---- pin and floor readers: exactly one declaration, comments ignored (the real-file loop above is the control) ----

@@ -72,7 +72,22 @@ ci_var() {
   count=$(printf '%s' "$all" | count_lines)
   [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from templatecentral"
   [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from templatecentral"
-  printf '%s\n' "${all%%$'\n'*}"
+  v=${all%%$'\n'*}
+  [ "$files" != "$CI_ROOT_FILES" ] || ci_var_agrees "$v" "$@"
+  printf '%s\n' "$v"
+}
+
+# Fails when an included step template declares the pin with another value than the root pipeline did. $1 is the root value, the rest are the spellings.
+ci_var_agrees() {
+  local want=$1 f n other
+  shift
+  for f in $CI_STEP_FILES; do
+    [ -f "$f" ] || continue
+    for n in "$@"; do
+      other=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
+      [ -z "$other" ] || [ "$other" = "$want" ] || die "$n is $want in the root pipeline but $other in $f; make the two values equal"
+    done
+  done
 }
 
 # Sets branch to the base branch name (origin/<branch>) or prints a first-push skip and exits 0. The first-push decision is gate-ratchet.sh's own: it is asked, not repeated here.
