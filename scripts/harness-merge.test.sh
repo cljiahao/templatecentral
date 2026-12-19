@@ -143,7 +143,7 @@ check "verify control: naive mv drops the line" 0 "$(grep -c 'guard=project-extr
 d=$(fixture p1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
 echo a >"$d/AGENTS.md"; echo b >"$d/AGENTS.md.templatecentral-new"
 out=$(run "$d" AGENTS.md); check "other path refused" 1 $?
-contains "other path: names the take flag" "--take-seeded" "$out"
+contains "other path: AGENTS.md is not a seeded path" "not a path the template seeds" "$out"
 rm "$d/.claude/settings.json.templatecentral-new"; ln -s "$TPL_TS" "$d/.claude/settings.json.templatecentral-new"
 out=$(run "$d" .claude/settings.json); check "symlink sidecar refused" 1 $?
 d=$(fixture p2 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
@@ -455,6 +455,18 @@ for rel in scripts/check-route-logging.mjs .claude/hooks/block-no-verify.sh; do
   check "unrecorded $rel: manifest stays valid JSON" ok "$(python3 -c 'import json,sys;json.load(open(sys.argv[1]));print("ok")' "$d/.claude/harness.json")"
   check "unrecorded $rel: manifest keeps one row per line" 7 "$(wc -l <"$d/.claude/harness.json" | tr -d ' ')"
 done
+# a sidecar for a path the template does not seed: refused with and without the flag, nothing written
+for rel in src/app.ts AGENTS.md scripts/not-seeded-anywhere.sh; do
+  k=$(printf '%s' "$rel" | tr -c '[:lower:]' _)
+  d=$(fixture "ns-$k" "$rel" "$T/mine-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
+  out=$(run "$d" "$rel" --take-seeded); check "non-seeded $rel: --take-seeded exits 1" 1 $?
+  contains "non-seeded $rel: says so" "not a path the template seeds" "$out"
+  check "non-seeded $rel: file unchanged" "my own edit" "$(cat "$d/$rel")"
+  check "non-seeded $rel: manifest has no row" 0 "$(grep -c "\"path\": \"$rel\"" "$d/.claude/harness.json")"
+done
+d=$(fixture ns-same src/app.ts "$T/new-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
+out=$(run "$d" src/app.ts); check "non-seeded identical: exits 1" 1 $?
+check "non-seeded identical: manifest has no row" 0 "$(grep -c '"path": "src/app.ts"' "$d/.claude/harness.json")"
 # unrecorded and identical to the template: recorded with no flag and no refusal
 d=$(fixture un-same scripts/check-route-logging.mjs "$T/new-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
 out=$(run "$d" scripts/check-route-logging.mjs); check "unrecorded identical: exits 0" 0 $?

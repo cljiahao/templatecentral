@@ -15,7 +15,7 @@
 # .claude/hooks/stop-checks.sh and lefthook.yml have no merge: the refusal names the one supported step (take the template whole, after a diff)
 # Any other path is taken whole when .claude/harness.json records it as seeded and the project's file is that recorded copy (or a shipped release body): the project never edited it, so the template replaces it,
 # the manifest row gets the new hash (and the .claude/.harness-base copy follows), so the file stays a seeded file: the comment-shape and test-budget skips and verify-harness.sh read it as seeded again.
-# A path the template seeds but .claude/harness.json does not record (a project adopted or seeded before the manifest) is handled the same way for every such file: byte-identical to the template, or a shipped release body, it is taken and recorded;
+# A path the template seeds (a file in a scaffold template tree, under scripts/, .lefthook/ or .claude/) but .claude/harness.json does not record (a project adopted or seeded before the manifest) is handled the same way for every such file: byte-identical to the template, or a shipped release body, it is taken and recorded;
 # one that holds project edits is refused with the exact diff and take commands, and `harness-merge.sh <project> <path> --take-seeded` replaces it with the template (the edits are gone) and adds the manifest row. The flag is never implied.
 # A file that differs from the recorded copy holds the project's edits and is refused: merge it by hand. A template with a __TC_ placeholder is refused too (the refresh fills those). A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
 # The kept top-level settings keys can act: "env" sets environment variables for the tools Claude Code starts, and "statusLine" names a command Claude Code runs. They stay on the closed list
@@ -578,6 +578,14 @@ Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.s
     if [ -z "$rec" ]; then
       # The template seeds this path (it wrote the sidecar) but the manifest has no row for it.
       INSERT=1
+      # A sidecar proves nothing: the path must be one the templates seed (a file in a scaffold template tree, in the harness scope the refresh records: scripts/<name>, .lefthook/, .claude/).
+      seeded_path=0
+      case "$REL" in scripts/*/*) ;; scripts/*|.lefthook/*|.claude/*)
+        for tdir in "$GEN"/../../scaffold/*/template*/; do
+          if [ -f "$tdir$REL" ] && [ ! -L "$tdir$REL" ]; then seeded_path=1; break; fi
+        done ;;
+      esac
+      [ "$seeded_path" -eq 1 ] || refuse "$REL is not a path the template seeds, so it is not taken or recorded (a $SC file does not make it one): merge it by hand, or keep your file and delete $SC"
       same_tpl=0; [ "$have" = "$(sha_of "$P/$SC")" ] && same_tpl=1
       if [ "$same_tpl" -eq 0 ] && [ "$pristine" -eq 0 ] && [ "$TAKE_SEEDED" -eq 0 ]; then
         refuse "$REL is a seeded path that .claude/harness.json does not record (the project predates the manifest, or adopted it), and it differs from the template, so it may hold your own changes. See them: diff $REL $SC. Keep your file with the refresh --keep step. To replace it with the template (your changes in $REL are lost) and record it: bash \"<skill-dir>/general/harness-merge.sh\" $PROJ $REL --take-seeded"
