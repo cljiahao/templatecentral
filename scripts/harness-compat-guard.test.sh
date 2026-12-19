@@ -215,6 +215,18 @@ out=$(verify "$T/h"); check "5 after regen verify-harness exits 0" 0 $?
 check "5 the line is back to the guarded files only" "nomatch .$OLDHM/pre-commit" "$(consume "$T/h" ".$OLDHM/pre-commit")"
 check "5 the line equals the one before the folder existed" "$LINE" "$(grep '^guard=' "$T/h/.claude/verify-harness.sh")"
 
+echo "== 6 a guarded file deleted in the adoption commit does not change the line (appcentral: stale hooks removed, push refused WIDE)"
+cp -R "$T/p" "$T/d"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$T/d/.claude/hooks/zz-stale.sh"
+(cd "$T/d" && git add -A -f && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "has stale hook" >/dev/null 2>&1)
+rm -f "$T/d/.claude/hooks/zz-stale.sh"
+(cd "$T/d" && bash .claude/regen-harness.sh >/dev/null 2>&1)
+out=$(verify "$T/d"); check "6 verify exits 0 before the commit" 0 $?
+absent "6 the deleted file is not on the line" "zz-stale" "$(grep '^guard=' "$T/d/.claude/verify-harness.sh")"
+(cd "$T/d" && git add -A -f && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm adopt >/dev/null 2>&1)
+out=$(verify "$T/d"); check "6 verify exits 0 after the commit, with no second regen" 0 $?
+absent "6 no GUARD LINE WIDE" "GUARD LINE WIDE" "$out"
+
 echo "== 4 clean control: nothing reads guard=, so no block"
 seed "$T/c" 0 || exit 1
 out=$(bash "$GEN/harness-merge.sh" "$T/c" .claude/verify-harness.sh 2>&1); check "4 merge exits 0" 0 $?
