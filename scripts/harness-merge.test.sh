@@ -440,7 +440,7 @@ check "take: edited file keeps its sidecar" yes "$([ -e "$d/scripts/check-route-
 # a path the manifest does not record: edited, so refused without the flag (any seeded path, checker or hook), with the exact commands
 printf 'my own edit\n' >"$T/mine-body.sh"
 for rel in scripts/check-route-logging.mjs .claude/hooks/block-no-verify.sh; do
-  k=$(printf '%s' "$rel" | tr -c 'a-z' _)
+  k=$(printf '%s' "$rel" | tr -c '[:lower:]' _)
   d=$(fixture "un-$k" "$rel" "$T/mine-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
   out=$(run "$d" "$rel"); check "unrecorded $rel: edited file exits 1" 1 $?
   contains "unrecorded $rel: names the diff command" "diff $rel $rel.templatecentral-new" "$out"
