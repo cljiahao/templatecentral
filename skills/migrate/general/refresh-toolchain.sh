@@ -34,7 +34,9 @@ add_release_age_exclude() {
 swap() { cp -p -- "$2" "$1.mode" 2>/dev/null && cat "$1" >"$1.mode" && mv -- "$1.mode" "$2" && rm -f -- "$1"; }
 tver() { sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$SK/template/package.json" | head -n 1; }
 
+fmt_sum() { local f; for f in package.json eslint.config.mjs; do printf '%s:%s\n' "$f" "$(cksum 2>/dev/null <"$P/$f")"; done; }
 if [ "$V" = ts ]; then
+  fmt_before=$(fmt_sum)
   pj=$P/package.json
   if regular "$pj"; then
     pins=""
@@ -385,6 +387,19 @@ if [ "$V" = ts ]; then
     ' "$P" "$ec" "$(dirname -- "$0")/check-complexity-rule.sh" || stop "cannot read $ec"
   else
     echo "NOTE: no flat eslint.config.mjs: add { ignores: ['$ign'] } to the project's eslint config yourself."
+  fi
+  # Format only the files this part changed with the project's own prettier, so prettier --check passes whatever its config says; without an installed prettier the exact command is printed.
+  fmt_after=$(fmt_sum)
+  fmt_files=()
+  for f in package.json eslint.config.mjs; do
+    if [ "$(printf '%s\n' "$fmt_before" | grep "^$f:")" != "$(printf '%s\n' "$fmt_after" | grep "^$f:")" ] && regular "$P/$f"; then fmt_files+=("$f"); fi
+  done
+  if [ "${#fmt_files[@]}" -gt 0 ]; then
+    if [ -x "$P/node_modules/.bin/prettier" ] && (cd "$P" && ./node_modules/.bin/prettier --write -- "${fmt_files[@]}" >/dev/null 2>&1); then
+      echo "Formatted with the project's prettier: ${fmt_files[*]}."
+    else
+      echo "NOTE: run pnpm install, then pnpm exec prettier --write ${fmt_files[*]} (files this step edited; prettier --check fails until they are formatted)."
+    fi
   fi
   exit 0
 fi
