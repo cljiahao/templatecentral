@@ -570,6 +570,13 @@ for st in ts py; do
   run "$D" coverage
   check 1 "$EC" "$st Azure: a root pin and a test-gates pin with different values are refused ($OUT)"
   has "0.0.1 in azure-pipelines/templatecentral-test-gates.yml" "$OUT" "$st Azure: the refusal names both values and the template file"
+  sed "s/DIFF_COVER_VERSION: \"[^\"]*\"/DIFF_COVER_VERSION: \"$(gv DIFF_COVER_VERSION)\"/" "$D/azure-pipelines/templatecentral-test-gates.yml" > "$D/azure-pipelines/tg.new" && mv "$D/azure-pipelines/tg.new" "$D/azure-pipelines/templatecentral-test-gates.yml"
+  run "$D" coverage
+  check 0 "$EC" "$st Azure: a root pin and a test-gates pin with equal values pass ($OUT)"
+  printf '      DIFF_COVER_VERSION: "%s"\n' "$(gv DIFF_COVER_VERSION)" >> "$D/azure-pipelines/templatecentral-test-gates.yml"
+  run "$D" coverage
+  check 1 "$EC" "$st Azure: a step template that declares the pin twice is refused ($OUT)"
+  has "declared more than once in azure-pipelines/templatecentral-test-gates.yml" "$OUT" "$st Azure: the refusal names the file and the repeat"
   if [ "$st" = py ]; then
     cp "$SH/template-ci/azure-py/azure-pipelines.yml" "$D/azure-pipelines.yml"
     sed "s/JSCPD_VERSION: \"[^\"]*\"/JSCPD_VERSION: \"0.0.1\"/" "$D/azure-pipelines/templatecentral-code-gates.yml" > "$D/azure-pipelines/cg.new" && mv "$D/azure-pipelines/cg.new" "$D/azure-pipelines/templatecentral-code-gates.yml"

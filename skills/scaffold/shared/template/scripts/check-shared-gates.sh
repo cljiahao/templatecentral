@@ -85,6 +85,7 @@ ci_var_agrees() {
     [ -f "$f" ] || continue
     for n in "$@"; do
       other=$(sed -n "s/^[[:space:]]*$n:[[:space:]]*[\"']\\{0,1\\}\\([^\"' #]*\\)[\"']\\{0,1\\}[[:space:]]*\$/\\1/p" "$f")
+      [ "$(printf '%s' "$other" | count_lines)" -le 1 ] || die "$n is declared more than once in $f; keep exactly one declaration"
       [ -z "$other" ] || [ "$other" = "$want" ] || die "$n is $want in the root pipeline but $other in $f; make the two values equal"
     done
   done
