@@ -11,7 +11,7 @@ Detect from project files before routing. Look in a subdirectory if needed (e.g.
 |--------|-------|
 | `next.config.*` | nextjs |
 | `vite.config.*` (with React) | vite-react |
-| `requirements.txt` + fastapi import | fastapi |
+| `fastapi` in `pyproject.toml` or `requirements.txt` | fastapi |
 | `nest-cli.json` or `@nestjs/core` in package.json | nestjs |
 
 If ambiguous → ask. For a **new** project with no stack named, `templatecentral:scaffold` recommends one from the use-case (see its Step 0) — don't guess. Meta-tasks (auditing templateCentral itself) stay with the orchestrator.

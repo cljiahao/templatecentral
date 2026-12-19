@@ -112,7 +112,8 @@ detect_stack() {
     for f in "$P"/vite.config.*; do [ -e "$f" ] && { found="$found vite-react"; break; }; done
   fi
   if [ -f "$P/nest-cli.json" ] || { [ -f "$P/package.json" ] && grep -q '"@nestjs/core"' "$P/package.json"; }; then found="$found nestjs"; fi
-  if [ -f "$P/requirements.txt" ] && grep -qi 'fastapi' "$P/requirements.txt"; then found="$found fastapi"; fi
+  # fastapi named in the root pyproject.toml (uv, poetry, hatch, pdm) or a root requirements*.txt
+  for f in "$P/pyproject.toml" "$P"/requirements*.txt; do [ -f "$f" ] && grep -qi 'fastapi' "$f" && { found="$found fastapi"; break; }; done
   echo "${found# }"
 }
 if [ -z "$STACK" ]; then
