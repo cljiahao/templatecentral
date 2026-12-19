@@ -57,5 +57,23 @@ absent "control, nestjs project: no unsupported stack message" "unsupported stac
 contains "control, nestjs project: detects nestjs" "stack nestjs" "$out"
 check "control, nestjs project: dry run writes nothing" "$nbefore" "$(treehash "$T/nest")"
 
+# fastapi named only in pyproject.toml (uv, then poetry), and in requirements.txt: all detected as fastapi
+mkdir -p "$T/uv" "$T/poetry" "$T/req"
+printf '[project]\nname = "x"\ndependencies = ["fastapi>=0.115"]\n' >"$T/uv/pyproject.toml"
+printf '[tool.poetry.dependencies]\npython = "^3.12"\nFastAPI = "^0.115"\n' >"$T/poetry/pyproject.toml"
+printf 'fastapi==0.115.0\n' >"$T/req/requirements.txt"
+for d in uv poetry req; do
+  out=$(bash "$SCRIPT" "$T/$d" 2>&1); rc=$?
+  check "fastapi $d: exits 0" 0 "$rc"
+  absent "fastapi $d: no unsupported stack message" "unsupported stack" "$out"
+  contains "fastapi $d: detects fastapi" "stack fastapi" "$out"
+done
+# a pyproject.toml without fastapi stays unsupported
+mkdir -p "$T/pynofa"
+printf '[project]\nname = "x"\ndependencies = ["flask>=3"]\n' >"$T/pynofa/pyproject.toml"
+out=$(bash "$SCRIPT" "$T/pynofa" 2>&1); rc=$?
+check "pyproject without fastapi: exits 2" 2 "$rc"
+contains "pyproject without fastapi: unsupported stack" "unsupported stack" "$out"
+
 if [ "$fail" -ne 0 ]; then echo "adopt-unsupported-stack.test.sh: FAILED"; exit 1; fi
 echo "adopt-unsupported-stack.test.sh: all passed"

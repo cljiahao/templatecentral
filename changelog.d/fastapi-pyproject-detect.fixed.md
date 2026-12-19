@@ -1,0 +1,1 @@
+- Migration now detects a fastapi project whose dependency is in `pyproject.toml` only (uv, poetry, hatch, pdm), not just in a root `requirements.txt`; `AGENTS.md` names both signals.
