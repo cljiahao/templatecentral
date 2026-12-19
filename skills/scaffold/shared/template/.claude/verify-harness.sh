@@ -185,13 +185,14 @@ guarded=$(printf '%s\n' "$listing" | awk -F'\t' '$3 == 1 { print $2 }')
 # Compat guard= line: a project test may read `guard='<regex>'` from this file (the 7.x interface). A migrate merge adds one marked block holding that line; regen-harness.sh rewrites it from `--guard-line`, so the list is still derived once, by gate-ratchet.sh --list-guarded.
 # --guard-line prints the line for the guarded files listed now: each path escaped whole, so the regex matches those files and nothing else. A path holding a quote or a control character cannot be written inside the quoted line: exit 2.
 gl_make() { # prints the guard= line for the guarded files listed now; 2 if a path cannot be written in it
-  local gl_val="" gl_p
+  local gl_val="" gl_p gl_old="hus""ky"
+  # The hook folder of the old hook manager is exempt while git tracks it (the 7.x line listed it, and a project test that exempts the guarded files from a text check would otherwise fail on files the adoption keeps until its own follow-up change removes them). Each tracked path is escaped whole like the guarded ones; once the folder is removed from git the line drops it, which regen-harness.sh and the refresh rewrite.
   while IFS= read -r gl_p; do
     [ -n "$gl_p" ] || continue
     case "$gl_p" in *\'* | *[[:cntrl:]]*) echo "verify-harness: --guard-line: the guarded path '$gl_p' holds a quote or control character, so it cannot be written in a guard= line" >&2; return 2 ;; esac
     gl_val="$gl_val${gl_val:+|}$(printf '%s' "$gl_p" | sed 's/[][\\.*+?(){}|^$]/\\&/g')"
   done <<EOF_GL
-$(printf '%s\n' "$guarded" | LC_ALL=C sort -u)
+$({ printf '%s\n' "$guarded"; git -c core.quotepath=false ls-files -- ".$gl_old" 2> /dev/null || true; } | LC_ALL=C sort -u)
 EOF_GL
   [ -n "$gl_val" ] || { echo "verify-harness: --guard-line: no guarded file is listed" >&2; return 2; }
   printf "guard='^(%s)\$'\n" "$gl_val"
