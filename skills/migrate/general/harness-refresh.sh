@@ -829,7 +829,7 @@ if [ -f "$HJ" ]; then
   done <<OLDHM_ROWS
 $(sed -n "s/^ *\"[^\"]*\": { \"origin_hash\": \"[0-9a-f]*\", \"path\": \"\(\.$OLDHM\/[^\"]*\)\" },\{0,1\}\$/\1/p" "$HJ")
 OLDHM_ROWS
-  [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: after git rm -r .$OLDHM, run this refresh again (--apply --allow-dirty) to drop its records."
+  [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: keep it through the adoption change (deleting it there breaks the change-size budget); in its own change after the merge, git rm -r .$OLDHM, edit the README/docs lines that name it in the same commit, then run this refresh again (--apply --allow-dirty) and regen-harness.sh."
 fi
 RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
 trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" ${WROTE:+"$WROTE.live"} "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ" "$TCOUT"' EXIT
