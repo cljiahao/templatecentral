@@ -249,11 +249,13 @@ version_newer() {
 
 # TC_SUPPLY_CHAIN_LOCKS: the lockfiles (project root only) that check-supply-chain.sh reads (its registry_hosts loop: pnpm-lock.yaml, uv.lock, requirements*.txt; the closed bootstrap list holds the first two). A granted bootstrap stops COUNTING exactly these and no other lockfile name or depth, so no line goes uncounted unless another gate reads it. scripts/adoption-bootstrap.test.sh fails when the two lists drift.
 TC_SUPPLY_CHAIN_LOCKS="pnpm-lock.yaml uv.lock"
+# TC_OTHER_LOCKS: the other standard generated lockfiles (exact basenames, project root only). A granted bootstrap stops counting these too, so an npm, yarn, bun, poetry, pipenv or pdm project is not failed by its own lockfile on the adoption commit. No other gate reads them.
+TC_OTHER_LOCKS="package-lock.json npm-shrinkwrap.json yarn.lock bun.lock bun.lockb poetry.lock Pipfile.lock pdm.lock"
 
-# tc_lockfile_path <path relative to the project root>: returns 0 only when the path is exactly one of TC_SUPPLY_CHAIN_LOCKS (no folder part).
+# tc_lockfile_path <path relative to the project root>: returns 0 only when the path is exactly one of TC_SUPPLY_CHAIN_LOCKS or TC_OTHER_LOCKS (no folder part).
 tc_lockfile_path() {
   local n
-  for n in $TC_SUPPLY_CHAIN_LOCKS; do if [ "$1" = "$n" ]; then return 0; fi; done
+  for n in $TC_SUPPLY_CHAIN_LOCKS $TC_OTHER_LOCKS; do if [ "$1" = "$n" ]; then return 0; fi; done
   return 1
 }
 

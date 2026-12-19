@@ -98,6 +98,9 @@ lines 5000 "$D/uv.lock"
 lines 5000 "$D/requirements.txt"
 mkdir -p "$D/web"
 lines 5000 "$D/web/package-lock.json"
+lines 5000 "$D/npm-shrinkwrap.json"
+lines 5000 "$D/Pipfile.lock"
+lines 5000 "$D/web/pdm.lock"
 lines 20 "$D/real.txt"
 commit_all
 run "$D" BASE_REF=main
@@ -290,6 +293,13 @@ lines 5000 "$D/package-lock.json.bak"
 commit_all
 run "$D" BASE_REF=main
 check 1 "$EC" "a file that only looks like a lockfile is counted"
+
+repo notexcluded2
+mkdir -p "$D/src"
+lines 5000 "$D/src/yarn.lock.ts"
+commit_all
+run "$D" BASE_REF=main
+check 1 "$EC" "src/yarn.lock.ts is counted"
 
 repo binary
 rand_bin 2000 > "$D/image.bin"
