@@ -197,6 +197,7 @@ gl_make() { # prints the guard= line for the guarded files listed now; 2 if a pa
   # The hook folder of the old hook manager is exempt while git tracks it (the 7.x line listed it, and a project test that exempts the guarded files from a text check would otherwise fail on files the adoption keeps until its own follow-up change removes them). Each tracked path is escaped whole like the guarded ones; once the folder is removed from git the line drops it, which regen-harness.sh and the refresh rewrite.
   while IFS= read -r gl_p; do
     [ -n "$gl_p" ] || continue
+    [ -e "$gl_p" ] || [ -L "$gl_p" ] || continue   # a file only HEAD lists (deleted in the tree) is left off, so the line is the same before and after the commit that records the deletion
     case "$gl_p" in *\'* | *[[:cntrl:]]*) echo "verify-harness: --guard-line: the guarded path '$gl_p' holds a quote or control character, so it cannot be written in a guard= line" >&2; return 2 ;; esac
     gl_val="$gl_val${gl_val:+|}$(printf '%s' "$gl_p" | sed 's/[][\\.*+?(){}|^$]/\\&/g')"
   done <<EOF_GL
@@ -231,6 +232,7 @@ if [ "$cg_nb" -gt 0 ]; then
     cg_val=${cg_val%\'}
     while IFS= read -r cg_p; do
       [ -n "$cg_p" ] || continue
+      [ -e "$cg_p" ] || [ -L "$cg_p" ] || continue   # same rule as gl_make: a deleted file needs no exemption
       if ! [[ $cg_p =~ $cg_val ]]; then echo "GUARD LINE SHORT: the guard= line in .claude/verify-harness.sh does not match $cg_p, which gate-ratchet.sh --list-guarded lists; run: bash .claude/regen-harness.sh (a human step)" >&2; cg_drift=1; fi
     done <<EOF_CG
 $guarded
