@@ -186,14 +186,14 @@ check "3 regen restores the line from the list" "$GOOD" "$(grep '^guard=' "$T/t7
 echo "== 5 the old hook manager folder stays exempt while git tracks it"
 OLDHM="hus""ky"
 cp -R "$T/p" "$T/h"
-mkdir -p "$T/h/.$OLDHM"; printf '#!/usr/bin/env sh\nexit 0\n' >"$T/h/.$OLDHM/pre-commit"; printf 'notes\n' >"$T/h/.$OLDHM/README.md"
+mkdir -p "$T/h/.$OLDHM"; printf '#!/usr/bin/env sh\nexit 0\n' >"$T/h/.$OLDHM/pre-commit"; printf 'notes\n' >"$T/h/.$OLDHM/notes.txt"
 (cd "$T/h" && git add -A -f)
 out=$(verify "$T/h"); check "5 a tracked hook-manager folder the line misses exits 1" 1 $?
 contains "5 the line is named wide (it must list the folder)" "GUARD LINE WIDE" "$out"
 (cd "$T/h" && bash .claude/regen-harness.sh >/dev/null 2>&1)
 out=$(verify "$T/h"); check "5 after regen verify-harness exits 0" 0 $?
 check "5 the consumer matches the folder's hook" "match .$OLDHM/pre-commit" "$(consume "$T/h" ".$OLDHM/pre-commit")"
-check "5 the consumer matches the folder's readme" "match .$OLDHM/README.md" "$(consume "$T/h" ".$OLDHM/README.md")"
+check "5 the consumer matches the folder notes" "match .$OLDHM/notes.txt" "$(consume "$T/h" ".$OLDHM/notes.txt")"
 check "5 a near-name does not match" "nomatch .$OLDHM/other" "$(consume "$T/h" ".$OLDHM/other")"
 check "5 an untracked-name sibling does not match" "nomatch x.$OLDHM/pre-commit" "$(consume "$T/h" "x.$OLDHM/pre-commit")"
 (cd "$T/h" && git rm -rqf ".$OLDHM")
