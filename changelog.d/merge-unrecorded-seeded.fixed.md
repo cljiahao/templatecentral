@@ -1,0 +1,1 @@
+- `harness-merge.sh` takes a template path that `.claude/harness.json` does not record through one path for every such file (the old refusal said only "no safe merge"): a file equal to the template is recorded, an edited one is refused with the `diff` and take commands, and `--take-seeded` replaces it and adds the manifest row.

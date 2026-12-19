@@ -143,7 +143,7 @@ check "verify control: naive mv drops the line" 0 "$(grep -c 'guard=project-extr
 d=$(fixture p1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
 echo a >"$d/AGENTS.md"; echo b >"$d/AGENTS.md.templatecentral-new"
 out=$(run "$d" AGENTS.md); check "other path refused" 1 $?
-contains "other path: by hand" "by hand" "$out"
+contains "other path: names the take flag" "--take-seeded" "$out"
 rm "$d/.claude/settings.json.templatecentral-new"; ln -s "$TPL_TS" "$d/.claude/settings.json.templatecentral-new"
 out=$(run "$d" .claude/settings.json); check "symlink sidecar refused" 1 $?
 d=$(fixture p2 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
@@ -437,10 +437,37 @@ out=$(run "$d" scripts/check-route-logging.mjs); check "take: edited file exits 
 contains "take: edited file names the cause" "holds your own changes" "$out"
 check "take: edited file untouched" "old seeded body" "$(cat "$d/scripts/check-route-logging.mjs")"
 check "take: edited file keeps its sidecar" yes "$([ -e "$d/scripts/check-route-logging.mjs.templatecentral-new" ] && echo yes || echo no)"
-# a path the manifest does not record
-d=$(fixture tk3 scripts/mine.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/check-route-logging.mjs deadbeef
-out=$(run "$d" scripts/mine.sh); check "take: unrecorded path exits 1" 1 $?
-contains "take: unrecorded path says merge by hand" "by hand" "$out"
+# a path the manifest does not record: edited, so refused without the flag (any seeded path, checker or hook), with the exact commands
+printf 'my own edit\n' >"$T/mine-body.sh"
+for rel in scripts/check-route-logging.mjs .claude/hooks/block-no-verify.sh; do
+  k=$(printf '%s' "$rel" | tr -c 'a-z' _)
+  d=$(fixture "un-$k" "$rel" "$T/mine-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
+  out=$(run "$d" "$rel"); check "unrecorded $rel: edited file exits 1" 1 $?
+  contains "unrecorded $rel: names the diff command" "diff $rel $rel.templatecentral-new" "$out"
+  contains "unrecorded $rel: names the take command" "$rel --take-seeded" "$out"
+  check "unrecorded $rel: file untouched" "my own edit" "$(cat "$d/$rel")"
+  check "unrecorded $rel: sidecar kept" yes "$([ -e "$d/$rel.templatecentral-new" ] && echo yes || echo no)"
+  check "unrecorded $rel: manifest untouched" 0 "$(grep -c "\"path\": \"$rel\"" "$d/.claude/harness.json")"
+  out=$(run "$d" "$rel" --take-seeded); check "unrecorded $rel: --take-seeded exits 0" 0 $?
+  check "unrecorded $rel: file is the template" "new template body" "$(cat "$d/$rel")"
+  check "unrecorded $rel: sidecar removed" no "$([ -e "$d/$rel.templatecentral-new" ] && echo yes || echo no)"
+  check "unrecorded $rel: manifest row added" 1 "$(grep -c "\"origin_hash\": \"$(sha "$T/new-body.sh")\", \"path\": \"$rel\"" "$d/.claude/harness.json")"
+  check "unrecorded $rel: manifest stays valid JSON" ok "$(python3 -c 'import json,sys;json.load(open(sys.argv[1]));print("ok")' "$d/.claude/harness.json")"
+  check "unrecorded $rel: manifest keeps one row per line" 7 "$(wc -l <"$d/.claude/harness.json" | tr -d ' ')"
+done
+# unrecorded and identical to the template: recorded with no flag and no refusal
+d=$(fixture un-same scripts/check-route-logging.mjs "$T/new-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
+out=$(run "$d" scripts/check-route-logging.mjs); check "unrecorded identical: exits 0" 0 $?
+absent "unrecorded identical: no NOTE or refusal" "refused" "$out"
+check "unrecorded identical: manifest row added" 1 "$(grep -c "\"origin_hash\": \"$(sha "$T/new-body.sh")\", \"path\": \"scripts/check-route-logging.mjs\"" "$d/.claude/harness.json")"
+# a recorded file: the flag does not apply, behaviour otherwise unchanged
+d=$(fixture rec-flag scripts/p.sh "$T/old-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+out=$(run "$d" scripts/p.sh --take-seeded); check "recorded: --take-seeded exits 1" 1 $?
+check "recorded: file untouched" "old seeded body" "$(cat "$d/scripts/p.sh")"
+out=$(run "$d" scripts/p.sh); check "recorded: plain take still exits 0" 0 $?
+# a row that already exists is never duplicated (no python3 shape aside): the take of a hand-edited recorded file stays refused
+d=$(fixture rec-edit scripts/p.sh "$T/mine-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
+out=$(run "$d" scripts/p.sh); check "recorded and edited: exits 1" 1 $?
 # a template with a placeholder
 printf 'x __TC_NAME__\n' >"$T/ph.sh"
 d=$(fixture tk4 scripts/p.sh "$T/old-body.sh" "$T/ph.sh"); mkseed "$d" scripts/p.sh "$(sha "$T/old-body.sh")"
