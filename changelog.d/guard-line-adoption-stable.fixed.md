@@ -1,0 +1,1 @@
+- Migrate: the compat `guard=` line no longer lists a guarded file that only HEAD still lists (a stale hook the adoption commit deletes), so one `regen-harness.sh` is right before and after the adoption commit and the first push is not refused with GUARD LINE WIDE.

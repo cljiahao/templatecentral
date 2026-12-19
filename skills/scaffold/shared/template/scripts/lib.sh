@@ -354,5 +354,24 @@ build_stamp_fresh() {
   [ "$stamp" = "$key" ]
 }
 
+# ts_no_tests [dir]: succeeds only for a TS project that has no tests yet: a package.json with no test:ci script, no vitest or jest dependency and no test file (*.test.* or *.spec.* with a js or ts extension, node_modules and .git skipped). tc-copy.sh adopt, harness-live.sh and the pre-push verify all read this one rule: adoption adds no test:ci for such a project, so the first push skips the tests and the coverage check instead of stopping with Missing script. A project with a test:ci script, a runner or a test file is not matched; a missing node or an unreadable package.json fails closed (returns 1, the tests run as before).
+ts_no_tests() {
+  command -v node > /dev/null 2>&1 || return 1
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const dir = process.argv[1];
+    let pkg;
+    try { pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8").replace(/^﻿/, "")); } catch (e) { process.exit(1); }
+    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) process.exit(1);
+    if (pkg.scripts && pkg.scripts["test:ci"] !== undefined) process.exit(1);
+    for (const k of ["dependencies", "devDependencies", "optionalDependencies"]) { const d = pkg[k] || {}; if (d.vitest || d.jest) process.exit(1); }
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).some((e) => {
+      if (e.isDirectory()) return !["node_modules", ".git"].includes(e.name) && walk(path.join(d, e.name));
+      return /\.(test|spec)\.[cm]?[jt]sx?$/.test(e.name);
+    });
+    try { process.exit(walk(dir) ? 1 : 0); } catch (e) { process.exit(1); }
+  ' "${1:-.}"
+}
+
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
 tc_lib_loaded() { :; }
