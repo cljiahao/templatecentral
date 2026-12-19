@@ -92,7 +92,7 @@ tpl_pkg() {
 }
 # set_pkg <dir> <script-name|drop-dep|opt-dep|bom|no-scripts> [value]: edits one part of the package.json written by tpl_pkg.
 set_pkg() {
-  node -e 'const f=process.argv[1]+"/package.json";const p=JSON.parse(require("fs").readFileSync(f,"utf8"));const k=process.argv[2];if(k==="drop-dep")delete p.devDependencies["@vitest/coverage-v8"];else if(k==="opt-dep"){p.optionalDependencies={"@vitest/coverage-v8":p.devDependencies["@vitest/coverage-v8"]};delete p.devDependencies["@vitest/coverage-v8"]}else if(k==="bom"){require("fs").writeFileSync(f,"\uFEFF"+JSON.stringify(p,null,2)+"\n");process.exit(0)}else if(k==="no-scripts")delete p.scripts;else p.scripts[k]=process.argv[3];require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$1" "$2" "${3:-}"
+  node -e 'const f=process.argv[1]+"/package.json";const p=JSON.parse(require("fs").readFileSync(f,"utf8"));const k=process.argv[2];if(k==="drop-dep")delete p.devDependencies["@vitest/coverage-v8"];else if(k==="opt-dep"){p.optionalDependencies={"@vitest/coverage-v8":p.devDependencies["@vitest/coverage-v8"]};delete p.devDependencies["@vitest/coverage-v8"]}else if(k==="bom"){require("fs").writeFileSync(f,"\uFEFF"+JSON.stringify(p,null,2)+"\n");process.exit(0)}else if(k==="no-scripts")delete p.scripts;else if(k==="no-tests"){delete p.scripts["test:ci"];delete p.devDependencies.vitest;delete p.devDependencies["@vitest/coverage-v8"]}else p.scripts[k]=process.argv[3];require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$1" "$2" "${3:-}"
 }
 
 
@@ -682,6 +682,17 @@ seed "$T/sv-none"; tpl_pkg vite-react "$T/sv-none"; set_pkg "$T/sv-none" no-scri
 out=$(run "$T/sv-none"); check "legacy package.json, no scripts: exits 1" 1 $?
 contains "no scripts: check named" "FAIL package.json script check: lefthook.yml verify runs pnpm run check but package.json has no such script, so the first push stops with Missing script: check. Fix: add the check script of skills/scaffold/<stack>/template/package.json" "$out"
 contains "no scripts: test:ci named" "FAIL package.json script test:ci: lefthook.yml verify runs pnpm run test:ci but package.json has no such script" "$out"
+# A project with no test:ci, no runner and no test file (the state tc-copy.sh adopt leaves with a NOTE) gets a NOTE; one with a test file or a runner but no test:ci keeps the FAIL.
+seed "$T/sv-nt"; tpl_pkg vite-react "$T/sv-nt"; set_pkg "$T/sv-nt" no-tests; cx_stub "$T/sv-nt" ts
+out=$(run "$T/sv-nt")
+contains "no tests: test:ci is a NOTE" "NOTE package.json script test:ci: not added" "$out"
+case "$out" in *"FAIL package.json script test:ci"*) echo "FAIL no tests: test:ci must not FAIL"; fail=1 ;; *) echo "ok   no tests: test:ci gives no FAIL" ;; esac
+mkdir -p "$T/sv-nt/src"; : >"$T/sv-nt/src/a.test.ts"
+out=$(run "$T/sv-nt")
+contains "a test file but no test:ci: still a FAIL" "FAIL package.json script test:ci: lefthook.yml verify runs pnpm run test:ci but package.json has no such script" "$out"
+seed "$T/sv-nr"; tpl_pkg vite-react "$T/sv-nr"; set_pkg "$T/sv-nr" no-tests; node -e 'const f=process.argv[1];const p=JSON.parse(require("fs").readFileSync(f,"utf8"));p.devDependencies.vitest="4.0.0";require("fs").writeFileSync(f,JSON.stringify(p))' "$T/sv-nr/package.json"
+out=$(run "$T/sv-nr")
+contains "a runner but no test:ci: still a FAIL" "FAIL package.json script test:ci" "$out"
 for noop in 'true' 'echo ok' 'exit 0' 'prettier --check . && eslint . && tsc --noEmit || true' 'prettier --check . ; eslint . ; tsc --noEmit' 'prettier --check . && eslint . | cat && tsc --noEmit' 'prettier --check . && eslint . &' ''; do
   seed "$T/sv-noop"; tpl_pkg vite-react "$T/sv-noop"; set_pkg "$T/sv-noop" check "$noop"
   out=$(run "$T/sv-noop"); rc=$?

@@ -291,5 +291,21 @@ PY
   done
 fi
 
+# no tests yet: no test:ci script, no runner, no test file -> the tests part is skipped with a NOTE and the push passes; any one of the three brings the tests back
+cp "$(dirname "$RV")/lib.sh" "$T/scripts/lib.sh"
+mkdir -p "$T/nt" && cp -R "$T/scripts" "$T/nt/scripts"
+printf '{ "name": "x", "scripts": { "check": "true" } }\n' > "$T/nt/package.json"
+ntrun() { OUT=$(cd "$T/nt" && PATH="$T/bin:$PATH" bash scripts/run-verify.sh ts origin 2>&1 < /dev/null); EC=$?; }
+ntrun; check 0 "$EC" "no tests yet: the push passes ($OUT)"
+has "NOTE no tests yet" "$OUT" "no tests yet: the skip is named"
+lacks "tests-ran" "$OUT" "no tests yet: check-affected-tests.sh does not run"
+has "static-ran run check" "$OUT" "no tests yet: the static checks still run"
+printf '{ "name": "x", "scripts": { "check": "true", "test:ci": "vitest" } }\n' > "$T/nt/package.json"
+ntrun; has "tests-ran ts origin" "$OUT" "a test:ci script: the tests run"
+printf '{ "name": "x", "devDependencies": { "jest": "30.0.0" } }\n' > "$T/nt/package.json"
+ntrun; has "tests-ran ts origin" "$OUT" "a jest dependency: the tests run"
+printf '{ "name": "x" }\n' > "$T/nt/package.json"; mkdir -p "$T/nt/src"; : > "$T/nt/src/a.spec.ts"
+ntrun; has "tests-ran ts origin" "$OUT" "a test file: the tests run"
+
 echo "seeded-run-verify: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -149,7 +149,7 @@ repo() {
   printf 'one\ntwo\n' > "$D/src/app.$2"
   cp "$SH/template/scripts/set-coverage-floor.sh" "$D/scripts/"
   cp "$SH/template/scripts/lib.sh" "$D/scripts/"
-  if [ "$2" = py ]; then printf '[tool.coverage.report]\nfail_under = 80\n' > "$D/pyproject.toml"; else echo '{ "devDependencies": { "jscpd": "5.4.3" } }' > "$D/package.json"; printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$D/vitest.config.ts"; fi
+  if [ "$2" = py ]; then printf '[tool.coverage.report]\nfail_under = 80\n' > "$D/pyproject.toml"; else echo '{ "devDependencies": { "jscpd": "5.4.3", "vitest": "4.0.0" } }' > "$D/package.json"; printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$D/vitest.config.ts"; fi
   (cd "$D" && git init -q -b main . && git add -A && git commit -q -m base)
   if [ "${3:-}" != no-origin ]; then
     git init -q --bare -b main "$T/$1.git"
@@ -312,6 +312,16 @@ for st in ts py; do
   check 1 "$EC" "$st changelog: a missing .claude/ci-gates.sh fails closed ($OUT)"
 
   # ---- coverage ----
+  if [ "$st" = ts ]; then
+    # A TS project with no test:ci script, no runner and no test file has no floor and no report: the coverage check skips with a note. With a runner (or a test file) the same project is judged as before.
+    repo "nt$st" ts; echo '{ "devDependencies": { "jscpd": "5.4.3" } }' > "$D/package.json"; rm -f "$D"/vitest.config.* "$D"/vite.config.*; commit_all; change_src
+    run "$D" coverage
+    check 0 "$EC" "$st coverage: a project with no tests yet skips ($OUT)"
+    has "coverage skipped: no tests yet" "$OUT" "$st coverage: the skip is named"
+    echo '{ "devDependencies": { "jscpd": "5.4.3" }, "scripts": { "test:ci": "vitest --coverage" } }' > "$D/package.json"
+    run "$D" coverage
+    check 1 "$EC" "$st coverage: a project with a test:ci script is still judged ($OUT)"
+  fi
   repo "cv-$st" "$st"
   change_src
   report 100
