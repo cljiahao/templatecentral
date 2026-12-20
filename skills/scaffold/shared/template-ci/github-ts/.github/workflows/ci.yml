@@ -58,7 +58,7 @@ jobs:
       # format:check + lint + typecheck
       - run: pnpm run check
       - name: Duplication (production source <= 3%, per .jscpd.json)
-        run: pnpm exec jscpd
+        run: bash scripts/check-shared-gates.sh duplication
       # PR: the PR's commits; push: full history
       - name: Secret scan (gitleaks CLI, checksum-verified)
         env:
