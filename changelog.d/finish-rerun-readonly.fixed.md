@@ -1,1 +1,1 @@
-- `TC_PART=finish` and the other tc-copy.sh parts that overwrite a file they wrote earlier (base-snapshot mirror, base-part copies, `.prettierignore`) now succeed on a rerun when that file is read-only (0444), as after a `cp -p` of read-only plugin files, so a rerun is idempotent and leaves the same mirror.
+- `TC_PART=finish` now succeeds on a rerun when its base-snapshot mirror is read-only (0444), as after `cp -p` of read-only plugin files, and leaves the same mirror; the `.prettierignore` copy tolerates a read-only earlier file the same way.

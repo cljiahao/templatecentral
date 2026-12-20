@@ -905,10 +905,10 @@ while IFS="$TAB" read -r mode t p; do
   if has_tc_only "$SK/$t/$p"; then
     rs=$(mktemp "${TMPDIR:-/tmp}/tc-copy.XXXXXX") || stop "cannot make a temp file for $dest; files may be partly written in $TGT.${NL}Files already written:$copied"
     if ! resolve_tc_only "$SK/$t/$p" "$rs"; then rm -f -- "$rs"; stop "the tc-only blocks in $dest do not resolve for STACK=$STACK; files may be partly written in $TGT.${NL}Files already written:$copied"; fi
-    cp -f -- "$rs" "$TGT/$dest"; rcp=$?; rm -f -- "$rs"
+    cp -- "$rs" "$TGT/$dest"; rcp=$?; rm -f -- "$rs"
     [ "$rcp" -eq 0 ] || stop "copy failed for $dest; the copy may also have written a partial $dest or created parent directories, so files may be partly written in $TGT.${NL}Files already written:$copied"
   else
-    cp -f -- "$SK/$t/$p" "$TGT/$dest" || stop "copy failed for $dest; the copy may also have written a partial $dest or created parent directories, so files may be partly written in $TGT.${NL}Files already written:$copied"
+    cp -- "$SK/$t/$p" "$TGT/$dest" || stop "copy failed for $dest; the copy may also have written a partial $dest or created parent directories, so files may be partly written in $TGT.${NL}Files already written:$copied"
   fi
   copied="$copied$NL$dest"
   chmod -- "$mode" "$TGT/$dest" || stop "chmod failed for $dest; files may be partly written in $TGT.${NL}Files already written:$copied"
