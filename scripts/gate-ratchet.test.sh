@@ -410,6 +410,35 @@ cog cog_two 1 "raised from 15 to 40" "$SQ: [2, 15]," "$SQ: [2, 40],"
 cog cog_js 1 "eslint.config.js: eslint sonarjs/cognitive-complexity limit raised" "$SQ: ['error', 15]," "$SQ: ['error', 40]," eslint.config.js
 cog cog_cjs 1 "eslint.config.cjs: eslint sonarjs/cognitive-complexity limit raised" "$SQ: ['error', 15]," "$SQ: ['error', 40]," eslint.config.cjs
 cog cog_ts 1 "eslint.config.ts: eslint sonarjs/cognitive-complexity limit raised" "$SQ: ['error', 15]," "$SQ: ['error', 40]," eslint.config.ts
+# cogfull <name> <exit> <text> <head config text>: base is the plain 15 config, head is the given whole config.
+cogfull() {
+  local name=$1 ec=$2 want=$3 w="$T/$1"
+  mk "$name"
+  git -C "$w" checkout -q main; cog_cfg "$SQ: ['error', 15]," > "$w/eslint.config.mjs"
+  (cd "$w" && git add -A && git commit -q --amend -m base && git checkout -q -B feat)
+  edit "$w" bash -c 'printf "%s\n" "$1" > eslint.config.mjs' _ "$4"
+  run "$w"
+  check "$ec" "$EC" "$name: exit code ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "$name: output names '$want' ($OUT)"
+}
+cogfull cog_dup_warn 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15],
+  $SQ: 'warn' } }];"
+cogfull cog_dup_99 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15],
+  $SQ: ['error', 99] } }];"
+cogfull cog_global_warn 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15] } }, { rules: { $SQ: 'warn' } }];"
+cogfull cog_global_99 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15] } }, { rules: { $SQ: ['error', 99] } }];"
+cogfull cog_block_wrap 1 "rule removed" "export default [{ rules: { semi: 'error',
+/*
+  $SQ: ['error', 15],
+  more
+*/
+} }];"
+cogfull cog_trailing_remnant 1 "rule removed" "export default [{ rules: { semi: 'error', // $SQ: ['error', 15],
+} }];"
+cogfull cog_overflow 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 99999999999999999999999] } }];"
+cogfull cog_trailing_ok 0 "ok, no gate is weaker" "export default [{ rules: { $SQ: ['error', 15], // keep
+} }];"
+cogfull cog_slash_in_string 0 "ok, no gate is weaker" "export default [{ settings: { u: 'http://x/y' }, rules: { $SQ: ['error', 15] } }];"
 probe cog_unrelated 0 "ok, no gate is weaker" bash -c 'echo "// note" >> eslint.config.mjs'
 
 # (g) eslint global ignores: only a top-level object whose only keys are ignores (and name) is global; an ignores nested in a file-scoped object is scoped and is not baselined.
