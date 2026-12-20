@@ -433,7 +433,7 @@ TC_PATS
     [ -f "$SK/template/.prettierignore" ] || stop "$SK/template/.prettierignore is missing"
     if [ ! -e "$TGT/.prettierignore" ] && [ ! -L "$TGT/.prettierignore" ]; then
       # A project with none gets the whole stack file: Prettier 2 reads only this file and would lose the ignores it took from .gitignore.
-      cp -- "$SK/template/.prettierignore" "$TGT/.prettierignore" || stop "cannot write $TGT/.prettierignore"
+      cp -f -- "$SK/template/.prettierignore" "$TGT/.prettierignore" || stop "cannot write $TGT/.prettierignore"
       echo "Wrote $TGT/.prettierignore from the stack template."
     else
       am_note="seeded files prettier must not reformat"
@@ -831,7 +831,8 @@ TC_LIST
   while IFS= read -r p; do
     [ -f "$TGT/$p" ] || continue
     mkdir -p -- "$TGT/.claude/.harness-base/$(dirname -- "$p")" || { rm -f -- "$tmp"; stop "cannot create the snapshot folder for $p; the snapshot may be partly written, $mf is unchanged, and a rerun is safe"; }
-    cp -- "$TGT/$p" "$TGT/.claude/.harness-base/$p" || { rm -f -- "$tmp"; stop "cannot mirror $p into .claude/.harness-base/; the snapshot may be partly written, $mf is unchanged, and a rerun is safe"; }
+    # -f: a read-only (0444) mirror from an earlier run is replaced, not refused; the new copy keeps the source mode.
+    cp -f -- "$TGT/$p" "$TGT/.claude/.harness-base/$p" || { rm -f -- "$tmp"; stop "cannot mirror $p into .claude/.harness-base/; the snapshot may be partly written, $mf is unchanged, and a rerun is safe"; }
     n=$((n + 1))
   done <<TC_LIST
 $paths
