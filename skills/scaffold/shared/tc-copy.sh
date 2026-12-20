@@ -429,7 +429,7 @@ TC_PATS
   if [ ! -e "$TGT/changelog.d" ] && [ ! -L "$TGT/changelog.d" ]; then
     mkdir -p -- "$TGT/changelog.d" || stop "cannot create $TGT/changelog.d"
     # shellcheck disable=SC2016
-    printf '# Changelog fragments\n\nAdd one file per change: `changelog.d/<slug>.<added|changed|removed|fixed|security>.md`, holding one or more bullets that start with `- `. A push that changes `src/` needs one.\n' > "$TGT/changelog.d/README.md" || stop "cannot write $TGT/changelog.d/README.md"
+    printf '# Changelog fragments\n\nAdd one file per change: `changelog.d/<slug>.<added|changed|removed|fixed|security>.md`, holding one or more bullets that start with `- `. A push that changes source code needs one.\n' > "$TGT/changelog.d/README.md" || stop "cannot write $TGT/changelog.d/README.md"
     echo "Wrote $TGT/changelog.d/README.md (the folder the changelog gate reads fragments from)."
   fi
   # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
