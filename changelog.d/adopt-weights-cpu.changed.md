@@ -1,1 +1,0 @@
-- Adopt test shard weights are all CPU seconds (user+sys), so the CI shards balance on one unit.

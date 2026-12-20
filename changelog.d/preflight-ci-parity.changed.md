@@ -1,1 +1,0 @@
-- `scripts/preflight.sh` now runs three more CI steps: shellcheck at warning severity over the scaffold template shell scripts, shellcheck over the migrate, copy, review-scope and remove-example scripts, and `scripts/changelog-check.sh origin/main`. Each failure names its CI job.

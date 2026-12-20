@@ -1,1 +1,0 @@
-- `regen-harness.sh` drops the manifest row, `.harness-base` copy and `seeded-paths.txt` line of a retired seeded hook whose file is gone, so `verify-harness.sh` no longer reports it MISSING after a refresh; any other missing seeded file is still reported, and a retired name that is present is left as it is.

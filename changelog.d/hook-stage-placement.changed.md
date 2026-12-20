@@ -1,5 +1,0 @@
-- The seeded lefthook configs no longer run these pre-commit or pre-push commands; each check still runs, now at the stage shown:
-  - `typecheck` (pre-commit): the pre-push `verify` command type-checks, and CI runs the same check.
-  - `comment-hygiene` (pre-commit, warn-only): the CI `comments` gate fails the same change-narration comments, and the post-edit hook still warns while editing. `.claude/comment-hygiene-patterns.txt` stays.
-  - `workflow-lint`, `dockerfile-lint` and `supply-chain` (pre-commit), and `licences`, `sbom` and `bundle-size` (pre-push): CI only, through `ci-gates.sh` on GitHub and Azure. `.claude/gates.txt` gives them no lefthook needle.
-  - `scanner-present` (pre-commit) and `scripts/check-secret-scanner.sh` (deleted): `secret-scan` now warns with the install command when gitleaks is missing, and the commit goes through; the CI secret scan is the hard gate.

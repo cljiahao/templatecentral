@@ -1,1 +1,0 @@
-- `check-complexity-rule.sh` keeps its embedded Node script in a quoted heredoc instead of single quotes, so shellcheck 0.12.0 reports no info finding on it. `scripts/ci-docs-only.test.sh` now asserts the doc-sync failure message for a dropped `add` capability, and its cleanup restores write permission before it removes the temp dir.

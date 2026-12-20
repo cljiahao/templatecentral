@@ -1,1 +1,0 @@
-- The seeded Next.js and Vite + React lint now reports an error for any `.mts`, `.cts`, `.jsx`, `.mjs`, `.cjs` or `.js` file under `src/` or `test/` (only `.ts` and `.tsx` are allowed), so no such file sits outside the layer rules or goes unlinted. The sonar-parity check rejects a `disableTypeChecked` block that covers `.mts`, `.cts` or `.tsx` on all three TypeScript stacks.

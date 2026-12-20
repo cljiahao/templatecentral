@@ -1,1 +1,0 @@
-- Adopted projects with existing jscpd clones can pass the pre-push duplication gate: `gate-baseline.sh` records the clones per file as the eleventh gate, `duplication`, at adoption. New clones and a count above the recorded one still fail, and the count only goes down.

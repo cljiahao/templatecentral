@@ -1,1 +1,0 @@
-- The seeded task-management section and the scaffold kit no longer recommend or install the superpowers and caveman plugins; task management points at the built-in plan-first protocol.
