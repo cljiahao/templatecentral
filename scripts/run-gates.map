@@ -310,6 +310,7 @@ skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/change
 scripts/seeded-py-test-dirs.test.sh	bash scripts/seeded-py-test-dirs.test.sh
 skills/scaffold/shared/template-py/*	bash scripts/seeded-py-test-dirs.test.sh
 scripts/seeded-shared-gates.test.sh	bash scripts/seeded-shared-gates.test.sh
+scripts/seeded-jscpd-roots.test.sh	bash scripts/seeded-jscpd-roots.test.sh
 scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
 scripts/seeded-affected-tests.test.sh	bash scripts/seeded-affected-tests.test.sh
 scripts/seeded-run-verify.test.sh	bash scripts/seeded-run-verify.test.sh
@@ -384,6 +385,7 @@ changelog.d/*	bash scripts/changelog-assemble.test.sh
 changelog.d/*	bash scripts/changelog-check.sh {BASE}
 changelog.d/*	bash scripts/measure-seeded-load.test.sh
 changelog.d/*	bash scripts/seeded-shared-gates.test.sh
+changelog.d/*	bash scripts/seeded-jscpd-roots.test.sh
 CHANGELOG.md	bash scripts/changelog-check.test.sh
 CHANGELOG.md	bash scripts/changelog-assemble.test.sh
 CHANGELOG.md	bash scripts/changelog-check.sh {BASE}

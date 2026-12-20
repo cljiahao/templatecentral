@@ -9,8 +9,6 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SH="$REPO_ROOT/skills/scaffold/shared"
-GATE="$SH/template/scripts/check-shared-gates.sh"
-BASE="$SH/template/scripts/gate-baseline.sh"
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
