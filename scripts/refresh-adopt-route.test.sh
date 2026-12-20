@@ -369,6 +369,15 @@ eq "no" "$(git -C "$T/ts-env" check-ignore -q .env.example && echo yes || echo n
 eq "1" "$(grep -cxF '!.env.example' "$T/ts-env/.gitignore")" ".env* ignore: the negation is written once"
 commit_all "$T/ts-env" applied; out=$(run "$T/ts-env" --apply)
 eq "1" "$(grep -cxF '!.env.example' "$T/ts-env/.gitignore")" ".env* ignore: a second --apply adds no second negation"
+# TypeScript: create-next-app's stock shape (const x = defineConfig([...]); export default x;) gets the rule and the coverage ignore
+seed "$T/ts-cna" nextjs adopt
+printf 'import { defineConfig, globalIgnores } from "eslint/config";\nimport nextVitals from "eslint-config-next/core-web-vitals";\nimport nextTs from "eslint-config-next/typescript";\n\nconst eslintConfig = defineConfig([\n  ...nextVitals,\n  ...nextTs,\n  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),\n]);\n\nexport default eslintConfig;\n' >"$T/ts-cna/eslint.config.mjs"
+printf '{\n  "name": "x",\n  "dependencies": {"next": "1"}\n}\n' >"$T/ts-cna/package.json"; commit_all "$T/ts-cna" eslint
+out=$(run "$T/ts-cna" --apply)
+contains "ts stock defineConfig: rule written" "'sonarjs/cognitive-complexity': ['error', 15]" "$(cat "$T/ts-cna/eslint.config.mjs")"
+contains "ts stock defineConfig: coverage ignored" "{ ignores: ['coverage/**'] }" "$(cat "$T/ts-cna/eslint.config.mjs")"
+contains "ts stock defineConfig: original binding wrapped" "const tcBase = eslintConfig;" "$(cat "$T/ts-cna/eslint.config.mjs")"
+eq "yes" "$(node --check "$T/ts-cna/eslint.config.mjs" 2>/dev/null && echo yes || echo no)" "ts stock defineConfig: config still parses"
 # TypeScript: config that already names the rule is left alone, a lower limit stays
 seed "$T/ts2" nestjs adopt
 printf "export default [{ rules: { 'sonarjs/cognitive-complexity': ['error', 8] } }];\n" >"$T/ts2/eslint.config.mjs"; commit_all "$T/ts2" eslint
