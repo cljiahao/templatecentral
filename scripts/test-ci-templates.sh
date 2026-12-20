@@ -539,7 +539,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('licences', 'quality', 'run', 'bash .claude/ci-gates.sh licences'),
                          ('sbom', 'quality', 'run', 'bash .claude/ci-gates.sh sbom'),
                          ('format, lint and typecheck', 'quality', 'run', 'pnpm run check'),
-                         ('jscpd', 'quality', 'run', 'pnpm exec jscpd'),
+                         ('jscpd', 'quality', 'run', 'bash scripts/check-shared-gates.sh duplication'),
                          ('secret scan', 'quality', 'run', 'bash .claude/ci-gates.sh secrets "$BASE_REF"'),
                          ('change size', 'quality', 'run', 'bash .claude/ci-gates.sh changesize "$BASE_REF"'),
                          ('duplicate tests', 'quality', 'run', 'bash .claude/ci-gates.sh duptests'),
@@ -654,7 +654,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
  'azure-ts': {'file': 'azure-ts/azure-pipelines.yml',
               'needs': {'quality': [], 'test': [], 'coverage': ['test']},
               'gates': [('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
-                        ('jscpd', 'quality', 'bash', 'pnpm exec jscpd'),
+                        ('jscpd', 'quality', 'bash', 'bash scripts/check-shared-gates.sh duplication'),
                         ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
                         ('tests', 'test', 'bash', AZ_TEST),
                         ('shard upload', 'test', 'task', 'PublishPipelineArtifact@1'),
@@ -801,7 +801,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                      {'run': 'bash .claude/ci-gates.sh licences'},
                                      {'run': 'bash .claude/ci-gates.sh sbom'},
                                      {'run': 'pnpm run check'},
-                                     {'run': 'pnpm exec jscpd'},
+                                     {'run': 'bash scripts/check-shared-gates.sh duplication'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh secrets "$BASE_REF"'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
@@ -890,7 +890,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                 'path': '$(Pipeline.Workspace)/tc-tools'}},
                                     {'template': 'azure-pipelines/templatecentral-gates.yml'},
                                     {'bash': 'pnpm run check'},
-                                    {'bash': 'pnpm exec jscpd'},
+                                    {'bash': 'bash scripts/check-shared-gates.sh duplication'},
                                     {'bash': 'bash .claude/ci-gates.sh deadcode'}],
                         'test': [{'checkout': 'self'},
                                  {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
@@ -1392,7 +1392,7 @@ mutate 'shard step runs vitest on an idle shard (azure-ts)' azure-ts/azure-pipel
 mutate 'shard step accepts zero test files (azure-ts)' azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" behaviour 'run_case az 1 0 | cut -c1'
 mutate "|| true mid-command before a following command (github-ts supplychain)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: bash .claude/ci-gates.sh supplychain || true; echo done' static
 mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
-mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: pnpm exec jscpd || exit 0' static
+mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-shared-gates.sh duplication' 'run: bash scripts/check-shared-gates.sh duplication || exit 0' static
 mutate "|| echo after diff-cover (azure-py)" azure-py/azure-pipelines.yml '--fail-under=80' '--fail-under=80 || echo ignored' static
 mutate "|| exit 0 after supplychain (azure gates)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || exit 0' static
 mutate "|| echo after the merge command (github-py pytest is the merge) " github-py/.github/workflows/ci.yml '--cov-report=xml -q' '--cov-report=xml -q || echo ignored' static
@@ -1497,7 +1497,7 @@ for host_file in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml
     done
   done
 done
-mutate "if: false on the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' '      - if: false\n        name: Duplication (production source <= 3%, per .jscpd.json)\n        run: pnpm exec jscpd' static
+mutate "if: false on the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Duplication (production source <= 3%, per .jscpd.json)\n        run: bash scripts/check-shared-gates.sh duplication' '      - if: false\n        name: Duplication (production source <= 3%, per .jscpd.json)\n        run: bash scripts/check-shared-gates.sh duplication' static
 mutate "if: false on the merge step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Merge shard reports (one run' '      - if: false\n        name: Merge shard reports (one run' static
 mutate "if: false on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: false\n        name: Changed-line coverage (>= 80%)' static
 mutate "condition: false on the jscpd step (azure-py)" azure-py/azure-pipelines.yml '        displayName: Duplication (production source <= 3%, per .jscpd.json)' '        condition: false\n        displayName: Duplication (production source <= 3%, per .jscpd.json)' static
@@ -1591,13 +1591,13 @@ mutate "gates include removed from the quality job (azure-py)" azure-py/azure-pi
 mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage: { needs: test, if: false }\n  extra:\n    needs: test\n' static
 mutate "if-no-files-found: ignore on the shard upload (github-ts)" github-ts/.github/workflows/ci.yml 'if-no-files-found: error' 'if-no-files-found: ignore' static
 mutate "if-no-files-found removed from the shard upload (github-ts)" github-ts/.github/workflows/ci.yml '          if-no-files-found: error\n' '' static
-mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run: pnpm exec jscpd' 'run: echo skipped' static
+mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-shared-gates.sh duplication' 'run: echo skipped' static
 mutate "jscpd version unquoted, the SC2086 finding (github-py)" github-py/.github/workflows/ci.yml "npx --yes \"jscpd@\${JSCPD_VERSION}\"" "npx --yes jscpd@\${JSCPD_VERSION}" static "must be quoted"
 mutate "jscpd version unquoted, the SC2086 finding (azure-py)" azure-py/azure-pipelines.yml "npx --yes \"jscpd@\$(JSCPD_VERSION)\"" "npx --yes jscpd@\$(JSCPD_VERSION)" static "must be quoted"
 mutate "TC_LOCAL_RUN set on the diffcover step (github-py)" github-py/.github/workflows/ci.yml "run: bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" "run: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" static "never set TC_LOCAL_RUN"
 mutate "TC_LOCAL_RUN set on the diffcover step (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash .claude/ci-gates.sh diffcover' '- bash: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover' static "never set TC_LOCAL_RUN"
 mutate "jscpd step replaced (github-py)" github-py/.github/workflows/ci.yml 'npx --yes "jscpd@' 'echo skipped #' static
-mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: pnpm exec jscpd' '- bash: echo skipped' static
+mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash scripts/check-shared-gates.sh duplication' '- bash: echo skipped' static
 mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "unpinned diff-cover (github-ts)" github-ts/.github/workflows/ci.yml "pipx run \"diff-cover==\${DIFF_COVER_VERSION}\"" 'pipx run diff-cover' static
 mutate "unpinned diff-cover (azure-py)" azure-py/azure-pipelines.yml "pipx run \"diff-cover==\$(DIFF_COVER_VERSION)\"" 'pipx run diff-cover' static

@@ -1,7 +1,7 @@
 # Include after your install steps; the starter pipelines already run these gates.
 steps:
 # tc-only: nestjs nextjs vite-react
-  - bash: pnpm exec jscpd
+  - bash: bash scripts/check-shared-gates.sh duplication
     displayName: Duplication (production source <= 3%, per .jscpd.json)
 # tc-end
   - bash: bash .claude/ci-gates.sh deadcode

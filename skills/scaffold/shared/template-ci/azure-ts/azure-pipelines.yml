@@ -39,7 +39,7 @@ jobs:
       # format:check + lint + typecheck
       - bash: pnpm run check
         displayName: Format, lint and typecheck
-      - bash: pnpm exec jscpd
+      - bash: bash scripts/check-shared-gates.sh duplication
         displayName: Duplication (production source <= 3%, per .jscpd.json)
       - bash: bash .claude/ci-gates.sh deadcode
         displayName: Dead code (knip finds unused files, exports and dependencies)

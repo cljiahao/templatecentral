@@ -2,7 +2,7 @@
 # Pre-push run of three checks that CI also runs: check-shared-gates.sh <changelog|coverage|duplication>
 # changelog    runs .claude/ci-gates.sh changelog against the base branch.
 # coverage     checks changed-line coverage with the diff-cover pin and --fail-under value that the CI file declares, on the report the verify entry just wrote.
-# duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins. A project whose .claude/gate-baseline.txt holds a duplication entry instead fails only when a file has more clones than recorded (gate-baseline.sh); a corrupt baseline file is exit 2.
+# duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins. Source roots: with a src/ folder jscpd runs on the .jscpd.json path (src); without one it is given each of app, pages, components and lib that exists (scripts/lib.sh jscpd_roots, an adopted create-next-app keeps app/ at the root), and with none of them the check fails closed with a message. Will not catch: code outside those folders. A project whose .claude/gate-baseline.txt holds a duplication entry instead fails only when a file has more clones than recorded (gate-baseline.sh); a corrupt baseline file is exit 2.
 # Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads. A project with no CI file (the host is its own choice) reads them from the seeded .claude/ci-gates.sh instead, after its hash matches .claude/harness.json; a CI file that exists is always read alone, strictly.
 # Limits: deleting the CI file in the same change that also edits ci-gates.sh and harness.json consistently is not detected here, and neither is a consistent rehash of ci-gates.sh plus harness.json, or a harness.json that is a symlink to a file with a matching hash: all are accepted. CI and review govern those. A missing tool, report or base fails the check with a message that names the fix.
 set -uo pipefail
@@ -222,21 +222,23 @@ case "$mode" in
       # --offline makes npx send no registry request: it runs only a jscpd already in the npm cache (--no-install alone still asks the registry, and with --offline it can print npm's own version instead).
       dup_cmd=(npx --offline "jscpd@$ver")
     fi
+    # The folders jscpd scans: none added when src/ exists (the .jscpd.json path applies), else each allow-listed source folder the project has; none at all fails here.
+    jscpd_roots . || exit 1
     if [ "$baselined" -eq 1 ]; then
       # Baselined run: jscpd writes its json report; gate-baseline.sh counts clones per file and fails on a file above its recorded count. jscpd's own percentage threshold is lifted (100); the recorded counts are the rule.
       dup_dir=$(mktemp -d "${TMPDIR:-/tmp}/dupbl.XXXXXX") || die "cannot create a temp dir"
       trap 'rm -rf "$dup_dir"' EXIT
       dup_rc=0
-      "${dup_cmd[@]}" --reporters json --output "$dup_dir/r" --threshold 100 --absolute --silent >"$dup_dir/out" 2>"$dup_dir/err" || dup_rc=$?
+      "${dup_cmd[@]}" --reporters json --output "$dup_dir/r" --threshold 100 --absolute --silent ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"} >"$dup_dir/out" 2>"$dup_dir/err" || dup_rc=$?
       if [ "$dup_rc" -ne 0 ]; then cat "$dup_dir/out" "$dup_dir/err" >&2; die "jscpd failed (above), so duplication cannot be judged; if it is not in the npm cache run once online: npx --yes jscpd@${ver:-<the pinned version>} --version"; fi
       bash scripts/gate-baseline.sh -C . apply duplication --tool jscpd --rc "$dup_rc" --out "$dup_dir/r/jscpd-report.json" --err "$dup_dir/err"
       exit $?
     fi
     if [ -f package.json ]; then
-      "${dup_cmd[@]}"
+      "${dup_cmd[@]}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}
     else
       dup_rc=0
-      "${dup_cmd[@]}" || dup_rc=$?
+      "${dup_cmd[@]}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"} || dup_rc=$?
       [ "$dup_rc" -eq 0 ] || die "jscpd failed (above): duplication is over the threshold, or jscpd@$ver is not in the npm cache; once online run: npx --yes jscpd@$ver --version"
     fi
     ;;
