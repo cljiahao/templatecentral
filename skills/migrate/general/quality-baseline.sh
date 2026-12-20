@@ -267,7 +267,8 @@ limited() {
   local out=$1; shift
   set -m
   # The braces hide bash's harmless "setpgid: Operation not permitted" race notice (the child sets its own group).
-  { ( cd "$P" && exec "$@" ) </dev/null >"$out" 2>"$out.err" & CHILD=$!; } 2>/dev/null
+  # pnpm 12 runs an install before `pnpm exec`/`run` (verifyDepsBeforeRun): it would write pnpm-lock.yaml and rewrite node_modules in the project. This script must leave the tree as it found it, so that install is off.
+  { ( cd "$P" && exec env pnpm_config_verify_deps_before_run=false "$@" ) </dev/null >"$out" 2>"$out.err" & CHILD=$!; } 2>/dev/null
   { ( sleep "$RUN_LIMIT"; : >"$out.timeout"; kill -TERM -- "-$CHILD"; sleep 2; kill -KILL -- "-$CHILD" ) >/dev/null 2>&1 & WATCH=$!; } 2>/dev/null
   set +m
   { wait "$CHILD"; RC=$?; } 2>/dev/null

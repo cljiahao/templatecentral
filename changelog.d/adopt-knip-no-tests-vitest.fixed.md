@@ -1,0 +1,1 @@
+- Adopting a project with no tests no longer records `unlisted binary vitest` as a dead-code baseline row: the `knip.jsonc` the adopt part writes ignores the `vitest` binary while the project has no tests and no vitest.

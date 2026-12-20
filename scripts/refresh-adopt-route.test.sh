@@ -396,6 +396,20 @@ contains "knip: harness-base ignored" '"ignore": [".claude/.harness-base/**"]' "
 contains "knip: reason comments kept" "// reason: " "$kj"
 absent "knip: no scaffold example entries" "ignoreIssues" "$kj"
 eq "yes" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"").replace(/,(?=\s*[}\]])/g,"");JSON.parse(t)' "$T/ts4/knip.jsonc" 2>/dev/null && echo yes || echo no)" "knip: written file is valid JSONC"
+# a project with no tests gets knip ignoring the vitest binary the seeded ci.yml names (else knip records "unlisted binary vitest"); one that has vitest does not
+seed "$T/ts4n" nestjs adopt
+rm -rf "$T/ts4n/knip.jsonc" "$T/ts4n/test" "$T/ts4n/src"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/ts4n/package.json"; commit_all "$T/ts4n" notests
+out=$(run "$T/ts4n" --apply)
+contains "knip: no tests, so the vitest binary is ignored" '"ignoreBinaries": ["vitest"]' "$(cat "$T/ts4n/knip.jsonc" 2>/dev/null)"
+eq "yes" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"").replace(/,(?=\s*[}\]])/g,"");console.log(JSON.parse(t).ignoreBinaries[0]==="vitest"?"yes":"no")' "$T/ts4n/knip.jsonc" 2>/dev/null)" "knip: ignoreBinaries parses as vitest"
+seed "$T/ts4v" nestjs adopt
+rm -f "$T/ts4v/knip.jsonc"
+printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "devDependencies": {"vitest": "2"}\n}\n' >"$T/ts4v/package.json"; commit_all "$T/ts4v" vitest
+out=$(run "$T/ts4v" --apply)
+absent "knip: a project with vitest ignores no binary" "ignoreBinaries" "$(cat "$T/ts4v/knip.jsonc" 2>/dev/null)"
+# adoption leaves a changelog.d folder (git cannot track an empty one) with a README the gate ignores; an existing one is untouched
+eq "yes" "$(present "$T/ts4/changelog.d/README.md")" "adopt: changelog.d/README.md exists"
 seed "$T/ts5" nestjs adopt
 rm -f "$T/ts5/knip.jsonc"
 printf '{ "entry": ["mine.ts"] }\n' >"$T/ts5/knip.json"
