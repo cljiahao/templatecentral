@@ -120,7 +120,13 @@ jobs:
         # Pinned by JSCPD_VERSION; bump it deliberately. The cache holds the npm download, so a hit needs no registry request.
         env:
           NPM_CONFIG_PREFER_OFFLINE: "true"
-        run: npx --yes "jscpd@${JSCPD_VERSION}"
+        # The roots come from scripts/lib.sh jscpd_roots, the same list the pre-push gate uses.
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . scripts/lib.sh
+          jscpd_roots .
+          npx --yes "jscpd@${JSCPD_VERSION}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}
       # Dev tools install after the duplication gate, which does not need them.
       - name: Install dev tools and check their licences
         run: |

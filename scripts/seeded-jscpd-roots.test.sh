@@ -3,7 +3,7 @@
 # The seeded .jscpd.json names the one path "src"; jscpd exits 1 with "path does not exist" when it is missing. Fixtures are plain folders; jscpd is a fake that models what the gate depends on: it reads
 # "path" from .jscpd.json unless paths are given on its command line, fails on a path that does not exist, and reports a clone for each 3-line block that appears twice in the files it scans.
 # Probes: (1) root app/, no src/: the plain gate and the baseline record pass when clean; (2) a duplicated block in app/ is refused, plain and baselined; (3) a project with src/ runs jscpd with the arguments it always
-# had; (4) none of the allowed source folders: a clear refusal, never jscpd's raw path error; (5) a jscpd failure that is not a findings exit still fails closed.
+# had; (4) none of the allowed source folders: a clear refusal, never jscpd's raw path error; (5) a jscpd failure that is not a findings exit still fails closed; (6) a Python project (no package.json) with a root app/ is scanned on app only, and the Python CI step sources the same lib.sh list; (7) a symlinked app is skipped and, with no other real root, the gate refuses.
 # Usage: bash scripts/seeded-jscpd-roots.test.sh
 set -uo pipefail
 
@@ -168,6 +168,41 @@ gate duplication FAKE_JSCPD_RC=3
 check 0 "$([ "$EC" -ne 0 ] && echo 0 || echo "$EC")" "P5: a crashed jscpd fails the plain gate ($OUT)"
 gb "run record duplication"
 check 0 "$([ "$EC" -ne 0 ] && echo 0 || echo "$EC")" "P5: a crashed jscpd is never recorded as clean ($OUT)"
+
+# ---- (6) Python project: root app/, no src/, no package.json ----
+project pyapp app components
+rm -f "$D/package.json"
+rm -rf "$D/node_modules"
+mkdir -p "$T/pybin"
+printf '#!/usr/bin/env bash\nprintf "args:%%s\\n" "$*" >> "$FAKE_LOG"\nexit 0\n' > "$T/pybin/npx"
+chmod +x "$T/pybin/npx"
+mkdir -p "$D/.github/workflows"
+printf 'env:\n  JSCPD_VERSION: "5.4.3"\n' > "$D/.github/workflows/ci.yml"
+: > "$D/.fake.log"
+OUT=$(cd "$D" && env HOME="$T" TMPDIR="$T" PATH="$T/pybin:$PATH" FAKE_LOG="$D/.fake.log" bash scripts/check-shared-gates.sh duplication 2>&1)
+EC=$?
+check 0 "$EC" "P6: a Python root-app project passes the plain gate ($OUT)"
+has "app" "$(cat "$D/.fake.log")" "P6: jscpd is given app/"
+hasnt "components" "$(cat "$D/.fake.log")" "P6: a Python project does not scan components/ (TypeScript-only root)"
+project pynoapp lib
+rm -f "$D/package.json"
+OUT=$(cd "$D" && bash -c '. scripts/lib.sh; jscpd_roots .' 2>&1)
+EC=$?
+check 0 "$([ "$EC" -ne 0 ] && echo 0 || echo "$EC")" "P6: a Python project with only lib/ is refused ($OUT)"
+has "no source folder" "$OUT" "P6: the message says why"
+for ci in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
+  has "jscpd_roots" "$(cat "$SH/template-ci/$ci")" "P6: the Python CI duplication step uses jscpd_roots ($ci)"
+done
+
+# ---- (7) a symlinked app is not a root ----
+project linkapp
+mkdir -p "$T/elsewhere"
+printf 'export const x = 1;\n' > "$T/elsewhere/index.ts"
+ln -s "$T/elsewhere" "$D/app"
+gate duplication
+check 0 "$([ "$EC" -ne 0 ] && echo 0 || echo "$EC")" "P7: a symlinked app is refused when no other root exists ($OUT)"
+has "no source folder" "$OUT" "P7: the message says why"
+hasnt "jscpd-ran" "$OUT" "P7: jscpd never scanned the link"
 
 echo "seeded-jscpd-roots: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

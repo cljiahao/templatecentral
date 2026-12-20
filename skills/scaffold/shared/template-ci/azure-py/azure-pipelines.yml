@@ -73,7 +73,12 @@ jobs:
           path: $(npm_config_cache)
         displayName: Cache the jscpd download
       # Pinned by JSCPD_VERSION; bump it deliberately.
-      - bash: npx --yes "jscpd@$(JSCPD_VERSION)"
+      - bash: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          . scripts/lib.sh
+          jscpd_roots .
+          npx --yes "jscpd@$(JSCPD_VERSION)" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}
         env: { NPM_CONFIG_PREFER_OFFLINE: "true" }
         displayName: Duplication (production source <= 3%, per .jscpd.json)
       # Dev tools install after the duplication gate, which does not need them.
