@@ -373,16 +373,17 @@ ts_no_tests() {
   ' "${1:-.}"
 }
 
-# jscpd_roots <project dir>: fills the array JSCPD_ROOTS with the folders jscpd must scan, and returns 0. A project with a src/ folder gets none: the .jscpd.json path (src) applies and jscpd runs with the arguments it always had. Without src/, a project that was not made from the stack template (create-next-app without --src-dir keeps app/ at the root) gets each folder of this allow-list that exists as a real folder: app pages components lib. None of them: prints why on stderr and returns 1, so the gate fails with a clear message and never scans nothing.
+# jscpd_roots <project dir>: fills the array JSCPD_ROOTS with the folders jscpd must scan, and returns 0. A project with a src/ folder gets none: the .jscpd.json path (src) applies and jscpd runs with the arguments it always had. Without src/, a project that was not made from the stack template gets each folder of its allow-list that exists as a real folder (a link is skipped). TypeScript (a package.json at the root; create-next-app without --src-dir keeps app/ at the root): app pages components lib. Python (no package.json; a FastAPI project adopted with a root app/): app only; a Python package folder named by pyproject is not scanned, so move such code under src or app. None of them: prints why on stderr and returns 1, so the gate fails with a clear message and never scans nothing.
 jscpd_roots() {
-  local d=${1:-.} r
+  local d=${1:-.} r list="app pages components lib"
   JSCPD_ROOTS=()
   if [ -d "$d/src" ] && [ ! -L "$d/src" ]; then return 0; fi
-  for r in app pages components lib; do
+  [ -f "$d/package.json" ] || list="app"
+  for r in $list; do
     if [ -d "$d/$r" ] && [ ! -L "$d/$r" ]; then JSCPD_ROOTS+=("$r"); fi
   done
   [ "${#JSCPD_ROOTS[@]}" -gt 0 ] && return 0
-  echo "no source folder to check for duplication: the project has none of src, app, pages, components or lib, so jscpd would measure nothing; keep the code in one of them" >&2
+  echo "no source folder to check for duplication: the project has none of src, ${list// /, }, so jscpd would measure nothing; keep the code in one of them" >&2
   return 1
 }
 

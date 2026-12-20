@@ -608,7 +608,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('typecheck', 'lint', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
                          ('import layers', 'lint', 'run', 'bash .claude/ci-gates.sh importlinter'),
                          ('dead code', 'lint', 'run', 'bash .claude/ci-gates.sh deadcode'),
-                         ('jscpd', 'lint', 'run', 'npx --yes "jscpd@${JSCPD_VERSION}"'),
+                         ('jscpd', 'lint', 'run', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@${JSCPD_VERSION}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
                          ('tests', 'tests', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                          ('diff-cover at 80',
                           'tests',
@@ -680,7 +680,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                         ('typecheck', 'lint', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
                         ('import layers', 'lint', 'bash', 'bash .claude/ci-gates.sh importlinter'),
                         ('dead code', 'lint', 'bash', 'bash .claude/ci-gates.sh deadcode'),
-                        ('jscpd', 'lint', 'bash', 'npx --yes "jscpd@$(JSCPD_VERSION)"'),
+                        ('jscpd', 'lint', 'bash', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@$(JSCPD_VERSION)" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
                         ('gates include', 'gates', 'template', 'azure-pipelines/templatecentral-gates.yml'),
                         ('tests', 'tests', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                         ('diff-cover at 80',
@@ -979,7 +979,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                              'echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"\n'
                              'echo "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'
                              'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
-                     {'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}, 'run': 'npx --yes "jscpd@${JSCPD_VERSION}"'},
+                     {'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}, 'run': 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@${JSCPD_VERSION}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'},
                      {'run': 'set -euo pipefail\n'
                              'if [ -f requirements-dev.txt ]; then\n'
                              '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
@@ -1088,7 +1088,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                               'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
                      {'task': 'Cache@2',
                       'inputs': {'key': 'npm | jscpd | "$(Agent.OS)" | "$(JSCPD_VERSION)"', 'path': '$(npm_config_cache)'}},
-                     {'bash': 'npx --yes "jscpd@$(JSCPD_VERSION)"', 'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}},
+                     {'bash': 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@$(JSCPD_VERSION)" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n', 'env': {'NPM_CONFIG_PREFER_OFFLINE': 'true'}},
                      {'bash': 'set -euo pipefail\n'
                               'if [ -f requirements-dev.txt ]; then\n'
                               '  uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt\n'
@@ -1468,7 +1468,7 @@ mutate "dev install ahead of the secret scan (github-py)" github-py/.github/work
 mutate "dev install ahead of change size (github-py)" github-py/.github/workflows/ci.yml "      - name: Change size (the PR" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Change size (the PR" static "before the changesize gate"
 mutate "dev install ahead of bundle size (github-py)" github-py/.github/workflows/ci.yml "      - name: Bundle size (gzip" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Bundle size (gzip" static "before the bundle gate"
 mutate "dev install ahead of duplication (github-py)" github-py/.github/workflows/ci.yml "      - name: Duplication (production" "      - run: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      - name: Duplication (production" static "before the duplication gate"
-mutate "dev install ahead of duplication (azure-py)" azure-py/azure-pipelines.yml "      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" "      - bash: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: npx" static "before the duplication gate"
+mutate "dev install ahead of duplication (azure-py)" azure-py/azure-pipelines.yml "      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: |\n          set -euo pipefail\n          # shellcheck" "      - bash: |\n          .venv/bin/python -I -m pip install -r requirements-dev.txt\n          LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Pinned by JSCPD_VERSION; bump it deliberately.\n      - bash: |\n          set -euo pipefail\n          # shellcheck" static "before the duplication gate"
 mutate "licence scan repeated in the tests job (github-py)" github-py/.github/workflows/ci.yml "      # Serial on purpose: xdist measured slower at this suite size.\n" "      - run: LICENCES_SCOPE=all bash scripts/check-licences.sh\n      # Serial on purpose: xdist measured slower at this suite size.\n" static "a second time"
 mutate "docs check repeated in the same pipeline (github-py)" github-py/.github/workflows/ci.yml "        run: bash scripts/check-docs.sh\n" "        run: bash scripts/check-docs.sh\n      - run: bash scripts/check-docs.sh\n" static "a second time"
 # shellcheck disable=SC2016
