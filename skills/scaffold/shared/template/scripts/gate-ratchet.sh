@@ -13,7 +13,8 @@
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
 # Bootstrap: lib.sh adoption_bootstrap is the one predicate (adoption: merge base has no harness and no ratchet and HEAD declares the adopt route; refresh: the base has an older harness and HEAD keeps its route with a strictly newer version; either way every seeded path matches the manifest hash). Only then check (d) accepts a new .claude/gate-baseline.txt, if it passes gate-baseline.sh validate and holds only the v3 header, or the v3 header and rows of the fourteen known gates. A header-only file (zero recorded debt) is the one added form; it needs the same grant and the same vouched helpers, and a header followed by a blank line or with no final newline is still refused. An empty file or one without the exact header is a malformed header (exit 2). A malformed header exits 2; any other bad file is reported as a new baseline file. Every other finding still fires, and a base that has the harness gets the normal rules whatever HEAD claims.
 # Global eslint ignores (the entries check (e) may baseline) are read by an allow-list: a top-level object (no enclosing {}) holding only an ignores array of plain strings and an optional name, or globalIgnores([plain strings]). An ignores key in a file-scoped object, a nested object or a computed array is scoped and gives nothing. No node gives nothing. Limits: an ignores array built from variables, spreads or an IIFE, a config split over imports.
-# Will not catch: jscpd settings passed on the command line or in package.json; an ignore entry added to .jscpd.json (the exclude-reasons gate covers that); a new .jscpd.json with no merge-base copy; a ruff.toml or .ruff.toml that overrides pyproject.toml; hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; a mode-only (chmod) change to scripts/gate-baselined.sh, since check (f) compares blob bytes; a new wrapper script plus a lefthook.yml or CI repoint to it, beyond what the tracked-file list and CI's label path already cover; edits made in the same change to the checker itself (CI runs the merge-base copy); a change that drops the harness-integrity base step or the whole gate-ratchet job from its own CI file (a change controls its own workflow, so that run cannot see it; the pre-push base compare, branch protection and owner review are what catch it); a change that edits the base branch itself; an owner-approved edit of an enforcement file, which lands by owner review and not through verify-harness.sh --base; a harness refresh whose version, manifest and file hashes are rewritten together (the same limit as seeded-diff.sh); uncommitted edits (pre-push judges the committed HEAD, verify-harness.sh without arguments judges the working tree); the first upgrade after a base that predates verify-harness.sh --base, which has nothing to run.
+#   (h) eslint config (any tracked eslint.config.{mjs,js,cjs,ts,mts,cts}): the sonarjs/cognitive-complexity limit may stay or fall, never rise, and the rule may not go from error to warn, off, 1 or 0, or disappear. Allow-list read: only the literal forms 'sonarjs/cognitive-complexity': ['error', N] (or "error", or 2) are parsed, in single or double quotes, whitespace and line breaks tolerated, comments (line, block and trailing) stripped, a limit of 1-6 digits; the key more than once at HEAD, or a head value that is not one literal, is UNREADABLE. The merge base has a parseable rule and HEAD does not give the literal form: UNREADABLE (fail closed), restore the literal form ['error', N]. The merge base has no parseable rule: nothing to compare (the adoption step adds it, check-complexity-rule.sh covers that).
+# Will not catch: a cognitive-complexity limit computed at run time (a variable, spread or imported constant; the gate then fails closed if the base had the literal), a per-file override added in a separate config block (the ignore and review gates cover that; but a second key anywhere in the file fails closed), a string or template literal that holds the rule text, a regex literal that holds a quote or /* (such as /'/), which can confuse the comment stripper and hide a commented-out rule or make one look present, an assignment after the literal (c.rules[...] = ...), a base that already repeats the key (no single literal to compare), an eslint config outside the project root; jscpd settings passed on the command line or in package.json; an ignore entry added to .jscpd.json (the exclude-reasons gate covers that); a new .jscpd.json with no merge-base copy; a ruff.toml or .ruff.toml that overrides pyproject.toml; hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs; a gate script rewritten to pass without running its check; a threshold moved to a config this list does not read (a second vitest config, a CLI flag, an environment variable); a config that sets strict or a rule in a form other than the plain key (extends chains, computed values); rules turned off inside a file that already had the same number of "off" settings; changes inside node_modules; a mode-only (chmod) change to scripts/gate-baselined.sh, since check (f) compares blob bytes; a new wrapper script plus a lefthook.yml or CI repoint to it, beyond what the tracked-file list and CI's label path already cover; edits made in the same change to the checker itself (CI runs the merge-base copy); a change that drops the harness-integrity base step or the whole gate-ratchet job from its own CI file (a change controls its own workflow, so that run cannot see it; the pre-push base compare, branch protection and owner review are what catch it); a change that edits the base branch itself; an owner-approved edit of an enforcement file, which lands by owner review and not through verify-harness.sh --base; a harness refresh whose version, manifest and file hashes are rewritten together (the same limit as seeded-diff.sh); uncommitted edits (pre-push judges the committed HEAD, verify-harness.sh without arguments judges the working tree); the first upgrade after a base that predates verify-harness.sh --base, which has nothing to run.
 set -uo pipefail
 
 die() { printf 'gate-ratchet: %s\n' "$1" >&2; exit 2; }
@@ -183,6 +184,69 @@ rank() { case "$1" in off) echo 0 ;; basic) echo 1 ;; standard) echo 2 ;; strict
 # off_count <ref> <path>: how many eslint rules are set to off.
 off_count() { show "$1" "$2" | grep -cE "['\"]off['\"]|:[[:space:]]*0[,[:space:]}]" || true; }
 
+# COG_STRIP: reads an eslint config on stdin and prints it with every comment removed (line comments, block comments across lines, trailing comments) and line breaks turned into spaces. Strings and template literals are copied as they are, so a "//" inside a string stays.
+IFS= read -r -d '' COG_STRIP << 'JS' || true
+const raw = require("fs").readFileSync(0, "utf8");
+let t = "";
+for (let k = 0; k < raw.length;) {
+  const ch = raw[k];
+  if (ch === "/" && raw[k + 1] === "/") { while (k < raw.length && raw[k] !== "\n") k++; t += " "; continue; }
+  if (ch === "/" && raw[k + 1] === "*") { const e = raw.indexOf("*/", k + 2); k = e < 0 ? raw.length : e + 2; t += " "; continue; }
+  if (ch === '"' || ch === "'" || ch === "`") { let j = k + 1; while (j < raw.length && raw[j] !== ch) { if (raw[j] === "\\") j++; j++; } t += raw.slice(k, j + 1); k = j + 1; continue; }
+  t += ch === "\n" || ch === "\r" ? " " : ch; k++;
+}
+process.stdout.write(t);
+JS
+# cog_read <ref> <path>: the sonarjs/cognitive-complexity setting of an eslint config, read by an allow-list on the comment-stripped text. Prints "absent" (no such key), "nonode" (the key is there and node is missing), "multi" (the key is there more than once, so no single literal decides it), "ok N" (literal severity error or 2 with a limit of 1-6 digits), "weak SEV" (literal severity warn, off, 1 or 0) or "unparsed" (the key is there in any other form: a variable, a spread, no limit, a longer number).
+COG_KEY="['\"]sonarjs/cognitive-complexity['\"]"
+cog_read() {
+  local flat first rest sev n ws='[[:space:]]*' sevre q="['\"]"
+  local num6='[0-9]{1,6}'
+  sevre="($q(error|warn|off)$q|[012])"
+  if ! command -v node > /dev/null 2>&1; then
+    show "$1" "$2" > "$wd/cog.raw"
+    if grep -F 'sonarjs/cognitive-complexity' "$wd/cog.raw" > /dev/null; then echo nonode; else echo absent; fi
+    return
+  fi
+  flat=$(show "$1" "$2" | node -e "$COG_STRIP" 2> /dev/null) || { echo unparsed; return; }
+  n=$(printf '%s' "$flat" | grep -oE "$COG_KEY" | wc -l | tr -d '[:space:]')
+  [ "${n:-0}" -le 1 ] || { echo multi; return; }
+  first=$(printf '%s' "$flat" | grep -oE "$COG_KEY$ws:.{0,120}" | sed -n 1p)
+  if [ -z "$first" ]; then
+    if [ "${n:-0}" -eq 0 ]; then echo absent; else echo unparsed; fi
+    return
+  fi
+  rest=$(printf '%s' "$first" | sed -E "s#^$COG_KEY$ws:$ws##")
+  if printf '%s' "$rest" | grep -E "^\\[$ws$sevre$ws,$ws$num6$ws,?${ws}\\]" > /dev/null; then
+    sev=$(printf '%s' "$rest" | sed -E "s/^\\[$ws$sevre.*/\\1/" | tr -d "'\"")
+    case "$sev" in error | 2) printf 'ok %s\n' "$(printf '%s' "$rest" | sed -E "s/^\\[$ws$sevre$ws,$ws($num6).*/\\3/")" ;; *) echo "weak $sev" ;; esac
+  elif printf '%s' "$rest" | grep -E "^$sevre${ws}[],}]" > /dev/null; then
+    sev=$(printf '%s' "$rest" | sed -E "s/^$sevre.*/\\1/" | tr -d "'\"")
+    case "$sev" in error | 2) echo unparsed ;; *) echo "weak $sev" ;; esac
+  else echo unparsed; fi
+}
+
+# cog_ratchet <path>: the eslint cognitive-complexity limit and severity may not weaken against the merge base. Any head value that is not a single readable literal fails closed.
+cog_ratchet() {
+  local p=$1 b h bn hn
+  b=$(cog_read "$mb" "$p")
+  case "$b" in
+    "ok "*) bn=${b#ok } ;;
+    nonode) finding UNREADABLE "$p" "node is not installed, so the eslint sonarjs/cognitive-complexity rule cannot be read (fail closed)"; return ;;
+    *) return 0 ;;
+  esac
+  h=$(cog_read HEAD "$p")
+  case "$h" in
+    "ok "*)
+      hn=${h#ok }
+      case "$hn$bn" in '' | *[!0-9]*) finding UNREADABLE "$p" "eslint sonarjs/cognitive-complexity limit cannot be compared (fail closed)" ;; *) if [ "$hn" -gt "$bn" ]; then finding WEAKENED "$p" "eslint sonarjs/cognitive-complexity limit raised from $bn to $hn"; fi ;; esac ;;
+    "weak "*) finding WEAKENED "$p" "eslint sonarjs/cognitive-complexity severity lowered from error to ${h#weak }" ;;
+    absent) finding WEAKENED "$p" "eslint sonarjs/cognitive-complexity rule removed (it was error, limit $bn, at the merge base)" ;;
+    multi) finding UNREADABLE "$p" "eslint sonarjs/cognitive-complexity appears more than once now (fail closed, a later entry can override the first); keep one literal 'sonarjs/cognitive-complexity': ['error', $bn] or lower" ;;
+    *) finding UNREADABLE "$p" "eslint sonarjs/cognitive-complexity was error with limit $bn at the merge base and is not in the literal form now (fail closed); restore it as 'sonarjs/cognitive-complexity': ['error', $bn] or lower" ;;
+  esac
+}
+
 # (a) gate rows and gate scripts.
 while IFS= read -r g; do
   [ -n "$g" ] || continue
@@ -266,7 +330,8 @@ while IFS= read -r p; do
     .jscpd.json) jscpd_min_ratchet "$p" ;;
     eslint.config.*)
       b=$(off_count "$mb" "$p"); h=$(off_count HEAD "$p")
-      [ "$h" -le "$b" ] || finding WEAKENED "$p" "eslint rules set to off grew from $b to $h" ;;
+      [ "$h" -le "$b" ] || finding WEAKENED "$p" "eslint rules set to off grew from $b to $h"
+      cog_ratchet "$p" ;;
   esac
 done < <(config_candidates "$wd/base.paths")
 

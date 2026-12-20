@@ -374,6 +374,73 @@ check 1 "$EC" "wrapper refresh: a tab-named copy of the edited wrapper does not 
 mkr wrap_refresh_same samever
 check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
 
+# (h) eslint sonarjs/cognitive-complexity: limit may not rise, severity may not drop, the literal form must stay.
+cog_cfg() { printf 'export default [{ rules: {\n  %s\n  semi: "error",\n} }];\n' "$1"; }
+# cog <name> <exit> <text> <base rule line|-> <head rule line|-> [file]: base config at main, head config on feat.
+cog() {
+  local name=$1 ec=$2 want=$3 b=$4 h=$5 f=${6:-eslint.config.mjs} w="$T/$1"
+  mk "$name"
+  git -C "$w" checkout -q main; rm -f "$w/eslint.config.mjs"
+  if [ "$b" = - ]; then cog_cfg "" > "$w/$f"; else cog_cfg "$b" > "$w/$f"; fi
+  (cd "$w" && git add -A && git commit -q --amend -m base && git checkout -q -B feat)
+  if [ "$h" = - ]; then edit "$w" bash -c "$(declare -f cog_cfg); cog_cfg '' > '$f'"; else edit "$w" bash -c "$(declare -f cog_cfg); cog_cfg \"\$1\" > '$f'" _ "$h"; fi
+  run "$w"
+  check "$ec" "$EC" "$name: exit code ($OUT)"
+  [ -z "$want" ] || check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "$name: output names '$want' ($OUT)"
+}
+SQ="'sonarjs/cognitive-complexity'"
+cog cog_same 0 "ok, no gate is weaker" "$SQ: ['error', 15]," "$SQ: ['error', 15],"
+cog cog_lower 0 "ok, no gate is weaker" "$SQ: ['error', 15]," "$SQ: ['error', 10],"
+cog cog_raised 1 "eslint.config.mjs: eslint sonarjs/cognitive-complexity limit raised from 15 to 40" "$SQ: ['error', 15]," "$SQ: ['error', 40],"
+cog cog_warn 1 "severity lowered from error to warn" "$SQ: ['error', 15]," "$SQ: ['warn', 15],"
+cog cog_off_array 1 "severity lowered from error to off" "$SQ: ['error', 15]," "$SQ: ['off', 15],"
+cog cog_off 1 "severity lowered from error to off" "$SQ: ['error', 15]," "$SQ: 'off',"
+cog cog_zero 1 "severity lowered from error to 0" "$SQ: ['error', 15]," "$SQ: 0,"
+cog cog_one 1 "severity lowered from error to 1" "$SQ: ['error', 15]," "$SQ: [1, 15],"
+cog cog_removed 1 "rule removed" "$SQ: ['error', 15]," -
+cog cog_const 1 "UNREADABLE eslint.config.mjs" "$SQ: ['error', 15]," "$SQ: ['error', LIMIT],"
+cog cog_const_msg 1 "['error', 15]" "$SQ: ['error', 15]," "$SQ: ['error', LIMIT],"
+cog cog_spread 1 "UNREADABLE" "$SQ: ['error', 15]," "$SQ: [...base],"
+cog cog_commented 1 "rule removed" "$SQ: ['error', 15]," "// $SQ: ['error', 15],"
+cog cog_none 0 "ok, no gate is weaker" - -
+cog cog_added 0 "ok, no gate is weaker" - "$SQ: ['error', 15],"
+cog cog_dq 0 "ok, no gate is weaker" '"sonarjs/cognitive-complexity": ["error", 15],' '"sonarjs/cognitive-complexity": [ "error" , 12 ],'
+cog cog_dq_raised 1 "raised from 15 to 16" '"sonarjs/cognitive-complexity": ["error", 15],' '"sonarjs/cognitive-complexity": ["error", 16],'
+cog cog_two 1 "raised from 15 to 40" "$SQ: [2, 15]," "$SQ: [2, 40],"
+cog cog_js 1 "eslint.config.js: eslint sonarjs/cognitive-complexity limit raised" "$SQ: ['error', 15]," "$SQ: ['error', 40]," eslint.config.js
+cog cog_cjs 1 "eslint.config.cjs: eslint sonarjs/cognitive-complexity limit raised" "$SQ: ['error', 15]," "$SQ: ['error', 40]," eslint.config.cjs
+cog cog_ts 1 "eslint.config.ts: eslint sonarjs/cognitive-complexity limit raised" "$SQ: ['error', 15]," "$SQ: ['error', 40]," eslint.config.ts
+# cogfull <name> <exit> <text> <head config text>: base is the plain 15 config, head is the given whole config.
+cogfull() {
+  local name=$1 ec=$2 want=$3 w="$T/$1"
+  mk "$name"
+  git -C "$w" checkout -q main; cog_cfg "$SQ: ['error', 15]," > "$w/eslint.config.mjs"
+  (cd "$w" && git add -A && git commit -q --amend -m base && git checkout -q -B feat)
+  edit "$w" bash -c 'printf "%s\n" "$1" > eslint.config.mjs' _ "$4"
+  run "$w"
+  check "$ec" "$EC" "$name: exit code ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "$name: output names '$want' ($OUT)"
+}
+cogfull cog_dup_warn 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15],
+  $SQ: 'warn' } }];"
+cogfull cog_dup_99 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15],
+  $SQ: ['error', 99] } }];"
+cogfull cog_global_warn 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15] } }, { rules: { $SQ: 'warn' } }];"
+cogfull cog_global_99 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 15] } }, { rules: { $SQ: ['error', 99] } }];"
+cogfull cog_block_wrap 1 "rule removed" "export default [{ rules: { semi: 'error',
+/*
+  $SQ: ['error', 15],
+  more
+*/
+} }];"
+cogfull cog_trailing_remnant 1 "rule removed" "export default [{ rules: { semi: 'error', // $SQ: ['error', 15],
+} }];"
+cogfull cog_overflow 1 "UNREADABLE eslint.config.mjs" "export default [{ rules: { $SQ: ['error', 99999999999999999999999] } }];"
+cogfull cog_trailing_ok 0 "ok, no gate is weaker" "export default [{ rules: { $SQ: ['error', 15], // keep
+} }];"
+cogfull cog_slash_in_string 0 "ok, no gate is weaker" "export default [{ settings: { u: 'http://x/y' }, rules: { $SQ: ['error', 15] } }];"
+probe cog_unrelated 0 "ok, no gate is weaker" bash -c 'echo "// note" >> eslint.config.mjs'
+
 # (g) eslint global ignores: only a top-level object whose only keys are ignores (and name) is global; an ignores nested in a file-scoped object is scoped and is not baselined.
 al_with_eslint() {
   local name=$1 cfg=$2 w="$T/$1"

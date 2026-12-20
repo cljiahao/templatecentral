@@ -1,0 +1,1 @@
+- Seeded `scripts/gate-ratchet.sh` now ratchets the eslint `sonarjs/cognitive-complexity` limit: it may not rise, its severity may not drop from error to warn, off, 1 or 0, and the rule may not disappear; a literal form the gate cannot read fails closed.
