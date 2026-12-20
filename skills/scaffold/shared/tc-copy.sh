@@ -556,7 +556,7 @@ JS
     ec_manual="NOTE: add eslint-plugin-sonarjs and set 'sonarjs/cognitive-complexity': ['error', 15] in the flat eslint config yourself (adopt-install.md step 8); the live complexity check fails until then."
     if [ -f "$ec" ] && [ ! -L "$ec" ]; then
       if grep -q 'sonarjs/cognitive-complexity' "$ec"; then :
-      elif grep -q "$CR" "$ec" || [ "$(grep -c '^export default ' "$ec")" -ne 1 ] || ! grep -Eq '^export default (\[|config;$|tseslint\.config\(|defineConfig\()' "$ec"; then echo "$ec_manual"
+      elif grep -q "$CR" "$ec" || [ "$(grep -c '^export default ' "$ec")" -ne 1 ] || ! grep -Eq '^export default (\[|[A-Za-z_$][A-Za-z0-9_$]*;$|tseslint\.config\(|defineConfig\()' "$ec"; then echo "$ec_manual"
       else
         tmpe="$ec.tc-new.$$"
         tmpnew "$tmpe" || stop "cannot create $tmpe"
