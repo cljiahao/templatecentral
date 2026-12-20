@@ -174,7 +174,10 @@ project pyapp app components
 rm -f "$D/package.json"
 rm -rf "$D/node_modules"
 mkdir -p "$T/pybin"
-printf '#!/usr/bin/env bash\nprintf "args:%%s\\n" "$*" >> "$FAKE_LOG"\nexit 0\n' > "$T/pybin/npx"
+cat > "$T/pybin/npx" << 'STUB'
+#!/usr/bin/env bash
+echo "args:$*" >> "$FAKE_LOG"
+STUB
 chmod +x "$T/pybin/npx"
 mkdir -p "$D/.github/workflows"
 printf 'env:\n  JSCPD_VERSION: "5.4.3"\n' > "$D/.github/workflows/ci.yml"
