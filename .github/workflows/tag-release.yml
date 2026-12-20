@@ -34,5 +34,12 @@ jobs:
             echo "Release $tag already exists — nothing to do."
           else
             awk -v v="$ver" '$0 ~ "^## \\["v"\\]"{p=1;print;next} /^## \[/{if(p)exit} p' CHANGELOG.md > /tmp/notes.md
+            # GitHub rejects release bodies over 125000 characters (HTTP 422). A longer
+            # section links to CHANGELOG.md at the tag and is cut at a line boundary.
+            if [ "$(wc -c < /tmp/notes.md)" -gt 120000 ]; then
+              { echo "Full notes: https://github.com/$GITHUB_REPOSITORY/blob/$tag/CHANGELOG.md"; echo
+                head -c 119000 /tmp/notes.md | sed '$d'; echo; echo "…(more in CHANGELOG.md)"; } > /tmp/notes.cut.md
+              mv /tmp/notes.cut.md /tmp/notes.md
+            fi
             gh release create "$tag" --title "$tag" --notes-file /tmp/notes.md --verify-tag --latest
           fi
