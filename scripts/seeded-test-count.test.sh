@@ -208,6 +208,17 @@ has "no working python" "$OUT" "no working python: the message says so"
 has "uv venv" "$OUT" "no working python: the message says how to create the environment"
 rm -f "$D/shim/python" "$D/shim/python3"
 
+# ---- no tests yet (an adopted project with no tests): skip with a NOTE, never "vitest not found" ----
+project notests nextjs $'min_tests 5\n'
+cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"
+printf '{"name":"x","private":true,"scripts":{}}\n' > "$D/package.json"
+run "$D" --no-write
+check 0 "$EC" "no tests yet: the gate skips and exits 0 ($OUT)"
+has "NOTE no tests yet" "$OUT" "no tests yet: the skip says why"
+printf 'test("a", () => {});\n' > "$D/a.test.ts"
+run "$D" --no-write
+check 2 "$EC" "a test file exists: the gate runs again (no report, fails closed)"
+
 # ---- real runners ----
 real_ok=1
 [ "${SEEDED_TC_FIXTURE_ONLY:-}" != 1 ] || real_ok=0

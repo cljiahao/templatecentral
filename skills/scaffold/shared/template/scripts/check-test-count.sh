@@ -41,6 +41,12 @@ case "$stack" in
   *) die ".claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$stack')." ;;
 esac
 
+# A TypeScript project with no tests yet (the state adoption leaves it in): there is nothing to count and no vitest to run, so skip with a NOTE as run-verify.sh does. ts_no_tests comes from scripts/lib.sh and fails closed (the gate then runs as before).
+if [ "$runner" = vitest ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh 2> /dev/null && declare -F ts_no_tests > /dev/null && ts_no_tests .); then
+  echo "check-test-count: NOTE no tests yet (no test:ci script, no vitest or jest dependency, no test file): nothing to count, skipped. Add tests and the test:ci line of the stack template package.json (migrate adopt-install.md step 7) and the gate runs."
+  exit 0
+fi
+
 [ -f "$baseline_file" ] && [ ! -L "$baseline_file" ] || die "$baseline_file is missing or not a regular file. Restore it from git; to start one, create it with the single line 'min_tests <count of tests your suite runs>'."
 if grep -q "$(printf '\r')" "$baseline_file"; then die "carriage return in $baseline_file: save it with LF line endings."; fi
 if [ "$(awk '$1 == "min_tests" { n++ } END { print n + 0 }' "$baseline_file")" -ne 1 ]; then die "$baseline_file needs exactly one 'min_tests <number>' line."; fi

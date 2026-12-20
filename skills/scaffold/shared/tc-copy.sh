@@ -425,6 +425,13 @@ TC_PATS
     printf '!.env.example\n' >> "$TGT/.gitignore" || stop "cannot write $TGT/.gitignore"
     echo "Appended to $TGT/.gitignore: !.env.example (the project's patterns ignored it, so it could never be committed)."
   fi
+  # Day one: the changelog gate needs a fragment in changelog.d/ for a src/ change, and git cannot track an empty folder, so the first fragment would have no folder to go in. A README there (the gate ignores it as a fragment) names the form and makes the folder exist after a clone. An existing changelog.d is never touched.
+  if [ ! -e "$TGT/changelog.d" ] && [ ! -L "$TGT/changelog.d" ]; then
+    mkdir -p -- "$TGT/changelog.d" || stop "cannot create $TGT/changelog.d"
+    # shellcheck disable=SC2016
+    printf '# Changelog fragments\n\nAdd one file per change: `changelog.d/<slug>.<added|changed|removed|fixed|security>.md`, holding one or more bullets that start with `- `. A push that changes source code needs one.\n' > "$TGT/changelog.d/README.md" || stop "cannot write $TGT/changelog.d/README.md"
+    echo "Wrote $TGT/changelog.d/README.md (the folder the changelog gate reads fragments from)."
+  fi
   # Files this part writes or edits must pass the project's own prettier --check (its .prettierrc may differ from the defaults): a checksum snapshot tells afterwards which ones changed.
   fmt_sum() { local f; for f in knip.jsonc eslint.config.mjs package.json; do printf '%s:%s\n' "$f" "$(cksum 2>/dev/null < "$TGT/$f")"; done; }
   fmt_before=$(fmt_sum)
@@ -588,7 +595,13 @@ JS
         "{$NL  \"\$schema\": "*"$NL  // reason: "*"$NL  \"entry\": "*"$NL  // reason: "*"$NL  \"ignore\": "*",") ;;
         *) stop "$kt does not start with the \$schema, entry and ignore keys this step copies" ;;
       esac
-      { printf '%s\n' "$kh"; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
+      # The seeded pipeline file names the vitest binary; a project with no tests has no vitest, so knip would record "unlisted binary vitest" as a baseline row. ts_no_tests is the one rule that run-verify and harness-live use.
+      kv=
+      # shellcheck disable=SC1091
+      if (. "$SH/template/scripts/lib.sh" 2> /dev/null && declare -F ts_no_tests > /dev/null && ts_no_tests "$TGT"); then
+        kv="  // reason: the seeded pipeline file runs vitest; this project has no tests and no vitest yet, so knip must not report the binary as unlisted. Remove this line once vitest is a dependency${NL}  \"ignoreBinaries\": [\"vitest\"]"
+      fi
+      { printf '%s\n' "$kh"; [ -z "$kv" ] || printf '%s\n' "$kv"; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
       echo "Wrote $kn from the stack template (\$schema, entry and ignore only): run pnpm add -D knip and pnpm exec knip, then record its findings in the gate baseline (adopt-install.md step 10)."
     fi
   fi

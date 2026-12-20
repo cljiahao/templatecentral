@@ -748,5 +748,13 @@ eq "0" "$rc" "format: no prettier installed still succeeds"
 has "format: no prettier prints the exact command" "pnpm exec prettier --write" <(printf '%s\n' "$out")
 has "format: no prettier still adds the ignores" "'.claude/.harness-base/**'" "$T/fmtB/eslint.config.mjs"
 
+# A config that already ignores two seeded scripts (an older release listed those) still gets check-route-logging, so plain eslint does not lint it after a --take-seeded.
+tcfix rl1 "export default [
+  { ignores: ['scripts/{check-comments,duplicate-tests-ts}.mjs'] },
+  { rules: { 'sonarjs/cognitive-complexity': ['error', 15] } },
+];"
+out=$(toolchain "$T/rl1")
+has "seeded script missing from an existing ignore: check-route-logging is added" "check-route-logging" "$T/rl1/eslint.config.mjs"
+
 #@pc-footer
 exit $fail

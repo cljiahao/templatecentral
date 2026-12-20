@@ -1,0 +1,1 @@
+- Adoption creates `changelog.d/README.md`, so the folder exists after a clone and the first `src/` change has a place for its fragment.

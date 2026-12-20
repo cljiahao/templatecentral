@@ -170,7 +170,7 @@ contains "non-git full run is checked too" "CHANGED" "$(value 'project tree afte
 mkdir -p "$T/bin2" "$T/p/node_modules"
 cat >"$T/bin2/pnpm" <<SH
 #!/usr/bin/env bash
-echo "pnpm \$* ENV=\${FAKE_ENV_MARK:-}" >>"$T/pnpm2.log"
+echo "pnpm \$* ENV=\${FAKE_ENV_MARK:-} VDBR=\${pnpm_config_verify_deps_before_run:-unset}" >>"$T/pnpm2.log"
 [ "\$1" = add ] && exit 0
 case " \$* " in *" --showConfig "*) echo '{"compilerOptions":{"composite": true}}'; exit 0 ;; esac
 case " \$* " in *" tsc --noEmit "*) if [ -n "\${TSC_OUT:-}" ]; then printf '%s\n' "\$TSC_OUT"; exit 2; fi ;; esac
@@ -197,6 +197,8 @@ check "ts complexity" 0 "$(value 'complexity over 15' "$outs")"
 check "ts duplication" "1.5%" "$(value 'duplication' "$outs")"
 check "ts tree unchanged" unchanged "$(value 'project tree after the run' "$outs")"
 contains "composite tsconfig points build info into scratch" "--tsBuildInfoFile" "$(grep 'exec tsc --noEmit' "$T/pnpm2.log")"
+# pnpm 12 installs before exec/run unless verifyDepsBeforeRun is off, which wrote pnpm-lock.yaml and rewrote node_modules in the project.
+contains "pnpm pre-run install is off for exec" "VDBR=false" "$(grep 'exec eslint' "$T/pnpm2.log" | head -1)"
 contains "environment reaches the tool" "ENV=passed" "$(grep 'exec eslint' "$T/pnpm2.log" | head -1)"
 check "kept coverage xml exists" yes "$(if [ -f "$T/keep/cov/cobertura.xml" ]; then echo yes; else echo no; fi)"
 check "kept coverage row" "$(cd "$T/keep" && pwd -P)/cov/cobertura.xml" "$(value 'coverage xml kept' "$outs")"

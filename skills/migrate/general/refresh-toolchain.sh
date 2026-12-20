@@ -267,14 +267,14 @@ if [ "$V" = ts ]; then
       fi
     fi
     ents=""
-    if ! grep -q 'check-comments' "$ec"; then
-      # Only the scripts the manifest seeds are ignored: a project's own script of the same name is project code and stays linted.
-      sp0=$P/.claude/seeded-paths.txt; names=""
-      for n in check-comments duplicate-tests-ts check-route-logging; do
-        if ! regular "$sp0" || grep -qxF "scripts/$n.mjs" "$sp0"; then names="${names:+$names,}$n"; fi
-      done
-      case $names in '') ;; *,*) ents="scripts/{$names}.mjs" ;; *) ents="scripts/$names.mjs" ;; esac
-    fi
+    # Each script is judged on its own: a config that already ignores one (an older release listed two) still gets the others, so plain eslint does not lint a seeded script the config misses.
+    # Only the scripts the manifest seeds are ignored: a project's own script of the same name is project code and stays linted.
+    sp0=$P/.claude/seeded-paths.txt; names=""
+    for n in check-comments duplicate-tests-ts check-route-logging; do
+      grep -qF -- "$n" "$ec" && continue
+      if ! regular "$sp0" || grep -qxF "scripts/$n.mjs" "$sp0"; then names="${names:+$names,}$n"; fi
+    done
+    case $names in '') ;; *,*) ents="scripts/{$names}.mjs" ;; *) ents="scripts/$names.mjs" ;; esac
     if ! grep -Eq "['\"]\.claude/\*\*['\"]" "$ec"; then
       # An entry is listed only when the config lacks it in both quote styles and, for a seeded hook, the file is still in the project (a hook the records name but the project no longer has needs no ignore).
       for e in '.claude/.harness-base/**' $hooks; do

@@ -1,0 +1,1 @@
+- `scripts/check-test-count.sh` skips with a NOTE on a TypeScript project with no tests yet instead of failing with `Command "vitest" not found`.
