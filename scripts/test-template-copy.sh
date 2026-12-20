@@ -1462,6 +1462,17 @@ out=$(TC_STACK=nextjs TC_PART=finish bash "$SHARED/tc-copy.sh" "$tgt" 2>&1); ec=
 check 0 "$ec" "part_finish: a rerun re-baselines edited files and still verifies ($out)"
 check "$(shasum -a 256 "$tgt/.claude/hooks/protect-files.sh" | cut -d' ' -f1)" "$(hash_of "$tgt" .claude/hooks/protect-files.sh)" "part_finish: the drifted hook's hash was re-baselined"
 check 1 "$([[ "$(hash_of "$tgt" .claude/hooks/protect-files.sh)" != "$hook_before" ]] && echo 1 || echo 0)" "part_finish: the rerun changed the drifted hook's hash"
+# A live adoption copies verify skills with cp -p from 0444 plugin files: finish mirrors them 0444, so a rerun must overwrite the read-only mirror.
+ro="$T/finish-ro"; rm -rf "$ro"; cp -Rp "$tgt" "$ro"; rm -rf "$ro/.claude/.harness-base"
+chmod 444 "$ro/AGENTS.md" "$ro/.claude/skills/next-verify/SKILL.md"
+out=$(TC_STACK=nextjs TC_PART=finish bash "$SHARED/tc-copy.sh" "$ro" 2>&1); ec=$?
+check 0 "$ec" "part_finish_ro: the first run on 0444 files exits 0 ($out)"
+mir1=$(cd "$ro/.claude/.harness-base" && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
+out=$(TC_STACK=nextjs TC_PART=finish bash "$SHARED/tc-copy.sh" "$ro" 2>&1); ec=$?
+check 0 "$ec" "part_finish_ro: the rerun over a 0444 mirror exits 0 ($out)"
+mir2=$(cd "$ro/.claude/.harness-base" && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
+check "$mir1" "$mir2" "part_finish_ro: the rerun leaves the same mirror"
+check 1 "$(cmp -s "$ro/AGENTS.md" "$ro/.claude/.harness-base/AGENTS.md" && [ ! -w "$ro/.claude/.harness-base/AGENTS.md" ] && echo 1 || echo 0)" "part_finish_ro: the mirror stays read-only and matches"
 # BEGIN finish_extra
 # Fresh copies of one pristine fixture (placeholders filled, no commit) keep each case independent.
 tgt="$T/finish-pristine"; rm -rf "$tgt"; mkdir -p "$tgt"
