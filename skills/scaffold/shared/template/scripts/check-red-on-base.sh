@@ -6,7 +6,7 @@
 # Base: the remote's own default-branch commit, read with git ls-remote origin HEAD and fetched when it is not local, then git merge-base with HEAD, as check-affected-tests.sh does. A remote that lists no branch at all is a first push: no base, nothing to prove, exit 0. A second argument (CI) names the base branch instead and reads refs/remotes/origin/<branch>. The check reads committed history: HEAD against the merge base; uncommitted edits are not judged.
 # Test files: added or changed in the range, still a regular file at HEAD, on a fixed allow-list. ts: src/, test/ or tests/ *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx outside any e2e/ folder. py: a file named test_*.py or *_test.py under test/, tests/ or src/tests/, outside any fixture/ or fixtures/ folder. Any other changed file is not a test file.
 # How: a temporary git worktree at the merge base gets the branch's version of each test file copied in, then only those files run with the stack's runner and no coverage: ts runs the project's own node_modules/.bin/vitest directly (never pnpm) from the worktree, whose node_modules is a real folder of per-entry links to the project's packages; py runs pytest with the project environment's python (VIRTUAL_ENV or .venv), from the worktree so the base source is what imports. The worktree is removed on every exit.
-# Read-only toward the project: the gate writes nothing outside its temp folder. pnpm 12 relinks top-level node_modules entries through a symlinked node_modules, so the run never goes through pnpm and never sees the project's node_modules folder as a link (a vitest cache lands in the temp folder).
+# Read-only toward the project: the gate writes nothing outside its temp folder. pnpm 12 relinks top-level node_modules entries through a symlinked node_modules, so the run never goes through pnpm and never sees the project's node_modules folder as a link (a vitest cache lands in the temp folder). The run has node_modules/.bin of the temp tree first on PATH, as pnpm exec did, so a test that spawns a project bin by name finds it.
 # Red counts only when the run log holds a real test-result line (vitest 'Test Files'/'Tests' with N failed; pytest 'N failed' or 'N error' with its time). Exit 1 with no such line (a crash, a start failure, a broken config) is exit 2.
 # Pass: at least one of those test files fails at the base, or fails to import or compile.
 # Exit: 0 nothing to check, or a test is red at the base. 1 a fixed fragment and no test file in the range ("a fix needs a test that fails without it"), or every test file passes at the base (named). 2 it cannot tell: no git, a base that cannot be resolved or checked out, a missing runner or project environment, a runner that finds no test file or fails to start. Never a silent pass.
@@ -188,17 +188,18 @@ for f in "${files[@]}"; do
   git show "HEAD:$f" > "$wt/$f" 2> /dev/null || die "cannot read $f from HEAD"
 done
 if [ "$stack" = ts ]; then
-  # A real folder in the temp tree, one link per project entry (packages, .bin, .pnpm): a tool that rewrites an entry rewrites a link in the temp tree, never the project's own node_modules.
+  # A real folder in the temp tree, one link per project entry (packages, .bin, .pnpm, .prisma), except the cache folders .vite, .vitest and .cache: a tool that rewrites an entry rewrites a link in the temp tree, never the project's own node_modules.
   mkdir "$wt/node_modules" || die "cannot make node_modules in the base worktree"
-  for e in "$top"/node_modules/* "$top"/node_modules/.bin "$top"/node_modules/.pnpm; do
+  for e in "$top"/node_modules/* "$top"/node_modules/.[!.]*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
+    case "${e##*/}" in .vite | .vitest | .cache) continue ;; esac
     ln -s "$e" "$wt/node_modules/${e##*/}" || die "cannot link node_modules/${e##*/} into the base worktree"
   done
 fi
 
 printf 'check-red-on-base: %s fixes a bug; running %d test file(s) against the base %s\n' "$fixed" "${#files[@]}" "${mb:0:12}"
 case "$stack" in
-  ts) (cd "$wt" && "$top/node_modules/.bin/vitest" run --coverage.enabled=false "${files[@]}" < /dev/null > "$tmp/run.log" 2>&1) ;;
+  ts) (cd "$wt" && PATH="$wt/node_modules/.bin:$PATH" "$top/node_modules/.bin/vitest" run --coverage.enabled=false "${files[@]}" < /dev/null > "$tmp/run.log" 2>&1) ;;
   py) (cd "$wt" && PATH=${py%/*}:$PATH PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider -o addopts= "${files[@]}" < /dev/null > "$tmp/run.log" 2>&1) ;;
 esac
 rc=$?

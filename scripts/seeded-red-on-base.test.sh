@@ -223,6 +223,10 @@ for S in ts py; do
     check 0 "$EC" "N1a (ts): a passing run exits 0 ($OUT)"
     check "$before" "$after" "N1a (ts): a passing run leaves node_modules unchanged"
     if [ -e "$W/node_modules/typescript/." ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: N1a (ts): node_modules/typescript does not resolve"; fi
+    # N1c: a test that spawns a project bin by name (as pnpm exec allowed) passes at the base when the base has the fix, so the gate refuses (exit 1). Without node_modules/.bin on PATH the spawn fails and the gate would count it red (exit 0).
+    fresh ts; fixsrc; frag bug.fixed.md; printf '#!/bin/sh\nexit 0\n' > "$W/node_modules/.bin/mybin"; chmod +x "$W/node_modules/.bin/mybin"
+    mkdir -p "$W/test"; printf "const r = require('child_process').spawnSync('mybin');\nif (r.status !== 0) process.exit(1);\n" > "$W/$TP"; commit fix
+    run ts; check 1 "$EC" "N1c (ts): a test that spawns a node_modules/.bin tool finds it on PATH ($OUT)"
     fresh ts; fixsrc; frag bug.fixed.md; tf ts green "$TP"; commit fix
     before=$(nm_snap); run ts; after=$(nm_snap)
     check 1 "$EC" "N1b (ts): a refused run exits 1 ($OUT)"
