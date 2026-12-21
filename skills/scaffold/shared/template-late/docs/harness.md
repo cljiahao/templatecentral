@@ -79,11 +79,11 @@ On Next.js and Vite + React, the src/components/ui folder is for vendor-generate
 
 ## Exit codes
 
-| Code | `scripts/` gate | Claude Code hook |
-|------|-----------------|------------------|
-| 0 | ok | allow |
-| 1 | gate failed: change the code | non-blocking notice (never blocks) |
-| 2 | setup or usage error: missing tool or lib, bad arguments, bad config | block |
+| Code | `scripts/` gate                                                      | Claude Code hook                   |
+| ---- | -------------------------------------------------------------------- | ---------------------------------- |
+| 0    | ok                                                                   | allow                              |
+| 1    | gate failed: change the code                                         | non-blocking notice (never blocks) |
+| 2    | setup or usage error: missing tool or lib, bad arguments, bad config | block                              |
 
 2 is the convention; some gates still use 1 for a setup error, so read the message before changing code. 130 and 143 are interrupt and terminate.
 
