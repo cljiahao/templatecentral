@@ -622,7 +622,6 @@ jobs:
       - name: Seeded lock file parser fuzz against pip
         run: bash scripts/seeded-lock-parser-fuzz.test.sh
 
-
   keyless-gate-tests-3:
     name: Keyless gate tests, shard 3/3 (adoption first-push bootstrap)
     needs: changes
