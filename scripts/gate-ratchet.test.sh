@@ -512,10 +512,14 @@ stub_base stub_empty 'if [ "${1:-}" = --list-guarded ]; then exit 0; fi; exit 0'
 check 1 "$EC" "harness base, empty list: fails ($OUT)"
 # shellcheck disable=SC2016
 stub_base stub_nonzero 'if [ "${1:-}" = --list-guarded ]; then echo boom >&2; exit 2; fi; exit 0'
-check 1 "$EC" "checker exits non-zero: fails ($OUT)"
+check 2 "$EC" "checker exits 2 on --list-guarded: gate exits 2 and names a checker error ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'hit a checker error')" "checker exits 2 on --list-guarded: message names the checker error"
 # shellcheck disable=SC2016
 stub_base stub_forged3 'if [ "${1:-}" = --list-guarded ]; then exit 3; fi; exit 0'
 check 1 "$EC" "exit 3 from a base that holds the harness: fails ($OUT)"
+# shellcheck disable=SC2016
+stub_base stub_runner2 'if [ "${1:-}" = --list-guarded ]; then printf "guard\tx\t1\n"; exit 0; fi; echo boom >&2; exit 2'
+check 2 "$EC" "runner exits 2 (a checker error, not a finding): the gate exits 2 ($OUT)"
 
 # Fail-closed probes: git and grep errors are never read as "absent" or "no match". Allowed outcomes only: found, or truly missing in a valid base.
 # shim <name> <real-tool> <deny-ERE>: a PATH dir whose <real-tool> exits 2 (git: 128) when its arguments match the ERE, and runs the real tool otherwise.
@@ -543,6 +547,29 @@ edit "$w" git rm -q .claude/harness.json scripts/check-types.sh
 OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
 check 1 "$EC" "probe b: a head that deletes the harness fails ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'WEAKENED scripts/check-types.sh')" "probe b: names the deleted gate script ($OUT)"
+# (b2) each awk/sed stage of the ratchet decision fails on its own: exit 2, never read as a finding or a pass. Shims key on one stage's args.
+mk harness_clean
+c="$T/harness_clean"; cp "$SEEDT/.claude/ci-gates.sh" "$c/.claude/"; printf '{}\n' > "$c/.claude/harness.json"
+printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' >> "$c/.claude/gates.txt"
+(cd "$c" && git add -A && git commit -q -m gates && git branch -f main HEAD && git update-ref refs/remotes/origin/main HEAD)
+edit "$c" bash -c 'echo x > notes.txt'
+OUT=$(cd "$c" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 0 "$EC" "probe b2 control: a clean harness change passes through the awk stages ($OUT)"
+stage_probe() { # <name> <awk deny ERE> <expected text> [LABELS]
+  shim "$1" awk "$2" 2
+  OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS="${4:-}" PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+  check 2 "$EC" "probe $1: exit 2 ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$3")" "probe $1: output names the failed stage ($OUT)"
+}
+stage_probe awkshort 'NF < 3' "awk failed while reading the --list-guarded output (exit 2)"
+stage_probe awkenforced '[$]3 == 1' "awk failed while reading the --list-guarded output"
+stage_probe awkwaiver '\^E /' "awk failed while matching findings against the enforced files" allow-gate-change
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS=allow-gate-change bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 1 "$EC" "probe b2 control: unshimmed, the label cannot waive the harness deletion ($OUT)"
+shim sedwaiver sed 's/\^/E /' 2
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS=allow-gate-change PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 2 "$EC" "probe sedwaiver: exit 2 ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'sed failed while reading the enforced file list')" "probe sedwaiver: names the sed stage ($OUT)"
 # (c) missing base ref: no pass.
 OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet nosuchbranch 2>&1); EC=$?
 [ "$EC" -ne 0 ] && EC=nonzero; check nonzero "$EC" "probe c: an unresolvable base ref does not pass ($OUT)"
@@ -558,6 +585,13 @@ check 2 "$EC" "probe d: grep rc 2 in a loop source gives exit 2 ($OUT)"
 shim grepfail2 grep 'harness' 2
 OUT=$(cd "$T/legacy" && PATH="$SHIM:$PATH" bash scripts/gate-ratchet.sh --list-guarded main 2>&1); EC=$?
 check 2 "$EC" "probe d2: grep rc 2 in --list-guarded gives exit 2, not 3 ($OUT)"
+# (d3) the --list-guarded harness-marker grep (not the guarded-set grep) returns rc 2: exit 2, and the ratchet gate exits 2 too.
+shim grepmarker grep 'harness\[[.]\]json' 2
+OUT=$(cd "$T/legacy" && PATH="$SHIM:$PATH" bash scripts/gate-ratchet.sh --list-guarded main 2>&1); EC=$?
+check 2 "$EC" "probe d3: marker grep rc 2 in --list-guarded gives exit 2 ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'harness marker')" "probe d3: the marker grep is the one that failed"
+OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 2 "$EC" "probe d3: the ratchet gate exits 2 on a marker grep error ($OUT)"
 # (e) legitimate route: R1 unchanged (adoption base, no harness, no guarded files) still passes.
 OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
 check 0 "$EC" "probe e: adoption base without harness still passes ($OUT)"

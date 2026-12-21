@@ -43,7 +43,7 @@ vgrep() {
   local text=$1 vrc=0
   shift
   printf '%s\n' "$text" | grep "$@" >/dev/null || vrc=$?
-  [ "$vrc" -le 1 ] || fail "grep failed while matching a value (exit $vrc)"
+  [ "$vrc" -le 1 ] || { error_line "grep failed while matching a value (exit $vrc); this is a checker error, not a finding."; exit 2; }
   return "$vrc"
 }
 bypassed() {
@@ -180,23 +180,39 @@ EOF
     ;;
   comments)
     pr_only
+    # cerr <message>: a tool or checker error, never a finding: exit 2.
+    cerr() { error_line "$1; this is a checker error, not a finding."; exit 2; }
+    # cgrep <grep args>: grep whose only outcomes are match (0) and no match (1); any other exit stops the gate with exit 2.
+    cgrep() {
+      local crc=0
+      grep "$@" || crc=$?
+      [ "$crc" -le 1 ] || cerr "grep failed while reading the diff (exit $crc)"
+    }
+    (gate_script scripts/check-comments.sh) || cerr "scripts/check-comments.sh is missing, empty, a symlink or unreadable"
     patterns=".claude/comment-hygiene-patterns.txt"
     [ -f "$patterns" ] || fail "comment-hygiene pattern list missing ($patterns)"
-    strict_patterns=$(mktemp)
-    head -n 10 "$patterns" > "$strict_patterns"
+    wd=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/comments.XXXXXX") || cerr "cannot create a temporary folder"
+    trap 'rm -rf "$wd"' EXIT
+    strict_patterns="$wd/strict"
+    head -n 10 "$patterns" > "$strict_patterns" || cerr "cannot read $patterns"
     nl=$(printf '\nx'); nl=${nl%x}
     flagged=""
+    git diff -z --name-only "$bref"...HEAD > "$wd/names" || cerr "git diff --name-only failed"
     while IFS= read -r -d '' f; do
       case "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac
       [ -f "$f" ] || continue
-      while IFS= read -r content; do
-        stripped=$(printf '%s' "$content" | sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@')
+      git --literal-pathspecs diff -U0 --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f" > "$wd/d1" || cerr "git diff failed for $f"
+      cgrep '^+' "$wd/d1" > "$wd/d2"
+      cgrep -vE '^\+\+\+' "$wd/d2" > "$wd/d3"
+      sed 's/^+//' "$wd/d3" > "$wd/d4" || cerr "sed failed while reading the diff"
+      cgrep -E '^[[:space:]]*(#|//|\*|"""|/\*\*?)' "$wd/d4" > "$wd/d5"
+      sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@' "$wd/d5" > "$wd/d6" || cerr "sed failed while reading the diff"
+      while IFS= read -r stripped; do
         if [ -n "$stripped" ] && vgrep "$stripped" -E -f "$strict_patterns"; then
           flagged="$flagged$nl  - $f: $stripped"
         fi
-      done < <(git --literal-pathspecs diff -U0 --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f" | grep '^+' | grep -vE '^\+\+\+' | sed 's/^+//' | grep -E '^[[:space:]]*(#|//|\*|"""|/\*\*?)')
-    done < <(git diff -z --name-only "$bref"...HEAD)
-    rm -f "$strict_patterns"
+      done < "$wd/d6"
+    done < "$wd/names"
     narration_rc=0
     if [ -n "$flagged" ] && ! bypassed skip-comment-check; then
       printf '%s\n' "$flagged"
@@ -204,11 +220,14 @@ EOF
       narration_rc=1
     fi
     # The comment-shape check runs even when the label skipped the narration check, and after a narration finding so one run lists both.
-    gate_script scripts/check-comments.sh
     shape_rc=0
     bash scripts/check-comments.sh "$bref" || shape_rc=$?
+    if [ "$shape_rc" -ge 2 ]; then
+      error_line "scripts/check-comments.sh hit a checker error (exit $shape_rc, output above); this is not a finding. Fix the checker or its inputs."
+      exit 2
+    fi
     [ "$shape_rc" -eq 0 ] && [ "$narration_rc" -eq 0 ] && exit 0
-    [ "$shape_rc" -eq 0 ] || error_line "a comment this change adds breaks the comment rules, or the gate could not run (output above). Delete the comment or shorten it to one reason; never add a disable."
+    [ "$shape_rc" -eq 0 ] || error_line "a comment this change adds breaks the comment rules (output above). Delete the comment or shorten it to one reason; never add a disable."
     exit 1
     ;;
   ratchet)
@@ -225,10 +244,10 @@ EOF
       [ -n "$lt" ]
     }
     mbase=$(git merge-base "$bref" HEAD) || fail2 "no merge base with $base — check out with full history (fetch-depth 0)"
-    runner_dir=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gate-ratchet.XXXXXX") || fail "cannot create a temporary folder"
+    runner_dir=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gate-ratchet.XXXXXX") || fail2 "cannot create a temporary folder"
     runner_tmp="$runner_dir/gate-ratchet.sh"
     if git show "$mbase:scripts/gate-ratchet.sh" > "$runner_tmp" 2>/dev/null; then
-      git show "$mbase:scripts/lib.sh" > "$runner_dir/lib.sh" 2>/dev/null || { rm -rf "$runner_dir"; fail "the merge base has scripts/gate-ratchet.sh but no scripts/lib.sh, so its checker cannot run; restore scripts/lib.sh at the base"; }
+      git show "$mbase:scripts/lib.sh" > "$runner_dir/lib.sh" 2>/dev/null || { rm -rf "$runner_dir"; fail2 "the merge base has scripts/gate-ratchet.sh but no scripts/lib.sh, so its checker cannot run; restore scripts/lib.sh at the base"; }
       runner=$runner_tmp
     else
       rm -rf "$runner_dir"
@@ -241,6 +260,7 @@ EOF
     rc=$?
     guarded_list=$(bash "$runner" --list-guarded "$mbase"); list_rc=$?
     rm -rf "$runner_dir"
+    [ "$list_rc" -ne 2 ] || fail2 "gate-ratchet.sh --list-guarded $mbase hit a checker error (exit 2, output above), so the files that enforce the gates are unknown; fix the checker."
     base_harness=0
     if [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ]; then
       for hp in .claude/harness.json scripts/gate-ratchet.sh; do
@@ -256,13 +276,18 @@ EOF
       guarded_list=""
     elif [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
       fail "gate-ratchet.sh --list-guarded $mbase failed or listed nothing (output above), so the files that enforce the gates are unknown; fix the checker."
-    elif printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }'; then
+    elif short_rc=0; printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }' || short_rc=$?; [ "$short_rc" -le 1 ] || fail2 "awk failed while reading the --list-guarded output (exit $short_rc)"; [ "$short_rc" -eq 0 ]; then
       fail "gate-ratchet.sh --list-guarded $mbase listed a row with fewer than three fields (a runner older than the enforced column), so the files that enforce the gates are unknown; fix the checker."
     fi
-    enforced=$(printf '%s\n' "$guarded_list" | awk -F'\t' '$3 == 1 { print $2 }')
+    enforced=$(printf '%s\n' "$guarded_list" | awk -F'\t' '$3 == 1 { print $2 }') || fail2 "awk failed while reading the --list-guarded output"
     printf '%s\n' "$findings"
+    [ "$rc" -lt 2 ] || fail2 "gate-ratchet.sh hit a checker error (exit $rc, output above); this is not a finding. Fix the checker or the checkout."
     if [ "$rc" -ne 0 ]; then
-      if { printf '%s\n' "$enforced" | sed 's/^/E /'; printf '%s\n' "$findings"; } | awk '/^E / { E[substr($0, 3)] = 1; next } /^(WEAKENED|UNREADABLE) / { p = $0; sub(/^[A-Z]+ /, "", p); for (e in E) if (p == e ":" || substr(p, 1, length(e) + 2) == e ": ") hit = 1 } END { exit !hit }'; then
+      enforced_e=$(printf '%s\n' "$enforced" | sed 's/^/E /') || fail2 "sed failed while reading the enforced file list"
+      hit_rc=0
+      printf '%s\n%s\n' "$enforced_e" "$findings" | awk '/^E / { E[substr($0, 3)] = 1; next } /^(WEAKENED|UNREADABLE) / { p = $0; sub(/^[A-Z]+ /, "", p); for (e in E) if (p == e ":" || substr(p, 1, length(e) + 2) == e ": ") hit = 1 } END { exit !hit }' || hit_rc=$?
+      [ "$hit_rc" -le 1 ] || fail2 "awk failed while matching findings against the enforced files (exit $hit_rc)"
+      if [ "$hit_rc" -eq 0 ]; then
         fail "the allow-gate-change label cannot waive a change to the files that enforce the gates (listed above); it needs the owner review that branch protection requires."
       fi
       if [ "$rc" -ne 1 ] || vgrep "$findings" '^UNREADABLE '; then
