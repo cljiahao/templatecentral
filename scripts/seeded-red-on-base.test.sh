@@ -27,10 +27,12 @@ mkdir -p "$T/shim"
 cat > "$T/shim/pnpm" << 'SH'
 #!/usr/bin/env bash
 [ "${SHIM_DIE:-}" = 1 ] && exit 7
+[ "${STUB_NOOUT:-}" = 1 ] && exit 1
 shift 3
 n=0; rc=0
 for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>&1 || rc=1 ;; esac; done
 [ "$n" -gt 0 ] || { echo "No test files found"; exit 1; }
+[ "$rc" -eq 0 ] || echo " Test Files  1 failed (1)"
 exit $rc
 SH
 chmod +x "$T/shim/pnpm"
@@ -41,7 +43,11 @@ sp=$("$T/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["pur
 mkdir -p "$sp/pytest"
 : > "$sp/pytest/__init__.py"
 cat > "$sp/pytest/__main__.py" << 'PY'
-import runpy, sys
+import os, runpy, sys
+if os.environ.get("STUB_DIE") == "1":
+    sys.exit(7)
+if os.environ.get("STUB_NOOUT") == "1":
+    sys.exit(1)
 if "--version" in sys.argv:
     print("pytest stub"); sys.exit(0)
 fs = [a for a in sys.argv[1:] if a.endswith(".py")]
@@ -53,6 +59,8 @@ for f in fs:
         runpy.run_path(f)
     except BaseException:
         rc = 1
+if rc:
+    print("1 failed in 0.01s")
 sys.exit(rc)
 PY
 
@@ -153,10 +161,32 @@ for S in ts py; do
     check 2 "$EC" "P7 (py): no pytest exits 2 ($OUT)"
   fi
   has "check-red-on-base" "$OUT" "P7 ($S): message names the gate"
-  if [ "$S" = ts ]; then
-    mkdir -p "$W/node_modules/.bin"; printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"; chmod +x "$W/node_modules/.bin/vitest"
-    run ts SHIM_DIE=1; check 2 "$EC" "P10 (ts): a runner that dies exits 2 ($OUT)"; clean "ts P10"
-  fi
+  if [ "$S" = ts ]; then mkdir -p "$W/node_modules/.bin"; printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"; chmod +x "$W/node_modules/.bin/vitest"; fi
+  run $S SHIM_DIE=1 STUB_DIE=1; check 2 "$EC" "P10 ($S): a runner that dies exits 2 ($OUT)"; clean "$S P10"
+  run $S STUB_NOOUT=1; check 2 "$EC" "M2 ($S): a runner that exits 1 with no result exits 2 ($OUT)"; clean "$S M2"
+
+  # M3: no fixed fragment, origin unreachable or without HEAD: no network needed, exit 0.
+  fresh $S; fixsrc; commit src; git -C "$W" remote set-url origin "$T/does-not-exist.git"
+  run $S; check 0 "$EC" "M3 ($S): no fragment and unreachable origin exits 0 ($OUT)"; has "nothing to check" "$OUT" "M3 ($S): its own line"
+  fresh $S; fixsrc; commit src; git -C "$W" update-ref -d refs/remotes/origin/HEAD; git -C "$W" update-ref -d refs/remotes/origin/main; git -C "$W" remote set-url origin "$T/does-not-exist.git"
+  run $S; check 0 "$EC" "M3b ($S): no fragment, no local remote ref, unreachable origin exits 0 ($OUT)"
+  # A remote that lists refs/remotes/origin/HEAD too answers ls-remote HEAD with two lines; the HEAD line is still found.
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix; git -C "$W" push -q origin "$(git -C "$W" rev-parse HEAD):refs/remotes/origin/HEAD" 2> /dev/null
+  run $S; check 0 "$EC" "M3c ($S): two ls-remote lines still resolve ($OUT)"
+
+  # Trigger negatives: each is not a fix, so exit 0 and nothing runs.
+  fresh $S; fixsrc; printf '\n  \n' > "$W/changelog.d/bug.fixed.md"; tf $S green $TP; commit x
+  run $S; check 0 "$EC" "N1 ($S): a blank-body fragment is no trigger ($OUT)"
+  fresh $S; fixsrc; frag Bug.fixed.md; tf $S green $TP; commit x
+  run $S; check 0 "$EC" "N2 ($S): an uppercase fragment name is no trigger ($OUT)"
+  fresh $S; fixsrc; mkdir -p "$W/changelog.d/sub"; frag sub/bug.fixed.md; tf $S green $TP; commit x
+  run $S; check 0 "$EC" "N3 ($S): a nested fragment is no trigger ($OUT)"
+  fresh $S; fixsrc; frag bug.fixed.md; commit pre; git -C "$W" push -q origin HEAD:main 2> /dev/null; git -C "$W" fetch -q origin; printf -- '- More.\n' >> "$W/changelog.d/bug.fixed.md"; tf $S green $TP; commit x
+  run $S; check 0 "$EC" "N4 ($S): a modified, not added, fragment is no trigger ($OUT)"
+  fresh $S; fixsrc; ln -s /dev/null "$W/changelog.d/bug.fixed.md"; tf $S green $TP; commit x
+  run $S; check 0 "$EC" "N5 ($S): a symlinked fragment is no trigger ($OUT)"
+  fresh $S; fixsrc; frag bug.fixed.md; mkdir -p "$W/$(dirname "$TP")"; ln -s /dev/null "$W/$TP"; commit x
+  run $S; check 1 "$EC" "N6 ($S): a symlinked test file is no test file, so a fix without a test exits 1 ($OUT)"
 
   fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; tf $S green "${TP%.*}2.${TP##*.}"; commit fix
   run $S; check 0 "$EC" "P8 ($S): one red and one green file exits 0 ($OUT)"
