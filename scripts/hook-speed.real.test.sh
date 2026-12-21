@@ -142,6 +142,15 @@ if [ "$(diff-cover --version 2> /dev/null | awk '{print $NF}')" != "$DC_VER" ]; 
   export PATH="$T/dc/bin:$PATH"
 fi
 
+# Without a package.json the duplication check runs `npx --offline jscpd@<pin>`, which sends no registry request and needs that version already in the npm cache. A real project
+# runs the printed warm-up command once; do the same here, outside the timed window, with the pin read from the seeded CI file.
+if [ ! -f "$P/package.json" ]; then
+  JS_VER=$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\{0,1\}\([0-9][^" ]*\)"\{0,1\}.*/\1/p' "$P/.github/workflows/ci.yml" | head -1)
+  [ -n "$JS_VER" ] || { bad "$ST: cannot read the jscpd pin from the seeded ci.yml"; exit 1; }
+  command -v npx > /dev/null 2>&1 || skip "npx missing, the duplication check cannot run"
+  npx --yes "jscpd@$JS_VER" --version > "$T/js.log" 2>&1 || skip "jscpd $JS_VER warm-up failed ($(tail -1 "$T/js.log"))"
+fi
+
 # Base commit on main, then one small source change and a changelog fragment on a work branch.
 gitc add -A
 gitc commit -q -m "chore: scaffold" || { bad "$ST: base commit failed"; exit 1; }
