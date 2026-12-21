@@ -1,0 +1,1 @@
+- The seeded CI ratchet gate no longer fails the first adoption PR of a project whose legacy base has no harness and none of the guarded files: `gate-ratchet.sh --list-guarded` exits 3 for that case and `ci-gates.sh ratchet` passes with a NOTE. An empty list at a base that has the harness, a non-zero checker exit, or an exit 3 from a base that holds the harness still fails.

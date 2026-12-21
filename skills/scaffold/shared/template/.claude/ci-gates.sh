@@ -219,10 +219,14 @@ EOF
     rc=$?
     guarded_list=$(bash "$runner" --list-guarded "$mbase"); list_rc=$?
     rm -rf "$runner_dir"
-    if [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
+    if [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ] && { git cat-file -e "$mbase:.claude/harness.json" 2>/dev/null || git cat-file -e "$mbase:scripts/gate-ratchet.sh" 2>/dev/null; }; then
+      fail "gate-ratchet.sh --list-guarded $mbase reported no harness, but the merge base holds one, so the files that enforce the gates are unknown; fix the checker."
+    elif [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ]; then
+      echo "NOTE: the merge base $mbase has no harness and no guarded files (an adoption base), so there is nothing to ratchet against; later changes are judged against the harness this change adds."
+      guarded_list=""
+    elif [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
       fail "gate-ratchet.sh --list-guarded $mbase failed or listed nothing (output above), so the files that enforce the gates are unknown; fix the checker."
-    fi
-    if printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }'; then
+    elif printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }'; then
       fail "gate-ratchet.sh --list-guarded $mbase listed a row with fewer than three fields (a runner older than the enforced column), so the files that enforce the gates are unknown; fix the checker."
     fi
     enforced=$(printf '%s\n' "$guarded_list" | awk -F'\t' '$3 == 1 { print $2 }')
