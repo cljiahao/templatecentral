@@ -1,6 +1,6 @@
 ## AI Harness
 
-Hooks tripwire secrets, `--no-verify` and bypasses, and scan comments after each edit; the Stop-gate runs the type-check (`see delta table for stack command`) and the tests, and exit 2 means fix the failures. A slow pre-push from the project's own tests is a task to fix, never to bypass. Before a push, run the read-only `code-reviewer` agent on the diff. Wiring, skill vetting, review and git workflow: `docs/harness.md`. Binding invariants: `docs/CONSTITUTION.md`.
+Hooks guard secrets, `--no-verify` and comments; the Stop-gate runs the type-check (`see delta table for stack command`) and the tests: exit 2 means fix the failures. Before a push, run the read-only `code-reviewer` agent on the diff. Details: `docs/harness.md`. Invariants: `docs/CONSTITUTION.md`.
 
 ## Security
 

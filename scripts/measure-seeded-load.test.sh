@@ -116,7 +116,7 @@ check 1 "$(grep -c 'Authenticate every route that reads or changes user data' "$
 check 1 "$(grep -c 'Never install skills that hardcode secrets or make outbound network calls' "$SH/template-late/docs/harness.md")" "harness.md keeps the skills-security line (the tail only points to it)"
 check 1 "$(grep -c "allow-list, fail closed, test every fix" "$SH/template-tail/AGENTS-tail.md")" "the tail keeps the check-writing rules line"
 check 6 "$(grep -c "^check-" "$SH/template/.claude/review-checklist.txt")" "the review checklist keeps the six check-writing lines"
-check 4 "$(grep -l 'CI only: dependency audit (network); no hotspot check' "$REPO_ROOT"/skills/scaffold/*/template-agents/AGENTS.md | wc -l | tr -d ' ')" "every stack gate line states that no gate checks hotspots"
+check 1 "$(grep -c 'Security hotspots need manual review on the server; no local check closes them' "$SH/template-late/docs/harness.md")" "harness.md states that no local check closes security hotspots (the stack AGENTS.md rule line only points to it)"
 check 1 "$(grep -c 'is read on demand and is not injected at session start' "$SH/template-late/docs/harness.md")" "harness.md says the constitution is read on demand"
 # Pending entries live in changelog.d/ fragments until a release folds them into CHANGELOG.md.
 check 1 "$(cat "$REPO_ROOT/CHANGELOG.md" "$REPO_ROOT"/changelog.d/*.md | grep -c 'read on demand and is not injected at session start')" "CHANGELOG or a pending fragment says the constitution is read on demand"
