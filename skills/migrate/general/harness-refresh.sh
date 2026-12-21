@@ -1371,7 +1371,7 @@ EOF2
     nstep=$((nstep + 1))
     echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
-    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit.  It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then
     nstep=$((nstep + 1))
