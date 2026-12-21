@@ -1,0 +1,1 @@
+- Seeded vite-react `eslint.config.mjs` names `sonarjs/cognitive-complexity` once (same `15` limit, same files), so `gate-ratchet.sh` can read it and catch a raised limit; a test now fails when any seeded eslint config names the rule other than once.
