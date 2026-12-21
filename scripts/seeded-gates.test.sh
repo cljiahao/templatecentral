@@ -703,7 +703,12 @@ fi
 # ---- hook messages (D2): each block says what is wrong and the next step.
 HK="$REPO_ROOT/skills/scaffold/shared"
 # The hooks source lib-stdin.sh / lib-json.sh from their own directory, so run them from a merged copy as tc-copy lays them out.
-for st in ts py; do mkdir -p "$T/hk-$st"; cp "$HK/template/.claude/hooks/"* "$HK/template-$st/.claude/hooks/"* "$T/hk-$st/"; done
+# The five shared hooks carry tc-only blocks: write them resolved for the stack, as the scaffold does.
+for st in ts py; do
+  mkdir -p "$T/hk-$st"; cp "$HK/template/.claude/hooks/"* "$HK/template-$st/.claude/hooks/"* "$T/hk-$st/"
+  stk=nextjs; [ "$st" = py ] && stk=fastapi
+  for hk in protect-files block-no-verify post-edit-comment-check lib-json stop-checks; do bash "$HK/strip-stack-blocks.sh" "$stk" "$HK/template/.claude/hooks/$hk.sh" > "$T/hk-$st/$hk.sh" || exit 2; done
+done
 hookrepo="$T/hooks"
 mkdir -p "$hookrepo"
 git -C "$hookrepo" init -q -b main
@@ -901,7 +906,7 @@ if grep -Eq '[(](guard|budget|ci|gates|hosts)[|]' "$HK/template/.claude/ci-gates
 if grep -Eq '[(](guard|budget|ci|gates|hosts)[|]|[.]claude/hooks/|check-[a-z-]+[.]sh' "$HK/template/.claude/verify-harness.sh"; then bad "verify-harness.sh keeps a list of guarded paths"; else ok; fi
 if grep -q -- '--list-guarded' "$HK/template/.claude/ci-gates.sh" && grep -q -- '--list-guarded' "$HK/template/.claude/verify-harness.sh"; then ok; else bad "ci-gates.sh and verify-harness.sh do not both read --list-guarded"; fi
 for st in ts py; do
-  if grep -Eq 'scripts/(check-[a-z-]+|test-budget)[.|]' "$HK/template-$st/.claude/hooks/protect-files.sh"; then bad "[$st] protect-files keeps a list of gate scripts"; else ok; fi
+  if grep -Eq 'scripts/(check-[a-z-]+|test-budget)[.|]' "$T/hk-$st/protect-files.sh"; then bad "[$st] protect-files keeps a list of gate scripts"; else ok; fi
 done
 
 # ---- pipefail readers: every match test that used to read a pipe is fed input far past one pipe buffer, with the match first and with no match.
