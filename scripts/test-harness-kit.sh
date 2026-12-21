@@ -2143,6 +2143,27 @@ expect_gate 2 comments "$r2" "exits 2 when check-comments.sh hits a checker erro
 expect_gate 2 comments "$r2" "a checker error is not waived by skip-comment-check" "skip-comment-check"
 out=$(cd "$r2" && bash "$KIT/ci-gates.sh" comments main 2>&1)
 check yes "$(ok_if grep -q 'checker error' <<<"$out")" "ci-gates comments names a checker error, not a finding" "$out"
+# Tool errors inside the narration scan exit 2, never 0 or 1: a grep or git shim fails on one argument.
+tool_shim() {
+  local d real; d=$(mktemp -d "${TMPDIR:-/tmp}/tkshim.XXXXXX"); real=$(command -v "$1")
+  printf '#!/usr/bin/env bash\ncase " $* " in *" %s "*) exit %s;; esac\nexec %s "$@"\n' "$2" "$3" "$real" > "$d/$1"
+  chmod +x "$d/$1"; echo "$d"
+}
+r3=$(gate_repo)
+printf '// Added the thing\nconst e = 1\n' > "$r3/src/e.ts"
+git -C "$r3" add -A && git -C "$r3" "${GIT_ID[@]}" commit -qm narr
+expect_gate 1 comments "$r3" "unshimmed narration finding gives 1"
+sh_grep=$(tool_shim grep '^+' 2)
+(cd "$r3" && PATH="$sh_grep:$PATH" bash "$KIT/ci-gates.sh" comments main) >/dev/null 2>&1
+check 2 "$?" "ci-gates comments: grep rc 2 on the added-line filter gives 2"
+sh_git=$(tool_shim git '--name-only' 128)
+(cd "$r3" && PATH="$sh_git:$PATH" bash "$KIT/ci-gates.sh" comments main) >/dev/null 2>&1
+check 2 "$?" "ci-gates comments: git diff --name-only failure gives 2"
+r4=$(gate_repo)
+git -C "$r4" rm -q scripts/check-comments.sh && git -C "$r4" "${GIT_ID[@]}" commit -qm nocheck
+expect_gate 2 comments "$r4" "exits 2 when scripts/check-comments.sh is missing"
+: > "$r4/scripts/check-comments.sh"; git -C "$r4" add -A && git -C "$r4" "${GIT_ID[@]}" commit -qm emptycheck
+expect_gate 2 comments "$r4" "exits 2 when scripts/check-comments.sh is empty"
 
 # ── deps gate (ci-gates.sh deps) ──────────────────────────────────────────────
 

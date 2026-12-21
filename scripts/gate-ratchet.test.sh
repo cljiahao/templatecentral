@@ -517,6 +517,9 @@ check 1 "$(printf '%s\n' "$OUT" | grep -c 'hit a checker error')" "checker exits
 # shellcheck disable=SC2016
 stub_base stub_forged3 'if [ "${1:-}" = --list-guarded ]; then exit 3; fi; exit 0'
 check 1 "$EC" "exit 3 from a base that holds the harness: fails ($OUT)"
+# shellcheck disable=SC2016
+stub_base stub_runner2 'if [ "${1:-}" = --list-guarded ]; then printf "guard\tx\t1\n"; exit 0; fi; echo boom >&2; exit 2'
+check 2 "$EC" "runner exits 2 (a checker error, not a finding): the gate exits 2 ($OUT)"
 
 # Fail-closed probes: git and grep errors are never read as "absent" or "no match". Allowed outcomes only: found, or truly missing in a valid base.
 # shim <name> <real-tool> <deny-ERE>: a PATH dir whose <real-tool> exits 2 (git: 128) when its arguments match the ERE, and runs the real tool otherwise.
