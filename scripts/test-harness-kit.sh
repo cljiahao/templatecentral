@@ -652,6 +652,10 @@ for v in ts py; do
   printf 's1 3\n' > "$BUDD"
   bud "$v" '{"session_id":"s2"}'
   check "2 s2 1" "$EC $(cat "$BUDD")" "stop-budget.$v a count left by another session starts at 0"
+  # a directory at the count path counts as missing: no crash, blocks once, and the path becomes a file.
+  rm -rf "$BUDD"; mkdir -p "$BUDD/x"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 s1 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v a directory at tc-stop-count counts as missing and is replaced by a count file"
   # an old release left tc-stop-budget as a directory: it is never read, and the budget still ends UNVERIFIED.
   rm -f "$BUDD"; rm -rf "$BR/.git/tc-stop-budget"; mkdir -p "$BR/.git/tc-stop-budget/x"
   for n in 1 2 3; do bud "$v" '{"session_id":"s1"}'; done

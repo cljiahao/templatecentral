@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # .env.example drift check: the variable names the code reads must match the keys in .env.example.
+# Exit: 0 in sync; 1 a drift; 2 setup error (scan incomplete).
 # Reads source files and .env.example only, never a real .env. Usage: bash scripts/check-env-example.sh
 set -uo pipefail
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/env-example.XXXXXX") || exit 1
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/env-example.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C
 
@@ -46,7 +47,7 @@ provided="^($(printf '%s\n%s\n' "$builtin_table" "$platform_table" | awk 'NF { p
 
 die() {
   echo "check-env-example: scan incomplete: $1 Fix the cause and run it again." >&2
-  exit 1
+  exit 2
 }
 
 fail=0

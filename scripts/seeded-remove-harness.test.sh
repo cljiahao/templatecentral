@@ -245,5 +245,25 @@ for MODE in local ci; do
   suite
 done
 
+# read_manifest exists in remove-harness.sh and, standalone, in verify-harness.sh: both must read a clean manifest and refuse a control character.
+TPL="$REPO_ROOT/skills/scaffold/shared/template"
+for src in "$SC/remove-harness.sh" "$TPL/.claude/verify-harness.sh"; do
+  name=${src##*/}
+  M="$T/manifest-$name"
+  mkdir -p "$M/.claude"
+  printf '{"seeded_files":{"a":{"path":"lefthook.yml","origin_hash":"abc"}}}\n' > "$M/.claude/harness.json"
+  # shellcheck disable=SC2034 # read_manifest reads $manifest from the eval'd body
+  OUT=$(cd "$M" && manifest=.claude/harness.json && eval "$(awk '/^read_manifest\(\) \{/ { p = 1 } p { print } p && /^\}/ { exit }' "$src")" && read_manifest 2>&1); EC=$?
+  check 0 "$EC" "$name: read_manifest reads a clean manifest ($OUT)"
+  has "lefthook.yml	abc" "$OUT" "$name: read_manifest prints path and hash"
+  for bad in 'x\ty' 'x\ny'; do
+    printf '{"seeded_files":{"a":{"path":"lefthook.yml","origin_hash":"%s"}}}\n' "$bad" > "$M/.claude/harness.json"
+    # shellcheck disable=SC2034 # read_manifest reads $manifest from the eval'd body
+    OUT=$(cd "$M" && manifest=.claude/harness.json && eval "$(awk '/^read_manifest\(\) \{/ { p = 1 } p { print } p && /^\}/ { exit }' "$src")" && read_manifest 2>&1); EC=$?
+    [ "$EC" -ne 0 ] && R=refused || R="read"
+    check refused "$R" "$name: read_manifest refuses a control character in $bad ($OUT)"
+  done
+done
+
 echo "seeded-remove-harness: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

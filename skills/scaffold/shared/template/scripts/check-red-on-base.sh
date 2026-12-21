@@ -4,7 +4,7 @@
 # Trigger, from a closed list: the push range (merge base with the remote default branch to HEAD) adds a changelog fragment of the "fixed" type: changelog.d/<slug>.fixed.md, a regular file directly under changelog.d/ whose name is lower-case letters, digits and '-' and that holds a non-blank line, the same naming the changelog gate accepts. No such fragment: nothing is checked, exit 0 with its own line.
 # No network without a fixed fragment: a local check of the commits since the local origin/HEAD, origin/main or origin/master ref (the whole HEAD tree when none exists) runs first, and a push that adds no fixed fragment exits 0 before the remote is read.
 # Base: the remote's own default-branch commit, read with git ls-remote origin HEAD and fetched when it is not local, then git merge-base with HEAD, as check-affected-tests.sh does. A remote that lists no branch at all is a first push: no base, nothing to prove, exit 0. A second argument (CI) names the base branch instead and reads refs/remotes/origin/<branch>. The check reads committed history: HEAD against the merge base; uncommitted edits are not judged.
-# Test files: added or changed in the range, still a regular file at HEAD, on a fixed allow-list. ts: src/, test/ or tests/ *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx outside any e2e/ folder. py: test_*.py or *_test.py under test/, tests/ or src/tests/. Any other changed file is not a test file.
+# Test files: added or changed in the range, still a regular file at HEAD, on a fixed allow-list. ts: src/, test/ or tests/ *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx outside any e2e/ folder. py: a file named test_*.py or *_test.py under test/, tests/ or src/tests/, outside any fixture/ or fixtures/ folder. Any other changed file is not a test file.
 # How: a temporary git worktree at the merge base gets the branch's version of each test file copied in, then only those files run with the stack's runner and no coverage: ts runs vitest through pnpm with the project's node_modules linked in; py runs pytest with the project environment's python (VIRTUAL_ENV or .venv), from the worktree so the base source is what imports. The worktree is removed on every exit.
 # Red counts only when the run log holds a real test-result line (vitest 'Test Files'/'Tests' with N failed; pytest 'N failed' or 'N error' with its time). Exit 1 with no such line (a crash, a start failure, a broken config) is exit 2.
 # Pass: at least one of those test files fails at the base, or fails to import or compile.
@@ -53,10 +53,11 @@ EOF2
 
 # Local pre-check, no network: a push that adds no fixed fragment needs no base. A remote-tracking ref only widens the range when it is stale, which costs a network read and never hides a fragment; with no such ref the whole HEAD tree is searched.
 if [ -z "$cibase" ]; then
-  lref=
-  for c in refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
-    if git rev-parse --verify --quiet "$c^{commit}" > /dev/null 2>&1; then lref=$c; break; fi
-  done
+  # resolve_base (lib.sh) is the one resolver: templatecentral.base, then origin/HEAD, origin/main, origin/master. A key that names no usable base stops the run; with no key and no ref the whole HEAD tree is searched.
+  lref=$(resolve_base) || {
+    ! git config --local --get templatecentral.base > /dev/null 2>&1 || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+    lref=
+  }
   lmb=
   [ -z "$lref" ] || lmb=$(git merge-base "$lref" HEAD 2> /dev/null) || lmb=
   if [ -n "$lmb" ]; then
@@ -129,8 +130,12 @@ allowed_test() {
       esac
       ;;
     py)
+      # The file name must itself be test_*.py or *_test.py (a loose glob would take latest_x.py), and a fixtures folder holds data, not tests.
+      case "$p" in */fixture/* | */fixtures/*) return 1 ;; esac
       case "$p" in
-        test/*test_*.py | test/*_test.py | tests/*test_*.py | tests/*_test.py | src/tests/*test_*.py | src/tests/*_test.py) return 0 ;;
+        test/* | tests/* | src/tests/*)
+          case "${p##*/}" in test_*.py | *_test.py) return 0 ;; esac
+          ;;
       esac
       ;;
   esac

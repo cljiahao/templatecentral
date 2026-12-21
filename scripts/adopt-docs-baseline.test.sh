@@ -86,7 +86,7 @@ for st in nextjs vite-react nestjs fastapi; do
   rm "$c/.claude/gate-baseline.txt"
   run_docs "$c"
   check 1 "$EC" "old_link_control[$st]: with no baseline file the same link fails"
-  has '^docs/guide\.md:3: broken link: setup-old\.md$' "$OUT" "old_link_control[$st]: the finding names the link"
+  has '^docs/guide\.md:3: broken link: setup-old\.md\. Fix: link a file that exists, or remove it\.$' "$OUT" "old_link_control[$st]: the finding names the link"
 
   # a new broken link fails and is named
   n="$T/new-$st"
@@ -222,7 +222,7 @@ for st in nextjs vite-react nestjs fastapi; do
   printf '\nBroken [x](nope.md).\n' >> "$d/README.md"
   run_docs "$d"
   check 1 "$EC" "scaffold_broken[$st]: a broken link in a scaffold fails"
-  has '^README\.md:[0-9]+: broken link: nope\.md$' "$OUT" "scaffold_broken[$st]: the finding is the plain one"
+  has '^README\.md:[0-9]+: broken link: nope\.md\. Fix: link a file that exists, or remove it\.$' "$OUT" "scaffold_broken[$st]: the finding is the plain one"
   lacks 'gate-baseline' "$OUT" "scaffold_broken[$st]: no baseline wording"
 done
 

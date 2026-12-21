@@ -74,7 +74,7 @@ done
 d="$T/ci-control"
 scaffold fastapi none "$d"
 printf '\nSee %s.\n' "${BT}.claude/not-seeded.sh${BT}" >> "$d/docs/harness.md"
-expect_finding "$d" "ci_none_missing_path" '^docs/harness\.md:[0-9]+: path does not exist: \.claude/not-seeded\.sh$'
+expect_finding "$d" "ci_none_missing_path" '^docs/harness\.md:[0-9]+: path does not exist: \.claude/not-seeded\.sh\. Fix: use a path that exists, or remove it\.$'
 
 # an adopted project with no CI file (the refresh, then the manifest and codemap the adopt flow writes) passes the docs check
 for st in nextjs vite-react nestjs fastapi; do
@@ -130,17 +130,17 @@ faulted() {
 for st in nextjs fastapi; do
   d=$(faulted "$st" "link-$st")
   printf '\nSee [gone](docs/gone.md).\n' >> "$d/README.md"
-  expect_finding "$d" "broken_link[$st]" '^README\.md:[0-9]+: broken link: docs/gone\.md$'
+  expect_finding "$d" "broken_link[$st]" '^README\.md:[0-9]+: broken link: docs/gone\.md\. Fix: link a file that exists, or remove it\.$'
 
   d=$(faulted "$st" "path-$st")
   printf '\nSee %s.\n' "${BT}src/gone/file.ts${BT}" >> "$d/docs/architecture.md"
-  expect_finding "$d" "missing_path[$st]" '^docs/architecture\.md:[0-9]+: path does not exist: src/gone/file\.ts$'
+  expect_finding "$d" "missing_path[$st]" '^docs/architecture\.md:[0-9]+: path does not exist: src/gone/file\.ts\. Fix: use a path that exists, or remove it\.$'
 done
 
 # the codemap's test-factories folder is part of the fastapi scaffold: dropping it is refused, so the doc and the tree cannot drift apart
 d=$(faulted fastapi "no-factories")
 rm -rf "$d/test/factories"
-expect_finding "$d" "codemap_folder_missing[fastapi]" '^docs/architecture\.md:[0-9]+: path does not exist: test/factories/$'
+expect_finding "$d" "codemap_folder_missing[fastapi]" '^docs/architecture\.md:[0-9]+: path does not exist: test/factories/\. Fix: use a path that exists, or remove it\.$'
 
 # an AGENTS.md may name SKILL.md as a bare term, which is not a path; a project-relative skill path that is missing is still refused
 for st in nextjs vite-react nestjs fastapi; do
@@ -150,7 +150,7 @@ for st in nextjs vite-react nestjs fastapi; do
   run_check "$d" AGENTS.md
   check 0 "$EC" "bare_skill_md[$st]: the bare name is accepted ($OUT)"
   printf '\nSee %s.\n' "${BT}.claude/skills/none/SKILL.md${BT}" >> "$d/AGENTS.md"
-  expect_finding "$d" "missing_skill_path[$st]" '^AGENTS\.md:[0-9]+: path does not exist: \.claude/skills/none/SKILL\.md$'
+  expect_finding "$d" "missing_skill_path[$st]" '^AGENTS\.md:[0-9]+: path does not exist: \.claude/skills/none/SKILL\.md\. Fix: use a path that exists, or remove it\.$'
 done
 
 # a boundary README with a Contents heading
@@ -205,7 +205,7 @@ printf '\nSee [page](docs/my%%20notes/page%%20one.md) and [angle](<docs/my notes
 run_check "$d"
 check 0 "$EC" "path_with_spaces: encoded and angle-bracket links resolve ($OUT)"
 printf '\nSee [bad](docs/my%%20notes/none%%20here.md).\n' >> "$d/README.md"
-expect_finding "$d" "path_with_spaces_broken" '^README\.md:[0-9]+: broken link: docs/my notes/none here\.md$'
+expect_finding "$d" "path_with_spaces_broken" '^README\.md:[0-9]+: broken link: docs/my notes/none here\.md\. Fix: link a file that exists, or remove it\.$'
 
 # the script works when the project folder itself has a space in its path
 d="$T/space dir/proj"
@@ -214,7 +214,7 @@ cp "$CHECK" "$d/scripts/check-docs.sh"
 printf '# p\n\n[gone](nope.md)\n' > "$d/README.md"
 run_check "$d"
 check 1 "$EC" "project_path_with_space: exits 1"
-check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:3: broken link: nope\.md$')" "project_path_with_space: reports the finding ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:3: broken link: nope\.md\. Fix: link a file that exists, or remove it\.$')" "project_path_with_space: reports the finding ($OUT)"
 
 # arguments limit the check to the named files (the pre-commit call)
 d=$(faulted nextjs staged)
@@ -322,7 +322,7 @@ printf '# p\n\n[a](HTTPS://X.com/missing) [b](Mailto:a@b.c) [c](custom+x-1.y://r
 run_check "$d"
 check 0 "$EC" "url_schemes_any_case: external links pass ($OUT)"
 printf '\n[e](Docs/Gone.md)\n' >> "$d/README.md"
-expect_finding "$d" "url_schemes_relative_still_checked" '^README\.md:[0-9]+: broken link: Docs/Gone\.md$'
+expect_finding "$d" "url_schemes_relative_still_checked" '^README\.md:[0-9]+: broken link: Docs/Gone\.md\. Fix: link a file that exists, or remove it\.$'
 
 # a fence closes only on the same character with at least the opening length
 d=$(bare_project fences)
@@ -332,14 +332,14 @@ d=$(bare_project fences)
 } > "$d/README.md"
 run_check "$d"
 check 1 "$EC" "fence_length: exits 1"
-check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:12: broken link: gone-after\.md$')" "fence_length: only the link after the real close is reported ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:12: broken link: gone-after\.md\. Fix: link a file that exists, or remove it\.$')" "fence_length: only the link after the real close is reported ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "fence_length: nothing inside the longer fence is reported ($OUT)"
 
 # double-backtick spans, even around a single backtick, are not scanned
 d=$(bare_project spans)
 printf '# p\n\nA %ssee %ssrc/not/there.ts%s here%s and %s[x](gone.md)%s and %s%s%s.\n' "$BT$BT" "$BT" "$BT" "$BT$BT" "$BT$BT" "$BT$BT" "$BT$BT" "$BT" "$BT$BT" > "$d/README.md"
 printf 'Plain %ssrc/not/there.ts%s stays checked.\n' "$BT" "$BT" >> "$d/README.md"
-expect_finding "$d" "double_backtick_spans" '^README\.md:4: path does not exist: src/not/there\.ts$'
+expect_finding "$d" "double_backtick_spans" '^README\.md:4: path does not exist: src/not/there\.ts\. Fix: use a path that exists, or remove it\.$'
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "double_backtick_spans: only the plain span is reported ($OUT)"
 
 # every %XX sequence is decoded before the existence test
@@ -347,7 +347,7 @@ d=$(bare_project percent)
 printf '# n\n' > "$d/docs/a.b.md"
 printf '# n\n' > "$d/docs/$(printf '\342\202\254').md"
 printf '# p\n\n[a](docs/a%%2Eb.md) [e](docs/%%E2%%82%%AC.md) [lone](docs/100%%.md)\n' > "$d/README.md"
-expect_finding "$d" "percent_decoding" '^README\.md:3: broken link: docs/100%\.md$'
+expect_finding "$d" "percent_decoding" '^README\.md:3: broken link: docs/100%\.md\. Fix: link a file that exists, or remove it\.$'
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "percent_decoding: encoded dot and multibyte names resolve ($OUT)"
 
 # a README naming every file as a plain item, bold item or table row is flagged
@@ -410,7 +410,7 @@ d=$(proj crlf-fence)
 printf '[ref][r]\r\n[r]: ../src/real.ts\r\n%s\r\n[x](../src/inf.ts)\r\n%s\r\n[c](../src/after.ts)\r\n' "$FENCE3" "$FENCE3" > "$d/docs/crlf.md"
 run_check "$d"
 check 1 "$EC" "crlf_fence_and_reference: exits 1 ($OUT)"
-check 1 "$(printf '%s\n' "$OUT" | grep -c '^docs/crlf\.md:6: broken link: \.\./src/after\.ts$')" "crlf_fence_and_reference: link after the fence is checked ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c '^docs/crlf\.md:6: broken link: \.\./src/after\.ts\. Fix: link a file that exists, or remove it\.$')" "crlf_fence_and_reference: link after the fence is checked ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "crlf_fence_and_reference: the reference target and the fenced link are clean ($OUT)"
 d=$(proj crlf-contents)
 printf '# T\r\n## Contents\r\n' > "$d/README.md"
@@ -438,7 +438,7 @@ run_check "$d"
 check 0 "$EC" "angle_target_with_space: existing target resolves ($OUT)"
 printf '[r]: <src/c d.ts>\n[l](<src/c d.ts>)\n' > "$d/README.md"
 run_check "$d"
-check 2 "$(printf '%s\n' "$OUT" | grep -c 'broken link: src/c d\.ts$')" "angle_target_with_space: missing target reported whole in both forms ($OUT)"
+check 2 "$(printf '%s\n' "$OUT" | grep -c 'broken link: src/c d\.ts\. Fix: link a file that exists, or remove it\.$')" "angle_target_with_space: missing target reported whole in both forms ($OUT)"
 
 # a fence inside a blockquote is a fence; indented code is not scanned, a list continuation is
 d=$(proj blockquote)
@@ -448,16 +448,16 @@ check 0 "$EC" "blockquote_fence: link inside is ignored ($OUT)"
 printf 'Text\n\n    [i](src/ind.ts)\n\n\t[t](src/tab.ts)\n\n- item\n\n    [c](src/cont.ts)\n' > "$d/README.md"
 run_check "$d"
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "indented_code: only the list continuation is scanned ($OUT)"
-check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:9: broken link: src/cont\.ts$')" "indented_code: the list continuation is reported ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:9: broken link: src/cont\.ts\. Fix: link a file that exists, or remove it\.$')" "indented_code: the list continuation is reported ($OUT)"
 
 # inline code holding a comment opener does not hide the rest of the file; a same-line triple backtick is inline code
 d=$(proj inline-comment)
 printf 'Use %s<!--%s to open.\n[x](src/hidden.ts)\n' "$BT" "$BT" > "$d/README.md"
-expect_finding "$d" "inline_comment_opener" '^README\.md:2: broken link: src/hidden\.ts$'
+expect_finding "$d" "inline_comment_opener" '^README\.md:2: broken link: src/hidden\.ts\. Fix: link a file that exists, or remove it\.$'
 printf '%sx%s\n[y](src/same.ts)\n' "$FENCE3" "$FENCE3" > "$d/README.md"
-expect_finding "$d" "same_line_triple_backtick" '^README\.md:2: broken link: src/same\.ts$'
+expect_finding "$d" "same_line_triple_backtick" '^README\.md:2: broken link: src/same\.ts\. Fix: link a file that exists, or remove it\.$'
 printf '<!-- hidden [h](src/h.ts) -->\n[v](src/v.ts)\n' > "$d/README.md"
-expect_finding "$d" "real_comment_still_hides" '^README\.md:2: broken link: src/v\.ts$'
+expect_finding "$d" "real_comment_still_hides" '^README\.md:2: broken link: src/v\.ts\. Fix: link a file that exists, or remove it\.$'
 
 # a link starting with a slash is a site route and is not checked
 d=$(proj routes)
@@ -485,10 +485,10 @@ check 1 "$([[ $elapsed -lt 10 ]] && echo 1 || echo 0)" "long_line_20000_links: f
 # a backticked path without an extension passes when a file of that stem or a folder of that name exists
 d=$(proj stem)
 printf 'See %ssrc/lib/db%s and %ssrc/lib%s and %ssrc/lib/missing%s.\n' "$BT" "$BT" "$BT" "$BT" "$BT" "$BT" > "$d/README.md"
-expect_finding "$d" "extensionless_stem" '^README\.md:1: path does not exist: src/lib/missing$'
+expect_finding "$d" "extensionless_stem" '^README\.md:1: path does not exist: src/lib/missing\. Fix: use a path that exists, or remove it\.$'
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "extensionless_stem: only the missing path is reported ($OUT)"
 printf '[l](src/lib/db)\n' > "$d/README.md"
-expect_finding "$d" "extensionless_link_stays_exact" '^README\.md:1: broken link: src/lib/db$'
+expect_finding "$d" "extensionless_link_stays_exact" '^README\.md:1: broken link: src/lib/db\. Fix: link a file that exists, or remove it\.$'
 
 # link-like prose is not a link: subscripts, escaped brackets, regex text and code spans
 d=$(proj link-prose)
@@ -496,14 +496,14 @@ printf 'idx arr[0](1) and \\[x\\](nope.md) and [a-z](\\d+) and %s[x](nope.md)%s.
 run_check "$d"
 check 0 "$EC" "link_like_prose: not reported ($OUT)"
 printf '[![i](src/gone.ts)](src/real.ts) [t](src/real.ts "title") [p](src/real.ts)\n' > "$d/README.md"
-expect_finding "$d" "nested_image_link" '^README\.md:1: broken link: src/gone\.ts$'
+expect_finding "$d" "nested_image_link" '^README\.md:1: broken link: src/gone\.ts\. Fix: link a file that exists, or remove it\.$'
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "nested_image_link: only the missing target is reported ($OUT)"
 
 # a target with a colon is a path unless it has a real scheme
 d=$(proj schemes-narrow)
 printf '[x](nope.md:3) [y](src/real.ts:3)\n' > "$d/README.md"
 run_check "$d"
-check 2 "$(printf '%s\n' "$OUT" | grep -cE '^README\.md:1: broken link: (nope\.md|src/real\.ts):3$')" "path_line_is_a_path: path:line is checked as a path ($OUT)"
+check 2 "$(printf '%s\n' "$OUT" | grep -cE '^README\.md:1: broken link: (nope\.md|src/real\.ts):3\. Fix: link a file that exists, or remove it\.$')" "path_line_is_a_path: path:line is checked as a path ($OUT)"
 printf '[a](custom+x-1.y://h/p) [b](tel:+123) [c](data:text/plain,x) [d](urn:isbn:1) [e](javascript:void(0)) [f](git+ssh://h/r)\n' > "$d/README.md"
 run_check "$d"
 check 0 "$EC" "real_schemes: external forms pass ($OUT)"
@@ -521,12 +521,12 @@ run_check "$d"
 check 0 "$EC" "status_label_and_trailing_punctuation: not reported ($OUT)"
 printf '[r]: gone.md\n(see %ssrc/gone.ts%s).\n' "$BT" "$BT" > "$d/README.md"
 run_check "$d"
-check 2 "$(printf '%s\n' "$OUT" | grep -cE 'broken link: gone\.md$|path does not exist: src/gone\.ts$')" "real_definition_and_span_before_paren: reported ($OUT)"
+check 2 "$(printf '%s\n' "$OUT" | grep -cE 'broken link: gone\.md\. Fix: link a file that exists, or remove it\.$|path does not exist: src/gone\.ts\. Fix: use a path that exists, or remove it\.$')" "real_definition_and_span_before_paren: reported ($OUT)"
 
 # an indented line right after a heading is indented code
 d=$(proj heading-indent)
 printf '# T\n    [i](src/ind.ts)\n## U\n\t[t](src/tab.ts)\nText\n    [lazy](src/lazy.ts)\n' > "$d/README.md"
-expect_finding "$d" "indent_after_heading" '^README\.md:6: broken link: src/lazy\.ts$'
+expect_finding "$d" "indent_after_heading" '^README\.md:6: broken link: src/lazy\.ts\. Fix: link a file that exists, or remove it\.$'
 check 1 "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "indent_after_heading: only the paragraph continuation is scanned ($OUT)"
 
 # a byte-order mark does not hide the Contents heading rule on the first line
@@ -534,13 +534,13 @@ d=$(proj bom)
 printf '\357\273\277## Contents\n' > "$d/README.md"
 expect_finding "$d" "bom_contents_heading" '^README\.md:1: README has a Contents heading'
 printf '\357\273\277[x](src/gone.ts)\n' > "$d/README.md"
-expect_finding "$d" "bom_first_line_link" '^README\.md:1: broken link: src/gone\.ts$'
+expect_finding "$d" "bom_first_line_link" '^README\.md:1: broken link: src/gone\.ts\. Fix: link a file that exists, or remove it\.$'
 
 # path rule: a path a doc names that does not exist is stale, unless it is an example (placeholder, ellipsis, path/to)
 d=$(proj stale-rule)
 printf '%ssrc/utils%s %ssrc/lib/missing%s\n' "$BT" "$BT" "$BT" "$BT" > "$d/README.md"
 run_check "$d"
-check 2 "$(printf '%s\n' "$OUT" | grep -cE 'path does not exist: (src/utils|src/lib/missing)$')" "stale_path: a missing path under an existing folder is reported ($OUT)"
+check 2 "$(printf '%s\n' "$OUT" | grep -cE 'path does not exist: (src/utils|src/lib/missing)\. Fix: use a path that exists, or remove it\.$')" "stale_path: a missing path under an existing folder is reported ($OUT)"
 printf '%snolib/utils%s %spath/to/file.ts%s %ssrc/<name>/x.ts%s %ssrc/.../x.ts%s\n' "$BT" "$BT" "$BT" "$BT" "$BT" "$BT" "$BT" "$BT" > "$d/README.md"
 run_check "$d"
 check 0 "$EC" "example_paths: unknown folder, path/to, placeholder and ellipsis pass ($OUT)"
@@ -551,11 +551,11 @@ printf '# p\n\n[gone](nope.md)\n' > "$d/README.md"
 OUT=$(cd "$T" && bash "$d/scripts/check-docs.sh" "$d/README.md" 2>&1)
 EC=$?
 check 1 "$EC" "absolute_argument: exits 1 ($OUT)"
-check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:3: broken link: nope\.md$')" "absolute_argument: reported against the project path ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:3: broken link: nope\.md\. Fix: link a file that exists, or remove it\.$')" "absolute_argument: reported against the project path ($OUT)"
 OUT=$(cd "$d/docs" && bash ../scripts/check-docs.sh ../README.md 2>&1)
 EC=$?
 check 1 "$EC" "caller_relative_argument: exits 1 ($OUT)"
-check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:3: broken link: nope\.md$')" "caller_relative_argument: resolved against the caller folder ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c '^README\.md:3: broken link: nope\.md\. Fix: link a file that exists, or remove it\.$')" "caller_relative_argument: resolved against the caller folder ($OUT)"
 ln -s "$d" "$T/args-link"
 OUT=$(cd "$T" && bash "$T/args-link/scripts/check-docs.sh" "$d/README.md" 2>&1)
 EC=$?
@@ -575,20 +575,20 @@ run_check "$d"
 check 0 "$EC" "non_path_targets: host:port, user@host, scheme: pass ($OUT)"
 printf '[a](nope.md:3) [b](custom+x-1.y:rest) [c](src/real.ts:3) [d](note: text)\n' > "$d/README.md"
 run_check "$d"
-check 4 "$(printf '%s\n' "$OUT" | grep -cE '^README\.md:1: broken link: (nope\.md:3|custom\+x-1\.y:rest|src/real\.ts:3|note:)$')" "path_like_colon_targets: still checked as paths ($OUT)"
+check 4 "$(printf '%s\n' "$OUT" | grep -cE '^README\.md:1: broken link: (nope\.md:3|custom\+x-1\.y:rest|src/real\.ts:3|note:)\. Fix: link a file that exists, or remove it\.$')" "path_like_colon_targets: still checked as paths ($OUT)"
 
 # a space inside the parentheses does not hide the target
 d=$(proj link-spaces)
 printf '[x]( missing.md )\n[y](  src/gone.ts  "t")\n[z]( src/real.ts )\n' > "$d/README.md"
 run_check "$d"
-check 2 "$(printf '%s\n' "$OUT" | grep -cE '^README\.md:[12]: broken link: (missing\.md|src/gone\.ts)$')" "link_with_inner_spaces: trimmed and checked ($OUT)"
+check 2 "$(printf '%s\n' "$OUT" | grep -cE '^README\.md:[12]: broken link: (missing\.md|src/gone\.ts)\. Fix: link a file that exists, or remove it\.$')" "link_with_inner_spaces: trimmed and checked ($OUT)"
 check 1 "$EC" "link_with_inner_spaces: exits 1"
 
 # an ellipsis exempts only a whole path segment
 d=$(proj ellipsis)
 printf '%ssrc/x...y.ts%s %ssrc/lib/gone.ts...%s\n' "$BT" "$BT" "$BT" "$BT" > "$d/README.md"
 run_check "$d"
-check 2 "$(printf '%s\n' "$OUT" | grep -cE 'path does not exist: (src/x\.\.\.y\.ts|src/lib/gone\.ts\.\.\.)$')" "ellipsis_inside_name: reported ($OUT)"
+check 2 "$(printf '%s\n' "$OUT" | grep -cE 'path does not exist: (src/x\.\.\.y\.ts|src/lib/gone\.ts\.\.\.)\. Fix: use a path that exists, or remove it\.$')" "ellipsis_inside_name: reported ($OUT)"
 printf '%ssrc/.../x.ts%s %ssrc/lib/foo\342\200\246/x.ts%s %s.../x.ts%s\n' "$BT" "$BT" "$BT" "$BT" "$BT" "$BT" > "$d/README.md"
 run_check "$d"
 check 0 "$EC" "ellipsis_segment: whole-segment examples pass ($OUT)"
@@ -604,7 +604,7 @@ check 1 "$([ "$(printf '%s' "$OUT" | wc -c | tr -d ' ')" -le 200 ] && echo 1 || 
 mb=$(awk 'BEGIN { for (i = 0; i < 100; i++) printf "\303\251"; }')
 printf '[x](a%s.md)\n' "$mb" > "$d/README.md"
 run_check "$d"
-want="README.md:1: broken link: a$(awk 'BEGIN { for (i = 0; i < 59; i++) printf "\303\251"; }')..."
+want="README.md:1: broken link: a$(awk 'BEGIN { for (i = 0; i < 59; i++) printf "\303\251"; }').... Fix: link a file that exists, or remove it."
 check "$want" "$OUT" "long_target_utf8: cut between characters"
 check 0 "$(printf '%s' "$OUT" | iconv -f UTF-8 -t UTF-8 > /dev/null 2>&1; echo $?)" "long_target_utf8: output is valid UTF-8"
 

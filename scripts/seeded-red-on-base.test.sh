@@ -49,6 +49,11 @@ fi
 exec "$REALGIT" "\$@"
 SH
 chmod +x "$T/gitshim/git"
+# nopnpm: the tools the gate uses, linked from the host, and no pnpm; the probe's PATH is this folder alone, whatever the host installs and wherever.
+mkdir -p "$T/nopnpm"
+for t in git awk sed grep tr mktemp rm mkdir dirname cat head tail cp ln wc sort find ls date; do
+  tp=$(command -v "$t") && ln -s "$tp" "$T/nopnpm/$t"
+done
 # Real venv with a stub pytest: runs each .py argument; an exception or non-zero exit is exit 1.
 python3 -m venv --without-pip "$T/venv" > /dev/null 2>&1 || { echo "seeded-red-on-base.test.sh: python3 -m venv failed" >&2; exit 2; }
 python3 -m venv --without-pip "$T/venv-nopytest" > /dev/null 2>&1 || exit 2
@@ -166,7 +171,7 @@ for S in ts py; do
 
   fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix
   if [ "$S" = ts ]; then
-    OUT=$(cd "$W" && env TMPDIR="$TM" PATH="/usr/bin:/bin" "$BASH_BIN" scripts/check-red-on-base.sh ts 2>&1); EC=$?
+    OUT=$(cd "$W" && env TMPDIR="$TM" PATH="$T/nopnpm" "$BASH_BIN" scripts/check-red-on-base.sh ts 2>&1); EC=$?
     check 2 "$EC" "P7 (ts): no pnpm exits 2 ($OUT)"
     rm -rf "$W/node_modules"; run ts; check 2 "$EC" "P7b (ts): no node_modules exits 2 ($OUT)"
   else
@@ -206,7 +211,21 @@ for S in ts py; do
 
   fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; tf $S green "${TP%.*}2.${TP##*.}"; commit fix
   run $S; check 0 "$EC" "P8 ($S): one red and one green file exits 0 ($OUT)"
+
+  # B1-B3: the local pre-check takes its base from resolve_base. Origin is unreachable, so only a base that already holds the fragment ends the run offline.
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix; git -C "$W" push -q origin HEAD:develop 2> /dev/null
+  git -C "$W" config templatecentral.base origin/develop; git -C "$W" remote set-url origin "$T/does-not-exist.git"
+  run $S; check 0 "$EC" "B1 ($S): base origin/develop via the key, fragment already there, exits 0 offline ($OUT)"; has "nothing to check" "$OUT" "B1 ($S): its own line"
+  git -C "$W" config templatecentral.base origin/nosuchbranch
+  run $S; check 2 "$EC" "B2 ($S): a key that names no usable base exits 2 ($OUT)"; has "names no usable base" "$OUT" "B2 ($S): message"
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix; git -C "$W" push -q origin HEAD:master 2> /dev/null
+  git -C "$W" update-ref -d refs/remotes/origin/HEAD; git -C "$W" update-ref -d refs/remotes/origin/main; git -C "$W" remote set-url origin "$T/does-not-exist.git"
+  run $S; check 0 "$EC" "B3 ($S): only origin/master present, fragment already there, exits 0 offline ($OUT)"; has "nothing to check" "$OUT" "B3 ($S): its own line"
 done
+
+# F1: a py file that only looks like a test name (latest_x.py, a fixtures folder) is no test file, so a fix with only those exits 1.
+fresh py; fixsrc; frag bug.fixed.md; tf py red tests/latest_data.py; tf py red tests/fixtures/test_fix.py; commit fix
+run py; check 1 "$EC" "F1 (py): lookalike names and a fixtures folder are no test files ($OUT)"; has "a fix needs a test that fails without it" "$OUT" "F1 (py): message"
 
 # A first push (origin lists no branch) has no base: exit 0 with a note.
 fresh ts; rm -rf "$T/origin.git"; git init -q --bare "$T/origin.git"; fixsrc; frag bug.fixed.md; commit fix

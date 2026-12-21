@@ -2,6 +2,7 @@
 # Workaround detector: check-workarounds.sh [base-ref]. The standard: a change adds no suppression marker and removes no covering test.
 # 1. Added lines that silence a tool (lint, type, coverage markers, skipped or focused tests, "as any"). Only the lines this change adds are read, taken from the diff.
 # 2. Test files this change deletes or empties while the source they cover is still in the tree.
+# Exit: 0 clean; 1 a suppression or removed test found; 2 setup error (no usable base, no temporary directory, git failed).
 # Base: the base-ref argument (CI passes origin/<branch>), else resolve_base (the pre-push hook passes none). With no base, a genuine first push (the decision gate-ratchet.sh auto makes, as in check-shared-gates.sh) prints a note and exits 0; any other case fails closed.
 # The root eslint.config is judged by the ratchet, so only its eslint-disable markers are skipped here.
 # Empty error handlers are left to the seeded lint (ruff S110 and SIM105, ESLint no-empty, eslint-config-next).
@@ -19,33 +20,33 @@ head=$(git rev-parse --verify -q "HEAD^{commit}") || { echo "check-workarounds: 
 
 base=${1:-}
 if [ -n "$base" ]; then
-  case "$base" in -* | *[!A-Za-z0-9._/-]*) echo "check-workarounds: base '$base' is not a ref name. Pass origin/<branch>." >&2; exit 1 ;; esac
-  git rev-parse --verify -q "$base^{commit}" > /dev/null || { echo "check-workarounds: base '$base' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
+  case "$base" in -* | *[!A-Za-z0-9._/-]*) echo "check-workarounds: base '$base' is not a ref name. Pass origin/<branch>." >&2; exit 2 ;; esac
+  git rev-parse --verify -q "$base^{commit}" > /dev/null || { echo "check-workarounds: base '$base' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 2; }
 else
   # No base named: resolve_base picks it (templatecentral.base, origin/HEAD, origin/main, origin/master). With none, the first-push decision is gate-ratchet.sh's own, the one check-shared-gates.sh asks: it is asked, not repeated here.
   base=$(resolve_base) || base=""
   if [ -z "$base" ]; then
-    [ -f scripts/gate-ratchet.sh ] || { echo "check-workarounds: no base found and scripts/gate-ratchet.sh is missing, so a first push cannot be told from a broken checkout. Fetch origin, or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2; exit 1; }
+    [ -f scripts/gate-ratchet.sh ] || { echo "check-workarounds: no base found and scripts/gate-ratchet.sh is missing, so a first push cannot be told from a broken checkout. Fetch origin, or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2; exit 2; }
     ratchet_rc=0
     ratchet_out=$(bash scripts/gate-ratchet.sh auto 2>&1) || ratchet_rc=$?
     case "$ratchet_out" in
       *"first push"*)
-        [ "$ratchet_rc" -eq 0 ] || { echo "check-workarounds: no base found and the ratchet did not accept this as a first push. $(missing_base_fix) Or pass the base." >&2; exit 1; }
+        [ "$ratchet_rc" -eq 0 ] || { echo "check-workarounds: no base found and the ratchet did not accept this as a first push. $(missing_base_fix) Or pass the base." >&2; exit 2; }
         echo "check-workarounds: first push: there is no base branch to compare with"
         exit 0
         ;;
     esac
     echo "check-workarounds: no base found (no templatecentral.base key, origin/HEAD, origin/main, origin/master) and this is not a first push. $(missing_base_fix) In CI fetch with full history (fetch-depth 0). Or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2
-    exit 1
+    exit 2
   fi
   base=$(full_ref "$base")
 fi
-from=$(git merge-base "$base" "$head") || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 1; }
+from=$(git merge-base "$base" "$head") || { echo "check-workarounds: no common history with '$base'. Fetch with full history (fetch-depth 0) and run again." >&2; exit 2; }
 
-wd=$(mktemp -d "${TMPDIR:-/tmp}/workarounds.XXXXXX") || { echo "check-workarounds: cannot create a temporary directory" >&2; exit 1; }
+wd=$(mktemp -d "${TMPDIR:-/tmp}/workarounds.XXXXXX") || { echo "check-workarounds: cannot create a temporary directory" >&2; exit 2; }
 trap 'rm -rf "$wd"' EXIT
 
-git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --text -M --diff-filter=d --src-prefix=a/ --dst-prefix=b/ "$from" "$head" -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' > "$wd/added.diff" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git -c core.quotepath=off diff -U0 --no-color --no-ext-diff --no-textconv --text -M --diff-filter=d --src-prefix=a/ --dst-prefix=b/ "$from" "$head" -- '*.py' '*.pyi' '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' > "$wd/added.diff" || { echo "check-workarounds: git diff failed" >&2; exit 2; }
 
 # One awk pass over the diff: each added line is split into code and comment at its first comment sign and checked on its own.
 cat > "$wd/scan.awk" <<'AWK'
@@ -167,18 +168,18 @@ test_stem() {
   return 0
 }
 
-git diff --name-only --no-color --diff-filter=D "$from" "$head" > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git diff --name-only --no-color --diff-filter=D "$from" "$head" > "$wd/deleted.txt" || { echo "check-workarounds: git diff failed" >&2; exit 2; }
 # A test renamed to a name no runner picks up counts as deleted: its rename source is read from the R rows.
 while IFS=$'\t' read -r _ rold rnew; do
   if test_stem "$rold" && ! test_stem "$rnew"; then printf '%s\n' "$rold" >> "$wd/deleted.txt"; fi
 done < <(git -c core.quotepath=off diff --name-status --no-color -M --diff-filter=R "$from" "$head")
-git diff --name-only --no-color -M --diff-filter=AMR "$from" "$head" > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 1; }
+git diff --name-only --no-color -M --diff-filter=AMR "$from" "$head" > "$wd/changed.txt" || { echo "check-workarounds: git diff failed" >&2; exit 2; }
 : > "$wd/orphans.txt"
 tree_read=0
 while IFS= read -r f || [ -n "$f" ]; do
   test_stem "$f" || continue
   if [ "$tree_read" -eq 0 ]; then
-    git -c core.quotepath=off ls-tree -r --name-only "$head" > "$wd/tree.txt" || { echo "check-workarounds: git ls-tree failed" >&2; exit 1; }
+    git -c core.quotepath=off ls-tree -r --name-only "$head" > "$wd/tree.txt" || { echo "check-workarounds: git ls-tree failed" >&2; exit 2; }
     tree_read=1
   fi
   src=$(LC_ALL=C awk -v pat="$pat" -v excl='(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|/test_|_test[.]py$' '{ p = "/" $0 } p ~ pat && p !~ excl { print substr(p, 2); exit }' "$wd/tree.txt")
