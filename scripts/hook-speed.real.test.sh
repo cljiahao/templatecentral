@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# scripts/hook-speed.real.test.sh — times the seeded git hooks on a real scaffold of one stack and fails over budget.
+# The seeded harness promises pre-commit under 10 s and pre-push under 2 minutes (skills/scaffold/shared/template-late/docs/harness.md); nothing else measures it.
+# Per stack: scaffold with the real tc-copy.sh part sequence, install the real dependencies, make one small source change with a changelog fragment, then
+#   time `lefthook run pre-commit` (one unmeasured warm-up run first, so the numbers are warm-cache) and `lefthook run pre-push` (one measurement, cold caches
+#   of the tools themselves included). Both timings are printed always. The budgets are fixed here and not raised for a slow runner.
+# Without network or tools a stack prints SKIPPED:; under CI (CI set or --require) a skip is a failure.
+# Usage: bash scripts/hook-speed.real.test.sh --stack nextjs|fastapi [--require]
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+SHARED="$ROOT/skills/scaffold/shared"
+# shellcheck source=scripts/pnpm-install-retry.sh
+source "$ROOT/scripts/pnpm-install-retry.sh" || { echo "hook-speed.real.test.sh: scripts/pnpm-install-retry.sh missing" >&2; exit 2; }
+
+PRE_COMMIT_BUDGET=10
+PRE_PUSH_BUDGET=120
+
+ST=""
+REQUIRE=0
+[ -n "${CI:-}" ] && REQUIRE=1
+while [ $# -gt 0 ]; do
+  case $1 in
+    --stack) ST=${2:-}; shift 2 || true ;;
+    --require) REQUIRE=1; shift ;;
+    *) echo "usage: bash scripts/hook-speed.real.test.sh --stack nextjs|fastapi [--require]" >&2; exit 2 ;;
+  esac
+done
+case $ST in nextjs | fastapi) ;; *) echo "usage: bash scripts/hook-speed.real.test.sh --stack nextjs|fastapi [--require]" >&2; exit 2 ;; esac
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/hookspeed.XXXXXX") || exit 2
+trap '[ -d "$T" ] && rm -rf "${T:?}"' EXIT
+P="$T/$ST"
+fail=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+skip() { # skip <why>: a failure when a skip is not allowed
+  if [ "$REQUIRE" = 1 ]; then bad "$ST: $1 (a skip is a failure under CI)"; exit 1; fi
+  echo "SKIPPED: $ST: $1"
+  exit 0
+}
+gitc() { git -C "$P" -c core.hooksPath=/dev/null -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false "$@"; }
+clean() { env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GITHUB_EVENT_PATH -u BUILD_BUILDID "$@"; }
+now() { python3 -c 'import time; print(time.time())'; }
+
+# timed <hook>: runs the hook once, sets SECS (one decimal) and RC, keeps the output in $T/<hook>.log.
+timed() {
+  local hook=$1 t0 t1
+  t0=$(now)
+  (cd "$P" && clean "${LEFTHOOK[@]}" run "$hook" < /dev/null > "$T/$hook.log" 2>&1)
+  RC=$?
+  t1=$(now)
+  SECS=$(python3 -c "print(round($t1 - $t0, 1))")
+}
+
+# judge <hook> <budget>: prints the timing and fails on a non-zero exit or on a time over the budget.
+judge() {
+  local hook=$1 budget=$2
+  if [ "$RC" -ne 0 ]; then
+    bad "$ST $hook exited $RC after ${SECS}s"
+    sed 's/\x1b\[[0-9;]*m//g' "$T/$hook.log" | tail -25 | sed 's/^/    /'
+    return
+  fi
+  echo "hook-speed: $ST $hook ${SECS}s (budget ${budget}s)"
+  if [ -n "${HOOK_SPEED_VERBOSE:-}" ]; then sed 's/\x1b\[[0-9;]*m//g' "$T/$hook.log" | sed 's/^/    /'; fi
+  sed 's/\x1b\[[0-9;]*m//g' "$T/$hook.log" | grep -E '^ +(✓|✗|○) ' | sed 's/^/    /'
+  if python3 -c "import sys; sys.exit(0 if $SECS <= $budget else 1)"; then
+    ok "$ST $hook within ${budget}s"
+  else
+    bad "$ST $hook took ${SECS}s, over the ${budget}s budget; the step times are above"
+  fi
+}
+
+mkdir -p "$P"
+for part in stack base agents settings late; do
+  TC_STACK=$ST TC_PART=$part bash "$SHARED/tc-copy.sh" "$P" > /dev/null 2>&1 || { bad "$ST: tc-copy part $part failed"; exit 1; }
+done
+TC_STACK=$ST TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$P" > /dev/null 2>&1 || { bad "$ST: tc-copy part ci failed"; exit 1; }
+TC_STACK=$ST TC_PART=manifest bash "$SHARED/tc-copy.sh" "$P" > /dev/null 2>&1 || { bad "$ST: tc-copy part manifest failed"; exit 1; }
+printf '# %s\n\nA scaffolded project.\n' "$ST" > "$P/README.md"
+git -C "$P" init -q -b main
+for tool in git python3; do command -v "$tool" > /dev/null 2>&1 || skip "$tool missing"; done
+
+# The steps the scaffold SKILL runs after the copy (Step 4 install, and shadcn or the OpenAPI export); a gate run on a project without them fails for the wrong reason.
+if [ "$ST" = nextjs ]; then
+  command -v pnpm > /dev/null 2>&1 || skip "pnpm missing"
+  command -v npx > /dev/null 2>&1 || skip "npx missing"
+  LEFTHOOK=(pnpm exec lefthook)
+  (cd "$P" && pnpm_install_retry > "$T/install.log" 2>&1) || skip "pnpm install failed ($(grep -v '^\s*$' "$T/install.log" | tail -2 | tr '\n' ' '))"
+  (cd "$P" && npx --yes shadcn@latest add --yes button card dialog field form input label select separator sonner tabs textarea > "$T/shadcn.log" 2>&1) || skip "shadcn add failed ($(grep -v "^\s*$" "$T/shadcn.log" | tail -3 | tr "\n" " "))"
+  (cd "$P" && pnpm_install_retry > "$T/install2.log" 2>&1) || skip "second pnpm install failed ($(grep -v "^\s*$" "$T/install2.log" | tail -2 | tr "\n" " "))"
+  # Generated files are not prettier-clean; the first real commit formats them.
+  (cd "$P" && pnpm exec eslint --fix --no-warn-ignored src/components/ui > /dev/null 2>&1; pnpm exec prettier --write . > /dev/null 2>&1)
+  CHANGE_FILE=src/lib/utils/request-origin.ts
+  CHANGE_FROM='\btrustProxy\b'
+  CHANGE_TO=proxied
+else
+  V="$P/.venv"
+  PIPLOG="$T/pip.log"
+  # uv from PATH when there is one; else the copy the scaffold SKILL installs with pip inside the venv (Step 4).
+  if command -v uv > /dev/null 2>&1; then
+    uv venv -q --python ">=3.11" "$V" > "$PIPLOG" 2>&1 || skip "venv creation failed ($(tail -1 "$PIPLOG"))"
+    UV=(uv)
+  else
+    { python3 -m venv "$V" && "$V/bin/python" -m pip install -q --disable-pip-version-check uv; } > "$PIPLOG" 2>&1 || skip "venv or uv install failed ($(tail -1 "$PIPLOG"))"
+    UV=("$V/bin/uv")
+  fi
+  {
+    cat > "$P/requirements.in" <<'REQ'
+fastapi>=0.162.5
+uvicorn[standard]
+pydantic>=2.14.3
+pydantic-settings
+python-dotenv
+python-multipart>=0.0.33
+structlog>=26.1.0
+starlette>=1.10.0
+certifi>=2026.10.23
+REQ
+    (cd "$P" && "${UV[@]}" pip compile -q --python "$V/bin/python" requirements.in --universal --generate-hashes -o requirements.txt) \
+    && "${UV[@]}" pip install -q --python "$V/bin/python" --require-hashes -r "$P/requirements.txt" \
+    && "${UV[@]}" pip install -q --python "$V/bin/python" -r "$P/requirements-dev.txt"; } > "$PIPLOG" 2>&1 || skip "dependency install failed ($(tail -1 "$PIPLOG"))"
+  LEFTHOOK=("$V/bin/lefthook")
+  export PATH="$V/bin:$PATH"
+  (cd "$P" && python3 -I scripts/export-openapi.py > openapi.json 2> "$T/openapi.log") || { bad "$ST: export-openapi failed: $(tail -2 "$T/openapi.log")"; exit 1; }
+  (cd "$P" && "$V/bin/ruff" format . > /dev/null 2>&1; "$V/bin/ruff" check --fix . > /dev/null 2>&1)
+  CHANGE_FILE=src/utils/date.py
+  CHANGE_FROM='year, month = year_month.split\("-"\)'
+  CHANGE_TO='year, month = year_month.split("-", 1)'
+fi
+
+# Base commit on main, then one small source change and a changelog fragment on a work branch.
+gitc add -A
+gitc commit -q -m "chore: scaffold" || { bad "$ST: base commit failed"; exit 1; }
+gitc update-ref refs/remotes/origin/main main
+gitc symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+gitc checkout -q -b work
+perl -pi -e "s/$CHANGE_FROM/$CHANGE_TO/g" "$P/$CHANGE_FILE"
+mkdir -p "$P/changelog.d"
+printf 'A small change for the hook timing check.\n' > "$P/changelog.d/hook-speed.changed.md"
+if [ -z "$(gitc diff --name-only -- "$CHANGE_FILE")" ]; then bad "$ST: the small change did not apply to $CHANGE_FILE (the seeded source moved; update CHANGE_FROM)"; exit 1; fi
+gitc add -A
+
+timed pre-commit  # warm-up, not judged
+timed pre-commit
+judge pre-commit "$PRE_COMMIT_BUDGET"
+
+gitc commit -q -m "chore: small change" || { bad "$ST: change commit failed"; exit 1; }
+timed pre-push
+judge pre-push "$PRE_PUSH_BUDGET"
+
+if [ "$fail" = 0 ]; then echo "ALL OK"; else echo "FAILED"; fi
+exit "$fail"
