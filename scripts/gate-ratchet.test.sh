@@ -416,6 +416,7 @@ cogfull() {
   mk "$name"
   git -C "$w" checkout -q main; cog_cfg "$SQ: ['error', 15]," > "$w/eslint.config.mjs"
   (cd "$w" && git add -A && git commit -q --amend -m base && git checkout -q -B feat)
+  # shellcheck disable=SC2016  # $1 expands in the inner bash -c, so the single quotes are intended
   edit "$w" bash -c 'printf "%s\n" "$1" > eslint.config.mjs' _ "$4"
   run "$w"
   check "$ec" "$EC" "$name: exit code ($OUT)"
@@ -449,7 +450,7 @@ al_with_eslint() {
   git -C "$w" add -A; git -C "$w" commit -q -m e; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
 }
 # bootstrap-granted repo: a refresh that records an ignore; reproduces what base_ignores reads
-base_ign() { (cd "$1" && mb=$(git merge-base main HEAD) && wd=$(mktemp -d "$T/wd.XXXXXX") && export mb wd && eval "$(sed -n '/^show()/p;/^ign_norm()/p;/^ign_strings()/p' scripts/gate-ratchet.sh)" && eval "$(sed -n "/^IFS= read -r -d '' ESL_IGN/,/^base_ignores() {/p" scripts/gate-ratchet.sh | sed '$d')" && eval "$(awk '/^base_ignores\(\)/,/^}/' scripts/gate-ratchet.sh)" && base_ignores "" | ign_norm | sort -u; rm -rf "$wd"); }
+base_ign() { (cd "$1" && mb=$(git merge-base main HEAD) && wd=$(mktemp -d "$T/wd.XXXXXX") && export mb wd && eval "$(sed -n '/^show()/p;/^gr()/p;/^ign_norm()/p;/^ign_strings()/p' scripts/gate-ratchet.sh)" && eval "$(sed -n "/^IFS= read -r -d '' ESL_IGN/,/^base_ignores() {/p" scripts/gate-ratchet.sh | sed '$d')" && eval "$(awk '/^base_ignores\(\)/,/^}/' scripts/gate-ratchet.sh)" && base_ignores "" | ign_norm | sort -u; rm -rf "$wd"); }
 al_with_eslint ig_scoped "export default [{ files: ['src/**'], ignores: ['src/x/**'], rules: { semi: 'error' } }];"
 check 0 "$(base_ign "$T/ig_scoped" | grep -c 'src/x')" "ignores: a file-scoped ignores is not a global ignore"
 al_with_eslint ig_scoped_nested "export default [{ files: ['src/**'], ignores: ['src/x/**'] }, { ignores: ['dist/**'] }];"
@@ -515,6 +516,52 @@ check 1 "$EC" "checker exits non-zero: fails ($OUT)"
 # shellcheck disable=SC2016
 stub_base stub_forged3 'if [ "${1:-}" = --list-guarded ]; then exit 3; fi; exit 0'
 check 1 "$EC" "exit 3 from a base that holds the harness: fails ($OUT)"
+
+# Fail-closed probes: git and grep errors are never read as "absent" or "no match". Allowed outcomes only: found, or truly missing in a valid base.
+# shim <name> <real-tool> <deny-ERE>: a PATH dir whose <real-tool> exits 2 (git: 128) when its arguments match the ERE, and runs the real tool otherwise.
+shim() {
+  local d="$T/shim_$1" real; real=$(command -v "$2"); mkdir -p "$d"
+  printf '#!/usr/bin/env bash\nif printf "%%s " "$@" | /usr/bin/grep -Eq -- %q; then exit %s; fi\nexec %q "$@"\n' "$3" "$4" "$real" > "$d/$2"
+  chmod +x "$d/$2"; SHIM="$d"
+}
+# (a) real runner, base holds .claude/harness.json but no guarded file: the R1 exemption does not apply.
+mk harness_empty_list
+w="$T/harness_empty_list"; git -C "$w" checkout -q main && git -C "$w" rm -q -r scripts .claude/gates.txt .claude/bundle-budget.txt lefthook.yml tsconfig.json pyrightconfig.json
+mkdir -p "$w/.claude"; printf '{}\n' > "$w/.claude/harness.json"; git -C "$w" add -A && git -C "$w" commit -q --amend -m base && git -C "$w" checkout -q -B feat
+mkdir -p "$w/scripts"; cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"; cp "$SEEDT/.claude/ci-gates.sh" "$w/.claude/"
+printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$w/.claude/gates.txt"
+git -C "$w" add -A && git -C "$w" commit -q -m head && git -C "$w" update-ref refs/remotes/origin/main main
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 1 "$EC" "probe a: harness base with an empty guarded list fails ($OUT)"
+check 0 "$(printf '%s\n' "$OUT" | grep -c 'NOTE: the merge base')" "probe a: no R1 NOTE ($OUT)"
+# (b) end to end: head deletes the harness on a base that had it.
+mk harness_deleted
+w="$T/harness_deleted"; cp "$SEEDT/.claude/ci-gates.sh" "$w/.claude/"; printf '{}\n' > "$w/.claude/harness.json"
+printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' >> "$w/.claude/gates.txt"
+(cd "$w" && git add -A && git commit -q -m gates && git branch -f main HEAD && git update-ref refs/remotes/origin/main HEAD)
+edit "$w" git rm -q .claude/harness.json scripts/check-types.sh
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 1 "$EC" "probe b: a head that deletes the harness fails ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'WEAKENED scripts/check-types.sh')" "probe b: names the deleted gate script ($OUT)"
+# (c) missing base ref: no pass.
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet nosuchbranch 2>&1); EC=$?
+[ "$EC" -ne 0 ] && EC=nonzero; check nonzero "$EC" "probe c: an unresolvable base ref does not pass ($OUT)"
+# (c2) git fails while reading the merge base (not "absent"): rc 2, not the R1 pass. Legacy-style base, runner at head only.
+shim gitfail git 'ls-tree.*(harness[.]json|gates[.]txt)|cat-file.*(harness[.]json|gates[.]txt)' 128
+OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 2 "$EC" "probe c2: git error on the merge base reads as error, not absent ($OUT)"
+check 0 "$(printf '%s\n' "$OUT" | grep -c 'NOTE: the merge base')" "probe c2: no R1 NOTE on a git error ($OUT)"
+# (d) grep exit 2 inside a process substitution (marker path) and in the direct list-guarded path.
+shim grepfail grep 'complexity-ignore-allow' 2
+OUT=$(cd "$T/untouched" && PATH="$SHIM:$PATH" bash scripts/gate-ratchet.sh main 2>&1); EC=$?
+check 2 "$EC" "probe d: grep rc 2 in a loop source gives exit 2 ($OUT)"
+shim grepfail2 grep 'harness' 2
+OUT=$(cd "$T/legacy" && PATH="$SHIM:$PATH" bash scripts/gate-ratchet.sh --list-guarded main 2>&1); EC=$?
+check 2 "$EC" "probe d2: grep rc 2 in --list-guarded gives exit 2, not 3 ($OUT)"
+# (e) legitimate route: R1 unchanged (adoption base, no harness, no guarded files) still passes.
+OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 0 "$EC" "probe e: adoption base without harness still passes ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'NOTE: the merge base')" "probe e: NOTE printed ($OUT)"
 
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

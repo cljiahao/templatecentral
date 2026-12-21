@@ -1,0 +1,1 @@
+- The seeded ratchet gate now fails closed on a tool error: a `grep` that exits 2 or more stops `gate-ratchet.sh` with exit 2 instead of reading as "no match", and `ci-gates.sh ratchet` tells a path missing in a valid merge base apart from a git failure (exit 2) before it takes the adoption-base exemption.
