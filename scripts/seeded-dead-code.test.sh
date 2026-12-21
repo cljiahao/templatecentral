@@ -85,6 +85,10 @@ JSON
 run "$D" KNIP_REPORT="$T/export.json" KNIP_RC=1
 check 1 "$EC" "a planted unused export fails ($OUT)"
 has "src/lib/util.ts:7: unused export helper" "$OUT" "the export is named with file and line"
+has "Fix (TypeScript): delete the unused file, export" "$OUT" "a TypeScript finding is followed by the fix"
+has "entry in knip.jsonc" "$OUT" "the fix names the allowed leftover for a false positive"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'Fix (TypeScript)')" "the TypeScript fix prints once, not per finding"
+hasnt "Fix (Python)" "$OUT" "a TypeScript finding prints no Python fix"
 
 new_ts unusedfile
 cat > "$T/file.json" << 'JSON'
@@ -143,6 +147,9 @@ printf 'src/api/svc.py:12: unused function '"'"'orphan'"'"' (60%% confidence)\n'
 run "$D" VULT_OUT="$T/vult.txt" VULT_RC=3
 check 1 "$EC" "a planted unused Python function fails ($OUT)"
 has "src/api/svc.py:12: unused function 'orphan'" "$OUT" "the function is named with file and line"
+has "Fix (Python): delete the unused function" "$OUT" "a Python finding is followed by the fix"
+has "ignore_names or ignore_decorators" "$OUT" "the fix names the vulture allow-list"
+hasnt "Fix (TypeScript)" "$OUT" "a Python finding prints no TypeScript fix"
 
 new_py pycrash
 run "$D" VULT_RC=2
