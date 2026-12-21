@@ -1,0 +1,1 @@
+- Seeded review checklist gains three lenses from pstack: `root-cause` (a guard or default that hides a bug), `blast-radius` (a changed shared symbol with an unchecked consumer) and `boundary-parse` (an external value used without a schema parse). One line each; no new gate.
