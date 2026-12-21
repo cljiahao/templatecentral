@@ -23,6 +23,8 @@ declare -F count_in > /dev/null || { echo "check-dead-code: scripts/lib.sh is em
 
 failed=0
 checked=0
+ts_found=0
+py_found=0
 # Prints a failure line and marks the run failed, so every broken app shows in one run.
 fail() {
   printf 'check-dead-code: FAIL: %s\n' "$1" >&2
@@ -166,6 +168,7 @@ check_ts() {
     # Paths are relative to the app folder; prefix the folder so the finding names the file from the repository root.
     if [ "$dir" = . ]; then cat "$tmp/knip.lines" >&2; else sed "s#^#${dir#./}/#" "$tmp/knip.lines" >&2; fi
     failed=1
+    ts_found=1
   fi
 }
 
@@ -204,6 +207,7 @@ check_py() {
   if [ -s "$out" ]; then
     if [ "$dir" = . ]; then cat "$out" >&2; else sed "s#^#${dir#./}/#" "$out" >&2; fi
     failed=1
+    py_found=1
   fi
 }
 
@@ -216,6 +220,13 @@ while IFS= read -r dir; do
   check_py "$dir"
 done < "$tmp/py.sorted"
 
+# One fix line per finding kind, after all findings. It never starts with "path:line:", so the baseline reader skips it.
+if [ "$ts_found" -eq 1 ]; then
+  echo "check-dead-code: Fix (TypeScript): delete the unused file, export, type or dependency (pnpm remove <name> for a dependency), or import it where it belongs. A real false positive (a dynamic import, a framework entry) gets an entry in knip.jsonc (entry, ignoreIssues, ignoreDependencies or ignoreUnresolved) with a comment saying why." >&2
+fi
+if [ "$py_found" -eq 1 ]; then
+  echo "check-dead-code: Fix (Python): delete the unused function, class, variable or import, or call it where it belongs. A real false positive (a name read by a framework) gets an entry in [tool.vulture] in pyproject.toml (ignore_names or ignore_decorators) with a reason comment." >&2
+fi
 if [ "$failed" -eq 1 ]; then
   exit 1
 fi
