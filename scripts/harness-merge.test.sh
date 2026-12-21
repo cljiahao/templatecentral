@@ -365,7 +365,7 @@ contains "verify re-baselined: the first dropped line is named" "project-only-li
 contains "verify re-baselined: the omitted count is named" "and 5 more line(s) not shown" "$out"
 case "$out" in *project-only-line-25*) echo "FAIL verify re-baselined: line 25 should be cut"; fail=1 ;; *) echo "ok   verify re-baselined: lines past 20 are cut" ;; esac
 
-# ---- a dropped NAME= line that project code reads is named in a WARN; a dropped guard= line gets the compat block instead (see harness-compat-guard.test.sh)
+# ---- a dropped NAME= line that project code reads is named in a WARN; the 7.x guard= line is one such name (no compat block is kept for it)
 { echo '#!/usr/bin/env bash'; echo "guard='no-em-dash'"; echo 'echo only-text-line'; } >"$T/vh-guard.sh"
 { echo '#!/usr/bin/env bash'; echo "limit='5'"; echo 'echo only-text-line'; } >"$T/vh-limit.sh"
 warnfix() { # <name> <file to add to the project, relative> <content> [old verify-harness body, default vh-guard.sh]
@@ -383,9 +383,8 @@ check "dropped-key WARN: project file untouched" 1 "$(grep -c 'limit=' "$d/test/
 check "dropped-key WARN: no compat block for another key" 0 "$(grep -c '^# begin templatecentral compat guard=' "$d/.claude/verify-harness.sh")"
 d=$(warnfix wg1g test/architecture/no-em-dash.test.ts "const m = text.match(/^guard='(.+)'\$/m); // ^guard=")
 out=$(run "$d" .claude/verify-harness.sh); check "guard= reader: merge exits 0" 0 $?
-contains "guard= reader: the compat block is named" "ends with a marked compat block" "$out"
-check "guard= reader: one marked block with one guard= line" "1 1 1" "$(grep -c '^# begin templatecentral compat guard=' "$d/.claude/verify-harness.sh") $(grep -c '^# end templatecentral compat guard=' "$d/.claude/verify-harness.sh") $(grep -c '^guard=' "$d/.claude/verify-harness.sh")"
-check "guard= reader: the starting line matches nothing" "guard='^\$'" "$(grep '^guard=' "$d/.claude/verify-harness.sh")"
+contains "guard= reader: named in the WARN" "WARN: project files outside .claude/" "$out"
+check "guard= reader: the line is gone and no compat block is kept" 0 "$(grep -c 'guard=' "$d/.claude/verify-harness.sh")"
 check "guard= reader: project file untouched" 1 "$(grep -c 'guard=' "$d/test/architecture/no-em-dash.test.ts")"
 d=$(warnfix wg2 src/readme.txt "nothing here reads that")
 out=$(run "$d" .claude/verify-harness.sh); check "no reader: merge exits 0" 0 $?

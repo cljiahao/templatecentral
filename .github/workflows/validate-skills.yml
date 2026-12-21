@@ -184,8 +184,6 @@ jobs:
         run: bash scripts/adopt-unsupported-stack.test.sh
       - name: Harness merge tests
         run: bash scripts/harness-merge.test.sh
-      - name: Harness compat guard= tests
-        run: bash scripts/harness-compat-guard.test.sh
       - name: Harness refresh manifest key tests
         run: bash scripts/harness-refresh-keys.test.sh
       - name: Regen-harness retired rows tests

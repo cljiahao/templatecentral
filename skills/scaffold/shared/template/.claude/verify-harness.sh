@@ -182,71 +182,6 @@ if [ -z "$listing" ]; then
 fi
 guarded=$(printf '%s\n' "$listing" | awk -F'\t' '$3 == 1 { print $2 }')
 
-# Compat guard= line: a project test may read `guard='<regex>'` from this file (the 7.x interface). A migrate merge adds one marked block holding that line; regen-harness.sh rewrites it from `--guard-line`, so the list is still derived once, by gate-ratchet.sh --list-guarded.
-# --guard-line prints the line for the guarded files listed now: each path escaped whole, so the regex matches those files and nothing else. A path holding a quote or a control character cannot be written inside the quoted line: exit 2.
-# gl_old_tracked <ok|skip>: the tracked files of the old hook manager's folder, read NUL-safe; "ok" prints the paths the guard= line can hold, "skip" those it cannot (a quote or a control character, a newline included), which are left off the line.
-gl_old_tracked() {
-  local gl_q
-  git ls-files -z -- ".hus""ky" 2> /dev/null | while IFS= read -r -d '' gl_q; do
-    case "$gl_q" in *\'* | *[[:cntrl:]]*) [ "$1" = skip ] && printf '%s\n' "$gl_q" | tr '[:cntrl:]' '?' ;; *) [ "$1" = ok ] && printf '%s\n' "$gl_q" ;; esac
-  done
-  return 0
-}
-gl_make() { # prints the guard= line for the guarded files listed now; 2 if a path cannot be written in it
-  local gl_val="" gl_p
-  # The hook folder of the old hook manager is exempt while git tracks it (the 7.x line listed it, and a project test that exempts the guarded files from a text check would otherwise fail on files the adoption keeps until its own follow-up change removes them). Each tracked path is escaped whole like the guarded ones; once the folder is removed from git the line drops it, which regen-harness.sh and the refresh rewrite.
-  while IFS= read -r gl_p; do
-    [ -n "$gl_p" ] || continue
-    [ -e "$gl_p" ] || [ -L "$gl_p" ] || continue   # a file only HEAD lists (deleted in the tree) is left off, so the line is the same before and after the commit that records the deletion
-    case "$gl_p" in *\'* | *[[:cntrl:]]*) echo "verify-harness: --guard-line: the guarded path '$gl_p' holds a quote or control character, so it cannot be written in a guard= line" >&2; return 2 ;; esac
-    gl_val="$gl_val${gl_val:+|}$(printf '%s' "$gl_p" | sed 's/[][\\.*+?(){}|^$]/\\&/g')"
-  done <<EOF_GL
-$({ printf '%s\n' "$guarded"; gl_old_tracked ok; } | LC_ALL=C sort -u)
-EOF_GL
-  [ -n "$gl_val" ] || { echo "verify-harness: --guard-line: no guarded file is listed" >&2; return 2; }
-  printf "guard='^(%s)\$'\n" "$gl_val"
-}
-if [ "${1:-}" = --guard-line ]; then
-  gl_make || exit 2
-  exit 0
-fi
-# A tracked name in the old hook folder that the line cannot hold is left off it and never fails the run: the folder is kept on purpose until its own removal change.
-if grep -q '^# begin templatecentral compat guard=' .claude/verify-harness.sh 2> /dev/null; then
-  gl_skipped=$(gl_old_tracked skip)
-  [ -z "$gl_skipped" ] || printf 'NOTE: not exempt in the guard= line (a quote or control character in the name): %s\n' "$(printf '%s' "$gl_skipped" | tr '\n' ' ')" >&2
-fi
-# With the block present it must be well formed and its pattern must cover every guarded file: a short or edited pattern fails closed, and a longer one only widens what a project test exempts. A project that has no block is not checked.
-cg_begin='# begin templatecentral compat guard='
-cg_end='# end templatecentral compat guard='
-cg_nb=$(grep -c -- "^$cg_begin" .claude/verify-harness.sh || true)
-cg_drift=0
-if [ "$cg_nb" -gt 0 ]; then
-  cg_ne=$(grep -c -- "^$cg_end" .claude/verify-harness.sh || true)
-  cg_n=$(grep -c "^guard=" .claude/verify-harness.sh || true)
-  cg_body=$(awk -v b="$cg_begin" -v e="$cg_end" 'index($0, b) == 1 { on = 1; next } index($0, e) == 1 { on = 0; next } on { print }' .claude/verify-harness.sh)
-  cg_val=${cg_body#"guard='"}
-  if [ "$cg_nb" -ne 1 ] || [ "$cg_ne" -ne 1 ] || [ "$cg_n" -ne 1 ] || [[ $cg_body == *$'\n'* ]] || [ "$cg_val" = "$cg_body" ] || [ "${cg_val%\'}" = "$cg_val" ] || [ -z "${cg_val%\'}" ] || [[ ${cg_val%\'} == *\'* ]]; then
-    echo "GUARD BLOCK MALFORMED: .claude/verify-harness.sh must hold exactly one guard= block with one guard='<regex>' line (and no other line starting guard=); run: bash .claude/regen-harness.sh" >&2
-    cg_drift=1
-  else
-    cg_val=${cg_val%\'}
-    while IFS= read -r cg_p; do
-      [ -n "$cg_p" ] || continue
-      [ -e "$cg_p" ] || [ -L "$cg_p" ] || continue   # same rule as gl_make: a deleted file needs no exemption
-      if ! [[ $cg_p =~ $cg_val ]]; then echo "GUARD LINE SHORT: the guard= line in .claude/verify-harness.sh does not match $cg_p, which gate-ratchet.sh --list-guarded lists; run: bash .claude/regen-harness.sh (a human step)" >&2; cg_drift=1; fi
-    done <<EOF_CG
-$guarded
-EOF_CG
-    # Exactly the line --guard-line prints: a wider pattern (^.*$) would exempt files the list does not guard, so it fails too.
-    if [ "$cg_drift" -eq 0 ]; then
-      cg_rc=0; cg_want=$(gl_make 2>&1) || cg_rc=$?
-      if [ "$cg_rc" -ne 0 ]; then
-        printf '%s\n' "$cg_want" >&2; cg_drift=1   # the real cause (a path that cannot be written, or no guarded file), not a wide pattern
-      elif [ "$cg_body" != "$cg_want" ]; then echo "GUARD LINE WIDE: the guard= line in .claude/verify-harness.sh is not the line 'verify-harness.sh --guard-line' prints; run: bash .claude/regen-harness.sh (a human step)" >&2; cg_drift=1; fi
-    fi
-  fi
-fi
-
 read_manifest() {
   if command -v jq >/dev/null 2>&1; then
     jq -er '.seeded_files | to_entries[] | "\(.value.path)\t\(.value.origin_hash)"' "$manifest"
@@ -322,7 +257,7 @@ if [[ $flat =~ \"refresh\"[[:space:]]*:[[:space:]]*\"partial\" ]]; then
   echo "verify-harness: WARNING: the harness is only partly updated: $manifest records \"refresh\": \"partial\", so its version stamp does not mean every gate is present. Run the refresh dry run (harness-refresh.sh <project>) to list the files that are missing or wait for a merge." >&2
 fi
 
-drift=$cg_drift; checked=0; unfilled=0
+drift=0; checked=0; unfilled=0
 # Exact line match over a newline-delimited list, in the shell: no fork, no here-string, no pipe.
 nl=$'\n'
 guarded_nl="$nl$guarded$nl"
