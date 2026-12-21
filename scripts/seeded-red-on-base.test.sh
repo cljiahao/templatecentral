@@ -212,6 +212,62 @@ done
 fresh ts; rm -rf "$T/origin.git"; git init -q --bare "$T/origin.git"; fixsrc; frag bug.fixed.md; commit fix
 run ts; check 0 "$EC" "first push: an empty origin exits 0 ($OUT)"; has "first push" "$OUT" "first push: its own line"
 
+# ---- ci-gates.sh redonbase, py: the lazy dev environment. python and uv are shims, so it runs offline.
+CIG="$SH/template/.claude/ci-gates.sh"
+mkdir -p "$T/pyshim"
+cat > "$T/pyshim/python" << 'SH'
+#!/usr/bin/env bash
+# "-m pytest --version": exit PY_HAS_PYTEST (default 1, pytest missing). "-I -m venv --without-pip DIR": makes DIR/bin/python.
+case "$*" in
+  *"-m pytest --version"*) exit "${PY_HAS_PYTEST:-1}" ;;
+  *"-m venv"*) d=${!#}; mkdir -p "$d/bin" && : > "$d/bin/python"; exit $? ;;
+esac
+exit 9
+SH
+cat > "$T/pyshim/uv" << 'SH'
+#!/usr/bin/env bash
+# Logs each call; UV_FAIL=req or dev makes that install fail.
+printf '%s\n' "$*" >> "$UV_LOG"
+case "$*" in
+  *requirements-dev.txt*) [ "${UV_FAIL:-}" != dev ] || exit 1 ;;
+  *requirements.txt*) [ "${UV_FAIL:-}" != req ] || exit 1 ;;
+esac
+exit 0
+SH
+chmod +x "$T/pyshim/python" "$T/pyshim/uv"
+rob_ci() { # rob_ci [env...]: py project with a fixed fragment added; sets OUT, EC, UVL (uv log), SEEN (what the gate script saw)
+  fresh py; fixsrc; frag bug.fixed.md
+  mkdir -p "$W/.claude"
+  cp "$CIG" "$W/.claude/ci-gates.sh"
+  printf 'redonbase|scripts/check-red-on-base.sh|ci-gates.sh redonbase\n' > "$W/.claude/gates.txt"
+  printf '[project]\nname = "x"\n' > "$W/pyproject.toml"
+  printf 'a==1 --hash=sha256:00\n' > "$W/requirements.txt"
+  printf 'pytest==1\n' > "$W/requirements-dev.txt"
+  printf '#!/usr/bin/env bash\necho "ve=${VIRTUAL_ENV:-}" > "$SEEN_FILE"\nexit 0\n' > "$W/scripts/check-red-on-base.sh"
+  commit fix
+  UVL="$T/uv$N.log"; SEEN="$T/seen$N"; : > "$UVL"
+  OUT=$(cd "$W" && env -u RUNNER_TEMP -u AGENT_TEMPDIRECTORY TMPDIR="$TM" PATH="$T/pyshim:$REALPATH" UV_LOG="$UVL" SEEN_FILE="$SEEN" "$@" "$BASH_BIN" .claude/ci-gates.sh redonbase main 2>&1)
+  EC=$?
+}
+left_envs() { find "$TM" -maxdepth 1 -name 'rob-venv.*' | wc -l | tr -d ' '; }
+nuv() { wc -l < "$UVL" | tr -d ' '; }
+rob_ci
+check 0 "$EC" "V1: pytest missing, installs run, gate script runs ($OUT)"
+check 2 "$(nuv)" "V1: two uv installs"
+has "requirements.txt" "$(sed -n 1p "$UVL")" "V1: requirements.txt first"
+has "--require-hashes" "$(sed -n 1p "$UVL")" "V1: hashes required"
+has "requirements-dev.txt" "$(sed -n 2p "$UVL")" "V1: requirements-dev.txt second"
+has "rob-venv." "$(cat "$SEEN" 2> /dev/null)" "V1: gate script saw the temp environment"
+check 0 "$(left_envs)" "V1: temp environment removed"
+rob_ci UV_FAIL=dev
+check 1 "$EC" "V2: failed dev install exits 1 ($OUT)"; has "requirements-dev.txt" "$OUT" "V2: message names the file"
+check 2 "$(nuv)" "V2: both installs were tried"
+check 0 "$([ -e "$SEEN" ] && echo 1 || echo 0)" "V2: gate script did not run"; check 0 "$(left_envs)" "V2: temp environment removed"
+rob_ci UV_FAIL=req
+check 1 "$EC" "V3: failed requirements install exits 1 ($OUT)"; check 1 "$(nuv)" "V3: dev install not tried"; check 0 "$(left_envs)" "V3: temp environment removed"
+rob_ci PY_HAS_PYTEST=0
+check 0 "$EC" "V4: pytest present, no install ($OUT)"; check 0 "$(nuv)" "V4: uv not called"
+
 [ "$FAIL" -eq 0 ] && echo "seeded-red-on-base: all $PASS checks passed" && exit 0
 echo "seeded-red-on-base: $FAIL failed, $PASS passed"
 exit 1
