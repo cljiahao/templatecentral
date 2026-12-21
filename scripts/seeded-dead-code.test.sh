@@ -148,8 +148,21 @@ run "$D" VULT_OUT="$T/vult.txt" VULT_RC=3
 check 1 "$EC" "a planted unused Python function fails ($OUT)"
 has "src/api/svc.py:12: unused function 'orphan'" "$OUT" "the function is named with file and line"
 has "Fix (Python): delete the unused function" "$OUT" "a Python finding is followed by the fix"
-has "ignore_names or ignore_decorators" "$OUT" "the fix names the vulture allow-list"
+has "ignore_names, ignore_decorators or exclude" "$OUT" "the fix names the vulture allow-list"
 hasnt "Fix (TypeScript)" "$OUT" "a Python finding prints no TypeScript fix"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'Fix (Python)')" "the Python fix prints once"
+
+# Findings in two apps of one stack: the fix line still prints once, not once per app or finding.
+new_py pytwo api1
+mkdir -p "$D/api2"
+printf 'fastapi==0.115.0\n' > "$D/api2/requirements.txt"
+cp "$PYPROJECT" "$D/api2/pyproject.toml"
+printf 'src/api/a.py:1: unused function '"'"'a'"'"' (60%% confidence)\nsrc/api/b.py:2: unused function '"'"'b'"'"' (60%% confidence)\n' > "$T/vult2.txt"
+run "$D" VULT_OUT="$T/vult2.txt" VULT_RC=3
+check 1 "$EC" "findings in two fastapi apps fail ($OUT)"
+has "api1/src/api/a.py:1" "$OUT" "the first app's finding is named"
+has "api2/src/api/b.py:2" "$OUT" "the second app's finding is named"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'Fix (Python)')" "two apps, four findings: the Python fix prints once"
 
 new_py pycrash
 run "$D" VULT_RC=2

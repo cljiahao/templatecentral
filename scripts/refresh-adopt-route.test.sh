@@ -921,6 +921,14 @@ out=$(runp "$T/f7" --apply --route adopt)
 eq "yes" "$(present "$T/f7/.claude/test-count.txt")" "no manifest yet: the first apply writes .claude/test-count.txt"
 contains "no manifest yet: a git hook not installed is a NOTE" "NOTE git hook pre-commit:" "$out"
 absent "no manifest yet: no FAIL for a git hook" "FAIL git hook" "$out"
+# a manifest deleted by accident on a project that already has .claude/test-count.txt is not a first apply: the live FAILs stay
+seed "$T/f11" nestjs adopt
+rm -f "$T/f11/.claude/harness.json" "$T/f11/.git/hooks/pre-commit" "$T/f11/.git/hooks/commit-msg" "$T/f11/.git/hooks/pre-push"
+[ -f "$T/f11/.claude/test-count.txt" ] || echo 1 >"$T/f11/.claude/test-count.txt"
+commit_all "$T/f11" f11
+out=$(runp "$T/f11" --apply --route adopt)
+contains "manifest deleted, test-count.txt present: a git hook not installed is a FAIL" "FAIL git hook pre-commit:" "$out"
+absent "manifest deleted, test-count.txt present: no first-apply NOTE" "NOTE git hook pre-commit:" "$out"
 # the manifest step then records the project's own coverage config without marking the manifest partial or dropping the version (proof run A3)
 seed "$T/f8" nestjs adopt
 printf '// the project own coverage floor\nexport default {};\n' >"$T/f8/vitest.config.mts"
@@ -929,6 +937,26 @@ TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/f8" >"$T/f8.out
 eq "0" "$(grep -c '"refresh": "partial"' "$T/f8/.claude/harness.json")" "own vitest config: the manifest is not partial"
 eq "0" "$(grep -c '"templatecentral_version": "0.0.0"' "$T/f8/.claude/harness.json")" "own vitest config: the version is not 0.0.0"
 eq "0" "$(grep -c 'NOT RECORDED AS CURRENT: vitest' "$T/f8.out")" "own vitest config: no NOT RECORDED line"
+eq "$(sha "$ROOT/skills/scaffold/nestjs/template/vitest.config.mts")" "$(sed -n 's/.*"vitest.config.mts": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$T/f8/.claude/harness.json")" "own vitest config: the recorded hash is the template hash"
+# the same for the other exempt configs: vitest.config.ts (nextjs) and vite.config.ts (vite-react)
+for pair in "nextjs vitest.config.ts" "vite-react vite.config.ts"; do
+  read -r st_ cfg_ <<<"$pair"
+  set -- "$st_" "$cfg_"
+  seed "$T/f9-$1" "$1" adopt
+  printf '// the project own coverage floor\nexport default { test: {} };\n' >"$T/f9-$1/$2"
+  rm -f "$T/f9-$1/.claude/harness.json"
+  TC_ROUTE=adopt TC_STACK=$1 TC_PART=manifest bash "$COPY" "$T/f9-$1" >"$T/f9-$1.out" 2>&1
+  eq "0" "$(grep -c '"refresh": "partial"' "$T/f9-$1/.claude/harness.json")" "own $2 ($1): the manifest is not partial"
+  eq "0" "$(grep -c 'NOT RECORDED AS CURRENT' "$T/f9-$1.out")" "own $2 ($1): no NOT RECORDED line"
+  eq "$(sha "$ROOT/skills/scaffold/$1/template/$2")" "$(sed -n "s/.*\"$2\": { \"origin_hash\": \"\([0-9a-f]*\)\".*/\1/p" "$T/f9-$1/.claude/harness.json")" "own $2 ($1): the recorded hash is the template hash"
+done
+# control: a drifted harness file that is not an exempt config still marks the manifest partial
+seed "$T/f10" nestjs adopt
+printf '# drifted\n' >>"$T/f10/scripts/lib.sh"
+rm -f "$T/f10/.claude/harness.json"
+TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/f10" >"$T/f10.out" 2>&1
+eq "1" "$(grep -c '"refresh": "partial"' "$T/f10/.claude/harness.json")" "drifted scripts/lib.sh: the manifest is partial"
+eq "1" "$(grep -c 'NOT RECORDED AS CURRENT: scripts/lib.sh' "$T/f10.out")" "drifted scripts/lib.sh: the NOT RECORDED line names it"
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
 # shard_of: the slice each job runs in (5 slices; the misc cases and the route defects are each cut into consecutive parts at section boundaries).
