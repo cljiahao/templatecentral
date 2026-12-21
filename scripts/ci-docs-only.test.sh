@@ -153,7 +153,7 @@ check 1 "$(ac "$(needs_json success docs-only skipped | jq '.["small-gates"].res
 # --- docs-reading checks stay in an always-run job ---
 # A docs-only PR that breaks a docs claim must fail a job that runs on docs-only PRs. Archive the committed tree,
 # break the docs, confirm the classifier says docs-only, and that the always-run checks fail.
-check "$(wfq docs-steps | grep -c .)" 4 "docs-checks job holds the doc sync, doc sync tests, docs check tests and version check"
+check "$(wfq docs-steps | grep -c .)" 5 "docs-checks job holds the doc sync, doc sync tests, docs check tests, practice map test and version check"
 check "" "$(wfq docs-gated)" "no docs-reading script is left in a gated job"
 X="$T/tree"; rm -rf "$X"; mkdir -p "$X"; (cd "$ROOT" && git archive HEAD) | tar -x -C "$X"
 cp "$ROOT/scripts/ci-docs-only.sh" "$X/scripts/" 2>/dev/null
