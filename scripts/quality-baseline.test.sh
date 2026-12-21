@@ -466,6 +466,61 @@ excl_delta() { # excl_delta <file> <content> <delta>
   check "exclusion delta $3: $1 $2" "$((base_excl + $3))" "$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")"
   rm -f "$gp/$1"
 }
+# the harness's own seeded entries (the seeded .jscpd.json ignore list, the ignores tc-copy.sh adds to eslint.config.*) are not project-added exclusions
+seed_jscpd='{ "ignore": ["**/*.{test,spec}.{ts,tsx}", "**/*.d.ts", "node_modules/**", "dist/**", "build/**", ".next/**", "coverage/**"] }'
+excl_delta .jscpd.json "$seed_jscpd" 0
+excl_delta .jscpd.json '{ "ignore": [
+  "**/*.d.ts",
+  "node_modules/**",
+  "coverage/**"
+] }' 0
+excl_delta .jscpd.json '{ "ignore": ["node_modules/**", "src/legacy/**"] }' 1
+excl_delta .jscpd.json '{ "ignore": ["src/legacy/**", "node_modules/**"] }' 1
+excl_delta .jscpd.json "{ \"ignore\": [\"**/tests/**\"] }" 1
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**'] }, { ignores: ['.claude/.harness-base/**', 'scripts/{check-comments,duplicate-tests-ts,check-route-logging}.mjs'] }];" 0
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', 'src/legacy/**'] }];" 1
+excl_delta eslint.config.mjs "export default [{ ignores: ['src/legacy/**', 'coverage/**'] }];" 1
+excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["coverage/**"] } } };' 1
+# fresh adoption: the harness writes those lines after the baseline; compare right after reports no WORSE row, and exits 0
+excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project had no such file before the adoption wrote it
+  e1=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")
+  printf '%s\n' "$3" >"$gp/$2"; e2=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")
+  rm -f "$gp/$2"
+  check "$1: count unchanged" "$e1" "$e2"
+  tbl before 4 2 80.0% 3 1.5% 2 "$e1" >"$T/xb.md"; TBL_TREE=dirty tbl after 4 2 80.0% 3 1.5% 2 "$e2" >"$T/xa.md"
+  bash "$SCRIPT" --compare "$T/xb.md" "$T/xa.md" >"$T/xo.txt" 2>&1; rc=$?
+  check "$1: compare has no WORSE row" 0 "$(grep -c WORSE "$T/xo.txt")"
+  check "$1: compare does not exit 1" 0 "$([ "$rc" = 1 ] && echo 1 || echo 0)"
+}
+excl_pair_same "fresh adoption seeds .jscpd.json" .jscpd.json "$seed_jscpd"
+# the exemption is read from the plugin's own files at run time: a changed template entry is followed, a missing or unparseable one exempts nothing
+mkdir -p "$T/pg/skills/migrate/general" "$T/pg/skills/scaffold/shared/template-ts"
+cp "$SCRIPT" "$T/pg/skills/migrate/general/quality-baseline.sh"
+mkdir -p "$T/pg/skills/scaffold/shared/template/scripts"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/seeded-files.sh" "$T/pg/skills/scaffold/shared/template/scripts/seeded-files.sh"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/template.manifest" "$T/pg/skills/scaffold/shared/template.manifest"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/seeded-ignores.txt" "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
+printf '%s\n' '{ "ignore": ["only/this/**"] }' >"$T/pg/skills/scaffold/shared/template-ts/.jscpd.json"
+pg_excl() { printf '%s\n' "$1" >"$gp/$2"; value "coverage, lint and Sonar exclusions" "$(bash "$T/pg/skills/migrate/general/quality-baseline.sh" "$gp" --static)"; rm -f "$gp/$2"; }
+check "template entry changed: the new entry is exempt" "$base_excl" "$(pg_excl '{ "ignore": ["only/this/**"] }' .jscpd.json)"
+check "template entry changed: the old default entry is no longer exempt" "$((base_excl + 1))" "$(pg_excl '{ "ignore": ["node_modules/**"] }' .jscpd.json)"
+printf '%s\n' 'not json' >"$T/pg/skills/scaffold/shared/template-ts/.jscpd.json"
+check "template unparseable: nothing is exempt" "$((base_excl + 1))" "$(pg_excl '{ "ignore": ["only/this/**"] }' .jscpd.json)"
+rm -f "$T/pg/skills/scaffold/shared/template-ts/.jscpd.json"
+check "template missing: nothing is exempt" "$((base_excl + 1))" "$(pg_excl '{ "ignore": ["only/this/**"] }' .jscpd.json)"
+sed -i.bak 's|^coverage-ignore=.*|coverage-ignore=other/**|' "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
+check "seeded-ignores.txt changed: the new eslint entry is exempt" "$base_excl" "$(pg_excl "export default [{ ignores: ['other/**'] }];" eslint.config.mjs)"
+check "seeded-ignores.txt changed: the old eslint entry is no longer exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['coverage/**'] }];" eslint.config.mjs)"
+rm -f "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
+check "seeded-ignores.txt missing: nothing is exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['other/**'] }];" eslint.config.mjs)"
+printf '%s\n' "$seed_jscpd" >"$gp/.jscpd.json"
+e1=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")
+printf '%s\n' '{ "ignore": ["**/*.d.ts", "src/legacy/**"] }' >"$gp/.jscpd.json"
+e2=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)"); rm -f "$gp/.jscpd.json"
+tbl before 4 2 80.0% 3 1.5% 2 "$e1" >"$T/xb.md"; TBL_TREE=dirty tbl after 4 2 80.0% 3 1.5% 2 "$e2" >"$T/xa.md"
+bash "$SCRIPT" --compare "$T/xb.md" "$T/xa.md" >"$T/xo.txt" 2>&1; check "a person's exclusion added after adoption: compare exits 1" 1 $?
+contains "a person's exclusion added after adoption: WORSE row" WORSE "$(cat "$T/xo.txt")"
+
 excl_delta eslint.config.mjs "export default [{ rules: { 'complexity': ['error', { max: 0 }] } }];" 0
 excl_delta eslint.config.mjs "export default [{ rules: { 'max-depth': ['error', { max: 0 }], 'curly': 'error' } }];" 0
 excl_delta eslint.config.mjs "export default [{ rules: { 'x': ['off'] } }];" 1

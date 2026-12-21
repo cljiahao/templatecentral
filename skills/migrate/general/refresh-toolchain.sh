@@ -205,7 +205,11 @@ if [ "$V" = ts ]; then
 
   # The seeded scripts, the plugin's base copies and the seeded hooks are guarded harness files; they are not the project's code, so the project lint ignores exactly them (never a directory glob that would also hide a project hook), as the template config does. A rule that names sonarjs/cognitive-complexity for some extensions only gets a block for the rest, so the live check reaches every source file.
   ec=$P/eslint.config.mjs
-  ign="scripts/{check-comments,duplicate-tests-ts,check-route-logging}.mjs"
+  SEEDIG=$(dirname -- "$0")/../../scaffold/shared/seeded-ignores.txt
+  seed_scripts=$(sed -n 's/^scripts=//p' "$SEEDIG" 2>/dev/null | head -n 1)
+  base_ignore=$(sed -n 's/^base-ignore=//p' "$SEEDIG" 2>/dev/null | head -n 1)
+  { [ -n "$seed_scripts" ] && [ -n "$base_ignore" ]; } || stop "cannot read the seeded ignores from $SEEDIG"
+  ign="scripts/{$(printf '%s' "$seed_scripts" | tr ' ' ',')}.mjs"
   anchor='^(export default (\[|tseslint\.config\(|defineConfig\(\[?)|const [A-Za-z_][A-Za-z0-9_]* = (tseslint\.config\(|defineConfig\(\[?))$'
   # A config that exports the array itself is anchored on that line; the const form (a config call assigned to a name, exported below) counts only when it is the sole such line.
   anchor_ed='^export default (\[|tseslint\.config\(|defineConfig\(\[?)$'
@@ -253,32 +257,32 @@ if [ "$V" = ts ]; then
       else
         # shellcheck disable=SC2086
         node -e '
-          const fs = require("fs"), f = process.argv[1], ents = process.argv.slice(2), t = fs.readFileSync(f, "utf8");
+          const fs = require("fs"), f = process.argv[1], base = process.argv[2], ents = process.argv.slice(3), t = fs.readFileSync(f, "utf8");
           const ms = [...t.matchAll(/([\x27"])\.claude\/hooks\/\*\*\1/g)];
           const manual = (why) => { console.log("NOTE: eslint.config.mjs ignores .claude/hooks/** (" + why + "), which also hides your own hooks from the complexity check: replace it with the seeded hook files " + ents.map((e) => "\x27" + e + "\x27").join(", ") + " yourself."); process.exit(0); };
           if (ms.length !== 1) manual("it appears " + ms.length + " times");
           const i = ms[0].index, j = i + ms[0][0].length, pb = t.slice(0, i).trimEnd().slice(-1), pa = t.slice(j).trimStart()[0] || "";
           if (!(pb === "[" || pb === ",") || !(pa === "," || pa === "]" || pa === "/")) manual("it is not an element of an array");
           const ls = t.lastIndexOf("\n", i - 1) + 1, lead = t.slice(ls, i), own = /^[ \t]*$/.test(lead);
-          const q = [".claude/.harness-base/**", ...ents].map((e) => "\x27" + e + "\x27");
+          const q = [base, ...ents].map((e) => "\x27" + e + "\x27");
           fs.writeFileSync(f, t.slice(0, i) + q.join(own ? ",\n" + lead : ", ") + t.slice(j));
           console.log("Narrowed the ignore .claude/hooks/** in eslint.config.mjs to the " + ents.length + " seeded hook file(s) and .claude/.harness-base/**: your own hooks under .claude/hooks/ are linted now (record any finding with scripts/gate-baseline.sh).");
-        ' "$ec" $hooks || stop "cannot edit $ec"
+        ' "$ec" "$base_ignore" $hooks || stop "cannot edit $ec"
       fi
     fi
     ents=""
     # Each script is judged on its own: a config that already ignores one (an older release listed two) still gets the others, so plain eslint does not lint a seeded script the config misses.
     # Only the scripts the manifest seeds are ignored: a project's own script of the same name is project code and stays linted.
     sp0=$P/.claude/seeded-paths.txt; names=""
-    for n in check-comments duplicate-tests-ts check-route-logging; do
+    for n in $seed_scripts; do
       grep -qF -- "$n" "$ec" && continue
       if ! regular "$sp0" || grep -qxF "scripts/$n.mjs" "$sp0"; then names="${names:+$names,}$n"; fi
     done
     case $names in '') ;; *,*) ents="scripts/{$names}.mjs" ;; *) ents="scripts/$names.mjs" ;; esac
     if ! grep -Eq "['\"]\.claude/\*\*['\"]" "$ec"; then
       # An entry is listed only when the config lacks it in both quote styles and, for a seeded hook, the file is still in the project (a hook the records name but the project no longer has needs no ignore).
-      for e in '.claude/.harness-base/**' $hooks; do
-        case $e in .claude/.harness-base/*) ;; *) [ -e "$P/$e" ] || continue ;; esac
+      for e in "$base_ignore" $hooks; do
+        case $e in "$base_ignore") ;; *) [ -e "$P/$e" ] || continue ;; esac
         grep -qF -- "'$e'" "$ec" || grep -qF -- "\"$e\"" "$ec" || ents="${ents:+$ents$NL}$e"
       done
     fi
