@@ -28,12 +28,14 @@ MENTION='(scripts|[.]claude)/[A-Za-z0-9_@./-]*[A-Za-z0-9_@-]'
 
 # Prints "guard<TAB>path<TAB>1" for each guarded tracked file of ref $1, cwd-relative.
 list_guarded() {
-  local ref=$1 tr
+  local ref=$1 tr rc
   tr=$(mktemp "${TMPDIR:-/tmp}/gate-ratchet.XXXXXX") || die "cannot create a temporary file"
   git -c core.quotepath=false ls-tree -r --name-only "$ref" > "$tr" 2> /dev/null || { rm -f "$tr"; die "cannot list the tracked files of $ref"; }
   # Gate-bearing files are read in one git call; every scripts/ or .claude/ path they name is guarded too.
-  { grep -Ei '(^|/)([.]claude/(hooks/|[^/]*[.]sh$|settings[.]json$|gates[.]txt$|bundle-budget[.]txt$)|[.]gitleaks[.]toml$|lefthook[.]yml$|[.]lefthook/|[.]github/workflows/ci[.]yml$|azure-pipelines([^/]*|/[^/]*)[.]yml$|scripts/(check-[^/]*|gate-[^/]*|lib[.]sh|seeded-diff[.]sh|seeded-files[.]sh|set-coverage-floor[.]sh|remove-harness[.]sh|export-openapi[.](py|mjs))$|[.]claude/(review-checklist(-stack)?|registry-hosts|release-age-exclude)[.]txt$|[.]claude/skills/(skill-audit|test-consolidate)/SKILL[.]md$|(tsconfig|pyrightconfig)[.]json$)' "$tr" || true; } > "$tr.fixed"
-  { git grep -hoE "$MENTION" "$ref" -- ':(glob)**/.claude/hooks/**' ':(glob)**/.claude/*.sh' ':(glob)**/.claude/gates.txt' ':(glob)**/lefthook.yml' ':(glob)**/.lefthook/**' ':(glob)**/package.json' ':(glob)**/.github/workflows/*.yml' ':(glob)**/azure-pipelines*.yml' 2> /dev/null || true; } | sort -u > "$tr.mentions"
+  rc=0; grep -Ei '(^|/)([.]claude/(hooks/|[^/]*[.]sh$|settings[.]json$|gates[.]txt$|bundle-budget[.]txt$)|[.]gitleaks[.]toml$|lefthook[.]yml$|[.]lefthook/|[.]github/workflows/ci[.]yml$|azure-pipelines([^/]*|/[^/]*)[.]yml$|scripts/(check-[^/]*|gate-[^/]*|lib[.]sh|seeded-diff[.]sh|seeded-files[.]sh|set-coverage-floor[.]sh|remove-harness[.]sh|export-openapi[.](py|mjs))$|[.]claude/(review-checklist(-stack)?|registry-hosts|release-age-exclude)[.]txt$|[.]claude/skills/(skill-audit|test-consolidate)/SKILL[.]md$|(tsconfig|pyrightconfig)[.]json$)' "$tr" > "$tr.fixed" 2> /dev/null || rc=$?
+  [ "$rc" -le 1 ] || { rm -f "$tr" "$tr.fixed"; die "grep failed while deriving the guarded set (exit $rc)"; }
+  rc=0; git grep -hoE "$MENTION" "$ref" -- ':(glob)**/.claude/hooks/**' ':(glob)**/.claude/*.sh' ':(glob)**/.claude/gates.txt' ':(glob)**/lefthook.yml' ':(glob)**/.lefthook/**' ':(glob)**/package.json' ':(glob)**/.github/workflows/*.yml' ':(glob)**/azure-pipelines*.yml' 2> /dev/null | sort -u > "$tr.mentions"; rc=${PIPESTATUS[0]}
+  [ "$rc" -le 1 ] || { rm -f "$tr" "$tr.fixed" "$tr.mentions"; die "git grep failed while deriving the guarded set (exit $rc)"; }
   awk 'NR == FNR { m[$0] = 1; next } { p = $0; while (1) { if (p in m) { print; break }; i = index(p, "/"); if (!i) break; p = substr(p, i + 1) } }' "$tr.mentions" "$tr" >> "$tr.fixed" || { rm -f "$tr" "$tr.fixed" "$tr.mentions"; die "cannot derive the guarded set"; }
   sort -u "$tr.fixed" | awk '{ printf "guard\t%s\t1\n", $0 }'
   rm -f "$tr" "$tr.fixed" "$tr.mentions"
@@ -46,7 +48,9 @@ if [ "${1:-}" = --list-guarded ]; then
   if [ -z "$listed" ]; then
     # Nothing guarded: exit 3 only when the ref also holds no harness marker (the one lib.sh adoption_bootstrap uses), so a legacy adoption base is told apart from a broken checker. A ref with the harness and an empty list prints nothing and exits 0, which callers treat as a failure.
     tree=$(git ls-tree -r --name-only "$ref" 2> /dev/null) || die "cannot list the tracked files of $ref"
-    if ! printf '%s\n' "$tree" | grep -Ei '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$' > /dev/null; then
+    rc=0; printf '%s\n' "$tree" | grep -Ei '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$' > /dev/null || rc=$?
+    [ "$rc" -le 1 ] || die "grep failed while looking for the harness marker in $ref (exit $rc)"
+    if [ "$rc" -eq 1 ]; then
       echo "gate-ratchet: $ref has no harness and no guarded files; nothing to ratchet against" >&2
       exit 3
     fi
@@ -77,17 +81,24 @@ git -c core.quotepath=false ls-tree -r --name-only "$mb" > "$wd/base.paths" || d
 git -c core.quotepath=false ls-tree -r --name-only HEAD > "$wd/head.paths" || die "cannot list HEAD"
 weak=0
 finding() { printf '%s %s: %s\n' "$1" "$2" "$3"; weak=1; }
-head_has() { grep -Fxq -- "$1" "$wd/head.paths"; }
+# gr: grep whose only allowed outcomes are match (0) and no match (1). Any other exit (an unreadable file, a bad pattern) stops the gate with exit 2 and leaves a marker, so a grep inside a pipe or a command substitution cannot read as "no match".
+gr() {
+  local r=0
+  grep "$@" || r=$?
+  if [ "$r" -ge 2 ]; then printf 'gate-ratchet: grep failed (exit %s)\n' "$r" >&2; : > "$wd/grep.err"; exit 2; fi
+  return "$r"
+}
+head_has() { gr -Fxq -- "$1" "$wd/head.paths"; }
 # lc <text>: lower case, so a path compare cannot be bypassed by a case-variant name on a case-insensitive checkout.
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # show <ref> <path>: the file text with carriage returns removed.
 show() { git show "$1:./$2" 2> /dev/null | tr -d '\r'; }
 
 # num <ref> <path> <regex with one group>: the first whole number the group captures, or nothing.
-num() { show "$1" "$2" | sed -nE "s/.*$3.*/\\1/p" | grep -E '^[0-9]+$' | sed -n 1p; }
+num() { show "$1" "$2" | sed -nE "s/.*$3.*/\\1/p" | gr -E '^[0-9]+$' | sed -n 1p; }
 
 # has <ref> <path> <ERE>: the file at the ref matches the pattern (read through a temp file, not an early-exit pipe).
-has() { show "$1" "$2" > "$wd/has.txt"; grep -qE "$3" "$wd/has.txt"; }
+has() { show "$1" "$2" > "$wd/has.txt"; gr -qE "$3" "$wd/has.txt"; }
 
 # cmp_num <path> <regex> <min|max> <label>: a floor may not fall, a limit may not rise.
 cmp_num() {
@@ -180,20 +191,20 @@ branch_on() {
 
 # ruff_select <ref> <path>: the quoted entries of the first select array, one per line.
 ruff_select() {
-  show "$1" "$2" | awk '/^[[:space:]]*select[[:space:]]*=/ { on = 1 } on && !done { print } on && /]/ { done = 1 }' | grep -oE '"[^"]+"' | sort -u
+  show "$1" "$2" | awk '/^[[:space:]]*select[[:space:]]*=/ { on = 1 } on && !done { print } on && /]/ { done = 1 }' | gr -oE '"[^"]+"' | sort -u
 }
 
 # ruff_ignored <ref> <path>: the lines of the ruff tables (select arrays left out) that name C901, FIX*, BLE*, ASYNC* or A* codes, which are the Sonar-parity rules; a new such line is an ignore added for a guarded rule.
 ruff_ignored() {
   show "$1" "$2" | awk '/^[[:space:]]*\[/ { on = ($0 ~ /^[[:space:]]*\[tool[.]ruff/); insel = 0; next }
-    on { if ($0 ~ /^[[:space:]]*(extend-)?select[[:space:]]*=/) insel = 1; if (insel) { if ($0 ~ /]/) insel = 0; next } print }' | grep -E "[\"'](ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)[\"']" | sort -u || true
+    on { if ($0 ~ /^[[:space:]]*(extend-)?select[[:space:]]*=/) insel = 1; if (insel) { if ($0 ~ /]/) insel = 0; next } print }' | gr -E "[\"'](ALL|C|C9|C90|C901|FIX[0-9]*|BLE[0-9]*|ASYNC[0-9]*|A[0-9]*)[\"']" | sort -u || true
 }
 
 # rank <mode>: pyright type-checking modes in strictness order.
 rank() { case "$1" in off) echo 0 ;; basic) echo 1 ;; standard) echo 2 ;; strict) echo 3 ;; *) echo -1 ;; esac; }
 
 # off_count <ref> <path>: how many eslint rules are set to off.
-off_count() { show "$1" "$2" | grep -cE "['\"]off['\"]|:[[:space:]]*0[,[:space:]}]" || true; }
+off_count() { show "$1" "$2" | gr -cE "['\"]off['\"]|:[[:space:]]*0[,[:space:]}]" || true; }
 
 # COG_STRIP: reads an eslint config on stdin and prints it with every comment removed (line comments, block comments across lines, trailing comments) and line breaks turned into spaces. Strings and template literals are copied as they are, so a "//" inside a string stays.
 IFS= read -r -d '' COG_STRIP << 'JS' || true
@@ -216,22 +227,22 @@ cog_read() {
   sevre="($q(error|warn|off)$q|[012])"
   if ! command -v node > /dev/null 2>&1; then
     show "$1" "$2" > "$wd/cog.raw"
-    if grep -F 'sonarjs/cognitive-complexity' "$wd/cog.raw" > /dev/null; then echo nonode; else echo absent; fi
+    if gr -F 'sonarjs/cognitive-complexity' "$wd/cog.raw" > /dev/null; then echo nonode; else echo absent; fi
     return
   fi
   flat=$(show "$1" "$2" | node -e "$COG_STRIP" 2> /dev/null) || { echo unparsed; return; }
-  n=$(printf '%s' "$flat" | grep -oE "$COG_KEY" | wc -l | tr -d '[:space:]')
+  n=$(printf '%s' "$flat" | gr -oE "$COG_KEY" | wc -l | tr -d '[:space:]')
   [ "${n:-0}" -le 1 ] || { echo multi; return; }
-  first=$(printf '%s' "$flat" | grep -oE "$COG_KEY$ws:.{0,120}" | sed -n 1p)
+  first=$(printf '%s' "$flat" | gr -oE "$COG_KEY$ws:.{0,120}" | sed -n 1p)
   if [ -z "$first" ]; then
     if [ "${n:-0}" -eq 0 ]; then echo absent; else echo unparsed; fi
     return
   fi
   rest=$(printf '%s' "$first" | sed -E "s#^$COG_KEY$ws:$ws##")
-  if printf '%s' "$rest" | grep -E "^\\[$ws$sevre$ws,$ws$num6$ws,?${ws}\\]" > /dev/null; then
+  if printf '%s' "$rest" | gr -E "^\\[$ws$sevre$ws,$ws$num6$ws,?${ws}\\]" > /dev/null; then
     sev=$(printf '%s' "$rest" | sed -E "s/^\\[$ws$sevre.*/\\1/" | tr -d "'\"")
     case "$sev" in error | 2) printf 'ok %s\n' "$(printf '%s' "$rest" | sed -E "s/^\\[$ws$sevre$ws,$ws($num6).*/\\3/")" ;; *) echo "weak $sev" ;; esac
-  elif printf '%s' "$rest" | grep -E "^$sevre${ws}[],}]" > /dev/null; then
+  elif printf '%s' "$rest" | gr -E "^$sevre${ws}[],}]" > /dev/null; then
     sev=$(printf '%s' "$rest" | sed -E "s/^$sevre.*/\\1/" | tr -d "'\"")
     case "$sev" in error | 2) echo unparsed ;; *) echo "weak $sev" ;; esac
   else echo unparsed; fi
@@ -266,14 +277,14 @@ while IFS= read -r g; do
   show HEAD "$g" > "$wd/gates.head"
   show "$mb" "$g" | while IFS= read -r l; do
     case "$l" in '' | '#'*) continue ;; esac
-    grep -Fxq -- "$l" "$wd/gates.head" || printf '%s\n' "$l"
+    gr -Fxq -- "$l" "$wd/gates.head" || printf '%s\n' "$l"
   done > "$wd/gates.gone"
   while IFS= read -r l; do finding WEAKENED "$g" "gate row removed: $l"; done < "$wd/gates.gone"
-  show "$mb" "$g" | grep -oE 'scripts/[A-Za-z0-9_.-]+' | sort -u | while IFS= read -r s; do
-    grep -Fxq -- "$dir$s" "$wd/base.paths" && ! head_has "$dir$s" && printf '%s\n' "$dir$s"
+  show "$mb" "$g" | gr -oE 'scripts/[A-Za-z0-9_.-]+' | sort -u | while IFS= read -r s; do
+    gr -Fxq -- "$dir$s" "$wd/base.paths" && ! head_has "$dir$s" && printf '%s\n' "$dir$s"
   done > "$wd/scripts.gone"
   while IFS= read -r s; do finding WEAKENED "$s" "gate script named in $g is deleted"; done < "$wd/scripts.gone"
-done < <(grep -Ei '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
+done < <(gr -Ei '(^|/)[.]claude/gates[.]txt$' "$wd/base.paths")
 
 # config_candidates <path-list>: the paths whose lower-cased file name is one the case below judges, found in one awk pass; the loop then forks only for those, not for every tracked file.
 config_candidates() {
@@ -359,7 +370,7 @@ adoption_baseline_ok() {
   [ "$(head -n 1 "$wd/bl.new")" = '# templatecentral gate baseline v3' ] || die "$b: the baseline header is not '# templatecentral gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
   bad=$(tail -n +2 "$wd/bl.new" | baseline_rows_bad) || die "$b: cannot check the baseline rows"
   [ -z "$bad" ] || { printf 'gate-ratchet: %s: %s\n' "$b" "${bad%%$'\n'*}" >&2; return 1; }
-  grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/head.paths" && grep -Fxq -- "${pre}scripts/lib.sh" "$wd/head.paths" || return 1
+  gr -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/head.paths" && gr -Fxq -- "${pre}scripts/lib.sh" "$wd/head.paths" || return 1
   mkdir -p "$wd/gbh"
   git show "HEAD:./${pre}scripts/gate-baseline.sh" > "$wd/gbh/gate-baseline.sh" 2> /dev/null && git show "HEAD:./${pre}scripts/lib.sh" > "$wd/gbh/lib.sh" 2> /dev/null || return 1
   bash "$wd/gbh/gate-baseline.sh" -C . -f "$wd/bl.new" validate > /dev/null 2>&1
@@ -368,7 +379,7 @@ adoption_baseline_ok() {
 # (d) the gate baseline may only shrink: the merge-base copy of gate-baseline.sh judges growth. A new file, a missing base helper or an unreadable file fails closed.
 while IFS= read -r b; do
   bl=.claude/gate-baseline.txt; pre=${b:0:$((${#b} - ${#bl}))} # strip the suffix by length, so any case spelling works
-  if ! grep -Fxq -- "$b" "$wd/base.paths"; then
+  if ! gr -Fxq -- "$b" "$wd/base.paths"; then
     # Adoption bootstrap (lib.sh adoption_bootstrap): the first push of an adoption branch onto a base with no harness records the existing debt as a new baseline. Only that one case, and only a file that validates and holds known gates.
     if [ "$b" = "${pre}.claude/gate-baseline.txt" ] && adoption_baseline_ok "$b" "$pre"; then continue; fi
     finding WEAKENED "$b" "a new baseline file (every recorded count is growth)"; continue
@@ -376,7 +387,7 @@ while IFS= read -r b; do
   show "$mb" "$b" > "$wd/bl.base"; show HEAD "$b" > "$wd/bl.head"
   cmp -s "$wd/bl.base" "$wd/bl.head" && continue
   case "$b" in *.claude/gate-baseline.txt) ;; *) finding UNREADABLE "$b" "a baseline file under a case-variant name changed and the exact-name helper cannot judge it (fail closed)"; continue ;; esac
-  if ! grep -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/base.paths" || ! grep -Fxq -- "${pre}scripts/lib.sh" "$wd/base.paths"; then
+  if ! gr -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/base.paths" || ! gr -Fxq -- "${pre}scripts/lib.sh" "$wd/base.paths"; then
     finding UNREADABLE "$b" "the merge base has no ${pre}scripts/gate-baseline.sh and lib.sh to judge growth with (fail closed)"; continue
   fi
   mkdir -p "$wd/gb"
@@ -386,14 +397,14 @@ while IFS= read -r b; do
   [ "$grc" -eq 0 ] && continue
   if [ "$grc" -ge 2 ]; then finding UNREADABLE "$b" "the baseline cannot be read: $(tr '\n' ' ' < "$wd/gb.out" | cut -c1-300)"
   else while IFS= read -r l; do case "$l" in WEAKENED*) printf '%s\n' "$l" ;; esac; done < "$wd/gb.out"; weak=1; fi
-done < <(grep -Ei '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
+done < <(gr -Ei '(^|/)[.]claude/gate-baseline[.]txt$' "$wd/head.paths")
 
 # (e) the complexity ignore allow-list may only shrink: an entry that HEAD has and the merge base lacks is growth (a new file counts every entry). It is waived like any other finding, by the human-applied allow-gate-change label, so a person reviews each added directory.
 # One exception, a granted bootstrap (adoption_bootstrap, the same predicate as check (d)): an added entry that only records an ignore the project's own config already had at the merge base is a baseline, not a weakening. "Ignored at the merge base" is a plain read of that config: the directory is a quoted string (spelled E, E/, E/**, **/E or **/E/**, with or without ./) inside an ignores or exclude list of the project eslint.config.* or pyproject.toml. Any other entry is growth as before.
 al_entries() { show "$1" "$2" | sed -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d' -e 's#/\*\*$##' -e 's#/$##' | sort -u; }
 # base_ignores <project-prefix>: the paths the project config ignored at the merge base, one per line, with a leading ./ and **/ and a trailing /, /** taken off. Only what the complexity gate itself reads counts: the lists of a global eslint ignores object (a {} that holds nothing but ignores and name, so no files, rules or plugins key) or of globalIgnores([...]) in an eslint.config.*, and the exclude and extend-exclude lists inside the [tool.ruff] and [tool.ruff.*] tables of pyproject.toml. A file-scoped eslint ignores, a mypy or pytest exclude, coverage exclude_lines and anything this cannot parse give nothing, so the entry is not baselined.
 ign_norm() { sed -E "s/^[\"']//; s/[\"']\$//; s#^[.]/##; s#^[*][*]/##; s#/[*][*]\$##; s#/\$##"; }
-ign_strings() { grep -oE "[\"'][^\"']+[\"']" || [ "$?" = 1 ]; }
+ign_strings() { gr -oE "[\"'][^\"']+[\"']" || [ "$?" = 1 ]; }
 # ESL_IGN: reads an eslint config on stdin with a small JS scanner (strings, template literals and comments are skipped, brackets are counted) and prints each string of a GLOBAL ignore, quoted, one per line. Global means an allow-list of two shapes only, both with no enclosing {} (a top-level element of the config array or call): an object that holds nothing but an ignores array of plain string literals and an optional name string, or globalIgnores([plain strings]). An ignores key inside any object that has files, rules, plugins or any other key, or inside a nested object, is a scoped ignore and prints nothing.
 IFS= read -r -d '' ESL_IGN << 'JS' || true
 const raw = require("fs").readFileSync(0, "utf8");
@@ -448,7 +459,7 @@ base_ignores() {
   local f
   for f in eslint.config.mjs eslint.config.js eslint.config.cjs eslint.config.ts eslint.config.mts eslint.config.cts; do
     command -v node > /dev/null 2>&1 || break
-    show "$mb" "$1$f" | node -e "$ESL_IGN" 2> /dev/null | grep -E '^["'"'"']' || [ "$?" = 1 ]
+    show "$mb" "$1$f" | node -e "$ESL_IGN" 2> /dev/null | gr -E '^["'"'"']' || [ "$?" = 1 ]
   done
   show "$mb" "${1}pyproject.toml" | awk '
     /^[[:space:]]*\[/ { insec = ($0 ~ /^[[:space:]]*\[tool\.ruff(\]|\.)/); cap = 0 }
@@ -464,7 +475,7 @@ al_baselined() {
     if adoption_bootstrap "$mb" "${pre:-.}" > /dev/null 2>&1; then al_state=yes; else al_state=no; fi
     base_ignores "$pre" | ign_norm | sort -u > "$wd/al.ign"
   fi
-  [ "$al_state" = yes ] && grep -Fxq -- "$2" "$wd/al.ign"
+  [ "$al_state" = yes ] && gr -Fxq -- "$2" "$wd/al.ign"
 }
 while IFS= read -r a; do
   al_entries "$mb" "$a" > "$wd/al.base"; al_entries HEAD "$a" > "$wd/al.head"
@@ -472,8 +483,9 @@ while IFS= read -r a; do
     al_baselined "$a" "$l" && continue
     finding WEAKENED "$a" "complexity allow-list entry added: $l"
   done < <(comm -13 "$wd/al.base" "$wd/al.head")
-done < <(grep -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths")
+done < <(gr -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths")
 
+[ ! -e "$wd/grep.err" ] || die "grep failed inside a pipe (exit 2 or more); no verdict can be given"
 if [ "$weak" -ne 0 ]; then
   echo "gate-ratchet: a gate is weaker than at the merge base (findings above). Fix: put each named setting back to its merge-base value (git diff ${mb:0:12} -- <file>)." >&2
   exit 1

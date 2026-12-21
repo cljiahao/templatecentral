@@ -204,7 +204,16 @@ EOF
     pr_only
     # A PR may not weaken gate config versus its merge base; the merge-base copy of the checker runs, so a PR cannot rewrite the script that judges it.
     runner=scripts/gate-ratchet.sh
-    mbase=$(git merge-base "$bref" HEAD) || fail "no merge base with $base — check out with full history (fetch-depth 0)"
+    # fail2: the same error line as fail, then exit 2: a git failure is a checker error, not a finding.
+    fail2() { (fail "$1"); exit 2; }
+    # base_has <path>: 0 the merge base holds the path, 1 it truly lacks it (a valid base, no entry), 2 git failed (bad base, unreadable object). Only 0 and 1 are answers.
+    base_has() {
+      local lt
+      git rev-parse --verify -q "$mbase^{commit}" >/dev/null 2>&1 || return 2
+      lt=$(git ls-tree "$mbase" -- "$1" 2>/dev/null) || return 2
+      [ -n "$lt" ]
+    }
+    mbase=$(git merge-base "$bref" HEAD) || fail2 "no merge base with $base — check out with full history (fetch-depth 0)"
     runner_dir=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/gate-ratchet.XXXXXX") || fail "cannot create a temporary folder"
     runner_tmp="$runner_dir/gate-ratchet.sh"
     if git show "$mbase:scripts/gate-ratchet.sh" > "$runner_tmp" 2>/dev/null; then
@@ -212,14 +221,24 @@ EOF
       runner=$runner_tmp
     else
       rm -rf "$runner_dir"
-      if git cat-file -e "$mbase:.claude/gates.txt" 2>/dev/null; then fail "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"; fi
+      hrc=0; base_has .claude/gates.txt || hrc=$?
+      [ "$hrc" -ne 2 ] || fail2 "cannot read the merge base $mbase (git failed), so the ratchet cannot tell whether it holds the gate list"
+      if [ "$hrc" -eq 0 ]; then fail "the merge base has .claude/gates.txt but no scripts/gate-ratchet.sh, so the checker in this change would judge itself; restore scripts/gate-ratchet.sh at the base"; fi
       [ -f "$runner" ] || fail "scripts/gate-ratchet.sh is missing"
     fi
     findings=$(GATE_RATCHET_REEXEC=1 bash "$runner" "$base" 2>&1)
     rc=$?
     guarded_list=$(bash "$runner" --list-guarded "$mbase"); list_rc=$?
     rm -rf "$runner_dir"
-    if [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ] && { git cat-file -e "$mbase:.claude/harness.json" 2>/dev/null || git cat-file -e "$mbase:scripts/gate-ratchet.sh" 2>/dev/null; }; then
+    base_harness=0
+    if [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ]; then
+      for hp in .claude/harness.json scripts/gate-ratchet.sh; do
+        hrc=0; base_has "$hp" || hrc=$?
+        [ "$hrc" -ne 2 ] || fail2 "cannot read the merge base $mbase (git failed), so the ratchet cannot tell whether it holds a harness"
+        [ "$hrc" -ne 0 ] || base_harness=1
+      done
+    fi
+    if [ "$base_harness" -eq 1 ]; then
       fail "gate-ratchet.sh --list-guarded $mbase reported no harness, but the merge base holds one, so the files that enforce the gates are unknown; fix the checker."
     elif [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ]; then
       echo "NOTE: the merge base $mbase has no harness and no guarded files (an adoption base), so there is nothing to ratchet against; later changes are judged against the harness this change adds."
