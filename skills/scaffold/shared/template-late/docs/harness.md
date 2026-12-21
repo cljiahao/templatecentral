@@ -85,12 +85,12 @@ On Next.js and Vite + React, the src/components/ui folder is for vendor-generate
 | 1 | gate failed: change the code | non-blocking notice (never blocks) |
 | 2 | setup or usage error: missing tool or lib, bad arguments, bad config | block |
 
-A gate that cannot run says so with 2; it does not pass and does not report a code failure. 130 and 143 are interrupt and terminate.
+2 is the convention; some gates still use 1 for a setup error, so read the message before changing code. 130 and 143 are interrupt and terminate.
 
 ## Refactoring
 
 - Run the affected tests green before the refactor starts.
-- Do not edit tests in the same commit as a refactor; a test that has to change means behaviour changed.
+- Do not edit tests in the same commit as a refactor, except the edits a mechanical rename or move forces; any other test change means behaviour changed.
 - Put every behaviour change in its own commit.
 
 ## Skills Security
