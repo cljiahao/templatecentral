@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# scripts/seeded-red-on-base.test.sh — probes P1-P10 of the seeded scripts/check-red-on-base.sh, for ts and py.
+# Threat model: a bug fix pushed with a test that passes without the fix. Closed scope: the trigger is a fixed changelog fragment; the verdict is whether a test file fails at the merge base. Not hostile-agent hardening.
+# The runners are stubs (a pnpm shim that runs each test file with node; a stub pytest module in a real venv) so the probes are offline and fast; each test file reads src/value.txt, which is "bug" at the base and "fixed" after the fix. The real runners are proved by the real scaffold runs (hook-speed.real.test.sh and the PR body).
+# Usage: bash scripts/seeded-red-on-base.test.sh
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SH="$REPO_ROOT/skills/scaffold/shared"
+GATE="$SH/template/scripts/check-red-on-base.sh"
+LIB="$SH/template/scripts/lib.sh"
+PASS=0
+FAIL=0
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "seeded-red-on-base.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
+declare -F check > /dev/null || { echo "seeded-red-on-base.test.sh: scripts/assert-lib.sh missing or incomplete" >&2; exit 2; }
+has() { if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi; }
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-rob.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+BASH_BIN=$(command -v bash)
+REALPATH=$PATH
+
+# pnpm shim: "pnpm exec vitest run [--flags] files": runs each file with node; any failure is exit 1; no file is "No test files found".
+mkdir -p "$T/shim"
+cat > "$T/shim/pnpm" << 'SH'
+#!/usr/bin/env bash
+[ "${SHIM_DIE:-}" = 1 ] && exit 7
+shift 3
+n=0; rc=0
+for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>&1 || rc=1 ;; esac; done
+[ "$n" -gt 0 ] || { echo "No test files found"; exit 1; }
+exit $rc
+SH
+chmod +x "$T/shim/pnpm"
+# Real venv with a stub pytest: runs each .py argument; an exception or non-zero exit is exit 1.
+python3 -m venv --without-pip "$T/venv" > /dev/null 2>&1 || { echo "seeded-red-on-base.test.sh: python3 -m venv failed" >&2; exit 2; }
+python3 -m venv --without-pip "$T/venv-nopytest" > /dev/null 2>&1 || exit 2
+sp=$("$T/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+mkdir -p "$sp/pytest"
+: > "$sp/pytest/__init__.py"
+cat > "$sp/pytest/__main__.py" << 'PY'
+import runpy, sys
+if "--version" in sys.argv:
+    print("pytest stub"); sys.exit(0)
+fs = [a for a in sys.argv[1:] if a.endswith(".py")]
+if not fs:
+    sys.exit(5)
+rc = 0
+for f in fs:
+    try:
+        runpy.run_path(f)
+    except BaseException:
+        rc = 1
+sys.exit(rc)
+PY
+
+# ORIGIN: bare remote with main. fresh <stack>: clone into W with the gate, lib.sh and a base commit; sets W, TM.
+fresh() {
+  local stack=$1 id=$((++N))
+  rm -rf "$T/origin.git"
+  git init -q --bare -b main "$T/origin.git"
+  W="$T/w$id"
+  git clone -q "$T/origin.git" "$W" 2> /dev/null
+  mkdir -p "$W/scripts" "$W/src" "$W/changelog.d"
+  cp "$GATE" "$LIB" "$W/scripts/"
+  printf 'bug\n' > "$W/src/value.txt"
+  printf 'node_modules\n' > "$W/.gitignore"
+  if [ "$stack" = ts ]; then
+    mkdir -p "$W/node_modules/.bin" "$W/test"
+    printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"
+    chmod +x "$W/node_modules/.bin/vitest"
+    printf "const fs = require('fs');\nif (fs.readFileSync('src/value.txt', 'utf8').trim() !== 'bug') process.exit(1);\n" > "$W/test/old.test.ts"
+  else
+    mkdir -p "$W/tests"
+    printf "assert open('src/value.txt').read().strip() == 'bug'\n" > "$W/tests/test_old.py"
+  fi
+  git -C "$W" add -A
+  git -C "$W" commit -q -m base
+  git -C "$W" push -q origin HEAD:main 2> /dev/null
+  git -C "$W" remote set-head origin -a > /dev/null 2>&1
+  git -C "$W" checkout -q -b fix
+  TM="$T/tmp$id"
+  mkdir -p "$TM"
+}
+# Test file contents: red = fails at base (wants fixed); green = passes at base and after.
+tf() { # tf <stack> <red|green> <path>
+  mkdir -p "$W/$(dirname "$3")"
+  if [ "$1" = ts ]; then
+    if [ "$2" = red ]; then printf "const fs = require('fs');\nif (fs.readFileSync('src/value.txt', 'utf8').trim() !== 'fixed') process.exit(1);\n" > "$W/$3"
+    else printf "const fs = require('fs');\nfs.readFileSync('src/value.txt', 'utf8');\n" > "$W/$3"; fi
+  else
+    if [ "$2" = red ]; then printf "assert open('src/value.txt').read().strip() == 'fixed'\n" > "$W/$3"
+    else printf "open('src/value.txt').read()\n" > "$W/$3"; fi
+  fi
+}
+fixsrc() { printf 'fixed\n' > "$W/src/value.txt"; }
+frag() { printf -- '- Fixed the bug.\n' > "$W/changelog.d/$1"; }
+commit() { git -C "$W" add -A; git -C "$W" commit -q -m "$1"; }
+# run <stack> [env...]: sets OUT and EC.
+run() {
+  local stack=$1
+  shift
+  OUT=$(cd "$W" && env TMPDIR="$TM" PATH="$T/shim:$REALPATH" VIRTUAL_ENV="$T/venv" "$@" "$BASH_BIN" scripts/check-red-on-base.sh "$stack" 2>&1)
+  EC=$?
+}
+clean() { # clean <label>: P9, the temp worktree is gone and no temp folder is left
+  local wl left
+  wl=$(git -C "$W" worktree list | wc -l | tr -d ' ')
+  left=$(find "$TM" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
+  check "1 0" "$wl $left" "P9 ($1): worktree removed and temp folder gone"
+}
+
+N=0
+for S in ts py; do
+  if [ "$S" = ts ]; then TP=test/new.test.ts; OLD=test/old.test.ts; else TP=tests/test_new.py; OLD=tests/test_old.py; fi
+
+  fresh $S; fixsrc; commit src
+  run $S; check 0 "$EC" "P1 ($S): no fragment exits 0 ($OUT)"; has "nothing to check" "$OUT" "P1 ($S): its own line"
+  fresh $S; fixsrc; frag cleanup.changed.md; tf $S red $TP; commit x
+  run $S; check 0 "$EC" "P1b ($S): a changed fragment is not a fix ($OUT)"; has "nothing to check" "$OUT" "P1b ($S): its own line"
+
+  fresh $S; fixsrc; frag bug.fixed.md; commit nofix
+  run $S; check 1 "$EC" "P2 ($S): fixed fragment and no test change exits 1"; has "a fix needs a test that fails without it" "$OUT" "P2 ($S): message"
+  fresh $S; fixsrc; frag bug.fixed.md; printf 'x\n' > "$W/README.md"; commit docs
+  run $S; check 1 "$EC" "P2b ($S): a non-test file change is not a test"
+
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix
+  run $S; check 0 "$EC" "P3 ($S): new test red at base exits 0 ($OUT)"; clean "$S P3"
+  has "ok" "$OUT" "P3 ($S): ok line"
+
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S green $TP; commit fix
+  run $S; check 1 "$EC" "P4 ($S): new test green at base exits 1 ($OUT)"; has "$TP" "$OUT" "P4 ($S): names the file"; clean "$S P4"
+
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $OLD; commit fix
+  run $S; check 0 "$EC" "P5 ($S): changed existing test red at base exits 0 ($OUT)"
+
+  fresh $S; fixsrc; frag bug.fixed.md; commit fix
+  git -C "$W" remote set-url origin "$T/does-not-exist.git"; tf $S red $TP; commit t
+  run $S; check 2 "$EC" "P6 ($S): origin that cannot be read exits 2 ($OUT)"
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix
+  OUT=$(cd "$W" && env TMPDIR="$TM" PATH="$T/shim:$REALPATH" VIRTUAL_ENV="$T/venv" "$BASH_BIN" scripts/check-red-on-base.sh $S nosuchbranch 2>&1); EC=$?
+  check 2 "$EC" "P6b ($S): a CI base branch that does not exist exits 2 ($OUT)"
+
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix
+  if [ "$S" = ts ]; then
+    OUT=$(cd "$W" && env TMPDIR="$TM" PATH="/usr/bin:/bin" "$BASH_BIN" scripts/check-red-on-base.sh ts 2>&1); EC=$?
+    check 2 "$EC" "P7 (ts): no pnpm exits 2 ($OUT)"
+    rm -rf "$W/node_modules"; run ts; check 2 "$EC" "P7b (ts): no node_modules exits 2 ($OUT)"
+  else
+    OUT=$(cd "$W" && env TMPDIR="$TM" VIRTUAL_ENV="$T/venv-nopytest" "$BASH_BIN" scripts/check-red-on-base.sh py 2>&1); EC=$?
+    check 2 "$EC" "P7 (py): no pytest exits 2 ($OUT)"
+  fi
+  has "check-red-on-base" "$OUT" "P7 ($S): message names the gate"
+  if [ "$S" = ts ]; then
+    mkdir -p "$W/node_modules/.bin"; printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"; chmod +x "$W/node_modules/.bin/vitest"
+    run ts SHIM_DIE=1; check 2 "$EC" "P10 (ts): a runner that dies exits 2 ($OUT)"; clean "ts P10"
+  fi
+
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; tf $S green "${TP%.*}2.${TP##*.}"; commit fix
+  run $S; check 0 "$EC" "P8 ($S): one red and one green file exits 0 ($OUT)"
+done
+
+# A first push (origin lists no branch) has no base: exit 0 with a note.
+fresh ts; rm -rf "$T/origin.git"; git init -q --bare "$T/origin.git"; fixsrc; frag bug.fixed.md; commit fix
+run ts; check 0 "$EC" "first push: an empty origin exits 0 ($OUT)"; has "first push" "$OUT" "first push: its own line"
+
+[ "$FAIL" -eq 0 ] && echo "seeded-red-on-base: all $PASS checks passed" && exit 0
+echo "seeded-red-on-base: $FAIL failed, $PASS passed"
+exit 1

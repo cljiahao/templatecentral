@@ -154,7 +154,10 @@ fi
 # Base commit on main, then one small source change and a changelog fragment on a work branch.
 gitc add -A
 gitc commit -q -m "chore: scaffold" || { bad "$ST: base commit failed"; exit 1; }
-gitc update-ref refs/remotes/origin/main main
+# A real bare origin, so the gates that read the remote default branch (red-on-base, and check-affected-tests) see a remote as a user's project has one.
+git init -q --bare -b main "$T/origin.git"
+gitc remote add origin "$T/origin.git"
+gitc push -q origin main || { bad "$ST: push of the base commit to the local origin failed"; exit 1; }
 gitc symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 gitc checkout -q -b work
 perl -pi -e "s/$CHANGE_FROM/$CHANGE_TO/g" "$P/$CHANGE_FILE"
@@ -170,6 +173,54 @@ judge pre-commit "$PRE_COMMIT_BUDGET"
 gitc commit -q -m "chore: small change" || { bad "$ST: change commit failed"; exit 1; }
 timed pre-push
 judge pre-push "$PRE_PUSH_BUDGET"
+
+# A typical fix: a new source file, its test (red at the base, because the file does not exist there) and a fixed fragment. The red-on-base gate runs alone and its time is added to the pre-push time against the same budget.
+if [ "$ST" = nextjs ]; then
+  RS=ts
+  FIX_SRC=src/lib/utils/rob-probe.ts
+  FIX_TEST=src/lib/utils/rob-probe.test.ts
+  printf 'export function robProbe(): number {\n  return 1;\n}\n' > "$P/$FIX_SRC"
+  printf "import { expect, it } from 'vitest';\nimport { robProbe } from './rob-probe';\n\nit('returns one', () => {\n  expect(robProbe()).toBe(1);\n});\n" > "$P/$FIX_TEST"
+else
+  RS=py
+  FIX_SRC=src/utils/rob_probe.py
+  FIX_TEST=test/test_rob_probe.py
+  printf 'def rob_probe() -> int:\n    return 1\n' > "$P/$FIX_SRC"
+  printf 'from utils.rob_probe import rob_probe\n\n\ndef test_rob_probe() -> None:\n    assert rob_probe() == 1\n' > "$P/$FIX_TEST"
+fi
+# First a test that passes at the base too: the real runner must see it green and the gate must refuse it (exit 1).
+if [ "$ST" = nextjs ]; then
+  printf "import { expect, it } from 'vitest';\n\nit('is trivially true', () => {\n  expect(1).toBe(1);\n});\n" > "$P/src/lib/utils/rob-green.test.ts"
+else
+  printf 'def test_rob_green() -> None:\n    assert 1 == 1\n' > "$P/test/test_rob_green.py"
+fi
+mv "$P/$FIX_SRC" "$T/fix-src.keep"
+mv "$P/$FIX_TEST" "$T/fix-test.keep"
+printf 'Fixed the probe.\n' > "$P/changelog.d/hook-speed-fix.fixed.md"
+gitc add -A
+gitc commit -q -m "fix: green only" || { bad "$ST: green commit failed"; exit 1; }
+(cd "$P" && clean bash scripts/check-red-on-base.sh "$RS" < /dev/null > "$T/rob-green.log" 2>&1)
+if [ "$?" -eq 1 ]; then ok "$ST red-on-base refuses a fix whose only test passes at the base"; else bad "$ST red-on-base did not refuse a green-at-base test"; tail -10 "$T/rob-green.log" | sed 's/^/    /'; fi
+mv "$T/fix-src.keep" "$P/$FIX_SRC"
+mv "$T/fix-test.keep" "$P/$FIX_TEST"
+gitc add -A
+gitc commit -q -m "fix: probe" || { bad "$ST: fix commit failed"; exit 1; }
+t0=$(now)
+(cd "$P" && clean bash scripts/check-red-on-base.sh "$RS" < /dev/null > "$T/rob.log" 2>&1)
+ROB_RC=$?
+t1=$(now)
+ROB_SECS=$(python3 -c "print(round($t1 - $t0, 1))")
+if [ "$ROB_RC" -ne 0 ]; then
+  bad "$ST red-on-base exited $ROB_RC after ${ROB_SECS}s"
+  tail -20 "$T/rob.log" | sed 's/^/    /'
+else
+  echo "hook-speed: $ST red-on-base ${ROB_SECS}s for a typical fix (added to pre-push ${SECS}s, budget ${PRE_PUSH_BUDGET}s)"
+  if python3 -c "import sys; sys.exit(0 if $SECS + $ROB_SECS <= $PRE_PUSH_BUDGET else 1)"; then
+    ok "$ST pre-push plus red-on-base within ${PRE_PUSH_BUDGET}s"
+  else
+    bad "$ST pre-push plus red-on-base took $(python3 -c "print(round($SECS + $ROB_SECS, 1))")s, over the ${PRE_PUSH_BUDGET}s budget"
+  fi
+fi
 
 if [ "$fail" = 0 ]; then echo "ALL OK"; else echo "FAILED"; fi
 exit "$fail"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -95,7 +95,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke)
+  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -729,13 +729,21 @@ JS
       bash scripts/check-test-count.sh --no-write || fail "test count is below .claude/test-count.txt or could not be measured (output above). Restore the removed, skipped or renamed tests; lower min_tests only in the same commit that removes a test on purpose."
     fi
     ;;
+  redonbase)
+    pr_only
+    gate_script scripts/check-red-on-base.sh
+    # A pull request that adds a fixed changelog fragment must change a test file that fails against the merge base. The base is the pull request's own base branch; stack is py with a pyproject.toml, else ts.
+    rob_stack=ts
+    if [ -f pyproject.toml ]; then rob_stack=py; fi
+    bash scripts/check-red-on-base.sh "$rob_stack" "$branch" || fail "a fix needs a test that fails without it (output above). Add or change a test that fails on the base branch and passes with the fix, or rename the fragment if this is not a bug fix."
+    ;;
   smoke)
     gate_script scripts/smoke.sh
     # Builds the app, starts it on 127.0.0.1 and needs a 2xx from its health route (the root page for vite-react) within SMOKE_TIMEOUT seconds; the app is stopped on every exit.
     bash scripts/smoke.sh || fail "the app did not build, start and answer 2xx (output above). Fix what the log shows; do not raise SMOKE_TIMEOUT to hide a slow or broken start."
     ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]" >&2
     exit 2
     ;;
 esac

@@ -553,6 +553,8 @@ jobs:
         run: bash scripts/seeded-bundle-size.test.sh
       - name: Seeded test count gate and its real runner probes
         run: bash scripts/seeded-test-count.test.sh
+      - name: Seeded red-on-base gate (fixed fragment needs a test red at the base)
+        run: bash scripts/seeded-red-on-base.test.sh
       - name: Seeded test count baselines equal the real scaffold test counts
         run: bash scripts/seeded-test-baseline.test.sh
       - name: Seeded smoke check (stub app, pass, never up, 500)
