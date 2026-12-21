@@ -15,7 +15,7 @@ export function CustomCard({
   description,
   children,
   className,
-}: CustomCardProps) {
+}: Readonly<CustomCardProps>) {
   return (
     <div className={cn('bg-card rounded-lg border p-6 shadow-xs', className)}>
       <Heading className="text-lg font-semibold">{header}</Heading>

@@ -28,7 +28,7 @@ it('sends the query, headers and JSON body, and parses a JSON reply', async () =
   reply('{"ok":true}', 200, 'application/json');
   const out = await client.call('items', 'POST', { a: 1 }, { page: 2, skip: undefined });
   const [url, init] = vi.mocked(fetch).mock.calls[0] ?? [];
-  expect(String(url)).toBe('http://api.test/items?page=2');
+  expect(url).toEqual(new URL('http://api.test/items?page=2'));
   expect(init?.headers).toEqual({ 'X-Key': 'k', 'Content-Type': 'application/json' });
   expect([init?.body, out]).toEqual(['{"a":1}', { ok: true }]);
 });
@@ -55,7 +55,7 @@ it.each([
 const adapter =
   (status: number, data: unknown): AxiosAdapter =>
   async (config) => {
-    const res = { data, status, statusText: 'S', headers: {}, config } as AxiosResponse;
+    const res: AxiosResponse = { data, status, statusText: 'S', headers: {}, config };
     if (status < 400) return res;
     throw Object.assign(new Error('failed'), { config, response: res, isAxiosError: true });
   };

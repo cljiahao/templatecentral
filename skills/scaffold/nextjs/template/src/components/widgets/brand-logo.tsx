@@ -5,10 +5,10 @@ interface BrandLogoProps {
   className?: string;
 }
 
-export function BrandLogo({ className }: BrandLogoProps) {
+export function BrandLogo({ className }: Readonly<BrandLogoProps>) {
   return (
     <div className={cn('relative h-full w-full', className)}>
-      <Image src="/image_assets/logo.svg" alt="Logo" fill className="object-contain" priority />
+      <Image src="/image_assets/logo.svg" alt="Logo" fill className="object-contain" preload />
     </div>
   );
 }

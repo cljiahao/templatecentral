@@ -12,7 +12,7 @@ interface ExampleCardProps {
   item: ExampleItem;
 }
 
-export function ExampleCard({ item }: ExampleCardProps) {
+export function ExampleCard({ item }: Readonly<ExampleCardProps>) {
   return (
     <CustomCard>
       <div className="flex items-start justify-between gap-2">

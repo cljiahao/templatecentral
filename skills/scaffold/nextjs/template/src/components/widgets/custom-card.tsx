@@ -18,7 +18,7 @@ export function CustomCard({
   header,
   description,
   ...cardProps
-}: CustomCardProps) {
+}: Readonly<CustomCardProps>) {
   return (
     <Card {...cardProps} className={className}>
       {(header || description) && (

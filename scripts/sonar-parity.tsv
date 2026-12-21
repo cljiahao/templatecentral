@@ -14,7 +14,7 @@ ts	typescript:S1862	"if/else if" chains and "switch" cases should not have the s
 ts	typescript:S1764	Identical expressions should not be used on both sides of a binary operator	bug	covered	sonarjs/no-identical-expressions	
 ts	typescript:S4144	Functions should not have identical implementations	code smell	covered	sonarjs/no-identical-functions	
 ts	typescript:S3626	Jump statements should not be redundant	code smell	covered	sonarjs/no-redundant-jump	
-ts	typescript:S1301	"if" statements should be preferred over "switch" when simpler	code smell	partial	sonarjs/no-small-switch	needs type information; only NestJS lints with types, Next.js and Vite + React do not
+ts	typescript:S1301	"if" statements should be preferred over "switch" when simpler	code smell	partial	sonarjs/no-small-switch	needs type information; all three stacks lint with types
 ts	typescript:S1313	IP addresses should not be hardcoded	code smell	covered	sonarjs/no-hardcoded-ip	
 ts	typescript:S2068	Credentials should not be hard-coded	vulnerability	covered	sonarjs/no-hardcoded-passwords	
 ts	typescript:S6418	Secrets should not be hard-coded	vulnerability	covered	sonarjs/no-hardcoded-secrets	
@@ -22,21 +22,21 @@ ts	typescript:S5332	Clear-text protocols should not be used	vulnerability	covere
 ts	typescript:S2245	Pseudorandom number generators (PRNGs) should not be used in security contexts	vulnerability	covered	sonarjs/pseudo-random	
 ts	typescript:S4790	Weak hashing algorithms should not be used	vulnerability	covered	sonarjs/hashing	
 ts	typescript:S5547	Cipher algorithms should be robust	vulnerability	covered	sonarjs/no-weak-cipher	
-ts	typescript:S2077	SQL queries should not be dynamically formatted	vulnerability	partial	sonarjs/sql-queries	needs type information; only NestJS lints with types, Next.js and Vite + React do not
+ts	typescript:S2077	SQL queries should not be dynamically formatted	vulnerability	partial	sonarjs/sql-queries	needs type information; all three stacks lint with types
 ts	typescript:S4036	OS commands should not rely on PATH resolution	vulnerability	covered	sonarjs/no-os-command-from-path	
 ts	typescript:S4830	Server certificates should be verified during SSL/TLS connections	vulnerability	covered	sonarjs/unverified-certificate	
 ts	typescript:S5527	Server hostnames should be verified during SSL/TLS connections	vulnerability	covered	sonarjs/unverified-hostname	
-ts	typescript:S5852	Regular expressions should not cause catastrophic backtracking	vulnerability	partial	sonarjs/slow-regex	needs type information; only NestJS lints with types, Next.js and Vite + React do not
-ts	typescript:S4822	Promise rejections should not be caught by "try" blocks	bug	partial	sonarjs/no-try-promise	needs type information; only NestJS lints with types, Next.js and Vite + React do not
-ts	typescript:S2201	Return values from functions without side effects should not be ignored	bug	partial	sonarjs/no-ignored-return	needs type information; only NestJS lints with types, Next.js and Vite + React do not
+ts	typescript:S5852	Regular expressions should not cause catastrophic backtracking	vulnerability	partial	sonarjs/slow-regex	needs type information; all three stacks lint with types
+ts	typescript:S4822	Promise rejections should not be caught by "try" blocks	bug	partial	sonarjs/no-try-promise	needs type information; all three stacks lint with types
+ts	typescript:S2201	Return values from functions without side effects should not be ignored	bug	partial	sonarjs/no-ignored-return	needs type information; all three stacks lint with types
 ts	typescript:S1134	Track uses of "FIXME" tags	code smell	covered	sonarjs/fixme-tag	
 ts	typescript:S1135	Track uses of "TODO" tags	code smell	covered	sonarjs/todo-tag	
 ts	typescript:S108	Nested blocks of code should not be left empty	code smell	covered	no-empty	
 ts	typescript:S4204	The "any" type should not be used	code smell	covered	@typescript-eslint/no-explicit-any	
 ts	typescript:S905	Non-empty statements should change control flow or have at least one side-effect	bug	covered	@typescript-eslint/no-unused-expressions	
-ts	typescript:S9383	Promises should not be left unhandled	bug	not-covered	-	needs type-aware linting; only NestJS enables typescript-eslint recommendedTypeChecked, Next.js and Vite + React lint without type information
-ts	typescript:S6544	Promises should not be misused	bug	not-covered	-	needs type-aware linting (@typescript-eslint/no-misused-promises); only NestJS enables it
-ts	typescript:S4325	Redundant casts and non-null assertions should be avoided	code smell	not-covered	-	needs type-aware linting (@typescript-eslint/no-unnecessary-type-assertion); only NestJS enables it
+ts	typescript:S9383	Promises should not be left unhandled	bug	not-covered	-	needs type-aware linting; only NestJS enables typescript-eslint recommendedTypeChecked, Next.js and Vite + React enable single type-aware rules only
+ts	typescript:S6544	Promises should not be misused	bug	not-covered	-	needs type-aware linting (@typescript-eslint/no-misused-promises); only NestJS enables it, Next.js and Vite + React do not
+ts	typescript:S4325	Redundant casts and non-null assertions should be avoided	code smell	not-covered	-	needs type-aware linting (@typescript-eslint/no-unnecessary-type-assertion); only NestJS enables it, Next.js and Vite + React do not
 ts	typescript:S2966	Non-null assertions should not be used	code smell	not-covered	-	@typescript-eslint/no-non-null-assertion is in the strict preset, which no seeded config extends
 ts	typescript:S1077	Image, area, button with image, object and svg elements should have an alternative text	code smell	not-covered	-	the Vite + React config enables jsx-a11y/alt-text as an error, but the parity check cannot prove it on Next.js (eslint-config-next enables only a subset and at warn) and NestJS has no JSX
 ts	typescript:S6844	Anchor tags should not be used as buttons	code smell	not-covered	-	the Next.js and Vite + React configs enable jsx-a11y/anchor-is-valid as an error, but the parity check cannot prove it on Next.js (eslint-config-next is read as a whole) and NestJS has no JSX
@@ -85,15 +85,15 @@ ts	typescript:S1066	Mergeable "if" statements should be combined	code smell	not-
 ts	typescript:S125	Sections of code should not be commented out	code smell	covered	sonarjs/no-commented-code	
 ts	typescript:S4158	Empty collections should not be accessed or iterated	bug	covered	sonarjs/no-empty-collection	
 ts	typescript:S1186	Functions should not be empty	code smell	not-covered	-	@typescript-eslint/no-empty-function is in the stylistic preset, which no seeded config extends
-ts	typescript:S4123	"await" should only be used with promises	code smell	partial	@typescript-eslint/restrict-plus-operands	needs type information; only NestJS lints with types, Next.js and Vite + React do not
-ts	typescript:S6551	Objects and classes converted or coerced to strings should define a "toString()" method	code smell	partial	@typescript-eslint/no-base-to-string	needs type information; only NestJS lints with types, Next.js and Vite + React do not
+ts	typescript:S4123	"await" should only be used with promises	code smell	partial	@typescript-eslint/restrict-plus-operands	needs type information; all three stacks lint with types
+ts	typescript:S6551	Objects and classes converted or coerced to strings should define a "toString()" method	code smell	partial	@typescript-eslint/no-base-to-string	needs type information; all three stacks lint with types
 ts	typescript:S6606	Nullish coalescing should be preferred	code smell	not-covered	-	@typescript-eslint/prefer-nullish-coalescing is in the stylistic type-checked preset, which no seeded config extends
 ts	typescript:S6477	JSX list components should have a key property	code smell	not-covered	-	no seeded config enables react/jsx-key as an error
 ts	typescript:S1244	Floating point numbers should not be tested for equality	bug	covered	sonarjs/no-floating-point-equality	
-ts	typescript:S6959	"Array.reduce()" calls should include an initial value	bug	partial	sonarjs/reduce-initial-value	needs type information; only NestJS lints with types, Next.js and Vite + React do not
-ts	typescript:S2871	"Array.prototype.sort()" and "Array.prototype.toSorted()" should use a compare function	bug	partial	sonarjs/no-alphabetical-sort	needs type information; only NestJS lints with types, Next.js and Vite + React do not
+ts	typescript:S6959	"Array.reduce()" calls should include an initial value	bug	partial	sonarjs/reduce-initial-value	needs type information; all three stacks lint with types
+ts	typescript:S2871	"Array.prototype.sort()" and "Array.prototype.toSorted()" should use a compare function	bug	partial	sonarjs/no-alphabetical-sort	needs type information; all three stacks lint with types
 ts	typescript:S3801	Functions should use "return" consistently	code smell	not-covered	-	sonarjs/no-inconsistent-returns needs type information and is off in the recommended preset; no seeded config enables it
-ts	typescript:S2234	Parameters should be passed in the correct order	code smell	partial	sonarjs/arguments-order	needs type information; only NestJS lints with types, Next.js and Vite + React do not
+ts	typescript:S2234	Parameters should be passed in the correct order	code smell	partial	sonarjs/arguments-order	needs type information; all three stacks lint with types
 ts	typescript:S2092	Cookies should have the "secure" flag	vulnerability	covered	sonarjs/insecure-cookie	
 ts	typescript:S3330	Cookies should have the "HttpOnly" flag	vulnerability	covered	sonarjs/cookie-no-httponly	
 ts	typescript:S5122	Cross-Origin Resource Sharing (CORS) policy should be restricted to trusted origins	vulnerability	covered	sonarjs/cors	

@@ -5,9 +5,8 @@ import { appConfig } from '../src/config';
 it.each([true, false])('listens on all interfaces, docs logged: %s', async (docs) => {
   const listen = vi.fn().mockResolvedValue(undefined);
   const log = vi.fn();
-  await bootstrap(() =>
-    Promise.resolve({ app: { listen }, logger: { log }, docsEnabled: docs } as never)
-  );
+  const created = { app: { listen }, logger: { log }, docsEnabled: docs };
+  await bootstrap(() => Promise.resolve(created as never));
   expect(listen).toHaveBeenCalledWith(appConfig.PORT, '0.0.0.0');
   expect(log).toHaveBeenCalledTimes(docs ? 2 : 1);
 });

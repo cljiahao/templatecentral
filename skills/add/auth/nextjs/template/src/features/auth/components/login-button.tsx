@@ -16,7 +16,7 @@ export function LoginButton({
   callbackURL = '/dashboard',
   label = 'Sign in',
   ...buttonProps
-}: LoginButtonProps) {
+}: Readonly<LoginButtonProps>) {
   return (
     <Button
       onClick={() => authClient.signIn.social({ provider, callbackURL })}

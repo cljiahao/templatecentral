@@ -69,8 +69,8 @@ b0c32fdcd3a33b11432a687a710dd063eb3785fe5122d3fa65882528eb39e372	skills/add/auth
 4a9e72cb7bb2384b10f0380e94f5697c6531b36dcaf77fb812b50a8436402ec1	skills/add/auth/nestjs.md	Dependencies	0	yaml
 c651ad11b1fcb8f4b8bd7cbb67f654b126f5c5955b4ed9cf8fc8ae3b3d7de4e2	skills/add/auth/nestjs.md	Rate Limiting (Required for Production)	0	typescript
 b191dcea0d7ff202a71eeb3cc9892669db37131788bff63d09c5b827bb36b148	skills/add/auth/nestjs.md	Rate Limiting (Required for Production)	1	typescript
-8ca0f69c0eddb59a357d064fa0da596373bd13f245efe7ac5956edca01adc4b8	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	0	tsx
-70b4f5b81ba8dd76ab051176301e828bf7394ecd6399c8b8112341abec750e5d	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	1	tsx
+7478feb24215fa3802301b965577a4d0ba5acf67dabdfcd41d3b28ac8dfe7484	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	0	tsx
+748e96d3af9e2dd600fdcda52f55c32a827ff6286e0e2eca0845c6b4b7c2c844	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	1	tsx
 7f08ef6d38ada4d24d0e2caec98b4b485d19e4d409bc0489cdf92bb21dc59c5a	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	2	tsx
 13d24cc471b1e4c48188d5a8a9a8e5abb11d8e4fd1e2ed4504ca4c5d1d16fb33	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	3	ts
 f73b596cb4b4860fd0a3ea8cab67a42ad344d95a392ca986ca4588f59ea8c2cf	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	4	ts
@@ -287,8 +287,8 @@ ba913d28c2aca5ab3ef52b381b04792b22782785151a8005828b91ff54590265	skills/add/erro
 739023feaddfed2d2b27102b690cc430fffbe28caa3b2f21f36f2f3ec851d2ff	skills/add/error-handling/nextjs.md	Next.js — Error Handling	1	ts
 cedd729f36659842d7338e2a58bd4418fba8ab9a0b6516c986ccdf4bab503fe4	skills/add/error-handling/nextjs.md	Next.js — Error Handling	2	ts
 6ac86ec1be1287b614879ff96b112a7c6173fe2656d39385c24948d73b1451a3	skills/add/error-handling/nextjs.md	Next.js — Error Handling	3	tsx
-967ff0262a30fdf190d95d58c43037e384ba3b871e88ef2df508b792b6ec5842	skills/add/error-handling/nextjs.md	Next.js — Error Handling	4	tsx
-6d3a5b66e0b8bca72559272dd71b0e66be2326781abe006820f4c329d4a8eee4	skills/add/error-handling/nextjs.md	Next.js — Error Handling	5	tsx
+bad5e8b4509b8ff8a731f0508ec51e05f4db11234b2e70dcf6a8fd7287939383	skills/add/error-handling/nextjs.md	Next.js — Error Handling	4	tsx
+243480d414d28e9bd542c7e83ebedd65aa6a4318eb4cb82156b83913e21fadc2	skills/add/error-handling/nextjs.md	Next.js — Error Handling	5	tsx
 0d58148fc48de12801b3f2254bf90be656573a6e44c4847845847cb76f0b339f	skills/add/error-handling/vite-react.md	Vite + React — Error Handling	0	tsx
 d11888b5d46bf810e95cc0bf650da8ce6b79cfac8db3d6faedf4c418c1d78f4a	skills/add/error-handling/vite-react.md	Vite + React — Error Handling	1	ts
 3364f1509f6370c372c0cec64aea7946ec97d50cadafc345d7b5762424cfa5d7	skills/add/error-handling/vite-react.md	Vite + React — Error Handling	2	tsx

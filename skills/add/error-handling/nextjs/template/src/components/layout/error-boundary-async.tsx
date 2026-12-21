@@ -8,7 +8,7 @@ interface AsyncErrorBoundaryProps {
   children: ReactNode;
 }
 
-export function AsyncErrorBoundary({ children }: AsyncErrorBoundaryProps) {
+export function AsyncErrorBoundary({ children }: Readonly<AsyncErrorBoundaryProps>) {
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
