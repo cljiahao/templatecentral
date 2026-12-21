@@ -336,7 +336,7 @@ narration_in_template_yml() { printf '\n# Removed the old gate\n' >> "$SH/templa
 narration_in_template_toml() { printf '\n# Renamed from old\n' >> "$SH/template/.gitleaks.toml"; }
 narration_in_template_py() { printf '\n# Updated for python\n' >> "$SH/template-py/.claude/hooks/user-prompt-guard.py"; }
 narration_in_template_cjs() { printf '\n// Moved the check here\n' >> "$SH/template-ts/.claude/hooks/user-prompt-guard.cjs"; }
-no_stop_hook_guard() { strip_token stop_hook_active sha_active "$SH/template-ts" "$SH/harness-kit-ts.md"; }
+no_stop_hook_guard() { strip_token stop_hook_active sha_active "$SH/template/.claude/hooks" "$SH/harness-kit-ts.md"; }
 no_akia_in_py_guard() { strip_token AKIA AKXX "$SH/template-py" "$SH/harness-kit-fastapi.md"; }
 array_command_in_settings() { python3 - "$SH/template-settings-ts/.claude/settings.json" <<'PY'
 import sys

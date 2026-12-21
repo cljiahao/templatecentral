@@ -2458,8 +2458,8 @@ done
 # The stop hook keeps a block count in the git dir of its project: probe it in a throwaway repository with a clean count each run.
 git init -q "$GFC/stopproj"
 stop_probe() { # <hook> <stdin> <err file> [count]: clean count, or the given one; sets the exit code in $?
-  rm -f "$GFC/stopproj/.git/tc-stop-budget"
-  if [ -n "${4:-}" ]; then printf '%s' "$4" > "$GFC/stopproj/.git/tc-stop-budget"; fi
+  rm -rf "$GFC/stopproj/.git/tc-stop-count" "$GFC/stopproj/.git/tc-stop-budget"
+  if [ -n "${4:-}" ]; then printf -- '- %s\n' "$4" > "$GFC/stopproj/.git/tc-stop-count"; fi
   printf '%s' "$2" | env CLAUDE_PROJECT_DIR="$GFC/stopproj" "$BASH" "$1" >/dev/null 2>"$3"
 }
 for s in py ts; do

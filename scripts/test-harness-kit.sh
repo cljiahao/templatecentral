@@ -210,7 +210,7 @@ ok_if() { if "$@"; then echo yes; else echo no; fi; }
 # budget_reset <project-dir>: forget the Stop hook block count, so each case starts at block 1 (the budget cases below set it themselves).
 budget_reset() {
   local gd
-  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$gd" ] && rm -f "$gd/tc-stop-budget"
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$gd" ] && rm -rf "$gd/tc-stop-count" "$gd/tc-stop-budget"
   return 0
 }
 # run_hook <script> <project-dir> <stdin> — sets OUT and EC; stderr lands in $T/err.
@@ -625,27 +625,42 @@ bud() {
   EC=$?
 }
 BR=$(new_repo feat)
-BUDD="$BR/.git/tc-stop-budget"
+BUDD="$BR/.git/tc-stop-count"
 unver() { ok_if grep -q '^UNVERIFIED:' "$T/err"; }
 for v in ts py; do
-  rm -f "$BUDD"; rm -f "$BR/a.ts" "$BR/a.py"
+  rm -rf "$BUDD" "$BR/.git/tc-stop-budget"; rm -f "$BR/a.ts" "$BR/a.py"
   echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
   bud "$v" '{"session_id":"s1"}'
-  check "2 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v first failing stop blocks and counts 1"
+  check "2 s1 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v first failing stop blocks and counts 1"
   bud "$v" '{"session_id":"s1","stop_hook_active":true}'
-  check "2 2" "$EC $(cat "$BUDD")" "stop-budget.$v active, count 1: blocks, count 2"
+  check "2 s1 2" "$EC $(cat "$BUDD")" "stop-budget.$v active, count 1: blocks, count 2"
   bud "$v" '{"session_id":"s1","stop_hook_active":true}'
-  check "2 3" "$EC $(cat "$BUDD")" "stop-budget.$v active, count 2: blocks, count 3"
+  check "2 s1 3" "$EC $(cat "$BUDD")" "stop-budget.$v active, count 2: blocks, count 3"
   bud "$v" '{"session_id":"s1","stop_hook_active":true}'
-  check "0 yes 3" "$EC $(unver) $(cat "$BUDD")" "stop-budget.$v budget spent: exit 0 with UNVERIFIED on stderr, count kept" "$(cat "$T/err")"
+  check "0 yes s1 3" "$EC $(unver) $(cat "$BUDD")" "stop-budget.$v budget spent: exit 0 with UNVERIFIED on stderr, count kept" "$(cat "$T/err")"
   check yes "$(ok_if grep -Eq '^UNVERIFIED:.*(tsc|pyright|pytest|tests)' "$T/err")" "stop-budget.$v UNVERIFIED names the failing check" "$(cat "$T/err")"
   rm -f "$BR/a.ts" "$BR/a.py"
   bud "$v" '{"session_id":"s1"}'
   check "0 no gone" "$EC $(unver) $(test -e "$BUDD" && echo kept || echo gone)" "stop-budget.$v passing run exits 0 and clears the count" "$(cat "$T/err")"
   echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
-  printf 'abc\n' > "$BUDD"
-  bud "$v" '{"stop_hook_active":true}'
-  check "2 1" "$EC $(cat "$BUDD")" "stop-budget.$v a count that is not an integer restarts at 1"
+  printf 's1 abc\n' > "$BUDD"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 s1 1" "$EC $(cat "$BUDD")" "stop-budget.$v a count that is not an integer restarts at 1"
+  printf 's1 %s\n' 99999999999999999999 > "$BUDD"
+  bud "$v" '{"session_id":"s1","stop_hook_active":true}'
+  check "2 s1 1" "$EC $(cat "$BUDD")" "stop-budget.$v a long digit string restarts at 1"
+  printf 's1 3\n' > "$BUDD"
+  bud "$v" '{"session_id":"s2"}'
+  check "2 s2 1" "$EC $(cat "$BUDD")" "stop-budget.$v a count left by another session starts at 0"
+  # an old release left tc-stop-budget as a directory: it is never read, and the budget still ends UNVERIFIED.
+  rm -f "$BUDD"; rm -rf "$BR/.git/tc-stop-budget"; mkdir -p "$BR/.git/tc-stop-budget/x"
+  for n in 1 2 3; do bud "$v" '{"session_id":"s1"}'; done
+  check "2 yes" "$EC $(ok_if test -d "$BR/.git/tc-stop-budget")" "stop-budget.$v old tc-stop-budget directory: failures 1 to 3 block"
+  bud "$v" '{"session_id":"s1"}'
+  check "0 yes" "$EC $(unver)" "stop-budget.$v old tc-stop-budget directory: the next failure ends UNVERIFIED" "$(cat "$T/err")"
+  rm -f "$BR/a.ts" "$BR/a.py"; bud "$v" '{"session_id":"s1"}'
+  check "0 gone" "$EC $(test -e "$BR/.git/tc-stop-budget" && echo kept || echo gone)" "stop-budget.$v a passing run removes the old directory"
+  echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
   # unwritable store: blocks once (first stop), then UNVERIFIED on the re-entry stop.
   rm -f "$BUDD"; chmod 555 "$BR/.git"
   bud "$v" '{"session_id":"s4"}'
@@ -654,10 +669,10 @@ for v in ts py; do
   check "0 yes" "$EC $(unver)" "stop-budget.$v unwritable store: the next stop ends UNVERIFIED" "$(cat "$T/err")"
   chmod 755 "$BR/.git"
   # helper libs missing: still counted, never a silent exit 0 on stop_hook_active.
-  rm -f "$BUDD"; rm -rf "$T/nolibs-$v"; mkdir -p "$T/nolibs-$v"; cp "$KIT/stop-checks.$v.sh" "$T/nolibs-$v/stop-checks.sh"
+  rm -rf "$BUDD"; rm -rf "$T/nolibs-$v"; mkdir -p "$T/nolibs-$v"; cp "$KIT/stop-checks.$v.sh" "$T/nolibs-$v/stop-checks.sh"
   bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
-  check "2 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v libs missing, active: blocks and counts, no silent exit 0"
-  printf '3\n' > "$BUDD"
+  check "2 - 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v libs missing, active: blocks and counts, no silent exit 0"
+  printf -- '- 3\n' > "$BUDD"
   bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
   check "0 yes" "$EC $(unver)" "stop-budget.$v libs missing, budget spent: UNVERIFIED" "$(cat "$T/err")"
 done

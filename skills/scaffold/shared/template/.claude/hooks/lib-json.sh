@@ -33,3 +33,15 @@ try:
 except Exception: print('false ')" 2>/dev/null
 # tc-end
 }
+# tc_session_id: prints the payload's session_id reduced to letters, digits, _ and - (at most 64 characters); empty when absent or the payload does not parse.
+tc_session_id() {
+# tc-only: nestjs nextjs vite-react
+  printf '%s' "$input" | node -e "let b='';process.stdin.on('data',c=>b+=c);process.stdin.on('end',()=>{try{const d=JSON.parse(b||'{}');process.stdout.write(String(d.session_id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,64))}catch(e){}})" 2>/dev/null
+# tc-end
+# tc-only: fastapi
+  printf '%s' "$input" | python3 -I -c "import json,re,sys
+try:
+    d=json.loads(sys.stdin.read() or '{}'); sys.stdout.write(re.sub(r'[^A-Za-z0-9_-]','',str(d.get('session_id') or ''))[:64])
+except Exception: pass" 2>/dev/null
+# tc-end
+}

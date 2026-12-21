@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stop — typecheck + tests; exit 2 (stderr to Claude) forces a fix.
-# Block budget: a failing check blocks up to 3 times (an integer count kept in <git-dir>/tc-stop-budget, never in the worktree).
+# Block budget: a failing check blocks up to 3 times (a count kept as "<session_id> <n>" in <git-dir>/tc-stop-count, never in the worktree).
+# A count from another session, or content that is not 1 to 6 digits, resets to 0. An old tc-stop-budget directory is never read and is removed on a pass.
 # After the 3rd block the hook exits 0 but prints a line starting UNVERIFIED: on stderr naming the failing check; it never passes silently.
 # A passing run (or nothing to check) clears the count. A count that cannot be stored (no git dir, unwritable)
 # falls back to stop_hook_active: the first stop blocks, the next stop exits 0 with UNVERIFIED:. Checks always run; the counter never skips them.
@@ -25,17 +26,23 @@ active=false; raw=
 # The project dir as an absolute path, taken before any cd: the count lives in its git dir whatever the hook's own cwd is.
 _proj=${CLAUDE_PROJECT_DIR:-.}; case "$_proj" in /*) ;; *) _proj=$PWD/$_proj ;; esac
 # block <label>: a check failed (stderr already says why). Exit 2 while the budget lasts, else exit 0 with UNVERIFIED:.
+# The count file holds "<session_id> <n>"; another session's id, a missing file, or anything that is not 1 to 6 digits counts as 0.
 block() {
-  local label=$1 N=3 gd f c=0
+  local label=$1 N=3 gd f sid="" c=0 id=""
   gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) || gd=
   if [ -n "$gd" ]; then
-    f="$gd/tc-stop-budget"
-    [ -r "$f" ] && read -r c <"$f"; case "$c" in '' | *[!0-9]*) c=0 ;; esac
+    f="$gd/tc-stop-count"
+    sid=$(tc_session_id 2>/dev/null) || sid=
+    sid=${sid:--}
+    [ -r "$f" ] && read -r id c <"$f"
+    [ "$id" = "$sid" ] || c=0
+    case "$c" in '' | *[!0-9]* | ???????*) c=0 ;; esac
+    c=$((10#$c))
     if [ "$c" -ge "$N" ]; then
       echo "UNVERIFIED: the Stop gate still fails ($label) after $N blocks; this turn ends without a passing check. Pre-push and CI still gate this change." >&2
       exit 0
     fi
-    if printf '%s\n' $((c + 1)) >"$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; then
+    if printf '%s %s\n' "$sid" $((c + 1)) >"$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; then
       exit 2
     fi
     rm -f "$f.tmp" 2>/dev/null
@@ -46,10 +53,10 @@ block() {
   fi
   exit 2
 }
-# pass: nothing failed; clear the count and exit 0.
+# pass: nothing failed; clear the count (and the directory an older release left at tc-stop-budget) and exit 0.
 pass() {
   local gd
-  gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) && rm -f "$gd/tc-stop-budget" 2>/dev/null
+  if gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null); then rm -rf "$gd/tc-stop-count" "$gd/tc-stop-budget" 2>/dev/null; fi
   exit 0
 }
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; block "change detection"; }
