@@ -296,6 +296,8 @@ jobs:
         run: bash scripts/check-docs.test.sh
       - name: Doc sync tests
         run: bash scripts/check-doc-sync.test.sh
+      - name: Practice map names only existing files
+        run: bash scripts/practices-map.test.sh
       - name: Doc sync (README, EXAMPLES, AGENTS capability row)
         run: bash scripts/check-doc-sync.sh
       - name: Versions agree with skills/scaffold/shared/versions.txt

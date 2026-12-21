@@ -181,6 +181,8 @@ scripts/check-doc-sync.test.sh	bash scripts/check-doc-sync.test.sh
 scripts/check-doc-sync.test.sh	bash scripts/ci-docs-only.test.sh
 scripts/check-docs.test.sh	bash scripts/check-docs.test.sh
 scripts/check-docs.test.sh	bash scripts/ci-docs-only.test.sh
+scripts/practices-map.test.sh	bash scripts/practices-map.test.sh
+scripts/practices-map.test.sh	bash scripts/ci-docs-only.test.sh
 scripts/validate-manifest.sh	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 scripts/validate-manifest.sh	bash scripts/check-doc-sync.sh
 scripts/validate-manifest.sh	bash scripts/check-doc-sync.test.sh
