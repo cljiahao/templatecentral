@@ -819,17 +819,18 @@ for e in json.load(open(sys.argv[1])).get("ignore", []):
 }
 
 # drop_seeded <file>: stdin without the quoted seeded entries of <file> (and the comma that separated each), so the entry count sees only the project's own.
-# A quoted `scripts/{a,b}.mjs` brace list is dropped when every name in it is a seeded script.
+# A quoted `scripts/{a,b}.mjs` brace list is dropped when every name in it is a seeded script. Each seeded entry is dropped once per file: the harness writes it once, so a second copy of the same token is the project's own and still counts.
 drop_seeded() {
   local list; list=$(seeded_excl "$1" 2>/dev/null) || list=
   if [ -z "$list" ]; then cat; return; fi
   LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n"); for (i = 1; i <= n; i++) S[L[i]] = 1 }
     function seeded(t,  inner, k, parts, m) {
-      if (t in S) return 1
+      if (t in D) return 0
+      if (t in S) { D[t] = 1; return 1 }
       if (t ~ /^scripts\/\{[^{}]+\}\.mjs$/) {
         inner = substr(t, 10, length(t) - 14); m = split(inner, parts, ",")
         for (k = 1; k <= m; k++) if (!(("scripts/" parts[k] ".mjs") in S)) return 0
-        return 1 }
+        D[t] = 1; return 1 }
       return 0 }
     { s = $0; out = ""
       while (match(s, /["\047][^"\047]*["\047]/)) {
