@@ -43,7 +43,7 @@ vgrep() {
   local text=$1 vrc=0
   shift
   printf '%s\n' "$text" | grep "$@" >/dev/null || vrc=$?
-  [ "$vrc" -le 1 ] || fail "grep failed while matching a value (exit $vrc)"
+  [ "$vrc" -le 1 ] || { error_line "grep failed while matching a value (exit $vrc); this is a checker error, not a finding."; exit 2; }
   return "$vrc"
 }
 bypassed() {
@@ -207,8 +207,12 @@ EOF
     gate_script scripts/check-comments.sh
     shape_rc=0
     bash scripts/check-comments.sh "$bref" || shape_rc=$?
+    if [ "$shape_rc" -ge 2 ]; then
+      error_line "scripts/check-comments.sh hit a checker error (exit $shape_rc, output above); this is not a finding. Fix the checker or its inputs."
+      exit 2
+    fi
     [ "$shape_rc" -eq 0 ] && [ "$narration_rc" -eq 0 ] && exit 0
-    [ "$shape_rc" -eq 0 ] || error_line "a comment this change adds breaks the comment rules, or the gate could not run (output above). Delete the comment or shorten it to one reason; never add a disable."
+    [ "$shape_rc" -eq 0 ] || error_line "a comment this change adds breaks the comment rules (output above). Delete the comment or shorten it to one reason; never add a disable."
     exit 1
     ;;
   ratchet)
@@ -241,6 +245,7 @@ EOF
     rc=$?
     guarded_list=$(bash "$runner" --list-guarded "$mbase"); list_rc=$?
     rm -rf "$runner_dir"
+    [ "$list_rc" -ne 2 ] || fail2 "gate-ratchet.sh --list-guarded $mbase hit a checker error (exit 2, output above), so the files that enforce the gates are unknown; fix the checker."
     base_harness=0
     if [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ]; then
       for hp in .claude/harness.json scripts/gate-ratchet.sh; do

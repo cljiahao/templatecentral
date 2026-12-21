@@ -62,17 +62,16 @@ steps:
     displayName: Change size (the PR stays within the line and file budget)
   - bash: bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
     displayName: Red on base (the test of a fix fails against the base branch)
-  - bash: bash .claude/ci-gates.sh duptests
-    displayName: Duplicate tests (no two cases with the same body and context)
-  - bash: bash .claude/ci-gates.sh exclusions
-    displayName: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)
 # tc-only: nestjs
   - bash: |
       set -euo pipefail
       if [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi
     displayName: Build for the contract gate (NestJS only; it reads dist/)
 # tc-end
-
+  - bash: bash .claude/ci-gates.sh duptests
+    displayName: Duplicate tests (no two cases with the same body and context)
+  - bash: bash .claude/ci-gates.sh exclusions
+    displayName: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)
 # tc-only: nestjs fastapi
   - bash: bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
     displayName: API contract (the OpenAPI document made from the code equals the committed openapi.json)

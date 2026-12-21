@@ -1041,6 +1041,22 @@ has "  - src/b.py: removed the retry" "$OUT" "comments gate flags a python marke
 has "  - src/sp ace.mjs: Moved the thing" "$OUT" "comments gate flags a file with a space in its name"
 hasnt "fine and plain" "$OUT" "comments gate leaves a plain comment alone"
 
+# A checker error in check-comments.sh gives exit 2 and says so; a clean run still gives 0.
+newrepo cg-comment-err
+g checkout -q main
+seed_comments_gate
+g add -A
+g commit -q -m patterns
+g checkout -q -B work main
+printf '%s\n' '#!/usr/bin/env bash' 'echo "check-comments: boom" >&2' 'exit 2' > "$R/scripts/check-comments.sh"
+printf '// plain words\n' > "$R/src/a.ts"
+g add -A
+g commit -q -m work
+g update-ref refs/remotes/origin/main main
+OUT=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh comments main 2>&1)
+check 2 "$?" "comments gate exits 2 when check-comments.sh hits a checker error ($(printf '%s' "$OUT" | tail -c 200))"
+has "checker error" "$OUT" "comments gate says it was a checker error"
+
 # ---- ci-gates ratchet: an unreadable-config finding past one pipe buffer cannot be waived by the label.
 # stub_ratchet <first line>: a repo whose merge-base ratchet prints that line, then 12,000 detail lines, and exits 1.
 stub_ratchet() {

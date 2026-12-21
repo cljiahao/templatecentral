@@ -848,6 +848,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                           '}}'},
                                         'run': 'bash .claude/ci-gates.sh changelog "$BASE_REF"'}],
                          'comment-hygiene': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                                             {'uses': 'actions/setup-node', 'with': {'node-version': '26'}},
                                              {'env': {'BASE_REF': '${{ github.base_ref }}',
                                                       'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' "
                                                                 "') }}"},
@@ -1027,6 +1028,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                    'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
                            'run': 'bash .claude/ci-gates.sh changelog "$BASE_REF"'}],
             'comment-hygiene': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
+                                {'uses': 'actions/setup-python', 'with': {'python-version': '3.14'}},
                                 {'env': {'BASE_REF': '${{ github.base_ref }}',
                                          'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') }}"},
                                  'run': 'bash .claude/ci-gates.sh comments "$BASE_REF"'}],

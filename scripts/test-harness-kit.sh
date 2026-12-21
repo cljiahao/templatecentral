@@ -2134,6 +2134,15 @@ printf 'const d = 1 // trailing note\n' > "$r/src/d.ts"
 git -C "$r" add -A && git -C "$r" "${GIT_ID[@]}" commit -qm shape
 expect_gate 1 comments "$r" "fails a comment-shape finding"
 expect_gate 1 comments "$r" "skip-comment-check does not skip a comment-shape finding" "skip-comment-check"
+expect_gate 1 comments "$r" "narration plus shape findings still give 1" "skip-comment-check"
+r2=$(gate_repo)
+printf '#!/usr/bin/env bash\necho "check-comments: boom" >&2\nexit 2\n' > "$r2/scripts/check-comments.sh"
+printf '// Retries because the upstream drops idle sockets\nconst b = 1\n' > "$r2/src/b.ts"
+git -C "$r2" add -A && git -C "$r2" "${GIT_ID[@]}" commit -qm err
+expect_gate 2 comments "$r2" "exits 2 when check-comments.sh hits a checker error"
+expect_gate 2 comments "$r2" "a checker error is not waived by skip-comment-check" "skip-comment-check"
+out=$(cd "$r2" && bash "$KIT/ci-gates.sh" comments main 2>&1)
+check yes "$(ok_if grep -q 'checker error' <<<"$out")" "ci-gates comments names a checker error, not a finding" "$out"
 
 # ── deps gate (ci-gates.sh deps) ──────────────────────────────────────────────
 

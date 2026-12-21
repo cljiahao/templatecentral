@@ -512,7 +512,8 @@ stub_base stub_empty 'if [ "${1:-}" = --list-guarded ]; then exit 0; fi; exit 0'
 check 1 "$EC" "harness base, empty list: fails ($OUT)"
 # shellcheck disable=SC2016
 stub_base stub_nonzero 'if [ "${1:-}" = --list-guarded ]; then echo boom >&2; exit 2; fi; exit 0'
-check 1 "$EC" "checker exits non-zero: fails ($OUT)"
+check 2 "$EC" "checker exits 2 on --list-guarded: gate exits 2 and names a checker error ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'hit a checker error')" "checker exits 2 on --list-guarded: message names the checker error"
 # shellcheck disable=SC2016
 stub_base stub_forged3 'if [ "${1:-}" = --list-guarded ]; then exit 3; fi; exit 0'
 check 1 "$EC" "exit 3 from a base that holds the harness: fails ($OUT)"
@@ -558,6 +559,13 @@ check 2 "$EC" "probe d: grep rc 2 in a loop source gives exit 2 ($OUT)"
 shim grepfail2 grep 'harness' 2
 OUT=$(cd "$T/legacy" && PATH="$SHIM:$PATH" bash scripts/gate-ratchet.sh --list-guarded main 2>&1); EC=$?
 check 2 "$EC" "probe d2: grep rc 2 in --list-guarded gives exit 2, not 3 ($OUT)"
+# (d3) the --list-guarded harness-marker grep (not the guarded-set grep) returns rc 2: exit 2, and the ratchet gate exits 2 too.
+shim grepmarker grep 'harness\[[.]\]json' 2
+OUT=$(cd "$T/legacy" && PATH="$SHIM:$PATH" bash scripts/gate-ratchet.sh --list-guarded main 2>&1); EC=$?
+check 2 "$EC" "probe d3: marker grep rc 2 in --list-guarded gives exit 2 ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'harness marker')" "probe d3: the marker grep is the one that failed"
+OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 2 "$EC" "probe d3: the ratchet gate exits 2 on a marker grep error ($OUT)"
 # (e) legitimate route: R1 unchanged (adoption base, no harness, no guarded files) still passes.
 OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
 check 0 "$EC" "probe e: adoption base without harness still passes ($OUT)"
