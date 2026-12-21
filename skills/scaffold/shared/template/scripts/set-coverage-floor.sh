@@ -25,27 +25,10 @@ trap 'rm -rf "$tmp"' EXIT
 stop() { echo "set-coverage-floor: $2" >&2; exit "$1"; }
 refuse() { stop 2 "$1"; }
 
+. "$(dirname "$0")/lib.sh" 2> /dev/null || refuse "scripts/lib.sh is missing or unreadable, so the floor cannot be set; restore it with templatecentral:migrate"
+
 plain_num() { case "$1" in '' | *[!0-9.]* | .* | *. | *.*.*) return 1 ;; esac; }
 positive() { [ "$(awk -v v="$1" 'BEGIN { print (v + 0 > 0) ? 1 : 0 }')" -eq 1 ]; }
-
-# py_pythonpath: the folders of [tool.pytest.ini_options] pythonpath in pyproject.toml (a string or an array of plain strings), as absolute paths joined with ":". Prints nothing when none is declared or the form is not one it reads; an entry that is not a folder is skipped, as pytest does. Exported as PYTHONPATH for the coverage run.
-py_pythonpath() {
-  [ -f pyproject.toml ] || return 0
-  local e out=
-  while IFS= read -r e; do
-    [ -d "$e" ] || continue
-    out="$out${out:+:}$PWD/${e#./}"
-  done < <(awk '
-    /^[ \t]*\[/ && !inarr { insec = ($0 ~ /^\[tool\.pytest\.ini_options\][ \t]*(#.*)?$/) ? 1 : 0; next }
-    insec && !inarr && /^pythonpath[ \t]*=/ { inarr = 1; sub(/^pythonpath[ \t]*=[ \t]*/, "") }
-    inarr {
-      line = $0; sub(/[ \t]#.*$/, "", line); buf = buf " " line
-      if (buf ~ /^[ \t]*\[/) { if (buf ~ /\]/) exit } else exit
-    }
-    END { while (match(buf, /"[^"]*"|\047[^\047]*\047/)) { print substr(buf, RSTART + 1, RLENGTH - 2); buf = substr(buf, RSTART + RLENGTH) } }
-  ' pyproject.toml)
-  printf '%s\n' "$out"
-}
 
 # ts_floor <file> <anchor> [new]: the first "lines: N" after the anchor key (thresholds, coverageThreshold) on a line that is not a comment. Prints the value, or with a new value prints the edited file. Prints nothing when there is none.
 ts_floor() {
@@ -204,7 +187,7 @@ else
     . .venv/bin/activate
     set -u
   fi
-  pp=$(py_pythonpath)
+  pp=$(py_pythonpath 2> /dev/null) || pp=
   if [ -n "$pp" ]; then export PYTHONPATH="$pp${PYTHONPATH:+:$PYTHONPATH}"; fi
   [ -f scripts/py-test-dirs.sh ] || refuse "scripts/py-test-dirs.sh is missing, so the test folders cannot be resolved; restore it with templatecentral:migrate"
   dirs=$(bash scripts/py-test-dirs.sh) || refuse "scripts/py-test-dirs.sh found no test folder (message above)"

@@ -480,6 +480,10 @@ excl_delta .jscpd.json "{ \"ignore\": [\"**/tests/**\"] }" 1
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**'] }, { ignores: ['.claude/.harness-base/**', 'scripts/{check-comments,duplicate-tests-ts,check-route-logging}.mjs'] }];" 0
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', 'src/legacy/**'] }];" 1
 excl_delta eslint.config.mjs "export default [{ ignores: ['src/legacy/**', 'coverage/**'] }];" 1
+# a seeded token written a second time by the person is theirs and still counts, in another block or the same list
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**'] }, { ignores: ['coverage/**'] }];" 1
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', 'coverage/**'] }];" 1
+excl_delta .jscpd.json '{ "ignore": ["**/*.d.ts", "node_modules/**", "node_modules/**"] }' 1
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["coverage/**"] } } };' 1
 # fresh adoption: the harness writes those lines after the baseline; compare right after reports no WORSE row, and exits 0
 excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project had no such file before the adoption wrote it

@@ -18,6 +18,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-run-verify.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/scripts" "$T/bin"
 cp "$RV" "$T/scripts/run-verify.sh"
+cp "$(dirname "$RV")/lib.sh" "$T/scripts/lib.sh"
 # Stub tests: sleeps TSLEEP seconds, prints "tests-ran <stack> <remote>", exits TRC.
 cat > "$T/scripts/check-affected-tests.sh" <<'STUB'
 #!/usr/bin/env bash
