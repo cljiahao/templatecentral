@@ -1,0 +1,1 @@
+- migrate: `harness-refresh.sh` no longer reads a deleted `.claude/harness.json` as a first apply when the project has `.claude/gates.txt` or `.claude/ci-gates.sh`, even without `.claude/test-count.txt` (no `scripts/check-test-count.sh`); git-hook, lefthook and settings-merge FAILs stay FAILs there.
