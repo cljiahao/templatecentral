@@ -173,7 +173,11 @@ fi
 
 # First apply: an adopt-route --apply on a manifest that has no "applied": true line (every --apply writes it once the live check has run, so the next run is a later one; the test-count file cannot serve, because it is not written when scripts/check-test-count.sh is missing). The live check then prints the items that harness-refresh.md orders after this run (lefthook install, hooks, prettier, the settings merge) as NOTEs with the next command; everything else keeps its FAIL, and so does every later run.
 FIRST_APPLY=0
-if [ "$APPLY" -eq 1 ] && [ "$ROUTE" = adopt ] && [ -f "$HJ" ] && ! grep -Eq '^[[:space:]]*"applied":[[:space:]]*true,?[[:space:]]*$' "$HJ"; then FIRST_APPLY=1; fi
+# No manifest yet is a first apply too: adopt-install runs this apply before the manifest step writes .claude/harness.json.
+if [ "$APPLY" -eq 1 ] && [ "$ROUTE" = adopt ]; then
+  if [ ! -e "$HJ" ] && [ ! -L "$HJ" ]; then FIRST_APPLY=1
+  elif [ -f "$HJ" ] && ! grep -Eq '^[[:space:]]*"applied":[[:space:]]*true,?[[:space:]]*$' "$HJ"; then FIRST_APPLY=1; fi
+fi
 
 # CI host from what the project already has; none means CI files are not managed.
 CI=none
@@ -1193,9 +1197,9 @@ fi
 # Adoption follow-ups the project needs before its first push: the test-count baseline, the coverage floor, and the env names the code reads. Each is a best-effort step: a project that cannot run yet (no install) gets a NOTE with the command, never a refusal.
 if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
   tcf="$P/.claude/test-count.txt"
-  if [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ ! -f "$P/scripts/check-test-count.sh" ]; then
+  if [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ ! -f "$P/scripts/check-test-count.sh" ]; then
     echo "NOTE: .claude/test-count.txt was not created because scripts/check-test-count.sh is missing: refresh the harness scripts first, then run this again."
-  elif [ -f "$P/.claude/harness.json" ] && [ ! -e "$tcf" ] && [ ! -L "$tcf" ]; then
+  elif [ ! -e "$tcf" ] && [ ! -L "$tcf" ]; then
     # The baseline file must exist for the test-count gate; 1 is the weakest valid value; this run raises it when the suite can run, and after that only a by-hand run of check-test-count.sh does (no hook).
     if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). Run bash scripts/check-test-count.sh by hand after a full test run to raise it (no hook does); lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
       echo "wrote    .claude/test-count.txt (min_tests 1)"

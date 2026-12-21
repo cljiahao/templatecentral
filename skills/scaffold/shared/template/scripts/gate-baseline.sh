@@ -17,7 +17,7 @@
 # Bundle: an app over its max_gzip_kb budget at adoption records its gzip total in bytes as one entry (file = the frontend folder, "." unless BUNDLE_DIR is set). check-bundle-size.sh reads that entry itself and passes while the total stays within it; growth, or a project with no entry, fails as before. Recording needs an existing build (it never builds); with none, run --gate-baseline again after a build.
 # Licences: one entry per package name and licence not accepted at adoption (file = "<package name> <licence>", version dropped, count 1). check-licences.sh reads the entries itself: a baselined pair passes, any other package or licence fails. Installed dependencies are needed to record.
 # Neither gate is judged by "run check" or "run prune": their scripts read the baseline themselves, so CI runs the same rule. Recording runs the script with TC_BASELINE_OFF=1 (the script then ignores the baseline, which can only make it stricter).
-# Dockerfile: when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), the entry is not recorded, because the built-in rules alone find fewer findings than CI does; a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is.
+# Dockerfile: when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), and printed findings, those built-in findings (digest pin, :latest, USER, ADD url) are recorded with a NOTE that CI also runs hadolint and finds more; when it printed none or did not exit 1, nothing is recorded and a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network; nothing is read from .env files.
 # Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen.
@@ -526,6 +526,11 @@ gate_run() {
         *) (cd "$ROOT" && bash "scripts/$f") >"$W/out.txt" 2>&1; RCV=$? ;;
       esac
       if [ "$g" = dockerfile ] && [ "$RUNMODE" != check ] && [ "$RUNMODE" != prune ] && grep -q 'hadolint is not installed' "$W/out.txt" 2>/dev/null; then
+        # The built-in rules (digest pin, :latest, USER, ADD url) need no hadolint. Their findings are recorded when the check ran and printed findings; nothing is recorded when it could not run or found nothing.
+        if [ "$RCV" -eq 1 ] && grep -Eq '^[^[:space:]:][^:]*:[0-9]+: ' "$W/out.txt"; then
+          echo "NOTE: hadolint is not installed, so only the built-in Dockerfile findings are recorded; CI also runs hadolint and reports more until a baseline that includes it is recorded. Install hadolint, then run: bash scripts/gate-baseline.sh run rebaseline dockerfile"
+          return 0
+        fi
         SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded, and CI (which always runs hadolint) will report the Dockerfile findings until one is. Install hadolint, then re-run --gate-baseline (or only this gate: bash scripts/gate-baseline.sh run record dockerfile), and commit .claude/gate-baseline.txt"; return 1
       fi ;;
   esac
