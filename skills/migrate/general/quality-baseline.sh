@@ -796,11 +796,38 @@ strip_comments() {
       print o }' "$1"
 }
 
+# seeded_excl <file>: the exclusion entries the harness itself writes into a project file, one per line: the ignore list of the seeded .jscpd.json for the project's stack and the ignores
+# tc-copy.sh adds to eslint.config.* on adoption. They are the harness's, not the project's, so a compare right after a clean adoption does not report them as added exclusions.
+# An entry is exempt only by exact text in these two file kinds; any other entry a person adds still counts.
+seeded_excl() {
+  case "$(basename "$1")" in
+    .jscpd.json)
+      if [ "$STACK" = python ]; then printf '%s\n' '.venv/**' '**/tests/**' '**/test/**' '**/test_*.py' '**/*_test.py' '**/conftest.py'
+      else printf '%s\n' '**/*.{test,spec}.{ts,tsx}' '**/*.d.ts' 'node_modules/**' 'dist/**' 'build/**' '.next/**' 'coverage/**'; fi ;;
+    eslint.config.*) printf '%s\n' 'coverage/**' '.claude/**' '.claude/.harness-base/**' 'scripts/{check-comments,duplicate-tests-ts,check-route-logging}.mjs' ;;
+  esac
+}
+
+# drop_seeded <file>: stdin without the quoted seeded entries of <file> (and the comma that separated each), so the entry count sees only the project's own.
+drop_seeded() {
+  local list; list=$(seeded_excl "$1")
+  if [ -z "$list" ]; then cat; return; fi
+  LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n") }
+    { s = $0
+      for (i = 1; i <= n; i++) for (qc = 1; qc <= 2; qc++) {
+        q = (qc == 1) ? "\"" : "\047"; t = q L[i] q
+        while ((j = index(s, t)) > 0) {
+          a = substr(s, 1, j - 1); b = substr(s, j + length(t))
+          if (b ~ /^[ \t]*,/) sub(/^[ \t]*,/, "", b); else if (a ~ /,[ \t]*$/) sub(/,[ \t]*$/, "", a)
+          s = a b } }
+      print s }'
+}
+
 # excl_entries <file> <js|ini|yaml>: the number of exclusion entries, so a new entry in an existing list counts, including entries on continuation lines.
 excl_entries() {
   local kind=$2 pkg=0
   [ "$(basename "$1")" = package.json ] && pkg=1
-  { if [ "$kind" = js ]; then strip_comments "$1"; else cat "$1"; fi; } | RE="$EXCLUDE" KIND="$kind" PKG="$pkg" awk -v q="'" '
+  { if [ "$kind" = js ]; then strip_comments "$1"; else cat "$1"; fi; } | drop_seeded "$1" | RE="$EXCLUDE" KIND="$kind" PKG="$pkg" awk -v q="'" '
     function strip(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function items(s,  m, parts, k, n) {
       sub(/[ \t]+[#;].*$/, "", s); gsub(/[][]/, "", s); m = split(s, parts, ","); n = 0
