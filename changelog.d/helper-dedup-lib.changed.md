@@ -1,0 +1,1 @@
+- The seeded `count_in()` (`check-dead-code.sh`, `check-import-layers.sh`) and `need_helper()` (`check-licences.sh`, `generate-sbom.sh`) now live once in `scripts/lib.sh`; each of those four gates exits 2 with the cause and the `templatecentral:migrate` fix when `lib.sh` is missing or lacks the function. No gate result changes.

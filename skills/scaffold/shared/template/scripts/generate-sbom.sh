@@ -21,16 +21,10 @@ die() {
   exit 2
 }
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "generate-sbom: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
-declare -F tc_lib_loaded > /dev/null || { echo "generate-sbom: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null && declare -F need_helper > /dev/null || { echo "generate-sbom: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 fail() {
   printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 1
-}
-# The Python reader is needed only when requirements.txt or pyproject.toml is present (the same test that starts the Python SBOM); a link or an empty reader passes nothing.
-need_helper() {
-  [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
-  [ -f "$1" ] || die "$1 is missing, but a pyproject.toml or requirements.txt was found and needs it to read the Python dependencies. Remove pyproject.toml or requirements.txt if it is stray, or restore $1 from the scaffold."
-  grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/generate-sbom.XXXXXX") || die "cannot create a temporary folder"

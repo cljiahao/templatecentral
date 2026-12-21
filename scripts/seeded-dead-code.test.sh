@@ -295,5 +295,17 @@ else
   echo "note: vulture not on the PATH, the real-tool run is skipped (stub runs above still cover the gate)"
 fi
 
+# lib.sh missing, or present without count_in, exits 2 with the cause and fix (the gate never runs without it).
+mkdir -p "$T/nolib/scripts"
+cp "$GATE" "$T/nolib/scripts/check-dead-code.sh"
+OUT=$(bash "$T/nolib/scripts/check-dead-code.sh" 2>&1)
+check 2 "$?" "lib.sh missing exits 2 ($OUT)"
+has "scripts/lib.sh is missing or unreadable" "$OUT" "lib.sh missing: names the cause"
+has "restore it with templatecentral:migrate" "$OUT" "lib.sh missing: names the fix"
+printf '# shellcheck shell=bash\n' > "$T/nolib/scripts/lib.sh"
+OUT=$(bash "$T/nolib/scripts/check-dead-code.sh" 2>&1)
+check 2 "$?" "lib.sh without count_in exits 2 ($OUT)"
+has "scripts/lib.sh is empty or incomplete" "$OUT" "lib.sh without count_in: names the cause"
+
 echo "seeded-dead-code: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

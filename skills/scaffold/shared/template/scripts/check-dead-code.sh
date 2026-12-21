@@ -18,6 +18,9 @@ die() {
   exit 2
 }
 
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-dead-code: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+declare -F count_in > /dev/null || { echo "check-dead-code: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
+
 failed=0
 checked=0
 # Prints a failure line and marks the run failed, so every broken app shows in one run.
@@ -56,14 +59,6 @@ trap 'exit 130' INT TERM HUP
 
 restore_stale
 git -c core.quotepath=false ls-files -z --cached --others --exclude-standard > "$tmp/all.z" 2> "$tmp/err.txt" || die "git ls-files failed: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"
-
-# Counts matches of extended pattern $2 in file $1; stops the run when the file cannot be read.
-count_in() {
-  local n
-  n=$(grep -a -i -E -c -e "$2" -- "$1" 2> "$tmp/err.txt")
-  if [ $? -gt 1 ]; then die "cannot read $1: $(head -n 1 "$tmp/err.txt")"; fi
-  echo "$n"
-}
 
 : > "$tmp/ts.txt"
 : > "$tmp/py.txt"
