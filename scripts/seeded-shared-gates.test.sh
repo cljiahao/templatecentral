@@ -832,13 +832,21 @@ commit_all
 gb "growth basepoint HEAD"
 check 0 "$EC" "P10: a lowered count is not growth ($OUT)"
 # P12: growth refuses a baseline path that is absolute or has a .. segment (exit 2); a relative path inside the repo is judged.
-for bad in "/tmp/gb-outside.txt" "../gb-outside.txt" "a/../../gb-outside.txt" ".."; do
+for bad in "/tmp/gb-outside.txt" "../gb-outside.txt" "a/../../gb-outside.txt" ".." "./.." "a/.." "a/../"; do
   gb "-f $bad growth basepoint HEAD"
   check 2 "$EC" "P12: growth refuses baseline path $bad ($OUT)"
   has "inside the project directory" "$OUT" "P12: the refusal for $bad says why"
 done
 gb "-f .claude/gate-baseline.txt growth basepoint HEAD"
 check 0 "$EC" "P12: a relative baseline path inside the repo is judged ($OUT)"
+# An empty -f must reach gate-baseline.sh as an empty argument (gb splits $1 on spaces, so call it directly) and use the default file: raise the count there and growth is found, which a missing file would not show.
+bl "src/a.ts 5"
+commit_all
+OUT=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" FAKE_LOG="$D/.fake.log" "$BASH_BIN" scripts/gate-baseline.sh -f '' growth basepoint HEAD 2>&1); EC=$?
+check 1 "$EC" "P12: an empty -f uses the default baseline path, whose raised count is growth ($OUT)"
+has "WEAKENED" "$OUT" "P12: the empty -f finding is WEAKENED"
+bl "src/a.ts 1"
+commit_all
 run "$D" nonsense
 check 1 "$EC" "an unknown mode fails ($OUT)"
 
