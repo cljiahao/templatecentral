@@ -193,7 +193,7 @@ OUT=$(cd "$D" && bash -c '. scripts/lib.sh; jscpd_roots .' 2>&1)
 EC=$?
 check 0 "$([ "$EC" -ne 0 ] && echo 0 || echo "$EC")" "P6: a Python project with only lib/ is refused ($OUT)"
 has "no source folder" "$OUT" "P6: the message says why"
-for ci in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml; do
+for ci in github-py/.github/workflows/ci.yml azure-py/azure-pipelines.yml azure/azure-pipelines/templatecentral-code-gates.yml; do
   has "jscpd_roots" "$(cat "$SH/template-ci/$ci")" "P6: the Python CI duplication step uses jscpd_roots ($ci)"
 done
 

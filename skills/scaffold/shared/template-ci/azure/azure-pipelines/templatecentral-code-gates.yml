@@ -7,7 +7,12 @@ steps:
   - bash: bash .claude/ci-gates.sh deadcode
     displayName: Dead code (knip for TypeScript, vulture for Python)
 # tc-only: fastapi
-  - bash: npx --yes "jscpd@${JSCPD_VERSION}"
+  - bash: |
+      set -euo pipefail
+      # shellcheck source=/dev/null
+      . scripts/lib.sh
+      jscpd_roots .
+      npx --yes "jscpd@${JSCPD_VERSION}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}
     displayName: Duplication (production source <= 3%, per .jscpd.json)
     env:
       JSCPD_VERSION: "5.4.3"
