@@ -58,7 +58,7 @@ judge() {
   local hook=$1 budget=$2
   if [ "$RC" -ne 0 ]; then
     bad "$ST $hook exited $RC after ${SECS}s"
-    sed 's/\x1b\[[0-9;]*m//g' "$T/$hook.log" | tail -25 | sed 's/^/    /'
+    sed 's/\x1b\[[0-9;]*m//g' "$T/$hook.log" | tail -60 | sed 's/^/    /'
     return
   fi
   echo "hook-speed: $ST $hook ${SECS}s (budget ${budget}s)"
@@ -127,6 +127,19 @@ REQ
   CHANGE_FILE=src/utils/date.py
   CHANGE_FROM='year, month = year_month.split\("-"\)'
   CHANGE_TO='year, month = year_month.split("-", 1)'
+fi
+
+# The pre-push coverage check runs only a diff-cover that is already installed at the version the CI file pins (it never downloads at push time), so a real
+# project has it installed once with pipx. Install that pin into a temp venv and put it first on PATH; a runner or laptop without it would fail on the setup, not the hook.
+DC_VER=$(sed -n 's/^[[:space:]]*DIFF_COVER_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$P/.github/workflows/ci.yml" | head -1)
+[ -n "$DC_VER" ] || { bad "$ST: cannot read the diff-cover pin from the seeded ci.yml"; exit 1; }
+if [ "$(diff-cover --version 2> /dev/null | awk '{print $NF}')" != "$DC_VER" ]; then
+  { if command -v uv > /dev/null 2>&1; then
+      uv venv -q --python ">=3.11" "$T/dc" && uv pip install -q --python "$T/dc/bin/python" "diff-cover==$DC_VER"
+    else
+      python3 -m venv "$T/dc" && "$T/dc/bin/python" -m pip install -q --disable-pip-version-check "diff-cover==$DC_VER"
+    fi; } > "$T/dc.log" 2>&1 || skip "diff-cover $DC_VER install failed ($(tail -1 "$T/dc.log"))"
+  export PATH="$T/dc/bin:$PATH"
 fi
 
 # Base commit on main, then one small source change and a changelog fragment on a work branch.
