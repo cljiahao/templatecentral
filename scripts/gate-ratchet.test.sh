@@ -547,6 +547,29 @@ edit "$w" git rm -q .claude/harness.json scripts/check-types.sh
 OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
 check 1 "$EC" "probe b: a head that deletes the harness fails ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'WEAKENED scripts/check-types.sh')" "probe b: names the deleted gate script ($OUT)"
+# (b2) each awk/sed stage of the ratchet decision fails on its own: exit 2, never read as a finding or a pass. Shims key on one stage's args.
+mk harness_clean
+c="$T/harness_clean"; cp "$SEEDT/.claude/ci-gates.sh" "$c/.claude/"; printf '{}\n' > "$c/.claude/harness.json"
+printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' >> "$c/.claude/gates.txt"
+(cd "$c" && git add -A && git commit -q -m gates && git branch -f main HEAD && git update-ref refs/remotes/origin/main HEAD)
+edit "$c" bash -c 'echo x > notes.txt'
+OUT=$(cd "$c" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 0 "$EC" "probe b2 control: a clean harness change passes through the awk stages ($OUT)"
+stage_probe() { # <name> <awk deny ERE> <expected text> [LABELS]
+  shim "$1" awk "$2" 2
+  OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS="${4:-}" PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+  check 2 "$EC" "probe $1: exit 2 ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$3")" "probe $1: output names the failed stage ($OUT)"
+}
+stage_probe awkshort 'NF < 3' "awk failed while reading the --list-guarded output (exit 2)"
+stage_probe awkenforced '[$]3 == 1' "awk failed while reading the --list-guarded output"
+stage_probe awkwaiver '\^E /' "awk failed while matching findings against the enforced files" allow-gate-change
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS=allow-gate-change bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 1 "$EC" "probe b2 control: unshimmed, the label cannot waive the harness deletion ($OUT)"
+shim sedwaiver sed 's/\^/E /' 2
+OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS=allow-gate-change PATH="$SHIM:$PATH" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 2 "$EC" "probe sedwaiver: exit 2 ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'sed failed while reading the enforced file list')" "probe sedwaiver: names the sed stage ($OUT)"
 # (c) missing base ref: no pass.
 OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet nosuchbranch 2>&1); EC=$?
 [ "$EC" -ne 0 ] && EC=nonzero; check nonzero "$EC" "probe c: an unresolvable base ref does not pass ($OUT)"
