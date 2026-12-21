@@ -55,8 +55,6 @@ a `## Protected File Changes` heading. Agents edit them only with that approval.
 ### Behavioural rules
 
 - Run the quality gate ([Fill in: the stack's quality-gate command]) before declaring any task done.
-- Do not use `--no-verify` on commits; it bypasses the pre-commit hooks.
-- Work on a feature branch (section 5 has the branch rule).
 
 ### Agent working rules
 

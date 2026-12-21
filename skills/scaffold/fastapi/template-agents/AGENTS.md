@@ -15,9 +15,9 @@ FastAPI · Python 3.14 · Pydantic v2 · Uvicorn · Ruff · pytest · pyright
 - Type annotations on all public parameters and return types
 - Validate all input with Pydantic at every boundary; `response_model` strips internal fields
 - snake_case files, functions, variables; PascalCase classes; UPPER_SNAKE_CASE constants
-- No secrets in code: env vars, documented in `.env.example`
+- Env vars documented in `.env.example`
 - Comments: default none; at most one short why-line above the code
-- Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
+- Tests: the test-value rule in `docs/CONSTITUTION.md` §4
 - Gates enforce the limits (types, complexity, coverage, duplication, no suppressions): on a failure fix the code, never loosen or skip a gate. See `docs/harness.md`
 
 ## Project-Specific Notes

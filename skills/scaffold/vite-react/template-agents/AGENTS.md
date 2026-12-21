@@ -18,7 +18,7 @@ Vite 8 · React 19 · TypeScript strict · shadcn/ui · Tailwind CSS 4 · React 
 - Zod-validate user input and API responses
 - Named exports (except tooling configs); `function` components
 - Comments: default none; at most one short why-line
-- Tests: one per behaviour, parametrize siblings, none for constants, types or framework code
+- Tests: the test-value rule in `docs/CONSTITUTION.md` §4
 - After a UI change, run the app, use the flow
 - Gates enforce the limits (types, complexity, coverage, duplication, no suppressions): on failure fix the code, never loosen or skip a gate. See `docs/harness.md`
 

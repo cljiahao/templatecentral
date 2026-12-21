@@ -4,4 +4,4 @@ Hooks guard secrets, `--no-verify` and comments; the Stop-gate runs the type-che
 
 ## Security
 
-Authenticate every route that reads or changes user data before its logic; keep one unauthenticated-rejected test. Keep secrets out of code, logs, builds. Checks, guards, hooks: allow-list, fail closed, test every fix. See `docs/CONSTITUTION.md` §7.
+Authenticate every route that reads or changes user data before its logic. Keep secrets out of code, logs, builds. Checks, guards, hooks: allow-list, fail closed, test every fix. See `docs/CONSTITUTION.md` §7.
