@@ -99,12 +99,12 @@ git ls-tree -r -z --name-only "$mb" > "$tmp/mbtree.z" 2> "$tmp/err.txt" || die "
 while IFS= read -r -d '' p; do
   case "${p##*/}" in
     stryker.config.mjs)
-      if [ ! -f "$p" ]; then fail "$p exists at the merge base and is gone: a change cannot delete the mutation config to skip the gate."; fi
+      if [ ! -f "$p" ]; then fail "$p exists at the merge base and is gone: a change cannot delete the mutation config to skip the gate. Fix: restore it (git checkout <merge-base> -- $p)."; fi
       ;;
     pyproject.toml)
       git show "$mb:$p" > "$tmp/base.toml" 2> "$tmp/err.txt" || die "cannot read $p at the merge base: $(head -n 1 "$tmp/err.txt")"
       if [ "$(mutmut_section "$tmp/base.toml")" -gt 0 ]; then
-        if [ ! -f "$p" ] || [ "$(mutmut_section "$p")" -eq 0 ]; then fail "$p has [tool.mutmut] at the merge base and no longer does: a change cannot remove the mutation config to skip the gate."; fi
+        if [ ! -f "$p" ] || [ "$(mutmut_section "$p")" -eq 0 ]; then fail "$p has [tool.mutmut] at the merge base and no longer does: a change cannot remove the mutation config to skip the gate. Fix: restore the section (git checkout <merge-base> -- $p)."; fi
       fi
       ;;
   esac
@@ -544,7 +544,7 @@ judge_root() {
     if cap_ended "$label"; then return; fi
     cp "$root/$rpath" "$tmp/report.json" 2> /dev/null
     if [ ! -s "$tmp/report.json" ]; then
-      fail "$label: stryker exited $TOOL_EC and wrote no report, so nothing was judged."
+      fail "$label: stryker exited $TOOL_EC and wrote no report, so nothing was judged. Fix: read the Stryker error above, then run again."
       tool_tail
       return
     fi
@@ -558,7 +558,7 @@ judge_root() {
       fi
     done < "$tmp/res.txt"
     if [ "$TOOL_EC" -ne 0 ] && [ "$survivors" -eq 0 ] && ! grep -a -q '^FAIL' "$tmp/res.txt"; then
-      fail "$label: stryker exited $TOOL_EC with no survivor listed: it failed its own threshold or stopped on an error."
+      fail "$label: stryker exited $TOOL_EC with no survivor listed: it failed its own threshold or stopped on an error. Fix: read the Stryker output above, then add tests for the mutants it names or fix the error."
       tool_tail
     fi
   else
@@ -568,13 +568,13 @@ judge_root() {
     run_capped "$root" mutmut run "$@"
     if cap_ended "$label"; then return; fi
     if [ "$TOOL_EC" -ne 0 ]; then
-      fail "$label: mutmut run exited $TOOL_EC."
+      fail "$label: mutmut run exited $TOOL_EC. Fix: read the mutmut error above, then run again."
       tool_tail
       return
     fi
     run_capped "$root" mutmut results --all true
     if [ "$TOOL_EC" -ne 0 ]; then
-      fail "$label: mutmut results exited $TOOL_EC."
+      fail "$label: mutmut results exited $TOOL_EC. Fix: read the mutmut error above, then run again."
       tool_tail
       return
     fi

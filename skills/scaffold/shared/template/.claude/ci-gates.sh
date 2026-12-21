@@ -392,8 +392,8 @@ PY
       arc=$?
       python3 -I "$tmp/pa.py" "$w/report.json" > "$w/run.txt"; rc=$?
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label)"
-      [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label)"; }
-      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label)"; }
+      [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
     }
     # The pip-audit runs of one gate run go out together: each waits on the package index, so the wall time is the slowest run, not their sum. A run that fails fails the gate, and the findings of all runs are read afterwards, as before.
     pa_n=0
@@ -436,11 +436,11 @@ for (const a of Object.values(report.advisories)) {
 }
 JS
       rc=$?
-      [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit)"; }
+      [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit)"
-      [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit)"; }
+      [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
-      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit)"; }
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       cat "$tmp/run.txt" >> "$tmp/found"
     fi
     if [ -f uv.lock ] || [ "${#reqs[@]}" -gt 0 ]; then
@@ -453,7 +453,7 @@ JS
       if [ -f uv.lock ]; then
         need uv
         # --no-emit-project: a packaged project exports itself as "-e .", which pip-audit can only skip.
-        uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export)"; }
+        uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export). Fix: the error is printed above; fix it, then run again."; }
         # The export is hash-pinned, so pip-audit has nothing to resolve or build.
         py_audit_bg "$tmp/req.txt" uv.lock --no-deps --disable-pip
       fi
