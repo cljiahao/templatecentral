@@ -1,0 +1,5 @@
+# The eslint ignores the adopt route writes into a project's eslint.config.* itself (tc-copy.sh TC_PART=adopt, migrate/general/refresh-toolchain.sh).
+# One source: those two scripts write these entries and migrate/general/quality-baseline.sh does not count them as exclusions a person added. key=value, one per line.
+coverage-ignore=coverage/**
+base-ignore=.claude/.harness-base/**
+scripts=check-comments duplicate-tests-ts check-route-logging

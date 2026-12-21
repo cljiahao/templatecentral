@@ -493,6 +493,26 @@ excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project h
   check "$1: compare does not exit 1" 0 "$([ "$rc" = 1 ] && echo 1 || echo 0)"
 }
 excl_pair_same "fresh adoption seeds .jscpd.json" .jscpd.json "$seed_jscpd"
+# the exemption is read from the plugin's own files at run time: a changed template entry is followed, a missing or unparseable one exempts nothing
+mkdir -p "$T/pg/skills/migrate/general" "$T/pg/skills/scaffold/shared/template-ts"
+cp "$SCRIPT" "$T/pg/skills/migrate/general/quality-baseline.sh"
+mkdir -p "$T/pg/skills/scaffold/shared/template/scripts"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/template/scripts/seeded-files.sh" "$T/pg/skills/scaffold/shared/template/scripts/seeded-files.sh"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/template.manifest" "$T/pg/skills/scaffold/shared/template.manifest"
+cp "$(dirname "$SCRIPT")/../../scaffold/shared/seeded-ignores.txt" "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
+printf '%s\n' '{ "ignore": ["only/this/**"] }' >"$T/pg/skills/scaffold/shared/template-ts/.jscpd.json"
+pg_excl() { printf '%s\n' "$1" >"$gp/$2"; value "coverage, lint and Sonar exclusions" "$(bash "$T/pg/skills/migrate/general/quality-baseline.sh" "$gp" --static)"; rm -f "$gp/$2"; }
+check "template entry changed: the new entry is exempt" "$base_excl" "$(pg_excl '{ "ignore": ["only/this/**"] }' .jscpd.json)"
+check "template entry changed: the old default entry is no longer exempt" "$((base_excl + 1))" "$(pg_excl '{ "ignore": ["node_modules/**"] }' .jscpd.json)"
+printf '%s\n' 'not json' >"$T/pg/skills/scaffold/shared/template-ts/.jscpd.json"
+check "template unparseable: nothing is exempt" "$((base_excl + 1))" "$(pg_excl '{ "ignore": ["only/this/**"] }' .jscpd.json)"
+rm -f "$T/pg/skills/scaffold/shared/template-ts/.jscpd.json"
+check "template missing: nothing is exempt" "$((base_excl + 1))" "$(pg_excl '{ "ignore": ["only/this/**"] }' .jscpd.json)"
+sed -i.bak 's|^coverage-ignore=.*|coverage-ignore=other/**|' "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
+check "seeded-ignores.txt changed: the new eslint entry is exempt" "$base_excl" "$(pg_excl "export default [{ ignores: ['other/**'] }];" eslint.config.mjs)"
+check "seeded-ignores.txt changed: the old eslint entry is no longer exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['coverage/**'] }];" eslint.config.mjs)"
+rm -f "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
+check "seeded-ignores.txt missing: nothing is exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['other/**'] }];" eslint.config.mjs)"
 printf '%s\n' "$seed_jscpd" >"$gp/.jscpd.json"
 e1=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")
 printf '%s\n' '{ "ignore": ["**/*.d.ts", "src/legacy/**"] }' >"$gp/.jscpd.json"
