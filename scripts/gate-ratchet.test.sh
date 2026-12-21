@@ -450,7 +450,7 @@ al_with_eslint() {
   git -C "$w" add -A; git -C "$w" commit -q -m e; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
 }
 # bootstrap-granted repo: a refresh that records an ignore; reproduces what base_ignores reads
-base_ign() { (cd "$1" && mb=$(git merge-base main HEAD) && wd=$(mktemp -d "$T/wd.XXXXXX") && export mb wd && eval "$(sed -n '/^show()/p;/^ign_norm()/p;/^ign_strings()/p' scripts/gate-ratchet.sh)" && eval "$(sed -n "/^IFS= read -r -d '' ESL_IGN/,/^base_ignores() {/p" scripts/gate-ratchet.sh | sed '$d')" && eval "$(awk '/^base_ignores\(\)/,/^}/' scripts/gate-ratchet.sh)" && base_ignores "" | ign_norm | sort -u; rm -rf "$wd"); }
+base_ign() { (cd "$1" && mb=$(git merge-base main HEAD) && wd=$(mktemp -d "$T/wd.XXXXXX") && export mb wd && eval "$(sed -n '/^show()/p;/^gr()/p;/^ign_norm()/p;/^ign_strings()/p' scripts/gate-ratchet.sh)" && eval "$(sed -n "/^IFS= read -r -d '' ESL_IGN/,/^base_ignores() {/p" scripts/gate-ratchet.sh | sed '$d')" && eval "$(awk '/^base_ignores\(\)/,/^}/' scripts/gate-ratchet.sh)" && base_ignores "" | ign_norm | sort -u; rm -rf "$wd"); }
 al_with_eslint ig_scoped "export default [{ files: ['src/**'], ignores: ['src/x/**'], rules: { semi: 'error' } }];"
 check 0 "$(base_ign "$T/ig_scoped" | grep -c 'src/x')" "ignores: a file-scoped ignores is not a global ignore"
 al_with_eslint ig_scoped_nested "export default [{ files: ['src/**'], ignores: ['src/x/**'] }, { ignores: ['dist/**'] }];"

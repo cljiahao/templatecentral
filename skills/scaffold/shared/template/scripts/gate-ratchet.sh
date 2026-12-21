@@ -82,12 +82,7 @@ git -c core.quotepath=false ls-tree -r --name-only HEAD > "$wd/head.paths" || di
 weak=0
 finding() { printf '%s %s: %s\n' "$1" "$2" "$3"; weak=1; }
 # gr: grep whose only allowed outcomes are match (0) and no match (1). Any other exit (an unreadable file, a bad pattern) stops the gate with exit 2 and leaves a marker, so a grep inside a pipe or a command substitution cannot read as "no match".
-gr() {
-  local r=0
-  grep "$@" || r=$?
-  if [ "$r" -ge 2 ]; then printf 'gate-ratchet: grep failed (exit %s)\n' "$r" >&2; : > "$wd/grep.err"; exit 2; fi
-  return "$r"
-}
+gr() { local r=0; grep "$@" || r=$?; if [ "$r" -ge 2 ]; then printf 'gate-ratchet: grep failed (exit %s)\n' "$r" >&2; : > "$wd/grep.err"; exit 2; fi; return "$r"; }
 head_has() { gr -Fxq -- "$1" "$wd/head.paths"; }
 # lc <text>: lower case, so a path compare cannot be bypassed by a case-variant name on a case-insensitive checkout.
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
