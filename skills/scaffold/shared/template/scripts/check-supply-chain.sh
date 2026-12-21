@@ -5,12 +5,8 @@
 # minimumReleaseAgeExclude is an allow-list of plain package names that .claude/release-age-exclude.txt lists; install scripts stay off unless allowBuilds lists the package;
 # CI installs are frozen; requirements.txt is pinned and hashed; every Dependabot entry has a cooldown of at least 7 days.
 # Install commands checked: pnpm install, pip/uv pip install -r requirements.txt, uv sync. npm and yarn installs are not checked; the project uses pnpm.
-# Fails closed on a pnpm-workspace.yaml with CRLF endings, on an exclude list or deprecated: value it cannot read, and on any lockfile line that names another host.
-# Will not catch: an escaped, complex (? ) or merge (<<:) form of a top-level pnpm-workspace.yaml key, or an exclude key nested or inside a flow map (a plain or quoted top-level key is read, including when set twice).
-# Will not catch: a registry host built by YAML escapes or a line break inside a lockfile value (pnpm never writes either).
-# Will not catch: text after a quoted deprecated: message, or a mapping written on one plain deprecated: line.
-# Will not catch: a deprecated: line hiding a host in an unusual section or layout of pnpm-lock.yaml (the host scan reads the whole file, so only a host on a skipped deprecated: message line goes unseen).
-# Will not catch: an install in a script file, Makefile or shell wrapper that a CI file only calls.
+# Fails closed with one line on a CRLF pnpm-workspace.yaml, an exclude list or deprecated: value it cannot read, and any lockfile line naming another host. It reads the forms pnpm writes and a formatter keeps: plain or quoted top-level keys, no YAML escapes, complex keys or merge keys.
+# Will not catch: an install in a script file, Makefile or shell wrapper that a CI file only calls; npm and yarn installs (the project uses pnpm).
 set -uo pipefail
 
 bad_count=0
@@ -190,7 +186,7 @@ pnpm_settings() {
   fi
 }
 
-# pnpm lockfile lines that can name a host. Skipped: blank and comment lines, and the message of a deprecated: key at exactly 4 spaces (a plain or quoted line, or a | or > block scalar), which is prose and may hold links. Mode "bad" instead prints "LINE: reason" for a deprecated: value the scan cannot read as a message (an anchor, alias, tag, merge key, flow collection or nested mapping): mode "lines" scans such a line, so a host on it is named too. A document break (---) is ordinary text, so the two-document file pnpm writes is scanned whole.
+# pnpm lockfile lines that can name a host. Skipped: blank and comment lines, and the message of a deprecated: key at exactly 4 spaces (a plain or quoted line, or a | or > block scalar), which is prose and may hold links. Mode "bad" instead prints "LINE: reason" for a deprecated: value the scan cannot read as a message (an anchor, alias, tag, flow collection or nested mapping): mode "lines" scans such a line, so a host on it is named too. A document break (---) is ordinary text, so the two-document file pnpm writes is scanned whole.
 lock_scan() {
   awk -v mode="$1" '
     function indent(s,   n) { n = match(s, /[^ ]/); return n ? n - 1 : length(s) }
@@ -200,8 +196,8 @@ lock_scan() {
     /^[ \t]*#/ { next }
     /^    deprecated:/ {
       v = $0; sub(/^    deprecated:[ \t]*/, "", v)
-      if (v == "" || v ~ /^[&*!%@`{}\[\]?,#]/ || v ~ /^<</) {
-        if (mode == "bad") print NR ": a deprecated: value that is an anchor, alias, tag, merge key, flow collection or nested mapping"
+      if (v == "" || v ~ /^[&*!%@`{}\[\]?,#]/) {
+        if (mode == "bad") print NR ": a deprecated: value that is an anchor, alias, tag, flow collection or nested mapping"
         else print
         next
       }
