@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/agents-trim.test.sh — the lean AGENTS.md: a fresh scaffold has no Skills list and a short tail, and agents-trim.sh brings an old-format project to the same shape.
-# Usage: bash scripts/agents-trim.test.sh
+# Usage: bash scripts/agents-trim.test.sh [--stack nextjs|nestjs|vite-react|fastapi|rest|real]
+# --stack <s> runs only the per-stack loops for that stack; --stack rest runs the sections that are not per-stack loops except the real AGENTS.md files and the refusals, which --stack real runs; no flag runs all of it. CI runs the six shards in parallel.
 # Per stack: (1) a fresh scaffold holds no `## Skills`, a tail under 1,100 bytes and the whole file under 3,100 bytes;
 # (2) an old-format project (seeded Skills section, old long tail, a project note, hashes recorded) loses the Skills section and the old tail, keeps the note,
 #     and its harness.json record and base snapshot match the file while every other record is untouched; a second run changes nothing;
@@ -20,6 +21,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COPY="$REPO_ROOT/skills/scaffold/shared/tc-copy.sh"
 TRIM="$REPO_ROOT/skills/migrate/general/agents-trim.sh"
 FIX="$REPO_ROOT/tests/fixtures/agents-trim"
+STACKS="nextjs nestjs vite-react fastapi"; DO_REST=1; DO_REAL=1
+case "${1:-}" in
+  "") ;;
+  --stack) case "${2:-}" in nextjs | nestjs | vite-react | fastapi) STACKS=$2; DO_REST=0; DO_REAL=0 ;; rest) STACKS=""; DO_REAL=0 ;; real) STACKS=""; DO_REST=0 ;; *) echo "agents-trim.test.sh: --stack wants nextjs, nestjs, vite-react, fastapi, rest or real" >&2; exit 2 ;; esac ;;
+  *) echo "agents-trim.test.sh: unknown argument $1" >&2; exit 2 ;;
+esac
 PASS=0
 FAIL=0
 check() { # check <want> <got> <description>
@@ -109,7 +116,7 @@ tighten() {
     t && $0 == "" { next }
     { print }' "$1/AGENTS.md" > "$1/AGENTS.new" && mv "$1/AGENTS.new" "$1/AGENTS.md"
 }
-for s in nextjs nestjs vite-react fastapi; do
+for s in $STACKS; do
   echo "== $s"
   f="$T/$s-fresh"; seed "$f" "$s" || continue
   check 0 "$(grep -c '^## Skills' "$f/AGENTS.md")" "$s fresh: no Skills list"
@@ -235,7 +242,7 @@ for s in nextjs nestjs vite-react fastapi; do
   check "$yb" "$(sha "$y/AGENTS.md")" "$s noheading: AGENTS.md untouched"
 done
 
-for s in nextjs nestjs vite-react fastapi; do
+for s in $STACKS; do
   echo "== $s tail format"
   f="$T/$s-pfresh"; seed "$f" "$s" || continue
   rules "$f/AGENTS.md" "$s scaffold"; pcheck "$f/AGENTS.md" "$s scaffold"
@@ -269,7 +276,7 @@ done
 
 # ---- (e) Commands name the command that honours the gate baseline
 echo "== commands"
-for s in nextjs nestjs vite-react fastapi; do
+for s in $STACKS; do
   f="$T/$s-cmds"; seed "$f" "$s" || continue
   cl=$(sed -n '/^## Commands/,/^## /p' "$f/AGENTS.md")
   if [[ "$s" == fastapi ]]; then
@@ -282,6 +289,7 @@ for s in nextjs nestjs vite-react fastapi; do
     check 1 "$(grep -c 'gate-baselined.sh lint -- eslint' "$REPO_ROOT/skills/scaffold/$s/template/package.json")" "$s commands: seeded check runs the baselined lint"
   fi
 done
+if [[ "$DO_REST" == 1 ]]; then
 # an adopted fastapi project with the wrapper script: plain ruff / pyright calls in Commands are routed through it; a second trim changes nothing
 for form in bash backtick; do
   a="$T/fastapi-cmd-$form"; seed "$a" fastapi || continue
@@ -539,6 +547,8 @@ bash "$TRIM" "$m" > /dev/null 2>&1
 check "$(head -n 1 "$REPO_ROOT/skills/scaffold/fastapi/template-agents/AGENTS.md")"$'\r' "$(head -n 1 "$m/AGENTS.md")" "crlf marker: line 1 updated and keeps its CR"
 check 1 "$(sed -n 2p "$m/AGENTS.md" | grep -c $'\r$')" "crlf marker: line 2 untouched"
 
+fi # REST
+if [[ "$DO_REAL" == 1 ]]; then
 # ---- real AGENTS.md files (names and project text scrubbed): no hand step, the seeded part inside the lean target, project text kept, prettier-clean, idempotent
 # fixture|stack|Skills removed (1) or kept with a NOTE (0)|a project line that must survive
 echo "== real files"
@@ -609,6 +619,8 @@ fi
 check 2 "$(bash "$TRIM" "$T/nope" > /dev/null 2>&1; echo $?)" "a missing folder exits 2"
 mkdir -p "$T/nomarker"; printf '# Mine\n' > "$T/nomarker/AGENTS.md"
 check 2 "$(bash "$TRIM" "$T/nomarker" > /dev/null 2>&1; echo $?)" "an AGENTS.md with no templateCentral marker exits 2"
+
+fi # REAL
 
 echo "agents-trim.test.sh: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

@@ -339,7 +339,11 @@ scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 1/3
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 2/3
 scripts/harness-refresh.test.sh	bash scripts/harness-refresh.test.sh --shard 3/3
 scripts/adopt-unsupported-stack.test.sh	bash scripts/adopt-unsupported-stack.test.sh
-scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh
+scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh --shard 1/5
+scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh --shard 2/5
+scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh --shard 3/5
+scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh --shard 4/5
+scripts/refresh-adopt-route.test.sh	bash scripts/refresh-adopt-route.test.sh --shard 5/5
 scripts/harness-refresh-stale-guard.test.sh	bash scripts/harness-refresh-stale-guard.test.sh
 scripts/harness-refresh-keys.test.sh	bash scripts/harness-refresh-keys.test.sh
 scripts/harness-refresh-converge.test.sh	bash scripts/harness-refresh-converge.test.sh
@@ -366,8 +370,18 @@ scripts/pnpm-install-retry.sh	bash scripts/hook-speed.real.test.sh --stack fasta
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
 scripts/day-two-gates.test.sh	bash scripts/day-two-gates.test.sh
 scripts/adopt-docs-baseline.test.sh	bash scripts/adopt-docs-baseline.test.sh
-scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh
-skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh --stack nextjs
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh --stack nestjs
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh --stack vite-react
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh --stack fastapi
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh --stack rest
+scripts/agents-trim.test.sh	bash scripts/agents-trim.test.sh --stack real
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh --stack nextjs
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh --stack nestjs
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh --stack vite-react
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh --stack fastapi
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh --stack rest
+skills/migrate/general/agents-trim.sh	bash scripts/agents-trim.test.sh --stack real
 scripts/adopt-parity.test.sh	bash scripts/adopt-parity.test.sh
 scripts/quality-baseline.test.sh	bash scripts/quality-baseline.test.sh
 scripts/review-scope.test.sh	bash scripts/review-scope.test.sh
@@ -434,7 +448,11 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/harness-live.test.sh	README.md
 @noread	bash scripts/hook-speed.real.test.sh --stack nextjs	README.md changelog.d/*
 @noread	bash scripts/hook-speed.real.test.sh --stack fastapi	README.md changelog.d/*
-@noread	bash scripts/refresh-adopt-route.test.sh	README.md changelog.d/*
+@noread	bash scripts/refresh-adopt-route.test.sh --shard 1/5	README.md changelog.d/*
+@noread	bash scripts/refresh-adopt-route.test.sh --shard 2/5	README.md changelog.d/*
+@noread	bash scripts/refresh-adopt-route.test.sh --shard 3/5	README.md changelog.d/*
+@noread	bash scripts/refresh-adopt-route.test.sh --shard 4/5	README.md changelog.d/*
+@noread	bash scripts/refresh-adopt-route.test.sh --shard 5/5	README.md changelog.d/*
 @noread	bash scripts/seeded-boundaries.test.sh --stack nextjs	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack nestjs	scripts/day-one.test.sh

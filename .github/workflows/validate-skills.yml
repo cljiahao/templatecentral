@@ -482,10 +482,23 @@ jobs:
         run: bash scripts/check-workflow-push-branches.sh
       - name: Push branch filter check tests
         run: bash scripts/check-workflow-push-branches.test.sh
-      - name: Local changed-gates runner tests
-        run: bash scripts/run-gates.test.sh
       - name: Local preflight script tests
         run: bash scripts/preflight.test.sh
+
+  # Split from shell-lint so the two run in parallel; no `if`, so it runs on docs-only pull requests like shell-lint.
+  run-gates-tests:
+    name: Local changed-gates runner tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Local changed-gates runner tests
+        run: bash scripts/run-gates.test.sh
 
   seeded-gate-ci-tests:
     name: Seeded gate tests, day-one, CI templates and adopt
@@ -521,8 +534,8 @@ jobs:
       - name: Version check tests (planted drift)
         run: bash scripts/check-versions.test.sh
 
-  keyless-gate-tests:
-    name: Keyless gate tests
+  keyless-gate-tests-1:
+    name: Keyless gate tests, shard 1/3 (licence, SBOM, bundle, test count, smoke, head match)
     needs: changes
     if: needs.changes.outputs.mode != 'docs-only'
     runs-on: ubuntu-24.04
@@ -561,6 +574,31 @@ jobs:
         run: bash scripts/seeded-smoke.test.sh
       - name: Seeded head-match check (match, each mismatch, short sha, bad remote)
         run: bash scripts/seeded-head-match.test.sh
+
+  keyless-gate-tests-2:
+    name: Keyless gate tests, shard 2/3 (format, change size, pre-push gates, adoption gates)
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '26'
+      - name: Enable the pnpm that each scaffold pins
+        run: corepack enable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: '0.13.7'
       - name: Seeded files are prettier-clean on a real scaffold
         run: bash scripts/seeded-format.test.sh
       - name: Seeded files keep their executable bit through the scaffold copy
@@ -569,8 +607,6 @@ jobs:
         run: bash scripts/seeded-change-size.test.sh
       - name: Seeded scripts keep temp files out of the project folder
         run: bash scripts/seeded-tmp-files.test.sh
-      - name: Seeded adoption first-push bootstrap
-        run: bash scripts/adoption-bootstrap.test.sh
       - name: Seeded harness is judged against the base commit
         run: bash scripts/verify-harness-base.test.sh
       - name: Seeded Python test folder resolver
@@ -587,6 +623,33 @@ jobs:
         run: bash scripts/seeded-coverage-floor.test.sh
       - name: Seeded lock file parser fuzz against pip
         run: bash scripts/seeded-lock-parser-fuzz.test.sh
+
+  keyless-gate-tests-3:
+    name: Keyless gate tests, shard 3/3 (adoption first-push bootstrap)
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '26'
+      - name: Enable the pnpm that each scaffold pins
+        run: corepack enable
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: '0.13.7'
+      - name: Seeded adoption first-push bootstrap
+        run: bash scripts/adoption-bootstrap.test.sh
 
   quick-checks:
     name: Quick checks (frontmatter, lint, manifest, actionlint, adapter, small gate tests)
@@ -699,8 +762,8 @@ jobs:
       - name: Import-boundary gate tests, fastapi
         run: bash scripts/seeded-boundaries.test.sh --stack fastapi
 
-  agents-trim-tests:
-    name: AGENTS.md trim tests
+  agents-trim-tests-nextjs:
+    name: AGENTS.md trim tests, nextjs
     needs: changes
     if: needs.changes.outputs.mode != 'docs-only'
     runs-on: ubuntu-24.04
@@ -712,8 +775,88 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: AGENTS.md trim tests
-        run: bash scripts/agents-trim.test.sh
+      - name: AGENTS.md trim tests, nextjs
+        run: bash scripts/agents-trim.test.sh --stack nextjs
+
+  agents-trim-tests-nestjs:
+    name: AGENTS.md trim tests, nestjs
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: AGENTS.md trim tests, nestjs
+        run: bash scripts/agents-trim.test.sh --stack nestjs
+
+  agents-trim-tests-vite-react:
+    name: AGENTS.md trim tests, vite-react
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: AGENTS.md trim tests, vite-react
+        run: bash scripts/agents-trim.test.sh --stack vite-react
+
+  agents-trim-tests-fastapi:
+    name: AGENTS.md trim tests, fastapi
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: AGENTS.md trim tests, fastapi
+        run: bash scripts/agents-trim.test.sh --stack fastapi
+
+  agents-trim-tests-rest:
+    name: AGENTS.md trim tests, rest
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: AGENTS.md trim tests, rest
+        run: bash scripts/agents-trim.test.sh --stack rest
+
+  agents-trim-tests-real:
+    name: AGENTS.md trim tests, real
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: AGENTS.md trim tests, real
+        run: bash scripts/agents-trim.test.sh --stack real
 
   seeded-gate-tests:
     name: Seeded gate tests
@@ -803,8 +946,8 @@ jobs:
       - name: Template and guide comment policy
         run: bash scripts/check-template-comments.sh
 
-  refresh-adopt-route-tests:
-    name: Refresh adopt-route tests
+  refresh-adopt-route-tests-1:
+    name: Refresh adopt-route tests, shard 1/5
     needs: changes
     if: needs.changes.outputs.mode != 'docs-only'
     runs-on: ubuntu-24.04
@@ -813,14 +956,60 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Refresh adopt-route tests
-        run: bash scripts/refresh-adopt-route.test.sh
+      - name: Refresh adopt-route tests, shard 1 of 5
+        run: bash scripts/refresh-adopt-route.test.sh --shard 1/5
 
+  refresh-adopt-route-tests-2:
+    name: Refresh adopt-route tests, shard 2/5
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Refresh adopt-route tests, shard 2 of 5
+        run: bash scripts/refresh-adopt-route.test.sh --shard 2/5
 
+  refresh-adopt-route-tests-3:
+    name: Refresh adopt-route tests, shard 3/5
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Refresh adopt-route tests, shard 3 of 5
+        run: bash scripts/refresh-adopt-route.test.sh --shard 3/5
 
+  refresh-adopt-route-tests-4:
+    name: Refresh adopt-route tests, shard 4/5
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Refresh adopt-route tests, shard 4 of 5
+        run: bash scripts/refresh-adopt-route.test.sh --shard 4/5
 
-
-
+  refresh-adopt-route-tests-5:
+    name: Refresh adopt-route tests, shard 5/5
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Refresh adopt-route tests, shard 5 of 5
+        run: bash scripts/refresh-adopt-route.test.sh --shard 5/5
 
   small-gates:
     name: Small gates (ratchet, lint probe pool, mutation and contract, fastapi lint config, scaffold load size)
@@ -914,7 +1103,7 @@ jobs:
   # The one check to require in branch protection. It runs even when a job failed or was cancelled
   # (if: always()) and fails unless every job in `needs` finished with result success. Skips are allowed
   # only for frozen-gates on a push, and for the heavy jobs when `changes` succeeded with mode docs-only on a
-  # pull request; `changes` itself, docs-checks, quick-checks, small-gates and shell-lint must always succeed. It also fails when a
+  # pull request; `changes` itself, docs-checks, quick-checks, small-gates, shell-lint and run-gates-tests must always succeed. It also fails when a
   # job of this workflow is missing from `needs`, so a new job cannot be left out of the aggregate
   # unnoticed.
   all-checks:
@@ -924,6 +1113,7 @@ jobs:
       - changes
       - docs-checks
       - shell-lint
+      - run-gates-tests
       - seeded-gate-tests
       - seeded-gate-ci-tests
       - seeded-gate-helper-tests
@@ -932,18 +1122,29 @@ jobs:
       - seeded-boundaries-nestjs
       - version-check-tests
       - seeded-ci-template-tests
-      - keyless-gate-tests
+      - keyless-gate-tests-1
+      - keyless-gate-tests-2
+      - keyless-gate-tests-3
       - golden-tests
       - template-copy-tests
       - version-docs-tests
       - harness-tests
-      - agents-trim-tests
+      - agents-trim-tests-nextjs
+      - agents-trim-tests-nestjs
+      - agents-trim-tests-vite-react
+      - agents-trim-tests-fastapi
+      - agents-trim-tests-rest
+      - agents-trim-tests-real
       - harness-refresh-tests-1
       - harness-refresh-tests-2
       - harness-refresh-tests-3
       - harness-refresh-toolchain-tests
       - complexity-real-tests
-      - refresh-adopt-route-tests
+      - refresh-adopt-route-tests-1
+      - refresh-adopt-route-tests-2
+      - refresh-adopt-route-tests-3
+      - refresh-adopt-route-tests-4
+      - refresh-adopt-route-tests-5
       - lint-negative-tests-1
       - lint-negative-tests-2
       - lint-negative-tests-3
@@ -966,7 +1167,7 @@ jobs:
           # heavy jobs), or for frozen-gates on a push. Everything else must be success, `changes` included.
           bad=$(jq -r --arg ev "$EVENT" '
             (.changes.result == "success" and .changes.outputs.mode == "docs-only" and $ev == "pull_request") as $docs
-            | ["changes", "docs-checks", "quick-checks", "small-gates", "shell-lint", "frozen-gates"] as $always
+            | ["changes", "docs-checks", "quick-checks", "small-gates", "shell-lint", "run-gates-tests", "frozen-gates"] as $always
             | to_entries[]
             | select(if .key == "frozen-gates" and $ev != "pull_request"
                      then .value.result != "skipped"
