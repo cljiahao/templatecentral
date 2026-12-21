@@ -123,7 +123,7 @@ elif what == "on-push-paths":
     print(json.dumps(doc[True]["push"]["paths"] if True in doc else doc["on"]["push"]["paths"]))
 PYEOF
 wfq() { "$PY" -c "$PYWF" "$WF" "$1"; }
-check "$(printf 'docs-checks\nfrozen-gates\nquick-checks\nshell-lint\nsmall-gates')" "$(wfq ungated)" "only the quick lint, changelog and process-rule jobs always run"
+check "$(printf 'docs-checks\nfrozen-gates\nquick-checks\nrun-gates-tests\nshell-lint\nsmall-gates')" "$(wfq ungated)" "only the quick lint, changelog and process-rule jobs always run"
 check "" "$(wfq gated-needs)" "every gated job needs the changes job"
 check "$(wfq ids)" "$(wfq allchecks-needs)" "all-checks needs every job, changes included"
 
@@ -135,7 +135,7 @@ needs_json() {
   wfq ids | jq -R . | jq -s --arg cr "$1" --arg cm "$2" --arg hr "$3" '
     map(. as $k | {key: $k, value: {result: "success", outputs: {}}}) | from_entries
     | .changes = {result: $cr, outputs: {mode: $cm}}
-    | with_entries(if (.key | IN("changes","docs-checks","quick-checks","small-gates","shell-lint","frozen-gates")) then . else .value.result = $hr end)
+    | with_entries(if (.key | IN("changes","docs-checks","quick-checks","small-gates","shell-lint","run-gates-tests","frozen-gates")) then . else .value.result = $hr end)
     | .changes = {result: $cr, outputs: {mode: $cm}}'
 }
 ac() { (cd "$T/ac" && NEEDS="$1" EVENT="$2" bash "$script" >/dev/null 2>&1; echo $?); }
@@ -149,6 +149,7 @@ check 1 "$(ac "$(needs_json success docs-only skipped)" push)" "all-checks: a pu
 check 1 "$(ac "$(needs_json success docs-only failure)" pull_request)" "all-checks: a failed heavy job fails on docs-only"
 check 1 "$(ac "$(needs_json success docs-only skipped | jq '.["quick-checks"].result = "skipped"')" pull_request)" "all-checks: quick-checks may never skip"
 check 1 "$(ac "$(needs_json success docs-only skipped | jq '.["small-gates"].result = "skipped"')" pull_request)" "all-checks: small-gates may never skip"
+check 1 "$(ac "$(needs_json success docs-only skipped | jq '.["run-gates-tests"].result = "skipped"')" pull_request)" "all-checks: run-gates-tests may never skip"
 
 # --- docs-reading checks stay in an always-run job ---
 # A docs-only PR that breaks a docs claim must fail a job that runs on docs-only PRs. Archive the committed tree,

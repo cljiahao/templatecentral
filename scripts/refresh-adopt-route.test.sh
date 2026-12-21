@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Behavioural test: harness-refresh.sh reads the route from .claude/harness.json and, on "adopt", runs the adopt part on --apply.
 # One ok/FAIL line per assertion. Run from the repo root; foreground only.
+# Usage: bash scripts/refresh-adopt-route.test.sh [--shard N/M]
+# --shard N/M runs the Nth of M slices of the case jobs at the bottom (shard_of names the slice of each job, for M=5; the manifest-route block runs in slice 1); no flag runs all of them.
 set -u
+SHARD_N=1; SHARD_M=1
+case "${1:-}" in
+  "") ;;
+  --shard) case "${2:-}" in [1-9]/[1-9]) SHARD_N=${2%/*}; SHARD_M=${2#*/}; [ "$SHARD_N" -le "$SHARD_M" ] || { echo "refresh-adopt-route: --shard N/M wants N <= M" >&2; exit 2; } ;; *) echo "refresh-adopt-route: --shard wants N/M with single digits" >&2; exit 2 ;; esac ;;
+  *) echo "refresh-adopt-route: unknown argument $1" >&2; exit 2 ;;
+esac
 # fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
 export TC_REFRESH_SKIP_BUILD_CHECK=1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -95,6 +103,7 @@ missing_lines() {
   echo "$n"
 }
 
+if [ "$SHARD_N" = 1 ]; then
 echo "== tc-copy manifest records the route"
 mkdir -p "$T/m" && for p in base stack agents settings late; do TC_STACK=nestjs TC_PART=$p bash "$COPY" "$T/m" >/dev/null 2>&1; done
 mkdir -p "$T/m/.claude/skills/nest-verify" && printf -- '---\nname: nest-verify\n---\n' >"$T/m/.claude/skills/nest-verify/SKILL.md"
@@ -106,6 +115,7 @@ contains "TC_ROUTE=adopt records adopt" '"route": "adopt"' "$(cat "$T/m/.claude/
 rm "$T/m/.claude/harness.json" "$T/m/.claude/seeded-paths.txt"
 out=$(TC_ROUTE=bogus TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m" 2>&1); eq "1" "$?" "a bad TC_ROUTE is refused"
 eq "no" "$(present "$T/m/.claude/harness.json")" "a refused route writes no manifest"
+fi
 
 stack_case() {
   local st=$1
@@ -133,7 +143,7 @@ stack_case() {
   eq "$want" "$(missing_lines "$T/r-$st" "$st")" "$st revert probe: without the fix the adopt lines stay missing"
   if [ "$st" != fastapi ]; then eq "yes" "$(grep -qxF scripts/check-comments.mjs "$T/r-$st/.prettierignore" && echo yes || echo no)" "$st revert probe: the .prettierignore line comes from the prettierignore wiring, not the adopt part"; fi
 }
-misc_cases() {
+misc_a() {
 
 echo "== route unreadable fails closed"
 seed "$T/leg" nestjs adopt
@@ -243,6 +253,8 @@ printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/bc
 (cd "$T/bc3" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
 out=$(PATH="$T/bin:/usr/bin:/bin" bash "$SCRIPT" "$T/bc3" --apply 2>&1); eq "1" "$?" "base config: the failing apply exits 1"
 eq "unset" "$(basecfg "$T/bc3")" "base config: a failed apply writes nothing"
+}
+misc_b() {
 echo "== complexity rule: refresh adds it where the shape is closed"
 commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # lintsha <pyproject>: the keys the C901 step owns (select, ignore, mccabe), so a test that a file is "untouched" ignores the seeded rule set the toolchain step adds beside them
@@ -428,6 +440,9 @@ eq "no" "$([ -e "$T/ts5/knip.jsonc" ] && echo yes || echo no)" "knip: an existin
 # the seeded docs/harness.md names no stack-only doc: refresh and adopt never write docs/architecture.md, and check-docs fails on a backticked path that is missing
 eq "0" "$(grep -c 'docs/architecture\.md' "$ROOT/skills/scaffold/shared/template-late/docs/harness.md")" "seeded harness.md: no path to a doc the adopt route does not write"
 
+}
+misc_c() {
+commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # First-push cleanliness (adopt route): scripts rewired, named eslint export, range excludes split, test-count, env placeholders, prettier over written files, exec bit
 seed "$T/fp1" nestjs adopt
 rm -f "$T/fp1/knip.jsonc"
@@ -614,7 +629,7 @@ eq "yes" "$([ -x "$T/fp3/.claude/hooks/user-prompt-guard.py" ] && echo yes || ec
 }
 
 # route_defects: the three route defects the real-project migrate proof found (complexity allow entry, partial first apply, retired .husky rows)
-route_defects() {
+rd_a() {
 echo "== route defects (real-project proof)"
 commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # 1. a vendored folder inside the source root is never written to the allow file (the complexity rule refuses it), and a repeat apply is a no-op
@@ -705,6 +720,9 @@ commit_all "$T/hv" hv
 out=$(run "$T/hv" --apply)
 eq "1" "$(grep -c '"\.husky/' "$T/hv/.claude/harness.json")" "husky present: the row stays while the file exists"
 
+}
+rd_b() {
+commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # 4. minors: a user comment keeps the allow file; NEXT is not reprinted once the baseline exists; stale .env.example names are only listed; a retired hook's base copy goes; the external-CI step is named
 seed "$T/m1" nextjs scaffold
 mkdir -p "$T/m1/src/components/ui"; echo 'export const v = 1;' >"$T/m1/src/components/ui/button.tsx"
@@ -820,6 +838,9 @@ commit_all "$T/g4" g4
 out=$(run "$T/g4" --apply)
 absent "jobs-shape pre-push: no live NOTE" "pre-push has no jobs: entry named harness-base" "$out"
 absent "jobs-shape pre-push: no NEXT step" "Take the pre-push base check" "$out"
+}
+rd_c() {
+commit_all() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 # a refresh ADDs a missing scripts/lib.sh from the manifest copy (check-harness-base.sh sources it)
 seed "$T/g5" nextjs scaffold
 rm -f "$T/g5/scripts/lib.sh"; commit_all "$T/g5" g5
@@ -895,12 +916,18 @@ out=$(runp "$T/f3" --apply)
 contains "scaffold route: lefthook binary stays a FAIL" "FAIL lefthook binary" "$out"
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
-jobs_list="nestjs nextjs vite-react fastapi misc rd"
+# shard_of: the slice each job runs in (5 slices; the misc cases and the route defects are each cut into consecutive parts at section boundaries).
+shard_of() { case "$1" in misc_b) echo 1 ;; misc_a | nestjs | nextjs) echo 2 ;; misc_c) echo 3 ;; rd_a | rd_c | vite-react) echo 4 ;; rd_b | fastapi) echo 5 ;; esac; }
+all_jobs="misc_a misc_b misc_c rd_a rd_b rd_c nestjs nextjs vite-react fastapi"
+jobs_list=""
+for st in $all_jobs; do
+  [ $(( $(shard_of "$st") % SHARD_M )) -eq $(( SHARD_N % SHARD_M )) ] && jobs_list="$jobs_list $st"
+done
 for st in $jobs_list; do
   echo "start $st"
   (
     fail=0
-    case "$st" in misc) misc_cases ;; rd) route_defects ;; *) stack_case "$st" ;; esac
+    case "$st" in misc_a) misc_a ;; misc_b) misc_b ;; misc_c) misc_c ;; rd_a) rd_a ;; rd_b) rd_b ;; rd_c) rd_c ;; *) stack_case "$st" ;; esac
     [ "$fail" -eq 0 ] || : >"$T/failed-$st"
   ) >"$T/out-$st" 2>&1 &
   eval "pid_$(echo "$st" | tr - _)=$!"
