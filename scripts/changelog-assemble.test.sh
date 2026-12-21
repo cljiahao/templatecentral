@@ -234,5 +234,77 @@ if git -C "$R" merge -q --no-edit two >/dev/null 2>&1 && [[ -f "$R/changelog.d/o
 out=$(cd "$R" && bash "$ASM" "${V[@]}" 2>&1)
 if [[ "$(grep -c '^- entry' "$R/CHANGELOG.md")" == 2 ]]; then ok; else fail "merged fragments not both assembled: $out"; fi
 
+# --fold: fragments go into the existing top release section, same version and date.
+# mkfold <name>: top section 1.0.0 holds Added (2 entries) and Fixed; plugin.json says 1.0.0.
+mkfold() {
+  mk "$1"; mkdir -p "$R/.claude-plugin"
+  printf '{\n  "version": "1.0.0"\n}\n' > "$R/.claude-plugin/plugin.json"
+  printf '# Changelog\n\n---\n\n## [Unreleased]\n\n---\n\n## [1.0.0] — 2026-01-01\n\n### Added\n- old a1\n- old a2\n\n### Fixed\n- old f1\n\n---\n\n## [0.9.0] — 2025-12-01\n\n### Added\n- older\n\n---\n\n' > "$R/CHANGELOG.md"
+}
+mkfold fold-ok; frag x.added.md; frag y.security.md; frag z.fixed.md; commit
+out=$(cd "$R" && bash "$ASM" --fold 2>&1); rc=$?
+want='# Changelog
+
+---
+
+## [Unreleased]
+
+---
+
+## [1.0.0] — 2026-01-01
+
+### Added
+- old a1
+- old a2
+- entry x.added.md
+
+### Fixed
+- old f1
+- entry z.fixed.md
+
+### Security
+- entry y.security.md
+
+---
+
+## [0.9.0] — 2025-12-01
+
+### Added
+- older
+
+---
+'
+if [[ $rc -ne 0 ]]; then fail "fold: rc $rc: $out"
+elif [[ "$(cat "$R/CHANGELOG.md")" != "${want%$'\n'}" ]]; then fail "fold: section wrong: $(cat "$R/CHANGELOG.md")"
+elif [[ -n "$(find "$R/changelog.d" -type f ! -name README.md)" ]]; then fail "fold: fragments not deleted"
+else ok; fi
+# A category missing from the section is inserted in canonical order, before the next later one.
+mkfold fold-mid; frag c.changed.md; frag r.removed.md; commit
+(cd "$R" && bash "$ASM" --fold >/dev/null 2>&1)
+if [[ "$(grep -n '^### ' "$R/CHANGELOG.md" | sed -n '1,4p' | cut -d: -f2 | tr '\n' ' ')" == "### Added ### Changed ### Removed ### Fixed " ]]; then ok; else fail "fold: Changed and Removed not inserted between Added and Fixed: $(grep '^### ' "$R/CHANGELOG.md")"; fi
+# Dry run prints the folded top section and changes nothing.
+mkfold fold-dry; frag x.added.md; commit
+out=$(cd "$R" && bash "$ASM" --dry-run --fold 2>&1); rc=$?
+if [[ $rc -eq 0 && "$out" == *"- entry x.added.md"* && "$out" == "## [1.0.0]"* && -z "$(git -C "$R" status --porcelain)" ]]; then ok; else fail "fold dry-run: $out"; fi
+# Refusals leave the tree untouched.
+mkfold fold-none; commit
+refuse "fold: no fragments" "no fragments" --fold
+mkfold fold-bad; frag a.added.md; printf '# heading\n' > "$R/changelog.d/b.fixed.md"; commit
+refuse "fold: invalid fragment" "not a valid fragment" --fold
+mkfold fold-unrel; frag a.added.md; printf '# Changelog\n\n## [Unreleased]\n- late\n\n---\n\n## [1.0.0] — 2026-01-01\n\n### Added\n- old\n' > "$R/CHANGELOG.md"; commit
+refuse "fold: entry under [Unreleased]" "entries under" --fold
+mkfold fold-ver; frag a.added.md; printf '{\n  "version": "1.1.0"\n}\n' > "$R/.claude-plugin/plugin.json"; commit
+refuse "fold: top version differs from plugin.json" "plugin.json" --fold
+mkfold fold-nopj; frag a.added.md; rm -f "$R/.claude-plugin/plugin.json"; commit
+refuse "fold: plugin.json missing" "plugin.json" --fold
+mkfold fold-head; frag a.added.md; printf '# Changelog\n\n## [Unreleased]\n\n---\n\n## [1.0.0] - 2026-01-01\n\n### Added\n- old\n' > "$R/CHANGELOG.md"; commit
+refuse "fold: malformed top heading" "heading" --fold
+mkfold fold-sym; frag a.added.md; ln -s a.added.md "$R/changelog.d/s.fixed.md"; commit
+refuse "fold: symlink fragment" "not a valid fragment" --fold
+mkfold fold-args; frag a.added.md; commit
+refuse "fold: with version and date" "usage" --fold 1.0.0 2026-01-01
+mkfold fold-dup; frag a.added.md; printf '# Changelog\n\n## [Unreleased]\n\n---\n\n## [1.0.0] — 2026-01-01\n\n### Added\n- a\n\n### Added\n- b\n\n---\n' > "$R/CHANGELOG.md"; commit
+refuse "fold: repeated category heading" "twice" --fold
+
 echo "changelog-assemble.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
