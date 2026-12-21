@@ -758,6 +758,8 @@ jobs:
           python-version: '3.14'
       - name: Adopt complexity rule tests
         run: bash scripts/check-complexity-rule.test.sh
+      - name: Each seeded eslint config names the cognitive-complexity rule once
+        run: bash scripts/seeded-eslint-complexity-once.test.sh
       - name: Real eslint and ruff against each stack's scaffolded config (a skip fails under CI)
         run: bash scripts/check-complexity-rule.real.test.sh
       - name: Seeded TypeScript size, complexity and unused-code rules trip on the probe (a skip fails under CI)

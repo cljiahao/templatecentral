@@ -801,5 +801,53 @@ migfrags; printf -- '- two \x60ab\x60 here\n' > "$R/changelog.d/two.added.md"
 printf '%s' "$EMPTIED" > "$R/CHANGELOG.md"; commit f
 run "migration PR widens a span from a to ab" 1 "in no added fragment"
 
+# Fold PR: base holds two fragments; the branch folds them into the existing top section 1.0.0
+#   with changelog-assemble.sh --fold and changes nothing else. Version files stay at 1.0.0.
+# mkfold <name>: scratch repo, branch fold checked out with the real fold applied (not committed).
+mkfold() {
+  if [[ -d $T/.fold ]]; then R="$T/$1"; cp -R "$T/.fold" "$R"; return; fi
+  mk "$1"; git -C "$R" checkout -q main
+  frag a.added.md; printf '%s\n' '- entry fix' > "$R/changelog.d/b.fixed.md"; commit frags
+  git -C "$R" checkout -q -b fold
+  (cd "$R" && bash "$ASM" --fold >/dev/null 2>&1) || echo "FAIL: setup — assemble --fold failed in $1"
+  cp -R "$R" "$T/.fold"
+}
+mkfold fold-ok; commit fold
+run "control: valid fold of 2 fragments into the top section" 0 "fold PR 1.0.0" "release rule"
+mkfold fold-left; frag b.fixed.md; commit fold
+run "fold leaving one fragment undeleted" 1 "fold rule 2"
+mkfold fold-script; mkdir -p "$R/scripts"; echo '# x' > "$R/scripts/changelog-check.sh"; commit fold
+run "fold plus a changed script" 1 "fold rule 3"
+mkfold fold-ver; sub "$R/$PJ" 's/"name": "x"/"name": "y"/'; commit fold
+run "fold plus a non-version edit in plugin.json" 1 "fold rule 3"
+mkfold fold-readme; printf 'v1.0.1\n' > "$R/README.md"; commit fold
+run "fold plus an edited README.md" 1 "fold rule 3"
+mkfold fold-old; sub "$R/CHANGELOG.md" 's/^- old$/- old REWRITTEN/'; commit fold
+run "fold that rewrites an older entry of the top section" 1 "fold rule 6"
+mkfold fold-older; printf '\n## [0.9.0] — 2025-01-01\n\n### Added\n- evil\n' >> "$R/CHANGELOG.md"; commit fold
+run "fold that appends an older section" 1 "fold rule 6"
+mkfold fold-date; sub "$R/CHANGELOG.md" 's/2026-01-01/2026-01-02/'; commit fold
+run "fold that changes the top heading date" 1 "release rule" "fold PR"
+mkfold fold-bumped; sub "$R/CHANGELOG.md" 's/^## \[1.0.0\]/## [1.0.1]/'; commit fold
+run "fold that changes the top heading version" 1 "release rule 4"
+mkfold fold-add; printf '%s\n' '- late' > "$R/changelog.d/c.added.md"; commit fold
+run "fold that also adds a fragment" 1 "fold rule 2"
+mkfold fold-mod; printf '%s\n' '- changed' > "$R/changelog.d/README.md"; commit fold
+run "fold that edits changelog.d/README.md" 1 "fold rule 2"
+mkfold fold-readme-del; git -C "$R" rm -q -f changelog.d/README.md; commit fold
+run "fold that deletes changelog.d/README.md" 1 "fold rule 2"
+mkfold fold-unrel; sub "$R/CHANGELOG.md" 's/^## \[Unreleased\]$/## [Unreleased]\n- late/'; commit fold
+run "fold that leaves an entry under [Unreleased]" 1 "fold rule 5"
+mkfold fold-byte; printf ' ' >> "$R/CHANGELOG.md"; commit fold
+run "fold one byte off the replay" 1 "fold rule 6"
+mkfold fold-cldel; git -C "$R" rm -q -f CHANGELOG.md; commit fold
+run "fold that deletes CHANGELOG.md" 1 "release rule 1"
+# The top heading must equal the version files: base holds 1.1.0 files under a 1.0.0 heading.
+mk fold-vmis; git -C "$R" checkout -q main
+sub "$R/$PJ" 's/1\.0\.0/1.1.0/'; sub "$R/$HJ" 's/1\.0\.0/1.1.0/'
+frag a.added.md; commit frags; git -C "$R" checkout -q -b fold
+git -C "$R" rm -q changelog.d/a.added.md; sub "$R/CHANGELOG.md" 's/^- old$/- old\n- entry/'; commit fold
+run "fold whose top heading differs from the version files" 1 "fold rule 4"
+
 echo "changelog-check.test: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
