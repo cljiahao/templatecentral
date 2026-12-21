@@ -18,8 +18,7 @@ NestJS 11 · Fastify · Zod + nestjs-zod · Swagger · TypeScript strict · Vite
 - No secrets in code: env vars, documented in `.env.example`
 - Comments: default none; at most one short why-line above the code
 - Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
-- Local gates: lint (complexity ≤15), types, coverage floor, duplication ≤3%; CI only: dependency audit (network); no hotspot check
-- Gate fails: fix the code, never exclude or suppress; baselines move only via `scripts/gate-baseline.sh` or `scripts/set-coverage-floor.sh`; never weaken or skip a gate. See `docs/harness.md`
+- Gates enforce the limits (types, complexity, coverage, duplication, no suppressions): on a failure fix the code, never loosen or skip a gate. See `docs/harness.md`
 
 ## Project-Specific Notes
 <!-- [[post-harness]] — reserved for meta-harness integration (see FUTURE.md) -->

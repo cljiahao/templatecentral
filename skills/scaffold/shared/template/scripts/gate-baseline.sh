@@ -20,13 +20,7 @@
 # Dockerfile: when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), the entry is not recorded, because the built-in rules alone find fewer findings than CI does; a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network; nothing is read from .env files.
-# Will not catch (documented limits, the gate is a standard check and not a loophole chase):
-#   - a fixed finding swapped for a new one of the same file within the recorded count (no fingerprints; the count is the rule);
-#   - a gate tool switched for another one, or a gate run with its tool missing in a project that has no entry for it (only the findings are counted);
-#   - a finding printed in a shape the adapter cannot read next to readable ones, forged or hand-edited tool output, escape sequences or tabs inside a path;
-#   - duplication: a removed clone swapped for a new one in the same file within the recorded count; clones that jscpd's own config excludes (the .jscpd.json ignore list belongs to check-exclude-reasons); a clone pair is counted once per file side as jscpd reports it, so a clone between two files costs both files one;
-#   - a test-budget app that keeps its excess while its source stays the same, and test code that asserts nothing (other gates own both);
-#   - a baseline edited outside git, git commit --no-verify, or a push to a host with no CI.
+# Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen.
 set -u
 
 TAB=$(printf '\t')
@@ -218,7 +212,6 @@ load() {
 
 # compare_gate: $W/cur.tsv against the gate's recorded lines. Prints NEW lines to stderr and REMOVABLE notes to stdout; returns 1 on a new finding.
 SCOPEF=
-# compare_gate reads SCOPEF, set only by apply from its --scope argument; an exported variable of the same name is never read.
 compare_gate() {
   gate_lines "$GATE" >"$W/old.tsv"
   awk -F'\t' -v g="$GATE" -v sum="$W/sum" -v scopef="${SCOPEF:-}" '
@@ -246,11 +239,11 @@ compare_gate() {
   rkey=; rfile=
   if rgd=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$rgd" ]; then rfile="$rgd/tc-gate-baseline-removable-seen"; fi
   [ -s "$W/removable" ] && [ -n "$rfile" ] && rkey="$GATE $(cksum <"$W/removable" | tr ' ' '-')"
-  if [ -n "$rkey" ] && [ -f "$rfile" ] && [ ! -L "$rfile" ] && grep -qxF -- "$rkey" "$rfile" 2>/dev/null; then :
+  if [ -n "$rkey" ] && [ -f "$rfile" ] && grep -qxF -- "$rkey" "$rfile" 2>/dev/null; then :
   else
     sed 's/^/gate-baseline: /' "$W/removable"
     # The gate's own stored key is dropped by its line start (awk index, a fixed prefix), never by a substring: a gate whose name ends in this gate's name keeps its key. An empty set stores no key, so the full list prints again when the same set returns.
-    if [ -n "$rfile" ] && [ ! -L "$rfile" ]; then { awk -v p="$GATE " 'index($0, p) != 1' "$rfile" 2>/dev/null; [ -z "$rkey" ] || printf '%s\n' "$rkey"; } >"$W/seen.new" 2>/dev/null && cat "$W/seen.new" >"$rfile" 2>/dev/null; fi
+    if [ -n "$rfile" ]; then { awk -v p="$GATE " 'index($0, p) != 1' "$rfile" 2>/dev/null; [ -z "$rkey" ] || printf '%s\n' "$rkey"; } >"$W/seen.new" 2>/dev/null && cat "$W/seen.new" >"$rfile" 2>/dev/null; fi
   fi
   if [ "$NNEW" -gt 0 ]; then echo "gate-baseline: $GATE has findings beyond $BREL. Fix them; the baseline may not grow." >&2; return 1; fi
   if [ "$NREM" -gt 0 ]; then echo "gate-baseline: $GATE has $NREM file(s) with fewer findings than recorded; lower the counts with: bash scripts/gate-baseline.sh run prune $GATE"; fi
@@ -332,9 +325,6 @@ cmd_growth() {
   local base=$1 head=${2:-HEAD} intro=0
   base=$(full_ref "$base")
   command -v git >/dev/null 2>&1 || die "git not found"
-  case "$BREL" in
-    /*|..|../*|*/..|*/../*) die "growth needs a baseline path inside the project directory, not $BREL" ;;
-  esac
   git -C "$ROOT" rev-parse --verify -q "$base^{commit}" >/dev/null || die "$base is not a commit"
   git -C "$ROOT" rev-parse --verify -q "$head^{commit}" >/dev/null || die "$head is not a commit"
   if ! git -C "$ROOT" show "$head:./$BREL" >"$W/head.txt" 2>/dev/null; then

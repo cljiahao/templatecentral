@@ -181,6 +181,8 @@ scripts/check-doc-sync.test.sh	bash scripts/check-doc-sync.test.sh
 scripts/check-doc-sync.test.sh	bash scripts/ci-docs-only.test.sh
 scripts/check-docs.test.sh	bash scripts/check-docs.test.sh
 scripts/check-docs.test.sh	bash scripts/ci-docs-only.test.sh
+scripts/practices-map.test.sh	bash scripts/practices-map.test.sh
+scripts/practices-map.test.sh	bash scripts/ci-docs-only.test.sh
 scripts/validate-manifest.sh	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 scripts/validate-manifest.sh	bash scripts/check-doc-sync.sh
 scripts/validate-manifest.sh	bash scripts/check-doc-sync.test.sh
@@ -320,6 +322,7 @@ scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
 scripts/day-one.test.sh	bash scripts/day-one.test.sh
 scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
+scripts/seeded-eslint-complexity-once.test.sh	bash scripts/seeded-eslint-complexity-once.test.sh
 scripts/check-complexity-rule.real.test.sh	bash scripts/check-complexity-rule.real.test.sh
 scripts/ts-size-rules.real.test.sh	bash scripts/ts-size-rules.real.test.sh
 tests/fixtures/ts-size-probe/*	bash scripts/ts-size-rules.real.test.sh
