@@ -324,6 +324,10 @@ scripts/harness-live.test.sh	bash scripts/harness-live.test.sh
 scripts/check-complexity-rule.test.sh	bash scripts/check-complexity-rule.test.sh
 scripts/seeded-eslint-complexity-once.test.sh	bash scripts/seeded-eslint-complexity-once.test.sh
 scripts/check-complexity-rule.real.test.sh	bash scripts/check-complexity-rule.real.test.sh
+scripts/hook-speed.real.test.sh	bash scripts/hook-speed.real.test.sh --stack nextjs
+scripts/hook-speed.real.test.sh	bash scripts/hook-speed.real.test.sh --stack fastapi
+skills/scaffold/shared/template-ts/lefthook.yml	bash scripts/hook-speed.real.test.sh --stack nextjs
+skills/scaffold/shared/template-py/lefthook.yml	bash scripts/hook-speed.real.test.sh --stack fastapi
 scripts/ts-size-rules.real.test.sh	bash scripts/ts-size-rules.real.test.sh
 tests/fixtures/ts-size-probe/*	bash scripts/ts-size-rules.real.test.sh
 scripts/expect-expect.real.test.sh	bash scripts/expect-expect.real.test.sh
@@ -359,6 +363,8 @@ scripts/pnpm-install-retry.sh	bash scripts/seeded-test-baseline.test.sh
 scripts/pnpm-install-retry.sh	bash scripts/check-complexity-rule.real.test.sh
 scripts/pnpm-install-retry.sh	bash scripts/ts-size-rules.real.test.sh
 scripts/pnpm-install-retry.sh	bash scripts/expect-expect.real.test.sh
+scripts/pnpm-install-retry.sh	bash scripts/hook-speed.real.test.sh --stack nextjs
+scripts/pnpm-install-retry.sh	bash scripts/hook-speed.real.test.sh --stack fastapi
 scripts/migrate-baseline.test.sh	bash scripts/migrate-baseline.test.sh
 scripts/day-two-gates.test.sh	bash scripts/day-two-gates.test.sh
 scripts/adopt-docs-baseline.test.sh	bash scripts/adopt-docs-baseline.test.sh
@@ -427,6 +433,8 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/seeded-affected-tests.test.sh	README.md
 @noread	bash scripts/seeded-mutation-diff.test.sh	README.md
 @noread	bash scripts/harness-live.test.sh	README.md
+@noread	bash scripts/hook-speed.real.test.sh --stack nextjs	README.md changelog.d/*
+@noread	bash scripts/hook-speed.real.test.sh --stack fastapi	README.md changelog.d/*
 @noread	bash scripts/refresh-adopt-route.test.sh	README.md changelog.d/*
 @noread	bash scripts/seeded-boundaries.test.sh --stack nextjs	scripts/day-one.test.sh
 @noread	bash scripts/seeded-boundaries.test.sh --stack vite-react	scripts/day-one.test.sh
