@@ -90,7 +90,11 @@ const config = [
   {
     files: ['src/components/ui/**/*.{ts,tsx}'],
     plugins: { sonarjs: sonarjsPlugin },
-    rules: { 'sonarjs/prefer-read-only-props': 'off' },
+    rules: {
+      'sonarjs/prefer-read-only-props': 'off',
+      'sonarjs/function-return-type': 'off',
+      '@typescript-eslint/consistent-type-assertions': 'off',
+    },
   },
   {
     files: ['test/**/*.{test,spec}.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],

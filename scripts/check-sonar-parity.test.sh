@@ -44,6 +44,10 @@ fresh_root() {
     mkdir -p "$R/$SC/$(dirname "$f")"
     cp "$REPO_ROOT/$SC/$f" "$R/$SC/$f"
   done
+  # The detector cases below flip NestJS alone; Next.js and Vite + React lint with types in the real configs, so a scratch root
+  # turns them off to keep NestJS the only type-aware stack. The real-config case near the top checks all three.
+  sed -i.bak 's/projectService: true/projectService: false/' "$R/$SC/nextjs/template/eslint.config.mjs" "$R/$SC/vite-react/template/eslint.config.mjs"
+  rm -f "$R/$SC/nextjs/template/eslint.config.mjs.bak" "$R/$SC/vite-react/template/eslint.config.mjs.bak"
   for k in $ROW_KEYS_TS; do printf 'ts\t%s\tcode smell\t1\tname\n' "$k" >> "$R/scripts/sonar-parity-presets/sonar-rules.tsv"; done
   for k in $ROW_KEYS_PY; do printf 'py\t%s\tcode smell\t1\tname\n' "$k" >> "$R/scripts/sonar-parity-presets/sonar-rules.tsv"; done
 }
@@ -100,6 +104,12 @@ has "ts: covered 5, partial 1, not-covered 1" "$OUT" "control summary ts"
 has "py: covered 1, partial 3, not-covered 1" "$OUT" "control summary py"
 has "not-covered typescript:CTRL2: needs type information" "$OUT" "not-covered rows are listed with reasons"
 has "type-aware stacks: nestjs" "$OUT" "type-aware stacks are reported"
+
+# the seeded configs themselves: all three TypeScript stacks lint with type information
+fresh_root real_types
+for f in nextjs vite-react; do cp "$REPO_ROOT/$SC/$f/template/eslint.config.mjs" "$R/$SC/$f/template/eslint.config.mjs"; done
+run "$T/control.tsv"
+has "type-aware stacks: nextjs, vite-react, nestjs" "$OUT" "the seeded configs are all type-aware"
 
 # --- preset-only rules: the control rows above read sonarjs and typescript-eslint rules the seeded configs never name,
 # so emptying a snapshot must break them

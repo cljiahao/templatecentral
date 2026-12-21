@@ -108,6 +108,8 @@ export default tseslint.config(
     plugins: { sonarjs: sonarjsPlugin },
     rules: {
       'sonarjs/prefer-read-only-props': 'off',
+      'sonarjs/function-return-type': 'off',
+      '@typescript-eslint/consistent-type-assertions': 'off',
       'jsx-a11y/click-events-have-key-events': 'off',
       'jsx-a11y/no-noninteractive-element-interactions': 'off',
     },
