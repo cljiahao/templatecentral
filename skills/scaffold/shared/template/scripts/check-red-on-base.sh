@@ -10,7 +10,7 @@
 # Red counts only when the run log holds a real test-result line (vitest 'Test Files'/'Tests' with N failed; pytest 'N failed' or 'N error' with its time). Exit 1 with no such line (a crash, a start failure, a broken config) is exit 2.
 # Pass: at least one of those test files fails at the base, or fails to import or compile.
 # Exit: 0 nothing to check, or a test is red at the base. 1 a fixed fragment and no test file in the range ("a fix needs a test that fails without it"), or every test file passes at the base (named). 2 it cannot tell: no git, a base that cannot be resolved or checked out, a missing runner or project environment, a runner that finds no test file or fails to start. Never a silent pass.
-# Will not catch (documented limits): a test that fails at the base for an unrelated reason (a missing generated file, an untracked fixture, a config error); a fix pushed without a fixed fragment; a flaky test; a weak test that is red at the base but would pass a wrong fix (mutation testing covers that); a project whose installed package points at the working tree instead of the base source; a pnpm, npm or other command the user runs themselves. Pre-push judges HEAD against the remote default branch, not the tips named on stdin; CI judges the pull request base.
+# Will not catch (documented limits): a test that fails at the base for an unrelated reason (a missing generated file, an untracked fixture, a config error); a fix pushed without a fixed fragment; a flaky test; a weak test that is red at the base but would pass a wrong fix (mutation testing covers that); a project whose installed package points at the working tree instead of the base source; a pnpm, npm or other command the user runs themselves; a test whose import needs a dot dir of node_modules other than .bin, .pnpm and .prisma (not linked, so it reads red at the base, the unrelated-reason limit above). Pre-push judges HEAD against the remote default branch, not the tips named on stdin; CI judges the pull request base.
 # Usage: bash scripts/check-red-on-base.sh ts|py [base-branch]
 set -uo pipefail
 
@@ -188,11 +188,11 @@ for f in "${files[@]}"; do
   git show "HEAD:$f" > "$wt/$f" 2> /dev/null || die "cannot read $f from HEAD"
 done
 if [ "$stack" = ts ]; then
-  # A real folder in the temp tree, one link per project entry (packages, .bin, .pnpm, .prisma), except the cache folders .vite, .vitest and .cache: a tool that rewrites an entry rewrites a link in the temp tree, never the project's own node_modules.
+  # A real folder in the temp tree, one link per project entry, and among the dot entries only an allow-list of .bin, .pnpm and .prisma (read-only); every other dot dir (.vite, .vite-temp, .tmp, .cache) is a place a tool writes to, so it is not linked: a tool that rewrites an entry rewrites a link in the temp tree, never the project's own node_modules.
   mkdir "$wt/node_modules" || die "cannot make node_modules in the base worktree"
   for e in "$top"/node_modules/* "$top"/node_modules/.[!.]*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
-    case "${e##*/}" in .vite | .vitest | .cache) continue ;; esac
+    case "${e##*/}" in .bin | .pnpm | .prisma) ;; .*) continue ;; esac
     ln -s "$e" "$wt/node_modules/${e##*/}" || die "cannot link node_modules/${e##*/} into the base worktree"
   done
 fi

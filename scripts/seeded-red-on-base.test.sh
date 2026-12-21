@@ -27,7 +27,7 @@ cat > "$T/vitest.stub" << 'SH'
 #!/usr/bin/env bash
 [ "${SHIM_DIE:-}" = 1 ] && exit 7
 [ "${STUB_NOOUT:-}" = 1 ] && exit 1
-mkdir -p node_modules/.vite && : > node_modules/.vite/results.json
+mkdir -p node_modules/.vite node_modules/.vite-temp node_modules/.tmp && : > node_modules/.vite/results.json && : > node_modules/.vite-temp/y && : > node_modules/.tmp/y
 shift 1
 n=0; rc=0
 for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>&1 || rc=1 ;; esac; done
@@ -100,6 +100,7 @@ fresh() {
     mkdir -p "$W/node_modules/.bin" "$W/node_modules/.pnpm/typescript@1/node_modules/typescript" "$W/test"
     ln -s .pnpm/typescript@1/node_modules/typescript "$W/node_modules/typescript"
     cp "$T/vitest.stub" "$W/node_modules/.bin/vitest"
+    mkdir -p "$W/node_modules/.vite-temp" "$W/node_modules/.tmp"; : > "$W/node_modules/.vite-temp/x"; : > "$W/node_modules/.tmp/x"
     printf "const fs = require('fs');\nif (fs.readFileSync('src/value.txt', 'utf8').trim() !== 'bug') process.exit(1);\n" > "$W/test/old.test.ts"
   else
     mkdir -p "$W/tests"
@@ -223,10 +224,16 @@ for S in ts py; do
     check 0 "$EC" "N1a (ts): a passing run exits 0 ($OUT)"
     check "$before" "$after" "N1a (ts): a passing run leaves node_modules unchanged"
     if [ -e "$W/node_modules/typescript/." ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: N1a (ts): node_modules/typescript does not resolve"; fi
+    # N1d: the vitest stub writes into node_modules/.vite-temp and node_modules/.tmp (seeded with x in the project); the project snapshot stays unchanged, so those dot dirs are not linked.
+    fresh ts; fixsrc; frag bug.fixed.md; tf ts red "$TP"; commit fix
+    before=$(nm_snap); run ts; after=$(nm_snap)
+    check 0 "$EC" "N1d (ts): a run that writes .vite-temp and .tmp exits 0 ($OUT)"
+    check "$before" "$after" "N1d (ts): .vite-temp and .tmp of the project are unchanged"
     # N1c: a test that spawns a project bin by name (as pnpm exec allowed) passes at the base when the base has the fix, so the gate refuses (exit 1). Without node_modules/.bin on PATH the spawn fails and the gate would count it red (exit 0).
     fresh ts; fixsrc; frag bug.fixed.md; printf '#!/bin/sh\nexit 0\n' > "$W/node_modules/.bin/mybin"; chmod +x "$W/node_modules/.bin/mybin"
     mkdir -p "$W/test"; printf "const r = require('child_process').spawnSync('mybin');\nif (r.status !== 0) process.exit(1);\n" > "$W/$TP"; commit fix
     run ts; check 1 "$EC" "N1c (ts): a test that spawns a node_modules/.bin tool finds it on PATH ($OUT)"
+    case "$OUT" in *"require is not defined"*) FAIL=$((FAIL + 1)); echo "FAIL: N1c (ts): the probe test failed on require ($OUT)" ;; *) PASS=$((PASS + 1)) ;; esac
     fresh ts; fixsrc; frag bug.fixed.md; tf ts green "$TP"; commit fix
     before=$(nm_snap); run ts; after=$(nm_snap)
     check 1 "$EC" "N1b (ts): a refused run exits 1 ($OUT)"
