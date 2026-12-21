@@ -13,7 +13,12 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/bea.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 # The hook sources lib-stdin.sh and lib-json.sh from its own directory: run it from a merged copy as tc-copy lays the files out.
-for st in ts py; do mkdir -p "$T/$st"; cp "$HK/template/.claude/hooks/"* "$HK/template-$st/.claude/hooks/"* "$T/$st/"; done
+# The five shared hooks carry tc-only blocks: write them resolved for the stack, as the scaffold does.
+for st in ts py; do
+  mkdir -p "$T/$st"; cp "$HK/template/.claude/hooks/"* "$HK/template-$st/.claude/hooks/"* "$T/$st/"
+  stk=nextjs; [ "$st" = py ] && stk=fastapi
+  for hk in protect-files block-no-verify post-edit-comment-check lib-json stop-checks; do bash "$HK/strip-stack-blocks.sh" "$stk" "$HK/template/.claude/hooks/$hk.sh" > "$T/$st/$hk.sh" || exit 2; done
+done
 E=".""env"   # built from parts so no scanner sees a literal secret-file name in this test
 
 run() { # run <stack> <raw stdin>: status in $RC, stderr in $OUT

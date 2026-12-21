@@ -442,7 +442,7 @@ else
     local name=$1 stack=${2:-ts} lh="$SK/template-$2/lefthook.yml"
     [ -f "$lh" ] || lh="$SK/template-ts/lefthook.yml"
     seed "$name"
-    cp "$SK/template-$stack/.claude/hooks/protect-files.sh" "$D/.claude/hooks/protect-files.sh" 2> /dev/null || cp "$SK/template-ts/.claude/hooks/protect-files.sh" "$D/.claude/hooks/protect-files.sh"
+    bash "$SK/strip-stack-blocks.sh" "$([ "$stack" = py ] && echo fastapi || echo nestjs)" "$SK/template/.claude/hooks/protect-files.sh" > "$D/.claude/hooks/protect-files.sh"
     echo 'export const old = 1' > "$D/src/old.ts"
     echo '# readme' > "$D/README.md"
     python3 - "$lh" "$D/lefthook.yml" <<'PY'

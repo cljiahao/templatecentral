@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Stop — typecheck + tests; exit 2 (stderr to Claude) forces a fix.
-# Block budget: a failing check blocks up to 3 times per session (count kept in <git-dir>/tc-stop-budget/<session_id>, never in the worktree).
+# Block budget: a failing check blocks up to 3 times (a count kept as "<session_id> <n>" in <git-dir>/tc-stop-count, never in the worktree).
+# A count from another session, or content that is not 1 to 6 digits, resets to 0. An old tc-stop-budget directory is never read and is removed on a pass.
 # After the 3rd block the hook exits 0 but prints a line starting UNVERIFIED: on stderr naming the failing check; it never passes silently.
-# A passing run (or nothing to check) clears that session's count. session_id must match [A-Za-z0-9_-]{1,128}, else the key is nosession.
-# Counter files older than a day are pruned whenever a block count is written; a finished session leaves one behind.
-# A counter that is not a plain integer counts as 2 (block once more, then UNVERIFIED). A count that cannot be stored (no git dir, unwritable)
+# A passing run (or nothing to check) clears the count. A count that cannot be stored (no git dir, unwritable)
 # falls back to stop_hook_active: the first stop blocks, the next stop exits 0 with UNVERIFIED:. Checks always run; the counter never skips them.
-# Documented limits (not caught): an agent deleting or rewriting the counter file, a hostile agent editing this hook,
-# and any check this hook does not run (pre-push and CI remain the backstop).
+# Not caught: any check this hook does not run (pre-push and CI remain the backstop).
+# tc-only: nestjs nextjs vite-react
+# Code files in the diff run `vitest related` (it follows the module graph); any other file in the diff (config, setup,
+# lockfile, data, snapshot, deletion, rename) or more than 50 changed files runs `pnpm test`.
+# tc-end
+# tc-only: fastapi
 # Selection is sound or it is the full suite: when every changed file is a test file, run just those files;
 # any other changed file (source, config, fixture, data, deletion, rename) or more than 50 changed files runs all tests.
+# tc-end
 # Only changes inside the project directory count, even when it is a subdirectory of the repository.
 # Inert (nothing runs): root *.md, root LICENSE*/CHANGELOG*, and .md, .png, .jpg, .jpeg, .gif or .ico files under the top-level docs/ directory.
 # Fails closed: a missing tool or a run past STOP_GATE_LIMIT seconds (default 270, under the 300 s hook timeout) exits 2 with a message.
@@ -21,27 +25,24 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 active=false; raw=
 # The project dir as an absolute path, taken before any cd: the count lives in its git dir whatever the hook's own cwd is.
 _proj=${CLAUDE_PROJECT_DIR:-.}; case "$_proj" in /*) ;; *) _proj=$PWD/$_proj ;; esac
-# block <label>: a check failed (stderr already says why). Exit 2 while the session budget lasts, else exit 0 with UNVERIFIED:.
+# block <label>: a check failed (stderr already says why). Exit 2 while the budget lasts, else exit 0 with UNVERIFIED:.
+# The count file holds "<session_id> <n>"; another session's id, a missing file, or anything that is not 1 to 6 digits counts as 0.
 block() {
-  local label=$1 N=3 key=nosession sid gd f c
-  if [[ $raw =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
-    sid=${BASH_REMATCH[1]}
-    case "$sid" in '' | *[!A-Za-z0-9_-]*) ;; *) [ ${#sid} -le 128 ] && key=$sid ;; esac
-  fi
+  local label=$1 N=3 gd f sid="" c=0 id=""
   gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) || gd=
-  if [ -n "$gd" ] && mkdir -p "$gd/tc-stop-budget" 2>/dev/null; then
-    # A counter nobody touched for a day belongs to a finished session (the nosession key is shared and cleared only on a pass): drop it.
-    find "$gd/tc-stop-budget" -type f -mtime +0 -delete 2>/dev/null
-    f="$gd/tc-stop-budget/$key"; c=0
-    if [ -e "$f" ]; then
-      c=$(head -c 12 "$f" 2>/dev/null)
-      case "$c" in '' | *[!0-9]*) c=$((N - 1)) ;; *) [ ${#c} -le 6 ] && c=$((10#$c)) || c=$((N - 1)) ;; esac
-    fi
+  if [ -n "$gd" ]; then
+    f="$gd/tc-stop-count"
+    sid=$(tc_session_id 2>/dev/null) || sid=
+    sid=${sid:--}
+    [ -r "$f" ] && read -r id c <"$f"
+    [ "$id" = "$sid" ] || c=0
+    case "$c" in '' | *[!0-9]* | ???????*) c=0 ;; esac
+    c=$((10#$c))
     if [ "$c" -ge "$N" ]; then
       echo "UNVERIFIED: the Stop gate still fails ($label) after $N blocks; this turn ends without a passing check. Pre-push and CI still gate this change." >&2
       exit 0
     fi
-    if printf '%s\n' $((c + 1)) >"$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; then
+    if printf '%s %s\n' "$sid" $((c + 1)) >"$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; then
       exit 2
     fi
     rm -f "$f.tmp" 2>/dev/null
@@ -52,22 +53,16 @@ block() {
   fi
   exit 2
 }
-# pass: nothing failed; clear this session's count and exit 0.
+# pass: nothing failed; clear the count (and the directory an older release left at tc-stop-budget) and exit 0.
 pass() {
-  local key=nosession sid gd
-  if [[ $raw =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
-    sid=${BASH_REMATCH[1]}
-    case "$sid" in '' | *[!A-Za-z0-9_-]*) ;; *) [ ${#sid} -le 128 ] && key=$sid ;; esac
-  fi
-  gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null) && rm -f "$gd/tc-stop-budget/$key" 2>/dev/null
+  local gd
+  if gd=$(git -C "$_proj" rev-parse --absolute-git-dir 2>/dev/null); then rm -rf "$gd/tc-stop-count" "$gd/tc-stop-budget" 2>/dev/null; fi
   exit 0
 }
 gate_git_fail() { echo "Stop gate: cannot read changed files ($1); repair the repository or run the checks manually." >&2; block "change detection"; }
 PROJ="${CLAUDE_PROJECT_DIR:-.}"
 if ! { . "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && type tc_read_stdin >/dev/null 2>&1 && type tc_tool_field >/dev/null 2>&1 && type tc_hook_meta >/dev/null 2>&1; }; then IFS= read -r -t 5 -n 65536 raw; case "$raw" in *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) active=true ;; esac; echo "stop-checks.sh cannot load its helper libs (lib-stdin.sh, lib-json.sh); repair .claude/hooks or run the checks manually." >&2; block "helper libs"; fi
 tc_read_stdin || exit 0
-# shellcheck disable=SC2154 # input is set by tc_read_stdin (lib-stdin.sh)
-raw=$input
 meta=$(tc_hook_meta); active=${meta%% *}
 if ! cd "$PROJ" 2>/dev/null; then
   [ -n "${CLAUDE_PROJECT_DIR:-}" ] && gate_git_fail "cannot enter project directory $PROJ"
@@ -96,7 +91,15 @@ else
   gate_git_fail "git rev-parse HEAD failed"
 fi
 [ -n "$files" ] || pass
+# tc-only: nestjs nextjs vite-react
+# Files named in a vitest config's setupFiles are setup code: changing one can change every test.
+setup_files=$(cat vitest.config.* vite.config.* vitest.workspace.* 2>/dev/null | grep -A4 'setupFiles' | grep -oE "['\"][^'\"]+['\"]" | tr -d "'\"" | sed 's|^\./||')
+set --
+n=0; any=""; cfg=""
+# tc-end
+# tc-only: fastapi
 n=0; src_changed=""; full=""; tests=""
+# tc-end
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   n=$((n + 1))
@@ -104,6 +107,27 @@ while IFS= read -r f; do
     */*) case "$f" in docs/*.md|docs/*.png|docs/*.jpg|docs/*.jpeg|docs/*.gif|docs/*.ico) continue ;; esac ;;
     *) case "$f" in *.md|LICENSE*|CHANGELOG*) continue ;; esac ;;
   esac
+# tc-only: nestjs nextjs vite-react
+  any=1
+  case "$f" in
+    *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs) ;;
+    *) cfg=1; continue ;;
+  esac
+  case "${f##*/}" in
+    vitest.*|vite.config.*) cfg=1; continue ;;
+  esac
+  case "$f" in
+    test/setup.*|*/test/setup.*) cfg=1; continue ;;
+    # Any root-level *.config.* file (next, playwright, eslint, postcss, ...) can change how every test builds or runs.
+    */*) ;;
+    *.config.*) cfg=1; continue ;;
+  esac
+  if [ -n "$setup_files" ] && printf '%s\n' "$setup_files" | grep -qxF "$f"; then cfg=1; continue; fi
+  # A deleted code file has nothing to relate to: run everything.
+  # "./" keeps a name that starts with "-" from being read as an option.
+  if [ -f "$f" ]; then set -- "$@" "./$f"; else cfg=1; fi
+# tc-end
+# tc-only: fastapi
   case "$f" in
     test/*|tests/*|src/tests/*)
       case "${f##*/}" in
@@ -113,12 +137,19 @@ while IFS= read -r f; do
       esac ;;
   esac
   src_changed=1; full=1
+# tc-end
 done <<EOF2
 $files
 EOF2
+# tc-only: nestjs nextjs vite-react
+[ "$n" -gt 50 ] && { any=1; cfg=1; }
+[ -n "$any" ] || pass
+# tc-end
+# tc-only: fastapi
 [ "$n" -gt 50 ] && { src_changed=1; full=1; }
 [ -n "$tests$full" ] || pass
 [ -f .venv/bin/activate ] && . .venv/bin/activate
+# tc-end
 LIMIT=${STOP_GATE_LIMIT:-270}
 DEADLINE=$(( $(date +%s) + LIMIT ))
 OUT=$(mktemp "${TMPDIR:-/tmp}/stopgate.XXXXXX") || { echo "Stop gate: cannot create a temporary file" >&2; block "temporary file"; }
@@ -159,6 +190,21 @@ probe() {
   [ "$EC" -eq 124 ] && fail "$label"
   [ "$EC" -eq 0 ] || { echo "$msg" >&2; block "$label"; }
 }
+# tc-only: nestjs nextjs vite-react
+command -v pnpm >/dev/null 2>&1 || { echo "Stop gate cannot run: pnpm is unavailable; install it (corepack enable)." >&2; block pnpm; }
+probe "tsc --version" "Stop gate cannot run: tsc is unavailable (pnpm exec tsc); run pnpm install." pnpm exec tsc --version
+run pnpm exec tsc --noEmit --incremental
+[ "$EC" -eq 0 ] || fail tsc
+if [ -z "$cfg" ]; then
+  probe "vitest --version" "Stop gate cannot run: vitest is unavailable (pnpm exec vitest); run pnpm install." pnpm exec vitest --version
+  run pnpm exec vitest related --run "$@"
+  # A related run that selects no test never passes silently: fall back to the full suite.
+  if [ "$EC" -ne 0 ] && printf '%s' "$OUTPUT" | grep -qi "no test files found"; then cfg=1; fi
+fi
+[ -z "$cfg" ] || run pnpm test
+[ "$EC" -eq 0 ] || fail tests
+# tc-end
+# tc-only: fastapi
 probe "pytest --version" "Stop gate cannot run: pytest is unavailable (python -m pytest); install the dev dependencies." python -m pytest --version
 if [ -n "$src_changed" ]; then
   probe "pyright --version" "Stop gate cannot run: pyright is unavailable (python -m pyright); install the dev dependencies." python -I -m pyright --version
@@ -186,4 +232,5 @@ EOF2
   [ "$EC" -eq 5 ] && EC=0
 fi
 [ "$EC" -eq 0 ] || fail pytest
+# tc-end
 pass

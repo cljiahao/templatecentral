@@ -2,7 +2,12 @@
 # Advisory comment-hygiene scan (PostToolUse, never blocks); `--scan FILE` prints findings and exits 1.
 # Will not catch: comment text inside multi-line strings other than backtick or triple-quote ones, JSX text, regex literals, YAML block scalars.
 _hd=${BASH_SOURCE[0]%/*}; [ "$_hd" = "${BASH_SOURCE[0]}" ] && _hd=.; _hd=$(cd "$_hd" 2>/dev/null && pwd)
+# tc-only: nestjs nextjs vite-react
 AWK_TAG=ts
+# tc-end
+# tc-only: fastapi
+AWK_TAG=py
+# tc-end
 read -r -d '' AWK <<'AWKEOF' || true
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function note(n, m) { if (emit == "find") printf "%s\t%d\t%s\n", FILENAME, n, m }
@@ -141,7 +146,12 @@ cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 . "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null || exit 0
 tc_read_stdin || exit 0
 file=$(tc_tool_field file_path path)
+# tc-only: nestjs nextjs vite-react
 case "$file" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs) ;; *) exit 0 ;; esac
+# tc-end
+# tc-only: fastapi
+case "$file" in *.py) ;; *) exit 0 ;; esac
+# tc-end
 [ -f "$file" ] || exit 0
 [ -f "$patterns" ] || exit 0
 
@@ -149,6 +159,11 @@ found=$(scan "$file" | sort -s -t "$(printf '\t')" -k1,1 -k2,2n)
 if [ -n "$found" ]; then
   msg="⚠ comment hygiene (see standards/code-standards/comments.md):
 $(printf '%s\n' "$found" | LC_ALL=C awk -F'\t' 'function ucut(s, n) { if (length(s) <= n) return s; s = substr(s, 1, n); sub(/[\300-\337]$/, "", s); sub(/[\340-\357][\200-\277]?$/, "", s); sub(/[\360-\367]([\200-\277]([\200-\277])?)?$/, "", s); return s } NR <= 10 { printf "  - line %s: %s\n", $2, (length($3) > 160 ? ucut($3, 157) "..." : $3) } END { if (NR > 10) printf "  - ... and %d more findings\n", NR - 10 }')"
+# tc-only: nestjs nextjs vite-react
   node -e "process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:'PostToolUse',additionalContext:process.argv[1]}}))" "$msg"
+# tc-end
+# tc-only: fastapi
+  python3 -I -c "import json,sys,os; print(json.dumps({'hookSpecificOutput':{'hookEventName':'PostToolUse','additionalContext':os.fsencode(sys.argv[1]).decode('utf-8','replace')}}))" "$msg"
+# tc-end
 fi
 exit 0

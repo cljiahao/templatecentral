@@ -336,7 +336,7 @@ narration_in_template_yml() { printf '\n# Removed the old gate\n' >> "$SH/templa
 narration_in_template_toml() { printf '\n# Renamed from old\n' >> "$SH/template/.gitleaks.toml"; }
 narration_in_template_py() { printf '\n# Updated for python\n' >> "$SH/template-py/.claude/hooks/user-prompt-guard.py"; }
 narration_in_template_cjs() { printf '\n// Moved the check here\n' >> "$SH/template-ts/.claude/hooks/user-prompt-guard.cjs"; }
-no_stop_hook_guard() { strip_token stop_hook_active sha_active "$SH/template-ts" "$SH/harness-kit-ts.md"; }
+no_stop_hook_guard() { strip_token stop_hook_active sha_active "$SH/template/.claude/hooks" "$SH/harness-kit-ts.md"; }
 no_akia_in_py_guard() { strip_token AKIA AKXX "$SH/template-py" "$SH/harness-kit-fastapi.md"; }
 array_command_in_settings() { python3 - "$SH/template-settings-ts/.claude/settings.json" <<'PY'
 import sys
@@ -1859,11 +1859,9 @@ run_hsd() {
 }
 hs_pipefail_fixture() { pf_script 'set -uo pipefail' $'grep -q x <<< "$v"'; }
 fails here_string_in_seeded_pipefail_script_fails_the_lint "$H_HS" hs_pipefail_fixture "zz-pipefail-fixture.sh:3: <<< is a here-string"
-hs_mutant_ts() { printf '%s\n' $'grep -q x <<< "$v"' >> "$S/scaffold/shared/template-ts/.claude/hooks/block-no-verify.sh"; }
-hs_mutant_py() { printf '%s\n' $'grep -q x <<< "$v"' >> "$S/scaffold/shared/template-py/.claude/hooks/block-no-verify.sh"; }
-fails here_string_planted_in_the_ts_block_no_verify_hook_fails_the_lint "$H_HS" hs_mutant_ts "template-ts/.claude/hooks/block-no-verify.sh:"
-fails here_string_planted_in_the_py_block_no_verify_hook_fails_the_lint "$H_HS" hs_mutant_py "template-py/.claude/hooks/block-no-verify.sh:"
-passes unchanged_block_no_verify_hooks_pass_the_here_string_lint "$H_HS" true
+hs_mutant() { printf '%s\n' $'grep -q x <<< "$v"' >> "$S/scaffold/shared/template/.claude/hooks/block-no-verify.sh"; }
+fails here_string_planted_in_the_block_no_verify_hook_fails_the_lint "$H_HS" hs_mutant "template/.claude/hooks/block-no-verify.sh:"
+passes unchanged_block_no_verify_hook_passes_the_here_string_lint "$H_HS" true
 hs_hook_fixture() { printf '%s\n' '#!/usr/bin/env bash' $'grep -q x <<< "$v"' > "$S/scaffold/shared/template-ts/.claude/hooks/zz-fixture.sh"; }
 fails here_string_in_a_hook_fails_the_lint "$H_HS" hs_hook_fixture "hooks/zz-fixture.sh:2: <<< is a here-string"
 hs_yml_fixture() { printf '%s\n' 'jobs:' '  x:' '    steps:' '      - run: |' '          set -o pipefail' $'          grep -q x <<< "$v"' > "$S/scaffold/shared/template-ci/azure/azure-pipelines/zz-fixture.yml"; }
