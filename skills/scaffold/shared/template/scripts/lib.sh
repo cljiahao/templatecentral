@@ -393,6 +393,7 @@ jscpd_roots() {
 # count_in <file> <extended pattern>: prints how many lines of the file match (case-insensitive); stops the run (die) when the file cannot be read. Uses the caller's $tmp folder for the error text.
 count_in() {
   local n
+  # shellcheck disable=SC2154 # $tmp is the caller's folder
   n=$(grep -a -i -E -c -e "$2" -- "$1" 2> "$tmp/err.txt")
   if [ $? -gt 1 ]; then die "cannot read $1: $(head -n 1 "$tmp/err.txt")"; fi
   echo "$n"
