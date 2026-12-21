@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -95,7 +95,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke)
+  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -729,13 +729,30 @@ JS
       bash scripts/check-test-count.sh --no-write || fail "test count is below .claude/test-count.txt or could not be measured (output above). Restore the removed, skipped or renamed tests; lower min_tests only in the same commit that removes a test on purpose."
     fi
     ;;
+  redonbase)
+    pr_only
+    gate_script scripts/check-red-on-base.sh
+    # A pull request that adds a fixed changelog fragment must change a test file that fails against the merge base. The base is the pull request's own base branch; stack is py with a pyproject.toml, else ts.
+    rob_stack=ts
+    if [ -f pyproject.toml ]; then rob_stack=py; fi
+    # The py gates job installs requirements.txt only, and pytest is a dev tool. When a fixed fragment is added and pytest is missing, a separate environment with the dev tools is made, so the project .venv the later gates read stays as it is.
+    if [ "$rob_stack" = py ] && [ -f requirements-dev.txt ] && [ -n "$(git diff --name-only --diff-filter=A "$bref"...HEAD -- 'changelog.d/*.fixed.md' 2>/dev/null)" ] && ! python -m pytest --version >/dev/null 2>&1; then
+      rob_env=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/rob-venv.XXXXXX") || fail "cannot create a temporary folder for the red-on-base environment. Check that RUNNER_TEMP, AGENT_TEMPDIRECTORY or TMPDIR is writable."
+      trap 'rm -rf "$rob_env"' EXIT
+      python -I -m venv --without-pip "$rob_env" || fail "cannot create the temporary Python environment for the red-on-base gate. Check that python can run venv on this runner."
+      uv --no-config pip install --python "$rob_env/bin/python" --require-hashes -r requirements.txt || fail "cannot install requirements.txt for the red-on-base gate (output above). Fix the lockfile or the package index, then rerun."
+      uv --no-config pip install --python "$rob_env/bin/python" -r requirements-dev.txt || fail "cannot install requirements-dev.txt for the red-on-base gate (output above). Fix the lockfile or the package index, then rerun."
+      export VIRTUAL_ENV=$rob_env
+    fi
+    bash scripts/check-red-on-base.sh "$rob_stack" "$branch" || fail "a fix needs a test that fails without it (output above). Add or change a test that fails on the base branch and passes with the fix, or rename the fragment if this is not a bug fix."
+    ;;
   smoke)
     gate_script scripts/smoke.sh
     # Builds the app, starts it on 127.0.0.1 and needs a 2xx from its health route (the root page for vite-react) within SMOKE_TIMEOUT seconds; the app is stopped on every exit.
     bash scripts/smoke.sh || fail "the app did not build, start and answer 2xx (output above). Fix what the log shows; do not raise SMOKE_TIMEOUT to hide a slow or broken start."
     ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|smoke|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]" >&2
     exit 2
     ;;
 esac

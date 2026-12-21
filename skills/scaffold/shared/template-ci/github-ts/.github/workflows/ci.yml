@@ -68,6 +68,10 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh changesize "$BASE_REF"
+      - name: Red on base (the test of a fix fails against the base branch)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash .claude/ci-gates.sh redonbase "$BASE_REF"
       - name: Duplicate tests (no two cases with the same body and context)
         run: bash .claude/ci-gates.sh duptests
       - name: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)

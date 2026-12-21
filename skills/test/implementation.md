@@ -16,7 +16,7 @@ Write the few tests that protect behaviour you added or changed, run the suite, 
 
 ## Bug fixes
 
-1. Write the failing test first and run it; see it fail for the reason the bug gives (red) before you touch the fix.
+1. Write the failing test first and run it; see it fail for the reason the bug gives (red) before you touch the fix. The seeded `scripts/check-red-on-base.sh` checks it on push when a `.fixed.md` fragment is added.
 2. A test that refutes your hypothesis: revert that change, then form the next hypothesis. Never keep a change the test did not support.
 3. After 2 failed fixes, stop. Test the premise (inputs, environment, the code path actually running) before a 3rd fix.
 4. Never make a failing test pass by weakening it; see the `test-removed` item in `.claude/review-checklist.txt`.

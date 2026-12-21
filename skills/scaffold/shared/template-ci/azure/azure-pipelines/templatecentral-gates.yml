@@ -60,6 +60,8 @@ steps:
     env: { LABELS: $(LABELS) }
   - bash: bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
     displayName: Change size (the PR stays within the line and file budget)
+  - bash: bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+    displayName: Red on base (the test of a fix fails against the base branch)
   - bash: bash .claude/ci-gates.sh duptests
     displayName: Duplicate tests (no two cases with the same body and context)
   - bash: bash .claude/ci-gates.sh exclusions

@@ -97,6 +97,11 @@ pre-push:
       priority: 14
       # Fails when the branch changes more lines or files than the change-size budget, so reviews stay small.
       run: bash scripts/check-change-size.sh
+    red-on-base:
+      priority: 15
+      # Fails when the push adds a fixed changelog fragment and no added or changed test file fails against the merge base. Nothing runs when no fixed fragment is added. The base is read from origin; a base that cannot be read fails the push.
+      run: bash scripts/check-red-on-base.sh ts
+      fail_text: A fix needs a test that fails without it. Add or change a test that fails on the base and passes with your fix, or rename the changelog fragment if this is not a bug fix.
     verify:
       priority: 100
       # Runs the static checks, which is pnpm run check, and the tests at the same time, then the diff-cover check on the report the tests wrote. The tests are the ones that import a changed file: test:ci with its 80% line floor, limited by vitest to the changed files; the full test:ci runs when a changed file is a config, lockfile, setup file or anything else outside the related-run allow-list. A failing part stops the other at once. The coverage check fails on changed source lines under the CI diff-cover floor, on a missing or older report, a missing or wrong-version diff-cover or an unreadable base; a first push is skipped. The full suite runs in CI.

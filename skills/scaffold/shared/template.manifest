@@ -80,6 +80,7 @@ template/scripts/check-workarounds.sh 755 - -
 template/scripts/scan-secrets.sh 755 - -
 template/scripts/check-bundle-size.sh 755 - -
 template/scripts/check-test-count.sh 755 - -
+template/scripts/check-red-on-base.sh 755 - -
 template/scripts/smoke.sh 755 - -
 template/scripts/check-head-match.sh 755 - -
 template-ts/scripts/check-comments.mjs 644 - -

@@ -295,6 +295,7 @@ scripts/seeded-sbom.test.sh	bash scripts/seeded-sbom.test.sh
 scripts/seeded-bundle-size.test.sh	bash scripts/seeded-bundle-size.test.sh
 # The skills/ rows in this block are shadowed for path selection by skills/* @all above (first match wins). They exist for the map_command lookup by gate command and for the --check audit; path selection comes from @all.
 scripts/seeded-test-count.test.sh	bash scripts/seeded-test-count.test.sh
+scripts/seeded-red-on-base.test.sh	bash scripts/seeded-red-on-base.test.sh
 scripts/seeded-test-baseline.test.sh	bash scripts/seeded-test-baseline.test.sh
 skills/scaffold/*/template/.claude/test-count.txt	bash scripts/seeded-test-baseline.test.sh
 scripts/seeded-smoke.test.sh	bash scripts/seeded-smoke.test.sh
@@ -432,6 +433,7 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 # Fixture READMEs and docs written into a temp dir:
 @noread	bash scripts/ci-docs-only.test.sh	README.md CHANGELOG.md FUTURE.md CONTRIBUTING.md changelog.d/* adapters/*
 @noread	bash scripts/harness-refresh-toolchain.test.sh	CONTRIBUTING.md
+@noread	bash scripts/seeded-red-on-base.test.sh	README.md changelog.d/*
 @noread	bash scripts/check-doc-sync.test.sh	README.md EXAMPLES.md
 @noread	bash scripts/check-docs.test.sh	README.md
 @noread	bash scripts/adopt-docs-baseline.test.sh	README.md
