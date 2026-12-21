@@ -753,10 +753,10 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             'bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'),
                            ('Change size (the PR stays within the line and file budget)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Red on base (the test of a fix fails against the base branch)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Duplicate tests (no two cases with the same body and context)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh duptests'),
-                           ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
                            ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
                              'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
+                           ('Duplicate tests (no two cases with the same body and context)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh duptests'),
+                           ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
                            ('Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
@@ -1174,9 +1174,9 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh redonbase '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
+                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                                {'bash': 'bash .claude/ci-gates.sh duptests'},
                                                {'bash': 'bash .claude/ci-gates.sh exclusions'},
-                                               {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh bundle'},
