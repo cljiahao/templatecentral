@@ -30,11 +30,6 @@ export default tseslint.config(
   ...layers,
   noUnsanitized.configs.recommended,
   {
-    files: ['**/*.{js,jsx,mjs,cjs,mts,cts}'],
-    plugins: { sonarjs: sonarjsPlugin },
-    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },
-  },
-  {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
@@ -56,7 +51,6 @@ export default tseslint.config(
       ],
       'no-inline-comments': ['error', { ignorePattern: 'eslint-|@ts-|prettier-|c8 |istanbul ' }],
       'sonarjs/no-commented-code': 'error',
-      'sonarjs/cognitive-complexity': ['error', 15],
       'max-params': ['error', 7],
       'max-statements': ['error', 50],
       complexity: ['error', 15],
@@ -69,6 +63,11 @@ export default tseslint.config(
       ],
       '@eslint-community/eslint-comments/disable-enable-pair': ['error', { allowWholeFile: true }],
     },
+  },
+  {
+    files: ['**/*.{js,jsx,mjs,cjs,mts,cts,ts,tsx}'],
+    plugins: { sonarjs: sonarjsPlugin },
+    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },
   },
   {
     files: ['**/*.{ts,tsx}'],

@@ -565,6 +565,8 @@ JS
       if grep -q 'sonarjs/cognitive-complexity' "$ec"; then :
       elif grep -q "$CR" "$ec" || [ "$(grep -c '^export default ' "$ec")" -ne 1 ] || ! grep -Eq '^export default (\[|[A-Za-z_$][A-Za-z0-9_$]*;$|tseslint\.config\(|defineConfig\()' "$ec"; then echo "$ec_manual"
       else
+        cov_ign=$(sed -n 's/^coverage-ignore=//p' "$SH/seeded-ignores.txt" 2>/dev/null | head -n 1)
+        [ -n "$cov_ign" ] || stop "$SH/seeded-ignores.txt is missing or has no coverage-ignore line"
         tmpe="$ec.tc-new.$$"
         tmpnew "$tmpe" || stop "cannot create $tmpe"
         { awk 'BEGIN { lead = 1; inb = 0; done = 0 }
@@ -575,7 +577,7 @@ JS
               lead = 0; print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';"; done = 1
             }
             print }
-          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nconst tcConfig = [\n  ...[tcBase].flat(),\n  { ignores: ['coverage/**'] },\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n\nexport default tcConfig;\n"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
+          END { if (!done) print "import tcSonarjs from '"'"'eslint-plugin-sonarjs'"'"';" }' "$ec" | sed 's/^export default /const tcBase = /'; printf "\nconst tcConfig = [\n  ...[tcBase].flat(),\n  { ignores: ['%s'] },\n  {\n    plugins: { sonarjs: tcSonarjs.configs.recommended.plugins.sonarjs },\n    rules: { 'sonarjs/cognitive-complexity': ['error', 15] },\n  },\n];\n\nexport default tcConfig;\n" "$cov_ign"; } > "$tmpe" || { rm -f -- "$tmpe"; stop "cannot write $tmpe"; }
         cat "$tmpe" > "$ec" || { rm -f -- "$tmpe"; stop "cannot write $ec"; }
         rm -f -- "$tmpe"
         echo "Added the sonarjs/cognitive-complexity rule (error, 15) and the coverage/** ignore as the last blocks of $ec."
@@ -596,12 +598,14 @@ JS
         *) stop "$kt does not start with the \$schema, entry and ignore keys this step copies" ;;
       esac
       # The seeded pipeline file names the vitest binary; a project with no tests has no vitest, so knip would record "unlisted binary vitest" as a baseline row. ts_no_tests is the one rule that run-verify and harness-live use.
+      # jscpd is the one devDependency the adopt part declares that no import reaches (the duplication gate runs it by name, and eslint-plugin-sonarjs is imported by the eslint config), so knip would report it as unused.
+      kd="  // reason: the duplication gate runs jscpd by name, never from an import${NL}  \"ignoreDependencies\": [\"jscpd\"]"
       kv=
       # shellcheck disable=SC1091
       if (. "$SH/template/scripts/lib.sh" 2> /dev/null && declare -F ts_no_tests > /dev/null && ts_no_tests "$TGT"); then
         kv="  // reason: the seeded pipeline file runs vitest; this project has no tests and no vitest yet, so knip must not report the binary as unlisted. Remove this line once vitest is a dependency${NL}  \"ignoreBinaries\": [\"vitest\"]"
       fi
-      { printf '%s\n' "$kh"; [ -z "$kv" ] || printf '%s\n' "$kv"; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
+      { printf '%s\n' "$kh"; if [ -n "$kv" ]; then printf '%s,\n%s\n' "$kd" "$kv"; else printf '%s\n' "$kd"; fi; printf '}\n'; } > "$kn" || { rm -f -- "$kn"; stop "cannot write $kn"; }
       echo "Wrote $kn from the stack template (\$schema, entry and ignore only): run pnpm add -D knip and pnpm exec knip, then record its findings in the gate baseline (adopt-install.md step 10)."
     fi
   fi

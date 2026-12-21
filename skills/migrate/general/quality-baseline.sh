@@ -796,11 +796,57 @@ strip_comments() {
       print o }' "$1"
 }
 
+# seeded_excl <file>: the exclusion entries the harness itself writes into a project file, one per line, read at run time from the plugin's own files so there is no second copy to drift:
+# the `ignore` array of the seeded .jscpd.json for the project's stack (template-ts or template-py), and for eslint.config.* the ignores in scaffold/shared/seeded-ignores.txt, which the
+# adopt scripts (tc-copy.sh, refresh-toolchain.sh) read too. `scripts=` there lists script names; drop_seeded matches them as scripts/NAME.mjs or a brace list of them.
+# They are the harness's, not the project's, so a compare right after a clean adoption does not report them as added exclusions. A file that cannot be found or parsed exempts nothing: the count then rises, which is the safe direction.
+seeded_excl() {
+  local sh=$QB_GEN/../../scaffold/shared t
+  case "$(basename "$1")" in
+    .jscpd.json)
+      if [ "$STACK" = python ]; then t=$sh/template-py/.jscpd.json; else t=$sh/template-ts/.jscpd.json; fi
+      [ -f "$t" ] || return 0
+      if have python3; then python3 -c 'import json,sys
+for e in json.load(open(sys.argv[1])).get("ignore", []):
+    if isinstance(e, str) and "\n" not in e: print(e)' "$t" 2>/dev/null
+      elif have node; then node -e 'for (const e of (JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ignore || [])) if (typeof e === "string" && !e.includes("\n")) console.log(e)' "$t" 2>/dev/null
+      fi ;;
+    eslint.config.*)
+      [ -f "$sh/seeded-ignores.txt" ] || return 0
+      sed -n -e 's/^coverage-ignore=//p' -e 's/^base-ignore=//p' "$sh/seeded-ignores.txt"
+      sed -n 's/^scripts=//p' "$sh/seeded-ignores.txt" | tr ' ' '\n' | sed '/^$/d; s|^|scripts/|; s|$|.mjs|' ;;
+  esac
+}
+
+# drop_seeded <file>: stdin without the quoted seeded entries of <file> (and the comma that separated each), so the entry count sees only the project's own.
+# A quoted `scripts/{a,b}.mjs` brace list is dropped when every name in it is a seeded script.
+drop_seeded() {
+  local list; list=$(seeded_excl "$1" 2>/dev/null) || list=
+  if [ -z "$list" ]; then cat; return; fi
+  LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n"); for (i = 1; i <= n; i++) S[L[i]] = 1 }
+    function seeded(t,  inner, k, parts, m) {
+      if (t in S) return 1
+      if (t ~ /^scripts\/\{[^{}]+\}\.mjs$/) {
+        inner = substr(t, 10, length(t) - 14); m = split(inner, parts, ",")
+        for (k = 1; k <= m; k++) if (!(("scripts/" parts[k] ".mjs") in S)) return 0
+        return 1 }
+      return 0 }
+    { s = $0; out = ""
+      while (match(s, /["\047][^"\047]*["\047]/)) {
+        tok = substr(s, RSTART, RLENGTH); inner = substr(tok, 2, RLENGTH - 2); q = substr(tok, 1, 1)
+        a = out substr(s, 1, RSTART - 1); b = substr(s, RSTART + RLENGTH)
+        if (substr(tok, RLENGTH, 1) == q && seeded(inner)) {
+          if (b ~ /^[ \t]*,/) sub(/^[ \t]*,/, "", b); else if (a ~ /,[ \t]*$/) sub(/,[ \t]*$/, "", a)
+          out = a; s = b }
+        else { out = a tok; s = b } }
+      print out s }'
+}
+
 # excl_entries <file> <js|ini|yaml>: the number of exclusion entries, so a new entry in an existing list counts, including entries on continuation lines.
 excl_entries() {
   local kind=$2 pkg=0
   [ "$(basename "$1")" = package.json ] && pkg=1
-  { if [ "$kind" = js ]; then strip_comments "$1"; else cat "$1"; fi; } | RE="$EXCLUDE" KIND="$kind" PKG="$pkg" awk -v q="'" '
+  { if [ "$kind" = js ]; then strip_comments "$1"; else cat "$1"; fi; } | drop_seeded "$1" | RE="$EXCLUDE" KIND="$kind" PKG="$pkg" awk -v q="'" '
     function strip(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function items(s,  m, parts, k, n) {
       sub(/[ \t]+[#;].*$/, "", s); gsub(/[][]/, "", s); m = split(s, parts, ","); n = 0

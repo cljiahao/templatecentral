@@ -37,3 +37,7 @@ The release PR is the only PR that edits `CHANGELOG.md` otherwise.
 3. Touch no other file. A release does not need one: golden hashes and the README do not carry the version.
 
 `scripts/changelog-check.sh` replays step 1 on the merge base and needs the result to match `CHANGELOG.md` byte for byte. Its header has the numbered release rules; a failure names the rule.
+
+## Fold PR
+
+To re-release a version whose tag is moved, run `bash scripts/changelog-assemble.sh --fold`. It folds every fragment into the existing top release section (same version, same date), at the end of each category, and deletes the fragments. The version files stay as they are and must equal the top heading's version. Touch no other file. `scripts/changelog-check.sh` treats a `CHANGELOG.md` change with unchanged version values and an unchanged top heading as a fold PR, and replays `--fold` on the merge base; its header has the numbered fold rules.

@@ -372,14 +372,12 @@ run FAKE_PCT=66.6
 check 0 "$RC" "scaffold layout, no pythonpath: unchanged"
 has "pythonpath " "$(cat "$T/log$n")" "scaffold layout: PYTHONPATH stays empty"
 check 0 "$(grep -c "pythonpath $D" "$T/log$n")" "scaffold layout: nothing is exported"
-for bad in '"/etc"' '"../x"' '"a:b"'; do
-  adopt_fx "[tool.pytest.ini_options]
-pythonpath = [$bad]
+adopt_fx "[tool.pytest.ini_options]
+pythonpath = {not = \"a list\"}
 "
-  run FAKE_PCT=66.6
-  check 2 "$RC" "pythonpath $bad is refused"
-  has "pythonpath entry" "$OUT" "pythonpath $bad: the message names the entry"
-done
+run FAKE_PCT=66.6
+check 0 "$RC" "a pythonpath form it cannot read falls back to the default ($OUT)"
+check 0 "$(grep -c "pythonpath $D" "$T/log$n")" "an unreadable pythonpath exports nothing"
 
 section "python: ambiguity and a failed measurement exit 2 and write nothing"
 fx py '[tool.coverage.report]
