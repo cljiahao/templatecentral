@@ -77,6 +77,22 @@ On Next.js and Vite + React, the src/components/ui folder is for vendor-generate
 
 **Context load order** (context only, not enforcement; broad to specific): managed policy → `~/.claude/CLAUDE.md` → `CLAUDE.md` `@AGENTS.md` (optional, Claude Code) → `AGENTS.md` → `.claude/rules/**/*.md` without `paths:` (loaded at launch) → rules with `paths:` (loaded when a matching file is read or edited). `docs/CONSTITUTION.md` is read on demand and is not injected at session start; its security invariants that no hook or CI check enforces are restated in `AGENTS.md` (`## Security`) and here (`## Skills Security`). Hard enforcement: PreToolUse hooks in `settings.json` only.
 
+## Exit codes
+
+| Code | `scripts/` gate | Claude Code hook |
+|------|-----------------|------------------|
+| 0 | ok | allow |
+| 1 | gate failed: change the code | non-blocking notice (never blocks) |
+| 2 | setup or usage error: missing tool or lib, bad arguments, bad config | block |
+
+A gate that cannot run says so with 2; it does not pass and does not report a code failure. 130 and 143 are interrupt and terminate.
+
+## Refactoring
+
+- Run the affected tests green before the refactor starts.
+- Do not edit tests in the same commit as a refactor; a test that has to change means behaviour changed.
+- Put every behaviour change in its own commit.
+
 ## Skills Security
 
 - Review `SKILL.md` content before installing any third-party skill; treat skills like packages.
