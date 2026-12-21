@@ -674,6 +674,38 @@ obtain_gitleaks() {
   PATH="$T/gitleaks-bin:$PATH"
 }
 
+# ---- scan-secrets.sh setup errors exit 2, never 1: gitleaks missing, and gitleaks failing without a report.
+newrepo secret-setup
+OUT=$(cd "$R" && clean env PATH="$T/no-such-bin" /bin/bash scripts/scan-secrets.sh git 2>&1)
+check 2 "$?" "scan-secrets without gitleaks is a setup error"
+has "gitleaks is not installed" "$OUT" "scan-secrets without gitleaks says what is missing"
+mkdir -p "$T/gl-fail-bin"
+printf '#!/bin/sh\necho "gitleaks stub: boom"\nexit 3\n' > "$T/gl-fail-bin/gitleaks"
+chmod +x "$T/gl-fail-bin/gitleaks"
+OUT=$(cd "$R" && clean env PATH="$T/gl-fail-bin:$PATH" /bin/bash scripts/scan-secrets.sh git 2>&1)
+check 2 "$?" "scan-secrets with gitleaks failing and no report is a setup error"
+has "without a report" "$OUT" "scan-secrets without a report says the scan did not run"
+
+# ---- ci-gates.sh: a gate script's exit 2 reads as "could not run", exit 1 keeps the finding text; both fail.
+newrepo gate-rc
+g update-ref refs/remotes/origin/main main
+for rc_gate in "workarounds check-workarounds.sh" "envexample check-env-example.sh"; do
+  # shellcheck disable=SC2086 # two words, split on purpose
+  set -- $rc_gate
+  for rc in 1 2; do
+    printf '#!/bin/bash\necho "stub output"\nexit %s\n' "$rc" > "$R/scripts/$2"
+    OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh "$1" refs/heads/main 2>&1)
+    check 1 "$?" "ci-gates $1: script exit $rc fails the gate"
+    if [ "$rc" -eq 2 ]; then
+      has "could not run" "$OUT" "ci-gates $1: script exit 2 says the check could not run"
+      hasnt "silences a tool" "$OUT" "ci-gates $1: script exit 2 is not reported as a finding"
+      hasnt "drifted" "$OUT" "ci-gates $1: script exit 2 is not reported as drift"
+    else
+      hasnt "could not run" "$OUT" "ci-gates $1: script exit 1 is a finding, not a setup error"
+    fi
+  done
+done
+
 # ---- scan-secrets.sh needs gitleaks; on a laptop without it the test says so and moves on, in CI it fails.
 if obtain_gitleaks; then
   newrepo secret-clean

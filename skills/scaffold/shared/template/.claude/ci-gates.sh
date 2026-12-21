@@ -21,6 +21,11 @@ fail() {
   if [ -n "${TF_BUILD:-}" ]; then echo "##vso[task.logissue type=error]$1"; else echo "::error::$1"; fi
   exit 1
 }
+# fail_rc <rc> <setup-message> <finding-message>: gate scripts exit 1 for a finding and 2 for a setup error; both fail, with the text that fits.
+fail_rc() {
+  if [ "$1" -eq 2 ]; then fail "$2"; fi
+  fail "$3"
+}
 # A gate script must be a regular file with content: a link can point anywhere and an empty script exits 0.
 gate_script() {
   local grc=0
@@ -129,9 +134,11 @@ case "$gate" in
     fi
     gate_script scripts/scan-secrets.sh
     if [ -n "$branch" ]; then
-      bash scripts/scan-secrets.sh git --log-opts="$bref..HEAD" || fail "possible secrets in this PR's commits (file, line and rule above). Remove the value, rotate it if it was ever pushed, and read it from the environment."
+      ss_rc=0; bash scripts/scan-secrets.sh git --log-opts="$bref..HEAD" || ss_rc=$?
+      [ "$ss_rc" -eq 0 ] || fail_rc "$ss_rc" "the secret scan could not run (message above). Fix: make gitleaks available and the repository readable, then rerun." "possible secrets in this PR's commits (file, line and rule above). Remove the value, rotate it if it was ever pushed, and read it from the environment."
     else
-      bash scripts/scan-secrets.sh git || fail "possible secrets in history (file, line and rule above). Remove the value, rotate it, and read it from the environment."
+      ss_rc=0; bash scripts/scan-secrets.sh git || ss_rc=$?
+      [ "$ss_rc" -eq 0 ] || fail_rc "$ss_rc" "the secret scan could not run (message above). Fix: make gitleaks available and the repository readable, then rerun." "possible secrets in history (file, line and rule above). Remove the value, rotate it, and read it from the environment."
     fi
     ;;
   changelog)
@@ -544,7 +551,8 @@ JS
   workarounds)
     pr_only
     gate_script scripts/check-workarounds.sh
-    bash scripts/check-workarounds.sh "$bref" || fail "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
+    wa_rc=0; bash scripts/check-workarounds.sh "$bref" || wa_rc=$?
+    [ "$wa_rc" -eq 0 ] || fail_rc "$wa_rc" "the workaround check could not run (message above). Fix: fetch the base branch or set git config templatecentral.base to an existing origin/<branch>, then rerun." "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
     ;;
   diffcover)
     # The CI step runs diff-cover with the DIFF_COVER_FAIL_UNDER floor and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
@@ -632,7 +640,8 @@ JS
     ;;
   envexample)
     gate_script scripts/check-env-example.sh
-    bash scripts/check-env-example.sh || fail ".env.example drifted from the variables the code reads (output above)."
+    ee_rc=0; bash scripts/check-env-example.sh || ee_rc=$?
+    [ "$ee_rc" -eq 0 ] || fail_rc "$ee_rc" "the .env.example check could not run (message above). Fix: run it from the repository root with git available, then rerun." ".env.example drifted from the variables the code reads (output above)."
     ;;
   dockerfile)
     # Bump the version and every SHA256 together, from the release's checksums.sha256.
