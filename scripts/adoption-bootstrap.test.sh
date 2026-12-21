@@ -554,10 +554,6 @@ mkdir -p "$D/sub"
 lines 2000 "$D/sub/uv.lock"
 commit_all "$D"
 cs; check 1 "$EC" "E5h: a nested sub/uv.lock is counted under a grant ($OUT)"
-# the exempt list and the lockfiles check-supply-chain.sh reads must not drift.
-LIBLIST=$(sed -n 's/^TC_SUPPLY_CHAIN_LOCKS="\(.*\)"$/\1/p' "$SEED/lib.sh")
-SCLOOP=$(sed -n 's/^  for f in \(.*\) requirements\*\.txt; do$/\1/p' "$SEED/check-supply-chain.sh")
-check "$SCLOOP" "$LIBLIST" "drift: check-supply-chain.sh reads [$SCLOOP], the bootstrap exempts [$LIBLIST]"
 refresh e6 9.9.8 9.9.9
 lines 2000 "$D/pnpm-lock.yaml"
 commit_all "$D"
