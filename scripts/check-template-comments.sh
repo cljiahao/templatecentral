@@ -3,16 +3,20 @@
 # Scope: ts/js/py template sources and guide fences (add, scaffold, migrate, standards, review), plus .yml/.yaml template files.
 set -u
 cd "$(dirname "$0")/.." || exit 2
-TS=skills/scaffold/shared/template-ts/.claude/hooks/post-edit-comment-check.sh
-PY=skills/scaffold/shared/template-py/.claude/hooks/post-edit-comment-check.sh
+SRC=skills/scaffold/shared/template/.claude/hooks/post-edit-comment-check.sh
 export COMMENT_HYGIENE_PATTERNS=skills/scaffold/shared/template/.claude/comment-hygiene-patterns.txt
 export COMMENT_HYGIENE_CAP=1000000
 die() { echo "check-template-comments: $*" >&2; exit 2; }
-for f in "$TS" "$PY" "$COMMENT_HYGIENE_PATTERNS"; do
+for f in "$SRC" "$COMMENT_HYGIENE_PATTERNS"; do
   [ -s "$f" ] || die "missing or empty input: $f"
 done
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
+# The one shared scanner, resolved for a TS stack and for fastapi.
+TS=$work/scan-ts.sh
+PY=$work/scan-py.sh
+bash skills/scaffold/shared/strip-stack-blocks.sh nextjs "$SRC" >"$TS" || die "cannot resolve $SRC for a TS stack"
+bash skills/scaffold/shared/strip-stack-blocks.sh fastapi "$SRC" >"$PY" || die "cannot resolve $SRC for fastapi"
 
 {
   find skills/scaffold -path '*/template*/*' -type f

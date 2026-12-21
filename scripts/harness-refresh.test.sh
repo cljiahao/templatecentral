@@ -296,6 +296,8 @@ mkdir -p "$T/nodebin" && ln -s "$(command -v node)" "$T/nodebin/node"
 RUNPATH="$T/bin:$T/nodebin:/usr/bin:/bin"
 
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
+# hook_tpl <name>: a shared hook as a TS-stack project receives it (tc-only blocks resolved), written to a temp file; prints its path.
+hook_tpl() { local o="$T/hooktpl.$1"; bash "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" nextjs "$ROOT/skills/scaffold/shared/template/.claude/hooks/$1" >"$o" && printf '%s' "$o"; }
 # resolved_sha <template>: the hash of the template as a nestjs project receives it (tc-only blocks resolved).
 resolved_sha() { bash "$ROOT/skills/scaffold/shared/strip-stack-blocks.sh" nestjs "$1" > "$T/resolved.tmp" && sha "$T/resolved.tmp"; }
 # treehash <dir>: one hash over every file path, mode-independent content and symlink target, .git excluded
@@ -458,9 +460,9 @@ check "apply with modified files exits 1" 1 $rc
 check "apply never touches a modified file" "$mod_hash" "$(sha "$T/p/.claude/hooks/protect-files.sh")"
 check "apply never touches an unproven file" "$mod2_hash" "$(sha "$T/p/.claude/comment-hygiene-patterns.txt")"
 check "apply never deletes a GONE file" "$gone_hash" "$(sha "$T/p/.claude/hooks/gone-example.sh")"
-check "modified file gets the new version beside it" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh")" "$(sha "$T/p/.claude/hooks/protect-files.sh.templatecentral-new")"
-check "replaced file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/stop-checks.sh")" "$(sha "$T/p/.claude/hooks/stop-checks.sh")"
-check "added file equals the template" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/post-edit-comment-check.sh")" "$(sha "$T/p/.claude/hooks/post-edit-comment-check.sh")"
+check "modified file gets the new version beside it" "$(sha "$(hook_tpl protect-files.sh)")" "$(sha "$T/p/.claude/hooks/protect-files.sh.templatecentral-new")"
+check "replaced file equals the template" "$(sha "$(hook_tpl stop-checks.sh)")" "$(sha "$T/p/.claude/hooks/stop-checks.sh")"
+check "added file equals the template" "$(sha "$(hook_tpl post-edit-comment-check.sh)")" "$(sha "$T/p/.claude/hooks/post-edit-comment-check.sh")"
 if [ -x "$T/p/.claude/hooks/post-edit-comment-check.sh" ]; then isx=1; else isx=0; fi
 check "added hook is executable" 1 "$isx"
 if [ -x "$T/p/.claude/hooks/block-no-verify.sh" ]; then isx=1; else isx=0; fi
@@ -548,7 +550,7 @@ seed "$T/with space/my proj" nestjs
 age "$T/with space/my proj" .claude/hooks/stop-checks.sh
 commit "$T/with space/my proj" aged
 out=$(run "$T/with space/my proj" --apply); check "path with spaces: apply exits 0" 0 $?
-check "path with spaces: replaced" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/stop-checks.sh")" "$(sha "$T/with space/my proj/.claude/hooks/stop-checks.sh")"
+check "path with spaces: replaced" "$(sha "$(hook_tpl stop-checks.sh)")" "$(sha "$T/with space/my proj/.claude/hooks/stop-checks.sh")"
 
 # symlinked target directory
 ln -s "$T/c" "$T/link"
@@ -639,8 +641,9 @@ absent "second apply: no PARTIAL" "PARTIAL" "$out"
 contains "second apply: exit message says merges are pending" "Exit 1: 1 file(s) wait for a merge" "$out"
 rm "$T/sp/.claude/hooks/protect-files.sh.templatecentral-new"
 # the hook sources lib-stdin.sh and lib-json.sh from its own folder, so the merged copy needs them to run at all
-cp "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/protect-files.sh" "$T/sp/.claude/hooks/protect-files.sh"
-cp "$ROOT/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh" "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/lib-json.sh" "$T/sp/.claude/hooks/"
+cp "$(hook_tpl protect-files.sh)" "$T/sp/.claude/hooks/protect-files.sh"
+cp "$ROOT/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh" "$T/sp/.claude/hooks/"
+cp "$(hook_tpl lib-json.sh)" "$T/sp/.claude/hooks/lib-json.sh"
 hout=$(cd "$T/sp" && printf '{"tool_input":{"file_path":"%s/.env"}}' "$T/sp" | CLAUDE_PROJECT_DIR="$T/sp" bash .claude/hooks/protect-files.sh 2>&1); hrc=$?
 check "merged hook with its libs runs and blocks a .env write: exits 2" 2 "$hrc"
 contains "merged hook with its libs runs and blocks a .env write: says so" "BLOCKED: writing .env is not allowed" "$hout"
@@ -665,7 +668,7 @@ commit "$T/rc" aged
 out=$(PATH="$T/gitbin:$RUNPATH" TC_RACE="$T/rc/.claude/hooks/stop-checks.sh" bash "$SCRIPT" "$T/rc" --apply 2>&1); check "changed since the plan: exits 1" 1 $?
 contains "changed since the plan: reported" "changed  .claude/hooks/stop-checks.sh since the plan; treated as MODIFIED" "$out"
 check "changed since the plan: file not replaced" 1 "$(grep -c '^# race$' "$T/rc/.claude/hooks/stop-checks.sh")"
-check "changed since the plan: new version beside it" "$(sha "$ROOT/skills/scaffold/shared/template-ts/.claude/hooks/stop-checks.sh")" "$(sha "$T/rc/.claude/hooks/stop-checks.sh.templatecentral-new")"
+check "changed since the plan: new version beside it" "$(sha "$(hook_tpl stop-checks.sh)")" "$(sha "$T/rc/.claude/hooks/stop-checks.sh.templatecentral-new")"
 
 # rehash <dir> <path>: set the record to the file's current hash (a forged record)
 rehash() {

@@ -91,8 +91,14 @@ if [[ -z "$reason" && ( "$base" == azure-pipelines*.yml || "$base" == azure-pipe
 fi
 if [ -n "$reason" ]; then
   # Emit "ask": exit 1 on PreToolUse never blocks, and runtime-built JSON cannot be broken by a hostile path.
+# tc-only: nestjs nextjs vite-react
+  node -e 'const cp=s=>Array.from(s),head="PROTECTED FILE: ",tail=" — "+process.argv[2]+". Human approval needed.";let a=cp(process.argv[1]);const room=Math.max(0,200-cp(head).length-cp(tail).length);if(a.length>room){const k=Math.max(0,room-1),h=Math.ceil(k/2);a=a.slice(0,h).concat(["…"],a.slice(a.length-(k-h)))}process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:cp(head+a.join("")+tail).slice(0,200).join("")}})+"\n")' "$rel" "$reason" \
+    || { echo "BLOCKED: ${rel:0:80} is protected ($reason) and the approval prompt could not be built." >&2; exit 2; }
+# tc-end
+# tc-only: fastapi
   python3 -I -c 'import json,sys,os; d=lambda s: os.fsencode(s).decode("utf-8","replace"); head="PROTECTED FILE: "; tail=" — "+d(sys.argv[2])+". Human approval needed."; a=d(sys.argv[1]); room=max(0,200-len(head)-len(tail)); k=max(0,room-1); h=-(-k//2); a=a if len(a)<=room else a[:h]+"…"+(a[len(a)-(k-h):] if k>h else ""); print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":(head+a+tail)[:200]}}))' "$rel" "$reason" \
     || { echo "BLOCKED: ${rel:0:80} is protected ($reason) and the approval prompt could not be built." >&2; exit 2; }
+# tc-end
   exit 0
 fi
 exit 0

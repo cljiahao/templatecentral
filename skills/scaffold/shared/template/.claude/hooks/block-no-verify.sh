@@ -18,7 +18,12 @@ if ! { . "$_hd/lib-stdin.sh" 2>/dev/null && . "$_hd/lib-json.sh" 2>/dev/null && 
 tc_read_stdin || { if [ "$TC_STDIN_ERR" = nul ]; then echo "BLOCKED: block-no-verify.sh got a NUL byte in its input — refusing." >&2; else echo "BLOCKED: block-no-verify.sh did not receive its complete input (each chunk within 5 s, all of it within the cap of $TC_STDIN_CAP s) — refusing." >&2; fi; exit 2; }
 cmd=$(tc_tool_field command); _prc=$?
 [ "$_prc" -eq 3 ] && exit 0
+# tc-only: nestjs nextjs vite-react
 [ "$_prc" -ne 0 ] && { echo "BLOCKED: block-no-verify.sh needs node to read the hook input and node is missing or failed — refusing the command." >&2; exit 2; }
+# tc-end
+# tc-only: fastapi
+[ "$_prc" -ne 0 ] && { echo "BLOCKED: block-no-verify.sh needs python3 to read the hook input and python3 is missing or failed — refusing the command." >&2; exit 2; }
+# tc-end
 [ -z "$cmd" ] && exit 0
 c=$(printf '%s' "$cmd" | tr '\n' ' ' | sed -E "s/\"[^\"]*\"//g; s/'[^']*'//g")
 g='(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]])?'
