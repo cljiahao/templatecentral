@@ -29,7 +29,7 @@ LOCAL=$(git rev-parse --verify --quiet "HEAD^{commit}" 2> /dev/null) || { echo "
 LS=$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code -- "$REMOTE" "refs/heads/$BRANCH" 2> /dev/null)
 rc=$?
 if [[ $rc -ne 0 ]]; then
-  if [[ $rc -eq 2 ]]; then echo "FAIL: branch $BRANCH is missing on remote $REMOTE"; else echo "FAIL: remote $REMOTE is unreachable or unreadable (git ls-remote exit $rc)"; fi
+  if [[ $rc -eq 2 ]]; then echo "FAIL: branch $BRANCH is missing on remote $REMOTE. Fix: push it first (git push -u $REMOTE $BRANCH), then verify that head."; else echo "FAIL: remote $REMOTE is unreachable or unreadable (git ls-remote exit $rc). Fix: check the remote name and your access (git remote -v), then run again."; fi
   exit 1
 fi
 # Exactly one line: "<sha><TAB>refs/heads/<branch>".
@@ -41,5 +41,5 @@ bad=0
 if [[ "$LOCAL" != "$VERIFIED" ]]; then echo "MISMATCH: local HEAD $LOCAL != verified $VERIFIED"; bad=1; fi
 if [[ "$REMOTE_SHA" != "$VERIFIED" ]]; then echo "MISMATCH: remote $REMOTE/$BRANCH $REMOTE_SHA != verified $VERIFIED"; bad=1; fi
 if [[ "$LOCAL" != "$REMOTE_SHA" ]]; then echo "MISMATCH: local HEAD $LOCAL != remote $REMOTE/$BRANCH $REMOTE_SHA"; bad=1; fi
-[[ $bad -eq 0 ]] || exit 1
+if [[ $bad -ne 0 ]]; then echo "Fix: make local HEAD, the verified sha and the remote head the same commit: push, or verify again on the current HEAD."; exit 1; fi
 echo "OK: local HEAD, verified sha and $REMOTE/$BRANCH are all $VERIFIED"
