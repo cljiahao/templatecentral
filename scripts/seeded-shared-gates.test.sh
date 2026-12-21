@@ -832,13 +832,15 @@ commit_all
 gb "growth basepoint HEAD"
 check 0 "$EC" "P10: a lowered count is not growth ($OUT)"
 # P12: growth refuses a baseline path that is absolute or has a .. segment (exit 2); a relative path inside the repo is judged.
-for bad in "/tmp/gb-outside.txt" "../gb-outside.txt" "a/../../gb-outside.txt" ".."; do
+for bad in "/tmp/gb-outside.txt" "../gb-outside.txt" "a/../../gb-outside.txt" ".." "./.." "a/.." "a/../"; do
   gb "-f $bad growth basepoint HEAD"
   check 2 "$EC" "P12: growth refuses baseline path $bad ($OUT)"
   has "inside the project directory" "$OUT" "P12: the refusal for $bad says why"
 done
 gb "-f .claude/gate-baseline.txt growth basepoint HEAD"
 check 0 "$EC" "P12: a relative baseline path inside the repo is judged ($OUT)"
+gb "-f \"\" growth basepoint HEAD"
+check 0 "$EC" "P12: an empty -f falls back to the default baseline path ($OUT)"
 run "$D" nonsense
 check 1 "$EC" "an unknown mode fails ($OUT)"
 

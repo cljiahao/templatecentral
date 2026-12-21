@@ -187,6 +187,7 @@ else
     . .venv/bin/activate
     set -u
   fi
+  command -v py_pythonpath > /dev/null 2>&1 || refuse "scripts/lib.sh is out of date (no py_pythonpath), so the coverage run cannot get its PYTHONPATH; restore it with templatecentral:migrate"
   pp=$(py_pythonpath 2> /dev/null) || pp=
   if [ -n "$pp" ]; then export PYTHONPATH="$pp${PYTHONPATH:+:$PYTHONPATH}"; fi
   [ -f scripts/py-test-dirs.sh ] || refuse "scripts/py-test-dirs.sh is missing, so the test folders cannot be resolved; restore it with templatecentral:migrate"

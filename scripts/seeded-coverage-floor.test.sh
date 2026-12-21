@@ -368,6 +368,13 @@ check 2 "$RC" "no declaration: exit 2"
 has "pythonpath = [\"src\"]" "$OUT" "no declaration: the message names the setting"
 has "No module named 'app'" "$OUT" "no declaration: the import error is shown"
 check "$(printf '[tool.pytest.ini_options]\naddopts = "-q"')" "$(cat "$D/pyproject.toml")" "no declaration: nothing is written"
+adopt_fx '[tool.pytest.ini_options]
+pythonpath = ["src"]
+'
+sed -i.bak 's/^py_pythonpath() {/stale_pp() {/' "$D/scripts/lib.sh"
+run FAKE_PCT=66.6 FAKE_NEEDS_APP=1
+check 2 "$RC" "a lib.sh without py_pythonpath: exit 2, not a run without PYTHONPATH ($OUT)"
+has "py_pythonpath" "$OUT" "a lib.sh without py_pythonpath: the message names the function"
 adopt_fx
 run FAKE_PCT=66.6
 check 0 "$RC" "scaffold layout, no pythonpath: unchanged"

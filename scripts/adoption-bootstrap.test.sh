@@ -624,6 +624,10 @@ mkdir -p "$D/sub"
 hashed_reqs "$D/sub/requirements.txt" 500
 commit_all "$D"
 cs; check 1 "$EC" "H3d: a nested requirements.txt counts ($OUT)"
+adopt h3f
+hashed_reqs "$D/requirements-dev.txt" 500
+commit_all "$D"
+cs; check 1 "$EC" "H3f: a root requirements-dev.txt is not a lockfile and counts ($OUT)"
 adopt h3e harness
 hashed_reqs "$D/requirements.txt" 500
 commit_all "$D"
