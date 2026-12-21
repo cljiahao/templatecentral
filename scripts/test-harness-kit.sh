@@ -2159,6 +2159,9 @@ check 2 "$?" "ci-gates comments: grep rc 2 on the added-line filter gives 2"
 sh_git=$(tool_shim git '--name-only' 128)
 (cd "$r3" && PATH="$sh_git:$PATH" bash "$KIT/ci-gates.sh" comments main) >/dev/null 2>&1
 check 2 "$?" "ci-gates comments: git diff --name-only failure gives 2"
+sh_sed=$(tool_shim sed '-E' 2)
+(cd "$r3" && PATH="$sh_sed:$PATH" bash "$KIT/ci-gates.sh" comments main) >/dev/null 2>&1
+check 2 "$?" "ci-gates comments: sed -E rc 2 on the comment strip gives 2, not a silent pass"
 r4=$(gate_repo)
 git -C "$r4" rm -q scripts/check-comments.sh && git -C "$r4" "${GIT_ID[@]}" commit -qm nocheck
 expect_gate 2 comments "$r4" "exits 2 when scripts/check-comments.sh is missing"

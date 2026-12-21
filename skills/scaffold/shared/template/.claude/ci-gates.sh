@@ -206,12 +206,12 @@ EOF
       cgrep -vE '^\+\+\+' "$wd/d2" > "$wd/d3"
       sed 's/^+//' "$wd/d3" > "$wd/d4" || cerr "sed failed while reading the diff"
       cgrep -E '^[[:space:]]*(#|//|\*|"""|/\*\*?)' "$wd/d4" > "$wd/d5"
-      while IFS= read -r content; do
-        stripped=$(printf '%s' "$content" | sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@')
+      sed -E 's@^[[:space:]]*(#|//|\*|"""|/\*\*?)[[:space:]]?@@' "$wd/d5" > "$wd/d6" || cerr "sed failed while reading the diff"
+      while IFS= read -r stripped; do
         if [ -n "$stripped" ] && vgrep "$stripped" -E -f "$strict_patterns"; then
           flagged="$flagged$nl  - $f: $stripped"
         fi
-      done < "$wd/d5"
+      done < "$wd/d6"
     done < "$wd/names"
     narration_rc=0
     if [ -n "$flagged" ] && ! bypassed skip-comment-check; then
@@ -276,14 +276,18 @@ EOF
       guarded_list=""
     elif [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
       fail "gate-ratchet.sh --list-guarded $mbase failed or listed nothing (output above), so the files that enforce the gates are unknown; fix the checker."
-    elif printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }'; then
+    elif short_rc=0; printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }' || short_rc=$?; [ "$short_rc" -le 1 ] || fail2 "awk failed while reading the --list-guarded output (exit $short_rc)"; [ "$short_rc" -eq 0 ]; then
       fail "gate-ratchet.sh --list-guarded $mbase listed a row with fewer than three fields (a runner older than the enforced column), so the files that enforce the gates are unknown; fix the checker."
     fi
-    enforced=$(printf '%s\n' "$guarded_list" | awk -F'\t' '$3 == 1 { print $2 }')
+    enforced=$(printf '%s\n' "$guarded_list" | awk -F'\t' '$3 == 1 { print $2 }') || fail2 "awk failed while reading the --list-guarded output"
     printf '%s\n' "$findings"
     [ "$rc" -lt 2 ] || fail2 "gate-ratchet.sh hit a checker error (exit $rc, output above); this is not a finding. Fix the checker or the checkout."
     if [ "$rc" -ne 0 ]; then
-      if { printf '%s\n' "$enforced" | sed 's/^/E /'; printf '%s\n' "$findings"; } | awk '/^E / { E[substr($0, 3)] = 1; next } /^(WEAKENED|UNREADABLE) / { p = $0; sub(/^[A-Z]+ /, "", p); for (e in E) if (p == e ":" || substr(p, 1, length(e) + 2) == e ": ") hit = 1 } END { exit !hit }'; then
+      enforced_e=$(printf '%s\n' "$enforced" | sed 's/^/E /') || fail2 "sed failed while reading the enforced file list"
+      hit_rc=0
+      printf '%s\n%s\n' "$enforced_e" "$findings" | awk '/^E / { E[substr($0, 3)] = 1; next } /^(WEAKENED|UNREADABLE) / { p = $0; sub(/^[A-Z]+ /, "", p); for (e in E) if (p == e ":" || substr(p, 1, length(e) + 2) == e ": ") hit = 1 } END { exit !hit }' || hit_rc=$?
+      [ "$hit_rc" -le 1 ] || fail2 "awk failed while matching findings against the enforced files (exit $hit_rc)"
+      if [ "$hit_rc" -eq 0 ]; then
         fail "the allow-gate-change label cannot waive a change to the files that enforce the gates (listed above); it needs the owner review that branch protection requires."
       fi
       if [ "$rc" -ne 1 ] || vgrep "$findings" '^UNREADABLE '; then
