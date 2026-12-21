@@ -247,16 +247,34 @@ version_newer() {
   return 1
 }
 
-# TC_SUPPLY_CHAIN_LOCKS: the lockfiles (project root only) that check-supply-chain.sh reads (its registry_hosts loop: pnpm-lock.yaml, uv.lock, requirements*.txt; the closed bootstrap list holds the first two). A granted bootstrap stops COUNTING exactly these and no other lockfile name or depth, so no line goes uncounted unless another gate reads it. scripts/adoption-bootstrap.test.sh fails when the two lists drift.
-TC_SUPPLY_CHAIN_LOCKS="pnpm-lock.yaml uv.lock"
-# TC_OTHER_LOCKS: the other standard generated lockfiles (exact basenames, project root only). A granted bootstrap stops counting these too, so an npm, yarn, bun, poetry, pipenv or pdm project is not failed by its own lockfile on the adoption commit. No other gate reads them.
-TC_OTHER_LOCKS="package-lock.json npm-shrinkwrap.json yarn.lock bun.lock bun.lockb poetry.lock Pipfile.lock pdm.lock"
-
-# tc_lockfile_path <path relative to the project root>: returns 0 only when the path is exactly one of TC_SUPPLY_CHAIN_LOCKS or TC_OTHER_LOCKS (no folder part).
-tc_lockfile_path() {
-  local n
-  for n in $TC_SUPPLY_CHAIN_LOCKS $TC_OTHER_LOCKS; do if [ "$1" = "$n" ]; then return 0; fi; done
-  return 1
+# py_pythonpath: the folders of [tool.pytest.ini_options] pythonpath in pyproject.toml, as absolute paths joined with ":". Prints nothing when the project declares none. pytest reads the same key itself; the scripts also export it as PYTHONPATH so the tests, the coverage run and the pytest versions below 7 all resolve imports the same way, whatever folder the script runs from. Exit 1 with a message when an entry is not a plain relative folder (absolute path, "..", symlink); an entry that is not a folder yet is skipped, as pytest does.
+# Will not catch: a pythonpath key that is not a plain string or array of plain strings on its own lines, a comment inside the array that holds a quote, or a setting kept in pytest.ini, tox.ini or setup.cfg (set it in pyproject.toml).
+py_pythonpath() {
+  [ -f pyproject.toml ] || return 0
+  local entries e out=
+  entries=$(awk '
+    /^[ \t]*\[/ && !inarr { insec = ($0 ~ /^\[tool\.pytest\.ini_options\][ \t]*(#.*)?$/) ? 1 : 0; next }
+    insec && !inarr && /^pythonpath[ \t]*=/ { inarr = 1; sub(/^pythonpath[ \t]*=[ \t]*/, "") }
+    inarr {
+      line = $0; sub(/[ \t]#.*$/, "", line)
+      buf = buf " " line
+      if (buf ~ /^[ \t]*\[/) { if (buf ~ /\]/) { inarr = 0; done = 1 } } else { inarr = 0; done = 1 }
+    }
+    done { exit }
+    END {
+      while (match(buf, /"[^"]*"|'"'"'[^'"'"']*'"'"'/)) { print substr(buf, RSTART + 1, RLENGTH - 2); buf = substr(buf, RSTART + RLENGTH) }
+    }
+  ' pyproject.toml) || return 1
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    case "$e" in
+      /* | .. | ../* | */.. | */../* | -* | *:*) echo "pythonpath entry '$e' in pyproject.toml must be a relative folder inside the project, without '..' or ':'" >&2; return 1 ;;
+    esac
+    if [ -L "$e" ]; then echo "pythonpath entry '$e' in pyproject.toml is a symlink; use a real folder of the project" >&2; return 1; fi
+    [ -d "$e" ] || continue
+    out="$out${out:+:}$PWD/${e#./}"
+  done < <(printf '%s\n' "$entries")
+  printf '%s\n' "$out"
 }
 
 # tc_root_seeded_name <path>: returns 0 for the closed list of root-level files the plugin seeds outside scripts/, .lefthook/ and .claude/ (the names tc-copy.sh records), plus the path list itself. seeded-paths.txt never lists these, so a manifest row for any other name is not a harness file.

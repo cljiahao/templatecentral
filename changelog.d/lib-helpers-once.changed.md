@@ -1,0 +1,1 @@
+- The seeded `scripts/lib.sh` holds `py_pythonpath` once (`run-verify.sh` and `set-coverage-floor.sh` both source it), and its unused lockfile helpers (`TC_SUPPLY_CHAIN_LOCKS`, `TC_OTHER_LOCKS`, `tc_lockfile_path`) are removed.

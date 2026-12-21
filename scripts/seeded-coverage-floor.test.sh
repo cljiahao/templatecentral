@@ -90,6 +90,7 @@ fx() { # fx <ts|py> [config text]: a fresh project folder in $D
   D="$T/p$n"
   mkdir -p "$D/scripts"
   cp "$SCRIPT" "$D/scripts/set-coverage-floor.sh"
+  cp "$(dirname "$SCRIPT")/lib.sh" "$D/scripts/lib.sh"
   : > "$T/log$n"
   if [[ "$1" == py ]]; then
     cp "$PYDIRS" "$D/scripts/py-test-dirs.sh"
