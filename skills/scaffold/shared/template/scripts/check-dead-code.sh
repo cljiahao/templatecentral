@@ -2,7 +2,7 @@
 # Dead-code gate: knip on every TypeScript app, vulture on every fastapi app, so an unused file, export, dependency or Python function fails before it merges.
 # An app is found by its tracked files, in any folder: a package.json that names next, vite or @nestjs/core, or has a knip config; a requirements*.txt, requirements.in or pyproject.toml that names fastapi.
 # A TypeScript app needs knip.json or knip.jsonc and knip in node_modules (pnpm exec knip). A fastapi app needs [tool.vulture] in pyproject.toml and vulture in .venv/bin or on the PATH.
-# Findings print one per line as "path:line: message" so scripts/gate-baselined.sh deadcode can forgive the ones recorded at adoption. Allowed leftovers are config entries only: ignoreIssues, ignoreDependencies, ignoreUnresolved and entry in knip.jsonc, ignore_names, ignore_decorators and exclude in [tool.vulture], each with a comment saying why.
+# Findings print one per line as "path:line: message" so scripts/gate-baselined.sh deadcode can forgive the ones recorded at adoption. Allowed leftovers are config entries only: ignoreIssues, ignoreDependencies, ignoreUnresolved and entry in knip.jsonc, ignore_names, ignore_decorators and exclude in [tool.vulture], each with a comment saying why. The "check-dead-code: Fix (...)" lines after the findings are not findings: they never start with "path:line:", so the baseline reader skips them.
 # A build that emits .js beside the .ts sources never changes the result: those gitignored build outputs are hidden from knip while it runs.
 # Fails closed: an app with no config, a missing tool (one line, never a skip), a tool that crashed or printed nothing readable.
 # Nothing checked (exit 0, own line): no TypeScript or fastapi app in the tracked files.
@@ -225,7 +225,7 @@ if [ "$ts_found" -eq 1 ]; then
   echo "check-dead-code: Fix (TypeScript): delete the unused file, export, type or dependency (pnpm remove <name> for a dependency), or import it where it belongs. A real false positive (a dynamic import, a framework entry) gets an entry in knip.jsonc (entry, ignoreIssues, ignoreDependencies or ignoreUnresolved) with a comment saying why." >&2
 fi
 if [ "$py_found" -eq 1 ]; then
-  echo "check-dead-code: Fix (Python): delete the unused function, class, variable or import, or call it where it belongs. A real false positive (a name read by a framework) gets an entry in [tool.vulture] in pyproject.toml (ignore_names or ignore_decorators) with a reason comment." >&2
+  echo "check-dead-code: Fix (Python): delete the unused function, class, variable or import, or call it where it belongs. A real false positive (a name read by a framework) gets an entry in [tool.vulture] in pyproject.toml (ignore_names, ignore_decorators or exclude) with a reason comment." >&2
 fi
 if [ "$failed" -eq 1 ]; then
   exit 1

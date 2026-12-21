@@ -399,11 +399,15 @@ count_in() {
   echo "$n"
 }
 
-# need_helper <path>: the Python reader must be a regular file with content: a link can point anywhere and an empty reader passes nothing. Stops the run (die) otherwise.
+# need_helper <path> [missing-hint]: a helper script must be a regular file with content: a link can point anywhere and an empty reader judges nothing. Stops the run (die) otherwise; the hint is appended to the missing-file message.
 need_helper() {
   [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
-  [ -f "$1" ] || die "$1 is missing, but a pyproject.toml or requirements.txt was found and needs it to read the Python dependencies. Remove pyproject.toml or requirements.txt if it is stray, or restore $1 from the scaffold."
+  [ -f "$1" ] || die "$1 is missing${2:+, $2}"
   grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
+}
+# need_py_helper <path>: need_helper for the Python dependency reader, whose absence means a Python project cannot be read.
+need_py_helper() {
+  need_helper "$1" "but a pyproject.toml or requirements.txt was found and needs it to read the Python dependencies. Remove pyproject.toml or requirements.txt if it is stray, or restore $1 from the scaffold."
 }
 
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.

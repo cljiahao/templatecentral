@@ -46,7 +46,7 @@ export function MediaCard({
   description,
   descClassName,
   mediaPosition = 'top',
-}: MediaCardProps) {
+}: Readonly<MediaCardProps>) {
   const { card, content, header, text } = LAYOUT[mediaPosition];
 
   return (

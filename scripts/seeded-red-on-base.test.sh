@@ -22,7 +22,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 BASH_BIN=$(command -v bash)
 REALPATH=$PATH
 
-# vitest stub (the gate runs node_modules/.bin/vitest directly): "vitest run [--flags] files": runs each file with node; any failure is exit 1; no file is "No test files found". It also writes a cache file under node_modules, as vitest does.
+# vitest stub (the gate runs node_modules/.bin/vitest directly): "vitest run [--flags] files": runs each file with node (node's stderr is appended to $NODE_ERR_LOG, because the gate shows no runner output on a red or refused run); any failure is exit 1; no file is "No test files found". It also writes a cache file under node_modules, as vitest does.
 cat > "$T/vitest.stub" << 'SH'
 #!/usr/bin/env bash
 [ "${SHIM_DIE:-}" = 1 ] && exit 7
@@ -30,7 +30,7 @@ cat > "$T/vitest.stub" << 'SH'
 mkdir -p node_modules/.vite node_modules/.vite-temp node_modules/.tmp && : > node_modules/.vite/results.json && : > node_modules/.vite-temp/y && : > node_modules/.tmp/y
 shift 1
 n=0; rc=0
-for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>&1 || rc=1 ;; esac; done
+for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>> "${NODE_ERR_LOG:-/dev/null}" || rc=1 ;; esac; done
 [ "$n" -gt 0 ] || { echo "No test files found"; exit 1; }
 [ "$rc" -eq 0 ] || echo " Test Files  1 failed (1)"
 exit $rc
@@ -230,10 +230,11 @@ for S in ts py; do
     check 0 "$EC" "N1d (ts): a run that writes .vite-temp and .tmp exits 0 ($OUT)"
     check "$before" "$after" "N1d (ts): .vite-temp and .tmp of the project are unchanged"
     # N1c: a test that spawns a project bin by name (as pnpm exec allowed) passes at the base when the base has the fix, so the gate refuses (exit 1). Without node_modules/.bin on PATH the spawn fails and the gate would count it red (exit 0).
+    NODE_ERR_LOG="$T/node-stderr.log"; export NODE_ERR_LOG; : > "$NODE_ERR_LOG"
     fresh ts; fixsrc; frag bug.fixed.md; printf '#!/bin/sh\nexit 0\n' > "$W/node_modules/.bin/mybin"; chmod +x "$W/node_modules/.bin/mybin"
     mkdir -p "$W/test"; printf "const r = require('child_process').spawnSync('mybin');\nif (r.status !== 0) process.exit(1);\n" > "$W/$TP"; commit fix
     run ts; check 1 "$EC" "N1c (ts): a test that spawns a node_modules/.bin tool finds it on PATH ($OUT)"
-    case "$OUT" in *"require is not defined"*) FAIL=$((FAIL + 1)); echo "FAIL: N1c (ts): the probe test failed on require ($OUT)" ;; *) PASS=$((PASS + 1)) ;; esac
+    case "$(cat "$NODE_ERR_LOG" 2> /dev/null)" in *"require is not defined"*) FAIL=$((FAIL + 1)); echo "FAIL: N1c (ts): the probe test failed on require ($(cat "$NODE_ERR_LOG"))" ;; *) PASS=$((PASS + 1)) ;; esac
     fresh ts; fixsrc; frag bug.fixed.md; tf ts green "$TP"; commit fix
     before=$(nm_snap); run ts; after=$(nm_snap)
     check 1 "$EC" "N1b (ts): a refused run exits 1 ($OUT)"

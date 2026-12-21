@@ -33,13 +33,13 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (this.state.error) {
-      if (this.props.fallback) return this.props.fallback;
+      if (this.props.fallback) return <>{this.props.fallback}</>;
 
       return (
         <ErrorFallback error={this.state.error} onReset={() => window.location.reload()} />
       );
     }
 
-    return this.props.children;
+    return <>{this.props.children}</>;
   }
 }

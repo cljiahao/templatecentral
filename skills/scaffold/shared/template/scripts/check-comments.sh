@@ -40,13 +40,6 @@ die() {
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-comments: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-comments: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
-# A helper must be a regular file with content: a link can point anywhere and an empty reader judges nothing.
-need_helper() {
-  [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
-  [ -f "$1" ] || die "$1 is missing"
-  grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
-}
-
 abs_dir() {
   if [ -d "$1" ]; then (cd "$1" && pwd); else return 1; fi
 }

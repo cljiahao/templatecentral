@@ -7,7 +7,7 @@ interface PillProps {
   variant?: 'outline' | 'solid';
 }
 
-export function Pill({ children, variant = 'outline' }: PillProps) {
+export function Pill({ children, variant = 'outline' }: Readonly<PillProps>) {
   return (
     <div className="bg-brand-gradient inline-block rounded-full p-px">
       <span

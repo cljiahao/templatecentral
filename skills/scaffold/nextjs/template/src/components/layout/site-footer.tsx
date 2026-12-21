@@ -8,7 +8,7 @@ interface SiteFooterProps {
 export function SiteFooter({
   creditText = 'Built with templateCentral',
   links = [],
-}: SiteFooterProps) {
+}: Readonly<SiteFooterProps>) {
   return (
     <footer className="bg-foreground w-full">
       <div className="flex flex-col gap-4 px-6 py-6 sm:flex-row sm:items-center sm:justify-between">

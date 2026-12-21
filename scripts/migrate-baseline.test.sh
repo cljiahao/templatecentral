@@ -474,6 +474,15 @@ rm -f "$T/nohl/hadolint" "$DK/$BL"
 printf '#!/bin/sh\necho "Dockerfile:1: DL3006 info: tag the image"\nexit 1\n' >"$DK/scripts/check-dockerfile.sh"
 out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
 contains "dockerfile: no hadolint warning from the check, the finding is recorded" "dockerfile recorded 1 finding(s)" "$out"
+# no hadolint and nothing recordable: a check that exits 0, and one that exits 1 with no "path:line: " line, record nothing
+rm -f "$DK/$BL"
+printf '#!/bin/sh\necho "WARNING check-dockerfile: hadolint is not installed, so the Dockerfile was only linted by the built-in rules" >&2\nexit 0\n' >"$DK/scripts/check-dockerfile.sh"
+out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
+check "dockerfile, no hadolint, check exits 0: no file recorded" "no" "$([ -e "$DK/$BL" ] && echo yes || echo no)"
+printf '#!/bin/sh\necho "WARNING check-dockerfile: hadolint is not installed, so the Dockerfile was only linted by the built-in rules" >&2\necho "something failed without a finding line" >&2\nexit 1\n' >"$DK/scripts/check-dockerfile.sh"
+out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
+check "dockerfile, no hadolint, exit 1 with no finding line: no file recorded" "no" "$([ -e "$DK/$BL" ] && echo yes || echo no)"
+absent "dockerfile, no hadolint, exit 1 with no finding line: nothing reported as recorded" "dockerfile recorded" "$out"
 
 # ---- a lint run on staged files only: the other recorded files are not offered as removable ----
 WS=$(mkwp wrapscope)

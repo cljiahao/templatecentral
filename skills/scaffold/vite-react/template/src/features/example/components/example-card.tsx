@@ -5,6 +5,6 @@ interface ExampleCardProps {
   item: ExampleItem;
 }
 
-export function ExampleCard({ item }: ExampleCardProps) {
+export function ExampleCard({ item }: Readonly<ExampleCardProps>) {
   return <CustomCard header={item.title} description={item.description} />;
 }

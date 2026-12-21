@@ -27,7 +27,7 @@ die() {
   exit 2
 }
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-licences: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
-declare -F tc_lib_loaded > /dev/null && declare -F need_helper > /dev/null || { echo "check-licences: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null && declare -F need_py_helper > /dev/null || { echo "check-licences: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 # Refuses an environment override that could widen the gate when the run is in CI.
 refuse_in_ci() {
@@ -170,7 +170,7 @@ if [ -f package.json ]; then
   list_pnpm >> "$tmp/all.tsv" || exit 2
 fi
 if [ -f requirements.txt ] || [ -f pyproject.toml ]; then
-  need_helper "$helper"
+  need_py_helper "$helper"
   stacks="${stacks:+$stacks+}python"
   list_python >> "$tmp/all.tsv" || exit 2
 fi

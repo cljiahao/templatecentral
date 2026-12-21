@@ -8,10 +8,10 @@ import { logError } from '@/lib/errors/error-log-handler';
 export default function RootError({
   error,
   reset,
-}: {
+}: Readonly<{
   error: Error & { digest?: string };
   reset: () => void;
-}) {
+}>) {
   useEffect(() => {
     logError('app.error-boundary', error);
   }, [error]);

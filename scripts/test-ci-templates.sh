@@ -301,7 +301,7 @@ def condition_errors(rel, doc, tmpl):
                 if not isolated and not (("ci-gates.sh licences" in before and "ci-gates.sh sbom" in before) or GATES_INCLUDE in before):
                     errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the licence and SBOM gates have read the hash-pinned environment")
                 # Every gate that does not need the dev tools runs before the unhashed install, which can run code (setup.py, a build backend, a .pth file) and rewrite scripts/ and .claude/ci-gates.sh.
-                for gate in ("secrets", "changesize", "duptests", "exclusions", "commentshape", "bundle", "smoke"):
+                for gate in ("secrets", "changesize", "duptests", "exclusions", "bundle", "smoke"):
                     if not isolated and f"ci-gates.sh {gate}" not in before and GATES_INCLUDE not in before:
                         errors.append(f"{rel}: job {job} step {ident} installs the unhashed dev requirements before the {gate} gate, so the install can rewrite the gate or its inputs")
                 if "jscpd" not in before and (tmpl, job) not in {("github-py", "tests"), ("azure-py", "tests")}:
@@ -545,7 +545,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('red on base', 'quality', 'run', 'bash .claude/ci-gates.sh redonbase "$BASE_REF"'),
                          ('duplicate tests', 'quality', 'run', 'bash .claude/ci-gates.sh duptests'),
                          ('exclude reasons', 'quality', 'run', 'bash .claude/ci-gates.sh exclusions'),
-                         ('comment shape', 'quality', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
                          ('contract build', 'quality', 'run',
                            'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                          ('api contract', 'quality', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
@@ -622,7 +621,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('red on base', 'gates', 'run', 'bash .claude/ci-gates.sh redonbase "$BASE_REF"'),
                          ('duplicate tests', 'gates', 'run', 'bash .claude/ci-gates.sh duptests'),
                          ('exclude reasons', 'gates', 'run', 'bash .claude/ci-gates.sh exclusions'),
-                         ('comment shape', 'gates', 'run', 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'),
                          ('api contract', 'gates', 'run', 'bash .claude/ci-gates.sh contract "$BASE_REF"'),
                          ('bundle size', 'gates', 'run', 'bash .claude/ci-gates.sh bundle'),
                          ('smoke', 'gates', 'run', 'bash .claude/ci-gates.sh smoke'),
@@ -722,7 +720,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             '(gates include)',
                             'bash',
                             'bash .claude/ci-gates.sh changelog "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Comment hygiene gate',
+                           ('Comments (no change narration, added comments sit on their own line, short, at top level, never a bare disable)',
                             '(gates include)',
                             'bash',
                             'bash .claude/ci-gates.sh comments "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
@@ -757,7 +755,6 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                            ('Red on base (the test of a fix fails against the base branch)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Duplicate tests (no two cases with the same body and context)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh duptests'),
                            ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
-                           ('Comment shape (added comments sit on their own line, short, at top level, never a bare disable)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh commentshape "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
                            ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
                              'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
                            ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
@@ -812,8 +809,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh redonbase "$BASE_REF"'},
                                      {'run': 'bash .claude/ci-gates.sh duptests'},
                                      {'run': 'bash .claude/ci-gates.sh exclusions'},
-                                     {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                      'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
                                      {'run': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
                                       'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
@@ -964,7 +959,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                       {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh redonbase "$BASE_REF"'},
                       {'run': 'bash .claude/ci-gates.sh duptests'},
                       {'run': 'bash .claude/ci-gates.sh exclusions'},
-                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh commentshape "$BASE_REF"'},
                       {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
                       {'run': 'bash .claude/ci-gates.sh bundle'},
                       {'run': 'bash .claude/ci-gates.sh smoke'}],
@@ -1181,8 +1175,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                {'bash': 'bash .claude/ci-gates.sh duptests'},
                                                {'bash': 'bash .claude/ci-gates.sh exclusions'},
                                                {'bash': 'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'},
-                                               {'bash': 'bash .claude/ci-gates.sh commentshape '
-                                                        '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh contract '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh bundle'},
@@ -1542,7 +1534,7 @@ mutate "step-level if: false on Require one blob report per shard (github-ts)" g
 mutate "step-level if: false on the Tests step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Tests (shard' '      - if: false\n        name: Tests (shard' static
 mutate "step-level if: false on the changelog step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require CHANGELOG for src changes' '      - if: false\n        name: Require CHANGELOG for src changes' static
 mutate "step-level if: false on the docs check step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Docs check (links and paths in README.md, AGENTS.md, docs/)' '      - if: false\n        name: Docs check (links and paths in README.md, AGENTS.md, docs/)' static
-mutate "step-level if: false on the comment step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Require no change-narration comments' '      - if: false\n        name: Require no change-narration comments' static
+mutate "step-level if: false on the comment step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Comments (no change narration' '      - if: false\n        name: Comments (no change narration' static
 mutate "step-level if: false on Dependency audit (github-py)" github-py/.github/workflows/ci.yml '      - name: Dependency audit' '      - if: false\n        name: Dependency audit' static
 mutate "step-level if: false on Secret scan (github-py)" github-py/.github/workflows/ci.yml '      - name: Secret scan' '      - if: false\n        name: Secret scan' static
 mutate "step-level if: false on the Tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial' '      - if: false\n        name: Tests (serial' static
