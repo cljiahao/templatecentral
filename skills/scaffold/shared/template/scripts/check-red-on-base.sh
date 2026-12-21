@@ -85,9 +85,9 @@ else
   [ -n "$sshc" ] || sshc=${GIT_SSH:-}
   [ -n "$sshc" ] || sshc=ssh
   export GIT_SSH_COMMAND="$sshc -o BatchMode=yes"
-  lsout=$(git ls-remote -- origin HEAD < /dev/null 2> /dev/null) || die "cannot read the default branch of origin, so the base cannot be checked (offline, or no remote named origin)"
+  lsout=$(git ls-remote -- origin HEAD < /dev/null 2> /dev/null) || die "cannot read the default branch of origin, so the base cannot be checked (offline, or no remote named origin). Check the network and git remote -v, then push again"
   nhead=$(printf '%s\n' "$lsout" | awk '$2 == "HEAD" { n++ } END { print n + 0 }')
-  [ "$nhead" -le 1 ] || die "origin returned more than one default-branch line, so the base cannot be checked"
+  [ "$nhead" -le 1 ] || die "origin returned more than one default-branch line, so the base cannot be checked. Check the origin remote URL and its default branch"
   rsha=$(printf '%s\n' "$lsout" | awk '$2 == "HEAD" { print $1 }')
   if [ -z "$rsha" ]; then
     heads=$(git ls-remote --heads -- origin < /dev/null 2> /dev/null) || die "cannot read the branches of origin, so the base cannot be checked"
@@ -95,16 +95,16 @@ else
       echo "check-red-on-base: origin lists no branch (a first push): no base to compare with, nothing to check"
       exit 0
     fi
-    die "origin lists branches but no default branch (HEAD), so the base cannot be checked"
+    die "origin lists branches but no default branch (HEAD), so the base cannot be checked. Set the default branch on the remote"
   fi
   case "$rsha" in
-    *[!0-9a-f]*) die "origin default branch is not a commit id, so the base cannot be checked" ;;
+    *[!0-9a-f]*) die "origin default branch is not a commit id, so the base cannot be checked. Check the origin remote URL" ;;
   esac
   if ! git cat-file -e "$rsha^{commit}" 2> /dev/null; then
-    git fetch -q --no-tags -- origin "$rsha" < /dev/null > /dev/null 2>&1 || die "the origin default-branch commit cannot be fetched, so the base cannot be checked"
-    git cat-file -e "$rsha^{commit}" 2> /dev/null || die "the origin default-branch commit cannot be fetched, so the base cannot be checked"
+    git fetch -q --no-tags -- origin "$rsha" < /dev/null > /dev/null 2>&1 || die "the origin default-branch commit cannot be fetched, so the base cannot be checked. Run git fetch origin and push again"
+    git cat-file -e "$rsha^{commit}" 2> /dev/null || die "the origin default-branch commit cannot be fetched, so the base cannot be checked. Run git fetch origin and push again"
   fi
-  mb=$(git merge-base "$rsha" HEAD 2> /dev/null) || die "no common ancestor with the origin default branch, so the base cannot be checked"
+  mb=$(git merge-base "$rsha" HEAD 2> /dev/null) || die "no common ancestor with the origin default branch, so the base cannot be checked. Rebase the branch on the default branch"
 fi
 [ -n "$mb" ] || die "no merge base, so the base cannot be checked"
 
@@ -204,13 +204,13 @@ case "$stack:$rc" in
   ts:1 | py:1 | py:2)
     if [ "$marker" -ne 1 ]; then
       tail -n 15 "$tmp/run.log" >&2
-      die "the test runner exited $rc but printed no test result (no failed-tests summary), so the base was not tested: a crash, a start failure or a broken config is not a red test"
+      die "the test runner exited $rc but printed no test result (no failed-tests summary), so the base was not tested: a crash, a start failure or a broken config is not a red test. Run the tests locally and fix the runner error"
     fi
     red=1
     ;;
   *)
     tail -n 15 "$tmp/run.log" >&2
-    die "the test runner ended with exit $rc and not with a test result, so the base was not tested"
+    die "the test runner ended with exit $rc and not with a test result, so the base was not tested. Run the tests locally and fix the runner error"
     ;;
 esac
 if [ "$red" -eq 1 ]; then

@@ -215,11 +215,11 @@ done
 
 status=0
 if [ "$src" != 0 ]; then
-  echo "run-verify: the static checks FAILED (exit $src):"
+  echo "run-verify: the static checks FAILED (exit $src). Fix the first error below, then push again:"
   cat "$tmp/static.log"
   status=1
 elif [ "$trc" != 0 ]; then
-  echo "run-verify: the tests FAILED (exit $trc):"
+  echo "run-verify: the tests FAILED (exit $trc). Fix the first failing test or the code it covers below, then push again:"
   cat "$tmp/tests.log"
   if [ "$stack" = py ] && grep -q "No module named" "$tmp/tests.log"; then
     echo "run-verify: a module could not be imported. When the project imports from a subfolder (tests run as 'cd src && pytest'), declare it once in pyproject.toml: [tool.pytest.ini_options] pythonpath = [\"src\"]"

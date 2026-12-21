@@ -392,8 +392,8 @@ PY
       arc=$?
       python3 -I "$tmp/pa.py" "$w/report.json" > "$w/run.txt"; rc=$?
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label)"
-      [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label)"; }
-      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label)"; }
+      [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
     }
     # The pip-audit runs of one gate run go out together: each waits on the package index, so the wall time is the slowest run, not their sum. A run that fails fails the gate, and the findings of all runs are read afterwards, as before.
     pa_n=0
@@ -436,11 +436,11 @@ for (const a of Object.values(report.advisories)) {
 }
 JS
       rc=$?
-      [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit)"; }
+      [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit)"
-      [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit)"; }
+      [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
-      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit)"; }
+      { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       cat "$tmp/run.txt" >> "$tmp/found"
     fi
     if [ -f uv.lock ] || [ "${#reqs[@]}" -gt 0 ]; then
@@ -453,7 +453,7 @@ JS
       if [ -f uv.lock ]; then
         need uv
         # --no-emit-project: a packaged project exports itself as "-e .", which pip-audit can only skip.
-        uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export)"; }
+        uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export). Fix: the error is printed above; fix it, then run again."; }
         # The export is hash-pinned, so pip-audit has nothing to resolve or build.
         py_audit_bg "$tmp/req.txt" uv.lock --no-deps --disable-pip
       fi
@@ -737,11 +737,11 @@ JS
     if [ -f pyproject.toml ]; then rob_stack=py; fi
     # The py gates job installs requirements.txt only, and pytest is a dev tool. When a fixed fragment is added and pytest is missing, a separate environment with the dev tools is made, so the project .venv the later gates read stays as it is.
     if [ "$rob_stack" = py ] && [ -f requirements-dev.txt ] && [ -n "$(git diff --name-only --diff-filter=A "$bref"...HEAD -- 'changelog.d/*.fixed.md' 2>/dev/null)" ] && ! python -m pytest --version >/dev/null 2>&1; then
-      rob_env=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/rob-venv.XXXXXX") || fail "cannot create a temporary folder"
+      rob_env=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/rob-venv.XXXXXX") || fail "cannot create a temporary folder for the red-on-base environment. Check that RUNNER_TEMP, AGENT_TEMPDIRECTORY or TMPDIR is writable."
       trap 'rm -rf "$rob_env"' EXIT
-      python -I -m venv --without-pip "$rob_env" || fail "cannot create the red-on-base environment"
-      uv --no-config pip install --python "$rob_env/bin/python" --require-hashes -r requirements.txt || fail "cannot install requirements.txt for the red-on-base gate"
-      uv --no-config pip install --python "$rob_env/bin/python" -r requirements-dev.txt || fail "cannot install requirements-dev.txt for the red-on-base gate"
+      python -I -m venv --without-pip "$rob_env" || fail "cannot create the temporary Python environment for the red-on-base gate. Check that python can run venv on this runner."
+      uv --no-config pip install --python "$rob_env/bin/python" --require-hashes -r requirements.txt || fail "cannot install requirements.txt for the red-on-base gate (output above). Fix the lockfile or the package index, then rerun."
+      uv --no-config pip install --python "$rob_env/bin/python" -r requirements-dev.txt || fail "cannot install requirements-dev.txt for the red-on-base gate (output above). Fix the lockfile or the package index, then rerun."
       export VIRTUAL_ENV=$rob_env
     fi
     bash scripts/check-red-on-base.sh "$rob_stack" "$branch" || fail "a fix needs a test that fails without it (output above). Add or change a test that fails on the base branch and passes with the fix, or rename the fragment if this is not a bug fix."

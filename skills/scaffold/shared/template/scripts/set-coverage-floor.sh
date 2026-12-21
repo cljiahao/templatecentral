@@ -128,17 +128,17 @@ if [ "$KIND" = py ]; then
   if [ "$PYK" = toml ]; then secre='^\[tool\.coverage\.report\][[:space:]]*\([#;].*\)\{0,1\}$'; else secre='^\[report\][[:space:]]*\([#;].*\)\{0,1\}$'; fi
   nsec=$(grep -c "$secre" "$CFG")
   nfu=$(grep -v '^[[:space:]]*[#;]' "$CFG" | grep -c 'fail_under')
-  [ "$nsec" -le 1 ] || refuse "$CFG has $nsec coverage report sections"
+  [ "$nsec" -le 1 ] || refuse "$CFG has $nsec coverage report sections; keep one"
   [ "$(py_count "$CFG" "$PYK")" -le 1 ] || refuse "$CFG holds fail_under more than once under the coverage report section; keep one"
   cur=$(py_floor "$CFG" "$PYK")
   if [ "$nsec" -eq 0 ]; then
-    [ "$nfu" -eq 0 ] || refuse "$CFG mentions fail_under outside a coverage report section, so there is no single place for the floor"
+    [ "$nfu" -eq 0 ] || refuse "$CFG mentions fail_under outside a coverage report section, so there is no single place for the floor; move it into the one coverage report section"
     PLACE=append
   elif [ -n "$cur" ]; then
     { plain_num "$cur" && [ "$nfu" -eq 1 ]; } || refuse "$CFG has a fail_under that is not one plain number under the coverage report section; set it by hand and run again"
     PLACE=replace
   else
-    [ "$nfu" -eq 0 ] || refuse "$CFG mentions fail_under outside the coverage report section, so there is no single place for the floor"
+    [ "$nfu" -eq 0 ] || refuse "$CFG mentions fail_under outside the coverage report section, so there is no single place for the floor; move it into that section"
     PLACE=in-section
   fi
 else
@@ -178,7 +178,7 @@ if [ "$KIND" != py ]; then
     tail -n 20 "$log" >&2
     refuse "the tests failed or did not run with coverage (exit $rc, tail above); fix them and run again. Install @vitest/coverage-v8 at the installed vitest version when it is missing"
   fi
-  [ -f "$tmp/cov/coverage-summary.json" ] || refuse "the test run wrote no coverage-summary.json, so the line coverage cannot be read"
+  [ -f "$tmp/cov/coverage-summary.json" ] || refuse "the test run wrote no coverage-summary.json, so the line coverage cannot be read; check that the coverage provider is installed and run again"
   command -v node > /dev/null 2>&1 || refuse "node is not installed, so the coverage summary cannot be read"
   measured=$(node -e 'try { const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).total.lines.pct; if (typeof p === "number" && Number.isFinite(p) && p >= 0) console.log(String(p)); } catch (e) {}' "$tmp/cov/coverage-summary.json")
 else
@@ -204,7 +204,7 @@ else
     if grep -q "No module named" "$log"; then echo "set-coverage-floor: a module could not be imported. When the project imports from a subfolder (tests run as 'cd src && pytest'), declare it once in pyproject.toml: [tool.pytest.ini_options] pythonpath = [\"src\"]" >&2; fi
     refuse "pytest failed or did not run with coverage (exit $rc, tail above); fix the tests and run again. pytest-cov must be installed"
   fi
-  [ -f "$tmp/cov.json" ] || refuse "pytest wrote no coverage JSON, so the line coverage cannot be read"
+  [ -f "$tmp/cov.json" ] || refuse "pytest wrote no coverage JSON, so the line coverage cannot be read; install pytest-cov and run again"
   measured=$(python -I -c 'import json, sys
 try:
     p = json.load(open(sys.argv[1]))["totals"]["percent_covered"]

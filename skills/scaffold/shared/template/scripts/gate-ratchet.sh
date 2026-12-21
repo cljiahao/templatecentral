@@ -464,7 +464,7 @@ while IFS= read -r a; do
 done < <(grep -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths")
 
 if [ "$weak" -ne 0 ]; then
-  echo "gate-ratchet: a gate is weaker than at the merge base (findings above)." >&2
+  echo "gate-ratchet: a gate is weaker than at the merge base (findings above). Fix: put each named setting back to its merge-base value (git diff ${mb:0:12} -- <file>)." >&2
   exit 1
 fi
 echo "gate-ratchet: ok, no gate is weaker than at the merge base ${mb:0:12}"

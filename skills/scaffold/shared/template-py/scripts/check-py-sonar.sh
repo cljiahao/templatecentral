@@ -16,9 +16,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || { echo "check-py-sonar: cannot enter t
 [ -f .venv/bin/activate ] && . .venv/bin/activate
 command -v python3 > /dev/null 2>&1 || { echo "check-py-sonar: python3 is not installed" >&2; exit 2; }
 command -v complexipy > /dev/null 2>&1 || { echo "check-py-sonar: complexipy is not installed. Install it with: pip install -r requirements-dev.txt" >&2; exit 2; }
-[ -d src ] || { echo "check-py-sonar: no src/ folder" >&2; exit 2; }
+[ -d src ] || { echo "check-py-sonar: no src/ folder. Fix: run it from the project root, where src/ and pyproject.toml sit." >&2; exit 2; }
 
-[ -f pyproject.toml ] || { echo "check-py-sonar: no pyproject.toml" >&2; exit 2; }
+[ -f pyproject.toml ] || { echo "check-py-sonar: no pyproject.toml. Fix: run it from the project root, where src/ and pyproject.toml sit." >&2; exit 2; }
 tests=$(bash scripts/py-test-dirs.sh) || exit 2
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-py-sonar.XXXXXX") || { echo "check-py-sonar: cannot create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$tmp"' EXIT

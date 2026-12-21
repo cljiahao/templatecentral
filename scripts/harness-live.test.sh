@@ -41,6 +41,8 @@ seed() {
   cp "$SH/template/.claude/review-checklist.txt" "$SH/template-ts/.claude/review-checklist-stack.txt" "$d/.claude/"
   cp "$SH/template/.claude/agents/code-reviewer.md" "$d/.claude/agents/"
   cp -p "$SH"/template/.claude/hooks/* "$SH"/template-ts/.claude/hooks/* "$d/.claude/hooks/"
+  # The shared hooks carry tc-only blocks: write them as a nestjs project gets them.
+  for hk in protect-files block-no-verify post-edit-comment-check lib-json stop-checks; do bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template/.claude/hooks/$hk.sh" > "$d/.claude/hooks/$hk.sh"; done
   cp -p "$SH"/template/.claude/ci-gates.sh "$SH"/template/.claude/verify-harness.sh "$d/.claude/"
   # The seeded gate files as a nestjs project gets them: tc-only blocks resolved for that stack (tc-copy writes the same bytes).
   bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template/.claude/gates.txt" > "$d/.claude/gates.txt"
@@ -610,7 +612,7 @@ gl_ok rn5 'npm exec -- gitleaks git --staged'
 #@pc-chunk
 # Item 2: only the real hook file counts; a .templatecentral-new beside a missing hook is not the hook.
 seed "$T/sc1"; rm "$T/sc1/.claude/hooks/stop-checks.sh"
-cp "$SH/template-ts/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new" 2>/dev/null || cp "$SH/template/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
+bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template/.claude/hooks/stop-checks.sh" > "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
 chmod +x "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
 out=$(run "$T/sc1"); check "sidecar beside a missing hook: exits 1" 1 $?
 contains "sidecar beside a missing hook: reported missing" "FAIL hook stop-checks: script missing" "$out"
@@ -1077,7 +1079,7 @@ seed "$T/m3"; chmod -x "$T/m3/.claude/hooks/stop-checks.sh"
 seed "$T/m4"; rm "$T/m4/.claude/hooks/stop-checks.sh"
 seed "$T/m5"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/m5/.claude/settings.json"; rm "$T/m5/.claude/settings.json.bak"
 seed "$T/sc1"; rm "$T/sc1/.claude/hooks/stop-checks.sh"
-cp "$SH/template-ts/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new" 2>/dev/null || cp "$SH/template/.claude/hooks/stop-checks.sh" "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
+bash "$SH/strip-stack-blocks.sh" nestjs "$SH/template/.claude/hooks/stop-checks.sh" > "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
 chmod +x "$T/sc1/.claude/hooks/stop-checks.sh.templatecentral-new"
 seed "$T/pt1"; tpl_pkg vite-react "$T/pt1"
 seed "$T/ph1"; printf 'fastapi==0.115.0\n' >"$T/ph1/requirements.txt"

@@ -148,7 +148,7 @@ set +m
 deadline=$((SECONDS + timeout_s))
 last=000
 while :; do
-  kill -0 "$pid" 2> /dev/null || fail "the app exited before it answered at $url."
+  kill -0 "$pid" 2> /dev/null || fail "the app exited before it answered at $url. Fix: the error in the log below says why; fix it, then run again."
   last=$(status "$url")
   case "$last" in 2??) break ;; esac
   [ "$SECONDS" -lt "$deadline" ] || break
@@ -156,6 +156,6 @@ while :; do
 done
 case "$last" in
   2??) printf 'smoke: ok (%s answered %s within %ss)\n' "$url" "$last" "$timeout_s" ;;
-  000) fail "nothing answered at $url within ${timeout_s}s." ;;
-  *) fail "$url answered $last, not 2xx, within ${timeout_s}s." ;;
+  000) fail "nothing answered at $url within ${timeout_s}s. Fix: make the app listen on port $port and serve $route; the log below shows how far it got." ;;
+  *) fail "$url answered $last, not 2xx, within ${timeout_s}s. Fix: make $route return 2xx; the log below shows the error." ;;
 esac

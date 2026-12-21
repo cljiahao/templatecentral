@@ -1,0 +1,2 @@
+- The five seeded hooks `protect-files.sh`, `block-no-verify.sh`, `post-edit-comment-check.sh`, `lib-json.sh` and `stop-checks.sh` now live once in `template/.claude/hooks/`, with the node/python3 and per-stack differences in `# tc-only:` blocks. Projects get the same files at the same paths.
+- The Stop hook keeps its block count as one plain integer in `<git-dir>/tc-stop-budget`; the session id key, the day-old pruning and the non-integer rule are gone. After 3 blocked stops it still lets the turn end with `UNVERIFIED:`.

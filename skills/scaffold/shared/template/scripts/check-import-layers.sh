@@ -83,7 +83,7 @@ check_app() {
   rc=$?
   checked=$((checked + 1))
   if [ "$rc" -ne 0 ]; then
-    fail "$label: lint-imports exited $rc. Output:"
+    fail "$label: lint-imports exited $rc. Fix: change the imports that break the contract named below. Output:"
     sed 's/^/check-import-layers:   | /' "$out" >&2
     return
   fi
