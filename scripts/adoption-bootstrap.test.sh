@@ -232,7 +232,7 @@ ROUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/gate-ratc
 check 0 "$REC" "probe 10: the ratchet agrees ($ROUT)"
 (cd "$D" && git update-ref refs/remotes/origin/other HEAD && git remote add origin https://example.invalid/x.git)
 OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-workarounds.sh 2>&1); EC=$?
-check 1 "$EC" "probe 10: origin present but no base fails closed ($OUT)"
+check 2 "$EC" "probe 10: origin present but no base fails closed ($OUT)"
 ROUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/gate-ratchet.sh auto 2>&1); REC=$?
 check 2 "$REC" "probe 10: the ratchet fails closed too ($ROUT)"
 

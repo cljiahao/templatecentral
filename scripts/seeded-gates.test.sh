@@ -255,7 +255,7 @@ check 0 "$RC" "editing a test file that keeps its test calls passes"
 newrepo nobase
 OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh origin/no-such-branch 2>&1)
 RC=$?
-check 1 "$RC" "an unknown base fails closed"
+check 2 "$RC" "an unknown base fails closed"
 has "fetch-depth 0" "$OUT" "unknown base message says how to fix"
 
 # ---- ci-gates.sh diffcover: an empty coverage report fails closed when source changed.
@@ -1191,7 +1191,7 @@ baserepo() {
 runwa_arg() { OUT=$(cd "$R" && clean bash scripts/check-workarounds.sh "$@" 2>&1); RC=$?; }
 baserepo bs-none
 runwa_arg
-check 1 "$RC" "no argument and no remote-tracking base fails closed ($OUT)"
+check 2 "$RC" "no argument and no remote-tracking base fails closed ($OUT)"
 has "no base found" "$OUT" "no base: the gate says how to fix"
 g update-ref refs/remotes/origin/main HEAD~2
 runwa_arg
@@ -1210,9 +1210,9 @@ g update-ref refs/remotes/origin/develop HEAD~1
 runwa_arg origin/develop
 check 0 "$RC" "an explicit base on another branch is used as given ($OUT)"
 runwa_arg 'x;rm -rf'
-check 1 "$RC" "a base that is not a ref name is refused ($OUT)"
+check 2 "$RC" "a base that is not a ref name is refused ($OUT)"
 runwa_arg --root
-check 1 "$RC" "an option is not a base ($OUT)"
+check 2 "$RC" "an option is not a base ($OUT)"
 
 
 # ---- ci-gates.sh mutation (D1): dormant until the project lists the gate row and seeds its script.

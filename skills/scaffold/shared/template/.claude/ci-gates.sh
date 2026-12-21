@@ -391,7 +391,7 @@ PY
       pipx run "pip-audit==${PIP_AUDIT_VERSION}" -r "$file" "$@" --format json --progress-spinner off > "$w/report.json" 2> "$w/err.txt"
       arc=$?
       python3 -I "$tmp/pa.py" "$w/report.json" > "$w/run.txt"; rc=$?
-      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label)"
+      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label): the lockfile or requirements file lists nothing to audit, or pip-audit skipped every entry. Fix: check that $file lists the pinned dependencies, then run again."
       [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
       { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
     }
@@ -437,7 +437,7 @@ for (const a of Object.values(report.advisories)) {
 JS
       rc=$?
       [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
-      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit)"
+      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit): the lockfile lists no dependencies, or the audit could not read it. Fix: run pnpm install so pnpm-lock.yaml lists the packages, then run again."
       [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
       { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }

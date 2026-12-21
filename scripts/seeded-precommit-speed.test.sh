@@ -114,7 +114,7 @@ if [[ "$(id -u)" != 0 ]]; then
   OUT=$(cd "$P" && bash "$ENVCHECK" 2>&1)
   RC=$?
   chmod 644 "$P"/src/a?.ts
-  check 1 "$RC" "env unreadable files exit 1"
+  check 2 "$RC" "env unreadable files exit 2 (setup error)"
   has "scan incomplete" "$OUT" "env unreadable files stop the check with an error"
   lacks "the code reads V_6" "$OUT" "env unreadable files give no partial result"
 fi
@@ -149,7 +149,7 @@ printf '#!/bin/sh\nexit 3\n' > "$T/awkfail/awk"
 chmod +x "$T/awkfail/awk"
 OUT=$(cd "$P" && PATH="$T/awkfail:$PATH" bash "$ENVCHECK" 2>&1)
 RC=$?
-check 1 "$RC" "env failed batch exits 1"
+check 2 "$RC" "env failed batch exits 2 (setup error)"
 has "scan incomplete" "$OUT" "env failed batch says the scan is incomplete"
 lacks "the code reads BATCH_VAR" "$OUT" "env failed batch gives no partial result"
 

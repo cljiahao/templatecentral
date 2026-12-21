@@ -67,7 +67,7 @@ pre-push:
       run: bash scripts/check-workarounds.sh
     duplicate-tests:
       priority: 8
-      # Fails when two test cases have the same body and context, or one shape repeats and should be a parameterised test.
+      # Fails when a test holds no assertion: every test must assert something about its result.
       run: bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh
     exclude-reasons:
       priority: 9

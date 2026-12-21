@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Stop — typecheck + tests; exit 2 (stderr to Claude) forces a fix.
 # Block budget: a failing check blocks up to 3 times (a count kept as "<session_id> <n>" in <git-dir>/tc-stop-count, never in the worktree).
-# A count from another session, or content that is not 1 to 6 digits, resets to 0. An old tc-stop-budget directory is never read and is removed on a pass.
+# A count from another session, or content that is not 1 to 6 digits, resets to 0; a directory at that path counts as missing and is removed.
+# Limit: the file holds one session's count, so two sessions that fail alternately in one repository reset each other's count (each still gets its blocks). An old tc-stop-budget directory is never read and is removed on a pass.
 # After the 3rd block the hook exits 0 but prints a line starting UNVERIFIED: on stderr naming the failing check; it never passes silently.
 # A passing run (or nothing to check) clears the count. A count that cannot be stored (no git dir, unwritable)
 # falls back to stop_hook_active: the first stop blocks, the next stop exits 0 with UNVERIFIED:. Checks always run; the counter never skips them.
@@ -34,7 +35,8 @@ block() {
     f="$gd/tc-stop-count"
     sid=$(tc_session_id 2>/dev/null) || sid=
     sid=${sid:--}
-    [ -r "$f" ] && read -r id c <"$f"
+    [ -d "$f" ] && rm -rf "$f" 2>/dev/null
+    [ -f "$f" ] && [ -r "$f" ] && read -r id c <"$f"
     [ "$id" = "$sid" ] || c=0
     case "$c" in '' | *[!0-9]* | ???????*) c=0 ;; esac
     c=$((10#$c))

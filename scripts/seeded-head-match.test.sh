@@ -69,12 +69,12 @@ check 2 "$RC" "too many arguments refused"
 
 # Unreachable remote fails closed.
 run "$B" "$T/nonexistent.git" main
-check 1 "$RC" "unreachable remote fails"
+check 2 "$RC" "unreachable remote is a setup error"
 has "unreachable" "$OUT" "unreachable reason"
 
 # A remote that refuses the connection fails at once (no credential prompt, no hang).
 run "$B" "http://127.0.0.1:1/none.git" main
-check 1 "$RC" "refused http remote fails"
+check 2 "$RC" "refused http remote is a setup error"
 has "unreachable" "$OUT" "refused remote reason"
 
 # Branch missing on the remote.
