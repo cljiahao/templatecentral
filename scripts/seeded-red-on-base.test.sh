@@ -243,6 +243,7 @@ rob_ci() { # rob_ci [env...]: py project with a fixed fragment added; sets OUT, 
   printf '[project]\nname = "x"\n' > "$W/pyproject.toml"
   printf 'a==1 --hash=sha256:00\n' > "$W/requirements.txt"
   printf 'pytest==1\n' > "$W/requirements-dev.txt"
+  # shellcheck disable=SC2016 # the stub script expands these when it runs, not here
   printf '#!/usr/bin/env bash\necho "ve=${VIRTUAL_ENV:-}" > "$SEEN_FILE"\nexit 0\n' > "$W/scripts/check-red-on-base.sh"
   commit fix
   UVL="$T/uv$N.log"; SEEN="$T/seen$N"; : > "$UVL"
