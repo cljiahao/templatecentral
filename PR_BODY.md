@@ -1,6 +1,6 @@
 ## What
 
-`docs/practices.md`: one table that maps practices from two outside sources to the seeded file that implements each, with a status (covered, partial, not adopted) and a source link per row. Sources: vstack (Vocs Ong) and Lauren Tan's talk "All Code Is Slop (Except Mine)" (AI Engineer CODE 2026).
+`docs/practices.md`: one table that maps practices from outside sources (vstack, its AEVF v1.0 specification with one row per principle, three other vocsong repos, and Lauren Tan's talk) to the seeded file that implements each, with a status (covered, partial, not adopted) and a source link per row.
 
 `scripts/practices-map.test.sh`: fails when a row has no source link or a bad status, when a path in the Seeded files column does not exist, when a covered or partial row names no path, or when a not adopted row names one. It carries probes for each failure. Wired into `validate-skills.yml` and `scripts/run-gates.map`.
 
