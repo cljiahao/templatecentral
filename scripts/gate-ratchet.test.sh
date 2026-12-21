@@ -484,5 +484,37 @@ for f in scripts/seeded-diff.sh scripts/seeded-files.sh scripts/set-coverage-flo
   check 1 "$(printf '%s\n' "$PLIST" | grep -c -F "guard	$f	1")" "pinned list: $f stays guarded"
 done
 
+# Adoption base with no harness and no guarded files: the ratchet has nothing to compare, passes with a NOTE; a broken checker still fails.
+SEEDT="$SEED/.."
+mkdir "$T/legacy" && git init -q -b main "$T/legacy" && printf 'print(1)\n' > "$T/legacy/app.py"
+git -C "$T/legacy" add -A && git -C "$T/legacy" commit -q -m legacy && git -C "$T/legacy" checkout -q -b adopt
+mkdir -p "$T/legacy/scripts" "$T/legacy/.claude"
+cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$T/legacy/scripts/"; cp "$SEEDT/.claude/ci-gates.sh" "$T/legacy/.claude/"
+printf '{}\n' > "$T/legacy/.claude/harness.json"; printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$T/legacy/.claude/gates.txt"
+git -C "$T/legacy" add -A && git -C "$T/legacy" commit -q -m adopt && git -C "$T/legacy" update-ref refs/remotes/origin/main main
+OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 0 "$EC" "adopt base without harness: ratchet passes ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'NOTE: the merge base .* has no harness')" "adopt base without harness: says NOTE"
+LG=$(cd "$T/legacy" && bash scripts/gate-ratchet.sh --list-guarded main 2>&1); EC=$?
+check 3 "$EC" "list-guarded: a harness-free base with no guarded file exits 3 ($LG)"
+# stub_base <name> <stub body>: a base that has the harness (stub scripts/gate-ratchet.sh) and a feature branch with ci-gates.sh.
+stub_base() {
+  local w="$T/$1"; mkdir -p "$w/scripts" "$w/.claude"; git init -q -b main "$w"
+  cp "$SEED/lib.sh" "$w/scripts/"; printf '{}\n' > "$w/.claude/harness.json"; printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$w/.claude/gates.txt"
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$w/scripts/gate-ratchet.sh"
+  git -C "$w" add -A && git -C "$w" commit -q -m base && git -C "$w" checkout -q -b feat
+  cp "$SEEDT/.claude/ci-gates.sh" "$w/.claude/" && git -C "$w" add -A && git -C "$w" commit -q -m gates && git -C "$w" update-ref refs/remotes/origin/main main
+  OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+}
+# shellcheck disable=SC2016
+stub_base stub_empty 'if [ "${1:-}" = --list-guarded ]; then exit 0; fi; exit 0'
+check 1 "$EC" "harness base, empty list: fails ($OUT)"
+# shellcheck disable=SC2016
+stub_base stub_nonzero 'if [ "${1:-}" = --list-guarded ]; then echo boom >&2; exit 2; fi; exit 0'
+check 1 "$EC" "checker exits non-zero: fails ($OUT)"
+# shellcheck disable=SC2016
+stub_base stub_forged3 'if [ "${1:-}" = --list-guarded ]; then exit 3; fi; exit 0'
+check 1 "$EC" "exit 3 from a base that holds the harness: fails ($OUT)"
+
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
