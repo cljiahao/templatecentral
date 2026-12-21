@@ -19,7 +19,7 @@ Next.js 16 App Router · TypeScript strict · shadcn/ui · TanStack Query v5 · 
 - No `any`, no `@ts-ignore`; Zod-validate all input; DB writes only through the repository layer
 - No secrets in `NEXT_PUBLIC_*`
 - Comments: default none; at most one short why-line
-- Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
+- Tests: the test-value rule in `docs/CONSTITUTION.md` §4
 - After a UI change, run the app, use the flow
 - Gates enforce the limits (types, complexity, coverage, duplication, no suppressions): on a failure fix the code, never loosen or skip a gate. See `docs/harness.md`
 

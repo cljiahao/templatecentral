@@ -15,9 +15,9 @@ NestJS 11 · Fastify · Zod + nestjs-zod · Swagger · TypeScript strict · Vite
 ## Rules
 - No `any`, no `@ts-ignore`; Zod-validate all input (`createZodDto`) at every boundary
 - kebab-case filenames, PascalCase classes, camelCase methods; named exports only
-- No secrets in code: env vars, documented in `.env.example`
+- Env vars documented in `.env.example`
 - Comments: default none; at most one short why-line above the code
-- Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
+- Tests: the test-value rule in `docs/CONSTITUTION.md` §4
 - Gates enforce the limits (types, complexity, coverage, duplication, no suppressions): on a failure fix the code, never loosen or skip a gate. See `docs/harness.md`
 
 ## Project-Specific Notes
