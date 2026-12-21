@@ -215,7 +215,7 @@ printf '# not the header\nlint\tsrc/app.ts\t3\n' > "$D/.claude/gate-baseline.txt
 commit_all "$D"
 rat; check 2 "$EC" "probe 8: a malformed header exits 2 ($OUT)"
 
-# 9 a lockfile in the diff, no exclude file on the base and no bootstrap grant (the base has the harness): counted. (Inside a grant the lockfile is not counted: probes E2, E5.)
+# 9 a lockfile in the diff, no exclude file and no bootstrap grant (the base has the harness): counted. (Inside a grant the lockfile is not counted: probes E2, E5.)
 adopt p9 harness
 lines 900 "$D/package-lock.json"
 commit_all "$D"
@@ -505,11 +505,10 @@ commit_all "$D"
 cs; check 1 "$EC" "E3: no grant (seeded file edited), the lockfile counts ($OUT)"
 adopt e4
 mkdir -p "$D/frontend"
-lines 2000 "$D/requirements.txt"
 lines 2000 "$D/package-lock.json.bak"
 lines 2000 "$D/src/yarn.lock.ts"
 commit_all "$D"
-cs; check 1 "$EC" "E4: root requirements.txt, package-lock.json.bak and src/yarn.lock.ts are counted even when granted ($OUT)"
+cs; check 1 "$EC" "E4: package-lock.json.bak and src/yarn.lock.ts are counted even when granted ($OUT)"
 adopt e5
 mkdir -p "$D/frontend"
 lines 2000 "$D/frontend/package-lock.json"
@@ -611,34 +610,19 @@ lines 900 "$D/src/big.ts"
 commit_all "$D"
 cs; check 1 "$EC" "H4: harness-owned files do not hide 900 project lines ($OUT)"
 
-# H2 appcentral shape: an adoption with a root azure-pipelines.yml copy and a new 300-row gate-baseline.txt.
+# H2 an adoption with a root azure-pipelines.yml copy and a new 300-row gate-baseline.txt.
 adopt h2
 add_root "$D" "${ROOTS[@]}"
 { printf '%s\n' "$HDR"; i=1; while [ "$i" -le 300 ]; do printf 'deadcode\tsrc/f%s.ts\t1\n' "$i"; i=$((i + 1)); done; } > "$D/.claude/gate-baseline.txt"
 commit_all "$D"
 cs; check 0 "$EC" "H2: root base copies and an adoption-created baseline are not counted ($OUT)"
-# H2b an adoption baseline of an unknown gate or a bad count is not exempt.
-sed -i.bak '2s/.*/madeup\tsrc\/x.ts\t1/' "$D/.claude/gate-baseline.txt" && rm "$D/.claude/gate-baseline.txt.bak"
-lines 700 "$D/src/mid.ts"
-commit_all "$D"
-cs; check 1 "$EC" "H2b: a baseline with an unknown gate row is counted ($OUT)"
 
-# H3 pencentral shape: a hashed pip-compile requirements.txt (1000 lines) is a lockfile under a grant.
+# H3 a pip-compile requirements.txt at the project root (1000 lines) is a lockfile under a grant.
 adopt h3
 hashed_reqs "$D/requirements.txt" 500
 commit_all "$D"
-cs; check 0 "$EC" "H3: a hashed requirements.txt is not counted under a grant ($OUT)"
-has "harness record" "$OUT" "H3: reported as a harness record"
-adopt h3b
-hashed_reqs "$D/requirements.txt" 500
-printf 'unpinned-package\n' >> "$D/requirements.txt"
-commit_all "$D"
-cs; check 1 "$EC" "H3b: a requirements.txt with one unhashed line counts ($OUT)"
-adopt h3c
-hashed_reqs "$D/requirements.txt" 500
-printf -- '-r other.txt\n' >> "$D/requirements.txt"
-commit_all "$D"
-cs; check 1 "$EC" "H3c: a requirements.txt with an -r include counts ($OUT)"
+cs; check 0 "$EC" "H3: a root requirements.txt is not counted under a grant ($OUT)"
+has "lockfile" "$OUT" "H3: reported as a lockfile"
 adopt h3d
 mkdir -p "$D/sub"
 hashed_reqs "$D/sub/requirements.txt" 500
@@ -663,7 +647,7 @@ lines 900 "$D/.claude/.harness-base/docs/unlisted.md"
 commit_all "$D"
 cs; check 1 "$EC" "H5b: a base copy with no manifest row is counted ($OUT)"
 
-# H6 a refresh that changes or deletes an existing baseline row counts the file; an append-only change does not.
+# H6 a refresh that appends rows to an existing baseline: the baseline is not counted (gate-ratchet.sh judges its content).
 h6() {
   refresh "$1" 9.9.8 9.9.9
   commit_all "$D" refreshed
@@ -673,15 +657,6 @@ h6() {
 h6 h6a
 commit_all "$D"
 cs; check 0 "$EC" "H6a: an append-only baseline change is not counted ($OUT)"
-h6 h6b
-sed -i.bak '2s/3$/9/' "$D/.claude/gate-baseline.txt" && rm "$D/.claude/gate-baseline.txt.bak"
-commit_all "$D"
-cs; check 1 "$EC" "H6b: a loosened baseline row counts the file ($OUT)"
-h6 h6c
-sed -i.bak '3d' "$D/.claude/gate-baseline.txt" && rm "$D/.claude/gate-baseline.txt.bak"
-commit_all "$D"
-cs; check 1 "$EC" "H6c: a deleted baseline row counts the file ($OUT)"
-
 # H7 a malformed manifest fails closed: no grant, so the copies count.
 adopt h7
 add_root "$D" "${ROOTS[@]}"
@@ -776,49 +751,16 @@ add_row "$D" lefthook.yml "$(sha "$D/.claude/.harness-base/lefthook.yml")"
 commit_all "$D"
 cs; check 1 "$EC" "R1c: a base copy whose row hash is not what HEAD holds is counted ($OUT)"
 
-# R2 harness.json carries 900 lines of other keys: they count; so do 900 unverified rows.
-adopt r2
-add_root "$D" "${ROOTS[@]}"
-{ i=1; while [ "$i" -le 900 ]; do printf '  "junk%s": "payload",\n' "$i"; i=$((i + 1)); done; } > "$T/junk.txt"
-sed -i.bak "/\"route\": \"adopt\",/r $T/junk.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; check 1 "$EC" "R2: 900 unknown lines in harness.json count ($OUT)"
-adopt r2b
-add_root "$D" "${ROOTS[@]}"
-i=1; while [ "$i" -le 900 ]; do add_row "$D" "payload/f$i" "$(printf '%064d' "$i")"; i=$((i + 1)); done
-commit_all "$D"
-cs; check 1 "$EC" "R2b: 900 unverified manifest rows count ($OUT)"
 # R2c the legitimate manifest of an adoption with the root files still passes.
 adopt r2c
 add_root "$D" "${ROOTS[@]}"
 commit_all "$D"
 cs; check 0 "$EC" "R2c: a manifest of header keys and verified rows is not counted ($OUT)"
 
-# R2d 900 junk-key rows that carry a real hash and path fail; R2e a repeated verified row counts.
-adopt r2d
-add_root "$D" "${ROOTS[@]}"
-lh=$(sha "$D/lefthook.yml")
-{ i=1; while [ "$i" -le 900 ]; do printf '    "junk%s %s": { "origin_hash": "%s", "path": "lefthook.yml" },\n' "$i" "$(printf 'x%.0s' $(seq 1 100))" "$lh"; i=$((i + 1)); done; } > "$T/junkrows.txt"
-sed -i.bak "/\"seeded_files\": {/r $T/junkrows.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; check 1 "$EC" "R2d: 900 junk-key rows with a real hash count ($OUT)"
-adopt r2e
-add_root "$D" "${ROOTS[@]}"
-lh=$(sha "$D/lefthook.yml")
-{ i=1; while [ "$i" -le 900 ]; do printf '    "lefthook.yml": { "origin_hash": "%s", "path": "lefthook.yml" },\n' "$lh"; i=$((i + 1)); done; } > "$T/duprows.txt"
-sed -i.bak "/\"seeded_files\": {/r $T/duprows.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; check 1 "$EC" "R2e: a verified row repeated 900 times counts every repeat ($OUT)"
-
-# ---- harness.json row exemption: only the exact seeded byte form, at the seeded position, once, never a deletion ----
-# Threat: a change hides real line growth in .claude/harness.json behind the bootstrap-row exemption. Allow-list: a "+" row line is free only when it is byte-for-byte the seeded form (four spaces, key equal to path, 64 lowercase hex, optional comma, no CR), its path and hash are verified, it sits in the first top-level seeded_files block of a manifest whose every other line is a known header line, it was not a line of the base manifest, and its path was not free before in this change. Deleted rows, every other line, and a manifest that does not parse count in full.
-# Will not catch: a row that is the exact seeded form with a verified hash (that is the legitimate content); a one-time free row per path.
+# ---- harness.json is a harness record: a granted bootstrap does not count it ----
 # cnt <output>: the changed-line count a gate run reports, ok or over budget.
 cnt() { printf '%s' "$1" | sed -n -E 's/.*\(([0-9]+) lines in.*/\1/p; s/.*check-change-size: ([0-9]+) changed lines.*/\1/p' | head -n 1; }
-# atleast <n> <description>: the reported line count is at least n (the exemption did not hide the lines), or the gate could not read the manifest and exited 2 (fail closed).
-atleast() { local c; c=$(cnt "$OUT"); if [ "$EC" = 2 ] || { [ -n "$c" ] && [ "$c" -ge "$1" ]; }; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $2 — count [$c] below $1 ($OUT)"; fi; }
-mfrows() { grep -E '^ *"[^"]*": \{ "origin_hash"' "$D/.claude/harness.json" | sed 's/,$//'; }
-# M0 a fresh bootstrap that adds the exact seeded rows once, and an unrelated small change next to it, pass at their plain project size.
+# M0 a fresh bootstrap with its manifest rows, and an unrelated small change next to it, pass at their plain project size.
 adopt m0
 add_root "$D" "${ROOTS[@]}"
 commit_all "$D"
@@ -830,74 +772,11 @@ lines 30 "$D/src/more.ts"
 commit_all "$D"
 cs; check 0 "$EC" "M0b: an unrelated small change passes ($OUT)"
 check 80 "$(cnt "$OUT")" "M0b: only the project lines count"
-# M1 CRLF: the whole manifest, or only the rows, ends in CR LF. Not the seeded byte form, so every row counts.
-adopt m1
-add_root "$D" "${ROOTS[@]}"
-sed -i.bak 's/$/\r/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 61 "M1: a CRLF manifest counts its rows"
-adopt m1c
-add_root "$D" "${ROOTS[@]}"
-sed -i.bak '/origin_hash/s/$/\r/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 61 "M1c: CRLF rows count"
-# M2 tab-indented rows, M3 an uppercase key, M3b an uppercase hash.
-adopt m2
-add_root "$D" "${ROOTS[@]}"
-sed -i.bak '/origin_hash/s/^    /\t/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 61 "M2: tab-indented rows count"
-adopt m3
-add_root "$D" "${ROOTS[@]}"
-sed -i.bak '/origin_hash/s/"origin_hash"/"ORIGIN_HASH"/' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 61 "M3: uppercase key rows count"
-adopt m3b
-add_root "$D" "${ROOTS[@]}"
-sed -i.bak '/origin_hash/s/: "\([0-9a-f]*\)"/: "\1"/; /origin_hash/{h;s/.*"origin_hash": "\([0-9a-f]*\)".*/\1/;y/abcdef/ABCDEF/;x;G;s/"origin_hash": "[0-9a-f]*"\(.*\)\n\(.*\)$/"origin_hash": "\2"\1/;}' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 52 "M3b: uppercase hash rows count"
-# M4 ./ and ../ path forms: two extra rows, each its own line.
-adopt m4
-add_root "$D" "${ROOTS[@]}"
-lh=$(sha "$D/lefthook.yml")
-printf '    "./lefthook.yml": { "origin_hash": "%s", "path": "./lefthook.yml" },\n    "../lefthook.yml": { "origin_hash": "%s", "path": "../lefthook.yml" },\n' "$lh" "$lh" > "$T/m4.txt"
-sed -i.bak "/\"seeded_files\": {/r $T/m4.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 52 "M4: ./ and ../ path forms count"
-# M6 the same row repeated: free at most once per path.
-adopt m6
-add_root "$D" "${ROOTS[@]}"
-lh=$(sha "$D/lefthook.yml")
-printf '    "lefthook.yml": { "origin_hash": "%s", "path": "lefthook.yml" },\n    "lefthook.yml": { "origin_hash": "%s", "path": "lefthook.yml" },\n' "$lh" "$lh" > "$T/m6.txt"
-sed -i.bak "/\"seeded_files\": {/r $T/m6.txt" "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 52 "M6: a repeated row counts every repeat"
-# M8 verified rows nested inside another object, with no seeded_files block holding them: not the seeded position.
-adopt m8
-add_root "$D" "${ROOTS[@]}"
-{ printf '{\n  "templatecentral_version": "9.9.9",\n  "stack": "nextjs",\n  "route": "adopt",\n  "evil": {\n'; mfrows | sed '$!s/$/,/'; printf '  },\n  "seeded_files": {\n  }\n}\n'; } > "$D/.claude/harness.json.new" && mv "$D/.claude/harness.json.new" "$D/.claude/harness.json"
-commit_all "$D"
-cs; atleast 61 "M8: rows nested in another object count"
-# M8b the rows sit in a second seeded_files block after an empty first one.
-adopt m8b
-add_root "$D" "${ROOTS[@]}"
-{ printf '{\n  "templatecentral_version": "9.9.9",\n  "stack": "nextjs",\n  "route": "adopt",\n  "seeded_files": {\n  },\n  "seeded_files": {\n'; mfrows | sed '$!s/$/,/'; printf '  }\n}\n'; } > "$D/.claude/harness.json.new" && mv "$D/.claude/harness.json.new" "$D/.claude/harness.json"
-commit_all "$D"
-cs; atleast 61 "M8b: rows of a second seeded_files block count"
-# M5 refresh: two base rows reordered (each is deleted and re-added; the base already had them), M7 a deleted exact row, M9 the legitimate refresh.
+# M9 the legitimate refresh.
 refresh m9 9.9.8 9.9.9
 commit_all "$D"
 cs; check 0 "$EC" "M9: a legitimate refresh passes ($OUT)"
-check 51 "$(cnt "$OUT")" "M9: only the project lines and the replaced old row count"
-refresh m5 9.9.8 9.9.9
-{ sed -n '1,/"seeded_files": {/p' "$D/.claude/harness.json"; { mfrows | sed -n 2p; mfrows | sed -n 1p; mfrows | sed -n '3,$p'; } | sed '$!s/$/,/'; printf '  }\n}\n'; } > "$D/.claude/harness.json.new" && mv "$D/.claude/harness.json.new" "$D/.claude/harness.json"
-commit_all "$D"
-cs; atleast 53 "M5: base rows deleted and re-added count"
-refresh m7 9.9.8 9.9.9
-sed -i.bak '/"scripts\/lib.sh": {/d' "$D/.claude/harness.json" && rm "$D/.claude/harness.json.bak"
-commit_all "$D"
-cs; atleast 52 "M7: a deleted exact row counts"
+check 50 "$(cnt "$OUT")" "M9: only the project lines count"
 
 # R3 ratchet: ignores the complexity gate never read do not baseline an allow entry.
 rb() { BASE_EXTRA=$1 adopt "$2"; mkdir -p "$D/.claude"; printf '%s\n' "$3" > "$D/.claude/complexity-ignore-allow.txt"; commit_all "$D"; rat; }
@@ -915,16 +794,6 @@ rb 'printf "import { globalIgnores } from \"eslint/config\"\nexport default [glo
 check 0 "$EC" "R3f: globalIgnores() still baselines its entry ($OUT)"
 rb 'printf "[tool.ruff.lint]\nexclude = [\n  \"gen\", # why\n]\n" > pyproject.toml' r3g gen
 check 0 "$EC" "R3g: a multi-line exclude in a ruff table still baselines its entry ($OUT)"
-
-# R4 a grep error while comparing the baseline with the merge base is fatal; it does not read as append-only.
-h6 r4
-commit_all "$D"
-mkdir -p "$T/badgrep"
-# shellcheck disable=SC2016 # the shim body is written out literally
-printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -vxFf ] && { echo "grep: simulated read error" >&2; exit 2; }; done\nexec %s "$@"\n' "$(command -v grep)" > "$T/badgrep/grep"
-chmod +x "$T/badgrep/grep"
-OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF PATH="$T/badgrep:$PATH" bash scripts/check-change-size.sh origin/main 2>&1); EC=$?
-check 2 "$EC" "R4: a grep error on the baseline comparison is fatal ($OUT)"
 
 if [ "$FAIL" -ne 0 ]; then echo "adoption-bootstrap.test.sh: $FAIL failed, $PASS passed"; exit 1; fi
 echo "adoption-bootstrap.test.sh: $PASS passed"

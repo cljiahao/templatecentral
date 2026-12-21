@@ -35,16 +35,6 @@ mapf=$(mktemp "$dir/harness.json.map.XXXXXX") || fail "cannot create a temporary
 tmp=$(mktemp "$dir/harness.json.tmp.XXXXXX") || { rm -f -- "$mapf"; fail "cannot create a temporary file in $dir"; }
 gone=$(mktemp "$dir/harness.json.gone.XXXXXX") || { rm -f -- "$mapf" "$tmp"; fail "cannot create a temporary file in $dir"; }
 trap 'rm -f -- "$mapf" "$tmp" "$gone"' EXIT
-# Compat guard= block (added by a migrate merge for a project test that reads the 7.x guard='<regex>' line): rewritten from verify-harness.sh --guard-line, which lists the guarded files once through gate-ratchet.sh. It runs before the re-hash, so the new bytes are blessed with the rest.
-vh=.claude/verify-harness.sh
-if [ -f "$vh" ] && [ ! -L "$vh" ] && grep -q '^# begin templatecentral compat guard=' "$vh"; then
-  gl=$(bash "$vh" --guard-line) || fail "cannot derive the guard= line (bash $vh --guard-line failed, see above); $vh is unchanged"
-  case "$gl" in "guard='"*"'") ;; *) fail "bash $vh --guard-line printed no guard= line; $vh is unchanged" ;; esac
-  glt=$(mktemp "$dir/verify-harness.sh.tmp.XXXXXX") || fail "cannot create a temporary file in $dir"
-  GL="$gl" awk 'index($0, "# begin templatecentral compat guard=") == 1 { print; print ENVIRON["GL"]; skip = 1; next } index($0, "# end templatecentral compat guard=") == 1 { skip = 0 } !skip { print }' "$vh" > "$glt" || { rm -f -- "$glt"; fail "rewriting the guard= block failed; $vh is unchanged"; }
-  chmod --reference="$vh" "$glt" 2>/dev/null || chmod "$(stat -f %Lp "$vh" 2>/dev/null || stat -c %a "$vh")" "$glt" || { rm -f -- "$glt"; fail "cannot set the mode of the rewritten $vh"; }
-  mv -- "$glt" "$vh"
-fi
 # Phase 1: rows of retired seeded files that are gone. They are dropped before the re-hash, because seeded-paths.txt is itself a hashed entry.
 while IFS= read -r p; do
   case "/$p/" in

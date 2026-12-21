@@ -37,7 +37,7 @@
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
 # Every variable an EXIT trap reads starts empty, so an early exit (--keep, a die) never trips set -u.
-TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF='' TCOUT='' GREGEN=0
+TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF='' TCOUT=''
 
 NEWSUF=.templatecentral-new
 NL='
@@ -1296,26 +1296,6 @@ if [ "$GB" -eq 1 ]; then
     echo "deps baseline: the project's own dependency audit runs now (network)"
     (cd "$P" && TC_DEPS_ADOPT=1 bash .claude/ci-gates.sh deps) || { echo "deps baseline: FAILED (output above); fix it, then run the refresh again or record the entries by hand"; GBRC=1; }
   fi
-  # The compat guard= block that harness-merge.sh may have added to verify-harness.sh lists the files the ratchet guards; gate-baseline.txt and dep-audit-allow.txt now exist, so the line is rewritten here from verify-harness.sh --guard-line (the same line regen-harness.sh writes; no hash in .claude/harness.json is touched), or the first push is refused with GUARD LINE SHORT.
-  VHF=$P/.claude/verify-harness.sh
-  if [ -f "$VHF" ] && [ ! -L "$VHF" ] && grep -q '^# begin templatecentral compat guard=' "$VHF"; then
-    GLN=$(cd "$P" && bash .claude/verify-harness.sh --guard-line 2>/dev/null) || GLN=
-    case "$GLN" in
-      "guard='"*"'")
-        GLT=$(mktemp "$P/.claude/.tc-refresh.XXXXXX") || die "cannot create a temp file in $P/.claude"
-        # The manifest row of verify-harness.sh is re-recorded only when the file matched it before this rewrite (a human ran regen-harness.sh after the merge): a file that already drifted stays MODIFIED for that human step.
-        VHPRE=$(sha "$VHF"); VHROW=$(sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": ".claude\/verify-harness.sh" },\{0,1\}$/\1/p' "$HJ" 2>/dev/null)
-        if GL="$GLN" awk 'index($0, "# begin templatecentral compat guard=") == 1 { print; print ENVIRON["GL"]; skip = 1; next } index($0, "# end templatecentral compat guard=") == 1 { skip = 0 } !skip { print }' "$VHF" >"$GLT" && chmod "$(mode_of "$VHF")" "$GLT" && mv -f -- "$GLT" "$VHF"; then
-          echo "guard line: rewrote the guard= block in .claude/verify-harness.sh from --guard-line (it now lists the baseline files)"
-          if [ -n "$VHROW" ] && [ "$VHROW" = "$VHPRE" ]; then
-            HJN=$(mktemp "$P/.claude/.tc-refresh.XXXXXX") || die "cannot create a temp file in $P/.claude"
-            if awk -v h="$(sha "$VHF")" '{ if (match($0, /"origin_hash": "[0-9a-f]*", "path": ".claude\/verify-harness.sh"/)) { $0 = substr($0, 1, RSTART - 1) "\"origin_hash\": \"" h "\", \"path\": \".claude/verify-harness.sh\"" substr($0, RSTART + RLENGTH); n++ } print } END { if (n != 1) exit 3 }' "$HJ" >"$HJN" && chmod "$(mode_of "$HJ")" "$HJN" && mv -f -- "$HJN" "$HJ"; then echo "guard line: re-recorded the .claude/verify-harness.sh hash in .claude/harness.json (no other row is touched)"
-            else rm -f -- "$HJN"; echo "guard line: could not re-record the verify-harness.sh hash; run: bash .claude/regen-harness.sh (a human step)"; GBRC=1; GREGEN=1; fi
-          else echo "guard line: .claude/verify-harness.sh differed from its manifest hash before this run, so the hash is left as it is; run: bash .claude/regen-harness.sh (a human step)"; GREGEN=1; fi
-        else rm -f -- "$GLT"; echo "guard line: FAILED to rewrite the guard= block; run: bash .claude/regen-harness.sh (a human step), or the first push is refused with GUARD LINE SHORT"; GBRC=1; GREGEN=1; fi ;;
-      *) echo "guard line: could not derive it (bash .claude/verify-harness.sh --guard-line failed); run: bash .claude/regen-harness.sh (a human step), or the first push is refused with GUARD LINE SHORT"; GBRC=1; GREGEN=1 ;;
-    esac
-  fi
   echo "Put .claude/gate-baseline.txt under review: it may only shrink after this change (the gate ratchet refuses growth once the merge base carries scripts/gate-baseline.sh; see harness-refresh.md)."
 fi
 
@@ -1356,15 +1336,13 @@ NEXT_BASE=0
 if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 0 ] && [ -d "$P/scripts" ] && [ ! -e "$P/.claude/gate-baseline.txt" ] && { [ "$ROUTE" = adopt ] || [ "$TOOLGAP" -eq 1 ]; }; then NEXT_BASE=1; fi
 NEXT_ENV=0
 if [ "$FAILED" -eq 0 ] && [ -n "${ENVSTALE_STEPS:-}" ]; then NEXT_ENV=1; fi
-NEXT_REGEN=0
-if [ "$GREGEN" -eq 1 ]; then NEXT_REGEN=1; fi
 [ "$FAILED" -eq 0 ] || NEXT_PRE=0
 [ "$FAILED" -eq 0 ] || NEXT_LH=0
 if [ "$FAILED" -eq 0 ]; then
-  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
+  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
   else echo "Review with git diff, then commit the refresh as one change."; fi
 fi
-if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_REGEN" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then
+if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then
   if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
   nstep=0
   if [ "$NEXT_LH" -eq 1 ]; then
@@ -1393,11 +1371,7 @@ EOF2
     nstep=$((nstep + 1))
     echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
-    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It also rewrites the guard= line of verify-harness.sh when a merge added one, and re-records that file's hash, so no regen-harness.sh step follows unless the run prints one. It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
-  fi
-  if [ "$NEXT_REGEN" -eq 1 ]; then
-    nstep=$((nstep + 1))
-    echo "  $nstep. Run \`bash .claude/regen-harness.sh\` in the project (a human step; it re-hashes the seeded files and rewrites the guard= line): the refresh could not rewrite the guard= line or re-record the verify-harness.sh hash itself (see the guard line message above), and the first push is refused with GUARD LINE SHORT or MODIFIED until it runs."
+    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit.  It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then
     nstep=$((nstep + 1))

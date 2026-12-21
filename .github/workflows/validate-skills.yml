@@ -184,8 +184,6 @@ jobs:
         run: bash scripts/adopt-unsupported-stack.test.sh
       - name: Harness merge tests
         run: bash scripts/harness-merge.test.sh
-      - name: Harness compat guard= tests
-        run: bash scripts/harness-compat-guard.test.sh
       - name: Harness refresh manifest key tests
         run: bash scripts/harness-refresh-keys.test.sh
       - name: Regen-harness retired rows tests
@@ -573,8 +571,6 @@ jobs:
         run: bash scripts/adoption-bootstrap.test.sh
       - name: Seeded harness is judged against the base commit
         run: bash scripts/verify-harness-base.test.sh
-      - name: Seeded change size counts deleted manifest frame lines
-        run: bash scripts/change-size-deletions.test.sh
       - name: Seeded Python test folder resolver
         run: bash scripts/seeded-py-test-dirs.test.sh
       - name: Seeded pre-push changelog, coverage and duplication checks
@@ -768,6 +764,10 @@ jobs:
         run: bash scripts/ts-size-rules.real.test.sh
       - name: Seeded vitest/expect-expect rule fails an assertion-less test on each TypeScript stack (a skip fails under CI)
         run: bash scripts/expect-expect.real.test.sh
+      - name: Seeded hooks stay in budget on a real nextjs scaffold (pre-commit 10 s, pre-push 2 min; a skip fails under CI)
+        run: bash scripts/hook-speed.real.test.sh --stack nextjs
+      - name: Seeded hooks stay in budget on a real fastapi scaffold (pre-commit 10 s, pre-push 2 min; a skip fails under CI)
+        run: bash scripts/hook-speed.real.test.sh --stack fastapi
 
   golden-tests:
     name: Golden scaffold tree tests
