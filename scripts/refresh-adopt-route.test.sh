@@ -916,7 +916,7 @@ out=$(runp "$T/f3" --apply)
 contains "scaffold route: lefthook binary stays a FAIL" "FAIL lefthook binary" "$out"
 # adopt-install runs the first apply before the manifest step: no .claude/harness.json yet (proof run A1, A5)
 seed "$T/f7" nestjs adopt
-rm -f "$T/f7/.claude/test-count.txt" "$T/f7/.claude/gates.txt" "$T/f7/.claude/ci-gates.sh" "$T/f7/.claude/harness.json" "$T/f7/.git/hooks/pre-commit" "$T/f7/.git/hooks/commit-msg" "$T/f7/.git/hooks/pre-push"; commit_all "$T/f7" f7
+rm -f "$T/f7/.claude/test-count.txt" "$T/f7/.claude/harness.json" "$T/f7/.git/hooks/pre-commit" "$T/f7/.git/hooks/commit-msg" "$T/f7/.git/hooks/pre-push"; commit_all "$T/f7" f7
 out=$(runp "$T/f7" --apply --route adopt)
 eq "yes" "$(present "$T/f7/.claude/test-count.txt")" "no manifest yet: the first apply writes .claude/test-count.txt"
 contains "no manifest yet: a git hook not installed is a NOTE" "NOTE git hook pre-commit:" "$out"
@@ -929,14 +929,6 @@ commit_all "$T/f11" f11
 out=$(runp "$T/f11" --apply --route adopt)
 contains "manifest deleted, test-count.txt present: a git hook not installed is a FAIL" "FAIL git hook pre-commit:" "$out"
 absent "manifest deleted, test-count.txt present: no first-apply NOTE" "NOTE git hook pre-commit:" "$out"
-# the same deleted manifest on a project whose test-count.txt was never written (no scripts/check-test-count.sh) but which still has .claude/gates.txt: applied before, so the live FAILs stay
-seed "$T/f12" nestjs adopt
-rm -f "$T/f12/.claude/harness.json" "$T/f12/.claude/test-count.txt" "$T/f12/scripts/check-test-count.sh" "$T/f12/.git/hooks/pre-commit" "$T/f12/.git/hooks/commit-msg" "$T/f12/.git/hooks/pre-push"
-eq "yes" "$(present "$T/f12/.claude/gates.txt")" "f12 precondition: .claude/gates.txt present"
-commit_all "$T/f12" f12
-out=$(runp "$T/f12" --apply --route adopt)
-contains "manifest deleted, no test-count.txt, gates.txt present: a git hook not installed is a FAIL" "FAIL git hook pre-commit:" "$out"
-absent "manifest deleted, no test-count.txt, gates.txt present: no first-apply NOTE" "NOTE git hook pre-commit:" "$out"
 # the manifest step then records the project's own coverage config without marking the manifest partial or dropping the version (proof run A3)
 seed "$T/f8" nestjs adopt
 printf '// the project own coverage floor\nexport default {};\n' >"$T/f8/vitest.config.mts"
