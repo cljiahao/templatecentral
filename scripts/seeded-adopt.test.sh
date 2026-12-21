@@ -327,6 +327,9 @@ check "1" "$(grep -cxF -- '*.tsbuildinfo' "$A/.gitignore")" "adopt does not repe
 before=$(cat "$A/.gitignore")
 TC_STACK=vite-react TC_PART=adopt bash "$SHARED/tc-copy.sh" "$A" > /dev/null 2>&1
 check "$before" "$(cat "$A/.gitignore")" "a second adopt changes nothing"
+# The knip.jsonc adopt writes lists jscpd (declared by adopt, run by name, never imported) so raw knip does not report it unused; the file stays valid once comments are stripped.
+check "yes" "$(grep -q '"ignoreDependencies": \["jscpd"\]' "$A/knip.jsonc" && echo yes || echo no)" "adopt's knip.jsonc ignores the jscpd devDependency"
+check "ok" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"");const j=JSON.parse(t);console.log(Array.isArray(j.ignoreDependencies)&&j.ignore?"ok":"bad")' "$A/knip.jsonc" 2>&1)" "adopt's knip.jsonc parses as JSON once comments are stripped"
 # A CRLF .gitignore: lines it already has are not added again, and the file keeps CRLF.
 AC="$T/adopt-crlf"
 mkdir -p "$AC"

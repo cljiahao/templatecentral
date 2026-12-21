@@ -40,6 +40,22 @@
 #   changed nothing else. The golden hashes depend on template content, not on the version, and
 #   pristine-hashes.txt is regenerated from the tag after the release, not in the release PR.
 #
+#   Fold PR (a CHANGELOG.md change with both version values unchanged and the top release heading
+#   the same as at the merge base): folds every fragment into that existing top section, to
+#   re-release a version whose tag is moved. Tried first; when a rule fails, the failures print and
+#   the release rules above then fail (no bump). Rules, each reported as "fold rule N":
+#     1. CHANGELOG.md is modified in place: status M, regular file.
+#     2. Nothing under changelog.d/ is added or modified; the deleted fragments equal the set at
+#        the merge base (at least one, none left); README.md is never deleted.
+#     3. Changed paths are CHANGELOG.md and those deletions only (a version file, even with a
+#        whitespace edit, fails).
+#     4. The top heading is "## [N.N.N] — YYYY-MM-DD" and N.N.N equals plugin.json "version" and
+#        harness.json "templatecentral_version" at HEAD.
+#     5. "## [Unreleased]" has no entry at the merge base or at HEAD.
+#     6. Replay: the merge base CHANGELOG.md, fragments and plugin.json, run through
+#        changelog-assemble.sh --fold, equal HEAD's CHANGELOG.md byte for byte (so no older entry
+#        or section changes).
+#
 # Catches: no fragment added; unknown category; empty fragment; a fragment that breaks the rules
 #   of changelog-lib.sh, cl_content_ok. Bytes: any control byte but LF (CR, TAB, NUL, ESC, DEL), a
 #   last line with no newline, invalid UTF-8 (overlong, surrogate, stray or lone byte), an
@@ -68,6 +84,7 @@
 #   assemble script, the lib, this check and the workflow), an extra or duplicate key in a version
 #   file, a version that is not greater; CHANGELOG.md deleted or type-changed; a malformed
 #   heading.
+# Does not catch (fold): whether moving the tag is wise; fragment wording beyond cl_content_ok.
 # Does not catch: a reworded fragment whose meaning changed; deleting a fragment a reviewer wanted
 #   kept (the output lists each one; the reviewer decides); a fragment whose text is wrong or meaningless; inline Markdown inside a valid
 #   line that cannot open a block or hide a backtick: emphasis, entity references (&lt;), bare
@@ -340,6 +357,83 @@ if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
   fi
   die "no fragment added: create $CL_DIR/<slug>.<${CL_CATEGORIES// /|}>.md ($CL_DIR/README.md)"
 fi
+
+# Fold PR: see the header. Candidate when CHANGELOG.md changes, both version values are the same
+# at the merge base and HEAD, and the top release heading did not change. A failed fold prints its
+# rules and falls through to the release rules, which then fail for want of a version bump.
+fold() { echo "changelog-check: fold rule $1 failed: $2" >&2; n_fold=$((n_fold + 1)); }
+top_heading() { awk '/^## \[Unreleased\]/ { u = 1; next } u && /^## \[/ { print; exit }' "$1"; }
+fold_try() {
+  local p st nm rest name asm re_h hv version date heading vk
+  n_fold=0
+  git cat-file blob "$mb:CHANGELOG.md" > "$work/base" 2>/dev/null || return 1
+  cl_unreleased_entries "$work/base" > "$work/baseentries" || return 1
+  [[ $(top_heading "$work/base") == "$(top_heading "$work/new")" ]] || return 1
+  for p in .claude-plugin/plugin.json:version .claude/harness.json:templatecentral_version; do
+    git cat-file -e "$mb:${p%%:*}" 2>/dev/null && ver_same "${p%%:*}" "${p##*:}" || return 1
+  done
+  if [[ $cl_status != M || ( $cl_mode != 100644 && $cl_mode != 100755 ) ]]; then
+    fold 1 "CHANGELOG.md must be modified in place as a file (status $cl_status, mode $cl_mode)"
+  fi
+  : > "$work/fdel"
+  while IFS= read -r -d '' meta && IFS= read -r -d '' p; do
+    read -r _ nm _ _ st <<< "$meta"
+    if [[ $p == CHANGELOG.md ]]; then continue; fi
+    if [[ $p == "$CL_DIR"/* ]]; then
+      rest=${p#"$CL_DIR"/}
+      if [[ $st == D && $rest != */* && $rest != README.md ]] && cl_name_category "$rest" >/dev/null; then
+        printf '%s\n' "$rest" >> "$work/fdel"
+      else
+        fold 2 "$(printable "$p"): only deleting a valid fragment is allowed in a fold PR (status $st)"
+      fi
+      continue
+    fi
+    fold 3 "$(printable "$p") is not on the fold allow-list"
+  done < "$work/raw"
+  [[ $n_bad -eq 0 ]] || fold 2 "an added fragment is invalid"
+  git ls-tree -r -z --name-only "$mb" -- "$CL_DIR" > "$work/fbasels" || return 1
+  : > "$work/fbase"
+  while IFS= read -r -d '' p; do
+    name=${p#"$CL_DIR"/}
+    [[ $name != README.md ]] || continue
+    if [[ $name == */* ]] || ! cl_name_category "$name" >/dev/null; then
+      fold 2 "merge base holds an invalid fragment path: $(printable "$p")"; continue
+    fi
+    printf '%s\n' "$name" >> "$work/fbase"
+  done < "$work/fbasels"
+  LC_ALL=C sort "$work/fbase" > "$work/fbase.s"; LC_ALL=C sort "$work/fdel" > "$work/fdel.s"
+  [[ -s $work/fbase.s ]] || fold 2 "the merge base has no fragments to fold"
+  cmp -s "$work/fbase.s" "$work/fdel.s" \
+    || fold 2 "deleted fragments differ from the merge-base set (all must be folded, none left)"
+  heading=$(top_heading "$work/new")
+  re_h='^## \[([0-9]+\.[0-9]+\.[0-9]+)\] — ([0-9]{4}-[0-9]{2}-[0-9]{2})$'
+  if [[ ! $heading =~ $re_h ]]; then
+    fold 4 "the top release heading must be '## [N.N.N] — YYYY-MM-DD', got '$(printable "$heading")'"
+  else
+    version=${BASH_REMATCH[1]}
+    for p in .claude-plugin/plugin.json:version .claude/harness.json:templatecentral_version; do
+      vk=${p##*:}
+      hv=$(git cat-file blob "HEAD:${p%%:*}" 2>/dev/null \
+        | sed -n 's/^[[:space:]]*"'"$vk"'"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
+      [[ $hv == "$version" ]] || fold 4 "${p%%:*} \"$vk\" '$hv' does not equal the heading version $version"
+    done
+  fi
+  [[ ! -s $work/entries && ! -s $work/baseentries ]] \
+    || fold 5 "'## [Unreleased]' has an entry at the merge base or at HEAD"
+  [[ $n_fold -eq 0 ]] || return 1
+  mkdir "$work/freplay" || return 1
+  git archive "$mb" CHANGELOG.md "$CL_DIR" .claude-plugin/plugin.json | tar -x -C "$work/freplay" || return 1
+  git -C "$work/freplay" init -q || return 1
+  asm="$here/changelog-assemble.sh"
+  if ! (cd "$work/freplay" && bash "$asm" --fold) > "$work/freplay.log" 2>&1; then
+    cat "$work/freplay.log" >&2
+    fold 6 "changelog-assemble.sh --fold refuses the merge-base tree"; return 1
+  fi
+  cmp -s "$work/freplay/CHANGELOG.md" "$work/new" \
+    || { fold 6 "CHANGELOG.md differs from the changelog-assemble.sh --fold replay of the merge base"; return 1; }
+  echo "changelog-check: ok (fold PR $version: replay matches, $(wc -l < "$work/fdel" | tr -d ' ') fragment(s) folded)"
+}
+if [[ $cl_seen -eq 1 ]] && fold_try; then exit 0; fi
 
 echo "changelog-check: CHANGELOG.md is in the diff, so this PR must be a release PR" >&2
 cat "$work/relq" >&2

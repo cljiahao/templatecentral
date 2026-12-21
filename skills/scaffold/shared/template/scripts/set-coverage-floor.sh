@@ -6,11 +6,8 @@
 # An existing floor at or above F is kept (a value above 80 stays); a lower one is raised to F; nothing is ever lowered. It prints "Coverage floor set at adoption (review): F, measured L" for the adoption PR.
 # Exit 2 with a message, and nothing written, when it cannot measure or cannot find exactly one place to write. The agent never picks the number.
 # --check reads no tests: it exits 0 when the config holds a line floor above 0, 1 when it holds none, 2 when the config cannot be read. check-shared-gates.sh calls it before the pre-push coverage check.
-# Will not catch (documented limits, one per line):
-# - a floor written in a comment or a string: the first lines value after the thresholds key is read, line by line; a second lines key in that block, or a second fail_under in the report section, exits 2
-# - a config that is not one plain vitest, vite or jest file, or one pyproject.toml or .coveragerc: it refuses and the floor is set by hand
-# - the pythonpath setting is read only from [tool.pytest.ini_options] in pyproject.toml, as plain strings (see py_pythonpath below); it is exported as PYTHONPATH for the coverage run
-# - a vitest.workspace file, a setup.cfg or tox.ini [coverage:] section, or a jest key in package.json: these are not read
+# Limits: the first lines or fail_under value after its key is read line by line (comments skipped); a second one, a non-plain value, or a config that is not one plain vitest, vite or jest file or one pyproject.toml or .coveragerc exits 2 and the floor is set by hand.
+# Not read: a vitest.workspace file, a setup.cfg or tox.ini [coverage:] section, a jest key in package.json, a pythonpath outside [tool.pytest.ini_options] in pyproject.toml.
 set -uo pipefail
 
 mode=run
@@ -31,33 +28,22 @@ refuse() { stop 2 "$1"; }
 plain_num() { case "$1" in '' | *[!0-9.]* | .* | *. | *.*.*) return 1 ;; esac; }
 positive() { [ "$(awk -v v="$1" 'BEGIN { print (v + 0 > 0) ? 1 : 0 }')" -eq 1 ]; }
 
-# py_pythonpath: the folders of [tool.pytest.ini_options] pythonpath in pyproject.toml, as absolute paths joined with ":". Prints nothing when the project declares none. pytest reads the same key itself; the scripts also export it as PYTHONPATH so the tests, the coverage run and the pytest versions below 7 all resolve imports the same way, whatever folder the script runs from. Exit 1 with a message when an entry is not a plain relative folder (absolute path, "..", symlink); an entry that is not a folder yet is skipped, as pytest does.
-# Will not catch: a pythonpath key that is not a plain string or array of plain strings on its own lines, a comment inside the array that holds a quote, or a setting kept in pytest.ini, tox.ini or setup.cfg (set it in pyproject.toml).
+# py_pythonpath: the folders of [tool.pytest.ini_options] pythonpath in pyproject.toml (a string or an array of plain strings), as absolute paths joined with ":". Prints nothing when none is declared or the form is not one it reads; an entry that is not a folder is skipped, as pytest does. Exported as PYTHONPATH for the coverage run.
 py_pythonpath() {
   [ -f pyproject.toml ] || return 0
-  local entries e out=
-  entries=$(awk '
+  local e out=
+  while IFS= read -r e; do
+    [ -d "$e" ] || continue
+    out="$out${out:+:}$PWD/${e#./}"
+  done < <(awk '
     /^[ \t]*\[/ && !inarr { insec = ($0 ~ /^\[tool\.pytest\.ini_options\][ \t]*(#.*)?$/) ? 1 : 0; next }
     insec && !inarr && /^pythonpath[ \t]*=/ { inarr = 1; sub(/^pythonpath[ \t]*=[ \t]*/, "") }
     inarr {
-      line = $0; sub(/[ \t]#.*$/, "", line)
-      buf = buf " " line
-      if (buf ~ /^[ \t]*\[/) { if (buf ~ /\]/) { inarr = 0; done = 1 } } else { inarr = 0; done = 1 }
+      line = $0; sub(/[ \t]#.*$/, "", line); buf = buf " " line
+      if (buf ~ /^[ \t]*\[/) { if (buf ~ /\]/) exit } else exit
     }
-    done { exit }
-    END {
-      while (match(buf, /"[^"]*"|'"'"'[^'"'"']*'"'"'/)) { print substr(buf, RSTART + 1, RLENGTH - 2); buf = substr(buf, RSTART + RLENGTH) }
-    }
-  ' pyproject.toml) || return 1
-  while IFS= read -r e; do
-    [ -n "$e" ] || continue
-    case "$e" in
-      /* | .. | ../* | */.. | */../* | -* | *:*) echo "pythonpath entry '$e' in pyproject.toml must be a relative folder inside the project, without '..' or ':'" >&2; return 1 ;;
-    esac
-    if [ -L "$e" ]; then echo "pythonpath entry '$e' in pyproject.toml is a symlink; use a real folder of the project" >&2; return 1; fi
-    [ -d "$e" ] || continue
-    out="$out${out:+:}$PWD/${e#./}"
-  done < <(printf '%s\n' "$entries")
+    END { while (match(buf, /"[^"]*"|\047[^\047]*\047/)) { print substr(buf, RSTART + 1, RLENGTH - 2); buf = substr(buf, RSTART + RLENGTH) } }
+  ' pyproject.toml)
   printf '%s\n' "$out"
 }
 
@@ -218,7 +204,7 @@ else
     . .venv/bin/activate
     set -u
   fi
-  pp=$(py_pythonpath) || refuse "fix the pythonpath setting in pyproject.toml (message above)"
+  pp=$(py_pythonpath)
   if [ -n "$pp" ]; then export PYTHONPATH="$pp${PYTHONPATH:+:$PYTHONPATH}"; fi
   [ -f scripts/py-test-dirs.sh ] || refuse "scripts/py-test-dirs.sh is missing, so the test folders cannot be resolved; restore it with templatecentral:migrate"
   dirs=$(bash scripts/py-test-dirs.sh) || refuse "scripts/py-test-dirs.sh found no test folder (message above)"
