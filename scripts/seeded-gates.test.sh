@@ -985,9 +985,14 @@ check 0 "$?" "commit-msg accepts a 100 character description"
 OUT=$(clean bash "$SH/.lefthook/commit-msg.sh" "$T/cm-bare.txt" 2>&1)
 check 1 "$?" "commit-msg rejects a subject that only starts like a merge"
 
+# seed_comments_gate: the files the merged comments gate needs in the repo at $R: the narration patterns, check-comments.sh, both readers and lib.sh (newrepo copies lib.sh).
+seed_comments_gate() {
+  cp "$SH/.claude/comment-hygiene-patterns.txt" "$R/.claude/"
+  cp "$SH/scripts/check-comments.sh" "$SH/scripts/check-comments.py" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/check-comments.mjs" "$R/scripts/"
+}
 newrepo cg-comment
 g checkout -q main
-cp "$SH/.claude/comment-hygiene-patterns.txt" "$R/.claude/"
+seed_comments_gate
 g add -A
 g commit -q -m patterns
 g checkout -q -B work main
@@ -1000,7 +1005,7 @@ check 1 "$?" "comments gate flags a marker comment of 200 KB ($(printf '%s' "$OU
 has "src/a.ts:" "$OUT" "comments gate names the file with the 200 KB marker comment"
 newrepo cg-comment-none
 g checkout -q main
-cp "$SH/.claude/comment-hygiene-patterns.txt" "$R/.claude/"
+seed_comments_gate
 g add -A
 g commit -q -m patterns
 g checkout -q -B work main
@@ -1010,12 +1015,15 @@ g commit -q -m work
 g update-ref refs/remotes/origin/main main
 OUT2=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh comments main 2>&1)
 RC2=$?
-check 0 "$RC2" "comments gate passes a 200 KB comment with no marker ($OUT2)"
+# The 200 KB line breaks the 120-character shape rule, so the gate fails; the narration scan must still read it and name no marker.
+check 1 "$RC2" "comments gate fails a 200 KB comment on the length rule alone ($(printf '%s' "$OUT2" | tail -c 300))"
+has "comments/length" "$OUT2" "comments gate names the length rule for the 200 KB comment"
+hasnt "Change-narration" "$OUT2" "comments gate reads a 200 KB comment with no marker and flags no narration"
 
 # The comments gate carries the change-narration check the pre-commit comment-hygiene block used to warn about.
 newrepo cg-narration
 g checkout -q main
-cp "$SH/.claude/comment-hygiene-patterns.txt" "$R/.claude/"
+seed_comments_gate
 g add -A
 g commit -q -m patterns
 g checkout -q -B work main

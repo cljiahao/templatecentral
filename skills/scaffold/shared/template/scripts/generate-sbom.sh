@@ -21,7 +21,7 @@ die() {
   exit 2
 }
 . "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "generate-sbom: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
-declare -F tc_lib_loaded > /dev/null && declare -F need_helper > /dev/null || { echo "generate-sbom: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
+declare -F tc_lib_loaded > /dev/null && declare -F need_py_helper > /dev/null || { echo "generate-sbom: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 fail() {
   printf 'generate-sbom: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 1
@@ -106,7 +106,7 @@ if [ -f requirements.txt ] || [ -f pyproject.toml ]; then has_py=1; fi
 if [ "$has_pnpm" -eq 0 ] && [ "$has_py" -eq 0 ]; then
   die "no package.json, requirements.txt or pyproject.toml here. Run it from the project root."
 fi
-if [ "$has_py" -eq 1 ]; then need_helper "$helper"; fi
+if [ "$has_py" -eq 1 ]; then need_py_helper "$helper"; fi
 
 pnpm_out=$out
 py_out=$out

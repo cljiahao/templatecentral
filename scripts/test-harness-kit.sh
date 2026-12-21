@@ -1552,7 +1552,7 @@ gate_support() {
     bundle) echo ".claude/bundle-budget.txt" ;;
     changesize) echo ".claude/change-size-exclude.txt" ;;
     duptests) echo "scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py" ;;
-    commentshape) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
+    comments) echo "scripts/check-comments.mjs scripts/check-comments.py" ;;
   esac
 }
 
@@ -1983,7 +1983,7 @@ out=$(gate_verify); check 2 "$?" "verify-harness fails when gates.txt is missing
 cp "$KIT/gates.txt" "$GV/.claude/gates.txt"; printf 'broken\n' >> "$GV/.claude/gates.txt"
 out=$(gate_verify); check 2 "$?" "verify-harness fails on a malformed manifest line"
 bash "$KIT/ci-gates.sh" list > "$T/gl.txt" 2>&1
-check "testbudget secrets deps changelog comments commentshape duptests exclusions deadcode contract importlinter ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount redonbase diffcover smoke" "$(tr '\n' ' ' < "$T/gl.txt" | sed 's/ $//')" "ci-gates list prints only the gates ci-gates.sh runs, in manifest order"
+check "testbudget secrets deps changelog comments duptests exclusions deadcode contract importlinter ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount redonbase diffcover smoke" "$(tr '\n' ' ' < "$T/gl.txt" | sed 's/ $//')" "ci-gates list prints only the gates ci-gates.sh runs, in manifest order"
 bash "$KIT/ci-gates.sh" harness > "$T/gu.txt" 2>&1
 check 2 "$?" "ci-gates harness is a usage error (the control for the list check below)"
 while IFS= read -r lg; do
@@ -2099,6 +2099,8 @@ gate_repo() {
   mkdir -p "$r/src" "$r/.claude/hooks" "$r/.github/workflows" "$r/azure-pipelines"
   touch "$r/src/a.ts" "$r/.claude/hooks/x.sh" "$r/.github/workflows/ci.yml" "$r/azure-pipelines/ci.yml"
   cp "$TPL/template/.claude/comment-hygiene-patterns.txt" "$r/.claude/comment-hygiene-patterns.txt"
+  mkdir -p "$r/scripts"
+  cp "$TPL/template/scripts/lib.sh" "$TPL/template/scripts/check-comments.sh" "$TPL/template/scripts/check-comments.py" "$TPL/template-ts/scripts/check-comments.mjs" "$r/scripts/"
   git -C "$r" add -A && git -C "$r" "${GIT_ID[@]}" commit -qm base
   git -C "$r" update-ref refs/remotes/origin/main HEAD
   echo "$r"
@@ -2128,6 +2130,10 @@ printf '// Added retry on timeout\nconst c = 1\n' > "$r/src/c.ts"
 git -C "$r" add -A && git -C "$r" "${GIT_ID[@]}" commit -qm narr
 expect_gate 1 comments "$r" "fails a change-narration comment"
 expect_gate 0 comments "$r" "honours skip-comment-check" "skip-comment-check"
+printf 'const d = 1 // trailing note\n' > "$r/src/d.ts"
+git -C "$r" add -A && git -C "$r" "${GIT_ID[@]}" commit -qm shape
+expect_gate 1 comments "$r" "fails a comment-shape finding"
+expect_gate 1 comments "$r" "skip-comment-check does not skip a comment-shape finding" "skip-comment-check"
 
 # ── deps gate (ci-gates.sh deps) ──────────────────────────────────────────────
 

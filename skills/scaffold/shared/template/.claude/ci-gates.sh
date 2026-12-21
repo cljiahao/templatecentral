@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]
+# CI merge gates for GitHub Actions and Azure Pipelines: ci-gates.sh <secrets|changelog|comments|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]
 set -uo pipefail
 gate=${1:-}
 branch=${2:-}
@@ -17,8 +17,11 @@ DIFF_COVER_FAIL_UNDER=80
 # Exported so the value is a declared setting for tools that read it; no gate here runs jscpd.
 export JSCPD_VERSION
 
-fail() {
+error_line() {
   if [ -n "${TF_BUILD:-}" ]; then echo "##vso[task.logissue type=error]$1"; else echo "::error::$1"; fi
+}
+fail() {
+  error_line "$1"
   exit 1
 }
 # fail_rc <rc> <setup-message> <finding-message>: gate scripts exit 1 for a finding and 2 for a setup error; both fail, with the text that fits.
@@ -100,7 +103,7 @@ pr_only() {
 }
 
 case "$gate" in
-  secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke)
+  secrets|changelog|comments|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke)
     gate_listed "$gate" || fail "gate '$gate' is not listed in .claude/gates.txt"
     ;;
   list)
@@ -194,11 +197,19 @@ EOF
       done < <(git --literal-pathspecs diff -U0 --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f" | grep '^+' | grep -vE '^\+\+\+' | sed 's/^+//' | grep -E '^[[:space:]]*(#|//|\*|"""|/\*\*?)')
     done < <(git diff -z --name-only "$bref"...HEAD)
     rm -f "$strict_patterns"
-    if [ -n "$flagged" ]; then
-      bypassed skip-comment-check && exit 0
+    narration_rc=0
+    if [ -n "$flagged" ] && ! bypassed skip-comment-check; then
       printf '%s\n' "$flagged"
-      fail "Change-narration comments found (listed above). State WHAT the code does now, or apply the 'skip-comment-check' label."
+      error_line "Change-narration comments found (listed above). State WHAT the code does now, or apply the 'skip-comment-check' label."
+      narration_rc=1
     fi
+    # The comment-shape check runs even when the label skipped the narration check, and after a narration finding so one run lists both.
+    gate_script scripts/check-comments.sh
+    shape_rc=0
+    bash scripts/check-comments.sh "$bref" || shape_rc=$?
+    [ "$shape_rc" -eq 0 ] && [ "$narration_rc" -eq 0 ] && exit 0
+    [ "$shape_rc" -eq 0 ] || error_line "a comment this change adds breaks the comment rules, or the gate could not run (output above). Delete the comment or shorten it to one reason; never add a disable."
+    exit 1
     ;;
   ratchet)
     pr_only
@@ -689,11 +700,6 @@ JS
     gate_script scripts/check-licences.sh
     bash scripts/check-licences.sh || fail "licence check failed (output above). Install the dependencies first; change .claude/allowed-licences.txt only after a licence review."
     ;;
-  commentshape)
-    pr_only
-    gate_script scripts/check-comments.sh
-    bash scripts/check-comments.sh "$bref" || fail "a comment this change adds breaks the comment rules, or the gate could not run (output above). Delete the comment or shorten it to one reason; never add a disable."
-    ;;
   duptests)
     gate_script scripts/check-duplicate-tests.sh
     bash scripts/gate-baselined.sh duplicate-tests -- bash scripts/check-duplicate-tests.sh || fail "a test holds no assertion, or the gate could not run (output above). Assert on the result."
@@ -765,7 +771,7 @@ JS
     bash scripts/smoke.sh || fail "the app did not build, start and answer 2xx (output above). Fix what the log shows; do not raise SMOKE_TIMEOUT to hide a slow or broken start."
     ;;
   *)
-    echo "usage: ci-gates.sh <secrets|changelog|comments|commentshape|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]" >&2
+    echo "usage: ci-gates.sh <secrets|changelog|comments|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke|list> [base-branch]" >&2
     exit 2
     ;;
 esac
