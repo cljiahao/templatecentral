@@ -20,8 +20,7 @@ Next.js 16 App Router · TypeScript strict · shadcn/ui · TanStack Query v5 · 
 - No secrets in `NEXT_PUBLIC_*`
 - Comments: default none; at most one short why-line
 - Tests: one per behaviour, parametrize siblings, none for constants, types or framework behaviour
-- Local gates: lint (complexity ≤15), types, coverage floor, duplication ≤3%; CI only: dependency audit (network); no hotspot check
-- Gate fails: fix the code, never exclude or suppress; baselines move only via `scripts/gate-baseline.sh` or `scripts/set-coverage-floor.sh`; never weaken or skip a gate. See `docs/harness.md`
+- Gates enforce the limits (types, complexity, coverage, duplication, no suppressions): on a failure fix the code, never loosen or skip a gate. See `docs/harness.md`
 
 ## Project-Specific Notes
 <!-- [[post-harness]] — reserved for meta-harness integration (see FUTURE.md) -->
