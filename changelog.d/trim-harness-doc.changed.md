@@ -1,0 +1,1 @@
+- Seeded `docs/harness.md` trimmed: repeated pointers, the duplicated ratchet bullets and the repeated 913-test measurement are folded into one statement each, and the comment check is named as the single `comments` gate.
