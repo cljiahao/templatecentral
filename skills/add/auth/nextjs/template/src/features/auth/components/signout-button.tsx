@@ -14,7 +14,7 @@ export function SignOutButton({
   redirectTo = '/',
   children = 'Sign out',
   ...buttonProps
-}: SignOutButtonProps) {
+}: Readonly<SignOutButtonProps>) {
   const router = useRouter();
 
   async function handleSignOut() {

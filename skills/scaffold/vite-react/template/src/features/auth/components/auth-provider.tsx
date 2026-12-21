@@ -23,7 +23,7 @@ interface AuthProviderProps {
 }
 
 // Dev bypass, tree-shaken in production; keep the ENV.IS_DEV guard.
-export function AuthProvider({ children }: AuthProviderProps) {
+export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
   const [user, setUser] = useState<AuthUser | null>(ENV.IS_DEV ? DEV_USER : null);
   const [isLoading] = useState(false);
 

@@ -24,7 +24,7 @@ export function CustomDialog({
   description,
   children,
   ...dialogProps
-}: CustomDialogProps) {
+}: Readonly<CustomDialogProps>) {
   return (
     <Dialog {...dialogProps}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}

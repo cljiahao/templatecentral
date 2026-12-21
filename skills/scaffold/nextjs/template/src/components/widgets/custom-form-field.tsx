@@ -12,7 +12,12 @@ interface CustomFormFieldProps {
   children: ReactElement<Record<string, unknown>>;
 }
 
-export function CustomFormField({ name, label, description, children }: CustomFormFieldProps) {
+export function CustomFormField({
+  name,
+  label,
+  description,
+  children,
+}: Readonly<CustomFormFieldProps>) {
   const { control } = useFormContext();
 
   return (

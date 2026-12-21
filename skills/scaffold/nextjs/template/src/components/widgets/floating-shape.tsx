@@ -13,7 +13,7 @@ export function FloatingShape({
   alt = '',
   imageClassName,
   className,
-}: FloatingShapeProps) {
+}: Readonly<FloatingShapeProps>) {
   return (
     <div
       aria-hidden="true"

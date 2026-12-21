@@ -4,7 +4,7 @@ interface BrandTextProps {
   className?: string;
 }
 
-export function BrandText({ className }: BrandTextProps) {
+export function BrandText({ className }: Readonly<BrandTextProps>) {
   return (
     <>
       <span className="text-brand-gradient">template</span>

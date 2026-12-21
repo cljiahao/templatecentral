@@ -11,7 +11,7 @@ interface LinkListProps {
   className?: string;
 }
 
-export function LinkList({ links, className }: LinkListProps) {
+export function LinkList({ links, className }: Readonly<LinkListProps>) {
   return (
     <div className="flex items-center gap-6">
       {links.map((link) => (
