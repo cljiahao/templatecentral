@@ -1,0 +1,1 @@
+- Seeded `AGENTS.md`: the two gate-restating rule lines per stack became one intent line pointing to `docs/harness.md`, and the AI Harness tail is shorter (about 330 bytes less always-loaded per stack; the AGENTS.md cap drops to 2200).
