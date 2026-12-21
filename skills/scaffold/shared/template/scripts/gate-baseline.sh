@@ -323,6 +323,9 @@ cmd_prune() {
 cmd_growth() {
   [ $# -ge 1 ] || die "usage: gate-baseline.sh growth <base-ref> [<head-ref>]"
   local base=$1 head=${2:-HEAD} intro=0
+  case "$BREL" in
+    /*|..|../*|*/..|*/../*) die "growth needs a baseline path inside the project directory (relative, no .. segment), not $BREL" ;;
+  esac
   base=$(full_ref "$base")
   command -v git >/dev/null 2>&1 || die "git not found"
   git -C "$ROOT" rev-parse --verify -q "$base^{commit}" >/dev/null || die "$base is not a commit"
