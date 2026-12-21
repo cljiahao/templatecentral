@@ -169,8 +169,8 @@ gate_lines() { entries "$BPATH" | awk -F'\t' -v g="$1" '$1 == g { print $2 "\t" 
 # validate_file <path> <label>: prints each problem, returns 1 when there is any.
 validate_file() {
   local f=$1 label=$2 out
-  if [ -L "$f" ]; then echo "gate-baseline: $label is a symlink" >&2; return 1; fi
-  if [ ! -f "$f" ]; then echo "gate-baseline: $label is missing" >&2; return 1; fi
+  if [ -L "$f" ]; then echo "gate-baseline: $label is a symlink; replace it with the regular file (restore it from git)" >&2; return 1; fi
+  if [ ! -f "$f" ]; then echo "gate-baseline: $label is missing; restore it from git, or record it with: bash scripts/gate-baseline.sh record" >&2; return 1; fi
   if [ "$(head -n 1 "$f")" != "$HEADER" ]; then echo "gate-baseline: $label does not start with the line: $HEADER (record the baseline again)" >&2; return 1; fi
   if [ -n "$(tail -c 1 "$f")" ]; then echo "gate-baseline: $label does not end in a newline" >&2; return 1; fi
   out=$(tail -n +2 "$f" | LC_ALL=C awk -F'\t' '
@@ -204,7 +204,7 @@ load() {
   parse "$1" >"$W/raw.tsv"
   awk -F'\t' '$1 != "@seeded" { c[$1] += $2; if ($3 != "") s[$1] = $3 } END { for (f in c) printf "%s\t%d\t%s\n", f, c[f], s[f] }' "$W/raw.tsv" | LC_ALL=C sort -t "$TAB" -k1,1 >"$W/cur.tsv"
   if [ "$2" -ne 0 ] && [ ! -s "$W/raw.tsv" ]; then
-    echo "gate-baseline: $GATE exited $2 with no finding it can read; a failed tool is not a clean run." >&2
+    echo "gate-baseline: $GATE exited $2 with no finding it can read; a failed tool is not a clean run. Fix the tool error above and run again." >&2
     return 1
   fi
   return 0
