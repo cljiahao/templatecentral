@@ -135,7 +135,7 @@ run_hadolint() {
 }
 
 if command -v hadolint > /dev/null 2>&1; then
-  strict_cfg=$(mktemp "${TMPDIR:-/tmp}/hadolint-strict.XXXXXX") || { echo "check-dockerfile: cannot create a temporary file. Set TMPDIR to a writable directory." >&2; exit 1; }
+  strict_cfg=$(mktemp "${TMPDIR:-/tmp}/hadolint-strict.XXXXXX") || { echo "check-dockerfile: cannot create a temporary file. Set TMPDIR to a writable directory." >&2; exit 2; }
   trap 'rm -f "$strict_cfg"' EXIT
   {
     printf 'ignored:\n'

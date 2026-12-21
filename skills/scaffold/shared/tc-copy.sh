@@ -338,9 +338,14 @@ if [ "$PART" = manifest ]; then
         h=${oldh:-${cand# }}
         h=${h%% *}
         [ -n "$h" ] || h=$fbh
-        partial=1
-        if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
-        echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash of the template and the manifest is marked partial."
+        # The project's own coverage configs hold the coverage floor, so a difference there is the project's content, not a stale harness file: the record keeps the template hash (a refresh then offers the template as a .templatecentral-new file) and the manifest is not partial.
+        case "$p" in
+          vitest.config.ts | vitest.config.mts | vite.config.ts) ;;
+          *)
+            partial=1
+            if [ -z "$oldver" ]; then ver=0.0.0; elif [ "$oldver" != "$ver" ]; then ver=$oldver; fi
+            echo "NOT RECORDED AS CURRENT: $p differs from the plugin's template; its record keeps the ${oldh:+old }hash of the template and the manifest is marked partial." ;;
+        esac
       fi
     fi
     body="$body,$NL    \"$p\": { \"origin_hash\": \"$h\", \"path\": \"$p\" }"

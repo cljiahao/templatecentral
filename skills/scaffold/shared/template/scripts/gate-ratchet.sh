@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gate ratchet: gate-ratchet.sh <base-ref|auto>. Standard: a change may not weaken a gate. Compares HEAD with the merge base by simple reads of a closed list of values. Offline; reads tracked files through git only.
 # gate-ratchet.sh --list-guarded [ref] prints "guard<TAB>path<TAB>1" for each tracked file that enforces a gate; ci-gates.sh, verify-harness.sh and protect-files.sh read that list. The list is the old guard set: the gate scripts, hooks, hook and CI configs, and the other harness files named in the pattern below; verify-harness.sh hashes each one and protect-files.sh blocks edits to it.
+# --list-guarded exits 3 (message on stderr, nothing on stdout) when the ref has no guarded file and no harness marker (.claude/harness.json or scripts/gate-ratchet.sh): an adoption base that predates the harness. Limit: a base commit forged to look harness-free is not caught.
 # Findings: WEAKENED <path>: <why> (exit 1; the human-applied allow-gate-change label can waive it), UNREADABLE <path>: <why> (exit 1, never waived), a tool or checkout failure (exit 2).
 # Checks, each one a plain read:
 #   (a) no gate row of .claude/gates.txt is removed, and no gate script that file names is deleted.
@@ -41,7 +42,17 @@ list_guarded() {
 if [ "${1:-}" = --list-guarded ]; then
   ref=${2:-HEAD}
   git rev-parse --verify -q "$ref^{commit}" > /dev/null 2>&1 || die "--list-guarded: $ref is not a commit"
-  list_guarded "$ref"
+  listed=$(list_guarded "$ref") || exit $?
+  if [ -z "$listed" ]; then
+    # Nothing guarded: exit 3 only when the ref also holds no harness marker (the one lib.sh adoption_bootstrap uses), so a legacy adoption base is told apart from a broken checker. A ref with the harness and an empty list prints nothing and exits 0, which callers treat as a failure.
+    tree=$(git ls-tree -r --name-only "$ref" 2> /dev/null) || die "cannot list the tracked files of $ref"
+    if ! printf '%s\n' "$tree" | grep -Ei '(^|/)([.]claude/harness[.]json|scripts/gate-ratchet[.]sh)$' > /dev/null; then
+      echo "gate-ratchet: $ref has no harness and no guarded files; nothing to ratchet against" >&2
+      exit 3
+    fi
+    exit 0
+  fi
+  printf '%s\n' "$listed"
   exit 0
 fi
 

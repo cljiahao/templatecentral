@@ -21,6 +21,11 @@ fail() {
   if [ -n "${TF_BUILD:-}" ]; then echo "##vso[task.logissue type=error]$1"; else echo "::error::$1"; fi
   exit 1
 }
+# fail_rc <rc> <setup-message> <finding-message>: gate scripts exit 1 for a finding and 2 for a setup error; both fail, with the text that fits.
+fail_rc() {
+  if [ "$1" -eq 2 ]; then fail "$2"; fi
+  fail "$3"
+}
 # A gate script must be a regular file with content: a link can point anywhere and an empty script exits 0.
 gate_script() {
   local grc=0
@@ -129,9 +134,11 @@ case "$gate" in
     fi
     gate_script scripts/scan-secrets.sh
     if [ -n "$branch" ]; then
-      bash scripts/scan-secrets.sh git --log-opts="$bref..HEAD" || fail "possible secrets in this PR's commits (file, line and rule above). Remove the value, rotate it if it was ever pushed, and read it from the environment."
+      ss_rc=0; bash scripts/scan-secrets.sh git --log-opts="$bref..HEAD" || ss_rc=$?
+      [ "$ss_rc" -eq 0 ] || fail_rc "$ss_rc" "the secret scan could not run (message above). Fix: make gitleaks available and the repository readable, then rerun." "possible secrets in this PR's commits (file, line and rule above). Remove the value, rotate it if it was ever pushed, and read it from the environment."
     else
-      bash scripts/scan-secrets.sh git || fail "possible secrets in history (file, line and rule above). Remove the value, rotate it, and read it from the environment."
+      ss_rc=0; bash scripts/scan-secrets.sh git || ss_rc=$?
+      [ "$ss_rc" -eq 0 ] || fail_rc "$ss_rc" "the secret scan could not run (message above). Fix: make gitleaks available and the repository readable, then rerun." "possible secrets in history (file, line and rule above). Remove the value, rotate it, and read it from the environment."
     fi
     ;;
   changelog)
@@ -212,10 +219,14 @@ EOF
     rc=$?
     guarded_list=$(bash "$runner" --list-guarded "$mbase"); list_rc=$?
     rm -rf "$runner_dir"
-    if [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
+    if [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ] && { git cat-file -e "$mbase:.claude/harness.json" 2>/dev/null || git cat-file -e "$mbase:scripts/gate-ratchet.sh" 2>/dev/null; }; then
+      fail "gate-ratchet.sh --list-guarded $mbase reported no harness, but the merge base holds one, so the files that enforce the gates are unknown; fix the checker."
+    elif [ "$list_rc" -eq 3 ] && [ -z "$guarded_list" ]; then
+      echo "NOTE: the merge base $mbase has no harness and no guarded files (an adoption base), so there is nothing to ratchet against; later changes are judged against the harness this change adds."
+      guarded_list=""
+    elif [ "$list_rc" -ne 0 ] || [ -z "$guarded_list" ]; then
       fail "gate-ratchet.sh --list-guarded $mbase failed or listed nothing (output above), so the files that enforce the gates are unknown; fix the checker."
-    fi
-    if printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }'; then
+    elif printf '%s\n' "$guarded_list" | awk -F'\t' 'NF < 3 { bad = 1 } END { exit !bad }'; then
       fail "gate-ratchet.sh --list-guarded $mbase listed a row with fewer than three fields (a runner older than the enforced column), so the files that enforce the gates are unknown; fix the checker."
     fi
     enforced=$(printf '%s\n' "$guarded_list" | awk -F'\t' '$3 == 1 { print $2 }')
@@ -391,7 +402,7 @@ PY
       pipx run "pip-audit==${PIP_AUDIT_VERSION}" -r "$file" "$@" --format json --progress-spinner off > "$w/report.json" 2> "$w/err.txt"
       arc=$?
       python3 -I "$tmp/pa.py" "$w/report.json" > "$w/run.txt"; rc=$?
-      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label)"
+      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages ($label): the lockfile or requirements file lists nothing to audit, or pip-audit skipped every entry. Fix: check that $file lists the pinned dependencies, then run again."
       [ "$rc" -eq 0 ] || { cat "$w/err.txt" >&2; fail "dependency audit returned no report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
       { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$w/run.txt" ]; }; } || { cat "$w/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pip-audit, $label). Fix: the error is printed above; fix it, then run again."; }
     }
@@ -437,7 +448,7 @@ for (const a of Object.values(report.advisories)) {
 JS
       rc=$?
       [ "$rc" -ne 5 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit reported an error (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
-      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit)"
+      [ "$rc" -ne 4 ] || fail "dependency audit covered no packages (pnpm audit): the lockfile lists no dependencies, or the audit could not read it. Fix: run pnpm install so pnpm-lock.yaml lists the packages, then run again."
       [ "$rc" -eq 0 ] || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       # Exit 0 is clean and 1 is "found something"; any other code is an error, and a 1 that names nothing is no report.
       { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
@@ -544,7 +555,8 @@ JS
   workarounds)
     pr_only
     gate_script scripts/check-workarounds.sh
-    bash scripts/check-workarounds.sh "$bref" || fail "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
+    wa_rc=0; bash scripts/check-workarounds.sh "$bref" || wa_rc=$?
+    [ "$wa_rc" -eq 0 ] || fail_rc "$wa_rc" "the workaround check could not run (message above). Fix: fetch the base branch or set git config templatecentral.base to an existing origin/<branch>, then rerun." "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
     ;;
   diffcover)
     # The CI step runs diff-cover with the DIFF_COVER_FAIL_UNDER floor and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
@@ -632,7 +644,8 @@ JS
     ;;
   envexample)
     gate_script scripts/check-env-example.sh
-    bash scripts/check-env-example.sh || fail ".env.example drifted from the variables the code reads (output above)."
+    ee_rc=0; bash scripts/check-env-example.sh || ee_rc=$?
+    [ "$ee_rc" -eq 0 ] || fail_rc "$ee_rc" "the .env.example check could not run (message above). Fix: run it from the repository root with git available, then rerun." ".env.example drifted from the variables the code reads (output above)."
     ;;
   dockerfile)
     # Bump the version and every SHA256 together, from the release's checksums.sha256.

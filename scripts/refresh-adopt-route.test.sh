@@ -914,6 +914,21 @@ seed "$T/f3" nestjs scaffold
 rm -f "$T/f3/.claude/test-count.txt"; commit_all "$T/f3" f3
 out=$(runp "$T/f3" --apply)
 contains "scaffold route: lefthook binary stays a FAIL" "FAIL lefthook binary" "$out"
+# adopt-install runs the first apply before the manifest step: no .claude/harness.json yet (proof run A1, A5)
+seed "$T/f7" nestjs adopt
+rm -f "$T/f7/.claude/test-count.txt" "$T/f7/.claude/harness.json" "$T/f7/.git/hooks/pre-commit" "$T/f7/.git/hooks/commit-msg" "$T/f7/.git/hooks/pre-push"; commit_all "$T/f7" f7
+out=$(runp "$T/f7" --apply --route adopt)
+eq "yes" "$(present "$T/f7/.claude/test-count.txt")" "no manifest yet: the first apply writes .claude/test-count.txt"
+contains "no manifest yet: a git hook not installed is a NOTE" "NOTE git hook pre-commit:" "$out"
+absent "no manifest yet: no FAIL for a git hook" "FAIL git hook" "$out"
+# the manifest step then records the project's own coverage config without marking the manifest partial or dropping the version (proof run A3)
+seed "$T/f8" nestjs adopt
+printf '// the project own coverage floor\nexport default {};\n' >"$T/f8/vitest.config.mts"
+rm -f "$T/f8/.claude/harness.json"
+TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/f8" >"$T/f8.out" 2>&1
+eq "0" "$(grep -c '"refresh": "partial"' "$T/f8/.claude/harness.json")" "own vitest config: the manifest is not partial"
+eq "0" "$(grep -c '"templatecentral_version": "0.0.0"' "$T/f8/.claude/harness.json")" "own vitest config: the version is not 0.0.0"
+eq "0" "$(grep -c 'NOT RECORDED AS CURRENT: vitest' "$T/f8.out")" "own vitest config: no NOT RECORDED line"
 }
 # Each stack and the misc cases run in their own background job (own project dirs, own output file); the results print in order as each job ends.
 # shard_of: the slice each job runs in (5 slices; the misc cases and the route defects are each cut into consecutive parts at section boundaries).

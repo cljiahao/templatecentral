@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Secret scan wrapper: scan-secrets.sh <gitleaks arguments>, for example "git --pre-commit --staged" or "git --log-opts=a..b".
 # gitleaks --redact alone prints only a count; this prints file, line and rule for each finding, never the secret, and says how to fix it.
+# Exit: 0 clean; 1 possible secrets found; 2 setup error (gitleaks missing, no temporary directory, gitleaks failed without a report).
 set -uo pipefail
 
-command -v gitleaks > /dev/null 2>&1 || { echo "scan-secrets: gitleaks is not installed. Install it (brew install gitleaks, or the release binary) and run again." >&2; exit 1; }
-wd=$(mktemp -d "${TMPDIR:-/tmp}/scan-secrets.XXXXXX") || { echo "scan-secrets: cannot create a temporary directory" >&2; exit 1; }
+command -v gitleaks > /dev/null 2>&1 || { echo "scan-secrets: gitleaks is not installed. Install it (brew install gitleaks, or the release binary) and run again." >&2; exit 2; }
+wd=$(mktemp -d "${TMPDIR:-/tmp}/scan-secrets.XXXXXX") || { echo "scan-secrets: cannot create a temporary directory" >&2; exit 2; }
 trap 'rm -rf "$wd"' EXIT
 
 gitleaks "$@" --redact --no-banner --report-format json --report-path "$wd/report.json" > "$wd/out.txt" 2>&1
@@ -32,4 +33,4 @@ fi
 
 cat "$wd/out.txt" >&2
 echo "scan-secrets: gitleaks failed (exit $rc) without a report. Fix the error above; the scan did not run." >&2
-exit 1
+exit 2

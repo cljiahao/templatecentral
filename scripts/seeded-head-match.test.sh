@@ -69,13 +69,25 @@ check 2 "$RC" "too many arguments refused"
 
 # Unreachable remote fails closed.
 run "$B" "$T/nonexistent.git" main
-check 1 "$RC" "unreachable remote fails"
+check 2 "$RC" "unreachable remote is a setup error"
 has "unreachable" "$OUT" "unreachable reason"
 
 # A remote that refuses the connection fails at once (no credential prompt, no hang).
 run "$B" "http://127.0.0.1:1/none.git" main
-check 1 "$RC" "refused http remote fails"
+check 2 "$RC" "refused http remote is a setup error"
 has "unreachable" "$OUT" "refused remote reason"
+
+# A remote that answers with more than one line for the branch is a setup error (exit 2), not a mismatch.
+mkdir -p "$T/gitstub"
+cat > "$T/gitstub/git" <<STUB
+#!/bin/bash
+if [ "\$1" = ls-remote ]; then printf '%s\trefs/heads/main\n%s\trefs/heads/main\n' "$B" "$B"; exit 0; fi
+exec "$(command -v git)" "\$@"
+STUB
+chmod +x "$T/gitstub/git"
+OUT=$(PATH="$T/gitstub:$PATH" bash "$SCRIPT" "$B" origin main 2>&1); RC=$?
+check 2 "$RC" "remote answering with two heads is a setup error"
+has "answered with no single head" "$OUT" "odd remote answer reason"
 
 # Branch missing on the remote.
 run "$B" origin nope

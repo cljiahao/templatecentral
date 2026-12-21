@@ -442,15 +442,30 @@ printf 'not a manifest\n' >"$RS/.claude/harness.json"
 printf 'app/m.py:1:8: F401 [*] os imported but unused\n' >"$T/ruff-seeded.txt"
 runrs check >/dev/null; check "seeded lint: an unreadable manifest fails closed" 2 $?
 
-# ---- dockerfile: no hadolint, no entry recorded; one NOTE ----
+# ---- dockerfile: no hadolint, the built-in findings are recorded when the check ran; nothing is recorded when it found none or could not run ----
+DR=$(newproj dkreal); mkdir -p "$DR/scripts" "$DR/.claude" "$T/nohl"
+cp "$ROOT/skills/scaffold/shared/template/scripts/check-dockerfile.sh" "$ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$DR/scripts/"
+printf 'FROM node:24-alpine\nUSER 1000\n' >"$DR/Dockerfile"
+out=$(PATH="$T/nohl:/usr/bin:/bin" bash "$G" -C "$DR" run record dockerfile 2>&1); rc=$?
+check "dockerfile real check, no hadolint: exits 0" 0 "$rc"
+contains "dockerfile real check, no hadolint: the digest finding is recorded" "dockerfile recorded 1 finding(s)" "$out"
+contains "dockerfile real check, no hadolint: a NOTE says CI also runs hadolint" "only the built-in Dockerfile findings are recorded" "$out"
+printf 'FROM node:24-alpine@sha256:%s\nUSER 1000\n' "$(printf '%064d' 0)" >"$DR/Dockerfile"; rm -f "$DR/$BL"
+out=$(PATH="$T/nohl:/usr/bin:/bin" bash "$G" -C "$DR" run record dockerfile 2>&1)
+check "dockerfile real check, no hadolint, no finding: no file recorded" "no" "$([ -e "$DR/$BL" ] && echo yes || echo no)"
+printf '#!/bin/sh\necho "WARNING check-dockerfile: hadolint is not installed" >&2\nexit 2\n' >"$DR/scripts/check-dockerfile.sh"
+out=$(PATH="$T/nohl:/usr/bin:/bin" bash "$G" -C "$DR" run record dockerfile 2>&1)
+check "dockerfile check could not run (exit 2): no file recorded" "no" "$([ -e "$DR/$BL" ] && echo yes || echo no)"
+
+# ---- dockerfile: no hadolint, a check with its own finding line is recorded as built-in findings ----
 DK=$(newproj dk); mkdir -p "$DK/scripts" "$DK/.claude" "$T/nohl"
 printf 'FROM node\n' >"$DK/Dockerfile"
 printf '#!/bin/sh\ncommand -v hadolint >/dev/null 2>&1 || echo "WARNING check-dockerfile: hadolint is not installed, so the Dockerfile was only linted by the built-in rules" >&2\necho "Dockerfile:1: DL3006 info: tag the image"\nexit 1\n' >"$DK/scripts/check-dockerfile.sh"
 nohl_path="$T/nohl:/usr/bin:/bin"
 out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1); rc=$?
 check "dockerfile: no hadolint exits 0" 0 "$rc"
-contains "dockerfile: no hadolint prints the NOTE" "Install hadolint, then re-run --gate-baseline" "$out"
-check "dockerfile: no hadolint records no file" "no" "$([ -e "$DK/$BL" ] && echo yes || echo no)"
+contains "dockerfile: no hadolint prints the NOTE" "Install hadolint, then run: bash scripts/gate-baseline.sh run rebaseline dockerfile" "$out"
+contains "dockerfile: no hadolint records the built-in finding" "dockerfile recorded 1 finding(s)" "$out"
 printf '#!/bin/sh\nexit 0\n' >"$T/nohl/hadolint"; chmod +x "$T/nohl/hadolint"
 out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
 contains "dockerfile: with hadolint the finding is recorded" "dockerfile recorded 1 finding(s)" "$out"

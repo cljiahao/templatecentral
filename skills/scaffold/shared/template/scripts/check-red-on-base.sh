@@ -4,12 +4,13 @@
 # Trigger, from a closed list: the push range (merge base with the remote default branch to HEAD) adds a changelog fragment of the "fixed" type: changelog.d/<slug>.fixed.md, a regular file directly under changelog.d/ whose name is lower-case letters, digits and '-' and that holds a non-blank line, the same naming the changelog gate accepts. No such fragment: nothing is checked, exit 0 with its own line.
 # No network without a fixed fragment: a local check of the commits since the local origin/HEAD, origin/main or origin/master ref (the whole HEAD tree when none exists) runs first, and a push that adds no fixed fragment exits 0 before the remote is read.
 # Base: the remote's own default-branch commit, read with git ls-remote origin HEAD and fetched when it is not local, then git merge-base with HEAD, as check-affected-tests.sh does. A remote that lists no branch at all is a first push: no base, nothing to prove, exit 0. A second argument (CI) names the base branch instead and reads refs/remotes/origin/<branch>. The check reads committed history: HEAD against the merge base; uncommitted edits are not judged.
-# Test files: added or changed in the range, still a regular file at HEAD, on a fixed allow-list. ts: src/, test/ or tests/ *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx outside any e2e/ folder. py: test_*.py or *_test.py under test/, tests/ or src/tests/. Any other changed file is not a test file.
-# How: a temporary git worktree at the merge base gets the branch's version of each test file copied in, then only those files run with the stack's runner and no coverage: ts runs vitest through pnpm with the project's node_modules linked in; py runs pytest with the project environment's python (VIRTUAL_ENV or .venv), from the worktree so the base source is what imports. The worktree is removed on every exit.
+# Test files: added or changed in the range, still a regular file at HEAD, on a fixed allow-list. ts: src/, test/ or tests/ *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx outside any e2e/ folder. py: a file named test_*.py or *_test.py under test/, tests/ or src/tests/, outside any fixture/ or fixtures/ folder. Any other changed file is not a test file.
+# How: a temporary git worktree at the merge base gets the branch's version of each test file copied in, then only those files run with the stack's runner and no coverage: ts runs the project's own node_modules/.bin/vitest directly (never pnpm) from the worktree, whose node_modules is a real folder of per-entry links to the project's packages; py runs pytest with the project environment's python (VIRTUAL_ENV or .venv), from the worktree so the base source is what imports. The worktree is removed on every exit.
+# Read-only toward the project: the gate writes nothing outside its temp folder. pnpm 12 relinks top-level node_modules entries through a symlinked node_modules, so the run never goes through pnpm and never sees the project's node_modules folder as a link (a vitest cache lands in the temp folder). The run has node_modules/.bin of the temp tree first on PATH, as pnpm exec did, so a test that spawns a project bin by name finds it.
 # Red counts only when the run log holds a real test-result line (vitest 'Test Files'/'Tests' with N failed; pytest 'N failed' or 'N error' with its time). Exit 1 with no such line (a crash, a start failure, a broken config) is exit 2.
 # Pass: at least one of those test files fails at the base, or fails to import or compile.
 # Exit: 0 nothing to check, or a test is red at the base. 1 a fixed fragment and no test file in the range ("a fix needs a test that fails without it"), or every test file passes at the base (named). 2 it cannot tell: no git, a base that cannot be resolved or checked out, a missing runner or project environment, a runner that finds no test file or fails to start. Never a silent pass.
-# Will not catch (documented limits): a test that fails at the base for an unrelated reason (a missing generated file, an untracked fixture, a config error); a fix pushed without a fixed fragment; a flaky test; a weak test that is red at the base but would pass a wrong fix (mutation testing covers that); a project whose installed package points at the working tree instead of the base source. Pre-push judges HEAD against the remote default branch, not the tips named on stdin; CI judges the pull request base.
+# Will not catch (documented limits): a test that fails at the base for an unrelated reason (a missing generated file, an untracked fixture, a config error); a fix pushed without a fixed fragment; a flaky test; a weak test that is red at the base but would pass a wrong fix (mutation testing covers that); a project whose installed package points at the working tree instead of the base source; a pnpm, npm or other command the user runs themselves; a test whose import needs a dot dir of node_modules other than .bin, .pnpm and .prisma (not linked, so it reads red at the base, the unrelated-reason limit above). Pre-push judges HEAD against the remote default branch, not the tips named on stdin; CI judges the pull request base.
 # Usage: bash scripts/check-red-on-base.sh ts|py [base-branch]
 set -uo pipefail
 
@@ -53,10 +54,11 @@ EOF2
 
 # Local pre-check, no network: a push that adds no fixed fragment needs no base. A remote-tracking ref only widens the range when it is stale, which costs a network read and never hides a fragment; with no such ref the whole HEAD tree is searched.
 if [ -z "$cibase" ]; then
-  lref=
-  for c in refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master; do
-    if git rev-parse --verify --quiet "$c^{commit}" > /dev/null 2>&1; then lref=$c; break; fi
-  done
+  # resolve_base (lib.sh) is the one resolver: templatecentral.base, then origin/HEAD, origin/main, origin/master. A key that names no usable base stops the run; with no key and no ref the whole HEAD tree is searched.
+  lref=$(resolve_base) || {
+    ! git config --local --get templatecentral.base > /dev/null 2>&1 || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+    lref=
+  }
   lmb=
   [ -z "$lref" ] || lmb=$(git merge-base "$lref" HEAD 2> /dev/null) || lmb=
   if [ -n "$lmb" ]; then
@@ -129,8 +131,12 @@ allowed_test() {
       esac
       ;;
     py)
+      # The file name must itself be test_*.py or *_test.py (a loose glob would take latest_x.py), and a fixtures folder holds data, not tests.
+      case "$p" in */fixture/* | */fixtures/*) return 1 ;; esac
       case "$p" in
-        test/*test_*.py | test/*_test.py | tests/*test_*.py | tests/*_test.py | src/tests/*test_*.py | src/tests/*_test.py) return 0 ;;
+        test/* | tests/* | src/tests/*)
+          case "${p##*/}" in test_*.py | *_test.py) return 0 ;; esac
+          ;;
       esac
       ;;
   esac
@@ -156,7 +162,6 @@ fi
 py=
 case "$stack" in
   ts)
-    command -v pnpm > /dev/null 2>&1 || die "pnpm is not installed, so the tests cannot run at the base. Install pnpm, then pnpm install"
     [ -x node_modules/.bin/vitest ] || die "node_modules/.bin/vitest is missing, so the tests cannot run at the base. Run pnpm install"
     ;;
   py)
@@ -182,11 +187,19 @@ for f in "${files[@]}"; do
   rm -f "$wt/$f"
   git show "HEAD:$f" > "$wt/$f" 2> /dev/null || die "cannot read $f from HEAD"
 done
-[ "$stack" = py ] || ln -s "$top/node_modules" "$wt/node_modules" || die "cannot link node_modules into the base worktree"
+if [ "$stack" = ts ]; then
+  # A real folder in the temp tree, one link per project entry, and among the dot entries only an allow-list of .bin, .pnpm and .prisma (read-only); every other dot dir (.vite, .vite-temp, .tmp, .cache) is a place a tool writes to, so it is not linked: a tool that rewrites an entry rewrites a link in the temp tree, never the project's own node_modules.
+  mkdir "$wt/node_modules" || die "cannot make node_modules in the base worktree"
+  for e in "$top"/node_modules/* "$top"/node_modules/.[!.]*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    case "${e##*/}" in .bin | .pnpm | .prisma) ;; .*) continue ;; esac
+    ln -s "$e" "$wt/node_modules/${e##*/}" || die "cannot link node_modules/${e##*/} into the base worktree"
+  done
+fi
 
 printf 'check-red-on-base: %s fixes a bug; running %d test file(s) against the base %s\n' "$fixed" "${#files[@]}" "${mb:0:12}"
 case "$stack" in
-  ts) (cd "$wt" && pnpm exec vitest run --coverage.enabled=false "${files[@]}" < /dev/null > "$tmp/run.log" 2>&1) ;;
+  ts) (cd "$wt" && PATH="$wt/node_modules/.bin:$PATH" "$top/node_modules/.bin/vitest" run --coverage.enabled=false "${files[@]}" < /dev/null > "$tmp/run.log" 2>&1) ;;
   py) (cd "$wt" && PATH=${py%/*}:$PATH PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider -o addopts= "${files[@]}" < /dev/null > "$tmp/run.log" 2>&1) ;;
 esac
 rc=$?

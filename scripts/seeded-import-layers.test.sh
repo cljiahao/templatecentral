@@ -150,5 +150,17 @@ run "$D"
 times > "$T/t1"
 echo "cpu (user+sys): before [$(tr '\n' ' ' < "$T/t0")] after [$(tr '\n' ' ' < "$T/t1")]"
 
+# lib.sh missing, or present without count_in, exits 2 with the cause and fix (the gate never runs without it).
+mkdir -p "$T/nolib/scripts"
+cp "$GATE" "$T/nolib/scripts/check-import-layers.sh"
+OUT=$(bash "$T/nolib/scripts/check-import-layers.sh" 2>&1)
+check 2 "$?" "lib.sh missing exits 2 ($OUT)"
+has "scripts/lib.sh is missing or unreadable" "$OUT" "lib.sh missing: names the cause"
+has "restore it with templatecentral:migrate" "$OUT" "lib.sh missing: names the fix"
+printf '# shellcheck shell=bash\n' > "$T/nolib/scripts/lib.sh"
+OUT=$(bash "$T/nolib/scripts/check-import-layers.sh" 2>&1)
+check 2 "$?" "lib.sh without count_in exits 2 ($OUT)"
+has "scripts/lib.sh is empty or incomplete" "$OUT" "lib.sh without count_in: names the cause"
+
 echo "seeded-import-layers: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

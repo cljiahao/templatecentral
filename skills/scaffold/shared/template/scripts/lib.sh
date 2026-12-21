@@ -390,5 +390,21 @@ jscpd_roots() {
   return 1
 }
 
+# count_in <file> <extended pattern>: prints how many lines of the file match (case-insensitive); stops the run (die) when the file cannot be read. Uses the caller's $tmp folder for the error text.
+count_in() {
+  local n
+  # shellcheck disable=SC2154 # $tmp is the caller's folder
+  n=$(grep -a -i -E -c -e "$2" -- "$1" 2> "$tmp/err.txt")
+  if [ $? -gt 1 ]; then die "cannot read $1: $(head -n 1 "$tmp/err.txt")"; fi
+  echo "$n"
+}
+
+# need_helper <path>: the Python reader must be a regular file with content: a link can point anywhere and an empty reader passes nothing. Stops the run (die) otherwise.
+need_helper() {
+  [ ! -L "$1" ] || die "$1 is a symlink; restore the file itself"
+  [ -f "$1" ] || die "$1 is missing, but a pyproject.toml or requirements.txt was found and needs it to read the Python dependencies. Remove pyproject.toml or requirements.txt if it is stray, or restore $1 from the scaffold."
+  grep '[^[:space:]]' "$1" > /dev/null || die "$1 holds no content or cannot be read"
+}
+
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
 tc_lib_loaded() { :; }

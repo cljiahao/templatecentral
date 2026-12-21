@@ -19,3 +19,6 @@ check-wrapper|A wrapper that runs tools passes on commands or flags it was not g
 check-open|A check passes when it cannot run, cannot parse its input or gets no output.
 check-fix-test|A fix has no test that fails when the fix is reverted, or no clean control input that passes.
 check-overblock|A check blocks a legitimate action; treat it as a defect as serious as a bypass.
+root-cause|A guard, retry, clamp, catch or default is added to hide a bug instead of fixing its cause; fix where the bad value or state first arises.
+blast-radius|A changed shared symbol, schema, API contract or config key has a consumer the change did not update or check; search every use, and run `scripts/check-contract.sh` for an API contract.
+boundary-parse|An external value (a `JSON.parse` result, request body, query, env var or file read) is used without a schema parse at the boundary; parse it into a typed shape once there.

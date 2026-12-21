@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/seeded-red-on-base.test.sh — probes P1-P10 of the seeded scripts/check-red-on-base.sh, for ts and py.
 # Threat model: a bug fix pushed with a test that passes without the fix. Closed scope: the trigger is a fixed changelog fragment; the verdict is whether a test file fails at the merge base. Not hostile-agent hardening.
-# The runners are stubs (a pnpm shim that runs each test file with node; a stub pytest module in a real venv) so the probes are offline and fast; each test file reads src/value.txt, which is "bug" at the base and "fixed" after the fix. The real runners are proved by the real scaffold runs (the real hook-speed run, named in the PR body).
+# The runners are stubs (a node_modules/.bin/vitest stub that runs each test file with node, and a pnpm trap that relinks node_modules the way pnpm 12 does, so any use of pnpm by the gate fails probe N1; a stub pytest module in a real venv) so the probes are offline and fast; each test file reads src/value.txt, which is "bug" at the base and "fixed" after the fix. The real runners are proved by the real scaffold runs (the real hook-speed run, named in the PR body).
 # Usage: bash scripts/seeded-red-on-base.test.sh
 set -uo pipefail
 
@@ -22,18 +22,26 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 BASH_BIN=$(command -v bash)
 REALPATH=$PATH
 
-# pnpm shim: "pnpm exec vitest run [--flags] files": runs each file with node; any failure is exit 1; no file is "No test files found".
-mkdir -p "$T/shim"
-cat > "$T/shim/pnpm" << 'SH'
+# vitest stub (the gate runs node_modules/.bin/vitest directly): "vitest run [--flags] files": runs each file with node; any failure is exit 1; no file is "No test files found". It also writes a cache file under node_modules, as vitest does.
+cat > "$T/vitest.stub" << 'SH'
 #!/usr/bin/env bash
 [ "${SHIM_DIE:-}" = 1 ] && exit 7
 [ "${STUB_NOOUT:-}" = 1 ] && exit 1
-shift 3
+mkdir -p node_modules/.vite node_modules/.vite-temp node_modules/.tmp && : > node_modules/.vite/results.json && : > node_modules/.vite-temp/y && : > node_modules/.tmp/y
+shift 1
 n=0; rc=0
 for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>&1 || rc=1 ;; esac; done
 [ "$n" -gt 0 ] || { echo "No test files found"; exit 1; }
 [ "$rc" -eq 0 ] || echo " Test Files  1 failed (1)"
 exit $rc
+SH
+chmod +x "$T/vitest.stub"
+# pnpm trap: pnpm 12 relinks the top-level node_modules entries of the folder it runs in, through a symlinked node_modules into the project. The trap does the same and then fails the run, so a gate that calls pnpm cannot pass N1.
+mkdir -p "$T/shim"
+cat > "$T/shim/pnpm" << 'SH'
+#!/usr/bin/env bash
+for l in node_modules/*; do [ -L "$l" ] && ln -sfn "$PWD/gone-$(basename "$l")" "$l"; done
+exit 3
 SH
 chmod +x "$T/shim/pnpm"
 # git shim: with GIT_DUP=1 the "ls-remote ... HEAD" answer is printed twice (two default-branch lines).
@@ -89,9 +97,10 @@ fresh() {
   printf 'bug\n' > "$W/src/value.txt"
   printf 'node_modules\n' > "$W/.gitignore"
   if [ "$stack" = ts ]; then
-    mkdir -p "$W/node_modules/.bin" "$W/test"
-    printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"
-    chmod +x "$W/node_modules/.bin/vitest"
+    mkdir -p "$W/node_modules/.bin" "$W/node_modules/.pnpm/typescript@1/node_modules/typescript" "$W/test"
+    ln -s .pnpm/typescript@1/node_modules/typescript "$W/node_modules/typescript"
+    cp "$T/vitest.stub" "$W/node_modules/.bin/vitest"
+    mkdir -p "$W/node_modules/.vite-temp" "$W/node_modules/.tmp"; : > "$W/node_modules/.vite-temp/x"; : > "$W/node_modules/.tmp/x"
     printf "const fs = require('fs');\nif (fs.readFileSync('src/value.txt', 'utf8').trim() !== 'bug') process.exit(1);\n" > "$W/test/old.test.ts"
   else
     mkdir -p "$W/tests"
@@ -166,15 +175,15 @@ for S in ts py; do
 
   fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix
   if [ "$S" = ts ]; then
-    OUT=$(cd "$W" && env TMPDIR="$TM" PATH="/usr/bin:/bin" "$BASH_BIN" scripts/check-red-on-base.sh ts 2>&1); EC=$?
-    check 2 "$EC" "P7 (ts): no pnpm exits 2 ($OUT)"
+    rm -f "$W/node_modules/.bin/vitest"; run ts
+    check 2 "$EC" "P7 (ts): no vitest binary exits 2 ($OUT)"
     rm -rf "$W/node_modules"; run ts; check 2 "$EC" "P7b (ts): no node_modules exits 2 ($OUT)"
   else
     OUT=$(cd "$W" && env TMPDIR="$TM" VIRTUAL_ENV="$T/venv-nopytest" "$BASH_BIN" scripts/check-red-on-base.sh py 2>&1); EC=$?
     check 2 "$EC" "P7 (py): no pytest exits 2 ($OUT)"
   fi
   has "check-red-on-base" "$OUT" "P7 ($S): message names the gate"
-  if [ "$S" = ts ]; then mkdir -p "$W/node_modules/.bin"; printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"; chmod +x "$W/node_modules/.bin/vitest"; fi
+  if [ "$S" = ts ]; then mkdir -p "$W/node_modules/.bin"; cp "$T/vitest.stub" "$W/node_modules/.bin/vitest"; fi
   run $S SHIM_DIE=1 STUB_DIE=1; check 2 "$EC" "P10 ($S): a runner that dies exits 2 ($OUT)"; has "ended with exit 7" "$OUT" "P10 ($S): the exit-code path ran"; clean "$S P10"
   run $S STUB_NOOUT=1; check 2 "$EC" "M2 ($S): a runner that exits 1 with no result exits 2 ($OUT)"; has "printed no test result" "$OUT" "M2 ($S): the marker path ran"; clean "$S M2"
 
@@ -206,7 +215,46 @@ for S in ts py; do
 
   fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; tf $S green "${TP%.*}2.${TP##*.}"; commit fix
   run $S; check 0 "$EC" "P8 ($S): one red and one green file exits 0 ($OUT)"
+
+  if [ "$S" = ts ]; then
+    # N1: the gate never writes to the project's node_modules (link targets, entries, files), after a pass and after a refusal.
+    nm_snap() { (cd "$W/node_modules" && find . -print | LC_ALL=C sort | while IFS= read -r p; do if [ -L "$p" ]; then printf '%s -> %s\n' "$p" "$(readlink "$p")"; else printf '%s\n' "$p"; fi; done); }
+    fresh ts; fixsrc; frag bug.fixed.md; tf ts red "$TP"; commit fix
+    before=$(nm_snap); run ts; after=$(nm_snap)
+    check 0 "$EC" "N1a (ts): a passing run exits 0 ($OUT)"
+    check "$before" "$after" "N1a (ts): a passing run leaves node_modules unchanged"
+    if [ -e "$W/node_modules/typescript/." ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: N1a (ts): node_modules/typescript does not resolve"; fi
+    # N1d: the vitest stub writes into node_modules/.vite-temp and node_modules/.tmp (seeded with x in the project); the project snapshot stays unchanged, so those dot dirs are not linked.
+    fresh ts; fixsrc; frag bug.fixed.md; tf ts red "$TP"; commit fix
+    before=$(nm_snap); run ts; after=$(nm_snap)
+    check 0 "$EC" "N1d (ts): a run that writes .vite-temp and .tmp exits 0 ($OUT)"
+    check "$before" "$after" "N1d (ts): .vite-temp and .tmp of the project are unchanged"
+    # N1c: a test that spawns a project bin by name (as pnpm exec allowed) passes at the base when the base has the fix, so the gate refuses (exit 1). Without node_modules/.bin on PATH the spawn fails and the gate would count it red (exit 0).
+    fresh ts; fixsrc; frag bug.fixed.md; printf '#!/bin/sh\nexit 0\n' > "$W/node_modules/.bin/mybin"; chmod +x "$W/node_modules/.bin/mybin"
+    mkdir -p "$W/test"; printf "const r = require('child_process').spawnSync('mybin');\nif (r.status !== 0) process.exit(1);\n" > "$W/$TP"; commit fix
+    run ts; check 1 "$EC" "N1c (ts): a test that spawns a node_modules/.bin tool finds it on PATH ($OUT)"
+    case "$OUT" in *"require is not defined"*) FAIL=$((FAIL + 1)); echo "FAIL: N1c (ts): the probe test failed on require ($OUT)" ;; *) PASS=$((PASS + 1)) ;; esac
+    fresh ts; fixsrc; frag bug.fixed.md; tf ts green "$TP"; commit fix
+    before=$(nm_snap); run ts; after=$(nm_snap)
+    check 1 "$EC" "N1b (ts): a refused run exits 1 ($OUT)"
+    check "$before" "$after" "N1b (ts): a refused run leaves node_modules unchanged"
+    if [ -e "$W/node_modules/typescript/." ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: N1b (ts): node_modules/typescript does not resolve"; fi
+  fi
+
+  # B1-B3: the local pre-check takes its base from resolve_base. Origin is unreachable, so only a base that already holds the fragment ends the run offline.
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix; git -C "$W" push -q origin HEAD:develop 2> /dev/null
+  git -C "$W" config templatecentral.base origin/develop; git -C "$W" remote set-url origin "$T/does-not-exist.git"
+  run $S; check 0 "$EC" "B1 ($S): base origin/develop via the key, fragment already there, exits 0 offline ($OUT)"; has "nothing to check" "$OUT" "B1 ($S): its own line"
+  git -C "$W" config templatecentral.base origin/nosuchbranch
+  run $S; check 2 "$EC" "B2 ($S): a key that names no usable base exits 2 ($OUT)"; has "names no usable base" "$OUT" "B2 ($S): message"
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix; git -C "$W" push -q origin HEAD:master 2> /dev/null
+  git -C "$W" update-ref -d refs/remotes/origin/HEAD; git -C "$W" update-ref -d refs/remotes/origin/main; git -C "$W" remote set-url origin "$T/does-not-exist.git"
+  run $S; check 0 "$EC" "B3 ($S): only origin/master present, fragment already there, exits 0 offline ($OUT)"; has "nothing to check" "$OUT" "B3 ($S): its own line"
 done
+
+# F1: a py file that only looks like a test name (latest_x.py, a fixtures folder) is no test file, so a fix with only those exits 1.
+fresh py; fixsrc; frag bug.fixed.md; tf py red tests/latest_data.py; tf py red tests/fixtures/test_fix.py; commit fix
+run py; check 1 "$EC" "F1 (py): lookalike names and a fixtures folder are no test files ($OUT)"; has "a fix needs a test that fails without it" "$OUT" "F1 (py): message"
 
 # A first push (origin lists no branch) has no base: exit 0 with a note.
 fresh ts; rm -rf "$T/origin.git"; git init -q --bare "$T/origin.git"; fixsrc; frag bug.fixed.md; commit fix

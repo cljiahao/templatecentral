@@ -509,7 +509,7 @@ check_link() {
   dir=${file%/*}
   if [ "$dir" = "$file" ]; then chk=$t; else chk=$dir/$t; fi
   clip "$t"
-  miss "$file" "$ln" "broken link: $REPLY" "$chk"
+  miss "$file" "$ln" "broken link: $REPLY. Fix: link a file that exists, or remove it." "$chk"
 }
 
 # Checks one backticked repo path. A soft span has no known extension or trailing slash: it counts only when its
@@ -529,7 +529,7 @@ check_span() {
   [ -e "$base" ] && return 0
   exists_as "$file" "$base" && return 0
   clip "$t"
-  miss "$file" "$ln" "path does not exist: $REPLY" "$base"
+  miss "$file" "$ln" "path does not exist: $REPLY. Fix: use a path that exists, or remove it." "$base"
 }
 
 # Flags a README whose list items or table rows name every child of its own folder, however the name is marked up
