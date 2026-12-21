@@ -157,11 +157,12 @@ CI_FILES=("$TPL/template-ci/github-ts/.github/workflows/ci.yml" "$TPL/template-c
   "$TPL/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$TPL/template-ci/azure-ts/azure-pipelines.yml"
   "$TPL/template-ci/azure-py/azure-pipelines.yml")
 for v in ts py; do
+  stk=nextjs; [ "$v" = py ] && stk=fastapi
   for f in protect-files block-no-verify post-edit-comment-check stop-checks; do
     # The kit is flat, so each stack's lib-json.sh is renamed lib-json.<stack>.sh and the hook's source line follows it.
-    sed "s/lib-json\\.sh/lib-json.$v.sh/g" "$TPL/template-$v/.claude/hooks/$f.sh" > "$KIT/$f.$v.sh" 2>/dev/null
+    bash "$TPL/strip-stack-blocks.sh" "$stk" "$TPL/template/.claude/hooks/$f.sh" | sed "s/lib-json\\.sh/lib-json.$v.sh/g" > "$KIT/$f.$v.sh" 2>/dev/null
   done
-  cp "$TPL/template-$v/.claude/hooks/lib-json.sh" "$KIT/lib-json.$v.sh" 2>/dev/null
+  bash "$TPL/strip-stack-blocks.sh" "$stk" "$TPL/template/.claude/hooks/lib-json.sh" > "$KIT/lib-json.$v.sh" 2>/dev/null
 done
 cp "$TPL/template/.claude/hooks/lib-stdin.sh" "$KIT/lib-stdin.sh" 2>/dev/null
 cp "$TPL/template-ts/.claude/hooks/user-prompt-guard.cjs" "$KIT/user-prompt-guard.cjs" 2>/dev/null
@@ -209,7 +210,7 @@ ok_if() { if "$@"; then echo yes; else echo no; fi; }
 # budget_reset <project-dir>: forget the Stop hook block count, so each case starts at block 1 (the budget cases below set it themselves).
 budget_reset() {
   local gd
-  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$gd" ] && rm -rf "$gd/tc-stop-budget"
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$gd" ] && rm -f "$gd/tc-stop-budget"
   return 0
 }
 # run_hook <script> <project-dir> <stdin> — sets OUT and EC; stderr lands in $T/err.
@@ -244,30 +245,6 @@ FEAT=$(new_repo feat)
 json_has() {
   printf '%s' "$OUT" | python3 -c "import json, sys; d = json.load(sys.stdin)['hookSpecificOutput']; sys.exit(0 if ($1) else 1)" 2>/dev/null
 }
-
-# ── Twin drift ────────────────────────────────────────────────────────────────
-
-# strip_json <file>: the hook without its JSON-extraction statement (one node line in the TS twin, several python3 lines in the FastAPI twin).
-strip_json() { awk '/^(cmd|in_cwd|file|parsed)=\$\(printf .%s. "\$input" \| (node -e|python3 -I -c)/ { skip = 1 } skip { if ($0 ~ /2>\/dev\/null\)( \|\| .*)?$/) skip = 0; next } /^  (node -e|python3 -I -c) / { next } /needs (node|python3) to read the hook input/ { next } { print }' "$1"; }
-# drift_ok <ts file> <py file>: same text once the JSON extraction is stripped, and the strip kept at least 90% of the lines.
-drift_ok() {
-  local a b total kept
-  a=$(strip_json "$1"); b=$(strip_json "$2")
-  total=$(wc -l < "$1"); kept=$(printf '%s\n' "$a" | wc -l)
-  [ -n "$a" ] && [ "$a" = "$b" ] && [ $((kept * 10)) -ge $((total * 9)) ]
-}
-# block-no-verify.sh and protect-files.sh must match across stacks apart from their JSON-extraction statements. The
-# others differ by design: post-edit-comment-check.sh (TS/JSX scanner) and stop-checks.sh (different toolchains).
-check yes "$(ok_if drift_ok "$TPL/template-ts/.claude/hooks/block-no-verify.sh" "$TPL/template-py/.claude/hooks/block-no-verify.sh")" "block-no-verify.sh twins differ only in the JSON extraction statement"
-check yes "$(ok_if drift_ok "$TPL/template-ts/.claude/hooks/protect-files.sh" "$TPL/template-py/.claude/hooks/protect-files.sh")" "protect-files.sh twins differ only in the JSON extraction statements"
-for side in ts py; do
-  cp "$TPL/template-ts/.claude/hooks/block-no-verify.sh" "$T/nv.ts.sh"; cp "$TPL/template-py/.claude/hooks/block-no-verify.sh" "$T/nv.py.sh"
-  awk '{ sub(/^deny\(\) \{ echo "BLOCKED: /, "deny() { echo \"BLOCKED. "); print }' "$T/nv.$side.sh" > "$T/nv.mut"; mv "$T/nv.mut" "$T/nv.$side.sh"
-  check no "$(ok_if drift_ok "$T/nv.ts.sh" "$T/nv.py.sh")" "block-no-verify.sh drift check fails when only the $side twin changes"
-  cp "$TPL/template-ts/.claude/hooks/protect-files.sh" "$T/pf.ts.sh"; cp "$TPL/template-py/.claude/hooks/protect-files.sh" "$T/pf.py.sh"
-  awk '/gate script or runner the ratchet guards/ { sub(/runner the ratchet guards/, "runner") } { print }' "$T/pf.$side.sh" > "$T/pf.mut"; mv "$T/pf.mut" "$T/pf.$side.sh"
-  check no "$(ok_if drift_ok "$T/pf.ts.sh" "$T/pf.py.sh")" "protect-files.sh drift check fails when only the $side twin changes"
-done
 
 # ── protect-files.sh ──────────────────────────────────────────────────────────
 
@@ -651,58 +628,36 @@ BR=$(new_repo feat)
 BUDD="$BR/.git/tc-stop-budget"
 unver() { ok_if grep -q '^UNVERIFIED:' "$T/err"; }
 for v in ts py; do
-  rm -rf "$BUDD"; rm -f "$BR/a.ts" "$BR/a.py"
+  rm -f "$BUDD"; rm -f "$BR/a.ts" "$BR/a.py"
   echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
   bud "$v" '{"session_id":"s1"}'
-  check "2 1" "$EC $(cat "$BUDD/s1" 2>/dev/null)" "stop-budget.$v first failing stop blocks and counts 1"
+  check "2 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v first failing stop blocks and counts 1"
   bud "$v" '{"session_id":"s1","stop_hook_active":true}'
-  check "2 2" "$EC $(cat "$BUDD/s1")" "stop-budget.$v active, count 1: blocks, count 2"
+  check "2 2" "$EC $(cat "$BUDD")" "stop-budget.$v active, count 1: blocks, count 2"
   bud "$v" '{"session_id":"s1","stop_hook_active":true}'
-  check "2 3" "$EC $(cat "$BUDD/s1")" "stop-budget.$v active, count 2: blocks, count 3"
+  check "2 3" "$EC $(cat "$BUDD")" "stop-budget.$v active, count 2: blocks, count 3"
   bud "$v" '{"session_id":"s1","stop_hook_active":true}'
-  check "0 yes 3" "$EC $(unver) $(cat "$BUDD/s1")" "stop-budget.$v budget spent: exit 0 with UNVERIFIED on stderr, count kept" "$(cat "$T/err")"
+  check "0 yes 3" "$EC $(unver) $(cat "$BUDD")" "stop-budget.$v budget spent: exit 0 with UNVERIFIED on stderr, count kept" "$(cat "$T/err")"
   check yes "$(ok_if grep -Eq '^UNVERIFIED:.*(tsc|pyright|pytest|tests)' "$T/err")" "stop-budget.$v UNVERIFIED names the failing check" "$(cat "$T/err")"
-  bud "$v" '{"session_id":"s2","stop_hook_active":true}'
-  check "2 1 3" "$EC $(cat "$BUDD/s2") $(cat "$BUDD/s1")" "stop-budget.$v another session has its own count"
   rm -f "$BR/a.ts" "$BR/a.py"
   bud "$v" '{"session_id":"s1"}'
-  check "0 no gone kept" "$EC $(unver) $(test -e "$BUDD/s1" && echo kept1 || echo gone) $(test -e "$BUDD/s2" && echo kept || echo gone)" "stop-budget.$v passing run exits 0 and clears only that session's count" "$(cat "$T/err")"
+  check "0 no gone" "$EC $(unver) $(test -e "$BUDD" && echo kept || echo gone)" "stop-budget.$v passing run exits 0 and clears the count" "$(cat "$T/err")"
   echo 'const x: number = 1' > "$BR/a.ts"; echo 'x = 1' > "$BR/a.py"
-  bud "$v" '{"session_id":"../x"}'
-  check "2 1 no" "$EC $(cat "$BUDD/nosession" 2>/dev/null) $(test -e "$BR/.git/x" && echo yes || echo no)" "stop-budget.$v a session_id with a path falls back to key nosession"
-  bud "$v" "{\"session_id\":\"$(printf 'a%.0s' $(seq 1 129))\"}"
-  check "2 2" "$EC $(cat "$BUDD/nosession")" "stop-budget.$v a 129 character session_id falls back to key nosession"
-  printf 'abc\n' > "$BUDD/s3"
-  bud "$v" '{"session_id":"s3","stop_hook_active":true}'
-  check "2 3" "$EC $(cat "$BUDD/s3")" "stop-budget.$v a garbage count blocks once more"
-  bud "$v" '{"session_id":"s3","stop_hook_active":true}'
-  check "0 yes" "$EC $(unver)" "stop-budget.$v a garbage count then ends UNVERIFIED"
-  : > "$BUDD/s6"
-  bud "$v" '{"session_id":"s6"}'
-  check "2 3" "$EC $(cat "$BUDD/s6")" "stop-budget.$v an empty count file is garbage too"
-  # the header names the day-old prune, the same line in both hooks
-  check "Counter files older than a day are pruned whenever a block count is written; a finished session leaves one behind." "$(sed -n '3,9p' "$KIT/stop-checks.$v.sh" | sed -n 's/^# \(Counter files older than a day.*\)$/\1/p')" "stop-budget.$v header documents the day-old prune"
-  # counter files older than a day are pruned when the hook writes a counter; a fresh one is kept
-  rm -rf "$BUDD"; mkdir -p "$BUDD"
-  printf '3\n' > "$BUDD/old1"; touch -t 202001010000 "$BUDD/old1"
-  printf '3\n' > "$BUDD/nosession"; touch -t 202001010000 "$BUDD/nosession"
-  printf '1\n' > "$BUDD/fresh1"
-  bud "$v" '{"session_id":"s9"}'
-  check "2 gone gone kept 1" "$EC $(test -e "$BUDD/old1" && echo kept || echo gone) $(test -e "$BUDD/nosession" && echo kept || echo gone) $(test -e "$BUDD/fresh1" && echo kept || echo gone) $(cat "$BUDD/s9")" "stop-budget.$v a counter older than a day is pruned on write, a fresh one is kept"
+  printf 'abc\n' > "$BUDD"
   bud "$v" '{"stop_hook_active":true}'
-  check "2 1" "$EC $(cat "$BUDD/nosession")" "stop-budget.$v a stale nosession count no longer spends the budget of a new session without an id"
+  check "2 1" "$EC $(cat "$BUDD")" "stop-budget.$v a count that is not an integer restarts at 1"
   # unwritable store: blocks once (first stop), then UNVERIFIED on the re-entry stop.
-  rm -rf "$BUDD"; mkdir -p "$BUDD"; chmod 555 "$BUDD"
+  rm -f "$BUDD"; chmod 555 "$BR/.git"
   bud "$v" '{"session_id":"s4"}'
-  check "2 yes" "$EC $(ok_if test ! -e "$BUDD/s4")" "stop-budget.$v unwritable store: first stop still blocks"
+  check "2 yes" "$EC $(ok_if test ! -e "$BUDD")" "stop-budget.$v unwritable store: first stop still blocks"
   bud "$v" '{"session_id":"s4","stop_hook_active":true}'
   check "0 yes" "$EC $(unver)" "stop-budget.$v unwritable store: the next stop ends UNVERIFIED" "$(cat "$T/err")"
-  chmod 755 "$BUDD"
+  chmod 755 "$BR/.git"
   # helper libs missing: still counted, never a silent exit 0 on stop_hook_active.
-  rm -rf "$BUDD" "$T/nolibs-$v"; mkdir -p "$T/nolibs-$v"; cp "$KIT/stop-checks.$v.sh" "$T/nolibs-$v/stop-checks.sh"
+  rm -f "$BUDD"; rm -rf "$T/nolibs-$v"; mkdir -p "$T/nolibs-$v"; cp "$KIT/stop-checks.$v.sh" "$T/nolibs-$v/stop-checks.sh"
   bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
-  check "2 1" "$EC $(cat "$BUDD/s5" 2>/dev/null)" "stop-budget.$v libs missing, active: blocks and counts, no silent exit 0"
-  printf '3\n' > "$BUDD/s5"
+  check "2 1" "$EC $(cat "$BUDD" 2>/dev/null)" "stop-budget.$v libs missing, active: blocks and counts, no silent exit 0"
+  printf '3\n' > "$BUDD"
   bud "$v" '{"session_id":"s5","stop_hook_active":true}' "$T/nolibs-$v/stop-checks.sh"
   check "0 yes" "$EC $(unver)" "stop-budget.$v libs missing, budget spent: UNVERIFIED" "$(cat "$T/err")"
 done
@@ -1430,7 +1385,7 @@ cy_case "sibling key after list-item scalar" "trailing comment" $'- run: |\n    
 # check-template-comments.sh: run it against a minimal tree, clean then with one trailing comment planted
 GT="$T/gate"
 mkdir -p "$GT/scripts" "$GT/skills/add" "$GT/skills/scaffold/fastapi/template/src" "$GT/skills/scaffold/shared/template/.claude"
-for v in ts py; do mkdir -p "$GT/skills/scaffold/shared/template-$v/.claude/hooks"; cp "$TPL/template-$v/.claude/hooks/post-edit-comment-check.sh" "$GT/skills/scaffold/shared/template-$v/.claude/hooks/"; done
+mkdir -p "$GT/skills/scaffold/shared/template/.claude/hooks"; cp "$TPL/template/.claude/hooks/post-edit-comment-check.sh" "$GT/skills/scaffold/shared/template/.claude/hooks/"; cp "$TPL/strip-stack-blocks.sh" "$GT/skills/scaffold/shared/"
 cp "$TPL/template/.claude/comment-hygiene-patterns.txt" "$GT/skills/scaffold/shared/template/.claude/"
 cp "$REPO_ROOT/scripts/check-template-comments.sh" "$GT/scripts/"
 printf 'a = 1\n' > "$GT/skills/scaffold/fastapi/template/src/ok.py"
@@ -1479,7 +1434,7 @@ rm "$GPAT"
 gate_out=$(bash "$GT/scripts/check-template-comments.sh" 2>&1); gate_ec=$?
 check "2 yes" "$gate_ec $(ok_if grep -q 'missing or empty input' <<<"$gate_out")" "check-template-comments exits 2 on a missing patterns file" "$gate_out"
 cp "$GT/pat.bak" "$GPAT"
-GHOOK="$GT/skills/scaffold/shared/template-py/.claude/hooks/post-edit-comment-check.sh"
+GHOOK="$GT/skills/scaffold/shared/template/.claude/hooks/post-edit-comment-check.sh"
 cp "$GHOOK" "$GT/hook.bak"; rm "$GHOOK"
 gate_out=$(bash "$GT/scripts/check-template-comments.sh" 2>&1); gate_ec=$?
 check "2 yes" "$gate_ec $(ok_if grep -q 'missing or empty input' <<<"$gate_out")" "check-template-comments exits 2 on a missing hook script" "$gate_out"

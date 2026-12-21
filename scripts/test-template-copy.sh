@@ -2405,7 +2405,11 @@ check 0 "$(grep -c HUNG "$HSB/res.txt")" "hook_stdin_bound: no probe hung"
 # a valid payload sent as four 64 KiB chunks 2 s apart is blocked with TC_HOOK_INPUT_CAP_S=3 and still judged as before with an out-of-range value (600: the 60 s default holds).
 GFC="$T/guard-fail-closed"
 mkdir -p "$GFC/nobin" "$GFC/proj"
-for s in py ts; do mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$GFC/hk-$s/"; done
+for s in py ts; do
+  mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$GFC/hk-$s/"
+  stk=nextjs; [ "$s" = py ] && stk=fastapi
+  for hk in protect-files block-no-verify post-edit-comment-check lib-json stop-checks; do bash "$REPO_ROOT/skills/scaffold/shared/strip-stack-blocks.sh" "$stk" "$REPO_ROOT/skills/scaffold/shared/template/.claude/hooks/$hk.sh" > "$GFC/hk-$s/$hk.sh"; done
+done
 for s in py ts; do
   for pv in ".env" "src/a.py"; do
     out=$(printf '{"tool_input": {"file_path": "%s"}}' "$pv" | env PATH="$GFC/nobin" CLAUDE_PROJECT_DIR="$GFC/proj" "$BASH" "$GFC/hk-$s/protect-files.sh" 2>&1); rc=$?
@@ -2443,15 +2447,19 @@ done
 # the guard fixtures the timed piece builds (without its timed runs), rebuilt here so this piece stands alone
 GFC="$T/guard-fail-closed"
 mkdir -p "$GFC/nobin" "$GFC/proj"
-for s in py ts; do mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$GFC/hk-$s/"; done
+for s in py ts; do
+  mkdir -p "$GFC/hk-$s"; cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/hooks/* "$REPO_ROOT/skills/scaffold/shared/template-$s/.claude/hooks/"* "$GFC/hk-$s/"
+  stk=nextjs; [ "$s" = py ] && stk=fastapi
+  for hk in protect-files block-no-verify post-edit-comment-check lib-json stop-checks; do bash "$REPO_ROOT/skills/scaffold/shared/strip-stack-blocks.sh" "$stk" "$REPO_ROOT/skills/scaffold/shared/template/.claude/hooks/$hk.sh" > "$GFC/hk-$s/$hk.sh"; done
+done
 # --- the shared libs: a missing or unsourceable lib, and the decisions the libs carry, still fail closed ---
 # Threat model: the guards must not fail open when a helper lib is deleted or unreadable; the advisory hooks stay quiet; the stop hooks do not loop.
 # Probes: each guard with a lib deleted (block and no-fail-open); protect-files still blocks an .env write; block-no-verify still blocks git commit --no-verify; invalid JSON, empty and over-cap input keep their old results.
 # The stop hook keeps a block count in the git dir of its project: probe it in a throwaway repository with a clean count each run.
 git init -q "$GFC/stopproj"
 stop_probe() { # <hook> <stdin> <err file> [count]: clean count, or the given one; sets the exit code in $?
-  rm -rf "$GFC/stopproj/.git/tc-stop-budget"
-  if [ -n "${4:-}" ]; then mkdir -p "$GFC/stopproj/.git/tc-stop-budget"; printf '%s' "$4" > "$GFC/stopproj/.git/tc-stop-budget/nosession"; fi
+  rm -f "$GFC/stopproj/.git/tc-stop-budget"
+  if [ -n "${4:-}" ]; then printf '%s' "$4" > "$GFC/stopproj/.git/tc-stop-budget"; fi
   printf '%s' "$2" | env CLAUDE_PROJECT_DIR="$GFC/stopproj" "$BASH" "$1" >/dev/null 2>"$3"
 }
 for s in py ts; do

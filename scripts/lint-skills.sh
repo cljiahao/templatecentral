@@ -674,9 +674,9 @@ check_scaffold_seeds_complete_harness() {
   # a token that survives in some other file must not hide its removal from the file that needs it.
   local file_tokens=(
     "template-ts/.claude/hooks/user-prompt-guard.cjs|AKIA" "template-py/.claude/hooks/user-prompt-guard.py|AKIA"
-    "template-ts/.claude/hooks/stop-checks.sh|stop_hook_active" "template-py/.claude/hooks/stop-checks.sh|stop_hook_active"
-    "template-ts/.claude/hooks/block-no-verify.sh|--no-verify" "template-py/.claude/hooks/block-no-verify.sh|--no-verify"
-    "template-ts/.claude/hooks/lib-json.sh|node -e" "template-py/.claude/hooks/lib-json.sh|python3 -I -c"
+    "template/.claude/hooks/stop-checks.sh|stop_hook_active"
+    "template/.claude/hooks/block-no-verify.sh|--no-verify"
+    "template/.claude/hooks/lib-json.sh|node -e" "template/.claude/hooks/lib-json.sh|python3 -I -c"
     "template/.claude/hooks/session-context.sh|CONSTITUTION"
   )
   local missing="" tok f kf all_kit="" v other tdir hay p
@@ -687,12 +687,11 @@ check_scaffold_seeds_complete_harness() {
   local shared_files=(
     .claude/hooks/session-context.sh .claude/hooks/skill-usage-log.sh .claude/ci-gates.sh .claude/gates.txt
     .claude/verify-harness.sh .claude/regen-harness.sh .claude/comment-hygiene-patterns.txt
+    .claude/hooks/protect-files.sh .claude/hooks/block-no-verify.sh
+    .claude/hooks/post-edit-comment-check.sh .claude/hooks/stop-checks.sh .claude/hooks/lib-json.sh
     .lefthook/commit-msg.sh .gitleaks.toml scripts/check-docs.sh
   )
-  local variant_files=(
-    .claude/hooks/protect-files.sh .claude/hooks/block-no-verify.sh
-    .claude/hooks/post-edit-comment-check.sh .claude/hooks/stop-checks.sh lefthook.yml
-  )
+  local variant_files=(lefthook.yml)
   for p in "${shared_files[@]}"; do
     [[ -f "$kit_dir/template/$p" ]] || missing+="$kit_dir/template/$p — template file not found"$'\n'
   done

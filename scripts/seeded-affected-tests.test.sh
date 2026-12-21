@@ -557,7 +557,9 @@ stop_repo() {
     git init -q -b main
     mkdir -p scripts .claude/hooks "$2" src/pkg
     cp "$SH/template-py/scripts/py-test-dirs.sh" scripts/py-test-dirs.sh
-    cp "$SH/template-py/.claude/hooks/stop-checks.sh" "$SH/template-py/.claude/hooks/lib-json.sh" "$SH/template/.claude/hooks/lib-stdin.sh" .claude/hooks/
+    bash "$SH/strip-stack-blocks.sh" fastapi "$SH/template/.claude/hooks/stop-checks.sh" > .claude/hooks/stop-checks.sh
+    bash "$SH/strip-stack-blocks.sh" fastapi "$SH/template/.claude/hooks/lib-json.sh" > .claude/hooks/lib-json.sh
+    cp "$SH/template/.claude/hooks/lib-stdin.sh" .claude/hooks/
     echo "A = 1" > src/pkg/a.py
     echo "def test_a(): pass" > "$2/test_a.py"
     echo "def test_b(): pass" > "$2/test_b.py"
