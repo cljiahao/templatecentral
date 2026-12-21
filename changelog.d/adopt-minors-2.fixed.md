@@ -1,0 +1,2 @@
+- The `knip.jsonc` adoption writes now lists `jscpd` in `ignoreDependencies`, so raw `knip` no longer exits 1 with "Unused devDependencies: jscpd".
+- The Azure include-in-your-own-pipeline FastAPI duplication step scans the roots `jscpd_roots` returns, like the GitHub and Azure Python CI steps.
