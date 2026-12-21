@@ -182,7 +182,7 @@ ADOPT_LIST
       rel=${p#"$proj_prefix"}
       case "$rel" in
         */*) continue ;;
-        *.lock | *-lock.json | *-lock.yaml | *.lockb | npm-shrinkwrap.json | requirements*.txt) if [ -f "$p" ] && [ ! -L "$p" ]; then printf '%s\n' "$p" >> "$tmp/bootstrap.txt"; fi ;;
+        *.lock | *-lock.json | *-lock.yaml | *.lockb | npm-shrinkwrap.json | requirements.txt) if [ -f "$p" ] && [ ! -L "$p" ]; then printf '%s\n' "$p" >> "$tmp/bootstrap.txt"; fi ;;
       esac
     done < "$tmp/counted.txt"
     if [ -s "$tmp/bootstrap.txt" ]; then
