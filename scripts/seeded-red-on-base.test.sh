@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/seeded-red-on-base.test.sh — probes P1-P10 of the seeded scripts/check-red-on-base.sh, for ts and py.
 # Threat model: a bug fix pushed with a test that passes without the fix. Closed scope: the trigger is a fixed changelog fragment; the verdict is whether a test file fails at the merge base. Not hostile-agent hardening.
-# The runners are stubs (a pnpm shim that runs each test file with node; a stub pytest module in a real venv) so the probes are offline and fast; each test file reads src/value.txt, which is "bug" at the base and "fixed" after the fix. The real runners are proved by the real scaffold runs (hook-speed.real.test.sh and the PR body).
+# The runners are stubs (a pnpm shim that runs each test file with node; a stub pytest module in a real venv) so the probes are offline and fast; each test file reads src/value.txt, which is "bug" at the base and "fixed" after the fix. The real runners are proved by the real scaffold runs (the real hook-speed run, named in the PR body).
 # Usage: bash scripts/seeded-red-on-base.test.sh
 set -uo pipefail
 
