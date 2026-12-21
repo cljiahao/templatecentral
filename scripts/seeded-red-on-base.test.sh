@@ -222,12 +222,12 @@ for S in ts py; do
     before=$(nm_snap); run ts; after=$(nm_snap)
     check 0 "$EC" "N1a (ts): a passing run exits 0 ($OUT)"
     check "$before" "$after" "N1a (ts): a passing run leaves node_modules unchanged"
-    [ -e "$W/node_modules/typescript/." ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: N1a (ts): node_modules/typescript does not resolve"; }
+    if [ -e "$W/node_modules/typescript/." ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: N1a (ts): node_modules/typescript does not resolve"; fi
     fresh ts; fixsrc; frag bug.fixed.md; tf ts green "$TP"; commit fix
     before=$(nm_snap); run ts; after=$(nm_snap)
     check 1 "$EC" "N1b (ts): a refused run exits 1 ($OUT)"
     check "$before" "$after" "N1b (ts): a refused run leaves node_modules unchanged"
-    [ -e "$W/node_modules/typescript/." ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); echo "FAIL: N1b (ts): node_modules/typescript does not resolve"; }
+    if [ -e "$W/node_modules/typescript/." ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: N1b (ts): node_modules/typescript does not resolve"; fi
   fi
 
   # B1-B3: the local pre-check takes its base from resolve_base. Origin is unreachable, so only a base that already holds the fragment ends the run offline.
