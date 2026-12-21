@@ -924,7 +924,7 @@ absent "no manifest yet: no FAIL for a git hook" "FAIL git hook" "$out"
 # a manifest deleted by accident on a project that already has .claude/test-count.txt is not a first apply: the live FAILs stay
 seed "$T/f11" nestjs adopt
 rm -f "$T/f11/.claude/harness.json" "$T/f11/.git/hooks/pre-commit" "$T/f11/.git/hooks/commit-msg" "$T/f11/.git/hooks/pre-push"
-[ -f "$T/f11/.claude/test-count.txt" ] || echo 1 >"$T/f11/.claude/test-count.txt"
+eq "yes" "$(present "$T/f11/.claude/test-count.txt")" "f11 precondition: seed wrote .claude/test-count.txt"
 commit_all "$T/f11" f11
 out=$(runp "$T/f11" --apply --route adopt)
 contains "manifest deleted, test-count.txt present: a git hook not installed is a FAIL" "FAIL git hook pre-commit:" "$out"
@@ -941,14 +941,13 @@ eq "$(sha "$ROOT/skills/scaffold/nestjs/template/vitest.config.mts")" "$(sed -n 
 # the same for the other exempt configs: vitest.config.ts (nextjs) and vite.config.ts (vite-react)
 for pair in "nextjs vitest.config.ts" "vite-react vite.config.ts"; do
   read -r st_ cfg_ <<<"$pair"
-  set -- "$st_" "$cfg_"
-  seed "$T/f9-$1" "$1" adopt
-  printf '// the project own coverage floor\nexport default { test: {} };\n' >"$T/f9-$1/$2"
-  rm -f "$T/f9-$1/.claude/harness.json"
-  TC_ROUTE=adopt TC_STACK=$1 TC_PART=manifest bash "$COPY" "$T/f9-$1" >"$T/f9-$1.out" 2>&1
-  eq "0" "$(grep -c '"refresh": "partial"' "$T/f9-$1/.claude/harness.json")" "own $2 ($1): the manifest is not partial"
-  eq "0" "$(grep -c 'NOT RECORDED AS CURRENT' "$T/f9-$1.out")" "own $2 ($1): no NOT RECORDED line"
-  eq "$(sha "$ROOT/skills/scaffold/$1/template/$2")" "$(sed -n "s/.*\"$2\": { \"origin_hash\": \"\([0-9a-f]*\)\".*/\1/p" "$T/f9-$1/.claude/harness.json")" "own $2 ($1): the recorded hash is the template hash"
+  seed "$T/f9-$st_" "$st_" adopt
+  printf '// the project own coverage floor\nexport default { test: {} };\n' >"$T/f9-$st_/$cfg_"
+  rm -f "$T/f9-$st_/.claude/harness.json"
+  TC_ROUTE=adopt TC_STACK=$st_ TC_PART=manifest bash "$COPY" "$T/f9-$st_" >"$T/f9-$st_.out" 2>&1
+  eq "0" "$(grep -c '"refresh": "partial"' "$T/f9-$st_/.claude/harness.json")" "own $cfg_ ($st_): the manifest is not partial"
+  eq "0" "$(grep -c 'NOT RECORDED AS CURRENT' "$T/f9-$st_.out")" "own $cfg_ ($st_): no NOT RECORDED line"
+  eq "$(sha "$ROOT/skills/scaffold/$st_/template/$cfg_")" "$(sed -n "s/.*\"$cfg_\": { \"origin_hash\": \"\([0-9a-f]*\)\".*/\1/p" "$T/f9-$st_/.claude/harness.json")" "own $cfg_ ($st_): the recorded hash is the template hash"
 done
 # control: a drifted harness file that is not an exempt config still marks the manifest partial
 seed "$T/f10" nestjs adopt

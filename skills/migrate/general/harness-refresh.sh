@@ -173,7 +173,7 @@ fi
 
 # First apply: an adopt-route --apply on a manifest that has no "applied": true line (every --apply writes it once the live check has run, so the next run is a later one; the test-count file cannot serve, because it is not written when scripts/check-test-count.sh is missing). The live check then prints the items that harness-refresh.md orders after this run (lefthook install, hooks, prettier, the settings merge) as NOTEs with the next command; everything else keeps its FAIL, and so does every later run.
 FIRST_APPLY=0
-# No manifest yet is a first apply too: adopt-install runs this apply before the manifest step writes .claude/harness.json. A second signal is required: a project that already has .claude/test-count.txt was applied before, so a manifest deleted by accident there keeps its FAILs.
+# No manifest yet is a first apply too: adopt-install runs this apply (step 11) after Phase 4 seeded the whole harness and before the manifest step writes .claude/harness.json, so no seeded file can tell a first apply from a later one. The one signal is .claude/test-count.txt, which only a completed earlier --apply writes: a project that already has it was applied before, so a manifest deleted by accident there keeps its FAILs. First apply = manifest missing AND .claude/test-count.txt missing. Documented limit: a project with no scripts/check-test-count.sh never gets that file (the apply prints a NOTE instead), so a manifest deleted there still reads as a first apply and the lefthook, git hook and settings-merge FAILs print as NOTEs.
 if [ "$APPLY" -eq 1 ] && [ "$ROUTE" = adopt ]; then
   if [ ! -e "$HJ" ] && [ ! -L "$HJ" ]; then
     if [ ! -e "$P/.claude/test-count.txt" ] && [ ! -L "$P/.claude/test-count.txt" ]; then FIRST_APPLY=1; fi
