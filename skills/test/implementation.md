@@ -38,3 +38,5 @@ Suite: <passed> passed, <failed> failed
 ```
 
 On failure add, per failure: `file:line — test name`, expected vs received, error message. Report only; do not edit files; the caller decides what to fix.
+
+For pure functions (parsers, validators), add a property test when the project already has fast-check or Hypothesis; do not add the dependency for it.

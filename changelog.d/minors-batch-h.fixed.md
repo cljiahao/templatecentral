@@ -1,0 +1,1 @@
+- Minors batch: the change-size bootstrap exempts only a root `requirements.txt`, not `requirements-dev.txt`; `set-coverage-floor.sh` exits 2 when `lib.sh` lacks `py_pythonpath`; a stale comment, a double space and the gate-baseline growth path tests are fixed.
