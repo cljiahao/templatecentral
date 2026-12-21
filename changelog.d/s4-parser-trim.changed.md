@@ -1,1 +1,1 @@
-Seeded gate scripts `check-supply-chain.sh`, `set-coverage-floor.sh` and `gate-baseline.sh` drop parsing branches and "Will not catch" text that only guarded input forms no tool or accident produces; each keeps a short limits header.
+- Seeded gate scripts `check-supply-chain.sh`, `set-coverage-floor.sh` and `gate-baseline.sh` drop parsing branches and "Will not catch" text that only guarded input forms no tool or accident produces; each keeps a short limits header.
