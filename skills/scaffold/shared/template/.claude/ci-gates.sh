@@ -738,6 +738,7 @@ JS
     # The py gates job installs requirements.txt only, and pytest is a dev tool. When a fixed fragment is added and pytest is missing, a separate environment with the dev tools is made, so the project .venv the later gates read stays as it is.
     if [ "$rob_stack" = py ] && [ -f requirements-dev.txt ] && [ -n "$(git diff --name-only --diff-filter=A "$bref"...HEAD -- 'changelog.d/*.fixed.md' 2>/dev/null)" ] && ! python -m pytest --version >/dev/null 2>&1; then
       rob_env=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/rob-venv.XXXXXX") || fail "cannot create a temporary folder"
+      trap 'rm -rf "$rob_env"' EXIT
       python -I -m venv --without-pip "$rob_env" || fail "cannot create the red-on-base environment"
       uv --no-config pip install --python "$rob_env/bin/python" --require-hashes -r requirements.txt || fail "cannot install requirements.txt for the red-on-base gate"
       uv --no-config pip install --python "$rob_env/bin/python" -r requirements-dev.txt || fail "cannot install requirements-dev.txt for the red-on-base gate"

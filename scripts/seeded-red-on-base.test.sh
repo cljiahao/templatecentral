@@ -36,6 +36,19 @@ for a in "$@"; do case "$a" in --*) ;; *) n=$((n + 1)); node "$a" > /dev/null 2>
 exit $rc
 SH
 chmod +x "$T/shim/pnpm"
+# git shim: with GIT_DUP=1 the "ls-remote ... HEAD" answer is printed twice (two default-branch lines).
+REALGIT=$(command -v git)
+mkdir -p "$T/gitshim"
+cat > "$T/gitshim/git" << SH
+#!/usr/bin/env bash
+if [ "\${GIT_DUP:-}" = 1 ] && [ "\${1:-}" = ls-remote ] && [ "\${*: -1}" = HEAD ]; then
+  out=\$("$REALGIT" "\$@") || exit \$?
+  printf '%s\n%s\n' "\$out" "\$out"
+  exit 0
+fi
+exec "$REALGIT" "\$@"
+SH
+chmod +x "$T/gitshim/git"
 # Real venv with a stub pytest: runs each .py argument; an exception or non-zero exit is exit 1.
 python3 -m venv --without-pip "$T/venv" > /dev/null 2>&1 || { echo "seeded-red-on-base.test.sh: python3 -m venv failed" >&2; exit 2; }
 python3 -m venv --without-pip "$T/venv-nopytest" > /dev/null 2>&1 || exit 2
@@ -44,12 +57,12 @@ mkdir -p "$sp/pytest"
 : > "$sp/pytest/__init__.py"
 cat > "$sp/pytest/__main__.py" << 'PY'
 import os, runpy, sys
+if "--version" in sys.argv:
+    print("pytest stub"); sys.exit(0)
 if os.environ.get("STUB_DIE") == "1":
     sys.exit(7)
 if os.environ.get("STUB_NOOUT") == "1":
     sys.exit(1)
-if "--version" in sys.argv:
-    print("pytest stub"); sys.exit(0)
 fs = [a for a in sys.argv[1:] if a.endswith(".py")]
 if not fs:
     sys.exit(5)
@@ -162,8 +175,8 @@ for S in ts py; do
   fi
   has "check-red-on-base" "$OUT" "P7 ($S): message names the gate"
   if [ "$S" = ts ]; then mkdir -p "$W/node_modules/.bin"; printf '#!/bin/sh\n' > "$W/node_modules/.bin/vitest"; chmod +x "$W/node_modules/.bin/vitest"; fi
-  run $S SHIM_DIE=1 STUB_DIE=1; check 2 "$EC" "P10 ($S): a runner that dies exits 2 ($OUT)"; clean "$S P10"
-  run $S STUB_NOOUT=1; check 2 "$EC" "M2 ($S): a runner that exits 1 with no result exits 2 ($OUT)"; clean "$S M2"
+  run $S SHIM_DIE=1 STUB_DIE=1; check 2 "$EC" "P10 ($S): a runner that dies exits 2 ($OUT)"; has "ended with exit 7" "$OUT" "P10 ($S): the exit-code path ran"; clean "$S P10"
+  run $S STUB_NOOUT=1; check 2 "$EC" "M2 ($S): a runner that exits 1 with no result exits 2 ($OUT)"; has "printed no test result" "$OUT" "M2 ($S): the marker path ran"; clean "$S M2"
 
   # M3: no fixed fragment, origin unreachable or without HEAD: no network needed, exit 0.
   fresh $S; fixsrc; commit src; git -C "$W" remote set-url origin "$T/does-not-exist.git"
@@ -172,7 +185,10 @@ for S in ts py; do
   run $S; check 0 "$EC" "M3b ($S): no fragment, no local remote ref, unreachable origin exits 0 ($OUT)"
   # A remote that lists refs/remotes/origin/HEAD too answers ls-remote HEAD with two lines; the HEAD line is still found.
   fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix; git -C "$W" push -q origin "$(git -C "$W" rev-parse HEAD):refs/remotes/origin/HEAD" 2> /dev/null
-  run $S; check 0 "$EC" "M3c ($S): two ls-remote lines still resolve ($OUT)"
+  run $S; check 0 "$EC" "M3c ($S): a remote with a refs/remotes/origin/HEAD ref still resolves ($OUT)"
+  # M3d: two real default-branch lines (git shim) cannot name one base: exit 2 with the message.
+  fresh $S; fixsrc; frag bug.fixed.md; tf $S red $TP; commit fix
+  run $S GIT_DUP=1 PATH="$T/gitshim:$T/shim:$REALPATH"; check 2 "$EC" "M3d ($S): two default-branch lines exit 2 ($OUT)"; has "more than one default-branch line" "$OUT" "M3d ($S): message"
 
   # Trigger negatives: each is not a fix, so exit 0 and nothing runs.
   fresh $S; fixsrc; printf '\n  \n' > "$W/changelog.d/bug.fixed.md"; tf $S green $TP; commit x
