@@ -304,7 +304,7 @@ gates=".claude/gates.txt"
 code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' "$f" || true; fi; done; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # Every gate id this harness ships. A deleted gates.txt row cannot drop a gate, and test-harness-kit pins this list to the seeded gates.txt.
-required_gates="harness harnessbase docs testbudget secrets deps changelog comments commentshape duptests exclusions deadcode contract importlinter pysonar ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount redonbase diffcover duplication smoke"
+required_gates="harness harnessbase docs testbudget secrets deps changelog comments duptests exclusions deadcode contract importlinter pysonar ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount redonbase diffcover duplication smoke"
 # One grep names every manifest script that holds a printable ASCII byte: such a file is not blank, so the per-file count below runs only for the files this list does not prove (a start per file is the cost). A grep that fails leaves the list empty and every file takes the count.
 nonblank=""
 blank_cands=()
@@ -371,7 +371,7 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
     contract)
       # The contract gate runs on nestjs and fastapi only: nextjs and vite-react carry its gates.txt row as `-`, so they need no export helper. An unknown stack keeps the helper in the list.
       case "$stack" in nextjs | vite-react) ;; *) need="$need $(printf '%s\n' "$guarded" | awk 'index($0, "scripts/export-openapi.") == 1')" ;; esac ;;
-    commentshape)
+    comments)
       [ -z "$lang_ts" ] || need="$need scripts/check-comments.mjs"
       [ -z "$lang_py" ] || need="$need scripts/check-comments.py" ;;
     changesize) need="$need .claude/change-size-exclude.txt" ;;

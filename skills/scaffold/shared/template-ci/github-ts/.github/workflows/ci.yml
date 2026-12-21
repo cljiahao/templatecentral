@@ -76,10 +76,6 @@ jobs:
         run: bash .claude/ci-gates.sh duptests
       - name: Exclude reasons (every coverage, Sonar and mutation exclude has a reason)
         run: bash .claude/ci-gates.sh exclusions
-      - name: Comment shape (added comments sit on their own line, short, at top level, never a bare disable)
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: bash .claude/ci-gates.sh commentshape "$BASE_REF"
 # tc-only: nestjs
       - name: Build for the contract gate (NestJS only; it reads dist/; the smoke gate reuses this build)
         run: |
@@ -251,7 +247,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      - name: Require no change-narration comments (apply 'skip-comment-check' label to bypass)
+      - name: Comments (no change narration, added comments sit on their own line, short, at top level, never a bare disable; 'skip-comment-check' label skips the narration check only)
         env:
           BASE_REF: ${{ github.base_ref }}
           LABELS: "${{ join(github.event.pull_request.labels.*.name, ' ') }}"

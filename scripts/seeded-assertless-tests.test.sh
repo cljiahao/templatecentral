@@ -31,7 +31,7 @@ N=0
 project() {
   local d="$T/$1"
   mkdir -p "$d/scripts" "$d/src/utils" "$d/test"
-  cp "$CHECK" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$HELPER" "$d/scripts/"
+  cp "$CHECK" "$SCRIPTS/lib.sh" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$HELPER" "$d/scripts/"
   printf 'def probe(a: int) -> int:\n    return a + 1\n' > "$d/src/utils/probe.py"
   printf 'from utils.probe import probe\n\n\ndef test_control():\n    assert probe(1) == 2\n' > "$d/test/test_control.py"
   printf '%b' "$2" > "$d/test/test_case.py"
@@ -324,7 +324,7 @@ check 2 "$?" "missing helper: exit code"
 N=$((N + 1))
 d="$T/c$N"
 mkdir -p "$d/scripts" "$d/test"
-cp "$CHECK" "$HELPER" "$d/scripts/"
+cp "$CHECK" "$SCRIPTS/lib.sh" "$HELPER" "$d/scripts/"
 printf 'def helper(v):\n    return v\n' > "$d/test/test_none.py"
 out=$(cd "$d" && bash scripts/check-duplicate-tests.sh 2>&1)
 check 2 "$?" "python files with no test case: exit code"
@@ -369,7 +369,7 @@ ts_case() {
   N=$((N + 1))
   d="$T/ts$N"
   mkdir -p "$d/scripts" "$d/node_modules"
-  cp "$CHECK" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$d/scripts/"
+  cp "$CHECK" "$SCRIPTS/lib.sh" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/duplicate-tests-ts.mjs" "$d/scripts/"
   ln -s "$TSDIR" "$d/node_modules/typescript"
   git init -q "$d"
   printf "import { expect, it } from 'vitest';\n\nit('control', () => {\n  expect(1 + 1).toBe(2);\n});\n" > "$d/control.test.ts"
