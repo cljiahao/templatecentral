@@ -678,7 +678,7 @@ import sonarjs from 'eslint-plugin-sonarjs';
 export default [
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.next/**', '**/coverage/**', '**/build/**', '**/*.d.ts'] },
   {
-    files: ['**/*.{ts,tsx,js,jsx,mjs,cjs}'],
+    files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
     languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
     plugins: { sonarjs },
     rules: { 'sonarjs/cognitive-complexity': ['error', ${COMPLEXITY_LIMIT}] },
