@@ -86,6 +86,23 @@ commit_all "$D"
 rat; check 1 "$EC" "probe 1b3: a row for an unknown gate is still refused ($OUT)"
 has "new baseline file" "$OUT" "probe 1b3: the baseline is reported as a new file"
 
+# 1b4 every gate gate-baseline.sh records is a gate the ratchet accepts: one row per gate, comments included.
+adopt p1b4
+baseline 'comments\tsrc/app.ts\t2\n'
+commit_all "$D"
+rat; check 0 "$EC" "probe 1b4: a comments row in the adoption baseline passes the ratchet ($OUT)"
+# The recorder's gate list and its run arms, read from the two scripts, so a new arm cannot be recorded but rejected.
+GB="$SEED/gate-baseline.sh"
+arms=$(awk '/^gate_run\(\)/ { on = 1 } on && /^cmd_run\(\)/ { exit } on && /^    [a-z][a-z|-]*\)/ { sub(/\).*/, ""); gsub(/ /, ""); n = split($0, a, "|"); for (i = 1; i <= n; i++) print a[i] }' "$GB" | LC_ALL=C sort -u)
+gates=$(. "$SEED/lib.sh" && printf '%s\n' $BASELINE_GATES | LC_ALL=C sort -u)
+check "$gates" "$arms" "probe 1b5: the gate_run arms are exactly BASELINE_GATES"
+has 'GATES=$BASELINE_GATES' "$(cat "$GB")" "probe 1b5: gate-baseline.sh takes its gate list from lib.sh"
+adopt p1b6
+printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+for g in $gates; do printf '%s\tsrc/app.ts\t1\n' "$g"; done >> "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 0 "$EC" "probe 1b6: a row for every recordable gate passes the ratchet ($OUT)"
+
 # 1c the grant must vouch for the helpers that judge the baseline: a manifest without a row for lib.sh (others valid) is no baseline grant.
 adopt p1c
 baseline 'lint\tsrc/app.ts\t3\n'

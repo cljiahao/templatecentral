@@ -318,10 +318,13 @@ $(printf '%s\n' "$hj" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", 
 ROWS
 }
 
-# baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of one of the fourteen known gates (a test-budget row adds TAB source count) with a positive whole count.
+# BASELINE_GATES: the only list of gates the baseline holds. gate-baseline.sh records these and the ratchet accepts these, so a new gate is added here and nowhere else.
+BASELINE_GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication bundle-size licences comments"
+
+# baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of a gate in BASELINE_GATES (a test-budget row adds TAB source count) with a positive whole count.
 baseline_rows_bad() {
-  LC_ALL=C awk -F'\t' '
-    BEGIN { n = split("bundle-size deadcode dockerfile docs duplicate-tests duplication exclude-reasons licences lint py-sonar route-logging test-budget types workflows", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+  LC_ALL=C awk -F'\t' -v gates="$BASELINE_GATES" '
+    BEGIN { n = split(gates, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     $0 == "" { print "empty row"; exit }
     !($1 in ok) { print "unknown gate " $1; exit }
     NF != 3 && !(NF == 4 && $1 == "test-budget") { print "bad row shape"; exit }

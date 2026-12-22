@@ -32,7 +32,7 @@ NL='
 HEADER='# templatecentral gate baseline v3'
 die() { echo "gate-baseline: $1" >&2; exit 2; }
 . "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable"
-declare -F tc_lib_loaded > /dev/null || die "scripts/lib.sh is empty or incomplete"
+declare -F tc_lib_loaded > /dev/null && [ -n "${BASELINE_GATES:-}" ] || die "scripts/lib.sh is empty or incomplete"
 
 ROOT=.
 BFILE=
@@ -295,6 +295,7 @@ gate_args() {
   [ $# -ge 2 ] || die "usage: gate-baseline.sh $CMD <gate> <adapter> [--rc N]"
   GATE=$1; ADAPTER=$2; shift 2
   valid_gate "$GATE" || die "bad gate name '$GATE'"
+  case "$CMD" in record|rebaseline) case " $BASELINE_GATES " in *" $GATE "*) ;; *) die "unknown gate '$GATE'" ;; esac ;; esac
   case "$ADAPTER" in colon|tsc|pyright|excl|budget|bundle|lic) ;; *) die "unknown adapter '$ADAPTER' (colon, tsc, pyright, excl, budget, bundle, lic)" ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -420,7 +421,7 @@ cmd_apply() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication bundle-size licences comments"
+GATES=$BASELINE_GATES
 RUNMODE=
 BKEY=
 SKIP=
@@ -467,7 +468,10 @@ gate_run() {
       elif [ -f "$ROOT/pyrightconfig.json" ] || grep -q 'tool.pyright' "$ROOT/pyproject.toml" 2>/dev/null; then
         bin=$(py_bin pyright)
         [ -n "$bin" ] || { SKIP="pyright is configured but not installed"; SKIPKIND=cannot; return 1; }
-        ADAPTER=pyright; TOOL=pyright; (cd "$ROOT" && "$bin") >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+        # The scope push and CI type-check (pyright src/), so no debt is recorded that they never see.
+        local scope=()
+        [ ! -d "$ROOT/src" ] || scope=(src/)
+        ADAPTER=pyright; TOOL=pyright; (cd "$ROOT" && "$bin" ${scope[@]+"${scope[@]}"}) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
       else SKIP="no tsconfig.json and no configured pyright"; return 1; fi ;;
     duplication)
       [ -f "$ROOT/.jscpd.json" ] || { SKIP="no .jscpd.json"; return 1; }
