@@ -423,16 +423,31 @@ cmd_apply() {
 # --- run: the project's own gates ---
 GATES=$BASELINE_GATES
 RUNMODE=
-BKEY=
 SKIP=
 SKIPKIND=
 RCV=0
 # A bundle app has a next or vite config or dependency, or a manifest that records nextjs or vite-react. Anything else has no bundle to measure.
+# BUNDLE_DIR is read as check-bundle-size.sh reads it: absolute as it stands, relative from the project. With no BUNDLE_DIR and no manifest, a frontend found in a subfolder sets SUBAPP: the gate cannot measure it from here, which is not the same as no bundle.
+SUBAPP=
 bundle_app() {
-  local d="$ROOT/${BUNDLE_DIR:-.}" f
-  for f in "$d"/next.config.* "$d"/vite.config.*; do [ ! -e "$f" ] || return 0; done
-  if grep -Eqs '"(next|vite)"[[:space:]]*:[[:space:]]*"' "$d/package.json"; then return 0; fi
-  grep -Eqs '"stack"[[:space:]]*:[[:space:]]*"(nextjs|vite-react)"' "$ROOT/.claude/harness.json"
+  local d f
+  SUBAPP=
+  case "${BUNDLE_DIR:-.}" in /*) d=$BUNDLE_DIR ;; *) d="$ROOT/${BUNDLE_DIR:-.}" ;; esac
+  has_frontend "$d" && return 0
+  grep -Eqs '"stack"[[:space:]]*:[[:space:]]*"(nextjs|vite-react)"' "$ROOT/.claude/harness.json" && return 0
+  if [ -z "${BUNDLE_DIR:-}" ] && [ ! -e "$ROOT/.claude/harness.json" ]; then
+    while IFS= read -r f; do
+      f=${f%/*}
+      if has_frontend "$f"; then SUBAPP=${f#"$ROOT"/}; break; fi
+    done < <(find "$ROOT" -mindepth 1 \( -name node_modules -o -name .git -o -name .venv -o -name .next -o -name dist -o -name .claude \) -prune -o -type f \( -name 'next.config.*' -o -name 'vite.config.*' -o -name package.json \) -print | LC_ALL=C sort)
+  fi
+  return 1
+}
+# has_frontend <dir>: a next or vite config, or a package.json that depends on next or vite.
+has_frontend() {
+  local f
+  for f in "$1"/next.config.* "$1"/vite.config.*; do [ ! -e "$f" ] || return 0; done
+  grep -Eqs '"(next|vite)"[[:space:]]*:[[:space:]]*"' "$1/package.json"
 }
 gate_node_ok() {
   command -v pnpm >/dev/null 2>&1 || { SKIP="pnpm not found"; SKIPKIND=cannot; return 1; }
@@ -504,8 +519,12 @@ gate_run() {
       return 0 ;;
     bundle-size)
       [ -f "$ROOT/scripts/check-bundle-size.sh" ] || { SKIP="scripts/check-bundle-size.sh is missing"; return 1; }
-      [ -f "$ROOT/package.json" ] || { SKIP="no package.json"; return 1; }
-      bundle_app || { SKIP="not a Next.js or Vite app"; return 1; }
+      if ! bundle_app; then
+        if [ -n "$SUBAPP" ]; then SKIP="a Next.js or Vite frontend sits in $SUBAPP; set BUNDLE_DIR to it, build the app, then run --gate-baseline again"; SKIPKIND=cannot
+        elif [ ! -f "$ROOT/package.json" ]; then SKIP="no package.json"
+        else SKIP="not a Next.js or Vite app"; fi
+        return 1
+      fi
       ADAPTER=bundle; TOOL=script
       (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-bundle-size.sh) >"$W/out.txt" 2>&1; RCV=$?
       if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; SKIPKIND=cannot; return 1; fi
@@ -570,8 +589,8 @@ cmd_run() {
   fi
   if [ "$mode" = check ] || [ "$mode" = prune ]; then validate_file "$BPATH" "$BREL" || exit 2; fi
   RUNMODE=$mode
-  BKEY=${BUNDLE_DIR:-.}; BKEY=${BKEY#./}; BKEY=${BKEY%/}; [ -n "$BKEY" ] || BKEY=.
-  export GB_KEY=$BKEY
+  GB_KEY=$(bundle_key "$ROOT")
+  export GB_KEY
   for g in $GATES; do
     if [ -n "$only" ] && [ "$g" != "$only" ]; then continue; fi
     GATE=$g
