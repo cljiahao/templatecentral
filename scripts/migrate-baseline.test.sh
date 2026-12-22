@@ -444,6 +444,8 @@ runrs check >/dev/null; check "seeded lint: an unreadable manifest fails closed"
 
 # ---- dockerfile: no hadolint, the built-in findings are recorded when the check ran; nothing is recorded when it found none or could not run ----
 DR=$(newproj dkreal); mkdir -p "$DR/scripts" "$DR/.claude" "$T/nohl"
+# the baseline now tries to fetch the pinned hadolint (ensure_hadolint); this curl always fails, so these cases keep the no-hadolint path and never use the network
+printf '#!/bin/sh\nexit 22\n' >"$T/nohl/curl"; chmod +x "$T/nohl/curl"
 cp "$ROOT/skills/scaffold/shared/template/scripts/check-dockerfile.sh" "$ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$DR/scripts/"
 printf 'FROM node:24-alpine\nUSER 1000\n' >"$DR/Dockerfile"
 out=$(PATH="$T/nohl:/usr/bin:/bin" bash "$G" -C "$DR" run record dockerfile 2>&1); rc=$?
@@ -483,6 +485,51 @@ printf '#!/bin/sh\necho "WARNING check-dockerfile: hadolint is not installed, so
 out=$(PATH="$nohl_path" bash "$G" -C "$DK" run record dockerfile 2>&1)
 check "dockerfile, no hadolint, exit 1 with no finding line: no file recorded" "no" "$([ -e "$DK/$BL" ] && echo yes || echo no)"
 absent "dockerfile, no hadolint, exit 1 with no finding line: nothing reported as recorded" "dockerfile recorded" "$out"
+
+# ---- dockerfile: no hadolint on PATH, the baseline fetches the same pinned hadolint as ci-gates.sh dockerfile, so the gate passes on the clean tree ----
+HB="$T/hlfetch"; mkdir -p "$HB/bin"
+printf '#!/bin/sh\nexit 0\n' >"$HB/hl-body"
+HLSHA=$(shasum -a 256 "$HB/hl-body" | awk '{print $1}')
+cat >"$HB/bin/curl" <<'STUB'
+#!/bin/bash
+out=""; while [ "$#" -gt 0 ]; do case "$1" in -o) out=$2; shift ;; esac; shift; done
+echo fetched >>"$HL_FETCH_LOG"
+[ -z "${HL_FETCH_FAIL:-}" ] || exit 22
+cp "$HL_BODY" "$out"
+STUB
+chmod +x "$HB/bin/curl"
+SHT="$ROOT/skills/scaffold/shared/template"
+HF=$(newproj hlfetch); mkdir -p "$HF/scripts" "$HF/.claude"
+cp "$SHT/scripts/check-dockerfile.sh" "$SHT/scripts/gate-baselined.sh" "$HF/scripts/"
+cp "$SHT/.claude/ci-gates.sh" "$SHT/.claude/gates.txt" "$HF/.claude/"
+cp "$G" "$HF/scripts/gate-baseline.sh"
+# the pinned sha of every platform is swapped for the stub body's, so the verified path runs for real
+sed -E "s/hl_sha=[0-9a-f]{64}/hl_sha=$HLSHA/" "$SHT/scripts/lib.sh" >"$HF/scripts/lib.sh"
+printf 'FROM node\n' >"$HF/Dockerfile"
+# built-in rules find 2, hadolint finds 5: the same shape as the proof (2 vs 5)
+cat >"$HF/scripts/check-dockerfile.sh" <<'CHK'
+#!/bin/bash
+if command -v hadolint >/dev/null 2>&1; then
+  printf 'Dockerfile:1: DL3006 info: a\nDockerfile:1: DL3007 info: b\nDockerfile:1: DL3008 info: c\nDockerfile:1: DL3009 info: d\nDockerfile:1: DL3010 info: e\n' >&2; exit 1
+fi
+echo "WARNING check-dockerfile: hadolint is not installed, so the Dockerfile was only linted by the built-in rules" >&2
+printf 'Dockerfile:1: DL3006 info: a\nDockerfile:1: DL3007 info: b\n' >&2; exit 1
+CHK
+HLENV_PATH="$HB/bin:/usr/bin:/bin"
+: >"$HB/log"
+out=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD HL_FETCH_LOG="$HB/log" HL_BODY="$HB/hl-body" TMPDIR="$T" PATH="$HLENV_PATH" bash "$HF/scripts/gate-baseline.sh" -C "$HF" run record dockerfile 2>&1); rc=$?
+check "dockerfile fetch: no hadolint on PATH, the baseline run exits 0" 0 "$rc"
+contains "dockerfile fetch: the baseline records the 5 findings hadolint finds" "dockerfile recorded 5 finding(s)" "$out"
+absent "dockerfile fetch: no built-in-only NOTE when hadolint was obtained" "only the built-in Dockerfile findings are recorded" "$out"
+check "dockerfile fetch: the pinned hadolint was downloaded once" "1" "$(wc -l <"$HB/log" | tr -d ' ')"
+out=$(cd "$HF" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD HL_FETCH_LOG="$HB/log" HL_BODY="$HB/hl-body" TMPDIR="$T" PATH="$HLENV_PATH" bash .claude/ci-gates.sh dockerfile 2>&1); rc=$?
+check "dockerfile fetch: the gate exits 0 on the tree the baseline just recorded ($out)" 0 "$rc"
+# fetch fails (offline): today's NOTE path holds, only the built-in findings are recorded
+rm -f "$HF/$BL"
+out=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD HL_FETCH_FAIL=1 HL_FETCH_LOG="$HB/log" HL_BODY="$HB/hl-body" TMPDIR="$T" PATH="$HLENV_PATH" bash "$HF/scripts/gate-baseline.sh" -C "$HF" run record dockerfile 2>&1); rc=$?
+check "dockerfile fetch fails: the run exits 0" 0 "$rc"
+contains "dockerfile fetch fails: the NOTE says only the built-in findings are recorded" "only the built-in Dockerfile findings are recorded" "$out"
+contains "dockerfile fetch fails: the 2 built-in findings are recorded" "dockerfile recorded 2 finding(s)" "$out"
 
 # ---- a lint run on staged files only: the other recorded files are not offered as removable ----
 WS=$(mkwp wrapscope)

@@ -479,7 +479,7 @@ for row in "Linux x86_64 hadolint-linux-x86_64" "Linux aarch64 hadolint-linux-ar
   hl_arch=${hl_rest%% *}
   hl_asset=${hl_rest#* }
   hl_repo "hl-$hl_os-$hl_arch"
-  hl_want=$(awk -v a="$hl_asset" 'index($0, "hl_asset=" a ";") { match($0, /hl_sha=[0-9a-f]+/); print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$R/.claude/ci-gates.sh")
+  hl_want=$(awk -v a="$hl_asset" 'index($0, "hl_asset=" a ";") { match($0, /hl_sha=[0-9a-f]+/); print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$R/scripts/lib.sh")
   check 64 "${#hl_want}" "$hl_os $hl_arch: the pinned SHA-256 for $hl_asset is 64 hex digits"
   hl_run "$hl_os" "$hl_arch" .claude/ci-gates.sh
   check 1 "$RC" "$hl_os $hl_arch: a download that does not match the pinned SHA-256 fails"
@@ -487,7 +487,9 @@ for row in "Linux x86_64 hadolint-linux-x86_64" "Linux aarch64 hadolint-linux-ar
   check no "$(hl_ran)" "$hl_os $hl_arch: a mismatching download is never run"
   check "https://github.com/hadolint/hadolint/releases/download/v2.15.1/$hl_asset" "$(cat "$T/hl-log")" "$hl_os $hl_arch: the pinned asset is fetched from the pinned version"
   # Control: the same gate with that platform's pinned value set to the stub's SHA-256 downloads, verifies and runs it.
-  sed "s#$hl_want#$HL_SHA#" "$R/.claude/ci-gates.sh" > "$R/.claude/ci-gates-patched.sh"
+  cp "$R/scripts/lib.sh" "$R/scripts/lib.sh.orig"
+  sed "s#$hl_want#$HL_SHA#" "$R/scripts/lib.sh.orig" > "$R/scripts/lib.sh"
+  cp "$R/.claude/ci-gates.sh" "$R/.claude/ci-gates-patched.sh"
   : > "$T/hl-log"
   hl_run "$hl_os" "$hl_arch" .claude/ci-gates-patched.sh
   check 0 "$RC" "$hl_os $hl_arch: a download that matches the pinned SHA-256 passes ($OUT)"
@@ -508,8 +510,10 @@ done
 
 # TC_TOOL_CACHE: a cached download skips the fetch, but its SHA-256 is checked on every run; a file that fails is deleted and fetched again, and nothing unverified runs.
 hl_repo hl-cache
-hl_want=$(awk 'index($0, "hl_asset=hadolint-linux-x86_64;") { match($0, /hl_sha=[0-9a-f]+/); print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$R/.claude/ci-gates.sh")
-sed "s#$hl_want#$HL_SHA#" "$R/.claude/ci-gates.sh" > "$R/.claude/ci-gates-patched.sh"
+hl_want=$(awk 'index($0, "hl_asset=hadolint-linux-x86_64;") { match($0, /hl_sha=[0-9a-f]+/); print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$R/scripts/lib.sh")
+cp "$R/scripts/lib.sh" "$R/scripts/lib.sh.real"
+sed "s#$hl_want#$HL_SHA#" "$R/scripts/lib.sh" > "$R/scripts/lib.sh.new" && mv "$R/scripts/lib.sh.new" "$R/scripts/lib.sh"
+cp "$R/.claude/ci-gates.sh" "$R/.claude/ci-gates-patched.sh"
 HL_CACHE="$T/hl-cache-dir"
 rm -rf "$HL_CACHE"
 hl_run Linux x86_64 .claude/ci-gates-patched.sh
@@ -534,6 +538,7 @@ check yes "$(hl_ran)" "cache: the re-downloaded file runs"
 printf 'poisoned\n' > "$cached"
 : > "$T/hl-log"
 rm -f "$T/hl-ran"
+cp "$R/scripts/lib.sh.real" "$R/scripts/lib.sh"
 hl_run Linux x86_64 .claude/ci-gates.sh
 check 1 "$RC" "cache: a poisoned cache and a download that fails the pinned SHA-256 still fails"
 has "hadolint checksum mismatch" "$OUT" "cache: the mismatch is named"
@@ -1208,7 +1213,9 @@ bl_repo() {
   printf 'FROM scratch\n' > "$R/Dockerfile"
   printf '#!/usr/bin/env bash\necho "%s:3: Pin the base image" >&2\necho "%s:9: Add a USER" >&2\nexit 1\n' "$2" "$2" > "$R/scripts/check-$3.sh"
 }
-bl_gate() { OUT=$(cd "$R" && clean bash .claude/ci-gates.sh "$1" 2>&1); RC=$?; }
+# A hadolint stub on PATH: these probes test the baseline, not the download, and the stub keeps ci-gates.sh dockerfile off the network.
+mkdir -p "$T/bl-hl"; printf '#!/bin/sh\nexit 0\n' > "$T/bl-hl/hadolint"; chmod +x "$T/bl-hl/hadolint"
+bl_gate() { OUT=$(cd "$R" && PATH="$T/bl-hl:$PATH" clean bash .claude/ci-gates.sh "$1" 2>&1); RC=$?; }
 for bg in workflows dockerfile; do
   bl_repo "bl-$bg" "x/$bg.yml" "$bg"
   bl_gate "$bg"
