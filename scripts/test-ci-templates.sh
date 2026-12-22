@@ -623,6 +623,46 @@ AZ_COLLECT = r'''set -euo pipefail
 mkdir -p shard
 cp -R "$(Pipeline.Workspace)"/shards/*/. shard/
 '''
+# The py gates job sets up the frontend folder for the bundle gate; the two hosts differ in the base branch name and the variable export.
+GH_FRONT = ('set -euo pipefail\n'
+"# The bundle gate measures a frontend folder only when BUNDLE_DIR names it: the bundle-size entry recorded at adoption does. The base branch's entry still counts when this change drops it.\n"
+'f=.claude/gate-baseline.txt\n'
+'base="origin/${BASE_REF:-main}"\n'
+'folders() { awk -F\'\\t\' \'$1 == "bundle-size" { print $2 }\' | sort -u; }\n'
+'if [ -n "${BASE_REF:-}" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then echo "::error::$base not found; check out with fetch-depth: 0"; exit 1; fi\n'
+'dir="" from_base=0\n'
+'if [ -f "$f" ]; then dir=$(folders < "$f"); fi\n'
+'if [ -z "$dir" ] && git cat-file -e "$base:$f" 2>/dev/null; then dir=$(git show "$base:$f" | folders); from_base=1; fi\n'
+'if [ -z "$dir" ]; then echo "No bundle-size entry: no frontend folder to set up."; exit 0; fi\n'
+'if [ "$from_base" = 1 ] && [ ! -e "$dir" ]; then echo "The folder $dir was removed: no frontend folder to set up."; exit 0; fi\n'
+'if [[ $dir =~ ^(\\.|[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)$ ]] && [ ! -L "$dir" ] && [ -f "$dir/package.json" ]; then :; else echo "::error::the bundle-size entry in $f must name one frontend folder inside the repository that holds a package.json, got: $dir"; exit 1; fi\n'
+'pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n'
+'if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "::error::$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the bundle gate"; exit 1; fi\n'
+'npm install -g "$pm"\n'
+'cd "$dir"\n'
+'pnpm install --frozen-lockfile\n'
+'echo "BUNDLE_DIR=$dir" >> "$GITHUB_ENV"\n')
+AZ_FRONT = ('set -euo pipefail\n'
+"# The bundle gate measures a frontend folder only when BUNDLE_DIR names it: the bundle-size entry recorded at adoption does. The base branch's entry still counts when this change drops it.\n"
+'f=.claude/gate-baseline.txt\n'
+'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
+'branch="${branch#refs/heads/}"\n'
+'base="origin/${branch:-main}"\n'
+'folders() { awk -F\'\\t\' \'$1 == "bundle-size" { print $2 }\' | sort -u; }\n'
+'if [ -n "$branch" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then echo "##vso[task.logissue type=error]$base not found; check out with fetchDepth: 0"; exit 1; fi\n'
+'dir="" from_base=0\n'
+'if [ -f "$f" ]; then dir=$(folders < "$f"); fi\n'
+'if [ -z "$dir" ] && git cat-file -e "$base:$f" 2>/dev/null; then dir=$(git show "$base:$f" | folders); from_base=1; fi\n'
+'if [ -z "$dir" ]; then echo "No bundle-size entry: no frontend folder to set up."; exit 0; fi\n'
+'if [ "$from_base" = 1 ] && [ ! -e "$dir" ]; then echo "The folder $dir was removed: no frontend folder to set up."; exit 0; fi\n'
+'if [[ $dir =~ ^(\\.|[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)$ ]] && [ ! -L "$dir" ] && [ -f "$dir/package.json" ]; then :; else echo "##vso[task.logissue type=error]the bundle-size entry in $f must name one frontend folder inside the repository that holds a package.json, got: $dir"; exit 1; fi\n'
+'pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n'
+'if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "##vso[task.logissue type=error]$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the bundle gate"; exit 1; fi\n'
+'npm install -g "$pm"\n'
+'cd "$dir"\n'
+'pnpm install --frozen-lockfile\n'
+'echo "##vso[task.setvariable variable=BUNDLE_DIR]$dir"\n')
+
 MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                'needs': {'quality': [],
                          'test': [],
@@ -1063,6 +1103,8 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                       {'run': 'bash .claude/ci-gates.sh duptests'},
                       {'run': 'bash .claude/ci-gates.sh exclusions'},
                       {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh contract "$BASE_REF"'},
+                      {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'package-manager-cache': False}},
+                      {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': GH_FRONT},
                       {'run': 'bash .claude/ci-gates.sh bundle'},
                       {'run': 'bash .claude/ci-gates.sh smoke'}],
             'lint': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
@@ -1173,6 +1215,8 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                'echo "##vso[task.setvariable variable=VIRTUAL_ENV]$PWD/.venv"\n'
                                'echo "##vso[task.prependpath]$PWD/.venv/bin"\n'
                                'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
+                      {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
+                      {'bash': AZ_FRONT},
                       {'template': 'azure-pipelines/templatecentral-gates.yml'}],
             'lint': [{'checkout': 'self', 'fetchDepth': 0},
                      {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
@@ -1945,6 +1989,58 @@ for st in ts py; do
       fi
     done
   done
+done
+
+# Python CI "Frontend folder for the bundle gate": the step script of each host runs against a scratch repo with a fake npm and pnpm.
+python3 - "$CI_DIR" "$T" <<'PY3'
+import sys, yaml
+root, out = sys.argv[1:3]
+gh = yaml.safe_load(open(f"{root}/github-py/.github/workflows/ci.yml"))["jobs"]["gates"]["steps"]
+az = yaml.safe_load(open(f"{root}/azure-py/azure-pipelines.yml"))["jobs"][0]["steps"]
+open(f"{out}/front-gh.sh", "w").write(next(x["run"] for x in gh if x.get("name") == "Frontend folder for the bundle gate"))
+open(f"{out}/front-az.sh", "w").write(next(x["bash"] for x in az if x.get("displayName") == "Frontend folder for the bundle gate"))
+PY3
+mkdir -p "$T/frontbin"
+printf '#!/bin/sh\necho "npm $*" >> "$FRONT_LOG"\n' > "$T/frontbin/npm"
+printf '#!/bin/sh\necho "pnpm $* in ${PWD##*/}" >> "$FRONT_LOG"\n' > "$T/frontbin/pnpm"
+chmod +x "$T/frontbin/npm" "$T/frontbin/pnpm"
+FG=(git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null)
+front_repo() { # front_repo <base-rows|-> <head-rows|->; rows are printf text for .claude/gate-baseline.txt
+  rm -rf "$T/front" && mkdir -p "$T/front/.claude" "$T/front/frontend"
+  printf '{"packageManager":"pnpm@12.1.0+sha512.abc"}\n' > "$T/front/frontend/package.json"
+  [ "$1" = - ] || printf '%b' "$1" > "$T/front/.claude/gate-baseline.txt"
+  "${FG[@]}" -C "$T/front" init -q -b main && "${FG[@]}" -C "$T/front" add -A && "${FG[@]}" -C "$T/front" commit -q -m base
+  "${FG[@]}" -C "$T/front" update-ref refs/remotes/origin/main HEAD
+  if [ "$2" = - ]; then rm -f "$T/front/.claude/gate-baseline.txt"; else printf '%b' "$2" > "$T/front/.claude/gate-baseline.txt"; fi
+}
+front_run() { # front_run <gh|az> [base branch]; sets FOUT, FEC, FSET (the folder exported, empty when none) and FLOG
+  : > "$T/front.log"; : > "$T/front.env"
+  local v=()
+  if [ "$1" = gh ]; then v=(BASE_REF="${2-main}" GITHUB_ENV="$T/front.env"); else v=(SYSTEM_PULLREQUEST_TARGETBRANCH="refs/heads/${2-main}"); fi
+  FEC=0
+  FOUT=$(cd "$T/front" && env "${v[@]}" FRONT_LOG="$T/front.log" PATH="$T/frontbin:$PATH" bash "$T/front-$1.sh" 2>&1) || FEC=$?
+  if [ "$1" = gh ]; then FSET=$(sed -n 's/^BUNDLE_DIR=//p' "$T/front.env"); else FSET=$(printf '%s\n' "$FOUT" | sed -n 's/^##vso\[task.setvariable variable=BUNDLE_DIR\]//p'); fi
+  FLOG=$(tr '\n' ';' < "$T/front.log")
+}
+front_is() { # front_is <label> <rc> <exported folder> <text in output>
+  if [[ "$FEC" == "$2" && "$FSET" == "$3" && "$FOUT" == *"$4"* && ( -n "$3" || -z "$FLOG" ) ]]; then ok "$1"; else bad "$1: rc=$FEC folder=[$FSET] log=[$FLOG] out=$FOUT"; fi
+}
+ROW='bundle-size\tfrontend\t900000\n'
+for h in gh az; do
+  front_repo - -; front_run $h; front_is "$h frontend step: no baseline does nothing" 0 "" "No bundle-size entry"
+  front_repo "$ROW" "$ROW"; front_run $h; front_is "$h frontend step: a recorded folder is installed and exported" 0 frontend ""
+  if [[ "$FLOG" == "npm install -g pnpm@12.1.0;pnpm install --frozen-lockfile in frontend;" ]]; then ok "$h frontend step: pinned pnpm, frozen install in the folder"; else bad "$h frontend step: install log [$FLOG]"; fi
+  front_repo "$ROW" -; front_run $h; front_is "$h frontend step: an entry dropped by the change still counts" 0 frontend ""
+  front_repo "$ROW" "# empty\n"; rm -rf "$T/front/frontend"; front_run $h; front_is "$h frontend step: a removed frontend folder is skipped" 0 "" "was removed"
+  front_repo - "$ROW"; rm -rf "$T/front/frontend"; front_run $h; front_is "$h frontend step: a current entry naming a missing folder fails" 1 "" "must name one frontend folder"
+  for bad_dir in ../front /tmp 'a b' 'x;touch y' 'frontend/..' '-C'; do
+    front_repo - "bundle-size\t$bad_dir\t1\n"; front_run $h; front_is "$h frontend step: folder [$bad_dir] is refused" 1 "" "must name one frontend folder"
+  done
+  front_repo - "$ROW"'bundle-size\tother\t1\n'; front_run $h; front_is "$h frontend step: two folders are refused" 1 "" "must name one frontend folder"
+  front_repo - 'bundle-size\tlink\t1\n'; ln -s frontend "$T/front/link"; front_run $h; front_is "$h frontend step: a symlinked folder is refused" 1 "" "must name one frontend folder"
+  front_repo - "$ROW"; printf '{}\n' > "$T/front/frontend/package.json"; front_run $h; front_is "$h frontend step: no exact packageManager is refused" 1 "" "needs an exact packageManager"
+  front_repo - "$ROW"; front_run $h gone; front_is "$h frontend step: a base branch that is not fetched fails" 1 "" "origin/gone not found"
+  front_repo - "$ROW"; front_run $h ""; front_is "$h frontend step: a push build reads origin/main" 0 frontend ""
 done
 
 # 5. actionlint (runs shellcheck on every run block) on the GitHub templates; shellcheck on the Azure bash blocks with each macro stubbed as a variable.

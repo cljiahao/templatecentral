@@ -1406,7 +1406,7 @@ for st in nextjs fastapi; do
   for kf in scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/run-verify.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/smoke.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt; do
     # Language helpers ship per stack: skip the other language's helpers for this stack.
     case "$st:$kf" in
-      fastapi:*check-comments.mjs|fastapi:*duplicate-tests-ts.mjs) continue ;;
+      fastapi:*duplicate-tests-ts.mjs) continue ;;
       nextjs:*check-comments.py|nextjs:*assertless_tests_py.py|nextjs:*py-env.py) continue ;;
     esac
     got=$(python3 -c 'import json, sys; print(sys.argv[2] in json.load(open(sys.argv[1]))["seeded_files"])' "$tgt/.claude/harness.json" "$kf" 2>&1)

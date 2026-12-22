@@ -81,6 +81,31 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash .claude/ci-gates.sh contract "$BASE_REF"
+      # A FastAPI root with a frontend folder: Node and its packages for the bundle gate below; with no recorded folder the next step does nothing.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "26", package-manager-cache: false }
+      - name: Frontend folder for the bundle gate
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          # The bundle gate measures a frontend folder only when BUNDLE_DIR names it: the bundle-size entry recorded at adoption does. The base branch's entry still counts when this change drops it.
+          f=.claude/gate-baseline.txt
+          base="origin/${BASE_REF:-main}"
+          folders() { awk -F'\t' '$1 == "bundle-size" { print $2 }' | sort -u; }
+          if [ -n "${BASE_REF:-}" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then echo "::error::$base not found; check out with fetch-depth: 0"; exit 1; fi
+          dir="" from_base=0
+          if [ -f "$f" ]; then dir=$(folders < "$f"); fi
+          if [ -z "$dir" ] && git cat-file -e "$base:$f" 2>/dev/null; then dir=$(git show "$base:$f" | folders); from_base=1; fi
+          if [ -z "$dir" ]; then echo "No bundle-size entry: no frontend folder to set up."; exit 0; fi
+          if [ "$from_base" = 1 ] && [ ! -e "$dir" ]; then echo "The folder $dir was removed: no frontend folder to set up."; exit 0; fi
+          if [[ $dir =~ ^(\.|[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)$ ]] && [ ! -L "$dir" ] && [ -f "$dir/package.json" ]; then :; else echo "::error::the bundle-size entry in $f must name one frontend folder inside the repository that holds a package.json, got: $dir"; exit 1; fi
+          pm=$(cd "$dir" && node -p 'String(require("./package.json").packageManager).split("+")[0]')
+          if ! [[ $pm =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the bundle gate"; exit 1; fi
+          npm install -g "$pm"
+          cd "$dir"
+          pnpm install --frozen-lockfile
+          echo "BUNDLE_DIR=$dir" >> "$GITHUB_ENV"
       - name: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
         run: bash .claude/ci-gates.sh bundle
       - name: Smoke (the app builds, starts and answers 2xx on its health route or root page)

@@ -993,7 +993,7 @@ check 1 "$?" "commit-msg rejects a subject that only starts like a merge"
 # seed_comments_gate: the files the merged comments gate needs in the repo at $R: the narration patterns, check-comments.sh, both readers and lib.sh (newrepo copies lib.sh).
 seed_comments_gate() {
   cp "$SH/.claude/comment-hygiene-patterns.txt" "$R/.claude/"
-  cp "$SH/scripts/check-comments.sh" "$SH/scripts/check-comments.py" "$REPO_ROOT/skills/scaffold/shared/template-ts/scripts/check-comments.mjs" "$R/scripts/"
+  cp "$SH/scripts/check-comments.sh" "$SH/scripts/check-comments.py" "$SH/scripts/check-comments.mjs" "$R/scripts/"
 }
 newrepo cg-comment
 g checkout -q main

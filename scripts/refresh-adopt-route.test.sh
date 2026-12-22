@@ -983,7 +983,7 @@ seed "$T/f3" nestjs scaffold
 rm -f "$T/f3/.claude/test-count.txt"; commit_all "$T/f3" f3
 out=$(runp "$T/f3" --apply)
 contains "scaffold route: lefthook binary stays a FAIL" "FAIL lefthook binary" "$out"
-# adopt-install runs the first apply before the manifest step: no .claude/harness.json yet (proof run A1, A5)
+# a first apply run before the manifest step (out of the adopt-install order): no .claude/harness.json yet (proof run A1, A5)
 seed "$T/f7" nestjs adopt
 rm -f "$T/f7/.claude/test-count.txt" "$T/f7/.claude/harness.json" "$T/f7/.git/hooks/pre-commit" "$T/f7/.git/hooks/commit-msg" "$T/f7/.git/hooks/pre-push"; commit_all "$T/f7" f7
 out=$(runp "$T/f7" --apply --route adopt)

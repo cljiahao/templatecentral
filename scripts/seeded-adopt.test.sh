@@ -330,6 +330,11 @@ check "$before" "$(cat "$A/.gitignore")" "a second adopt changes nothing"
 # The knip.jsonc adopt writes lists jscpd (declared by adopt, run by name, never imported) so raw knip does not report it unused; the file stays valid once comments are stripped.
 check "yes" "$(grep -q '"ignoreDependencies": \["jscpd"\]' "$A/knip.jsonc" && echo yes || echo no)" "adopt's knip.jsonc ignores the jscpd devDependency"
 check "ok" "$(node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^\s*\/\/.*$/gm,"");const j=JSON.parse(t);console.log(Array.isArray(j.ignoreDependencies)&&j.ignore?"ok":"bad")' "$A/knip.jsonc" 2>&1)" "adopt's knip.jsonc parses as JSON once comments are stripped"
+# A Next.js adopt also ignores pino-pretty: the seeded logger names it only as a transport string, so knip would record it as debt.
+AN="$T/adopt-next"; mkdir -p "$AN"; cp "$A/package.json" "$AN/" 2>/dev/null || printf '{"name":"an","devDependencies":{"vitest":"1"}}\n' > "$AN/package.json"
+TC_STACK=nextjs TC_PART=adopt bash "$SHARED/tc-copy.sh" "$AN" > /dev/null 2>&1
+check "yes" "$(grep -q '"ignoreDependencies": \["jscpd", "pino-pretty"\]' "$AN/knip.jsonc" && echo yes || echo no)" "a nextjs adopt's knip.jsonc ignores pino-pretty"
+check "no" "$(grep -q 'pino-pretty' "$A/knip.jsonc" && echo yes || echo no)" "a vite-react adopt's knip.jsonc names no pino-pretty"
 # A CRLF .gitignore: lines it already has are not added again, and the file keeps CRLF.
 AC="$T/adopt-crlf"
 mkdir -p "$AC"
