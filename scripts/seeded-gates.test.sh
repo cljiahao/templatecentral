@@ -1062,6 +1062,143 @@ OUT=$(cd "$R" && clean env GITHUB_BASE_REF=main bash .claude/ci-gates.sh comment
 check 2 "$?" "comments gate exits 2 when check-comments.sh hits a checker error ($(printf '%s' "$OUT" | tail -c 200))"
 has "checker error" "$OUT" "comments gate says it was a checker error"
 
+# ---- ci-gates.sh: a renamed file is judged by the lines it changes (diffcover and comments).
+# rn_repo <name>: a repo whose base holds src/big.ts, src/big.py (ten code lines each) and src/noted.ts (a narration comment).
+rn_repo() {
+  newrepo "$1"
+  g checkout -q main
+  seed_comments_gate
+  for n in 1 2 3 4 5 6 7 8 9 10; do
+    echo "export const v$n = $n;" >> "$R/src/big.ts"
+    echo "v$n = $n" >> "$R/src/big.py"
+  done
+  { echo '// Added a helper for the old flow'; cat "$R/src/big.ts"; } > "$R/src/noted.ts"
+  g add -A
+  g commit -q -m big
+  g checkout -q -B work main
+}
+rn_run() { # rn_run <gate>: commit the work tree, then run the gate against main with an empty coverage report
+  g add -A
+  g commit -q -m work
+  g update-ref refs/remotes/origin/main main
+  printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh "$1" refs/heads/main 2>&1); RC=$?
+}
+
+rn_repo rn-pure
+g mv src/big.ts src/app.ts
+g mv src/big.py "src/sp ace.py"
+rn_run diffcover
+check 0 "$RC" "diffcover passes a pure rename ($OUT)"
+has "no source file changed that needs coverage" "$OUT" "diffcover pure rename says why it skips"
+
+rn_repo rn-config
+g config diff.renames false
+g mv src/big.ts src/app.ts
+rn_run diffcover
+check 0 "$RC" "diffcover passes a pure rename with diff.renames=false ($OUT)"
+
+rn_repo rn-add
+g mv src/big.ts src/app.ts
+echo 'export const extra = 11;' >> "$R/src/app.ts"
+rn_run diffcover
+check 1 "$RC" "diffcover fails a rename with a new uncovered line"
+has "src/app.ts" "$OUT" "diffcover names the renamed file with a new line"
+
+rn_repo rn-edit
+g mv src/big.py src/app.py
+sed 's/^v5 = 5$/v5 = 50/' "$R/src/app.py" > "$R/x" && mv "$R/x" "$R/src/app.py"
+rn_run diffcover
+check 1 "$RC" "diffcover fails a rename with an edited line"
+has "src/app.py" "$OUT" "diffcover names the renamed file with an edited line"
+
+rn_repo rn-comment
+g mv src/big.py src/app.py
+echo '# explains the values' >> "$R/src/app.py"
+rn_run diffcover
+check 0 "$RC" "diffcover judges only the edited lines of a renamed file: a comment-only edit passes ($OUT)"
+
+rn_repo rn-new
+g mv src/big.ts src/app.ts
+echo 'export const fresh = 1;' > "$R/src/fresh.ts"
+rn_run diffcover
+check 1 "$RC" "diffcover still fails a new uncovered file next to a rename"
+has "src/fresh.ts" "$OUT" "diffcover names the new file"
+hasnt "src/app.ts" "$OUT" "diffcover does not name the pure rename"
+
+rn_repo rn-cg-pure
+g mv src/noted.ts src/kept.ts
+rn_run comments
+hasnt "Change-narration" "$OUT" "comments gate does not read a pure rename as new comments"
+check 0 "$RC" "comments gate passes a pure rename ($OUT)"
+
+rn_repo rn-cg-edit
+g mv src/noted.ts src/kept.ts
+echo '// Moved the thing' >> "$R/src/kept.ts"
+rn_run comments
+check 1 "$RC" "comments gate flags a narration comment added to a renamed file"
+has "src/kept.ts: Moved the thing" "$OUT" "comments gate names the added comment"
+hasnt "Added a helper" "$OUT" "comments gate leaves the unchanged comment of a renamed file alone"
+
+# ---- ci-gates.sh deps: a uv.lock that lists no dependency does not stand in for requirements*.txt.
+mkdir -p "$T/pa-bin"
+cat > "$T/pa-bin/uv" <<'STUB'
+#!/usr/bin/env bash
+echo "uv $*" >> "$PA_LOG"
+[ -s uv.lock ] || { echo "error: Failed to parse uv.lock" >&2; exit 2; }
+while [ $# -gt 0 ]; do [ "$1" != -o ] || echo "a==1" > "$2"; shift; done
+STUB
+cat > "$T/pa-bin/pipx" <<'STUB'
+#!/usr/bin/env bash
+echo "pipx $*" >> "$PA_LOG"
+echo '{"dependencies":[{"name":"a","version":"1","vulns":[]}]}'
+STUB
+chmod +x "$T/pa-bin/uv" "$T/pa-bin/pipx"
+pa_repo() { newrepo "$1"; : > "$R/.pa.log"; }
+pa_run() { OUT=$(cd "$R" && clean env PATH="$T/pa-bin:$PATH" PA_LOG="$R/.pa.log" /bin/bash .claude/ci-gates.sh deps 2>&1); RC=$?; LOG=$(cat "$R/.pa.log"); }
+ROOTLOCK='version = 1
+
+[[package]]
+name = "x"
+version = "0"
+source = { virtual = "." }'
+DEPLOCK="$ROOTLOCK
+
+[[package]]
+name = \"a\"
+version = \"1\"
+source = { registry = \"https://pypi.org/simple\" }"
+
+for kind in empty rootonly; do
+  pa_repo "pa-$kind"
+  if [ "$kind" = empty ]; then : > "$R/uv.lock"; else printf '%s\n' "$ROOTLOCK" > "$R/uv.lock"; fi
+  echo 'a==1' > "$R/requirements.txt"
+  pa_run
+  check 0 "$RC" "deps with a $kind uv.lock audits requirements.txt ($OUT)"
+  has "-r requirements.txt" "$LOG" "deps with a $kind uv.lock runs pip-audit on requirements.txt"
+  hasnt "uv export" "$LOG" "deps with a $kind uv.lock does not export it"
+  has "uv.lock lists no dependency" "$OUT" "deps with a $kind uv.lock says it was passed over"
+done
+
+pa_repo pa-real
+printf '%s\n' "$DEPLOCK" > "$R/uv.lock"
+echo 'a==1' > "$R/requirements.txt"
+pa_run
+check 0 "$RC" "deps with a real uv.lock passes ($OUT)"
+has "uv export" "$LOG" "deps still exports a real uv.lock"
+has "-r requirements.txt" "$LOG" "deps still audits requirements.txt next to a real uv.lock"
+
+pa_repo pa-none
+pa_run
+check 1 "$RC" "deps with neither file fails"
+has "no lockfile found" "$OUT" "deps with neither file says so"
+
+pa_repo pa-emptyonly
+: > "$R/uv.lock"
+pa_run
+check 1 "$RC" "deps with only an empty uv.lock still fails"
+has "uv export" "$LOG" "deps with only an empty uv.lock still tries to export it"
+
 # ---- ci-gates ratchet: an unreadable-config finding past one pipe buffer cannot be waived by the label.
 # stub_ratchet <first line>: a repo whose merge-base ratchet prints that line, then 12,000 detail lines, and exits 1.
 stub_ratchet() {
