@@ -297,6 +297,27 @@ SH
     check "complexity row n/a: the finding stays in lint" 2 "$(value 'lint findings' "$outx")"
   fi
 done
+# the dropped complexity findings must not also be excused as a newly enabled rule
+mkdir -p "$T/bin5" "$T/p/node_modules/eslint"
+printf '{"name":"eslint","main":"index.js"}\n' >"$T/p/node_modules/eslint/package.json"
+cx_table() { # cx_table <label> <x findings> <complexity findings> <rules object>
+  printf 'exports.ESLint = class { async calculateConfigForFile() { return { rules: %s }; } };\n' "$4" >"$T/p/node_modules/eslint/index.js"
+  node -e 'const [f, x, c] = process.argv.slice(1); const m = (ruleId, n) => Array.from({ length: +n }, () => ({ ruleId })); console.log(JSON.stringify([{ filePath: f, messages: [...m("x", x), ...m("sonarjs/cognitive-complexity", c)] }]))' "$RP/src/a.ts" "$2" "$3" >"$T/bin5/eslint.json"
+  node -e 'const [f, c] = process.argv.slice(1); console.log(JSON.stringify([{ filePath: f, messages: Array.from({ length: +c }, () => ({ ruleId: "sonarjs/cognitive-complexity" })) }]))' "$RP/src/a.ts" "$3" >"$T/bin5/cc.json"
+  sed -e "s#^  \*eslint.json).*#  *eslint.json) cat '$T/bin5/eslint.json' >\"\$out\" ;;#" -e "s#^  \*cc.json).*#  *cc.json) cat '$T/bin5/cc.json' >\"\$out\" ;;#" "$T/bin4/pnpm" >"$T/bin5/pnpm"
+  chmod +x "$T/bin5/pnpm"
+  PATH="$T/bin5:$T/nodebin:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label "$1" >"$T/cx-$1.raw"
+  # The fake pnpm gives jscpd no report, and compare refuses a failed row in the before table.
+  sed 's/^| duplication |.*/| duplication | 1.0% |/' "$T/cx-$1.raw" >"$T/cx-$1.md"
+}
+cx_table before 10 0 '{ x: 2 }'
+cx_table after 13 4 '{ x: 2, "sonarjs/cognitive-complexity": 2 }'
+check "complexity measured: the per-rule row drops the complexity rule" "x:13" "$(value 'lint findings by rule' "$(cat "$T/cx-after.md")")"
+outc=$(QB_REPO="$T/p" bash "$SCRIPT" --compare "$T/cx-before.md" "$T/cx-after.md"); check "three new old-rule findings beside four complexity ones exit 1" 1 $?
+contains "they are marked WORSE, none excused" "| lint findings | 10 | 13 | WORSE |" "$outc"
+cx_table before 0 0 '{ x: 2 }'
+check "a run with no findings still records the rules enabled" "none|x" "$(value 'lint findings by rule' "$(cat "$T/cx-before.md")")|$(value 'lint rules enabled' "$(cat "$T/cx-before.md")")"
+rm -rf "$T/p/node_modules/eslint"
 contains "complexity config skips every declaration file extension" "'**/*.d.ts', '**/*.d.mts', '**/*.d.cts'" "$(cat "$T/cc.config")"
 contains "complexity config covers every TypeScript extension the lint run can report" "files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}']" "$(cat "$T/cc.config")"
 # a real test failure with no provider still reads as failed

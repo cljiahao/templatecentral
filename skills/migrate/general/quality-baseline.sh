@@ -1167,7 +1167,11 @@ if [ "$MODE" = full ]; then
   case "$STACK" in
     typescript) measure_typescript; complexity_typescript
       # A complexity finding is counted once, in the complexity row: dropped from lint only when that row was measured, so a run with the row n/a keeps every finding in lint.
-      if [ -n "${LINT_NOCX:-}" ] && printf '%s' "$CPLX" | grep -Eqx '[0-9]+'; then LINT=$LINT_NOCX; fi
+      if [ -n "${LINT_NOCX:-}" ] && printf '%s' "$CPLX" | grep -Eqx '[0-9]+'; then
+        LINT=$LINT_NOCX
+        # Dropped from the per-rule row too, else compare excuses the rule's findings a second time and hides new ones.
+        BY_RULE=$(printf '%s' "$BY_RULE" | tr ' ' '\n' | grep -v '^sonarjs/cognitive-complexity:' | tr '\n' ' '); BY_RULE=${BY_RULE% }
+      fi
       TOOLS="${TOOLS}eslint $ESLINT_VERSION, typescript-eslint $TSESLINT_VERSION, eslint-plugin-sonarjs $SONARJS_VERSION" ;;
     python) measure_python; complexity_python ;;
   esac
@@ -1210,7 +1214,7 @@ else TREE="unchanged"; fi
 
 row "stack" "$STACK"
 row "lint findings" "$LINT"
-if [ -n "$BY_RULE" ]; then row "lint findings by rule" "$BY_RULE"; row "lint rules enabled" "$RULES"; fi
+if [ -n "$RULES" ]; then row "lint findings by rule" "${BY_RULE:-none}"; row "lint rules enabled" "$RULES"; fi
 row "type errors" "$TYPES"
 row "tests failed" "$TESTS"
 row "test exit status" "$TESTRC"

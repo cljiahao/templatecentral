@@ -192,7 +192,9 @@ done
 # shellcheck disable=SC2016 # literal doc text
 {
 grep "^7\. Scaffold ruff set:" "$DOC" > "$D/step"; has "$D/step" 'ruff format src/ $(bash <skill-dir>/../scaffold/shared/template-py/scripts/py-test-dirs.sh)' "fastapi step 7 formats the paths CI checks"
-has "$D/step" 'commit it alone, before step 11' "fastapi step 7 commits the formatting alone before the baseline run"
+has "$D/step" 'merge it into the base branch before the adoption pull request is opened' "fastapi step 7 lands the formatting on the base first"
+has "$D/step" 'rebase the adoption branch on that base, before step 11' "fastapi step 7 rebases before the baseline run"
+grep "^6a\. " "$DOC" > "$D/step"; has "$D/step" 'merge it into the base branch before the adoption pull request is opened' "TypeScript step 6a lands the formatting on the base first"
 step 11; has "$D/step" 'after Phase 4 Step 4f-3 has written `.claude/harness.json`, and before Step 4f-4' "step 11 states its order against Phase 4"
 }
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"
