@@ -803,6 +803,16 @@ has "ok (50 lines in 1 files" "$OUT" "A1: only the project file is counted"
 OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2> /dev/null)
 check 0 "$(printf '%s\n' "$OUT" | grep -c 'src-app.txt')" "A1: the seeded list holds no project file"
 has "scripts/seed" "$OUT" "A1: the seeded list holds the seeded files"
+# an older manifest is pretty-printed (templateCentral 6.0.3); it lists the same files
+python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); json.dump(j, open(sys.argv[1], "w"), indent=2)' "$D/.claude/harness.json"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2>&1)
+check 0 "$?" "A1b: seeded-diff reads a pretty-printed manifest ($OUT)"
+has "scripts/seed1.md" "$OUT" "A1b: the seeded list holds the seeded files"
+for bad in '{ "files": {} }' 'not a manifest'; do
+  printf '%s\n' "$bad" > "$D/.claude/harness.json"
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2>&1)
+  check 2 "$?" "A1c: a manifest with no entry still fails: $bad ($OUT)"
+done
 
 adopt a2 4 900
 lines 900 "$D/src-app.txt"

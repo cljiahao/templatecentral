@@ -1,0 +1,1 @@
+- `migrate` refresh with `--baseline` no longer aborts on a project whose `.claude/harness.json` is pretty-printed, such as one seeded by 6.0.3. `seeded-files.sh` and `seeded-diff.sh` now read any JSON layout; a manifest with no seeded entry still fails.

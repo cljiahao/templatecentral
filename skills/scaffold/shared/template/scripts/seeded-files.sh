@@ -16,13 +16,15 @@ die() {
 
 # Prints the exempt paths of the manifest in the folder $1, one per line; with a prefix $2 the file read and printed is that prefix plus the path.
 seeded_list() {
-  local dir=$1 pre=${2:-} mf entries h p i=0 n hashes line pl allow dups
+  local dir=$1 pre=${2:-} mf flat entries h p i=0 n hashes line pl allow dups
   local paths=() files=() wants=()
   mf="$dir/.claude/harness.json"
   pl="$dir/.claude/seeded-paths.txt"
   if [ ! -e "$mf" ] && [ ! -L "$mf" ]; then return 0; fi
   if [ ! -f "$mf" ] || [ -L "$mf" ]; then die "$mf is not a regular file"; fi
-  entries=$(tr -d '\r' < "$mf" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p') || die "cannot read $mf"
+  # Any JSON layout is read: the file is flattened to one line, then each {origin_hash, path} pair is taken in that key order; an older manifest is often pretty-printed.
+  flat=$(tr -d '\r\n' < "$mf") || die "cannot read $mf"
+  entries=$(printf '%s' "$flat" | grep -o '"origin_hash"[[:space:]]*:[[:space:]]*"[0-9a-f]*"[[:space:]]*,[[:space:]]*"path"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)"/\1 \2/' || true)
   [ -n "$entries" ] || die "$mf lists no seeded file in the one-line entry shape"
   dups=$(printf '%s\n' "$entries" | cut -d' ' -f2- | sort | uniq -d) || die "cannot check $mf for duplicate paths"
   [ -z "$dups" ] || die "$mf lists ${dups%%"$NL"*} twice"
