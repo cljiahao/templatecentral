@@ -134,7 +134,7 @@ fixture blr nextjs 100
 echo '{}' > "$D/package.json"
 mkdir -p "$D/scripts" "$D/.claude"; cp "$SH/template/scripts/"* "$D/scripts/"
 blob 20 "$D/.next/static/chunks/main.js"
-printf '# templatecentral gate baseline v3\ndocs\tREADME.md\t1\n' > "$D/.claude/gate-baseline.txt"
+printf '# templatecentral gate baseline v3\ndocs\tpage.md\t1\n' > "$D/.claude/gate-baseline.txt"
 git -C "$D" init -q; git -C "$D" add .claude/gate-baseline.txt; git -C "$D" -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm base
 BLOUT=$(cd "$D" && bash scripts/gate-baseline.sh run record bundle-size 2>&1)
 check 0 "$?" "committed baseline: run record exits 0 ($BLOUT)"
