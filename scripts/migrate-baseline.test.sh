@@ -250,7 +250,7 @@ out=$(bash "$G" -C "$BN" run record bundle-size 2>&1)
 contains "no frontend: a dependency folder and vitest do not count" "not a Next.js or Vite app" "$out"
 absent "no frontend: nothing to record" "not recorded:" "$out"
 # a manifest (a refresh) does not hide a subfolder frontend, whatever stack it records, and naming the gate and recording nothing is not a pass
-for st in nestjs fastapi vite-react none; do
+for st in nextjs nestjs fastapi vite-react none; do
   BM=$(mkba "bundleman-$st"); mkdir -p "$BM/web" "$BM/.claude"; : >"$BM/web/vite.config.ts"
   if [ "$st" = none ]; then printf '{"route": "adopt"}\n' >"$BM/.claude/harness.json"; else printf '{"stack": "%s"}\n' "$st" >"$BM/.claude/harness.json"; fi
   out=$(bash "$G" -C "$BM" run record bundle-size 2>&1); check "manifest ($st): record bundle-size that records nothing fails" 1 $?
@@ -261,6 +261,17 @@ done
 BM=$(mkba bundleman-api); mkdir -p "$BM/.claude"; printf '{"stack": "nestjs"}\n' >"$BM/.claude/harness.json"
 out=$(bash "$G" -C "$BM" run record bundle-size 2>&1); check "backend with no frontend: nothing to record passes" 0 $?
 contains "backend with no frontend: says why" "not a Next.js or Vite app" "$out"
+# a BUNDLE_DIR that holds no frontend is a mistake, not "not an app", whatever the manifest records
+for st in nestjs none absent; do
+  for bad in missing empty; do
+    BW=$(mkba "bundlewrong-$st-$bad"); mkdir -p "$BW/empty" "$BW/.claude"
+    case "$st" in nestjs) printf '{"stack": "nestjs"}\n' >"$BW/.claude/harness.json" ;; none) printf '{"route": "adopt"}\n' >"$BW/.claude/harness.json" ;; esac
+    for mode in record rebaseline; do
+      out=$(BUNDLE_DIR=$bad bash "$G" -C "$BW" run "$mode" bundle-size 2>&1); check "BUNDLE_DIR $bad ($st): $mode fails" 1 $?
+      contains "BUNDLE_DIR $bad ($st): $mode names the folder" "BUNDLE_DIR '$bad' holds no Next.js or Vite frontend" "$out"
+    done
+  done
+done
 # the printed command, run as printed, records the bundle; the message counts bytes, not findings
 BC=$(mkba bundlecmd); mkdir -p "$BC/apps/web"; : >"$BC/apps/web/vite.config.ts"
 out=$(bash "$G" -C "$BC" run record bundle-size 2>&1)

@@ -613,12 +613,22 @@ has "lint src/a.ts: 3 -> 4" "$OUT" "probe 12f: names the raise"
 bl_case p12g 1 "probe 12g: a new entry is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'lint|src/c.ts|1' 'test-budget|.|40|100'
 has "new entry lint src/c.ts" "$OUT" "probe 12g: names the entry"
 bl_case p12h 1 "probe 12h: a swapped entry (one removed, one added) is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/c.ts|1' 'test-budget|.|40|100'
+has "new entry lint src/c.ts" "$OUT" "probe 12h: says the reason"
 bl_case p12i 1 "probe 12i: a raised test-budget source LOC is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|39|101'
+has "test-budget . source count: 100 -> 101" "$OUT" "probe 12i: says the reason"
 bl_case p12j 1 "probe 12j: a dropped test-budget source LOC is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|39'
+has "changed row shape test-budget ." "$OUT" "probe 12j: says the reason"
 bl_case p12k 1 "probe 12k: a duplicated row is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|40|100'
+has "is not a readable gate baseline" "$OUT" "probe 12k: says the reason"
 bl_case p12l 1 "probe 12l: a row that is not a baseline row is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|x' 'test-budget|.|40|100'
+has "is not a readable gate baseline" "$OUT" "probe 12l: says the reason"
 # 12m the other forms of change: deleted, no header, carriage returns, a symlink, a mode change
 for form in deleted noheader crlf symlink mode; do
+  case "$form" in
+    deleted) reason="DELETED vs base" ;;
+    noheader | crlf) reason="is not a readable gate baseline" ;;
+    *) reason="is not a plain file" ;;
+  esac
   bl_seed "p12m-$form"
   case "$form" in
     deleted) rm "$D/$BLF" ;;
@@ -630,6 +640,7 @@ for form in deleted noheader crlf symlink mode; do
   commit_all "$D"
   run_base; check 1 "$EC" "probe 12m ($form): refused ($OUT)"
   has ".claude/gate-baseline.txt" "$OUT" "probe 12m ($form): names the file"
+  has "$reason" "$OUT" "probe 12m ($form): says the reason"
 done
 # 12n a pruned baseline does not cover another harness edit in the same change
 bl_seed p12n
