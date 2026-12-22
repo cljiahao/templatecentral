@@ -131,8 +131,10 @@ if [ "$total" -gt "$budget" ]; then
   # Adoption baseline: a bundle already over budget when the harness was adopted passes while it does not grow past the bytes recorded in .claude/gate-baseline.txt ("bundle-size", the frontend folder, bytes). TC_BASELINE_OFF=1 ignores it (gate-baseline.sh uses that to measure).
   bl_key=$(bundle_key "$root")
   bl_file=$root/.claude/gate-baseline.txt
+  # an entry recorded before bundle_key may hold BUNDLE_DIR as it was typed (an absolute path), so that key is read when the first has none
+  bl_raw=${BUNDLE_DIR:-.}; bl_raw=${bl_raw#./}; bl_raw=${bl_raw%/}
   bl_bytes=''
-  if [ -z "${TC_BASELINE_OFF:-}" ] && [ -f "$bl_file" ] && [ ! -L "$bl_file" ]; then bl_bytes=$(awk -F '\t' -v k="$bl_key" '$1 == "bundle-size" && $2 == k && $3 ~ /^[1-9][0-9]*$/ { print $3; exit }' "$bl_file"); fi
+  if [ -z "${TC_BASELINE_OFF:-}" ] && [ -f "$bl_file" ] && [ ! -L "$bl_file" ]; then bl_bytes=$(awk -F '\t' -v k="$bl_key" -v o="$bl_raw" '$1 == "bundle-size" && $3 ~ /^[1-9][0-9]*$/ { if ($2 == k) { a = $3 } else if ($2 == o) { b = $3 } } END { print (a != "" ? a : b) }' "$bl_file"); fi
   if [ -n "$bl_bytes" ] && [ "$total" -le "$bl_bytes" ]; then
     echo "check-bundle-size: ok ($stack, $total_kb KB gzip of JS and CSS rounded up; over the $max_kb KB budget but within the adoption baseline of $bl_bytes bytes in .claude/gate-baseline.txt)"
     exit 0

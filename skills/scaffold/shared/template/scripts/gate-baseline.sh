@@ -519,9 +519,9 @@ gate_run() {
       return 0 ;;
     bundle-size)
       [ -f "$ROOT/scripts/check-bundle-size.sh" ] || { SKIP="scripts/check-bundle-size.sh is missing"; return 1; }
-      [ -f "$ROOT/package.json" ] || { SKIP="no package.json"; return 1; }
       if ! bundle_app; then
         if [ -n "$SUBAPP" ]; then SKIP="a Next.js or Vite frontend sits in $SUBAPP; set BUNDLE_DIR to it, build the app, then run --gate-baseline again"; SKIPKIND=cannot
+        elif [ ! -f "$ROOT/package.json" ]; then SKIP="no package.json"
         else SKIP="not a Next.js or Vite app"; fi
         return 1
       fi

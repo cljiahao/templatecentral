@@ -222,6 +222,20 @@ cp "$ROOT/skills/scaffold/shared/template/scripts/check-bundle-size.sh" "$BA/scr
 mkdir -p "$BA/web/dist" "$BA/.claude"; head -c 3000 /dev/urandom >"$BA/web/dist/a.js"; printf 'max_gzip_kb 1\n' >"$BA/.claude/bundle-budget.txt"; printf '{"stack": "vite-react"}\n' >"$BA/.claude/harness.json"
 out=$(cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh 2>&1); check "absolute BUNDLE_DIR: the gate passes on the recorded entry" 0 $?
 contains "absolute BUNDLE_DIR: it passes by the baseline" "within the adoption baseline" "$out"
+# an entry an earlier release recorded under the absolute BUNDLE_DIR still counts
+printf '# templatecentral gate baseline v3\nbundle-size\t%s\t5000\n' "$BA/web" >"$BA/$BL"
+out=$(cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh 2>&1); check "absolute-key entry: the gate still passes" 0 $?
+contains "absolute-key entry: it passes by the baseline" "within the adoption baseline" "$out"
+printf '# templatecentral gate baseline v3\nbundle-size\t%s\t10\n' "$BA/web" >"$BA/$BL"
+(cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh >/dev/null 2>&1); check "absolute-key entry: growth past it still fails" 1 $?
+NP=$(mkba bundlenopkg); rm -f "$NP/package.json"; mkdir -p "$NP/web"; : >"$NP/web/vite.config.ts"
+out=$(bash "$G" -C "$NP" run record bundle-size 2>&1)
+contains "no root package.json: the subfolder frontend is not recorded" "gate-baseline: not recorded: bundle-size" "$out"
+contains "no root package.json: the folder is named" "web; set BUNDLE_DIR" "$out"
+rm -rf "$NP/web"
+out=$(bash "$G" -C "$NP" run record bundle-size 2>&1)
+contains "no root package.json and no frontend: not applicable" "no package.json" "$out"
+absent "no root package.json and no frontend: nothing to record" "not recorded:" "$out"
 for v in config dep; do
   BS=$(mkba "bundlesub-$v"); mkdir -p "$BS/apps/web"
   if [ "$v" = config ]; then : >"$BS/apps/web/next.config.mjs"; else printf '{"devDependencies":{"vite":"8"}}\n' >"$BS/apps/web/package.json"; fi
