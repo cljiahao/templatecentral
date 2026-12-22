@@ -1297,6 +1297,7 @@ fi
 
 GBRC=0
 UNREC=
+GBSUB=
 if [ "$GB" -eq 1 ]; then
   # The helper that the gates call is copied into the project; an existing different copy is kept and gets a sidecar.
   for gbf in lib.sh gate-baseline.sh gate-baselined.sh; do
@@ -1312,6 +1313,9 @@ if [ "$GB" -eq 1 ]; then
   bash "$GBS" -C "$P" run "$GBMODE" | tee "$GBLOG"
   [ "${PIPESTATUS[0]}" -eq 0 ] || GBRC=1
   UNREC=$(sed -n 's/^gate-baseline: not recorded: *//p' "$GBLOG")
+  # A frontend in a subfolder is recorded only with BUNDLE_DIR set, so the printed commands carry it: the folder gate-baseline.sh named, else the one this run was given.
+  GBSUB=$(sed -n 's/^gate-baseline: bundle-size .* then run: \(BUNDLE_DIR=.*\) bash scripts\/gate-baseline\.sh run record bundle-size.*$/\1/p' "$GBLOG")
+  if [ -z "$GBSUB" ] && [ -n "${BUNDLE_DIR:-}" ]; then GBSUB=$(printf 'BUNDLE_DIR=%q' "$BUNDLE_DIR"); fi
   # Adoption writes the manifest and the codemap after this run, so docs findings that name them were just recorded. Prune the docs gate (it only lowers counts) with empty stand-ins in place, then remove them.
   # Only while adopting with no manifest: with one, a missing codemap is a real finding and stays recorded, or the docs check would refuse the commit.
   if [ "$PRUNE" -eq 0 ] && [ "$ROUTE" = adopt ] && [ ! -e "$HJ" ] && [ -f "$P/.claude/gate-baseline.txt" ]; then
@@ -1417,10 +1421,10 @@ EOF2
     if [ "$UNREC" = bundle-size ] && [ ! -e "$HJ" ]; then
       echo "  $nstep. The baseline is incomplete. Not recorded: bundle-size. Follow the manifest, build, record steps below instead of running --gate-baseline again."
     else
-      echo "  $nstep. The baseline is incomplete. Not recorded: $missed. Fix what the output above says about each (usually: install the tool), then run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` again, before the commit."
+      echo "  $nstep. The baseline is incomplete. Not recorded: $missed. Fix what the output above says about each (usually: install the tool), then run \`${GBSUB:+$GBSUB }bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` again, before the commit."
     fi
     case " $UNREC " in *" bundle-size "*)
-      [ -e "$HJ" ] || echo "     bundle-size is measured only once .claude/harness.json exists: write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`." ;;
+      [ -e "$HJ" ] || echo "     bundle-size is measured only once .claude/harness.json exists: write the manifest (harness-kit-finalize.md), build the app, then run \`${GBSUB:+$GBSUB }bash scripts/gate-baseline.sh run record bundle-size\`." ;;
     esac
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then

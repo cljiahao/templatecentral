@@ -249,9 +249,34 @@ BN=$(mkba bundlenone); mkdir -p "$BN/node_modules/x" "$BN/api"; : >"$BN/node_mod
 out=$(bash "$G" -C "$BN" run record bundle-size 2>&1)
 contains "no frontend: a dependency folder and vitest do not count" "not a Next.js or Vite app" "$out"
 absent "no frontend: nothing to record" "not recorded:" "$out"
-BM=$(mkba bundleman); mkdir -p "$BM/web" "$BM/.claude"; : >"$BM/web/vite.config.ts"; printf '{"stack": "nestjs"}\n' >"$BM/.claude/harness.json"
-out=$(bash "$G" -C "$BM" run record bundle-size 2>&1)
-contains "manifest records a backend stack: it decides" "not a Next.js or Vite app" "$out"
+# a manifest (a refresh) does not hide a subfolder frontend, whatever stack it records, and naming the gate and recording nothing is not a pass
+for st in nestjs fastapi vite-react none; do
+  BM=$(mkba "bundleman-$st"); mkdir -p "$BM/web" "$BM/.claude"; : >"$BM/web/vite.config.ts"
+  if [ "$st" = none ]; then printf '{"route": "adopt"}\n' >"$BM/.claude/harness.json"; else printf '{"stack": "%s"}\n' "$st" >"$BM/.claude/harness.json"; fi
+  out=$(bash "$G" -C "$BM" run record bundle-size 2>&1); check "manifest ($st): record bundle-size that records nothing fails" 1 $?
+  contains "manifest ($st): the subfolder frontend is listed" "gate-baseline: not recorded: bundle-size" "$out"
+  contains "manifest ($st): the full command is printed" "BUNDLE_DIR=web bash scripts/gate-baseline.sh run record bundle-size" "$out"
+  out=$(bash "$G" -C "$BM" run rebaseline bundle-size 2>&1); check "manifest ($st): rebaseline that records nothing fails" 1 $?
+done
+BM=$(mkba bundleman-api); mkdir -p "$BM/.claude"; printf '{"stack": "nestjs"}\n' >"$BM/.claude/harness.json"
+out=$(bash "$G" -C "$BM" run record bundle-size 2>&1); check "backend with no frontend: nothing to record passes" 0 $?
+contains "backend with no frontend: says why" "not a Next.js or Vite app" "$out"
+# the printed command, run as printed, records the bundle; the message counts bytes, not findings
+BC=$(mkba bundlecmd); mkdir -p "$BC/apps/web"; : >"$BC/apps/web/vite.config.ts"
+out=$(bash "$G" -C "$BC" run record bundle-size 2>&1)
+cmd=$(printf '%s\n' "$out" | sed -n 's/.*then run: \(BUNDLE_DIR=.*run record bundle-size\).*/\1/p')
+contains "NEXT command names the subfolder" "BUNDLE_DIR=apps/web " "$cmd "
+cp "$G" "$BC/scripts/"
+out=$(cd "$BC" && eval "$cmd" 2>&1); check "the printed command exits 0" 0 $?
+check "the printed command records the entry" "bundle-size${tab}apps/web${tab}5000" "$(tail -n +2 "$BC/$BL")"
+contains "bundle-size message counts bytes" "bundle-size recorded 5000 gzip byte(s) for 1 frontend folder(s)" "$out"
+absent "bundle-size message has no finding count" "finding(s)" "$out"
+out=$(BUNDLE_DIR=apps/web bash "$G" -C "$BC" run dry bundle-size 2>&1)
+contains "bundle-size dry run counts bytes" "bundle-size would record 5000 gzip byte(s) for 1 frontend folder(s)" "$out"
+# every gate in one run (the refresh) still exits 0 and lists what was not recorded
+BA2=$(mkba bundleall); mkdir -p "$BA2/web"; : >"$BA2/web/vite.config.ts"
+out=$(bash "$G" -C "$BA2" run record 2>&1); check "record of every gate with an unrecorded bundle exits 0" 0 $?
+contains "record of every gate lists bundle-size" "not recorded: " "$out"
 
 # a crashed tool is never a clean run
 out=$(printf 'Error: Cannot find module eslint.config.js\n' | gb "$P" check lint colon --rc 2); check "a crashed tool fails" 1 $?
