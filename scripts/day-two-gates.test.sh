@@ -134,6 +134,43 @@ has "Route logging check passed" "$OUT" "P9: the plain pass line is printed"
 route "$D" bad "$BARE"; rl "$D"; check 1 "$RC" "P9: an unlogged handler fails with no baseline"
 has "Route logging check failed" "$OUT" "P9: the plain failure header is printed"
 
+# P10: the API root follows the app router Next.js serves: root app/ first, else src/app/.
+# at <dir> <path> <code>: one file at a project-relative path.
+at() { mkdir -p "$1/$(dirname "$2")"; printf '%s\n' "$3" > "$1/$2"; }
+# mkr <name>: a project with no app directory at all.
+mkr() { local d; d=$(mk "$1" 10 1); rm -rf "${d:?}/src/app"; echo "$d"; }
+
+D=$(mkr p10s); at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
+check 1 "$RC" "P10a: an unlogged src/app handler fails"
+has "src/app/api/x/route.ts:1:" "$OUT" "P10a: the file is named"
+
+D=$(mkr p10r); at "$D" app/api/x/route.ts "$BARE"; rl "$D"
+check 1 "$RC" "P10b: an unlogged root app handler fails"
+has "app/api/x/route.ts:1:" "$OUT" "P10b: the file is named"
+base "$D" run record route-logging > /dev/null; check 0 "$?" "P10b: root app handlers can be recorded"
+has "app/api/x/route.ts" "$(cat "$D/.claude/gate-baseline.txt")" "P10b: the baseline names the root app file"
+rl "$D"; check 0 "$RC" "P10b: the recorded root app handler passes ($OUT)"
+at "$D" app/api/y/route.ts "$BARE"; rl "$D"; check 1 "$RC" "P10b: a new unlogged root app handler fails"
+
+D=$(mkr p10w); at "$D" app/api/x/route.ts "$WRAPPED"; rl "$D"
+check 0 "$RC" "P10c: a wrapped root app handler passes"
+has "(1 route file(s))" "$OUT" "P10c: the file is scanned"
+
+D=$(mkr p10n); rl "$D"
+check 0 "$RC" "P10d: no app router passes"
+has "no app router found" "$OUT" "P10d: the note says so"
+
+D=$(mkr p10e); mkdir -p "$D/src/app"; rl "$D"
+check 0 "$RC" "P10d: an app router with no api folder passes"
+case "$OUT" in *"no app router"*) FAIL=$((FAIL + 1)); echo "FAIL: P10d: src/app exists, so no missing-router note" ;; *) PASS=$((PASS + 1)) ;; esac
+
+D=$(mkr p10b); at "$D" app/api/x/route.ts "$BARE"; at "$D" src/app/api/x/route.ts "$WRAPPED"; rl "$D"
+check 1 "$RC" "P10e: with both, the root app handler is judged"
+D=$(mkr p10c); at "$D" app/api/x/route.ts "$WRAPPED"; at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
+check 0 "$RC" "P10e: with both, src/app is ignored ($OUT)"
+D=$(mkr p10d); mkdir -p "$D/app"; at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
+check 0 "$RC" "P10e: an empty root app still hides src/app, as in Next.js ($OUT)"
+
 # A tool that crashed must not pass as clean when a baseline exists.
 D=$(mk rlk 10 1); route "$D" one "$BARE"; base "$D" run record route-logging > /dev/null
 rm "$D/scripts/check-route-logging.mjs"; printf 'throw new Error("boom");\n' > "$D/scripts/check-route-logging.mjs"; rl "$D"

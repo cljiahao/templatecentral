@@ -2,7 +2,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const ROOT = 'src/app/api';
+// Same precedence as Next.js (findDir in next/dist/lib/find-pages-dir): a root app/ wins and src/app/ is then ignored.
+const APP_DIR = ['app', 'src/app'].find((dir) => existsSync(dir));
 const METHODS = 'GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS';
 const ROUTE_FILE = /^route\.m?[jt]sx?$/;
 
@@ -30,7 +31,8 @@ function stripComments(src) {
 
 const lineOf = (src, index) => src.slice(0, index).split('\n').length;
 
-const files = existsSync(ROOT) ? walk(ROOT) : [];
+const API_DIR = APP_DIR && join(APP_DIR, 'api');
+const files = API_DIR && existsSync(API_DIR) ? walk(API_DIR) : [];
 const violations = [];
 for (const file of files) {
   const src = stripComments(readFileSync(file, 'utf8'));
@@ -52,4 +54,5 @@ if (violations.length > 0) {
   for (const v of violations) console.error('  ' + v);
   process.exit(1);
 }
-console.log(`Route logging check passed (${files.length} route file(s)).`);
+const note = APP_DIR ? '' : ': no app router found (no app/ or src/app/)';
+console.log(`Route logging check passed (${files.length} route file(s))${note}.`);
