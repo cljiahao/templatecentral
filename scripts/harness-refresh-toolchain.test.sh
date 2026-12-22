@@ -440,6 +440,19 @@ printf '[tool.ruff.lint]\nselect = ["E", "F"]\n' >"$T/fs/pyproject.toml"
 refresh "$T/fs" >/dev/null
 got=$(tomlq "$T/fs/pyproject.toml" 'd["tool"]["ruff"]["extend-exclude"]')
 case "$got" in *"scripts/py-env.py"*) ok "fastapi: a [tool.ruff.lint]-only pyproject gets a [tool.ruff] table with the seeded helpers" ;; *) no "fastapi: [tool.ruff.lint] only, extend-exclude: $got" ;; esac
+for form in 'commented|[tool.ruff] # project settings' 'spaced|[ tool.ruff ]'; do
+  tag=${form%%|*}; head=${form#*|}
+  mkdir -p "$T/fs$tag"; seed "$T/fs$tag" fastapi
+  printf '%s\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F"]\n' "$head" >"$T/fs$tag/pyproject.toml"
+  refresh "$T/fs$tag" >/dev/null
+  got=$(tomlq "$T/fs$tag/pyproject.toml" 'd["tool"]["ruff"]["extend-exclude"], d["tool"]["ruff"]["line-length"]')
+  case "$got" in *"scripts/py-env.py"*"100"*) ok "fastapi: a $tag [tool.ruff] header is found and gains the seeded helpers" ;; *) no "fastapi: $tag header: $got" ;; esac
+done
+mkdir -p "$T/fsnote"; seed "$T/fsnote" fastapi
+printf '# why these rules\n[tool.ruff.lint]\nselect = ["E", "F"]\n' >"$T/fsnote/pyproject.toml"
+refresh "$T/fsnote" >/dev/null
+got=$(grep -A1 -x '# why these rules' "$T/fsnote/pyproject.toml" | tail -1)
+case "$got" in "[tool.ruff.lint]") ok "fastapi: a comment above the first ruff sub-table stays with it" ;; *) no "fastapi: comment now sits above: $got" ;; esac
 mkdir -p "$T/fh"; seed "$T/fh" fastapi
 printf '[project]\nname = "x"\nversion = "0.1.0"\n' >"$T/fh/pyproject.toml"
 refresh "$T/fh" >/dev/null

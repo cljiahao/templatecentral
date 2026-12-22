@@ -417,16 +417,18 @@ for c in python3 python3.14 python3.13 python3.12 python3.11; do
 done
 if regular "$pt" && [ ! -e "$P/ruff.toml" ] && [ ! -e "$P/.ruff.toml" ]; then
   if [ -z "$pyx" ]; then
-    if grep -q '^[[:space:]]*\[tool\.ruff\]' "$pt"; then echo "NOTE: add the seeded helpers $helpers to extend-exclude under [tool.ruff] in pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
+    if grep -q '^[[:space:]]*\[[[:space:]]*tool[[:space:]]*\.[[:space:]]*ruff[[:space:]]*\]' "$pt"; then echo "NOTE: add the seeded helpers $helpers to extend-exclude under [tool.ruff] in pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
     else echo "NOTE: pyproject.toml has no [tool.ruff] table: add one with extend-exclude holding the seeded helpers $helpers yourself, or add them beside ruff's other keys if those are dotted (a python 3.11+ re-parses the edit; none is here)."; fi
   else
     "$pyx" -I - "$pt" "$helpers" <<'PY' || stop "cannot edit $pt"
 import re, sys, tomllib
 f, want = sys.argv[1], [w.strip('"') for w in sys.argv[2].split()]
 t = open(f, newline="").read()
+def header(l):
+    return re.match(r"\s*\[\s*tool\s*\.\s*ruff\s*\]\s*(#.*)?$", l)
 def manual(why=""):
     names = " ".join('"%s"' % w for w in want)
-    if any(l.split("#")[0].strip() == "[tool.ruff]" for l in t.split("\n")):
+    if any(header(l) for l in t.split("\n")):
         what = "add the seeded helpers " + names + " to extend-exclude under [tool.ruff] in pyproject.toml yourself"
     else:
         what = "pyproject.toml has no [tool.ruff] table: add one with extend-exclude holding the seeded helpers " + names + " yourself, or add them beside ruff's other keys if those are dotted"
@@ -443,7 +445,8 @@ if "lint" in ruff and "extend-exclude" not in ruff and any(re.match(r"lint\s*(\.
 missing = [w for w in want if w not in have]
 if not missing: sys.exit(0)
 lines = t.split("\n")
-at = [i for i, l in enumerate(lines) if l.strip() == "[tool.ruff]"]
+at = [i for i, l in enumerate(lines) if header(l)]
+subs = [i for i, l in enumerate(lines) if re.match(r"\s*\[\s*tool\s*\.\s*ruff\s*\.", l)]
 if "extend-exclude" in ruff:
     if not at: manual("the key is not under a plain [tool.ruff] header")
     end = next((j for j in range(at[0] + 1, len(lines)) if lines[j].lstrip().startswith("[")), len(lines))
@@ -462,8 +465,9 @@ if "extend-exclude" in ruff:
 else:
     block = ["extend-exclude = ["] + ['  "%s",' % w for w in want] + ["]"]
     if at: lines[at[0] + 1:at[0] + 1] = block
-    elif any(l.lstrip().startswith("[tool.ruff.") for l in lines):
-        sub_at = next(i for i, l in enumerate(lines) if l.lstrip().startswith("[tool.ruff."))
+    elif subs:
+        sub_at = subs[0]
+        while sub_at and lines[sub_at - 1].lstrip().startswith("#"): sub_at -= 1
         lines[sub_at:sub_at] = ["[tool.ruff]"] + block + [""]
     elif "ruff" in d.get("tool", {}): manual("the ruff table is not a plain [tool.ruff] header")
     else:

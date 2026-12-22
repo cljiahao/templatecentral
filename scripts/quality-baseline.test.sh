@@ -265,6 +265,7 @@ SH
     check "complexity row n/a: the finding stays in lint" 2 "$(value 'lint findings' "$outx")"
   fi
 done
+contains "complexity config skips every declaration file extension" "'**/*.d.ts', '**/*.d.mts', '**/*.d.cts'" "$(cat "$T/cc.config")"
 contains "complexity config covers every TypeScript extension the lint run can report" "files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}']" "$(cat "$T/cc.config")"
 # a real test failure with no provider still reads as failed
 mkdir -p "$T/bin3"
