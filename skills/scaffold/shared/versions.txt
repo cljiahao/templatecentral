@@ -51,10 +51,11 @@ action anthropics/claude-code-action  4fa93a88de49bbef68b10eb15aabedf28ca0e1ed v
 # held: typescript-eslint 8.72.2 peers typescript <6.1.0, so TypeScript stays on 6.0.x until it supports 7.
 # note: DIFF_COVER is 11.0.3 (2026-11-17), newer than the 7-day rule: main already carried 11.0.3 and 11.0.1 was an unintended downgrade.
 # held: vitest and @vitest/coverage-v8 move together (the coverage package peers the exact vitest version).
-# held: all @nestjs/* packages stay on major 11 (swagger 11.4.8) because nestjs-zod 5.6.0, the latest release,
+# held: the @nestjs/* runtime and testing packages stay on major 11 (swagger 11.4.8) because nestjs-zod 5.6.0, the latest release,
 # peers @nestjs/common ^10||^11 and @nestjs/swagger ^7.4.2||^8||^11 and no release declares a later Nest major;
 # running a later major would leave those peers unmet. Nest 11 still gets security backports (11.2.10 and
 # 11.2.11, 2026-11). Lift the hold when a nestjs-zod release peers the next Nest and Swagger majors.
+# note: the dev tools @nestjs/cli and @nestjs/schematics are on 12: CLI 11 fails the dependency audit (glob), and schematics 11 wants chokidar 4 while CLI 12 installs chokidar 5.
 # held: the Nest runtime floor is ^11.2.10, not a newer patch: a floor younger than pnpm's 7-day cooldown makes pnpm write minimumReleaseAgeExclude into pnpm-workspace.yaml, and 11.2.10 was already past it.
 # held: nestjs-zod is pinned exactly (no caret), so a later 5.x cannot change behaviour unseen.
 # held: the beanie-python image is python 3.13 on purpose: beanie 2.x declares Requires-Python <3.14.
@@ -67,7 +68,7 @@ npm @nestjs/cli                   ^12.0.15
 npm @nestjs/common                ^11.2.10
 npm @nestjs/core                  ^11.2.10
 npm @nestjs/platform-fastify      ^11.2.10
-npm @nestjs/schematics            ^11.1.0
+npm @nestjs/schematics            ^12.0.17
 npm @nestjs/swagger               ^11.4.8
 npm @nestjs/testing               ^11.2.10
 npm @stryker-mutator/core          10.1.1
@@ -122,7 +123,7 @@ npm rxjs                          ^7.8.2
 npm sonner                        ^2.0.8
 npm tailwind-merge                ^3.7.0
 npm tailwindcss                   ^4.3.5
-npm tw-animate-css                ^1.4.0
+npm tw-animate-css                ^1.5.0
 npm typescript                    ^6.0.3
 npm typescript-eslint             ^8.72.2
 npm vite                          ^8.3.8
