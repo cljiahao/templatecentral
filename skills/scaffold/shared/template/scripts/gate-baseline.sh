@@ -21,8 +21,10 @@
 # Comments: recording runs check-comments.sh --whole (every finding, baseline ignored). check-comments.sh reads the entries itself in whole-content mode only; base-ref mode judges every changed line, so "run check" skips it.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network except that the dockerfile gate may download the pinned hadolint (ensure_hadolint in scripts/lib.sh; any run mode that runs the Dockerfile check, record, rebaseline, dry, check and prune); nothing is read from .env files.
-# Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen.
+# Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen; "record" refuses a raise only while the gate has an entry, so after zero findings at adoption or a prune to zero it accepts new ones ("growth" still flags them).
 set -u
+# Only seeded_set may set the seeded list: an inherited one would turn findings into "@seeded".
+unset GB_SEEDED
 
 TAB=$(printf '\t')
 NL='
