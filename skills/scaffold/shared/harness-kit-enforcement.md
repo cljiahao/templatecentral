@@ -67,7 +67,7 @@ CI is the **hard gate** that can't be skipped before merge. Seed the gate script
 
 The Azure starter mirrors the GitHub `quality` job and is part of the enforcement layer: `.claude/harness.json` records its hash, so dropping the `template:` line shows as drift. Grow it with human approval and bless the change with `regen-harness.sh`. Create the pipeline in Azure DevOps from this YAML file and add a build-validation branch policy on `main`. The agent pool needs `pipx` on PATH (Microsoft-hosted Ubuntu images have it).
 
-The template needs `refs/remotes/origin/<target>` (Azure PR builds fetch every branch by default; a `fetchFilter` or `fetchTags`-only setup must keep it), and the PR-only gates fail closed without it. When an existing pipeline includes the template instead of the starter, add `pipx run diff-cover <cobertura.xml> --compare-branch="origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}" --fail-under=80` after its test step for the changed-line coverage gate.
+The template needs `refs/remotes/origin/<target>` (Azure PR builds fetch every branch by default; a `fetchFilter` or `fetchTags`-only setup must keep it), and the PR-only gates fail closed without it. When an existing pipeline includes the template instead of the starter, add `bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"` after its test step for the changed-line coverage gate.
 
 **Notes:**
 - `pnpm install --frozen-lockfile` in `ci.yml` is the lockfile-in-sync gate; pnpm 12 removed `--frozen-lockfile false` (use `--no-frozen-lockfile`). After bumping `packageManager`, run a plain `pnpm install` and commit `pnpm-lock.yaml`, or the frozen install fails with `ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`.

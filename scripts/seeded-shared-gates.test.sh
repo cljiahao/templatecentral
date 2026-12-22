@@ -118,13 +118,11 @@ cp "$T/stubs/python" "$T/stubs-py/python"
 
 CI_GH=$(cat <<'YML'
 env:
-  DIFF_COVER_VERSION: "11.0.3"
   JSCPD_VERSION: "5.4.3"
 jobs:
   x:
     steps:
-      - run: |
-          pipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt
+      - run: bash .claude/ci-gates.sh diffcover "$BASE_REF"
 YML
 )
 
@@ -350,26 +348,24 @@ for st in ts py; do
   run "$D" coverage
   check 1 "$EC" "$st coverage: a missing floor script fails closed ($OUT)"
   repo "cv-floor-$st" "$st"
-  sed -i.bak 's/--fail-under=80/--fail-under=90/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
+  printf '          pipx run "diff-cover==11.0.3" coverage.xml --fail-under=90 | tee x.txt\n' >> "$D/.github/workflows/ci.yml"
   change_src
   report 85
   run "$D" coverage
-  check 1 "$EC" "$st coverage: the floor is the one the CI file declares, not a copy ($OUT)"
-  has "--fail-under=90" "$(cat "$D/.fake.log")" "$st coverage: the CI floor reaches diff-cover"
+  check 1 "$EC" "$st coverage: a CI file that raises the floor raises it at pre-push ($OUT)"
+  has "--fail-under=90" "$(cat "$D/.fake.log")" "$st coverage: the raised floor reaches diff-cover"
   repo "cv-az-$st" "$st"
   rm -rf "$D/.github"
   cat > "$D/azure-pipelines.yml" <<'YML'
-variables:
-  DIFF_COVER_VERSION: "11.0.3"
 steps:
   - bash: |
-      pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/x" --fail-under=75 | tee diff-cover.txt
+      pipx run "diff-cover==11.0.3" coverage.xml --compare-branch="origin/x" --fail-under=75 | tee diff-cover.txt
 YML
   change_src
   report 76
   run "$D" coverage
-  check 0 "$EC" "$st coverage: the Azure CI file gives the pin and floor too ($OUT)"
-  has "--fail-under=75" "$(cat "$D/.fake.log")" "$st coverage: the Azure floor reaches diff-cover"
+  check 1 "$EC" "$st coverage: a CI file cannot lower the floor ($OUT)"
+  has "--fail-under=80" "$(cat "$D/.fake.log")" "$st coverage: the floor stays 80"
   repo "cv-noreport-$st" "$st"
   change_src
   run "$D" coverage
@@ -423,12 +419,6 @@ YML
   has "pipx install --force diff-cover==11.0.3" "$OUT" "$st coverage: the message gives the reinstall line"
   has "found at $T/stubs/diff-cover" "$OUT" "$st coverage: the message names where the wrong diff-cover was found"
   check 0 "$(pipx_calls)" "$st coverage: pipx is not run for a wrong version either"
-  repo "cv-nopin-$st" "$st"
-  sed -i.bak '/DIFF_COVER_VERSION: "11.0.3"/d' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
-  change_src
-  report 100
-  run "$D" coverage
-  check 1 "$EC" "$st coverage: a CI file without the diff-cover pin fails closed ($OUT)"
   repo "cv-noci-$st" "$st"
   rm -rf "$D/.github"
   change_src
@@ -489,22 +479,6 @@ YML
   run "$D" coverage
   check 1 "$EC" "$st coverage: a CI file that is a folder is refused ($OUT)"
   has "not a regular file" "$OUT" "$st coverage: the folder refusal names the cause"
-  # A CI file that exists is read alone: removing its pin does not fall back to ci-gates.sh.
-  repo "cv-ci-nofall-$st" "$st"
-  seal
-  sed -i.bak '/DIFF_COVER_VERSION: "11.0.3"/d' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
-  change_src
-  report 100
-  run "$D" coverage
-  check 1 "$EC" "$st coverage: a CI file without the pin never falls back to ci-gates.sh ($OUT)"
-  # A CI file with a different pin wins over ci-gates.sh.
-  repo "cv-ci-wins-$st" "$st"
-  seal
-  sed -i.bak 's/DIFF_COVER_VERSION: "11.0.3"/DIFF_COVER_VERSION: "12.0.0"/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
-  change_src
-  report 100
-  run "$D" coverage FAKE_DC_VERSION=12.0.0
-  check 0 "$EC" "$st coverage: the CI file pin is used when a CI file exists ($OUT)"
   repo "cv-nobase-$st" "$st" no-origin
   change_src
   report 100
@@ -516,51 +490,64 @@ YML
 done
 
 # ---- the real seeded CI files: the pin and floor readers accept each spelling they declare ----
-# Drift: every pin and floor a CI template declares equals the canonical value in the seeded ci-gates.sh.
+# One decider: every CI template and steps template calls the gate, and none declares a diff-cover pin, floor or command line of its own.
 gv() { sed -n "s/^$1=\"\{0,1\}\([0-9][0-9.]*\)\"\{0,1\}\$/\1/p" "$SH/template/.claude/ci-gates.sh"; }
-for ci in github-ts github-py azure-ts azure-py; do
+AZ_STEPS="$SH/template-ci/azure/azure-pipelines"
+CI_FILES="$SH/template-ci/github-ts/.github/workflows/ci.yml $SH/template-ci/github-py/.github/workflows/ci.yml $SH/template-ci/azure-ts/azure-pipelines.yml $SH/template-ci/azure-py/azure-pipelines.yml $AZ_STEPS/templatecentral-test-gates.yml"
+for file in $CI_FILES; do
+  body=$(grep -v '^ *#' "$file")
+  check 1 "$(printf '%s\n' "$body" | grep -c 'bash \.claude/ci-gates\.sh diffcover ')" "${file#"$SH"/}: calls the diffcover gate once"
+  check 0 "$(printf '%s\n' "$body" | grep -cE 'diff-cover==|DIFF_COVER|diffCoverVersion|--fail-under')" "${file#"$SH"/}: holds no diff-cover pin, floor or command of its own"
+done
+for ci in github-py azure-py; do
   case "$ci" in github-*) file="$SH/template-ci/$ci/.github/workflows/ci.yml" ;; *) file="$SH/template-ci/$ci/azure-pipelines.yml" ;; esac
-  check "$(gv DIFF_COVER_VERSION)" "$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$file")" "$ci: the diff-cover pin equals ci-gates.sh"
-  check "$(gv DIFF_COVER_FAIL_UNDER)" "$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$file")" "$ci: the diff-cover floor equals ci-gates.sh"
-  case "$ci" in *-py) check "$(gv JSCPD_VERSION)" "$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$ci: the jscpd pin equals ci-gates.sh" ;; esac
+  check "$(gv JSCPD_VERSION)" "$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$ci: the jscpd pin equals ci-gates.sh"
 done
 check 1 "$(gv DIFF_COVER_VERSION | wc -l | tr -d ' ')" "ci-gates.sh declares DIFF_COVER_VERSION once"
 check 1 "$(gv JSCPD_VERSION | wc -l | tr -d ' ')" "ci-gates.sh declares JSCPD_VERSION once"
 check 1 "$(gv DIFF_COVER_FAIL_UNDER | wc -l | tr -d ' ')" "ci-gates.sh declares DIFF_COVER_FAIL_UNDER once"
 
-for ci in github-ts github-py azure-ts azure-py; do
-  case "$ci" in *-ts) st=ts ;; *) st=py ;; esac
-  src="$SH/template-ci/$ci"
-  case "$ci" in github-*) file="$src/.github/workflows/ci.yml" ;; *) file="$src/azure-pipelines.yml" ;; esac
-  pin=$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$file")
-  fl=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$file")
-  check "11.0.3" "$pin" "$ci: the real CI file declares the diff-cover pin this test expects"
-  repo "real-$ci" "$st"
-  rm -rf "$D/.github" "$D/azure-pipelines.yml"
-  case "$ci" in
-    github-*) mkdir -p "$D/.github/workflows"; cp "$file" "$D/.github/workflows/ci.yml" ;;
-    *) cp "$file" "$D/azure-pipelines.yml" ;;
-  esac
-  change_src
-  report 100
-  run "$D" coverage FAKE_DC_VERSION="$pin"
-  check 0 "$EC" "$ci: the coverage check reads the pin from the real CI file ($OUT)"
-  has "--fail-under=$fl" "$(cat "$D/.fake.log")" "$ci: the floor of the real CI file reaches diff-cover"
-  if [ "$st" = py ]; then
-    run "$D" duplication
-    check 0 "$EC" "$ci: the duplication check reads the jscpd pin from the real CI file ($OUT)"
-    has "jscpd@$(sed -n 's/^[[:space:]]*JSCPD_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")" "$(cat "$D/.fake.log")" "$ci: the jscpd pin reaches npx"
-  fi
+# ---- parity: the CI step of each seeded pipeline, pre-push and a local run give one verdict with one message ----
+# ci_cmd <file>: the gate command line the pipeline file runs.
+ci_cmd() { grep -v '^ *#' "$1" | sed -n 's/^.*\(bash \.claude\/ci-gates\.sh diffcover .*\)$/\1/p'; }
+# three <file>: sets LOC, PUSH and CIR (exit status:error line) for the fixture in D.
+verdict() { printf '%s:%s' "$1" "$(printf '%s\n' "$2" | grep -E '^(::error::|##vso)' | sed 's/^::error::\|^##vso\[task.logissue type=error\]//' | head -1)"; }
+three() {
+  local o e cmd
+  o=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" "$BASH_BIN" .claude/ci-gates.sh diffcover main 2>&1); e=$?
+  LOC=$(verdict "$e" "$o")
+  run "$D" coverage
+  PUSH=$(verdict "$EC" "$OUT")
+  cmd=$(ci_cmd "$1")
+  o=$(cd "$D" && env -i HOME="$T" TMPDIR="$T" PATH="$T/stubs:$SYS" CI=true BASE_REF=main SYSTEM_PULLREQUEST_TARGETBRANCH=refs/heads/main "$BASH_BIN" -c "$cmd" 2>&1); e=$?
+  CIR=$(verdict "$e" "$o")
+}
+same() { # same <label> <want status> <text in the message>
+  check "$LOC" "$PUSH" "$1: pre-push agrees with the local run"
+  check "$LOC" "$CIR" "$1: the CI step agrees with the local run"
+  check "$2" "${LOC%%:*}" "$1: exit status ($LOC)"
+  has "$3" "$LOC" "$1: message"
+}
+n=0
+for file in $CI_FILES; do
+  case "$file" in *-py/*) sts=py ;; *-ts/*) sts=ts ;; *) sts="ts py" ;; esac
+  for st in $sts; do
+    n=$((n + 1)); label="parity ${file#"$SH"/template-ci/} $st"
+    repo "par$n" "$st"; change_src; report 100; three "$file"; same "$label covered" 0 ""
+    report 66; three "$file"; same "$label under-covered" 1 "changed lines are under 80% coverage"
+    rm -rf "$D/coverage" "$D/coverage.xml" "$D/.coverage"; three "$file"; same "$label no report" 1 "is missing, so the tests did not run with coverage"
+    report 100; (cd "$D" && git update-ref -d refs/remotes/origin/main && git remote remove origin); printf '#!/bin/sh\necho no\nexit 1\n' > "$D/scripts/gate-ratchet.sh"; three "$file"
+    check 1 "${LOC%%:*}" "$label no base: the local run fails closed ($LOC)"
+    check "$LOC" "$CIR" "$label no base: the CI step agrees with the local run"
+    check 1 "${PUSH%%:*}" "$label no base: pre-push fails closed ($OUT)"
+    has "origin/main not found" "$LOC" "$label no base: message"
+    has "no base branch found" "$OUT" "$label no base: pre-push message"
+  done
 done
+
 # ---- the Azure steps templates carry their own pins: each equals ci-gates.sh and the root starters, and an adopted project with a hand-written root pipeline reads them ----
-AZ_STEPS="$SH/template-ci/azure/azure-pipelines"
 az_pins() { sed -E -n "s/^[[:space:]]*$2:[[:space:]]*\"([^\"]*)\".*/\1/p" "$1" | sort -u; }
-check "$(gv DIFF_COVER_VERSION)" "$(az_pins "$AZ_STEPS/templatecentral-test-gates.yml" DIFF_COVER_VERSION)" "azure test-gates: the diff-cover pin equals ci-gates.sh (every stack block)"
-check "$(gv DIFF_COVER_FAIL_UNDER)" "$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$AZ_STEPS/templatecentral-test-gates.yml" | sort -u)" "azure test-gates: the diff-cover floor equals ci-gates.sh"
 check "$(gv JSCPD_VERSION)" "$(az_pins "$AZ_STEPS/templatecentral-code-gates.yml" JSCPD_VERSION)" "azure code-gates: the jscpd pin equals ci-gates.sh (every stack block)"
-for ci in azure-ts azure-py; do
-  check "$(gv DIFF_COVER_VERSION)" "$(sed -E -n 's/^[[:space:]]*(DIFF_COVER_VERSION|diffCoverVersion):[[:space:]]*"([^"]*)".*/\2/p' "$SH/template-ci/$ci/azure-pipelines.yml")" "$ci: the root diff-cover pin equals the pin in azure test-gates"
-done
 check "$(gv JSCPD_VERSION)" "$(az_pins "$SH/template-ci/azure-py/azure-pipelines.yml" JSCPD_VERSION)" "azure-py: the root jscpd pin equals the pin in azure code-gates"
 for st in ts py; do
   case "$st" in ts) stack=nestjs ;; *) stack=fastapi ;; esac
@@ -571,15 +558,8 @@ for st in ts py; do
   change_src
   report 100
   run "$D" coverage
-  check 1 "$EC" "$st adopted Azure: a hand-written root pipeline and no test-gates file has no diff-cover pin ($OUT)"
-  has "DIFF_COVER_VERSION is not declared" "$OUT" "$st adopted Azure: the refusal names the missing pin"
-  cp "$SH/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$D/azure-pipelines/"
-  run "$D" coverage
-  check 1 "$EC" "$st adopted Azure: the gates file alone does not declare the pin ($OUT)"
-  bash "$SH/strip-stack-blocks.sh" "$stack" "$AZ_STEPS/templatecentral-test-gates.yml" > "$D/azure-pipelines/templatecentral-test-gates.yml"
-  run "$D" coverage
-  check 0 "$EC" "$st adopted Azure: the pin and floor come from the seeded test-gates file ($OUT)"
-  has "--fail-under=80" "$(cat "$D/.fake.log")" "$st adopted Azure: the test-gates floor reaches diff-cover"
+  check 0 "$EC" "$st adopted Azure: a hand-written root pipeline needs no diff-cover pin of its own ($OUT)"
+  has "--fail-under=80" "$(cat "$D/.fake.log")" "$st adopted Azure: the floor reaches diff-cover"
   if [ "$st" = py ]; then
     run "$D" duplication
     check 1 "$EC" "py adopted Azure: no jscpd pin without the code-gates file ($OUT)"
@@ -588,21 +568,6 @@ for st in ts py; do
     check 0 "$EC" "py adopted Azure: the jscpd pin comes from the seeded code-gates file ($OUT)"
     has "jscpd@$(gv JSCPD_VERSION)" "$(cat "$D/.fake.log")" "py adopted Azure: the code-gates pin reaches npx"
   fi
-  # a root pipeline that declares the pin wins over the template files, so a fresh scaffold (pin in both) is not read as declared twice
-  cp "$SH/template-ci/azure-ts/azure-pipelines.yml" "$D/azure-pipelines.yml"
-  run "$D" coverage
-  check 0 "$EC" "$st Azure: a root pin beside the test-gates pin is not a double declaration ($OUT)"
-  sed "s/DIFF_COVER_VERSION: \"[^\"]*\"/DIFF_COVER_VERSION: \"0.0.1\"/" "$D/azure-pipelines/templatecentral-test-gates.yml" > "$D/azure-pipelines/tg.new" && mv "$D/azure-pipelines/tg.new" "$D/azure-pipelines/templatecentral-test-gates.yml"
-  run "$D" coverage
-  check 1 "$EC" "$st Azure: a root pin and a test-gates pin with different values are refused ($OUT)"
-  has "0.0.1 in azure-pipelines/templatecentral-test-gates.yml" "$OUT" "$st Azure: the refusal names both values and the template file"
-  sed "s/DIFF_COVER_VERSION: \"[^\"]*\"/DIFF_COVER_VERSION: \"$(gv DIFF_COVER_VERSION)\"/" "$D/azure-pipelines/templatecentral-test-gates.yml" > "$D/azure-pipelines/tg.new" && mv "$D/azure-pipelines/tg.new" "$D/azure-pipelines/templatecentral-test-gates.yml"
-  run "$D" coverage
-  check 0 "$EC" "$st Azure: a root pin and a test-gates pin with equal values pass ($OUT)"
-  printf '      DIFF_COVER_VERSION: "%s"\n' "$(gv DIFF_COVER_VERSION)" >> "$D/azure-pipelines/templatecentral-test-gates.yml"
-  run "$D" coverage
-  check 1 "$EC" "$st Azure: a step template that declares the pin twice is refused ($OUT)"
-  has "declared more than once in azure-pipelines/templatecentral-test-gates.yml" "$OUT" "$st Azure: the refusal names the file and the repeat"
   if [ "$st" = py ]; then
     cp "$SH/template-ci/azure-py/azure-pipelines.yml" "$D/azure-pipelines.yml"
     sed "s/JSCPD_VERSION: \"[^\"]*\"/JSCPD_VERSION: \"0.0.1\"/" "$D/azure-pipelines/templatecentral-code-gates.yml" > "$D/azure-pipelines/cg.new" && mv "$D/azure-pipelines/cg.new" "$D/azure-pipelines/templatecentral-code-gates.yml"
@@ -615,27 +580,6 @@ done
 prepend() { # prepend <file> <line>
   { printf '%s\n' "$2"; cat "$1"; } > "$1.new" && mv "$1.new" "$1"
 }
-repo rd-dup-pin ts
-prepend "$D/.github/workflows/ci.yml" '  DIFF_COVER_VERSION: "0.0.1"'
-change_src
-report 100
-run "$D" coverage
-check 1 "$EC" "a second DIFF_COVER_VERSION line is refused, not read as the pin ($OUT)"
-has "declared 2 times" "$OUT" "the duplicate-pin message names the count"
-repo rd-comment-pin ts
-prepend "$D/.github/workflows/ci.yml" '# DIFF_COVER_VERSION: "0.0.1"'
-change_src
-report 100
-run "$D" coverage
-check 0 "$EC" "a commented pin line is ignored: the real pin is read ($OUT)"
-repo rd-dup-floor ts
-cat >> "$D/.github/workflows/ci.yml" <<'YML'
-          pipx run "diff-cover==11.0.3" coverage/cobertura-coverage.xml --compare-branch=origin/main --fail-under=1 | tee x.txt
-YML
-change_src
-report 100
-run "$D" coverage
-check 1 "$EC" "a second diff-cover --fail-under command line is refused ($OUT)"
 repo rd-comment-floor ts
 prepend "$D/.github/workflows/ci.yml" '# diff-cover --fail-under=1'
 change_src
@@ -647,19 +591,12 @@ repo rd-dup-jscpd py
 prepend "$D/.github/workflows/ci.yml" '  JSCPD_VERSION: "0.0.1"'
 run "$D" duplication
 check 1 "$EC" "a second JSCPD_VERSION line is refused ($OUT)"
-repo real-odd-spelling ts
-sed -i.bak 's/DIFF_COVER_VERSION/diff_cover_version/' "$D/.github/workflows/ci.yml" && rm -f "$D/.github/workflows/ci.yml.bak"
-change_src
-report 100
-run "$D" coverage
-check 1 "$EC" "an undeclared spelling of the pin is not read: fails closed ($OUT)"
-
 # ---- coverage, python: the report comes from .coverage ----
 repo cv-py-nocov py
 change_src
 run "$D" coverage
-check 1 "$EC" "py coverage: a missing .coverage fails closed ($OUT)"
-has ".coverage is missing" "$OUT" "py coverage: the message names the file"
+check 1 "$EC" "py coverage: no coverage data and no report fails closed ($OUT)"
+has "coverage.xml is missing" "$OUT" "py coverage: the message names the file"
 repo cv-py-pyfail py
 change_src
 report 100

@@ -4,7 +4,7 @@
 #      last command's status; without it an earlier failure is swallowed);
 #   2. the Azure and GitHub shard-count assertions really fail when a shard report is missing;
 #   3. no gate step can be neutralised (`|| true`, continue-on-error, always()/succeededOrFailed(), if/condition), and
-#      every template keeps its merge command and `diff-cover --fail-under=80` unguarded;
+#      every template keeps its merge command and the `ci-gates.sh diffcover` step unguarded;
 #   4. each of those static checks and the GitHub assertion is proven by mutating a copy of the templates.
 # Usage: bash scripts/test-ci-templates.sh   (needs bash, python3 and PyYAML)
 # shellcheck disable=SC2015,SC2016 # test assertions use "cond && ok || bad" and quote template text literally
@@ -56,13 +56,12 @@ want = {
     "count":   ("Require the merged test count", "Require the merged test count"),
     "merge":   ("Merge shard reports", "Merge shard reports"),
     "testcount": ("Test count", "Test count"),
-    "diffcover-run": ("Changed-line coverage", "Changed-line coverage"),
-    "diffcover-gate": ("Changed source has covered lines", "Changed source has covered lines"),
+    "diffcover": ("Changed-line coverage", "Changed-line coverage"),
 }
 for k, (g, a) in want.items():
     scope = "test" if k == "run" else "coverage"
     open(f"{out}/{k}-gh.sh", "w").write(pick(gh[scope]["steps"], "run", "name", g))
-    open(f"{out}/{k}-az.sh", "w").write(az_text(pick(az[scope], "bash", "displayName", a)).replace("$(diffCoverVersion)", "1"))
+    open(f"{out}/{k}-az.sh", "w").write(az_text(pick(az[scope], "bash", "displayName", a)))
 PY2
 }
 extract_scripts "$CI_DIR"
@@ -177,7 +176,7 @@ for host in gh az; do
   got=""
   for i in 1 2 3 4; do got="$got$(step_in "$P" "$T/run-$host.sh" "$i")|$(cat "$P/shard/plan-$i.txt" 2>/dev/null || echo none);"; done
   [[ "$got" == "0 0|1 0 0;0 0|2 0 0;0 0|3 0 0;0 0|4 0 0;" ]] && ok "$host shards of a testless project pass without running vitest" || bad "$host testless shards: $got"
-  for step in require merge count testcount diffcover-run diffcover-gate; do
+  for step in require merge count testcount diffcover; do
     got=$(step_in "$P" "$T/$step-$host.sh" 1)
     [[ "$got" == "0 0" ]] && ok "$host $step step passes on a testless project without running a tool" || bad "$host $step step on a testless project: $got"
   done
@@ -274,7 +273,7 @@ JOIN_IF = "always()"
 JOIN_STEP_RUN = ('set -euo pipefail\nif [ -z "$RESULTS" ]; then echo "::error::no job results to check"; exit 1; fi\nfor r in $RESULTS; do\n  if [ "$r" != success ]; then echo "::error::a required job did not succeed: $RESULTS"; exit 1; fi\ndone\n')
 # Jobs that install the unhashed dev tools but run none of the pre-install gates: no gate step shares the job, so the install cannot rewrite one. They still need the duplication gate first when they run it.
 LICENCE_SCAN_ELSEWHERE = {("github-py", "tests"), ("azure-py", "tests")}
-ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh(?!\x22)|diff-cover==")
+ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh(?!\x22)")
 ISOLATED_DEV_JOBS = {("github-py", "lint"), ("github-py", "tests"), ("azure-py", "lint"), ("azure-py", "tests")}
 GATES_INCLUDE = "azure-pipelines/templatecentral-gates.yml"
 class MergeKeyError(yaml.YAMLError):
@@ -702,12 +701,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'run',
                           'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi\npnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json\n'),
                          ('test count equality', 'coverage', 'run', COUNT_CHECK),
-                         ('diff-cover at 80',
-                          'coverage',
-                          'run',
-                          'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage/cobertura-coverage.xml '
-                          '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'),
-                         ('diffcover empty-report check', 'coverage', 'run', 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "$BASE_REF"\n'),
+                         ('changed-line coverage', 'coverage', 'run', 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "$BASE_REF"\n'),
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
@@ -752,12 +746,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('dead code', 'lint', 'run', 'bash .claude/ci-gates.sh deadcode'),
                          ('jscpd', 'lint', 'run', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@${JSCPD_VERSION}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
                          ('tests', 'tests', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
-                         ('diff-cover at 80',
-                          'tests',
-                          'run',
-                          'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" '
-                          '--fail-under=80 | tee diff-cover.txt\n'),
-                         ('diffcover empty-report check', 'tests', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
+                         ('changed-line coverage', 'tests', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
                          ('secret scan', 'gates', 'run', 'bash .claude/ci-gates.sh secrets "$BASE_REF"'),
                          ('change size', 'gates', 'run', 'bash .claude/ci-gates.sh changesize "$BASE_REF"'),
                          ('red on base', 'gates', 'run', 'bash .claude/ci-gates.sh redonbase "$BASE_REF"'),
@@ -808,14 +797,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          'bash',
                          'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi\npnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json\n'),
                         ('test count equality', 'coverage', 'bash', COUNT_CHECK),
-                        ('diff-cover at 80',
-                         'coverage',
-                         'bash',
-                         'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n'
-                         'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
-                         'pipx run "diff-cover==$(diffCoverVersion)" coverage/cobertura-coverage.xml '
-                         '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'),
-                        ('diffcover empty-report check', 'coverage', 'bash', 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n')]},
+                        ('changed-line coverage', 'coverage', 'bash', 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n')]},
  'azure-py': {'file': 'azure-py/azure-pipelines.yml',
               'needs': {'gates': [], 'lint': [], 'tests': []},
               'gates': [('lint and format', 'lint', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
@@ -825,14 +807,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                         ('jscpd', 'lint', 'bash', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@$(JSCPD_VERSION)" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
                         ('gates include', 'gates', 'template', 'azure-pipelines/templatecentral-gates.yml'),
                         ('tests', 'tests', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
-                        ('diff-cover at 80',
-                         'tests',
-                         'bash',
-                         'set -euo pipefail\n'
-                         'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
-                         'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" '
-                         '--fail-under=80 | tee diff-cover.txt\n'),
-                        ('diffcover empty-report check', 'tests', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
+                        ('changed-line coverage', 'tests', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
  'azure-gates': {'file': 'azure/azure-pipelines/templatecentral-gates.yml',
                  'gates': [('Harness integrity', '(gates include)', 'bash', 'bash .claude/verify-harness.sh'),
                            ('Docs check (links and paths in README.md, AGENTS.md, docs/)',
@@ -979,11 +954,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                       {'run': COUNT_CHECK},
                                       {'run': 'bash .claude/ci-gates.sh testcount'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\npipx run "diff-cover==${DIFF_COVER_VERSION}" '
-                                              'coverage/cobertura-coverage.xml '
-                                              '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
-                                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "$BASE_REF"\n'}],
+                                       'run': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "$BASE_REF"\n'}],
                          'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                                        {'env': {'BASE_REF': '${{ github.base_ref }}',
                                                 'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') "
@@ -1057,12 +1028,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                               '--outputFile.json=report/merged.json\n'},
                                      {'bash': COUNT_CHECK},
                                      {'bash': 'bash .claude/ci-gates.sh testcount'},
-                                     {'bash': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n'
-                                              'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
-                                              'pipx run "diff-cover==$(diffCoverVersion)" '
-                                              'coverage/cobertura-coverage.xml '
-                                              '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'},
-                                     {'bash': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'}]}},
+                                     {'bash': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'}]}},
  'github-py': {'jobs': {'gates': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
            'lint': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
            'tests': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
@@ -1156,10 +1122,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                       {'run': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
                               '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
                       {'run': 'bash .claude/ci-gates.sh testcount'},
-                      {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                       'run': 'set -euo pipefail\n'
-                              'pipx run "diff-cover==${DIFF_COVER_VERSION}" coverage.xml --compare-branch="origin/${BASE_REF:-main}" '
-                              '--fail-under=80 | tee diff-cover.txt\n'},
                       {'env': {'BASE_REF': '${{ github.base_ref }}'}, 'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
             'quality': [{'env': {'RESULTS': "${{ join(needs.*.result, ' ') }}"},
                          'run': 'set -euo pipefail\n'
@@ -1269,10 +1231,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                       {'bash': 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit '
                                '1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'},
                       {'bash': 'bash .claude/ci-gates.sh testcount'},
-                      {'bash': 'set -euo pipefail\n'
-                               'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
-                               'pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" '
-                               '--fail-under=80 | tee diff-cover.txt\n'},
                       {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
  'azure-gates': {'steps': {'(gates include)': [{'bash': 'bash .claude/verify-harness.sh'},
                                                {'bash': 'bash scripts/check-docs.sh'},
@@ -1393,7 +1351,7 @@ def azure_trigger_errors(rel, doc):
         errors.append(f"{rel}: trigger must be exactly {AZ_TRIGGER!r}, found {doc.get('trigger')!r}")
     if doc.get("pr") != AZ_PR:
         errors.append(f"{rel}: pr must be exactly {AZ_PR!r}, found {doc.get('pr')!r}")
-GH_ENV_KEYS = {"DIFF_COVER_VERSION", "JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS", "TC_TOOL_CACHE"}
+GH_ENV_KEYS = {"JSCPD_VERSION", "SHARD_MAX", "NODE_OPTIONS", "TC_TOOL_CACHE"}
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:")
 USES_PINNED = re.compile(r"^\s*(?:-\s+)?uses:\s*[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d[\w.+-]*\s*$")
 def workflow_errors(rel, doc, lines):
@@ -1441,9 +1399,7 @@ for host, rel in files.items():
             continue
         if re.search(r"\|\||continue-on-error|succeededOrFailed\(|\balways\(\)", code):
             errors.append(f"{rel}:{i + 1}: gate-neutralising construct: {l.strip()}")
-    pins = [(n, l) for n, l in enumerate(lines) if re.match(r"^\s*(DIFF_COVER_VERSION|diffCoverVersion|JSCPD_VERSION):", l)]
-    if not any("diff" in l.lower() for _, l in pins):
-        errors.append(f"{rel}: missing the diff-cover version variable")
+    pins = [(n, l) for n, l in enumerate(lines) if re.match(r"^\s*JSCPD_VERSION:", l)]
     for n, l in pins:
         if not re.match(r"^\s*\w+:\s*\"\d+\.\d+\.\d+\"(\s|$)", l):
             errors.append(f"{rel}:{n + 1}: tool version must be an exact x.y.z string: {l.strip()}")
@@ -1473,14 +1429,14 @@ for dirpath, _dirs, names in os.walk(root):
             continue
         for i, l in enumerate(text.split("\n")):
             if "TC_LOCAL_RUN" in l:
-                errors.append(f"{os.path.relpath(path, root)}:{i + 1}: a CI template must never set TC_LOCAL_RUN, which makes the diffcover gate skip: {l.strip()}")
+                errors.append(f"{os.path.relpath(path, root)}:{i + 1}: a CI template must never set TC_LOCAL_RUN, a marker for local runs: {l.strip()}")
             if re.search(r"npx --yes\s+jscpd@", l):
                 errors.append(f"{os.path.relpath(path, root)}:{i + 1}: the jscpd version must be quoted, as in npx --yes \"jscpd@VERSION\" (shellcheck SC2086): {l.strip()}")
 print("\n".join(errors))
 sys.exit(1 if errors else 0)
 PY
 static_check() { python3 "$T/static.py" "$1"; }
-if out=$(static_check "$CI_DIR" 2>&1); then ok "static guards: no gate-neutralising construct, merge and diff-cover present and unguarded"; else bad "static guards flagged the shipped templates: $out"; fi
+if out=$(static_check "$CI_DIR" 2>&1); then ok "static guards: no gate-neutralising construct, merge and diffcover present and unguarded"; else bad "static guards flagged the shipped templates: $out"; fi
 
 # 6. mutation proof: each mutation of a copy must be caught
 mutate() { # mutate <label> <relative file> <old text> <new text> <static|behaviour> [expected message substring, or the probe for behaviour]; \n in the texts is a newline
@@ -1507,13 +1463,13 @@ PY
     if [[ "$res" == 0 ]]; then ok "mutation caught by a probe: $label"; else bad "mutation not caught by its probe: $label ($res)"; fi
   fi
 }
-mutate "|| true after diff-cover (github-ts)" github-ts/.github/workflows/ci.yml '--fail-under=80' '--fail-under=80 || true' static
-mutate "diff-cover pipe loses pipefail (github-ts)" github-ts/.github/workflows/ci.yml '          set -euo pipefail\n          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n          pipx run' '          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n          pipx run' static "pipes without pipefail"
-mutate "diff-cover pipe loses pipefail (github-py)" github-py/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
+mutate "|| true after the diffcover gate (github-ts)" github-ts/.github/workflows/ci.yml 'bash .claude/ci-gates.sh diffcover "$BASE_REF"' 'bash .claude/ci-gates.sh diffcover "$BASE_REF" || true' static
+mutate "|| echo after the diffcover gate (azure-py)" azure-py/azure-pipelines.yml 'ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"' 'ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}" || echo ignored' static
+mutate "diffcover gate replaced (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh diffcover "$BASE_REF"' 'run: echo skipped' static
+mutate "BASE_REF env changed on the diffcover step (github-py)" github-py/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)\n        env:\n          BASE_REF: ${{ github.base_ref }}' '      - name: Changed-line coverage (>= 80%)\n        env:\n          BASE_REF: HEAD' static "differ from the pinned ordered list"
 mutate "continueOnError on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        continueOnError: true\n        displayName: Merge shard reports (one run' static
 mutate "condition: always() on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage' '        condition: always()\n        displayName: Changed-line coverage' static
 mutate "if: always() on the diff-cover step (github-py)" github-py/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)' '      - if: always()\n        name: Changed-line coverage (>= 80%)' static
-mutate "--fail-under=80 removed (azure-py)" azure-py/azure-pipelines.yml ' --fail-under=80' '' static
 mutate "merge command removed (github-ts)" github-ts/.github/workflows/ci.yml '--merge-reports=shard/blob --coverage --reporter=json' '--coverage --reporter=json' static
 mutate "job-level if: always() on the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    if: always()\n    needs: test\n' static
 mutate "|| true inside the Azure merge script (azure-ts)" azure-ts/azure-pipelines.yml 'vitest run --merge-reports=shard/blob --coverage' 'vitest run --merge-reports=shard/blob --coverage || true' static
@@ -1540,7 +1496,6 @@ mutate 'shard step accepts zero test files (azure-ts)' azure-ts/azure-pipelines.
 mutate "|| true mid-command before a following command (github-ts supplychain)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: bash .claude/ci-gates.sh supplychain || true; echo done' static
 mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
 mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-shared-gates.sh duplication' 'run: bash scripts/check-shared-gates.sh duplication || exit 0' static
-mutate "|| echo after diff-cover (azure-py)" azure-py/azure-pipelines.yml '--fail-under=80' '--fail-under=80 || echo ignored' static
 mutate "|| exit 0 after supplychain (azure gates)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || exit 0' static
 mutate "|| echo after the merge command (github-py pytest is the merge) " github-py/.github/workflows/ci.yml '--cov-report=xml -q' '--cov-report=xml -q || echo ignored' static
 gh_venv_line=$(cat <<'EOF'
@@ -1578,7 +1533,6 @@ for host in github-py/.github/workflows/ci.yml:github-py azure-py/azure-pipeline
   mutate "bare pipx for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'pipx install -r requirements-dev.txt' static "bare pipx"
   mutate "uv pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' 'uv pip install -r requirements-dev.txt' static "bare uv pip"
   mutate "VIRTUAL_ENV python without -I for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$VIRTUAL_ENV/bin/python -m pip install -r requirements-dev.txt" static "without -I"
-  mutate "pipx run without an exact pin ($hn)" "$hf" 'pipx run "diff-cover==' 'pipx run "diff-cover' static "bare pipx"
   mutate "PWD-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$PWD/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
   mutate "GITHUB_WORKSPACE-prefixed pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\$GITHUB_WORKSPACE/.venv/bin/pip install -r requirements-dev.txt" static "runs bare"
   mutate "quoted VIRTUAL_ENV pip for the dev install ($hn)" "$hf" 'uv --no-config pip install --python .venv/bin/python -r requirements-dev.txt' "\"\$VIRTUAL_ENV/bin/pip\" install -r requirements-dev.txt" static "runs bare"
@@ -1746,17 +1700,12 @@ mutate "TC_LOCAL_RUN set on the diffcover step (azure-ts)" azure-ts/azure-pipeli
 mutate "jscpd step replaced (github-py)" github-py/.github/workflows/ci.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash scripts/check-shared-gates.sh duplication' '- bash: echo skipped' static
 mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes "jscpd@' 'echo skipped #' static
-mutate "unpinned diff-cover (github-ts)" github-ts/.github/workflows/ci.yml "pipx run \"diff-cover==\${DIFF_COVER_VERSION}\"" 'pipx run diff-cover' static
-mutate "unpinned diff-cover (azure-py)" azure-py/azure-pipelines.yml "pipx run \"diff-cover==\$(DIFF_COVER_VERSION)\"" 'pipx run diff-cover' static
-mutate "diff-cover version range instead of exact (github-py)" github-py/.github/workflows/ci.yml 'DIFF_COVER_VERSION: "11.0.3"' 'DIFF_COVER_VERSION: ">=11"' static
-mutate "diff-cover version variable removed (azure-ts)" azure-ts/azure-pipelines.yml '  diffCoverVersion: "11.0.3"' '  unusedVar: "1"' static
 mutate "jscpd version range instead of exact (azure-py)" azure-py/azure-pipelines.yml 'JSCPD_VERSION: "5.4.3"' 'JSCPD_VERSION: "^5"' static
 mutate "supplychain step removed (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: echo skipped' static
 mutate "supplychain step removed (azure gates, used by azure-ts and azure-py)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'echo skipped' static
 
 # 6b. pinned step options, defaults, step order, shard matrix, gate-include parameters
 mutate "working-directory on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)\n        env:' '      - name: Changed-line coverage (>= 80%)\n        working-directory: docs\n        env:' static "differ from the pinned ordered list"
-mutate "BASE_REF env changed on the diff-cover step (github-ts)" "github-ts/.github/workflows/ci.yml" "          BASE_REF: \${{ github.base_ref }}\n        run: |\n          set -euo pipefail\n          if [ \"\$(cat shard/plan-1.txt 2>/dev/null)\" = \"1 0 0\" ]; then echo \"NOTE no tests yet: nothing to cover, skipped.\"; exit 0; fi\n          pipx run" "          BASE_REF: HEAD\n        run: |\n          set -euo pipefail\n          if [ \"\$(cat shard/plan-1.txt 2>/dev/null)\" = \"1 0 0\" ]; then echo \"NOTE no tests yet: nothing to cover, skipped.\"; exit 0; fi\n          pipx run" "static" "differ from the pinned ordered list"
 mutate "env added on the tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial; pytest-cov writes coverage.xml)\n' '      - name: Tests (serial; pytest-cov writes coverage.xml)\n        env: { PYTEST_ADDOPTS: --co }\n' static "differ from the pinned ordered list"
 mutate "workingDirectory on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage (>= 80%)' '        workingDirectory: docs\n        displayName: Changed-line coverage (>= 80%)' static "differ from the pinned ordered list"
 mutate "count comparison neutered (github-ts)" github-ts/.github/workflows/ci.yml "process.exit(ok ? 0 : 1);" "process.exit(0);" static "required gate 'test count equality'"

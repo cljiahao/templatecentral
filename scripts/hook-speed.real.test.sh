@@ -129,10 +129,10 @@ REQ
   CHANGE_TO='year, month = year_month.split("-", 1)'
 fi
 
-# The pre-push coverage check runs only a diff-cover that is already installed at the version the CI file pins (it never downloads at push time), so a real
+# The pre-push coverage check runs only a diff-cover that is already installed at the version ci-gates.sh pins (it never downloads at push time), so a real
 # project has it installed once with pipx. Install that pin into a temp venv and put it first on PATH; a runner or laptop without it would fail on the setup, not the hook.
-DC_VER=$(sed -n 's/^[[:space:]]*DIFF_COVER_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' "$P/.github/workflows/ci.yml" | head -1)
-[ -n "$DC_VER" ] || { bad "$ST: cannot read the diff-cover pin from the seeded ci.yml"; exit 1; }
+DC_VER=$(sed -n 's/^DIFF_COVER_VERSION="\([^"]*\)"$/\1/p' "$P/.claude/ci-gates.sh")
+[ -n "$DC_VER" ] || { bad "$ST: cannot read the diff-cover pin from the seeded ci-gates.sh"; exit 1; }
 if [ "$(diff-cover --version 2> /dev/null | awk '{print $NF}')" != "$DC_VER" ]; then
   { if command -v uv > /dev/null 2>&1; then
       uv venv -q --python ">=3.11" "$T/dc" && uv pip install -q --python "$T/dc/bin/python" "diff-cover==$DC_VER"

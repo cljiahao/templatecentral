@@ -10,7 +10,7 @@ branch=${branch#origin/}
 base="origin/$branch"
 # The git commands below read the full remote-tracking ref: a tag or a local branch named origin/<branch> must not stand in for the base. The scripts and diff-cover that receive $base get the short name.
 bref="refs/remotes/$base"
-# The canonical tool pins and diff-cover floor. check-shared-gates.sh reads these three lines (it never runs this file for them) when a project has no CI file; when a CI file exists its own values rule, and the CI templates must equal these (scripts/seeded-shared-gates.test.sh checks it). This file is hash-guarded, so an edit here is drift.
+# The canonical tool pins and diff-cover floor. The diffcover gate below is the only user of the two diff-cover values. check-shared-gates.sh reads these three lines (it never runs this file for them) when a project has no CI file, to refuse an edited copy of this file, and for jscpd a CI file that exists is read instead; the CI templates' jscpd pin must equal this one (scripts/seeded-shared-gates.test.sh checks it). This file is hash-guarded, so an edit here is drift.
 DIFF_COVER_VERSION="11.0.3"
 JSCPD_VERSION="5.4.3"
 DIFF_COVER_FAIL_UNDER=80
@@ -657,12 +657,7 @@ JS
     [ "$wa_rc" -eq 0 ] || fail_rc "$wa_rc" "the workaround check could not run (message above). Fix: fetch the base branch or set git config templatecentral.base to an existing origin/<branch>, then rerun." "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
     ;;
   diffcover)
-    # The CI step runs diff-cover with the DIFF_COVER_FAIL_UNDER floor and keeps its output in diff-cover.txt; diff-cover exits 0 when the diff has no covered lines, so this gate turns that into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
-    # No fetchable base (offline, no remote) skips locally; CI still fails.
-    if [ -n "$branch" ] && [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ] && ! git rev-parse --verify -q "$bref^{commit}" >/dev/null; then
-      echo "diffcover: no base ref ($base not found, offline or no remote); diffcover skipped"
-      exit 0
-    fi
+    # The one place changed-line coverage is decided: CI, pre-push (check-shared-gates.sh coverage) and a local run all call this with the base branch, so they share the diff-cover pin, the floor, the report and the message. diff-cover exits 0 when the diff has no covered lines, so that is turned into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.
     pr_only
     changed=$(git diff -z --name-only --diff-filter=d "$bref"...HEAD | tr '\0' '\n') || fail "cannot diff against $base"
     excl=$(coverage_excludes)
@@ -710,20 +705,53 @@ JS
     if [ -z "$src" ]; then echo "diffcover: no source file changed that needs coverage (deleted, excluded from coverage, or only comments and blank lines) — skipped"; exit 0; fi
     out=${DIFF_COVER_OUTPUT:-diff-cover.txt}
     report=coverage/cobertura-coverage.xml
-    if [ -f pyproject.toml ]; then report=coverage.xml; fi
-    if [ ! -f "$out" ]; then
-      if [ -n "${TC_LOCAL_RUN:-}" ] && [ -n "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
-        fail "TC_LOCAL_RUN is set in a CI run (CI, GITHUB_ACTIONS or TF_BUILD is set); the marker is ignored in CI. Remove it from the pipeline and run the diff-cover step before this gate."
-      fi
-      if [ "${TC_LOCAL_RUN:-}" = 1 ]; then
-        echo "diffcover: $out is not here and TC_LOCAL_RUN=1 marks a local run, so only the CI step can feed this gate; run pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out to check it locally — skipped"
-        exit 0
-      fi
-      if [ -z "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then
-        fail "$out is missing although source changed. This gate reads the output of the CI diff-cover step, so a plain local run has no input: the diff-cover step must run first. To make the input, run the tests so $report exists, then run: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. To skip this CI-fed gate locally, set TC_LOCAL_RUN=1; CI never sets it."
-      fi
-      fail "$out is missing although source changed. The diff-cover step must run first and keep its output there: pipx run \"diff-cover==$DIFF_COVER_VERSION\" $report --compare-branch=$base --fail-under=$DIFF_COVER_FAIL_UNDER | tee $out. CI must never set TC_LOCAL_RUN."
+    data=""
+    if [ -f pyproject.toml ]; then
+      report=coverage.xml
+      data=.coverage
     fi
+    # A report older than a changed source file was made before the change and says nothing about it. For Python the .coverage data is checked too: a report rebuilt from old data looks new.
+    newer_than() { # newer_than <coverage file>
+      local f
+      while IFS= read -r f; do
+        if [ -n "$f" ] && [ -f "$f" ] && [ "$f" -nt "$1" ]; then
+          fail "$1 is older than $f; run the tests again so the report covers the change (pnpm run test:ci, or python -m pytest test/ --cov=src)"
+        fi
+      done < <(printf '%s\n' "$src")
+    }
+    if [ -n "$data" ] && [ -f "$data" ]; then
+      newer_than "$data"
+      # A test run without --cov-report=xml leaves only the data, so the report is made from it.
+      if [ ! -f "$report" ] || [ "$data" -nt "$report" ]; then
+        python -m coverage xml -o "$report" >/dev/null || fail "python -m coverage xml failed; activate the project virtualenv and run python -m pytest test/ --cov=src"
+      fi
+    fi
+    [ -f "$report" ] || fail "$report is missing, so the tests did not run with coverage; run them first (pnpm run test:ci, or python -m pytest test/ --cov=src)"
+    newer_than "$report"
+    # The floor is DIFF_COVER_FAIL_UNDER. A project whose CI file has its own diff-cover command line with a higher --fail-under raises it; nothing lowers it.
+    floor=$DIFF_COVER_FAIL_UNDER
+    for f in .github/workflows/ci.yml azure-pipelines.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml; do
+      [ -f "$f" ] || continue
+      raised=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f") || fail "cannot read $f"
+      for n in $raised; do
+        [ "$n" -le "$floor" ] || floor=$n
+      done
+    done
+    # An installed diff-cover of the pinned version runs as it is. Only CI downloads one: a push or a local run never does.
+    have=""
+    if command -v diff-cover >/dev/null 2>&1; then have=$(diff-cover --version 2>/dev/null | awk '{print $NF}'); fi
+    if [ "$have" = "$DIFF_COVER_VERSION" ]; then
+      dc=(diff-cover)
+    elif [ -n "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ] && command -v pipx >/dev/null 2>&1; then
+      dc=(pipx run "diff-cover==$DIFF_COVER_VERSION")
+    elif command -v diff-cover >/dev/null 2>&1; then
+      fail "the diff-cover found at $(command -v diff-cover) is not the pinned $DIFF_COVER_VERSION; run: pipx install --force diff-cover==$DIFF_COVER_VERSION"
+    else
+      fail "diff-cover is not installed; once online run: pipx install diff-cover==$DIFF_COVER_VERSION"
+    fi
+    rm -f "$out"
+    "${dc[@]}" "$report" --compare-branch="$base" --fail-under="$floor" 2>&1 | tee "$out" || fail "diff-cover failed (above): changed lines are under $floor% coverage or the tool could not run; add tests"
+    [ -s "$out" ] || fail "diff-cover wrote no report; check that diff-cover==$DIFF_COVER_VERSION runs"
     # diff-cover reads a moved-in file as a rename, so its lines are not in the diff-cover result: each one is checked in the coverage report instead.
     movedin=(); others=""
     while IFS= read -r f; do
@@ -731,8 +759,7 @@ JS
     done < <(printf '%s\n' "$src")
     if [ "${#movedin[@]}" -gt 0 ]; then
       command -v python3 >/dev/null || fail "python3 is missing, so the coverage of the moved-in files (${movedin[*]}) cannot be read"
-      [ -f "$report" ] || fail "$report is missing, so the coverage of the moved-in files (${movedin[*]}) cannot be read; run the tests with coverage first"
-      python3 -I - "$report" "$DIFF_COVER_FAIL_UNDER" "${movedin[@]}" <<'PY' || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
+      python3 -I - "$report" "$floor" "${movedin[@]}" <<'PY' || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
 import os, sys
 import xml.etree.ElementTree as ET
 report, floor, files = sys.argv[1], int(sys.argv[2]), sys.argv[3:]

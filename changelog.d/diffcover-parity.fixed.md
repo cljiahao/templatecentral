@@ -1,0 +1,1 @@
+- Changed-line coverage is decided by `.claude/ci-gates.sh diffcover` alone: CI, pre-push and a local run call it with the same pin, floor and report, so a local run can no longer pass where CI fails. It now fails closed on a missing base or report, and `TC_LOCAL_RUN` no longer skips it.

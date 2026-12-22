@@ -11,8 +11,6 @@ variables:
   npm_config_cache: $(Pipeline.Workspace)/.npm-cache
   # duplication scanner; bump deliberately, it decides what fails the build. `npx jscpd@<version>` pins jscpd only, not its transitive dependencies; the npm cache is keyed on this version
   JSCPD_VERSION: "5.4.3"
-  # changed-line coverage tool; bump deliberately, it decides what fails the build
-  DIFF_COVER_VERSION: "11.0.3"
 jobs:
   - job: gates
     timeoutInMinutes: 20
@@ -160,10 +158,5 @@ jobs:
         displayName: Tests with coverage
       - bash: bash .claude/ci-gates.sh testcount
         displayName: Test count (the suite runs at least the tests in .claude/test-count.txt)
-      - bash: |
-          set -euo pipefail
-          target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}
-          pipx run "diff-cover==$(DIFF_COVER_VERSION)" coverage.xml --compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt
-        displayName: Changed-line coverage (>= 80%)
       - bash: bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-        displayName: Changed source has covered lines (fails closed on an empty report)
+        displayName: Changed-line coverage (>= 80%)

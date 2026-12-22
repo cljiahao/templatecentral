@@ -129,7 +129,7 @@ SUPPRESS = re.compile(
 TEST_CASE_TS = re.compile(r"(?<![.\w])(?:it|test)(?:\.(?:each|only|skip|concurrent))*\s*(?:\(|`)")
 TEST_CASE_PY = re.compile(r"^\s*(?:async\s+)?def test_", re.M)
 SHARD = re.compile(r"--shard|shard:|matrix:|-n\s+auto|-n\s+\d|xdist|maxWorkers|--parallel|strategy:\s*parallel|pytest-split|--splits", re.I)
-DIFF_COVER = re.compile(r"diff-cover[^\n]*--fail-under[= ]80\b")
+DIFF_COVER = re.compile(r"diff-cover[^\n]*--fail-under[= ]80\b|ci-gates\.sh diffcover\b")
 CI_FILE = re.compile(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|azure-pipelines[^/]*\.ya?ml|azure-pipelines/.+\.ya?ml)$")
 SONAR_KEYS = ("sonar.exclusions", "sonar.coverage.exclusions", "sonar.cpd.exclusions", "sonar.test.exclusions")
 SONAR_CI = re.compile(r"(sonar\.(?:exclusions|coverage\.exclusions|cpd\.exclusions|test\.exclusions))\s*[=:]\s*((?:(?!\s-D)[^\n])*)")
