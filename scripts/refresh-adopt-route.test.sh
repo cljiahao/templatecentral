@@ -761,6 +761,7 @@ out=$(run "$T/n1" --apply)
 contains "NEXT order: the baseline step is numbered" "NEXT before the first push, in this order:" "$out"
 bp=$(step_pos 'gate-baseline` once, before the commit' "$out"); cp=$(step_pos 'Commit the refresh as one change' "$out")
 eq "yes" "$([ -n "$bp" ] && [ -n "$cp" ] && [ "$bp" -lt "$cp" ] && echo yes || echo no)" "NEXT order: --gate-baseline is printed before the commit step"
+eq "yes" "$(case "$out" in *"dead-code, deps and comments gates"*) echo yes ;; *) echo no ;; esac)" "NEXT: the --gate-baseline step names the comments gate"
 out=$(run "$T/n1" --apply --allow-dirty --gate-baseline)
 (cd "$T/n1" && PATH="$RUNPATH" bash scripts/check-docs.sh docs/guide.md >/dev/null 2>&1); eq "0" "$?" "NEXT order: after the baseline step the docs check passes, so the first commit is accepted"
 absent "NEXT order: no baseline step once it is recorded" "NEXT before the first push" "$out"

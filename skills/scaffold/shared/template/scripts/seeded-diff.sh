@@ -33,7 +33,7 @@ if [ -f "$mf" ] && [ ! -L "$mf" ]; then
   # Any JSON layout is read: flattened to one line, then origin_hash and path from each innermost object, in either key order.
   flat=$(tr -d '\r\n' < "$mf") || die "cannot read $mf"
   printf '%s' "$flat" | grep -o '{[^{}]*}' | sed -n 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1 &/p' | sed -n 's/^\([0-9a-f]*\) .*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1 \2/p' > "$wd/entries.txt" || true
-  [ -s "$wd/entries.txt" ] || die "$mf lists no seeded file in the one-line entry shape"
+  [ -s "$wd/entries.txt" ] || die "$mf lists no seeded file (an entry is a path with its origin_hash)"
   while IFS=' ' read -r want p; do
     case "$p" in /* | *..* | "") continue ;; esac
     if [ ! -f "$p" ] || [ -L "$p" ]; then continue; fi

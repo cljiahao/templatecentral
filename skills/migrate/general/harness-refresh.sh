@@ -833,7 +833,7 @@ if [ -f "$HJ" ]; then
     [ -n "$hp" ] || continue
     if [ -e "$P/$hp" ] || [ -L "$P/$hp" ]; then OLDHM_LEFT=1; else echo "$hp" >>"$GONEF"; fi
   done <<OLDHM_ROWS
-$(sed -n "s/^ *\"[^\"]*\": { \"origin_hash\": \"[0-9a-f]*\", \"path\": \"\(\.$OLDHM\/[^\"]*\)\" },\{0,1\}\$/\1/p" "$HJ")
+$(printf '%s\n' "$records" | sed -n "s/^[0-9a-f]* \(\.$OLDHM\/.*\)\$/\1/p")
 OLDHM_ROWS
   [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: keep it through the adoption change (deleting it there breaks the change-size budget); in its own change after the merge, git rm -r .$OLDHM, edit the README/docs lines that name it in the same commit, then run this refresh again (--apply --allow-dirty) and regen-harness.sh."
 fi

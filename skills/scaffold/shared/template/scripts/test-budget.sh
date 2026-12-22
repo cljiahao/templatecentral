@@ -509,8 +509,8 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
     elif ! [ -d "$wd/base/$prefix" ]; then
       why="the project folder does not exist at the merge base $mb"
     elif ! GIT_CEILING_DIRECTORIES=$wd bash "$here/test-budget.sh" --counts --no-base "$wd/base/$prefix" > "$wd/basecounts" 2> "$wd/baseerr"; then
-      # An old pretty-printed base manifest only costs the seeded exemption; retry without it, any other failure stands.
-      if grep -q 'seeded-files: .*one-line entry shape' "$wd/baseerr" 2> /dev/null \
+      # A base manifest that lists no seeded file only costs the seeded exemption; retry without it, any other failure stands.
+      if grep -q 'seeded-files: .*lists no seeded file' "$wd/baseerr" 2> /dev/null \
         && GIT_CEILING_DIRECTORIES=$wd bash "$here/test-budget.sh" --counts --no-base --no-seeded "$wd/base/$prefix" > "$wd/basecounts" 2> "$wd/baseerr"; then
         :
       else
