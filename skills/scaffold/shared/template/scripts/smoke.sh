@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Smoke check for every stack: build the app, start it on a local port, and require a 2xx answer from its health route (nestjs /health, fastapi /health, nextjs /api/health) or its root page (vite-react /) within a timeout.
+# A project whose health route needs a database or service records one setting line in smoke.conf at the project root: smoke_path=/api/live probes that route instead, and smoke_skip=<why> does not start the app and prints the reason (nextjs, vite-react and nestjs are still built; fastapi has no build, so nothing about its app is checked). Blank lines and # comments are ignored. No setting means the default route and a 2xx; anything else in the file stops the check. CI's gate ratchet reports a setting that is added or changed, and under CI a smoke.conf that is not the committed file is refused.
 # The stack comes from .claude/harness.json, which the gate ratchet freezes: a missing file, or one with no parsable "stack", is refused, so the stack is never guessed.
 # The app runs on 127.0.0.1 only and needs no database, key or service. The app process group is stopped on every exit path, a failure prints the end of the app log, and a port that already answers before the start is refused so a stale server cannot pass for the app.
 # The fastapi app runs with .venv/bin/python when that exists (uv and the CI install put the dependencies there), else with python on PATH.
@@ -43,6 +44,37 @@ command -v curl > /dev/null 2>&1 || die "curl is not installed, so the app canno
 
 build=''
 out=''
+skip=''
+
+# read_conf: sets path_set or skip from smoke.conf. The whole file is read strictly, and a symlink is refused because CI's ratchet would see its target path, not the setting.
+read_conf() {
+  local lines v skip_re="^[A-Za-z0-9][A-Za-z0-9 ._,+:/()'-]*\$"
+  path_set=''
+  [ -e smoke.conf ] || [ -L smoke.conf ] || return 0
+  [ -f smoke.conf ] && [ ! -L smoke.conf ] || die "smoke.conf must be a regular file."
+  # The ratchet judges commits only, so in CI a file written or rewritten during the job would skip it unseen.
+  case "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" in
+    *[Tt][Rr][Uu][Ee]*)
+      { git ls-files --error-unmatch smoke.conf && git diff --quiet HEAD -- smoke.conf; } > /dev/null 2>&1 || die "smoke.conf is not the committed file, and CI reads only that: commit it."
+      ;;
+  esac
+  lines=$(tr -d '\r' < smoke.conf | grep -vE '^[[:space:]]*(#|$)')
+  [ -n "$lines" ] || return 0
+  [[ $lines != *$'\n'* ]] || die "smoke.conf must hold one setting line, smoke_path=/api/live or smoke_skip=<why>, not both and not repeated."
+  v=${lines#*=}
+  case "$lines" in
+    smoke_path=*)
+      [[ $v =~ ^/[A-Za-z0-9._/-]*$ ]] || die "smoke.conf: smoke_path must be a route such as smoke_path=/api/live (letters, digits and . _ / - only)."
+      path_set=$v
+      ;;
+    smoke_skip=*)
+      [[ $v =~ $skip_re ]] || die "smoke.conf: smoke_skip needs a written reason, smoke_skip=<why CI cannot start the app> (letters, digits, spaces and . _ , + : / ( ) ' - only)."
+      skip=$v
+      ;;
+    *) die "smoke.conf: the setting line must be smoke_path=/api/live or smoke_skip=<why>; fix or delete it." ;;
+  esac
+}
+
 if [ -n "${SMOKE_START:-}" ]; then
   [ "$build_only" = 0 ] || die "--build-only needs the stack's own build; SMOKE_START has none."
   start=$SMOKE_START
@@ -79,6 +111,8 @@ else
       ;;
     *) die ".claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$stack'), so the start command is unknown." ;;
   esac
+  read_conf
+  [ -z "$path_set" ] || route=$path_set
   [ "$stack" != fastapi ] || [ -x .venv/bin/python ] || command -v python > /dev/null 2>&1 || die "python is not installed and there is no .venv/bin/python, so the fastapi app cannot be started."
   case "$stack" in
     nextjs | vite-react | nestjs) command -v pnpm > /dev/null 2>&1 || die "pnpm is not installed, so the $stack app cannot be built or started." ;;
@@ -122,7 +156,7 @@ fail() {
   exit 1
 }
 
-[ "$build_only" = 1 ] || [ "$(status "$url")" = 000 ] || die "something already answers at $url, so the answer could not be the app's. Stop it or set SMOKE_PORT."
+[ "$build_only" = 1 ] || [ -n "$skip" ] || [ "$(status "$url")" = 000 ] || die "something already answers at $url, so the answer could not be the app's. Stop it or set SMOKE_PORT."
 
 if [ -n "$build" ]; then
   if [ -n "$out" ] && build_stamp_fresh "$out"; then
@@ -137,6 +171,12 @@ if [ -n "$build" ]; then
   fi
 fi
 [ "$build_only" = 0 ] || exit 0
+if [ -n "$skip" ]; then
+  checked='built but not started'
+  [ -n "$build" ] || checked='not started, and nothing about the app was checked'
+  printf 'smoke: SKIPPED: the %s app was %s, because smoke.conf records smoke_skip=%s\n' "$stack" "$checked" "$skip"
+  exit 0
+fi
 
 printf 'smoke: starting the %s app on 127.0.0.1:%s\n' "$stack" "$port"
 # Job control puts the app in its own process group, so one signal reaches pnpm and the server it starts.
@@ -145,10 +185,13 @@ PORT=$port bash -c "exec $start" > "$log" 2>&1 &
 pid=$!
 set +m
 
+# hint: the recorded choices for a route that needs what CI does not run; nothing to offer for a SMOKE_START command.
+hint=''
+[ "$stack" = custom ] || hint=' If it needs a database or service that CI does not run, the repository owner can record one line in smoke.conf at the project root: smoke_path=/api/live (a route that needs none) or smoke_skip=<why the app cannot start in CI>.'
 deadline=$((SECONDS + timeout_s))
 last=000
 while :; do
-  kill -0 "$pid" 2> /dev/null || fail "the app exited before it answered at $url. Fix: the error in the log below says why; fix it, then run again."
+  kill -0 "$pid" 2> /dev/null || fail "the app exited before it answered at $url. Fix: the error in the log below says why; fix it, then run again.$hint"
   last=$(status "$url")
   case "$last" in 2??) break ;; esac
   [ "$SECONDS" -lt "$deadline" ] || break
@@ -156,6 +199,6 @@ while :; do
 done
 case "$last" in
   2??) printf 'smoke: ok (%s answered %s within %ss)\n' "$url" "$last" "$timeout_s" ;;
-  000) fail "nothing answered at $url within ${timeout_s}s. Fix: make the app listen on port $port and serve $route; the log below shows how far it got." ;;
-  *) fail "$url answered $last, not 2xx, within ${timeout_s}s. Fix: make $route return 2xx; the log below shows the error." ;;
+  000) fail "nothing answered at $url within ${timeout_s}s. Fix: make the app listen on port $port and serve $route; the log below shows how far it got.$hint" ;;
+  *) fail "$url answered $last, not 2xx, within ${timeout_s}s. Fix: make $route return 2xx; the log below shows the error.$hint" ;;
 esac

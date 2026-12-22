@@ -1433,6 +1433,10 @@ EOF2
   fi
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE$NEXT_GB" != 00 ] && echo ', with .claude/gate-baseline.txt')."
 fi
+# A project's own health route often needs a database CI lacks, and only a run on the project shows it, so the step is named until smoke.conf holds a choice.
+if [ "$APPLY" -eq 1 ] && [ "$FAILED" -eq 0 ] && [ -f "$P/scripts/smoke.sh" ] && [ ! -e "$P/smoke.conf" ]; then
+  echo "NEXT smoke check: run \`bash scripts/smoke.sh\` once with the project's database and services stopped. CI runs it with none. On any answer but 2xx, ask the user to choose: fix the route, or write smoke_path=/api/live or smoke_skip=<why> in smoke.conf."
+fi
 # Day one: the changelog gate refuses the first push that changes src/ without an entry; the refresh creates no fragment (the entry text is the project's), so it says where it goes.
 HAVE_FRAG=0
 for cf in "$P"/changelog.d/*.md; do [ -f "$cf" ] && [ "${cf##*/}" != README.md ] && HAVE_FRAG=1; done

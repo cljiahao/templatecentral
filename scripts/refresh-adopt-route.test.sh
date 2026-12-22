@@ -745,9 +745,13 @@ seed "$T/m2" nextjs adopt
 commit_all "$T/m2" m2
 out=$(run "$T/m2" --apply)
 contains "NEXT control: printed while no baseline exists" "NEXT before the first push" "$out"
+for want in 'bash scripts/smoke.sh' 'smoke_path' 'smoke_skip' 'smoke.conf'; do contains "NEXT smoke step names $want" "$want" "$(printf '%s\n' "$out" | grep '^NEXT smoke check:')"; done
 printf '# baseline\n' >"$T/m2/.claude/gate-baseline.txt"; commit_all "$T/m2" m2b
 out=$(run "$T/m2" --apply)
 absent "NEXT: not printed once the baseline file exists" "NEXT before the first push" "$out"
+printf 'smoke_path=/api/live\n' >"$T/m2/smoke.conf"; commit_all "$T/m2" m2c
+out=$(run "$T/m2" --apply)
+absent "NEXT smoke step: not printed once smoke.conf holds the choice" "NEXT smoke check:" "$out"
 # one adopt run records no docs finding for the manifest or codemap it precedes, and the printed follow-up command names the route
 seed "$T/od" nestjs adopt
 rm -f "$T/od/.claude/harness.json" "$T/od/docs/architecture.md"

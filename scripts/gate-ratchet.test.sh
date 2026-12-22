@@ -597,5 +597,64 @@ OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh rat
 check 0 "$EC" "probe e: adoption base without harness still passes ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'NOTE: the merge base')" "probe e: NOTE printed ($OUT)"
 
+# (i) the smoke setting in smoke.conf: adding or changing it weakens the smoke gate; removing it does not.
+conf() { # conf <line>...: writes smoke.conf; no argument removes it.
+  if [ "$#" -eq 0 ]; then rm -f smoke.conf; else printf '%s\n' "$@" > smoke.conf; fi
+}
+smoke_setup() { # smoke_setup <name> <base conf args> <head conf args>: base on main, the change on feat.
+  local w="$T/$1"
+  mk "$1"
+  git -C "$w" checkout -q main
+  (cd "$w" && eval "conf $2" && echo b > b.txt && git add -A && git commit -q -m conf && git checkout -q feat && git reset -q --hard main)
+  (cd "$w" && eval "conf $3" && echo x > n.txt && git add -A && git commit -q -m feat)
+}
+smoke_probe() { # smoke_probe <name> <base> <head> <expected exit> <expected text>
+  smoke_setup "$1" "$2" "$3"
+  run "$T/$1"
+  check "$4" "$EC" "$1: exit code ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$5")" "$1: output names '$5' ($OUT)"
+}
+P='WEAKENED smoke.conf: the smoke setting is added or changed'
+smoke_probe smoke_none "" "" 0 "ok, no gate is weaker"
+smoke_probe smoke_skip_added "" "'smoke_skip=needs a database'" 1 "$P"
+smoke_probe smoke_path_added "" "'smoke_path=/api/live'" 1 "$P"
+smoke_probe smoke_path_changed "'smoke_path=/api/live'" "'smoke_path=/'" 1 "$P"
+smoke_probe smoke_same "'smoke_path=/api/live'" "'# why' 'smoke_path=/api/live'" 0 "ok, no gate is weaker"
+smoke_probe smoke_removed "'smoke_skip=needs a database'" "" 0 "ok, no gate is weaker"
+# The label waives exactly this finding through ci-gates.sh: smoke.conf is not a file that enforces the gates.
+smoke_ci() { # smoke_ci <name> <labels>
+  local w="$T/$1"
+  mk "$1"
+  git -C "$w" checkout -q main
+  cp "$SEED/../.claude/ci-gates.sh" "$w/.claude/"
+  printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' >> "$w/.claude/gates.txt"
+  (cd "$w" && git add -A && git commit -q -m gates && git update-ref refs/remotes/origin/main HEAD && git checkout -q feat && git reset -q --hard main && conf 'smoke_skip=needs a database' && git add -A && git commit -q -m feat)
+  OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS="$2" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+}
+smoke_ci smoke_ci_unlabelled ""
+check 1 "$EC" "smoke.conf without the label fails CI ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$P")" "unlabelled output names the finding ($OUT)"
+smoke_ci smoke_ci_labelled allow-gate-change
+check 0 "$EC" "the allow-gate-change label waives the smoke setting ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c 'label waived every finding')" "the waiver is printed ($OUT)"
+
+# An adoption PR (base without a harness) that brings smoke.conf is flagged too, and the label waives it.
+adopt_smoke() { # adopt_smoke <name> <labels>
+  local w="$T/$1"
+  mkdir "$w" && git init -q -b main "$w" && printf 'print(1)\n' > "$w/app.py"
+  git -C "$w" add -A && git -C "$w" commit -q -m legacy && git -C "$w" checkout -q -b adopt
+  mkdir -p "$w/scripts" "$w/.claude"
+  cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"; cp "$SEED/../.claude/ci-gates.sh" "$w/.claude/"
+  printf '{}\n' > "$w/.claude/harness.json"; printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$w/.claude/gates.txt"
+  printf 'smoke_skip=needs a database\n' > "$w/smoke.conf"
+  git -C "$w" add -A && git -C "$w" commit -q -m adopt && git -C "$w" update-ref refs/remotes/origin/main main
+  OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS="$2" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+}
+adopt_smoke adopt_smoke_unlabelled ""
+check 1 "$EC" "adoption with smoke.conf fails without the label ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$P")" "adoption output names the finding ($OUT)"
+adopt_smoke adopt_smoke_labelled allow-gate-change
+check 0 "$EC" "adoption with smoke.conf passes with the label ($OUT)"
+
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
