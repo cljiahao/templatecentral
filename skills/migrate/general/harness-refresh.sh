@@ -552,7 +552,7 @@ if [ "$ROUTE" = adopt ]; then echo "note: route adopt: --apply also runs the ado
 if [ "$APPLY" -eq 0 ]; then
   [ "$TREE" = clean ] || echo "note: the tree is $TREE; --apply refuses it unless --allow-dirty is given."
   if [ "$GB" -eq 1 ]; then
-    echo "gate baseline (dry run): the project's own lint and type tools run now; only the baseline file is not written (the tools may write their own caches)"
+    echo "gate baseline (dry run): the project's own lint and type tools run now; only the baseline file is not written (the tools may write their own caches; the Dockerfile check may download the pinned hadolint)"
     bash "$GBS" -C "$P" run dry || echo "gate baseline: the dry run could not finish"
     echo "deps baseline (dry run): --apply also records the advisories in the lockfile in .claude/dep-audit-allow.txt (the dependency audit needs the network); nothing is audited now"
   fi

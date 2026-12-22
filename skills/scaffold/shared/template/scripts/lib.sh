@@ -410,5 +410,43 @@ need_py_helper() {
   need_helper "$1" "but a pyproject.toml or requirements.txt was found and needs it to read the Python dependencies. Remove pyproject.toml or requirements.txt if it is stray, or restore $1 from the scaffold."
 }
 
+# ensure_hadolint: puts the pinned hadolint first on PATH unless one is already installed. The one copy of the pin: ci-gates.sh dockerfile and gate-baseline.sh both call it, so a baseline records what the gate checks. TC_TOOL_CACHE only holds the download; the checksum is checked on every run and a file that fails it is downloaded again. Returns 1 with the reason in HL_ERR when it cannot (unsupported platform, no temp dir, no checksum tool, failed download, checksum mismatch); nothing unverified is ever put on PATH.
+# Bump the version and every SHA256 together, from the release's checksums.sha256.
+# shellcheck disable=SC2034 # HL_ERR is read by the callers (ci-gates.sh, gate-baseline.sh)
+ensure_hadolint() {
+  local HADOLINT_VERSION="2.15.1" _hl_nosum hl_asset hl_sha hl_tmp hl_file hl_got
+  HL_ERR=""
+  if command -v hadolint > /dev/null 2>&1; then return 0; fi
+  case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64) hl_asset=hadolint-linux-x86_64; hl_sha=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 ;;
+    Linux/aarch64 | Linux/arm64) hl_asset=hadolint-linux-arm64; hl_sha=f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d ;;
+    Darwin/x86_64) hl_asset=hadolint-macos-x86_64; hl_sha=ffe9bb18b23d5ed1eae50237aecdbb523d016e96da0bd4e7aa432040acfc3fde ;;
+    Darwin/arm64) hl_asset=hadolint-macos-arm64; hl_sha=5c09f3213f8e40406abe048233d985eebef336d4a6a20021be47fadb6cf480a2 ;;
+    *) HL_ERR="hadolint is not installed and no pinned download exists for $(uname -s) $(uname -m) (Linux and macOS, x86_64 and arm64, only). Install hadolint ${HADOLINT_VERSION} on the runner and run again."; return 1 ;;
+  esac
+  hl_tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/hadolint.XXXXXX") || { HL_ERR="cannot create a temp dir for hadolint"; return 1; }
+  if [ -z "$hl_tmp" ] || [ ! -d "$hl_tmp" ]; then HL_ERR="cannot create a temp dir for hadolint"; return 1; fi
+  hl_file="$hl_tmp/hadolint"
+  if [ -n "${TC_TOOL_CACHE:-}" ] && mkdir -p "$TC_TOOL_CACHE" 2> /dev/null; then hl_file="$TC_TOOL_CACHE/hadolint-${HADOLINT_VERSION}-${hl_asset}"; fi
+  _hl_nosum="neither sha256sum nor shasum is on this runner, so the hadolint download cannot be verified. Install one, or install hadolint ${HADOLINT_VERSION} on the runner."
+  if [ ! -f "$hl_file" ] || [ "$(_hl_sum "$hl_file")" != "$hl_sha" ]; then
+    rm -f "$hl_file"
+    curl -fsSL --connect-timeout 15 --max-time 120 -o "$hl_file" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || { _hl_fail "$hl_tmp" "hadolint download failed"; return 1; }
+  fi
+  hl_got=$(_hl_sum "$hl_file") || { _hl_fail "$hl_tmp" "$_hl_nosum"; return 1; }
+  [ "$hl_got" = "$hl_sha" ] || { _hl_fail "$hl_tmp" "hadolint checksum mismatch for ${hl_asset}: expected ${hl_sha}, got ${hl_got:-nothing}. The download was not run."; return 1; }
+  { [ "$hl_file" = "$hl_tmp/hadolint" ] || cp "$hl_file" "$hl_tmp/hadolint"; } || { _hl_fail "$hl_tmp" "cannot copy the verified hadolint into $hl_tmp"; return 1; }
+  chmod +x "$hl_tmp/hadolint" || { _hl_fail "$hl_tmp" "cannot make the verified hadolint executable"; return 1; }
+  PATH="$hl_tmp:$PATH"
+}
+# _hl_fail <tmp-dir> <message>: records the reason and removes the temp dir of a failed fetch.
+# shellcheck disable=SC2034 # HL_ERR is read by the callers
+_hl_fail() { HL_ERR=$2; rm -rf "$1"; }
+_hl_sum() {
+  if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
+  elif command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1" | awk '{ print $1 }'
+  else return 1; fi
+}
+
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
 tc_lib_loaded() { :; }

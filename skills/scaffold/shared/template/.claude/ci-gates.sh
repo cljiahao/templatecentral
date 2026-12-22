@@ -703,41 +703,11 @@ JS
     [ "$ee_rc" -eq 0 ] || fail_rc "$ee_rc" "the .env.example check could not run (message above). Fix: run it from the repository root with git available, then rerun." ".env.example drifted from the variables the code reads (output above)."
     ;;
   dockerfile)
-    # Bump the version and every SHA256 together, from the release's checksums.sha256.
-    HADOLINT_VERSION="2.15.1"
     gate_script scripts/check-dockerfile.sh
-    if ! command -v hadolint >/dev/null 2>&1; then
-      case "$(uname -s)/$(uname -m)" in
-        Linux/x86_64) hl_asset=hadolint-linux-x86_64; hl_sha=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 ;;
-        Linux/aarch64 | Linux/arm64) hl_asset=hadolint-linux-arm64; hl_sha=f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d ;;
-        Darwin/x86_64) hl_asset=hadolint-macos-x86_64; hl_sha=ffe9bb18b23d5ed1eae50237aecdbb523d016e96da0bd4e7aa432040acfc3fde ;;
-        Darwin/arm64) hl_asset=hadolint-macos-arm64; hl_sha=5c09f3213f8e40406abe048233d985eebef336d4a6a20021be47fadb6cf480a2 ;;
-        *) fail "hadolint is not installed and no pinned download exists for $(uname -s) $(uname -m) (Linux and macOS, x86_64 and arm64, only). Install hadolint ${HADOLINT_VERSION} on the runner and run again." ;;
-      esac
-      tmp=$(mktemp -d "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/hadolint.XXXXXX") || fail "cannot create a temp dir for hadolint"
-      if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then fail "cannot create a temp dir for hadolint"; fi
-      # TC_TOOL_CACHE only holds the download; the checksum is checked on every run and a file that fails it is downloaded again.
-      hl_file="$tmp/hadolint"
-      if [ -n "${TC_TOOL_CACHE:-}" ] && mkdir -p "$TC_TOOL_CACHE" 2>/dev/null; then hl_file="$TC_TOOL_CACHE/hadolint-${HADOLINT_VERSION}-${hl_asset}"; fi
-      hl_sum() {
-        if command -v sha256sum >/dev/null 2>&1; then
-          sha256sum "$1" | awk '{ print $1 }'
-        elif command -v shasum >/dev/null 2>&1; then
-          shasum -a 256 "$1" | awk '{ print $1 }'
-        else
-          fail "neither sha256sum nor shasum is on this runner, so the hadolint download cannot be verified. Install one, or install hadolint ${HADOLINT_VERSION} on the runner."
-        fi
-      }
-      if [ ! -f "$hl_file" ] || [ "$(hl_sum "$hl_file")" != "$hl_sha" ]; then
-        rm -f "$hl_file"
-        curl -fsSL -o "$hl_file" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || fail "hadolint download failed"
-      fi
-      hl_got=$(hl_sum "$hl_file")
-      [ "$hl_got" = "$hl_sha" ] || fail "hadolint checksum mismatch for ${hl_asset}: expected ${hl_sha}, got ${hl_got:-nothing}. The download was not run."
-      [ "$hl_file" = "$tmp/hadolint" ] || cp "$hl_file" "$tmp/hadolint"
-      chmod +x "$tmp/hadolint"
-      PATH="$tmp:$PATH"
-    fi
+    gate_script scripts/lib.sh
+    . scripts/lib.sh
+    # The pinned, checksum-verified hadolint comes from ensure_hadolint in scripts/lib.sh; gate-baseline.sh uses the same one.
+    ensure_hadolint || fail "$HL_ERR"
     bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above). Findings that were already there before this change are recorded once, on a machine with hadolint installed: bash scripts/gate-baseline.sh run record dockerfile, then commit .claude/gate-baseline.txt."
     ;;
   licences)
