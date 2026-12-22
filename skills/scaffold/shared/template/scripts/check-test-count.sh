@@ -75,7 +75,9 @@ base_rev_list() {
   fi
   mb=$(git merge-base "refs/remotes/$base" HEAD 2> /dev/null) || die "no tests, and no merge base with $base: fetch full history (fetch-depth 0)."
   echo "$mb"
-  [ "$mb" != "$head" ] || ! git rev-parse --verify --quiet 'HEAD^1^{commit}' > /dev/null || git rev-parse 'HEAD^1'
+  [ "$mb" = "$head" ] || return 0
+  git rev-parse --verify --quiet 'HEAD^1^{commit}' && return 0
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || die "no tests, and this shallow checkout has no parent of HEAD to compare with: fetch full history (fetch-depth 0)."
 }
 
 # rev_testless <rev>: succeeds when that commit's copy of this folder passes ts_no_tests (or has no package.json). The same rule judges it: its package.json and one stand-in file for any test file are put in a scratch folder.

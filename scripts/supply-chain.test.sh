@@ -1235,6 +1235,20 @@ uvlock 1 $'[project]\nname = "app"\n[project.optional-dependencies]\nx = [\n  "i
 uvlock 1 $'[project]\nname = "app"\n[tool.uv]\ndev-dependencies = ["pytest"]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "a tool.uv dev dependency only"
 uvlock 1 $'[project]\nname = "app"\ndynamic = ["dependencies"]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "dynamic dependencies"
 uvlock 1 - "$LOCK_HEAD$LOCK_ROOT_CUT" "a lock with no package and no pyproject.toml"
+# every name a package entry depends on must have its own entry: uv writes entries by name, so a cut lock keeps only the early ones
+PP_FAST=$'[project]\nname = "app"\ndependencies = ["anyio", "fastapi"]\n[dependency-groups]\ndev = ["pytest"]\n'
+pkg() { printf '\n[[package]]\nname = "%s"\nversion = "1.0"\nsource = { registry = "https://pypi.org/simple" }\n' "$1"; }
+EARLY="$(pkg annotated-types)$(pkg anyio)"
+APP=$'\n[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\ndependencies = [\n    { name = "anyio" },\n    { name = "fastapi", extra = ["standard"] },\n]\n\n[package.dev-dependencies]\ndev = [\n    { name = "pytest" },\n]\n\n[package.metadata]\nrequires-dist = [{ name = "fastapi" }]\n'
+LATE="$(pkg fastapi)"$'\n[package.optional-dependencies]\nstandard = [\n    { name = "uvicorn", marker = "sys_platform != \'win32\'" },\n]\n'"$(pkg pytest)$(pkg uvicorn)"
+uvlock 0 "$PP_FAST" "$LOCK_HEAD$EARLY$APP$LATE" "control: every referenced name is listed"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY$APP" "cut after the project's metadata, packages before it"
+has '"fastapi"' "$OUT" "uv.lock: the failure names the missing package"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY$APP$(pkg fastapi)" "a dev group name is missing"
+has '"pytest"' "$OUT" "uv.lock: the failure names the missing dev package"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY$APP$(pkg fastapi)"$'\n[package.optional-dependencies]\nstandard = [\n    { name = "uvicorn" },\n]\n'"$(pkg pytest)" "an extra's name is missing"
+has '"uvicorn"' "$OUT" "uv.lock: the failure names the missing extra package"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY" "cut before the project's entry, which sorts after the packages kept"
 uvlock 0 "$PP_DEPS" "$(printf '%s' "$LOCK_HEAD$LOCK_DEP$LOCK_ROOT" | sed 's/$/\r/')" "control: CRLF line endings"
 
 echo "supply-chain.test: $PASS passed, $FAIL failed"

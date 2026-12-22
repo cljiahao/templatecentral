@@ -263,9 +263,11 @@ for b in 1 -; do
   save removed
   gate
   check 1 "$EC" "the same removal committed on a branch, baseline $b: fails ($OUT)"
+  has "had tests" "$OUT" "committed removal, baseline $b: says why"
   g commit -qm later --allow-empty
   gate
   check 1 "$EC" "a later commit does not hide the removal, baseline $b: fails ($OUT)"
+  has "had tests" "$OUT" "later commit, baseline $b: says why"
 done
 publish
 gate
@@ -273,6 +275,7 @@ check 0 "$EC" "documented limit: two commits after the removal reached the base,
 had_tests onbase 1; save removed; publish
 gate
 check 1 "$EC" "the removal is the tip of the base branch: HEAD^1 had tests ($OUT)"
+has "had tests" "$OUT" "base tip removal: says why"
 for what in runner script file; do
   case "$what" in
     runner) repo "base-$what" 1 '{"devDependencies":{"jest":"1"}}' ;;
@@ -283,13 +286,16 @@ for what in runner script file; do
   printf '%s\n' "$NO_TESTS" > "$D/package.json"; rm -rf "$D/src"; save removed
   gate
   check 1 "$EC" "the base had only a test $what: its removal fails ($OUT)"
+  has "had tests" "$OUT" "base-only test $what: says why"
 done
 had_tests target 1; save removed; g update-ref refs/remotes/origin/release "$(g rev-parse HEAD~1)"; publish
 g commit -qm later --allow-empty; publish
 OUT=$(cd "$D" && GITHUB_BASE_REF=release "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
 check 1 "$EC" "a pull request is compared with its target branch ($OUT)"
+has "had tests" "$OUT" "other target branch: says why"
 OUT=$(cd "$D" && GITHUB_BASE_REF=nope "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
 check 2 "$EC" "a target branch that is not fetched fails closed ($OUT)"
+has "origin/nope is not here" "$OUT" "unfetched target: names the branch"
 
 repo nobase-ci 1 "$NO_TESTS"
 OUT=$(cd "$D" && CI=true "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
@@ -299,10 +305,12 @@ project nogit nextjs $'min_tests 1\n'
 cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"; printf '%s\n' "$NO_TESTS" > "$D/package.json"
 OUT=$(cd "$D" && GIT_CEILING_DIRECTORIES="$T" "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
 check 2 "$EC" "outside a git repository the gate cannot tell, so it fails closed ($OUT)"
+has "not a git repository" "$OUT" "no git: says why"
 for bad in $'min_tests 0\n' $'junk\n'; do
   repo "badbase" 1 "$NO_TESTS"; printf '%s' "$bad" > "$D/.claude/test-count.txt"; publish
   gate
   check 2 "$EC" "a malformed baseline fails closed with no tests too ($(printf %q "$bad"))"
+  has "min_tests" "$OUT" "malformed baseline: the message names min_tests ($(printf %q "$bad"))"
   rm -rf "$D"
 done
 repo sub 1 "$NO_TESTS"
@@ -311,6 +319,17 @@ git -C "$D" init -q; rm -rf "$D/app/.git"; printf '%s\n' "$WITH_RUNNER" > "$D/ap
 printf '%s\n' "$NO_TESTS" > "$D/app/package.json"; save removed
 run "$D/app" --no-write
 check 1 "$EC" "a project in a subfolder is compared with its own files ($OUT)"
+has "had tests" "$OUT" "subfolder: says why"
+
+# a depth-1 checkout of the base branch has no HEAD^1 to read: it must not pass as "never had tests"
+repo deep 1 "$WITH_RUNNER"
+printf 'test("a", () => {});\n' > "$D/a.test.ts"
+save tests
+printf '%s\n' "$NO_TESTS" > "$D/package.json"; rm "$D/a.test.ts"; save removed
+git clone -q --depth 1 "file://$D" "$T/shallow"
+run "$T/shallow" --no-write
+check 2 "$EC" "a shallow checkout with no parent commit fails closed ($OUT)"
+has "shallow" "$OUT" "shallow checkout: says why"
 
 repo back 1 "$NO_TESTS"; publish
 printf 'test("a", () => {});\n' > "$D/a.test.ts"
