@@ -985,6 +985,14 @@ sg_new sgp; sg_seed yes; sg_pretty
 check "pretty-printed manifest: the seeded file is not counted" 2 "$(sg_row 'source LOC')"
 sg_new sgc; sg_seed yes; sg_pretty; sed -i.bak 's/$/\r/' "$SP/.claude/harness.json"; rm -f "$SP/.claude/harness.json.bak"
 check "CRLF pretty-printed manifest: the seeded file is not counted" 2 "$(sg_row 'source LOC')"
+# key order inside an entry does not matter, and another key may sit between the two
+sg_new sgr; sg_seed yes
+printf '{\n  "seeded_files": {\n    "scripts/py-env.py": {\n      "path": "scripts/py-env.py",\n      "note": "x",\n      "origin_hash": "%s"\n    }\n  }\n}\n' "$(sh256 "$SP/scripts/py-env.py")" >"$SP/.claude/harness.json"
+check "path-first manifest with an extra key: the seeded file is not counted" 2 "$(sg_row 'source LOC')"
+# a hash and a path in two different objects are never paired
+sg_new sgx; sg_seed yes
+printf '{ "seeded_files": { "a": { "origin_hash": "%s" }, "b": { "path": "scripts/py-env.py" } } }\n' "$(sh256 "$SP/scripts/py-env.py")" >"$SP/.claude/harness.json"
+bash "$SCRIPT" "$SP" --static >/dev/null 2>&1; check "a hash and a path split across objects give no entry" 2 $?
 for bad in '' '{}' '{\n  "seeded_files": {}\n}\n' '{\n  "seeded_files": {\n    "scripts/py-env.py": {\n      "origin_hash": "ab",\n'; do
   sg_new sgb; sg_seed yes; printf '%b' "$bad" >"$SP/.claude/harness.json"
   err=$(bash "$SCRIPT" "$SP" --static 2>&1 >/dev/null); check "an empty or broken manifest exits 2: [$bad]" 2 $?

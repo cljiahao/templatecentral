@@ -329,7 +329,8 @@ if [ "$PART" = manifest ]; then
         # The old record's hash is trusted only when it is the hash of a released template; any other value (a tampered or weakened entry) is replaced by the template's, so the file still compares as modified.
         oldh=""
         if [ -f "$bak" ] && [ ! -L "$bak" ]; then
-          oldh=$(grep -F "\"$p\": { \"origin_hash\": \"" "$bak" | sed -n 's/.*"origin_hash": "\([0-9a-f]*\)".*/\1/p' | head -n 1)
+          # the old manifest may be pretty-printed: the entry is the innermost object that names this path
+          oldh=$(tr -d '\r\n' < "$bak" | grep -o '{[^{}]*}' | grep -F "\"$p\"" | sed -n 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1/p' | head -n 1) || oldh=""
           # a hash from an older release is trusted too, but only when pristine-hashes.txt lists it for this very path
           if [ -n "$oldh" ] && ! case " $cand " in *" $oldh "*) true ;; *) false ;; esac; then
             if ! { [ -s "$pristine" ] && awk -F '\t' -v h="$oldh" -v p="$p" '$1 == h && $3 == p { f = 1; exit } END { exit !f }' "$pristine"; }; then oldh=""; fi

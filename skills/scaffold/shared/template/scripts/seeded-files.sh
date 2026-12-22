@@ -22,9 +22,9 @@ seeded_list() {
   pl="$dir/.claude/seeded-paths.txt"
   if [ ! -e "$mf" ] && [ ! -L "$mf" ]; then return 0; fi
   if [ ! -f "$mf" ] || [ -L "$mf" ]; then die "$mf is not a regular file"; fi
-  # Any JSON layout is read: the file is flattened to one line, then each {origin_hash, path} pair is taken in that key order; an older manifest is often pretty-printed.
+  # Any JSON layout is read: the file is flattened to one line, then origin_hash and path are read from each innermost object, in either key order and never across a brace; an older manifest is often pretty-printed.
   flat=$(tr -d '\r\n' < "$mf") || die "cannot read $mf"
-  entries=$(printf '%s' "$flat" | grep -o '"origin_hash"[[:space:]]*:[[:space:]]*"[0-9a-f]*"[[:space:]]*,[[:space:]]*"path"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)"/\1 \2/' || true)
+  entries=$(printf '%s' "$flat" | grep -o '{[^{}]*}' | sed -n 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1 &/p' | sed -n 's/^\([0-9a-f]*\) .*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1 \2/p' || true)
   [ -n "$entries" ] || die "$mf lists no seeded file in the one-line entry shape"
   dups=$(printf '%s\n' "$entries" | cut -d' ' -f2- | sort | uniq -d) || die "cannot check $mf for duplicate paths"
   [ -z "$dups" ] || die "$mf lists ${dups%%"$NL"*} twice"

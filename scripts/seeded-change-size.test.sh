@@ -808,6 +808,9 @@ python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); json.dump(j, open(s
 OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2>&1)
 check 0 "$?" "A1b: seeded-diff reads a pretty-printed manifest ($OUT)"
 has "scripts/seed1.md" "$OUT" "A1b: the seeded list holds the seeded files"
+python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); j["files"]={k:{"path":v["path"],"note":"x","origin_hash":v["origin_hash"]} for k,v in j["files"].items()}; json.dump(j, open(sys.argv[1], "w"), indent=2)' "$D/.claude/harness.json"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2>&1)
+has "scripts/seed1.md" "$OUT" "A1b: path-first entries with an extra key are read"
 for bad in '{ "files": {} }' 'not a manifest'; do
   printf '%s\n' "$bad" > "$D/.claude/harness.json"
   OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u BASE_REF "$BASH_BIN" scripts/seeded-diff.sh --seeded-head "$(git -C "$D" rev-parse main)" 2>&1)

@@ -950,6 +950,24 @@ commit "$T/m2-ml3" crlf
 out=$(run "$T/m2-ml3" --apply); rc=$?
 check "CRLF manifest: apply exits 0" 0 $rc
 check "CRLF manifest: no carriage return left" 0 "$(grep -c "$(printf '\r')" "$T/m2-ml3/.claude/harness.json")"
+# end to end: --apply --baseline on a pretty-printed 6.0.3-style manifest, path first; the "before" baseline reads it before anything rewrites it
+seed "$T/m2-bl" nestjs
+age "$T/m2-bl" scripts/test-budget.sh
+python3 - "$T/m2-bl/.claude/harness.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+j["templatecentral_version"] = "6.0.3"
+j["seeded_files"] = {k: {"path": v["path"], "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
+json.dump(j, open(sys.argv[1], "w"), indent=2)
+PY
+commit "$T/m2-bl" pretty-603
+mkdir -p "$T/m2-bl-out"
+out=$(run "$T/m2-bl" --apply --baseline "$T/m2-bl-out"); rc=$?
+check "pretty manifest with --baseline: apply exits 0" 0 $rc
+absent "pretty manifest with --baseline: the seeded reader does not abort" "seeded-files:" "$out"
+contains "pretty manifest with --baseline: the before baseline ran" "baseline before the refresh" "$out"
+check "pretty manifest with --baseline: the before report is written" 1 "$([ -s "$T/m2-bl-out/before.md" ] && echo 1 || echo 0)"
+check "pretty manifest with --baseline: the stale file is replaced" 0 "$(grep -c 'older template line' "$T/m2-bl/scripts/test-budget.sh")"
 # a truly malformed manifest is refused with a reason and nothing is written
 for bad in truncated badhash nopath; do
   seed "$T/m2-bad-$bad" nestjs
@@ -1196,6 +1214,20 @@ check "weakened file: manifest marked partial" 1 "$(grep -c '"refresh": "partial
 contains "weakened file: recovery names the file" "$HK" "$out"
 out=$(run "$T/m2-rw")
 contains "weakened file: refresh sees it as not current" "state: partial" "$out"
+echo "case: recovery with a pretty-printed .bak"
+seed "$T/m2-pb" nestjs
+oldh=$(recof "$T/m2-pb" "$HK")
+printf '# weakened\n' >>"$T/m2-pb/$HK"
+python3 - "$T/m2-pb/.claude/harness.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+j["seeded_files"] = {k: {"path": v["path"], "note": "x", "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
+json.dump(j, open(sys.argv[1] + ".bak", "w"), indent=2)
+PY
+rm -f "$T/m2-pb/.claude/harness.json" "$T/m2-pb/.claude/seeded-paths.txt"
+out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-pb" 2>&1); rc=$?
+check "pretty .bak: recovery exits 0" 0 $rc
+check "pretty .bak: record keeps the old hash" "$oldh" "$(recof "$T/m2-pb" "$HK")"
 echo "case: recovery with a weakened file and no .bak"
 seed "$T/m2-rn" nestjs
 printf '# weakened\n' >>"$T/m2-rn/$HK"
