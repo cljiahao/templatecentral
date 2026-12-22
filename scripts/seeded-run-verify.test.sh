@@ -14,7 +14,9 @@ declare -F check >/dev/null || { echo "seeded-run-verify.test.sh: scripts/assert
 has() { if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi; }
 lacks() { if [[ "$2" != *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] found in [$2]"; fi; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/seeded-run-verify.XXXXXX") || exit 2
+# macOS ends $TMPDIR in "/"; strip it so no path holds "//" (the PYTHONPATH asserts compare against the resolved path).
+TMPBASE=${TMPDIR:-/tmp}
+T=$(mktemp -d "${TMPBASE%/}/seeded-run-verify.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/scripts" "$T/bin"
 cp "$RV" "$T/scripts/run-verify.sh"
