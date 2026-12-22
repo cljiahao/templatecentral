@@ -597,5 +597,27 @@ OUT=$(cd "$T/legacy" && env -u CI -u GITHUB_ACTIONS bash .claude/ci-gates.sh rat
 check 0 "$EC" "probe e: adoption base without harness still passes ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'NOTE: the merge base')" "probe e: NOTE printed ($OUT)"
 
+# (i) the smoke setting in .claude/harness.json: adding or changing it weakens the smoke gate; removing it does not.
+hjset() { # hjset <line>...: writes .claude/harness.json with these extra top-level lines.
+  { printf '{\n'; for l in "$@"; do printf '  %s,\n' "$l"; done; printf '  "stack": "nextjs"\n}\n'; } > .claude/harness.json
+}
+smoke_probe() { # smoke_probe <name> <base lines> <head lines> <expected exit> <expected text>
+  local n=$1 w="$T/$1"
+  mk "$n"
+  git -C "$w" checkout -q main
+  (cd "$w" && eval "hjset $2" && git add -A && git commit -q -m hj && git checkout -q feat && git reset -q --hard main)
+  (cd "$w" && eval "hjset $3" && echo x > n.txt && git add -A && git commit -q -m feat)
+  run "$w"
+  check "$4" "$EC" "$n: exit code ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$5")" "$n: output names '$5' ($OUT)"
+}
+P='WEAKENED .claude/harness.json: the smoke setting'
+smoke_probe smoke_none "" "" 0 "ok, no gate is weaker"
+smoke_probe smoke_skip_added "" "'\"smoke_skip\": \"needs a database\"'" 1 "$P smoke_skip is added or changed"
+smoke_probe smoke_path_added "" "'\"smoke_path\": \"/api/live\"'" 1 "$P smoke_path is added or changed"
+smoke_probe smoke_path_changed "'\"smoke_path\": \"/api/live\"'" "'\"smoke_path\": \"/\"'" 1 "$P smoke_path is added or changed"
+smoke_probe smoke_same "'\"smoke_path\": \"/api/live\"'" "'\"smoke_path\": \"/api/live\"'" 0 "ok, no gate is weaker"
+smoke_probe smoke_removed "'\"smoke_skip\": \"needs a database\"'" "" 0 "ok, no gate is weaker"
+
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

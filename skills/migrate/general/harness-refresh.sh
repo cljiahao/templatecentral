@@ -669,7 +669,12 @@ for k, v in m.items():
     case "$t" in
       K)
         case "$a" in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) bad="the key name '$a'" ;; esac
-        case "$c" in *[!A-Za-z0-9._+:-]*) bad="the value of $a" ;; esac
+        # smoke_path and smoke_skip (scripts/smoke.sh) hold a route or a written reason, so they allow more characters, still none that JSON escapes.
+        case "$a" in
+          smoke_path) case "$c" in *[!A-Za-z0-9._/-]*) bad="the value of $a" ;; esac ;;
+          smoke_skip) case "$c" in *[!A-Za-z0-9\ ._,+:/\(\)\'-]*) bad="the value of $a" ;; esac ;;
+          *) case "$c" in *[!A-Za-z0-9._+:-]*) bad="the value of $a" ;; esac ;;
+        esac
         case "$b" in
           string) [ -n "$c" ] || bad="the empty value of $a"; printf '  "%s": "%s",\n' "$a" "$c" >>"$out" ;;
           boolean) printf '  "%s": %s,\n' "$a" "$c" >>"$out" ;;

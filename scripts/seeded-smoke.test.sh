@@ -185,7 +185,7 @@ fi
 
 # fastapi: .venv/bin/python is preferred; with neither it nor python, the check cannot run.
 mkdir -p "$T/min"
-for n in curl sed mktemp rm tail sleep seq bash python3 dirname; do ln -sf "$(command -v "$n")" "$T/min/$n"; done
+for n in curl sed mktemp rm tail sleep seq bash python3 dirname grep wc tr; do ln -sf "$(command -v "$n")" "$T/min/$n"; done
 stack no-python fastapi
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/min" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
 EC=$?
@@ -272,6 +272,77 @@ BL="$D/builds.log"
 run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist STUB_PATH=/ SMOKE_TIMEOUT=10
 run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist STUB_PATH=/ SMOKE_TIMEOUT=10
 check 2 "$(builds)" "without git every run builds ($OUT)"
+
+# The project setting in .claude/harness.json: "smoke_path" (probe another route) or "smoke_skip" (a written reason; the app is built, not started).
+setting() { # setting <name> <stack> <line>...: a project whose harness.json holds the stack and these extra top-level lines; sets D.
+  local n=$1 s=$2 l
+  shift 2
+  stack "$n" "$s"
+  { printf '{\n'; for l in "$@"; do printf '  %s,\n' "$l"; done; printf '  "stack": "%s"\n}\n' "$s"; } > "$D/.claude/harness.json"
+}
+stack db-health nextjs
+run "$D" STUB_PATH=/api/health STUB_CODE=503 SMOKE_TIMEOUT=2
+check 1 "$EC" "a 503 health route with no setting fails ($OUT)"
+has "answered 503, not 2xx" "$OUT" "503 failure names the status"
+has '"smoke_path"' "$OUT" "503 failure names the smoke_path setting"
+has '"smoke_skip"' "$OUT" "503 failure names the smoke_skip setting"
+has ".claude/harness.json" "$OUT" "503 failure names the file"
+
+setting live nextjs '"smoke_path": "/api/live"'
+run "$D" STUB_PATH=/api/live SMOKE_TIMEOUT=10
+check 0 "$EC" "smoke_path is probed instead of the health route ($OUT)"
+has "http://127.0.0.1:$PORT/api/live" "$OUT" "smoke_path url is named"
+run "$D" STUB_PATH=/api/live STUB_CODE=503 SMOKE_TIMEOUT=2
+check 1 "$EC" "a 503 on smoke_path still fails ($OUT)"
+run "$D" STUB_PATH=/api/health SMOKE_TIMEOUT=2
+check 1 "$EC" "with smoke_path set, a 2xx health route alone does not pass ($OUT)"
+run "$D" GITHUB_ACTIONS=true STUB_PATH=/api/live SMOKE_TIMEOUT=10
+check 0 "$EC" "smoke_path applies in CI ($OUT)"
+PORT=$PORT STUB_PATH=/ python3 "$T/stub.py" &
+busy=$!
+for _ in $(seq 1 50); do answers && break; sleep 0.2; done
+OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="$T/bin:$PATH" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
+EC=$?
+check 2 "$EC" "with smoke_path, a port that already answers is refused ($OUT)"
+has "already answers" "$OUT" "busy port is named with smoke_path"
+kill "$busy" 2> /dev/null
+wait "$busy" 2> /dev/null
+settle
+
+setting skip nextjs '"smoke_skip": "health route needs MongoDB, which CI does not run"'
+BL="$D/builds.log"
+run "$D" GITHUB_ACTIONS=true FAKE_BUILD_LOG="$BL"
+check 0 "$EC" "smoke_skip with a reason passes ($OUT)"
+has "smoke: SKIPPED" "$OUT" "the skip is visible"
+has "health route needs MongoDB, which CI does not run" "$OUT" "the recorded reason is printed"
+check 1 "$(builds)" "smoke_skip still builds the app"
+case "$OUT" in *"starting the"*) check no-start started "smoke_skip does not start the app" ;; *) check no-start no-start "smoke_skip does not start the app" ;; esac
+run "$D" FAKE_BUILD_FAIL=1
+check 2 "$EC" "smoke_skip does not hide a failed build ($OUT)"
+
+# refused <name> <text> <line>...: a setting the gate cannot read as written stops it with that text.
+refused() {
+  local n=$1 want=$2
+  shift 2
+  setting "$n" nextjs "$@"
+  run "$D" STUB_PATH=/api/health SMOKE_TIMEOUT=5
+  check 2 "$EC" "$n is refused ($OUT)"
+  has "$want" "$OUT" "$n message"
+}
+refused skip-empty 'smoke_skip needs a written reason' '"smoke_skip": ""'
+refused skip-blank 'smoke_skip needs a written reason' '"smoke_skip": "   "'
+refused skip-bool 'smoke_skip needs a written reason' '"smoke_skip": true'
+refused skip-quote 'smoke_skip needs a written reason' '"smoke_skip": "a \"quoted\" reason"'
+refused path-relative 'smoke_path must be a route' '"smoke_path": "api/live"'
+refused path-url 'smoke_path must be a route' '"smoke_path": "/live?x=1"'
+refused path-empty 'smoke_path must be a route' '"smoke_path": ""'
+refused both 'not both' '"smoke_path": "/api/live"' '"smoke_skip": "needs a database"'
+refused twice 'more than once' '"smoke_path": "/api/live"' '"smoke_path": "/other"'
+stack oneline nextjs
+printf '{ "stack": "nextjs", "smoke_skip": "needs a database" }\n' > "$D/.claude/harness.json"
+run "$D"
+check 2 "$EC" "a setting not on its own top-level line is refused ($OUT)"
+has 'on its own line' "$OUT" "shape message"
 
 echo "seeded-smoke.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
