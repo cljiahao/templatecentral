@@ -80,7 +80,7 @@ ln -s .claude .agents
 TC_STACK=<stack> TC_PART=tail bash "<skill-dir>/shared/tc-copy.sh" "<target>"
 ```
 
-**Final format pass (TS stacks only):** Steps C/D, E3 and the tail wrote files after the first format pass, so run `pnpm format` once now, or `pnpm run check` and CI's `quality` job fail on files nobody edited. FastAPI needs none. On Next.js and Vite + React then run `pnpm lint` once: it fills the eslint cache that the commit hook reads, so the first commit is not a cold lint of every file.
+**Final format pass (TS stacks only):** Steps C/D, E3 and the tail wrote files after the first format pass, so run `pnpm format` once now, or `pnpm run check` and CI's `quality` job fail on files nobody edited. FastAPI needs none.
 
 **Finish the seeding (all stacks, once, before the first commit):** the tail and the format pass changed seeded files, so re-hash every `origin_hash`, refresh `.claude/.harness-base/` and run `verify-harness.sh`. It refuses while a placeholder is left. A `CLAUDE.md` created in this step needs its `seeded_files` entry before this runs.
 

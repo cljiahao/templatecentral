@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 # Exact (job name, command) pairs that need no gates.txt row, each with its reason. A job with the same name and any other command is an unlisted gate.
-GATE_BASELINED_FORMAT_TS = "bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored $(grep -qsF 'eslint . --cache\"' package.json && echo --cache) -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}"
+GATE_BASELINED_FORMAT_TS = "bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run pnpm exec eslint --fix --max-warnings=0 --no-warn-ignored -- {staged_files} && bash scripts/seeded-files.sh run pnpm exec prettier --write -- {staged_files}"
 GATE_BASELINED_FORMAT_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/gate-baselined.sh lint -- bash scripts/seeded-files.sh run ruff check --fix --show-fixes -- {staged_files} && bash scripts/seeded-files.sh run ruff format -- {staged_files}"
 VERIFY_TS = "bash scripts/run-verify.sh ts {1} && bash scripts/check-shared-gates.sh coverage"
 VERIFY_PY = "[ -f .venv/bin/activate ] && . .venv/bin/activate; bash scripts/run-verify.sh py {1} && bash scripts/check-shared-gates.sh coverage"
