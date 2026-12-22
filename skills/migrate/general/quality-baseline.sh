@@ -318,7 +318,7 @@ def cover(txt):
     return drop, tot, hit
 try:
     if k == "eslint":
-        print(sum(len(x["messages"]) for x in json.load(open(f)) if not skip(x["filePath"])))
+        print(sum(1 for x in json.load(open(f)) if not skip(x["filePath"]) for m in x["messages"] if m.get("ruleId") != "sonarjs/cognitive-complexity"))
     elif k == "sonar":
         print(sum(1 for x in json.load(open(f)) for m in x["messages"] if m.get("ruleId") == "sonarjs/cognitive-complexity"))
     elif k == "list":
@@ -379,7 +379,7 @@ const cover = (txt) => {
 try {
   const txt = fs.readFileSync(f, "utf8");
   const j = () => JSON.parse(txt);
-  if (k === "eslint") console.log(j().reduce((n, x) => n + (skip(x.filePath) ? 0 : x.messages.length), 0));
+  if (k === "eslint") console.log(j().reduce((n, x) => n + (skip(x.filePath) ? 0 : x.messages.filter((m) => m.ruleId !== "sonarjs/cognitive-complexity").length), 0));
   else if (k === "sonar") console.log(j().reduce((n, x) => n + x.messages.filter((m) => m.ruleId === "sonarjs/cognitive-complexity").length, 0));
   else if (k === "list") console.log(j().filter((x) => !skip(x.filename || "")).length);
   else if (k === "jscpd") console.log(j().statistics.total.percentage);
@@ -800,6 +800,7 @@ strip_comments() {
 # the `ignore` array of the seeded .jscpd.json for the project's stack (template-ts or template-py), and for eslint.config.* the ignores in scaffold/shared/seeded-ignores.txt, which the
 # adopt scripts (tc-copy.sh, refresh-toolchain.sh) read too. `scripts=` there lists script names; drop_seeded matches them as scripts/NAME.mjs or a brace list of them.
 # For pyproject.toml, the quoted entries of the fastapi template's ruff extend-exclude array and, as `line:` entries, its per-file-ignores lines (a glob with its rule codes; compare counts the codes, so a line is exempt only whole, with the same glob and codes).
+# For eslint.config.* it also lists the seeded hook files in the project's own .claude/seeded-paths.txt.
 # They are the harness's, not the project's, so a compare right after a clean adoption does not report them as added exclusions. A file that cannot be found or parsed exempts nothing: the count then rises, which is the safe direction.
 seeded_excl() {
   local sh=$QB_GEN/../../scaffold/shared t
@@ -823,7 +824,11 @@ for e in json.load(open(sys.argv[1])).get("ignore", []):
     eslint.config.*)
       [ -f "$sh/seeded-ignores.txt" ] || return 0
       sed -n -e 's/^coverage-ignore=//p' -e 's/^base-ignore=//p' "$sh/seeded-ignores.txt"
-      sed -n 's/^scripts=//p' "$sh/seeded-ignores.txt" | tr ' ' '\n' | sed '/^$/d; s|^|scripts/|; s|$|.mjs|' ;;
+      sed -n 's/^scripts=//p' "$sh/seeded-ignores.txt" | tr ' ' '\n' | sed '/^$/d; s|^|scripts/|; s|$|.mjs|'
+      # the seeded hook files the project's own .claude/seeded-paths.txt records: refresh-toolchain.sh ignores exactly those (same filter), so they are the harness's too
+      if [ -f "$P/.claude/seeded-paths.txt" ] && [ ! -L "$P/.claude/seeded-paths.txt" ]; then
+        grep -E '^\.claude/[A-Za-z0-9._/-]+\.[cm]?[jt]s$' "$P/.claude/seeded-paths.txt" | grep -vE '\.\.|\.d\.[cm]?ts$|^\.claude/\.harness-base/' || true
+      fi ;;
   esac
 }
 

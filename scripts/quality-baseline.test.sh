@@ -484,6 +484,12 @@ excl_delta eslint.config.mjs "export default [{ ignores: ['src/legacy/**', 'cove
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**'] }, { ignores: ['coverage/**'] }];" 1
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', 'coverage/**'] }];" 1
 excl_delta .jscpd.json '{ "ignore": ["**/*.d.ts", "node_modules/**", "node_modules/**"] }' 1
+# gennext adopt: the seeded hook files recorded in the project's .claude/seeded-paths.txt are ignored by refresh-toolchain.sh, so they are the harness's; a hook the project owns still counts
+mkdir -p "$gp/.claude"; printf '.claude/hooks/user-prompt-guard.cjs\n.claude/hooks/pre-guard.js\nscripts/check-comments.mjs\n' >"$gp/.claude/seeded-paths.txt"
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs', '.claude/hooks/pre-guard.js'] }];" 0
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs', '.claude/hooks/my-own.cjs'] }];" 1
+rm -rf "$gp/.claude"
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs'] }];" 1
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["coverage/**"] } } };' 1
 # fresh adoption: the harness writes those lines after the baseline; compare right after reports no WORSE row, and exits 0
 excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project had no such file before the adoption wrote it
@@ -1007,6 +1013,7 @@ jx() { jval "$@"; }
 num() { awk '{ printf "%.2f", $1 }'; }
 JD="$T/jv"; rm -rf "$JD"; mkdir -p "$JD"; printf 'scripts/py-env.py\n' >"$JD/ex.txt"
 printf '[{"filePath":"/proj/scripts/py-env.py","messages":[{},{}]},{"filePath":"/proj/src/a.ts","messages":[{}]}]' >"$JD/eslint.json"
+printf '[{"filePath":"/proj/src/a.ts","messages":[{"ruleId":"sonarjs/cognitive-complexity"},{"ruleId":"x"}]}]' >"$JD/eslint-cx.json"
 printf '[{"filename":"/proj/scripts/py-env.py"},{"filename":"/proj/src/a.py"}]' >"$JD/list.json"
 cob() { # cob <source-lines> <class-file>: a Cobertura file with the given class plus two fully covered ones
   printf '<coverage line-rate="0.5"><sources>%s</sources><packages><package><classes>
@@ -1025,6 +1032,7 @@ for engine in python3 node; do
   check "$engine eslint control: nothing exempt counts all messages" 3 "$(jx eslint "$JD/eslint.json")"
   check "$engine eslint leaves the exempt file out" 1 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /proj)"
   check "$engine eslint keeps a file outside the root" 3 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /elsewhere)"
+  check "$engine eslint leaves the complexity rule to the complexity row" 1 "$(jx eslint "$JD/eslint-cx.json")"
   check "$engine list control: nothing exempt counts all entries" 2 "$(jx list "$JD/list.json")"
   check "$engine list leaves the exempt file out" 1 "$(jx list "$JD/list.json" "$JD/ex.txt" /proj)"
   check "$engine cobertura control: nothing exempt" 66.67 "$(jx cobertura "$JD/cov-root-src.xml" | num)"
