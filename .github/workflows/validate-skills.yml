@@ -615,8 +615,9 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/lefthook" https://github.com/evilmartians/lefthook/releases/download/v2.2.2/lefthook_2.2.2_Linux_x86_64
           echo "4fbf89eb7748c6aed84d833ee1a29edac48fae614468ca9a82896ec32f2800b6  $RUNNER_TEMP/lefthook" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/lefthook"
-          echo "LEFTHOOK_BIN=$RUNNER_TEMP/lefthook" >> "$GITHUB_ENV"
       - name: Seeded harness is judged against the base commit
+        env:
+          LEFTHOOK_BIN: ${{ runner.temp }}/lefthook
         run: bash scripts/verify-harness-base.test.sh
       - name: Seeded Python test folder resolver
         run: bash scripts/seeded-py-test-dirs.test.sh
@@ -627,6 +628,8 @@ jobs:
       - name: Seeded pre-push related test run
         run: bash scripts/seeded-affected-tests.test.sh
       - name: Seeded pre-push parallel verify
+        env:
+          LEFTHOOK_BIN: ${{ runner.temp }}/lefthook
         run: bash scripts/seeded-run-verify.test.sh
       - name: Seeded adoption coverage floor
         run: bash scripts/seeded-coverage-floor.test.sh

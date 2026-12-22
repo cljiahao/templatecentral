@@ -5,7 +5,7 @@
 # line from running (heredoc, quote, function, branch, loop, continuation, exit, trap, errexit off, `||`, `&&`),
 # a step `shell`, `working-directory` or `if`, `defaults.run` at job and workflow level, continue-on-error, a
 # pull_request trigger with a filter, a workflow that never runs on a pull request, YAML anchors and folded
-# blocks, env at workflow, job and step level, an unparsable workflow, missing PyYAML, and the node and test-*.sh scope. The last case runs the
+# blocks, env at workflow, job and step level, the env a suite needs (job env, step env, $GITHUB_ENV writes), an unparsable workflow, missing PyYAML, and the node and test-*.sh scope. The last case runs the
 # check on this repo.
 # Usage: bash scripts/check-tests-wired.test.sh   (needs python3 with PyYAML)
 set -uo pipefail
@@ -587,6 +587,175 @@ envcase env_ok_all 'env:
 check 0 "$RC" "control: allowed env names at all three levels count"
 envcase env_none '' '' 'name: t'
 check 0 "$RC" "control: no env at any level counts"
+
+# ── env a suite needs: job env, env on the running step, an earlier step's $GITHUB_ENV write ──
+# need <name> — scripts/verify-harness-base.test.sh (needs LEFTHOOK_BIN) beside a.test.sh and b.test.sh; the jobs
+# on stdin follow a job that wires a and b.
+NEEDY=scripts/verify-harness-base.test.sh
+MISS="$NEEDY is not run by any workflow step with LEFTHOOK_BIN set"
+need() {
+  tree "$1"
+  : > "$T/$1/$NEEDY"
+  { printf 'on: pull_request\njobs:\n  a:\n    steps:\n      - run: bash scripts/a.test.sh\n      - run: bash scripts/b.test.sh\n'; cat; } > "$T/$1/wf/ci.yml"
+  run "$1"
+}
+# seen <name> <description>, unseen <name> <description> — the jobs on stdin do or do not give the suite its env.
+seen() { need "$1"; check 0 "$RC" "seen: $2 ($OUT)"; }
+unseen() { need "$1"; check 1 "$RC" "not seen: $2"; check yes "$(has "$OUT" "$MISS")" "not seen: $2: names the suite and the env"; }
+# writer <name> <seen|unseen> <description> <run line> — the line is its own step ahead of the suite.
+writer() {
+  "$2" "$1" "$3" <<EOF
+  c:
+    steps:
+      - run: |
+          $4
+      - run: bash $NEEDY
+EOF
+}
+
+unseen need_none "no env at all" <<EOF
+  c:
+    steps:
+      - run: bash $NEEDY
+EOF
+seen need_job "job env" <<EOF
+  c:
+    env:
+      LEFTHOOK_BIN: /x/lefthook
+    steps:
+      - run: bash $NEEDY
+EOF
+seen need_step "env on the step that runs the suite" <<EOF
+  c:
+    steps:
+      - env:
+          LEFTHOOK_BIN: \${{ runner.temp }}/lefthook
+        run: bash $NEEDY
+EOF
+unseen need_other_step "env on another step" <<EOF
+  c:
+    steps:
+      - env:
+          LEFTHOOK_BIN: /x/lefthook
+        run: echo hello
+      - run: bash $NEEDY
+EOF
+unseen need_other_job "env on another job" <<EOF
+  d:
+    env:
+      LEFTHOOK_BIN: /x/lefthook
+    steps:
+      - run: echo hello
+  c:
+    steps:
+      - run: bash $NEEDY
+EOF
+unseen need_wf_env "workflow env is not one of the three forms" <<EOF
+  c:
+    steps:
+      - run: bash $NEEDY
+env:
+  LEFTHOOK_BIN: /x/lefthook
+EOF
+unseen need_job_empty "an empty job env value" <<EOF
+  c:
+    env:
+      LEFTHOOK_BIN: ""
+    steps:
+      - run: bash $NEEDY
+EOF
+unseen need_step_blanks "a step env that blanks the job env" <<EOF
+  c:
+    env:
+      LEFTHOOK_BIN: /x/lefthook
+    steps:
+      - env:
+          LEFTHOOK_BIN:
+        run: bash $NEEDY
+EOF
+
+# The run lines are literal workflow text, so their variables must not expand here.
+# shellcheck disable=SC2016
+{
+writer gh_dq seen "double-quoted write, quoted target" 'echo "LEFTHOOK_BIN=$RUNNER_TEMP/lefthook" >> "$GITHUB_ENV"'
+writer gh_bare seen "unquoted write, unquoted target" 'echo LEFTHOOK_BIN=/x/lefthook >> $GITHUB_ENV'
+writer gh_sq seen "single-quoted write" "echo 'LEFTHOOK_BIN=/x/lefthook' >> \"\$GITHUB_ENV\""
+writer gh_braces seen "braced variables" 'echo "LEFTHOOK_BIN=${RUNNER_TEMP}/lefthook" >> "${GITHUB_ENV}"'
+writer gh_overwrite unseen "a single > write" 'echo LEFTHOOK_BIN=/x/lefthook > "$GITHUB_ENV"'
+writer gh_path unseen "a write to another file" 'echo LEFTHOOK_BIN=/x/lefthook >> "$GITHUB_OUTPUT"'
+writer gh_sq_target unseen "a single-quoted target is a literal file name" "echo LEFTHOOK_BIN=/x >> '\$GITHUB_ENV'"
+writer gh_empty unseen "an empty value" 'echo "LEFTHOOK_BIN=" >> "$GITHUB_ENV"'
+writer gh_subst unseen "a command substitution" 'echo "LEFTHOOK_BIN=$(command -v lefthook)" >> "$GITHUB_ENV"'
+writer gh_comment unseen "a comment line" '# echo LEFTHOOK_BIN=/x/lefthook >> "$GITHUB_ENV"'
+writer gh_printf unseen "printf, a form off the list" 'printf "LEFTHOOK_BIN=/x\n" >> "$GITHUB_ENV"'
+writer gh_and unseen "a write behind false &&" 'false && echo LEFTHOOK_BIN=/x >> "$GITHUB_ENV"'
+}
+seen gh_two "two writes and a blank line in one block" <<EOF
+  c:
+    steps:
+      - run: |
+          echo BASE_REF=main >> "\$GITHUB_ENV"
+
+          echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+      - run: bash $NEEDY
+EOF
+unseen gh_mixed "a write beside another command in one block" <<EOF
+  c:
+    steps:
+      - run: |
+          echo start
+          echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+      - run: bash $NEEDY
+EOF
+unseen gh_heredoc "a write inside a heredoc" <<EOF
+  c:
+    steps:
+      - run: |
+          cat <<EOT
+          echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+          EOT
+      - run: bash $NEEDY
+EOF
+unseen gh_later "a write in a later step" <<EOF
+  c:
+    steps:
+      - run: bash $NEEDY
+      - run: echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+EOF
+unseen gh_other_job "a write in another job" <<EOF
+  d:
+    steps:
+      - run: echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+  c:
+    steps:
+      - run: bash $NEEDY
+EOF
+unseen gh_if "a write in a step with an if" <<EOF
+  c:
+    steps:
+      - if: false
+        run: echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+      - run: bash $NEEDY
+EOF
+unseen gh_coe "a write in a step with continue-on-error" <<EOF
+  c:
+    steps:
+      - continue-on-error: true
+        run: echo LEFTHOOK_BIN=/x/lefthook >> "\$GITHUB_ENV"
+      - run: bash $NEEDY
+EOF
+wired_b gh_offlist <<'EOF'
+      - run: echo BASH_ENV=/tmp/x >> "$GITHUB_ENV"
+      - run: bash scripts/b.test.sh
+EOF
+check 1 "$RC" "bypass: a seen write of an env name off the closed list unwires the later steps"
+check yes "$(has "$OUT" "scripts/b.test.sh is not run by any workflow step; not counted: job a writes off-list BASH_ENV to \$GITHUB_ENV at step 2")" "off-list write: names the test, job, variable and step"
+check yes "$(lacks "$OUT" "scripts/a.test.sh is not run")" "off-list write: the earlier step still wires a.test.sh"
+
+# Each suite in the needs table exists, so a rename cannot drop its requirement unnoticed.
+needed=$(sed -n 's/^    "\(scripts\/[^"]*\)": {"LEFTHOOK_BIN"},$/\1/p' "$CHECK")
+check 2 "$(printf '%s\n' "$needed" | grep -c .)" "needs table: two suites listed"
+for f in $needed; do check yes "$([[ -f "$ROOT/$f" ]] && echo yes || echo no)" "needs table: $f exists"; done
 
 OUT=$(bash "$CHECK" 2>&1); RC=$?
 check 0 "$RC" "this repo: every repo test is run by a workflow step ($OUT)"
