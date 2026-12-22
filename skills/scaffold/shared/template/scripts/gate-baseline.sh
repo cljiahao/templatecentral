@@ -427,6 +427,13 @@ BKEY=
 SKIP=
 SKIPKIND=
 RCV=0
+# A bundle app has a next or vite config or dependency, or a manifest that records nextjs or vite-react. Anything else has no bundle to measure.
+bundle_app() {
+  local d="$ROOT/${BUNDLE_DIR:-.}" f
+  for f in "$d"/next.config.* "$d"/vite.config.*; do [ ! -e "$f" ] || return 0; done
+  if grep -Eqs '"(next|vite)"[[:space:]]*:[[:space:]]*"' "$d/package.json"; then return 0; fi
+  grep -Eqs '"stack"[[:space:]]*:[[:space:]]*"(nextjs|vite-react)"' "$ROOT/.claude/harness.json"
+}
 gate_node_ok() {
   command -v pnpm >/dev/null 2>&1 || { SKIP="pnpm not found"; SKIPKIND=cannot; return 1; }
   [ -d "$ROOT/node_modules" ] || { SKIP="dependencies not installed (no node_modules)"; SKIPKIND=cannot; return 1; }
@@ -459,6 +466,7 @@ gate_run() {
         if ! eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; fi
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL="ruff"; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+      elif [ -f "$ROOT/ruff.toml" ] || [ -f "$ROOT/.ruff.toml" ] || grep -q '^\[tool\.ruff' "$ROOT/pyproject.toml" 2>/dev/null; then SKIP="ruff is configured but not installed"; SKIPKIND=cannot; return 1
       else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
     types)
       if [ -f "$ROOT/tsconfig.json" ]; then
@@ -497,9 +505,10 @@ gate_run() {
     bundle-size)
       [ -f "$ROOT/scripts/check-bundle-size.sh" ] || { SKIP="scripts/check-bundle-size.sh is missing"; return 1; }
       [ -f "$ROOT/package.json" ] || { SKIP="no package.json"; return 1; }
+      bundle_app || { SKIP="not a Next.js or Vite app"; return 1; }
       ADAPTER=bundle; TOOL=script
       (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-bundle-size.sh) >"$W/out.txt" 2>&1; RCV=$?
-      if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; return 1; fi
+      if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; SKIPKIND=cannot; return 1; fi
       return 0 ;;
     comments)
       [ -f "$ROOT/scripts/check-comments.sh" ] || { SKIP="scripts/check-comments.sh is missing"; return 1; }
@@ -512,7 +521,7 @@ gate_run() {
       [ -f "$ROOT/package.json" ] || [ -f "$ROOT/requirements.txt" ] || [ -f "$ROOT/pyproject.toml" ] || { SKIP="no package.json, requirements.txt or pyproject.toml"; return 1; }
       ADAPTER=lic; TOOL=script
       (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-licences.sh) >"$W/out.txt" 2>&1; RCV=$?
-      if [ "$RCV" -eq 2 ]; then SKIP="the licences were not read, so no licences entry is recorded; install the dependencies, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; return 1; fi
+      if [ "$RCV" -eq 2 ]; then SKIP="the licences were not read, so no licences entry is recorded; install the dependencies, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; SKIPKIND=cannot; return 1; fi
       return 0 ;;
     duplicate-tests|exclude-reasons|deadcode|docs|test-budget|workflows|dockerfile|route-logging|py-sonar)
       case "$g" in
@@ -546,7 +555,7 @@ gate_run() {
           echo "NOTE: hadolint is not installed, so only the built-in Dockerfile findings are recorded; CI also runs hadolint and reports more until a baseline that includes it is recorded. Install hadolint, then run: bash scripts/gate-baseline.sh run rebaseline dockerfile"
           return 0
         fi
-        SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded, and CI (which always runs hadolint) will report the Dockerfile findings until one is. Install hadolint, then re-run --gate-baseline (or only this gate: bash scripts/gate-baseline.sh run record dockerfile), and commit .claude/gate-baseline.txt"; return 1
+        SKIP="NOTE: hadolint is not installed, so no dockerfile entry is recorded, and CI (which always runs hadolint) will report the Dockerfile findings until one is. Install hadolint, then re-run --gate-baseline (or only this gate: bash scripts/gate-baseline.sh run record dockerfile), and commit .claude/gate-baseline.txt"; SKIPKIND=cannot; return 1
       fi ;;
   esac
   return 0
@@ -554,7 +563,7 @@ gate_run() {
 
 cmd_run() {
   if [ $# -lt 1 ] || [ $# -gt 2 ]; then die "usage: gate-baseline.sh run <record|rebaseline|dry|check|prune> [gate]"; fi
-  local mode=$1 g worst=0 rec only=${2:-}
+  local mode=$1 g worst=0 rec unrec='' only=${2:-}
   case "$mode" in record|rebaseline|dry|check|prune) ;; *) die "unknown run mode '$mode'" ;; esac
   if [ -n "$only" ]; then
     case " $GATES " in *" $only "*) ;; *) die "unknown gate '$only'" ;; esac
@@ -576,6 +585,7 @@ cmd_run() {
     if [ -f "$BPATH" ] && [ -n "$(gate_lines "$g")" ]; then rec=1; fi
     if [ "$mode" = prune ] && [ "$rec" -eq 0 ]; then echo "gate-baseline: $g has no entry; nothing to prune"; continue; fi
     if ! gate_run "$g"; then
+      if [ "$SKIPKIND" = cannot ] && [ "$rec" -eq 0 ]; then unrec="$unrec $g"; fi
       # duplication with no entry keeps the plain jscpd threshold run elsewhere, so a missing jscpd is not this gate's failure.
       if [ "$g" = duplication ] && [ "$rec" -eq 0 ]; then SKIPKIND=na; fi
       if { [ "$mode" = check ] || [ "$mode" = prune ]; } && { [ "$SKIPKIND" = cannot ] || [ "$rec" -eq 1 ]; }; then
@@ -585,15 +595,17 @@ cmd_run() {
     fi
     if [ -s "$W/err.txt" ]; then cat "$W/err.txt" >&2; fi
     if [ "$mode" = check ]; then verdict "$g" "$TOOL" "$ADAPTER" "$RCV" "$W/out.txt" "$W/err.txt" || worst=1; continue; fi
-    if ! judge_rc "$g" "$TOOL" "$RCV"; then worst=1; continue; fi
+    if ! judge_rc "$g" "$TOOL" "$RCV"; then worst=1; [ "$rec" -eq 1 ] || unrec="$unrec $g"; continue; fi
     if [ "$TOOL" != script ] && [ "$TOOL" != jscpd ] && [ -s "$W/err.txt" ]; then cat "$W/err.txt" >>"$W/out.txt"; fi
-    if ! load "$ADAPTER" "$RCV" <"$W/out.txt"; then worst=1; continue; fi
+    if ! load "$ADAPTER" "$RCV" <"$W/out.txt"; then worst=1; [ "$rec" -eq 1 ] || unrec="$unrec $g"; continue; fi
     case "$mode" in
       dry) echo "gate-baseline: $g would record $(awk -F'\t' '{ n += $2 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') file(s)" ;;
       prune) prune_gate ;;
       *) store_gate "$mode" || worst=1 ;;
     esac
   done
+  # harness-refresh.sh reads this line: every gate that has a tool to run here and ended with no baseline entry.
+  if [ "$mode" = record ] && [ -n "$unrec" ]; then echo "gate-baseline: not recorded:$unrec"; fi
   exit "$worst"
 }
 

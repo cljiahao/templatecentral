@@ -37,7 +37,7 @@
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
 # Every variable an EXIT trap reads starts empty, so an early exit (--keep, a die) never trips set -u.
-TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF='' TCOUT=''
+TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF='' TCOUT='' GBLOG=''
 
 NEWSUF=.templatecentral-new
 NL='
@@ -795,7 +795,14 @@ if [ -n "$BASEDIR" ]; then
   if tail -n 1 "$BD/before.md" | grep -q 'CHANGED'; then die "the baseline run changed project files; stop and look at the last row of $BD/before.md"; fi
 fi
 
-trap 'rm -rf "$RES" "$RESD" "$TMPF" "$NEWHJ"' EXIT
+STUBS=; STUBDIR=
+drop_stubs() {
+  local sf
+  for sf in $STUBS; do rm -f -- "$P/$sf"; done
+  [ -z "$STUBDIR" ] || rmdir -- "$P/$STUBDIR" 2>/dev/null
+  STUBS=; STUBDIR=
+}
+trap 'drop_stubs; rm -rf "$RES" "$RESD" "$TMPF" "$NEWHJ"' EXIT
 write_file() {
   local srcf=$1 out=$2 mode=$3 d
   d=$(dirname -- "$out")
@@ -838,7 +845,7 @@ OLDHM_ROWS
   [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: keep it through the adoption change (deleting it there breaks the change-size budget); in its own change after the merge, git rm -r .$OLDHM, edit the README/docs lines that name it in the same commit, then run this refresh again (--apply --allow-dirty) and regen-harness.sh."
 fi
 RVF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-rv.XXXXXX") || die "cannot create a temp file"
-trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" ${WROTE:+"$WROTE.live"} "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ" "$TCOUT"' EXIT
+trap 'rm -rf "$RES" "$RESD" "$TMPF" "$WROTE" ${WROTE:+"$WROTE.live"} "$GONEF" "$KEPTF" "$RVF" ${RVF:+"$RVF.out"} "$NEWHJ" "$TCOUT" "$GBLOG"; drop_stubs' EXIT
 NEWFILES=
 FAILED=0
 WLIST=
@@ -1205,7 +1212,11 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
     if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). Run bash scripts/check-test-count.sh by hand after a full test run to raise it (no hook does); lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
       echo "wrote    .claude/test-count.txt (min_tests 1)"
       if [ "$V" = py ] || [ -d "$P/node_modules" ]; then
-        if (cd "$P" && bash scripts/check-test-count.sh >/dev/null 2>&1); then echo "raised .claude/test-count.txt to the suite's test count: $(grep '^min_tests' "$tcf")"; else echo "NOTE: the suite did not run, so .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the tests pass."; fi
+        if (cd "$P" && bash scripts/check-test-count.sh >/dev/null 2>&1); then
+          # The gate also exits 0 with no tests to count, so only a changed value is a raise.
+          tcl=$(grep '^min_tests' "$tcf")
+          if [ "$tcl" != "min_tests 1" ]; then echo "raised .claude/test-count.txt to the suite's test count: $tcl"; else echo "NOTE: .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the suite has more tests."; fi
+        else echo "NOTE: the suite did not run, so .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the tests pass."; fi
       else echo "NOTE: run pnpm install, then bash scripts/check-test-count.sh to raise .claude/test-count.txt from min_tests 1 to the suite's test count."; fi
     else echo "FAILED   .claude/test-count.txt"; FAILED=1; NWLIST="$NWLIST .claude/test-count.txt"; fi
   fi
@@ -1284,6 +1295,7 @@ if [ "$LIVE" -ne 0 ] && [ "$CI" = none ] && [ -f "$HJ" ]; then
 fi
 
 GBRC=0
+UNREC=
 if [ "$GB" -eq 1 ]; then
   # The helper that the gates call is copied into the project; an existing different copy is kept and gets a sidecar.
   for gbf in lib.sh gate-baseline.sh gate-baselined.sh; do
@@ -1295,11 +1307,27 @@ if [ "$GB" -eq 1 ]; then
   done
   if [ "$PRUNE" -eq 1 ]; then GBMODE=prune; else GBMODE=record; fi
   echo "gate baseline ($GBMODE): the project's own lint and type tools run now"
-  bash "$GBS" -C "$P" run "$GBMODE" || GBRC=1
+  GBLOG=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gb.XXXXXX") || die "cannot create a temp file"
+  bash "$GBS" -C "$P" run "$GBMODE" | tee "$GBLOG"
+  [ "${PIPESTATUS[0]}" -eq 0 ] || GBRC=1
+  UNREC=$(sed -n 's/^gate-baseline: not recorded: *//p' "$GBLOG")
+  # Adoption writes the manifest and the codemap after this run, so docs findings that name them were just recorded. Prune the docs gate (it only lowers counts) with empty stand-ins in place, then remove them.
+  # Only while adopting with no manifest: with one, a missing codemap is a real finding and stays recorded, or the docs check would refuse the commit.
+  if [ "$PRUNE" -eq 0 ] && [ "$ROUTE" = adopt ] && [ ! -e "$HJ" ] && [ -f "$P/.claude/gate-baseline.txt" ]; then
+    for sf in .claude/harness.json docs/architecture.md; do
+      if [ -e "$P/$sf" ] || [ -L "$P/$sf" ] || unsafe_path "$sf"; then continue; fi
+      [ -d "$P/${sf%/*}" ] || { mkdir -- "$P/${sf%/*}" && STUBDIR=${sf%/*}; }
+      : >"$P/$sf" && STUBS="$STUBS $sf"
+    done
+    if [ -n "$STUBS" ]; then
+      bash "$GBS" -C "$P" run prune docs || GBRC=1
+      drop_stubs
+    fi
+  fi
   if [ "$PRUNE" -eq 0 ] && [ -f "$P/.claude/ci-gates.sh" ]; then
     # The deps gate records the advisories already in the lockfile (90-day expiring allow-list entries) and moves a pnpm-workspace.yaml audit ignore list there; see harness-refresh.md.
     echo "deps baseline: the project's own dependency audit runs now (network)"
-    (cd "$P" && TC_DEPS_ADOPT=1 bash .claude/ci-gates.sh deps) || { echo "deps baseline: FAILED (output above); fix it, then run the refresh again or record the entries by hand"; GBRC=1; }
+    (cd "$P" && TC_DEPS_ADOPT=1 bash .claude/ci-gates.sh deps) || { echo "deps baseline: FAILED (output above); fix it, then run the refresh again or record the entries by hand"; GBRC=1; UNREC="${UNREC:+$UNREC }deps"; }
   fi
   echo "Put .claude/gate-baseline.txt under review: it may only shrink after this change (the gate ratchet refuses growth once the merge base carries scripts/gate-baseline.sh; see harness-refresh.md)."
 fi
@@ -1343,12 +1371,15 @@ NEXT_ENV=0
 if [ "$FAILED" -eq 0 ] && [ -n "${ENVSTALE_STEPS:-}" ]; then NEXT_ENV=1; fi
 [ "$FAILED" -eq 0 ] || NEXT_PRE=0
 [ "$FAILED" -eq 0 ] || NEXT_LH=0
+# A --gate-baseline run that left a gate unrecorded, or failed, is not done: it never reaches the plain commit line.
+NEXT_GB=0
+if [ "$FAILED" -eq 0 ] && [ "$GB" -eq 1 ] && [ "$PRUNE" -eq 0 ] && { [ -n "$UNREC" ] || [ "$GBRC" -ne 0 ]; }; then NEXT_GB=1; fi
 if [ "$FAILED" -eq 0 ]; then
-  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
+  if [ "$NEXT_BASE$NEXT_GB$NEXT_ENV$NEXT_PRE$NEXT_LH" != 00000 ]; then echo "Review with git diff, then follow the NEXT steps below in order: the first commit is refused until they are done."
   else echo "Review with git diff, then commit the refresh as one change."; fi
 fi
-if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_ENV" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ] || [ "$NEXT_LH" -eq 1 ]; then
-  if [ "$NEXT_BASE" -eq 1 ] || [ "$NEXT_PRE" -eq 1 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
+if [ "$NEXT_BASE$NEXT_GB$NEXT_ENV$NEXT_PRE$NEXT_LH" != 00000 ]; then
+  if [ "$NEXT_BASE$NEXT_GB$NEXT_PRE" != 000 ]; then echo "NEXT before the first push, in this order:"; else echo "NEXT before the first commit, in this order:"; fi
   nstep=0
   if [ "$NEXT_LH" -eq 1 ]; then
     nstep=$((nstep + 1))
@@ -1376,13 +1407,26 @@ EOF2
     nstep=$((nstep + 1))
     echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
-    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code, deps and comments gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code, deps and comments gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+  fi
+  if [ "$NEXT_GB" -eq 1 ]; then
+    nstep=$((nstep + 1))
+    missed=${UNREC:-the gates the output above reports as failed}
+    [ -z "$UNREC" ] || missed=${UNREC// /, }
+    if [ "$UNREC" = bundle-size ] && [ ! -e "$HJ" ]; then
+      echo "  $nstep. The baseline is incomplete. Not recorded: bundle-size. Follow the manifest, build, record steps below instead of running --gate-baseline again."
+    else
+      echo "  $nstep. The baseline is incomplete. Not recorded: $missed. Fix what the output above says about each (usually: install the tool), then run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` again, before the commit."
+    fi
+    case " $UNREC " in *" bundle-size "*)
+      [ -e "$HJ" ] || echo "     bundle-size is measured only once .claude/harness.json exists: write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`." ;;
+    esac
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then
     nstep=$((nstep + 1))
     echo "  $nstep. Take the pre-push base check into lefthook.yml: its pre-push has no \`jobs:\` entry named \`harness-base\` (an older shape, for example a \`scripts:\` key), so the seeded base check does not run before a push. Merge lefthook.yml$NEWSUF when it waits, or copy the pre-push \`harness-base\` job of the stack template lefthook.yml and the .lefthook/pre-push/harness-base wrapper; the refresh never rewrites lefthook.yml, and your own jobs stay. Then run \`bash scripts/check-harness-base.sh\` once by hand."
   fi
-  echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE" -eq 1 ] && echo ', with .claude/gate-baseline.txt')."
+  echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE$NEXT_GB" != 00 ] && echo ', with .claude/gate-baseline.txt')."
 fi
 # Day one: the changelog gate refuses the first push that changes src/ without an entry; the refresh creates no fragment (the entry text is the project's), so it says where it goes.
 HAVE_FRAG=0
