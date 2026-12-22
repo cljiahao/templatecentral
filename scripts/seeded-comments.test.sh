@@ -29,7 +29,7 @@ PYREADER="$SHARED/template/scripts/check-comments.py"
 # The gate reads its language readers from its own folder: the run copy holds the gate with both per-stack readers beside it, as a project does.
 RUN_GATE="$T/run/scripts/check-comments.sh"
 mkdir -p "$T/run/scripts"
-cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/lib.sh" "$SHARED/template/scripts/seeded-diff.sh" "$SHARED/template-ts/scripts/check-comments.mjs" "$PYREADER" "$T/run/scripts/"
+cp "$SHARED/template/scripts/check-comments.sh" "$SHARED/template/scripts/lib.sh" "$SHARED/template/scripts/seeded-diff.sh" "$SHARED/template/scripts/check-comments.mjs" "$PYREADER" "$T/run/scripts/"
 # The characterisation driver runs every seeded helper of all three folders: one union folder, so each helper and its readers sit together.
 CHAR_SRC="$T/char-src"
 mkdir -p "$CHAR_SRC"
@@ -332,7 +332,6 @@ repo() {
   mkdir -p "$1/scripts"
   cp "$SHARED/template/scripts/check-comments."* "$1/scripts/"
   # Both readers are copied so each gate case can name its own reader; a stack-specific project is set up by its test.
-  cp "$SHARED/template-ts/scripts/check-comments."* "$1/scripts/"
   cp "$SHARED/template/scripts/seeded-diff.sh" "$1/scripts/"
   cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$1/scripts/"
   mkdir -p "$1/.claude"
@@ -407,7 +406,7 @@ has "source files are judged" "$OUT" "first push: the judged count is printed"
 lacks "typescript package is missing" "$OUT" "first push: the seeded helpers need no typescript"
 d=$T/fp-pyedit
 pyonly "$d"
-cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/scripts/"
+cp "$SHARED/template/scripts/check-comments.mjs" "$d/scripts/"
 printf 'export const x = 1; // note\n' >> "$d/scripts/check-comments.mjs"
 commit_all "$d" first
 fpush "$d"
@@ -415,7 +414,7 @@ check 1 "$EC" "first push: an edited seeded helper is judged ($OUT)"
 has "check-comments.mjs:" "$OUT" "first push: the edited helper is named"
 d=$T/fp-pycopy
 pyonly "$d"
-cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/scripts/"
+cp "$SHARED/template/scripts/check-comments.mjs" "$d/scripts/"
 cp "$d/scripts/check-comments.mjs" "$d/src/copy.mjs"
 printf 'export const x = 1; // note\n' >> "$d/src/copy.mjs"
 commit_all "$d" first
@@ -1093,7 +1092,7 @@ has "origin/other" "$OUT" "the key wins over origin/HEAD: the report names origi
 # A symlink at a seeded path is not a regular file, so it is judged, never left out.
 d=$T/fp-pylink
 pyonly "$d"
-cp "$SHARED/template-ts/scripts/check-comments.mjs" "$d/src/real.mjs"
+cp "$SHARED/template/scripts/check-comments.mjs" "$d/src/real.mjs"
 ln -s ../src/real.mjs "$d/scripts/check-comments.mjs"
 commit_all "$d" first
 fpush "$d"
@@ -1129,6 +1128,24 @@ for stack in nextjs nestjs vite-react fastapi; do
   check ran "$got" "real $stack scaffold, first push: the contract gate reaches its own judgement ($OUT)"
   lacks "first push, no base branch" "$OUT" "real $stack scaffold: the contract gate prints no first-push note"
 done
+
+# A FastAPI root with a TypeScript frontend folder: the TS reader is seeded too, so a frontend change is judged, not exit 2.
+echo "progress: fastapi root with a TypeScript frontend"
+d=$T/fp-fsfront
+cp -R "$T/real-fastapi" "$d"
+mkdir -p "$d/frontend/src"
+printf 'export const App = () => 1;\n' > "$d/frontend/src/App.tsx"
+"${GIT[@]}" init -q --bare "$d.origin"
+(cd "$d" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m frontend && "${GIT[@]}" remote add origin "$d.origin" && "${GIT[@]}" push -q origin main && "${GIT[@]}" checkout -q -b change)
+printf 'export const App = () => 2; // two\n' > "$d/frontend/src/App.tsx"
+(cd "$d" && "${GIT[@]}" add -A && "${GIT[@]}" commit -q -m edit)
+front() { OUT=$(cd "$d" && "${CLEAN_ENV[@]}" bash .claude/ci-gates.sh comments main 2>&1); EC=$?; }
+front
+check 1 "$EC" "fastapi + frontend: the comments gate judges the TypeScript change, not rc 2 ($OUT)"
+has "frontend/src/App.tsx:1" "$OUT" "fastapi + frontend: the trailing comment is reported"
+printf 'export const App = () => 3;\n' > "$d/frontend/src/App.tsx"
+front
+check 0 "$EC" "fastapi + frontend: a clean TypeScript change passes ($OUT)"
 
 # --seeded-paths lists the seeded files that still match the manifest hash and drops one that was edited.
 d=$T/real-nextjs
@@ -1267,7 +1284,7 @@ r4run -- origin/main
 check 0 "$EC" "r5 control: an argument at a real older base judges only the new commit ($OUT)"
 
 # Helper probes: a reader is needed only when the --all paths or the diff hold a file of its language; a missing, empty or linked reader that a scan needs exits 2.
-cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$SHARED/template-ts/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$CPT/scripts/"; }
+cc_tree() { CPT="$T/probe-$1"; rm -rf "$CPT"; mkdir -p "$CPT/scripts" "$CPT/proj"; cp "$SHARED/template/scripts/check-comments."* "$CPT/scripts/"; cp "$SHARED/template/scripts/lib.sh" "$PYREADER" "$CPT/scripts/"; }
 cc_run() { COUT=$(cd "$CPT/proj" && bash "$CPT/scripts/check-comments.sh" --root "$CPT/proj" --all "$@" 2>&1); CEC=$?; }
 cc_proj() { rm -rf "$CPT/proj"; mkdir -p "$CPT/proj"; }
 # a: a Python-only scan passes without the TypeScript reader.

@@ -256,6 +256,24 @@ cp "$T/p/package.json.keep" "$T/p/package.json"; rm -f "$T/p/package.json.keep"
 : >"$T/pnpm3.log"
 outl=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
 contains "lint scope: no gate wrapper in the project lints the root" 'exec eslint . -f json' "$(cat "$T/pnpm3.log")"
+# TypeScript: the rules on for a linted file and the findings per rule are recorded, so compare can excuse newly enabled rules
+mkdir -p "$T/nodebin" "$T/p/node_modules/eslint"; ln -sf "$(command -v node)" "$T/nodebin/node"
+printf '{"name":"eslint","main":"index.js"}\n' >"$T/p/node_modules/eslint/package.json"
+cat >"$T/p/node_modules/eslint/index.js" <<'JS'
+exports.ESLint = class {
+  async calculateConfigForFile() {
+    return { rules: { x: [2], '@scope/plugin/on': 'warn', 'off-word': 'off', 'off-number': [0] } };
+  }
+};
+JS
+outr=$(PATH="$T/bin3:$T/nodebin:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
+check "ts rules: only the rules that are on are listed" "@scope/plugin/on x" "$(value 'lint rules enabled' "$outr")"
+check "ts rules: findings are counted per rule, pristine copies left out" "x:1" "$(value 'lint findings by rule' "$outr")"
+printf 'throw new Error("broken config");\n' >"$T/p/node_modules/eslint/index.js"
+outr=$(PATH="$T/bin3:$T/nodebin:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
+check "ts rules: an eslint that cannot be loaded records no rule row" "" "$(value 'lint rules enabled' "$outr")"
+check "ts rules: the findings are still counted" 1 "$(value 'lint findings' "$outr")"
+rm -rf "$T/p/node_modules/eslint"
 # a complexity finding is counted once: out of lint when the complexity row is measured, kept in lint when that row is n/a
 mkdir -p "$T/bin4"
 for variant in measured na; do
@@ -412,6 +430,12 @@ TBL_TREE=dirty tbl after 30 2 80.0% 3 1.5% 2 1 >"$T/ra.md"
 bash "$SCRIPT" --compare "$T/rb.md" "$T/ra.md" >/dev/null 2>&1; check "an after table without rule rows counts every finding" 1 $?
 TBL_TREE=dirty ruled after 30 "F401:1 S101:29" "F401 I001 S101" >"$T/ra.md"
 bash "$SCRIPT" --compare "$T/b.md" "$T/ra.md" >/dev/null 2>&1; check "a before table without rule rows counts every finding" 1 $?
+
+# eslint rule names (slashes and @) are excused the same way
+ruled before 1 x:1 "x" >"$T/rb.md"
+TBL_TREE=dirty ruled after 4 "x:1 @scope/eslint-plugin/no-thing:2 no-inline-comments:1" "x @scope/eslint-plugin/no-thing no-inline-comments" >"$T/ra.md"
+outc=$(bash "$SCRIPT" --compare "$T/rb.md" "$T/ra.md"); check "findings of newly enabled eslint rules exit 0" 0 $?
+contains "newly enabled eslint rules are listed" "@scope/eslint-plugin/no-thing:2 no-inline-comments:1" "$outc"
 
 # the test total may not fall, and a rise in failures or a fall in thresholds is worse
 TBL_TESTS='0 failed of 10' tbl before 4 2 80.0% 3 1.5% 2 1 >"$T/t10.md"

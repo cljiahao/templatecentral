@@ -606,6 +606,8 @@ JS
       # The seeded pipeline file names the vitest binary; a project with no tests has no vitest, so knip would record "unlisted binary vitest" as a baseline row. ts_no_tests is the one rule that run-verify and harness-live use.
       # jscpd is the one devDependency the adopt part declares that no import reaches (the duplication gate runs it by name, and eslint-plugin-sonarjs is imported by the eslint config), so knip would report it as unused.
       kd="  // reason: the duplication gate runs jscpd by name, never from an import${NL}  \"ignoreDependencies\": [\"jscpd\"]"
+      # adopt-install step 8c installs pino-pretty, which the seeded logger names only as a transport string.
+      if [ "$STACK" = nextjs ]; then kd="  // reason: the duplication gate runs jscpd by name, and the seeded logger names pino-pretty only as a transport string; neither is imported${NL}  \"ignoreDependencies\": [\"jscpd\", \"pino-pretty\"]"; fi
       kv=
       # shellcheck disable=SC1091
       if (. "$SH/template/scripts/lib.sh" 2> /dev/null && declare -F ts_no_tests > /dev/null && ts_no_tests "$TGT"); then

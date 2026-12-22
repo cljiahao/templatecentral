@@ -184,6 +184,17 @@ l8c=$(grep -n '^8c\. ' "$DOC" | cut -d: -f1); l9=$(grep -n '^9\. ' "$DOC" | head
 for n in 8 8a 8b; do step $n; lacks "$D/step" 'step 10' "step $n records the baseline in step 11"; done
 has "$DOC" 'pip install --require-hashes -r requirements.txt' "fastapi step 1 installs a hashed lock"
 }
+# fastapi formats legacy code the way CI checks it, before the baseline run
+# shellcheck disable=SC2016 # literal CI text
+for f in "$SK"/scaffold/shared/template-ci/github-py/.github/workflows/ci.yml "$SK"/scaffold/shared/template-ci/azure-py/azure-pipelines.yml; do
+  has "$f" 'ruff format --check src/ "${t[@]}"' "py CI checks the format of src and the test folders"
+done
+# shellcheck disable=SC2016 # literal doc text
+{
+grep "^7\. Scaffold ruff set:" "$DOC" > "$D/step"; has "$D/step" 'ruff format src/ $(bash <skill-dir>/../scaffold/shared/template-py/scripts/py-test-dirs.sh)' "fastapi step 7 formats the paths CI checks"
+has "$D/step" 'commit it alone, before step 11' "fastapi step 7 commits the formatting alone before the baseline run"
+step 11; has "$D/step" 'after Phase 4 Step 4f-3 has written `.claude/harness.json`, and before Step 4f-4' "step 11 states its order against Phase 4"
+}
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"
 
 echo "adopt-parity.test (part 3 is simulated): $PASS passed, $FAIL failed"
