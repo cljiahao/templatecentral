@@ -510,6 +510,25 @@ check 2 "$(rg --check)" "audit_shared_path_exit"
 check "bash scripts/d.sh
 bash scripts/e.sh" "$(sed -n 's/^run-gates: audit: gate \[\(.*\)\] names "docs".*/\1/p' "$T/out")" "audit_shared_path_reports_each_gate_once"
 
+# a byte that is not UTF-8 does not hide the names after it, in a UTF-8 locale
+mk
+{ printf '#!/usr/bin/env bash\n# \377\ncat docs/guide.md\n'; } > "$R/scripts/d.sh"
+printf '      - run: bash scripts/d.sh\n' >> "$R/$WF"
+printf 'scripts/d.sh\tbash scripts/d.sh\n' >> "$R/scripts/run-gates.map"
+check 2 "$(rgv LC_ALL=en_US.UTF-8 --check)" "audit_non_utf8_byte_exit"
+has "$(out)" 'audit: gate [bash scripts/d.sh] names "docs"' "audit_non_utf8_byte_name_still_found"
+# a gate script the audit cannot read stops the run, it is not skipped (root reads any file, so no probe there)
+if [ "$(id -u)" -ne 0 ]; then
+  mk
+  stub d.sh <<< true
+  printf '      - run: bash scripts/d.sh\n' >> "$R/$WF"
+  printf 'scripts/d.sh\tbash scripts/d.sh\n' >> "$R/scripts/run-gates.map"
+  check 0 "$(rg --check)" "audit_readable_script_control_exit"
+  chmod 000 "$R/scripts/d.sh"
+  check 2 "$(rg --check)" "audit_unreadable_script_exit"
+  has "$(out)" "cannot search scripts/d.sh" "audit_unreadable_script_message"
+fi
+
 # --- a renamed or deleted script named in the map: the message says which row and what to do ---
 mk; rm "$R/scripts/c.sh"
 check 2 "$(rg --list)" "list_with_a_deleted_script_exit"

@@ -424,12 +424,13 @@ audit_map() {
     script=${script%% *}
     [ -f "$ROOT/$script" ] || continue
     # The script is searched as one record (RS is \001), far faster than line by line. A NUL byte is turned
-    # into a record break, so awk cannot cut the rest of the file off at it.
-    found=$(tr '\000' '\001' <"$ROOT/$script" | LC_ALL=C awk -F '\t' '
+    # into a record break, so awk cannot cut the rest of the file off at it. Both run in the C locale: in a
+    # UTF-8 locale macOS tr stops at a byte that is not UTF-8. A script that cannot be read stops the run.
+    found=$(LC_ALL=C tr '\000' '\001' <"$ROOT/$script" | LC_ALL=C awk -F '\t' '
       NR == FNR { n++; p[n] = $1; r[n] = $2; next }
       { for (i = 1; i <= n; i++) if (!f[i] && index($0, p[i])) f[i] = 1 }
       END { for (i = 1; i <= n; i++) if (f[i]) print p[i] "\t" r[i] "\t" i - 1 }
-    ' "$WORK/upats" RS=$'\001' -)
+    ' "$WORK/upats" RS=$'\001' -) || die "cannot search $script"
     seen=""
     while IFS=$'\t' read -r pp pr k; do
       [ -n "$pp" ] || continue
