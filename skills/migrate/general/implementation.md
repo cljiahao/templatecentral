@@ -30,7 +30,7 @@ Check `AGENTS.md` line 1 for a templateCentral version marker:
 
 **Baseline on every route that changes project files** (no marker, the seed or re-sync of a light adoption): after the user's yes and before the first write, run the Phase 3 A step 1 `--full` before-run; after the last write, run the Phase 3 A step 5 `--compare`. Phases 1–3 may be skipped, this step may not. The Phase 3 A step 1 before-run is this same run: take it once. A route that changes nothing takes none.
 
-**If a marker is present** → check whether `.claude/harness.json` exists:
+**If a marker is present** → check whether `.claude/harness.json` exists. The two signals answer different questions: the marker says the project is a templateCentral project and names its stack; `.claude/harness.json` says the harness is seeded, so it alone decides between refresh and seed.
 
 - **`.claude/harness.json` exists** → run the harness refresh first: load `general/harness-refresh.md` and follow it (dry run, confirm, apply, merge the `.templatecentral-new` files). When it is done, load and run **Phase 5** (5a–5c; offer 5d) for the source-level checks and the optional extras the refresh does not touch. A project that has `.claude/harness.json` never takes the Phase 1–4 path.
 

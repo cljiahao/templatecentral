@@ -143,7 +143,7 @@ check_ts() {
   if [ -f "$dir/knip.json" ] && [ ! -L "$dir/knip.json" ]; then cfg=knip.json; fi
   if [ -f "$dir/knip.jsonc" ] && [ ! -L "$dir/knip.jsonc" ]; then cfg=knip.jsonc; fi
   if [ -z "$cfg" ]; then
-    fail "$label: no knip.json or knip.jsonc, so no dead-code rule is enforced. Restore it from git (git checkout <merge-base> -- $dir/knip.jsonc)."
+    fail "$label: no knip.json or knip.jsonc, so no dead-code rule is enforced. Restore it from git (git checkout <merge-base> -- $dir/knip.jsonc). If this app never had one, add $dir/knip.jsonc with \"\$schema\" and \"entry\" (files loaded by name, not by an import)."
     return
   fi
   if [ ! -x "$dir/node_modules/.bin/knip" ]; then
