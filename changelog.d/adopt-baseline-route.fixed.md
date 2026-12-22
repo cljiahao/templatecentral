@@ -1,0 +1,1 @@
+- The adopt path's remaining `--gate-baseline` offers in the migrate docs now pass `--route adopt` and `--allow-dirty`.
