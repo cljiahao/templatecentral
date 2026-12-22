@@ -731,6 +731,7 @@ JS
     done < <(printf '%s\n' "$src")
     if [ "${#movedin[@]}" -gt 0 ]; then
       command -v python3 >/dev/null || fail "python3 is missing, so the coverage of the moved-in files (${movedin[*]}) cannot be read"
+      [ -f "$report" ] || fail "$report is missing, so the coverage of the moved-in files (${movedin[*]}) cannot be read; run the tests with coverage first"
       python3 -I - "$report" "$DIFF_COVER_FAIL_UNDER" "${movedin[@]}" <<'PY' || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
 import os, sys
 import xml.etree.ElementTree as ET

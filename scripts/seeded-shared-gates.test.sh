@@ -29,7 +29,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 # A private PATH: the system tools the gates need, linked one by one, plus the stub tools of the fixture.
 SYS="$T/sys"
 mkdir -p "$SYS"
-for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp tee paste sort uniq cut kill cp ls touch env expr sleep readlink find xargs mv tput shasum sha256sum perl node; do
+for tool in git bash sh sed awk grep egrep head tail tr wc cat rm mkdir date dirname basename mktemp tee paste sort uniq cut kill cp ls touch env expr sleep readlink find xargs mv tput shasum sha256sum perl node python3; do
   p=$(command -v "$tool" 2>/dev/null) || continue
   case "$p" in /*) ln -sf "$p" "$SYS/$tool" ;; esac
 done
@@ -375,6 +375,22 @@ YML
   run "$D" coverage
   check 1 "$EC" "$st coverage: a missing coverage report fails closed ($OUT)"
   has "tests did not run with coverage" "$OUT" "$st coverage: the message names the fix"
+  # pre-push ends in ci-gates.sh diffcover, so a file moved into src/ with no covered line fails locally as it does in CI.
+  for hits in 0 1; do
+    repo "cv-movedin-$hits-$st" "$st"
+    (cd "$D" && git checkout -q main && mkdir -p lib && printf 'five\nsix\nseven\n' > "lib/m.$st" && git add -A && git commit -q -m lib && git push -q origin main && git checkout -q -B work main && git mv "lib/m.$st" "src/m.$st" && git commit -q -m move)
+    xml="<coverage><packages><package><classes><class filename=\"src/m.$st\"><lines><line number=\"1\" hits=\"$hits\"/></lines></class></classes></package></packages></coverage>"
+    if [ "$st" = ts ]; then mkdir -p "$D/coverage"; f="$D/coverage/cobertura-coverage.xml"; else f="$D/.coverage"; fi
+    echo "$xml" > "$f"
+    touch -t 203001010000 "$f"
+    run "$D" coverage
+    if [ "$hits" = 0 ]; then
+      check 1 "$EC" "$st coverage: an untested moved-in file fails at pre-push ($OUT)"
+      has "src/m.$st has 0 of 1 lines covered" "$OUT" "$st coverage: pre-push names the untested moved-in file"
+    else
+      check 0 "$EC" "$st coverage: a covered moved-in file passes at pre-push ($OUT)"
+    fi
+  done
   repo "cv-stale-$st" "$st"
   report 100
   change_src

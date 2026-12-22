@@ -1228,6 +1228,7 @@ g checkout -q -B work main
 g mv lib/x.ts src/x.ts
 rn_run diffcover
 check 1 "$RC" "diffcover fails a moved-in file when there is no coverage report ($OUT)"
+has "$TSREP is missing, so the coverage of the moved-in files (src/x.ts) cannot be read" "$OUT" "diffcover says the coverage report of a moved-in file is missing"
 
 rn_repo rn-into-py
 g checkout -q main
