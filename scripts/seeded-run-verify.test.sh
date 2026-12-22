@@ -6,6 +6,8 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RV="$REPO_ROOT/skills/scaffold/shared/template/scripts/run-verify.sh"
+# The fixtures commit and push: they must not depend on the machine's git identity or config (a CI runner has none).
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
@@ -209,7 +211,10 @@ SK="$REPO_ROOT/skills/scaffold/shared"
 LHBIN=${LEFTHOOK_BIN:-$(command -v lefthook || true)}
 [ -n "$LHBIN" ] || LHBIN=$(ls /tmp/claude-502/gatevenv/bin/lefthook 2> /dev/null || true)
 if [ -z "$LHBIN" ] || ! "$LHBIN" version > /dev/null 2>&1; then
-  echo "seeded-run-verify.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes are skipped"
+  # CI installs a pinned lefthook, so a skip there means the install or the export broke.
+  if [ -n "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then check 0 1 "skipped under CI: live pre-push probes (no lefthook binary)"; else
+    echo "seeded-run-verify.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes are skipped"
+  fi
 else
   # live_seed <name> <ts|py> <empty|full>: a repository on main with the stubs, a bare remote (empty, or holding main and old; no remote-tracking ref, so lefthook runs the job on every push, as it does for a clone that never fetched; a fourth argument "tracked" keeps the tracking refs, and lefthook then skips the job itself on a deletion-only push), lefthook installed. Sets D and R.
   live_seed() {
