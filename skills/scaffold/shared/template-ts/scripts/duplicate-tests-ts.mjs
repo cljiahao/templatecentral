@@ -35,7 +35,7 @@ const CASE_MODIFIERS = new Set([
   'runIf',
 ]);
 const PARAM_MODIFIERS = new Set(['each', 'for']);
-// Rule 3 evidence: a call matching these (or expect*/assert*), or with credit a same-file function that makes one.
+// Rule 3 evidence: a matching call, or with credit a call to a same-file function that makes one.
 const EVIDENCE_ROOTS = new Set(['expect', 'assert', 'expectTypeOf', 'assertType', 'fail']);
 const EVIDENCE_NAMES = new Set(['assert', 'expect', 'should']);
 const EVIDENCE_PREFIX = /^(expect|assert)([A-Z_0-9]|$)/;
