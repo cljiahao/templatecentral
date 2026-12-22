@@ -122,6 +122,14 @@ add_spec() {
   printf '%s\t%s\n' "$1" "$2" >> "$specs"
 }
 
+# The paths this gate judges; prints those of the list on stdin.
+judged_paths() {
+  local p
+  while IFS= read -r p; do
+    if has_source_ext "$p" && ! is_skipped "$p"; then printf '%s\n' "$p"; fi
+  done
+}
+
 ci=0
 if in_ci; then ci=1; fi
 
@@ -259,11 +267,19 @@ else
     }
     END { for (k in r) printf "%s\t%s\n", k, r[k] }
   ' "$wd/diff" > "$wd/ranges" || die "cannot read the git diff"
+  moved=$(moved_in judged_paths --relative "$mb" -- .) || die "cannot list the renamed files (git diff failed, see the message above)"
   while IFS="$(printf '\t')" read -r f r; do
     [ "$r" != '!quoted' ] || die "a changed path needs quoting, rename it: $f"
+    case "$NL$moved$NL" in *"$NL$f$NL"*) continue ;; esac
     case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
     add_spec "$f" "$r"
   done < "$wd/ranges"
+  # A file moved in from a path this gate does not judge is new to it, so every line is judged.
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
+    add_spec "$f" all
+  done <<< "$moved"
   git ls-files -o --exclude-standard -z > "$wd/untracked.z" || die "cannot list the untracked files (git ls-files failed, see the message above)"
   while IFS= read -r -d '' f; do
     case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac

@@ -1177,6 +1177,96 @@ rn_run diffcover
 check 1 "$RC" "diffcover fails a new uncovered non-ASCII file ($OUT)"
 has "src/é.ts" "$OUT" "diffcover names the non-ASCII file"
 
+# A moved-in file is judged against the coverage report itself: diff-cover reads it as a rename and reports no line.
+cov_run() { # cov_run <report path> <source root> [<file> <hits>]...: commit the work tree, write a cobertura report, then run diffcover as CI leaves it
+  local report=$1 src=$2
+  shift 2
+  g add -A
+  g commit -q -m work
+  g update-ref refs/remotes/origin/main main
+  mkdir -p "$R/coverage"
+  { printf '<coverage><sources><source>%s</source></sources><packages><package><classes>\n' "$src"
+    while [ $# -gt 0 ]; do printf '<class filename="%s"><lines><line number="1" hits="%s"/></lines></class>\n' "$1" "$2"; shift 2; done
+    echo '</classes></package></packages></coverage>'; } > "$R/$report"
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?
+}
+TSREP=coverage/cobertura-coverage.xml
+NOLINES="No lines with coverage information in this diff."
+into_src() { # into_src <name> <diff-cover output>: lib/x.ts on the base, moved to src/x.ts on the branch
+  rn_repo "$1"
+  g checkout -q main
+  mkdir -p "$R/lib"; g mv src/big.ts lib/x.ts; g commit -q -m lib
+  g checkout -q -B work main
+  g mv lib/x.ts src/x.ts
+  echo "$2" > "$R/diff-cover.txt"
+}
+
+into_src rn-into-tested "$NOLINES"
+cov_run "$TSREP" "$R" src/x.ts 3
+check 0 "$RC" "diffcover passes a moved-in file that the tests cover ($OUT)"
+
+into_src rn-into-untested "$NOLINES"
+cov_run "$TSREP" "$R" src/x.ts 0
+check 1 "$RC" "diffcover fails a moved-in file with no covered line ($OUT)"
+has "src/x.ts has 0 of 1 lines covered" "$OUT" "diffcover names the uncovered moved-in file"
+
+into_src rn-into-mixed "Total: 1 line, Coverage: 100%"
+echo 'export const more = 2;' >> "$R/src/add.ts"
+cov_run "$TSREP" "$R" src/x.ts 0 src/add.ts 1
+check 1 "$RC" "diffcover fails an untested moved-in file next to a covered edit ($OUT)"
+has "src/x.ts has 0 of 1 lines covered" "$OUT" "diffcover names the untested moved-in file next to a covered edit"
+
+into_src rn-into-absent "Total: 1 line, Coverage: 100%"
+cov_run "$TSREP" "$R" other/src/x.ts 1
+check 1 "$RC" "diffcover fails a moved-in file that the report does not hold ($OUT)"
+has "src/x.ts is not in" "$OUT" "diffcover says the moved-in file is not in the report"
+
+rn_repo rn-into-noreport
+g checkout -q main
+mkdir -p "$R/lib"; g mv src/big.ts lib/x.ts; g commit -q -m lib
+g checkout -q -B work main
+g mv lib/x.ts src/x.ts
+rn_run diffcover
+check 1 "$RC" "diffcover fails a moved-in file when there is no coverage report ($OUT)"
+
+rn_repo rn-into-py
+g checkout -q main
+mkdir -p "$R/lib"; g mv src/big.py lib/m.py; g commit -q -m lib
+g checkout -q -B work main
+g mv lib/m.py src/m.py
+touch "$R/pyproject.toml"
+echo "$NOLINES" > "$R/diff-cover.txt"
+cov_run coverage.xml "$R/src" m.py 1
+check 0 "$RC" "diffcover reads a report whose file names are relative to a source root ($OUT)"
+
+# The comment shape rules judge a file moved in from an unjudged path as new.
+for from in noted.txt dist/t.ts src/components/ui/t.ts migrations/t.ts; do
+  rn_repo "rn-shape-${from//\//-}"
+  g checkout -q main
+  mkdir -p "$R/$(dirname "$from")"
+  echo 'export const t = 1; // trailing note' > "$R/$from"
+  g add -A -f; g commit -q -m from
+  g checkout -q -B work main
+  g mv "$from" src/t.ts
+  rn_run comments
+  check 1 "$RC" "comments gate applies the shape rules to a file moved in from $from ($OUT)"
+  has "src/t.ts" "$OUT" "comments gate names the file moved in from $from"
+done
+rn_repo rn-shape-inside
+g checkout -q main
+echo 'export const t = 1; // trailing note' > "$R/src/t.ts"
+g add -A; g commit -q -m from
+g checkout -q -B work main
+g mv src/t.ts src/u.ts
+rn_run comments
+check 0 "$RC" "comments gate leaves the shape of a pure rename between judged paths alone ($OUT)"
+
+# The changelog gate sees a non-ASCII source file.
+rn_repo cl-utf8
+echo 'export const e = 1;' > "$R/src/é.ts"
+rn_run changelog
+check 1 "$RC" "changelog gate asks for an entry when only a non-ASCII file changed ($OUT)"
+
 # A git failure while listing the renames fails the gate.
 for gate in diffcover comments; do
   rn_repo "rn-gitfail-$gate"

@@ -452,4 +452,17 @@ _hl_sum() {
 }
 
 # tc_lib_loaded: a sentinel the callers test right after sourcing. An emptied or truncated lib.sh still sources without error, so the callers check for this function and exit 2 when it is missing.
+# moved_in <filter> <git diff argument>...: prints, one per line, each file renamed into its path from a path the gate does not judge. <filter> is the gate's function that keeps, from a path list on stdin, the paths it judges. Exit 2: git, mktemp or the filter failed.
+moved_in() {
+  local filter=$1 list a b kept rc=0
+  shift
+  list=$(mktemp "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/moved.XXXXXX") || return 2
+  git diff -M -z --name-status --diff-filter=R "$@" > "$list" || { rm -f "$list"; return 2; }
+  while IFS= read -r -d '' _ && IFS= read -r -d '' a && IFS= read -r -d '' b; do
+    kept=$(printf '%s\n' "$a" | "$filter") || { rc=2; break; }
+    [ -n "$kept" ] || printf '%s\n' "$b"
+  done < "$list"
+  rm -f "$list"
+  return "$rc"
+}
 tc_lib_loaded() { :; }
