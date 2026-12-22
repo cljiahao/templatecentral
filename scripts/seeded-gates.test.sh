@@ -34,10 +34,22 @@ EOS
 chmod +x "$T/dc-stub/diff-cover"
 export PATH="$T/dc-stub:$PATH"
 # cov_report: the report a test run leaves (coverage.xml for a Python repo), newer than every source file, unless the case made its own.
-cov_report() {
+cov_report() { # an empty report, unless the test wrote its own
   local f=coverage/cobertura-coverage.xml
   [ ! -f "$R/pyproject.toml" ] || f=coverage.xml
   [ -f "$R/$f" ] || { mkdir -p "$R/coverage"; echo '<coverage/>' > "$R/$f"; touch -t 203001010000 "$R/$f"; }
+}
+# listed_report: a report that lists every code file of the repo with line 1 run.
+listed_report() {
+  local f=coverage/cobertura-coverage.xml p
+  [ ! -f "$R/pyproject.toml" ] || f=coverage.xml
+  mkdir -p "$R/coverage"
+  {
+    printf '<coverage><packages><package><classes>'
+    (cd "$R" && git ls-files) | grep -E '[.](py|ts|tsx|js|jsx)$' | while IFS= read -r p; do printf '<class filename="%s"><lines><line number="1" hits="1"/></lines></class>' "$p"; done
+    printf '</classes></package></packages></coverage>\n'
+  } > "$R/$f"
+  touch -t 203001010000 "$R/$f"
 }
 
 # newrepo <name>: a repo on main holding the seeded scripts and one source file with its test.
@@ -295,6 +307,7 @@ hasnt "syntax error" "$OUT" "diffcover runs under /bin/bash 3.2 without a syntax
 has "Do not exclude the files." "$OUT" "diffcover message says how to fix"
 
 dc_repo dc-good src/more.ts
+listed_report
 printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover passes when the report has lines"
@@ -326,7 +339,7 @@ check 1 "$RC" "diffcover fails in CI when the base is missing"
 check "$LOCAL" "$OUT" "local and CI print the same message for a missing base"
 # base forms: main, origin/main, refs/heads/main and refs/remotes/origin/main all name origin/main; none doubles the prefix
 dc_repo dc-forms src/more.ts
-cov_report
+listed_report
 for form in main origin/main refs/heads/main refs/remotes/origin/main; do
   : > "$T/dc.log"
   OUT=$(cd "$R" && clean env FAKE_DC_LOG="$T/dc.log" /bin/bash .claude/ci-gates.sh diffcover "$form" 2>&1); RC=$?
@@ -364,7 +377,7 @@ has "is older than src/more.ts" "$OUT" "the stale report message names the file"
 for row in "90 90" "50 80"; do
   read -r line want <<< "$row"
   dc_repo "dc-floor-$line" src/more.ts
-  cov_report
+  listed_report
   mkdir -p "$R/.github/workflows"
   printf '          pipx run "diff-cover==11.0.3" x.xml --fail-under=%s | tee x.txt\n' "$line" > "$R/.github/workflows/ci.yml"
   : > "$T/dc.log"
@@ -375,7 +388,7 @@ done
 
 # The runner: the installed diff-cover only when it is the pinned version; only CI downloads one.
 dc_repo dc-runner src/more.ts
-cov_report
+listed_report
 mkdir -p "$T/pipx-stub"
 printf '#!/bin/bash\necho "pipx $*" >> "%s"\necho "Coverage: 100%%"\n' "$T/pipx.log" > "$T/pipx-stub/pipx"
 chmod +x "$T/pipx-stub/pipx"
@@ -393,7 +406,7 @@ EMPTY='No lines with coverage information in this diff.'
 for f in app/page.tsx lib/legacy.ts pages/index.tsx components/a.tsx middleware.ts; do
   dc_repo "app-code-${f//\//-}" README.md
   mkdir -p "$R/$(dirname "$f")"; printf 'export function f(): number {\n  return 1;\n}\n' > "$R/$f"; g add -A; g commit -q -m code
-  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"; echo '<coverage/>' > "$R/coverage.tmp"; mkdir -p "$R/coverage"; mv "$R/coverage.tmp" "$R/coverage/cobertura-coverage.xml"; touch -t 203001010000 "$R/coverage/cobertura-coverage.xml"
   dc
   check 1 "$RC" "diffcover judges $f ($OUT)"
   has "the coverage report has no lines for it ($f)" "$OUT" "diffcover names $f"
@@ -437,6 +450,56 @@ sed -i.bak 's|src/doc.py|src/other.py|' "$R/coverage.xml"; rm "$R/coverage.xml.b
 dc
 check 1 "$RC" "diffcover fails a changed file that the report does not list ($OUT)"
 has "the coverage report has no lines for it (src/doc.py)" "$OUT" "the unlisted file is named"
+
+# A report written by hand: xml_report <file> <name> <"line:hits ..."> [<name> <"...">]
+xml_report() {
+  local out=$1 p; shift
+  mkdir -p "$(dirname "$out")"
+  { printf '<coverage><packages><package><classes>'
+    while [ $# -gt 0 ]; do printf '<class filename="%s"><lines>' "$1"; for p in $2; do printf '<line number="%s" hits="%s"/>' "${p%:*}" "${p#*:}"; done; printf '</lines></class>'; shift 2; done
+    printf '</classes></package></packages></coverage>\n'; } > "$out"
+  touch -t 203001010000 "$out"
+}
+COVERED='Coverage: 100%'
+# An app file the report does not list fails even when diff-cover printed lines for another file.
+for f in lib/legacy.ts app/page.tsx; do
+  dc_repo "mixed-${f//\//-}" src/more.ts
+  mkdir -p "$R/$(dirname "$f")"; echo 'export const l = 1;' > "$R/$f"; g add -A; g commit -q -m untested
+  xml_report "$R/coverage/cobertura-coverage.xml" src/more.ts "1:1"
+  printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+  dc
+  check 1 "$RC" "diffcover fails $f missing from the report next to a covered file ($OUT)"
+  has "the coverage report has no lines for it ($f)" "$OUT" "the unlisted $f is named"
+done
+# A path with a space is read as one file.
+dc_repo spaced src/more.ts
+echo 'export const s = 1;' > "$R/src/my page.ts"; g add -A; g commit -q -m spaced
+xml_report "$R/coverage/cobertura-coverage.xml" src/more.ts "1:1"
+printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+dc
+check 1 "$RC" "diffcover fails an unlisted file with a space in its path ($OUT)"
+has "the coverage report has no lines for it (src/my page.ts)" "$OUT" "the spaced path is named whole"
+# An edit further down an unchanged statement: the statement must have run.
+cont_repo() { # cont_repo <name> <hits of the statement that starts at line 2>
+  newrepo "$1"
+  printf 'export function f(a: number): number {\n  return (\n    a + 1\n  );\n}\n' > "$R/src/multi.ts"
+  g add -A; g commit -q -m multi; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf 'export function f(a: number): number {\n  return (\n    a + 2\n  );\n}\n' > "$R/src/multi.ts"
+  g add -A; g commit -q -m edit
+  xml_report "$R/coverage/cobertura-coverage.xml" src/multi.ts "1:1 2:$2"
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"
+}
+cont_repo cont-untested 0
+dc
+check 1 "$RC" "diffcover fails an edited continuation line of a statement no test runs ($OUT)"
+has "src/multi.ts line 3 changes the statement that starts at line 2, which no test runs" "$OUT" "the continuation message"
+printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+dc
+check 1 "$RC" "the continuation check runs when diff-cover printed lines too ($OUT)"
+cont_repo cont-tested 3
+dc
+check 0 "$RC" "diffcover passes an edited continuation line of a statement that ran ($OUT)"
 
 # A TypeScript project with no tests yet passes a direct run, as CI and pre-push do.
 dc_repo dc-testless src/more.ts
@@ -506,6 +569,7 @@ dcgit() { # dcgit <arg-fragment>
   RC=$?
 }
 dc_repo dc-git src/more.ts
+listed_report
 printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/fake-dc.txt"
 dcgit 'zzz-never'
 check 0 "$RC" "git stub control: a working git reaches the passing report ($OUT)"

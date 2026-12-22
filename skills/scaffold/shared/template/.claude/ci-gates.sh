@@ -796,12 +796,18 @@ def report_lines(report):
     "${dc[@]}" "$report" --compare-branch="$base" --fail-under="$floor" 2>&1 | tee "$out" || fail "diff-cover failed (above): changed lines are under $floor% coverage or the tool could not run; add tests"
     [ -s "$out" ] || fail "diff-cover wrote no report; check that diff-cover==$DIFF_COVER_VERSION runs"
     # diff-cover reads a moved-in file as a rename, so its lines are not in the diff-cover result: each one is checked in the coverage report instead.
-    src=$(printf '%s\n' "$all" | measured_paths) || exit 1
-    movedin=(); others=""
+    movedin=(); others=()
     while IFS= read -r f; do
       [ -n "$f" ] || continue
-      case $'\n'"$moved"$'\n' in *$'\n'"$f"$'\n'*) movedin+=("$f") ;; *) others="$others$f " ;; esac
-    done < <(printf '%s\n' "$src")
+      case $'\n'"$moved"$'\n' in *$'\n'"$f"$'\n'*) movedin+=("$f") ;; *) others+=("$f") ;; esac
+    done < <(printf '%s\n' "$all")
+    src=$(printf '%s\n' "$all" | measured_paths) || exit 1
+    # A moved-in file counts only when it is app code.
+    mapp=()
+    for f in "${movedin[@]+"${movedin[@]}"}"; do
+      case $'\n'"$src"$'\n' in *$'\n'"$f"$'\n'*) mapp+=("$f") ;; *) others+=("$f") ;; esac
+    done
+    movedin=("${mapp[@]+"${mapp[@]}"}")
     if [ "${#movedin[@]}" -gt 0 ]; then
       command -v python3 >/dev/null || fail "python3 is missing, so the coverage of the moved-in files (${movedin[*]}) cannot be read"
       python3 -I -c "$REPORT_PY"'
@@ -821,31 +827,65 @@ for f in files:
 sys.exit(bad)
 ' "$report" "$floor" "${movedin[@]}" || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
     fi
-    dc_rc=1
-    [ -z "$others" ] || { dc_rc=0; grep -q "No lines with coverage information" "$out" || dc_rc=$?; }
-    [ "$dc_rc" -le 1 ] || fail "cannot read $out (grep exit $dc_rc)"
-    if [ "$dc_rc" -eq 0 ]; then
-      # diff-cover saw no measurable line in the diff. That is right for a change inside a docstring, a multi-line string or a type declaration: the report lists the file and none of the added lines. A file the report does not list was not measured, and a listed added line means the report and diff-cover disagree; both fail.
+    # diff-cover judges only the lines the report lists, so what it cannot see is checked here, file by file and whatever it printed. An app file must be in the report. A report lists a statement by its first line, so an edit further down an unchanged statement adds no listed line: that statement (the nearest listed line above the added one) must have run. An added line under an added statement is left to diff-cover. A docstring or type change in code that ran passes.
+    if [ "${#others[@]}" -gt 0 ]; then
       command -v python3 >/dev/null || fail "python3 is missing, so the coverage report cannot be read"
-      added=$(for f in $others; do
-        dtext=$(file_diff "$renames" "$moved" "$f") || exit 1
-        printf '%s\n' "$dtext" | awk -v f="$f" '/^@@/ { split($3, a, ","); n = substr(a[1], 2) + 0; inbody = 1; next } inbody && /^[+]/ { print f "\t" n; n++; next } inbody && /^ / { n++ }'
-      done) || fail "cannot read the diff of the changed source against $base"
-      nl_rc=0
-      printf '%s\n' "$added" | python3 -I -c "$REPORT_PY"'
-report = sys.argv[1]
-hits = report_lines(report)
-bad = 0
+      dc_rc=0; grep -q "No lines with coverage information" "$out" || dc_rc=$?
+      [ "$dc_rc" -le 1 ] || fail "cannot read $out (grep exit $dc_rc)"
+      nothing=$((1 - dc_rc))
+      rows=""
+      for f in "${others[@]}"; do
+        dtext=$(file_diff "$renames" "$moved" "$f") || fail "cannot read the diff of $f against $base"
+        is_py=0; case "$f" in *.py) is_py=1 ;; esac
+        is_app=0; case $'\n'"$src"$'\n' in *$'\n'"$f"$'\n'*) is_app=1 ;; esac
+        # One row per added line: file, app code or not, line number, code or not (blank and comment-only lines are not).
+        r=$(printf '%s\n' "$dtext" | f="$f" app="$is_app" awk -v py="$is_py" '
+          /^@@/ { split($3, a, ","); n = substr(a[1], 2) + 0; inbody = 1; next }
+          inbody && /^[+]/ {
+            t = substr($0, 2); sub(/^[ \t]+/, "", t); code = 1
+            if (t == "") code = 0
+            else if (py == 1) { if (t ~ /^#/) code = 0 }
+            else if (t ~ /^(\/\/|\/\*|\*\/|\*( |$))/) code = 0
+            print ENVIRON["f"] "\t" ENVIRON["app"] "\t" n "\t" code; n++; next
+          }
+          inbody && /^ / { n++ }') || fail "cannot scan the diff of $f"
+        [ -n "$r" ] || fail "no added line could be read from the diff of $f, so it cannot be checked against $report"
+        rows="$rows$r
+"
+      done
+      printf '%s' "$rows" | python3 -I -c "$REPORT_PY"'
+report, nothing = sys.argv[1], sys.argv[2] == "1"
+found = report_lines(report)
+added = {}
 for row in sys.stdin.read().splitlines():
-    name, number = row.split("\t")
-    lines = hits.get(os.path.realpath(name))
-    if lines is None or number in lines:
-        bad = 1
+    name, app, number, code = row.rsplit("\t", 3)
+    added.setdefault((name, app == "1"), {})[int(number)] = code == "1"
+unlisted, bad = [], 0
+for (name, app), rows in added.items():
+    lines = found.get(os.path.realpath(name))
+    if lines is None:
+        if app:
+            unlisted.append(name)
+        continue
+    listed = {int(k): v for k, v in lines.items()}
+    if nothing and any(n in listed for n in rows):
+        unlisted.append(name)
+        continue
+    for n, code in sorted(rows.items()):
+        above = [k for k in listed if k < n]
+        if not code or n in listed or not above:
+            continue
+        start = max(above)
+        if start not in rows and listed[start] == 0:
+            print("diffcover: %s line %d changes the statement that starts at line %d, which no test runs" % (name, n, start))
+            bad = 1
+            break
+if unlisted:
+    print("diffcover: source changed but the coverage report has no lines for it (%s). The tests did not run with coverage, or the report is stale or does not include that folder (vitest coverage.include, pytest --cov); fix that and regenerate it. Do not exclude the files." % " ".join(sorted(unlisted)))
+    bad = 1
 sys.exit(bad)
-' "$report" || nl_rc=$?
-      [ "$nl_rc" -eq 0 ] || fail "source changed but the coverage report has no lines for it ($(printf '%s' "$src" | tr '\n' ' ')). The tests did not run with coverage, or the report is stale or does not include that folder (vitest coverage.include, pytest --cov); fix that and regenerate it. Do not exclude the files."
-      echo "diffcover: the changed lines hold nothing to run (docstring, string or type only) — passed"
-      exit 0
+' "$report" "$nothing" || fail "changed lines are not covered or not measured (above); add tests or measure the folder"
+      if [ "$nothing" -eq 1 ]; then echo "diffcover: the changed lines hold nothing to run (docstring, string or type only) — passed"; exit 0; fi
     fi
     echo "diffcover: the coverage report covers the changed source lines"
     ;;

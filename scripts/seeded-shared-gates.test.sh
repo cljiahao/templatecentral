@@ -171,9 +171,14 @@ seal() {
 change_src() { printf 'three\nfour\n' >> "$(src_file)"; commit_all; }
 # report <pct>: writes the coverage report a verify run leaves, newer than the change (python projects hold it in .coverage and convert it).
 report() {
-  if [ -f "$D/package.json" ]; then mkdir -p "$D/coverage"; echo "<!-- pct=$1 -->" > "$D/coverage/cobertura-coverage.xml"; else echo "<!-- pct=$1 -->" > "$D/.coverage"; fi
+  local f=coverage/cobertura-coverage.xml x stamp p
+  if [ -f "$D/package.json" ]; then stamp=$f; else stamp=.coverage; fi
+  mkdir -p "$D/coverage"
+  x="<!-- pct=$1 --><coverage><packages><package><classes>"
+  for p in $(cd "$D" && git ls-files | grep -E '[.](py|ts|tsx|js|jsx)$'); do x="$x<class filename=\"$p\"><lines><line number=\"1\" hits=\"1\"/></lines></class>"; done
+  echo "$x</classes></package></packages></coverage>" > "$D/$stamp"
   # A fixed mtime in the future keeps the order of the files exact without sleeping.
-  if [ -f "$D/package.json" ]; then touch -t 203001010000 "$D/coverage/cobertura-coverage.xml"; else touch -t 203001010000 "$D/.coverage"; fi
+  touch -t 203001010000 "$D/$stamp"
 }
 
 # ---- static wiring: the lefthook files and gates.txt call this script, hold no threshold and run the coverage entry inside verify, after the tests ----
