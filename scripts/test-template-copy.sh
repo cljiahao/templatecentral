@@ -611,6 +611,31 @@ refuses tree_with_symlink_is_refused "$sk" "template template-ts" "$T/o1"
 sk=$(alt_skill treeempty); mkdir -p "$sk/shared/template/zz-empty"; mkdir -p "$T/o2"
 refuses tree_with_empty_dir_is_refused "$sk" "template template-ts" "$T/o2"
 
+# the one excused artefact: Claude Code leaves an empty .claude/.cc-writes where a session cd'd, at any depth of a tree
+sk=$(alt_skill ccwrites); mkdir -p "$sk/shared/template/.claude/.cc-writes" "$sk/shared/template/scripts/.claude/.cc-writes" "$sk/shared/template-ts/.claude/.cc-writes" "$T/o5" "$T/o5-clean"
+run_step0 "$T/o5-clean" ts >/dev/null 2>&1
+saved=$SK; SK=$sk; out=$(run_step0 "$T/o5" ts); ec=$?; SK=$saved
+check 0 "$ec" "empty_cc_writes_in_a_tree_is_ignored ($out)"
+check "$(snap "$T/o5-clean")" "$(snap "$T/o5")" "empty_cc_writes_is_not_copied: the project equals a copy from a clean tree"
+
+# everything near that artefact is still refused, each with its message
+cc_refused() { # cc_refused <name> <message substring> — plants are already in $T/alt-<name>
+  local tgt="$T/cc-$1" saved=$SK out ec
+  mkdir -p "$tgt"
+  SK=$T/alt-$1/scaffold; out=$(run_step0 "$tgt" ts); ec=$?; SK=$saved
+  check 1 "$([[ $ec -ne 0 && "$out" == *"$2"* && "$out" == *"$STOPLINE"* ]] && echo 1 || echo 0)" "$1: refused and the message names the cause ($out)"
+  check "" "$(ls -A "$tgt")" "$1: nothing copied"
+}
+ODD="holds a symlink or an empty directory"
+sk=$(alt_skill ccfile); mkdir -p "$sk/shared/template/.claude/.cc-writes"; printf 'x\n' > "$sk/shared/template/.claude/.cc-writes/zz"
+cc_refused ccfile ".claude/.cc-writes/zz"
+sk=$(alt_skill ccdir); mkdir -p "$sk/shared/template/.claude/.cc-writes/zz"; cc_refused ccdir "$ODD"
+sk=$(alt_skill cclink); ln -s /etc "$sk/shared/template/.claude/.cc-writes"; cc_refused cclink "$ODD"
+sk=$(alt_skill ccname); mkdir -p "$sk/shared/template/.cc-writes"; cc_refused ccname "$ODD"
+sk=$(alt_skill ccother); mkdir -p "$sk/shared/template/.claude/zz-empty"; cc_refused ccother "$ODD"
+sk=$(alt_skill ccasfile); mkdir -p "$sk/shared/template/scripts/.claude"; : > "$sk/shared/template/scripts/.claude/.cc-writes"
+cc_refused ccasfile "scripts/.claude/.cc-writes"
+
 # a read-only plugin cache must not leave read-only directories in the project
 sk=$(alt_skill readonly); chmod -R a-w "$sk/shared/template" "$sk/shared/template-ts"; tgt="$T/o3"; mkdir -p "$tgt"
 saved=$SK; SK=$sk; out=$(run_step0 "$tgt" ts); ec=$?; SK=$saved

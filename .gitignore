@@ -73,3 +73,6 @@ docs/superpowers/specs/
 # Claude Code local settings (machine-specific, not project config)
 .claude/settings.local.json
 
+
+# Claude Code runtime folder, left where a session cd'd
+skills/**/.claude/.cc-writes

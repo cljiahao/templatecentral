@@ -879,7 +879,8 @@ if [ "$PART" = ci ] && [ "$CI" = none ]; then
 fi
 for t in $SEL; do
   [ -n "$(find "$SK/$t" -type f 2>/dev/null | head -n 1)" ] || stop "no files under $SK/$t"
-  [ -z "$(find "$SK/$t" \( -type l -o -type d -empty \) 2>/dev/null | head -n 1)" ] || stop "$SK/$t holds a symlink or an empty directory"
+  # Claude Code leaves an empty .claude/.cc-writes where a session cd'd. It is the one empty directory excused; only listed files are copied, so it never reaches the project.
+  [ -z "$(find "$SK/$t" \( -type l -o \( -type d -empty ! -path '*/.claude/.cc-writes' \) \) 2>/dev/null | head -n 1)" ] || stop "$SK/$t holds a symlink or an empty directory"
 done
 [ -s "$SK/template.manifest" ] || stop "$SK/template.manifest is missing or empty"
 plan=$(awk -v sel="$SEL" '

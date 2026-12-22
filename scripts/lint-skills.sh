@@ -1704,7 +1704,8 @@ for tree in want_trees:
         print(f"{root}: symlink in a template tree")
         continue
     for dp, ds, fs in os.walk(root):
-        if not ds and not fs and dp != root:
+        # Claude Code leaves an empty .claude/.cc-writes where a session cd'd; tc-copy.sh excuses the same path.
+        if not ds and not fs and dp != root and not dp.endswith("/.claude/.cc-writes"):
             print(f"{dp}: empty directory in a template tree")
         for name in ds + fs:
             if os.path.islink(os.path.join(dp, name)):
