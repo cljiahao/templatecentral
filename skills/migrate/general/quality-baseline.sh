@@ -319,6 +319,8 @@ def cover(txt):
 try:
     if k == "eslint":
         print(sum(len(x["messages"]) for x in json.load(open(f)) if not skip(x["filePath"])))
+    elif k == "eslint-nocx":
+        print(sum(1 for x in json.load(open(f)) if not skip(x["filePath"]) for m in x["messages"] if m.get("ruleId") != "sonarjs/cognitive-complexity"))
     elif k == "sonar":
         print(sum(1 for x in json.load(open(f)) for m in x["messages"] if m.get("ruleId") == "sonarjs/cognitive-complexity"))
     elif k == "list":
@@ -380,6 +382,7 @@ try {
   const txt = fs.readFileSync(f, "utf8");
   const j = () => JSON.parse(txt);
   if (k === "eslint") console.log(j().reduce((n, x) => n + (skip(x.filePath) ? 0 : x.messages.length), 0));
+  else if (k === "eslint-nocx") console.log(j().reduce((n, x) => n + (skip(x.filePath) ? 0 : x.messages.filter((m) => m.ruleId !== "sonarjs/cognitive-complexity").length), 0));
   else if (k === "sonar") console.log(j().reduce((n, x) => n + x.messages.filter((m) => m.ruleId === "sonarjs/cognitive-complexity").length, 0));
   else if (k === "list") console.log(j().filter((x) => !skip(x.filename || "")).length);
   else if (k === "jscpd") console.log(j().statistics.total.percentage);
@@ -537,7 +540,7 @@ fi
 : >"$S/stamp"
 
 NA_NOSTACK="n/a (no package.json, pyproject.toml or requirements file)"
-LINT=$NA_NOSTACK TYPES=$NA_NOSTACK TESTS=$NA_NOSTACK TESTRC=$NA_NOSTACK SECS=$NA_NOSTACK COV=$NA_NOSTACK CPLX=$NA_NOSTACK DUP=$NA_NOSTACK
+LINT_NOCX='' LINT=$NA_NOSTACK TYPES=$NA_NOSTACK TESTS=$NA_NOSTACK TESTRC=$NA_NOSTACK SECS=$NA_NOSTACK COV=$NA_NOSTACK CPLX=$NA_NOSTACK DUP=$NA_NOSTACK
 TOOLS=
 
 # ---------------------------------------------------------------- TypeScript
@@ -619,7 +622,7 @@ measure_typescript() {
     fi
     limited "$S/eslint.log" pnpm exec eslint "${eargs[@]}" -f json -o "$S/eslint.json"
     local n; n=$(jval eslint "$S/eslint.json" "$S/exempt.txt" "$P")
-    if [ -n "$n" ]; then LINT=$n; else LINT="n/a (failed: eslint failed, exit $RC)"; fi
+    if [ -n "$n" ]; then LINT=$n; LINT_NOCX=$(jval eslint-nocx "$S/eslint.json" "$S/exempt.txt" "$P"); else LINT="n/a (failed: eslint failed, exit $RC)"; fi
   else LINT="n/a (no eslint.config.*)"; fi
 
   # Types: tsc has no machine-readable output; count its own `error TS` lines from the captured file.
@@ -799,6 +802,8 @@ strip_comments() {
 # seeded_excl <file>: the exclusion entries the harness itself writes into a project file, one per line, read at run time from the plugin's own files so there is no second copy to drift:
 # the `ignore` array of the seeded .jscpd.json for the project's stack (template-ts or template-py), and for eslint.config.* the ignores in scaffold/shared/seeded-ignores.txt, which the
 # adopt scripts (tc-copy.sh, refresh-toolchain.sh) read too. `scripts=` there lists script names; drop_seeded matches them as scripts/NAME.mjs or a brace list of them.
+# For pyproject.toml, the quoted entries of the fastapi template's ruff extend-exclude array and, as `line:` entries, its per-file-ignores lines (a glob with its rule codes; compare counts the codes, so a line is exempt only whole, with the same glob and codes).
+# For eslint.config.* it also lists the seeded hook files in the project's own .claude/seeded-paths.txt that the plugin's template.manifest also ships.
 # They are the harness's, not the project's, so a compare right after a clean adoption does not report them as added exclusions. A file that cannot be found or parsed exempts nothing: the count then rises, which is the safe direction.
 seeded_excl() {
   local sh=$QB_GEN/../../scaffold/shared t
@@ -811,10 +816,26 @@ for e in json.load(open(sys.argv[1])).get("ignore", []):
     if isinstance(e, str) and "\n" not in e: print(e)' "$t" 2>/dev/null
       elif have node; then node -e 'for (const e of (JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ignore || [])) if (typeof e === "string" && !e.includes("\n")) console.log(e)' "$t" 2>/dev/null
       fi ;;
+    pyproject.toml)
+      t=$sh/../fastapi/template/pyproject.toml
+      [ -f "$t" ] || return 0
+      awk '/^\[/ { sec = $0; ex = 0; next }
+        sec == "[tool.ruff]" && /^extend-exclude[ \t]*=/ { ex = 1; next }
+        ex && /^\]/ { ex = 0; next }
+        ex { if (match($0, /"[^"]+"/)) print substr($0, RSTART + 1, RLENGTH - 2); next }
+        sec == "[tool.ruff.lint.per-file-ignores]" && /^"[^"]*"[ \t]*=[ \t]*\[/ { print "line:" $0 }' "$t" ;;
     eslint.config.*)
       [ -f "$sh/seeded-ignores.txt" ] || return 0
       sed -n -e 's/^coverage-ignore=//p' -e 's/^base-ignore=//p' "$sh/seeded-ignores.txt"
-      sed -n 's/^scripts=//p' "$sh/seeded-ignores.txt" | tr ' ' '\n' | sed '/^$/d; s|^|scripts/|; s|$|.mjs|' ;;
+      sed -n 's/^scripts=//p' "$sh/seeded-ignores.txt" | tr ' ' '\n' | sed '/^$/d; s|^|scripts/|; s|$|.mjs|'
+      # the seeded hook files the project's own .claude/seeded-paths.txt records: refresh-toolchain.sh ignores exactly those (same filter), so they are the harness's too
+      if [ -f "$P/.claude/seeded-paths.txt" ] && [ ! -L "$P/.claude/seeded-paths.txt" ]; then
+        # Only paths the plugin ships (its template.manifest, the path transform of compute_exempt) count: a path the project adds to the file is its own code. No manifest exempts nothing.
+        [ -f "$sh/template.manifest" ] || return 0
+        grep -E '^\.claude/[A-Za-z0-9._/-]+\.[cm]?[jt]s$' "$P/.claude/seeded-paths.txt" | grep -vE '\.\.|\.d\.[cm]?ts$|^\.claude/\.harness-base/' \
+          | awk 'FILENAME == ARGV[1] { s[$0] = 1; next } ($0 in s)' \
+            <(awk '/^#/ || NF == 0 { next } { p = $1; sub(/^[^\/]*\//, "", p); if ($1 ~ /^template-ci\//) sub(/^[^\/]*\//, "", p); sub(/\.tmpl$/, "", p); print p }' "$sh/template.manifest") - || true
+      fi ;;
   esac
 }
 
@@ -823,7 +844,8 @@ for e in json.load(open(sys.argv[1])).get("ignore", []):
 drop_seeded() {
   local list; list=$(seeded_excl "$1" 2>/dev/null) || list=
   if [ -z "$list" ]; then cat; return; fi
-  LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n"); for (i = 1; i <= n; i++) S[L[i]] = 1 }
+  LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n")
+      for (i = 1; i <= n; i++) { if (L[i] ~ /^line:/) { w = substr(L[i], 6); gsub(/[ \t]/, "", w); W[w]++ } else S[L[i]] = 1 } }
     function seeded(t,  inner, k, parts, m) {
       if (t in D) return 0
       if (t in S) { D[t] = 1; return 1 }
@@ -832,7 +854,9 @@ drop_seeded() {
         for (k = 1; k <= m; k++) if (!(("scripts/" parts[k] ".mjs") in S)) return 0
         D[t] = 1; return 1 }
       return 0 }
-    { s = $0; out = ""
+    { w = $0; gsub(/[ \t]/, "", w)
+      if ((w in W) && WD[w] < W[w]) { WD[w]++; print ""; next }
+      s = $0; out = ""
       while (match(s, /["\047][^"\047]*["\047]/)) {
         tok = substr(s, RSTART, RLENGTH); inner = substr(tok, 2, RLENGTH - 2); q = substr(tok, 1, 1)
         a = out substr(s, 1, RSTART - 1); b = substr(s, RSTART + RLENGTH)
@@ -1067,6 +1091,8 @@ NA_STATIC="n/a (static mode: nothing was run)"
 if [ "$MODE" = full ]; then
   case "$STACK" in
     typescript) measure_typescript; complexity_typescript
+      # A complexity finding is counted once, in the complexity row: dropped from lint only when that row was measured, so a run with the row n/a keeps every finding in lint.
+      if [ -n "${LINT_NOCX:-}" ] && printf '%s' "$CPLX" | grep -Eqx '[0-9]+'; then LINT=$LINT_NOCX; fi
       TOOLS="${TOOLS}eslint $ESLINT_VERSION, typescript-eslint $TSESLINT_VERSION, eslint-plugin-sonarjs $SONARJS_VERSION" ;;
     python) measure_python; complexity_python ;;
   esac

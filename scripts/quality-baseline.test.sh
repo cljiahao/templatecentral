@@ -242,6 +242,28 @@ cp "$T/p/package.json.keep" "$T/p/package.json"; rm -f "$T/p/package.json.keep"
 : >"$T/pnpm3.log"
 outl=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
 contains "lint scope: no gate wrapper in the project lints the root" 'exec eslint . -f json' "$(cat "$T/pnpm3.log")"
+# a complexity finding is counted once: out of lint when the complexity row is measured, kept in lint when that row is n/a
+mkdir -p "$T/bin4"
+for variant in measured na; do
+  cat >"$T/bin4/pnpm" <<SH
+#!/usr/bin/env bash
+out=; while [ \$# -gt 0 ]; do case "\$1" in -o) out=\$2 ;; --outputFile=*) out=\${1#*=} ;; esac; shift; done
+case "\$out" in
+  *eslint.json) printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"x"},{"ruleId":"sonarjs/cognitive-complexity"}]}]' >"\$out" ;;
+  *cc.json) [ "$variant" = measured ] && printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"sonarjs/cognitive-complexity"}]}]' >"\$out" ;;
+  *vitest.json) echo '{"numFailedTests":0,"numTotalTests":3}' >"\$out" ;;
+  ?*) echo '[]' >"\$out" ;;
+esac
+exit 0
+SH
+  chmod +x "$T/bin4/pnpm"
+  outx=$(PATH="$T/bin4:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
+  if [ "$variant" = measured ]; then
+    check "complexity measured: the finding is in the complexity row only" "1|1" "$(value 'lint findings' "$outx")|$(value 'complexity over 15' "$outx")"
+  else
+    check "complexity row n/a: the finding stays in lint" 2 "$(value 'lint findings' "$outx")"
+  fi
+done
 # a real test failure with no provider still reads as failed
 mkdir -p "$T/bin3"
 sed 's/"numFailedTests":0/"numFailedTests":2/' "$T/bin2/pnpm" >"$T/bin3/pnpm"; chmod +x "$T/bin3/pnpm"
@@ -484,6 +506,14 @@ excl_delta eslint.config.mjs "export default [{ ignores: ['src/legacy/**', 'cove
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**'] }, { ignores: ['coverage/**'] }];" 1
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', 'coverage/**'] }];" 1
 excl_delta .jscpd.json '{ "ignore": ["**/*.d.ts", "node_modules/**", "node_modules/**"] }' 1
+# gennext adopt: the seeded hook files recorded in the project's .claude/seeded-paths.txt are ignored by refresh-toolchain.sh, so they are the harness's; a hook the project owns still counts
+mkdir -p "$gp/.claude"; printf '.claude/hooks/user-prompt-guard.cjs\n.claude/evil.js\nscripts/check-comments.mjs\n' >"$gp/.claude/seeded-paths.txt"
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs'] }];" 0
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs', '.claude/hooks/my-own.cjs'] }];" 1
+# a project-owned path listed in seeded-paths.txt is not a path the plugin ships, so it still counts
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/evil.js'] }];" 1
+rm -rf "$gp/.claude"
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs'] }];" 1
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["coverage/**"] } } };' 1
 # fresh adoption: the harness writes those lines after the baseline; compare right after reports no WORSE row, and exits 0
 excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project had no such file before the adoption wrote it
@@ -497,6 +527,19 @@ excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project h
   check "$1: compare does not exit 1" 0 "$([ "$rc" = 1 ] && echo 1 || echo 0)"
 }
 excl_pair_same "fresh adoption seeds .jscpd.json" .jscpd.json "$seed_jscpd"
+# fastapi: the ruff extend-exclude and per-file-ignores entries the adopt writes into pyproject.toml are the harness's; a project's own entry still counts
+# the adopt route writes the ruff entries only, not the template's coverage omit, so the simulated adoption leaves that line out
+seed_py=$(grep -v '^omit = ' "$(dirname "$SCRIPT")/../../scaffold/fastapi/template/pyproject.toml")
+excl_delta pyproject.toml "$seed_py" 0
+excl_pair_same "fresh fastapi adoption seeds the ruff entries in pyproject.toml" pyproject.toml "$seed_py"
+excl_delta pyproject.toml "$seed_py
+[tool.ruff.lint.isort]
+extend-exclude = [\"src/legacy\"]" 1
+excl_delta pyproject.toml "$seed_py
+[tool.ruff.lint.per-file-ignores.x]
+\"legacy/**/*.py\" = [\"E501\"]" 1
+# a seeded line the person changed is theirs whole: its three codes count
+excl_delta pyproject.toml "$(printf '%s\n' "$seed_py" | sed 's|^"tests/\*\*/\*\.py" = \["S101", "S105"\]|"tests/**/*.py" = ["S101", "S105", "S106"]|')" 3
 # the exemption is read from the plugin's own files at run time: a changed template entry is followed, a missing or unparseable one exempts nothing
 mkdir -p "$T/pg/skills/migrate/general" "$T/pg/skills/scaffold/shared/template-ts"
 cp "$SCRIPT" "$T/pg/skills/migrate/general/quality-baseline.sh"
@@ -517,6 +560,10 @@ check "seeded-ignores.txt changed: the new eslint entry is exempt" "$base_excl" 
 check "seeded-ignores.txt changed: the old eslint entry is no longer exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['coverage/**'] }];" eslint.config.mjs)"
 rm -f "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
 check "seeded-ignores.txt missing: nothing is exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['other/**'] }];" eslint.config.mjs)"
+mkdir -p "$T/pg/skills/scaffold/fastapi/template"
+check "template pyproject missing: nothing is exempt" "$((base_excl + 10))" "$(pg_excl "$seed_py" pyproject.toml)"
+cp "$(dirname "$SCRIPT")/../../scaffold/fastapi/template/pyproject.toml" "$T/pg/skills/scaffold/fastapi/template/pyproject.toml"
+check "template pyproject present: the seeded ruff entries are exempt" "$base_excl" "$(pg_excl "$seed_py" pyproject.toml)"
 printf '%s\n' "$seed_jscpd" >"$gp/.jscpd.json"
 e1=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")
 printf '%s\n' '{ "ignore": ["**/*.d.ts", "src/legacy/**"] }' >"$gp/.jscpd.json"
@@ -990,6 +1037,7 @@ jx() { jval "$@"; }
 num() { awk '{ printf "%.2f", $1 }'; }
 JD="$T/jv"; rm -rf "$JD"; mkdir -p "$JD"; printf 'scripts/py-env.py\n' >"$JD/ex.txt"
 printf '[{"filePath":"/proj/scripts/py-env.py","messages":[{},{}]},{"filePath":"/proj/src/a.ts","messages":[{}]}]' >"$JD/eslint.json"
+printf '[{"filePath":"/proj/src/a.ts","messages":[{"ruleId":"sonarjs/cognitive-complexity"},{"ruleId":"x"}]}]' >"$JD/eslint-cx.json"
 printf '[{"filename":"/proj/scripts/py-env.py"},{"filename":"/proj/src/a.py"}]' >"$JD/list.json"
 cob() { # cob <source-lines> <class-file>: a Cobertura file with the given class plus two fully covered ones
   printf '<coverage line-rate="0.5"><sources>%s</sources><packages><package><classes>
@@ -1008,6 +1056,8 @@ for engine in python3 node; do
   check "$engine eslint control: nothing exempt counts all messages" 3 "$(jx eslint "$JD/eslint.json")"
   check "$engine eslint leaves the exempt file out" 1 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /proj)"
   check "$engine eslint keeps a file outside the root" 3 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /elsewhere)"
+  check "$engine eslint control: the complexity message counts" 2 "$(jx eslint "$JD/eslint-cx.json")"
+  check "$engine eslint-nocx leaves the complexity rule to the complexity row" 1 "$(jx eslint-nocx "$JD/eslint-cx.json")"
   check "$engine list control: nothing exempt counts all entries" 2 "$(jx list "$JD/list.json")"
   check "$engine list leaves the exempt file out" 1 "$(jx list "$JD/list.json" "$JD/ex.txt" /proj)"
   check "$engine cobertura control: nothing exempt" 66.67 "$(jx cobertura "$JD/cov-root-src.xml" | num)"
