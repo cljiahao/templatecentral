@@ -1,0 +1,1 @@
+- The refresh no longer tells a fastapi project to edit a `[tool.ruff]` table that does not exist. With only `[tool.ruff.*]` sub-tables it now adds `[tool.ruff]` with the seeded helpers in `extend-exclude`; where it cannot edit the file, the note says the table is absent.

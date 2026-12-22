@@ -248,6 +248,7 @@ for variant in measured na; do
   cat >"$T/bin4/pnpm" <<SH
 #!/usr/bin/env bash
 out=; while [ \$# -gt 0 ]; do case "\$1" in -o) out=\$2 ;; --outputFile=*) out=\${1#*=} ;; esac; shift; done
+[ -f cc.eslint.config.mjs ] && cp cc.eslint.config.mjs "$T/cc.config"
 case "\$out" in
   *eslint.json) printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"x"},{"ruleId":"sonarjs/cognitive-complexity"}]}]' >"\$out" ;;
   *cc.json) [ "$variant" = measured ] && printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"sonarjs/cognitive-complexity"}]}]' >"\$out" ;;
@@ -264,6 +265,8 @@ SH
     check "complexity row n/a: the finding stays in lint" 2 "$(value 'lint findings' "$outx")"
   fi
 done
+contains "complexity config skips every declaration file extension" "'**/*.d.ts', '**/*.d.mts', '**/*.d.cts'" "$(cat "$T/cc.config")"
+contains "complexity config covers every TypeScript extension the lint run can report" "files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}']" "$(cat "$T/cc.config")"
 # a real test failure with no provider still reads as failed
 mkdir -p "$T/bin3"
 sed 's/"numFailedTests":0/"numFailedTests":2/' "$T/bin2/pnpm" >"$T/bin3/pnpm"; chmod +x "$T/bin3/pnpm"

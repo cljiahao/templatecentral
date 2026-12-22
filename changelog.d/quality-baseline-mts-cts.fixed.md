@@ -1,0 +1,1 @@
+- `quality-baseline.sh` now measures cognitive complexity in `.mts` and `.cts` files. With the complexity row measured, their findings were dropped from the lint count and counted in neither row.
