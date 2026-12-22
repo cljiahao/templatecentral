@@ -1,0 +1,1 @@
+- Seeded `ci-gates.sh`: a file moved into a judged path from an unjudged one now counts as wholly new for `diffcover` and `comments`; `diffcover` no longer misses files with non-ASCII names; `deps` passes over a non-empty `uv.lock` only when it is whole and lists no dependency, so a cut-off lock is judged.

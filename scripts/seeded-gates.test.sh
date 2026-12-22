@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/seeded-gates.test.sh — behaviour tests for the seeded check-workarounds.sh, scan-secrets.sh and the ci-gates.sh diffcover gate.
+# scripts/seeded-gates.test.sh — behaviour tests for the seeded check-workarounds.sh, scan-secrets.sh and the ci-gates.sh diffcover, comments and deps gates.
 # Each gate gets a clean control case and a failing case whose message text is asserted.
 # Usage: bash scripts/seeded-gates.test.sh
 set -uo pipefail
@@ -1140,6 +1140,43 @@ check 1 "$RC" "comments gate flags a narration comment added to a renamed file"
 has "src/kept.ts: Moved the thing" "$OUT" "comments gate names the added comment"
 hasnt "Added a helper" "$OUT" "comments gate leaves the unchanged comment of a renamed file alone"
 
+# A move into a judged path from an unjudged one counts every line as changed.
+rn_repo rn-into-src
+g checkout -q main
+mkdir -p "$R/lib"; g mv src/big.ts lib/x.ts; g commit -q -m lib
+g checkout -q -B work main
+g mv lib/x.ts src/x.ts
+rn_run diffcover
+check 1 "$RC" "diffcover fails a move from lib/ into src/ with no tests ($OUT)"
+has "src/x.ts" "$OUT" "diffcover names the file moved into src/"
+
+rn_repo rn-test-into-src
+g mv src/big.ts src/big.test.ts; g commit -q -m as-test; g update-ref refs/heads/main HEAD
+g mv src/big.test.ts src/big.ts
+rn_run diffcover
+check 1 "$RC" "diffcover fails a test file renamed to a source file ($OUT)"
+
+rn_repo rn-excluded
+printf 'export default { test: { coverage: { exclude: ["src/gen/**"] } } };\n' > "$R/vitest.config.ts"
+mkdir -p "$R/src/gen"; g mv src/big.ts src/gen/x.ts; g add -A; g commit -q -m gen; g update-ref refs/heads/main HEAD
+g mv src/gen/x.ts src/x.ts
+rn_run diffcover
+check 1 "$RC" "diffcover fails a move out of a coverage-excluded folder ($OUT)"
+
+rn_repo rn-cg-into
+g mv src/noted.ts noted.txt; g commit -q -m txt; g update-ref refs/heads/main HEAD
+g mv noted.txt src/noted.ts
+rn_run comments
+check 1 "$RC" "comments gate judges a file moved in from an unjudged path ($OUT)"
+has "src/noted.ts: Added a helper" "$OUT" "comments gate names the moved-in comment"
+
+# A non-ASCII path is judged.
+rn_repo rn-utf8
+echo 'export const e = 1;' > "$R/src/é.ts"
+rn_run diffcover
+check 1 "$RC" "diffcover fails a new uncovered non-ASCII file ($OUT)"
+has "src/é.ts" "$OUT" "diffcover names the non-ASCII file"
+
 # A git failure while listing the renames fails the gate.
 for gate in diffcover comments; do
   rn_repo "rn-gitfail-$gate"
@@ -1167,12 +1204,15 @@ STUB
 chmod +x "$T/pa-bin/uv" "$T/pa-bin/pipx"
 pa_repo() { newrepo "$1"; : > "$R/.pa.log"; }
 pa_run() { OUT=$(cd "$R" && clean env PATH="$T/pa-bin:$PATH" PA_LOG="$R/.pa.log" /bin/bash .claude/ci-gates.sh deps 2>&1); RC=$?; LOG=$(cat "$R/.pa.log"); }
-ROOTLOCK='version = 1
+HEADLOCK='version = 1
+revision = 3
+requires-python = ">=3.12"'
+ROOTLOCK="$HEADLOCK
 
 [[package]]
-name = "x"
-version = "0"
-source = { virtual = "." }'
+name = \"x\"
+version = \"0\"
+source = { virtual = \".\" }"
 DEPLOCK="$ROOTLOCK
 
 [[package]]
@@ -1180,9 +1220,13 @@ name = \"a\"
 version = \"1\"
 source = { registry = \"https://pypi.org/simple\" }"
 
-for kind in empty rootonly; do
+for kind in empty rootonly noproject; do
   pa_repo "pa-$kind"
-  if [ "$kind" = empty ]; then : > "$R/uv.lock"; else printf '%s\n' "$ROOTLOCK" > "$R/uv.lock"; fi
+  case "$kind" in
+    empty) : > "$R/uv.lock" ;;
+    rootonly) printf '[project]\nname = "x"\n' > "$R/pyproject.toml"; printf '%s\n' "$ROOTLOCK" > "$R/uv.lock" ;;
+    noproject) printf '[tool.ruff]\n' > "$R/pyproject.toml"; printf '%s\n' "$HEADLOCK" > "$R/uv.lock" ;;
+  esac
   echo 'a==1' > "$R/requirements.txt"
   pa_run
   check 0 "$RC" "deps with a $kind uv.lock audits requirements.txt ($OUT)"
@@ -1206,6 +1250,23 @@ name = "a"' '<<<<<<< ours'; do
   has "uv export" "$LOG" "deps sends corrupt uv.lock $n to uv export"
   hasnt "uv.lock lists no dependency" "$OUT" "deps never passes over corrupt uv.lock $n"
 done
+
+# A lock cut off at a line boundary or inside a line is judged.
+pa_cut() { # pa_cut <name> <label> <lock bytes>
+  pa_repo "pa-cut-$1"
+  printf '[project]\nname = "x"\n' > "$R/pyproject.toml"
+  printf '%s' "$3" > "$R/uv.lock"
+  echo 'a==1' > "$R/requirements.txt"
+  pa_run
+  has "uv export" "$LOG" "deps judges $2"
+  hasnt "uv.lock lists no dependency" "$OUT" "deps never passes over $2"
+}
+nl='
+'
+pa_cut version "a lock with only the version line" "version = 1$nl"
+pa_cut head "a lock cut before the project package" "$HEADLOCK$nl"
+pa_cut midline "a lock cut inside its last line" "$ROOTLOCK"
+pa_cut deps "a lock whose project lists dependencies but holds no other package" "$ROOTLOCK${nl}dependencies = [$nl    { name = \"a\" },$nl]$nl"
 
 pa_repo pa-devonly
 : > "$R/uv.lock"
