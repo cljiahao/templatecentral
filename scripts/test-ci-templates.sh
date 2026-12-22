@@ -55,6 +55,7 @@ want = {
     "require": ("Require every planned shard report", "Require every planned shard report"),
     "count":   ("Require the merged test count", "Require the merged test count"),
     "merge":   ("Merge shard reports", "Merge shard reports"),
+    "testcount": ("Test count", "Test count"),
     "diffcover-run": ("Changed-line coverage", "Changed-line coverage"),
     "diffcover-gate": ("Changed source has covered lines", "Changed source has covered lines"),
 }
@@ -146,12 +147,16 @@ for host in gh az; do
 done
 
 # 2b. A TS project with no tests yet (the adoption state: scripts/lib.sh ts_no_tests and the recorded min_tests 1) passes
-#     the shard steps and every coverage step without running vitest or diff-cover; a recorded baseline above 1, a runner,
-#     a test:ci script or a test file is not that state and fails on zero test files as before.
+#     the shard steps and every coverage step, the test-count step included, without running vitest or diff-cover; a recorded
+#     baseline above 1, a runner, a test:ci script or a test file is not that state and the shard step fails on zero test
+#     files as before. Above a baseline of 1 the require step also refuses testless plans, so the coverage job stops there:
+#     the merge, count and diffcover steps after it key on the plan file alone.
 # testless_project <dir> <min_tests|none> <package.json>
 testless_project() {
   rm -rf "$1" && mkdir -p "$1/scripts" "$1/.claude" "$1/shard"
-  cp "$REPO_ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$1/scripts/lib.sh"
+  cp "$REPO_ROOT"/skills/scaffold/shared/template/scripts/{lib.sh,check-test-count.sh} "$1/scripts/"
+  cp "$REPO_ROOT"/skills/scaffold/shared/template/.claude/{ci-gates.sh,gates.txt} "$1/.claude/"
+  printf '{\n  "stack": "vite-react"\n}\n' > "$1/.claude/harness.json"
   printf '%s\n' "$3" > "$1/package.json"
   [[ "$2" == none ]] || printf '# baseline\nmin_tests %s\n' "$2" > "$1/.claude/test-count.txt"
 }
@@ -169,14 +174,22 @@ for host in gh az; do
   got=""
   for i in 1 2 3 4; do got="$got$(step_in "$P" "$T/run-$host.sh" "$i")|$(cat "$P/shard/plan-$i.txt" 2>/dev/null || echo none);"; done
   [[ "$got" == "0 0|1 0 0;0 0|2 0 0;0 0|3 0 0;0 0|4 0 0;" ]] && ok "$host shards of a testless project pass without running vitest" || bad "$host testless shards: $got"
-  for step in require merge count diffcover-run diffcover-gate; do
+  for step in require merge count testcount diffcover-run diffcover-gate; do
     got=$(step_in "$P" "$T/$step-$host.sh" 1)
     [[ "$got" == "0 0" ]] && ok "$host $step step passes on a testless project without running a tool" || bad "$host $step step on a testless project: $got"
   done
-  printf 'min_tests 5\n' > "$P/.claude/test-count.txt"
-  got=$(step_in "$P" "$T/require-$host.sh" 1)
-  [[ "$got" == "1 0" ]] && ok "$host require step refuses testless plans when the recorded baseline is above 1" || bad "$host require step accepted testless plans over a baseline of 5: $got"
-  for case in '5|{"name":"a"}|baseline above 1' 'none|{"name":"a"}|no baseline file' '1|{"devDependencies":{"vitest":"1"}}|vitest dependency' '1|{"scripts":{"test:ci":"x"}}|test:ci script'; do
+  for min in 2 5; do
+    printf 'min_tests %s\n' "$min" > "$P/.claude/test-count.txt"
+    got=$(step_in "$P" "$T/require-$host.sh" 1)
+    [[ "$got" == "1 0" ]] && ok "$host require step refuses testless plans when the recorded baseline is $min" || bad "$host require step accepted testless plans over a baseline of $min: $got"
+  done
+  for case in '{"devDependencies":{"vitest":"1"}}|vitest dependency' '{"scripts":{"test:ci":"x"}}|test:ci script'; do
+    IFS='|' read -r pkg label <<<"$case"
+    testless_project "$P" 1 "$pkg"
+    got=$(step_in "$P" "$T/testcount-$host.sh" 1)
+    [[ "$got" != "0 "* && "$got" != *" 0" ]] && ok "$host testcount step runs the runner and fails without a report: $label" || bad "$host testcount step skipped ($label): $got"
+  done
+  for case in '2|{"name":"a"}|baseline of 2' '5|{"name":"a"}|baseline of 5' 'none|{"name":"a"}|no baseline file' '1|{"devDependencies":{"vitest":"1"}}|vitest dependency' '1|{"scripts":{"test:ci":"x"}}|test:ci script'; do
     IFS='|' read -r min pkg label <<<"$case"
     testless_project "$P" "$min" "$pkg"
     got=$(step_in "$P" "$T/run-$host.sh" 1)
