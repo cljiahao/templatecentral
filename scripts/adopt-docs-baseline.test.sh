@@ -5,6 +5,8 @@
 # Probes: the old link passes, a new link fails (also behind 25 recorded ones), a hand-raised count is growth, a fixed link is stale and pruned,
 # a malformed, linked or unreadable baseline exits 2, a missing wrapper exits 2, and a scaffold (no baseline) is unchanged.
 set -uo pipefail
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 # fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
 export TC_REFRESH_SKIP_BUILD_CHECK=1
 

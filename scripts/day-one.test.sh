@@ -3,6 +3,8 @@
 # Regression test for gates that contradict the files the scaffold itself writes.
 # Usage: bash scripts/day-one.test.sh
 set -uo pipefail
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHARED="$REPO_ROOT/skills/scaffold/shared"

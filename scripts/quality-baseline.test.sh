@@ -2,6 +2,8 @@
 # Behavioural test for skills/migrate/general/quality-baseline.sh.
 # Builds a fixture project in a temp dir and a fake `pnpm` that records its arguments.
 set -u
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SCRIPT="$ROOT/skills/migrate/general/quality-baseline.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/qbtest.XXXXXX") || exit 1

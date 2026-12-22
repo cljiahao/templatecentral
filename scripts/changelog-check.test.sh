@@ -5,6 +5,8 @@
 # Each case builds a scratch repo: main holds CHANGELOG.md and changelog.d/README.md, branch pr
 #   holds the change.
 set -uo pipefail
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$REPO/scripts/changelog-check.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/clchk.XXXXXX") || exit 1

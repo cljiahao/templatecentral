@@ -3,6 +3,8 @@
 # Seeds a fixture project with tc-copy.sh, ages or edits files, and checks each class, the dry run, --apply and the refusals.
 # The script runs from a copy of the plugin in a temp dir, so its pristine-hashes.txt can list the "older released" files the cases make.
 set -u
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 # Sharding. The cases below sit in groups, each wrapped in `if shard_run "<name>"; then` ... `fi # shard-end <name>`.

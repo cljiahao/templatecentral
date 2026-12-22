@@ -6,6 +6,8 @@
 # real workflow and the real map against each other, and plants a drift into copies of both.
 # RG_SCRIPT=<file in scripts/> tests another copy of the script (used to try mutants of it).
 set -uo pipefail
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 exec < /dev/null # nothing here may wait on a terminal
 
 REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"

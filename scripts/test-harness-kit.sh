@@ -12,6 +12,8 @@
 # file. TKIT_NAMES_DIR=<dir> keeps each group's case list (section, result, description).
 # No `set -e`: cases deliberately run commands that fail.
 set -uo pipefail
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 
 REPO_ROOT="${TKIT_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 if [[ $# -gt 0 ]]; then
