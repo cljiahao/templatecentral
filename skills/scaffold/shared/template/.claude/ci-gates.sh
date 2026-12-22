@@ -523,13 +523,21 @@ JS
     uvlock=0
     if [ -f uv.lock ]; then
       uvlock=1
-      # A uv.lock that lists no package besides the project itself has nothing to audit, so it must not stand in for requirements*.txt. awk exit 1 is the only "none" answer.
-      if [ "${#reqs[@]}" -gt 0 ]; then
+      # uv.lock is passed over for requirements.txt only when it is empty, or has a version header and no package besides the project itself. Anything else, a cut or garbled lock included, goes to uv export. awk exit 1 is the only "no dependency" answer.
+      if [ -f requirements.txt ]; then
         lock_rc=0
-        awk '/^source = / && !/^source = [{] (virtual|editable) = "[.]" [}][[:space:]]*$/ { dep = 1 } END { exit dep ? 0 : 1 }' uv.lock || lock_rc=$?
+        if [ -s uv.lock ]; then
+          awk '{ sub(/\r$/, "") }
+            /^version = [0-9]+$/ { header = 1 }
+            /^\[\[/ { if ($0 == "[[package]]") pkgs++; else other = 1 }
+            /^source = / { if ($0 ~ /^source = [{] (virtual|editable) = "[.]" [}]$/) own++; else other = 1 }
+            END { exit (header && !other && pkgs == own) ? 1 : 0 }' uv.lock || lock_rc=$?
+        else
+          lock_rc=1
+        fi
         if [ "$lock_rc" -eq 1 ]; then
           uvlock=0
-          echo "deps: uv.lock lists no dependency; auditing requirements*.txt instead"
+          echo "deps: uv.lock lists no dependency; auditing requirements.txt instead"
         fi
       fi
     fi

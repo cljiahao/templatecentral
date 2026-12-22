@@ -1140,12 +1140,23 @@ check 1 "$RC" "comments gate flags a narration comment added to a renamed file"
 has "src/kept.ts: Moved the thing" "$OUT" "comments gate names the added comment"
 hasnt "Added a helper" "$OUT" "comments gate leaves the unchanged comment of a renamed file alone"
 
+# A git failure while listing the renames fails the gate.
+for gate in diffcover comments; do
+  rn_repo "rn-gitfail-$gate"
+  g mv src/big.ts src/app.ts
+  rn_run "$gate"
+  check 0 "$RC" "$gate control passes before the rename listing fails ($OUT)"
+  OUT=$(cd "$R" && clean env PATH="$T/git-stub:$PATH" REAL_GIT="$(command -v git)" GIT_FAIL_ON=--diff-filter=R /bin/bash .claude/ci-gates.sh "$gate" refs/heads/main 2>&1); RC=$?
+  check "$([ "$gate" = comments ] && echo 2 || echo 1)" "$RC" "$gate fails when the renames cannot be listed ($OUT)"
+  has "simulated git failure" "$OUT" "$gate shows the git error"
+done
+
 # ---- ci-gates.sh deps: a uv.lock that lists no dependency does not stand in for requirements*.txt.
 mkdir -p "$T/pa-bin"
 cat > "$T/pa-bin/uv" <<'STUB'
 #!/usr/bin/env bash
 echo "uv $*" >> "$PA_LOG"
-[ -s uv.lock ] || { echo "error: Failed to parse uv.lock" >&2; exit 2; }
+grep -q '^version = ' uv.lock || { echo "error: Failed to parse uv.lock" >&2; exit 2; }
 while [ $# -gt 0 ]; do [ "$1" != -o ] || echo "a==1" > "$2"; shift; done
 STUB
 cat > "$T/pa-bin/pipx" <<'STUB'
@@ -1179,6 +1190,29 @@ for kind in empty rootonly; do
   hasnt "uv export" "$LOG" "deps with a $kind uv.lock does not export it"
   has "uv.lock lists no dependency" "$OUT" "deps with a $kind uv.lock says it was passed over"
 done
+
+# A lock that is neither empty nor a whole lock with a version header goes to uv export, never past it.
+n=0
+for lock in 'not a lock' 'version = 1
+
+[[pack' 'version = 1
+
+[[package]]
+name = "a"' '<<<<<<< ours'; do
+  pa_repo "pa-corrupt$((++n))"
+  printf '%s\n' "$lock" > "$R/uv.lock"
+  echo 'a==1' > "$R/requirements.txt"
+  pa_run
+  has "uv export" "$LOG" "deps sends corrupt uv.lock $n to uv export"
+  hasnt "uv.lock lists no dependency" "$OUT" "deps never passes over corrupt uv.lock $n"
+done
+
+pa_repo pa-devonly
+: > "$R/uv.lock"
+echo 'a==1' > "$R/requirements-dev.txt"
+pa_run
+check 1 "$RC" "deps with an empty uv.lock and only requirements-dev.txt fails"
+has "uv export" "$LOG" "deps does not pass over uv.lock for a dev-only requirements file"
 
 pa_repo pa-real
 printf '%s\n' "$DEPLOCK" > "$R/uv.lock"
