@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { logger } from '@/lib/logger';
 
+/** @public Dynamic route handlers import this; an app with none yet must not fail the dead-code gate. */
 export type RouteContext<P = Record<string, string>> = { params: Promise<P> };
 
 type RouteHandler<C> = (req: NextRequest, ctx: C) => Promise<Response>;

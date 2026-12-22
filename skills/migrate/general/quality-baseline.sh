@@ -345,6 +345,14 @@ try:
             if not skip(x.get("filename", "")) and re.match(r"[A-Z]+[0-9]+$", x.get("code") or ""):
                 n[x["code"]] = n.get(x["code"], 0) + 1
         print(" ".join("%s:%d" % (c, n[c]) for c in sorted(n)) or "none")
+    elif k == "eslint-codes":
+        n = {}
+        for x in json.load(open(f)):
+            if not skip(x["filePath"]):
+                for m in x["messages"]:
+                    if m.get("ruleId"):
+                        n[m["ruleId"]] = n.get(m["ruleId"], 0) + 1
+        print(" ".join("%s:%d" % (c, n[c]) for c in sorted(n)) or "none")
     elif k == "jscpd":
         print(json.load(open(f))["statistics"]["total"]["percentage"])
     elif k == "vitest":
@@ -408,6 +416,11 @@ try {
   else if (k === "codes") {
     const n = {};
     for (const x of j()) if (!skip(x.filename || "") && /^[A-Z]+[0-9]+$/.test(x.code || "")) n[x.code] = (n[x.code] || 0) + 1;
+    console.log(Object.keys(n).sort().map((c) => c + ":" + n[c]).join(" ") || "none");
+  }
+  else if (k === "eslint-codes") {
+    const n = {};
+    for (const x of j()) if (!skip(x.filePath)) for (const m of x.messages) if (m.ruleId) n[m.ruleId] = (n[m.ruleId] || 0) + 1;
     console.log(Object.keys(n).sort().map((c) => c + ":" + n[c]).join(" ") || "none");
   }
   else if (k === "jscpd") console.log(j().statistics.total.percentage);
@@ -647,7 +660,7 @@ measure_typescript() {
     fi
     limited "$S/eslint.log" pnpm exec eslint "${eargs[@]}" -f json -o "$S/eslint.json"
     local n; n=$(jval eslint "$S/eslint.json" "$S/exempt.txt" "$P")
-    if [ -n "$n" ]; then LINT=$n; LINT_NOCX=$(jval eslint-nocx "$S/eslint.json" "$S/exempt.txt" "$P"); else LINT="n/a (failed: eslint failed, exit $RC)"; fi
+    if [ -n "$n" ]; then LINT=$n; LINT_NOCX=$(jval eslint-nocx "$S/eslint.json" "$S/exempt.txt" "$P"); eslint_rules; else LINT="n/a (failed: eslint failed, exit $RC)"; fi
   else LINT="n/a (no eslint.config.*)"; fi
 
   # Types: tsc has no machine-readable output; count its own `error TS` lines from the captured file.
@@ -688,6 +701,31 @@ measure_typescript() {
   if [ "${NOPROVIDER:-0}" -eq 1 ]; then COV="n/a (no vitest coverage provider installed)"; return; fi
   local c; c=$(jval cobertura "$S/cov/cobertura-coverage.xml" "$S/exempt.txt" "$P")
   if [ -n "$c" ]; then COV="$c%"; else COV="n/a (failed: no coverage report; is a coverage provider installed?)"; fi
+}
+
+# eslint_rules: record the rules on for any linted file and the findings per rule, so compare can tell a newly enabled rule from a regression.
+# The project's own eslint answers from its config; when it cannot, nothing is recorded and compare counts every finding.
+eslint_rules() {
+  have node || return 0
+  limited "$S/eslint-rules.txt" node -e '
+    const fs = require("fs");
+    const { ESLint } = require(require.resolve("eslint", { paths: [process.cwd()] }));
+    const eslint = new ESLint({ cwd: process.cwd() });
+    (async () => {
+      const on = new Set();
+      for (const { filePath } of JSON.parse(fs.readFileSync(process.argv[1], "utf8"))) {
+        const config = await eslint.calculateConfigForFile(filePath);
+        for (const [rule, value] of Object.entries((config && config.rules) || {})) {
+          const level = Array.isArray(value) ? value[0] : value;
+          if (level !== 0 && level !== "off") on.add(rule);
+        }
+      }
+      fs.writeFileSync(process.argv[2], [...on].sort().join(" "));
+    })().catch(() => process.exit(1));
+  ' "$S/eslint.json" "$S/eslint-rules.out"
+  [ "$RC" -eq 0 ] && [ -s "$S/eslint-rules.out" ] || return 0
+  RULES=$(cat "$S/eslint-rules.out")
+  BY_RULE=$(jval eslint-codes "$S/eslint.json" "$S/exempt.txt" "$P")
 }
 
 complexity_typescript() {
@@ -1129,7 +1167,11 @@ if [ "$MODE" = full ]; then
   case "$STACK" in
     typescript) measure_typescript; complexity_typescript
       # A complexity finding is counted once, in the complexity row: dropped from lint only when that row was measured, so a run with the row n/a keeps every finding in lint.
-      if [ -n "${LINT_NOCX:-}" ] && printf '%s' "$CPLX" | grep -Eqx '[0-9]+'; then LINT=$LINT_NOCX; fi
+      if [ -n "${LINT_NOCX:-}" ] && printf '%s' "$CPLX" | grep -Eqx '[0-9]+'; then
+        LINT=$LINT_NOCX
+        # Dropped from the per-rule row too, else compare excuses the rule's findings a second time and hides new ones.
+        BY_RULE=$(printf '%s' "$BY_RULE" | tr ' ' '\n' | grep -v '^sonarjs/cognitive-complexity:' | tr '\n' ' '); BY_RULE=${BY_RULE% }
+      fi
       TOOLS="${TOOLS}eslint $ESLINT_VERSION, typescript-eslint $TSESLINT_VERSION, eslint-plugin-sonarjs $SONARJS_VERSION" ;;
     python) measure_python; complexity_python ;;
   esac
@@ -1172,7 +1214,7 @@ else TREE="unchanged"; fi
 
 row "stack" "$STACK"
 row "lint findings" "$LINT"
-if [ -n "$BY_RULE" ]; then row "lint findings by rule" "$BY_RULE"; row "lint rules enabled" "$RULES"; fi
+if [ -n "$RULES" ]; then row "lint findings by rule" "${BY_RULE:-none}"; row "lint rules enabled" "$RULES"; fi
 row "type errors" "$TYPES"
 row "tests failed" "$TESTS"
 row "test exit status" "$TESTRC"
