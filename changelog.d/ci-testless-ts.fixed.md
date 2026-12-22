@@ -1,0 +1,1 @@
+- The seeded GitHub and Azure TypeScript CI pipelines no longer fail on a project adopted with no tests: when `ts_no_tests` matches and `.claude/test-count.txt` still says `min_tests 1`, the test shards, report merge and coverage steps print a NOTE and pass. A project with a higher recorded count, a test runner, a `test:ci` script or a test file fails as before.
