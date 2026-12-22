@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Comment gate for project source: check-comments.sh [--root DIR] [--full] [base-ref | --all path...]
+# Comment gate for project source: check-comments.sh [--root DIR] [--full] [base-ref | --whole | --all path...]
 # Standard: a comment is short, sits on its own line in the top-of-file block or directly above a top-level declaration, and is no aside or trailing note; a suppressing directive carries a reason.
 # Judges only lines added or changed since the base ref (--all treats every line of the listed paths as new). Offline. Judged extensions: ts tsx js jsx mjs cjs mts cts py pyi.
 # Rules: own line only, top-of-file block or directly above a top-level function, class, interface, type, enum, namespace, const, let, var, export, declare or (Python) def, async def, class with its decorators.
@@ -8,8 +8,9 @@
 # A licence header at the top (its first line starts with Copyright, SPDX-License-Identifier, Licensed under or a standard licence phrase, at most 40 lines) is exempt. Shebangs are never judged.
 # Base ref: the argument, else BASE_REF, else the git config key templatecentral.base, else the merge base with the default branch; only a remote-tracking ref (origin/<branch>) counts, and CI needs the argument or the pipeline target variable.
 # With no remote base (first push) or a base standing at HEAD, every tracked source file not equal to its seeded copy is judged as new. On a push to the target branch in CI there is nothing to compare: the gate says so and exits 0.
+# Baseline: in whole-content mode .claude/gate-baseline.txt, when present, holds per file the findings recorded at adoption (gate "comments"); only a file over its count fails. Base-ref mode and --all never read it. --whole forces whole content, lists every finding and ignores the baseline, for recording.
 # Exit 0 clean, 1 findings, 2 cannot run (missing runtime or reader, no base, unreadable file), always with one line naming the cause. "nothing checked" is printed when the change holds no judged file.
-# Will not catch: comment-like text inside string, template or regex literals; JSX text not after a tag on its line; a multi-line parenthetical aside; a docstring section entry that restates code; a column-0 comment inside a multi-line expression; unchanged lines in base-ref mode; languages not listed; a developer editing outside git or committing with --no-verify and never opening a pull request.
+# Will not catch: in whole-content mode a fixed finding swapped for a new one in the same file within the recorded count; a baseline edited outside git; comment-like text inside string, template or regex literals; JSX text not after a tag on its line; a multi-line parenthetical aside; a docstring section entry that restates code; a column-0 comment inside a multi-line expression; unchanged lines in base-ref mode; languages not listed; a developer editing outside git or committing with --no-verify and never opening a pull request.
 # Readers are line scans: check-comments.mjs for TypeScript and JavaScript (needs node), check-comments.py for Python (needs python3). A reader is needed only when the scan holds a file of its language.
 set -uo pipefail
 
@@ -48,10 +49,13 @@ here=$(abs_dir "$(dirname "$0")") || die "cannot locate the script folder"
 root=$here/..
 full=0
 all=0
+whole=0
+first=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) [ $# -ge 2 ] || die "--root needs a folder"; root=$2; shift 2 ;;
     --full) full=1; shift ;;
+    --whole) whole=1; full=1; shift ;;
     --all) all=1; shift; break ;;
     --) shift; break ;;
     -*) die "unknown option: $1" ;;
@@ -122,6 +126,7 @@ ci=0
 if in_ci; then ci=1; fi
 
 if [ "$all" = 1 ]; then
+  [ "$whole" = 0 ] || die "--whole and --all do not combine"
   [ $# -gt 0 ] || die "--all needs at least one path"
   for p in "$@"; do
     [ -e "$p" ] || die "path does not exist: $p. Fix: check the path, it is relative to the project root."
@@ -151,7 +156,11 @@ else
   ref_full=""
   seeded=""
   NL=$'\n'
-  if [ -n "$arg_base" ]; then
+  if [ "$whole" = 1 ]; then
+    [ -z "$arg_base" ] || die "--whole takes no base ref"
+    whole_content "--whole: every tracked source file is judged as new, except files equal to their seeded copy"
+    wclabel="whole content"
+  elif [ -n "$arg_base" ]; then
     ref_full=$(qualify_base "$arg_base") || die "base ref '$arg_base' is refused: only a remote-tracking base (origin/<branch>) counts, never a local branch, a tag, HEAD or a sha. Fix: fetch it (git fetch origin) and pass origin/<branch>."
     ref=$arg_base
     decision="base ref taken from the command-line argument"
@@ -329,6 +338,20 @@ if [ -s "$wd/links" ]; then
   printf 'check-comments: note: symlinked source files were not followed and not judged: %s\n' "$(list_lines "$wd/links")"
 fi
 total=$(wc -l < "$wd/out" | tr -d ' ')
+bl=.claude/gate-baseline.txt
+if [ "$total" -gt 0 ] && [ "${first:-0}" = 1 ] && [ "$whole" = 0 ] && { [ -e "$bl" ] || [ -L "$bl" ]; }; then
+  [ -f "$here/gate-baseline.sh" ] || die "$bl exists but scripts/gate-baseline.sh is missing, so the recorded findings cannot be judged; restore it with templatecentral:migrate"
+  brc=0
+  bash "$here/gate-baseline.sh" -C "$root" check comments colon --rc 1 < "$wd/out" > "$wd/gb.out" || brc=$?
+  cat "$wd/gb.out"
+  # Exit 0 alone is not a verdict: an empty or cut-off script exits 0 too.
+  if [ "$brc" = 0 ] && ! grep -q '^gate-baseline: comments ok ' "$wd/gb.out"; then die "scripts/gate-baseline.sh exited 0 without its verdict line; restore it with templatecentral:migrate"; fi
+  case "$brc" in
+    0) printf 'check-comments: ok (%d finding(s) within the recorded baseline, %d file(s) checked)\n' "$total" "$nfiles"; exit 0 ;;
+    1) ;;
+    *) die "scripts/gate-baseline.sh could not judge against $bl (exit $brc, output above)" ;;
+  esac
+fi
 if [ "$total" -gt 0 ]; then
   if [ "$full" = 1 ]; then
     sort -t: -k1,1 -k2,2n "$wd/out"
