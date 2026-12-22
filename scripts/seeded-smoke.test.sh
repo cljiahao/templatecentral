@@ -293,12 +293,14 @@ check 1 "$EC" "a 503 health route with no setting fails ($OUT)"
 has "answered 503, not 2xx" "$OUT" "503 failure names the status"
 hinted "503 failure"
 mkdir -p "$T/dies"
+# shellcheck disable=SC2016 # the stand-in expands $1 when it runs
 printf '#!/bin/sh\n[ "$1" = run ] && exit 0\nexit 1\n' > "$T/dies/pnpm"
 chmod +x "$T/dies/pnpm"
 run "$D" PATH="$T/dies:$PATH" SMOKE_TIMEOUT=5
 check 1 "$EC" "an app that exits at startup fails ($OUT)"
 has "exited before it answered" "$OUT" "startup exit is named"
 hinted "startup exit"
+# shellcheck disable=SC2016 # the stand-in expands $1 when it runs
 printf '#!/bin/sh\n[ "$1" = run ] && exit 0\nexec sleep 30\n' > "$T/dies/pnpm"
 run "$D" PATH="$T/dies:$PATH" SMOKE_TIMEOUT=1
 check 1 "$EC" "an app that never listens fails ($OUT)"
