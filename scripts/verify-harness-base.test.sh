@@ -435,7 +435,10 @@ done
 LHBIN=${LEFTHOOK_BIN:-$(command -v lefthook || true)}
 [ -n "$LHBIN" ] || LHBIN=$(ls /tmp/claude-502/gatevenv/bin/lefthook 2> /dev/null || true)
 if [ -z "$LHBIN" ] || ! "$LHBIN" version > /dev/null 2>&1; then
-  echo "verify-harness-base.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes 11a-11h are skipped"
+  # CI installs a pinned lefthook, so a skip there means the install or the export broke.
+  if [ -n "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then check 0 1 "skipped under CI: live pre-push probes 11a-11h (no lefthook binary)"; else
+    echo "verify-harness-base.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes 11a-11h are skipped"
+  fi
 else
   # live_seed <name> [ts|py]: a pristine seeded repository with protect-files.sh, a plain src/old.ts, a bare remote with origin/HEAD set, lefthook installed, and a work branch. Sets D.
   live_seed() {
