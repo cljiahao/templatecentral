@@ -28,14 +28,31 @@
 # when it has `shell`, `continue-on-error` other than false, an `if` other than exactly
 # `github.event_name == 'pull_request'` or `needs.changes.outputs.mode != 'docs-only'` (the docs-only skip), `defaults.run`, or such an `env`. A workflow with `defaults.run` or
 # such an `env` wires nothing. The closed list is the env names validate-skills.yml uses today: BASE_REF,
-# EVENT, FENCE_SNAPSHOT_CHANGE_OK, NEEDS, STRICT_DOC_SYNC (BASH_ENV, ENV, SHELLOPTS and the rest are out).
-# A block folded with `>` is one line, so only its first command counts.
+# EVENT, FENCE_SNAPSHOT_CHANGE_OK, LEFTHOOK_BIN, NEEDS, STRICT_DOC_SYNC (BASH_ENV, ENV, SHELLOPTS and the rest
+# are out). A block folded with `>` is one line, so only its first command counts.
+#
+# Some suites need env (the NEEDS_ENV table: the lefthook suites need LEFTHOOK_BIN, else their live probes are
+# skipped). Such a suite is wired only by a step that sees every needed name with a non-empty value. Exactly
+# these three forms are seen:
+#   (a) job-level `env:`
+#   (b) `env:` on the step that runs the suite
+#   (c) an earlier step of the same job writing to $GITHUB_ENV
+# For one name, (b) overrides (c), which overrides (a). A step writes for (c) only when it has no `if`, `shell`, `working-directory`, continue-on-error or off-list
+# `env`, and EVERY line of its run block is blank or one of
+#   echo "NAME=value" >> "$GITHUB_ENV"     echo 'NAME=value' >> "$GITHUB_ENV"     echo NAME=value >> $GITHUB_ENV
+# (the target quoted with double quotes or bare, $VAR or ${VAR}; a value uses the plain-argument characters,
+# plus spaces inside quotes, plus $VAR and ${VAR} outside single quotes). A seen write of a name off the closed
+# list makes every later step of that job wire nothing. Everything else stays unseen: workflow-level `env:` (it
+# is checked against the closed list but gives a suite nothing), printf, `tee`, a heredoc, a command
+# substitution, a `${{ }}` expression in a run line, a block that holds any other line, a `uses` step and
+# another job's writes.
 #
 # It fails closed: no test file, no workflow file, a workflow that cannot be parsed (even one that does not
 # run on pull requests) or is not a mapping, no workflow that counts, or no python3 with PyYAML.
 # Will not catch: a test script that runs but asserts nothing or skips itself on its arguments; an allowed
-# env name set to a value that changes what the script does; a non-test step in the same job that writes
-# $GITHUB_ENV or $GITHUB_PATH and so changes the shell or the PATH of a later test step; a job
+# env name set to a value that changes what the script does (a LEFTHOOK_BIN that is not lefthook); a step in the
+# same job that writes $GITHUB_PATH, or writes $GITHUB_ENV in a form that is not seen, and so changes the shell
+# or the PATH of a later test step; a suite that needs env and is not in the NEEDS_ENV table; a job
 # `needs` chain, a job `container`, a `matrix` or a `timeout-minutes` that keeps the step from
 # running or ends it early; a `uses` step that edits the tree before the run; and a test that only a
 # `workflow_run`, schedule or manual trigger runs, which is not counted.
@@ -82,9 +99,24 @@ ALLOWED_PR_KEYS = {"types"}
 ALLOWED_PR_TYPES = [
     ["labeled", "opened", "reopened", "synchronize", "unlabeled"],
 ]
-ALLOWED_ENV = {"BASE_REF", "EVENT", "FENCE_SNAPSHOT_CHANGE_OK", "NEEDS", "STRICT_DOC_SYNC"}
+ALLOWED_ENV = {"BASE_REF", "EVENT", "FENCE_SNAPSHOT_CHANGE_OK", "LEFTHOOK_BIN", "NEEDS", "STRICT_DOC_SYNC"}
+NEEDS_ENV = {
+    "scripts/seeded-run-verify.test.sh": {"LEFTHOOK_BIN"},
+    "scripts/verify-harness-base.test.sh": {"LEFTHOOK_BIN"},
+}
 BLANK = re.compile(r" *")
 INVOKE = re.compile(r"(bash|node) ([A-Za-z0-9_][A-Za-z0-9_./-]*)((?: [A-Za-z0-9_./=:@%+,-]+)*) *")
+NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+PLAIN = r"[A-Za-z0-9_./=:@%+,-]"
+VAR = r"\$(?:NAME|\{NAME\})".replace("NAME", NAME)
+TARGET = r'(?:\$GITHUB_ENV|\$\{GITHUB_ENV\}|"\$GITHUB_ENV"|"\$\{GITHUB_ENV\}")'
+ENV_WRITE = re.compile(
+    r" *echo (?:"
+    + r'"(?P<dn>%s)=(?P<dv>(?:%s| |%s)*)"' % (NAME, PLAIN, VAR)
+    + r"|'(?P<sn>%s)=(?P<sv>(?:%s| )*)'" % (NAME, PLAIN)
+    + r"|(?P<bn>%s)=(?P<bv>(?:%s|%s)*)" % (NAME, PLAIN, VAR)
+    + r") >> " + TARGET + r" *"
+)
 
 
 def triggers(doc):
@@ -135,6 +167,20 @@ def env_ok(node):
     return isinstance(env, dict) and all(str(k) in ALLOWED_ENV for k in env)
 
 
+def env_writes(run):
+    writes = {}
+    for line in str(run).split("\n"):
+        if BLANK.fullmatch(line):
+            continue
+        m = ENV_WRITE.fullmatch(line)
+        if m is None:
+            return {}
+        for q in "dsb":
+            if m.group(q + "n") is not None:
+                writes[m.group(q + "n")] = m.group(q + "v")
+    return writes
+
+
 def wired_commands(run):
     found = set()
     for line in str(run).split("\n"):
@@ -177,12 +223,17 @@ for path in workflow_files:
         steps = job.get("steps")
         if not isinstance(steps, list):
             continue
+        written = {}
         for step in steps:
             if not isinstance(step, dict) or "run" not in step:
                 continue
             if "if" in step or "shell" in step or "working-directory" in step or continue_on_error(step) or not env_ok(step):
                 continue
-            wired |= wired_commands(step["run"])
+            if set(written) <= ALLOWED_ENV:
+                env = {**job.get("env", {}), **written, **step.get("env", {})}
+                seen = {name for name, value in env.items() if value not in (None, "")}
+                wired |= {c for c in wired_commands(step["run"]) if NEEDS_ENV.get(c[1], set()) <= seen}
+            written.update(env_writes(step["run"]))
 
 if counted == 0:
     print("FAIL: no workflow file runs on pull_request, so no test is wired")
@@ -193,7 +244,8 @@ for t in tests:
     rel = os.path.relpath(t, repo)
     kind = "node" if t.endswith(".mjs") else "bash"
     if (kind, rel) not in wired:
-        print("FAIL: %s is not run by any workflow step" % rel)
+        need = " and ".join(sorted(NEEDS_ENV.get(rel, ())))
+        print("FAIL: %s is not run by any workflow step%s" % (rel, " with %s set" % need if need else ""))
         missing += 1
 
 if missing:

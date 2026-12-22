@@ -309,6 +309,8 @@ scripts/seeded-tmp-files.test.sh	bash scripts/seeded-tmp-files.test.sh
 scripts/adoption-bootstrap.test.sh	bash scripts/adoption-bootstrap.test.sh
 skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/adoption-bootstrap.test.sh
 scripts/verify-harness-base.test.sh	bash scripts/verify-harness-base.test.sh
+scripts/verify-harness-base.test.sh	bash scripts/check-tests-wired.sh
+scripts/verify-harness-base.test.sh	bash scripts/check-tests-wired.test.sh
 skills/scaffold/shared/template/.claude/verify-harness.sh	bash scripts/verify-harness-base.test.sh
 scripts/seeded-py-test-dirs.test.sh	bash scripts/seeded-py-test-dirs.test.sh
 skills/scaffold/shared/template-py/*	bash scripts/seeded-py-test-dirs.test.sh
@@ -317,6 +319,8 @@ scripts/seeded-jscpd-roots.test.sh	bash scripts/seeded-jscpd-roots.test.sh
 scripts/seeded-adopt.test.sh	bash scripts/seeded-adopt.test.sh
 scripts/seeded-affected-tests.test.sh	bash scripts/seeded-affected-tests.test.sh
 scripts/seeded-run-verify.test.sh	bash scripts/seeded-run-verify.test.sh
+scripts/seeded-run-verify.test.sh	bash scripts/check-tests-wired.sh
+scripts/seeded-run-verify.test.sh	bash scripts/check-tests-wired.test.sh
 scripts/seeded-coverage-floor.test.sh	bash scripts/seeded-coverage-floor.test.sh
 scripts/seeded-lock-parser-fuzz.test.sh	bash scripts/seeded-lock-parser-fuzz.test.sh
 scripts/seeded-remove-harness.test.sh	bash scripts/seeded-remove-harness.test.sh
