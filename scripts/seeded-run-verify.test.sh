@@ -223,7 +223,9 @@ else
     mkdir -p "$D/scripts" "$D/bin" "$D/.claude"
     cp "$SK/template/scripts/run-verify.sh" "$SK/template/scripts/check-shared-gates.sh" "$SK/template/scripts/lib.sh" "$D/scripts/"
     printf '#!/usr/bin/env bash\nexit 0\n' > "$D/scripts/set-coverage-floor.sh"
-    printf '#!/usr/bin/env bash\necho "no source file changed that needs coverage"\n' > "$D/.claude/ci-gates.sh"
+    # A seeded project with no CI file: check-shared-gates.sh reads the pins from ci-gates.sh only when .claude/harness.json records its hash.
+    printf '#!/usr/bin/env bash\nDIFF_COVER_VERSION="11.0.3"\nDIFF_COVER_FAIL_UNDER=80\necho "no source file changed that needs coverage"\n' > "$D/.claude/ci-gates.sh"
+    printf '{\n  "seeded_files": {\n    "x": { "origin_hash": "%s", "path": ".claude/ci-gates.sh" }\n  }\n}\n' "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$D/.claude/ci-gates.sh")" > "$D/.claude/harness.json"
     printf '#!/usr/bin/env bash\necho "first push, stub"\n' > "$D/scripts/gate-ratchet.sh"
     # shellcheck disable=SC2016
     printf '#!/usr/bin/env bash\necho "tests-ran $1 $2 full=${TC_FORCE_FULL:-no}"\n' > "$D/scripts/check-affected-tests.sh"
