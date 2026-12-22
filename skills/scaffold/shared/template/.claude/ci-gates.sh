@@ -727,24 +727,35 @@ JS
     if [ -z "$all" ]; then echo "diffcover: no source file changed that needs coverage (deleted, excluded from coverage, or only comments and blank lines) — skipped"; exit 0; fi
     # The same rule CI and pre-push use for a TypeScript project with no tests yet: there is no report to judge.
     if [ ! -f pyproject.toml ] && ts_no_tests .; then echo "diffcover: skipped: no tests yet (no test:ci script, no vitest or jest dependency, no test file)"; exit 0; fi
-    # report_lines(path): {real path of each file the Cobertura report lists: {line number: hits}}.
+    # report_lines(path): {real path of each file the Cobertura report lists: {line number: hits}}. A file name is relative to one of the report's <source> folders (the working folder when it has none). A name that exists under two of them (main.py under . and under src) does not say which file was measured: such a file maps to None unless another entry names it alone.
     REPORT_PY='
 import os, sys
 import xml.etree.ElementTree as ET
 def report_lines(report):
     root = ET.parse(report).getroot()
-    sources = [s.text.strip() for s in root.iter("source") if s.text and s.text.strip()]
-    found = {}
+    sources = [(s.text or "").strip() for s in root.iter("source")] or [""]
+    found, unclear = {}, set()
     for cls in root.iter("class"):
         name = cls.get("filename", "")
-        for base in [""] + sources:
-            path = os.path.realpath(os.path.join(base, name))
-            if os.path.isfile(path):
-                lines = found.setdefault(path, {})
-                for line in cls.iter("line"):
-                    number = line.get("number")
-                    lines[number] = max(lines.get(number, 0), int(line.get("hits", "0")))
+        paths = {os.path.realpath(os.path.join(base, name)) for base in sources}
+        paths = [p for p in paths if os.path.isfile(p)]
+        if len(paths) > 1:
+            unclear.update(paths)
+            continue
+        for path in paths:
+            lines = found.setdefault(path, {})
+            for line in cls.iter("line"):
+                number = line.get("number")
+                lines[number] = max(lines.get(number, 0), int(line.get("hits", "0")))
+    for path in unclear:
+        found.setdefault(path, None)
     return found
+def unclear_file(found, name, report):
+    path = os.path.realpath(name)
+    if path not in found or found[path] is not None:
+        return False
+    print("diffcover: %s cannot be told apart in %s: a file of that name is under two coverage roots. Give one of them a unique name." % (name, report))
+    return True
 '
     out=${DIFF_COVER_OUTPUT:-diff-cover.txt}
     report=coverage/cobertura-coverage.xml
@@ -815,6 +826,9 @@ report, floor, files = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
 found = report_lines(report)
 bad = 0
 for f in files:
+    if unclear_file(found, f, report):
+        bad = 1
+        continue
     lines = found.get(os.path.realpath(f))
     if lines is None:
         print("diffcover: %s is not in %s" % (f, report))
@@ -827,7 +841,7 @@ for f in files:
 sys.exit(bad)
 ' "$report" "$floor" "${movedin[@]}" || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
     fi
-    # diff-cover judges only the lines the report lists, so what it cannot see is checked here, file by file and whatever it printed. An app file must be in the report. A report lists a statement by its first line, so an edit further down an unchanged statement adds no listed line: that statement (the nearest listed line above the added one) must have run. An added line under an added statement is left to diff-cover. A docstring or type change in code that ran passes.
+    # diff-cover judges only the lines the report lists, so what it cannot see is checked here, file by file and whatever it printed. An app file must be in the report. A report lists a statement by its first line, so an edit further down an unchanged statement adds no listed line: that statement (the nearest listed line above the added one) must have run. An added line under an added statement is left to diff-cover. A docstring or type change in code that ran passes. Limits: the rule knows no function boundaries, so in TypeScript a multi-line signature or parameter default, a case label, or an arrow whose body opens on the const line can borrow a statement that ran in the block above and pass; and a type-only, case-label or signature line added below a statement that did not run fails.
     if [ "${#others[@]}" -gt 0 ]; then
       command -v python3 >/dev/null || fail "python3 is missing, so the coverage report cannot be read"
       dc_rc=0; grep -q "No lines with coverage information" "$out" || dc_rc=$?
@@ -862,6 +876,9 @@ for row in sys.stdin.read().splitlines():
     added.setdefault((name, app == "1"), {})[int(number)] = code == "1"
 unlisted, bad = [], 0
 for (name, app), rows in added.items():
+    if unclear_file(found, name, report):
+        bad = 1
+        continue
     lines = found.get(os.path.realpath(name))
     if lines is None:
         if app:

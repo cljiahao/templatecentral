@@ -501,6 +501,25 @@ cont_repo cont-tested 3
 dc
 check 0 "$RC" "diffcover passes an edited continuation line of a statement that ran ($OUT)"
 
+# A report name that two coverage roots hold (main.py and src/main.py) says nothing about which file ran.
+two_roots() { # two_roots <name> <changed file>
+  newrepo "$1"
+  printf '[project]\nname = "x"\n' > "$R/pyproject.toml"; printf 'x = 1\n' > "$R/main.py"; printf 'x = 1\n' > "$R/src/main.py"
+  g add -A; g commit -q -m base2; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf 'y = 2\n' >> "$R/$2"; g add -A; g commit -q -m edit
+  printf '<coverage><sources><source>%s</source><source>%s/src</source></sources><packages><package><classes><class filename="main.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/></lines></class><class filename="src/main.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/></lines></class></classes></package></packages></coverage>\n' "$R" "$R" > "$R/coverage.xml"
+  touch -t 203001010000 "$R/coverage.xml"
+  printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+}
+two_roots roots-unclear main.py
+dc
+check 1 "$RC" "diffcover fails a file that two coverage roots could name ($OUT)"
+has "main.py cannot be told apart in coverage.xml" "$OUT" "the unclear file is named"
+two_roots roots-clear src/main.py
+dc
+check 0 "$RC" "diffcover passes the file another entry names alone ($OUT)"
+
 # A TypeScript project with no tests yet passes a direct run, as CI and pre-push do.
 dc_repo dc-testless src/more.ts
 git -C "$R" rm -q -r test; echo '{"name":"x"}' > "$R/package.json"; g add -A; g commit -q -m "no tests"
