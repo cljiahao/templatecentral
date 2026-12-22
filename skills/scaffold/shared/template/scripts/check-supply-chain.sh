@@ -3,7 +3,7 @@
 # Reads config and lockfiles only: no network, no .env. Usage: bash scripts/check-supply-chain.sh
 # Standard: lockfile packages come from the public registry (or a host in .claude/registry-hosts.txt); pnpm minimumReleaseAge is set to at least a day;
 # minimumReleaseAgeExclude is an allow-list of plain package names that .claude/release-age-exclude.txt lists; install scripts stay off unless allowBuilds lists the package;
-# CI installs are frozen; requirements.txt is pinned and hashed; every Dependabot entry has a cooldown of at least 7 days.
+# CI installs are frozen; requirements.txt is pinned and hashed; a uv.lock lists what pyproject.toml declares; every Dependabot entry has a cooldown of at least 7 days.
 # Install commands checked: pnpm install, pip/uv pip install -r requirements.txt, uv sync. npm and yarn installs are not checked; the project uses pnpm.
 # Fails closed with one line on a CRLF pnpm-workspace.yaml, an exclude list or deprecated: value it cannot read, and any lockfile line naming another host. It reads the forms pnpm writes and a formatter keeps: plain or quoted top-level keys, no YAML escapes, complex keys or merge keys.
 # Will not catch: an install in a script file, Makefile or shell wrapper that a CI file only calls; npm and yarn installs (the project uses pnpm).
@@ -351,6 +351,78 @@ dependabot_cooldown() {
   fi
 }
 
+# A uv.lock cut short, or written before a dependency was added, would audit only what is left. Accepted: a 0-byte lock (the deps gate reads requirements.txt), else every name a package entry depends on has its own entry (uv writes entries by name, so a cut keeps only the early ones) and, when pyproject.toml declares dependencies, the lock lists another package, with the project's own entry and its [package.metadata] when pyproject.toml has [project]. Root uv.lock only.
+pyproject_declares_deps() {
+  awk '
+    { sub(/\r$/, ""); line = $0; sub(/^[ \t]+/, "", line) }
+    line ~ /^#/ { next }
+    open {
+      if (line ~ /["\047]/) { found = 1; exit }
+      if (line ~ /\]/) open = 0
+      next
+    }
+    line ~ /^\[[^=]*\][ \t]*(#.*)?$/ { section = line; sub(/#.*$/, "", section); gsub(/[ \t]/, "", section); next }
+    line == "" { next }
+    {
+      eq = index(line, "="); if (!eq) next
+      key = substr(line, 1, eq - 1); gsub(/[ \t]/, "", key)
+      val = substr(line, eq + 1); sub(/#[^"\047]*$/, "", val)
+      wanted = (section == "[project]" && key ~ /^(dependencies|optional-dependencies)$/) ||
+               (section == "" && key ~ /^project\.(dependencies|optional-dependencies)/) ||
+               section ~ /^\[(project\.optional-dependencies|dependency-groups)\]$/ ||
+               (section == "[tool.uv]" && key == "dev-dependencies")
+      if (section == "[project]" && key == "dynamic" && val ~ /dependencies/) { found = 1; exit }
+      if (!wanted) next
+      if (val ~ /["\047]/) { found = 1; exit }
+      if (val !~ /\]/) open = 1
+    }
+    END { exit found ? 0 : 1 }
+  ' "$1"
+}
+uv_lock_complete() {
+  local state others root rootmeta missing
+  [ -s uv.lock ] || return 0
+  state=$(awk '
+    function close_pkg() { if (inpkg) { if (own) { root = 1; if (meta) rootmeta = 1 } else others++ } inpkg = 0; own = 0; meta = 0; inmeta = 0 }
+    { sub(/\r$/, "") }
+    /^\[\[package\]\]$/ { close_pkg(); inpkg = 1; next }
+    /^\[\[?[a-z]/ && !/^\[package\./ { close_pkg(); next }
+    !inpkg { next }
+    /^\[package\./ { inmeta = /^\[package\.metadata[].]/; if (inmeta) meta = 1; next }
+    inmeta { next }
+    /^name = "[^"]*"$/ { split($0, part, "\""); listed[part[2]] = 1; next }
+    /^source = \{ (virtual|editable) = "\." \}$/ { own = 1 }
+    {
+      rest = $0
+      while (match(rest, /\{ name = "[^"]*"/)) {
+        split(substr(rest, RSTART, RLENGTH), part, "\""); wanted[part[2]] = 1
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+    }
+    END {
+      close_pkg()
+      first = ""
+      for (n in wanted) if (!(n in listed) && (first == "" || n < first)) first = n
+      print others + 0, root + 0, rootmeta + 0, first
+    }
+  ' uv.lock) || { bad "uv.lock: cannot be read. Run uv lock and commit it"; return 0; }
+  # shellcheck disable=SC2086 # three numbers and at most one package name from the awk above
+  set -- $state
+  others=$1 root=$2 rootmeta=$3 missing=${4:-}
+  if [ -n "$missing" ]; then
+    bad "uv.lock: a package depends on \"$missing\" but the lock has no entry for it (cut short or edited). Run uv lock and commit it"
+    return 0
+  fi
+  if [ ! -f pyproject.toml ]; then
+    [ "$others" -gt 0 ] || bad "uv.lock: it lists no package and there is no pyproject.toml. Run uv lock in the project folder, or delete the stray uv.lock"
+    return 0
+  fi
+  pyproject_declares_deps pyproject.toml || return 0
+  # uv always writes the entry of a [project], so a lock without it, or without its metadata, was cut before it.
+  if [ "$others" -gt 0 ] && { [ "$rootmeta" -eq 1 ] || { [ "$root" -eq 0 ] && ! grep -q '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]' pyproject.toml; }; }; then return 0; fi
+  bad "uv.lock: pyproject.toml declares dependencies but the lock does not list them (cut short or out of date). Run uv lock and commit it"
+}
+
 # --list-excludes: prints each minimumReleaseAgeExclude entry of pnpm-workspace.yaml, one per line, for the adopt step to record. Exits 1 and prints nothing to record when an entry or a placement cannot be held to the allow-list.
 list_excludes() {
   local ws=pnpm-workspace.yaml scan kind val where rc=0 out=""
@@ -383,6 +455,7 @@ fi
 
 pnpm_settings
 registry_hosts
+uv_lock_complete
 python_hashes
 frozen_installs
 dependabot_cooldown

@@ -6,8 +6,9 @@
 # A count above the baseline passes. Run by hand the gate raises min_tests to the new count; with --no-write (CI) it only reports, so a CI run never edits a tracked file. No git hook runs it, so pre-commit and pre-push never raise the baseline on any stack.
 # Fails closed (exit 2): an unknown stack, a missing or malformed baseline, a runner that wrote no report, an unparseable report, a count of zero, an unknown option.
 # --report FILE reads the vitest JSON report (--reporter=json) or the pytest junit XML a CI job already wrote, instead of running the suite. Without it the gate runs the runner once.
+# No tests (TypeScript): skipped (exit 0) only when the baseline is 1 or missing and no earlier commit (HEAD, merge base, HEAD^1 on the base branch) had a test file, runner or test:ci; otherwise exit 1. A history it cannot read is exit 2.
 # The stack is the top-level "stack" key of .claude/harness.json (a frozen file) at the two-space indent the template writes; any other indent fails closed (exit 2). Never a guess: vitest for nextjs, vite-react and nestjs, pytest for fastapi. Run it from the project root.
-# Will not catch: a test whose body asserts nothing (the assertless gate), a test moved into a folder the default runner config does not collect and the baseline edited to match (the diff shows the edit).
+# Will not catch: a removal two or more commits behind a push straight to the base branch with a baseline of 1, a test whose body asserts nothing (the assertless gate), a test moved into a folder the default runner config does not collect and the baseline edited to match (the diff shows the edit).
 # Exit: 0 at or above the baseline, 1 below it, 2 it could not measure.
 set -uo pipefail
 export LC_ALL=C
@@ -41,20 +42,80 @@ case "$stack" in
   *) die ".claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$stack')." ;;
 esac
 
-# A TypeScript project with no tests yet (the state adoption leaves it in): there is nothing to count and no vitest to run, so skip with a NOTE as run-verify.sh does. ts_no_tests comes from scripts/lib.sh and fails closed (the gate then runs as before).
+# read_baseline: sets baseline from a well-formed baseline file, else dies.
+read_baseline() {
+  [ -f "$baseline_file" ] && [ ! -L "$baseline_file" ] || die "$baseline_file is missing or not a regular file. Restore it from git; to start one, create it with the single line 'min_tests <count of tests your suite runs>'."
+  if grep -q "$(printf '\r')" "$baseline_file"; then die "carriage return in $baseline_file: save it with LF line endings."; fi
+  if [ "$(awk '$1 == "min_tests" { n++ } END { print n + 0 }' "$baseline_file")" -ne 1 ]; then die "$baseline_file needs exactly one 'min_tests <number>' line."; fi
+  awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ || $1 == "min_tests" { next } { bad = 1 } END { exit bad ? 1 : 0 }' "$baseline_file" || die "$baseline_file holds a line that is neither a comment nor 'min_tests <number>'."
+  baseline=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$baseline_file") || die "cannot read $baseline_file"
+  case "$baseline" in
+    '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) die "$baseline_file needs 'min_tests <whole number above 0, 7 digits at most, no leading zeros>' (got '$baseline')." ;;
+  esac
+}
+
+# base_rev_list: the commits whose files say whether the project had tests before: HEAD, the merge base with the base branch and, when that is HEAD itself (on the base branch), HEAD^1. The base is the pipeline's target branch, else lib.sh resolve_base. A repository with no commit has none; a genuine first push has HEAD only. Anything else it cannot read dies.
+base_rev_list() {
+  local target base="" mb head fp=0
+  git rev-parse --git-dir > /dev/null 2>&1 || die "no tests, and this is not a git repository, so a removed suite cannot be told from a project that never had one."
+  if ! head=$(git rev-parse --verify --quiet 'HEAD^{commit}'); then
+    [ -z "$(git for-each-ref --count=1)" ] || die "no tests, and HEAD names no commit while the repository has refs, so a removed suite cannot be told from a project that never had one."
+    return 0
+  fi
+  echo "$head"
+  target=${GITHUB_BASE_REF:-${SYSTEM_PULLREQUEST_TARGETBRANCHNAME:-${SYSTEM_PULLREQUEST_TARGETBRANCH:-}}}
+  target=${target#refs/heads/}
+  if [ -n "$target" ]; then
+    git rev-parse --verify --quiet "refs/remotes/origin/$target^{commit}" > /dev/null || die "no tests, and origin/$target is not here: fetch full history (fetch-depth 0)."
+    base=origin/$target
+  elif ! base=$(. scripts/lib.sh && resolve_base); then
+    (. scripts/lib.sh && first_push) > /dev/null 2>&1 || fp=$?
+    [ "$fp" -eq 0 ] || die "no tests, and no base branch to compare with, so a removed suite cannot be told from a project that never had one: fetch it (git fetch origin, CI needs fetch-depth 0), or set git config templatecentral.base origin/<branch>."
+    return 0
+  fi
+  mb=$(git merge-base "refs/remotes/$base" HEAD 2> /dev/null) || die "no tests, and no merge base with $base: fetch full history (fetch-depth 0)."
+  echo "$mb"
+  [ "$mb" = "$head" ] || return 0
+  git rev-parse --verify --quiet 'HEAD^1^{commit}' && return 0
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || die "no tests, and this shallow checkout has no parent of HEAD to compare with: fetch full history (fetch-depth 0)."
+}
+
+# rev_testless <rev>: succeeds when that commit's copy of this folder passes ts_no_tests (or has no package.json). The same rule judges it: its package.json and one stand-in file for any test file are put in a scratch folder.
+rev_testless() {
+  local d="$tmp/rev"
+  rm -rf "$d" && mkdir -p "$d" || die "cannot create a temporary folder"
+  git ls-tree -r -z --name-only "$1" > "$tmp/names" || die "cannot list the files of $1"
+  tr '\0' '\n' < "$tmp/names" | awk '!/(^|\/)node_modules\//' > "$tmp/files" || die "cannot list the files of $1"
+  if grep -qE '\.(test|spec)\.[cm]?[jt]sx?$' "$tmp/files"; then return 1; fi
+  grep -qx 'package\.json' "$tmp/files" || return 0
+  git show "$1:./package.json" > "$d/package.json" || die "cannot read package.json of $1"
+  (. scripts/lib.sh && ts_no_tests "$d") > /dev/null 2>&1
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-test-count.XXXXXX") || die "cannot create a temporary folder"
+trap 'rm -rf "$tmp"' EXIT
+
+# A TypeScript project with no tests (ts_no_tests in scripts/lib.sh, which fails closed: the gate then runs as before). It is skipped only in the state adoption leaves a project that never had tests: a baseline of 1 or none, and no test before. A higher recorded baseline, or tests in an earlier commit, fails: the tests were removed.
 if [ "$runner" = vitest ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh 2> /dev/null && declare -F ts_no_tests > /dev/null && ts_no_tests .); then
+  restore="Restore the tests, the test runner and the test:ci script from git."
+  if [ -e "$baseline_file" ] || [ -L "$baseline_file" ]; then
+    read_baseline
+    if [ "$baseline" != 1 ]; then
+      echo "check-test-count: 0 tests, baseline $baseline in $baseline_file: there is no test, runner or test:ci script. $restore" >&2
+      exit 1
+    fi
+  fi
+  revs=$(base_rev_list) || exit 2
+  for rev in $revs; do
+    rev_testless "$rev" && continue
+    echo "check-test-count: no tests now, but this project had tests (commit $rev). $restore" >&2
+    exit 1
+  done
   echo "check-test-count: NOTE no tests yet (no test:ci script, no vitest or jest dependency, no test file): nothing to count, skipped. Add tests and the test:ci line of the stack template package.json (migrate adopt-install.md step 7) and the gate runs."
   exit 0
 fi
 
-[ -f "$baseline_file" ] && [ ! -L "$baseline_file" ] || die "$baseline_file is missing or not a regular file. Restore it from git; to start one, create it with the single line 'min_tests <count of tests your suite runs>'."
-if grep -q "$(printf '\r')" "$baseline_file"; then die "carriage return in $baseline_file: save it with LF line endings."; fi
-if [ "$(awk '$1 == "min_tests" { n++ } END { print n + 0 }' "$baseline_file")" -ne 1 ]; then die "$baseline_file needs exactly one 'min_tests <number>' line."; fi
-awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ || $1 == "min_tests" { next } { bad = 1 } END { exit bad ? 1 : 0 }' "$baseline_file" || die "$baseline_file holds a line that is neither a comment nor 'min_tests <number>'."
-baseline=$(awk '$1 == "min_tests" { $1 = ""; sub(/#.*$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' "$baseline_file") || die "cannot read $baseline_file"
-case "$baseline" in
-  '' | *[!0-9]* | 0* | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*) die "$baseline_file needs 'min_tests <whole number above 0, 7 digits at most, no leading zeros>' (got '$baseline')." ;;
-esac
+read_baseline
 
 # pick_py: the project environment's python first ($VIRTUAL_ENV/bin/python when set, then .venv/bin/python), then python, then python3; a candidate counts only if it starts (a pyenv shim with no version set is on PATH but fails with "python: command not found").
 pick_py() {
@@ -65,9 +126,6 @@ pick_py() {
   done
   die "no working python to run pytest or read the report. Activate the project environment (source .venv/bin/activate) or create it: uv venv && uv pip install --require-hashes -r requirements.txt"
 }
-
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-test-count.XXXXXX") || die "cannot create a temporary folder"
-trap 'rm -rf "$tmp"' EXIT
 
 if [ -z "$report" ]; then
   if [ "$runner" = vitest ]; then

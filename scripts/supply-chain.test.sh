@@ -1204,5 +1204,52 @@ scx scx-crlf-ok 'minimumReleaseAgeExclude: [left-pad]' "left-pad"
 OUT=$(cd "$D" && bash "$SC/check-supply-chain.sh" --list-excludes 2>&1)
 check 0 "$?" "release-age: control: --list-excludes accepts the same file with LF endings"
 has "left-pad" "$OUT" "release-age: control: --list-excludes prints the entry"
+# ── uv.lock completeness: allow-list of accepted locks, a truncated lock fails closed ─────────────────────
+PP_DEPS=$'[project]\nname = "app"\nversion = "0.1.0"\ndependencies = [\n    "idna>=3",\n]\n'
+PP_NONE=$'[project]\nname = "app"\nversion = "0.1.0"\ndependencies = []\n'
+LOCK_HEAD=$'version = 1\nrevision = 3\nrequires-python = ">=3.14"\n'
+LOCK_DEP=$'\n[[package]]\nname = "idna"\nversion = "3.18"\nsource = { registry = "https://pypi.org/simple" }\n'
+LOCK_ROOT_CUT=$'\n[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\n'
+LOCK_ROOT=$LOCK_ROOT_CUT$'dependencies = [\n    { name = "idna" },\n]\n\n[package.metadata]\nrequires-dist = [{ name = "idna", specifier = ">=3" }]\n'
+# uvlock <expected exit> <pyproject or -> <lock> <description>
+uvlock() {
+  D=$(fixture uvl)
+  [[ "$2" == - ]] || printf '%s' "$2" > "$D/pyproject.toml"
+  printf '%s' "$3" > "$D/uv.lock"
+  run "$D" check-supply-chain.sh
+  check "$1" "$EC" "uv.lock: $4 ($OUT)"
+  [[ "$1" == 0 ]] || has "uv lock" "$OUT" "uv.lock: $4: the message says to run uv lock"
+}
+uvlock 0 "$PP_DEPS" "$LOCK_HEAD$LOCK_DEP$LOCK_ROOT" "control: a whole lock passes"
+uvlock 0 "$PP_DEPS" "$LOCK_HEAD$LOCK_ROOT$LOCK_DEP" "control: the project entry may come first"
+uvlock 0 "$PP_NONE" "$LOCK_HEAD$LOCK_ROOT_CUT" "a project with no dependency has a lock with only itself"
+uvlock 0 $'[tool.ruff]\nline-length = 100\n' "$LOCK_HEAD" "a pyproject with no [project] and a header-only lock"
+uvlock 0 "$PP_DEPS" "" "a 0-byte lock is left to the deps gate"
+uvlock 1 "$PP_DEPS" "$LOCK_HEAD$LOCK_ROOT_CUT" "cut after the project's source line"
+uvlock 1 "$PP_DEPS" "$LOCK_HEAD$LOCK_DEP$LOCK_ROOT_CUT" "cut after the project's source line, other packages before it"
+uvlock 1 "$PP_DEPS" "$LOCK_HEAD" "cut before the first package"
+uvlock 1 $'[project]\nname = "app"\ndependencies = ["uvicorn[standard]"]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "one-line dependency list with an extra"
+uvlock 1 $'[project]\nname = "app"\ndependencies = [ # c\n    # c\n    \'idna\',\n]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "comments and single quotes in the list"
+uvlock 1 $'[project]\nname = "app"\n[dependency-groups]\ndev = ["pytest"]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "a dependency group only"
+uvlock 1 $'[project]\nname = "app"\n[project.optional-dependencies]\nx = [\n  "idna",\n]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "an optional dependency only"
+uvlock 1 $'[project]\nname = "app"\n[tool.uv]\ndev-dependencies = ["pytest"]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "a tool.uv dev dependency only"
+uvlock 1 $'[project]\nname = "app"\ndynamic = ["dependencies"]\n' "$LOCK_HEAD$LOCK_ROOT_CUT" "dynamic dependencies"
+uvlock 1 - "$LOCK_HEAD$LOCK_ROOT_CUT" "a lock with no package and no pyproject.toml"
+# every name a package entry depends on must have its own entry: uv writes entries by name, so a cut lock keeps only the early ones
+PP_FAST=$'[project]\nname = "app"\ndependencies = ["anyio", "fastapi"]\n[dependency-groups]\ndev = ["pytest"]\n'
+pkg() { printf '\n[[package]]\nname = "%s"\nversion = "1.0"\nsource = { registry = "https://pypi.org/simple" }\n' "$1"; }
+EARLY="$(pkg annotated-types)$(pkg anyio)"
+APP=$'\n[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\ndependencies = [\n    { name = "anyio" },\n    { name = "fastapi", extra = ["standard"] },\n]\n\n[package.dev-dependencies]\ndev = [\n    { name = "pytest" },\n]\n\n[package.metadata]\nrequires-dist = [{ name = "fastapi" }]\n'
+LATE="$(pkg fastapi)"$'\n[package.optional-dependencies]\nstandard = [\n    { name = "uvicorn", marker = "sys_platform != \'win32\'" },\n]\n'"$(pkg pytest)$(pkg uvicorn)"
+uvlock 0 "$PP_FAST" "$LOCK_HEAD$EARLY$APP$LATE" "control: every referenced name is listed"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY$APP" "cut after the project's metadata, packages before it"
+has '"fastapi"' "$OUT" "uv.lock: the failure names the missing package"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY$APP$(pkg fastapi)" "a dev group name is missing"
+has '"pytest"' "$OUT" "uv.lock: the failure names the missing dev package"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY$APP$(pkg fastapi)"$'\n[package.optional-dependencies]\nstandard = [\n    { name = "uvicorn" },\n]\n'"$(pkg pytest)" "an extra's name is missing"
+has '"uvicorn"' "$OUT" "uv.lock: the failure names the missing extra package"
+uvlock 1 "$PP_FAST" "$LOCK_HEAD$EARLY" "cut before the project's entry, which sorts after the packages kept"
+uvlock 0 "$PP_DEPS" "$(printf '%s' "$LOCK_HEAD$LOCK_DEP$LOCK_ROOT" | sed 's/$/\r/')" "control: CRLF line endings"
+
 echo "supply-chain.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

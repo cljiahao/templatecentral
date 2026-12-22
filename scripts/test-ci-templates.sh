@@ -159,12 +159,15 @@ testless_project() {
   printf '{\n  "stack": "vite-react"\n}\n' > "$1/.claude/harness.json"
   printf '%s\n' "$3" > "$1/package.json"
   [[ "$2" == none ]] || printf '# baseline\nmin_tests %s\n' "$2" > "$1/.claude/test-count.txt"
+  # A checkout with origin/main: the test-count gate reads history to tell a project that never had tests from one that lost them.
+  git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -qm one
+  git -C "$1" update-ref refs/remotes/origin/main HEAD
 }
 # step_in <dir> <script> <shard> -> "<rc> <pnpm-and-pipx-calls>"
 step_in() {
   local rc=0 runlog="$T/tl.log"
   : > "$runlog"
-  ( cd "$1" && PATH="$T/planbin:$PATH" STUB_FILES=0 STUB_LIST="" STUB_RUNLOG="$runlog" SHARD="$3" SHARD_MAX=4 BASE_REF=main bash "$2" ) >/dev/null 2>&1 || rc=$?
+  ( cd "$1" && unset GITHUB_BASE_REF SYSTEM_PULLREQUEST_TARGETBRANCH SYSTEM_PULLREQUEST_TARGETBRANCHNAME && PATH="$T/planbin:$PATH" STUB_FILES=0 STUB_LIST="" STUB_RUNLOG="$runlog" SHARD="$3" SHARD_MAX=4 BASE_REF=main bash "$2" ) >/dev/null 2>&1 || rc=$?
   echo "$rc $(grep -c . "$runlog" || true)"
 }
 cp "$T/planbin/pnpm" "$T/planbin/pipx"
@@ -195,6 +198,11 @@ for host in gh az; do
     got=$(step_in "$P" "$T/run-$host.sh" 1)
     [[ "$got" == "1 0" && ! -e "$P/shard/plan-1.txt" ]] && ok "$host shard with zero test files fails: $label" || bad "$host shard with zero test files passed ($label): $got"
   done
+  # tests, runner and test:ci removed together at a baseline of 1
+  testless_project "$P" 1 '{"scripts":{"test:ci":"x"},"devDependencies":{"vitest":"1"}}'
+  printf '{"name":"a"}\n' > "$P/package.json"
+  got=$(step_in "$P" "$T/testcount-$host.sh" 1)
+  [[ "$got" == "1 0" ]] && ok "$host testcount step fails when the tests, runner and test:ci are removed" || bad "$host testcount step passed a removed suite: $got"
   testless_project "$P" 1 '{"name":"a"}'
   : > "$P/a.test.ts"
   got=$(step_in "$P" "$T/run-$host.sh" 1)
