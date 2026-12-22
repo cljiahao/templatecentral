@@ -388,6 +388,64 @@ OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD CI=true PATH="$T/pipx-stub:$P
 check 0 "$RC" "diffcover in CI runs the pinned diff-cover through pipx ($OUT)"
 has "pipx run diff-cover==11.0.3 coverage/cobertura-coverage.xml --compare-branch=origin/main --fail-under=80" "$(cat "$T/pipx.log")" "pipx gets the pin, report, base and floor"
 
+# One definition of app code (app_code_re): root app/, lib/, pages/ and a root entry file count for the changelog and diffcover gates, not only src/.
+EMPTY='No lines with coverage information in this diff.'
+for f in app/page.tsx lib/legacy.ts pages/index.tsx components/a.tsx middleware.ts; do
+  dc_repo "app-code-${f//\//-}" README.md
+  mkdir -p "$R/$(dirname "$f")"; printf 'export function f(): number {\n  return 1;\n}\n' > "$R/$f"; g add -A; g commit -q -m code
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"
+  dc
+  check 1 "$RC" "diffcover judges $f ($OUT)"
+  has "the coverage report has no lines for it ($f)" "$OUT" "diffcover names $f"
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh changelog refs/heads/main 2>&1); RC=$?
+  check 1 "$RC" "changelog asks for an entry when $f changed ($OUT)"
+  has "app code changed but no changelog entry was added" "$OUT" "changelog message for $f"
+done
+for f in api/users.py routes.py; do
+  dc_repo "app-code-py-${f//\//-}" README.md
+  mkdir -p "$R/$(dirname "$f")"; printf '[project]\nname = "x"\n' > "$R/pyproject.toml"; printf 'x = 1\n' > "$R/$f"; g add -A; g commit -q -m code
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh changelog refs/heads/main 2>&1); RC=$?
+  check 1 "$RC" "changelog asks for an entry when the Python app file $f changed ($OUT)"
+done
+dc_repo app-code-outside README.md
+mkdir -p "$R/tools"; echo 'export const t = 1;' > "$R/tools/t.ts"; g add -A; g commit -q -m tool
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh changelog refs/heads/main 2>&1); RC=$?
+check 0 "$RC" "changelog does not ask for an entry for a folder that is not app code ($OUT)"
+
+# A change with no executable line (docstring, multi-line string, type) passes; a listed changed line or an unlisted file does not.
+nl_repo() { # nl_repo <name> <line numbers the report lists for src/doc.py>
+  newrepo "$1"
+  printf '[project]\nname = "x"\n' > "$R/pyproject.toml"
+  printf 'def f():\n    """Old.\n\n    Old text.\n    """\n    return 1\n' > "$R/src/doc.py"
+  g add -A; g commit -q -m doc; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf 'def f():\n    """New.\n\n    New text.\n    """\n    return 1\n' > "$R/src/doc.py"
+  g add -A; g commit -q -m words
+  { printf '<coverage><packages><package><classes><class filename="src/doc.py"><lines>'; for n in $2; do printf '<line number="%s" hits="1"/>' "$n"; done; printf '</lines></class></classes></package></packages></coverage>\n'; } > "$R/coverage.xml"
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"
+}
+nl_repo nl-docstring "1 6"
+dc
+check 0 "$RC" "diffcover passes a docstring-only change ($OUT)"
+has "the changed lines hold nothing to run" "$OUT" "the docstring-only pass says why"
+nl_repo nl-listed "1 4 6"
+dc
+check 1 "$RC" "diffcover fails when the report lists a changed line that diff-cover did not see ($OUT)"
+has "the coverage report has no lines for it (src/doc.py)" "$OUT" "the disagreement is named"
+nl_repo nl-unlisted "1 6"
+sed -i.bak 's|src/doc.py|src/other.py|' "$R/coverage.xml"; rm "$R/coverage.xml.bak"
+dc
+check 1 "$RC" "diffcover fails a changed file that the report does not list ($OUT)"
+has "the coverage report has no lines for it (src/doc.py)" "$OUT" "the unlisted file is named"
+
+# A TypeScript project with no tests yet passes a direct run, as CI and pre-push do.
+dc_repo dc-testless src/more.ts
+git -C "$R" rm -q -r test; echo '{"name":"x"}' > "$R/package.json"; g add -A; g commit -q -m "no tests"
+rm -rf "$R/coverage"
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?
+check 0 "$RC" "diffcover skips a project with no tests yet ($OUT)"
+has "skipped: no tests yet" "$OUT" "the testless skip says why"
+
 dc_repo dc-docs README.md
 printf 'No lines with coverage information in this diff.\n' > "$R/fake-dc.txt"
 dc
@@ -421,7 +479,7 @@ printf 'No lines with coverage information in this diff.\n' > "$R/fake-dc.txt"
 dcgrep 'zzz-never'
 check 1 "$RC" "grep stub control: a clean grep still reaches the empty-report failure"
 has "Do not exclude the files." "$OUT" "grep stub control fails for the empty report"
-dcgrep '^src/.*[.](py'
+dcgrep '[.](py|ts'
 check 1 "$RC" "a read error listing the changed source files fails the gate"
 has "grep failed while listing the changed source files" "$OUT" "list-stage message"
 dcgrep '(^|/)(test|tests|__tests__)/'

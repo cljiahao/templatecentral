@@ -77,7 +77,7 @@ pre-push:
       run: bash scripts/gate-baselined.sh deadcode -- bash scripts/check-dead-code.sh
     changelog:
       priority: 10
-      # Fails when src/ changed with no changelog.d/ fragment and no CHANGELOG.md edit, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
+      # Fails when app code changed with no changelog.d/ fragment and no CHANGELOG.md edit, as the CI changelog gate does; a skip-changelog label in LABELS is read the same way. A first push has no base to compare with and is skipped.
       run: bash scripts/check-shared-gates.sh changelog
     duplication:
       priority: 11

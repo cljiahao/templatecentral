@@ -542,6 +542,12 @@ for file in $CI_FILES; do
     check 1 "${PUSH%%:*}" "$label no base: pre-push fails closed ($OUT)"
     has "origin/main not found" "$LOC" "$label no base: message"
     has "no base branch found" "$OUT" "$label no base: pre-push message"
+    # A layout with no src/ (Next root app/, a flat FastAPI package): diff-cover judges it in CI, so all three do.
+    ext=$st; [ "$st" = ts ] || ext=py
+    repo "parapp$n" "$st"; mkdir -p "$D/app"; printf 'three\nfour\n' > "$D/app/page.$ext"; commit_all
+    report 100; three "$file"; same "$label non-src covered" 0 ""
+    report 66; three "$file"; same "$label non-src under-covered" 1 "changed lines are under 80% coverage"
+    rm -rf "$D/coverage" "$D/coverage.xml" "$D/.coverage"; three "$file"; same "$label non-src no report" 1 "is missing, so the tests did not run with coverage"
   done
 done
 

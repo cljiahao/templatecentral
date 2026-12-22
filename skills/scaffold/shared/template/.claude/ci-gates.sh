@@ -127,6 +127,15 @@ case "$gate" in
     exit 0
     ;;
 esac
+# app_code_re: the one definition of where a project's application code lives, used by every gate that asks "did app code change" (changelog, diffcover). Closed lists. TypeScript (no pyproject.toml): src, app, pages, components, lib and Next's root entry files. Python: src, app, the layer folders, and the usual root modules of a flat app. Code kept anywhere else is not app code to these gates.
+app_code_re() {
+  if [ -f pyproject.toml ]; then
+    printf '%s' '^(src|app|api|logic|models|core|utils|constants|routers|services|schemas)/|^(main|app|server|config|database|dependencies|models|schemas|routes)[.]py$'
+  else
+    printf '%s' '^(src|app|pages|components|lib)/|^(middleware|proxy|instrumentation)[.](ts|js)$'
+  fi
+}
+
 case "$gate" in
   secrets)
     # Bump version and SHA256 together, from the release's gitleaks_<version>_checksums.txt
@@ -157,9 +166,9 @@ case "$gate" in
     ;;
   changelog)
     pr_only
-    # Defends against: a src/ change merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. A fragment is a regular file directly under changelog.d/ named <slug>.<added|changed|removed|fixed|security>.md (allow-list); a nested path such as changelog.d/sub/n.md or a name without the category such as n.md is refused. A git error on the CHANGELOG.md compare (exit 2 or more) fails the gate, never counts as a change. Does not catch: a meaningless entry, or one about a different change; a CHANGELOG.md edit that adds only whitespace-different prose (treated as unchanged).
+    # Defends against: an app code change (app_code_re) merged with no changelog entry. Accepted evidence, and nothing else: (a) a changelog.d/ fragment added or modified that holds a non-blank line; (b) CHANGELOG.md modified by more than whitespace (a project that kept its own file when adopting). A deleted file never counts. A fragment is a regular file directly under changelog.d/ named <slug>.<added|changed|removed|fixed|security>.md (allow-list); a nested path such as changelog.d/sub/n.md or a name without the category such as n.md is refused. A git error on the CHANGELOG.md compare (exit 2 or more) fails the gate, never counts as a change. Does not catch: a meaningless entry, or one about a different change; a CHANGELOG.md edit that adds only whitespace-different prose (treated as unchanged).
     changed=$(git diff -z --name-only "$bref"...HEAD | tr '\0' '\n') || fail "cannot diff against $base"
-    if vgrep "$changed" -E '^src/'; then
+    if vgrep "$changed" -E "$(app_code_re)"; then
       cl_ok=0
       added=$(git diff --name-only --diff-filter=AM -z "$bref"...HEAD -- changelog.d | tr '\0' '\n') || fail "cannot diff against $base"
       while IFS= read -r f; do
@@ -185,7 +194,7 @@ EOF
       fi
       if [ "$cl_ok" -eq 0 ]; then
         bypassed skip-changelog && exit 0
-        fail "src/ changed but no changelog entry was added. Add a non-empty changelog.d/<slug>.<added|changed|removed|fixed|security>.md fragment or edit CHANGELOG.md, or apply the 'skip-changelog' label."
+        fail "app code changed but no changelog entry was added. Add a non-empty changelog.d/<slug>.<added|changed|removed|fixed|security>.md fragment or edit CHANGELOG.md, or apply the 'skip-changelog' label."
       fi
     fi
     ;;
@@ -661,23 +670,36 @@ JS
     pr_only
     changed=$(git diff -z --name-only --diff-filter=d "$bref"...HEAD | tr '\0' '\n') || fail "cannot diff against $base"
     excl=$(coverage_excludes)
-    # The paths coverage measures: source under src/ that is not a test file and not left out by the coverage config; prints those of the list on stdin. Exit 2: grep failed (message on stderr).
-    measured_paths() {
+    # Source files that are not test files, not root-level tool configs (vitest.config.ts) and not left out by the coverage config, wherever they are; prints those of the list on stdin. Exit 2: grep failed (message on stderr).
+    code_paths() {
       local list
-      list=$(grep -E '^src/.*[.](py|ts|tsx|js|jsx|mjs|cjs)$') || { [ "$?" -le 1 ] || { error_line "grep failed while listing the changed source files" >&2; return 2; }; return 0; }
-      list=$(printf '%s\n' "$list" | grep -vE '(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|(^|/)test_[^/]*[.]py$|_test[.]py$|[.]d[.]ts$') || { [ "$?" -le 1 ] || { error_line "grep failed while dropping the test files from the changed source files" >&2; return 2; }; return 0; }
+      list=$(grep -E '[.](py|ts|tsx|js|jsx|mjs|cjs)$') || { [ "$?" -le 1 ] || { error_line "grep failed while listing the changed source files" >&2; return 2; }; return 0; }
+      list=$(printf '%s\n' "$list" | grep -vE '(^|/)(test|tests|__tests__)/|[.](test|spec)[.]|(^|/)test_[^/]*[.]py$|_test[.]py$|[.]d[.]ts$|^[^/]*[.]config[.](ts|js|mjs|cjs)$') || { [ "$?" -le 1 ] || { error_line "grep failed while dropping the test files from the changed source files" >&2; return 2; }; return 0; }
       if [ -n "$excl" ]; then
         list=$(printf '%s\n' "$list" | grep -vE "$excl") || { [ "$?" -le 1 ] || { error_line "grep failed while applying the coverage excludes" >&2; return 2; }; return 0; }
       fi
       printf '%s\n' "$list"
     }
-    src=$(printf '%s\n' "$changed" | measured_paths) || exit 1
+    # The changed app code (app_code_re): for these the report must have the file.
+    measured_paths() {
+      local list
+      list=$(code_paths) || return 2
+      printf '%s\n' "$list" | grep -E "$(app_code_re)" || { [ "$?" -le 1 ] || { error_line "grep failed while picking the app code files" >&2; return 2; }; }
+    }
+    # Every changed source file goes on, app code or not: diff-cover judges whatever its report lists.
+    all=$(printf '%s\n' "$changed" | code_paths) || exit 1
     renames=$(mktemp "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/renames.XXXXXX") || fail "cannot create a temporary file"
     trap 'rm -f "$renames"' EXIT
     list_renames "$renames" || fail "cannot list the renamed files against $base"
     gate_script scripts/lib.sh
     . scripts/lib.sh
-    moved=$(moved_in measured_paths "$bref"...HEAD) || fail "cannot list the files moved in against $base"
+    # src/ is what the seeded coverage configs measure: a move into it from another app folder is new measured code, as is a move into app code from outside.
+    src_paths() {
+      local list
+      list=$(code_paths) || return 2
+      printf '%s\n' "$list" | grep -E '^src/' || { [ "$?" -le 1 ] || { error_line "grep failed while picking the source files under src/" >&2; return 2; }; }
+    }
+    moved=$(moved_in src_paths "$bref"...HEAD && moved_in measured_paths "$bref"...HEAD) || fail "cannot list the files moved in against $base"
     code=""
     while IFS= read -r f; do
       [ -n "$f" ] || continue
@@ -700,9 +722,30 @@ JS
         code="$code$f
 "
       fi
-    done < <(printf '%s\n' "$src")
-    src=${code%$'\n'}
-    if [ -z "$src" ]; then echo "diffcover: no source file changed that needs coverage (deleted, excluded from coverage, or only comments and blank lines) — skipped"; exit 0; fi
+    done < <(printf '%s\n' "$all")
+    all=${code%$'\n'}
+    if [ -z "$all" ]; then echo "diffcover: no source file changed that needs coverage (deleted, excluded from coverage, or only comments and blank lines) — skipped"; exit 0; fi
+    # The same rule CI and pre-push use for a TypeScript project with no tests yet: there is no report to judge.
+    if [ ! -f pyproject.toml ] && ts_no_tests .; then echo "diffcover: skipped: no tests yet (no test:ci script, no vitest or jest dependency, no test file)"; exit 0; fi
+    # report_lines(path): {real path of each file the Cobertura report lists: {line number: hits}}.
+    REPORT_PY='
+import os, sys
+import xml.etree.ElementTree as ET
+def report_lines(report):
+    root = ET.parse(report).getroot()
+    sources = [s.text.strip() for s in root.iter("source") if s.text and s.text.strip()]
+    found = {}
+    for cls in root.iter("class"):
+        name = cls.get("filename", "")
+        for base in [""] + sources:
+            path = os.path.realpath(os.path.join(base, name))
+            if os.path.isfile(path):
+                lines = found.setdefault(path, {})
+                for line in cls.iter("line"):
+                    number = line.get("number")
+                    lines[number] = max(lines.get(number, 0), int(line.get("hits", "0")))
+    return found
+'
     out=${DIFF_COVER_OUTPUT:-diff-cover.txt}
     report=coverage/cobertura-coverage.xml
     data=""
@@ -717,7 +760,7 @@ JS
         if [ -n "$f" ] && [ -f "$f" ] && [ "$f" -nt "$1" ]; then
           fail "$1 is older than $f; run the tests again so the report covers the change (pnpm run test:ci, or python -m pytest test/ --cov=src)"
         fi
-      done < <(printf '%s\n' "$src")
+      done < <(printf '%s\n' "$all")
     }
     if [ -n "$data" ] && [ -f "$data" ]; then
       newer_than "$data"
@@ -753,33 +796,20 @@ JS
     "${dc[@]}" "$report" --compare-branch="$base" --fail-under="$floor" 2>&1 | tee "$out" || fail "diff-cover failed (above): changed lines are under $floor% coverage or the tool could not run; add tests"
     [ -s "$out" ] || fail "diff-cover wrote no report; check that diff-cover==$DIFF_COVER_VERSION runs"
     # diff-cover reads a moved-in file as a rename, so its lines are not in the diff-cover result: each one is checked in the coverage report instead.
+    src=$(printf '%s\n' "$all" | measured_paths) || exit 1
     movedin=(); others=""
     while IFS= read -r f; do
+      [ -n "$f" ] || continue
       case $'\n'"$moved"$'\n' in *$'\n'"$f"$'\n'*) movedin+=("$f") ;; *) others="$others$f " ;; esac
     done < <(printf '%s\n' "$src")
     if [ "${#movedin[@]}" -gt 0 ]; then
       command -v python3 >/dev/null || fail "python3 is missing, so the coverage of the moved-in files (${movedin[*]}) cannot be read"
-      python3 -I - "$report" "$floor" "${movedin[@]}" <<'PY' || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
-import os, sys
-import xml.etree.ElementTree as ET
+      python3 -I -c "$REPORT_PY"'
 report, floor, files = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
-root = ET.parse(report).getroot()
-sources = [s.text.strip() for s in root.iter("source") if s.text and s.text.strip()]
-here = os.path.realpath(".")
-wanted = {os.path.join(here, f): f for f in files}
-hits = {}
-for cls in root.iter("class"):
-    name = cls.get("filename", "")
-    for base in [""] + sources:
-        f = wanted.get(os.path.realpath(os.path.join(here, base, name)))
-        if f:
-            lines = hits.setdefault(f, {})
-            for line in cls.iter("line"):
-                number = line.get("number")
-                lines[number] = max(lines.get(number, 0), int(line.get("hits", "0")))
+found = report_lines(report)
 bad = 0
 for f in files:
-    lines = hits.get(f)
+    lines = found.get(os.path.realpath(f))
     if lines is None:
         print("diffcover: %s is not in %s" % (f, report))
         bad = 1
@@ -789,13 +819,33 @@ for f in files:
         print("diffcover: %s has %d of %d lines covered, under %d%%" % (f, covered, len(lines), floor))
         bad = 1
 sys.exit(bad)
-PY
+' "$report" "$floor" "${movedin[@]}" || fail "a file moved into measured source is judged as new and is not covered (above): ${movedin[*]}. Add tests that cover it, then rerun the tests with coverage. Do not exclude the files."
     fi
     dc_rc=1
     [ -z "$others" ] || { dc_rc=0; grep -q "No lines with coverage information" "$out" || dc_rc=$?; }
     [ "$dc_rc" -le 1 ] || fail "cannot read $out (grep exit $dc_rc)"
     if [ "$dc_rc" -eq 0 ]; then
-      fail "source changed but the coverage report has no lines for it ($(printf '%s' "$src" | tr '\n' ' ')). The tests did not run with coverage, or the report is stale; regenerate it. Do not exclude the files."
+      # diff-cover saw no measurable line in the diff. That is right for a change inside a docstring, a multi-line string or a type declaration: the report lists the file and none of the added lines. A file the report does not list was not measured, and a listed added line means the report and diff-cover disagree; both fail.
+      command -v python3 >/dev/null || fail "python3 is missing, so the coverage report cannot be read"
+      added=$(for f in $others; do
+        dtext=$(file_diff "$renames" "$moved" "$f") || exit 1
+        printf '%s\n' "$dtext" | awk -v f="$f" '/^@@/ { split($3, a, ","); n = substr(a[1], 2) + 0; inbody = 1; next } inbody && /^[+]/ { print f "\t" n; n++; next } inbody && /^ / { n++ }'
+      done) || fail "cannot read the diff of the changed source against $base"
+      nl_rc=0
+      printf '%s\n' "$added" | python3 -I -c "$REPORT_PY"'
+report = sys.argv[1]
+hits = report_lines(report)
+bad = 0
+for row in sys.stdin.read().splitlines():
+    name, number = row.split("\t")
+    lines = hits.get(os.path.realpath(name))
+    if lines is None or number in lines:
+        bad = 1
+sys.exit(bad)
+' "$report" || nl_rc=$?
+      [ "$nl_rc" -eq 0 ] || fail "source changed but the coverage report has no lines for it ($(printf '%s' "$src" | tr '\n' ' ')). The tests did not run with coverage, or the report is stale or does not include that folder (vitest coverage.include, pytest --cov); fix that and regenerate it. Do not exclude the files."
+      echo "diffcover: the changed lines hold nothing to run (docstring, string or type only) — passed"
+      exit 0
     fi
     echo "diffcover: the coverage report covers the changed source lines"
     ;;
