@@ -535,7 +535,7 @@ JS
         if [ -s uv.lock ]; then
           proj=0
           if [ -f pyproject.toml ] && grep -qE '^[[:space:]]*\[[[:space:]]*project[[:space:]]*[].]' pyproject.toml; then proj=1; fi
-          [ -z "$(tail -c 1 uv.lock)" ] || proj=cut
+          [ -z "$(tail -c 1 uv.lock)" ] || proj='cut'
           awk -v proj="$proj" '{ sub(/\r$/, "") }
             /^version = [0-9]+$/ { header = 1 }
             /^requires-python = "/ { python = 1 }
