@@ -497,6 +497,19 @@ has "$(out)" "@noread row is stale" "audit_stale_noread_row_message"
 mk; printf '@noread\tbash scripts/a.sh\tdocs/*\n' >> "$R/scripts/run-gates.map"
 check 2 "$(rg --check)" "audit_noread_that_matches_nothing_exit"
 
+# The audit resolves each mapped path once and shares it between gates: two gates that name it are both reported,
+# once each, though two map rows give the same glob. A NUL byte in a gate script does not hide the names after it.
+mk
+stub d.sh <<'EOF'
+cat docs/guide.md
+EOF
+{ printf '#!/usr/bin/env bash\n# \0\ncat docs/guide.md\n'; } > "$R/scripts/e.sh"
+printf '      - run: bash scripts/d.sh\n      - run: bash scripts/e.sh\n' >> "$R/$WF"
+printf 'scripts/d.sh\tbash scripts/d.sh\nscripts/e.sh\tbash scripts/e.sh\n' >> "$R/scripts/run-gates.map"
+check 2 "$(rg --check)" "audit_shared_path_exit"
+check "bash scripts/d.sh
+bash scripts/e.sh" "$(sed -n 's/^run-gates: audit: gate \[\(.*\)\] names "docs".*/\1/p' "$T/out")" "audit_shared_path_reports_each_gate_once"
+
 # --- a renamed or deleted script named in the map: the message says which row and what to do ---
 mk; rm "$R/scripts/c.sh"
 check 2 "$(rg --list)" "list_with_a_deleted_script_exit"

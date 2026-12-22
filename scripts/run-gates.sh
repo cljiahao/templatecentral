@@ -117,12 +117,12 @@ strip_env() {
   STRIPPED=$c
 }
 
-# Succeed when $1 is a line of the newline-separated list $2.
+# Succeed when $1 (one line) is a line of the newline-separated list $2. No loop and no here-string: the
+# audit calls this thousands of times.
 in_list() {
-  local item
-  while IFS= read -r item; do
-    [ "$item" = "$1" ] && return 0
-  done <<<"$2"
+  case $'\n'"$2"$'\n' in
+    *$'\n'"$1"$'\n'*) return 0 ;;
+  esac
   return 1
 }
 
@@ -385,7 +385,8 @@ select_gates() {
 # Fail when a gate script names a path the map lists but the map row does not select that gate, unless a
 # @noread row records that the name is not a read. Fail on a @noread row that no longer matches anything.
 audit_map() {
-  local i g lit pat rep s seen bad=0 gate script found pp pr glob
+  local i g lit pat rep s seen bad=0 gate script found pp pr glob n k
+  local -a pr_all pr_sel pr_first
   : >"$WORK/pats"
   i=0
   while [ "$i" -lt "${#MAP_GLOB[@]}" ]; do
@@ -405,24 +406,36 @@ audit_map() {
       scripts/*) s=${pat#scripts/}; [ "${#s}" -ge 3 ] && printf '%s\t%s\n' "$s" "$rep" >>"$WORK/pats" ;;
     esac
   done
+  # Resolve each distinct (pattern, path) once, here, not once per gate that names it.
+  awk '!seen[$0]++' "$WORK/pats" >"$WORK/upats" || die "cannot prepare the audit patterns"
+  n=0
+  while IFS=$'\t' read -r pp pr; do
+    SELECT_ALL=0; SELECTED=""; REASON=""
+    select_path "$pr"
+    pr_all[n]=$SELECT_ALL
+    pr_sel[n]=$SELECTED
+    first_glob "$pr" || true
+    pr_first[n]=$FIRST
+    n=$((n + 1))
+  done <"$WORK/upats"
   for gate in "${GATES[@]}"; do
     strip_env "$gate"
     script=${STRIPPED#* }
     script=${script%% *}
     [ -f "$ROOT/$script" ] || continue
-    found=$(awk -F '\t' '
+    # The script is searched as one record (RS is \001), far faster than line by line. A NUL byte is turned
+    # into a record break, so awk cannot cut the rest of the file off at it.
+    found=$(tr '\000' '\001' <"$ROOT/$script" | LC_ALL=C awk -F '\t' '
       NR == FNR { n++; p[n] = $1; r[n] = $2; next }
       { for (i = 1; i <= n; i++) if (!f[i] && index($0, p[i])) f[i] = 1 }
-      END { for (i = 1; i <= n; i++) if (f[i]) print p[i] "\t" r[i] }
-    ' "$WORK/pats" "$ROOT/$script")
+      END { for (i = 1; i <= n; i++) if (f[i]) print p[i] "\t" r[i] "\t" i - 1 }
+    ' "$WORK/upats" RS=$'\001' -)
     seen=""
-    while IFS=$'\t' read -r pp pr; do
+    while IFS=$'\t' read -r pp pr k; do
       [ -n "$pp" ] || continue
-      SELECT_ALL=0; SELECTED=""; REASON=""
-      select_path "$pr"
-      [ "$SELECT_ALL" -eq 1 ] && continue
-      if in_list "$STRIPPED" "$SELECTED"; then continue; fi
-      first_glob "$pr" || true
+      [ "${pr_all[k]}" -eq 1 ] && continue
+      if in_list "$STRIPPED" "${pr_sel[k]}"; then continue; fi
+      FIRST=${pr_first[k]}
       if in_list "$STRIPPED"$'\t'"$FIRST" "$NOREAD"; then USED_NOREAD="$USED_NOREAD$STRIPPED"$'\t'"$FIRST"$'\n'; continue; fi
       if in_list "$STRIPPED"$'\t*' "$NOREAD"; then USED_NOREAD="$USED_NOREAD$STRIPPED"$'\t*\n'; continue; fi
       if in_list "$pr" "$seen"; then continue; fi
