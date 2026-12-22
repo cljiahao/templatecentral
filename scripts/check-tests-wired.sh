@@ -194,6 +194,7 @@ def wired_commands(run):
 
 
 wired = set()
+dropped = {}
 counted = 0
 for path in workflow_files:
     try:
@@ -213,7 +214,7 @@ for path in workflow_files:
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict):
         continue
-    for job in jobs.values():
+    for job_id, job in jobs.items():
         if not isinstance(job, dict):
             continue
         if "if" in job and str(job["if"]).strip() not in ALLOWED_JOB_IFS:
@@ -224,16 +225,24 @@ for path in workflow_files:
         if not isinstance(steps, list):
             continue
         written = {}
-        for step in steps:
+        off_list = None
+        for number, step in enumerate(steps, 1):
             if not isinstance(step, dict) or "run" not in step:
                 continue
             if "if" in step or "shell" in step or "working-directory" in step or continue_on_error(step) or not env_ok(step):
                 continue
-            if set(written) <= ALLOWED_ENV:
+            if off_list:
+                for command in wired_commands(step["run"]):
+                    dropped[command] = off_list
+            else:
                 env = {**job.get("env", {}), **written, **step.get("env", {})}
                 seen = {name for name, value in env.items() if value not in (None, "")}
                 wired |= {c for c in wired_commands(step["run"]) if NEEDS_ENV.get(c[1], set()) <= seen}
-            written.update(env_writes(step["run"]))
+            writes = env_writes(step["run"])
+            written.update(writes)
+            bad = sorted(set(writes) - ALLOWED_ENV)
+            if bad and not off_list:
+                off_list = "job %s writes off-list %s to $GITHUB_ENV at step %d" % (job_id, ", ".join(bad), number)
 
 if counted == 0:
     print("FAIL: no workflow file runs on pull_request, so no test is wired")
@@ -245,7 +254,8 @@ for t in tests:
     kind = "node" if t.endswith(".mjs") else "bash"
     if (kind, rel) not in wired:
         need = " and ".join(sorted(NEEDS_ENV.get(rel, ())))
-        print("FAIL: %s is not run by any workflow step%s" % (rel, " with %s set" % need if need else ""))
+        why = "; not counted: %s" % dropped[(kind, rel)] if (kind, rel) in dropped else ""
+        print("FAIL: %s is not run by any workflow step%s%s" % (rel, " with %s set" % need if need else "", why))
         missing += 1
 
 if missing:

@@ -749,7 +749,7 @@ wired_b gh_offlist <<'EOF'
       - run: bash scripts/b.test.sh
 EOF
 check 1 "$RC" "bypass: a seen write of an env name off the closed list unwires the later steps"
-check yes "$(has "$OUT" "scripts/b.test.sh is not run")" "off-list write: names the test"
+check yes "$(has "$OUT" "scripts/b.test.sh is not run by any workflow step; not counted: job a writes off-list BASH_ENV to \$GITHUB_ENV at step 2")" "off-list write: names the test, job, variable and step"
 check yes "$(lacks "$OUT" "scripts/a.test.sh is not run")" "off-list write: the earlier step still wires a.test.sh"
 
 # Each suite in the needs table exists, so a rename cannot drop its requirement unnoticed.
