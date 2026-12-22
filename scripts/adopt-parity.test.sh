@@ -166,7 +166,7 @@ for st in nextjs vite-react nestjs; do has "$SK/scaffold/$st/template/tsconfig.j
 # --- Part 4: step 7a precedes step 11 in the doc, and tells the reader to lint only after step 11 (prose order only) ---
 l7a=$(grep -n '^7a\. ' "$DOC" | head -1 | cut -d: -f1)
 l11=$(grep -n '^11\. ' "$DOC" | head -1 | cut -d: -f1)
-[ -n "$l7a" ] && [ -n "$l11" ] && [ "$l7a" -lt "$l11" ]; check 0 $? "doc writes step 7a before step 11"
+[ -n "$l7a" ] && [ -n "$l11" ] && [ "$l7a" -lt "$l11" ]; rc=$?; check 0 $rc "doc writes step 7a before step 11"
 # shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" 'run `pnpm lint` only after step 11' "step 7a says to run plain lint only after step 11"
 
@@ -176,9 +176,12 @@ has "$DOC" 'run `pnpm lint` only after step 11' "step 7a says to run plain lint 
 step() { grep "^$1\. " "$DOC" > "$D/step"; }
 step 7
 for f in scripts/gate-baselined.sh scripts/gate-baseline.sh scripts/lib.sh scripts/check-route-logging.mjs; do has "$D/step" "$f" "step 7 copies $f before the check script names it"; done
-step 11; has "$D/step" 'do step 13' "step 11 runs after the health route step"; has "$D/step" '`pnpm build`' "step 11 says to build first"
-step 13
-for f in src/lib/logger.ts with-logging.ts 'pnpm add pino@' 'pino-pretty@'; do has "$D/step" "$f" "step 13 installs $f"; done
+step 11; has "$D/step" '`pnpm build`' "step 11 says to build first"
+step 8c
+for f in src/lib/logger.ts with-logging.ts 'pnpm add pino@' 'pino-pretty@' 'app/api/health/route.ts' 'maps `@/*` to `./*`'; do has "$D/step" "$f" "step 8c installs $f"; done
+l8c=$(grep -n '^8c\. ' "$DOC" | cut -d: -f1); l9=$(grep -n '^9\. ' "$DOC" | head -1 | cut -d: -f1)
+[ -n "$l8c" ] && [ -n "$l9" ] && [ "$l8c" -lt "$l9" ]; rc=$?; check 0 $rc "the untested logger files land before the coverage floor (step 9)"
+for n in 8 8a 8b; do step $n; lacks "$D/step" 'step 10' "step $n records the baseline in step 11"; done
 has "$DOC" 'pip install --require-hashes -r requirements.txt' "fastapi step 1 installs a hashed lock"
 }
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"

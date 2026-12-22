@@ -305,6 +305,14 @@ for row in "flat|core|app.py" "flatcore|utils|app.py core.py" "flatutils|constan
   c1=$(cksum <"$T/$n/pyproject.toml"); refresh "$T/$n" >/dev/null
   eq "$c1" "$(cksum <"$T/$n/pyproject.toml")" "fastapi: $n: a second refresh keeps the contract"
 done
+# a name the project root holds, or the project's python imports, is skipped too
+flatfx flatroot app.py; mkdir -p "$T/flatroot/core"; : >"$T/flatroot/utils.py"
+refresh "$T/flatroot" >/dev/null
+eq constants "$(cd "$T/flatroot/src" && find . -name __init__.py | cut -d/ -f2)" "fastapi: flat: root names are taken"
+flatfx flatdep app.py; python3 -m venv --without-pip "$T/flatdep/.venv"
+: >"$(echo "$T"/flatdep/.venv/lib/python*/site-packages)/core.py"
+refresh "$T/flatdep" >/dev/null
+eq utils "$(cd "$T/flatdep/src" && find . -name __init__.py | cut -d/ -f2)" "fastapi: flat: an importable name is taken"
 flatfx flatfull app.py core.py utils.py constants.py
 out=$(refresh "$T/flatfull")
 lacks "fastapi: every placeholder name taken: no contract" '[tool.importlinter]' "$T/flatfull/pyproject.toml"

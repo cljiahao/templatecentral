@@ -6,7 +6,7 @@
 #   the minimumReleaseAgeExclude entries the project already holds are recorded once in .claude/release-age-exclude.txt; the seeded scripts, the plugin's base copies and the seeded hooks are ignored by the eslint config, and a sonarjs/cognitive-complexity rule scoped to some extensions only gets a block for the rest (never removes or lowers a line the project has).
 # fastapi: the seeded helpers and the .claude/.harness-base mirror are added to ruff extend-exclude (pyproject.toml); the helpers also go to the pyright exclude (pyrightconfig.json), which also gets the .claude/.harness-base mirror so an explicit exclude list without pyright's default `**/.*` does not check the plugin's base copies.
 # fastapi pyright: pyrightconfig.json is written from the template (strict) with the project's own venvPath, venv, pythonVersion, pythonPlatform, include and exclude from [tool.pyright] when pyproject.toml has one; typeCheckingMode is forced strict, an ignore list is never written for project code, and every other key or sub-table of the table is named in the NOTE as not carried over. The table and its sub-tables are then removed from pyproject.toml (the file wins), changing only their lines (the span ends at the table's last key line; comments and blank lines after it stay; at most one separating blank line goes); a file already present beside a table only loses the table. When the table is in a form the header pattern does not find (a quoted or dotted key, an inline table) or the edit would not re-parse with every other table equal (limit: a header with a quoted first key such as ["a/b"] right after the table), pyproject.toml is untouched and a NOTE says to remove the table by hand; invalid TOML is a NOTE too (nothing written, nothing removed) when the text has any form of the table, including a quoted header such as [tool.\"pyright\"]; a pyrightconfig.json that is a symlink or a directory is a NOTE naming it, nothing written or removed.
-# fastapi importlinter baseline: layers are the seeded order cut to the regular packages under src/; a layer a higher layer reaches by any import chain (through any package under src/) is left out. A flat app (modules under src/, no directory with python files) gets an empty package and a placeholder contract on it (src/core, else utils or constants when the name is taken), with a NOTE that it checks nothing yet. Limit: a namespace package (a src/ directory without __init__.py) is never a layer; it only counts as a link in a chain, and a NOTE names it when it carries a seeded layer name.
+# fastapi importlinter baseline: layers are the seeded order cut to the regular packages under src/; a layer a higher layer reaches by any import chain (through any package under src/) is left out. A flat app (modules under src/, no directory with python files) gets an empty package and a placeholder contract on it (src/core, else utils or constants when the name is taken under src/ or at the project root, or is importable), with a NOTE that it checks nothing yet. Limit: a namespace package (a src/ directory without __init__.py) is never a layer; it only counts as a link in a chain, and a NOTE names it when it carries a seeded layer name.
 # A shape it cannot edit safely prints a NOTE with the manual step and changes nothing. Installing the packages stays the user's `pnpm install` / `pip install`.
 # Exit 0 (notes are not failures), 2 on a usage error or a write that failed.
 set -u
@@ -505,7 +505,7 @@ fi
 # The seeded gates read the template's ruff rule set, the tidy-imports and pylint settings, the pytest pythonpath and the vulture config. Each one is written only where the project has none; a project value stays and is reported.
 if regular "$pt" && [ -n "$pyx" ]; then
   "$pyx" -I - "$pt" "$SK/template/pyproject.toml" "$P" <<'PY' || stop "cannot edit $pt"
-import ast, os, re, sys, tomllib
+import ast, os, re, subprocess, sys, tomllib
 f, tpl, root = sys.argv[1:4]
 t = open(f, newline="").read()
 tt = open(tpl).read()
@@ -655,8 +655,16 @@ if "importlinter" not in tool and not os.path.exists(os.path.join(root, ".import
     partial = len(layers) < 2
     if partial and pkgs: layers = layers or pkgs[:1]
     # A flat app (modules under src/, no package at all) has nothing import-linter can analyse: it needs a package. One is added, empty, under the first of the three lowest layer names that no file or folder holds.
-    free = next((c for c in ("core", "utils", "constants") if not any(os.path.lexists(os.path.join(sdir, n)) for n in (c, c + ".py"))), None)
-    flat = bool(free) and not dirs_under and not os.path.islink(sdir) and os.path.isdir(sdir) and any(n.endswith(".py") for n in os.listdir(sdir))
+    # A name is also taken when the project root holds it or the project's python already imports it: the empty package under src/ would shadow that module.
+    venvs = [os.environ.get("VIRTUAL_ENV")] + [os.path.join(root, v) for v in (".venv", "venv", "env")]
+    pybin = next((p for v in venvs if v for p in (os.path.join(v, "bin", "python"), os.path.join(v, "Scripts", "python.exe")) if os.path.isfile(p)), sys.executable)
+    def taken(c):
+        if any(os.path.lexists(os.path.join(d, n)) for d in (sdir, root) for n in (c, c + ".py")): return True
+        probe = "import importlib.util, sys; sys.exit(3 if importlib.util.find_spec(sys.argv[1]) else 0)"
+        return subprocess.run([pybin, "-I", "-c", probe, c], capture_output=True).returncode == 3
+    bare = not dirs_under and not os.path.islink(sdir) and os.path.isdir(sdir) and any(n.endswith(".py") for n in os.listdir(sdir))
+    free = next((c for c in ("core", "utils", "constants") if not taken(c)), None) if bare else None
+    flat = free is not None
     if flat: layers = [free]
     if layers:
         append(["[tool.importlinter]", "root_packages = [" + ", ".join('"%s"' % x for x in layers) + "]", "",

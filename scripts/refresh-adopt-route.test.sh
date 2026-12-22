@@ -795,6 +795,13 @@ rm -f "$T/ob/.claude/harness.json"; commit_all "$T/ob" ob
 out=$(run "$T/ob" --apply --route adopt --allow-dirty --gate-baseline)
 contains "bundle app: NEXT names bundle-size" "bundle-size" "$(printf '%s\n' "$out" | grep 'The baseline is incomplete. Not recorded: ')"
 contains "bundle app: the remedy is manifest, build, record" "write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`" "$out"
+# an absolute BUNDLE_DIR is used as it is by the build check, not appended to the project path
+seed "$T/abd" nextjs adopt; mkdir -p "$T/abd/node_modules" "$T/abd-out"
+out=$(TC_REFRESH_SKIP_BUILD_CHECK='' BUNDLE_DIR="$T/abd-out" run "$T/abd" --apply --route adopt --allow-dirty --gate-baseline)
+contains "absolute BUNDLE_DIR, not built: the run asks for the build" "build the app: pnpm build" "$out"
+mkdir -p "$T/abd-out/.next/static"
+out=$(TC_REFRESH_SKIP_BUILD_CHECK='' BUNDLE_DIR="$T/abd-out" run "$T/abd" --apply --route adopt --allow-dirty --gate-baseline)
+absent "absolute BUNDLE_DIR, built: no build refusal" "build the app: pnpm build" "$out"
 # a configured ruff that is not installed cannot lint: the run names lint instead of treating it as not applicable
 seed "$T/or" fastapi adopt
 printf '[tool.ruff.lint]\nselect = ["E", "C901"]\n' >"$T/or/pyproject.toml"; commit_all "$T/or" or

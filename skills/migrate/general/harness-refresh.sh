@@ -766,9 +766,10 @@ if [ "$GB" -eq 1 ]; then
     GBNEED=
     if [ "$V" = ts ]; then
       [ ! -f "$P/package.json" ] || [ -d "$P/node_modules" ] || GBNEED="$GBNEED${NL}  - install the dependencies: pnpm install"
+      case "${BUNDLE_DIR:-.}" in /*) bd=$BUNDLE_DIR ;; *) bd=$P/${BUNDLE_DIR:-.} ;; esac
       case "$STACK" in
-        nextjs) [ -d "$P/${BUNDLE_DIR:-.}/.next/static" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output .next/static)" ;;
-        vite-react) [ -d "$P/${BUNDLE_DIR:-.}/dist" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output dist)" ;;
+        nextjs) [ -d "$bd/.next/static" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output .next/static)" ;;
+        vite-react) [ -d "$bd/dist" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output dist)" ;;
       esac
     else
       # A usable environment is any of: an active VIRTUAL_ENV, a venv folder in the project (.venv, venv, env), a poetry environment, or a python that can import the project's framework.
