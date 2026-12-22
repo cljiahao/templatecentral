@@ -638,5 +638,23 @@ smoke_ci smoke_ci_labelled allow-gate-change
 check 0 "$EC" "the allow-gate-change label waives the smoke setting ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'label waived every finding')" "the waiver is printed ($OUT)"
 
+# An adoption PR (base without a harness) that brings smoke.conf is flagged too, and the label waives it.
+adopt_smoke() { # adopt_smoke <name> <labels>
+  local w="$T/$1"
+  mkdir "$w" && git init -q -b main "$w" && printf 'print(1)\n' > "$w/app.py"
+  git -C "$w" add -A && git -C "$w" commit -q -m legacy && git -C "$w" checkout -q -b adopt
+  mkdir -p "$w/scripts" "$w/.claude"
+  cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"; cp "$SEED/../.claude/ci-gates.sh" "$w/.claude/"
+  printf '{}\n' > "$w/.claude/harness.json"; printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$w/.claude/gates.txt"
+  printf 'smoke_skip=needs a database\n' > "$w/smoke.conf"
+  git -C "$w" add -A && git -C "$w" commit -q -m adopt && git -C "$w" update-ref refs/remotes/origin/main main
+  OUT=$(cd "$w" && env -u CI -u GITHUB_ACTIONS LABELS="$2" bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+}
+adopt_smoke adopt_smoke_unlabelled ""
+check 1 "$EC" "adoption with smoke.conf fails without the label ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$P")" "adoption output names the finding ($OUT)"
+adopt_smoke adopt_smoke_labelled allow-gate-change
+check 0 "$EC" "adoption with smoke.conf passes with the label ($OUT)"
+
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

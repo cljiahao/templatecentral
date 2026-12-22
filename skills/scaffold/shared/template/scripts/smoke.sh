@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke check for every stack: build the app, start it on a local port, and require a 2xx answer from its health route (nestjs /health, fastapi /health, nextjs /api/health) or its root page (vite-react /) within a timeout.
-# A project whose health route needs a database or service records one setting line in smoke.conf at the project root: smoke_path=/api/live probes that route instead, and smoke_skip=<why> does not start the app and prints the reason (nextjs, vite-react and nestjs are still built; fastapi has no build, so nothing about its app is checked). Blank lines and # comments are ignored. No setting means the default route and a 2xx; anything else in the file stops the check. CI's gate ratchet reports a setting that is added or changed.
+# A project whose health route needs a database or service records one setting line in smoke.conf at the project root: smoke_path=/api/live probes that route instead, and smoke_skip=<why> does not start the app and prints the reason (nextjs, vite-react and nestjs are still built; fastapi has no build, so nothing about its app is checked). Blank lines and # comments are ignored. No setting means the default route and a 2xx; anything else in the file stops the check. CI's gate ratchet reports a setting that is added or changed, and under CI a smoke.conf that is not the committed file is refused.
 # The stack comes from .claude/harness.json, which the gate ratchet freezes: a missing file, or one with no parsable "stack", is refused, so the stack is never guessed.
 # The app runs on 127.0.0.1 only and needs no database, key or service. The app process group is stopped on every exit path, a failure prints the end of the app log, and a port that already answers before the start is refused so a stale server cannot pass for the app.
 # The fastapi app runs with .venv/bin/python when that exists (uv and the CI install put the dependencies there), else with python on PATH.
@@ -52,6 +52,12 @@ read_conf() {
   path_set=''
   [ -e smoke.conf ] || [ -L smoke.conf ] || return 0
   [ -f smoke.conf ] && [ ! -L smoke.conf ] || die "smoke.conf must be a regular file."
+  # The ratchet judges commits only, so in CI a file written or rewritten during the job would skip it unseen.
+  case "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" in
+    *[Tt][Rr][Uu][Ee]*)
+      { git ls-files --error-unmatch smoke.conf && git diff --quiet HEAD -- smoke.conf; } > /dev/null 2>&1 || die "smoke.conf is not the committed file, and CI reads only that: commit it."
+      ;;
+  esac
   lines=$(tr -d '\r' < smoke.conf | grep -vE '^[[:space:]]*(#|$)')
   [ -n "$lines" ] || return 0
   [[ $lines != *$'\n'* ]] || die "smoke.conf must hold one setting line, smoke_path=/api/live or smoke_skip=<why>, not both and not repeated."

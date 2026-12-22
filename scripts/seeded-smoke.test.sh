@@ -287,6 +287,8 @@ setting() { # setting <name> <stack> <line>...: a project with these smoke.conf 
   stack "$n" "$s"
   printf '%s\n' "$@" > "$D/smoke.conf"
 }
+# track: commits smoke.conf, as a CI checkout holds it.
+track() { git -C "$D" init -q && git -C "$D" add smoke.conf && git -C "$D" -c user.name=t -c user.email=t@t commit -q -m conf; }
 stack db-health nextjs
 run "$D" STUB_PATH=/api/health STUB_CODE=503 SMOKE_TIMEOUT=2
 check 1 "$EC" "a 503 health route with no setting fails ($OUT)"
@@ -315,6 +317,7 @@ run "$D" STUB_PATH=/api/live STUB_CODE=503 SMOKE_TIMEOUT=2
 check 1 "$EC" "a 503 on smoke_path still fails ($OUT)"
 run "$D" STUB_PATH=/api/health SMOKE_TIMEOUT=2
 check 1 "$EC" "with smoke_path set, a 2xx health route alone does not pass ($OUT)"
+track
 run "$D" GITHUB_ACTIONS=true STUB_PATH=/api/live SMOKE_TIMEOUT=10
 check 0 "$EC" "smoke_path applies in CI ($OUT)"
 PORT=$PORT STUB_PATH=/ python3 "$T/stub.py" &
@@ -330,6 +333,7 @@ settle
 
 setting skip nextjs 'smoke_skip=health route needs MongoDB, which CI does not run'
 BL="$D/builds.log"
+track
 run "$D" GITHUB_ACTIONS=true FAKE_BUILD_LOG="$BL"
 check 0 "$EC" "smoke_skip with a reason passes ($OUT)"
 has "smoke: SKIPPED" "$OUT" "the skip is visible"
@@ -346,6 +350,25 @@ has "nothing about the app was checked" "$OUT" "fastapi skip says nothing was ch
 setting comments nextjs '# no setting yet'
 run "$D" STUB_PATH=/api/health SMOKE_TIMEOUT=10
 check 0 "$EC" "a comments-only smoke.conf is no setting ($OUT)"
+
+# Under CI only the committed smoke.conf counts: a file written during the job has no ratchet finding.
+setting ci-untracked nextjs 'smoke_skip=written during the job'
+for var in CI=true GITHUB_ACTIONS=true TF_BUILD=True; do
+  run "$D" "$var"
+  check 2 "$EC" "an untracked smoke.conf is refused with $var ($OUT)"
+  has "not the committed file" "$OUT" "$var message"
+done
+git -C "$D" init -q && git -C "$D" add smoke.conf
+run "$D" CI=true
+check 2 "$EC" "a staged but uncommitted smoke.conf is refused in CI ($OUT)"
+track
+run "$D" CI=true
+check 0 "$EC" "a committed smoke.conf applies in CI ($OUT)"
+printf 'smoke_skip=rewritten during the job\n' > "$D/smoke.conf"
+run "$D" CI=true
+check 2 "$EC" "a smoke.conf rewritten during the job is refused in CI ($OUT)"
+run "$D"
+check 0 "$EC" "outside CI an uncommitted smoke.conf applies ($OUT)"
 
 # refused <name> <text> <line>...: a smoke.conf the gate cannot read as written stops it with that text.
 refused() {
