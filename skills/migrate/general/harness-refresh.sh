@@ -766,9 +766,10 @@ if [ "$GB" -eq 1 ]; then
     GBNEED=
     if [ "$V" = ts ]; then
       [ ! -f "$P/package.json" ] || [ -d "$P/node_modules" ] || GBNEED="$GBNEED${NL}  - install the dependencies: pnpm install"
+      case "${BUNDLE_DIR:-.}" in /*) bd=$BUNDLE_DIR ;; *) bd=$P/${BUNDLE_DIR:-.} ;; esac
       case "$STACK" in
-        nextjs) [ -d "$P/${BUNDLE_DIR:-.}/.next/static" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output .next/static)" ;;
-        vite-react) [ -d "$P/${BUNDLE_DIR:-.}/dist" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output dist)" ;;
+        nextjs) [ -d "$bd/.next/static" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output .next/static)" ;;
+        vite-react) [ -d "$bd/dist" ] || GBNEED="$GBNEED${NL}  - build the app: pnpm build (the bundle-size entry is recorded from the build output dist)" ;;
       esac
     else
       # A usable environment is any of: an active VIRTUAL_ENV, a venv folder in the project (.venv, venv, env), a poetry environment, or a python that can import the project's framework.
@@ -777,7 +778,7 @@ if [ "$GB" -eq 1 ]; then
       for pvd in .venv venv env; do [ ! -f "$P/$pvd/pyvenv.cfg" ] || PYOK=1; done
       if [ "$PYOK" -eq 0 ] && command -v poetry >/dev/null 2>&1 && [ -n "$(cd "$P" && poetry env info -p 2>/dev/null)" ]; then PYOK=1; fi
       if [ "$PYOK" -eq 0 ] && command -v python3 >/dev/null 2>&1 && (cd "$P" && python3 -c 'import fastapi' >/dev/null 2>&1); then PYOK=1; fi
-      if [ "$PYOK" -eq 0 ]; then GBNEED="$GBNEED${NL}  - install the dependencies into a virtual environment the run can see (activate it, or create .venv): python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt (a poetry or uv environment works when it is active or poetry can name it)"; fi
+      if [ "$PYOK" -eq 0 ]; then GBNEED="$GBNEED${NL}  - install the dependencies into a virtual environment the run can see (activate it, or create .venv): python3 -m venv .venv && .venv/bin/pip install -r requirements.txt, then the dev requirements (adopt-install.md fastapi step 1; a hashed lock needs two runs) (a poetry or uv environment works when it is active or poetry can name it)"; fi
       jvv=$(sed -n 's/^JSCPD_VERSION="\{0,1\}\([0-9][0-9.]*\)"\{0,1\}$/\1/p' "$P/.claude/ci-gates.sh" 2>/dev/null | head -n 1)
       if [ -n "$jvv" ] && command -v npx >/dev/null 2>&1 && ! (cd "$P" && npx --offline "jscpd@$jvv" --version >/dev/null 2>&1); then GBNEED="$GBNEED${NL}  - prime the jscpd cache (network, once): npx jscpd@$jvv --version"; fi
     fi
