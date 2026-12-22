@@ -669,12 +669,7 @@ for k, v in m.items():
     case "$t" in
       K)
         case "$a" in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) bad="the key name '$a'" ;; esac
-        # smoke_path and smoke_skip (scripts/smoke.sh) hold a route or a written reason, so they allow more characters, still none that JSON escapes.
-        case "$a" in
-          smoke_path) case "$c" in *[!A-Za-z0-9._/-]*) bad="the value of $a" ;; esac ;;
-          smoke_skip) case "$c" in *[!A-Za-z0-9\ ._,+:/\(\)\'-]*) bad="the value of $a" ;; esac ;;
-          *) case "$c" in *[!A-Za-z0-9._+:-]*) bad="the value of $a" ;; esac ;;
-        esac
+        case "$c" in *[!A-Za-z0-9._+:-]*) bad="the value of $a" ;; esac
         case "$b" in
           string) [ -n "$c" ] || bad="the empty value of $a"; printf '  "%s": "%s",\n' "$a" "$c" >>"$out" ;;
           boolean) printf '  "%s": %s,\n' "$a" "$c" >>"$out" ;;
@@ -1433,6 +1428,10 @@ EOF2
     echo "  $nstep. Take the pre-push base check into lefthook.yml: its pre-push has no \`jobs:\` entry named \`harness-base\` (an older shape, for example a \`scripts:\` key), so the seeded base check does not run before a push. Merge lefthook.yml$NEWSUF when it waits, or copy the pre-push \`harness-base\` job of the stack template lefthook.yml and the .lefthook/pre-push/harness-base wrapper; the refresh never rewrites lefthook.yml, and your own jobs stay. Then run \`bash scripts/check-harness-base.sh\` once by hand."
   fi
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE$NEXT_GB" != 00 ] && echo ', with .claude/gate-baseline.txt')."
+fi
+# A project's own health route often needs a database CI lacks, and only a run on the project shows it, so the step is named until smoke.conf holds a choice.
+if [ "$APPLY" -eq 1 ] && [ "$FAILED" -eq 0 ] && [ -f "$P/scripts/smoke.sh" ] && [ ! -e "$P/smoke.conf" ]; then
+  echo "NEXT smoke check: run \`bash scripts/smoke.sh\` once with the project's database and services stopped. CI runs it with none. On any answer but 2xx, ask the user to choose: fix the route, or write smoke_path=/api/live or smoke_skip=<why> in smoke.conf."
 fi
 # Day one: the changelog gate refuses the first push that changes src/ without an entry; the refresh creates no fragment (the entry text is the project's), so it says where it goes.
 HAVE_FRAG=0

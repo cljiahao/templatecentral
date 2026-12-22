@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke check for every stack: build the app, start it on a local port, and require a 2xx answer from its health route (nestjs /health, fastapi /health, nextjs /api/health) or its root page (vite-react /) within a timeout.
-# A project whose health route needs a database or service records one of two top-level keys in .claude/harness.json, each on its own two-space-indent line: "smoke_path": "/api/live" probes that route instead, and "smoke_skip": "<why>" still builds but does not start the app, printing the reason. No setting means the default route and a 2xx; a setting that cannot be read as written, or both keys, stops the check. CI's gate ratchet reports a key that is added or changed.
+# A project whose health route needs a database or service records one setting line in smoke.conf at the project root: smoke_path=/api/live probes that route instead, and smoke_skip=<why> does not start the app and prints the reason (nextjs, vite-react and nestjs are still built; fastapi has no build, so nothing about its app is checked). Blank lines and # comments are ignored. No setting means the default route and a 2xx; anything else in the file stops the check. CI's gate ratchet reports a setting that is added or changed.
 # The stack comes from .claude/harness.json, which the gate ratchet freezes: a missing file, or one with no parsable "stack", is refused, so the stack is never guessed.
 # The app runs on 127.0.0.1 only and needs no database, key or service. The app process group is stopped on every exit path, a failure prints the end of the app log, and a port that already answers before the start is refused so a stale server cannot pass for the app.
 # The fastapi app runs with .venv/bin/python when that exists (uv and the CI install put the dependencies there), else with python on PATH.
@@ -46,17 +46,27 @@ build=''
 out=''
 skip=''
 
-# setting <key> <value pattern> <message>: sets SET to the value of that top-level harness.json key, or to nothing when the file never names it. Any other shape stops the check.
-setting() {
-  local named lines line
-  SET=''
-  named=$(grep -o "\"$1\"" .claude/harness.json | wc -l | tr -d ' ')
-  [ "$named" != 0 ] || return 0
-  [ "$named" = 1 ] || die ".claude/harness.json names $1 more than once."
-  lines=$(tr -d '\r' < .claude/harness.json | grep -E "^  \"$1\"[[:space:]]*:[[:space:]]*\"$2\"[[:space:]]*,?[[:space:]]*\$") || die "$3"
-  line=${lines#*:}
-  line=${line#*\"}
-  SET=${line%\"*}
+# read_conf: sets path_set or skip from smoke.conf. The whole file is read strictly, and a symlink is refused because CI's ratchet would see its target path, not the setting.
+read_conf() {
+  local lines v skip_re="^[A-Za-z0-9][A-Za-z0-9 ._,+:/()'-]*\$"
+  path_set=''
+  [ -e smoke.conf ] || [ -L smoke.conf ] || return 0
+  [ -f smoke.conf ] && [ ! -L smoke.conf ] || die "smoke.conf must be a regular file."
+  lines=$(tr -d '\r' < smoke.conf | grep -vE '^[[:space:]]*(#|$)')
+  [ -n "$lines" ] || return 0
+  [[ $lines != *$'\n'* ]] || die "smoke.conf must hold one setting line, smoke_path=/api/live or smoke_skip=<why>, not both and not repeated."
+  v=${lines#*=}
+  case "$lines" in
+    smoke_path=*)
+      [[ $v =~ ^/[A-Za-z0-9._/-]*$ ]] || die "smoke.conf: smoke_path must be a route such as smoke_path=/api/live (letters, digits and . _ / - only)."
+      path_set=$v
+      ;;
+    smoke_skip=*)
+      [[ $v =~ $skip_re ]] || die "smoke.conf: smoke_skip needs a written reason, smoke_skip=<why CI cannot start the app> (letters, digits, spaces and . _ , + : / ( ) ' - only)."
+      skip=$v
+      ;;
+    *) die "smoke.conf: the setting line must be smoke_path=/api/live or smoke_skip=<why>; fix or delete it." ;;
+  esac
 }
 
 if [ -n "${SMOKE_START:-}" ]; then
@@ -95,12 +105,8 @@ else
       ;;
     *) die ".claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$stack'), so the start command is unknown." ;;
   esac
-  setting smoke_path '/[A-Za-z0-9._/-]*' 'smoke_path must be a route such as "/api/live" (letters, digits and . _ / - only), written in .claude/harness.json on its own line: "smoke_path": "/api/live",'
-  [ -z "$SET" ] || route=$SET
-  path_set=$SET
-  setting smoke_skip "[A-Za-z0-9][A-Za-z0-9 ._,+:/()'-]*" "smoke_skip needs a written reason, in .claude/harness.json on its own line: \"smoke_skip\": \"<why CI cannot start the app>\", (letters, digits, spaces and . _ , + : / ( ) ' - only)."
-  skip=$SET
-  [ -z "$skip" ] || [ -z "$path_set" ] || die ".claude/harness.json records smoke_path and smoke_skip: keep one, not both."
+  read_conf
+  [ -z "$path_set" ] || route=$path_set
   [ "$stack" != fastapi ] || [ -x .venv/bin/python ] || command -v python > /dev/null 2>&1 || die "python is not installed and there is no .venv/bin/python, so the fastapi app cannot be started."
   case "$stack" in
     nextjs | vite-react | nestjs) command -v pnpm > /dev/null 2>&1 || die "pnpm is not installed, so the $stack app cannot be built or started." ;;
@@ -160,7 +166,9 @@ if [ -n "$build" ]; then
 fi
 [ "$build_only" = 0 ] || exit 0
 if [ -n "$skip" ]; then
-  printf 'smoke: SKIPPED: the %s app was not started, because .claude/harness.json records "smoke_skip": %s\n' "$stack" "$skip"
+  checked='built but not started'
+  [ -n "$build" ] || checked='not started, and nothing about the app was checked'
+  printf 'smoke: SKIPPED: the %s app was %s, because smoke.conf records smoke_skip=%s\n' "$stack" "$checked" "$skip"
   exit 0
 fi
 
@@ -171,20 +179,20 @@ PORT=$port bash -c "exec $start" > "$log" 2>&1 &
 pid=$!
 set +m
 
+# hint: the recorded choices for a route that needs what CI does not run; nothing to offer for a SMOKE_START command.
+hint=''
+[ "$stack" = custom ] || hint=' If it needs a database or service that CI does not run, the repository owner can record one line in smoke.conf at the project root: smoke_path=/api/live (a route that needs none) or smoke_skip=<why the app cannot start in CI>.'
 deadline=$((SECONDS + timeout_s))
 last=000
 while :; do
-  kill -0 "$pid" 2> /dev/null || fail "the app exited before it answered at $url. Fix: the error in the log below says why; fix it, then run again."
+  kill -0 "$pid" 2> /dev/null || fail "the app exited before it answered at $url. Fix: the error in the log below says why; fix it, then run again.$hint"
   last=$(status "$url")
   case "$last" in 2??) break ;; esac
   [ "$SECONDS" -lt "$deadline" ] || break
   sleep 0.5
 done
-# hint: the recorded choices for a route that needs what CI does not run; nothing to offer for a SMOKE_START command.
-hint=''
-[ "$stack" = custom ] || hint=' If it needs a database or service that CI does not run, the repository owner can record in .claude/harness.json either "smoke_path" (a liveness route that needs none) or "smoke_skip" (the reason the app cannot start in CI).'
 case "$last" in
   2??) printf 'smoke: ok (%s answered %s within %ss)\n' "$url" "$last" "$timeout_s" ;;
-  000) fail "nothing answered at $url within ${timeout_s}s. Fix: make the app listen on port $port and serve $route; the log below shows how far it got." ;;
+  000) fail "nothing answered at $url within ${timeout_s}s. Fix: make the app listen on port $port and serve $route; the log below shows how far it got.$hint" ;;
   *) fail "$url answered $last, not 2xx, within ${timeout_s}s. Fix: make $route return 2xx; the log below shows the error.$hint" ;;
 esac

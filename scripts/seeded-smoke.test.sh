@@ -273,22 +273,39 @@ run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist STUB_PATH=/ SMOKE_TIMEOUT=10
 run "$D" FAKE_BUILD_LOG="$BL" FAKE_BUILD_OUT=dist STUB_PATH=/ SMOKE_TIMEOUT=10
 check 2 "$(builds)" "without git every run builds ($OUT)"
 
-# The project setting in .claude/harness.json: "smoke_path" (probe another route) or "smoke_skip" (a written reason; the app is built, not started).
-setting() { # setting <name> <stack> <line>...: a project whose harness.json holds the stack and these extra top-level lines; sets D.
-  local n=$1 s=$2 l
+# The project setting in smoke.conf: smoke_path (probe another route) or smoke_skip (a written reason; the app is not started).
+HINT_A='smoke_path=/api/live'
+HINT_B='smoke_skip=<why'
+hinted() { # hinted <label>: the failure names the file and both settings.
+  has "smoke.conf" "$OUT" "$1 names smoke.conf"
+  has "$HINT_A" "$OUT" "$1 names smoke_path"
+  has "$HINT_B" "$OUT" "$1 names smoke_skip"
+}
+setting() { # setting <name> <stack> <line>...: a project with these smoke.conf lines; sets D.
+  local n=$1 s=$2
   shift 2
   stack "$n" "$s"
-  { printf '{\n'; for l in "$@"; do printf '  %s,\n' "$l"; done; printf '  "stack": "%s"\n}\n' "$s"; } > "$D/.claude/harness.json"
+  printf '%s\n' "$@" > "$D/smoke.conf"
 }
 stack db-health nextjs
 run "$D" STUB_PATH=/api/health STUB_CODE=503 SMOKE_TIMEOUT=2
 check 1 "$EC" "a 503 health route with no setting fails ($OUT)"
 has "answered 503, not 2xx" "$OUT" "503 failure names the status"
-has '"smoke_path"' "$OUT" "503 failure names the smoke_path setting"
-has '"smoke_skip"' "$OUT" "503 failure names the smoke_skip setting"
-has ".claude/harness.json" "$OUT" "503 failure names the file"
+hinted "503 failure"
+mkdir -p "$T/dies"
+printf '#!/bin/sh\n[ "$1" = run ] && exit 0\nexit 1\n' > "$T/dies/pnpm"
+chmod +x "$T/dies/pnpm"
+run "$D" PATH="$T/dies:$PATH" SMOKE_TIMEOUT=5
+check 1 "$EC" "an app that exits at startup fails ($OUT)"
+has "exited before it answered" "$OUT" "startup exit is named"
+hinted "startup exit"
+printf '#!/bin/sh\n[ "$1" = run ] && exit 0\nexec sleep 30\n' > "$T/dies/pnpm"
+run "$D" PATH="$T/dies:$PATH" SMOKE_TIMEOUT=1
+check 1 "$EC" "an app that never listens fails ($OUT)"
+has "nothing answered" "$OUT" "timeout is named"
+hinted "timeout"
 
-setting live nextjs '"smoke_path": "/api/live"'
+setting live nextjs '# the health route needs MongoDB' '' 'smoke_path=/api/live'
 run "$D" STUB_PATH=/api/live SMOKE_TIMEOUT=10
 check 0 "$EC" "smoke_path is probed instead of the health route ($OUT)"
 has "http://127.0.0.1:$PORT/api/live" "$OUT" "smoke_path url is named"
@@ -309,18 +326,26 @@ kill "$busy" 2> /dev/null
 wait "$busy" 2> /dev/null
 settle
 
-setting skip nextjs '"smoke_skip": "health route needs MongoDB, which CI does not run"'
+setting skip nextjs 'smoke_skip=health route needs MongoDB, which CI does not run'
 BL="$D/builds.log"
 run "$D" GITHUB_ACTIONS=true FAKE_BUILD_LOG="$BL"
 check 0 "$EC" "smoke_skip with a reason passes ($OUT)"
 has "smoke: SKIPPED" "$OUT" "the skip is visible"
+has "built but not started" "$OUT" "the skip says what still ran"
 has "health route needs MongoDB, which CI does not run" "$OUT" "the recorded reason is printed"
 check 1 "$(builds)" "smoke_skip still builds the app"
 case "$OUT" in *"starting the"*) check no-start started "smoke_skip does not start the app" ;; *) check no-start no-start "smoke_skip does not start the app" ;; esac
 run "$D" FAKE_BUILD_FAIL=1
 check 2 "$EC" "smoke_skip does not hide a failed build ($OUT)"
+setting skip-py fastapi 'smoke_skip=needs a database'
+run "$D"
+check 0 "$EC" "fastapi smoke_skip passes ($OUT)"
+has "nothing about the app was checked" "$OUT" "fastapi skip says nothing was checked"
+setting comments nextjs '# no setting yet'
+run "$D" STUB_PATH=/api/health SMOKE_TIMEOUT=10
+check 0 "$EC" "a comments-only smoke.conf is no setting ($OUT)"
 
-# refused <name> <text> <line>...: a setting the gate cannot read as written stops it with that text.
+# refused <name> <text> <line>...: a smoke.conf the gate cannot read as written stops it with that text.
 refused() {
   local n=$1 want=$2
   shift 2
@@ -329,20 +354,23 @@ refused() {
   check 2 "$EC" "$n is refused ($OUT)"
   has "$want" "$OUT" "$n message"
 }
-refused skip-empty 'smoke_skip needs a written reason' '"smoke_skip": ""'
-refused skip-blank 'smoke_skip needs a written reason' '"smoke_skip": "   "'
-refused skip-bool 'smoke_skip needs a written reason' '"smoke_skip": true'
-refused skip-quote 'smoke_skip needs a written reason' '"smoke_skip": "a \"quoted\" reason"'
-refused path-relative 'smoke_path must be a route' '"smoke_path": "api/live"'
-refused path-url 'smoke_path must be a route' '"smoke_path": "/live?x=1"'
-refused path-empty 'smoke_path must be a route' '"smoke_path": ""'
-refused both 'not both' '"smoke_path": "/api/live"' '"smoke_skip": "needs a database"'
-refused twice 'more than once' '"smoke_path": "/api/live"' '"smoke_path": "/other"'
-stack oneline nextjs
-printf '{ "stack": "nextjs", "smoke_skip": "needs a database" }\n' > "$D/.claude/harness.json"
+refused skip-empty 'smoke_skip needs a written reason' 'smoke_skip='
+refused skip-blank 'smoke_skip needs a written reason' 'smoke_skip=   '
+refused skip-quote 'smoke_skip needs a written reason' 'smoke_skip="quoted"'
+refused path-relative 'smoke_path must be a route' 'smoke_path=api/live'
+refused path-query 'smoke_path must be a route' 'smoke_path=/live?x=1'
+refused path-empty 'smoke_path must be a route' 'smoke_path='
+refused both 'one setting line' 'smoke_path=/api/live' 'smoke_skip=needs a database'
+refused twice 'one setting line' 'smoke_path=/api/live' 'smoke_path=/other'
+refused unknown-key 'smoke_path=/api/live or smoke_skip=' 'smoke_skp=typo'
+refused json 'smoke_path=/api/live or smoke_skip=' '{ "smoke_skip": "x"'
+refused spaced 'smoke_path=/api/live or smoke_skip=' 'smoke_path = /api/live'
+stack linked nextjs
+printf 'smoke_skip=needs a database\n' > "$D/other"
+ln -s other "$D/smoke.conf"
 run "$D"
-check 2 "$EC" "a setting not on its own top-level line is refused ($OUT)"
-has 'on its own line' "$OUT" "shape message"
+check 2 "$EC" "a symlinked smoke.conf is refused ($OUT)"
+has 'regular file' "$OUT" "symlink message"
 
 echo "seeded-smoke.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

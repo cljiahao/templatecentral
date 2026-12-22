@@ -24,9 +24,9 @@ proj() {
   echo '{}' > "$P/nest-cli.json"
   printf '%s' "$1" > "$P/.claude/harness.json"
 }
-# refresh [arg ...]: a dry run in P, or the given flags; sets OUT, RC, and CHANGED (1 when anything beyond the two fixture files exists).
+# refresh: a dry run in P; sets OUT, RC, and CHANGED (1 when anything beyond the two fixture files exists).
 refresh() {
-  OUT=$(bash "$SCRIPT" "$P" "$@" 2>&1)
+  OUT=$(bash "$SCRIPT" "$P" 2>&1)
   RC=$?
   CHANGED=$(cd "$P" && find . -type f ! -name nest-cli.json ! -name harness.json | wc -l | tr -d ' ')
 }
@@ -41,19 +41,6 @@ refresh
 check 2 "$RC" "a repeated stack key (nested) stops the run"
 has '2 "stack" keys' "$OUT" "the repeated stack key is named"
 check 0 "$CHANGED" "a repeated stack key writes nothing"
-
-# The smoke setting (scripts/smoke.sh) holds a route or a written reason, which a re-shaped manifest keeps.
-H64=$(printf '%064d' 0)
-ent="\"seeded_files\":{\"a.txt\":{\"origin_hash\":\"$H64\",\"path\":\"a.txt\"}}"
-proj "{\"stack\":\"nestjs\",\"route\":\"adopt\",\"smoke_path\":\"/api/live\",\"smoke_skip\":\"needs MongoDB, which CI (here) doesn't run\",$ent}"
-refresh --apply --allow-dirty
-case "$OUT" in *malformed*) check accepted refused "a smoke route and a written reason are accepted ($OUT)" ;; *) check accepted accepted "a smoke route and a written reason are accepted" ;; esac
-has '"smoke_skip": "needs MongoDB, which CI (here) doesn'"'"'t run",' "$(cat "$P/.claude/harness.json")" "the reason is kept on its own line"
-has '"smoke_path": "/api/live",' "$(cat "$P/.claude/harness.json")" "the route is kept on its own line"
-proj "{\"stack\":\"nestjs\",\"route\":\"adopt\",\"other\":\"two words\",$ent}"
-refresh --apply --allow-dirty
-check 2 "$RC" "control: another key with a space is still refused"
-has "the value of other" "$OUT" "the refused key is named"
 
 proj '{"stack":null,"x":{"stack":"nestjs"}}'
 refresh

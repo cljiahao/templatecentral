@@ -9,7 +9,7 @@
 #   (c) no gate tool is switched off: tsconfig "strict" turned off, pyright typeCheckingMode lowered, a ruff select entry dropped, a ruff ignore or per-file-ignores entry added for C901, FIX, BLE, ASYNC or A, more eslint "off" settings than before, a knip config or [tool.vulture] section removed.
 #   (f) scripts/gate-baselined.sh (the wrapper that forgives recorded findings) changes in any byte, or is deleted: WEAKENED (the human-applied allow-gate-change label can waive it). A granted adoption bootstrap skips it only when its verified rows hold this exact path with the hash of the HEAD blob; a grant on some other row does not. The same per-file vouch is required of gate-baseline.sh and lib.sh before check (d) accepts an adoption baseline. Allow-list: the exact name gate-baselined.sh under any project prefix, any case.
 #   (e) .claude/complexity-ignore-allow.txt (the directories the complexity check may leave unlinted) gains no entry; a new file counts every entry. The allow-gate-change label waives it, so a person reviews each added directory.
-#   (i) .claude/harness.json gains or changes a "smoke_path" or "smoke_skip" line (scripts/smoke.sh reads them): WEAKENED, waived by the allow-gate-change label; removing one is clean.
+#   (i) smoke.conf (the smoke gate's setting, read by scripts/smoke.sh) gains or changes a line that is neither blank nor a # comment: WEAKENED, waived by the allow-gate-change label; removing one is clean.
 # A value the merge base has and HEAD no longer yields fails closed (UNREADABLE). A tracked config file that the merge base had and HEAD lacks is WEAKENED.
 # With no base ref at all (a first push) there is nothing to compare: it prints "first push" and exits 0. A missing or shallow base, or CI without a base branch, fails closed.
 # Every path compare in the ratchet (the gate list, the baseline file, the config names, the guarded set) is case-insensitive, so a case-variant name on a case-insensitive checkout is judged like the exact name: a variant baseline file the merge base lacks is WEAKENED as a new file.
@@ -296,16 +296,13 @@ vouched() {
   [ -n "$want" ] && [ "$want" = "$have" ]
 }
 
-# (i) the smoke setting: a harness.json the merge base already holds (an adoption base has none, and its setting is reviewed with the adoption).
-# smoke_lines <ref> <path> <key>: the lines that name the key, trailing comma and spaces dropped; empty when the file or the key is absent.
-smoke_lines() { git cat-file blob "$1:./$2" 2> /dev/null | tr -d '\r' | grep -E "\"$3\"[[:space:]]*:" | sed -E 's/[[:space:]]*,?[[:space:]]*$//'; }
+# (i) the smoke setting. smoke.conf is not on the --list-guarded list on purpose, so the label can waive the finding.
+# smoke_lines <ref> <path>: the setting lines; empty when the file is absent.
+smoke_lines() { git cat-file blob "$1:./$2" 2> /dev/null | tr -d '\r' | grep -vE '^[[:space:]]*(#|$)'; }
 while IFS= read -r p; do
-  head_has "$p" || continue
-  for k in smoke_path smoke_skip; do
-    now=$(smoke_lines HEAD "$p" "$k")
-    [ -z "$now" ] || [ "$now" = "$(smoke_lines "$mb" "$p" "$k")" ] || finding WEAKENED "$p" "the smoke setting $k is added or changed (the smoke gate checks less or another route); the allow-gate-change label waives this, so a person reviews it"
-  done
-done < <(gr -Ei '(^|/)[.]claude/harness[.]json$' "$wd/base.paths")
+  now=$(smoke_lines HEAD "$p")
+  [ -z "$now" ] || [ "$now" = "$(smoke_lines "$mb" "$p")" ] || finding WEAKENED "$p" "the smoke setting is added or changed (the smoke gate checks less or another route); the allow-gate-change label waives this, so a person reviews it"
+done < <(gr -Ei '(^|/)smoke[.]conf$' "$wd/head.paths")
 
 # (b) thresholds and (c) switched-off tools, per tracked config of the merge base.
 while IFS= read -r p; do

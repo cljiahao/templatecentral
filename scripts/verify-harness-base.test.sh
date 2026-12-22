@@ -346,6 +346,14 @@ commit_all "$D" adopt
 OUT=$(cd "$D" && env -u CI bash .claude/verify-harness.sh --base origin/main 2>&1); EC=$?
 check 0 "$EC" "probe 8c: a base with no harness is left to the ratchet ($OUT)"
 
+# 8d the smoke setting (smoke.conf) is the project's file, not an enforcement file: adding it does not differ from the base here (gate-ratchet.sh judges it).
+seed p8d; base_here
+printf 'smoke_skip=needs a database\n' > "$D/smoke.conf"
+commit_all "$D" smoke
+run_base; check 0 "$EC" "probe 8d: a committed smoke.conf passes verify-harness.sh --base ($OUT)"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash .claude/verify-harness.sh --base origin/main 2>&1); EC=$?
+check 0 "$EC" "probe 8d: the direct call passes too ($OUT)"
+
 # 9 the real wrappers. The text of the lefthook pre-push step and of each CI step is read out of the seeded yaml and run in the fixture, so a typo in a wrapper fails here.
 # wrapper_text <yaml> <lefthook|ci>: the runner and script of the base-check script entry, or of the step that runs the base check. Plain python3, no PyYAML: the CI job that runs this test has none.
 wrapper_text() {
