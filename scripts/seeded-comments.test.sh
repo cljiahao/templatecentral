@@ -1334,5 +1334,116 @@ gate_diff "$d" origin/main
 check 2 "$EC" "c5 nextjs: Python file in the diff and the reader deleted exits 2 ($OUT)"
 has "check-comments.py is missing" "$OUT" "c5: the message names the missing reader"
 
+# Comments baseline at adopt: whole content fails only beyond the recorded per-file counts. Probe numbers follow the threat model of the change that added it.
+cb_repo() { # cb_repo <dir>: a committed stock create-next-app config pair plus the baseline scripts, no remote base
+  repo "$1"
+  cp "$SHARED/template/scripts/gate-baseline.sh" "$1/scripts/"
+  seed_manifest "$1" nextjs
+  mkdir -p "$1/src"
+  printf 'import { defineConfig, globalIgnores } from "eslint/config";\n\nconst eslintConfig = defineConfig([\n  // Override default ignores of eslint-config-next.\n  globalIgnores([\n    // Default ignores of eslint-config-next:\n    ".next/**",\n  ]),\n]);\n\nexport default eslintConfig;\n' > "$1/eslint.config.mjs"
+  printf 'import type { NextConfig } from "next";\n\nconst nextConfig: NextConfig = {\n  /* config options here */\n};\n\nexport default nextConfig;\n' > "$1/next.config.ts"
+  printf 'export const a = 1;\n' > "$1/src/clean.ts"
+  (cd "$1" && "${GIT[@]}" init -q . && "${GIT[@]}" checkout -q -b main)
+  commit_all "$1" first
+}
+cb() { OUT=$(cd "$1" && "${CLEAN_ENV[@]}" bash scripts/gate-baseline.sh "${@:2}" 2>&1); EC=$?; }
+CBL=.claude/gate-baseline.txt
+BAD='export const z = 1; // bad trailing'
+
+d=$T/cb-4
+cb_repo "$d"
+fpush "$d"
+check 1 "$EC" "probe4: no baseline file plus findings fails ($OUT)"
+has "eslint.config.mjs:" "$OUT" "probe4: the stock eslint config has findings"
+has "next.config.ts:" "$OUT" "probe4: the stock next config has findings"
+
+d=$T/cb-1
+cb_repo "$d"
+cb "$d" run record comments
+check 0 "$EC" "probe1: adoption records the comments gate ($OUT)"
+has "comments recorded" "$OUT" "probe1: the record line"
+has "comments	eslint.config.mjs	2" "$(cat "$d/$CBL")" "probe1: eslint config count"
+has "comments	next.config.ts	1" "$(cat "$d/$CBL")" "probe1: next config count"
+commit_all "$d" adopt
+fpush "$d"
+check 0 "$EC" "probe1: recorded findings pass the first push ($OUT)"
+has "within the recorded baseline" "$OUT" "probe1: the pass says why"
+cp "$d/$CBL" "$T/cb.base"
+printf '%s\n' "$BAD" >> "$d/next.config.ts"
+fpush "$d"
+check 1 "$EC" "probe2: one new comment in a recorded file fails ($OUT)"
+has "NEW comments: next.config.ts: 2 finding(s), baseline 1" "$OUT" "probe2: the file and counts are named"
+cb "$d" run record comments
+check 1 "$EC" "probe8: record on a higher count is refused ($OUT)"
+check "$(cat "$T/cb.base")" "$(cat "$d/$CBL")" "probe8: the file is unchanged"
+(cd "$d" && "${GIT[@]}" checkout -q -- next.config.ts)
+printf '%s\n' "$BAD" > "$d/src/new.ts"
+fpush "$d"
+check 1 "$EC" "probe3: a new comment in an unrecorded file fails ($OUT)"
+has "NEW comments: src/new.ts: 1 finding(s), baseline 0" "$OUT" "probe3: the file is named"
+rm "$d/src/new.ts"
+
+for bad in 'not a baseline' '# templatecentral gate baseline v2'; do
+  printf '%s\ncomments\tnext.config.ts\t1\n' "$bad" > "$d/$CBL"
+  fpush "$d"
+  check 2 "$EC" "probe5: a corrupt or non-v3 baseline exits 2 ($bad: $OUT)"
+done
+cp "$T/cb.base" "$d/$CBL"
+mv "$d/scripts/gate-baseline.sh" "$T/cb.gb"
+fpush "$d"
+check 2 "$EC" "probe5: a baseline with no gate-baseline.sh exits 2 ($OUT)"
+printf 'exit 127\n' > "$d/scripts/gate-baseline.sh"
+fpush "$d"
+check 2 "$EC" "probe6: a crashed gate-baseline.sh exits 2 ($OUT)"
+cp "$T/cb.gb" "$d/scripts/gate-baseline.sh"
+
+cp "$d/scripts/check-comments.mjs" "$T/cb.mjs"
+printf 'process.exit(2);\n' > "$d/scripts/check-comments.mjs"
+fpush "$d"
+check 2 "$EC" "probe6: a crashed reader exits 2 despite the baseline ($OUT)"
+cp "$T/cb.mjs" "$d/scripts/check-comments.mjs"
+cp "$d/scripts/check-comments.sh" "$T/cb.sh"
+printf 'exit 2\n' > "$d/scripts/check-comments.sh"
+cb "$d" run record comments
+check 1 "$EC" "probe6: recording with a crashed check-comments.sh fails ($OUT)"
+has "comments: the script command exited 2" "$OUT" "probe6: the exit code is named"
+check "$(cat "$T/cb.base")" "$(cat "$d/$CBL")" "probe6: nothing is written"
+printf 'exit 1\n' > "$d/scripts/check-comments.sh"
+cb "$d" run record comments
+check 1 "$EC" "probe6: an exit 1 with no finding line fails ($OUT)"
+cp "$T/cb.sh" "$d/scripts/check-comments.sh"
+
+(cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD)
+printf '%s\n' "$BAD" >> "$d/next.config.ts"
+commit_all "$d" change
+gate_diff "$d" origin/main
+check 1 "$EC" "probe7: base-ref mode judges a changed line in a baselined file ($OUT)"
+lacks "within the recorded baseline" "$OUT" "probe7: the baseline is not consulted"
+printf 'comments\teslint.config.mjs\t2\ncomments\tnext.config.ts\t2\n' | { head -n 1 "$T/cb.base"; cat; } > "$d/$CBL"
+commit_all "$d" raise
+cb "$d" growth HEAD~1
+check 1 "$EC" "probe9: growth flags a raised count ($OUT)"
+has "comments next.config.ts (1 -> 2)" "$OUT" "probe9: the entry is named"
+
+d=$T/cb-10
+cb_repo "$d"
+cb "$d" run record comments
+printf 'export default {};\n' > "$d/next.config.ts"
+commit_all "$d" fix
+cb "$d" run prune comments
+check 0 "$EC" "probe10: prune runs ($OUT)"
+lacks "next.config.ts" "$(cat "$d/$CBL")" "probe10: the fixed file is dropped"
+has "comments	eslint.config.mjs	2" "$(cat "$d/$CBL")" "probe10: the other count stays"
+
+# More than the report cap: recording and judging read every finding, not the printed ones.
+d=$T/cb-cap
+cb_repo "$d"
+for n in $(seq 1 40); do printf 'export const v%s = 1; // note %s\n' "$n" "$n"; done > "$d/src/many.ts"
+commit_all "$d" many
+cb "$d" run record comments
+has "comments	src/many.ts	40" "$(cat "$d/$CBL")" "cap: every finding is recorded"
+fpush "$d"
+check 0 "$EC" "cap: more findings than the report cap still pass within the count ($OUT)"
+
 echo "seeded-comments.test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

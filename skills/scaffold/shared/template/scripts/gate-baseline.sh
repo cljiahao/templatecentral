@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gate baseline: one rule. At adoption the number of findings per gate and file is recorded in .claude/gate-baseline.txt. A gate run then fails only when a file holds more findings than recorded (a file not recorded holds 0). Fixing findings lowers the count (prune); raising it takes the explicit rebaseline command.
-# Scope is closed: fourteen gates, bundle-size and licences (the two that are not per-file findings, see Bundle and Licences below), lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging, py-sonar (scripts/check-py-sonar.sh: cognitive complexity and duplicated literals; its ruff config failures exit 2 and are never forgiven) and duplication (jscpd).
+# Scope is closed: fifteen gates, comments (scripts/check-comments.sh --whole, see Comments below), bundle-size and licences (the two that are not per-file findings, see Bundle and Licences below), lint (eslint or ruff), types (tsc or pyright), workflows, dockerfile, docs, duplicate-tests, exclude-reasons, deadcode, test-budget, route-logging, py-sonar (scripts/check-py-sonar.sh: cognitive complexity and duplicated literals; its ruff config failures exit 2 and are never forgiven) and duplication (jscpd).
 # Usage: gate-baseline.sh [-C <project-dir>] [-f <baseline-file>] <command> ...
 #   record <gate> <adapter> [--rc N]      stdin = the gate's output. Writes that gate's per-file counts. Refuses to raise a count the file already holds.
 #   rebaseline <gate> <adapter> [--rc N]  Like record, and may raise counts: the one documented way to re-baseline a gate. The gate ratchet still flags the file as grown.
@@ -18,6 +18,7 @@
 # Licences: one entry per package name and licence not accepted at adoption (file = "<package name> <licence>", version dropped, count 1). check-licences.sh reads the entries itself: a baselined pair passes, any other package or licence fails. Installed dependencies are needed to record.
 # Neither gate is judged by "run check" or "run prune": their scripts read the baseline themselves, so CI runs the same rule. Recording runs the script with TC_BASELINE_OFF=1 (the script then ignores the baseline, which can only make it stricter).
 # Dockerfile: hadolint is first obtained the way ci-gates.sh dockerfile obtains it (ensure_hadolint in scripts/lib.sh: the same pinned version, verified download or TC_TOOL_CACHE), so the recorded findings are the ones the gate checks. Only when that fails (offline): when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), and printed findings, those built-in findings (digest pin, :latest, USER, ADD url) are recorded with a NOTE that CI also runs hadolint and finds more; when it printed none or did not exit 1, nothing is recorded and a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is. Known limit: check-dockerfile.sh prints its findings on stderr, so the gate reads stdout and stderr together; a stderr line shaped like "x:1: text" from anything else the script runs would be recorded as a finding (it cannot lower a gate, it only adds a baseline entry for that file).
+# Comments: recording runs check-comments.sh --whole (every finding, baseline ignored). check-comments.sh reads the entries itself in whole-content mode only; base-ref mode judges every changed line, so "run check" skips it.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
 # File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network except that the dockerfile gate may download the pinned hadolint (ensure_hadolint in scripts/lib.sh; any run mode that runs the Dockerfile check, record, rebaseline, dry, check and prune); nothing is read from .env files.
 # Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen.
@@ -417,7 +418,7 @@ cmd_apply() {
 }
 
 # --- run: the project's own gates ---
-GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication bundle-size licences"
+GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication bundle-size licences comments"
 RUNMODE=
 BKEY=
 SKIP=
@@ -494,6 +495,12 @@ gate_run() {
       (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-bundle-size.sh) >"$W/out.txt" 2>&1; RCV=$?
       if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; return 1; fi
       return 0 ;;
+    comments)
+      [ -f "$ROOT/scripts/check-comments.sh" ] || { SKIP="scripts/check-comments.sh is missing"; return 1; }
+      ADAPTER="colon"; TOOL="script"
+      (cd "$ROOT" && bash scripts/check-comments.sh --whole) >"$W/out.txt" 2>&1; RCV=$?
+      if [ "$RCV" -ge 2 ]; then tail -n 3 "$W/out.txt" >&2; fi
+      return 0 ;;
     licences)
       [ -f "$ROOT/scripts/check-licences.sh" ] || { SKIP="scripts/check-licences.sh is missing"; return 1; }
       [ -f "$ROOT/package.json" ] || [ -f "$ROOT/requirements.txt" ] || [ -f "$ROOT/pyproject.toml" ] || { SKIP="no package.json, requirements.txt or pyproject.toml"; return 1; }
@@ -554,7 +561,7 @@ cmd_run() {
     if [ -n "$only" ] && [ "$g" != "$only" ]; then continue; fi
     GATE=$g
     case "$g:$mode" in
-      bundle-size:check|bundle-size:prune|licences:check|licences:prune)
+      bundle-size:check|bundle-size:prune|licences:check|licences:prune|comments:check)
         [ -z "$only" ] || echo "gate-baseline: $g is judged by its own script, which reads $BREL itself, not by run $mode"
         continue ;;
     esac
