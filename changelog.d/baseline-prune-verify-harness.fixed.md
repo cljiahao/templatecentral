@@ -1,0 +1,4 @@
+- Following `gate-baseline.sh run prune` no longer blocks the push and CI: `verify-harness.sh --base` accepts a `.claude/gate-baseline.txt` that only removes entries or lowers numbers, and still refuses a new entry, a raised number or any other change. `prune` no longer raises a `test-budget` source count.
+- `bundle-size` on a frontend in a subfolder is listed on a refresh too, and every printed command carries `BUNDLE_DIR`.
+- `gate-baseline.sh run record <gate>` and `run rebaseline <gate>` exit 1 when the named gate cannot run and records nothing, and `bundle-size` reports gzip bytes, not findings.
+- A frontend within its bundle budget at adoption now gets a `bundle-size` baseline entry too, and recording again does not raise it. A harness refresh adds no in-budget entry to a committed baseline, so the refresh passes the gate ratchet. A `BUNDLE_DIR` with no frontend in it fails a named record. `test-budget` messages count excess test LOC.

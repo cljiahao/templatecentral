@@ -5,7 +5,7 @@
 # The stack comes from harness.json, which the gate ratchet freezes as content and verify-harness.sh hashes, so moving the app into a subfolder cannot turn the gate into a skip: set BUNDLE_DIR to the frontend folder.
 # The folder read is fixed (.next/static for Next.js, dist for Vite) and a tracked dist or .next is refused, so the gate measures a fresh build only: ci-gates.sh deletes both before it builds, and a build that wrote elsewhere leaves nothing to measure and exits 2.
 # Will not catch: a build that emits a large bundle some other way than into those folders (a second output, a server-rendered payload), or a harness.json whose frozen "stack" was wrong from the start (the ratchet and verify-harness only catch a change to it).
-# Adoption baseline: a project already over budget when the harness was adopted records its gzip total with gate-baseline.sh (entry "bundle-size", the frontend folder, bytes); it then passes while the total does not grow past that, and fails above it. Raising the entry is a baseline growth the gate ratchet reports.
+# Adoption baseline: gate-baseline.sh records the gzip total at adoption; an app already over budget then passes (entry "bundle-size", the frontend folder, bytes) while the total does not grow past that, and fails above it. Raising the entry is a baseline growth the gate ratchet reports.
 # Exit: 0 within budget (or no browser bundle), 1 over budget, 2 it could not measure (no build, bad budget, unreadable output).
 # A trailing '# comment' on the budget line is allowed. A second max_gzip_kb line or a carriage return in the budget file is refused. In CI the budget-file override is refused.
 # With --build the gate first deletes dist and .next in the frontend folder and runs pnpm run build there (a baselined vite-react project runs its type check through gate-baselined.sh and then vite build, see baselined_types_build), so a stale folder (after outDir moved, or a leftover build) can never pass; ci-gates.sh and the pre-push hook both run it this way, one shared path. Without it the gate measures what is already built.
@@ -146,4 +146,6 @@ if [ "$total" -gt "$budget" ]; then
   printf 'check-bundle-size: lazy-load heavy routes with a dynamic import, or drop or swap the large dependency. Raise max_gzip_kb only after a human decision.\n' >&2
   exit 1
 fi
+# gate-baseline.sh reads this line to record an app that is within budget.
+[ -z "${TC_BASELINE_OFF:-}" ] || printf 'check-bundle-size: %s emits %s bytes gzip of JS and CSS (within budget).\n' "$stack" "$total"
 echo "check-bundle-size: ok ($stack, $total_kb KB gzip of JS and CSS rounded up, budget $max_kb KB)"

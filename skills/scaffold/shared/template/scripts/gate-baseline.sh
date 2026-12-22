@@ -14,7 +14,7 @@
 # A finding line gives its file; the line number and the message are never recorded, so moved code still matches. Colour escapes and carriage returns are stripped first. A line that is not a finding is ignored.
 # A tool that exits with a code other than its finding code (eslint, ruff, pyright and scripts 1; tsc 1 or 2), or exits non-zero with no finding line it can read, fails: a crashed tool is never a clean run.
 # Duplication: the one gate that reads a report file, not text. Source roots as in check-shared-gates.sh (scripts/lib.sh jscpd_roots): src when it exists, else each of app, pages, components and lib that exists (a Python project: app only), else the gate cannot run and fails closed; code outside those folders is not measured. jscpd runs with its json reporter into a temp dir, --threshold 100 (jscpd's own percentage threshold is not the rule here, the per-file count is), --absolute and the project's .jscpd.json, at the pinned JSCPD_VERSION. The adapter reads only that report: {"duplicates": [{"firstFile": {"name", "start"}, "secondFile": {...}}], "statistics": {...}}. Each clone counts once for each side's file. Any report it cannot read (not JSON, a key missing, a name that is empty or holds a tab), a missing report, or an exit code other than 0 fails: a crashed or absent jscpd is never a clean run. Nothing but the report is read, so jscpd's console text and stderr are ignored.
-# Bundle: an app over its max_gzip_kb budget at adoption records its gzip total in bytes as one entry (file = the frontend folder, "." unless BUNDLE_DIR is set). check-bundle-size.sh reads that entry itself and passes while the total stays within it; growth, or a project with no entry, fails as before. Recording needs an existing build (it never builds); with none, run --gate-baseline again after a build.
+# Bundle: an app records its gzip total in bytes at adoption, within its max_gzip_kb budget or over it, as one entry (file = the frontend folder, "." unless BUNDLE_DIR is set), so a CI that measures only recorded apps sees it; a later record never raises the entry of an app that is within budget, and record adds no in-budget entry to a baseline already committed. check-bundle-size.sh reads that entry itself and passes while the total stays within it; growth, or a project with no entry, fails as before. Recording needs an existing build (it never builds); with none, run --gate-baseline again after a build.
 # Licences: one entry per package name and licence not accepted at adoption (file = "<package name> <licence>", version dropped, count 1). check-licences.sh reads the entries itself: a baselined pair passes, any other package or licence fails. Installed dependencies are needed to record.
 # Neither gate is judged by "run check" or "run prune": their scripts read the baseline themselves, so CI runs the same rule. Recording runs the script with TC_BASELINE_OFF=1 (the script then ignores the baseline, which can only make it stricter).
 # Dockerfile: hadolint is first obtained the way ci-gates.sh dockerfile obtains it (ensure_hadolint in scripts/lib.sh: the same pinned version, verified download or TC_TOOL_CACHE), so the recorded findings are the ones the gate checks. Only when that fails (offline): when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), and printed findings, those built-in findings (digest pin, :latest, USER, ADD url) are recorded with a NOTE that CI also runs hadolint and finds more; when it printed none or did not exit 1, nothing is recorded and a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is. Known limit: check-dockerfile.sh prints its findings on stderr, so the gate reads stdout and stderr together; a stderr line shaped like "x:1: text" from anything else the script runs would be recorded as a finding (it cannot lower a gate, it only adds a baseline entry for that file).
@@ -217,7 +217,9 @@ load() {
 SCOPEF=
 compare_gate() {
   gate_lines "$GATE" >"$W/old.tsv"
-  awk -F'\t' -v g="$GATE" -v sum="$W/sum" -v scopef="${SCOPEF:-}" '
+  local unit="finding(s)"
+  case "$GATE" in bundle-size) unit="gzip byte(s)" ;; test-budget) unit="excess test LOC" ;; esac
+  awk -F'\t' -v g="$GATE" -v unit="$unit" -v sum="$W/sum" -v scopef="${SCOPEF:-}" '
     BEGIN { if (scopef != "") while ((getline l < scopef) > 0) if (l != "") { ns++; sc[ns] = l } }
     function in_scope(f,   i) {
       if (ns == 0) return 1
@@ -230,7 +232,7 @@ compare_gate() {
       for (f in c) {
         if (c[f] <= b[f] + 0) continue
         if (f in bs && bs[f] != "" && cs[f] != "" && cs[f] + 0 <= bs[f] + 0) continue
-        printf "NEW %s: %s: %d finding(s), baseline %d\n", g, f, c[f], b[f] + 0; nn++
+        printf "NEW %s: %s: %d %s, baseline %d\n", g, f, c[f], unit, b[f] + 0; nn++
       }
       for (f in b) if (b[f] > c[f] + 0 && in_scope(f)) { printf "REMOVABLE %s: %s: baseline %d, found %d\n", g, f, b[f], c[f] + 0; nr++ }
       print nn + 0, nr + 0 > sum
@@ -254,12 +256,30 @@ compare_gate() {
   return 0
 }
 
+# amount: what $W/cur.tsv holds for $GATE, in that gate's unit.
+amount() {
+  local n f
+  n=$(awk -F'\t' '{ n += $2 } END { print n + 0 }' "$W/cur.tsv")
+  f=$(wc -l <"$W/cur.tsv" | tr -d ' ')
+  case "$GATE" in
+    bundle-size) echo "$n gzip byte(s) for $f frontend folder(s)" ;;
+    test-budget) echo "$n excess test LOC in $f app(s)" ;;
+    *) echo "$n finding(s) in $f file(s)" ;;
+  esac
+}
+
 # store_gate <record|rebaseline>: replaces the gate's entries with $W/cur.tsv. record refuses to raise a count the file holds.
 store_gate() {
   local mode=$1
   if [ "$mode" = record ] && [ -f "$BPATH" ]; then
     gate_lines "$GATE" >"$W/old.tsv"
+    # A new row in a committed baseline is growth to the ratchet, whose merge-base copy judges a refresh, so record adds none for a bundle that needs no forgiveness.
+    if [ "$GATE" = bundle-size ] && [ -n "$RUNMODE" ] && [ "$RCV" -eq 0 ] && [ ! -s "$W/old.tsv" ] && git -C "$ROOT" cat-file -e "HEAD:./$BREL" 2>/dev/null; then
+      echo "gate-baseline: bundle-size is within its budget and the committed baseline has no entry for it; record adds none. To add one, run: bash scripts/gate-baseline.sh run rebaseline bundle-size (growth the owner must approve)"; return 0
+    fi
     if [ -s "$W/old.tsv" ] && ! compare_gate >/dev/null 2>&1; then
+      # RCV 0 means the bundle is within its budget, so growth since the recorded size is allowed; the entry is not raised.
+      if [ "$GATE" = bundle-size ] && [ -n "$RUNMODE" ] && [ "$RCV" -eq 0 ]; then echo "gate-baseline: bundle-size is within its budget; the recorded entry stands"; return 0; fi
       echo "gate-baseline: $GATE is already baselined and its findings grew; the file may only shrink. Fix them, or run rebaseline if the growth is intended." >&2
       return 1
     fi
@@ -271,10 +291,10 @@ store_gate() {
   fi
   awk -F'\t' -v g="$GATE" '{ printf "%s\t%s\t%s", g, $1, $2; if ($3 != "") printf "\t%s", $3; printf "\n" }' "$W/cur.tsv" >>"$W/body"
   write_baseline "$W/body"
-  echo "gate-baseline: $GATE recorded $(awk -F'\t' '{ n += $2 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') file(s)"
+  echo "gate-baseline: $GATE recorded $(amount)"
 }
 
-# prune_gate: lowers the gate's counts to the current ones, drops files with none; never adds or raises.
+# prune_gate: lowers the gate's counts to the current ones, drops files with none; never adds or raises, a budget source count included, so verify-harness.sh --base accepts the result.
 prune_gate() {
   gate_lines "$GATE" >"$W/old.tsv"
   entries "$BPATH" | awk -F'\t' -v g="$GATE" '$1 != g' >"$W/body"
@@ -282,7 +302,7 @@ prune_gate() {
     FILENAME == curf { c[$1] = $2 + 0; cs[$1] = $3; next }
     { n = $2 + 0; s = $3
       if (!($1 in c)) { gone++; next }
-      if (c[$1] < n) { n = c[$1]; if (s != "") s = cs[$1]; lowered++ }
+      if (c[$1] < n) { n = c[$1]; if (s != "" && cs[$1] != "" && cs[$1] + 0 < s + 0) s = cs[$1]; lowered++ }
       printf "%s\t%s\t%d", g, $1, n; if (s != "") printf "\t%s", s; printf "\n" }
     END { print gone + 0, lowered + 0 > sum }' curf="$W/cur.tsv" "$W/cur.tsv" "$W/old.tsv" >>"$W/body"
   write_baseline "$W/body"
@@ -427,22 +447,24 @@ SKIP=
 SKIPKIND=
 RCV=0
 # A bundle app has a next or vite config or dependency, or a manifest that records nextjs or vite-react. Anything else has no bundle to measure.
-# BUNDLE_DIR is read as check-bundle-size.sh reads it: absolute as it stands, relative from the project. With no BUNDLE_DIR and no manifest, a frontend found in a subfolder sets SUBAPP: the gate cannot measure it from here, which is not the same as no bundle.
+# BUNDLE_DIR is read as check-bundle-size.sh reads it: absolute as it stands, relative from the project. With no BUNDLE_DIR, a frontend found in a subfolder sets SUBAPP, whatever stack a manifest records: the gate cannot measure it from here, which is not the same as no bundle.
 SUBAPP=
 bundle_app() {
   local d f
   SUBAPP=
   case "${BUNDLE_DIR:-.}" in /*) d=$BUNDLE_DIR ;; *) d="$ROOT/${BUNDLE_DIR:-.}" ;; esac
   has_frontend "$d" && return 0
-  grep -Eqs '"stack"[[:space:]]*:[[:space:]]*"(nextjs|vite-react)"' "$ROOT/.claude/harness.json" && return 0
-  if [ -z "${BUNDLE_DIR:-}" ] && [ ! -e "$ROOT/.claude/harness.json" ]; then
+  if [ -z "${BUNDLE_DIR:-}" ]; then
     while IFS= read -r f; do
       f=${f%/*}
       if has_frontend "$f"; then SUBAPP=${f#"$ROOT"/}; break; fi
     done < <(find "$ROOT" -mindepth 1 \( -name node_modules -o -name .git -o -name .venv -o -name .next -o -name dist -o -name .claude \) -prune -o -type f \( -name 'next.config.*' -o -name 'vite.config.*' -o -name package.json \) -print | LC_ALL=C sort)
+    [ -z "$SUBAPP" ] || return 1
   fi
-  return 1
+  grep -Eqs '"stack"[[:space:]]*:[[:space:]]*"(nextjs|vite-react)"' "$ROOT/.claude/harness.json"
 }
+# bundle_cmd <frontend folder>: the command that records the bundle-size entry, as it must be typed.
+bundle_cmd() { printf 'BUNDLE_DIR=%q bash scripts/gate-baseline.sh run record bundle-size' "$1"; }
 # has_frontend <dir>: a next or vite config, or a package.json that depends on next or vite.
 has_frontend() {
   local f
@@ -520,14 +542,15 @@ gate_run() {
     bundle-size)
       [ -f "$ROOT/scripts/check-bundle-size.sh" ] || { SKIP="scripts/check-bundle-size.sh is missing"; return 1; }
       if ! bundle_app; then
-        if [ -n "$SUBAPP" ]; then SKIP="a Next.js or Vite frontend sits in $SUBAPP; set BUNDLE_DIR to it, build the app, then run --gate-baseline again"; SKIPKIND=cannot
+        if [ -n "${BUNDLE_DIR:-}" ]; then SKIP="BUNDLE_DIR '$BUNDLE_DIR' holds no Next.js or Vite frontend; set it to the folder with next.config.*, vite.config.* or a next or vite dependency, or unset it"; SKIPKIND=cannot
+        elif [ -n "$SUBAPP" ]; then SKIP="a Next.js or Vite frontend sits in $SUBAPP; set BUNDLE_DIR to it, build the app, then run: $(bundle_cmd "$SUBAPP")"; SKIPKIND=cannot
         elif [ ! -f "$ROOT/package.json" ]; then SKIP="no package.json"
         else SKIP="not a Next.js or Vite app"; fi
         return 1
       fi
       ADAPTER=bundle; TOOL=script
       (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-bundle-size.sh) >"$W/out.txt" 2>&1; RCV=$?
-      if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; SKIPKIND=cannot; return 1; fi
+      if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again${BUNDLE_DIR:+, or: $(bundle_cmd "$BUNDLE_DIR")} ($(head -n 1 "$W/out.txt" | cut -c1-160))"; SKIPKIND=cannot; return 1; fi
       return 0 ;;
     comments)
       [ -f "$ROOT/scripts/check-comments.sh" ] || { SKIP="scripts/check-comments.sh is missing"; return 1; }
@@ -605,6 +628,8 @@ cmd_run() {
     if [ "$mode" = prune ] && [ "$rec" -eq 0 ]; then echo "gate-baseline: $g has no entry; nothing to prune"; continue; fi
     if ! gate_run "$g"; then
       if [ "$SKIPKIND" = cannot ] && [ "$rec" -eq 0 ]; then unrec="$unrec $g"; fi
+      # a run that names one gate and records nothing for it is not a pass; a run of every gate lists them below.
+      if [ "$SKIPKIND" = cannot ] && [ -n "$only" ]; then case "$mode" in record|rebaseline) worst=1 ;; esac; fi
       # duplication with no entry keeps the plain jscpd threshold run elsewhere, so a missing jscpd is not this gate's failure.
       if [ "$g" = duplication ] && [ "$rec" -eq 0 ]; then SKIPKIND=na; fi
       if { [ "$mode" = check ] || [ "$mode" = prune ]; } && { [ "$SKIPKIND" = cannot ] || [ "$rec" -eq 1 ]; }; then
@@ -618,7 +643,7 @@ cmd_run() {
     if [ "$TOOL" != script ] && [ "$TOOL" != jscpd ] && [ -s "$W/err.txt" ]; then cat "$W/err.txt" >>"$W/out.txt"; fi
     if ! load "$ADAPTER" "$RCV" <"$W/out.txt"; then worst=1; [ "$rec" -eq 1 ] || unrec="$unrec $g"; continue; fi
     case "$mode" in
-      dry) echo "gate-baseline: $g would record $(awk -F'\t' '{ n += $2 } END { print n + 0 }' "$W/cur.tsv") finding(s) in $(wc -l <"$W/cur.tsv" | tr -d ' ') file(s)" ;;
+      dry) echo "gate-baseline: $g would record $(amount)" ;;
       prune) prune_gate ;;
       *) store_gate "$mode" || worst=1 ;;
     esac
