@@ -475,6 +475,14 @@ contains "prettier: knip.jsonc and the edited files run through the project's pr
 eq "yes" "$([ ! -e "$T/fp1/.env" ] && echo yes || echo no)" "env: no .env written"
 commit_all "$T/fp1" applied; th=$(treehash "$T/fp1")
 out=$(run "$T/fp1" --apply); eq "$th" "$(treehash "$T/fp1")" "first-push: a second --apply changes no byte"
+# a project with no tests keeps min_tests 1, and the run does not report a raise
+seed "$T/tz" nestjs adopt
+mkdir -p "$T/tz/node_modules"; rm -f "$T/tz/.claude/test-count.txt"
+# the gate exits 0 with nothing to count and leaves the file alone
+printf '#!/usr/bin/env bash\necho "check-test-count: NOTE no tests yet"\nexit 0\n' >"$T/tz/scripts/check-test-count.sh"; commit_all "$T/tz" tz
+out=$(run "$T/tz" --apply)
+eq "min_tests 1" "$(grep '^min_tests' "$T/tz/.claude/test-count.txt")" "test-count: no tests keeps min_tests 1"
+absent "test-count: no tests is not reported as a raise" "raised .claude/test-count.txt" "$out"
 # a non-plain check or lint stays manual with a precise note
 seed "$T/fp2" nestjs adopt
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "check": "make check",\n    "lint": "next lint"\n  }\n}\n' >"$T/fp2/package.json"; commit_all "$T/fp2" fp2
@@ -740,6 +748,28 @@ contains "NEXT control: printed while no baseline exists" "NEXT before the first
 printf '# baseline\n' >"$T/m2/.claude/gate-baseline.txt"; commit_all "$T/m2" m2b
 out=$(run "$T/m2" --apply)
 absent "NEXT: not printed once the baseline file exists" "NEXT before the first push" "$out"
+# one adopt run records no docs finding for the manifest or codemap it precedes, and the printed follow-up command names the route
+seed "$T/od" nestjs adopt
+rm -f "$T/od/.claude/harness.json" "$T/od/docs/architecture.md"
+printf '# od\n\nA test project.\n\n## Run\n\n## Test\n\n## Build\n' >"$T/od/README.md"
+printf '# Guide\n\nSee [codemap](architecture.md) and [old](gone.md).\n' >"$T/od/docs/guide.md"
+commit_all "$T/od" od
+out=$(run "$T/od" --apply --route adopt)
+contains "NEXT: the follow-up command names the route" "--apply --route adopt --allow-dirty --gate-baseline" "$out"
+gbo=$(run "$T/od" --apply --route adopt --allow-dirty --gate-baseline)
+# knip is not installed here, so deadcode cannot be recorded: the run says so under NEXT and never prints the plain commit line; a gate that does not apply to the stack is not listed
+nrl=$(printf '%s\n' "$gbo" | grep 'The baseline is incomplete. Not recorded: ')
+contains "unrecorded gate: NEXT names it" "deadcode" "$nrl"
+contains "unrecorded gate: NEXT gives the command with the route" "--apply --route adopt --allow-dirty --gate-baseline" "$nrl"
+absent "unrecorded gate: a gate that does not apply is not listed" "py-sonar" "$nrl"
+absent "unrecorded gate: no plain commit line" "commit the refresh as one change." "$gbo"
+eq "docs/guide.md 1" "$(awk -F'\t' '$1 == "docs" { print $2 " " $3 }' "$T/od/.claude/gate-baseline.txt")" "one run: only the project's own broken link is recorded"
+eq "no no" "$(present "$T/od/.claude/harness.json") $(present "$T/od/docs/architecture.md")" "one run: the stand-ins are removed"
+TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/od" >/dev/null 2>&1
+printf '# Architecture\n' >"$T/od/docs/architecture.md"
+h0=$(sha "$T/od/.claude/gate-baseline.txt")
+(cd "$T/od" && PATH="$RUNPATH" bash scripts/gate-baseline.sh run prune docs >/dev/null 2>&1); eq "0" "$?" "one run: the later docs prune runs"
+eq "$h0" "$(sha "$T/od/.claude/gate-baseline.txt")" "one run: the later docs prune finds nothing to prune"
 seed "$T/m3" nextjs scaffold
 printf 'PORT=3000\nOLD_UNUSED_KEY=1\n' >"$T/m3/.env.example"
 printf '#!/usr/bin/env bash\necho "check-env-example: .env.example sets OLD_UNUSED_KEY but no code reads it. Remove the line." >&2\nexit 1\n' >"$T/m3/scripts/check-env-example.sh"
@@ -761,10 +791,10 @@ out=$(run "$T/n1" --apply)
 contains "NEXT order: the baseline step is numbered" "NEXT before the first push, in this order:" "$out"
 bp=$(step_pos 'gate-baseline` once, before the commit' "$out"); cp=$(step_pos 'Commit the refresh as one change' "$out")
 eq "yes" "$([ -n "$bp" ] && [ -n "$cp" ] && [ "$bp" -lt "$cp" ] && echo yes || echo no)" "NEXT order: --gate-baseline is printed before the commit step"
-eq "yes" "$(case "$out" in *"dead-code, deps and comments gates"*) echo yes ;; *) echo no ;; esac)" "NEXT: the --gate-baseline step names the comments gate"
+eq "yes" "$(case "$out" in (*"dead-code, deps and comments gates"*) echo yes ;; (*) echo no ;; esac)" "NEXT: the --gate-baseline step names the comments gate"
 out=$(run "$T/n1" --apply --allow-dirty --gate-baseline)
 (cd "$T/n1" && PATH="$RUNPATH" bash scripts/check-docs.sh docs/guide.md >/dev/null 2>&1); eq "0" "$?" "NEXT order: after the baseline step the docs check passes, so the first commit is accepted"
-absent "NEXT order: no baseline step once it is recorded" "NEXT before the first push" "$out"
+absent "NEXT order: no first-time baseline step once it is recorded" 'gate-baseline` once' "$out"
 # stale .env.example names, real seeded gate: listed in NEXT, never deleted, gone after the step, a new stale name is still refused
 seed "$T/n2" nextjs adopt
 mkdir -p "$T/n2/src"; printf 'export const k = process.env.APP_KEY;\n' >"$T/n2/src/index.ts"
