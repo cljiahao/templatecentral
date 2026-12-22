@@ -10,12 +10,15 @@ Every stack. Step order and the delta table are in `harness-kit.md`.
 
 ## Step C. Seed `FUTURE.md`, `docs/CONSTITUTION.md`, `docs/harness.md` and the `/skill-audit` skill
 
-Run `tc-copy.sh` of `harness-kit.md` Step 0 as `TC_STACK=<stack> TC_PART=late bash "<skill-dir>/shared/tc-copy.sh" "<target>"` with the `STACK` of Step 0, after the stack's verification gate and its format pass. It copies four files from `<skill-dir>/shared/template-late/` and refuses when any already exists:
+Run `tc-copy.sh` of `harness-kit.md` Step 0 as `TC_STACK=<stack> TC_PART=late bash "<skill-dir>/shared/tc-copy.sh" "<target>"` with the `STACK` of Step 0, after the stack's verification gate and its format pass. It copies seven files from `<skill-dir>/shared/template-late/` and refuses when any already exists:
 
 - `FUTURE.md` — design seams for AI collaboration patterns not yet activated.
 - `docs/CONSTITUTION.md` — binding invariants; wins over `AGENTS.md` and all skill guidance.
 - `docs/harness.md` — the reference detail behind the short `## AI Harness` tail of Step G, which points to it.
 - `.claude/skills/skill-audit/SKILL.md` — the Step B5 skill.
+- `CHANGELOG.md` — the project changelog, with an empty `[Unreleased]` section.
+- `docs/adr/0001-test-each-behaviour-once.md` — the first architecture decision record.
+- `.claude/skills/test-consolidate/SKILL.md` — the test-consolidation skill.
 
 ---
 
@@ -77,7 +80,7 @@ ln -s .claude .agents
 TC_STACK=<stack> TC_PART=tail bash "<skill-dir>/shared/tc-copy.sh" "<target>"
 ```
 
-**Final format pass (TS stacks only):** Steps C/D, E3 and the tail wrote files after the first format pass, so run `pnpm format` once now, or `pnpm run check` and CI's `quality` job fail on files nobody edited. FastAPI needs none.
+**Final format pass (TS stacks only):** Steps C/D, E3 and the tail wrote files after the first format pass, so run `pnpm format` once now, or `pnpm run check` and CI's `quality` job fail on files nobody edited. FastAPI needs none. On Next.js and Vite + React then run `pnpm lint` once: it fills the eslint cache that the commit hook reads, so the first commit is not a cold lint of every file.
 
 **Finish the seeding (all stacks, once, before the first commit):** the tail and the format pass changed seeded files, so re-hash every `origin_hash`, refresh `.claude/.harness-base/` and run `verify-harness.sh`. It refuses while a placeholder is left. A `CLAUDE.md` created in this step needs its `seeded_files` entry before this runs.
 
