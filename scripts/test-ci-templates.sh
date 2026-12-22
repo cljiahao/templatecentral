@@ -429,10 +429,9 @@ def gate_include_errors(rel, doc):
 # Exact step scripts of the shard, require and count steps (the behaviour tests in section 2 run the shipped scripts).
 GH_TEST = r'''set -euo pipefail
 mkdir -p shard/blob shard/counts
-# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
-# shellcheck disable=SC1091
+# No tests yet: ts_no_tests matches and the recorded min_tests is 1.
 testless() {
-  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && bash -c '. scripts/lib.sh && ts_no_tests .'
 }
 if testless; then
   echo "NOTE no tests yet: this shard has nothing to run."
@@ -456,10 +455,9 @@ pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresho
 '''
 AZ_TEST = r'''set -euo pipefail
 mkdir -p shard/blob shard/counts
-# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
-# shellcheck disable=SC1091
+# No tests yet: ts_no_tests matches and the recorded min_tests is 1.
 testless() {
-  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && bash -c '. scripts/lib.sh && ts_no_tests .'
 }
 if testless; then
   echo "NOTE no tests yet: this shard has nothing to run."
@@ -497,10 +495,9 @@ for i in $(seq 1 "$SHARD_MAX"); do
     exit 1
   fi
 done
-# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
-# shellcheck disable=SC1091
+# No tests yet: ts_no_tests matches and the recorded min_tests is 1.
 testless() {
-  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && bash -c '. scripts/lib.sh && ts_no_tests .'
 }
 if [ "$count $files" = "0 0" ] && testless; then
   echo "NOTE no tests yet: no shard reports to check, skipped."
@@ -547,10 +544,9 @@ for i in $(seq 1 "$(shardMax)"); do
     exit 1
   fi
 done
-# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
-# shellcheck disable=SC1091
+# No tests yet: ts_no_tests matches and the recorded min_tests is 1.
 testless() {
-  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && bash -c '. scripts/lib.sh && ts_no_tests .'
 }
 if [ "$count $files" = "0 0" ] && testless; then
   echo "NOTE no tests yet: no shard reports to check, skipped."
