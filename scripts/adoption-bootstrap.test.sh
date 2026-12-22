@@ -86,6 +86,34 @@ commit_all "$D"
 rat; check 1 "$EC" "probe 1b3: a row for an unknown gate is still refused ($OUT)"
 has "new baseline file" "$OUT" "probe 1b3: the baseline is reported as a new file"
 
+# 1b4 every gate gate-baseline.sh records is a gate the ratchet accepts: one row per gate, comments included.
+adopt p1b4
+baseline 'comments\tsrc/app.ts\t2\n'
+commit_all "$D"
+rat; check 0 "$EC" "probe 1b4: a comments row in the adoption baseline passes the ratchet ($OUT)"
+# The recorder's gate list and its run arms, read from the two scripts, so a new arm cannot be recorded but rejected.
+GB="$SEED/gate-baseline.sh"
+arms=$(awk '/^gate_run\(\)/ { on = 1 } on && /^cmd_run\(\)/ { exit } on && /^    [a-z][a-z|-]*\)/ { sub(/\).*/, ""); gsub(/ /, ""); n = split($0, a, "|"); for (i = 1; i <= n; i++) print a[i] }' "$GB" | LC_ALL=C sort -u)
+gates=$(sed -n 's/^BASELINE_GATES="\(.*\)"$/\1/p' "$SEED/lib.sh" | tr ' ' '\n' | LC_ALL=C sort -u)
+check "$gates" "$arms" "probe 1b5: the gate_run arms are exactly BASELINE_GATES"
+has "GATES=\$BASELINE_GATES" "$(cat "$GB")" "probe 1b5: gate-baseline.sh takes its gate list from lib.sh"
+adopt p1b6
+printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
+for g in $gates; do printf '%s\tsrc/app.ts\t1\n' "$g"; done >> "$D/.claude/gate-baseline.txt"
+commit_all "$D"
+rat; check 0 "$EC" "probe 1b6: a row for every recordable gate passes the ratchet ($OUT)"
+
+# 1b7 the wrapper takes its gate list from lib.sh: every gate but the four their own scripts compare runs through it.
+mkdir -p "$T/w/scripts"; cp "$SEED/gate-baselined.sh" "$SEED/lib.sh" "$T/w/scripts/"
+wrap() { OUT=$(bash "$T/w/scripts/gate-baselined.sh" "$1" -- echo eslint 2>&1); EC=$?; }
+for g in $gates; do
+  want=0; case "$g" in duplication|bundle-size|licences|comments) want=2 ;; esac
+  wrap "$g"; check "$want" "$EC" "probe 1b7: the wrapper's answer for $g ($OUT)"
+done
+for g in nosuch 'lint types' ''; do wrap "$g"; check 2 "$EC" "probe 1b7: the wrapper refuses [$g] ($OUT)"; done
+rm "$T/w/scripts/lib.sh"; wrap lint; check 2 "$EC" "probe 1b7: the wrapper without lib.sh fails closed ($OUT)"
+has "lib.sh is missing" "$OUT" "probe 1b7: the missing lib.sh is named"
+
 # 1c the grant must vouch for the helpers that judge the baseline: a manifest without a row for lib.sh (others valid) is no baseline grant.
 adopt p1c
 baseline 'lint\tsrc/app.ts\t3\n'

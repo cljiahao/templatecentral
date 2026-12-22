@@ -168,9 +168,12 @@ printf '%s\n%s\n' "$TSC" 'src/z.ts(1,1): error TS1005: expected.' | gb "$S" chec
 PYR='/abs/proj/app/m.py
   /abs/proj/app/m.py:4:5 - error: "x" is not defined (reportUndefinedVariable)
 1 error, 0 warnings, 0 informations'
-printf '%s\n' "$PYR" | gb "$S" record pyr pyright >/dev/null; check "pyright record" 0 $?
-printf '%s\n' "$PYR" | sed 's/4:5/40:5/' | gb "$S" check pyr pyright >/dev/null; check "pyright moved finding passes" 0 $?
-printf '%s\n%s\n' "$PYR" '  /abs/proj/app/n.py:1:1 - error: "y" is not defined (reportUndefinedVariable)' | gb "$S" check pyr pyright >/dev/null; check "pyright new finding fails" 1 $?
+PY=$(newproj pyadapter)
+printf '%s\n' "$PYR" | gb "$PY" record types pyright >/dev/null; check "pyright record" 0 $?
+printf '%s\n' "$PYR" | sed 's/4:5/40:5/' | gb "$PY" check types pyright >/dev/null; check "pyright moved finding passes" 0 $?
+printf '%s\n%s\n' "$PYR" '  /abs/proj/app/n.py:1:1 - error: "y" is not defined (reportUndefinedVariable)' | gb "$PY" check types pyright >/dev/null; check "pyright new finding fails" 1 $?
+out=$(printf '%s\n' "$PYR" | gb "$PY" record pyr pyright); check "record refuses a gate the ratchet does not know" 2 $?
+contains "the unknown gate is named" "unknown gate 'pyr'" "$out"
 out=$(printf '%s\n' "$OLD" | gb "$S" check lint colon); check "a gate with no entries blocks every finding" 1 $?
 SP=$(newproj "sp ace")
 SPP=$(cd "$SP" && pwd -P)
@@ -178,6 +181,26 @@ printf 'src/my file.ts:2:2: Bad name [Error/n]\n%s/src/abs path.ts:1:1: Abs [Err
 contains "absolute path is made relative" "lint${tab}src/abs path.ts${tab}1" "$(cat "$SP/$BL")"
 printf 'src/my file.ts:7:2: Bad name [Error/n]\n' | gb "$SP" check lint colon >/dev/null; check "spaces: old finding passes" 0 $?
 printf 'src/my file.ts:7:2: Bad name [Error/n]\nsrc/other file.ts:1:1: Bad name [Error/n]\n' | gb "$SP" check lint colon >/dev/null; check "spaces: new finding fails" 1 $?
+
+# types records only what push and CI type-check (pyright src/), so a test/ error is not debt
+TS=$(newproj pyscope)
+mkdir -p "$TS/src" "$TS/test" "$TS/.venv/bin"
+: >"$TS/pyrightconfig.json"
+cat >"$TS/.venv/bin/pyright" <<'STUB'
+#!/usr/bin/env bash
+cat "$STUB_SRC"
+[ "${1:-}" = src/ ] || printf '  %s/test/t.py:1:1 - error: test only (rule)\n' "$PWD"
+[ -s "$STUB_SRC" ] && exit 1; exit 0
+STUB
+chmod +x "$TS/.venv/bin/pyright"
+printf '  %s/src/a.py:1:1 - error: old (rule)\n' "$(cd "$TS" && pwd -P)" >"$T/src-old.txt"
+runpy() { STUB_SRC="$1" bash "$G" -C "$TS" run "$2" types 2>&1; }
+out=$(runpy "$T/src-old.txt" record); check "types record exits 0" 0 $?
+check "types records the src error only" "types${tab}src/a.py${tab}1" "$(tail -n +2 "$TS/$BL")"
+out=$(runpy "$T/src-old.txt" check); check "types check passes on the recorded state" 0 $?
+{ cat "$T/src-old.txt"; printf '  %s/src/b.py:2:1 - error: new (rule)\n' "$(cd "$TS" && pwd -P)"; } >"$T/src-new.txt"
+out=$(runpy "$T/src-new.txt" check); check "a new src type error still fails" 1 $?
+contains "the new src error is named" "src/b.py" "$out"
 
 # a crashed tool is never a clean run
 out=$(printf 'Error: Cannot find module eslint.config.js\n' | gb "$P" check lint colon --rc 2); check "a crashed tool fails" 1 $?

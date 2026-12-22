@@ -781,6 +781,14 @@ commit_all "$T/om" om
 out=$(run "$T/om" --apply --allow-dirty --gate-baseline)
 eq "docs/guide.md 1" "$(awk -F'\t' '$1 == "docs" { print $2 " " $3 }' "$T/om/.claude/gate-baseline.txt")" "manifest present: the codemap finding stays recorded"
 (cd "$T/om" && PATH="$RUNPATH" bash scripts/check-docs.sh >/dev/null 2>&1); eq "0" "$?" "manifest present: the docs check accepts what the run left"
+# with no manifest and no --route adopt the run is not an adoption: no stand-in prune, so both broken links stay recorded
+seed "$T/oq" nestjs adopt
+rm -f "$T/oq/.claude/harness.json" "$T/oq/docs/architecture.md"; mkdir -p "$T/oq/docs"
+printf '# oq\n\nA test project.\n\n## Run\n\n## Test\n\n## Build\n' >"$T/oq/README.md"
+printf '# Guide\n\nSee [codemap](architecture.md) and [old](gone.md).\n' >"$T/oq/docs/guide.md"
+commit_all "$T/oq" oq
+out=$(run "$T/oq" --apply --allow-dirty --gate-baseline)
+eq "docs/guide.md 2" "$(awk -F'\t' '$1 == "docs" && $2 == "docs/guide.md" { print $2 " " $3 }' "$T/oq/.claude/gate-baseline.txt")" "no --route adopt: no stand-in prune"
 # a bundle app with no manifest cannot measure bundle-size yet: the run names the steps that make it measurable
 seed "$T/ob" nextjs adopt
 rm -f "$T/ob/.claude/harness.json"; commit_all "$T/ob" ob

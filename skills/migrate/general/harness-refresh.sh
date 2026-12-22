@@ -1413,7 +1413,11 @@ EOF2
     nstep=$((nstep + 1))
     missed=${UNREC:-the gates the output above reports as failed}
     [ -z "$UNREC" ] || missed=${UNREC// /, }
-    echo "  $nstep. The baseline is incomplete. Not recorded: $missed. Fix what the output above says about each (usually: install the tool), then run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` again, before the commit."
+    if [ "$UNREC" = bundle-size ] && [ ! -e "$HJ" ]; then
+      echo "  $nstep. The baseline is incomplete. Not recorded: bundle-size. Follow the manifest, build, record steps below instead of running --gate-baseline again."
+    else
+      echo "  $nstep. The baseline is incomplete. Not recorded: $missed. Fix what the output above says about each (usually: install the tool), then run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` again, before the commit."
+    fi
     case " $UNREC " in *" bundle-size "*)
       [ -e "$HJ" ] || echo "     bundle-size is measured only once .claude/harness.json exists: write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`." ;;
     esac

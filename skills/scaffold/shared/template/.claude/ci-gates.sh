@@ -101,6 +101,16 @@ pr_only() {
   [ -n "$branch" ] || { echo "$gate: not a pull request — skipped"; exit 0; }
   git rev-parse --verify -q "$bref^{commit}" >/dev/null || fail "$base not found — check out with full history (fetch-depth 0)"
 }
+# list_renames <file>: the renames of this change, found by git's rename detection, as NUL records written to <file>.
+list_renames() { git diff -M -z --name-status --diff-filter=R "$bref"...HEAD > "$1"; }
+# file_diff <renames file> <path>: the -U0 diff of one file against the base, taken from its old path when it was renamed, so only the lines it changes read as added.
+file_diff() {
+  local a b old=""
+  while IFS= read -r -d '' _ && IFS= read -r -d '' a && IFS= read -r -d '' b; do
+    if [ "$b" = "$2" ]; then old=$a; break; fi
+  done < "$1"
+  git --literal-pathspecs diff -M -U0 --no-color --no-ext-diff --no-textconv --text "$bref"...HEAD -- ${old:+"$old"} "$2"
+}
 
 case "$gate" in
   secrets|changelog|comments|duptests|exclusions|mutation|contract|importlinter|deadcode|deps|testbudget|ratchet|supplychain|workflows|envexample|dockerfile|workarounds|diffcover|licences|sbom|changesize|bundle|testcount|redonbase|smoke)
@@ -198,10 +208,11 @@ EOF
     nl=$(printf '\nx'); nl=${nl%x}
     flagged=""
     git diff -z --name-only "$bref"...HEAD > "$wd/names" || cerr "git diff --name-only failed"
+    list_renames "$wd/renames" || cerr "git diff --name-status failed"
     while IFS= read -r -d '' f; do
       case "$f" in *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py) ;; *) continue ;; esac
       [ -f "$f" ] || continue
-      git --literal-pathspecs diff -U0 --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f" > "$wd/d1" || cerr "git diff failed for $f"
+      file_diff "$wd/renames" "$f" > "$wd/d1" || cerr "git diff failed for $f"
       cgrep '^+' "$wd/d1" > "$wd/d2"
       cgrep -vE '^\+\+\+' "$wd/d2" > "$wd/d3"
       sed 's/^+//' "$wd/d3" > "$wd/d4" || cerr "sed failed while reading the diff"
@@ -509,14 +520,35 @@ JS
       { [ "$arc" -le 1 ] && { [ "$arc" -eq 0 ] || [ -s "$tmp/run.txt" ]; }; } || { cat "$tmp/err.txt" >&2; fail "dependency audit failed with exit $arc and no advisory in its report (pnpm audit). Fix: the error is printed above; fix it, then run again."; }
       cat "$tmp/run.txt" >> "$tmp/found"
     fi
-    if [ -f uv.lock ] || [ "${#reqs[@]}" -gt 0 ]; then
+    uvlock=0
+    if [ -f uv.lock ]; then
+      uvlock=1
+      # uv.lock is passed over for requirements.txt only when it is empty, or has a version header and no package besides the project itself. Anything else, a cut or garbled lock included, goes to uv export. awk exit 1 is the only "no dependency" answer.
+      if [ -f requirements.txt ]; then
+        lock_rc=0
+        if [ -s uv.lock ]; then
+          awk '{ sub(/\r$/, "") }
+            /^version = [0-9]+$/ { header = 1 }
+            /^\[\[/ { if ($0 == "[[package]]") pkgs++; else other = 1 }
+            /^source = / { if ($0 ~ /^source = [{] (virtual|editable) = "[.]" [}]$/) own++; else other = 1 }
+            END { exit (header && !other && pkgs == own) ? 1 : 0 }' uv.lock || lock_rc=$?
+        else
+          lock_rc=1
+        fi
+        if [ "$lock_rc" -eq 1 ]; then
+          uvlock=0
+          echo "deps: uv.lock lists no dependency; auditing requirements.txt instead"
+        fi
+      fi
+    fi
+    if [ "$uvlock" -eq 1 ] || [ "${#reqs[@]}" -gt 0 ]; then
       audited=1
       need pipx
       # Several runs start together, so pipx must have built its pip-audit environment before they do; a cold start of two runs at once would write the same cache folder. A failure here is ignored: the runs below fail on their own.
-      if [ "$(( ${#reqs[@]} + $([ -f uv.lock ] && echo 1 || echo 0) ))" -gt 1 ]; then
+      if [ "$(( ${#reqs[@]} + uvlock ))" -gt 1 ]; then
         pipx run "pip-audit==${PIP_AUDIT_VERSION}" --version > /dev/null 2>&1 < /dev/null || true
       fi
-      if [ -f uv.lock ]; then
+      if [ "$uvlock" -eq 1 ]; then
         need uv
         # --no-emit-project: a packaged project exports itself as "-e .", which pip-audit can only skip.
         uv export --frozen --no-emit-project --no-emit-workspace --quiet --format requirements-txt -o "$tmp/req.txt" 2> "$tmp/err.txt" || { cat "$tmp/err.txt" >&2; fail "dependency audit returned no report (uv export). Fix: the error is printed above; fix it, then run again."; }
@@ -640,12 +672,15 @@ JS
         src=""
       fi
     fi
+    renames=$(mktemp "${RUNNER_TEMP:-${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}}/renames.XXXXXX") || fail "cannot create a temporary file"
+    trap 'rm -f "$renames"' EXIT
+    list_renames "$renames" || fail "cannot list the renamed files against $base"
     code=""
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       is_py=0
       case "$f" in *.py) is_py=1 ;; esac
-      dtext=$(git --literal-pathspecs diff -U0 --no-color --no-ext-diff --no-textconv --text "$bref"...HEAD -- "$f") || fail "cannot read the diff of $f against $base"
+      dtext=$(file_diff "$renames" "$f") || fail "cannot read the diff of $f against $base"
       awk_rc=0
       printf '%s\n' "$dtext" | awk -v py="$is_py" '
         /^@@/ { inbody = 1; next }
