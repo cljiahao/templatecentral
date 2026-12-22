@@ -443,7 +443,10 @@ done
 LHBIN=${LEFTHOOK_BIN:-$(command -v lefthook || true)}
 [ -n "$LHBIN" ] || LHBIN=$(ls /tmp/claude-502/gatevenv/bin/lefthook 2> /dev/null || true)
 if [ -z "$LHBIN" ] || ! "$LHBIN" version > /dev/null 2>&1; then
-  echo "verify-harness-base.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes 11a-11h are skipped"
+  # CI installs a pinned lefthook, so a skip there means the install or the export broke.
+  if [ -n "${CI:-}${GITHUB_ACTIONS:-}${TF_BUILD:-}" ]; then check 0 1 "skipped under CI: live pre-push probes 11a-11h (no lefthook binary)"; else
+    echo "verify-harness-base.test.sh: no lefthook binary (set LEFTHOOK_BIN), the live pre-push probes 11a-11h are skipped"
+  fi
 else
   # live_seed <name> [ts|py]: a pristine seeded repository with protect-files.sh, a plain src/old.ts, a bare remote with origin/HEAD set, lefthook installed, and a work branch. Sets D.
   live_seed() {
@@ -567,6 +570,96 @@ PY
     check 0 "$([ -e "$D/verify-ran-first" ] || [ -e "$D/verify-ran" ] && echo 1 || echo 0)" "probe 11l ($stack): no command started after the failing base check"
   done
 fi
+
+# 12 the gate baseline: a change that only shrinks debt passes (prune: a row removed, a number lowered); every other change is refused. The base holds the pristine baseline; prune is the real gate-baseline.sh.
+BLF=.claude/gate-baseline.txt
+BLH='# templatecentral gate baseline v3'
+# bl_write <row>...: rows with "|" for TAB, after the header.
+bl_write() { { printf '%s\n' "$BLH"; [ "$#" -eq 0 ] || printf '%s\n' "$@" | tr '|' '\t'; } > "$D/$BLF"; }
+BL0=('docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|40|100')
+bl_seed() {
+  seed "$1"
+  cp "$TPL/scripts/gate-baseline.sh" "$D/scripts/"
+  # ci-gates.sh names the baseline file, which is what puts it in the guarded list, as in a seeded project
+  cp "$TPL/.claude/ci-gates.sh" "$D/.claude/"
+  write_manifest "$D" 8.0.0 "${HASHED[@]}" scripts/gate-baseline.sh .claude/ci-gates.sh
+  bl_write "${BL0[@]}"
+  commit_all "$D"
+  base_here
+}
+# bl_case <name> <expected exit> <label> <row>...: HEAD holds these rows.
+bl_case() {
+  local name=$1 want=$2 label=$3
+  shift 3
+  bl_seed "$name"
+  bl_write "$@"
+  commit_all "$D"
+  run_base; check "$want" "$EC" "$label ($OUT)"
+  if [ "$want" = 0 ]; then has "a baseline that only shrank" "$OUT" "$label: says why"; else has "CHANGED vs base: .claude/gate-baseline.txt" "$OUT" "$label: names the file"; fi
+}
+
+# 12a the real prune lowers a count and removes a fixed file: pre-push and the CI step (--base origin/main) pass, and so does the gate ratchet
+bl_seed p12a
+printf 'src/a.ts:1:1: x\n' | bash "$D/scripts/gate-baseline.sh" -C "$D" prune lint colon > /dev/null
+check 1 "$(cmp -s <(git -C "$D" show HEAD:$BLF) "$D/$BLF"; echo $?)" "probe 12a: prune changed the file"
+commit_all "$D"
+run_base; check 0 "$EC" "probe 12a: a pruned baseline passes at pre-push ($OUT)"
+has "a baseline that only shrank" "$OUT" "probe 12a: says why"
+run_base origin/main; check 0 "$EC" "probe 12a: a pruned baseline passes the CI --base step ($OUT)"
+OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/gate-ratchet.sh origin/main 2>&1); check 0 "$?" "probe 12a: the gate ratchet accepts the same prune ($OUT)"
+# 12b prune of a test-budget entry never raises its source LOC, so the result still passes
+bl_seed p12b
+printf '.: test LOC 500 vs source LOC 900: 55.5 per 100 source LOC, limit 30 (TEST_BUDGET_MAX_RATIO)\n' | bash "$D/scripts/gate-baseline.sh" -C "$D" prune test-budget budget > /dev/null
+has "$(printf 'test-budget\t.\t40\t100')" "$(cat "$D/$BLF")" "probe 12b: a larger excess and source are not taken over"
+printf '.: test LOC 280 vs source LOC 900: 31.1 per 100 source LOC, limit 30 (TEST_BUDGET_MAX_RATIO)\n' | bash "$D/scripts/gate-baseline.sh" -C "$D" prune test-budget budget > /dev/null
+has "$(printf 'test-budget\t.\t10\t100')" "$(cat "$D/$BLF")" "probe 12b: a lowered excess keeps the source LOC at or below the recorded one"
+commit_all "$D"
+run_base; check 0 "$EC" "probe 12b: a pruned test-budget entry passes ($OUT)"
+
+bl_case p12c 0 "probe 12c: a lowered count passes" 'docs|docs/a.md|2' 'lint|src/a.ts|2' 'lint|src/b.ts|1' 'test-budget|.|40|100'
+bl_case p12d 0 "probe 12d: a removed entry passes" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'test-budget|.|40|100'
+bl_case p12e 0 "probe 12e: every entry removed (header only) passes"
+bl_case p12f 1 "probe 12f: a raised count is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|4' 'lint|src/b.ts|1' 'test-budget|.|40|100'
+has "lint src/a.ts: 3 -> 4" "$OUT" "probe 12f: names the raise"
+bl_case p12g 1 "probe 12g: a new entry is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'lint|src/c.ts|1' 'test-budget|.|40|100'
+has "new entry lint src/c.ts" "$OUT" "probe 12g: names the entry"
+bl_case p12h 1 "probe 12h: a swapped entry (one removed, one added) is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/c.ts|1' 'test-budget|.|40|100'
+has "new entry lint src/c.ts" "$OUT" "probe 12h: says the reason"
+bl_case p12i 1 "probe 12i: a raised test-budget source LOC is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|39|101'
+has "test-budget . source count: 100 -> 101" "$OUT" "probe 12i: says the reason"
+bl_case p12j 1 "probe 12j: a dropped test-budget source LOC is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|39'
+has "changed row shape test-budget ." "$OUT" "probe 12j: says the reason"
+bl_case p12k 1 "probe 12k: a duplicated row is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|3' 'lint|src/a.ts|3' 'lint|src/b.ts|1' 'test-budget|.|40|100'
+has "is not a readable gate baseline" "$OUT" "probe 12k: says the reason"
+bl_case p12l 1 "probe 12l: a row that is not a baseline row is refused" 'docs|docs/a.md|2' 'lint|src/a.ts|x' 'test-budget|.|40|100'
+has "is not a readable gate baseline" "$OUT" "probe 12l: says the reason"
+# 12m the other forms of change: deleted, no header, carriage returns, a symlink, a mode change
+for form in deleted noheader crlf symlink mode; do
+  case "$form" in
+    deleted) reason="DELETED vs base" ;;
+    noheader | crlf) reason="is not a readable gate baseline" ;;
+    *) reason="is not a plain file" ;;
+  esac
+  bl_seed "p12m-$form"
+  case "$form" in
+    deleted) rm "$D/$BLF" ;;
+    noheader) printf 'lint\tsrc/a.ts\t1\n' > "$D/$BLF" ;;
+    crlf) bl_write 'lint|src/a.ts|1'; sed 's/$/\r/' "$D/$BLF" > "$D/x"; mv "$D/x" "$D/$BLF" ;;
+    symlink) bl_write 'lint|src/a.ts|1'; mv "$D/$BLF" "$D/.claude/other.txt"; ln -s other.txt "$D/$BLF" ;;
+    mode) bl_write 'lint|src/a.ts|1'; chmod +x "$D/$BLF" ;;
+  esac
+  commit_all "$D"
+  run_base; check 1 "$EC" "probe 12m ($form): refused ($OUT)"
+  has ".claude/gate-baseline.txt" "$OUT" "probe 12m ($form): names the file"
+  has "$reason" "$OUT" "probe 12m ($form): says the reason"
+done
+# 12n a pruned baseline does not cover another harness edit in the same change
+bl_seed p12n
+bl_write 'lint|src/a.ts|1'
+printf '# edited\n' >> "$D/scripts/gate-baseline.sh"
+commit_all "$D"
+run_base; check 1 "$EC" "probe 12n: a prune plus an edited harness file is refused ($OUT)"
+has "CHANGED vs base: scripts/gate-baseline.sh" "$OUT" "probe 12n: names the edited file"
 
 [ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"
 [ "$FAIL" -eq 0 ]

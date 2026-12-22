@@ -288,31 +288,52 @@ export const v = m.key;" "TS4111" noPropertyAccessFromIndexSignature
   fi
 }
 
+# venv_ok <venv>: both tools are there and every file their packages recorded is still on disk.
+venv_ok() {
+  [[ -x "$1/bin/lint-imports" && -x "$1/bin/ruff" ]] && "$1/bin/python" - 2> /dev/null <<'PY'
+import importlib.metadata as md, sys
+import importlinter.cli  # noqa: F401
+sys.exit(any(not f.locate().exists() for d in md.distributions() for f in d.files or [] if f.suffix != ".pyc"))
+PY
+}
+
+# install_venv <venv> <pins>: a fresh venv with the pinned tools, output in <venv>.log.
+install_venv() {
+  local venv=$1 pins=$2 py cand
+  if command -v uv > /dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    { UV_CACHE_DIR="$CACHE/tc-seeded-boundaries-uv" uv venv -q --python ">=3.10" "$venv" && UV_CACHE_DIR="$CACHE/tc-seeded-boundaries-uv" uv pip install -q --python "$venv/bin/python" $pins; } > "$venv.log" 2>&1
+  else
+    py=""
+    for cand in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
+      if command -v "$cand" > /dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2> /dev/null; then py=$cand; break; fi
+    done
+    [[ -n "$py" ]] || { echo "seeded-boundaries.test: no Python 3.10 or newer found (import-linter needs it). Fix: install one, or set TC_TEST_BOUNDARIES_OFFLINE=1 to skip." >&2; exit 2; }
+    # shellcheck disable=SC2086
+    { "$py" -m venv "$venv" && "$venv/bin/python" -m pip install -q --disable-pip-version-check $pins; } > "$venv.log" 2>&1
+  fi
+}
+
 # fastapi
 stack_fastapi() {
-  local st=fastapi D req key venv pins py cand out
+  local st=fastapi D req key venv pins out
   if want_install $st; then
     D="$T/$st"
     scaffold $st "$D"
     req="$D/requirements-dev.txt"
     key=$(shasum "$req" "$D/pyproject.toml" | shasum | cut -c1-12)
     venv="$CACHE/tc-seeded-boundaries-fastapi-$key"
-    if [[ ! -x "$venv/bin/lint-imports" ]]; then
+    if ! venv_ok "$venv"; then
       rm -rf "$venv"
       pins=$(grep -E '^(import-linter|ruff)' "$req" | tr '\n' ' ')
-      if command -v uv > /dev/null 2>&1; then
-        # shellcheck disable=SC2086
-        { UV_CACHE_DIR="$CACHE/tc-seeded-boundaries-uv" uv venv -q --python ">=3.10" "$venv" && UV_CACHE_DIR="$CACHE/tc-seeded-boundaries-uv" uv pip install -q --python "$venv/bin/python" $pins; } > "$venv.log" 2>&1
-      else
-        py=""
-        for cand in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
-          if command -v "$cand" > /dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2> /dev/null; then py=$cand; break; fi
-        done
-        [[ -n "$py" ]] || { echo "seeded-boundaries.test: no Python 3.10 or newer found (import-linter needs it). Fix: install one, or set TC_TEST_BOUNDARIES_OFFLINE=1 to skip." >&2; exit 2; }
-        # shellcheck disable=SC2086
-        { "$py" -m venv "$venv" && "$venv/bin/python" -m pip install -q --disable-pip-version-check $pins; } > "$venv.log" 2>&1
+      install_venv "$venv" "$pins"
+      if ! venv_ok "$venv"; then
+        # A cache with missing files (a temp-folder purge, an interrupted run) fails every later run: wipe it once.
+        echo "seeded-boundaries.test: install failed, wiping the uv cache and retrying once" >&2
+        rm -rf "$venv" "$CACHE/tc-seeded-boundaries-uv"
+        install_venv "$venv" "$pins"
       fi
-      if [[ ! -x "$venv/bin/lint-imports" ]]; then
+      if ! venv_ok "$venv"; then
         echo "seeded-boundaries.test: installing $pins failed: $(tail -n 1 "$venv.log"). Fix: check network access to PyPI, or set TC_TEST_BOUNDARIES_OFFLINE=1 to skip." >&2
         rm -rf "$venv"
         exit 2

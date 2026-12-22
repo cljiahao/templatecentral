@@ -10,9 +10,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 #   - CI passes origin/<base branch> and runs the base branch's copy of this script; the base's lib.sh and gate-ratchet.sh are read from the base too, never from HEAD.
 #   - auto (pre-push) takes the remote default branch: origin/HEAD, else origin/main, else origin/master. It never takes the branch's own upstream, so an earlier push of the branch cannot become its own baseline. With none of them and a genuine first push, the base is the commit that first added .claude/harness.json: the scaffold-time hashes.
 # Every file gate-ratchet.sh --list-guarded names at the merge base must be at HEAD byte for byte (content and mode), and every base manifest entry of such a file must be at HEAD with the same hash. A harness refresh is the one sanctioned change: lib.sh adoption_bootstrap (the base's copy) grants it when HEAD's manifest records a strictly newer version on the same route and every seeded file matches its manifest hash.
-# One allow-list entry: .claude/test-count.txt, the min_tests baseline that the test-count check raises and tells the agent to commit. A guarded raise-only ratchet file may differ from the base only when the base copy and the HEAD copy are both plain files (mode 100644) read as the test-count check reads them (LF only, exactly one min_tests line, other lines comments, a whole number above 0 of 7 digits at most) AND the HEAD value is at or above the base value. A lowered value, a deleted file, a garbled or unreadable value on either side, a symlink or a mode change stays drift. The direction is also judged by gate-ratchet.sh check (b) (floor: min_tests), which runs on its own; this mode repeats the read so it never depends on that run. No other guarded file is exempt: the coverage floors live in vitest, jest and pyproject configs the guarded list does not name, and bundle-budget.txt is a limit, not a floor; both stay with gate-ratchet.sh.
+# Two allow-list entries. (1) .claude/test-count.txt, the min_tests baseline that the test-count check raises and tells the agent to commit. A guarded raise-only ratchet file may differ from the base only when the base copy and the HEAD copy are both plain files (mode 100644) read as the test-count check reads them (LF only, exactly one min_tests line, other lines comments, a whole number above 0 of 7 digits at most) AND the HEAD value is at or above the base value. A lowered value, a deleted file, a garbled or unreadable value on either side, a symlink or a mode change stays drift. The direction is also judged by gate-ratchet.sh check (b) (floor: min_tests), which runs on its own; this mode repeats the read so it never depends on that run. No other guarded file is exempt: the coverage floors live in vitest, jest and pyproject configs the guarded list does not name, and bundle-budget.txt is a limit, not a floor; both stay with gate-ratchet.sh.
+# (2) .claude/gate-baseline.txt, when it only shrank (gate-baseline.sh prune): both copies are plain files (mode 100644) that pass the base copy of gate-baseline.sh validate, and every HEAD row is a base row (same gate and file) with the same number of fields and a count, and a budget source count, at or below the base ones. Removed rows and lowered numbers are the only accepted forms. A new row, a raised number, a deleted or unreadable file, a symlink or a mode change stays drift. gate-ratchet.sh check (d) judges growth too; this mode repeats the read so it never depends on that run.
 # Will not catch: a raise followed by deleting tests in a later commit. the test-count check (the count of tests that ran against the baseline) catches that, not this mode.
-# Will not catch (upgrade): the first raise after upgrading from a base that lacks this allow-list, because the merge-base copy of this script judges it and still refuses. Land the harness refresh or upgrade commit first, then raise the count in a later commit.
+# Will not catch (upgrade): the first raise or prune after upgrading from a base that lacks an allow-list entry, because the merge-base copy of this script judges it and still refuses. Land the harness refresh or upgrade commit first, then change the file in a later commit.
 # --base auto resolves the base with the working tree's scripts/lib.sh, so a tampered lib.sh only changes which base is picked, and that change is caught on the next run.
 # Exit 0 clean, 1 drift, 2 a base that cannot be read (fail closed). A base with no harness, or one that predates lib.sh and gate-ratchet.sh, has nothing to compare with: it prints why and exits 0.
 if [ "${1:-}" = --base ]; then
@@ -85,6 +86,27 @@ if [ "${1:-}" = --base ]; then
     hb_rh=$hb_val
     [ "$hb_rh" -ge "$hb_rb" ]
   }
+  # hb_baseline_shrunk <path>: 0 when the gate baseline at HEAD only removes rows or lowers numbers of the one at the base. Otherwise 1, with what grew or could not be read in $hb_tmp/shrink.txt.
+  hb_baseline_shrunk() {
+    local side ref mode
+    : > "$hb_tmp/shrink.txt"
+    git show "$hb_mb:scripts/gate-baseline.sh" > "$hb_tmp/gate-baseline.sh" 2>/dev/null || { echo "the base commit has no scripts/gate-baseline.sh to read the baseline with" > "$hb_tmp/shrink.txt"; return 1; }
+    for side in base head; do
+      ref=$hb_mb; [ "$side" = base ] || ref=HEAD
+      mode=$(git -c core.quotepath=false ls-tree "$ref" -- "$1" 2>/dev/null | awk -F'[ \t]' 'NR == 1 { print $1 }')
+      if [ "$mode" != 100644 ] || ! git show "$ref:$1" > "$hb_tmp/baseline.$side" 2>/dev/null; then echo "$1 at the $side commit is not a plain file" > "$hb_tmp/shrink.txt"; return 1; fi
+      bash "$hb_tmp/gate-baseline.sh" -C . -f "$hb_tmp/baseline.$side" validate > /dev/null 2>&1 || { echo "$1 at the $side commit is not a readable gate baseline" > "$hb_tmp/shrink.txt"; return 1; }
+    done
+    awk -F'\t' '
+      FNR == 1 { next }
+      FILENAME == base { k = $1 FS $2; n[k] = $3; s[k] = $4; nf[k] = NF; next }
+      { k = $1 FS $2 }
+      !(k in n) { print "new entry " $1 " " $2; bad = 1; next }
+      NF != nf[k] { print "changed row shape " $1 " " $2; bad = 1; next }
+      $3 + 0 > n[k] + 0 { print $1 " " $2 ": " n[k] " -> " $3; bad = 1 }
+      NF == 4 && $4 + 0 > s[k] + 0 { print $1 " " $2 " source count: " s[k] " -> " $4; bad = 1 }
+      END { exit bad ? 1 : 0 }' base="$hb_tmp/baseline.base" "$hb_tmp/baseline.base" "$hb_tmp/baseline.head" > "$hb_tmp/shrink.txt"
+  }
   hb_tree_base=$(git -c core.quotepath=false ls-tree -r "$hb_mb") || hb_die "cannot list the base commit"
   hb_tree_head=$(git -c core.quotepath=false ls-tree -r HEAD) || hb_die "cannot list HEAD"
   hb_found=$({
@@ -98,7 +120,7 @@ if [ "${1:-}" = --base ]; then
     END { print "COUNT " n + 0 }') || hb_die "awk failed comparing the trees"
   hb_count=${hb_found##*COUNT }
   hb_drift=$(printf '%s\n' "$hb_found" | grep -v '^COUNT ') || hb_drift=""
-  # The one allow-list entry: a recognised raise-only ratchet file may differ from the base when its value only rose (see the header of this mode).
+  # The allow-list: a raise-only ratchet file whose value only rose, and a gate baseline that only shrank (see the header of this mode).
   hb_kept=""
   hb_note=""
   printf '%s\n' "$hb_drift" > "$hb_tmp/drift.txt"
@@ -108,6 +130,10 @@ if [ "${1:-}" = --base ]; then
       "CHANGED vs base: .claude/test-count.txt")
         hb_p=${hb_line#CHANGED vs base: }
         if hb_ratchet_raised "$hb_p"; then hb_note="$hb_note${hb_note:+$'\n'}✓ $hb_p: min_tests $hb_rb -> $hb_rh, a raise-only ratchet that only rose (gate-ratchet.sh still judges it)"; continue; fi ;;
+      "CHANGED vs base: .claude/gate-baseline.txt")
+        hb_p=${hb_line#CHANGED vs base: }
+        if hb_baseline_shrunk "$hb_p"; then hb_note="$hb_note${hb_note:+$'\n'}✓ $hb_p: a baseline that only shrank (entries removed or numbers lowered)"; continue; fi
+        hb_line="$hb_line$(awk '{ printf "\n  %s", $0 }' "$hb_tmp/shrink.txt")" ;;
     esac
     hb_kept="$hb_kept${hb_kept:+$'\n'}$hb_line"
   done < "$hb_tmp/drift.txt"

@@ -607,6 +607,15 @@ jobs:
         run: bash scripts/seeded-change-size.test.sh
       - name: Seeded scripts keep temp files out of the project folder
         run: bash scripts/seeded-tmp-files.test.sh
+      # The live pre-push probes of the two suites below need the real lefthook (the floor the seeded templates pin,
+      # min_version 2.2.2). Without it they skip, and under CI that skip fails the suite. To bump: change the version
+      # and take the digest from the release's lefthook_checksums.txt.
+      - name: Install pinned lefthook
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/lefthook" https://github.com/evilmartians/lefthook/releases/download/v2.2.2/lefthook_2.2.2_Linux_x86_64
+          echo "4fbf89eb7748c6aed84d833ee1a29edac48fae614468ca9a82896ec32f2800b6  $RUNNER_TEMP/lefthook" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/lefthook"
+          echo "LEFTHOOK_BIN=$RUNNER_TEMP/lefthook" >> "$GITHUB_ENV"
       - name: Seeded harness is judged against the base commit
         run: bash scripts/verify-harness-base.test.sh
       - name: Seeded Python test folder resolver

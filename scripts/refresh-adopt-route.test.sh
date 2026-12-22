@@ -799,6 +799,17 @@ rm -f "$T/ob/.claude/harness.json"; commit_all "$T/ob" ob
 out=$(run "$T/ob" --apply --route adopt --allow-dirty --gate-baseline)
 contains "bundle app: NEXT names bundle-size" "bundle-size" "$(printf '%s\n' "$out" | grep 'The baseline is incomplete. Not recorded: ')"
 contains "bundle app: the remedy is manifest, build, record" "write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`" "$out"
+# a frontend in a subfolder: every printed command carries BUNDLE_DIR, with no manifest (manifest, build, record) and with one (run the refresh again)
+seed "$T/obs" nestjs adopt
+rm -f "$T/obs/.claude/harness.json"; mkdir -p "$T/obs/web"; : >"$T/obs/web/vite.config.ts"; commit_all "$T/obs" obs
+out=$(run "$T/obs" --apply --route adopt --allow-dirty --gate-baseline)
+contains "subfolder app, no manifest: the record command carries BUNDLE_DIR" "build the app, then run \`BUNDLE_DIR=web bash scripts/gate-baseline.sh run record bundle-size\`" "$out"
+seed "$T/obm" nestjs adopt
+mkdir -p "$T/obm/web"; : >"$T/obm/web/vite.config.ts"; commit_all "$T/obm" obm
+out=$(run "$T/obm" --apply --route adopt --allow-dirty --gate-baseline)
+nrl=$(printf '%s\n' "$out" | grep 'The baseline is incomplete. Not recorded: ')
+contains "subfolder app, manifest present: NEXT names bundle-size" "bundle-size" "$nrl"
+contains "subfolder app, manifest present: the refresh command carries BUNDLE_DIR" "then run \`BUNDLE_DIR=web bash " "$nrl"
 # an absolute BUNDLE_DIR is used as it is by the build check, not appended to the project path
 seed "$T/abd" nextjs adopt; mkdir -p "$T/abd/node_modules" "$T/abd-out"
 out=$(TC_REFRESH_SKIP_BUILD_CHECK='' BUNDLE_DIR="$T/abd-out" run "$T/abd" --apply --route adopt --allow-dirty --gate-baseline)
