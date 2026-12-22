@@ -202,6 +202,41 @@ out=$(runpy "$T/src-old.txt" check); check "types check passes on the recorded s
 out=$(runpy "$T/src-new.txt" check); check "a new src type error still fails" 1 $?
 contains "the new src error is named" "src/b.py" "$out"
 
+# no src/: pyright runs with no path argument, so the whole project is type-checked
+PF=$(newproj pynosrc)
+mkdir -p "$PF/test" "$PF/.venv/bin"
+: >"$PF/pyrightconfig.json"
+cp "$TS/.venv/bin/pyright" "$PF/.venv/bin/pyright"
+printf '  %s/a.py:1:1 - error: old (rule)\n' "$(cd "$PF" && pwd -P)" >"$T/nosrc.txt"
+out=$(STUB_SRC="$T/nosrc.txt" bash "$G" -C "$PF" run record types 2>&1); check "no src/: types record exits 0" 0 $?
+check "no src/: the whole project is checked" "types${tab}a.py${tab}1 types${tab}test/t.py${tab}1" "$(tail -n +2 "$PF/$BL" | tr '\n' ' ' | sed 's/ $//')"
+
+# bundle-size with no manifest: an absolute BUNDLE_DIR is read as the gate reads it, and a frontend in a subfolder is never "not an app"
+mkba() { local d; d=$(newproj "$1"); mkdir -p "$d/scripts"; printf '{}\n' >"$d/package.json"; cp "$ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$d/scripts/"
+  printf '#!/usr/bin/env bash\necho "check-bundle-size: vite-react emits 5000 bytes gzip of JS and CSS (5 KB rounded up)." >&2\nexit 1\n' >"$d/scripts/check-bundle-size.sh"; echo "$d"; }
+BA=$(mkba bundleabs); mkdir -p "$BA/web"; : >"$BA/web/vite.config.ts"
+out=$(BUNDLE_DIR="$BA/web" bash "$G" -C "$BA" run record bundle-size 2>&1); check "absolute BUNDLE_DIR: record exits 0" 0 $?
+check "absolute BUNDLE_DIR: the bundle is recorded under a portable key" "bundle-size${tab}web${tab}5000" "$(tail -n +2 "$BA/$BL" 2>/dev/null)"
+# the real gate reads that entry back with the same absolute BUNDLE_DIR
+cp "$ROOT/skills/scaffold/shared/template/scripts/check-bundle-size.sh" "$BA/scripts/"
+mkdir -p "$BA/web/dist" "$BA/.claude"; head -c 3000 /dev/urandom >"$BA/web/dist/a.js"; printf 'max_gzip_kb 1\n' >"$BA/.claude/bundle-budget.txt"; printf '{"stack": "vite-react"}\n' >"$BA/.claude/harness.json"
+out=$(cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh 2>&1); check "absolute BUNDLE_DIR: the gate passes on the recorded entry" 0 $?
+contains "absolute BUNDLE_DIR: it passes by the baseline" "within the adoption baseline" "$out"
+for v in config dep; do
+  BS=$(mkba "bundlesub-$v"); mkdir -p "$BS/apps/web"
+  if [ "$v" = config ]; then : >"$BS/apps/web/next.config.mjs"; else printf '{"devDependencies":{"vite":"8"}}\n' >"$BS/apps/web/package.json"; fi
+  out=$(bash "$G" -C "$BS" run record bundle-size 2>&1)
+  contains "subfolder frontend ($v): NEXT names bundle-size" "gate-baseline: not recorded: bundle-size" "$out"
+  contains "subfolder frontend ($v): the folder and BUNDLE_DIR are named" "apps/web; set BUNDLE_DIR" "$out"
+done
+BN=$(mkba bundlenone); mkdir -p "$BN/node_modules/x" "$BN/api"; : >"$BN/node_modules/x/vite.config.js"; printf '{"devDependencies":{"vitest":"4"}}\n' >"$BN/api/package.json"
+out=$(bash "$G" -C "$BN" run record bundle-size 2>&1)
+contains "no frontend: a dependency folder and vitest do not count" "not a Next.js or Vite app" "$out"
+absent "no frontend: nothing to record" "not recorded:" "$out"
+BM=$(mkba bundleman); mkdir -p "$BM/web" "$BM/.claude"; : >"$BM/web/vite.config.ts"; printf '{"stack": "nestjs"}\n' >"$BM/.claude/harness.json"
+out=$(bash "$G" -C "$BM" run record bundle-size 2>&1)
+contains "manifest records a backend stack: it decides" "not a Next.js or Vite app" "$out"
+
 # a crashed tool is never a clean run
 out=$(printf 'Error: Cannot find module eslint.config.js\n' | gb "$P" check lint colon --rc 2); check "a crashed tool fails" 1 $?
 gb "$P" check lint colon --rc 2 </dev/null >/dev/null; check "rc 2 with no output fails" 1 $?

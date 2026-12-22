@@ -129,7 +129,7 @@ budget=$((max_kb * 1024))
 total_kb=$(((total + 1023) / 1024))
 if [ "$total" -gt "$budget" ]; then
   # Adoption baseline: a bundle already over budget when the harness was adopted passes while it does not grow past the bytes recorded in .claude/gate-baseline.txt ("bundle-size", the frontend folder, bytes). TC_BASELINE_OFF=1 ignores it (gate-baseline.sh uses that to measure).
-  bl_key=${BUNDLE_DIR:-.}; bl_key=${bl_key#./}; bl_key=${bl_key%/}; if [ -z "$bl_key" ]; then bl_key=.; fi
+  bl_key=$(bundle_key "$root")
   bl_file=$root/.claude/gate-baseline.txt
   bl_bytes=''
   if [ -z "${TC_BASELINE_OFF:-}" ] && [ -f "$bl_file" ] && [ ! -L "$bl_file" ]; then bl_bytes=$(awk -F '\t' -v k="$bl_key" '$1 == "bundle-size" && $2 == k && $3 ~ /^[1-9][0-9]*$/ { print $3; exit }' "$bl_file"); fi

@@ -1,0 +1,1 @@
+- `gate-baseline.sh` reads an absolute `BUNDLE_DIR` the way `check-bundle-size.sh` does, so the bundle-size entry is recorded; an absolute path inside the project is stored and looked up as a relative one. With no manifest and no `BUNDLE_DIR`, a Next.js or Vite frontend in a subfolder is listed as not recorded, not as "not a bundle app".

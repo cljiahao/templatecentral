@@ -321,6 +321,19 @@ ROWS
 # BASELINE_GATES: the only list of gates the baseline holds. gate-baseline.sh records these and the ratchet accepts these, so a new gate is added here and nowhere else.
 BASELINE_GATES="lint types workflows dockerfile docs duplicate-tests exclude-reasons deadcode test-budget route-logging py-sonar duplication bundle-size licences comments"
 
+# bundle_key <project root>: the file column of the bundle-size baseline entry. gate-baseline.sh records it and check-bundle-size.sh looks it up, so both take it from here. An absolute BUNDLE_DIR inside the project becomes relative, so the committed entry holds on every machine.
+bundle_key() {
+  local k=${BUNDLE_DIR:-.} r d
+  case "$k" in
+    /*)
+      if r=$(cd -P -- "$1" 2> /dev/null && pwd -P) && d=$(cd -P -- "$k" 2> /dev/null && pwd -P); then
+        case "$d" in "$r") k=. ;; "$r"/*) k=${d#"$r"/} ;; esac
+      fi ;;
+  esac
+  k=${k#./}; k=${k%/}
+  printf '%s\n' "${k:-.}"
+}
+
 # baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of a gate in BASELINE_GATES (a test-budget row adds TAB source count) with a positive whole count.
 baseline_rows_bad() {
   LC_ALL=C awk -F'\t' -v gates="$BASELINE_GATES" '
