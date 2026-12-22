@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: gate-baselined.sh <gate> -- <command...>; with a baseline file, a gate fails only when a file holds more findings than .claude/gate-baseline.txt records. Without one the command runs unchanged.
-# Gates: lint types workflows dockerfile duplicate-tests exclude-reasons deadcode docs test-budget route-logging py-sonar. The tool is the first word of the command that is eslint, ruff, tsc or pyright (any other command is a script gate).
+# Gates: every gate in BASELINE_GATES (lib.sh) except duplication, bundle-size, licences and comments, which their own scripts compare. The tool is the first word of the command that is eslint, ruff, tsc or pyright (any other command is a script gate).
 # The wrapper pins the output format: eslint gets --format json, tsc gets --pretty false, ruff gets RUFF_OUTPUT_FORMAT=concise. A lint command of the form "bash scripts/seeded-files.sh run <tool> ... -- <paths>" passes at once when every path is a hash-verified seeded file.
 # Will not catch: a command that is not the gate's real tool (the command is the caller's own, in ci-gates.sh and the hooks), flags that hide findings, a baseline file that is absent (the plain command runs).
 set -u
@@ -10,7 +10,12 @@ die() { echo "gate-baselined: $1" >&2; exit 2; }
 if [ $# -lt 3 ] || [ "$2" != "--" ]; then die "usage: gate-baselined.sh <gate> -- <command...>"; fi
 GATE=$1
 shift 2
-case "$GATE" in lint|types|workflows|dockerfile|duplicate-tests|exclude-reasons|deadcode|docs|test-budget|route-logging|py-sonar) ;; *) die "unknown gate '$GATE'" ;; esac
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable"
+declare -F tc_lib_loaded > /dev/null && [ -n "${BASELINE_GATES:-}" ] || die "scripts/lib.sh is empty or incomplete"
+known=0
+for g in $BASELINE_GATES; do [ "$g" != "$GATE" ] || known=1; done
+case "$GATE" in duplication|bundle-size|licences|comments) known=0 ;; esac
+[ "$known" -eq 1 ] || die "unknown gate '$GATE'"
 
 # The tool word and its 1-based place in the command.
 TOOL=script

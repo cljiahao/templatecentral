@@ -103,6 +103,17 @@ for g in $gates; do printf '%s\tsrc/app.ts\t1\n' "$g"; done >> "$D/.claude/gate-
 commit_all "$D"
 rat; check 0 "$EC" "probe 1b6: a row for every recordable gate passes the ratchet ($OUT)"
 
+# 1b7 the wrapper takes its gate list from lib.sh: every gate but the four their own scripts compare runs through it.
+mkdir -p "$T/w/scripts"; cp "$SEED/gate-baselined.sh" "$SEED/lib.sh" "$T/w/scripts/"
+wrap() { OUT=$(bash "$T/w/scripts/gate-baselined.sh" "$1" -- echo eslint 2>&1); EC=$?; }
+for g in $gates; do
+  want=0; case "$g" in duplication|bundle-size|licences|comments) want=2 ;; esac
+  wrap "$g"; check "$want" "$EC" "probe 1b7: the wrapper's answer for $g ($OUT)"
+done
+for g in nosuch 'lint types' ''; do wrap "$g"; check 2 "$EC" "probe 1b7: the wrapper refuses [$g] ($OUT)"; done
+rm "$T/w/scripts/lib.sh"; wrap lint; check 2 "$EC" "probe 1b7: the wrapper without lib.sh fails closed ($OUT)"
+has "lib.sh is missing" "$OUT" "probe 1b7: the missing lib.sh is named"
+
 # 1c the grant must vouch for the helpers that judge the baseline: a manifest without a row for lib.sh (others valid) is no baseline grant.
 adopt p1c
 baseline 'lint\tsrc/app.ts\t3\n'
