@@ -4,6 +4,10 @@ import { join } from 'node:path';
 
 // Next.js precedence, from findDir in next/dist/lib/find-pages-dir: a root app/ wins and src/app/ is then ignored.
 const APP_DIR = ['app', 'src/app'].find((dir) => existsSync(dir));
+if (APP_DIR && !statSync(APP_DIR).isDirectory()) {
+  console.error(`Route logging check failed: ${APP_DIR} is not a directory, so no route handler can be checked.`);
+  process.exit(1);
+}
 const METHODS = 'GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS';
 const ROUTE_FILE = /^route\.m?[jt]sx?$/;
 

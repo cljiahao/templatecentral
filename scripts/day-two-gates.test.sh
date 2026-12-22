@@ -151,6 +151,7 @@ base "$D" run record route-logging > /dev/null; check 0 "$?" "P10b: root app han
 has "app/api/x/route.ts" "$(cat "$D/.claude/gate-baseline.txt")" "P10b: the baseline names the root app file"
 rl "$D"; check 0 "$RC" "P10b: the recorded root app handler passes ($OUT)"
 at "$D" app/api/y/route.ts "$BARE"; rl "$D"; check 1 "$RC" "P10b: a new unlogged root app handler fails"
+has "app/api/y/route.ts" "$OUT" "P10b: the new file is named"
 
 D=$(mkr p10w); at "$D" app/api/x/route.ts "$WRAPPED"; rl "$D"
 check 0 "$RC" "P10c: a wrapped root app handler passes"
@@ -166,10 +167,20 @@ case "$OUT" in *"no app router"*) FAIL=$((FAIL + 1)); echo "FAIL: P10d: src/app 
 
 D=$(mkr p10b); at "$D" app/api/x/route.ts "$BARE"; at "$D" src/app/api/x/route.ts "$WRAPPED"; rl "$D"
 check 1 "$RC" "P10e: with both, the root app handler is judged"
+has "app/api/x/route.ts:1:" "$OUT" "P10e: the root app file is named"
 D=$(mkr p10c); at "$D" app/api/x/route.ts "$WRAPPED"; at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
 check 0 "$RC" "P10e: with both, src/app is ignored ($OUT)"
+has "(1 route file(s))" "$OUT" "P10e: only the root app file is scanned"
 D=$(mkr p10d); mkdir -p "$D/app"; at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
 check 0 "$RC" "P10e: an empty root app still hides src/app, as in Next.js ($OUT)"
+has "(0 route file(s))" "$OUT" "P10e: nothing is scanned"
+
+D=$(mkr p10f); : > "$D/app"; at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
+nonzero "$RC" "P10f: a plain file named app is not a pass"
+has "app is not a directory" "$OUT" "P10f: the message says why"
+D=$(mkr p10l); : > "$D/other"; ln -s other "$D/app"; at "$D" src/app/api/x/route.ts "$BARE"; rl "$D"
+nonzero "$RC" "P10f: a symlink named app that points to a file is not a pass"
+has "app is not a directory" "$OUT" "P10f: the symlink message says why"
 
 # A tool that crashed must not pass as clean when a baseline exists.
 D=$(mk rlk 10 1); route "$D" one "$BARE"; base "$D" run record route-logging > /dev/null
