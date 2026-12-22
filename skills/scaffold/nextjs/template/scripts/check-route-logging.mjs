@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Same precedence as Next.js (findDir in next/dist/lib/find-pages-dir): a root app/ wins and src/app/ is then ignored.
+// Next.js precedence, from findDir in next/dist/lib/find-pages-dir: a root app/ wins and src/app/ is then ignored.
 const APP_DIR = ['app', 'src/app'].find((dir) => existsSync(dir));
 const METHODS = 'GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS';
 const ROUTE_FILE = /^route\.m?[jt]sx?$/;
