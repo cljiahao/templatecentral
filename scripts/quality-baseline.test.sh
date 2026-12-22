@@ -242,6 +242,28 @@ cp "$T/p/package.json.keep" "$T/p/package.json"; rm -f "$T/p/package.json.keep"
 : >"$T/pnpm3.log"
 outl=$(PATH="$T/bin3:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
 contains "lint scope: no gate wrapper in the project lints the root" 'exec eslint . -f json' "$(cat "$T/pnpm3.log")"
+# a complexity finding is counted once: out of lint when the complexity row is measured, kept in lint when that row is n/a
+mkdir -p "$T/bin4"
+for variant in measured na; do
+  cat >"$T/bin4/pnpm" <<SH
+#!/usr/bin/env bash
+out=; while [ \$# -gt 0 ]; do case "\$1" in -o) out=\$2 ;; --outputFile=*) out=\${1#*=} ;; esac; shift; done
+case "\$out" in
+  *eslint.json) printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"x"},{"ruleId":"sonarjs/cognitive-complexity"}]}]' >"\$out" ;;
+  *cc.json) [ "$variant" = measured ] && printf '[{"filePath":"$RP/src/a.ts","messages":[{"ruleId":"sonarjs/cognitive-complexity"}]}]' >"\$out" ;;
+  *vitest.json) echo '{"numFailedTests":0,"numTotalTests":3}' >"\$out" ;;
+  ?*) echo '[]' >"\$out" ;;
+esac
+exit 0
+SH
+  chmod +x "$T/bin4/pnpm"
+  outx=$(PATH="$T/bin4:/usr/bin:/bin" bash "$SCRIPT" "$T/p" --full --label before)
+  if [ "$variant" = measured ]; then
+    check "complexity measured: the finding is in the complexity row only" "1|1" "$(value 'lint findings' "$outx")|$(value 'complexity over 15' "$outx")"
+  else
+    check "complexity row n/a: the finding stays in lint" 2 "$(value 'lint findings' "$outx")"
+  fi
+done
 # a real test failure with no provider still reads as failed
 mkdir -p "$T/bin3"
 sed 's/"numFailedTests":0/"numFailedTests":2/' "$T/bin2/pnpm" >"$T/bin3/pnpm"; chmod +x "$T/bin3/pnpm"
@@ -485,9 +507,11 @@ excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**'] }, { ig
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', 'coverage/**'] }];" 1
 excl_delta .jscpd.json '{ "ignore": ["**/*.d.ts", "node_modules/**", "node_modules/**"] }' 1
 # gennext adopt: the seeded hook files recorded in the project's .claude/seeded-paths.txt are ignored by refresh-toolchain.sh, so they are the harness's; a hook the project owns still counts
-mkdir -p "$gp/.claude"; printf '.claude/hooks/user-prompt-guard.cjs\n.claude/hooks/pre-guard.js\nscripts/check-comments.mjs\n' >"$gp/.claude/seeded-paths.txt"
-excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs', '.claude/hooks/pre-guard.js'] }];" 0
+mkdir -p "$gp/.claude"; printf '.claude/hooks/user-prompt-guard.cjs\n.claude/evil.js\nscripts/check-comments.mjs\n' >"$gp/.claude/seeded-paths.txt"
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs'] }];" 0
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs', '.claude/hooks/my-own.cjs'] }];" 1
+# a project-owned path listed in seeded-paths.txt is not a path the plugin ships, so it still counts
+excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/evil.js'] }];" 1
 rm -rf "$gp/.claude"
 excl_delta eslint.config.mjs "export default [{ ignores: ['coverage/**', '.claude/hooks/user-prompt-guard.cjs'] }];" 1
 excl_delta vitest.config.ts 'export default { test: { coverage: { exclude: ["coverage/**"] } } };' 1
@@ -1032,7 +1056,8 @@ for engine in python3 node; do
   check "$engine eslint control: nothing exempt counts all messages" 3 "$(jx eslint "$JD/eslint.json")"
   check "$engine eslint leaves the exempt file out" 1 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /proj)"
   check "$engine eslint keeps a file outside the root" 3 "$(jx eslint "$JD/eslint.json" "$JD/ex.txt" /elsewhere)"
-  check "$engine eslint leaves the complexity rule to the complexity row" 1 "$(jx eslint "$JD/eslint-cx.json")"
+  check "$engine eslint control: the complexity message counts" 2 "$(jx eslint "$JD/eslint-cx.json")"
+  check "$engine eslint-nocx leaves the complexity rule to the complexity row" 1 "$(jx eslint-nocx "$JD/eslint-cx.json")"
   check "$engine list control: nothing exempt counts all entries" 2 "$(jx list "$JD/list.json")"
   check "$engine list leaves the exempt file out" 1 "$(jx list "$JD/list.json" "$JD/ex.txt" /proj)"
   check "$engine cobertura control: nothing exempt" 66.67 "$(jx cobertura "$JD/cov-root-src.xml" | num)"
