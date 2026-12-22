@@ -2102,7 +2102,7 @@ gate_repo() {
   touch "$r/src/a.ts" "$r/.claude/hooks/x.sh" "$r/.github/workflows/ci.yml" "$r/azure-pipelines/ci.yml"
   cp "$TPL/template/.claude/comment-hygiene-patterns.txt" "$r/.claude/comment-hygiene-patterns.txt"
   mkdir -p "$r/scripts"
-  cp "$TPL/template/scripts/lib.sh" "$TPL/template/scripts/check-comments.sh" "$TPL/template/scripts/check-comments.py" "$TPL/template-ts/scripts/check-comments.mjs" "$r/scripts/"
+  cp "$TPL/template/scripts/lib.sh" "$TPL/template/scripts/check-comments.sh" "$TPL/template/scripts/check-comments.py" "$TPL/template/scripts/check-comments.mjs" "$r/scripts/"
   git -C "$r" add -A && git -C "$r" "${GIT_ID[@]}" commit -qm base
   git -C "$r" update-ref refs/remotes/origin/main HEAD
   echo "$r"

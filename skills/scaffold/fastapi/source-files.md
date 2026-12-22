@@ -71,8 +71,8 @@ pip install -r requirements-dev.txt
 
 ```bash
 ruff format src/           # format fresh files once, so the format check below passes
-python -m uvicorn --app-dir src app:app --port 8000 & server=$!   # no --reload: $server is the server itself
-curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8000/health; kill "$server"
+port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'); python -m uvicorn --app-dir src app:app --host 127.0.0.1 --port "$port" & server=$!   # free port; no --reload
+curl -fsS --noproxy '*' --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health" && kill -0 "$server" || echo "GATE FAILED: this app did not answer /health"; kill "$server"
 python -m pytest test/ -v  # all tests must pass
 ruff check src/            # zero lint errors
 ruff format --check src/   # zero formatting drift
