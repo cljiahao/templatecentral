@@ -6,6 +6,8 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RV="$REPO_ROOT/skills/scaffold/shared/template/scripts/run-verify.sh"
+# The fixtures commit and push: they must not depend on the machine's git identity or config (a CI runner has none).
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
