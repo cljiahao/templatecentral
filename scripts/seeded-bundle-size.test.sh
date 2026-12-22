@@ -129,6 +129,21 @@ BLOUT=$(cd "$D" && bash scripts/gate-baseline.sh run record bundle-size 2>&1)
 check 1 "$?" "within budget: record refuses a total over the budget and the entry"
 has "may only shrink" "$BLOUT" "within budget: the refusal says why"
 
+# an app adopted before in-budget entries existed: a refresh records over its committed baseline, and a new row there is growth the ratchet refuses
+fixture blr nextjs 100
+echo '{}' > "$D/package.json"
+mkdir -p "$D/scripts" "$D/.claude"; cp "$SH/template/scripts/"* "$D/scripts/"
+blob 20 "$D/.next/static/chunks/main.js"
+printf '# templatecentral gate baseline v3\ndocs\tREADME.md\t1\n' > "$D/.claude/gate-baseline.txt"
+git -C "$D" init -q; git -C "$D" add .claude/gate-baseline.txt; git -C "$D" -c user.email=t@t -c user.name=t -c core.hooksPath=/dev/null commit -qm base
+BLOUT=$(cd "$D" && bash scripts/gate-baseline.sh run record bundle-size 2>&1)
+check 0 "$?" "committed baseline: run record exits 0 ($BLOUT)"
+has "record adds none" "$BLOUT" "committed baseline: run record says why no entry is added"
+check "" "$(git -C "$D" diff --name-only)" "committed baseline: run record leaves the file as it was"
+BLOUT=$(cd "$D" && bash scripts/gate-baseline.sh run rebaseline bundle-size 2>&1)
+check 0 "$?" "committed baseline: rebaseline exits 0 ($BLOUT)"
+has "bundle-size" "$(cat "$D/.claude/gate-baseline.txt")" "committed baseline: rebaseline adds the entry"
+
 fixture vite-ok vite-react 100
 blob 40 "$D/dist/assets/index-abc.js"
 blob 10 "$D/dist/assets/index-abc.css"
