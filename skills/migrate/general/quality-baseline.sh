@@ -5,6 +5,7 @@
 #   --compare  reads two saved tables (or one table with before and after columns), prints a verdict table and exits 1
 #            when lint or type findings, tests failed, suppressions, exclusions, duplication or complexity rose, or
 #            coverage or configured thresholds fell, or a number that was measured is no longer measured.
+#            Ruff findings of rules that only the after run enables are listed and not counted.
 #   --static (default) counts files and lines only. It runs no project code and no tool, uses no network, installs nothing.
 #   --full   also runs the project's lint, typecheck and tests, and installs pinned scratch tools into its own scratch directory
 #            (network access). Project code runs: tests execute.
@@ -153,6 +154,16 @@ compare_main() {
       for (k in b) if (index(k, "gate config: ") == 1 && b[k] != "-") seen_g[k] = 1
       for (k in a) if (index(k, "gate config: ") == 1 && a[k] != "-") seen_g[k] = 1
       for (k in seen_g) { j = ++gn; while (j > 1 && gl[j - 1] > k) { gl[j] = gl[j - 1]; j-- } gl[j] = k }
+      # Ruff rules that only the after run enables: their findings are no regression. Both tables need the enabled-rules row, else every finding counts.
+      newn = 0; newl = ""
+      if (b["lint rules enabled"] != "" && a["lint rules enabled"] != "" && has(a["lint findings"])) {
+        k = split(b["lint rules enabled"], x, " "); for (i = 1; i <= k; i++) old[x[i]] = 1
+        k = split(b["lint findings by rule"], x, " "); for (i = 1; i <= k; i++) { split(x[i], y, ":"); old[y[1]] = 1 }
+        k = split(a["lint rules enabled"], x, " "); for (i = 1; i <= k; i++) cur[x[i]] = 1
+        k = split(a["lint findings by rule"], x, " ")
+        for (i = 1; i <= k; i++) { split(x[i], y, ":"); if ((y[1] in cur) && !(y[1] in old)) { newn += y[2]; newl = newl " " x[i] } }
+        if (newn > num(a["lint findings"])) newn = 0
+      }
       print "| Metric | before | after | verdict |"; print "|---|---|---|---|"
       cmp = 0; bad = 0
       for (i = 1; i <= n; i++) {
@@ -160,8 +171,10 @@ compare_main() {
         if (na(bv)) v = has(av) ? "newly measured (" av ")" : "skipped (tool absent before and after)"
         else if (na(av)) { v = "WORSE (not measured after)"; bad++; cmp++ }
         else {
-          cmp++; d = (num(av) - num(bv)) * dir
+          skipn = (m == "lint findings") ? newn : 0
+          cmp++; d = (num(av) - skipn - num(bv)) * dir
           if (d < 0) { v = "WORSE"; bad++ } else if (d > 0) v = "improved"; else v = "same"
+          if (skipn > 0) v = v " (" skipn " from rules not enabled before, not counted)"
           if (m ~ /^suppression/ && d < 0) supbad = 1
           if (m == "tests failed" && total(bv) >= 0 && total(av) >= 0 && total(av) < total(bv)) {
             v = "WORSE (test total fell " total(bv) " to " total(av) "; a deliberate, confirmed consolidation is recorded by the user retaking the baseline, not by the agent)"; if (d >= 0) bad++
@@ -180,6 +193,7 @@ compare_main() {
         if (st != "same") { gc++; gstate[gc] = st; gpath[gc] = substr(k, 14) }
       }
       if (gc > 0) { printf "\nGate configuration changed (%d):\n", gc; for (i = 1; i <= gc; i++) printf "  %s: %s\n", gstate[i], gpath[i] }
+      if (newn > 0) printf "\nLint findings of rules not enabled in the before run (rule:count), listed and not counted as worse:%s\n", newl
       if (supbad) print "\nSuppressions rose: a user-approved suppression is recorded by the user retaking the baseline with the reason; the agent never retakes it."
       if (cmp == 0) { print "\nNothing comparable: the before table has no measured number."; exit 1 }
       if (bad > 0) { printf "\nFAIL: %d metric(s) got worse.\n", bad; exit 1 }
@@ -325,6 +339,12 @@ try:
         print(sum(1 for x in json.load(open(f)) for m in x["messages"] if m.get("ruleId") == "sonarjs/cognitive-complexity"))
     elif k == "list":
         print(sum(1 for x in json.load(open(f)) if not skip(x.get("filename", ""))))
+    elif k == "codes":
+        n = {}
+        for x in json.load(open(f)):
+            if not skip(x.get("filename", "")) and re.match(r"[A-Z]+[0-9]+$", x.get("code") or ""):
+                n[x["code"]] = n.get(x["code"], 0) + 1
+        print(" ".join("%s:%d" % (c, n[c]) for c in sorted(n)) or "none")
     elif k == "jscpd":
         print(json.load(open(f))["statistics"]["total"]["percentage"])
     elif k == "vitest":
@@ -385,6 +405,11 @@ try {
   else if (k === "eslint-nocx") console.log(j().reduce((n, x) => n + (skip(x.filePath) ? 0 : x.messages.filter((m) => m.ruleId !== "sonarjs/cognitive-complexity").length), 0));
   else if (k === "sonar") console.log(j().reduce((n, x) => n + x.messages.filter((m) => m.ruleId === "sonarjs/cognitive-complexity").length, 0));
   else if (k === "list") console.log(j().filter((x) => !skip(x.filename || "")).length);
+  else if (k === "codes") {
+    const n = {};
+    for (const x of j()) if (!skip(x.filename || "") && /^[A-Z]+[0-9]+$/.test(x.code || "")) n[x.code] = (n[x.code] || 0) + 1;
+    console.log(Object.keys(n).sort().map((c) => c + ":" + n[c]).join(" ") || "none");
+  }
   else if (k === "jscpd") console.log(j().statistics.total.percentage);
   else if (k === "vitest") console.log(j().numFailedTests, j().numTotalTests);
   else if (k === "pyright") { const d = j(); const g = d.generalDiagnostics; console.log(g ? g.filter((x) => x.severity === "error" && !skip(x.file || "")).length : d.summary.errorCount); }
@@ -540,7 +565,7 @@ fi
 : >"$S/stamp"
 
 NA_NOSTACK="n/a (no package.json, pyproject.toml or requirements file)"
-LINT_NOCX='' LINT=$NA_NOSTACK TYPES=$NA_NOSTACK TESTS=$NA_NOSTACK TESTRC=$NA_NOSTACK SECS=$NA_NOSTACK COV=$NA_NOSTACK CPLX=$NA_NOSTACK DUP=$NA_NOSTACK
+RULES='' BY_RULE='' LINT_NOCX='' LINT=$NA_NOSTACK TYPES=$NA_NOSTACK TESTS=$NA_NOSTACK TESTRC=$NA_NOSTACK SECS=$NA_NOSTACK COV=$NA_NOSTACK CPLX=$NA_NOSTACK DUP=$NA_NOSTACK
 TOOLS=
 
 # ---------------------------------------------------------------- TypeScript
@@ -697,6 +722,18 @@ py_bin() { # py_bin <tool>: project virtualenv first, then PATH
   if [ -x "$P/.venv/bin/$1" ]; then echo "$P/.venv/bin/$1"; elif have "$1"; then command -v "$1"; fi
 }
 
+# ruff_rules <ruff>: record the enabled rule codes and the findings per code, so compare can tell a newly enabled rule from a regression.
+# A ruff config below the project root can enable a different set, so then nothing is recorded and compare counts every finding.
+ruff_rules() {
+  local nested
+  nested=$(cd "$P" && find . -mindepth 2 \( -name .git -o -name .venv -o -name node_modules -o -path ./.claude \) -prune -o \( -name ruff.toml -o -name .ruff.toml -o \( -name pyproject.toml -exec grep -q '^\[tool\.ruff' {} \; \) \) -print 2>/dev/null)
+  [ -z "$nested" ] || return 0
+  limited "$S/ruff-settings.log" "$1" check --no-cache --show-settings .
+  RULES=$(awk '/^linter\.rules\.enabled = \[/ { f = 1; next } f && /^\]/ { exit } f && match($0, /\([A-Z]+[0-9]+\)/) { print substr($0, RSTART + 1, RLENGTH - 2) }' "$S/ruff-settings.log" | tr '\n' ' ')
+  RULES=${RULES% }
+  [ -n "$RULES" ] && BY_RULE=$(jval codes "$S/ruff.json" "$S/exempt.txt" "$P")
+}
+
 measure_python() {
   local ruff py
   ruff=$(py_bin ruff)
@@ -705,7 +742,7 @@ measure_python() {
   if [ -n "$ruff" ]; then
     limited "$S/ruff.log" "$ruff" check --no-cache --output-format json -o "$S/ruff.json" .
     local n; n=$(jval list "$S/ruff.json" "$S/exempt.txt" "$P")
-    if [ -n "$n" ]; then LINT=$n; else LINT="n/a (ruff failed, exit $RC)"; fi
+    if [ -n "$n" ]; then LINT=$n; ruff_rules "$ruff"; else LINT="n/a (ruff failed, exit $RC)"; fi
     TOOLS="${TOOLS}$("$ruff" --version 2>/dev/null); "
   else LINT="n/a (ruff not installed)"; fi
 
@@ -1135,6 +1172,7 @@ else TREE="unchanged"; fi
 
 row "stack" "$STACK"
 row "lint findings" "$LINT"
+if [ -n "$BY_RULE" ]; then row "lint findings by rule" "$BY_RULE"; row "lint rules enabled" "$RULES"; fi
 row "type errors" "$TYPES"
 row "tests failed" "$TESTS"
 row "test exit status" "$TESTRC"
