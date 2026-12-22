@@ -94,9 +94,9 @@ rat; check 0 "$EC" "probe 1b4: a comments row in the adoption baseline passes th
 # The recorder's gate list and its run arms, read from the two scripts, so a new arm cannot be recorded but rejected.
 GB="$SEED/gate-baseline.sh"
 arms=$(awk '/^gate_run\(\)/ { on = 1 } on && /^cmd_run\(\)/ { exit } on && /^    [a-z][a-z|-]*\)/ { sub(/\).*/, ""); gsub(/ /, ""); n = split($0, a, "|"); for (i = 1; i <= n; i++) print a[i] }' "$GB" | LC_ALL=C sort -u)
-gates=$(. "$SEED/lib.sh" && printf '%s\n' $BASELINE_GATES | LC_ALL=C sort -u)
+gates=$(sed -n 's/^BASELINE_GATES="\(.*\)"$/\1/p' "$SEED/lib.sh" | tr ' ' '\n' | LC_ALL=C sort -u)
 check "$gates" "$arms" "probe 1b5: the gate_run arms are exactly BASELINE_GATES"
-has 'GATES=$BASELINE_GATES' "$(cat "$GB")" "probe 1b5: gate-baseline.sh takes its gate list from lib.sh"
+has "GATES=\$BASELINE_GATES" "$(cat "$GB")" "probe 1b5: gate-baseline.sh takes its gate list from lib.sh"
 adopt p1b6
 printf '%s\n' "$HDR" > "$D/.claude/gate-baseline.txt"
 for g in $gates; do printf '%s\tsrc/app.ts\t1\n' "$g"; done >> "$D/.claude/gate-baseline.txt"
