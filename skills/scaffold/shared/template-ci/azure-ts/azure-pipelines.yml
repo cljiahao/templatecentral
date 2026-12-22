@@ -6,8 +6,6 @@ pr:
 pool:
   vmImage: ubuntu-latest
 variables:
-  # changed-line coverage tool; bump deliberately, it decides what fails the build
-  diffCoverVersion: "11.0.3"
   # most test shards; each shard lowers it to the number of test files so no shard is empty
   shardMax: 4
   # pinned gitleaks and hadolint downloads live here; a Cache task restores them and every use re-checks the sha256
@@ -197,11 +195,5 @@ jobs:
       - bash: |
           set -euo pipefail
           if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi
-          target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}
-          pipx run "diff-cover==$(diffCoverVersion)" coverage/cobertura-coverage.xml --compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt
-        displayName: Changed-line coverage (>= 80%)
-      - bash: |
-          set -euo pipefail
-          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi
           bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-        displayName: Changed source has covered lines (fails closed on an empty report)
+        displayName: Changed-line coverage (>= 80%)

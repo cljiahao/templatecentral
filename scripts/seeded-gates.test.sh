@@ -22,6 +22,36 @@ trap 'rm -rf "$T"' EXIT
 clean() { env -u CI -u GITHUB_ACTIONS -u GITHUB_EVENT_PATH -u TF_BUILD -u BUILD_BUILDID -u TC_LOCAL_RUN "$@"; }
 g() { git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 
+# A stub diff-cover on PATH: it prints the fixture's fake-dc.txt (default: full coverage) and exits with fake-dc.rc, so each case states what diff-cover says.
+mkdir -p "$T/dc-stub"
+cat > "$T/dc-stub/diff-cover" << 'EOS'
+#!/bin/bash
+if [ "${1:-}" = --version ]; then echo "diff-cover ${FAKE_DC_VERSION:-11.0.3}"; exit 0; fi
+[ -z "${FAKE_DC_LOG:-}" ] || echo "diff-cover $*" >> "$FAKE_DC_LOG"
+if [ -f fake-dc.txt ]; then cat fake-dc.txt; else echo "Coverage: 100%"; fi
+if [ -f fake-dc.rc ]; then exit "$(cat fake-dc.rc)"; fi
+EOS
+chmod +x "$T/dc-stub/diff-cover"
+export PATH="$T/dc-stub:$PATH"
+# cov_report: the report a test run leaves (coverage.xml for a Python repo), newer than every source file, unless the case made its own.
+cov_report() { # an empty report, unless the test wrote its own
+  local f=coverage/cobertura-coverage.xml
+  [ ! -f "$R/pyproject.toml" ] || f=coverage.xml
+  [ -f "$R/$f" ] || { mkdir -p "$R/coverage"; echo '<coverage/>' > "$R/$f"; touch -t 203001010000 "$R/$f"; }
+}
+# listed_report: a report that lists every code file of the repo with line 1 run.
+listed_report() {
+  local f=coverage/cobertura-coverage.xml p
+  [ ! -f "$R/pyproject.toml" ] || f=coverage.xml
+  mkdir -p "$R/coverage"
+  {
+    printf '<coverage><packages><package><classes>'
+    (cd "$R" && git ls-files) | grep -E '[.](py|ts|tsx|js|jsx)$' | while IFS= read -r p; do printf '<class filename="%s"><lines><line number="1" hits="1"/></lines></class>' "$p"; done
+    printf '</classes></package></packages></coverage>\n'
+  } > "$R/$f"
+  touch -t 203001010000 "$R/$f"
+}
+
 # newrepo <name>: a repo on main holding the seeded scripts and one source file with its test.
 newrepo() {
   R="$T/$1"
@@ -266,10 +296,10 @@ dc_repo() { # dc_repo <name> <changed-file>
   g commit -q -m work
   git -C "$R" update-ref refs/remotes/origin/main main
 }
-dc() { OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
+dc() { cov_report; OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
 
 dc_repo dc-empty src/more.ts
-printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
+printf 'No lines with coverage information in this diff.\n' > "$R/fake-dc.txt"
 dc
 check 1 "$RC" "diffcover fails closed on an empty coverage report"
 has "src/more.ts" "$OUT" "diffcover message names the changed source file"
@@ -277,91 +307,237 @@ hasnt "syntax error" "$OUT" "diffcover runs under /bin/bash 3.2 without a syntax
 has "Do not exclude the files." "$OUT" "diffcover message says how to fix"
 
 dc_repo dc-good src/more.ts
-printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/diff-cover.txt"
+listed_report
+printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover passes when the report has lines"
 has "covers the changed source lines" "$OUT" "diffcover prints one success line"
 
-# No fetchable base: skipped with a note locally, still a failure in CI.
+dcci() { cov_report; OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
+
+# Under the floor: the local run and the CI run fail with the same message.
+dc_repo dc-low src/more.ts
+printf 'Coverage: 66%%\n' > "$R/fake-dc.txt"
+echo 1 > "$R/fake-dc.rc"
+dc
+check 1 "$RC" "diffcover fails locally when diff-cover reports coverage under the floor ($OUT)"
+has "changed lines are under 80% coverage" "$OUT" "the under-floor message names the floor"
+LOCAL=$OUT
+dcci
+check 1 "$RC" "diffcover fails in CI when diff-cover reports coverage under the floor"
+check "$LOCAL" "$OUT" "local and CI print the same message under the floor"
+
+# No fetchable base fails closed, locally and in CI.
 dc_repo dc-nobase src/more.ts
 git -C "$R" update-ref -d refs/remotes/origin/main
 dc
-check 0 "$RC" "diffcover skips locally when no base ref is fetchable"
-has "no base ref" "$OUT" "diffcover no-base skip says why"
-OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?
-check 1 "$RC" "diffcover still fails in CI when the base is missing"
+check 1 "$RC" "diffcover fails closed locally when the base ref is missing ($OUT)"
+has "origin/main not found" "$OUT" "the missing base ref is named"
+LOCAL=$OUT
+dcci
+check 1 "$RC" "diffcover fails in CI when the base is missing"
+check "$LOCAL" "$OUT" "local and CI print the same message for a missing base"
+# base forms: main, origin/main, refs/heads/main and refs/remotes/origin/main all name origin/main; none doubles the prefix
+dc_repo dc-forms src/more.ts
+listed_report
+for form in main origin/main refs/heads/main refs/remotes/origin/main; do
+  : > "$T/dc.log"
+  OUT=$(cd "$R" && clean env FAKE_DC_LOG="$T/dc.log" /bin/bash .claude/ci-gates.sh diffcover "$form" 2>&1); RC=$?
+  check 0 "$RC" "diffcover base form [$form] passes a covered change ($OUT)"
+  has "--compare-branch=origin/main --fail-under=80" "$(cat "$T/dc.log")" "base form [$form] resolves to origin/main with the floor"
+done
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
+check 1 "$RC" "diffcover with an unknown base ref fails closed"
+has "origin/nosuch not found" "$OUT" "an unknown base ref is named once, as origin/nosuch"
+hasnt "origin/origin" "$OUT" "an unknown base ref is not doubled"
+
+# No coverage report fails closed, locally and in CI, with the same message; no marker variable skips it.
+for py in no yes; do
+  dc_repo "dc-noreport-$py" src/more.ts
+  want=coverage/cobertura-coverage.xml
+  if [ "$py" = yes ]; then printf '[project]\nname = "x"\n' > "$R/pyproject.toml"; want=coverage.xml; fi
+  OUT=$(cd "$R" && clean env TC_LOCAL_RUN=1 /bin/bash .claude/ci-gates.sh diffcover main 2>&1); RC=$?
+  check 1 "$RC" "diffcover fails closed with no coverage report (python: $py), TC_LOCAL_RUN or not ($OUT)"
+  has "$want is missing" "$OUT" "the missing report is named (python: $py)"
+  LOCAL=$OUT
+  OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover main 2>&1); RC=$?
+  check 1 "$RC" "diffcover fails in CI with no coverage report (python: $py)"
+  check "$LOCAL" "$OUT" "local and CI print the same message for a missing report (python: $py)"
+done
+
+# The report must be newer than the changed source.
+dc_repo dc-stale src/more.ts
+cov_report
+touch -t 203501010000 "$R/src/more.ts"
+dc
+check 1 "$RC" "diffcover fails a report older than the changed source"
+has "is older than src/more.ts" "$OUT" "the stale report message names the file"
+
+# A CI file with its own diff-cover line may raise the floor, never lower it.
+for row in "90 90" "50 80"; do
+  read -r line want <<< "$row"
+  dc_repo "dc-floor-$line" src/more.ts
+  listed_report
+  mkdir -p "$R/.github/workflows"
+  printf '          pipx run "diff-cover==11.0.3" x.xml --fail-under=%s | tee x.txt\n' "$line" > "$R/.github/workflows/ci.yml"
+  : > "$T/dc.log"
+  OUT=$(cd "$R" && clean env FAKE_DC_LOG="$T/dc.log" /bin/bash .claude/ci-gates.sh diffcover main 2>&1); RC=$?
+  check 0 "$RC" "diffcover floor line $line passes a covered change ($OUT)"
+  has "--fail-under=$want" "$(cat "$T/dc.log")" "a CI line with --fail-under=$line gives floor $want"
+done
+
+# The runner: the installed diff-cover only when it is the pinned version; only CI downloads one.
+dc_repo dc-runner src/more.ts
+listed_report
+mkdir -p "$T/pipx-stub"
+printf '#!/bin/bash\necho "pipx $*" >> "%s"\necho "Coverage: 100%%"\n' "$T/pipx.log" > "$T/pipx-stub/pipx"
+chmod +x "$T/pipx-stub/pipx"
+: > "$T/pipx.log"
+OUT=$(cd "$R" && clean env PATH="$T/pipx-stub:$PATH" FAKE_DC_VERSION=10.0.0 /bin/bash .claude/ci-gates.sh diffcover main 2>&1); RC=$?
+check 1 "$RC" "diffcover fails a local run with another diff-cover version"
+has "pipx install --force diff-cover==11.0.3" "$OUT" "the message gives the reinstall line"
+check "" "$(cat "$T/pipx.log")" "a local run never downloads diff-cover"
+OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD CI=true PATH="$T/pipx-stub:$PATH" FAKE_DC_VERSION=10.0.0 /bin/bash .claude/ci-gates.sh diffcover main 2>&1); RC=$?
+check 0 "$RC" "diffcover in CI runs the pinned diff-cover through pipx ($OUT)"
+has "pipx run diff-cover==11.0.3 coverage/cobertura-coverage.xml --compare-branch=origin/main --fail-under=80" "$(cat "$T/pipx.log")" "pipx gets the pin, report, base and floor"
+
+# One definition of app code (app_code_re): root app/, lib/, pages/ and a root entry file count for the changelog and diffcover gates, not only src/.
+EMPTY='No lines with coverage information in this diff.'
+for f in app/page.tsx lib/legacy.ts pages/index.tsx components/a.tsx middleware.ts; do
+  dc_repo "app-code-${f//\//-}" README.md
+  mkdir -p "$R/$(dirname "$f")"; printf 'export function f(): number {\n  return 1;\n}\n' > "$R/$f"; g add -A; g commit -q -m code
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"; echo '<coverage/>' > "$R/coverage.tmp"; mkdir -p "$R/coverage"; mv "$R/coverage.tmp" "$R/coverage/cobertura-coverage.xml"; touch -t 203001010000 "$R/coverage/cobertura-coverage.xml"
+  dc
+  check 1 "$RC" "diffcover judges $f ($OUT)"
+  has "the coverage report has no lines for it ($f)" "$OUT" "diffcover names $f"
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh changelog refs/heads/main 2>&1); RC=$?
+  check 1 "$RC" "changelog asks for an entry when $f changed ($OUT)"
+  has "app code changed but no changelog entry was added" "$OUT" "changelog message for $f"
+done
+for f in api/users.py routes.py; do
+  dc_repo "app-code-py-${f//\//-}" README.md
+  mkdir -p "$R/$(dirname "$f")"; printf '[project]\nname = "x"\n' > "$R/pyproject.toml"; printf 'x = 1\n' > "$R/$f"; g add -A; g commit -q -m code
+  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh changelog refs/heads/main 2>&1); RC=$?
+  check 1 "$RC" "changelog asks for an entry when the Python app file $f changed ($OUT)"
+done
+dc_repo app-code-outside README.md
+mkdir -p "$R/tools"; echo 'export const t = 1;' > "$R/tools/t.ts"; g add -A; g commit -q -m tool
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh changelog refs/heads/main 2>&1); RC=$?
+check 0 "$RC" "changelog does not ask for an entry for a folder that is not app code ($OUT)"
+
+# A change with no executable line (docstring, multi-line string, type) passes; a listed changed line or an unlisted file does not.
+nl_repo() { # nl_repo <name> <line numbers the report lists for src/doc.py>
+  newrepo "$1"
+  printf '[project]\nname = "x"\n' > "$R/pyproject.toml"
+  printf 'def f():\n    """Old.\n\n    Old text.\n    """\n    return 1\n' > "$R/src/doc.py"
+  g add -A; g commit -q -m doc; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf 'def f():\n    """New.\n\n    New text.\n    """\n    return 1\n' > "$R/src/doc.py"
+  g add -A; g commit -q -m words
+  { printf '<coverage><packages><package><classes><class filename="src/doc.py"><lines>'; for n in $2; do printf '<line number="%s" hits="1"/>' "$n"; done; printf '</lines></class></classes></package></packages></coverage>\n'; } > "$R/coverage.xml"
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"
+}
+nl_repo nl-docstring "1 6"
+dc
+check 0 "$RC" "diffcover passes a docstring-only change ($OUT)"
+has "the changed lines hold nothing to run" "$OUT" "the docstring-only pass says why"
+nl_repo nl-listed "1 4 6"
+dc
+check 1 "$RC" "diffcover fails when the report lists a changed line that diff-cover did not see ($OUT)"
+has "the coverage report has no lines for it (src/doc.py)" "$OUT" "the disagreement is named"
+nl_repo nl-unlisted "1 6"
+sed -i.bak 's|src/doc.py|src/other.py|' "$R/coverage.xml"; rm "$R/coverage.xml.bak"
+dc
+check 1 "$RC" "diffcover fails a changed file that the report does not list ($OUT)"
+has "the coverage report has no lines for it (src/doc.py)" "$OUT" "the unlisted file is named"
+
+# A report written by hand: xml_report <file> <name> <"line:hits ..."> [<name> <"...">]
+xml_report() {
+  local out=$1 p; shift
+  mkdir -p "$(dirname "$out")"
+  { printf '<coverage><packages><package><classes>'
+    while [ $# -gt 0 ]; do printf '<class filename="%s"><lines>' "$1"; for p in $2; do printf '<line number="%s" hits="%s"/>' "${p%:*}" "${p#*:}"; done; printf '</lines></class>'; shift 2; done
+    printf '</classes></package></packages></coverage>\n'; } > "$out"
+  touch -t 203001010000 "$out"
+}
+COVERED='Coverage: 100%'
+# An app file the report does not list fails even when diff-cover printed lines for another file.
+for f in lib/legacy.ts app/page.tsx; do
+  dc_repo "mixed-${f//\//-}" src/more.ts
+  mkdir -p "$R/$(dirname "$f")"; echo 'export const l = 1;' > "$R/$f"; g add -A; g commit -q -m untested
+  xml_report "$R/coverage/cobertura-coverage.xml" src/more.ts "1:1"
+  printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+  dc
+  check 1 "$RC" "diffcover fails $f missing from the report next to a covered file ($OUT)"
+  has "the coverage report has no lines for it ($f)" "$OUT" "the unlisted $f is named"
+done
+# A path with a space is read as one file.
+dc_repo spaced src/more.ts
+echo 'export const s = 1;' > "$R/src/my page.ts"; g add -A; g commit -q -m spaced
+xml_report "$R/coverage/cobertura-coverage.xml" src/more.ts "1:1"
+printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+dc
+check 1 "$RC" "diffcover fails an unlisted file with a space in its path ($OUT)"
+has "the coverage report has no lines for it (src/my page.ts)" "$OUT" "the spaced path is named whole"
+# An edit further down an unchanged statement: the statement must have run.
+cont_repo() { # cont_repo <name> <hits of the statement that starts at line 2>
+  newrepo "$1"
+  printf 'export function f(a: number): number {\n  return (\n    a + 1\n  );\n}\n' > "$R/src/multi.ts"
+  g add -A; g commit -q -m multi; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf 'export function f(a: number): number {\n  return (\n    a + 2\n  );\n}\n' > "$R/src/multi.ts"
+  g add -A; g commit -q -m edit
+  xml_report "$R/coverage/cobertura-coverage.xml" src/multi.ts "1:1 2:$2"
+  printf '%s\n' "$EMPTY" > "$R/fake-dc.txt"
+}
+cont_repo cont-untested 0
+dc
+check 1 "$RC" "diffcover fails an edited continuation line of a statement no test runs ($OUT)"
+has "src/multi.ts line 3 changes the statement that starts at line 2, which no test runs" "$OUT" "the continuation message"
+printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+dc
+check 1 "$RC" "the continuation check runs when diff-cover printed lines too ($OUT)"
+cont_repo cont-tested 3
+dc
+check 0 "$RC" "diffcover passes an edited continuation line of a statement that ran ($OUT)"
+
+# A report name that two coverage roots hold (main.py and src/main.py) says nothing about which file ran.
+two_roots() { # two_roots <name> <changed file>
+  newrepo "$1"
+  printf '[project]\nname = "x"\n' > "$R/pyproject.toml"; printf 'x = 1\n' > "$R/main.py"; printf 'x = 1\n' > "$R/src/main.py"
+  g add -A; g commit -q -m base2; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf 'y = 2\n' >> "$R/$2"; g add -A; g commit -q -m edit
+  printf '<coverage><sources><source>%s</source><source>%s/src</source></sources><packages><package><classes><class filename="main.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/></lines></class><class filename="src/main.py"><lines><line number="1" hits="1"/><line number="2" hits="1"/></lines></class></classes></package></packages></coverage>\n' "$R" "$R" > "$R/coverage.xml"
+  touch -t 203001010000 "$R/coverage.xml"
+  printf '%s\n' "$COVERED" > "$R/fake-dc.txt"
+}
+two_roots roots-unclear main.py
+dc
+check 1 "$RC" "diffcover fails a file that two coverage roots could name ($OUT)"
+has "main.py cannot be told apart in coverage.xml" "$OUT" "the unclear file is named"
+two_roots roots-clear src/main.py
+dc
+check 0 "$RC" "diffcover passes the file another entry names alone ($OUT)"
+
+# A TypeScript project with no tests yet passes a direct run, as CI and pre-push do.
+dc_repo dc-testless src/more.ts
+git -C "$R" rm -q -r test; echo '{"name":"x"}' > "$R/package.json"; g add -A; g commit -q -m "no tests"
+rm -rf "$R/coverage"
+OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?
+check 0 "$RC" "diffcover skips a project with no tests yet ($OUT)"
+has "skipped: no tests yet" "$OUT" "the testless skip says why"
 
 dc_repo dc-docs README.md
-printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
+printf 'No lines with coverage information in this diff.\n' > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover is skipped when no source file changed"
 has "no source file changed" "$OUT" "diffcover skip says why"
 
 dc_repo dc-tests test/more.test.ts
-printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
+printf 'No lines with coverage information in this diff.\n' > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover ignores a change that only touches tests"
-
-dcci() { OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
-
-dclocal() { OUT=$(cd "$R" && clean env TC_LOCAL_RUN="$1" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1); RC=$?; }
-
-dc_repo dc-missing src/more.ts
-dc
-check 1 "$RC" "diffcover fails closed when the diff-cover output is missing and no CI variable is set"
-has "must run first" "$OUT" "diffcover unknown-CI failure says how to fix"
-has "TC_LOCAL_RUN=1" "$OUT" "diffcover unknown-CI failure names the local marker"
-has "reads the output of the CI diff-cover step" "$OUT" "diffcover local failure says the gate is CI-fed"
-has "run the tests so coverage/cobertura-coverage.xml exists, then run: pipx run \"diff-cover==11.0.3\"" "$OUT" "diffcover local failure says what produces the input"
-dcci
-check 1 "$RC" "diffcover still fails closed in CI when the output is missing"
-hasnt "reads the output of the CI diff-cover step" "$OUT" "the CI failure keeps its own wording"
-# base forms: main, origin/main, refs/heads/main and refs/remotes/origin/main all name origin/main; none doubles the prefix
-for form in main origin/main refs/heads/main refs/remotes/origin/main; do
-  OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover "$form" 2>&1); RC=$?
-  check 1 "$RC" "diffcover base form [$form] reaches the missing-output failure"
-  has "--compare-branch=origin/main " "$OUT" "base form [$form] resolves to origin/main"
-  hasnt "origin/origin" "$OUT" "base form [$form] never doubles the prefix"
-done
-# An unknown base ref cannot be told from an offline clone cheaply, so locally it skips with a note and in CI (CI set) it fails.
-OUT=$(cd "$R" && env -u GITHUB_ACTIONS -u TF_BUILD -u TC_LOCAL_RUN CI=true /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
-check 1 "$RC" "diffcover with an unknown base ref fails in CI"
-has "origin/nosuch not found" "$OUT" "an unknown base ref is named once, as origin/nosuch"
-hasnt "origin/origin" "$OUT" "an unknown base ref is not doubled"
-OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh diffcover origin/nosuch 2>&1); RC=$?
-check 0 "$RC" "diffcover with an unknown base ref skips locally"
-has "no base ref" "$OUT" "the local skip names the missing base ref"
-has "origin/nosuch not found" "$OUT" "the local skip names origin/nosuch once"
-dclocal 1
-check 0 "$RC" "diffcover skips when TC_LOCAL_RUN=1 marks a local run and the output is missing ($OUT)"
-has "TC_LOCAL_RUN=1 marks a local run" "$OUT" "diffcover local skip says why"
-has "pipx run \"diff-cover==11.0.3\" coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover local skip names the command that writes the output"
-for marker in 0 true yes ""; do
-  dclocal "$marker"
-  check 1 "$RC" "diffcover does not skip for TC_LOCAL_RUN=[$marker]; only 1 marks a local run"
-done
-for ci_var in CI GITHUB_ACTIONS TF_BUILD; do
-  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$ci_var=true" TC_LOCAL_RUN=1 /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
-  RC=$?
-  check 1 "$RC" "diffcover fails when $ci_var=true and TC_LOCAL_RUN=1 are both set"
-  has "marker is ignored in CI" "$OUT" "diffcover says the marker is ignored in CI for $ci_var"
-  hasnt "marks a local run" "$OUT" "diffcover does not skip for $ci_var with the marker"
-done
-dcci
-check 1 "$RC" "diffcover fails in CI when the diff-cover output is missing"
-has "must run first" "$OUT" "diffcover missing-output message says how to fix"
-has "pipx run \"diff-cover==11.0.3\" coverage/cobertura-coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the command that writes it"
-FIRST=$OUT
-dcci
-check 1 "$RC" "diffcover fails the same way on the second run"
-check "$FIRST" "$OUT" "diffcover prints the same single message on every run"
-printf '[project]\nname = "x"\n' > "$R/pyproject.toml"
-dcci
-has "pipx run \"diff-cover==11.0.3\" coverage.xml --compare-branch=" "$OUT" "diffcover missing-output message names the Python report"
-for ci_var in GITHUB_ACTIONS TF_BUILD; do
-  OUT=$(cd "$R" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD "$ci_var=true" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
-  check 1 "$?" "diffcover fails when only $ci_var marks the CI run"
-done
 
 # A read error in any grep stage fails the gate instead of reading as no match.
 mkdir -p "$T/grep-stub"
@@ -376,15 +552,16 @@ exec "$REAL_GREP" "$@"
 EOS
 chmod +x "$T/grep-stub/grep"
 dcgrep() { # dcgrep <pattern-fragment>
+  cov_report
   OUT=$(cd "$R" && clean env PATH="$T/grep-stub:$PATH" REAL_GREP="$(command -v grep)" GREP_FAIL_ON="$1" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
   RC=$?
 }
 dc_repo dc-grep src/more.ts
-printf 'No lines with coverage information in this diff.\n' > "$R/diff-cover.txt"
+printf 'No lines with coverage information in this diff.\n' > "$R/fake-dc.txt"
 dcgrep 'zzz-never'
 check 1 "$RC" "grep stub control: a clean grep still reaches the empty-report failure"
 has "Do not exclude the files." "$OUT" "grep stub control fails for the empty report"
-dcgrep '^src/.*[.](py'
+dcgrep '[.](py|ts'
 check 1 "$RC" "a read error listing the changed source files fails the gate"
 has "grep failed while listing the changed source files" "$OUT" "list-stage message"
 dcgrep '(^|/)(test|tests|__tests__)/'
@@ -393,17 +570,6 @@ has "grep failed while dropping the test files" "$OUT" "drop-stage message"
 dcgrep 'No lines with coverage information'
 check 1 "$RC" "a read error on the coverage output fails the gate"
 has "cannot read diff-cover.txt (grep exit 2)" "$OUT" "output-read message"
-if [ "$(id -u)" -eq 0 ]; then
-  SKIPPED=$((SKIPPED + 1))
-  echo "SKIPPED: running as root, so chmod 000 does not make diff-cover.txt unreadable; the read-error path is covered by the grep stub case above"
-else
-  chmod 000 "$R/diff-cover.txt"
-  dc
-  chmod 644 "$R/diff-cover.txt"
-  check 1 "$RC" "an unreadable coverage output fails the gate"
-  has "cannot read diff-cover.txt" "$OUT" "unreadable-output message"
-fi
-
 # A git failure while reading a file's diff fails the gate instead of reading as no code lines.
 mkdir -p "$T/git-stub"
 cat > "$T/git-stub/git" << 'EOS'
@@ -417,11 +583,13 @@ exec "$REAL_GIT" "$@"
 EOS
 chmod +x "$T/git-stub/git"
 dcgit() { # dcgit <arg-fragment>
+  cov_report
   OUT=$(cd "$R" && clean env PATH="$T/git-stub:$PATH" REAL_GIT="$(command -v git)" GIT_FAIL_ON="$1" /bin/bash .claude/ci-gates.sh diffcover refs/heads/main 2>&1)
   RC=$?
 }
 dc_repo dc-git src/more.ts
-printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/diff-cover.txt"
+listed_report
+printf -- '-------------\nDiff Coverage\nTotal:   3 lines\nCoverage: 100%%\n' > "$R/fake-dc.txt"
 dcgit 'zzz-never'
 check 0 "$RC" "git stub control: a working git reaches the passing report ($OUT)"
 has "covers the changed source lines" "$OUT" "git stub control passes for the report"
@@ -617,7 +785,7 @@ printf '%s\n' "$VCFG" > "$R/vitest.config.ts"
 g add -A
 g commit -q -m work
 git -C "$R" update-ref refs/remotes/origin/main main
-printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+printf '%s\n' "$EMPTYREP" > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover skips a change to a file the coverage config excludes"
 has "no source file changed that needs coverage" "$OUT" "diffcover ui skip says why"
@@ -629,7 +797,7 @@ printf '%s\n' "$VCFG" > "$R/vitest.config.ts"
 g add -A
 g commit -q -m work
 git -C "$R" update-ref refs/remotes/origin/main main
-printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+printf '%s\n' "$EMPTYREP" > "$R/fake-dc.txt"
 dc
 check 1 "$RC" "diffcover still fails for a measured file next to the same config"
 has "src/lib/x.ts" "$OUT" "diffcover names the measured file"
@@ -639,7 +807,7 @@ printf '// explains add\n\n' >> "$R/src/add.ts"
 g add -A
 g commit -q -m work
 git -C "$R" update-ref refs/remotes/origin/main main
-printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+printf '%s\n' "$EMPTYREP" > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover skips a change whose added lines are only comments and blank lines"
 
@@ -648,7 +816,7 @@ printf '// explains add\nexport const sub = 1;\n' >> "$R/src/add.ts"
 g add -A
 g commit -q -m work
 git -C "$R" update-ref refs/remotes/origin/main main
-printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+printf '%s\n' "$EMPTYREP" > "$R/fake-dc.txt"
 dc
 check 1 "$RC" "diffcover fails when a comment comes with a code line"
 
@@ -656,7 +824,7 @@ newrepo dc-deleted
 g rm -q src/add.ts
 g commit -q -m work
 git -C "$R" update-ref refs/remotes/origin/main main
-printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+printf '%s\n' "$EMPTYREP" > "$R/fake-dc.txt"
 dc
 check 0 "$RC" "diffcover skips a deleted source file"
 
@@ -1081,7 +1249,8 @@ rn_run() { # rn_run <gate>: commit the work tree, then run the gate against main
   g add -A
   g commit -q -m work
   g update-ref refs/remotes/origin/main main
-  printf '%s\n' "$EMPTYREP" > "$R/diff-cover.txt"
+  printf '%s\n' "$EMPTYREP" > "$R/fake-dc.txt"
+  [ "${NO_REPORT:-}" = 1 ] || cov_report
   OUT=$(cd "$R" && clean /bin/bash .claude/ci-gates.sh "$1" refs/heads/main 2>&1); RC=$?
 }
 
@@ -1198,7 +1367,7 @@ into_src() { # into_src <name> <diff-cover output>: lib/x.ts on the base, moved 
   mkdir -p "$R/lib"; g mv src/big.ts lib/x.ts; g commit -q -m lib
   g checkout -q -B work main
   g mv lib/x.ts src/x.ts
-  echo "$2" > "$R/diff-cover.txt"
+  echo "$2" > "$R/fake-dc.txt"
 }
 
 into_src rn-into-tested "$NOLINES"
@@ -1226,9 +1395,9 @@ g checkout -q main
 mkdir -p "$R/lib"; g mv src/big.ts lib/x.ts; g commit -q -m lib
 g checkout -q -B work main
 g mv lib/x.ts src/x.ts
-rn_run diffcover
+NO_REPORT=1 rn_run diffcover
 check 1 "$RC" "diffcover fails a moved-in file when there is no coverage report ($OUT)"
-has "$TSREP is missing, so the coverage of the moved-in files (src/x.ts) cannot be read" "$OUT" "diffcover says the coverage report of a moved-in file is missing"
+has "$TSREP is missing" "$OUT" "diffcover says the coverage report of a moved-in file is missing"
 
 rn_repo rn-into-py
 g checkout -q main
@@ -1236,7 +1405,7 @@ mkdir -p "$R/lib"; g mv src/big.py lib/m.py; g commit -q -m lib
 g checkout -q -B work main
 g mv lib/m.py src/m.py
 touch "$R/pyproject.toml"
-echo "$NOLINES" > "$R/diff-cover.txt"
+echo "$NOLINES" > "$R/fake-dc.txt"
 cov_run coverage.xml "$R/src" m.py 1
 check 0 "$RC" "diffcover reads a report whose file names are relative to a source root ($OUT)"
 

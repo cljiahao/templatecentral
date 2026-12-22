@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Pre-push run of three checks that CI also runs: check-shared-gates.sh <changelog|coverage|duplication>
 # changelog    runs .claude/ci-gates.sh changelog against the base branch.
-# coverage     checks changed-line coverage with the diff-cover pin and --fail-under value that the CI file declares, on the report the verify entry just wrote.
+# coverage     runs .claude/ci-gates.sh diffcover, the gate CI runs, against the base branch, on the report the verify entry just wrote.
 # duplication  runs jscpd with the project's .jscpd.json, at the version the project or the CI file pins. Source roots: with a src/ folder jscpd runs on the .jscpd.json path (src); without one it is given each of app, pages, components and lib that exists, a Python project (no package.json) app only (scripts/lib.sh jscpd_roots, an adopted create-next-app keeps app/ at the root), and with none of them the check fails closed with a message. Will not catch: code outside those folders. A project whose .claude/gate-baseline.txt holds a duplication entry instead fails only when a file has more clones than recorded (gate-baseline.sh); a corrupt baseline file is exit 2.
-# Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads. A project with no CI file (the host is its own choice) reads them from the seeded .claude/ci-gates.sh instead, after its hash matches .claude/harness.json; a CI file that exists is always read alone, strictly.
+# Nothing is copied from CI: the script, the pins and the thresholds are read from the same files CI reads (the diff-cover pin and floor live in .claude/ci-gates.sh, which CI runs too). A project with no CI file (the host is its own choice) reads them from the seeded .claude/ci-gates.sh instead, after its hash matches .claude/harness.json; a CI file that exists is always read alone, strictly.
 # Limits: deleting the CI file in the same change that also edits ci-gates.sh and harness.json consistently is not detected here, and neither is a consistent rehash of ci-gates.sh plus harness.json, or a harness.json that is a symlink to a file with a matching hash: all are accepted. CI and review govern those. A missing tool, report or base fails the check with a message that names the fix.
 set -uo pipefail
 
@@ -139,66 +139,18 @@ case "$mode" in
     bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"
     pick_base
     [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
-    out=$(git rev-parse --git-path tc-diff-cover.txt) || die "cannot locate the git directory"
-    rm -f "$out"
-    # The CI gate decides whether any measured source line changed; with none, no report is needed.
-    probe_rc=0
-    probe=$(TC_LOCAL_RUN=1 DIFF_COVER_OUTPUT="$out" bash .claude/ci-gates.sh diffcover "$branch" 2>&1) || probe_rc=$?
-    if [ "$probe_rc" -ne 0 ]; then
-      printf '%s\n' "$probe" >&2
-      die "the changed-line coverage precondition failed (above)"
-    fi
-    case "$probe" in
-      *"no source file changed that needs coverage"* | *"not a pull request"*)
-        printf '%s\n' "$probe"
-        exit 0
-        ;;
-    esac
-    ver=$(ci_var DIFF_COVER_VERSION diffCoverVersion) || exit 1
-    # The floor is read only from the real command line of the CI step (pipx run "diff-cover==..." ... --fail-under=N); comment lines are never read, and exactly one such line must exist.
+    # With no CI file, nothing but .claude/ci-gates.sh holds the pin and floor, so it must match its recorded hash before it decides.
     check_ci_paths
-    floors=""
     have_ci=""
-    for files in "$CI_ROOT_FILES" "$CI_STEP_FILES"; do
-      for f in $files; do
-        [ -f "$f" ] || continue
-        [ "$files" != "$CI_ROOT_FILES" ] || have_ci=1
-        v=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f")
-        [ -z "$v" ] || { floors="$floors$v"$'\n'; have_ci=1; }
-      done
-      [ -z "$floors" ] || break
+    for f in $CI_ROOT_FILES $CI_STEP_FILES; do
+      [ ! -f "$f" ] || have_ci=1
     done
-    nfloor=$(printf '%s' "$floors" | count_lines)
-    [ "$nfloor" -le 1 ] || die "the CI file has $nfloor diff-cover command lines with --fail-under; keep exactly one, restore the CI file from templatecentral"
-    floor=${floors%%$'\n'*}
-    # No CI file at all: the floor is the seeded ci-gates.sh value, read the same trusted way as the pins.
-    if [ -z "$have_ci" ]; then floor=$(gates_var DIFF_COVER_FAIL_UNDER) || exit 1; fi
-    [ -n "$floor" ] || die "cannot read --fail-under from the diff-cover step of the CI file; restore the CI file from templatecentral"
-    report=coverage/cobertura-coverage.xml
-    fresh_ref=$report
-    if [ -f pyproject.toml ]; then
-      report=coverage.xml
-      fresh_ref=.coverage
-      [ -f .coverage ] || die ".coverage is missing, so the tests did not run with coverage; run the verify entry first (python -m pytest test/ --cov=src)"
-      python -m coverage xml -o "$report" >/dev/null || die "python -m coverage xml failed; activate the project virtualenv and run python -m pytest test/ --cov=src"
+    if [ -z "$have_ci" ]; then
+      gates_var DIFF_COVER_VERSION >/dev/null || exit 1
+      gates_var DIFF_COVER_FAIL_UNDER >/dev/null || exit 1
     fi
-    [ -f "$report" ] || die "$report is missing, so the tests did not run with coverage; run pnpm run test:ci first"
-    # A report older than a changed source file was made before the change and says nothing about it; a Python report is rebuilt just now from .coverage, so the age of .coverage is what counts.
-    while IFS= read -r f; do
-      [ -n "$f" ] || continue
-      [ -f "$f" ] || continue
-      if [ "$f" -nt "$fresh_ref" ]; then
-        die "$fresh_ref is older than $f; run the tests again so the report covers the change (pnpm run test:ci, or python -m pytest test/ --cov=src)"
-      fi
-    done < <(git diff --name-only --diff-filter=d "origin/$branch...HEAD" -- src)
-    # No download at push time: only a diff-cover that is already installed at the pinned version runs.
-    command -v diff-cover >/dev/null 2>&1 || die "diff-cover is not installed; once online run: pipx install diff-cover==$ver"
-    [ "$(diff-cover --version 2>/dev/null | awk '{print $NF}')" = "$ver" ] || die "the diff-cover found at $(command -v diff-cover) is not the pinned $ver; run: pipx install --force diff-cover==$ver"
-    dc=(diff-cover)
-    dc_rc=0
-    "${dc[@]}" "$report" --compare-branch="origin/$branch" --fail-under="$floor" 2>&1 | tee "$out" || dc_rc=$?
-    [ "$dc_rc" -eq 0 ] || die "diff-cover failed (above): changed lines are under $floor% coverage or the tool could not run; add tests"
-    [ -s "$out" ] || die "diff-cover wrote no report; check that diff-cover==$ver runs"
+    out=$(git rev-parse --git-path tc-diff-cover.txt) || die "cannot locate the git directory"
+    # CI runs this same gate, so a push cannot pass where CI fails on changed-line coverage.
     DIFF_COVER_OUTPUT="$out" bash .claude/ci-gates.sh diffcover "$branch"
     ;;
   duplication)
