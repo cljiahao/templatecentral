@@ -1,0 +1,1 @@
+- A refreshed or adopted project can push again: `gate-ratchet.sh` no longer refuses a baseline holding `comments` rows ("unknown gate comments"). The recorder and the ratchet now read one gate list, and `gate-baseline.sh record` refuses a gate that is not on it. The Python type baseline now records `pyright src/` only, the scope push and CI check.
