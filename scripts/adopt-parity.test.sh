@@ -170,5 +170,18 @@ l11=$(grep -n '^11\. ' "$DOC" | head -1 | cut -d: -f1)
 # shellcheck disable=SC2016 # backticks are literal doc text, not expansions
 has "$DOC" 'run `pnpm lint` only after step 11' "step 7a says to run plain lint only after step 11"
 
+# --- Part 5: the order and the files the adopt steps need (doc text only) ---
+# shellcheck disable=SC2016 # backticks are literal doc text, not expansions
+{
+step() { grep "^$1\. " "$DOC" > "$D/step"; }
+step 7
+for f in scripts/gate-baselined.sh scripts/gate-baseline.sh scripts/lib.sh scripts/check-route-logging.mjs; do has "$D/step" "$f" "step 7 copies $f before the check script names it"; done
+step 11; has "$D/step" 'do step 13' "step 11 runs after the health route step"; has "$D/step" '`pnpm build`' "step 11 says to build first"
+step 13
+for f in src/lib/logger.ts with-logging.ts 'pnpm add pino@' 'pino-pretty@'; do has "$D/step" "$f" "step 13 installs $f"; done
+has "$DOC" 'pip install --require-hashes -r requirements.txt' "fastapi step 1 installs a hashed lock"
+}
+lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"
+
 echo "adopt-parity.test (part 3 is simulated): $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

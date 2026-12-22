@@ -292,6 +292,23 @@ printf 'from ...helpers import h\n' >"$T/ilD/src/core/sub/s.py"; printf 'from ap
 printf 'import models.m\n' >"$T/ilD/src/api/a.py"; printf 'import os\n' >"$T/ilD/src/models/m.py"
 refresh "$T/ilD" >/dev/null
 eq "['api', 'models']" "$(tomlq "$T/ilD/pyproject.toml" 'd["tool"]["importlinter"]["contracts"][0]["layers"]')" "fastapi: a relative import that leaves its package counts as a chain link"
+# a flat app (modules under src/, no package): an empty package and a placeholder contract on it; a name the project already holds as a module is skipped
+flatfx() { local d=$T/$1 f; shift; mkdir -p "$d"; seed "$d" fastapi; rm -rf "$d/src"; mkdir -p "$d/src"; for f in "$@"; do printf 'import os\n' >"$d/src/$f"; done; }
+for row in "flat|core|app.py" "flatcore|utils|app.py core.py" "flatutils|constants|app.py core.py utils.py"; do
+  IFS='|' read -r n want files <<<"$row"
+  # shellcheck disable=SC2086 # the file list splits on spaces
+  flatfx "$n" $files
+  out=$(refresh "$T/$n")
+  eq "['$want']" "$(tomlq "$T/$n/pyproject.toml" 'd["tool"]["importlinter"]["root_packages"]')" "fastapi: $n: the placeholder contract is on src/$want"
+  if [ -f "$T/$n/src/$want/__init__.py" ] && [ ! -s "$T/$n/src/$want/__init__.py" ]; then ok "fastapi: $n: src/$want/__init__.py is an empty file"; else no "fastapi: $n: no empty src/$want/__init__.py"; fi
+  case "$out" in *"flat app"*"src/$want/__init__.py"*"checks nothing yet"*) ok "fastapi: $n: the NOTE says the contract checks nothing yet" ;; *) no "fastapi: $n: no flat NOTE: $out" ;; esac
+  c1=$(cksum <"$T/$n/pyproject.toml"); refresh "$T/$n" >/dev/null
+  eq "$c1" "$(cksum <"$T/$n/pyproject.toml")" "fastapi: $n: a second refresh keeps the contract"
+done
+flatfx flatfull app.py core.py utils.py constants.py
+out=$(refresh "$T/flatfull")
+lacks "fastapi: every placeholder name taken: no contract" '[tool.importlinter]' "$T/flatfull/pyproject.toml"
+case "$out" in *"by hand"*) ok "fastapi: every placeholder name taken: the NOTE says to add it by hand" ;; *) no "fastapi: no by-hand NOTE: $out" ;; esac
 mkdir -p "$T/fb"; seed "$T/fb" fastapi
 printf '[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F"]\nignore = ["S101"]\n\n[tool.pytest.ini_options]\npythonpath = ["app"]\n\n[tool.pyright]\nvenvPath = "."\nvenv = ".env"\npythonVersion = "3.12"\n' >"$T/fb/pyproject.toml"
 rm -f "$T/fb/pyrightconfig.json"
