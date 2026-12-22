@@ -2,6 +2,8 @@
 # Behavioural test for skills/scaffold/shared/template/scripts/gate-baseline.sh (format v3: a count per gate and file), gate-baselined.sh and the bare --baseline of harness-refresh.sh.
 # Each behaviour has a clean control and a case that fails when the behaviour is reverted. No network; the tools are stubs.
 set -u
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 # fixtures are not installed or built; the build preflight refusal is tested in migrate-baseline (NB cases)
 export TC_REFRESH_SKIP_BUILD_CHECK=1
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

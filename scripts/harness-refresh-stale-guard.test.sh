@@ -3,6 +3,8 @@
 # a stale user-prompt-guard.js is removed only when it is a shipped version, and kept and reported in every other case.
 # Every case prints its own line; the mutation cases prove the checks fail when the rule is weakened.
 set -u
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/stalegtest.XXXXXX") || exit 1

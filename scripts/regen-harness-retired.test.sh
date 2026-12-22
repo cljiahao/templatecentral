@@ -2,6 +2,8 @@
 # Behavioural test: regen-harness.sh drops the manifest row and base copy of a retired seeded file that is gone, and nothing else.
 # Builds its own fixtures from the plugin's templates. One ok/FAIL line per assertion. Run from the repo root; foreground only.
 set -u
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COPY="$ROOT/skills/scaffold/shared/tc-copy.sh"
 REGEN="$ROOT/skills/scaffold/shared/template/.claude/regen-harness.sh"

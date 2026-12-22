@@ -7,6 +7,8 @@
 # The tests run the real script through the call line the docs give (STACK, CI and PART in the
 # environment, the target as its one argument), so they exercise what an agent runs, not a copy of it.
 set -uo pipefail
+# No background maintenance or gc in any test repo: it adds and removes files in .git while cp -R copies the repo.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
 
 HERE="${PC_SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 REPO_ROOT="$(cd "$HERE/.." && pwd)"
