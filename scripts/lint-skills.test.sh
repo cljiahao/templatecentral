@@ -329,6 +329,11 @@ no_patterns() { rm -f "$SH/template/.claude/comment-hygiene-patterns.txt"; }
 no_ts_overlay() { rm -rf "$SH/template-ts"; }
 no_py_overlay() { rm -rf "$SH/template-py"; }
 empty_dir_in_tree() { mkdir -p "$SH/template/zz-empty"; }
+cc_writes_in_tree() { mkdir -p "$SH/template/.claude/.cc-writes" "$SH/template/scripts/.claude/.cc-writes"; }
+cc_writes_nonempty() { mkdir -p "$SH/template/.claude/.cc-writes"; printf 'x\n' > "$SH/template/.claude/.cc-writes/zz"; }
+cc_writes_holds_dir() { mkdir -p "$SH/template/.claude/.cc-writes/zz"; }
+cc_writes_outside_claude() { mkdir -p "$SH/template/.cc-writes"; }
+empty_dir_beside_cc_writes() { mkdir -p "$SH/template/.claude/.cc-writes" "$SH/template/.claude/zz-empty"; }
 exec_bit_lost() { chmod -x "$SH/template/.claude/ci-gates.sh"; }
 
 narration_in_template_sh() { printf '\n# Added a retry loop\n' >> "$SH/template/.claude/hooks/session-context.sh"; }
@@ -956,6 +961,11 @@ fails template_trees_fail_when_file_unlisted "Template trees are complete" unlis
 fails template_trees_fail_when_overlay_deleted_ts "Template trees are complete" no_ts_overlay "tree is missing or empty"
 fails template_trees_fail_when_overlay_deleted_py "Template trees are complete" no_py_overlay "tree is missing or empty"
 fails template_trees_fail_on_empty_directory "Template trees are complete" empty_dir_in_tree "empty directory in a template tree"
+passes_all template_trees_ignore_an_empty_cc_writes cc_writes_in_tree
+fails template_trees_fail_on_a_file_in_cc_writes "Template trees are complete" cc_writes_nonempty ".claude/.cc-writes/zz is in the tree but not listed"
+fails template_trees_fail_on_a_directory_in_cc_writes "Template trees are complete" cc_writes_holds_dir ".cc-writes/zz: empty directory in a template tree"
+fails template_trees_fail_on_cc_writes_outside_claude "Template trees are complete" cc_writes_outside_claude "template/.cc-writes: empty directory in a template tree"
+fails template_trees_fail_on_an_empty_directory_beside_cc_writes "Template trees are complete" empty_dir_beside_cc_writes "zz-empty: empty directory in a template tree"
 fails template_trees_fail_when_exec_bit_lost "Template trees are complete" exec_bit_lost "is mode 644 but listed as 755"
 
 # ── check_no_comment_narration ───────────────────────────────────────────────

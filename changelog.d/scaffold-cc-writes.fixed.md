@@ -1,1 +1,2 @@
 - Scaffolding and `add` no longer refuse when a template folder holds the empty `.claude/.cc-writes` directory that Claude Code leaves behind.
+- The skills lint accepts that directory too.
