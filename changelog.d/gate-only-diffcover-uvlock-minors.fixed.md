@@ -1,0 +1,1 @@
+- Seeded gates: a file moved into a judged path from an unjudged one now counts as wholly new for `diffcover` (checked against the coverage report) and for both `comments` checks; `diffcover` and `changelog` no longer miss files with non-ASCII names; `deps` passes over a non-empty `uv.lock` only when it is whole and lists no dependency, so a cut-off lock is judged.
