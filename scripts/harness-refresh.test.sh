@@ -950,6 +950,24 @@ commit "$T/m2-ml3" crlf
 out=$(run "$T/m2-ml3" --apply); rc=$?
 check "CRLF manifest: apply exits 0" 0 $rc
 check "CRLF manifest: no carriage return left" 0 "$(grep -c "$(printf '\r')" "$T/m2-ml3/.claude/harness.json")"
+# end to end: --apply --baseline on a pretty-printed 6.0.3-style manifest, path first; the "before" baseline reads it before anything rewrites it
+seed "$T/m2-bl" nestjs
+age "$T/m2-bl" scripts/test-budget.sh
+python3 - "$T/m2-bl/.claude/harness.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+j["templatecentral_version"] = "6.0.3"
+j["seeded_files"] = {k: {"path": v["path"], "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
+json.dump(j, open(sys.argv[1], "w"), indent=2)
+PY
+commit "$T/m2-bl" pretty-603
+mkdir -p "$T/m2-bl-out"
+out=$(run "$T/m2-bl" --apply --baseline "$T/m2-bl-out"); rc=$?
+check "pretty manifest with --baseline: apply exits 0" 0 $rc
+absent "pretty manifest with --baseline: the seeded reader does not abort" "seeded-files:" "$out"
+contains "pretty manifest with --baseline: the before baseline ran" "baseline before the refresh" "$out"
+check "pretty manifest with --baseline: the before report is written" 1 "$([ -s "$T/m2-bl-out/before.md" ] && echo 1 || echo 0)"
+check "pretty manifest with --baseline: the stale file is replaced" 0 "$(grep -c 'older template line' "$T/m2-bl/scripts/test-budget.sh")"
 # a truly malformed manifest is refused with a reason and nothing is written
 for bad in truncated badhash nopath; do
   seed "$T/m2-bad-$bad" nestjs
@@ -1196,6 +1214,24 @@ check "weakened file: manifest marked partial" 1 "$(grep -c '"refresh": "partial
 contains "weakened file: recovery names the file" "$HK" "$out"
 out=$(run "$T/m2-rw")
 contains "weakened file: refresh sees it as not current" "state: partial" "$out"
+echo "case: recovery with a pretty-printed .bak"
+seed "$T/m2-pb" nestjs
+oldh=$(printf '# an older release of stop-checks.sh\n' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
+printf '%s\t7.0.0\t%s\n' "$oldh" "$HK" >>"$PRIST"
+printf '# weakened\n' >>"$T/m2-pb/$HK"
+python3 - "$T/m2-pb/.claude/harness.json" "$HK" "$oldh" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+j["seeded_files"][sys.argv[2]]["origin_hash"] = sys.argv[3]
+j["seeded_files"] = {k: {"path": v["path"], "note": "x", "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
+json.dump(j, open(sys.argv[1] + ".bak", "w"), indent=2)
+PY
+rm -f "$T/m2-pb/.claude/harness.json" "$T/m2-pb/.claude/seeded-paths.txt"
+SAVECOPY=$COPY; COPY="$PLUG/skills/scaffold/shared/tc-copy.sh"
+out=$(TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-pb" 2>&1); rc=$?
+COPY=$SAVECOPY
+check "pretty .bak: recovery exits 0" 0 $rc
+check "pretty .bak: record keeps the older release's hash" "$oldh" "$(recof "$T/m2-pb" "$HK")"
 echo "case: recovery with a weakened file and no .bak"
 seed "$T/m2-rn" nestjs
 printf '# weakened\n' >>"$T/m2-rn/$HK"
@@ -1430,6 +1466,26 @@ TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/bcr" >/dev/null 2>&1; rc=$?
 check "bare-CR .gitignore: the copy step succeeds" 0 $rc
 contains "bare-CR .gitignore: the existing entries survive" "node_modules" "$(tr '\r' '\n' <"$T/bcr/.gitignore")"
 
+# old hook manager: a recorded path that is gone is dropped from the records of a pretty-printed manifest, one still on disk keeps its row
+echo "case: old hook manager rows in a pretty-printed manifest"
+OH=".hus""ky"
+seed "$T/oh" nestjs
+mkdir -p "$T/oh/$OH"; printf 'x\n' >"$T/oh/$OH/commit-msg"
+python3 - "$T/oh/.claude/harness.json" "$OH/pre-commit" "$OH/commit-msg" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+for p in sys.argv[2:]:
+    j["seeded_files"][p] = {"origin_hash": "0" * 64, "path": p}
+j["seeded_files"] = {k: {"path": v["path"], "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
+json.dump(j, open(sys.argv[1], "w"), indent=2)
+PY
+commit "$T/oh" oldhm
+out=$(run "$T/oh" --apply); rc=$?
+check "old hook manager: apply exits 0" 0 $rc
+check "old hook manager: the gone file's record is dropped" 0 "$(grep -c "\"$OH/pre-commit\"" "$T/oh/.claude/harness.json")"
+check "old hook manager: the present file's record stays" 1 "$(grep -c "\"path\": \"$OH/commit-msg\"" "$T/oh/.claude/harness.json")"
+contains "old hook manager: the note is printed" "still in the project and recorded as seeded" "$out"
+
 # retired hooks: post-edit-typecheck.sh and subagent-stop.sh are no longer shipped and nothing replaces them (replacement "-" in superseded-seeded.txt).
 # The two released bodies are not in the repository, so a stand-in body gets its own row in the plugin copy of the list; the rule is what is under test.
 RTLIST="$PLUG/skills/migrate/general/superseded-seeded.txt"
@@ -1490,6 +1546,16 @@ rt_fix "$T/rt-f-$RT" && {
   commit "$T/rt-f-$RT" retired
   out=$(run "$T/rt-f-$RT"); contains "$RT: a retired hook at its recorded origin hash is STALE in the plan" "STALE     $RTP" "$out"
   out=$(run "$T/rt-f-$RT" --apply); check "$RT: a retired hook at its recorded origin hash is removed" no "$(test -e "$T/rt-f-$RT/$RTP" && echo yes || echo no)"
+}
+rt_fix "$T/rt-g-$RT" && {
+  python3 - "$T/rt-g-$RT/.claude/harness.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+j["seeded_files"] = {k: {"path": v["path"], "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
+json.dump(j, open(sys.argv[1], "w"), indent=2)
+PY
+  commit "$T/rt-g-$RT" pretty
+  out=$(run "$T/rt-g-$RT"); contains "$RT: a pretty path-first manifest still identifies it by its record" "STALE     $RTP" "$out"
 }
 RTBODY=$RTBODY_KEEP
 done

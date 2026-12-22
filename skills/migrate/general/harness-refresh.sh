@@ -214,8 +214,8 @@ fi
 
 records=
 if [ -f "$HJ" ]; then
-  records=$(tr -d '\n' <"$HJ" | grep -o '"origin_hash"[[:space:]]*:[[:space:]]*"[0-9a-f]*"[[:space:]]*,[[:space:]]*"path"[[:space:]]*:[[:space:]]*"[^"]*"' \
-    | sed 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)"/\1 \2/')
+  records=$(tr -d '\n' <"$HJ" | grep -o '{[^{}]*}' \
+    | sed -n 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1 &/p' | sed -n 's/^\([0-9a-f]*\) .*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1 \2/p')
 fi
 
 # pristine_version <rel> <hash>: the released version that shipped this exact file at this path; fails when none did or the list is missing.
@@ -833,7 +833,7 @@ if [ -f "$HJ" ]; then
     [ -n "$hp" ] || continue
     if [ -e "$P/$hp" ] || [ -L "$P/$hp" ]; then OLDHM_LEFT=1; else echo "$hp" >>"$GONEF"; fi
   done <<OLDHM_ROWS
-$(sed -n "s/^ *\"[^\"]*\": { \"origin_hash\": \"[0-9a-f]*\", \"path\": \"\(\.$OLDHM\/[^\"]*\)\" },\{0,1\}\$/\1/p" "$HJ")
+$(printf '%s\n' "$records" | sed -n "s/^[0-9a-f]* \(\.$OLDHM\/.*\)\$/\1/p")
 OLDHM_ROWS
   [ "$OLDHM_LEFT" -eq 0 ] || echo "note: .$OLDHM/ is still in the project and recorded as seeded: keep it through the adoption change (deleting it there breaks the change-size budget); in its own change after the merge, git rm -r .$OLDHM, edit the README/docs lines that name it in the same commit, then run this refresh again (--apply --allow-dirty) and regen-harness.sh."
 fi
@@ -1308,7 +1308,7 @@ CMP=0
 if [ -n "$BASEDIR" ]; then
   bash "$QB" "$P" --full --label after >"$BD/after.md" || die "baseline after failed"
   echo "baseline compare (before vs after the refresh):"
-  bash "$QB" --compare "$BD/before.md" "$BD/after.md"
+  QB_REPO="$P" bash "$QB" --compare "$BD/before.md" "$BD/after.md"
   CMP=$?
 fi
 
@@ -1376,7 +1376,7 @@ EOF2
     nstep=$((nstep + 1))
     echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
-    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code and deps gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
+    echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code, deps and comments gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then
     nstep=$((nstep + 1))

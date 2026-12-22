@@ -3,7 +3,7 @@
 # Usage: seeded-diff.sh --seeded-paths          prints those paths relative to the project folder (check-comments.sh uses it)
 #        seeded-diff.sh --seeded-head [base]    prints the same paths with the project folder's prefix inside the repository (check-change-size.sh uses it); [base] is accepted and not used
 # Standard: a file whose sha256 differs from its hash in .claude/harness.json counts as changed by the project and is judged; a file that still matches is skipped.
-# A project with no .claude/harness.json leaves nothing out. A manifest that lists no entry in the one-line shape, or cannot be hashed, exits 2.
+# A project with no .claude/harness.json leaves nothing out. A manifest that lists no entry, or cannot be hashed, exits 2.
 # Exit 0 done, 2 environment error.
 # Will not catch: a project that rewrites a seeded file and its manifest hash together, or adds a manifest entry for its own file; the ratchet pins the manifest hash of the harness scripts, not the rest.
 set -uo pipefail
@@ -30,8 +30,10 @@ trap 'rm -rf "$wd"' EXIT
 mf=.claude/harness.json
 : > "$wd/list.txt"
 if [ -f "$mf" ] && [ ! -L "$mf" ]; then
-  tr -d '\r' < "$mf" | sed -n 's/^ *"[^"]*": { "origin_hash": "\([0-9a-f]*\)", "path": "\([^"]*\)" },\{0,1\}$/\1 \2/p' > "$wd/entries.txt" || die "cannot read $mf"
-  [ -s "$wd/entries.txt" ] || die "$mf lists no seeded file in the one-line entry shape"
+  # Any JSON layout is read: flattened to one line, then origin_hash and path from each innermost object, in either key order.
+  flat=$(tr -d '\r\n' < "$mf") || die "cannot read $mf"
+  printf '%s' "$flat" | grep -o '{[^{}]*}' | sed -n 's/.*"origin_hash"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1 &/p' | sed -n 's/^\([0-9a-f]*\) .*"path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1 \2/p' > "$wd/entries.txt" || true
+  [ -s "$wd/entries.txt" ] || die "$mf lists no seeded file (an entry is a path with its origin_hash)"
   while IFS=' ' read -r want p; do
     case "$p" in /* | *..* | "") continue ;; esac
     if [ ! -f "$p" ] || [ -L "$p" ]; then continue; fi
