@@ -208,15 +208,113 @@ has "no working python" "$OUT" "no working python: the message says so"
 has "uv venv" "$OUT" "no working python: the message says how to create the environment"
 rm -f "$D/shim/python" "$D/shim/python3"
 
-# ---- no tests yet (an adopted project with no tests): skip with a NOTE, never "vitest not found" ----
-project notests nextjs $'min_tests 5\n'
-cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"
-printf '{"name":"x","private":true,"scripts":{}}\n' > "$D/package.json"
-run "$D" --no-write
-check 0 "$EC" "no tests yet: the gate skips and exits 0 ($OUT)"
-has "NOTE no tests yet" "$OUT" "no tests yet: the skip says why"
+# ---- no tests yet (an adopted project with no tests): skip only when nothing had tests before ----
+# Allow-list for the skip: ts_no_tests now, a baseline of 1 or none, and no test at HEAD, at the merge base, or (on the base branch itself) at HEAD^1.
+unset GITHUB_ACTIONS GITHUB_BASE_REF SYSTEM_PULLREQUEST_TARGETBRANCH SYSTEM_PULLREQUEST_TARGETBRANCHNAME TF_BUILD CI
+g() { git -C "$D" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false "$@"; }
+save() { g add -A && g commit -qm "$1" --allow-empty; }
+publish() { g update-ref refs/remotes/origin/main HEAD; } # HEAD is what origin/main holds
+NO_TESTS='{"name":"x","private":true,"scripts":{}}'
+WITH_RUNNER='{"name":"x","private":true,"scripts":{"test:ci":"vitest run"},"devDependencies":{"vitest":"1"}}'
+# repo <name> <baseline min_tests or -> <package.json>: a committed project; sets D.
+repo() {
+  project "$1" nextjs ''
+  if [[ "$2" == - ]]; then rm "$D/.claude/test-count.txt"; else printf 'min_tests %s\n' "$2" > "$D/.claude/test-count.txt"; fi
+  cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"
+  printf '%s\n' "$3" > "$D/package.json"
+  git -C "$D" init -q && save one
+}
+# had_tests <name> <baseline>: origin/main holds a runner, test:ci and a test file; the branch then removes all three.
+had_tests() {
+  repo "$1" "$2" "$WITH_RUNNER"
+  printf 'test("a", () => {});\n' > "$D/a.test.ts"
+  save tests && publish && g checkout -qb feature
+  printf '%s\n' "$NO_TESTS" > "$D/package.json"
+  rm "$D/a.test.ts"
+}
+gate() { run "$D" --no-write; }
+
+for b in 1 -; do
+  repo "never-$b" "$b" "$NO_TESTS"; publish
+  gate
+  check 0 "$EC" "never had tests, baseline $b: skips ($OUT)"
+  has "NOTE no tests yet" "$OUT" "never had tests, baseline $b: the skip says why"
+done
+repo firstpush 1 "$NO_TESTS"
+gate
+check 0 "$EC" "a first push (no remote ref) with no tests skips ($OUT)"
+project unborn nextjs $'min_tests 1\n'
+cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"; printf '%s\n' "$NO_TESTS" > "$D/package.json"; git -C "$D" init -q
+gate
+check 0 "$EC" "a repository with no commit yet and no tests skips ($OUT)"
+
+for b in 5 2; do
+  repo "rec-$b" "$b" "$NO_TESTS"; publish
+  gate
+  check 1 "$EC" "a recorded baseline of $b fails when there is no test ($OUT)"
+  has "baseline $b" "$OUT" "the failure names the baseline $b"
+done
+
+for b in 1 -; do
+  had_tests "gone-$b" "$b"
+  gate
+  check 1 "$EC" "tests, runner and test:ci removed, uncommitted, baseline $b: fails ($OUT)"
+  has "had tests" "$OUT" "the failure says the tests were there before (baseline $b)"
+  save removed
+  gate
+  check 1 "$EC" "the same removal committed on a branch, baseline $b: fails ($OUT)"
+  g commit -qm later --allow-empty
+  gate
+  check 1 "$EC" "a later commit does not hide the removal, baseline $b: fails ($OUT)"
+done
+publish
+gate
+check 0 "$EC" "documented limit: two commits after the removal reached the base, there is nothing left to compare ($OUT)"
+had_tests onbase 1; save removed; publish
+gate
+check 1 "$EC" "the removal is the tip of the base branch: HEAD^1 had tests ($OUT)"
+for what in runner script file; do
+  case "$what" in
+    runner) repo "base-$what" 1 '{"devDependencies":{"jest":"1"}}' ;;
+    script) repo "base-$what" 1 '{"scripts":{"test:ci":"x"}}' ;;
+    file) repo "base-$what" 1 "$NO_TESTS"; mkdir "$D/src"; : > "$D/src/é.spec.tsx"; save spec ;;
+  esac
+  publish; g checkout -qb feature
+  printf '%s\n' "$NO_TESTS" > "$D/package.json"; rm -rf "$D/src"; save removed
+  gate
+  check 1 "$EC" "the base had only a test $what: its removal fails ($OUT)"
+done
+had_tests target 1; save removed; g update-ref refs/remotes/origin/release "$(g rev-parse HEAD~1)"; publish
+g commit -qm later --allow-empty; publish
+OUT=$(cd "$D" && GITHUB_BASE_REF=release "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
+check 1 "$EC" "a pull request is compared with its target branch ($OUT)"
+OUT=$(cd "$D" && GITHUB_BASE_REF=nope "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
+check 2 "$EC" "a target branch that is not fetched fails closed ($OUT)"
+
+repo nobase-ci 1 "$NO_TESTS"
+OUT=$(cd "$D" && CI=true "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
+check 2 "$EC" "in CI with no base ref the gate cannot tell, so it fails closed ($OUT)"
+has "fetch" "$OUT" "the no-base failure says to fetch history"
+project nogit nextjs $'min_tests 1\n'
+cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"; printf '%s\n' "$NO_TESTS" > "$D/package.json"
+OUT=$(cd "$D" && GIT_CEILING_DIRECTORIES="$T" "$BASH_BIN" "$GATE" --no-write 2>&1); EC=$?
+check 2 "$EC" "outside a git repository the gate cannot tell, so it fails closed ($OUT)"
+for bad in $'min_tests 0\n' $'junk\n'; do
+  repo "badbase" 1 "$NO_TESTS"; printf '%s' "$bad" > "$D/.claude/test-count.txt"; publish
+  gate
+  check 2 "$EC" "a malformed baseline fails closed with no tests too ($(printf %q "$bad"))"
+  rm -rf "$D"
+done
+repo sub 1 "$NO_TESTS"
+mv "$D" "$T/subrepo-app"; D="$T/subrepo"; mkdir "$D"; mv "$T/subrepo-app" "$D/app"
+git -C "$D" init -q; rm -rf "$D/app/.git"; printf '%s\n' "$WITH_RUNNER" > "$D/app/package.json"; save tests; publish; g checkout -qb feature
+printf '%s\n' "$NO_TESTS" > "$D/app/package.json"; save removed
+run "$D/app" --no-write
+check 1 "$EC" "a project in a subfolder is compared with its own files ($OUT)"
+
+repo back 1 "$NO_TESTS"; publish
 printf 'test("a", () => {});\n' > "$D/a.test.ts"
-run "$D" --no-write
+gate
 check 2 "$EC" "a test file exists: the gate runs again (no report, fails closed)"
 
 # ---- real runners ----
