@@ -431,14 +431,17 @@ ensure_hadolint() {
   _hl_nosum="neither sha256sum nor shasum is on this runner, so the hadolint download cannot be verified. Install one, or install hadolint ${HADOLINT_VERSION} on the runner."
   if [ ! -f "$hl_file" ] || [ "$(_hl_sum "$hl_file")" != "$hl_sha" ]; then
     rm -f "$hl_file"
-    curl -fsSL -o "$hl_file" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || { HL_ERR="hadolint download failed"; return 1; }
+    curl -fsSL --connect-timeout 15 --max-time 120 -o "$hl_file" "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/${hl_asset}" || { _hl_fail "$hl_tmp" "hadolint download failed"; return 1; }
   fi
-  hl_got=$(_hl_sum "$hl_file") || { HL_ERR="$_hl_nosum"; return 1; }
-  [ "$hl_got" = "$hl_sha" ] || { HL_ERR="hadolint checksum mismatch for ${hl_asset}: expected ${hl_sha}, got ${hl_got:-nothing}. The download was not run."; return 1; }
-  [ "$hl_file" = "$hl_tmp/hadolint" ] || cp "$hl_file" "$hl_tmp/hadolint"
-  chmod +x "$hl_tmp/hadolint"
+  hl_got=$(_hl_sum "$hl_file") || { _hl_fail "$hl_tmp" "$_hl_nosum"; return 1; }
+  [ "$hl_got" = "$hl_sha" ] || { _hl_fail "$hl_tmp" "hadolint checksum mismatch for ${hl_asset}: expected ${hl_sha}, got ${hl_got:-nothing}. The download was not run."; return 1; }
+  { [ "$hl_file" = "$hl_tmp/hadolint" ] || cp "$hl_file" "$hl_tmp/hadolint"; } || { _hl_fail "$hl_tmp" "cannot copy the verified hadolint into $hl_tmp"; return 1; }
+  chmod +x "$hl_tmp/hadolint" || { _hl_fail "$hl_tmp" "cannot make the verified hadolint executable"; return 1; }
   PATH="$hl_tmp:$PATH"
 }
+# _hl_fail <tmp-dir> <message>: records the reason and removes the temp dir of a failed fetch.
+# shellcheck disable=SC2034 # HL_ERR is read by the callers
+_hl_fail() { HL_ERR=$2; rm -rf "$1"; }
 _hl_sum() {
   if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
   elif command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1" | awk '{ print $1 }'

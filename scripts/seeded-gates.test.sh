@@ -1220,7 +1220,7 @@ for bg in workflows dockerfile; do
   bl_repo "bl-$bg" "x/$bg.yml" "$bg"
   bl_gate "$bg"
   check 1 "$RC" "$bg: no baseline file, the findings fail as before ($OUT)"
-  bash "$R/scripts/gate-baseline.sh" -C "$R" run record "$bg" > /dev/null 2>&1
+  PATH="$T/bl-hl:$PATH" bash "$R/scripts/gate-baseline.sh" -C "$R" run record "$bg" > /dev/null 2>&1
   check 2 "$(awk -F"\t" '!/^#/ { n += $3 } END { print n + 0 }' "$R/.claude/gate-baseline.txt")" "$bg: the baseline holds the two findings"
   bl_gate "$bg"
   check 0 "$RC" "$bg: recorded findings pass through ci-gates.sh ($OUT)"

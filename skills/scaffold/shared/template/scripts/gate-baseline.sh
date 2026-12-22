@@ -19,7 +19,7 @@
 # Neither gate is judged by "run check" or "run prune": their scripts read the baseline themselves, so CI runs the same rule. Recording runs the script with TC_BASELINE_OFF=1 (the script then ignores the baseline, which can only make it stricter).
 # Dockerfile: hadolint is first obtained the way ci-gates.sh dockerfile obtains it (ensure_hadolint in scripts/lib.sh: the same pinned version, verified download or TC_TOOL_CACHE), so the recorded findings are the ones the gate checks. Only when that fails (offline): when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), and printed findings, those built-in findings (digest pin, :latest, USER, ADD url) are recorded with a NOTE that CI also runs hadolint and finds more; when it printed none or did not exit 1, nothing is recorded and a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is. Known limit: check-dockerfile.sh prints its findings on stderr, so the gate reads stdout and stderr together; a stderr line shaped like "x:1: text" from anything else the script runs would be recorded as a finding (it cannot lower a gate, it only adds a baseline entry for that file).
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
-# File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network; nothing is read from .env files.
+# File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network except that the dockerfile gate may download the pinned hadolint (ensure_hadolint in scripts/lib.sh; any run mode that runs the Dockerfile check, record, rebaseline, dry, check and prune); nothing is read from .env files.
 # Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen.
 set -u
 
@@ -521,7 +521,7 @@ gate_run() {
           command -v node >/dev/null 2>&1 || { SKIP="node not found"; SKIPKIND=cannot; return 1; } ;;
       esac
       # The baseline must see what the gate sees: get the same pinned hadolint ci-gates.sh dockerfile uses (ensure_hadolint in lib.sh). When it cannot be had, the check runs without it and the NOTE path below holds.
-      if [ "$g" = dockerfile ]; then ensure_hadolint || true; fi
+      if [ "$g" = dockerfile ]; then ensure_hadolint || echo "gate-baseline: $HL_ERR" >&2; fi
       case "$g" in
         docs) (cd "$ROOT" && bash scripts/check-docs.sh --raw) >"$W/out.txt" 2>&1; RCV=$? ;;
         route-logging) (cd "$ROOT" && node scripts/check-route-logging.mjs) >"$W/out.txt" 2>&1; RCV=$? ;;

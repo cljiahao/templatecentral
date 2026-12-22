@@ -524,6 +524,12 @@ absent "dockerfile fetch: no built-in-only NOTE when hadolint was obtained" "onl
 check "dockerfile fetch: the pinned hadolint was downloaded once" "1" "$(wc -l <"$HB/log" | tr -d ' ')"
 out=$(cd "$HF" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD HL_FETCH_LOG="$HB/log" HL_BODY="$HB/hl-body" TMPDIR="$T" PATH="$HLENV_PATH" bash .claude/ci-gates.sh dockerfile 2>&1); rc=$?
 check "dockerfile fetch: the gate exits 0 on the tree the baseline just recorded ($out)" 0 "$rc"
+# the download does not match the pinned checksum: the reason is printed, nothing unverified runs, the NOTE path holds
+rm -f "$HF/$BL"; printf '#!/bin/sh\necho tampered\n' >"$HB/hl-bad"
+out=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD HL_FETCH_LOG="$HB/log" HL_BODY="$HB/hl-bad" TMPDIR="$T" PATH="$HLENV_PATH" bash "$HF/scripts/gate-baseline.sh" -C "$HF" run record dockerfile 2>&1); rc=$?
+check "dockerfile checksum mismatch: the run exits 0" 0 "$rc"
+contains "dockerfile checksum mismatch: the reason is printed" "gate-baseline: hadolint checksum mismatch for" "$out"
+contains "dockerfile checksum mismatch: only the built-in findings are recorded" "dockerfile recorded 2 finding(s)" "$out"
 # fetch fails (offline): today's NOTE path holds, only the built-in findings are recorded
 rm -f "$HF/$BL"
 out=$(env -u CI -u GITHUB_ACTIONS -u TF_BUILD HL_FETCH_FAIL=1 HL_FETCH_LOG="$HB/log" HL_BODY="$HB/hl-body" TMPDIR="$T" PATH="$HLENV_PATH" bash "$HF/scripts/gate-baseline.sh" -C "$HF" run record dockerfile 2>&1); rc=$?
