@@ -288,10 +288,7 @@ contains "apply records types" "types recorded 2 finding(s)" "$out"
 exists=no; [ -f "$A/$BL" ] && exists=yes; check "apply wrote the baseline file" yes "$exists"
 exists=no; [ -x "$A/scripts/gate-baseline.sh" ] && exists=yes; check "apply copied an executable helper" yes "$exists"
 cmp -s "$G" "$A/scripts/gate-baseline.sh"; check "the copied helper is the plugin's" 0 $?
-# This fixture stops mid-adoption: the run forgives no docs finding for the manifest or codemap still to be written, so supply both for the check.
-mkdir -p "$A/docs"; : >"$A/docs/architecture.md"; printf '{\n  "stack": "nestjs",\n  "seeded_files": {\n    "x": {"origin_hash": "0", "path": "x"}\n  }\n}\n' >"$A/.claude/harness.json"
 out=$(STUB_LINT="$T/lint.txt" STUB_TSC="$T/tsc.txt" PATH="$T/stubbin:/usr/bin:/bin" bash "$A/scripts/gate-baseline.sh" -C "$A" run check 2>&1); rc=$?; check "the project's own copy passes run check" 0 $rc; [ "$rc" = 0 ] || echo "$out"
-rm -f "$A/.claude/harness.json" "$A/docs/architecture.md"
 h2=$(sha "$A/$BL")
 (cd "$A" && git add -A && gitc commit -qm adopt)
 out=$(refresh --apply --baseline)

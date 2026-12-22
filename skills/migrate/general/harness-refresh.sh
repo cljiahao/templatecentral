@@ -1312,7 +1312,8 @@ if [ "$GB" -eq 1 ]; then
   [ "${PIPESTATUS[0]}" -eq 0 ] || GBRC=1
   UNREC=$(sed -n 's/^gate-baseline: not recorded: *//p' "$GBLOG")
   # Adoption writes the manifest and the codemap after this run, so docs findings that name them were just recorded. Prune the docs gate (it only lowers counts) with empty stand-ins in place, then remove them.
-  if [ "$PRUNE" -eq 0 ] && [ -f "$P/.claude/gate-baseline.txt" ]; then
+  # Only while adopting with no manifest: with one, a missing codemap is a real finding and stays recorded, or the docs check would refuse the commit.
+  if [ "$PRUNE" -eq 0 ] && [ "$ROUTE" = adopt ] && [ ! -e "$HJ" ] && [ -f "$P/.claude/gate-baseline.txt" ]; then
     for sf in .claude/harness.json docs/architecture.md; do
       if [ -e "$P/$sf" ] || [ -L "$P/$sf" ] || unsafe_path "$sf"; then continue; fi
       [ -d "$P/${sf%/*}" ] || { mkdir -- "$P/${sf%/*}" && STUBDIR=${sf%/*}; }
@@ -1413,6 +1414,9 @@ EOF2
     missed=${UNREC:-the gates the output above reports as failed}
     [ -z "$UNREC" ] || missed=${UNREC// /, }
     echo "  $nstep. The baseline is incomplete. Not recorded: $missed. Fix what the output above says about each (usually: install the tool), then run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` again, before the commit."
+    case " $UNREC " in *" bundle-size "*)
+      [ -e "$HJ" ] || echo "     bundle-size is measured only once .claude/harness.json exists: write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`." ;;
+    esac
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then
     nstep=$((nstep + 1))

@@ -426,6 +426,13 @@ BKEY=
 SKIP=
 SKIPKIND=
 RCV=0
+# A bundle app has a next or vite config or dependency, or a manifest that records nextjs or vite-react. Anything else has no bundle to measure.
+bundle_app() {
+  local d="$ROOT/${BUNDLE_DIR:-.}" f
+  for f in "$d"/next.config.* "$d"/vite.config.*; do [ ! -e "$f" ] || return 0; done
+  if grep -Eqs '"(next|vite)"[[:space:]]*:[[:space:]]*"' "$d/package.json"; then return 0; fi
+  grep -Eqs '"stack"[[:space:]]*:[[:space:]]*"(nextjs|vite-react)"' "$ROOT/.claude/harness.json"
+}
 gate_node_ok() {
   command -v pnpm >/dev/null 2>&1 || { SKIP="pnpm not found"; SKIPKIND=cannot; return 1; }
   [ -d "$ROOT/node_modules" ] || { SKIP="dependencies not installed (no node_modules)"; SKIPKIND=cannot; return 1; }
@@ -458,6 +465,7 @@ gate_run() {
         if ! eslint_lines "$W/eslint.json" >"$W/out.txt" 2>>"$W/err.txt"; then RCV=2; cat "$W/out.txt" >>"$W/err.txt"; fi
       elif bin=$(py_bin ruff) && [ -n "$bin" ]; then
         ADAPTER="colon"; TOOL="ruff"; (cd "$ROOT" && "$bin" check --no-cache --output-format concise .) >"$W/out.txt" 2>"$W/err.txt"; RCV=$?
+      elif [ -f "$ROOT/ruff.toml" ] || [ -f "$ROOT/.ruff.toml" ] || grep -q '^\[tool\.ruff' "$ROOT/pyproject.toml" 2>/dev/null; then SKIP="ruff is configured but not installed"; SKIPKIND=cannot; return 1
       else SKIP="no eslint.config.* and no ruff"; return 1; fi ;;
     types)
       if [ -f "$ROOT/tsconfig.json" ]; then
@@ -493,6 +501,7 @@ gate_run() {
     bundle-size)
       [ -f "$ROOT/scripts/check-bundle-size.sh" ] || { SKIP="scripts/check-bundle-size.sh is missing"; return 1; }
       [ -f "$ROOT/package.json" ] || { SKIP="no package.json"; return 1; }
+      bundle_app || { SKIP="not a Next.js or Vite app"; return 1; }
       ADAPTER=bundle; TOOL=script
       (cd "$ROOT" && TC_BASELINE_OFF=1 bash scripts/check-bundle-size.sh) >"$W/out.txt" 2>&1; RCV=$?
       if [ "$RCV" -eq 2 ]; then SKIP="the bundle was not measured, so no bundle-size entry is recorded; build the app, then run --gate-baseline again ($(head -n 1 "$W/out.txt" | cut -c1-160))"; SKIPKIND=cannot; return 1; fi

@@ -770,6 +770,29 @@ printf '# Architecture\n' >"$T/od/docs/architecture.md"
 h0=$(sha "$T/od/.claude/gate-baseline.txt")
 (cd "$T/od" && PATH="$RUNPATH" bash scripts/gate-baseline.sh run prune docs >/dev/null 2>&1); eq "0" "$?" "one run: the later docs prune runs"
 eq "$h0" "$(sha "$T/od/.claude/gate-baseline.txt")" "one run: the later docs prune finds nothing to prune"
+absent "not a bundle app: NestJS NEXT does not name bundle-size" "bundle-size" "$nrl"
+absent "not a bundle app: no bundle-size remedy" "bundle-size is measured only once" "$gbo"
+# with the manifest present a missing codemap is a real finding: it stays recorded, so the docs check accepts the commit the run prints
+seed "$T/om" nestjs adopt
+rm -f "$T/om/docs/architecture.md"; mkdir -p "$T/om/docs"
+printf '# om\n\nA test project.\n\n## Run\n\n## Test\n\n## Build\n' >"$T/om/README.md"
+printf '# Guide\n\nSee [codemap](architecture.md).\n' >"$T/om/docs/guide.md"
+commit_all "$T/om" om
+out=$(run "$T/om" --apply --allow-dirty --gate-baseline)
+eq "docs/guide.md 1" "$(awk -F'\t' '$1 == "docs" { print $2 " " $3 }' "$T/om/.claude/gate-baseline.txt")" "manifest present: the codemap finding stays recorded"
+(cd "$T/om" && PATH="$RUNPATH" bash scripts/check-docs.sh >/dev/null 2>&1); eq "0" "$?" "manifest present: the docs check accepts what the run left"
+# a bundle app with no manifest cannot measure bundle-size yet: the run names the steps that make it measurable
+seed "$T/ob" nextjs adopt
+rm -f "$T/ob/.claude/harness.json"; commit_all "$T/ob" ob
+out=$(run "$T/ob" --apply --route adopt --allow-dirty --gate-baseline)
+contains "bundle app: NEXT names bundle-size" "bundle-size" "$(printf '%s\n' "$out" | grep 'The baseline is incomplete. Not recorded: ')"
+contains "bundle app: the remedy is manifest, build, record" "write the manifest (harness-kit-finalize.md), build the app, then run \`bash scripts/gate-baseline.sh run record bundle-size\`" "$out"
+# a configured ruff that is not installed cannot lint: the run names lint instead of treating it as not applicable
+seed "$T/or" fastapi adopt
+printf '[tool.ruff.lint]\nselect = ["E", "C901"]\n' >"$T/or/pyproject.toml"; commit_all "$T/or" or
+out=$(run "$T/or" --apply --route adopt --allow-dirty --gate-baseline)
+contains "ruff configured, not installed: NEXT names lint" " lint" "$(printf '%s\n' "$out" | grep 'The baseline is incomplete. Not recorded: ')"
+absent "ruff configured, not installed: no plain commit line" "commit the refresh as one change." "$out"
 seed "$T/m3" nextjs scaffold
 printf 'PORT=3000\nOLD_UNUSED_KEY=1\n' >"$T/m3/.env.example"
 printf '#!/usr/bin/env bash\necho "check-env-example: .env.example sets OLD_UNUSED_KEY but no code reads it. Remove the line." >&2\nexit 1\n' >"$T/m3/scripts/check-env-example.sh"
