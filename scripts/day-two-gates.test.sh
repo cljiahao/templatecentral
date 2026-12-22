@@ -43,7 +43,8 @@ base() { (cd "$1" && bash scripts/gate-baseline.sh "${@:2}" 2>&1); }
 # ---- test budget ----
 D=$(mk tb 100 60)
 tb "$D"; check 1 "$RC" "control: an over-limit project with no baseline fails"
-base "$D" run record test-budget > /dev/null; check 0 "$?" "the adopted debt is recorded"
+OUT=$(base "$D" run record test-budget); check 0 "$?" "the adopted debt is recorded"
+has "excess test LOC in 1 app(s)" "$OUT" "the record message counts excess test LOC"
 tb "$D"; check 0 "$RC" "the recorded state passes ($OUT)"
 setloc "$D" 100 260; tb "$D"
 check 0 "$RC" "P1: 200 test lines and no new source pass ($OUT)"
@@ -54,6 +55,7 @@ check 0 "$RC" "P2a: +100 source and +35 tests (exactly 35 per 100) pass ($OUT)"
 setloc "$D" 200 96; tb "$D"
 check 1 "$RC" "P2b: +100 source and +36 tests fail"
 has "NEW test-budget: nextjs (.)" "$OUT" "P2b: the app is named"
+has "excess test LOC, baseline" "$OUT" "P2b: the growth is counted in excess test LOC"
 setloc "$D" 200 70; tb "$D"
 check 0 "$RC" "P2c: +100 source and +10 tests pass"
 # P3: a second app over budget that the baseline does not name.
