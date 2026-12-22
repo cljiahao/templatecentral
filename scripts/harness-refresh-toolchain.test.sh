@@ -434,6 +434,12 @@ cp "$T/fg/pyproject.toml" "$T/fg.orig"
 out=$(refresh "$T/fg")
 if cmp -s "$T/fg/pyproject.toml" "$T/fg.orig"; then ok "fastapi: a CRLF pyproject.toml is left byte for byte"; else no "fastapi: the CRLF pyproject.toml changed"; fi
 case "$out" in *"CRLF"*) ok "fastapi: a CRLF pyproject.toml gets a NOTE" ;; *) no "fastapi: no CRLF NOTE: $out" ;; esac
+case "$out" in *"pyproject.toml has no [tool.ruff] table: add one"*) ok "fastapi: the exclude NOTE says the [tool.ruff] table is absent" ;; *) no "fastapi: exclude NOTE does not say the table is absent: $out" ;; esac
+mkdir -p "$T/fs"; seed "$T/fs" fastapi
+printf '[tool.ruff.lint]\nselect = ["E", "F"]\n' >"$T/fs/pyproject.toml"
+refresh "$T/fs" >/dev/null
+got=$(tomlq "$T/fs/pyproject.toml" 'd["tool"]["ruff"]["extend-exclude"]')
+case "$got" in *"scripts/py-env.py"*) ok "fastapi: a [tool.ruff.lint]-only pyproject gets a [tool.ruff] table with the seeded helpers" ;; *) no "fastapi: [tool.ruff.lint] only, extend-exclude: $got" ;; esac
 mkdir -p "$T/fh"; seed "$T/fh" fastapi
 printf '[project]\nname = "x"\nversion = "0.1.0"\n' >"$T/fh/pyproject.toml"
 refresh "$T/fh" >/dev/null

@@ -416,14 +416,21 @@ for c in python3 python3.14 python3.13 python3.12 python3.11; do
   if command -v "$c" >/dev/null 2>&1 && "$c" -c "import tomllib" >/dev/null 2>&1; then pyx=$c; break; fi
 done
 if regular "$pt" && [ ! -e "$P/ruff.toml" ] && [ ! -e "$P/.ruff.toml" ]; then
-  if [ -z "$pyx" ]; then echo "NOTE: add the seeded helpers $helpers to extend-exclude under [tool.ruff] in pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
+  if [ -z "$pyx" ]; then
+    if grep -q '^[[:space:]]*\[tool\.ruff\]' "$pt"; then echo "NOTE: add the seeded helpers $helpers to extend-exclude under [tool.ruff] in pyproject.toml yourself (a python 3.11+ re-parses the edit; none is here)."
+    else echo "NOTE: pyproject.toml has no [tool.ruff] table: add one with extend-exclude holding the seeded helpers $helpers yourself, or add them beside ruff's other keys if those are dotted (a python 3.11+ re-parses the edit; none is here)."; fi
   else
     "$pyx" -I - "$pt" "$helpers" <<'PY' || stop "cannot edit $pt"
 import re, sys, tomllib
 f, want = sys.argv[1], [w.strip('"') for w in sys.argv[2].split()]
 t = open(f, newline="").read()
 def manual(why=""):
-    print("NOTE: add the seeded helpers " + " ".join('"%s"' % w for w in want) + " to extend-exclude under [tool.ruff] in pyproject.toml yourself" + (" (" + why + ")" if why else "") + ": plain ruff check . fails on them otherwise."); sys.exit(0)
+    names = " ".join('"%s"' % w for w in want)
+    if any(l.split("#")[0].strip() == "[tool.ruff]" for l in t.split("\n")):
+        what = "add the seeded helpers " + names + " to extend-exclude under [tool.ruff] in pyproject.toml yourself"
+    else:
+        what = "pyproject.toml has no [tool.ruff] table: add one with extend-exclude holding the seeded helpers " + names + " yourself, or add them beside ruff's other keys if those are dotted"
+    print("NOTE: " + what + (" (" + why + ")" if why else "") + ": plain ruff check . fails on them otherwise."); sys.exit(0)
 try:
     d = tomllib.loads(t)
 except Exception:
@@ -455,6 +462,9 @@ if "extend-exclude" in ruff:
 else:
     block = ["extend-exclude = ["] + ['  "%s",' % w for w in want] + ["]"]
     if at: lines[at[0] + 1:at[0] + 1] = block
+    elif any(l.lstrip().startswith("[tool.ruff.") for l in lines):
+        sub_at = next(i for i, l in enumerate(lines) if l.lstrip().startswith("[tool.ruff."))
+        lines[sub_at:sub_at] = ["[tool.ruff]"] + block + [""]
     elif "ruff" in d.get("tool", {}): manual("the ruff table is not a plain [tool.ruff] header")
     else:
         while lines and lines[-1] == "": lines.pop()
