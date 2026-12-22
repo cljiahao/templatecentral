@@ -279,7 +279,7 @@ else
     [ -n "$f" ] || continue
     case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
     add_spec "$f" all
-  done <<< "$moved"
+  done < <(printf '%s\n' "$moved")
   git ls-files -o --exclude-standard -z > "$wd/untracked.z" || die "cannot list the untracked files (git ls-files failed, see the message above)"
   while IFS= read -r -d '' f; do
     case "$NL$seeded$NL" in *"$NL$f$NL"*) continue ;; esac
