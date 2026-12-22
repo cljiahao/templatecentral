@@ -668,8 +668,9 @@ if [ -f "$P/.claude/verify-harness.sh" ]; then
     # With a merge still pending (any .templatecentral-new file waits in .claude, scripts, .lefthook or next to lefthook.yml) the documented next step is that merge, so a first apply says NOTE; with none waiting the mismatch is real.
     pending=$(find "$P/.claude" "$P/scripts" "$P/.lefthook" -name '*.templatecentral-new' -print -quit 2>/dev/null)
     if [ -z "$pending" ] && [ -e "$P/lefthook.yml.templatecentral-new" ]; then pending=1; fi
-    if [ -n "$pending" ]; then vfn=later; else vfn=fail; fi
-    $vfn "verify-harness.sh" "$(printf '%s' "$vout" | tr '\n' ' ' | cut -c1-200)" "merge every .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"; fi
+    if [ -n "$pending" ]; then vfn=later; vnext="merge every .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"
+    else vfn=fail; vnext="no merge is waiting: restore each file the check names from git; if the change is intended (such as your finished merge), a person runs bash .claude/regen-harness.sh, then bash .claude/verify-harness.sh"; fi
+    $vfn "verify-harness.sh" "$(printf '%s' "$vout" | tr '\n' ' ' | cut -c1-200)" "$vnext"; fi
 else fail ".claude/verify-harness.sh" "missing" "run harness-refresh.sh <project> --apply to add it"; fi
 
 # 4. CI workflow runs the gates

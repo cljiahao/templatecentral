@@ -87,12 +87,13 @@ cat >"$T/fbin/ruff" <<SH
 echo "ruff \$*" >>"$T/tools.log"
 case "\$1" in --version) echo "ruff 0.0.0"; exit 0 ;; esac
 case " \$* " in *" --isolated "*) ls -A >"$T/cc.list"; echo '[]' >"$T/c901.out"; exit 0 ;; esac
+case " \$* " in *" --show-settings "*) printf 'linter.rules.enabled = [\n\tunused-import (F401),\n\tassert (S101),\n]\nlinter.rules.should_fix = [\n\tignored (X999),\n]\n'; exit 0 ;; esac
 [ -n "\${FAKE_WRITE:-}" ] && echo x >stray.txt
 [ -n "\${FAKE_EDIT:-}" ] && echo '# edited' >>src/a.py
 [ -n "\${FAKE_IGN:-}" ] && echo x >ignored.log
 if [ -n "\${FAKE_SLEEP:-}" ]; then echo \$\$ >"$T/ruff.pid"; sleep 30 & echo \$! >"$T/sleep.pid"; wait; fi
 out=; while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
-[ -n "\$out" ] && echo '[]' >"\$out"
+[ -n "\$out" ] && printf '%s\n' "\${FAKE_RUFFJSON:-[]}" >"\$out"
 exit 0
 SH
 cat >"$T/fbin/pyright" <<SH
@@ -121,6 +122,17 @@ contains "ruff runs without a cache" "check --no-cache" "$(grep '^ruff check --n
 check "pyright stderr stays out of the json report" 0 "$(value 'type errors' "$outp")"
 check "python tree unchanged" unchanged "$(value 'project tree after the run' "$outp")"
 check "scratch copy holds only code, no secrets or config" "src tests" "$(tr '\n' ' ' <"$T/cc.list" | sed 's/ $//')"
+
+# ruff's enabled rules and findings per rule are recorded, for compare
+rj='[{"filename":"src/a.py","code":"S101"},{"filename":"src/a.py","code":"S101"},{"filename":"src/a.py","code":"invalid-syntax"}]'
+outr=$(FAKE_RUFFJSON="$rj" PATH="$PYPATH" bash "$SCRIPT" "$T/py" --full)
+check "enabled ruff rules recorded" "F401 S101" "$(value 'lint rules enabled' "$outr")"
+check "findings per rule recorded, uncoded ones left out" "S101:2" "$(value 'lint findings by rule' "$outr")"
+check "lint total keeps the uncoded finding" 3 "$(value 'lint findings' "$outr")"
+mkdir -p "$T/py/src/sub"; printf '[tool.ruff]\n' >"$T/py/src/sub/pyproject.toml"
+outr=$(PATH="$PYPATH" bash "$SCRIPT" "$T/py" --full)
+check "a nested ruff config records no rule set" "" "$(value 'lint rules enabled' "$outr")"
+rm -rf "$T/py/src/sub"
 
 : >"$T/tools.log"
 FAKE_NOCOV=1 PATH="$PYPATH" bash "$SCRIPT" "$T/py" --full >/dev/null
@@ -382,6 +394,23 @@ done
 bash "$SCRIPT" --compare "$T/b.md" "$T/dupafter.md" >/dev/null 2>&1; check "a duplicate metric row after exits 2" 2 $?
 { cat "$T/b.md"; printf '| lint findings | 99 |\n'; } >"$T/dupbefore.md"
 bash "$SCRIPT" --compare "$T/dupbefore.md" "$T/same.md" >/dev/null 2>&1; check "a duplicate metric row before exits 2" 2 $?
+# ruff rules that only the after run enables are not a regression; a finding of a rule enabled before still is
+ruled() { tbl "$1" "$2" 2 80.0% 3 1.5% 2 1; printf '| lint findings by rule | %s |\n| lint rules enabled | %s |\n' "$3" "$4"; }
+ruled before 1 F401:1 "F401 I001" >"$T/rb.md"
+TBL_TREE=dirty ruled after 30 "F401:1 S101:29" "F401 I001 S101" >"$T/ra.md"
+outc=$(bash "$SCRIPT" --compare "$T/rb.md" "$T/ra.md"); check "findings of newly enabled rules exit 0" 0 $?
+contains "newly enabled rules are said to be left out" "| lint findings | 1 | 30 | same (29 from rules not enabled before, not counted) |" "$outc"
+contains "newly enabled rules are listed with counts" "not counted as worse: S101:29" "$outc"
+TBL_TREE=dirty ruled after 31 "F401:2 S101:29" "F401 I001 S101" >"$T/ra.md"
+outc=$(bash "$SCRIPT" --compare "$T/rb.md" "$T/ra.md"); check "a new finding of an old rule still exits 1" 1 $?
+contains "the old-rule finding is marked WORSE" "| lint findings | 1 | 31 | WORSE (29 from" "$outc"
+TBL_TREE=dirty ruled after 30 "F401:1 S101:28" "F401 I001 S101" >"$T/ra.md"
+bash "$SCRIPT" --compare "$T/rb.md" "$T/ra.md" >/dev/null 2>&1; check "an uncoded new finding still exits 1" 1 $?
+TBL_TREE=dirty tbl after 30 2 80.0% 3 1.5% 2 1 >"$T/ra.md"
+bash "$SCRIPT" --compare "$T/rb.md" "$T/ra.md" >/dev/null 2>&1; check "an after table without rule rows counts every finding" 1 $?
+TBL_TREE=dirty ruled after 30 "F401:1 S101:29" "F401 I001 S101" >"$T/ra.md"
+bash "$SCRIPT" --compare "$T/b.md" "$T/ra.md" >/dev/null 2>&1; check "a before table without rule rows counts every finding" 1 $?
+
 # the test total may not fall, and a rise in failures or a fall in thresholds is worse
 TBL_TESTS='0 failed of 10' tbl before 4 2 80.0% 3 1.5% 2 1 >"$T/t10.md"
 TBL_TREE=dirty TBL_TESTS='0 failed of 0' tbl after 4 2 80.0% 3 1.5% 2 1 >"$T/t0.md"
