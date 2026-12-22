@@ -799,6 +799,7 @@ strip_comments() {
 # seeded_excl <file>: the exclusion entries the harness itself writes into a project file, one per line, read at run time from the plugin's own files so there is no second copy to drift:
 # the `ignore` array of the seeded .jscpd.json for the project's stack (template-ts or template-py), and for eslint.config.* the ignores in scaffold/shared/seeded-ignores.txt, which the
 # adopt scripts (tc-copy.sh, refresh-toolchain.sh) read too. `scripts=` there lists script names; drop_seeded matches them as scripts/NAME.mjs or a brace list of them.
+# For pyproject.toml, the quoted entries of the fastapi template's ruff extend-exclude array and, as `line:` entries, its per-file-ignores lines (a glob with its rule codes; compare counts the codes, so a line is exempt only whole, with the same glob and codes).
 # They are the harness's, not the project's, so a compare right after a clean adoption does not report them as added exclusions. A file that cannot be found or parsed exempts nothing: the count then rises, which is the safe direction.
 seeded_excl() {
   local sh=$QB_GEN/../../scaffold/shared t
@@ -811,6 +812,14 @@ for e in json.load(open(sys.argv[1])).get("ignore", []):
     if isinstance(e, str) and "\n" not in e: print(e)' "$t" 2>/dev/null
       elif have node; then node -e 'for (const e of (JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ignore || [])) if (typeof e === "string" && !e.includes("\n")) console.log(e)' "$t" 2>/dev/null
       fi ;;
+    pyproject.toml)
+      t=$sh/../fastapi/template/pyproject.toml
+      [ -f "$t" ] || return 0
+      awk '/^\[/ { sec = $0; ex = 0; next }
+        sec == "[tool.ruff]" && /^extend-exclude[ \t]*=/ { ex = 1; next }
+        ex && /^\]/ { ex = 0; next }
+        ex { if (match($0, /"[^"]+"/)) print substr($0, RSTART + 1, RLENGTH - 2); next }
+        sec == "[tool.ruff.lint.per-file-ignores]" && /^"[^"]*"[ \t]*=[ \t]*\[/ { print "line:" $0 }' "$t" ;;
     eslint.config.*)
       [ -f "$sh/seeded-ignores.txt" ] || return 0
       sed -n -e 's/^coverage-ignore=//p' -e 's/^base-ignore=//p' "$sh/seeded-ignores.txt"
@@ -823,7 +832,8 @@ for e in json.load(open(sys.argv[1])).get("ignore", []):
 drop_seeded() {
   local list; list=$(seeded_excl "$1" 2>/dev/null) || list=
   if [ -z "$list" ]; then cat; return; fi
-  LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n"); for (i = 1; i <= n; i++) S[L[i]] = 1 }
+  LIST="$list" awk 'BEGIN { n = split(ENVIRON["LIST"], L, "\n")
+      for (i = 1; i <= n; i++) { if (L[i] ~ /^line:/) { w = substr(L[i], 6); gsub(/[ \t]/, "", w); W[w]++ } else S[L[i]] = 1 } }
     function seeded(t,  inner, k, parts, m) {
       if (t in D) return 0
       if (t in S) { D[t] = 1; return 1 }
@@ -832,7 +842,9 @@ drop_seeded() {
         for (k = 1; k <= m; k++) if (!(("scripts/" parts[k] ".mjs") in S)) return 0
         D[t] = 1; return 1 }
       return 0 }
-    { s = $0; out = ""
+    { w = $0; gsub(/[ \t]/, "", w)
+      if ((w in W) && WD[w] < W[w]) { WD[w]++; print ""; next }
+      s = $0; out = ""
       while (match(s, /["\047][^"\047]*["\047]/)) {
         tok = substr(s, RSTART, RLENGTH); inner = substr(tok, 2, RLENGTH - 2); q = substr(tok, 1, 1)
         a = out substr(s, 1, RSTART - 1); b = substr(s, RSTART + RLENGTH)

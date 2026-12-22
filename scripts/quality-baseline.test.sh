@@ -497,6 +497,19 @@ excl_pair_same() { # excl_pair_same <name> <file> <after content>: the project h
   check "$1: compare does not exit 1" 0 "$([ "$rc" = 1 ] && echo 1 || echo 0)"
 }
 excl_pair_same "fresh adoption seeds .jscpd.json" .jscpd.json "$seed_jscpd"
+# fastapi: the ruff extend-exclude and per-file-ignores entries the adopt writes into pyproject.toml are the harness's; a project's own entry still counts
+# the adopt route writes the ruff entries only, not the template's coverage omit, so the simulated adoption leaves that line out
+seed_py=$(grep -v '^omit = ' "$(dirname "$SCRIPT")/../../scaffold/fastapi/template/pyproject.toml")
+excl_delta pyproject.toml "$seed_py" 0
+excl_pair_same "fresh fastapi adoption seeds the ruff entries in pyproject.toml" pyproject.toml "$seed_py"
+excl_delta pyproject.toml "$seed_py
+[tool.ruff.lint.isort]
+extend-exclude = [\"src/legacy\"]" 1
+excl_delta pyproject.toml "$seed_py
+[tool.ruff.lint.per-file-ignores.x]
+\"legacy/**/*.py\" = [\"E501\"]" 1
+# a seeded line the person changed is theirs whole: its three codes count
+excl_delta pyproject.toml "$(printf '%s\n' "$seed_py" | sed 's|^"tests/\*\*/\*\.py" = \["S101", "S105"\]|"tests/**/*.py" = ["S101", "S105", "S106"]|')" 3
 # the exemption is read from the plugin's own files at run time: a changed template entry is followed, a missing or unparseable one exempts nothing
 mkdir -p "$T/pg/skills/migrate/general" "$T/pg/skills/scaffold/shared/template-ts"
 cp "$SCRIPT" "$T/pg/skills/migrate/general/quality-baseline.sh"
@@ -517,6 +530,10 @@ check "seeded-ignores.txt changed: the new eslint entry is exempt" "$base_excl" 
 check "seeded-ignores.txt changed: the old eslint entry is no longer exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['coverage/**'] }];" eslint.config.mjs)"
 rm -f "$T/pg/skills/scaffold/shared/seeded-ignores.txt"
 check "seeded-ignores.txt missing: nothing is exempt" "$((base_excl + 1))" "$(pg_excl "export default [{ ignores: ['other/**'] }];" eslint.config.mjs)"
+mkdir -p "$T/pg/skills/scaffold/fastapi/template"
+check "template pyproject missing: nothing is exempt" "$((base_excl + 10))" "$(pg_excl "$seed_py" pyproject.toml)"
+cp "$(dirname "$SCRIPT")/../../scaffold/fastapi/template/pyproject.toml" "$T/pg/skills/scaffold/fastapi/template/pyproject.toml"
+check "template pyproject present: the seeded ruff entries are exempt" "$base_excl" "$(pg_excl "$seed_py" pyproject.toml)"
 printf '%s\n' "$seed_jscpd" >"$gp/.jscpd.json"
 e1=$(value "coverage, lint and Sonar exclusions" "$(bash "$SCRIPT" "$gp" --static)")
 printf '%s\n' '{ "ignore": ["**/*.d.ts", "src/legacy/**"] }' >"$gp/.jscpd.json"

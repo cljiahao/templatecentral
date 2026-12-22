@@ -1,0 +1,1 @@
+- Quality baseline compare no longer counts the ruff `extend-exclude` and test `per-file-ignores` entries that adopting a fastapi project writes into `pyproject.toml` as new exclusions, so a clean adoption passes compare. The seeded entries are read from the fastapi template at run time; a project's own ruff entry still counts.
