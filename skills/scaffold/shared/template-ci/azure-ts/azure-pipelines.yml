@@ -65,6 +65,16 @@ jobs:
       - bash: |
           set -euo pipefail
           mkdir -p shard/blob shard/counts
+          # A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
+          # shellcheck disable=SC1091
+          testless() {
+            [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+          }
+          if testless; then
+            echo "NOTE no tests yet: this shard has nothing to run."
+            echo "$(shard) 0 0" > "shard/plan-$(shard).txt"
+            exit 0
+          fi
           files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
           case "$files" in
             ''|*[!0-9]*|0*)
@@ -124,6 +134,15 @@ jobs:
               exit 1
             fi
           done
+          # A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
+          # shellcheck disable=SC1091
+          testless() {
+            [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+          }
+          if [ "$count $files" = "0 0" ] && testless; then
+            echo "NOTE no tests yet: no shard reports to check, skipped."
+            exit 0
+          fi
           case "$count" in
             ''|*[!0-9]*|0*|??????????*)
               echo "invalid shard count: '$count'" >&2
@@ -150,10 +169,14 @@ jobs:
             exit 1
           fi
         displayName: Require every planned shard report
-      - bash: pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json
+      - bash: |
+          set -euo pipefail
+          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi
+          pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json
         displayName: Merge shard reports (one run that writes coverage/cobertura-coverage.xml, enforces the coverage floor and writes report/merged.json)
       - bash: |
           set -euo pipefail
+          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to count, skipped."; exit 0; fi
           node -e '
           const fs = require("node:fs");
           const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -175,8 +198,12 @@ jobs:
         displayName: Test count (the suite runs at least the tests in .claude/test-count.txt)
       - bash: |
           set -euo pipefail
+          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi
           target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}
           pipx run "diff-cover==$(diffCoverVersion)" coverage/cobertura-coverage.xml --compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt
         displayName: Changed-line coverage (>= 80%)
-      - bash: bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+      - bash: |
+          set -euo pipefail
+          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi
+          bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
         displayName: Changed source has covered lines (fails closed on an empty report)

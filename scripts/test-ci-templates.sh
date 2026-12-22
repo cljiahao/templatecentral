@@ -54,11 +54,14 @@ want = {
     "run":     ("Tests (", "Tests ("),
     "require": ("Require every planned shard report", "Require every planned shard report"),
     "count":   ("Require the merged test count", "Require the merged test count"),
+    "merge":   ("Merge shard reports", "Merge shard reports"),
+    "diffcover-run": ("Changed-line coverage", "Changed-line coverage"),
+    "diffcover-gate": ("Changed source has covered lines", "Changed source has covered lines"),
 }
 for k, (g, a) in want.items():
     scope = "test" if k == "run" else "coverage"
     open(f"{out}/{k}-gh.sh", "w").write(pick(gh[scope]["steps"], "run", "name", g))
-    open(f"{out}/{k}-az.sh", "w").write(az_text(pick(az[scope], "bash", "displayName", a)))
+    open(f"{out}/{k}-az.sh", "w").write(az_text(pick(az[scope], "bash", "displayName", a)).replace("$(diffCoverVersion)", "1"))
 PY2
 }
 extract_scripts "$CI_DIR"
@@ -140,6 +143,49 @@ for host in gh az; do
     for i in 1 2 3 4; do echo "$i $value 4" > "$T/rq/shard/plan-$i.txt"; done
     [[ "$(req_case "$host")" != 0 ]] && ok "$host require step fails on shard count '$value'" || bad "$host require step passed on shard count '$value'"
   done
+done
+
+# 2b. A TS project with no tests yet (the adoption state: scripts/lib.sh ts_no_tests and the recorded min_tests 1) passes
+#     the shard steps and every coverage step without running vitest or diff-cover; a recorded baseline above 1, a runner,
+#     a test:ci script or a test file is not that state and fails on zero test files as before.
+# testless_project <dir> <min_tests|none> <package.json>
+testless_project() {
+  rm -rf "$1" && mkdir -p "$1/scripts" "$1/.claude" "$1/shard"
+  cp "$REPO_ROOT/skills/scaffold/shared/template/scripts/lib.sh" "$1/scripts/lib.sh"
+  printf '%s\n' "$3" > "$1/package.json"
+  [[ "$2" == none ]] || printf '# baseline\nmin_tests %s\n' "$2" > "$1/.claude/test-count.txt"
+}
+# step_in <dir> <script> <shard> -> "<rc> <pnpm-and-pipx-calls>"
+step_in() {
+  local rc=0 runlog="$T/tl.log"
+  : > "$runlog"
+  ( cd "$1" && PATH="$T/planbin:$PATH" STUB_FILES=0 STUB_LIST="" STUB_RUNLOG="$runlog" SHARD="$3" SHARD_MAX=4 BASE_REF=main bash "$2" ) >/dev/null 2>&1 || rc=$?
+  echo "$rc $(grep -c . "$runlog" || true)"
+}
+cp "$T/planbin/pnpm" "$T/planbin/pipx"
+for host in gh az; do
+  P="$T/tl"
+  testless_project "$P" 1 '{"name":"a"}'
+  got=""
+  for i in 1 2 3 4; do got="$got$(step_in "$P" "$T/run-$host.sh" "$i")|$(cat "$P/shard/plan-$i.txt" 2>/dev/null || echo none);"; done
+  [[ "$got" == "0 0|1 0 0;0 0|2 0 0;0 0|3 0 0;0 0|4 0 0;" ]] && ok "$host shards of a testless project pass without running vitest" || bad "$host testless shards: $got"
+  for step in require merge count diffcover-run diffcover-gate; do
+    got=$(step_in "$P" "$T/$step-$host.sh" 1)
+    [[ "$got" == "0 0" ]] && ok "$host $step step passes on a testless project without running a tool" || bad "$host $step step on a testless project: $got"
+  done
+  printf 'min_tests 5\n' > "$P/.claude/test-count.txt"
+  got=$(step_in "$P" "$T/require-$host.sh" 1)
+  [[ "$got" == "1 0" ]] && ok "$host require step refuses testless plans when the recorded baseline is above 1" || bad "$host require step accepted testless plans over a baseline of 5: $got"
+  for case in '5|{"name":"a"}|baseline above 1' 'none|{"name":"a"}|no baseline file' '1|{"devDependencies":{"vitest":"1"}}|vitest dependency' '1|{"scripts":{"test:ci":"x"}}|test:ci script'; do
+    IFS='|' read -r min pkg label <<<"$case"
+    testless_project "$P" "$min" "$pkg"
+    got=$(step_in "$P" "$T/run-$host.sh" 1)
+    [[ "$got" == "1 0" && ! -e "$P/shard/plan-1.txt" ]] && ok "$host shard with zero test files fails: $label" || bad "$host shard with zero test files passed ($label): $got"
+  done
+  testless_project "$P" 1 '{"name":"a"}'
+  : > "$P/a.test.ts"
+  got=$(step_in "$P" "$T/run-$host.sh" 1)
+  [[ "$got" == "1 0" ]] && ok "$host shard with a test file that vitest does not list fails" || bad "$host shard passed with an unlisted test file: $got"
 done
 
 # merge_case <host> <merged-total> <merged-failed> <success> <shard-tests> <planned-files> — shards 1 and 2 each ran <shard-tests>
@@ -383,6 +429,16 @@ def gate_include_errors(rel, doc):
 # Exact step scripts of the shard, require and count steps (the behaviour tests in section 2 run the shipped scripts).
 GH_TEST = r'''set -euo pipefail
 mkdir -p shard/blob shard/counts
+# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
+# shellcheck disable=SC1091
+testless() {
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+}
+if testless; then
+  echo "NOTE no tests yet: this shard has nothing to run."
+  echo "$SHARD 0 0" > "shard/plan-$SHARD.txt"
+  exit 0
+fi
 files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
 case "$files" in
   ''|*[!0-9]*|0*)
@@ -400,6 +456,16 @@ pnpm exec vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresho
 '''
 AZ_TEST = r'''set -euo pipefail
 mkdir -p shard/blob shard/counts
+# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
+# shellcheck disable=SC1091
+testless() {
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+}
+if testless; then
+  echo "NOTE no tests yet: this shard has nothing to run."
+  echo "$(shard) 0 0" > "shard/plan-$(shard).txt"
+  exit 0
+fi
 files=$(pnpm exec vitest list --filesOnly --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).length')
 case "$files" in
   ''|*[!0-9]*|0*)
@@ -431,6 +497,15 @@ for i in $(seq 1 "$SHARD_MAX"); do
     exit 1
   fi
 done
+# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
+# shellcheck disable=SC1091
+testless() {
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+}
+if [ "$count $files" = "0 0" ] && testless; then
+  echo "NOTE no tests yet: no shard reports to check, skipped."
+  exit 0
+fi
 case "$count" in
   ''|*[!0-9]*|0*|??????????*)
     echo "invalid shard count: '$count'" >&2
@@ -472,6 +547,15 @@ for i in $(seq 1 "$(shardMax)"); do
     exit 1
   fi
 done
+# A project with no tests yet (the adoption state): the scripts/lib.sh ts_no_tests rule and a recorded min_tests of 1. A project with a higher count, a runner or a test file still fails.
+# shellcheck disable=SC1091
+testless() {
+  [ "$(awk '$1 == "min_tests" { print $2 }' .claude/test-count.txt)" = 1 ] && [ -f scripts/lib.sh ] && (. scripts/lib.sh && ts_no_tests .)
+}
+if [ "$count $files" = "0 0" ] && testless; then
+  echo "NOTE no tests yet: no shard reports to check, skipped."
+  exit 0
+fi
 case "$count" in
   ''|*[!0-9]*|0*|??????????*)
     echo "invalid shard count: '$count'" >&2
@@ -499,6 +583,7 @@ if [ "$found" != "$((count * 2))" ]; then
 fi
 '''
 COUNT_CHECK = r'''set -euo pipefail
+if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to count, skipped."; exit 0; fi
 node -e '
 const fs = require("node:fs");
 const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
@@ -558,14 +643,14 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('coverage merge',
                           'coverage',
                           'run',
-                          'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json'),
+                          'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi\npnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json\n'),
                          ('test count equality', 'coverage', 'run', COUNT_CHECK),
                          ('diff-cover at 80',
                           'coverage',
                           'run',
-                          'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage/cobertura-coverage.xml '
+                          'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\npipx run "diff-cover==${DIFF_COVER_VERSION}" coverage/cobertura-coverage.xml '
                           '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'),
-                         ('diffcover empty-report check', 'coverage', 'run', 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'),
+                         ('diffcover empty-report check', 'coverage', 'run', 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "$BASE_REF"\n'),
                          ('changelog check', 'changelog', 'run', 'bash .claude/ci-gates.sh changelog "$BASE_REF"'),
                          ('comment check', 'comment-hygiene', 'run', 'bash .claude/ci-gates.sh comments "$BASE_REF"'),
                          ('workarounds check', 'workarounds', 'run', 'bash .claude/ci-gates.sh workarounds "$BASE_REF"'),
@@ -664,16 +749,16 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                         ('coverage merge',
                          'coverage',
                          'bash',
-                         'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json'),
+                         'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi\npnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json --outputFile.json=report/merged.json\n'),
                         ('test count equality', 'coverage', 'bash', COUNT_CHECK),
                         ('diff-cover at 80',
                          'coverage',
                          'bash',
-                         'set -euo pipefail\n'
+                         'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n'
                          'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                          'pipx run "diff-cover==$(diffCoverVersion)" coverage/cobertura-coverage.xml '
                          '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'),
-                        ('diffcover empty-report check', 'coverage', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
+                        ('diffcover empty-report check', 'coverage', 'bash', 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n')]},
  'azure-py': {'file': 'azure-py/azure-pipelines.yml',
               'needs': {'gates': [], 'lint': [], 'tests': []},
               'gates': [('lint and format', 'lint', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
@@ -832,16 +917,16 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                       {'uses': 'actions/download-artifact',
                                        'with': {'pattern': 'vitest-shard-*', 'path': 'shard', 'merge-multiple': True}},
                                       {'run': GH_REQUIRE},
-                                      {'run': 'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
-                                              '--outputFile.json=report/merged.json'},
+                                      {'run': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi\npnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
+                                              '--outputFile.json=report/merged.json\n'},
                                       {'run': COUNT_CHECK},
                                       {'run': 'bash .claude/ci-gates.sh testcount'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'set -euo pipefail\npipx run "diff-cover==${DIFF_COVER_VERSION}" '
+                                       'run': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\npipx run "diff-cover==${DIFF_COVER_VERSION}" '
                                               'coverage/cobertura-coverage.xml '
                                               '--compare-branch="origin/${BASE_REF:-main}" --fail-under=80 | tee diff-cover.txt\n'},
                                       {'env': {'BASE_REF': '${{ github.base_ref }}'},
-                                       'run': 'bash .claude/ci-gates.sh diffcover "$BASE_REF"'}],
+                                       'run': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "$BASE_REF"\n'}],
                          'changelog': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                                        {'env': {'BASE_REF': '${{ github.base_ref }}',
                                                 'LABELS': "${{ join(github.event.pull_request.labels.*.name, ' ') "
@@ -911,16 +996,16 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                  'path': '$(Pipeline.Workspace)/shards'}},
                                      {'bash': AZ_COLLECT},
                                      {'bash': AZ_REQUIRE},
-                                     {'bash': 'pnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
-                                              '--outputFile.json=report/merged.json'},
+                                     {'bash': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to merge, skipped."; exit 0; fi\npnpm exec vitest run --merge-reports=shard/blob --coverage --reporter=json '
+                                              '--outputFile.json=report/merged.json\n'},
                                      {'bash': COUNT_CHECK},
                                      {'bash': 'bash .claude/ci-gates.sh testcount'},
-                                     {'bash': 'set -euo pipefail\n'
+                                     {'bash': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n'
                                               'target=${SYSTEM_PULLREQUEST_TARGETBRANCH:-main}\n'
                                               'pipx run "diff-cover==$(diffCoverVersion)" '
                                               'coverage/cobertura-coverage.xml '
                                               '--compare-branch="origin/${target#refs/heads/}" --fail-under=80 | tee diff-cover.txt\n'},
-                                     {'bash': 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'}]}},
+                                     {'bash': 'set -euo pipefail\nif [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to check, skipped."; exit 0; fi\nbash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'}]}},
  'github-py': {'jobs': {'gates': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
            'lint': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
            'tests': {'runs-on': 'ubuntu-latest', 'timeout-minutes': 20},
@@ -1362,7 +1447,7 @@ PY
   fi
 }
 mutate "|| true after diff-cover (github-ts)" github-ts/.github/workflows/ci.yml '--fail-under=80' '--fail-under=80 || true' static
-mutate "diff-cover pipe loses pipefail (github-ts)" github-ts/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
+mutate "diff-cover pipe loses pipefail (github-ts)" github-ts/.github/workflows/ci.yml '          set -euo pipefail\n          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n          pipx run' '          if [ "$(cat shard/plan-1.txt 2>/dev/null)" = "1 0 0" ]; then echo "NOTE no tests yet: nothing to cover, skipped."; exit 0; fi\n          pipx run' static "pipes without pipefail"
 mutate "diff-cover pipe loses pipefail (github-py)" github-py/.github/workflows/ci.yml '          set -euo pipefail\n          pipx run' '          pipx run' static "pipes without pipefail"
 mutate "continueOnError on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        continueOnError: true\n        displayName: Merge shard reports (one run' static
 mutate "condition: always() on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage' '        condition: always()\n        displayName: Changed-line coverage' static
@@ -1596,7 +1681,7 @@ mutate "jscpd step replaced (github-ts)" github-ts/.github/workflows/ci.yml 'run
 mutate "jscpd version unquoted, the SC2086 finding (github-py)" github-py/.github/workflows/ci.yml "npx --yes \"jscpd@\${JSCPD_VERSION}\"" "npx --yes jscpd@\${JSCPD_VERSION}" static "must be quoted"
 mutate "jscpd version unquoted, the SC2086 finding (azure-py)" azure-py/azure-pipelines.yml "npx --yes \"jscpd@\$(JSCPD_VERSION)\"" "npx --yes jscpd@\$(JSCPD_VERSION)" static "must be quoted"
 mutate "TC_LOCAL_RUN set on the diffcover step (github-py)" github-py/.github/workflows/ci.yml "run: bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" "run: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover \"\$BASE_REF\"" static "never set TC_LOCAL_RUN"
-mutate "TC_LOCAL_RUN set on the diffcover step (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash .claude/ci-gates.sh diffcover' '- bash: TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover' static "never set TC_LOCAL_RUN"
+mutate "TC_LOCAL_RUN set on the diffcover step (azure-ts)" azure-ts/azure-pipelines.yml '          bash .claude/ci-gates.sh diffcover' '          TC_LOCAL_RUN=1 bash .claude/ci-gates.sh diffcover' static "never set TC_LOCAL_RUN"
 mutate "jscpd step replaced (github-py)" github-py/.github/workflows/ci.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: bash scripts/check-shared-gates.sh duplication' '- bash: echo skipped' static
 mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes "jscpd@' 'echo skipped #' static
@@ -1610,7 +1695,7 @@ mutate "supplychain step removed (azure gates, used by azure-ts and azure-py)" a
 
 # 6b. pinned step options, defaults, step order, shard matrix, gate-include parameters
 mutate "working-directory on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)\n        env:' '      - name: Changed-line coverage (>= 80%)\n        working-directory: docs\n        env:' static "differ from the pinned ordered list"
-mutate "BASE_REF env changed on the diff-cover step (github-ts)" "github-ts/.github/workflows/ci.yml" "          BASE_REF: \${{ github.base_ref }}\n        run: |\n          set -euo pipefail\n          pipx run" "          BASE_REF: HEAD\n        run: |\n          set -euo pipefail\n          pipx run" "static" "differ from the pinned ordered list"
+mutate "BASE_REF env changed on the diff-cover step (github-ts)" "github-ts/.github/workflows/ci.yml" "          BASE_REF: \${{ github.base_ref }}\n        run: |\n          set -euo pipefail\n          if [ \"\$(cat shard/plan-1.txt 2>/dev/null)\" = \"1 0 0\" ]; then echo \"NOTE no tests yet: nothing to cover, skipped.\"; exit 0; fi\n          pipx run" "          BASE_REF: HEAD\n        run: |\n          set -euo pipefail\n          if [ \"\$(cat shard/plan-1.txt 2>/dev/null)\" = \"1 0 0\" ]; then echo \"NOTE no tests yet: nothing to cover, skipped.\"; exit 0; fi\n          pipx run" "static" "differ from the pinned ordered list"
 mutate "env added on the tests step (github-py)" github-py/.github/workflows/ci.yml '      - name: Tests (serial; pytest-cov writes coverage.xml)\n' '      - name: Tests (serial; pytest-cov writes coverage.xml)\n        env: { PYTEST_ADDOPTS: --co }\n' static "differ from the pinned ordered list"
 mutate "workingDirectory on the diff-cover step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Changed-line coverage (>= 80%)' '        workingDirectory: docs\n        displayName: Changed-line coverage (>= 80%)' static "differ from the pinned ordered list"
 mutate "count comparison neutered (github-ts)" github-ts/.github/workflows/ci.yml "process.exit(ok ? 0 : 1);" "process.exit(0);" static "required gate 'test count equality'"
