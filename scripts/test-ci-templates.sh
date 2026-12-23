@@ -743,6 +743,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                          ('lint and format', 'lint', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
                          ('typecheck', 'lint', 'run', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
                          ('import layers', 'lint', 'run', 'bash .claude/ci-gates.sh importlinter'),
+                         ('dead code frontend packages', 'lint', 'run', 'set -euo pipefail\n# A FastAPI root with a frontend folder: the dead-code gate runs knip there, so install the same folders it checks. With none, this does nothing.\nwhile IFS= read -r -d \'\' p <&3; do\n  if grep -Eq \'"(next|vite|@nestjs/core|knip)"\' "$p"; then\n    dir=$(dirname "$p")\n    pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n    if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "::error::$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the dead-code gate"; exit 1; fi\n    npm install -g "$pm" < /dev/null\n    (cd "$dir" && pnpm install --frozen-lockfile < /dev/null)\n  fi\ndone 3< <(git ls-files -z -- \'package.json\' \'*/package.json\')\n'),
                          ('dead code', 'lint', 'run', 'bash .claude/ci-gates.sh deadcode'),
                          ('jscpd', 'lint', 'run', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@${JSCPD_VERSION}" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
                          ('tests', 'tests', 'run', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
@@ -803,6 +804,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
               'gates': [('lint and format', 'lint', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'),
                         ('typecheck', 'lint', 'bash', 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'),
                         ('import layers', 'lint', 'bash', 'bash .claude/ci-gates.sh importlinter'),
+                        ('dead code frontend packages', 'lint', 'bash', 'set -euo pipefail\n# A FastAPI root with a frontend folder: the dead-code gate runs knip there, so install the same folders it checks. With none, this does nothing.\nwhile IFS= read -r -d \'\' p <&3; do\n  if grep -Eq \'"(next|vite|@nestjs/core|knip)"\' "$p"; then\n    dir=$(dirname "$p")\n    pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n    if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "##vso[task.logissue type=error]$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the dead-code gate"; exit 1; fi\n    npm install -g "$pm" < /dev/null\n    (cd "$dir" && pnpm install --frozen-lockfile < /dev/null)\n  fi\ndone 3< <(git ls-files -z -- \'package.json\' \'*/package.json\')\n'),
                         ('dead code', 'lint', 'bash', 'bash .claude/ci-gates.sh deadcode'),
                         ('jscpd', 'lint', 'bash', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@$(JSCPD_VERSION)" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
                         ('gates include', 'gates', 'template', 'azure-pipelines/templatecentral-gates.yml'),
@@ -1099,6 +1101,8 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                              'fi; bash scripts/gate-baselined.sh lint -- ruff check src/ "${t[@]}" && ruff format --check src/ "${t[@]}"'},
                      {'run': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
                      {'run': 'bash .claude/ci-gates.sh importlinter'},
+                     {'uses': 'actions/setup-node', 'with': {'node-version': '26', 'package-manager-cache': False}},
+                     {'run': 'set -euo pipefail\n# A FastAPI root with a frontend folder: the dead-code gate runs knip there, so install the same folders it checks. With none, this does nothing.\nwhile IFS= read -r -d \'\' p <&3; do\n  if grep -Eq \'"(next|vite|@nestjs/core|knip)"\' "$p"; then\n    dir=$(dirname "$p")\n    pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n    if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "::error::$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the dead-code gate"; exit 1; fi\n    npm install -g "$pm" < /dev/null\n    (cd "$dir" && pnpm install --frozen-lockfile < /dev/null)\n  fi\ndone 3< <(git ls-files -z -- \'package.json\' \'*/package.json\')\n'},
                      {'run': 'bash .claude/ci-gates.sh deadcode'}],
             'tests': [{'uses': 'actions/checkout', 'with': {'fetch-depth': 0, 'persist-credentials': False}},
                       {'uses': 'actions/setup-python',
@@ -1208,6 +1212,8 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                               '"${t[@]}"'},
                      {'bash': 'bash scripts/gate-baselined.sh types -- python -I -m pyright src/'},
                      {'bash': 'bash .claude/ci-gates.sh importlinter'},
+                     {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
+                     {'bash': 'set -euo pipefail\n# A FastAPI root with a frontend folder: the dead-code gate runs knip there, so install the same folders it checks. With none, this does nothing.\nwhile IFS= read -r -d \'\' p <&3; do\n  if grep -Eq \'"(next|vite|@nestjs/core|knip)"\' "$p"; then\n    dir=$(dirname "$p")\n    pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n    if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "##vso[task.logissue type=error]$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the dead-code gate"; exit 1; fi\n    npm install -g "$pm" < /dev/null\n    (cd "$dir" && pnpm install --frozen-lockfile < /dev/null)\n  fi\ndone 3< <(git ls-files -z -- \'package.json\' \'*/package.json\')\n'},
                      {'bash': 'bash .claude/ci-gates.sh deadcode'}],
             'tests': [{'checkout': 'self', 'fetchDepth': 0},
                       {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
@@ -1990,6 +1996,35 @@ for h in gh az; do
   front_repo - "$ROW"; printf '{}\n' > "$T/front/frontend/package.json"; front_run $h; front_is "$h frontend step: no exact packageManager is refused" 1 "" "needs an exact packageManager"
   front_repo - "$ROW"; front_run $h gone; front_is "$h frontend step: a base branch that is not fetched fails" 1 "" "origin/gone not found"
   front_repo - "$ROW"; front_run $h ""; front_is "$h frontend step: a push build reads origin/main" 0 frontend ""
+done
+
+# Python CI "Frontend packages for the dead-code gate": installs every folder check-dead-code.sh checks with knip, and no other.
+python3 - "$CI_DIR" "$T" <<'PY4'
+import sys, yaml
+root, out = sys.argv[1:3]
+gh = yaml.safe_load(open(f"{root}/github-py/.github/workflows/ci.yml"))["jobs"]["lint"]["steps"]
+az = next(j for j in yaml.safe_load(open(f"{root}/azure-py/azure-pipelines.yml"))["jobs"] if j["job"] == "lint")["steps"]
+open(f"{out}/knip-gh.sh", "w").write(next(x["run"] for x in gh if x.get("name") == "Frontend packages for the dead-code gate"))
+open(f"{out}/knip-az.sh", "w").write(next(x["bash"] for x in az if x.get("displayName") == "Frontend packages for the dead-code gate"))
+PY4
+knip_repo() { # knip_repo <folder> <package.json>...: pairs, committed
+  rm -rf "$T/knip" && mkdir -p "$T/knip"
+  while [ $# -gt 1 ]; do mkdir -p "$T/knip/$1" && printf '%s\n' "$2" > "$T/knip/$1/package.json"; shift 2; done
+  "${FG[@]}" -C "$T/knip" init -q -b main && "${FG[@]}" -C "$T/knip" add -A && "${FG[@]}" -C "$T/knip" commit -q --allow-empty -m base
+}
+knip_is() { # knip_is <label> <gh|az> <rc> <install log> <text in output>
+  : > "$T/front.log"; local out rc=0 log
+  out=$(cd "$T/knip" && env FRONT_LOG="$T/front.log" PATH="$T/frontbin:$PATH" bash "$T/knip-$2.sh" 2>&1) || rc=$?
+  log=$(tr '\n' ';' < "$T/front.log")
+  if [[ "$rc" == "$3" && "$log" == "$4" && "$out" == *"$5"* ]]; then ok "$2 $1"; else bad "$2 $1: rc=$rc log=[$log] out=$out"; fi
+}
+VITE='{"packageManager":"pnpm@12.1.0+sha512.abc","devDependencies":{"vite":"^8"}}'
+for h in gh az; do
+  knip_repo; knip_is "dead-code packages: no package.json does nothing" $h 0 "" ""
+  knip_repo tools '{"dependencies":{"left-pad":"1"}}'; knip_is "dead-code packages: a folder knip does not check is left alone" $h 0 "" ""
+  knip_repo frontend "$VITE"; knip_is "dead-code packages: a frontend folder gets a frozen install" $h 0 "npm install -g pnpm@12.1.0;pnpm install --frozen-lockfile in frontend;" ""
+  knip_repo web "$VITE" admin "$VITE"; knip_is "dead-code packages: every frontend folder is installed" $h 0 "npm install -g pnpm@12.1.0;pnpm install --frozen-lockfile in admin;npm install -g pnpm@12.1.0;pnpm install --frozen-lockfile in web;" ""
+  knip_repo frontend '{"devDependencies":{"vite":"^8"}}'; knip_is "dead-code packages: no exact packageManager is refused" $h 1 "" "needs an exact packageManager"
 done
 
 # 5. actionlint (runs shellcheck on every run block) on the GitHub templates; shellcheck on the Azure bash blocks with each macro stubbed as a variable.

@@ -1,0 +1,5 @@
+- `migrate` adopt: legacy source is formatted on the base branch in its own pull request before anything else is written, and the adoption branch is cut after it, so it needs no rebase and the formatting commit never touches a lockfile.
+- `migrate` refresh: a project whose `ruff format --check` fails on the base now has the same format-on-base route before `--apply`.
+- The FastAPI CI lint job installs the frontend folder's packages from its lockfile before the dead-code gate, which needs knip there.
+- A dead-code baseline is no longer recorded or forgiven when one of the apps could not be checked; the gate now prints that app's cause.
+- `migrate` adopt docs: the FastAPI section covers the frontend folder's knip setup, the `GET /health` route and its test, `smoke.conf` on a first adoption, an empty `.env.example`, and the baseline row a pre-commit auto-fix leaves; the refresh guide's `smoke.conf` advice now fits a base with no checker.

@@ -737,5 +737,28 @@ else
   echo "FAIL PY fixture did not take the python route: $(printf '%s' "$out" | head -n 3)"; fail=1
 fi
 
+# ---- dead code: an app that could not be checked is never recorded or forgiven, whatever another app found ----
+dead_proj() { # dead_proj <name> <check output line>...: a project whose check-dead-code.sh prints those lines and exits 1
+  local d; d=$(newproj "$1"); shift; mkdir -p "$d/scripts"
+  cp "$(dirname "$G")/lib.sh" "$d/scripts/lib.sh"
+  { echo '#!/usr/bin/env bash'; printf 'printf "%%s\\n" %q >&2\n' "$@"; echo 'exit 1'; } >"$d/scripts/check-dead-code.sh"
+  echo "$d"
+}
+NOKNIP='check-dead-code: FAIL: frontend: no knip.json or knip.jsonc, so no dead-code rule is enforced.'
+VULT='src/core/a.py:3: unused function (60% confidence)'
+P=$(dead_proj dcok "$VULT")
+out=$(gb "$P" run record deadcode); check "dead code control: findings only are recorded" 0 $?
+contains "dead code control: the vulture row is in the baseline" "deadcode${tab}src/core/a.py${tab}1" "$(cat "$P/$BL")"
+P=$(dead_proj dcfail "$NOKNIP")
+out=$(gb "$P" run record deadcode); check "dead code: an unchecked app alone refuses the record" 1 $?
+contains "dead code: the refusal names the cause" "frontend: no knip.json or knip.jsonc" "$out"
+P=$(dead_proj dcmix "$VULT" "$NOKNIP")
+out=$(gb "$P" run record deadcode); check "dead code: an unchecked app beside findings refuses the record" 1 $?
+contains "dead code: the mixed refusal names the cause" "frontend: no knip.json or knip.jsonc" "$out"
+absent "dead code: nothing is recorded from the partial run" "src/core/a.py" "$(cat "$P/$BL" 2>/dev/null)"
+printf '%s\n' "$VULT" | gb "$(newproj dcapply)" record deadcode colon >/dev/null
+printf '%s\n' "$VULT" | gb "$T/dcapply" check deadcode colon >/dev/null; check "dead code control: a recorded finding passes" 0 $?
+out=$(printf '%s\n%s\n' "$VULT" "$NOKNIP" | gb "$T/dcapply" check deadcode colon --rc 1); check "dead code: a recorded finding does not forgive an unchecked app" 1 $?
+
 if [ "$fail" -eq 0 ]; then echo "migrate-baseline: all probes passed"; else echo "migrate-baseline: FAILED"; fi
 exit "$fail"

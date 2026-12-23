@@ -191,10 +191,20 @@ for f in "$SK"/scaffold/shared/template-ci/github-py/.github/workflows/ci.yml "$
 done
 # shellcheck disable=SC2016 # literal doc text
 {
-grep "^7\. Scaffold ruff set:" "$DOC" > "$D/step"; has "$D/step" 'ruff format src/ $(bash <skill-dir>/../scaffold/shared/template-py/scripts/py-test-dirs.sh)' "fastapi step 7 formats the paths CI checks"
-has "$D/step" 'merge it into the base branch before the adoption pull request is opened' "fastapi step 7 lands the formatting on the base first"
-has "$D/step" 'rebase the adoption branch on that base, before step 11' "fastapi step 7 rebases before the baseline run"
-grep "^6a\. " "$DOC" > "$D/step"; has "$D/step" 'merge it into the base branch before the adoption pull request is opened' "TypeScript step 6a lands the formatting on the base first"
+cp "$SK/migrate/general/format-base.md" "$D/step"
+has "$D/step" 'ruff format src/ $(bash <skill-dir>/../scaffold/shared/template-py/scripts/py-test-dirs.sh)' "the format section formats the paths CI checks"
+has "$D/step" 'merge it into the base branch before the adoption pull request is opened' "the formatting lands on the base first"
+has "$D/step" 'cut the adoption branch from it' "the adoption branch is cut after the formatting"
+has "$D/step" 'pnpm-lock.yaml' "the format run keeps the lockfile out"
+has "$SK/migrate/general/implementation.md" 'do it before anything writes a file' "Phase 3 A formats before anything is written"
+has "$D/step" 'no dependency or setting changes' "config files may be reformatted, settings and lockfiles may not change"
+has "$SK/migrate/general/implementation.md" 'User A → load `general/format-base.md`' "the Phase 0 seed formats on the base too"
+has "$SK/migrate/general/adopt-install.md" 'when `.claude/gate-baseline.txt` exists' "the prune step needs a baseline file"
+has "$SK/migrate/general/harness-refresh.md" '[format-base.md](format-base.md)' "the refresh route has the same step, before apply"
+lacks "$DOC" 'rebase the adoption branch' "no step asks for a rebase"
+grep "^9\. Dead-code gate" "$DOC" > "$D/step"; has "$D/step" '<folder>/knip.jsonc' "fastapi step 9 gives a frontend folder its knip config"
+grep "^5a\. Smoke" "$DOC" > "$D/step"; has "$D/step" 'GET /health' "fastapi smoke names the health route"
+has "$DOC" 'create it empty' "an app with no variables still gets .env.example"
 step 11; has "$D/step" 'after Phase 4 Step 4f-3 has written `.claude/harness.json`, and before Step 4f-4' "step 11 states its order against Phase 4"
 }
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"

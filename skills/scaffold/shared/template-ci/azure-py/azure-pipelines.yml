@@ -119,6 +119,22 @@ jobs:
         displayName: Typecheck
       - bash: bash .claude/ci-gates.sh importlinter
         displayName: Import layers (import-linter enforces docs/architecture.md)
+      - task: NodeTool@0
+        inputs: { versionSpec: "26.x" }
+        displayName: Node 26
+      - bash: |
+          set -euo pipefail
+          # A FastAPI root with a frontend folder: the dead-code gate runs knip there, so install the same folders it checks. With none, this does nothing.
+          while IFS= read -r -d '' p <&3; do
+            if grep -Eq '"(next|vite|@nestjs/core|knip)"' "$p"; then
+              dir=$(dirname "$p")
+              pm=$(cd "$dir" && node -p 'String(require("./package.json").packageManager).split("+")[0]')
+              if ! [[ $pm =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "##vso[task.logissue type=error]$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the dead-code gate"; exit 1; fi
+              npm install -g "$pm" < /dev/null
+              (cd "$dir" && pnpm install --frozen-lockfile < /dev/null)
+            fi
+          done 3< <(git ls-files -z -- 'package.json' '*/package.json')
+        displayName: Frontend packages for the dead-code gate
       - bash: bash .claude/ci-gates.sh deadcode
         displayName: Dead code (vulture finds unused functions and classes)
   - job: tests
