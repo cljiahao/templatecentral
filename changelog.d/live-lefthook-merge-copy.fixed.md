@@ -1,0 +1,1 @@
+- The live check no longer reports the harness refresh's waiting `lefthook.yml.templatecentral-new` as a second Lefthook config.
