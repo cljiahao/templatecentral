@@ -378,7 +378,6 @@ check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
 
 # The .claude/.harness-base/ mirror holds the refresh's three-way merge copies: no gate reads a setting from it, so the ratchet does not judge it, and the harness-base step reports a hand edit. Every name the ratchet judges is put in the mirror here.
 HB=.claude/.harness-base
-MIRROR_NAMES="scripts/gate-baselined.sh scripts/check-change-size.sh scripts/test-budget.sh .claude/gates.txt .claude/bundle-budget.txt .claude/gate-baseline.txt .claude/complexity-ignore-allow.txt vitest.config.ts vite.config.ts jest.config.js eslint.config.mjs tsconfig.json pyrightconfig.json knip.json knip.jsonc pyproject.toml .coveragerc .jscpd.json test-count.txt smoke.conf"
 # strong <dir> / weak <dir>: write under <dir> every judged name with a value, then a weaker value of it (or the file gone).
 strong() {
   local d=$1
