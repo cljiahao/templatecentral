@@ -6,6 +6,7 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SEED="$REPO_ROOT/skills/scaffold/shared/template/scripts"
+SEEDT="$REPO_ROOT/skills/scaffold/shared/template"
 PASS=0
 FAIL=0
 # shellcheck source=scripts/assert-lib.sh
@@ -375,6 +376,118 @@ check 1 "$EC" "wrapper refresh: a tab-named copy of the edited wrapper does not 
 mkr wrap_refresh_same samever
 check 1 "$EC" "wrapper refresh: no newer version still flags ($OUT)"
 
+# The .claude/.harness-base/ mirror holds the refresh's three-way merge copies: no gate reads a setting from it, so the ratchet does not judge it, and the harness-base step reports a hand edit. Every name the ratchet judges is put in the mirror here.
+HB=.claude/.harness-base
+MIRROR_NAMES="scripts/gate-baselined.sh scripts/check-change-size.sh scripts/test-budget.sh .claude/gates.txt .claude/bundle-budget.txt .claude/gate-baseline.txt .claude/complexity-ignore-allow.txt vitest.config.ts vite.config.ts jest.config.js eslint.config.mjs tsconfig.json pyrightconfig.json knip.json knip.jsonc pyproject.toml .coveragerc .jscpd.json test-count.txt smoke.conf"
+# strong <dir> / weak <dir>: write under <dir> every judged name with a value, then a weaker value of it (or the file gone).
+strong() {
+  local d=$1
+  mkdir -p "$d/scripts" "$d/.claude"
+  cp "$SEED/gate-baselined.sh" "$d/scripts/"
+  # shellcheck disable=SC2016
+  printf 'MAX=${CHANGE_SIZE_MAX_LINES:-800}\n' > "$d/scripts/check-change-size.sh"
+  # shellcheck disable=SC2016
+  printf 'R=${TEST_BUDGET_MAX_RATIO-1}\n' > "$d/scripts/test-budget.sh"
+  printf 'lint\tbash scripts/check-lint.sh\ntypes\tbash scripts/check-types.sh\n' > "$d/.claude/gates.txt"
+  printf 'max_gzip_kb 200\n' > "$d/.claude/bundle-budget.txt"
+  printf 'export default { test: { coverage: { thresholds: { lines: 80 } } } }\n' > "$d/vitest.config.ts"
+  cp "$d/vitest.config.ts" "$d/vite.config.ts"
+  cp "$d/vitest.config.ts" "$d/jest.config.js"
+  printf 'export default [{ rules: { semi: "error" } }]\n' > "$d/eslint.config.mjs"
+  printf '{ "compilerOptions": { "strict": true } }\n' > "$d/tsconfig.json"
+  printf '{ "typeCheckingMode": "strict" }\n' > "$d/pyrightconfig.json"
+  printf '{}\n' > "$d/knip.json"; printf '{}\n' > "$d/knip.jsonc"
+  printf '[tool.coverage.report]\nfail_under = 80\n' > "$d/pyproject.toml"
+  printf '[report]\nfail_under = 80\n' > "$d/.coveragerc"
+  printf '{ "threshold": 3 }\n' > "$d/.jscpd.json"
+  printf 'min_tests 10\n' > "$d/test-count.txt"
+}
+weak() {
+  local d=$1
+  echo '# refreshed' >> "$d/scripts/gate-baselined.sh"
+  rm -f "$d/scripts/check-change-size.sh" "$d/.claude/bundle-budget.txt" "$d/knip.json" "$d/knip.jsonc"
+  # shellcheck disable=SC2016
+  printf 'R=${TEST_BUDGET_MAX_RATIO-9}\n' > "$d/scripts/test-budget.sh"
+  printf 'lint\tbash scripts/check-lint.sh\n' > "$d/.claude/gates.txt"
+  printf '# templatecentral gate baseline v3\n' > "$d/.claude/gate-baseline.txt"
+  printf 'src\n' > "$d/.claude/complexity-ignore-allow.txt"
+  printf 'export default { test: { coverage: { thresholds: { lines: 1 } } } }\n' > "$d/vitest.config.ts"
+  cp "$d/vitest.config.ts" "$d/vite.config.ts"
+  cp "$d/vitest.config.ts" "$d/jest.config.js"
+  printf 'export default [{ rules: { semi: "off" } }]\n' > "$d/eslint.config.mjs"
+  printf '{ "compilerOptions": { "strict": false } }\n' > "$d/tsconfig.json"
+  printf '{ "typeCheckingMode": "off" }\n' > "$d/pyrightconfig.json"
+  printf '[tool.coverage.report]\nfail_under = 1\n' > "$d/pyproject.toml"
+  printf '[report]\nfail_under = 1\n' > "$d/.coveragerc"
+  printf '{ "threshold": 30 }\n' > "$d/.jscpd.json"
+  printf 'min_tests 1\n' > "$d/test-count.txt"
+  printf 'smoke_skip=needs a database\n' > "$d/smoke.conf"
+}
+# mkm <name> [project prefix]: a harness at 8.0.0 with a full mirror, on main and on feat.
+mkm() {
+  local w="$T/$1" pr="$T/$1${2:+/$2}"
+  mk "$1"; git -C "$w" checkout -q main
+  mkdir -p "$pr/scripts" "$pr/.claude"
+  cp "$SEED/gate-baselined.sh" "$pr/scripts/"; [ -z "${2:-}" ] || cp "$w/scripts/other-gate.sh" "$pr/scripts/"; cp "$w/scripts/other-gate.sh" "$pr/scripts/other.sh"
+  put_manifest "$pr" 8.0.0
+  strong "$pr/$HB"
+  git -C "$w" add -A; git -C "$w" commit -q -m harness; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
+}
+# refresh <name> [project prefix]: the wrapper and its mirror move to a newer version, and every other mirror file changes, appears or goes.
+refresh() {
+  local w="$T/$1" pr="$T/$1${2:+/$2}"
+  echo '# refreshed' >> "$pr/scripts/gate-baselined.sh"
+  put_manifest "$pr" 8.1.0
+  weak "$pr/$HB"
+  cp "$pr/scripts/gate-baselined.sh" "$pr/$HB/scripts/gate-baselined.sh"
+  git -C "$w" add -A; git -C "$w" commit -q -m refresh; run "$w"
+}
+for pr in "" app; do
+  n="mirror_refresh${pr:+_nested}"
+  mkm "$n" "$pr"; refresh "$n" "$pr"
+  check 0 "$EC" "$n: a granted refresh that changes the wrapper and the mirror passes ($OUT)"
+  check 0 "$(printf '%s\n' "$OUT" | grep -c -F '.harness-base')" "$n: no finding names the mirror ($OUT)"
+done
+
+# No grant: the real wrapper is judged, with or without the mirror moving along.
+for pr in "" app; do
+  n="mirror_nogrant${pr:+_nested}"; p="${pr:+$pr/}"
+  mkm "$n" "$pr"
+  edit "$T/$n" bash -c "printf x >> ${p}scripts/gate-baselined.sh; printf x >> ${p}$HB/scripts/gate-baselined.sh"; run "$T/$n"
+  check 1 "$EC" "$n: a changed wrapper without a grant is flagged ($OUT)"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F "WEAKENED ${p}scripts/gate-baselined.sh: the gate wrapper is changed")" "$n: the finding names the real wrapper ($OUT)"
+done
+
+# A look-alike of the mirror folder is judged like any other folder.
+alike=0
+for d in .claude/.harness-base-x foo.claude/.harness-base .harness-base .claude/.HARNESS-BASE .claude/harness-base; do
+  alike=$((alike + 1)); n="mirror_alike_$alike" # numbered: folder names that differ only in case collide on macOS
+  mk "$n"; git -C "$T/$n" checkout -q main; mkdir -p "$T/$n/$d/scripts"; cp "$SEED/gate-baselined.sh" "$T/$n/$d/scripts/"; git -C "$T/$n" add -A; git -C "$T/$n" commit -q -m alike; git -C "$T/$n" checkout -q feat; git -C "$T/$n" merge -q --ff-only main
+  edit "$T/$n" bash -c "printf x >> $d/scripts/gate-baselined.sh"; run "$T/$n"
+  check 1 "$(printf '%s\n' "$OUT" | grep -c -F "WEAKENED $d/scripts/gate-baselined.sh: the gate wrapper is changed")" "$n: a look-alike folder is judged ($OUT)"
+done
+
+# Real configs next to the mirror are judged, whether the mirror moved or not.
+for moved in still moved; do
+  for row in "vitest.config.ts|s/lines: 80/lines: 1/|coverage floor lowered" "tsconfig.json|s/true/false/|strict is turned off" "test-count.txt|s/10/1/|test-count minimum lowered"; do
+    IFS='|' read -r f sedx want <<< "$row"
+    n="mirror_real_${moved}_${f%%.*}"
+    mkm "$n"
+    extra=:; [ "$moved" = still ] || extra="sed -i.b '$sedx' $HB/$f; rm -f $HB/$f.b"
+    edit "$T/$n" bash -c "sed -i.b '$sedx' $f; rm -f $f.b; $extra"; run "$T/$n"
+    check 1 "$(printf '%s\n' "$OUT" | grep -c -F "WEAKENED $f: $want")" "$n: the real file is flagged ($OUT)"
+    check 0 "$(printf '%s\n' "$OUT" | grep -c -F '.harness-base')" "$n: the mirror is not flagged ($OUT)"
+  done
+done
+
+# A hand edit of the mirror with no refresh is the harness-base step's finding.
+mkm mirror_hand; w="$T/mirror_hand"
+git -C "$w" checkout -q main; cp "$SEEDT/.claude/verify-harness.sh" "$w/.claude/"; git -C "$w" add -A; git -C "$w" commit -q -m verify; git -C "$w" checkout -q feat; git -C "$w" merge -q --ff-only main
+edit "$w" bash -c "printf x >> $HB/scripts/gate-baselined.sh"
+OUT=$(cd "$w" && bash .claude/verify-harness.sh --base main 2>&1); EC=$?
+check 1 "$EC" "mirror hand edit: the harness-base step fails ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c -F "CHANGED vs base: $HB/scripts/gate-baselined.sh")" "mirror hand edit: the step names the mirror file ($OUT)"
+
 # (h) eslint sonarjs/cognitive-complexity: limit may not rise, severity may not drop, the literal form must stay.
 cog_cfg() { printf 'export default [{ rules: {\n  %s\n  semi: "error",\n} }];\n' "$1"; }
 # cog <name> <exit> <text> <base rule line|-> <head rule line|-> [file]: base config at main, head config on feat.
@@ -487,7 +600,6 @@ for f in scripts/seeded-diff.sh scripts/seeded-files.sh scripts/set-coverage-flo
 done
 
 # Adoption base with no harness and no guarded files: the ratchet has nothing to compare, passes with a NOTE; a broken checker still fails.
-SEEDT="$SEED/.."
 mkdir "$T/legacy" && git init -q -b main "$T/legacy" && printf 'print(1)\n' > "$T/legacy/app.py"
 git -C "$T/legacy" add -A && git -C "$T/legacy" commit -q -m legacy && git -C "$T/legacy" checkout -q -b adopt
 mkdir -p "$T/legacy/scripts" "$T/legacy/.claude"
