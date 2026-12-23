@@ -1,0 +1,1 @@
+- The gate ratchet no longer says that the `allow-gate-change` label waives a change to `scripts/gate-baselined.sh`: that file enforces the gates, so it needs the owner review that branch protection requires. The migrate and harness docs no longer ask for the label where it has no effect.
