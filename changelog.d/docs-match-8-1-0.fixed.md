@@ -1,1 +1,2 @@
 - README and other docs now match the code: plugin update against harness refresh, 8.x support, adapter guard lists, the git-hook guard's limits and the skill count.
+- `SECURITY.md`: 7.x is no longer supported.
