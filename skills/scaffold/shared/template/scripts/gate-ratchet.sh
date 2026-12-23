@@ -491,7 +491,7 @@ done < <(gr -Ei '(^|/)[.]claude/complexity-ignore-allow[.]txt$' "$wd/head.paths"
 
 [ ! -e "$wd/grep.err" ] || die "grep failed inside a pipe (exit 2 or more); no verdict can be given"
 if [ "$weak" -ne 0 ]; then
-  echo "gate-ratchet: a gate is weaker than at the merge base (findings above). Fix: put each named setting back to its merge-base value (git diff ${mb:0:12} -- <file>)." >&2
+  echo "gate-ratchet: a gate is weaker than at the merge base (findings above). Fix: put each named setting back to its merge-base value (git diff ${mb:0:12} -- <file>). Where the merge base has no value (this change adds the setting, entry or file), remove the addition; if it must stay, the repository owner reviews it and adds the allow-gate-change label." >&2
   exit 1
 fi
 echo "gate-ratchet: ok, no gate is weaker than at the merge base ${mb:0:12}"

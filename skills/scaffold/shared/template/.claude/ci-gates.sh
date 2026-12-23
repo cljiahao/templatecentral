@@ -729,7 +729,7 @@ JS
     if [ ! -f pyproject.toml ] && ts_no_tests .; then echo "diffcover: skipped: no tests yet (no test:ci script, no vitest or jest dependency, no test file)"; exit 0; fi
     # report_lines(path): {real path of each file the Cobertura report lists: {line number: hits}}. A file name is relative to one of the report's <source> folders (the working folder when it has none). A name that exists under two of them (main.py under . and under src) does not say which file was measured: such a file maps to None unless another entry names it alone.
     REPORT_PY='
-import os, sys
+import ast, os, sys, warnings
 import xml.etree.ElementTree as ET
 def report_lines(report):
     root = ET.parse(report).getroot()
@@ -874,7 +874,23 @@ added = {}
 for row in sys.stdin.read().splitlines():
     name, app, number, code = row.rsplit("\t", 3)
     added.setdefault((name, app == "1"), {})[int(number)] = code == "1"
-unlisted, bad = [], 0
+# docstring_lines <file>: the lines of bare string statements. It only picks the pass message, so no failure to parse may change the verdict.
+def docstring_lines(name):
+    try:
+        with open(name, "rb") as fh, warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(fh.read())
+        return {
+            n
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+            for n in range(node.lineno, node.end_lineno + 1)
+        }
+    except Exception:
+        return set()
+
+
+unlisted, bad, borrowed = [], 0, False
 for (name, app), rows in added.items():
     if unclear_file(found, name, report):
         bad = 1
@@ -888,6 +904,7 @@ for (name, app), rows in added.items():
     if nothing and any(n in listed for n in rows):
         unlisted.append(name)
         continue
+    doc = None
     for n, code in sorted(rows.items()):
         above = [k for k in listed if k < n]
         if not code or n in listed or not above:
@@ -897,12 +914,21 @@ for (name, app), rows in added.items():
             print("diffcover: %s line %d changes the statement that starts at line %d, which no test runs" % (name, n, start))
             bad = 1
             break
+        if nothing and not borrowed:
+            if doc is None:
+                doc = docstring_lines(name)
+            borrowed = n not in doc
 if unlisted:
     print("diffcover: source changed but the coverage report has no lines for it (%s). The tests did not run with coverage, or the report is stale or does not include that folder (vitest coverage.include, pytest --cov); fix that and regenerate it. Do not exclude the files." % " ".join(sorted(unlisted)))
     bad = 1
+if nothing and not bad:
+    if borrowed:
+        print("diffcover: the changed lines add no statement to the coverage report; each one continues a statement that the tests ran, or is a docstring, string or type line - passed")
+    else:
+        print("diffcover: the changed lines hold nothing to run (docstring, string or type only) - passed")
 sys.exit(bad)
 ' "$report" "$nothing" || fail "changed lines are not covered or not measured (above); add tests or measure the folder"
-      if [ "$nothing" -eq 1 ]; then echo "diffcover: the changed lines hold nothing to run (docstring, string or type only) — passed"; exit 0; fi
+      if [ "$nothing" -eq 1 ]; then exit 0; fi
     fi
     echo "diffcover: the coverage report covers the changed source lines"
     ;;
@@ -925,7 +951,13 @@ sys.exit(bad)
     . scripts/lib.sh
     # The pinned, checksum-verified hadolint comes from ensure_hadolint in scripts/lib.sh; gate-baseline.sh uses the same one.
     ensure_hadolint || fail "$HL_ERR"
-    bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above). Findings that were already there before this change are recorded once, on a machine with hadolint installed: bash scripts/gate-baseline.sh run record dockerfile, then commit .claude/gate-baseline.txt."
+    # record refuses to raise a gate that already has a row, so the advised command depends on the baseline.
+    if grep -q "^dockerfile$(printf '\t')" .claude/gate-baseline.txt 2> /dev/null; then
+      df_fix="The baseline already has dockerfile findings, so they cannot be recorded again: fix the new ones. If they were there before this change and were missed (hadolint was not available when the baseline was recorded), only the repository owner can accept them: on a machine with hadolint installed run bash scripts/gate-baseline.sh run rebaseline dockerfile, commit .claude/gate-baseline.txt, then the owner reviews the raised counts and adds the allow-gate-change label."
+    else
+      df_fix="Findings that were already there before this change are recorded once, on a machine with hadolint installed: bash scripts/gate-baseline.sh run record dockerfile, then commit .claude/gate-baseline.txt; the repository owner reviews the added counts and adds the allow-gate-change label."
+    fi
+    bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above). $df_fix"
     ;;
   licences)
     gate_script scripts/check-licences.sh

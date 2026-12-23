@@ -116,6 +116,11 @@ for st in nextjs vite-react nestjs fastapi; do
   run_docs "$n"
   check 1 "$EC" "second_copy[$st]: a further copy of a recorded finding fails"
 
+  # a run on one file says nothing about the rows of files it did not read
+  run_docs "$d" AGENTS.md
+  check 0 "$EC" "one_file[$st]: a run on a file with no rows passes ($OUT)"
+  lacks 'REMOVABLE|run prune docs' "$OUT" "one_file[$st]: no prune hint for a file that was not read"
+
   # a fixed link leaves a stale entry: reported, passes, and prune drops it
   n="$T/fixed-$st"
   cp -R "$d" "$n"
@@ -123,6 +128,8 @@ for st in nextjs vite-react nestjs fastapi; do
   run_docs "$n"
   check 0 "$EC" "fixed[$st]: a fixed link passes"
   has 'REMOVABLE docs: docs/guide\.md: baseline 1, found 0' "$OUT" "fixed[$st]: the stale entry is reported"
+  run_docs "$n" docs/guide.md
+  has 'REMOVABLE docs: docs/guide\.md: baseline 1, found 0' "$OUT" "fixed_files[$st]: a run on the fixed file reports its stale entry"
   (cd "$n" && bash scripts/gate-baseline.sh run prune docs > /dev/null 2>&1)
   check 0 "$(grep -c '^docs	docs/guide.md' "$n/.claude/gate-baseline.txt")" "fixed_prune[$st]: prune drops the entry"
   printf '# Guide\n\nOld setup is in [setup](setup-old.md).\n' > "$n/docs/guide.md"
