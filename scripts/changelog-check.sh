@@ -41,9 +41,11 @@
 #   pristine-hashes.txt is regenerated from the tag after the release, not in the release PR.
 #
 #   Fold PR (a CHANGELOG.md change with both version values unchanged and the top release heading
-#   the same as at the merge base): folds every fragment into that existing top section, to
-#   re-release a version whose tag is moved. Tried first; when a rule fails, the failures print and
-#   the release rules above then fail (no bump). Rules, each reported as "fold rule N":
+#   the same as at the merge base): folds every fragment into that existing top section. Only for a
+#   version that is not published as an immutable GitHub release, because GitHub locks the tag of
+#   such a release; after that, ship a new version with a release PR. Tried first; when a rule
+#   fails, the failures print and the release rules above then fail (no bump). Rules, each reported
+#   as "fold rule N":
 #     1. CHANGELOG.md is modified in place: status M, regular file.
 #     2. Nothing under changelog.d/ is added or modified; the deleted fragments equal the set at
 #        the merge base (at least one, none left); README.md is never deleted.
