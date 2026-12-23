@@ -204,9 +204,17 @@ GATE=
 TOOL=
 # load <adapter> <rc>: stdin through the adapter; $W/cur.tsv gets "file TAB count TAB src", sorted. Returns 1 (saying why) when the tool failed with no finding it can read.
 load() {
-  parse "$1" >"$W/raw.tsv"
+  cat >"$W/load.in"
+  # A dead-code app that could not be checked (no config, tool missing or crashed) prints FAIL lines, not findings: another app's findings must not stand in for it.
+  if [ "$GATE" = deadcode ] && grep -q '^check-dead-code: FAIL: ' "$W/load.in"; then
+    grep '^check-dead-code: FAIL: ' "$W/load.in" >&2
+    echo "gate-baseline: $GATE could not check every app (cause above); a failed tool is not a clean run. Fix it and run again." >&2
+    return 1
+  fi
+  parse "$1" <"$W/load.in" >"$W/raw.tsv"
   awk -F'\t' '$1 != "@seeded" { c[$1] += $2; if ($3 != "") s[$1] = $3 } END { for (f in c) printf "%s\t%d\t%s\n", f, c[f], s[f] }' "$W/raw.tsv" | LC_ALL=C sort -t "$TAB" -k1,1 >"$W/cur.tsv"
   if [ "$2" -ne 0 ] && [ ! -s "$W/raw.tsv" ]; then
+    tail -n 10 "$W/load.in" >&2
     echo "gate-baseline: $GATE exited $2 with no finding it can read; a failed tool is not a clean run. Fix the tool error above and run again." >&2
     return 1
   fi
