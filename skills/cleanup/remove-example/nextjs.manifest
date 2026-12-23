@@ -7,3 +7,4 @@ rmblock	test/components/render.test.tsx	4	import { getExampleItems } from '@/fea
 rmline	test/components/render.test.tsx	vi.mock('@/features/example/hooks/use-example-items.query', () => ({ useExampleItems: vi.fn() }));	-
 rmblock	test/components/render.test.tsx	26	describe('example feature', () => {	});	before
 subline	test/components/render.test.tsx	import { describe, expect, it, vi } from 'vitest';	import { expect, it, vi } from 'vitest';
+tests	test/components/render.test.tsx	5

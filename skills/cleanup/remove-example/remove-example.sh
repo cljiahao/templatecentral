@@ -8,6 +8,7 @@
 #   rmline   <file> <line> <blank>                             remove the one line that equals <line>
 #   rmblock  <file> <count> <first> <last> <blank>             remove <count> lines from <first> to <last>
 #   subline  <file> <old> <new>                                replace the one line that equals <old>
+#   tests    <file> <count>                                    <count> tests go away when this run deletes or edits <file>
 # <blank> is - (none), before or after: also remove the single blank line before or after the removal. A line must match
 # exactly once, whole and byte for byte.
 # Nothing is removed unless it is proved to be scaffold text. This script needs the scaffold beside it
@@ -16,6 +17,10 @@
 #   lines in the scaffold's copy of the file. A deleted file that differs, or that the scaffold never had, is a blocker unless
 #   its path (or the manifest's directory row) is named with --force <path>. A manifest path that the scaffold itself lacks is
 #   always a blocker (the plugin is damaged), and an edit row cannot be forced: change those lines by hand.
+# The test count: min_tests in .claude/test-count.txt is lowered by the sum of the tests rows whose file this run edits, or
+#   deletes while it equals the scaffold's (never below 1), as one more edit of the same all-or-nothing apply. A forced or
+#   already deleted file is not counted, since its number of tests is unknown: the number then stays too high, never too low.
+#   A missing or malformed file is left alone. Each case prints a NOTE.
 # All checks run before the first write, and any blocker makes the whole run refuse: no file is deleted or edited.
 # The checks copy every file to delete or edit into a temp directory (a forced file too); the copy is what is compared with the
 #   scaffold. Apply order: compare every file with its copy again (any change refuses the run, nothing written); write each edited
@@ -29,7 +34,7 @@
 # Re-running after a removal is a no-op: a file whose expected lines are all absent counts as done only when every delete
 #   path is already gone; otherwise it is reported as a mismatch.
 # Output: stdout is the plan (the GONE, DELETE, FORCE, EDIT and DONE lines with the line ranges, then "dry run", "applied" or
-#   "nothing to remove"); stderr is every BLOCK line, the NOTE line, the summary of blockers, and every failure message.
+#   "nothing to remove"); stderr is every BLOCK line, the NOTE lines, the summary of blockers, and every failure message.
 # Exit codes: 0 done, dry run clean, or nothing to remove; 1 refused or failed (a blocker or the failure was printed); 2 usage
 #   error; 129, 130, 143 stopped by a signal.
 # Caught: no AGENTS.md marker on line 1 naming a known stack; a manifest row that is malformed, a delete path that repeats or
@@ -190,9 +195,10 @@ bad=$(awk -F'\t' '
   t == "rmline"  { if (NF != 4 || $2 == "" || $3 == "" || $4 !~ /^(-|before|after)$/) ok = 0 }
   t == "rmblock" { if (NF != 6 || $2 == "" || $3 !~ /^[1-9][0-9]*$/ || $4 == "" || $5 == "" || $6 !~ /^(-|before|after)$/) ok = 0 }
   t == "subline" { if (NF != 4 || $2 == "" || $3 == "" || $4 == "" || $3 == $4) ok = 0 }
-  t != "delete" && t != "rmline" && t != "rmblock" && t != "subline" { ok = 0 }
+  t == "tests"   { if (NF != 3 || $2 == "" || $3 !~ /^[1-9][0-9]?[0-9]?$/) ok = 0 }
+  t != "delete" && t != "rmline" && t != "rmblock" && t != "subline" && t != "tests" { ok = 0 }
   !ok { print "line " NR ": malformed row"; next }
-  t != "delete" { ne++; ep[ne] = $2; el[ne] = NR }
+  t != "delete" && t != "tests" { ne++; ep[ne] = $2; el[ne] = NR }
   END {
     for (i = 1; i <= nd; i++) for (j = i + 1; j <= nd; j++)
       if (dp[i] == dp[j] || index(dp[i], dp[j] "/") == 1 || index(dp[j], dp[i] "/") == 1)
@@ -283,7 +289,7 @@ while IFS= read -r f; do
 done <<<"$FORCE"
 
 # edit rows, grouped by file in manifest order
-awk -F'\t' '/^#/ || /^$/ { next } $1 != "delete" { print $2 }' "$MANIFEST" >"$STAGE/names" || die "cannot write the record names; nothing was changed"
+awk -F'\t' '/^#/ || /^$/ { next } $1 != "delete" && $1 != "tests" { print $2 }' "$MANIFEST" >"$STAGE/names" || die "cannot write the record names; nothing was changed"
 n=0
 seen=$NL
 while IFS= read -r file; do
@@ -301,7 +307,7 @@ while IFS= read -r file; do
   if ! cp -p -- "$ROOT/$file" "$snap"; then block "$file cannot be copied for the rollback"; continue; fi
   if LC_ALL=C grep -q "$CR" "$snap"; then block "$file has CR line endings; the scaffold text uses LF, so nothing can be proved: edit it by hand"; continue; fi
   if [ -s "$snap" ] && [ -n "$(tail -c1 "$snap")" ]; then block "$file has no final newline"; continue; fi
-  awk -F'\t' -v f="$file" '/^#/ || /^$/ { next } $1 != "delete" && $2 == f { print }' "$MANIFEST" >"$STAGE/rows.$n" || die "cannot write the rows of $file; nothing was changed"
+  awk -F'\t' -v f="$file" '/^#/ || /^$/ { next } $1 != "delete" && $1 != "tests" && $2 == f { print }' "$MANIFEST" >"$STAGE/rows.$n" || die "cannot write the rows of $file; nothing was changed"
   tplfile=/dev/null
   if [ -f "$TPL/$file" ]; then tplfile=$TPL/$file; fi
   OUT=$STAGE/out.$n
@@ -358,6 +364,57 @@ while IFS= read -r file; do
     *) block "$file: $(printf '%s' "$res" | tr '\n' ';')" ;;
   esac
 done <"$STAGE/names"
+
+# lower_count: the test count edit (see the header). Appends to editfiles, so the apply and the rollback treat it like any
+# other edit. The file is read by the rules of check-test-count.sh: a file that gate refuses is not rewritten here.
+TC=.claude/test-count.txt
+lower_count() {
+  local removed=0 row p c snap old new
+  while IFS= read -r row || [ -n "$row" ]; do
+    case "$row" in "tests$TAB"*) ;; *) continue ;; esac
+    p=${row#tests"$TAB"}
+    c=${p#*"$TAB"}
+    p=${p%"$TAB"*}
+    if grep -q -x -F -e "$p" "$STAGE/forced"; then
+      echo "NOTE   $p was not the scaffold's, so its tests are not counted: check-test-count.sh prints the number to set in $TC" >&2
+    elif grep -q -x -F -e "$p" "$STAGE/deletes" || cut -f1 "$STAGE/editfiles" | grep -q -x -F -e "$p"; then
+      removed=$((removed + c))
+    elif [ ! -e "$ROOT/$p" ]; then
+      echo "NOTE   $p was already gone, so its tests are not counted: check-test-count.sh prints the number to set in $TC" >&2
+    fi
+  done <"$MANIFEST"
+  [ "$removed" -gt 0 ] || return 0
+  if [ ! -e "$ROOT/$TC" ] && [ ! -L "$ROOT/$TC" ]; then echo "NOTE   $TC is missing; no test count to lower" >&2; return 0; fi
+  if ! safe_rel "$TC" || [ ! -f "$ROOT/$TC" ] || [ ! -r "$ROOT/$TC" ]; then
+    echo "NOTE   $TC is not a readable regular file; it was left alone: lower min_tests by $removed by hand" >&2; return 0
+  fi
+  snap=$STAGE/snapedit.tc
+  if ! cp -p -- "$ROOT/$TC" "$snap"; then block "$TC cannot be copied for the rollback"; return 0; fi
+  old=
+  if ! LC_ALL=C grep -q "$CR" "$snap" && [ -z "$(tail -c1 "$snap")" ]; then
+    old=$(awk '
+      /^[[:space:]]*$/ || /^[[:space:]]*#/ { next }
+      $1 != "min_tests" { bad = 1; next }
+      { n++; v = $0; sub(/^[[:space:]]*min_tests/, "", v); sub(/#.*$/, "", v); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v) }
+      END { if (!bad && n == 1 && v ~ /^[1-9][0-9]*$/ && length(v) <= 7) print v }
+    ' "$snap")
+  fi
+  if [ -z "$old" ]; then
+    echo "NOTE   $TC is malformed; it was left alone: fix it, and lower min_tests by $removed for the removed tests" >&2; return 0
+  fi
+  new=$((old - removed))
+  if [ "$new" -lt 1 ]; then new=1; fi
+  [ "$new" -ne "$old" ] || return 0
+  if ! awk -v n="$new" '$1 == "min_tests" { sub(/min_tests[[:space:]]+[0-9]+/, "min_tests " n) } { print }' "$snap" >"$STAGE/out.tc"; then
+    block "the new $TC cannot be written"; return 0
+  fi
+  echo "EDIT   $TC"
+  echo "  min_tests $old -> $new ($removed example tests removed)"
+  # On stdout: it is printed on a normal run, and a closed stderr must not stop the script before the apply.
+  echo "  if the base branch already holds $old, gate-ratchet.sh asks for the owner's review label on this change; that is intended"
+  rec editfiles "$TC$TAB$STAGE/out.tc$TAB$snap"
+}
+if [ "$blockers" -eq 0 ] && { [ -s "$STAGE/deletes" ] || [ -s "$STAGE/editfiles" ]; }; then lower_count; fi
 
 if [ "$blockers" -gt 0 ]; then
   if [ "$VERSION_NOTE" -eq 1 ] && [ "$MARK_VER" != "$PLUGIN_VER" ]; then

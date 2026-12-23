@@ -6,3 +6,4 @@ rmline	test/app.e2e-spec.ts	import { cleanupOpenApiDoc } from 'nestjs-zod';	-
 rmline	src/modules/index.ts	export * from './example/example.module';	-
 subline	src/app.module.ts	import { BaseModule, ExampleModule } from './modules';	import { BaseModule } from './modules';
 rmline	src/app.module.ts	    ExampleModule,	-
+tests	test/app.e2e-spec.ts	3

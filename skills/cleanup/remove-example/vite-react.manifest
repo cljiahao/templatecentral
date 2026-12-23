@@ -3,3 +3,5 @@ delete	src/features/example
 rmline	src/pages/dashboard.tsx	import { ExampleList } from '@/features/example';	after
 rmblock	src/pages/dashboard.tsx	3	      <p className="text-muted-foreground mt-2">	      </p>	-
 rmblock	src/pages/dashboard.tsx	3	      <div className="mt-8">	      </div>	before
+tests	src/features/example/api/example-service.test.ts	4
+tests	src/features/example/components/example-card.test.tsx	1
