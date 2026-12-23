@@ -326,13 +326,15 @@ EOF
   printf '%s\n' "$r"
 }
 
-# lefthook_other_config <dir>: succeeds when <dir> or <dir>/.config holds any Lefthook config name other than the one judged, lefthook.yml. Allow-list: only lefthook.yml is read; every entry named lefthook or .lefthook with a dash, dot or underscore suffix (lefthook.yaml/.json/.jsonc/.toml, .lefthook.*, lefthook-local.* and .lefthook-local.* in any extension) is a config Lefthook may load and merge, so it gives overlay, never ok. The match ignores case, and Lefthook.YML counts as another name. A folder named .lefthook (the seeded hook scripts) is not a config and is skipped. Documented limit: a config loaded from outside the repository (the global config in the home folder, the LEFTHOOK_CONFIG environment variable, a remote) is not seen.
+# lefthook_other_config <dir>: succeeds when <dir> or <dir>/.config holds any Lefthook config name other than the one judged, lefthook.yml. Allow-list: only lefthook.yml is read; every entry named lefthook or .lefthook with a dash, dot or underscore suffix (lefthook.yaml/.json/.jsonc/.toml, .lefthook.*, lefthook-local.* and .lefthook-local.* in any extension) is a config Lefthook may load and merge, so it gives overlay, never ok. The match ignores case, and Lefthook.YML counts as another name. A folder named .lefthook (the seeded hook scripts) is not a config and is skipped. The one other exception is a regular file, not a symlink, spelled exactly lefthook.yml.templatecentral-new in <dir>: the refresh's waiting merge copy, whose content is judged once it is merged. Documented limit: a config loaded from outside the repository (the global config in the home folder, the LEFTHOOK_CONFIG environment variable, a remote) is not seen.
 lefthook_other_config() {
   local d=$1 sub f n
   for sub in "$d" "$d/.config"; do
     [ -d "$sub" ] || continue
     for f in "$sub"/* "$sub"/.[!.]* "$sub"/..?*; do
       [ -e "$f" ] || [ -L "$f" ] || continue
+      # The refresh's own waiting merge copy: Lefthook does not load this name.
+      [ "$sub" = "$d" ] && [ "${f##*/}" = lefthook.yml.templatecentral-new ] && [ -f "$f" ] && [ ! -L "$f" ] && continue
       n=$(printf '%s' "${f##*/}" | tr '[:upper:]' '[:lower:]')
       case "$n" in
         .lefthook) [ -d "$f" ] && [ ! -L "$f" ] && continue ;;

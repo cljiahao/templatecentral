@@ -576,6 +576,18 @@ for nm in lefthook-local.yml lefthook-local.yaml lefthook-local.json lefthook-lo
     out=$(run "$d"); check "other Lefthook config $nm fails" 1 $?; contains "other Lefthook config $nm: overlay message" "can change the pre-commit hook" "$out"
   fi
 done
+# A waiting merge copy is not a config: only the exact root name, as a regular file, is skipped.
+MC=lefthook.yml.templatecentral-new
+seed "$T/mc-ok"; printf 'x\n' >"$T/mc-ok/$MC"; out=$(run "$T/mc-ok"); check "waiting merge copy: exits 0" 0 $?; contains "waiting merge copy: gitleaks item passes" "PASS lefthook.yml pre-commit runs gitleaks" "$out"
+seed "$T/mc-link"; printf 'x\n' >"$T/mc-link/merge-target"; ln -s merge-target "$T/mc-link/$MC"
+seed "$T/mc-config"; mkdir -p "$T/mc-config/.config"; printf 'x\n' >"$T/mc-config/.config/$MC"
+seed "$T/mc-case"; printf 'x\n' >"$T/mc-case/Lefthook.yml.templatecentral-new"
+seed "$T/mc-ext"; printf 'x\n' >"$T/mc-ext/$MC.yml"
+for nm in lefthook-local.yml lefthook.yaml .lefthook.toml; do seed "$T/mc-with-$nm"; printf 'x\n' >"$T/mc-with-$nm/$MC"; printf 'x\n' >"$T/mc-with-$nm/$nm"; done
+for v in link config case ext with-lefthook-local.yml with-lefthook.yaml with-.lefthook.toml; do
+  out=$(run "$T/mc-$v"); check "merge copy $v: fails" 1 $?; contains "merge copy $v: overlay message" "can change the pre-commit hook" "$out"
+done
+gl_variant "$T/mc-nogl" 'true' 0; printf 'x\n' >"$T/mc-nogl/$MC"; out=$(run "$T/mc-nogl"); check "merge copy next to a lefthook.yml without gitleaks: fails" 1 $?; contains "merge copy without gitleaks: named" "FAIL lefthook.yml gitleaks" "$out"
 # the seeded .lefthook/ script folder and unrelated names are not configs
 seed "$T/oc-dir"; mkdir -p "$T/oc-dir/.lefthook"; printf 'x\n' >"$T/oc-dir/.lefthook/commit-msg.sh"; printf 'x\n' >"$T/oc-dir/lefthookish.txt"; printf 'x\n' >"$T/oc-dir/notes-lefthook.yml"; out=$(run "$T/oc-dir"); check "the .lefthook folder and unrelated names pass" 0 $?
 # shellcheck disable=SC2016
