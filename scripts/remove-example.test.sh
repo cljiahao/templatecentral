@@ -70,10 +70,10 @@ dels_of() { case "$1" in
   fastapi) echo "src/api/routers/example.py src/api/schemas/request/example.py src/api/schemas/response/example.py src/api/services/example.py test/test_api/test_example.py" ;;
   nestjs) echo "src/modules/example" ;; esac; }
 edits_of() { case "$1" in
-  nextjs) echo "src/app/dashboard/(overview)/page.tsx:-8 test/components/render.test.tsx:-33" ;;
-  vite-react) echo "src/pages/dashboard.tsx:-9" ;;
-  fastapi) echo "src/api/routes.py:-3 src/api/tags.py:-1" ;;
-  nestjs) echo "test/app.e2e-spec.ts:-34 src/modules/index.ts:-1 src/app.module.ts:-1" ;; esac; }
+  nextjs) echo "src/app/dashboard/(overview)/page.tsx:-8 test/components/render.test.tsx:-33 .claude/test-count.txt:0" ;;
+  vite-react) echo "src/pages/dashboard.tsx:-9 .claude/test-count.txt:0" ;;
+  fastapi) echo "src/api/routes.py:-3 src/api/tags.py:-1 .claude/test-count.txt:0" ;;
+  nestjs) echo "test/app.e2e-spec.ts:-34 src/modules/index.ts:-1 src/app.module.ts:-1 .claude/test-count.txt:0" ;; esac; }
 left_of() { case "$1" in
   nextjs | vite-react) echo 'features/example|ExampleList' ;;
   fastapi) echo 'routers import example|APITags\.EXAMPLE|services\.example|schemas\.(request|response)\.example|example\.router' ;;
@@ -123,6 +123,7 @@ for s in nextjs vite-react fastapi nestjs; do
           last=$(fld "$row" 5)
           check "$s manifest: block in $p ends with its last line" "$last" "$(sed -n "$((at + cnt - 1))p" "$TPL/$p")"
         fi ;;
+      tests) check "$s manifest: $p, whose tests are counted, exists in the template" "1" "$(exists01 "$TPL/$p")" ;;
       *) echo "FAIL $s manifest: unknown row type $t"; fail=1 ;;
     esac
   done <"$M"
@@ -164,6 +165,78 @@ for s in nextjs vite-react fastapi nestjs; do
   r=$(out "$D")
   contains "$s second dry run: nothing to remove" "nothing to remove" "$r"
 done
+
+# --- the test count baseline follows the removed tests
+# The numbers are literals on purpose: seeded-test-baseline.test.sh proves on a real run that they match the scaffold.
+TC=.claude/test-count.txt
+tests_of() { case "$1" in nextjs | vite-react) echo 5 ;; fastapi) echo 4 ;; nestjs) echo 3 ;; esac; }
+min_of() { awk '$1 == "min_tests" { print $2 }' "$1/$TC"; }
+set_tc() { printf '%b' "$2" >"$1/$TC"; } # <dir> <content>
+for s in nextjs vite-react fastapi nestjs; do
+  n=$(tests_of "$s")
+  D=$T/tc-$s
+  seed "$D" "$s"
+  seeded=$(min_of "$D")
+  r=$(out "$D")
+  contains "$s count: the dry run shows the new number" "min_tests $seeded -> $((seeded - n))" "$r"
+  check "$s count: the dry run wrote no number" "$seeded" "$(min_of "$D")"
+  r=$(out "$D" --apply)
+  check "$s count: the seeded value is lowered by $n" "$((seeded - n))" "$(min_of "$D")"
+  contains "$s count: says the base branch may ask for the review label" "gate-ratchet.sh asks for the owner's review label" "$r"
+  check "$s count: the comment line is kept" "1" "$(grep -c '^# Fewest tests' "$D/$TC")"
+  absent "$s count: a second run prints no note" "NOTE" "$(out "$D" --apply)"
+  check "$s count: a second run does not lower it again" "$((seeded - n))" "$(min_of "$D")"
+done
+D=$T/tc-raised
+seed "$D" fastapi
+set_tc "$D" '# mine\nmin_tests 90 # after more tests\n\n# end\n'
+out "$D" --apply >/dev/null
+check "a user-raised value is lowered by the same number, comments kept" "# mine${NL}min_tests 86 # after more tests${NL}${NL}# end" "$(cat "$D/$TC")"
+D=$T/tc-low
+seed "$D" fastapi
+set_tc "$D" 'min_tests 3\n'
+out "$D" --apply >/dev/null
+check "a value below the removed number stops at 1" "min_tests 1" "$(cat "$D/$TC")"
+D=$T/tc-missing
+seed "$D" fastapi
+rm "$D/$TC"
+r=$(out "$D" --apply)
+contains "a missing baseline: still applied" "remove-example: applied" "$r"
+contains "a missing baseline: a note" "NOTE   $TC is missing" "$r"
+check "a missing baseline: not created" "0" "$(exists01 "$D/$TC")"
+n=0
+for bad in 'min_tests 32\r\n' 'min_tests 32\nmin_tests 30\n' 'min_tests 032\n' 'min_tests many\n' 'min_tests 32\nstray\n' '# none\n' 'min_tests 32' 'min_tests 12345678\n'; do
+  n=$((n + 1))
+  D=$T/tc-bad-$n
+  seed "$D" fastapi
+  set_tc "$D" "$bad"
+  h=$(sha "$D/$TC")
+  r=$(out "$D" --apply)
+  contains "malformed baseline $n: still applied" "remove-example: applied" "$r"
+  contains "malformed baseline $n: a note" "NOTE   $TC" "$r"
+  check "malformed baseline $n: not a byte changed" "$h" "$(sha "$D/$TC")"
+done
+D=$T/tc-link
+seed "$D" fastapi
+mv "$D/$TC" "$T/tc-real.txt"
+ln -s "$T/tc-real.txt" "$D/$TC"
+h=$(sha "$T/tc-real.txt")
+contains "a symlinked baseline: a note" "NOTE   $TC" "$(out "$D" --apply)"
+check "a symlinked baseline: the target is intact" "$h" "$(sha "$T/tc-real.txt")"
+D=$T/tc-forced
+seed "$D" fastapi
+printf '\ndef test_mine() -> None:\n    pass\n' >>"$D/test/test_api/test_example.py"
+seeded=$(min_of "$D")
+r=$(out "$D" --apply --force test/test_api/test_example.py)
+check "a forced test file is not counted: the number stays" "$seeded" "$(min_of "$D")"
+contains "a forced test file: a note" "was not the scaffold's" "$r"
+D=$T/tc-byhand
+seed "$D" fastapi
+seeded=$(min_of "$D")
+rm "$D/test/test_api/test_example.py"
+r=$(out "$D" --apply)
+check "a test file deleted by hand is not counted" "$seeded" "$(min_of "$D")"
+contains "a test file deleted by hand: a note" "was already gone" "$r"
 
 # --- a modified example file is kept without --force
 for s in nextjs fastapi; do
@@ -276,6 +349,8 @@ badman "manifest: rmline with a missing field" "rmline${TAB}src/a.ts${TAB}line"
 badman "manifest: bad blank flag" "rmline${TAB}src/a.ts${TAB}line${TAB}sideways"
 badman "manifest: rmblock with a zero count" "rmblock${TAB}src/a.ts${TAB}0${TAB}a${TAB}b${TAB}-"
 badman "manifest: subline with identical old and new" "subline${TAB}src/a.ts${TAB}same${TAB}same"
+badman "manifest: tests with a zero count" "tests${TAB}src/a.ts${TAB}0"
+badman "manifest: tests with a missing count" "tests${TAB}src/a.ts"
 badman "manifest: delete path outside the project" "delete${TAB}../outside"
 badman "manifest: absolute delete path" "delete${TAB}/etc"
 badman "manifest: dot segment" "delete${TAB}src/./features"
@@ -403,6 +478,13 @@ if [ "$NOTROOT" -eq 1 ]; then
   contains "a delete that fails midway: says it restored everything" "every file was restored" "$r"
   check "a delete that fails midway: every file is byte for byte as before (edits rolled back, deleted files back)" "$h" "$(treehash "$D")"
   contains "control: the same project applies once the directory is writable again" "remove-example: applied" "$(out "$D" --apply)"
+  D=$T/wf-count
+  seed "$D" fastapi
+  h=$(sha "$D/$TC")
+  chmod a-w "$D/src/api/services"
+  out "$D" --apply >/dev/null
+  chmod u+w "$D/src/api/services"
+  check "a rollback restores the test count file" "$h" "$(sha "$D/$TC")"
   D=$T/wf-stage
   seed "$D" nextjs
   h=$(treehash "$D")

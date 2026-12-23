@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/seeded-test-baseline.test.sh — the committed .claude/test-count.txt of each stack equals the number of tests its real scaffold runs.
 # Why: check-test-count.sh lets a count above the baseline pass, so a baseline below the real count lets tests be deleted down to it without the ratchet firing (nextjs 38 against 61, vite-react 17 against 23).
-# Each stack: scaffold with tc-copy.sh (stack and base parts), install from the public registries (no key), run the seeded check-test-count.sh --no-write once and require "ok, N tests ran, baseline N." with the two numbers equal.
+# It then runs remove-example and requires the same equality again, so the test counts in its manifests cannot go stale.
+# Each stack: scaffold with tc-copy.sh (stack, base and agents parts), install from the public registries (no key), run the seeded check-test-count.sh --no-write once and require "ok, N tests ran, baseline N." with the two numbers equal.
 # shadcn components come from `shadcn add` at scaffold time, so the TS suites that import them cannot load without them: tiny stand-ins (the same stand-ins the bundle-size gate test writes) let every file load, and the gate counts passed plus failed tests, so a stand-in that fails a render does not change the count.
 # A stack whose tool is missing fails the test; ALLOW_SKIP_REAL=1 skips it with a SKIPPED: line. Stacks run side by side.
 # Fix a failure by setting min_tests in skills/scaffold/<stack>/template/.claude/test-count.txt (shared/template for nestjs) to the number printed, in the same change that adds or removes a seeded test.
@@ -62,11 +63,18 @@ for mod, ns in names.items():
 PYEOF
 }
 
-# one_stack <stack>: scaffold, install, run the gate; prints the gate output after a line "STEP <what>" for the step that failed, or "GATE" then the output.
+# after_removal <stack> <dir>: remove the example and run the gate again: the baseline the script lowered must equal what still runs.
+after_removal() {
+  local st=$1 d=$2
+  bash "$REPO_ROOT/skills/cleanup/remove-example/remove-example.sh" "$d" --apply > "$T/$st-remove.log" 2>&1 || { echo "remove-example failed: $(tail -n 3 "$T/$st-remove.log" | tr '\n' ' ')"; return; }
+  (cd "$d" && PATH="$d/.venv/bin:$PATH" bash scripts/check-test-count.sh --no-write 2>&1)
+}
+
+# one_stack <stack>: scaffold, install, run the gate, remove the example, run it again; prints "STEP <what>" for the step that failed, or "GATE", the first output, "AFTER", the second.
 one_stack() {
   local st=$1 d="$T/$1" part cand
   mkdir -p "$d/.claude"
-  for part in stack base; do
+  for part in stack base agents; do
     TC_STACK=$st TC_PART=$part bash "$SHARED/tc-copy.sh" "$d" > /dev/null 2>&1 || { echo "STEP tc-copy part $part"; return; }
   done
   printf '{\n  "stack": "%s"\n}\n' "$st" > "$d/.claude/harness.json"
@@ -86,6 +94,26 @@ one_stack() {
   fi
   echo GATE
   cat "$T/$st-gate.log"
+  echo AFTER
+  after_removal "$st" "$d"
+}
+
+# judge <stack> <when> <gate output> <where the number lives>
+judge() {
+  local got ran base
+  got=$(verdict "$3")
+  case "$got" in
+    equal) PASS=$((PASS + 1)) ;;
+    differs*)
+      read -r _ ran base <<< "$got"
+      FAIL=$((FAIL + 1))
+      echo "FAIL: $1 $2: the baseline is $base but the project runs $ran tests. Fix $4."
+      ;;
+    *)
+      FAIL=$((FAIL + 1))
+      echo "FAIL: $1 $2: the gate did not report a count: $(printf '%s\n' "$3" | tail -n 4 | tr '\n' ' ')"
+      ;;
+  esac
 }
 
 stacks=""
@@ -116,19 +144,8 @@ for st in $stacks; do
     continue
   fi
   gate=${out#GATE}
-  got=$(verdict "$gate")
-  case "$got" in
-    equal) PASS=$((PASS + 1)) ;;
-    differs*)
-      read -r _ ran base <<< "$got"
-      FAIL=$((FAIL + 1))
-      echo "FAIL: $st baseline in its template .claude/test-count.txt is $base but the scaffold runs $ran tests. Set 'min_tests $ran' there."
-      ;;
-    *)
-      FAIL=$((FAIL + 1))
-      echo "FAIL: $st: the gate did not report a count: $(printf '%s\n' "$gate" | tail -n 4 | tr '\n' ' ')"
-      ;;
-  esac
+  judge "$st" "as seeded" "${gate%%AFTER*}" "skills/scaffold/$st/template/.claude/test-count.txt"
+  judge "$st" "after remove-example" "${gate#*AFTER}" "the tests rows of skills/cleanup/remove-example/$st.manifest"
 done
 
 echo "seeded-test-baseline.test: $PASS passed, $FAIL failed"
