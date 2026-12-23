@@ -94,6 +94,16 @@ if [ "$GATE" = lint ] && [ "$IDX" -gt 0 ]; then
   if [ "$scoped" -eq 1 ] && [ "$unscoped" -eq 0 ] && [ -s "$W/scope" ]; then SCOPE_ARGS=(--scope "$W/scope"); fi
 fi
 
+# The staged-files docs check reads only the files named after --raw, so the rows of other files are not stale.
+if [ "$GATE" = docs ]; then
+  after=0
+  : >"$W/scope"
+  for a in "$@"; do
+    if [ "$after" -eq 1 ]; then printf '%s\n' "$a" >>"$W/scope"; elif [ "$a" = --raw ]; then after=1; fi
+  done
+  if [ -s "$W/scope" ]; then SCOPE_ARGS=(--scope "$W/scope"); fi
+fi
+
 CMDV=("$@")
 case "$TOOL" in
   eslint) CMDV=("${@:1:IDX}" --format json "${@:IDX+1}") ;;

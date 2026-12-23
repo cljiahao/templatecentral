@@ -70,6 +70,7 @@ probe branch_floor_removed 1 "coverage branch floor was 80 at the merge base and
 probe branch_floor_raised 0 "ok, no gate is weaker" bash -c 'sed -i.b "s/branches: 80/branches: 90/" vitest.config.ts; rm -f vitest.config.ts.b'
 probe branch_off 1 "branch coverage (branch = true) is turned off or removed" bash -c 'sed -i.b "s/branch = true/branch = false/" pyproject.toml; rm -f pyproject.toml.b'
 probe branch_removed 1 "branch coverage (branch = true) is turned off or removed" bash -c 'sed -i.b "/^branch = true/d" pyproject.toml; rm -f pyproject.toml.b'
+probe base_value 1 "put each named setting back to its merge-base value" bash -c 'sed -i.b "s/lines: 80/lines: 50/" vitest.config.ts; rm -f vitest.config.ts.b'
 probe complexity 1 "ruff max-complexity raised from 10 to 20" bash -c 'sed -i.b "s/max-complexity = 10/max-complexity = 20/" pyproject.toml; rm -f pyproject.toml.b'
 probe test_count 1 "test-count minimum lowered from 10 to 1" bash -c 'echo "min_tests 1" > test-count.txt'
 probe bundle 1 "bundle budget raised from 200 to 900" bash -c 'echo "max_gzip_kb 900" > .claude/bundle-budget.txt'
@@ -633,6 +634,7 @@ smoke_ci() { # smoke_ci <name> <labels>
 }
 smoke_ci smoke_ci_unlabelled ""
 check 1 "$EC" "smoke.conf without the label fails CI ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "Where the merge base has no value")" "a finding with no base value says what to do ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$P")" "unlabelled output names the finding ($OUT)"
 smoke_ci smoke_ci_labelled allow-gate-change
 check 0 "$EC" "the allow-gate-change label waives the smoke setting ($OUT)"

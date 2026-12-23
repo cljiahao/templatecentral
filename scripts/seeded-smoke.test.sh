@@ -53,6 +53,7 @@ cat > "$T/bin/pnpm" << SH
 if [ "\$1" = run ] && [ "\$2" = build ]; then
   [ -z "\${FAKE_BUILD_FAIL:-}" ] || { echo "build broke" >&2; exit 1; }
   [ -z "\${FAKE_BUILD_NOISY:-}" ] || { echo "Error [SecurityFatalError]: affected by a vulnerability."; seq 1 60; exit 1; }
+  [ -z "\${FAKE_BUILD_ANSI:-}" ] || { printf '\\033[96msrc/main.ts\\033[0m:\\033[93m3\\033[0m - \\033[91merror\\033[0m\\033[90m TS2322: \\033[0mbad type\\n'; seq 1 60; exit 1; }
   [ -z "\${FAKE_BUILD_LOG:-}" ] || echo built >> "\$FAKE_BUILD_LOG"
   [ -z "\${FAKE_BUILD_OUT:-}" ] || { mkdir -p "\$FAKE_BUILD_OUT"; echo out > "\$FAKE_BUILD_OUT/index.html"; }
   exit 0
@@ -178,6 +179,10 @@ run "$D" FAKE_BUILD_NOISY=1 STUB_PATH=/api/health SMOKE_TIMEOUT=5
 check 2 "$EC" "a build whose error precedes a long tail stops the check ($OUT)"
 has "error lines of the build output:
 Error [SecurityFatalError]" "$OUT" "the error line survives a long tail"
+run "$D" FAKE_BUILD_ANSI=1 STUB_PATH=/api/health SMOKE_TIMEOUT=5
+check 2 "$EC" "a failed build with a coloured error stops the check ($OUT)"
+has "error lines of the build output:
+src/main.ts:3 - error TS2322: bad type" "$OUT" "a coloured error line is repeated without its colour codes"
 
 stack no-pnpm nextjs
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="/usr/bin:/bin" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)

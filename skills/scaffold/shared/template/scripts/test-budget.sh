@@ -483,6 +483,7 @@ if [ "$COUNTS" -eq 1 ]; then
   exit 0
 fi
 
+allowed=
 # Day-two allowance: a breach stands unless the excess grew by no more than the new allow-listed source LOC since the merge base.
 if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
   why=
@@ -541,6 +542,7 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
       cat "$wd/notes" >> "$wd/b"
     else
       nb=0
+      allowed=" An app is over the limit of $LIMIT, passed by the day-two allowance: the test lines added since the merge base are no more than the larger of the added source lines and $FLOOR."
     fi
   fi
 fi
@@ -558,7 +560,7 @@ if [ -z "$summary" ]; then
 fi
 hint=
 [ "$dups" -eq 0 ] || hint=" (-v lists them)"
-printf 'test-budget: ok. %s%s\n' "$summary" "$hint"
+printf 'test-budget: ok. %s%s%s\n' "$summary" "$hint" "${allowed:+.$allowed}"
 if [ "$VERBOSE" -eq 1 ] && [ "$nv" -gt 0 ]; then
   head -n 20 "$wd/v"
   [ "$nv" -le 20 ] || printf '... and %s more\n' "$((nv - 20))"

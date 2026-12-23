@@ -389,11 +389,16 @@ d=$T/dt-a; base_repo "$d" 100 35
 lines "$d/src/b.ts" 100 "export const b="; lines "$d/test/b.test.ts" 100 "it('t',()=>{});//"
 run "$d"
 check 0 "$EC" "allowance: +100 source and +100 tests pass ($OUT)"
+has "over the limit of 35, passed by the day-two allowance" "$OUT" "allowance: a pass over the limit says why"
 lines "$d/test/b.test.ts" 101 "it('t',()=>{});//"; run "$d"
 check 1 "$EC" "allowance: +100 source and +101 tests are refused (strict 1:1)"
 has "test LOC 136 vs source LOC 200" "$OUT" "allowance: the refusal names the totals"
 has "limit 35 (TEST_BUDGET_MAX_RATIO)" "$OUT" "allowance: the refusal names the limit"
 has "adds 101 test LOC but the allowance is 100 (added source 100, floor 40)" "$OUT" "allowance: the refusal names added tests, allowance, source and floor"
+
+d=$T/dt-within; base_repo "$d" 100 20; run "$d"
+check 0 "$EC" "allowance: a project within the limit passes ($OUT)"
+lacks "day-two allowance" "$OUT" "allowance: a project within the limit is not reported as over it"
 
 d=$T/dt-b; base_repo "$d" 100 35
 lines "$d/test/b.test.ts" 50 "it('t',()=>{});//"; run "$d"

@@ -441,6 +441,46 @@ nl_repo nl-docstring "1 6"
 dc
 check 0 "$RC" "diffcover passes a docstring-only change ($OUT)"
 has "the changed lines hold nothing to run" "$OUT" "the docstring-only pass says why"
+# A real edit on a continuation line of a statement that ran passes and is not called docstring-only.
+nl_cont() { # nl_cont <name> <base source> <new source>: the report lists lines 1, 2 and 4 of src/doc.py
+  nl_repo "$1" "1 2 4"
+  printf '%b' "$2" > "$R/src/doc.py"; g add -A; g commit -q -m base2; g checkout -q main; g merge -q work; g checkout -q work
+  git -C "$R" update-ref refs/remotes/origin/main main
+  printf '%b' "$3" > "$R/src/doc.py"; g add -A; g commit -q -m edit
+  # The report must not be older than the edited source, or the gate calls it stale.
+  touch "$R/coverage.xml"
+}
+nl_cont nl-continuation 'def f():\n    x = max(1,\n            2)\n    return x\n' 'def f():\n    x = max(1,\n            3)\n    return x\n'
+dc
+check 0 "$RC" "diffcover passes a continuation-line edit under a statement that ran ($OUT)"
+has "continues a statement that the tests ran" "$OUT" "the continuation-line pass says why"
+hasnt "hold nothing to run" "$OUT" "a continuation-line edit is not reported as nothing to run"
+# The pass message must never change the verdict: a locale that cannot encode it, and a parser that raises.
+loc=$(locale -a 2>/dev/null | grep -m1 -iE '^en_US\.(ISO-?8859-?1|US-ASCII)$')
+if [ -n "$loc" ]; then
+  LC_ALL=$loc dc
+  check 0 "$RC" "diffcover passes a continuation-line edit under $loc ($OUT)"
+  nl_repo nl-docstring-locale "1 6"
+  LC_ALL=$loc dc
+  check 0 "$RC" "diffcover passes a docstring-only edit under $loc ($OUT)"
+else
+  SKIPPED=$((SKIPPED + 2))
+  echo "SKIPPED: no en_US ISO-8859-1 or US-ASCII locale, the non-UTF-8 diffcover cases are not run"
+fi
+# A python3 stand-in makes ast.parse raise, as very long expressions do on some Python versions.
+mkdir -p "$T/py-raise"
+# shellcheck disable=SC2016 # the stand-in expands these, not this script
+{ printf '#!/bin/bash\nif [ "$1" = -I ] && [ "$2" = -c ]; then code=$3; shift 3; exec %q -I -c "import ast\ndef _boom(*a, **k): raise RecursionError\nast.parse = _boom\n$code" "$@"; fi\nexec %q "$@"\n' "$(command -v python3)" "$(command -v python3)"; } > "$T/py-raise/python3"
+chmod +x "$T/py-raise/python3"
+nl_cont nl-parse-raises 'def f():\n    x = max(1,\n            2)\n    return x\n' 'def f():\n    x = max(1,\n            3)\n    return x\n'
+PATH="$T/py-raise:$PATH" dc
+check 0 "$RC" "diffcover keeps the pass when the parser raises ($OUT)"
+# A string with an unknown escape adds no parser warning to the gate output.
+nl_cont nl-warning 'def f():\n    x = max("\\d",\n            2)\n    return x\n' 'def f():\n    x = max("\\d",\n            3)\n    return x\n'
+dc
+check 0 "$RC" "diffcover passes beside an unknown string escape ($OUT)"
+hasnt "SyntaxWarning" "$OUT" "the parser warning stays out of the gate output"
+check 1 "$(grep -c -F 'max("\d",' "$R/src/doc.py")" "the fixture really holds an unknown escape"
 nl_repo nl-listed "1 4 6"
 dc
 check 1 "$RC" "diffcover fails when the report lists a changed line that diff-cover did not see ($OUT)"
@@ -712,6 +752,39 @@ check 1 "$RC" "cache: a poisoned cache and a download that fails the pinned SHA-
 has "hadolint checksum mismatch" "$OUT" "cache: the mismatch is named"
 check no "$(hl_ran)" "cache: nothing unverified runs from the cache"
 HL_CACHE=
+
+# Recorded without hadolint, then CI finds more: the advised command must work in that state, and record must still not raise a count.
+mkdir -p "$T/hl-found"
+printf '#!/bin/sh\necho "Dockerfile:1 DL3006 warning: tag the image"\necho "Dockerfile:2 DL3009 info: delete the apt lists"\nexit 1\n' > "$T/hl-found/hadolint"
+chmod +x "$T/hl-found/hadolint"
+df_repo() { # df_repo <name> <baseline rows, printf format>
+  newrepo "$1"
+  cp "$SH/scripts/check-dockerfile.sh" "$R/scripts/"
+  printf 'FROM node:24@sha256:%s\nUSER 1000\n' "$(printf '%064d' 0)" > "$R/Dockerfile"
+  printf '# templatecentral gate baseline v3\n%b' "$2" > "$R/.claude/gate-baseline.txt"
+}
+df_gate() { OUT=$(cd "$R" && clean PATH="$T/hl-found:$PATH" /bin/bash .claude/ci-gates.sh dockerfile 2>&1); RC=$?; }
+df_base() { OUT=$(cd "$R" && clean PATH="$T/hl-found:$PATH" /bin/bash scripts/gate-baseline.sh run "$1" dockerfile 2>&1); RC=$?; }
+df_repo df-recorded 'dockerfile\tDockerfile\t1\n'
+df_gate
+check 1 "$RC" "dockerfile: more findings than recorded fail ($OUT)"
+has "bash scripts/gate-baseline.sh run rebaseline dockerfile" "$OUT" "dockerfile: a recorded gate advises the command that works"
+has "allow-gate-change" "$OUT" "dockerfile: the advice names the owner review"
+hasnt "run record dockerfile" "$OUT" "dockerfile: record is not advised when it would refuse"
+df_base record
+check 1 "$RC" "dockerfile: record still refuses to raise a recorded count ($OUT)"
+check 1 "$(grep -c 'Dockerfile	1$' "$R/.claude/gate-baseline.txt")" "dockerfile: the recorded count is unchanged"
+df_base rebaseline
+check 0 "$RC" "dockerfile: the advised command works ($OUT)"
+df_gate
+check 0 "$RC" "dockerfile: after it the gate passes ($OUT)"
+df_repo df-unrecorded ''
+df_gate
+check 1 "$RC" "dockerfile: findings with no entry fail ($OUT)"
+has "bash scripts/gate-baseline.sh run record dockerfile" "$OUT" "dockerfile: with no entry record is advised"
+has "allow-gate-change" "$OUT" "dockerfile: added counts also need the owner review"
+df_base record
+check 0 "$RC" "dockerfile: record works with no entry ($OUT)"
 
 hl_repo hl-curl-fails
 STUB_CURL_FAIL=1 hl_run Linux x86_64 .claude/ci-gates.sh

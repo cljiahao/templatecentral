@@ -168,7 +168,8 @@ if [ -n "$build" ]; then
     $build > "$log" 2>&1 || {
       tail -n 30 "$log" >&2
       # A tool may print pages of text after its error, so the error lines are repeated last, where the cause stays visible.
-      errors=$(grep -E '^[[:space:]]*(> Build error|Type error|Failed to compile|[A-Za-z]*(Error|error)([[:space:]]|:|\[)|.*(error TS[0-9]+|ERR_[A-Z_]+))' "$log" | tail -n 5 | cut -c1-300)
+      esc=$(printf '\033')
+      errors=$(LC_ALL=C sed "s/${esc}\[[0-9;]*m//g" "$log" | grep -E '^[[:space:]]*(> Build error|Type error|Failed to compile|[A-Za-z]*(Error|error)([[:space:]]|:|\[)|.*(error TS[0-9]+|ERR_[A-Z_]+))' | tail -n 5 | cut -c1-300)
       [ -z "$errors" ] || printf 'smoke: error lines of the build output:\n%s\n' "$errors" >&2
       die "the build failed (output above)."
     }
