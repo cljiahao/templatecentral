@@ -167,7 +167,7 @@ for s in nextjs vite-react fastapi nestjs; do
 done
 
 # --- the test count baseline follows the removed tests
-# The numbers are literals on purpose: seeded-test-baseline.test.sh proves on a real run that they match the scaffold.
+# The numbers are literals on purpose: the seeded-baseline test proves on a real run that they match the scaffold.
 TC=.claude/test-count.txt
 tests_of() { case "$1" in nextjs | vite-react) echo 5 ;; fastapi) echo 4 ;; nestjs) echo 3 ;; esac; }
 min_of() { awk '$1 == "min_tests" { print $2 }' "$1/$TC"; }
