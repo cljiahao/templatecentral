@@ -139,6 +139,168 @@ check "5 last.txt row (after the empty block) carries the hash of its own body" 
 check "5 the empty block has no row" 0 "$(grep -c 'empty.txt' "$PL")"
 check "5 a hash is never listed under another block's path" 0 "$(awk -F '\t' -v h="$(body_sha 'body first')" '$1 == h && $3 != "first.txt"' "$PL" | wc -l | tr -d ' ')"
 
+echo "== 6 an unedited check-route-logging.mjs of release 8.0.0 is replaced; one changed byte keeps it"
+RL=scripts/check-route-logging.mjs
+git -C "$ROOT" show "v8.0.0:skills/scaffold/nextjs/template/$RL" >"$T/rl.v8" || { echo "FAIL 6 fetch the release tags"; exit 1; }
+for d in n1 n2; do mkdir -p "$T/$d/scripts"; cp "$T/rl.v8" "$T/$d/$RL"; done
+printf ' ' >>"$T/n2/$RL"
+out=$(run "$T/n1" --stack nextjs --route scaffold)
+contains "6 the released body is planned as a replacement" "REPLACE" "$(printf '%s\n' "$out" | grep "$RL")"
+out=$(run "$T/n2" --stack nextjs --route scaffold)
+contains "6 control: an edited body is held as modified" "MODIFIED" "$(printf '%s\n' "$out" | grep "$RL")"
+
+echo "== 7 every path the refresh plans has a row for the body each release shipped, on every stack"
+for st in nextjs nestjs vite-react fastapi; do
+  mkdir -p "$T/plan-$st/.github/workflows"
+  : >"$T/plan-$st/.github/workflows/ci.yml"; : >"$T/plan-$st/azure-pipelines.yml"
+  bash "$ROOT/skills/migrate/general/harness-refresh.sh" "$T/plan-$st" --stack "$st" --route scaffold 2>/dev/null |
+    awk -v st="$st" '$1 ~ /^(SAME|REPLACE|MODIFIED|ADD)$/ { print st "\t" $2 }' >>"$T/planned"
+done
+cat >"$T/class.py" <<'PYCLASS'
+# For every planned path, every body a release tag shipped must have a row. It reads the tags on its own, so it shares no code
+# with gen-pristine-hashes.sh. Arguments: repo root, file of "stack<TAB>path" lines. Exit 1 lists tag, stack and path.
+import hashlib
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT, PLANNED = sys.argv[1], sys.argv[2]
+GEN = ROOT + "/skills/migrate/general/"
+SHARED = "skills/scaffold/shared/"
+VARIANT = {"nextjs": "ts", "nestjs": "ts", "vite-react": "ts", "fastapi": "py"}
+LABEL = re.compile(r"^(?:\*\*|#+ )`([^` ]+)`")
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], check=True, capture_output=True).stdout
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def stripped(body, stack):
+    if not re.search(rb"^\s*#\s*tc-(only|end)", body, re.M):
+        return body
+    script = ROOT + "/" + SHARED + "strip-stack-blocks.sh"
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(body)
+        f.flush()
+        return subprocess.run(["bash", script, stack, f.name], check=True, capture_output=True).stdout
+
+
+def fenced_after_label(text):
+    """path -> bodies: the first fenced block after each line that names a file."""
+    found, label, block = {}, None, None
+    for line in text.split(b"\n"):
+        if block is not None:
+            if line.startswith(b"```"):
+                found.setdefault(label, []).append(b"".join(x + b"\n" for x in block))
+                label, block = None, None
+            else:
+                block.append(line)
+        elif line.startswith(b"```"):
+            if label:
+                block = []
+        else:
+            text_line = line.decode("utf-8", "replace")
+            m = LABEL.match(text_line)
+            if m:
+                label = m.group(1)
+            elif text_line.startswith("#"):
+                label = None
+    return found
+
+
+rows = {}
+for name in ("pristine-hashes.txt", "superseded-seeded.txt"):
+    for line in open(GEN + name, encoding="utf-8"):
+        if line.startswith("#") or not line.strip():
+            continue
+        f = line.rstrip("\n").split("\t")
+        rows.setdefault(f[2] if name == "pristine-hashes.txt" else f[1], set()).add(f[0])
+
+planned = [tuple(x.split("\t")) for x in open(PLANNED, encoding="utf-8").read().split("\n") if x]
+tags = [t for t in git("tag", "--list", "v[0-9]*.[0-9]*.[0-9]*").decode().split()]
+if not tags or len({s for s, _ in planned}) != len(VARIANT):
+    sys.exit("no release tags, or a stack with an empty plan")
+
+missing, checked = [], 0
+blobs = {}
+for tag in tags:
+    tree = {}
+    for line in git("ls-tree", "-r", tag, "--", "skills/scaffold").decode().split("\n"):
+        if line:
+            meta, path = line.split("\t", 1)
+            tree[path] = meta.split()[2]
+
+    def read(path):
+        oid = tree[path]
+        if oid not in blobs:
+            blobs[oid] = git("cat-file", "blob", oid)
+        return blobs[oid]
+
+    manifest = {}
+    if SHARED + "template.manifest" in tree:
+        for line in read(SHARED + "template.manifest").decode().split("\n"):
+            f = line.split()
+            if f and not line.startswith("#") and len(f) >= 3:
+                top = f[0].split("/")
+                n = 2 if top[0] == "template-ci" else 1
+                dest = "/".join(top[n:])
+                manifest[("/".join(top[:n]), dest[:-5] if dest.endswith(".tmpl") else dest)] = (f[0], f[2])
+    docs = {}
+    if not manifest:
+        for stack in VARIANT:
+            for path in tree:
+                if path.endswith(".md") and path.startswith(("skills/scaffold/shared/", "skills/scaffold/%s/" % stack)):
+                    for label, bodies in fenced_after_label(read(path)).items():
+                        docs.setdefault((stack, label), []).extend(bodies)
+
+    for stack, path in planned:
+        v = VARIANT[stack]
+        want = []
+        if manifest:
+            trees = ["template", "template-" + v, "template-settings-" + v, "template-late",
+                     "template-ci/github-" + v, "template-ci/azure", "template-ci/azure-" + v]
+            for t in trees:
+                if (t, path) in manifest:
+                    src, ph = manifest[(t, path)]
+                    if SHARED + src in tree:
+                        body = read(SHARED + src)
+                        if ph != "-":
+                            body = b"".join(x for x in body.splitlines(True) if b"__TC_" not in x)
+                        want.append(body)
+            if not want:
+                for suffix in ("", ".tmpl"):
+                    src = "skills/scaffold/%s/template/%s%s" % (stack, path, suffix)
+                    if src in tree:
+                        want.append(read(src))
+        else:
+            want = docs.get((stack, path), [])
+        for body in want:
+            checked += 1
+            if sha(stripped(body, stack)) not in rows.get(path, ()):
+                missing.append("%s\t%s\t%s" % (tag, stack, path))
+
+print("checked %d released bodies, %d without a row" % (checked, len(missing)))
+for line in missing:
+    print(line)
+sys.exit(1 if missing or not checked else 0)
+PYCLASS
+out=$(python3 "$T/class.py" "$ROOT" "$T/planned" 2>&1); rc=$?
+[ "$rc" -eq 0 ] || printf '%s\n' "$out" | head -n 40
+check "7 no planned path lacks a released body" 0 "$rc"
+
+echo "== 8 --check fails when the stack-owned file's rows are missing"
+git clone -q --shared "$ROOT" "$T/clone" || { echo "FAIL 8 clone"; exit 1; }
+cp "$ROOT"/skills/migrate/general/{gen-pristine-hashes.sh,pristine-hashes.txt,superseded-seeded.txt} "$T/clone/skills/migrate/general/"
+cp "$ROOT/skills/scaffold/shared/"{strip-stack-blocks.sh,template.manifest} "$T/clone/skills/scaffold/shared/"
+bash "$T/clone/skills/migrate/general/gen-pristine-hashes.sh" --check >/dev/null 2>&1; check "8 control: the committed list is current" 0 $?
+grep -v "$RL\$" "$T/clone/skills/migrate/general/pristine-hashes.txt" >"$T/short" && cp "$T/short" "$T/clone/skills/migrate/general/pristine-hashes.txt"
+bash "$T/clone/skills/migrate/general/gen-pristine-hashes.sh" --check >/dev/null 2>&1; check "8 --check refuses the short list" 1 $?
+
 echo "== the generated lists are current and cover the fixtures"
 for f in verify-harness.v5.7.0 session-context.v6.0.0 post-edit-typecheck.v5.0.1 post-tool-failure.v5.7.0; do
   h=$(sha "$FIX/$f.body")
