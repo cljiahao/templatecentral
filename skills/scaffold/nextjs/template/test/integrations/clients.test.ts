@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { createAxiosClient } from '@/integrations/clients/base/axios-client';
 import { FetchClient } from '@/integrations/clients/base/fetch-client';
+import { normalizePem } from '@/integrations/clients/base/https-agent';
 
 class TestClient extends FetchClient {
   call<T>(...args: Parameters<FetchClient['request']>) {
@@ -47,6 +48,7 @@ it.each([
   ['JSON', '{"message":"nope"}', 'application/json', 'nope'],
   ['unreadable JSON', 'oops', 'application/json', 'Bad Request'],
   ['HTML', '<html></html>', 'text/html', 'Bad Request'],
+  ['plain text', 'denied', 'text/plain', 'denied'],
 ])('turns a %s error body into an APIError', async (_label, body, type, message) => {
   reply(body, 400, type, 'Bad Request');
   await expect(client.call('x')).rejects.toMatchObject({ statusCode: 400, message });
@@ -90,4 +92,13 @@ it('maps a timeout to 408', async () => {
     throw Object.assign(new Error('net'), { code: 'ECONNABORTED', isAxiosError: true });
   };
   await expect(api.get('/x')).rejects.toMatchObject({ statusCode: 408 });
+});
+
+it.each([
+  ['a quoted value with escaped newlines', '"a\\nb"', 'a\nb'],
+  ['a JSON object holding a cert', '{"cert":"a\\nb"}', 'a\nb'],
+  ['a JSON object without a cert', '{"x":1}', '{"x":1}'],
+  ['text that only looks like JSON', '{oops', '{oops'],
+])('reads a PEM from %s', (_label, value, pem) => {
+  expect(normalizePem(value)).toBe(pem);
 });

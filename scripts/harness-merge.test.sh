@@ -443,7 +443,13 @@ for rel in scripts/check-route-logging.mjs .claude/hooks/block-no-verify.sh; do
   d=$(fixture "un-$k" "$rel" "$T/mine-body.sh" "$T/new-body.sh"); mkseed "$d" scripts/other.sh deadbeef
   out=$(run "$d" "$rel"); check "unrecorded $rel: edited file exits 1" 1 $?
   contains "unrecorded $rel: names the diff command" "diff $rel $rel.templatecentral-new" "$out"
-  contains "unrecorded $rel: names the take command" "$rel --take-seeded" "$out"
+  contains "unrecorded $rel: names the take command" "--take-seeded" "$out"
+  absent "unrecorded $rel: no placeholder in the command" "<skill-dir>" "$out"
+  # the printed command is what the reader runs: run it as printed, on a copy of the project
+  cmd=${out#*and record it: }; cmd=${cmd%%$'\n'*}
+  rm -rf "$d.printed"; cp -R "$d" "$d.printed"; cmd=${cmd//"$d"/"$d.printed"}
+  eval "$cmd" >/dev/null 2>&1; check "unrecorded $rel: the printed command runs and takes the template" 0 $?
+  check "unrecorded $rel: printed command wrote the template" "new template body" "$(cat "$d.printed/$rel")"
   check "unrecorded $rel: file untouched" "my own edit" "$(cat "$d/$rel")"
   check "unrecorded $rel: sidecar kept" yes "$([ -e "$d/$rel.templatecentral-new" ] && echo yes || echo no)"
   check "unrecorded $rel: manifest untouched" 0 "$(grep -c "\"path\": \"$rel\"" "$d/.claude/harness.json")"

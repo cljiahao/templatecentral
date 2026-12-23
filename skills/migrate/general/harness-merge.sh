@@ -579,7 +579,7 @@ Check the diff (git diff $REL). Next, a human runs: bash .claude/regen-harness.s
       [ "$seeded_path" -eq 1 ] || refuse "$REL is not a path the template seeds, so it is not taken or recorded (a $SC file does not make it one): merge it by hand, or keep your file and delete $SC"
       same_tpl=0; [ "$have" = "$(sha_of "$P/$SC")" ] && same_tpl=1
       if [ "$same_tpl" -eq 0 ] && [ "$pristine" -eq 0 ] && [ "$TAKE_SEEDED" -eq 0 ]; then
-        refuse "$REL is a seeded path that .claude/harness.json does not record (the project predates the manifest, or adopted it), and it differs from the template, so it may hold your own changes. See them: diff $REL $SC. Keep your file with the refresh --keep step. To replace it with the template (your changes in $REL are lost) and record it: bash \"<skill-dir>/general/harness-merge.sh\" $PROJ $REL --take-seeded"
+        refuse "$REL is a seeded path that .claude/harness.json does not record (the project predates the manifest, or adopted it), and it differs from the template, so it may hold your own changes. See them: diff $REL $SC. Keep your file with the refresh --keep step. To replace it with the template (your changes in $REL are lost) and record it: bash \"$GEN/harness-merge.sh\" \"$PROJ\" \"$REL\" --take-seeded"
       fi
     else
       [ "$TAKE_SEEDED" -eq 0 ] || refuse "$REL is recorded in .claude/harness.json, so --take-seeded does not apply: run the merge without it"

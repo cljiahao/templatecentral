@@ -6,3 +6,4 @@ rmline	test/components/render.test.tsx	import DashboardPage from '@/app/dashboar
 rmblock	test/components/render.test.tsx	4	import { getExampleItems } from '@/features/example/api/example-service';	import { useExampleItems } from '@/features/example/hooks/use-example-items.query';	-
 rmline	test/components/render.test.tsx	vi.mock('@/features/example/hooks/use-example-items.query', () => ({ useExampleItems: vi.fn() }));	-
 rmblock	test/components/render.test.tsx	26	describe('example feature', () => {	});	before
+subline	test/components/render.test.tsx	import { describe, expect, it, vi } from 'vitest';	import { expect, it, vi } from 'vitest';
