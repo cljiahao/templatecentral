@@ -15,7 +15,7 @@ templateCentral is built on two cross-vendor open standards, so most of it trave
 | **Skills** (`skills/`) | ✅ | [Agent Skills](https://agentskills.io) open standard (`SKILL.md`). The `<skill-dir>` reference form resolves in every compliant tool — each surfaces the skill's base directory at invocation (Claude Code & OpenCode print `Base directory for this skill:`, Codex injects the skill's `(file: …)` path, Antigravity resolves relative paths from the skill root). |
 | **`AGENTS.md`** | ✅ | A Linux Foundation / Agentic AI Foundation standard. Read natively by Codex and Antigravity; Claude Code reads it via the `CLAUDE.md = @AGENTS.md` import. |
 | **Harness — git/CI half** | ✅ | lefthook git-hooks + gitleaks + the seeded CI workflow fire at commit/CI time for any tool or human. |
-| **Harness — in-agent half** | per-tool | `.claude/hooks/` + `settings.json` are Claude Code-specific. An OpenCode adapter lives at [`adapters/opencode/`](../adapters/opencode/). |
+| **Harness — in-agent half** | per-tool | `.claude/hooks/` + `settings.json` are Claude Code-specific. Adapters live at [`adapters/opencode/`](../adapters/opencode/), [`adapters/codex/`](../adapters/codex/) and [`adapters/pi/`](../adapters/pi/). |
 
 **The one snag: skill naming.** templateCentral's registered skills are named with the
 `templatecentral:` namespace (e.g. `name: templatecentral:scaffold`) — a Claude Code plugin
@@ -91,9 +91,11 @@ Point the tool at `dist/agents-skills/` (or copy it into the tool's skill direct
 
 A non-Claude-Code user gets the full scaffold logic, the `AGENTS.md` routing/conventions, and the
 git-hook + CI enforcement. The in-agent live guards (credential firewall,
-secret-file and git-bypass guards, typecheck-on-edit, the Stop typecheck and tests gate, session recovery) are
-Claude Code-specific. The OpenCode adapter ports the secret-file, git-bypass, and typecheck guards;
-see its [README](../adapters/opencode/README.md) for what is not ported.
+secret-file and git-bypass guards, comment feedback after edits, the Stop typecheck and tests gate, session
+recovery) are Claude Code hooks. The [OpenCode adapter](../adapters/opencode/README.md) ports only the
+secret-file and git-bypass guards. The [Codex](../adapters/codex/README.md) and
+[Pi](../adapters/pi/README.md) adapters also port the credential firewall and the Stop gate; neither is proven
+live. Each README lists what is not ported.
 
 ## Publishing to a registry (maintainer step)
 
