@@ -769,7 +769,9 @@ df_repo df-recorded 'dockerfile\tDockerfile\t1\n'
 df_gate
 check 1 "$RC" "dockerfile: more findings than recorded fail ($OUT)"
 has "bash scripts/gate-baseline.sh run rebaseline dockerfile" "$OUT" "dockerfile: a recorded gate advises the command that works"
-has "allow-gate-change" "$OUT" "dockerfile: the advice names the owner review"
+has "the repository owner reviews the raised counts, as branch protection requires" "$OUT" "dockerfile: the advice names the owner review"
+has "the allow-gate-change label cannot waive" "$OUT" "dockerfile: a raised count is not offered the label"
+hasnt "adds the allow-gate-change label" "$OUT" "dockerfile: no advice to add the label for a raised count"
 hasnt "run record dockerfile" "$OUT" "dockerfile: record is not advised when it would refuse"
 df_base record
 check 1 "$RC" "dockerfile: record still refuses to raise a recorded count ($OUT)"
@@ -782,7 +784,8 @@ df_repo df-unrecorded ''
 df_gate
 check 1 "$RC" "dockerfile: findings with no entry fail ($OUT)"
 has "bash scripts/gate-baseline.sh run record dockerfile" "$OUT" "dockerfile: with no entry record is advised"
-has "allow-gate-change" "$OUT" "dockerfile: added counts also need the owner review"
+has "the repository owner reviews the added counts" "$OUT" "dockerfile: added counts also need the owner review"
+has "the allow-gate-change label works only if the base branch has no .claude/gate-baseline.txt" "$OUT" "dockerfile: the label is offered only for a new baseline file"
 df_base record
 check 0 "$RC" "dockerfile: record works with no entry ($OUT)"
 

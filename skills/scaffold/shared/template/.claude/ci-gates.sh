@@ -953,9 +953,9 @@ sys.exit(bad)
     ensure_hadolint || fail "$HL_ERR"
     # record refuses to raise a gate that already has a row, so the advised command depends on the baseline.
     if grep -q "^dockerfile$(printf '\t')" .claude/gate-baseline.txt 2> /dev/null; then
-      df_fix="The baseline already has dockerfile findings, so they cannot be recorded again: fix the new ones. If they were there before this change and were missed (hadolint was not available when the baseline was recorded), only the repository owner can accept them: on a machine with hadolint installed run bash scripts/gate-baseline.sh run rebaseline dockerfile, commit .claude/gate-baseline.txt, then the owner reviews the raised counts and adds the allow-gate-change label."
+      df_fix="The baseline already has dockerfile findings, so they cannot be recorded again: fix the new ones. If they were there before this change and were missed (hadolint was not available when the baseline was recorded), only the repository owner can accept them: on a machine with hadolint installed run bash scripts/gate-baseline.sh run rebaseline dockerfile, commit .claude/gate-baseline.txt, then the repository owner reviews the raised counts, as branch protection requires; the allow-gate-change label cannot waive a raised count in a baseline that the base branch already has."
     else
-      df_fix="Findings that were already there before this change are recorded once, on a machine with hadolint installed: bash scripts/gate-baseline.sh run record dockerfile, then commit .claude/gate-baseline.txt; the repository owner reviews the added counts and adds the allow-gate-change label."
+      df_fix="Findings that were already there before this change are recorded once, on a machine with hadolint installed: bash scripts/gate-baseline.sh run record dockerfile, then commit .claude/gate-baseline.txt; the repository owner reviews the added counts (the allow-gate-change label works only if the base branch has no .claude/gate-baseline.txt)."
     fi
     bash scripts/gate-baselined.sh dockerfile -- bash scripts/check-dockerfile.sh || fail "Dockerfile check failed (output above). $df_fix"
     ;;
