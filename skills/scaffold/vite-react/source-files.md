@@ -35,7 +35,7 @@ node -e 'JSON.parse(require("fs").readFileSync("package.json","utf8"))'
 ### 2. Update project name and branding
 
 - `index.html`: update `<title>` to the project title (the browser tab name)
-- `src/components/layout/navbar.tsx`: replace `templateCentral` with the project title
+- `src/components/layout/navbar.tsx` and the `template` / `Central` wordmark in `src/components/widgets/brand-text.tsx`: replace with the project title
 - `src/components/layout/site-footer.tsx`: replace the `'Built with templateCentral'` default with the project description
 - `src/pages/home.tsx`: replace the `"Vite + React Template"` heading with the project title
 - Write `README.md` (project name, one line on what it is, the `package.json` script commands); the docs check requires it

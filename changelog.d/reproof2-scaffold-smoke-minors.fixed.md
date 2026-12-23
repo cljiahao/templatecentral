@@ -1,0 +1,3 @@
+- The vite-react scaffold guide lists the `brand-text.tsx` wordmark in its branding step.
+- A nestjs pre-push builds the app before the contract gate, so a push after a source edit is no longer refused for a stale `dist/`.
+- The `smoke` gate repeats the build's error lines when the build fails, and `smoke_skip` needs a reason of at least 3 words and 15 characters.

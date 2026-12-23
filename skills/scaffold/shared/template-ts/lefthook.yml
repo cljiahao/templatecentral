@@ -90,8 +90,8 @@ pre-push:
 # tc-only: nestjs
     contract:
       priority: 13
-      # Fails when the OpenAPI document the code produces differs from the committed openapi.json; a nestjs app needs pnpm build first.
-      run: bash scripts/check-contract.sh
+      # Fails when the OpenAPI document the code produces differs from the committed openapi.json. The document is read from dist/, so the app is built first; an edit or a branch switch would otherwise leave dist/ stale and refuse the push.
+      run: if [ -f scripts/export-openapi.mjs ]; then pnpm run build || exit 1; fi; bash scripts/check-contract.sh
 # tc-end
     change-size:
       priority: 14
