@@ -15,7 +15,7 @@ guards. The bash and file guards are the same logic as the [OpenCode adapter](..
 | `user-prompt-guard.<ext>` (UserPromptSubmit) | `UserPromptSubmit` | Exit 2 + stderr blocks the prompt: AWS/GitHub/Anthropic keys, PEM blocks, remote DB URLs with a password. |
 | `stop-checks.sh` (Stop) | `Stop` | Runs the project's own `.claude/hooks/stop-checks.sh` (seeded by `templatecentral:scaffold`) with `CLAUDE_PROJECT_DIR` set to the session `cwd`; the payload (including `stop_hook_active`) is passed on. Non-zero → exit 2 + the gate's stderr, which Codex uses as the continuation prompt. A project with no seeded gate: nothing runs. |
 
-**Not ported:** the PostToolUse typecheck/comment-hygiene hooks and SessionStart context re-injection
+**Not ported:** the PostToolUse comment-hygiene hooks and SessionStart context re-injection
 (they are advisory feedback, not guards; Codex has the matching events and they can be wired the same
 way when wanted). Symlinked parents are not resolved, as in the OpenCode adapter. Guards fail closed: an unreadable payload, a tool call with no command string or no parseable path, and any internal failure of the core all block (exit 2), never allow. Paths are judged against the project root (the git toplevel, else the nearest parent with `.claude/`), so a session started in a subdirectory still guards the whole project.
 

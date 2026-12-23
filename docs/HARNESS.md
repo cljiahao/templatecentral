@@ -6,7 +6,7 @@ The value is in the details an ordinary setup gets wrong. Most rows began as a f
 
 | Detail | What templatecentral does | Why it matters |
 |:---|:---|:---|
-| Branch guard reads the right folder | `block-no-verify.sh` no longer judges branches; commits and pushes to `main`, `uat` and `develop` are left to the PR flow and CI. | A small hook stays readable and fast; a long text parser grows holes and false blocks. |
+| Protected branches cannot be force-pushed or deleted | `block-no-verify.sh` refuses a force-push or delete of `main`, `uat` and `develop`. Commits and plain pushes there are left to the PR flow and CI. Its header lists what it does not catch. | A small hook stays readable and fast; a long text parser grows holes and false blocks. |
 | The common bypass spellings are blocked | `block-no-verify.sh` blocks `git commit`/`git push` with `--no-verify`, `-n` on commit (also in a cluster such as `-an`), `git -c core.hooksPath=…`, `git config core.hooksPath` and `LEFTHOOK=0` / `LEFTHOOK_SKIP` / `LEFTHOOK_EXCLUDE` as an env prefix. Its header lists what it does not catch (quoted text, aliases, `sh -c`, eval, heredocs). | It stops an agent weakening the gates by accident; it is not a boundary against a determined user, and lefthook plus CI are the backstop. |
 | Secrets refused, governance asked | `protect-files.sh` refuses edits to `.env*`, `secrets/` and cert files, and asks a human before edits to `AGENTS.md`, the constitution, hooks, settings, CI and the audit allowlist. Paths are matched as written (a leading `./` and the project root are cut off), so a path that goes around a protected name, such as `src/../.github/…` or a symlinked parent, is not caught. | A hard block on CI files also blocks the approved edit; an ask keeps a human in the loop without stopping the work. |
 | Shell access to `.env` refused | `block-env-access.sh` (PreToolUse, Bash) refuses a command that names `.env`, `.env.<name>` or `.envrc` as a read argument or a write target, even when the file does not exist yet, so `cp .env.example .env` is refused and the user creates `.env` themself. `.env.example`, `.env.sample`, `.env.template` and `.env.default[s]` pass. Settings also deny Read, Edit and Write on the secret variants. | Read deny rules never gated the shell. It is a best-effort tripwire, not a sandbox: it does not catch variable or glob indirection, eval, an interpreter that opens the file, a tool that loads `.env` itself (dotenv, docker compose) or a symlink under another name. |
@@ -23,7 +23,6 @@ The value is in the details an ordinary setup gets wrong. Most rows began as a f
 
 | Evidence | Result |
 |:---|:---|
-| Branch-guard rewrite | Checked against the previous hook over 248 command × folder combinations; nothing it blocked became allowed |
 | Dependency audit with real tools | pnpm, pip-audit and uv: clean scaffolds pass; a known advisory such as `lodash: GHSA-35jh-r3h4-6jhm (high)` fails and is named |
 
 The full list of results is in the [CHANGELOG](../CHANGELOG.md).

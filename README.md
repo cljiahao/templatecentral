@@ -43,7 +43,7 @@ Scaffold a new Next.js project at ~/projects/my-app
 
 Claude generates every file, installs dependencies, runs the verification gates and writes `AGENTS.md`. No stack in mind? Say *"scaffold me a new app"*. Claude asks a couple of use-case questions and recommends one of the four.
 
-Update later with `claude plugin update templatecentral`.
+Update later with `claude plugin update templatecentral`. This updates the plugin only. In a project it already seeded, ask Claude to run `templatecentral:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
 
 > **Already have a project?** Ask Claude to run `templatecentral:migrate`. It adopts the harness, reuses pipelines that already run a check, and keeps your own rules in `.claude/hooks/local/`. A human then reviews and re-blesses the harness hashes; agents never regenerate them.
 
@@ -91,7 +91,7 @@ flowchart LR
 
 **Context recovery** (`SessionStart`) warns when the checkout sits on a protected branch and, after compaction, restates the three universal invariants and points at `docs/CONSTITUTION.md`, so the rules survive long sessions without loading the constitution every time. Checkpoints 5 and 6 run in git and CI, so they still hold when someone works without the agent. The dependency audit is a documented limit: it runs in CI only, not in the local hooks, because it needs network access and checks advisories rather than code quality.
 
-The details, such as how the branch guard reads the right folder in a worktree, how every bypass spelling is closed and how upgrades keep your local rules, are in [docs/HARNESS.md](docs/HARNESS.md).
+The details, such as how the common bypass spellings are blocked and how upgrades keep your local rules, are in [docs/HARNESS.md](docs/HARNESS.md).
 
 ## Proof, not promises
 
@@ -131,7 +131,7 @@ Three agent utilities, loaded internally and not invoked directly: `test`, `revi
 | Area | Ordinary harness | templatecentral |
 |:---|:---|:---|
 | Rules | `CLAUDE.md` the agent may ignore | Hooks that block, plus invariants restated after compaction |
-| Hook bypass | Usually only `--no-verify` | All known bypass spellings, judged by the folder the command runs in |
+| Hook bypass | Usually only `--no-verify` | The common bypass spellings |
 | Hook tampering | Agent can edit the hook | Edits ask a human; hash drift fails push and CI |
 | Secrets | `.gitignore` | Best-effort tripwire: Read/Edit/Write denied in `permissions.deny`, shell access refused by `block-env-access.sh` |
 | Done check | The agent's word | Typecheck + the change's tests on `Stop` (pre-push and CI stay authoritative) |

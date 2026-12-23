@@ -155,13 +155,13 @@ The skills + `AGENTS.md` + git-hook/CI harness already run on every target tool 
 
 | Tool | In-agent harness adapter | Status |
 |---|---|---|
-| **Claude Code** | `.claude/hooks/` (6-event kit) | ✅ primary, complete |
+| **Claude Code** | `.claude/hooks/` (5-event kit) | ✅ primary, complete |
 | **OpenCode / OpenChamber** | `adapters/opencode/templatecentral.plugin.js` | ✅ **shipped & validated live** — plugin loads in a real OpenChamber container and the `git --no-verify` guard blocks end-to-end; `hooks.test.mjs` block/allow matrix (81 cases as of 2026-10-09). (Was "Phase 3 / #17".) |
 | **Codex** | `adapters/codex/hook.mjs` + `hooks.json` | ✅ **done** — bash, `apply_patch` file, prompt-credential guards and the Stop test gate; shim over the shared guard core `adapters/shared/core.mjs`; tests in `adapters/codex/hooks.test.mjs`. Not proven live: tested against mocked tool APIs only. |
 | **Pi** | `adapters/pi/index.js` | ✅ **done** — bash, file, prompt-credential guards and the `agent_before_settle` test gate; shim over the shared guard core `adapters/shared/core.mjs`; tests in `adapters/pi/hooks.test.mjs`. Not proven live: tested against mocked tool APIs only. |
 | **Antigravity** | — | ⏳ **planned** (demand-gated) |
 
-**Codex adapter (done — see `adapters/codex/README.md`).** Codex has a Claude-Code-style hook framework (GA 2026-05-14): events `SessionStart`/`PreToolUse`/`PostToolUse`/`PreCompact`/`PostCompact`/`Stop`, configured via `~/.codex/hooks.json` or repo `.codex/hooks.json`, handlers are `type: "command"` (shell, JSON on stdin). Because they're shell-command hooks, the **original CC `.claude/hooks/*.sh` scripts likely port more directly than the OpenCode JS plugin did** — map CC event names → Codex event names and adjust the stdin JSON shape. Reference guard logic: `adapters/opencode/` (and the hook scripts under `skills/scaffold/shared/template-ts/.claude/hooks/` and `template-py/.claude/hooks/`). Live-test needs a Codex run.
+**Codex adapter (done — see `adapters/codex/README.md`).** Codex has a Claude-Code-style hook framework (GA 2026-05-14): events `SessionStart`/`PreToolUse`/`PostToolUse`/`PreCompact`/`PostCompact`/`Stop`, configured via `~/.codex/hooks.json` or repo `.codex/hooks.json`, handlers are `type: "command"` (shell, JSON on stdin). Because they're shell-command hooks, the **original CC `.claude/hooks/*.sh` scripts likely port more directly than the OpenCode JS plugin did** — map CC event names → Codex event names and adjust the stdin JSON shape. Reference guard logic: `adapters/opencode/` (and the hook scripts under `skills/scaffold/shared/template/.claude/hooks/`). Live-test needs a Codex run.
 
 **Antigravity adapter (planned).** Antigravity also has lifecycle hooks (`hooks.json` with `PreToolUse`/`PostToolUse`/`Stop`; paths `<project>/.agents/hooks.json`, global `~/.gemini/config/hooks.json`) — a `PreToolUse` hook returning `allow_tool: false` is a hard gate. Same guard logic; per-tool wiring (event names, the stdin/return JSON contract) is the only delta.
 
