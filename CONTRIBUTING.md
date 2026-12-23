@@ -37,7 +37,7 @@ Skills are auto-discovered. `plugin.json` already points to `"skills": "./skills
 2. Add `skills/add/<capability>/<stack>.md` for each supported capability and its detection row in `skills/add/SKILL.md` (procedure: `skills/CONVENTIONS.md` §6)
 3. Add `.claude/rules/<stack>.md` with stack-specific agent rules
 4. Add the detection signal to the Stack Detection table in `AGENTS.md`
-5. Add the stack to `README.md` → **What You Get**
+5. Add the stack to `README.md` → **Four stacks**
 
 ## Running the gates locally
 
@@ -117,7 +117,7 @@ A gate is anything that decides pass or refuse: a hook, guard, validator, lint r
 
 ## Candidates for enforcement
 
-State today. "Enforced" names the script. "Cheap" says how one could enforce it. "Written" stays a rule for review. `scripts/process-rule-checks.sh` (subcommands `size`, `sections`, `timeouts`; test `scripts/process-rule-checks.test.sh`) builds three rows; CI runs it in the `line-budget-frozen` job.
+State today. "Enforced" names the script. "Cheap" says how one could enforce it. "Written" stays a rule for review. `scripts/process-rule-checks.sh` (subcommands `size`, `sections`, `timeouts`; test `scripts/process-rule-checks.test.sh`) builds three rows; CI runs it in the `frozen-gates` job.
 
 | Rule | State | Script or how |
 |:---|:---|:---|
