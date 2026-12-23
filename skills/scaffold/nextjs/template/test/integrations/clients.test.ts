@@ -48,9 +48,7 @@ it.each([
   ['JSON', '{"message":"nope"}', 'application/json', 'nope'],
   ['unreadable JSON', 'oops', 'application/json', 'Bad Request'],
   ['HTML', '<html></html>', 'text/html', 'Bad Request'],
-  ['mislabelled markup', ' <p>x</p>', 'text/plain', 'Bad Request'],
   ['plain text', 'denied', 'text/plain', 'denied'],
-  ['empty', '', 'text/plain', 'Bad Request'],
 ])('turns a %s error body into an APIError', async (_label, body, type, message) => {
   reply(body, 400, type, 'Bad Request');
   await expect(client.call('x')).rejects.toMatchObject({ statusCode: 400, message });

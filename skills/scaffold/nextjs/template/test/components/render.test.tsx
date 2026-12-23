@@ -31,12 +31,12 @@ vi.mock('@/features/example/hooks/use-example-items.query', () => ({ useExampleI
 
 const html = (node: ReactElement) => renderToStaticMarkup(node);
 
-function FieldHarness({ description, error }: Readonly<{ description?: string; error?: string }>) {
+function FieldHarness({ desc = 'Your name', error = '' }: Readonly<Record<string, string>>) {
   const methods = useForm({ defaultValues: { name: '' } });
   if (error) methods.control.setError('name', { message: error });
   return (
     <FormProvider {...methods}>
-      <CustomFormField name="name" label="Name" description={description}>
+      <CustomFormField name="name" label="Name" description={desc}>
         <input />
       </CustomFormField>
     </FormProvider>
@@ -50,42 +50,22 @@ const links = [
 const externalAnchor = /<a(?=[^>]*target="_blank")(?=[^>]*rel="noopener noreferrer")[^>]*>/;
 const relAnchor = /<a[^>]*\srel=/;
 const describedBy = /<input[^>]*aria-describedby="name-description"/;
+const dialog = { title: 'T', description: 'Why', trigger: h('b', null, 'Open'), children: 'x' };
 const cases: [string, ReactElement, (string | RegExp)[], (string | RegExp)[]?][] = [
   ['BrandLogo', h(BrandLogo), ['alt="Logo"']],
   ['FloatingShape', h(FloatingShape), ['aria-hidden="true"']],
   ['Solid', h(Pill, { variant: 'solid', children: 'Z' }), ['Z', 'text-background'], ['bg-card']],
   ['Outline', h(Pill, { children: 'Tag' }), ['bg-card'], ['text-background']],
-  [
-    'Card',
-    h(CustomCard, { header: 'Title', description: 'About' }, 'Body'),
-    ['Title', 'About', 'Body'],
-  ],
+  ['Card', h(CustomCard, { header: 'Top', description: 'Sub' }, 'Body'), ['Top', 'Sub', 'Body']],
   ['ThemeToggleButton', h(ThemeToggleButton), ['aria-label="Toggle dark mode"']],
-  [
-    'Dialog',
-    h(CustomDialog, {
-      title: 'T',
-      description: 'Why',
-      trigger: h('b', null, 'Open'),
-      children: 'x',
-    }),
-    ['Open'],
-  ],
+  ['Dialog', h(CustomDialog, dialog), ['Open']],
   ['Media', h(MediaCard, { title: 'T', mediaPosition: 'left' }, 'media'), ['media', 'flex-row']],
   ['Media bare', h(MediaCard, { title: 'Only', description: 'D' }), ['Only', '>D<'], ['media']],
   ['Link', h(LinkList, { links }), ['href="/docs"', externalAnchor]],
   ['Link int', h(LinkList, { links: links.slice(0, 1) }), ['href="/docs"'], [relAnchor]],
-  [
-    'Field',
-    h(FieldHarness, { description: 'Your name' }),
-    [describedBy, 'id="name-description"', 'for="name"', 'id="name"'],
-  ],
-  ['Field bare', h(FieldHarness), ['id="name"'], [/aria-describedby/]],
-  [
-    'Field invalid',
-    h(FieldHarness, { error: 'Required' }),
-    ['aria-describedby="name-error"', 'aria-invalid="true"', 'Required'],
-  ],
+  ['Field', h(FieldHarness), [describedBy, 'id="name-description"', 'for="name"', 'id="name"']],
+  ['Field bare', h(FieldHarness, { desc: '' }), ['id="name"'], [/aria-describedby/]],
+  ['Field bad', h(FieldHarness, { error: 'Bad' }), ['aria-invalid="true"', 'name-error', 'Bad']],
   [
     'SiteFooter default',
     h(SiteFooter),

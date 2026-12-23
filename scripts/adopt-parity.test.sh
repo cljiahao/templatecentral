@@ -210,9 +210,11 @@ step 11; has "$D/step" 'after Phase 4 Step 4f-3 has written `.claude/harness.jso
 }
 # A project with no AGENTS.md gets the stack template: step 10a's command drops the references to the stack guide adoption never seeds, so the docs check does not record them as debt.
 STRIP=$(grep -F "[ -d .claude/rules ] || { sed " "$DOC")
-[ -n "$STRIP" ]; check 0 $? "step 10a has the command that drops the stack-guide references"
+rc=1; [ -n "$STRIP" ] && rc=0
+check 0 "$rc" "step 10a has the command that drops the stack-guide references"
 l10a=$(grep -n '^10a\. ' "$DOC" | cut -d: -f1); l11=$(grep -n '^11\. ' "$DOC" | head -1 | cut -d: -f1)
-[ -n "$l10a" ] && [ -n "$l11" ] && [ "$l10a" -lt "$l11" ]; check 0 $? "the AGENTS.md fix comes before the step 11 baseline run"
+rc=1; [ -n "$l10a" ] && [ -n "$l11" ] && [ "$l10a" -lt "$l11" ] && rc=0
+check 0 "$rc" "the AGENTS.md fix comes before the step 11 baseline run"
 for st in nextjs vite-react fastapi nestjs; do
   d="$T/agents-$st"; mkdir -p "$d/scripts" "$d/docs" "$d/src/app" "$d/src/components/widgets" "$d/src/lib/constants"
   cp "$SK/scaffold/shared/template/scripts/check-docs.sh" "$d/scripts/"
@@ -224,7 +226,9 @@ for st in nextjs vite-react fastapi nestjs; do
     (cd "$d" && "$sh" -c "$STRIP"); check 0 $? "$st: the command runs under $sh"
     out=$(cd "$d" && bash scripts/check-docs.sh --raw AGENTS.md 2>&1); check 0 $? "$st ($sh): docs check of the copied AGENTS.md is clean: $out"
     lacks "$d/AGENTS.md" '.claude/rules' "$st ($sh): no stack-guide reference is left"
-    [ "$(wc -l < "$d/before")" -ge "$(wc -l < "$d/AGENTS.md")" ] && [ $(($(wc -l < "$d/before") - $(wc -l < "$d/AGENTS.md"))) -le 1 ]; check 0 $? "$st ($sh): at most the one rules-only line is removed"
+    removed=$(($(wc -l < "$d/before") - $(wc -l < "$d/AGENTS.md")))
+    rc=1; [ "$removed" -ge 0 ] && [ "$removed" -le 1 ] && rc=0
+    check 0 "$rc" "$st ($sh): at most the one rules-only line is removed"
     cp "$d/before" "$d/AGENTS.md"
   done
   mkdir -p "$d/.claude/rules"; (cd "$d" && bash -c "$STRIP"); cmp -s "$d/before" "$d/AGENTS.md"; check 0 $? "$st: a project with its own .claude/rules keeps its AGENTS.md"
@@ -232,9 +236,11 @@ done
 
 # step 5 installs the diff-cover pin the diffcover gate reads
 step 5; has "$D/step" 'diff-cover' "step 5 installs diff-cover"
+# shellcheck disable=SC2016 # $v is literal guide text
 has "$DOC" 'pipx install --force "diff-cover==$v"' "the install command is there"
 v=$(sed -n 's/^DIFF_COVER_VERSION="\(.*\)"$/\1/p' "$SK/scaffold/shared/template/.claude/ci-gates.sh")
-[ -n "$v" ]; check 0 $? "the pin step 5a reads is there"
+rc=1; [ -n "$v" ] && rc=0
+check 0 "$rc" "the pin step 5a reads is there"
 
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"
 
