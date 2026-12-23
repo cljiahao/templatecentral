@@ -69,6 +69,8 @@ read_conf() {
       ;;
     smoke_skip=*)
       [[ $v =~ $skip_re ]] || die "smoke.conf: smoke_skip needs a written reason, smoke_skip=<why CI cannot start the app> (letters, digits, spaces and . _ , + : / ( ) ' - only)."
+      # A placeholder such as smoke_skip=x tells the reviewer nothing, so the reason must be a short sentence.
+      [[ $v =~ [^\ ]+\ +[^\ ]+\ +[^\ ] ]] && [ "${#v}" -ge 15 ] || die "smoke.conf: smoke_skip needs a reason a reviewer can judge, at least 3 words and 15 characters, such as smoke_skip=health route needs a database."
       skip=$v
       ;;
     *) die "smoke.conf: the setting line must be smoke_path=/api/live or smoke_skip=<why>; fix or delete it." ;;
@@ -165,7 +167,10 @@ if [ -n "$build" ]; then
     printf 'smoke: building the %s app (%s)\n' "$stack" "$build"
     $build > "$log" 2>&1 || {
       tail -n 30 "$log" >&2
-      die "the build failed (end of the output above)."
+      # A tool may print pages of text after its error, so the error lines are repeated last, where the cause stays visible.
+      errors=$(grep -E '^[[:space:]]*(> Build error|Type error|Failed to compile|[A-Za-z]*(Error|error)([[:space:]]|:|\[)|.*(error TS[0-9]+|ERR_[A-Z_]+))' "$log" | tail -n 5 | cut -c1-300)
+      [ -z "$errors" ] || printf 'smoke: error lines of the build output:\n%s\n' "$errors" >&2
+      die "the build failed (output above)."
     }
     build_stamp_write || true
   fi

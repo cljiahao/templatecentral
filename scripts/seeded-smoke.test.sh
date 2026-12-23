@@ -52,6 +52,7 @@ cat > "$T/bin/pnpm" << SH
 #!/bin/sh
 if [ "\$1" = run ] && [ "\$2" = build ]; then
   [ -z "\${FAKE_BUILD_FAIL:-}" ] || { echo "build broke" >&2; exit 1; }
+  [ -z "\${FAKE_BUILD_NOISY:-}" ] || { echo "Error [SecurityFatalError]: affected by a vulnerability."; seq 1 60; exit 1; }
   [ -z "\${FAKE_BUILD_LOG:-}" ] || echo built >> "\$FAKE_BUILD_LOG"
   [ -z "\${FAKE_BUILD_OUT:-}" ] || { mkdir -p "\$FAKE_BUILD_OUT"; echo out > "\$FAKE_BUILD_OUT/index.html"; }
   exit 0
@@ -173,6 +174,10 @@ run "$D" FAKE_BUILD_FAIL=1 STUB_PATH=/api/health SMOKE_TIMEOUT=5
 check 2 "$EC" "a failed build stops the check ($OUT)"
 has "build failed" "$OUT" "build failure is named"
 has "build broke" "$OUT" "build output is printed"
+run "$D" FAKE_BUILD_NOISY=1 STUB_PATH=/api/health SMOKE_TIMEOUT=5
+check 2 "$EC" "a build whose error precedes a long tail stops the check ($OUT)"
+has "error lines of the build output:
+Error [SecurityFatalError]" "$OUT" "the error line survives a long tail"
 
 stack no-pnpm nextjs
 OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD PATH="/usr/bin:/bin" SMOKE_PORT="$PORT" "$BASH_BIN" "$SCRIPT" 2>&1)
@@ -382,6 +387,10 @@ refused() {
 refused skip-empty 'smoke_skip needs a written reason' 'smoke_skip='
 refused skip-blank 'smoke_skip needs a written reason' 'smoke_skip=   '
 refused skip-quote 'smoke_skip needs a written reason' 'smoke_skip="quoted"'
+refused skip-one-char 'at least 3 words' 'smoke_skip=x'
+refused skip-one-word 'at least 3 words' 'smoke_skip=unavailable-database-service'
+refused skip-two-words 'at least 3 words' 'smoke_skip=database unavailable-here'
+refused skip-short 'at least 3 words' 'smoke_skip=no db in ci'
 refused path-relative 'smoke_path must be a route' 'smoke_path=api/live'
 refused path-query 'smoke_path must be a route' 'smoke_path=/live?x=1'
 refused path-empty 'smoke_path must be a route' 'smoke_path='

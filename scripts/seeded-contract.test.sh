@@ -411,5 +411,31 @@ times > "$T/t1"
 check 0 "$EC" "a 4 MB contract matches ($OUT)"
 echo "cpu (user+sys, shell and children), $(wc -c < "$T/large.json" | tr -d ' ') byte contract: before [$(tr '\n' ' ' < "$T/t0")] after [$(tr '\n' ' ' < "$T/t1")]"
 
+# --- the seeded nestjs pre-push line builds before the gate, so a stale dist/ is rebuilt instead of refusing the push
+LINE=$(sed -n 's/^      run: \(if \[ -f scripts\/export-openapi.mjs .*\)$/\1/p' "$REPO_ROOT/skills/scaffold/shared/template-ts/lefthook.yml")
+mkdir -p "$T/pnpm-ok" "$T/pnpm-bad"
+printf '#!/bin/sh\nmkdir -p dist && echo "exports.a = 1;" > dist/app.module.js\n' > "$T/pnpm-ok/pnpm"
+printf '#!/bin/sh\necho "build broke" >&2\nexit 1\n' > "$T/pnpm-bad/pnpm"
+chmod +x "$T/pnpm-ok/pnpm" "$T/pnpm-bad/pnpm"
+# push_line <pnpm dir>: runs the hook line in $A with that stand-in pnpm.
+push_line() {
+  cp "$GATE" "$(dirname "$GATE")/lib.sh" "$A/scripts/"
+  OUT=$(cd "$A" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" PATH="$1:$PATH" GATE_BASE=main bash -c "$LINE" 2>&1)
+  EC=$?
+}
+new_app push-stale nestjs
+mkdir -p "$A/src" "$A/dist"
+printf 'exports.a = 1;\n' > "$A/dist/app.module.js"
+touch -t 202001010000 "$A/dist/app.module.js"
+printf 'export const a = 1;\n' > "$A/src/a.ts"
+push_line "$T/pnpm-bad"
+check 1 "$EC" "nestjs pre-push: a failed build fails the line ($OUT)"
+has "build broke" "$OUT" "nestjs pre-push: the build output is shown"
+push_line "$T/pnpm-ok"
+check 0 "$EC" "nestjs pre-push: a stale dist/ is rebuilt and the gate passes ($OUT)"
+new_app push-nogen fastapi
+push_line "$T/pnpm-bad"
+hasnt "build broke" "$OUT" "pre-push without the nestjs generator runs no build"
+
 echo "seeded-contract: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
