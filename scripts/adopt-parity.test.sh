@@ -203,10 +203,39 @@ has "$SK/migrate/general/adopt-install.md" 'when `.claude/gate-baseline.txt` exi
 has "$SK/migrate/general/harness-refresh.md" '[format-base.md](format-base.md)' "the refresh route has the same step, before apply"
 lacks "$DOC" 'rebase the adoption branch' "no step asks for a rebase"
 grep "^9\. Dead-code gate" "$DOC" > "$D/step"; has "$D/step" '<folder>/knip.jsonc' "fastapi step 9 gives a frontend folder its knip config"
+has "$D/step" 'with only the template'"'"'s `"$schema"` line' "the frontend folder's knip config has no entry pattern that matches nothing there"
 grep "^5a\. Smoke" "$DOC" > "$D/step"; has "$D/step" 'GET /health' "fastapi smoke names the health route"
 has "$DOC" 'create it empty' "an app with no variables still gets .env.example"
 step 11; has "$D/step" 'after Phase 4 Step 4f-3 has written `.claude/harness.json`, and before Step 4f-4' "step 11 states its order against Phase 4"
 }
+# A project with no AGENTS.md gets the stack template: step 10a's command drops the references to the stack guide adoption never seeds, so the docs check does not record them as debt.
+STRIP=$(grep -F "[ -d .claude/rules ] || { sed " "$DOC")
+[ -n "$STRIP" ]; check 0 $? "step 10a has the command that drops the stack-guide references"
+l10a=$(grep -n '^10a\. ' "$DOC" | cut -d: -f1); l11=$(grep -n '^11\. ' "$DOC" | head -1 | cut -d: -f1)
+[ -n "$l10a" ] && [ -n "$l11" ] && [ "$l10a" -lt "$l11" ]; check 0 $? "the AGENTS.md fix comes before the step 11 baseline run"
+for st in nextjs vite-react fastapi nestjs; do
+  d="$T/agents-$st"; mkdir -p "$d/scripts" "$d/docs" "$d/src/app" "$d/src/components/widgets" "$d/src/lib/constants"
+  cp "$SK/scaffold/shared/template/scripts/check-docs.sh" "$d/scripts/"
+  : > "$d/docs/CONSTITUTION.md"; : > "$d/docs/harness.md"; : > "$d/src/router.tsx"; : > "$d/src/lib/constants/env.ts"
+  sed 's/__TC_PROJECT_TITLE__/legacy/' "$SK/scaffold/$st/template-agents/AGENTS.md" > "$d/AGENTS.md"
+  for sh in bash zsh; do
+    command -v "$sh" > /dev/null 2>&1 || continue
+    cp "$d/AGENTS.md" "$d/before"
+    (cd "$d" && "$sh" -c "$STRIP"); check 0 $? "$st: the command runs under $sh"
+    out=$(cd "$d" && bash scripts/check-docs.sh --raw AGENTS.md 2>&1); check 0 $? "$st ($sh): docs check of the copied AGENTS.md is clean: $out"
+    lacks "$d/AGENTS.md" '.claude/rules' "$st ($sh): no stack-guide reference is left"
+    [ "$(wc -l < "$d/before")" -ge "$(wc -l < "$d/AGENTS.md")" ] && [ $(($(wc -l < "$d/before") - $(wc -l < "$d/AGENTS.md"))) -le 1 ]; check 0 $? "$st ($sh): at most the one rules-only line is removed"
+    cp "$d/before" "$d/AGENTS.md"
+  done
+  mkdir -p "$d/.claude/rules"; (cd "$d" && bash -c "$STRIP"); cmp -s "$d/before" "$d/AGENTS.md"; check 0 $? "$st: a project with its own .claude/rules keeps its AGENTS.md"
+done
+
+# step 5 installs the diff-cover pin the diffcover gate reads
+step 5; has "$D/step" 'diff-cover' "step 5 installs diff-cover"
+has "$DOC" 'pipx install --force "diff-cover==$v"' "the install command is there"
+v=$(sed -n 's/^DIFF_COVER_VERSION="\(.*\)"$/\1/p' "$SK/scaffold/shared/template/.claude/ci-gates.sh")
+[ -n "$v" ]; check 0 $? "the pin step 5a reads is there"
+
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"
 
 echo "adopt-parity.test (part 3 is simulated): $PASS passed, $FAIL failed"

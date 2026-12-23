@@ -31,11 +31,12 @@ vi.mock('@/features/example/hooks/use-example-items.query', () => ({ useExampleI
 
 const html = (node: ReactElement) => renderToStaticMarkup(node);
 
-function FieldHarness() {
+function FieldHarness({ description, error }: Readonly<{ description?: string; error?: string }>) {
   const methods = useForm({ defaultValues: { name: '' } });
+  if (error) methods.control.setError('name', { message: error });
   return (
     <FormProvider {...methods}>
-      <CustomFormField name="name" label="Name" description="Your name">
+      <CustomFormField name="name" label="Name" description={description}>
         <input />
       </CustomFormField>
     </FormProvider>
@@ -74,7 +75,17 @@ const cases: [string, ReactElement, (string | RegExp)[], (string | RegExp)[]?][]
   ['Media bare', h(MediaCard, { title: 'Only', description: 'D' }), ['Only', '>D<'], ['media']],
   ['Link', h(LinkList, { links }), ['href="/docs"', externalAnchor]],
   ['Link int', h(LinkList, { links: links.slice(0, 1) }), ['href="/docs"'], [relAnchor]],
-  ['Field', h(FieldHarness), [describedBy, 'id="name-description"', 'for="name"', 'id="name"']],
+  [
+    'Field',
+    h(FieldHarness, { description: 'Your name' }),
+    [describedBy, 'id="name-description"', 'for="name"', 'id="name"'],
+  ],
+  ['Field bare', h(FieldHarness), ['id="name"'], [/aria-describedby/]],
+  [
+    'Field invalid',
+    h(FieldHarness, { error: 'Required' }),
+    ['aria-describedby="name-error"', 'aria-invalid="true"', 'Required'],
+  ],
   [
     'SiteFooter default',
     h(SiteFooter),
