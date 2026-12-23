@@ -1121,7 +1121,6 @@ if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
   else
     if [ "$SP_NEW" -eq 1 ] && [ -f "$P/$SPF" ]; then
       echo "wrote    $SPF (the shipped paths seeded-files.sh may exempt, as a fresh scaffold writes it)"
-      echo "note: $SPF is a new file: the gate ratchet reads it as a gate change, so a human adds the allow-gate-change label to that commit; an agent never does."
     fi
     if [ -n "$VER" ]; then CURRENT=1; RECVER=$VER; fi
     if [ "$STATE" = partial ]; then echo "recorded .claude/harness.json as a partial refresh (\"refresh\": \"partial\"); the version stamp stays at ${RECVER:-its old value}"; fi

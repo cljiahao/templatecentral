@@ -1,0 +1,2 @@
+- The gate ratchet no longer says that the `allow-gate-change` label waives a change to `scripts/gate-baselined.sh`: that file enforces the gates, so it needs the owner review that branch protection requires. The migrate and harness docs no longer ask for the label where it has no effect.
+- The Dockerfile gate advice and the harness refresh no longer ask for the `allow-gate-change` label where it has no effect: a raised count in an existing baseline needs the owner review, and a new `seeded-paths.txt` needs no label.

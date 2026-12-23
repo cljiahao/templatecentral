@@ -311,6 +311,14 @@ mkw() { mk "$1"; local w="$T/$1"; git -C "$w" checkout -q main; cp "$SEED/gate-b
 wprobe() { local name=$1 ec=$2 want=$3; shift 3; mkw "$name"; edit "$T/$name" "$@"; run "$T/$name"; check "$ec" "$EC" "wrapper $name: exit code ($OUT)"; [ -z "$want" ] || check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$want")" "wrapper $name: output names '$want' ($OUT)"; }
 wprobe wrap_untouched 0 "ok, no gate is weaker" bash -c 'echo x > notes.txt'
 wprobe wrap_edit_line 1 "WEAKENED scripts/gate-baselined.sh: the gate wrapper is changed" bash -c 'echo "# harmless-looking line" >> scripts/gate-baselined.sh'
+# The wrapper enforces the gates, so ci-gates.sh refuses the label for it: the message names the owner review and does not offer the label.
+OR='needs the owner review that branch protection requires'
+mkw wrap_route; edit "$T/wrap_route" bash -c 'echo x >> scripts/gate-baselined.sh'; run "$T/wrap_route"
+L=$(printf '%s\n' "$OUT" | grep -F 'the gate wrapper is changed')
+check 1 "$(printf '%s\n' "$L" | grep -c -F -- "$OR")" "wrapper route: the finding names the owner review ($OUT)"
+check 1 "$(printf '%s\n' "$L" | grep -c -F -- 'allow-gate-change label cannot waive it')" "wrapper route: the finding says the label cannot waive it ($OUT)"
+check 0 "$(printf '%s\n' "$L" | grep -c -F -- 'label waives')" "wrapper route: the finding does not offer the label ($OUT)"
+check 1 "$(printf '%s\n' "$OUT" | grep -F 'Where the merge base has no value' | grep -c -F -- "$OR")" "wrapper route: the closing advice excepts the files that enforce the gates ($OUT)"
 wprobe wrap_exit_zero 1 "the gate wrapper is changed" bash -c 'sed -i.b "s/^set -u/set -u; exit 0/" scripts/gate-baselined.sh; rm -f scripts/gate-baselined.sh.b'
 wprobe wrap_deleted 1 "the config the gates read is deleted" git rm -q scripts/gate-baselined.sh
 mkw wrap_nested; git -C "$T/wrap_nested" checkout -q main; mkdir -p "$T/wrap_nested/app/scripts"; cp "$SEED/gate-baselined.sh" "$T/wrap_nested/app/scripts/"; git -C "$T/wrap_nested" add -A; git -C "$T/wrap_nested" commit -q -m n; git -C "$T/wrap_nested" checkout -q feat; git -C "$T/wrap_nested" merge -q --ff-only main

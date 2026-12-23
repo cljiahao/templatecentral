@@ -1012,6 +1012,7 @@ check "seeded-paths.txt lists a shipped script" 1 "$(grep -cx 'scripts/test-budg
 check "seeded-paths.txt lists no project-owned path" 0 "$(grep -c 'package.json\|^src/\|AGENTS.md' "$T/m2-sp/.claude/seeded-paths.txt")"
 check "refresh restores the .claude formatter-ignore line" 1 "$(grep -cx '\.claude' "$T/m2-sp/.prettierignore")"
 contains "refresh reports the seeded-paths.txt it wrote" "seeded-paths.txt" "$out"
+check "a new seeded-paths.txt asks for no label" 0 "$(printf '%s\n' "$out" | grep -c 'allow-gate-change label to that commit')"
 # clean control: a project that has both leaves its seeded-paths.txt and .prettierignore alone
 seed "$T/m2-sp2" nestjs
 age "$T/m2-sp2" scripts/test-budget.sh
