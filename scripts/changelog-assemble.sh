@@ -17,7 +17,9 @@
 #   heading, a bad version or date, CHANGELOG.md missing or a symlink, no [Unreleased] heading
 #   or no release heading after it, any entry still under [Unreleased]. Entries belong in
 #   fragments, so move them there first.
-# --fold (no version, no date): re-release a version whose tag is moved. Folds every fragment into
+# --fold (no version, no date): only for a version that is not published as an immutable GitHub
+#   release, because GitHub locks the tag of such a release; after that, ship a new version with a
+#   release PR. Folds every fragment into
 #   the EXISTING top release section, the first "## [N.N.N] — YYYY-MM-DD" after [Unreleased]: same
 #   version, same date, no bump. N.N.N must equal "version" in .claude-plugin/plugin.json. An
 #   entry goes at the end of its category inside that section; a category the section lacks is
