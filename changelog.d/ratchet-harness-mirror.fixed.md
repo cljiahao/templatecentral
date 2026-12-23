@@ -1,0 +1,1 @@
+- The gate ratchet no longer judges the `.claude/.harness-base/` merge copies, so a harness refresh that changes `scripts/gate-baselined.sh` can be pushed and can pass CI. A base that still holds the older ratchet needs an owner review for its first such refresh.
