@@ -1,5 +1,5 @@
 {
-  "name": "templatecentral-pi-guards",
+  "name": "protostar-pi-guards",
   "private": true,
   "type": "module",
   "pi": { "extensions": ["./index.js"] }

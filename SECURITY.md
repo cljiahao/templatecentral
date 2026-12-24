@@ -25,4 +25,4 @@ Include:
 
 ## Scope
 
-templateCentral generates code. Insecure patterns in skill output (hardcoded secrets, missing auth, injection vectors) are in scope. Vulnerabilities in dependencies of a *scaffolded project* (not this plugin) should be reported to those dependencies' maintainers.
+Protostar generates code. Insecure patterns in skill output (hardcoded secrets, missing auth, injection vectors) are in scope. Vulnerabilities in dependencies of a *scaffolded project* (not this plugin) should be reported to those dependencies' maintainers.

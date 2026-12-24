@@ -1,6 +1,6 @@
 # Pi harness adapter
 
-Ports templateCentral's Claude Code in-agent guards (`.claude/hooks/`) to a [Pi](https://pi.dev)
+Ports Protostar's Claude Code in-agent guards (`.claude/hooks/`) to a [Pi](https://pi.dev)
 coding-agent extension. The git-hook + CI half of the harness is already tool-agnostic and needs no
 adapter. The bash and file guards are the same logic as the [OpenCode adapter](../opencode/README.md)
 (`adapters/shared/core.mjs`). This adapter is a thin shim that maps the tool's payload to the core and the core's answer back; it holds no rule logic. Any other harness can call the core through `node adapters/shared/cli.mjs` (JSON on stdin, exit 0 allow, exit 2 block, message on stderr).

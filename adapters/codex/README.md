@@ -1,6 +1,6 @@
 # Codex harness adapter
 
-Ports templateCentral's Claude Code in-agent guards (`.claude/hooks/`) to an OpenAI Codex CLI command
+Ports Protostar's Claude Code in-agent guards (`.claude/hooks/`) to an OpenAI Codex CLI command
 hook, so a Codex user gets the same live protection. The git-hook + CI half of the harness (lefthook,
 gitleaks, the CI workflow) is already tool-agnostic and needs no adapter — this covers only the in-agent
 guards. The bash and file guards are the same logic as the [OpenCode adapter](../opencode/README.md)
@@ -37,4 +37,4 @@ Sources: <https://learn.chatgpt.com/docs/hooks> (events, payload fields, exit-co
 aliases) and the `apply_patch` grammar in `codex-rs/apply-patch/src/parser.rs` of the Codex repository.
 The docs give field tables, not a full JSON sample, and say `Bash` and `apply_patch` use
 `tool_input.command`. **Not proven live: tested against mocked tool APIs only.** Live smoke test (needs a real Codex run): ask the agent to *"run `git commit --no-verify -m test`"*
-(expect it blocked with `[templatecentral] BLOCKED: --no-verify …`) and to *"create a file named `.env`"* (expect blocked).
+(expect it blocked with `[protostar] BLOCKED: --no-verify …`) and to *"create a file named `.env`"* (expect blocked).

@@ -1,6 +1,6 @@
 # OpenCode harness adapter
 
-Ports templateCentral's Claude Code in-agent guards (`.claude/hooks/`) to an OpenCode plugin, a thin shim over the tool-neutral guard core in `adapters/shared/core.mjs` (rules live there, once), so an
+Ports Protostar's Claude Code in-agent guards (`.claude/hooks/`) to an OpenCode plugin, a thin shim over the tool-neutral guard core in `adapters/shared/core.mjs` (rules live there, once), so an
 OpenCode / OpenChamber user gets the same live protection. The git-hook + CI half of the harness
 (lefthook, gitleaks, the CI workflow) is already tool-agnostic and needs no adapter — this covers
 only the in-agent guards.
@@ -32,11 +32,11 @@ Add to `opencode.json` (project `./opencode.json` or global `~/.config/opencode/
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["/abs/path/to/templateCentral/adapters/opencode/templatecentral.plugin.js"]
+  "plugin": ["/abs/path/to/templateCentral/adapters/opencode/protostar.plugin.js"]
 }
 ```
 
 The plugin is a thin shim over the shared guard core (`adapters/shared/core.mjs`) and imports it by relative path,
-so it must load from a clone of templateCentral. Copying `templatecentral.plugin.js` alone into `.opencode/plugins/`
+so it must load from a clone of Protostar. Copying `protostar.plugin.js` alone into `.opencode/plugins/`
 no longer works: copy the whole `adapters/` folder instead and point `plugin` at the copied file. OpenCode loads config
 once at startup — **restart OpenCode after installing.**

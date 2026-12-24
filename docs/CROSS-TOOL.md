@@ -1,6 +1,6 @@
-# Using templateCentral with other agent tools
+# Using Protostar with other agent tools
 
-**Claude Code is templateCentral's primary, fully-featured target** — marketplace install plus the
+**Claude Code is Protostar's primary, fully-featured target** — marketplace install plus the
 complete in-agent hook harness. This document covers using the skill library from other agent tools
 (OpenCode / OpenChamber, OpenAI Codex, Google Antigravity, and any tool implementing the open
 Agent-Skills standard). Cross-tool support is strictly additive and never regresses the Claude Code
@@ -8,7 +8,7 @@ experience.
 
 ## What's portable, and why
 
-templateCentral is built on two cross-vendor open standards, so most of it travels unchanged:
+Protostar is built on two cross-vendor open standards, so most of it travels unchanged:
 
 | Layer | Portable? | Notes |
 |---|---|---|
@@ -17,7 +17,7 @@ templateCentral is built on two cross-vendor open standards, so most of it trave
 | **Harness — git/CI half** | ✅ | lefthook git-hooks + gitleaks + the seeded CI workflow fire at commit/CI time for any tool or human. |
 | **Harness — in-agent half** | per-tool | `.claude/hooks/` + `settings.json` are Claude Code-specific. Adapters live at [`adapters/opencode/`](../adapters/opencode/), [`adapters/codex/`](../adapters/codex/) and [`adapters/pi/`](../adapters/pi/). |
 
-**The one snag: skill naming.** templateCentral's registered skills are named with the
+**The one snag: skill naming.** Protostar's registered skills are named with the
 `protostar:` namespace (e.g. `name: protostar:scaffold`) — a Claude Code plugin
 convention. The Agent-Skills standard requires `name` to be lowercase-hyphen and to match the skill's
 directory name. Run the generator below to produce a tool-agnostic copy with the namespace stripped.

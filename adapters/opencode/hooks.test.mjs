@@ -1,6 +1,6 @@
 // Drives the plugin through its default export's hooks — the guard helpers are intentionally NOT
 // exported (OpenCode would load named exports as plugins). Run: node adapters/opencode/hooks.test.mjs
-import plugin from "./templatecentral.plugin.js";
+import plugin from "./protostar.plugin.js";
 
 // Mock of OpenCode's `$` tagged-template shell. `branch` is what `git rev-parse` returns.
 const mkShell = ({ branch = "feat/x", calls = [] } = {}) => (strings, ...values) => {
