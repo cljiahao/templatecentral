@@ -275,6 +275,8 @@ fill_placeholders() {
       }
     }' "$1" "$2" >"$3"
 }
+# has_nul <file>: some awk builds cut a line at a NUL byte, so a project document that holds one is never compared by lines or rewritten.
+has_nul() { [ "$(LC_ALL=C tr -d '\000' <"$1" | wc -c)" -ne "$(wc -c <"$1")" ]; }
 # filled_only <template> <project file> [out]: every template line that holds no __TC_ token and no [Fill in: ...] marker is in the project file, in the template's order, whole. The project then only filled in the marked lines or added lines of its own; a template line it reworded or dropped, or one a newer template added, fails this (status 1) and the file stays MODIFIED.
 # A line also counts in its spelling from before the plugin was renamed. Those two replacements are the whole list: the file is the owner's document, so nothing else in it may change.
 # Status 0: every line matched as it is. Status 3: some matched in the old spelling, and out (when given) is the project's own file with only those lines as the template has them; CR line ends and a missing final newline are kept.
@@ -378,7 +380,8 @@ while IFS="$TAB" read -r tree rel mode ph; do
   fi
   if [ ! -f "$P/$dest" ]; then add MODIFIED "$dest" "$srcf" "$mode" "not a regular file"; continue; fi
   if [ "$ph" != "-" ]; then
-    if masked_same "$srcf" "$P/$dest"; then add SAME "$dest" "$srcf" "$mode" "placeholder file"
+    if has_nul "$P/$dest"; then add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; it holds a NUL byte"
+    elif masked_same "$srcf" "$P/$dest"; then add SAME "$dest" "$srcf" "$mode" "placeholder file"
     else
       # Older release text with only the placeholder values the project filled in: proven by the masked hash, then rebuilt from the new template with the project's own values.
       phl=$(grep -n '__TC_' "$srcf" | cut -d: -f1 | tr '\n' ' ')
@@ -439,7 +442,8 @@ pipeline_wired() {
     d=${f%/*}
     hit=$(B=$b OWN=$([ "$d" != "$P" ] && [ -f "$d/azure-pipelines/$b" ] && echo 1) awk '
       { line = $0; sub(/\r$/, "", line); if (line ~ /^[[:space:]]*#/) next; sub(/[[:space:]]#.*/, "", line) }
-      !index(line, ENVIRON["B"]) { next }
+      # The name counts only where no other file name runs into it.
+      !(match(line, "(^|[^A-Za-z0-9_.-])" ENVIRON["B"])) { next }
       # A sibling project that names its own copy, relative to its own pipeline, does not use this one.
       ENVIRON["OWN"] == "1" { v = line; sub(/^.*template["\047]?[[:space:]]*:/, "", v); gsub(/["\047[:space:]]/, "", v); if (v == "azure-pipelines/" ENVIRON["B"]) next }
       { sub(/^[[:space:]]+/, "", line); print "line " NR " (" line ")"; exit }
@@ -570,6 +574,13 @@ if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is c
 echo "stack $STACK, ci $CI, route ${ROUTE:-unknown}, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
+# A file at its template, or about to be, needs no waiting new version: it is named, never deleted.
+while IFS="$TAB" read -r cls path _; do
+  case "$cls" in SAME | REPLACE) ;; *) continue ;; esac
+  for ksuf in "$NEWSUF" "$OLDSUF"; do
+    if [ -f "$P/$path$ksuf" ]; then echo "note: $path$ksuf is obsolete: $path needs nothing from it; delete it"; fi
+  done
+done <"$RES"
 if [ "$N_STALE$N_SHADOW" != 00 ]; then echo "superseded files: $N_STALE to remove, $N_SHADOW kept (need you)"; fi
 # N_KEPT: files that wait for the owner but have no new-version sidecar (kept superseded files); N_MOD - N_KEPT wait for a merge.
 N_KEPT=$N_SHADOW
@@ -584,6 +595,7 @@ HJ_NEW=0
 HJ_OLD=0
 HJ_PARTIAL=0
 if [ -f "$HJ" ] && [ ! -L "$HJ" ]; then
+  # Flattened because any JSON layout is read here, one line included. A nested version key is read too; manifest_prepare refuses a nested value before any write.
   hj_flat=$(tr -d '\r\n' <"$HJ") || die "cannot read .claude/harness.json"
   HJ_NEW=$(manifest_key_count "$hj_flat" protostar_version)
   HJ_OLD=$(manifest_key_count "$hj_flat" templatecentral_version)
@@ -702,6 +714,10 @@ hj_oneline() {
   have_n=$(printf '%s\n' "$paths" | wc -l)
   [ "$((want))" -eq "$((have_n))" ]
 }
+# hj_keys_ok: the version keys are edited by line, so each is one whole line above seeded_files; before a write, any other place or spacing is rewritten.
+hj_keys_ok() {
+  awk '/"seeded_files"/ { s = 1 } /"(protostar|templatecentral)_version"/ && (s || $0 !~ /^  "(protostar|templatecentral)_version": "[^"]*",?\r?$/) { bad = 1 } END { exit bad }' "$HJ"
+}
 # manifest_prepare <out>: reads .claude/harness.json in any valid JSON layout (node, else python3) and writes the same content in the one-line shape to <out>, a temp file outside the project.
 # Allow-list: top-level string or boolean keys with plain names and plain values, and a seeded_files object whose entries are exactly {origin_hash, path} with key equal to path, a 64-hex hash and a plain relative path.
 # Anything else (invalid JSON, another type, an extra field, a duplicate path) is refused with the reason; nothing is written to the project.
@@ -713,7 +729,7 @@ manifest_prepare() {
   else
     rm -f -- "$tsv"
     # A one-line manifest is the shape the seeded readers write and check; without a JSON tool it is left as it is.
-    if hj_oneline; then return 0; fi
+    if hj_oneline && hj_keys_ok; then return 0; fi
     die "refusing: .claude/harness.json is not in the one-line shape and neither node nor python3 is here to read it. Nothing was written."
   fi
   if [ "$tool" = node ]; then
@@ -820,7 +836,7 @@ if [ "$NEED" -eq 1 ]; then
   NEWHJ=$(mktemp "${TMPDIR:-/tmp}/hrefresh-hj.XXXXXX") || die "cannot create a temp file"
   trap 'rm -rf "$RES" "$RESD" "$NEWHJ"' EXIT
   manifest_prepare "$NEWHJ"
-  if hj_oneline; then rm -f -- "$NEWHJ"; NEWHJ=; fi
+  if hj_oneline && hj_keys_ok; then rm -f -- "$NEWHJ"; NEWHJ=; fi
 fi
 if [ "$V" = ts ]; then
   unsafe_path .prettierignore && die "refusing: .prettierignore is a symlink or resolves outside the project"
@@ -960,12 +976,14 @@ fi
 # still_proven <path> <note>: the REPLACE proof holds right now, re-checked just before the write.
 still_proven() {
   local path=$1 note=$2
-  if [ ! -f "$P/$path" ] || [ -L "$P/$path" ]; then return 1; fi
+  if [ ! -f "$P/$path" ] || [ -L "$P/$path" ] || has_nul "$P/$path"; then return 1; fi
   case "$note" in
     "content identical"*) cmp -s -- "$srcf" "$P/$path" ;;
     "unedited release text"*)
       tpl=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap")
-      [ -n "$tpl" ] && pristine_masked_version "$path" "$(masked_sha "$(grep -n '__TC_' "$tpl" | cut -d: -f1 | tr '\n' ' ')" "$P/$path")" >/dev/null ;;
+      # The masked hash skips the placeholder lines, so the rebuild from the current text must also give the planned bytes.
+      [ -n "$tpl" ] && pristine_masked_version "$path" "$(masked_sha "$(grep -n '__TC_' "$tpl" | cut -d: -f1 | tr '\n' ' ')" "$P/$path")" >/dev/null \
+        && fill_placeholders "$tpl" "$P/$path" "$RESD/again" && cmp -s -- "$RESD/again" "$srcf" ;;
     *"under the old plugin name"*)
       tpl=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap")
       [ -n "$tpl" ] || return 1
@@ -1036,7 +1054,12 @@ while IFS="$TAB" read -r cls path srcf mode note; do
       fi
       if [ "$cls" = REPLACE ] && ! still_proven "$path" "$note"; then
         echo "changed  $path since the plan; treated as MODIFIED"
-        N_MOD=$((N_MOD + 1)); write_sidecar "$path" "$srcf" "$mode"; continue
+        N_MOD=$((N_MOD + 1))
+        # A rebuilt source holds the owner's text as it was at plan time, so the new version to offer is the template.
+        case "$note" in "unedited release text"* | *"under the old plugin name"*)
+          srcf=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap"); mode=644 ;;
+        esac
+        write_sidecar "$path" "$srcf" "$mode"; continue
       fi
       if write_file "$srcf" "$P/$path" "$mode"; then echo "wrote    $path"; echo "$path" >>"$WROTE"; WLIST="$WLIST $path"
       else echo "FAILED   $path"; FAILED=1; NWLIST="$NWLIST $path"; fi ;;
@@ -1312,11 +1335,17 @@ if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; 
   omark="<!-- templateCentral: $STACK@"
   tline=$(head -n 1 "$atpl" 2>/dev/null | tr -d '\r')
   aline=$(head -n 1 "$P/AGENTS.md" | tr -d '\r')
+  acr=''; case "$(head -n 1 "$P/AGENTS.md")" in *$'\r') acr=$'\r' ;; esac
   case "$tline" in "$amark"[0-9]*" -->") tver=${tline#"$amark"}; tver=${tver%" -->"} ;; *) tver= ;; esac
   case "$aline" in
     "$amark"[0-9]*" -->") aver=${aline#"$amark"}; aver=${aver%" -->"} ;;
     "$omark"[0-9]*" -->") aver=${aline#"$omark"}; aver=${aver%" -->"} ;;
     *) aver= ;;
+  esac
+  case "$tver" in *[!0-9.]*) tver= ;; esac
+  case "$aver" in *[!0-9.]*)
+    echo "note: AGENTS.md line 1 is left as it is: '$aline' has more than a version after '@'. To have the refresh keep it current, make it <!-- protostar: $STACK@x.y.z --> and move the other words to their own line."
+    aver= ;;
   esac
   top=; mline=
   if [ -n "$tver" ] && [ -n "$aver" ]; then
@@ -1325,7 +1354,7 @@ if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; 
   fi
   if [ -n "$mline" ] && [ "$aline" != "$mline" ]; then
     atmp=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to AGENTS.md"
-    if { printf '%s\n' "$mline"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aline -> $mline)"; WLIST="$WLIST AGENTS.md"
+    if { printf '%s%s\n' "$mline" "$acr"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aline -> $mline)"; WLIST="$WLIST AGENTS.md"
     else rm -f -- "$atmp"; echo "FAILED   AGENTS.md line-1 marker"; FAILED=1; NWLIST="$NWLIST AGENTS.md(marker)"; fi
   fi
 fi

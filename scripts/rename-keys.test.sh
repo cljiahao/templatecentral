@@ -231,6 +231,39 @@ commit_seed "$d"
 refresh "$T/new" "$d"; check 0 "$EC" "half-done: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
 has '"templatecentral_version": "9.0.0"' "$(cat "$d/.claude/harness.json")" "half-done: the old key stays"
 
+# ---- manifest layouts: the new key is added wherever the old one stands ----
+# layout <name> <command on the manifest>: an 8.1.0 project whose manifest the owner or a formatter reshaped.
+layout() {
+  d="$T/l-$1"; scaffold "$T/old" "$d" nestjs
+  "$2" "$d/.claude/harness.json" > "$d.hj" && cp "$d.hj" "$d/.claude/harness.json"
+  commit_seed "$d"
+}
+key_last() { awk '/^  "templatecentral_version": / { k = $0; sub(/,$/, "", k); next } /^  }$/ { print "  },"; print k; next } { print }' "$1"; }
+spaced_colon() { sed 's/"templatecentral_version":/"templatecentral_version" :/' "$1"; }
+one_line() { node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) + "\n")' "$1"; }
+crlf() { perl -pe 's/\n/\r\n/' "$1"; }
+for l in key_last spaced_colon one_line crlf; do
+  layout "$l" "$l"
+  refresh "$T/new" "$d"; check 0 "$EC" "layout $l: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+  check 1 "$(grep -cE '^  "protostar_version": "9\.0\.0",?$' "$d/.claude/harness.json")" "layout $l: the new key is added"
+  check 1 "$(grep -cE '^  "templatecentral_version": "9\.0\.0",?$' "$d/.claude/harness.json")" "layout $l: the old key stays at the same value"
+done
+differ() { sed 's/"templatecentral_version": "8.1.0",/"protostar_version": "8.0.0",\n  "templatecentral_version": "8.1.0",/' "$1"; }
+layout differ differ
+cp "$d/.claude/harness.json" "$d.before"
+refresh "$T/new" "$d"; check 2 "$EC" "layout differ: two different values are refused"
+has "which differ" "$OUT" "layout differ: the cause is named"
+check 0 "$(cmp -s "$d.before" "$d/.claude/harness.json"; echo $?)" "layout differ: the manifest is untouched"
+
+# A current manifest with nothing to write is left as it is, whatever its layout or custom values.
+d="$T/l-current"; scaffold "$T/new" "$d" nestjs
+commit_seed "$d"
+refresh "$T/new" "$d"; check 0 "$EC" "current layout fixture: settled ($(printf '%s' "$OUT" | tail -n 3))"
+awk '/^  "protostar_version": / { k = $0; sub(/,$/, "", k); print "  \"note\": \"our own fork\","; next } /^  }$/ { print "  },"; print k; next } { print }' "$d/.claude/harness.json" > "$d.hj" && cp "$d.hj" "$d/.claude/harness.json"
+git -C "$d" add -A && git -C "$d" commit -qm layout
+refresh "$T/new" "$d"; check 0 "$EC" "current layout: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 3))"
+check 0 "$(cmp -s "$d.hj" "$d/.claude/harness.json"; echo $?)" "current layout: the manifest is not rewritten"
+
 # 9 an 8.1.0 project with a recorded baseline and the old git key, refreshed with this checkout.
 d="$T/r"
 scaffold "$T/old" "$d" nestjs
@@ -402,6 +435,13 @@ refresh "$T/new" "$d"; check 1 "$EC" "pipes 6: the run needs the user"
 check "templatecentral-code-gates.yml " "$(old_files "$d")" "pipes 6: the edited old file stays"
 has "it holds your own changes" "$OUT" "pipes 6: it is reported"
 check 8.1.0 "$(stamp "$d")" "pipes 6: the version stays"
+
+# pipes 10: a user's own file whose name ends in an old name does not hold the old file.
+d="$T/az-own"; az_scaffold "$d" nestjs
+printf 'steps:\n  - template: my-templatecentral-gates.yml\n' > "$d/nightly.yml"
+commit_all_in "$d" nightly
+refresh "$T/new" "$d"; check 0 "$EC" "pipes 10: the run succeeds ($(printf '%s' "$OUT" | tail -n 8))"
+check "" "$(old_files "$d")" "pipes 10: the old files are gone"
 
 echo "rename-keys.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -263,6 +263,68 @@ OUT=$(PATH="$T/gitbin:$RP" bash "$GEN/harness-refresh.sh" "$d" --apply 2>&1); EC
 check 1 "$EC" "probe k race: the refresh stays partial"
 has "changed  $C since the plan; treated as MODIFIED" "$OUT" "probe k race: the change is reported"
 check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k race: the owner's text is kept"
+check 0 "$(cmp -s "$d/$C.protostar-new" "$T/new/skills/scaffold/shared/template-late/$C"; echo $?)" "probe k race: the waiting file is the new template"
+
+# A NUL byte cuts a line in some awk builds, so such a document is never rewritten.
+project k-nul
+printf 'Owner\000note\n' >> "$d/$C"
+commit_work "$d" owner; cp "$d/$C" "$d.want"
+refresh "$d"; check 1 "$EC" "probe k nul: the refresh stays partial"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k nul: the document is untouched"
+
+# A waiting file left beside a file that is at its template is named as obsolete and kept.
+for sfx in protostar-new templatecentral-new; do
+  project "k-old-$sfx"
+  printf 'older\n' > "$d/$C.$sfx"
+  commit_work "$d" owner
+  refresh "$d"; check 0 "$EC" "probe k $sfx: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+  has "$C.$sfx is obsolete" "$OUT" "probe k $sfx: the old waiting file is named"
+  check older "$(cat "$d/$C.$sfx")" "probe k $sfx: it is not deleted"
+done
+
+# ---- l: line 1 of AGENTS.md ----
+d="$T/l-crlf"; cp -R "$T/base" "$d"
+perl -pi -e 's/\n/\r\n/' "$d/AGENTS.md"
+commit_work "$d" crlf
+refresh "$d"; check 0 "$EC" "probe l crlf: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+check $'<!-- protostar: nestjs@6.0.0 -->\r' "$(head -n 1 "$d/AGENTS.md")" "probe l crlf: line 1 keeps its CR"
+check 0 "$(printf '%s\n' "$OUT" | grep -c '^note: AGENTS.md line 1')" "probe l crlf: a readable line gets no note"
+d="$T/l-words"; cp -R "$T/base" "$d"
+sed '1s/@6\.0\.0 -->/@6.0.0 our fork -->/' "$d/AGENTS.md" > "$d.agents" && cp "$d.agents" "$d/AGENTS.md"
+commit_work "$d" words
+refresh "$d"; check '<!-- templateCentral: nestjs@6.0.0 our fork -->' "$(head -n 1 "$d/AGENTS.md")" "probe l words: a line with words after the version is left alone"
+has "note: AGENTS.md line 1 is left as it is" "$OUT" "probe l words: the line is named"
+
+# ---- m: the release text with only the title filled in is rebuilt from the new template ----
+# release <name>: a project whose document is the 8.1.0 release text with its title.
+release() {
+  d="$T/$1"; cp -R "$T/base" "$d"
+  sed 's/__TC_PROJECT_TITLE__/Demo App/' "$T/old/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" > "$d/$C"
+}
+NEWC="$T/new/skills/scaffold/shared/template-late/$C"
+release m-plain; commit_work "$d" release
+refresh "$d"; check 0 "$EC" "probe m: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+sed 's/__TC_PROJECT_TITLE__/Demo App/' "$NEWC" > "$d.want"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe m: the new template holds the project title"
+release m-nul; perl -pi -e 's/^(This document .*)$/$1\x00 OWNER WORDS/' "$d/$C"
+commit_work "$d" release; cp "$d/$C" "$d.want"
+refresh "$d"; check 1 "$EC" "probe m nul: the refresh stays partial"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe m nul: the document is untouched"
+check 0 "$(cmp -s "$d/$C.protostar-new" "$NEWC"; echo $?)" "probe m nul: the waiting file is the new template"
+release m-title; commit_work "$d" release
+sed 's/Demo App/Our Name/' "$d/$C" > "$d.want"
+cat > "$T/gitbin/git" << EOF
+#!/usr/bin/env bash
+out=\$("$REALGIT" "\$@"); rc=\$?
+printf '%s\n' "\$out"
+case " \$* " in *" status "*) if [ ! -e "$T/titled" ]; then cp "$d.want" "$d/$C"; : > "$T/titled"; fi ;; esac
+exit \$rc
+EOF
+OUT=$(PATH="$T/gitbin:$RP" bash "$GEN/harness-refresh.sh" "$d" --apply 2>&1); EC=$?
+check 1 "$EC" "probe m title: a title changed between plan and write stops the rewrite"
+has "changed  $C since the plan; treated as MODIFIED" "$OUT" "probe m title: the change is reported"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe m title: the new title is kept"
+check 0 "$(cmp -s "$d/$C.protostar-new" "$NEWC"; echo $?)" "probe m title: the waiting file is the new template"
 
 # A newer version under the old name keeps its number.
 d="$T/floor"; cp -R "$T/base" "$d"
