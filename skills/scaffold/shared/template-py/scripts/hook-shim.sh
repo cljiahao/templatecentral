@@ -8,7 +8,9 @@
 set -uo pipefail
 
 REPAIR="bash scripts/hook-shim.sh install"
-MARK='templatecentral: lefthook not found, hook refused'
+MARK='protostar: lefthook not found, hook refused'
+# The line an older release wrote. It still refuses, and it is rewritten with the new one.
+OLD_MARK='templatecentral: lefthook not found, hook refused'
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || { echo "hook-shim: cannot enter the project folder." >&2; exit 1; }
 git rev-parse --show-toplevel > /dev/null 2>&1 || { echo "hook-shim: not a git repository; run git init, then: $REPAIR" >&2; exit 1; }
@@ -20,29 +22,32 @@ wanted_hooks() {
   awk '/^(pre-commit|commit-msg|pre-push):/ { sub(/:.*/, ""); print }' lefthook.yml
 }
 
-# shim_state <file>: prints ok, stock or bad.
+# shim_state <file>: prints ok, old, stock or bad.
 #   ok    no stock fail-open fallback line, and the refusal is in the fallback position: an `else` line, then the echo of the marker to stderr, then `exit 1`, then `fi`. The marker anywhere else (a comment, dead code) does not count.
+#   old   as ok, with the older marker
 #   stock the stock fallback line (echo "Can't find lefthook in PATH") is present, whatever else the file holds
 #   bad   anything else, including a file that cannot be read
 shim_state() {
-  awk -v want="echo \"$MARK; run: $REPAIR\" >&2" '
+  awk -v want="echo \"$MARK; run: $REPAIR\" >&2" -v was="echo \"$OLD_MARK; run: $REPAIR\" >&2" '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
     { t[NR] = trim($0) }
     END {
       for (i = 1; i <= NR; i++) if (t[i] == "echo \"Can\047t find lefthook in PATH\"") stock++
-      for (i = 2; i + 2 <= NR; i++) if (t[i] == want && t[i - 1] == "else" && t[i + 1] == "exit 1" && t[i + 2] == "fi") good++
-      print (stock > 0 ? "stock" : (good > 0 ? "ok" : "bad"))
+      for (i = 2; i + 2 <= NR; i++) if ((t[i] == want || t[i] == was) && t[i - 1] == "else" && t[i + 1] == "exit 1" && t[i + 2] == "fi") { good++; if (t[i] == was) older++ }
+      print (stock > 0 ? "stock" : (older > 0 ? "old" : (good > 0 ? "ok" : "bad")))
     }' "$1" 2> /dev/null || printf 'bad\n'
 }
 
-# patch <file>: 0 = the refusal is in place (already, or now), 1 = not recognised or not writable. Replaces only the stock fallback line, by exact match, through a temp file in the hook folder and a rename.
+# patch <file>: 0 = the refusal is in place (already, or now), 1 = not recognised or not writable. Replaces only the stock fallback line or the older refusal line, by exact match, through a temp file in the hook folder and a rename.
 patch() {
   local f=$1 tmp st
   st=$(shim_state "$f")
   if [ "$st" = ok ]; then return 0; fi
-  [ "$st" = stock ] || return 1
+  [ "$st" = stock ] || [ "$st" = old ] || return 1
   tmp=$(mktemp "$f.XXXXXX") || return 1
-  if ! cp -p "$f" "$tmp" || ! awk -v mark="$MARK" -v repair="$REPAIR" '
+  if ! cp -p "$f" "$tmp" || ! awk -v mark="$MARK" -v repair="$REPAIR" -v was="echo \"$OLD_MARK; run: $REPAIR\" >&2" '
+    { s = $0; sub(/^[ \t]+/, "", s); sub(/[ \t\r]+$/, "", s) }
+    s == was { match($0, /^[ \t]*/); print substr($0, 1, RLENGTH) "echo \"" mark "; run: " repair "\" >&2"; next }
     /^[ \t]*echo "Can.t find lefthook in PATH"[ \t]*$/ {
       match($0, /^[ \t]*/); ind = substr($0, 1, RLENGTH)
       print ind "echo \"" mark "; run: " repair "\" >&2"
@@ -77,7 +82,11 @@ case "$mode" in
     rc=0
     for h in $(wanted_hooks); do
       if [ ! -f "$hooks_dir/$h" ]; then echo "hook-shim: git hook $h is missing, so commits and pushes run no gate; run: $REPAIR" >&2; rc=1; continue; fi
-      if [ "$(shim_state "$hooks_dir/$h")" != ok ]; then
+      st=$(shim_state "$hooks_dir/$h")
+      if [ "$st" = old ]; then
+        # The older line refuses too, so a failed rewrite is not a failed check.
+        patch "$hooks_dir/$h" || true
+      elif [ "$st" != ok ]; then
         patch "$hooks_dir/$h" || { echo "hook-shim: git hook $h has a shape this script does not know; run: $REPAIR" >&2; rc=1; continue; }
         echo "hook-shim: re-applied the refusal to git hook $h (lefthook install had replaced it)." >&2
       fi

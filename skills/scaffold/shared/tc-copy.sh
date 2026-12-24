@@ -146,32 +146,36 @@ if [ "$PART" = tail ]; then
   out=$(TC="$TC" awk 'BEGIN { m = "see delta table for stack command" } { i = index($0, m); if (i) $0 = substr($0, 1, i - 1) ENVIRON["TC"] substr($0, i + length(m)); print }' "$SH/template-tail/AGENTS-tail.md") || stop "cannot read the tail file"
   [ -n "$out" ] || stop "the tail file is empty"
   # The tail sits between fixed markers, so a re-run replaces it instead of appending a second copy.
-  BEGIN_M='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
-  END_M='<!-- END:templatecentral-tail -->'
+  # Written with the protostar name; the templatecentral pair of an older project is read and replaced whole. Both lines are matched as whole lines, so a near miss is the project's text.
+  BEGIN_M='<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->'
+  END_M='<!-- END:protostar-tail -->'
   AG="$TGT/AGENTS.md"
   # Blank lines after BEGIN and before END keep the block prettier-clean (`prettier --check .` runs over AGENTS.md).
   wrapped=$(printf '%s\n\n%s\n\n%s\n' "$BEGIN_M" "$out" "$END_M")
   # One pass: marker counts, first line numbers, whether `## AI Harness` sits outside a code fence (heuristic), and line count.
   scan=$(awk '
     /^[[:space:]]*(```|~~~)/ { fence = !fence }
+    !fence && /^<!-- BEGIN:protostar-tail \(managed by protostar Step G; edits inside are overwritten; put repo rules outside\) -->[[:space:]]*$/ { nb++; nbn++; if (!bl) bl = NR }
     !fence && /^<!-- BEGIN:templatecentral-tail \(managed by templateCentral Step G; edits inside are overwritten; put repo rules outside\) -->[[:space:]]*$/ { nb++; if (!bl) bl = NR }
+    !fence && /^<!-- END:protostar-tail -->[[:space:]]*$/ { ne++; nen++; if (!el) el = NR }
     !fence && /^<!-- END:templatecentral-tail -->[[:space:]]*$/ { ne++; if (!el) el = NR }
     !fence && /^## AI Harness[[:space:]]*$/ { hh = 1 }
-    END { print nb + 0, ne + 0, bl + 0, el + 0, hh + 0, NR }' "$AG") || stop "cannot read $AG"
+    END { print nb + 0, ne + 0, bl + 0, el + 0, hh + 0, NR, (nbn + 0 != nen + 0) }' "$AG") || stop "cannot read $AG"
   # shellcheck disable=SC2086
   set -- $scan
-  nb=$1 ne=$2 bl=$3 el=$4 hh=$5 tot=$6
+  nb=$1 ne=$2 bl=$3 el=$4 hh=$5 tot=$6 mixed=$7
   if [ "$nb" -eq 0 ] && [ "$ne" -eq 0 ]; then
     if [ "$hh" -eq 1 ]; then
-      stop "$AG has an '## AI Harness' heading but no templatecentral-tail markers: wrap the existing generic tail in the BEGIN:templatecentral-tail and END:templatecentral-tail lines by hand, then re-run"
+      stop "$AG has an '## AI Harness' heading but no protostar-tail markers: wrap the existing generic tail in the BEGIN:protostar-tail and END:protostar-tail lines by hand, then re-run"
     fi
     printf '\n%s\n' "$wrapped" >> "$AG" || stop "appending to $AG failed"
     exit 0
   fi
   if ! { [ "$nb" -eq 1 ] && [ "$ne" -eq 1 ]; }; then
-    stop "$AG has malformed templatecentral-tail markers ($nb BEGIN, $ne END): want exactly one of each"
+    stop "$AG has malformed protostar-tail (or older templatecentral-tail) markers ($nb BEGIN, $ne END): want exactly one of each"
   fi
-  [ "$bl" -lt "$el" ] || stop "$AG has the END:templatecentral-tail marker before BEGIN"
+  [ "$mixed" -eq 0 ] || stop "$AG has malformed protostar-tail markers: BEGIN of one name (protostar or templatecentral) with END of the other"
+  [ "$bl" -lt "$el" ] || stop "$AG has the protostar-tail (or older templatecentral-tail) END marker before BEGIN"
   nonl=0
   [ -z "$(tail -c 1 "$AG")" ] || nonl=1
   # A symlinked AGENTS.md (say to CLAUDE.md) is followed, so the link survives and the target is replaced.
@@ -340,7 +344,7 @@ if [ "$PART" = manifest ]; then
         h=${oldh:-${cand# }}
         h=${h%% *}
         [ -n "$h" ] || h=$fbh
-        # The project's own coverage configs hold the coverage floor, so a difference there is the project's content, not a stale harness file: the record keeps the template hash (a refresh then offers the template as a .templatecentral-new file) and the manifest is not partial.
+        # The project's own coverage configs hold the coverage floor, so a difference there is the project's content, not a stale harness file: the record keeps the template hash (a refresh then offers the template as a .protostar-new file) and the manifest is not partial.
         case "$p" in
           vitest.config.ts | vitest.config.mts | vite.config.ts) ;;
           *)

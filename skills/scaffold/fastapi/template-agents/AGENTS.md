@@ -1,4 +1,4 @@
-<!-- templateCentral: fastapi@6.0.0 -->
+<!-- protostar: fastapi@6.0.0 -->
 # AGENTS.md — __TC_PROJECT_TITLE__
 
 ## Stack

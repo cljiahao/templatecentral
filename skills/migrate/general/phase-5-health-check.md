@@ -10,7 +10,7 @@ Phase 4 (full seed) is `phase-4-upgrade.md`.
 
 ## Phase 5 — Harness Health Check
 
-Run when line 1 has a `<!-- templateCentral: <stack>@<version> -->` marker **and** `.claude/harness.json` exists. Reports drift from the origin hashes; never auto-repairs.
+Run when line 1 has a `<!-- protostar: <stack>@<version> -->` (older: `<!-- templateCentral: ...`) marker **and** `.claude/harness.json` exists. Reports drift from the origin hashes; never auto-repairs.
 
 **Step 5a: Read `.claude/harness.json`**
 

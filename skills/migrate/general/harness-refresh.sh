@@ -5,7 +5,7 @@
 # Default is a dry run: one line per file, nothing written. Classes:
 #   SAME     identical to the current template
 #   REPLACE  not identical, and identical to a file a released version shipped (replaced on --apply)
-#   MODIFIED a local edit, or no proof either way; --apply writes <path>.templatecentral-new beside it and never touches it
+#   MODIFIED a local edit, or no proof either way; --apply writes <path>.protostar-new beside it and never touches it (an older <path>.templatecentral-new still waits, and nothing is written beside it)
 #   ADD      missing (added on --apply)
 #   GONE     recorded as seeded in .claude/harness.json but no longer in the templates (report only, never deleted)
 #   STALE    a file an older release seeded under a name the templates no longer use (superseded-seeded.txt), byte-identical to a shipped one:
@@ -48,7 +48,9 @@ set -u
 # Every variable an EXIT trap reads starts empty, so an early exit (--keep, a die) never trips set -u.
 TMPF='' WROTE='' GONEF='' KEPTF='' RVF='' NEWHJ='' KF='' TCOUT='' GBLOG=''
 
-NEWSUF=.templatecentral-new
+NEWSUF=.protostar-new
+# The suffix an older release wrote. A file with it still waits: it is read, never written, and no second new version is written beside it.
+OLDSUF=.templatecentral-new
 NL='
 '
 TAB=$(printf '\t')
@@ -285,6 +287,7 @@ RV=.claude/harness-reviewed.txt
 reviewed_ok() {
   [ -f "$P/$RV" ] && [ ! -L "$P/$RV" ] || return 1
   [ ! -e "$P/$1$NEWSUF" ] && [ ! -L "$P/$1$NEWSUF" ] || return 1
+  [ ! -e "$P/$1$OLDSUF" ] && [ ! -L "$P/$1$OLDSUF" ] || return 1
   [ -f "$P/$1" ] && [ ! -L "$P/$1" ] || return 1
   # Exactly three columns. Third: "keep" (--keep, made against this template), or the sha256 of your file when the sidecar was written (settled once your file differs). Anything else is malformed and settles nothing.
   awk -F "$TAB" -v h="$(sha "$2")" -v p="$1" -v c="$(sha "$P/$1")" 'NF == 3 && $1 == h && $2 == p && ($3 == "keep" || ($3 ~ /^[0-9a-f]+$/ && length($3) == 64 && $3 != c)) { f = 1 } END { exit !f }' "$P/$RV"
@@ -524,7 +527,9 @@ if [ -n "$KEEP" ]; then
     if unsafe_path "$kp" || unsafe_path "$RV"; then die "--keep $kp: unsafe path; nothing was written"; fi
     ksrc=$(awk -F "$TAB" -v p="$kp" '$1 == "MODIFIED" && $2 == p { print $3; exit }' "$RES")
     [ -n "$ksrc" ] || die "--keep $kp: not a MODIFIED file of this refresh (run a dry run to list them); nothing was written"
-    if [ -e "$P/$kp$NEWSUF" ] || [ -L "$P/$kp$NEWSUF" ]; then die "--keep $kp: delete $kp$NEWSUF first (merge it, or drop it); nothing was written"; fi
+    for ksuf in "$NEWSUF" "$OLDSUF"; do
+      if [ -e "$P/$kp$ksuf" ] || [ -L "$P/$kp$ksuf" ]; then die "--keep $kp: delete $kp$ksuf first (merge it, or drop it); nothing was written"; fi
+    done
     printf '%s\t%s\tkeep\n' "$(sha "$ksrc")" "$kp" >>"$KF"
   done <<TC_KEEP
 $KEEP
@@ -964,23 +969,35 @@ still_stale() {
   if stale_wired "$old"; then return 1; fi
   return 0
 }
+# waiting_name <path>: the waiting file of this path as it is on disk, the older name when only that one is there.
+waiting_name() {
+  if [ -e "$P/$1$OLDSUF" ] && [ ! -e "$P/$1$NEWSUF" ]; then printf '%s\n' "$1$OLDSUF"; else printf '%s\n' "$1$NEWSUF"; fi
+}
 # write_sidecar <path> <srcf> <mode>: the new version beside a modified file, with the template file's mode so a merge by rename keeps it executable; never replaces anything that is already there.
 # An identical sidecar is a merge still pending, not a failure; a different one is kept and reported.
 write_sidecar() {
-  local path=$1 srcf=$2 mode=$3 sc=$P/$1$NEWSUF
-  if [ -L "$sc" ]; then echo "FAILED   $path$NEWSUF (it is a symlink)"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; return; fi
-  if [ -e "$sc" ] && [ ! -f "$sc" ]; then echo "FAILED   $path$NEWSUF (it exists and is not a regular file)"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; return; fi
+  local path=$1 srcf=$2 mode=$3 suf=$NEWSUF sc
+  if [ -e "$P/$path$OLDSUF" ] || [ -L "$P/$path$OLDSUF" ]; then
+    if [ -e "$P/$path$NEWSUF" ] || [ -L "$P/$path$NEWSUF" ]; then
+      echo "kept     $path$OLDSUF and $path$NEWSUF (both wait for $path and neither is overwritten or removed; merge what you need into your file, delete both, then run the refresh again)"
+      NEWFILES="$NEWFILES$NL$path$OLDSUF$NL$path$NEWSUF"; return
+    fi
+    suf=$OLDSUF
+  fi
+  sc=$P/$path$suf
+  if [ -L "$sc" ]; then echo "FAILED   $path$suf (it is a symlink)"; FAILED=1; NWLIST="$NWLIST $path$suf"; return; fi
+  if [ -e "$sc" ] && [ ! -f "$sc" ]; then echo "FAILED   $path$suf (it exists and is not a regular file)"; FAILED=1; NWLIST="$NWLIST $path$suf"; return; fi
   if [ -f "$sc" ] && cmp -s -- "$srcf" "$sc"; then
-    echo "pending  $path$NEWSUF (already written, identical to the new version; merge it into your file, then delete it)"
+    echo "pending  $path$suf (already written, identical to the new version; merge it into your file, then delete it)"
     rv_row "$srcf" "$path" >>"$RVF"
-    NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
+    NEWFILES="$NEWFILES$NL$path$suf"; return
   fi
   if [ -f "$sc" ]; then
-    echo "kept     $path$NEWSUF (an older or edited sidecar differs from the new version and is not overwritten; compare it with $srcf, merge, delete it, then run the refresh again)"
-    NEWFILES="$NEWFILES$NL$path$NEWSUF"; return
+    echo "kept     $path$suf (an older or edited sidecar differs from the new version and is not overwritten; compare it with $srcf, merge, delete it, then run the refresh again)"
+    NEWFILES="$NEWFILES$NL$path$suf"; return
   fi
-  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$NEWSUF"; rv_row "$srcf" "$path" >>"$RVF"; NEWFILES="$NEWFILES$NL$path$NEWSUF"; WLIST="$WLIST $path$NEWSUF"
-  else echo "FAILED   $path$NEWSUF"; FAILED=1; NWLIST="$NWLIST $path$NEWSUF"; fi
+  if write_file "$srcf" "$sc" "$mode"; then echo "wrote    $path$suf"; rv_row "$srcf" "$path" >>"$RVF"; NEWFILES="$NEWFILES$NL$path$suf"; WLIST="$WLIST $path$suf"
+  else echo "FAILED   $path$suf"; FAILED=1; NWLIST="$NWLIST $path$suf"; fi
 }
 while IFS="$TAB" read -r cls path srcf mode note; do
   case "$cls" in
@@ -1259,17 +1276,27 @@ if [ -f "$HJ" ] && [ -f "$P/$RAE" ] && [ ! -L "$P/$RAE" ] && grep -qF "\"$RAE\""
   else echo "FAILED   could not re-record $RAE"; FAILED=1; NWLIST="$NWLIST $RAE(record)"; fi
   rm -f -- "$RAEL"
 fi
-# The AGENTS.md line-1 marker is the schema floor the templates ship, not the plugin version (an older release stamped the plugin version into it). A complete run sets it to the shipped value when the project's is older (a newer one is never downgraded); the rest of AGENTS.md stays the project's.
+# The AGENTS.md line-1 marker is the schema floor the templates ship, not the plugin version (an older release stamped the plugin version into it). A complete run writes it under the protostar name, at the shipped value when the project's is older (a newer one is never downgraded); the rest of AGENTS.md stays the project's.
 if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; then
   atpl="${SHARED%/shared}/$STACK/template-agents/AGENTS.md"
-  amark="<!-- templateCentral: $STACK@"
+  amark="<!-- protostar: $STACK@"
+  omark="<!-- templateCentral: $STACK@"
   tline=$(head -n 1 "$atpl" 2>/dev/null | tr -d '\r')
   aline=$(head -n 1 "$P/AGENTS.md" | tr -d '\r')
   case "$tline" in "$amark"[0-9]*" -->") tver=${tline#"$amark"}; tver=${tver%" -->"} ;; *) tver= ;; esac
-  case "$aline" in "$amark"[0-9]*" -->") aver=${aline#"$amark"}; aver=${aver%" -->"} ;; *) aver= ;; esac
-  if [ -n "$tver" ] && [ -n "$aver" ] && [ "$aver" != "$tver" ] && [ "$(printf '%s\n%s\n' "$aver" "$tver" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$aver" ]; then
+  case "$aline" in
+    "$amark"[0-9]*" -->") aver=${aline#"$amark"}; aver=${aver%" -->"} ;;
+    "$omark"[0-9]*" -->") aver=${aline#"$omark"}; aver=${aver%" -->"} ;;
+    *) aver= ;;
+  esac
+  top=; mline=
+  if [ -n "$tver" ] && [ -n "$aver" ]; then
+    top=$(printf '%s\n%s\n' "$aver" "$tver" | sort -t. -k1,1n -k2,2n -k3,3n | awk 'END { print }')
+    mline="$amark$top -->"
+  fi
+  if [ -n "$mline" ] && [ "$aline" != "$mline" ]; then
     atmp=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to AGENTS.md"
-    if { printf '%s\n' "$tline"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aver -> $tver)"; WLIST="$WLIST AGENTS.md"
+    if { printf '%s\n' "$mline"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aline -> $mline)"; WLIST="$WLIST AGENTS.md"
     else rm -f -- "$atmp"; echo "FAILED   AGENTS.md line-1 marker"; FAILED=1; NWLIST="$NWLIST AGENTS.md(marker)"; fi
   fi
 fi
@@ -1363,7 +1390,7 @@ NEXT_PRE=0
 if grep -q '^NOTE lefthook version:' "${WROTE}.live"; then NEXT_LH=1; NEXT_LH_WHY="${NEXT_LH_WHY:-the installed lefthook is older than lefthook.yml min_version}"; fi
 if grep -q '^NOTE: lefthook.yml pre-push has no jobs: entry named harness-base' "${WROTE}.live"; then NEXT_PRE=1; fi
 if [ "$LIVE" -ne 0 ]; then
-  echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the .templatecentral-new files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again. On a first adopt apply the lefthook, git hook, prettier and settings-merge items print as NOTE lines with the next command instead; a FAIL there is real."
+  echo "NOTE: a FAIL line above that names a step harness-refresh.md orders after this run (merge the waiting new-version files, install the hooks, add the CI record, then the baseline) is not a broken refresh: exit 1 stays until that step is done, and each run prints the line again. On a first adopt apply the lefthook, git hook, prettier and settings-merge items print as NOTE lines with the next command instead; a FAIL there is real."
 fi
 rm -f -- "${WROTE}.live"
 # An --apply that ends with no FAILED line records that it ran, so the next run is not a first apply (a top-level line like the route and ci records). A partial apply leaves no marker, so the next run is still a first apply.
@@ -1436,15 +1463,15 @@ if [ -s "$WROTE" ] && grep -q '\.md$' "$WROTE"; then
   if [ -n "$MDW" ] && { [ ! -x "$P/node_modules/.bin/prettier" ] || ! (cd "$P" && printf '%s\n' "$MDW" | tr '\n' '\0' | xargs -0 ./node_modules/.bin/prettier --check >/dev/null 2>&1); }; then echo "Run the project's formatter over the written Markdown files: the templates are unformatted."; fi
 fi
 if [ -n "$NEWFILES" ]; then
-  echo "NEEDS YOU: merge each new version into your file, then delete the $NEWSUF file:${NEWFILES}"
+  echo "NEEDS YOU: merge each new version into your file, then delete that new-version file:${NEWFILES}"
   echo "The refresh edits only the AGENTS.md line-1 schema marker, and only on a complete run: the rest of AGENTS.md is yours; see harness-refresh.md."
 fi
 if awk -F "$TAB" '$1 == "MODIFIED" && $2 == ".claude/settings.json" { f = 1 } END { exit !f }' "$RES" && [ -s "$WROTE" ]; then
   GATEW=$(grep -E '^\.claude/(hooks/|verify-harness\.sh$)' "$WROTE" | tr '\n' ' ')
   if [ -n "$GATEW" ]; then
-    echo "WAITING FOR MERGE: .claude/settings.json was kept as it is. The refresh wrote ${GATEW% } and the new settings.json is in .claude/settings.json$NEWSUF."
+    echo "WAITING FOR MERGE: .claude/settings.json was kept as it is. The refresh wrote ${GATEW% } and the new settings.json is in $(waiting_name .claude/settings.json)."
     echo "Until you merge it, .claude/verify-harness.sh and the live check above fail (for example DENY RULE MISSING: Bash(eval *)) and the new hooks are not registered. That is expected, not a broken refresh."
-    echo "Next: merge it with bash \"$GEN/harness-merge.sh\" \"$P\" .claude/settings.json (never mv or cp the $NEWSUF file over it), then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
+    echo "Next: merge it with bash \"$GEN/harness-merge.sh\" \"$P\" .claude/settings.json (never mv or cp the new-version file over it), then run: bash .claude/verify-harness.sh && bash \"$GEN/harness-live.sh\" ."
   fi
 fi
 awk -F "$TAB" '$1 == "SHADOW" { print "NEEDS YOU: " $2 ": " $5 }' "$RES"
@@ -1513,7 +1540,7 @@ EOF2
   fi
   if [ "$NEXT_PRE" -eq 1 ]; then
     nstep=$((nstep + 1))
-    echo "  $nstep. Take the pre-push base check into lefthook.yml: its pre-push has no \`jobs:\` entry named \`harness-base\` (an older shape, for example a \`scripts:\` key), so the seeded base check does not run before a push. Merge lefthook.yml$NEWSUF when it waits, or copy the pre-push \`harness-base\` job of the stack template lefthook.yml and the .lefthook/pre-push/harness-base wrapper; the refresh never rewrites lefthook.yml, and your own jobs stay. Then run \`bash scripts/check-harness-base.sh\` once by hand."
+    echo "  $nstep. Take the pre-push base check into lefthook.yml: its pre-push has no \`jobs:\` entry named \`harness-base\` (an older shape, for example a \`scripts:\` key), so the seeded base check does not run before a push. Merge $(waiting_name lefthook.yml) when it waits, or copy the pre-push \`harness-base\` job of the stack template lefthook.yml and the .lefthook/pre-push/harness-base wrapper; the refresh never rewrites lefthook.yml, and your own jobs stay. Then run \`bash scripts/check-harness-base.sh\` once by hand."
   fi
   echo "  $((nstep + 1)). Commit the refresh as one change$([ "$NEXT_BASE$NEXT_GB" != 00 ] && echo ', with .claude/gate-baseline.txt')."
 fi
@@ -1530,7 +1557,7 @@ fi
 if [ "$STATE" = partial ]; then
   echo "state: partial: the harness is not at the current templates and the version stamp was not moved. Still open:${NL}$(awk -F "$TAB" '$1 == "MODIFIED" { printf "  waits for merge  %s\n", $2 } $1 == "SHADOW" { printf "  kept for you     %s\n", $2 }' "$RES")${NWLIST:+${NL}  not written     $NWLIST}"
   echo "Merge or fix those, then run this refresh again: the run that finds nothing open stamps the version and clears the partial record."
-  if [ "$N_MOD" -gt 0 ]; then echo "To keep a file as it is: delete its $NEWSUF file, then run \`harness-refresh.sh <project-dir> --keep <path>\` (without --apply). Deleting the sidecar alone is not a review: the next --apply writes it again."; fi
+  if [ "$N_MOD" -gt 0 ]; then echo "To keep a file as it is: delete its new-version file, then run \`harness-refresh.sh <project-dir> --keep <path>\` (without --apply). Deleting the sidecar alone is not a review: the next --apply writes it again."; fi
 elif [ -f "$HJ" ] && [ -n "$PLUGVER" ]; then
   if [ "$CURRENT" -eq 1 ]; then echo "state: current: every seeded file is at the templates of $PLUGVER and .claude/harness.json records it."
   else echo "state: behind: .claude/harness.json records ${RECVER:-no version} and not $PLUGVER; the version stamp was not moved."; fi

@@ -6,17 +6,19 @@
 #      release seeded (a row for the project's stack in superseded-agents-skills.txt: raw hash or formatting-blind hash). A section the project edited stays, and a NOTE says so.
 #   2. Commands (fastapi): with scripts/gate-baselined.sh present, a plain `ruff check` or `pyright` call in `## Commands` is routed through
 #      `bash scripts/gate-baselined.sh lint|types -- ...`, the entry point that honours the gate baseline.
-#   3. Replaces the managed tail between the templatecentral-tail markers (TC_PART=tail of tc-copy.sh). An unmarked tail is wrapped automatically when its
+#   3. Replaces the managed tail between the protostar-tail markers (TC_PART=tail of tc-copy.sh; an older templatecentral-tail pair is read and replaced by the new one). An unmarked tail is wrapped automatically when its
 #      `## AI Harness` section holds at least 3 lines a release seeded (superseded-agents-tail.txt, plus the current tail file); fewer is a NOTE that prints the exact wrap command.
 #      A line inside the block that is not on that list is the project's: it moves above the block under `## Project notes kept from the old tail` and is listed,
 #      never overwritten. A heading templateCentral seeds whose section holds only project lines stays where it is, heading and lines, above the block. Text outside the markers is never touched.
-#   4. Raises an older line-1 marker to the schema floor the templates ship (the line written is the higher of the existing marker and the floor, so a marker is never lowered: it is a schema floor, not the plugin version).
+#   4. Writes line 1 as `<!-- protostar: ... -->` and raises an older version to the schema floor the templates ship (the line written is the higher of the existing marker and the floor, so a marker is never lowered: it is a schema floor, not the plugin version).
 #   5. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
 #      drift. Only the AGENTS.md entry changes; no other file's record is touched.
 #   6. Sizes the result against the lean target (6144 bytes). The seeded part over target is a FAIL (exit 1); a file over target only because of project-owned text is a NOTE
 #      that names the project-owned bytes.
 # A second run changes nothing. Exit 0 done (NOTEs are not failures), 1 when the seeded part is over target, 2 on a bad project or usage.
-# AGENTS.md must be a regular file with the templateCentral marker on line 1; a symlink is a NOTE and the run changes nothing.
+# AGENTS.md must be a regular file with the protostar (or older templateCentral) marker on line 1; a symlink is a NOTE and the run changes nothing.
+# Tail markers that are doubled, one-sided, out of order or of two names are refused before any step, and the run changes nothing.
+# Does not catch: a marker a user edits by hand. It is no longer a marker, and the text around it is read as the project's.
 set -uo pipefail
 
 die() { echo "agents-trim: $*" >&2; exit 2; }
@@ -34,8 +36,22 @@ if [ -L "$AG" ]; then echo "NOTE     AGENTS.md is a symlink: nothing changed. Fo
 
 # sha [file]: sha256 of the file, or of stdin without one.
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi | cut -d' ' -f1; }
-STACK=$(head -n 1 "$AG" | tr -d '\r' | sed -n 's/^<!-- templateCentral: \([a-z-]*\)@[0-9][0-9.]* -->$/\1/p')
-case "$STACK" in nextjs | nestjs | vite-react | fastapi) ;; *) die "AGENTS.md line 1 holds no templateCentral marker naming a stack" ;; esac
+STACK=$(head -n 1 "$AG" | tr -d '\r' | sed -n -e 's/^<!-- protostar: \([a-z-]*\)@[0-9][0-9.]* -->$/\1/p' -e 's/^<!-- templateCentral: \([a-z-]*\)@[0-9][0-9.]* -->$/\1/p')
+case "$STACK" in nextjs | nestjs | vite-react | fastapi) ;; *) die "AGENTS.md line 1 holds no protostar (or older templateCentral) marker naming a stack" ;; esac
+# The tail markers: the new pair is written; the pair an older release wrote is read. Exact whole lines only.
+BM='<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->'
+EM='<!-- END:protostar-tail -->'
+OBM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
+OEM='<!-- END:templatecentral-tail -->'
+if ! awk -v bm="$BM" -v em="$EM" -v obm="$OBM" -v oem="$OEM" '
+  /^[ \t]*(```|~~~)/ { fence = !fence; next }
+  !fence { t = $0; sub(/\r$/, "", t); sub(/[ \t]+$/, "", t)
+    if (t == bm || t == obm) { nb++; bn = (t == bm); bl = NR }
+    if (t == em || t == oem) { ne++; en = (t == em); el = NR } }
+  END { exit !((nb + ne == 0) || (nb == 1 && ne == 1 && bn == en && bl < el)) }' "$AG"; then
+  echo "NOTE     tail markers in AGENTS.md are not one BEGIN and one END of the same name, in order: nothing changed. Keep one protostar-tail (or templatecentral-tail) pair, then run again."
+  exit 0
+fi
 before=$(sha "$AG")
 SIZEFAIL=0
 
@@ -151,18 +167,16 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
   fi
 fi
 
-# The managed tail. A block already between the templatecentral-tail markers is replaced; an unmarked tail is wrapped first, but only when it is a templateCentral tail:
+# The managed tail. A block already between the protostar-tail (or older templatecentral-tail) markers is replaced; an unmarked tail is wrapped first, but only when it is a templateCentral tail:
 # its `## AI Harness` section must hold nothing but lines a release seeded (superseded-agents-tail.txt, plus the current tail file). Any other line inside the block is
 # the project's: it is moved above the block under `## Project notes kept from the old tail` and listed, never overwritten. A tail that is not recognised stays as it is, with a NOTE.
 TAILF="$HERE/../../scaffold/shared/template-tail/AGENTS-tail.md"
 KNOWN="$HERE/superseded-agents-tail.txt"
 [ -f "$TAILF" ] && [ -f "$KNOWN" ] || die "cannot find the tail file or superseded-agents-tail.txt"
-BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
-EM='<!-- END:templatecentral-tail -->'
 prep=$(mktemp "$P/.AGENTS.prep.XXXXXX") || die "cannot create a temp file in $P"
 rep=$(mktemp "$P/.AGENTS.rep.XXXXXX") || { rm -f -- "$prep"; die "cannot create a temp file in $P"; }
 trap 'rm -f -- "$prep" "$rep"; [ -z "${tdir:-}" ] || rm -rf -- "$tdir"' EXIT
-awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v out="$prep" -v rep="$rep" '
+awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -v obm="$OBM" -v oem="$OEM" -v out="$prep" -v rep="$rep" '
   function norm(s) { sub(/\r$/, "", s); sub(/[ \t]+$/, "", s); gsub(/type-check \((`[^`]*`|[^)]*)\)/, "type-check (@TC@)", s); gsub(/type-check `[^`]*`/, "type-check (@TC@)", s); return s }
   function isfence(s) { return s ~ /^[ \t]*(```|~~~)/ }
   function isknown(s) { return s != "" && !isfence(s) && (s in K) }
@@ -178,8 +192,8 @@ awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -
     for (i = 1; i <= n; i++) {
       if (F[i] || isfence(L[i])) continue
       t = plain(L[i]); sub(/[ \t]+$/, "", t)
-      if (t == bm) { nb++; if (!bl) bl = i }
-      if (t == em) { ne++; if (!el) el = i }
+      if (t == bm || t == obm) { nb++; if (!bl) bl = i }
+      if (t == em || t == oem) { ne++; if (!el) el = i }
       if (t ~ /^## AI Harness$/ && !h) h = i
     }
     mode = ""
@@ -261,7 +275,7 @@ case "$st" in
       if ! cmp -s "$AG" "$tdir/AGENTS.md"; then cat "$tdir/AGENTS.md" > "$AG" || die "writing AGENTS.md failed"; fi
       if [ "$st" = wrapped ]; then
         read -r wl we < <(awk -F'\t' '$1 == "STATUS" { print $3, $4; exit }' "$rep")
-        echo "wrapped  the unmarked templateCentral tail (old lines ${wl}-${we}) in the templatecentral-tail markers"
+        echo "wrapped  the unmarked templateCentral tail (old lines ${wl}-${we}) in the protostar-tail markers"
       fi
       kept=$(grep -c '^KEEP' "$rep")
       if [ "$kept" -gt 0 ]; then
@@ -278,24 +292,27 @@ case "$st" in
     hl=$(awk -F'\t' '$1 == "STATUS" { print $3; exit }' "$rep")
     he=$(awk -F'\t' '$1 == "STATUS" { print $4; exit }' "$rep")
     nk=$(awk -F'\t' '$1 == "STATUS" { print $5; exit }' "$rep")
-    echo "NOTE     no templatecentral-tail markers, and the '## AI Harness' section (AGENTS.md lines $hl-$he) holds only ${nk:-0} line(s) templateCentral seeded (3 needed to call it templateCentral's tail): not wrapped. If those lines are the tail, run this to wrap them, then run agents-trim.sh again (lines it does not recognise are moved out, never overwritten):"
+    echo "NOTE     no protostar-tail markers, and the '## AI Harness' section (AGENTS.md lines $hl-$he) holds only ${nk:-0} line(s) templateCentral seeded (3 needed to call it templateCentral's tail): not wrapped. If those lines are the tail, run this to wrap them, then run agents-trim.sh again (lines it does not recognise are moved out, never overwritten):"
     echo "           awk -v h=$hl -v e=$he -v bm='$BM' -v em='$EM' 'NR == h { print bm; print \"\" } { print } NR == e { print \"\"; print em }' \"$AG\" > \"$AG.wrap\" && mv \"$AG.wrap\" \"$AG\" && bash \"$HERE/agents-trim.sh\" \"$P\"" ;;
   noheading)
-    echo "NOTE     no templatecentral-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is." ;;
+    echo "NOTE     no protostar-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is." ;;
   *)
     out=$(TC_STACK="$STACK" TC_PART=tail TC_CI="" bash "$COPY" "$P" 2>&1) && echo "ok       managed tail refreshed" || echo "NOTE     tail not refreshed: $out" ;;
 esac
 
 # The line-1 marker is the schema floor the templates ship (not the plugin version: migrate reads it as "this harness shape or later"). An older marker is raised to that floor; a
 # marker at or above it is never lowered (only line 1 changes).
-want=$(head -n 1 "$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" 2>/dev/null | tr -d '\r' | sed -n "s/^\(<!-- templateCentral: $STACK@[0-9][0-9.]* -->\)$/\1/p")
+want=$(head -n 1 "$HERE/../../scaffold/$STACK/template-agents/AGENTS.md" 2>/dev/null | tr -d '\r' | sed -n "s/^<!-- protostar: $STACK@\([0-9][0-9.]*\) -->$/\1/p")
 have=$(head -n 1 "$AG" | tr -d '\r')
-wv=${want#"<!-- templateCentral: $STACK@"}; wv=${wv% -->}
-hv=${have#"<!-- templateCentral: $STACK@"}; hv=${hv% -->}
-if [ -n "$want" ] && [ "$have" != "$want" ] && [ "$(printf '%s\n%s\n' "$hv" "$wv" | sort -t. -k1,1n -k2,2n -k3,3n | awk 'NR == 1')" = "$hv" ]; then
-  tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
-  cr=""; case "$(head -n 1 "$AG")" in *$'\r') cr=$'\r' ;; esac
-  if { printf '%s%s\n' "$want" "$cr"; tail -n +2 "$AG"; } > "$tmp" && cat "$tmp" > "$AG"; then rm -f -- "$tmp"; echo "updated  AGENTS.md line 1: $have -> $want"; else rm -f -- "$tmp"; die "updating the line-1 marker failed"; fi
+hv=$(printf '%s\n' "$have" | sed -n -e "s/^<!-- protostar: $STACK@\([0-9][0-9.]*\) -->$/\1/p" -e "s/^<!-- templateCentral: $STACK@\([0-9][0-9.]*\) -->$/\1/p")
+if [ -n "$want" ] && [ -n "$hv" ]; then
+  top=$(printf '%s\n%s\n' "$hv" "$want" | sort -t. -k1,1n -k2,2n -k3,3n | awk 'END { print }')
+  line="<!-- protostar: $STACK@$top -->"
+  if [ "$have" != "$line" ]; then
+    tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
+    cr=""; case "$(head -n 1 "$AG")" in *$'\r') cr=$'\r' ;; esac
+    if { printf '%s%s\n' "$line" "$cr"; tail -n +2 "$AG"; } > "$tmp" && cat "$tmp" > "$AG"; then rm -f -- "$tmp"; echo "updated  AGENTS.md line 1: $have -> $line"; else rm -f -- "$tmp"; die "updating the line-1 marker failed"; fi
+  fi
 fi
 
 # Size against the lean target (6144 bytes). Project text is the project's: it is kept, so an over-target file caused by it is a NOTE, never a FAIL. Seeded part = the file minus the project-owned text,

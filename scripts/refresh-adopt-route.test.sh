@@ -946,7 +946,7 @@ commit_all "$T/g3" g3
 out=$(run "$T/g3" --apply)
 contains "old pre-push shape: the live check prints the NOTE" "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base" "$out"
 contains "old pre-push shape: NEXT names the step" "Take the pre-push base check into lefthook.yml" "$out"
-contains "old pre-push shape: NEXT names the sidecar" "lefthook.yml.templatecentral-new" "$(printf '%s\n' "$out" | grep 'Take the pre-push base check')"
+contains "old pre-push shape: NEXT names the sidecar" "lefthook.yml.protostar-new" "$(printf '%s\n' "$out" | grep 'Take the pre-push base check')"
 eq "no" "$(grep -q 'harness-base' "$T/g3/lefthook.yml" && grep -q '^    - name: harness-base$' "$T/g3/lefthook.yml" && echo yes || echo no)" "old pre-push shape: lefthook.yml itself is not rewritten"
 seed "$T/g4" nextjs scaffold
 commit_all "$T/g4" g4

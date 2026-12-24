@@ -7,7 +7,7 @@
 # Documented limits (not caught): whether the external pipeline really runs the gates; a person adding the key in their own reviewed commit.
 set -u
 
-# --first-apply (passed only by harness-refresh.sh on the first --apply of a project): a FAIL for a step that harness-refresh.md orders after that run prints as a NOTE with the next command, so the run is not refused for work that is not due yet. The allow-list is closed: lefthook binary, a git hook not installed, prettier binary, a hook not registered while .claude/settings.json.templatecentral-new waits, and verify-harness.sh while any .templatecentral-new file waits. Every other item keeps its FAIL, and so does every item on a later run (no flag).
+# --first-apply (passed only by harness-refresh.sh on the first --apply of a project): a FAIL for a step that harness-refresh.md orders after that run prints as a NOTE with the next command, so the run is not refused for work that is not due yet. The allow-list is closed: lefthook binary, a git hook not installed, prettier binary, a hook not registered while .claude/settings.json.protostar-new (or the older .templatecentral-new) waits, and verify-harness.sh while any such file waits. Every other item keeps its FAIL, and so does every item on a later run (no flag).
 # Documented limit: the flag is a claim by the caller, not proof; it only turns the named items into NOTEs and the pre-push, pre-commit and CI gates check them again.
 FIRSTAPPLY=0
 if [ $# -eq 2 ] && [ "$2" = "--first-apply" ]; then FIRSTAPPLY=1; set -- "$1"; fi
@@ -326,7 +326,7 @@ EOF
   printf '%s\n' "$r"
 }
 
-# lefthook_other_config <dir>: succeeds when <dir> or <dir>/.config holds any Lefthook config name other than the one judged, lefthook.yml. Allow-list: only lefthook.yml is read; every entry named lefthook or .lefthook with a dash, dot or underscore suffix (lefthook.yaml/.json/.jsonc/.toml, .lefthook.*, lefthook-local.* and .lefthook-local.* in any extension) is a config Lefthook may load and merge, so it gives overlay, never ok. The match ignores case, and Lefthook.YML counts as another name. A folder named .lefthook (the seeded hook scripts) is not a config and is skipped. The one other exception is a regular file, not a symlink, spelled exactly lefthook.yml.templatecentral-new in <dir>: the refresh's waiting merge copy, whose content is judged once it is merged. Documented limit: a config loaded from outside the repository (the global config in the home folder, the LEFTHOOK_CONFIG environment variable, a remote) is not seen.
+# lefthook_other_config <dir>: succeeds when <dir> or <dir>/.config holds any Lefthook config name other than the one judged, lefthook.yml. Allow-list: only lefthook.yml is read; every entry named lefthook or .lefthook with a dash, dot or underscore suffix (lefthook.yaml/.json/.jsonc/.toml, .lefthook.*, lefthook-local.* and .lefthook-local.* in any extension) is a config Lefthook may load and merge, so it gives overlay, never ok. The match ignores case, and Lefthook.YML counts as another name. A folder named .lefthook (the seeded hook scripts) is not a config and is skipped. The one other exception is a regular file, not a symlink, spelled exactly lefthook.yml.protostar-new or lefthook.yml.templatecentral-new in <dir>: the refresh's waiting merge copy, whose content is judged once it is merged. Documented limit: a config loaded from outside the repository (the global config in the home folder, the LEFTHOOK_CONFIG environment variable, a remote) is not seen.
 lefthook_other_config() {
   local d=$1 sub f n
   for sub in "$d" "$d/.config"; do
@@ -334,7 +334,7 @@ lefthook_other_config() {
     for f in "$sub"/* "$sub"/.[!.]* "$sub"/..?*; do
       [ -e "$f" ] || [ -L "$f" ] || continue
       # The refresh's own waiting merge copy: Lefthook does not load this name.
-      [ "$sub" = "$d" ] && [ "${f##*/}" = lefthook.yml.templatecentral-new ] && [ -f "$f" ] && [ ! -L "$f" ] && continue
+      [ "$sub" = "$d" ] && { [ "${f##*/}" = lefthook.yml.protostar-new ] || [ "${f##*/}" = lefthook.yml.templatecentral-new ]; } && [ -f "$f" ] && [ ! -L "$f" ] && continue
       n=$(printf '%s' "${f##*/}" | tr '[:upper:]' '[:lower:]')
       case "$n" in
         .lefthook) [ -d "$f" ] && [ ! -L "$f" ] && continue ;;
@@ -386,7 +386,7 @@ if [ -f "$P/lefthook.yml" ]; then
   done
   # The seeded pre-push runs the base check as the jobs: entry named harness-base. An adopted project keeps an older lefthook.yml until the user takes the template, so a missing entry is a NOTE here; this script never rewrites lefthook.yml, and project-owned jobs are not read.
   if section_lines "$P/lefthook.yml" pre-push | grep -Eq '^[[:space:]]*[A-Za-z]' && ! section_lines "$P/lefthook.yml" pre-push | grep -Eq '^[[:space:]]{4}-[[:space:]]+name:[[:space:]]+harness-base[[:space:]]*$'; then
-    echo "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base (an older shape, for example a scripts: key): the seeded base check does not run before a push. Merge lefthook.yml.templatecentral-new when it waits, or take the pre-push jobs entry from the stack template lefthook.yml, then run bash scripts/check-harness-base.sh once by hand. This script does not rewrite lefthook.yml."
+    echo "NOTE: lefthook.yml pre-push has no jobs: entry named harness-base (an older shape, for example a scripts: key): the seeded base check does not run before a push. Merge the new version of lefthook.yml (lefthook.yml.protostar-new, or the older lefthook.yml.templatecentral-new) when it waits, or take the pre-push jobs entry from the stack template lefthook.yml, then run bash scripts/check-harness-base.sh once by hand. This script does not rewrite lefthook.yml."
   fi
   gls=$(gitleaks_state "$P/lefthook.yml")
   case "$gls" in
@@ -627,8 +627,8 @@ if [ -f "$P/.claude/settings.json" ]; then
     if printf '%s\n' "$reg" | awk -v w="$want" -v e="$event" '$1 == e { n = length($NF) - length(w) + 1; if (n > 0 && substr($NF, n) == w) f = 1 } END { exit !f }'; then pass "hook $name executable and registered under $event"
     else
       # A pending settings merge (the sidecar waits) is the documented step that registers it; with no sidecar it is real drift.
-      if [ -e "$P/.claude/settings.json.templatecentral-new" ]; then regfn=later; else regfn=fail; fi
-      $regfn "hook $name" "not registered under $event in .claude/settings.json" "register it under $event in .claude/settings.json; when .claude/settings.json.templatecentral-new waits next to it, merge that file first"; fi
+      if [ -e "$P/.claude/settings.json.protostar-new" ] || [ -e "$P/.claude/settings.json.templatecentral-new" ]; then regfn=later; else regfn=fail; fi
+      $regfn "hook $name" "not registered under $event in .claude/settings.json" "register it under $event in .claude/settings.json; when a .protostar-new or .templatecentral-new file waits next to it, merge that file first"; fi
   done
 else fail ".claude/settings.json" "missing" "run harness-refresh.sh <project> --apply to add it"; fi
 if [ -f "$P/.claude/settings.local.json" ]; then
@@ -642,12 +642,12 @@ guard_file() { hook_file "$1"; }
 gf=$(guard_file protect-files)
 if [ -n "$gf" ]; then
   r=$(fire "$gf" '{"tool_name":"Write","tool_input":{"file_path":".env","content":"x"}}') # PAYLOAD: synthetic, never read
-  if [ "${r%% *}" = 2 ] && [[ "$r" == *BLOCKED* ]]; then pass "protect-files blocks a write to an environment file"; else fail "protect-files guard" "a synthetic secret write was not blocked (exit ${r%% *})" "restore .claude/hooks/protect-files.* from the template, or merge the new version from its .templatecentral-new file"; fi
+  if [ "${r%% *}" = 2 ] && [[ "$r" == *BLOCKED* ]]; then pass "protect-files blocks a write to an environment file"; else fail "protect-files guard" "a synthetic secret write was not blocked (exit ${r%% *})" "restore .claude/hooks/protect-files.* from the template, or merge the new version from its .protostar-new or .templatecentral-new file"; fi
 fi
 gf=$(guard_file block-no-verify)
 if [ -n "$gf" ]; then
   r=$(fire "$gf" '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}')
-  if [ "${r%% *}" = 2 ] && [[ "$r" == *BLOCKED* ]]; then pass "block-no-verify blocks git commit --no-verify"; else fail "block-no-verify guard" "a synthetic --no-verify commit was not blocked (exit ${r%% *})" "restore .claude/hooks/block-no-verify.* from the template, or merge the new version from its .templatecentral-new file"; fi
+  if [ "${r%% *}" = 2 ] && [[ "$r" == *BLOCKED* ]]; then pass "block-no-verify blocks git commit --no-verify"; else fail "block-no-verify guard" "a synthetic --no-verify commit was not blocked (exit ${r%% *})" "restore .claude/hooks/block-no-verify.* from the template, or merge the new version from its .protostar-new or .templatecentral-new file"; fi
 fi
 
 # 3b2. each guard also lets a benign payload through, so a hook that always blocks does not pass
@@ -667,10 +667,10 @@ echo "NOTE: the other hooks are not fired; their content is covered by the .clau
 if [ -f "$P/.claude/verify-harness.sh" ]; then
   if vout=$(cd "$P" && bash .claude/verify-harness.sh 2>&1); then pass "verify-harness.sh: enforcement files match their origin hashes"
   else
-    # With a merge still pending (any .templatecentral-new file waits in .claude, scripts, .lefthook or next to lefthook.yml) the documented next step is that merge, so a first apply says NOTE; with none waiting the mismatch is real.
-    pending=$(find "$P/.claude" "$P/scripts" "$P/.lefthook" -name '*.templatecentral-new' -print -quit 2>/dev/null)
-    if [ -z "$pending" ] && [ -e "$P/lefthook.yml.templatecentral-new" ]; then pending=1; fi
-    if [ -n "$pending" ]; then vfn=later; vnext="merge every .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"
+    # With a merge still pending (any .protostar-new or .templatecentral-new file waits in .claude, scripts, .lefthook or next to lefthook.yml) the documented next step is that merge, so a first apply says NOTE; with none waiting the mismatch is real.
+    pending=$(find "$P/.claude" "$P/scripts" "$P/.lefthook" \( -name '*.protostar-new' -o -name '*.templatecentral-new' \) -print -quit 2>/dev/null)
+    if [ -z "$pending" ] && { [ -e "$P/lefthook.yml.protostar-new" ] || [ -e "$P/lefthook.yml.templatecentral-new" ]; }; then pending=1; fi
+    if [ -n "$pending" ]; then vfn=later; vnext="merge every .protostar-new and .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"
     else vfn=fail; vnext="no merge is waiting: restore each file the check names from git; if the change is intended (such as your finished merge), a person runs bash .claude/regen-harness.sh, then bash .claude/verify-harness.sh"; fi
     $vfn "verify-harness.sh" "$(printf '%s' "$vout" | tr '\n' ' ' | cut -c1-200)" "$vnext"; fi
 else fail ".claude/verify-harness.sh" "missing" "run harness-refresh.sh <project> --apply to add it"; fi

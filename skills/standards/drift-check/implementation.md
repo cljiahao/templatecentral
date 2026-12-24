@@ -8,10 +8,10 @@ Compare the project's recorded templateCentral install version to the current pl
 
 ## Step 1 — Confirm a templateCentral project
 
-Line 1 of the project's `AGENTS.md` must be the harness marker:
+Line 1 of the project's `AGENTS.md` must be the harness marker (older projects: `<!-- templateCentral: ...`, read the same way):
 
 ```
-<!-- templateCentral: <stack>@<schema-version> -->
+<!-- protostar: <stack>@<schema-version> -->
 ```
 
 `@X.Y.Z` is the harness *schema floor*, not the install version — never compare it to the plugin semver. No marker → not a templateCentral project; exit silently.
@@ -25,7 +25,7 @@ Line 1 of the project's `AGENTS.md` must be the harness marker:
 
 ## Step 3 — Compare (semver `major.minor.patch`)
 
-- Project version ≥ plugin version → conventions are current (or the installed plugin is older than the project). Skip Step 4, run Step 4b. If the project `AGENTS.md` contains `<!-- templateCentral-check-deps -->`, go to Step 5; otherwise exit silently, unless the request asked for a quality check: then go to Step 6.
+- Project version ≥ plugin version → conventions are current (or the installed plugin is older than the project). Skip Step 4, run Step 4b. If the project `AGENTS.md` contains `<!-- protostar-check-deps -->` (older: `<!-- templateCentral-check-deps -->`), go to Step 5; otherwise exit silently, unless the request asked for a quality check: then go to Step 6.
 - Project version < plugin version → drift. Continue.
 
 ## Step 4 — Convention drift report
@@ -56,7 +56,7 @@ Run `bash "<skill-dir>/../migrate/general/defect-report.sh" <project-dir>`. It f
 
 ## Step 5 — Dependencies and advisories (optional)
 
-Ask whether to run the dependency and security check. Run it when the user accepts or the project `AGENTS.md` contains `<!-- templateCentral-check-deps -->` (the marker skips the question and runs this step even when Step 3 found no drift). Dispatch the review utility's `update` operation (`cat "<skill-dir>/../review/SKILL.md"`); it covers `pnpm audit` / `pip-audit` and the `.claude/dep-audit-allow.txt` review. Also flag any `audit.ignore` / `auditConfig` in `pnpm-workspace.yaml` or `package.json` as a bypass the deps gate rejects. Never auto-upgrade.
+Ask whether to run the dependency and security check. Run it when the user accepts or the project `AGENTS.md` contains `<!-- protostar-check-deps -->` or `<!-- templateCentral-check-deps -->` (the marker skips the question and runs this step even when Step 3 found no drift). Dispatch the review utility's `update` operation (`cat "<skill-dir>/../review/SKILL.md"`); it covers `pnpm audit` / `pip-audit` and the `.claude/dep-audit-allow.txt` review. Also flag any `audit.ignore` / `auditConfig` in `pnpm-workspace.yaml` or `package.json` as a bypass the deps gate rejects. Never auto-upgrade.
 
 ## Step 6 — Quality (optional)
 

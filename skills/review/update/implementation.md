@@ -6,7 +6,7 @@
 
 Apply patch and minor dependency bumps, roll back what breaks the build, report major bumps and advisories. Dependabot (seeded `dependabot.yml`) covers routine bumps; this operation is for an on-demand sweep.
 
-Read the stack from the `<!-- templateCentral: <stack>@` marker on `AGENTS.md` line 1; absent, detect it from project files (`next.config.*` nextjs; `vite.config.*` without a `next.config.*` vite-react; `nest-cli.json` or `@nestjs/core` in `package.json` nestjs; `fastapi` in `requirements.txt` fastapi), none found: stop and report; ask the user when that is ambiguous (several stacks, as in a monorepo).
+Read the stack from the `<!-- protostar: <stack>@` (older: `<!-- templateCentral:`) marker on `AGENTS.md` line 1; absent, detect it from project files (`next.config.*` nextjs; `vite.config.*` without a `next.config.*` vite-react; `nest-cli.json` or `@nestjs/core` in `package.json` nestjs; `fastapi` in `requirements.txt` fastapi), none found: stop and report; ask the user when that is ambiguous (several stacks, as in a monorepo).
 
 **Never break a pin or floor:** an exact pin (e.g. a pre-release like `"drizzle-orm": "1.0.0-rc.4"`) stays exact and is only moved deliberately, never to a `^` range; never lower a version below the security floor in the plugin's `.claude/rules/<stack>.md`; keep `pnpm-workspace.yaml` overrides at or above their floors.
 

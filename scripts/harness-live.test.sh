@@ -1174,7 +1174,7 @@ contains "first apply: verify-harness is a NOTE while a sidecar waits" "NOTE ver
 out=$(run "$T/fa4"); check "second apply, settings merge still pending: exit 1" 1 $?
 contains "second apply: the unregistered hook is a FAIL" "FAIL hook session-context: not registered" "$out"
 contains "second apply: verify-harness is a FAIL" "FAIL verify-harness.sh" "$out"
-contains "sidecar waiting: the next step is the merge" "merge every .templatecentral-new file" "$out"
+contains "sidecar waiting: the next step is the merge" "merge every .protostar-new and .templatecentral-new file" "$out"
 # real drift with no sidecar stays a FAIL on a first apply
 seed "$T/fa5"; sed -i.bak 's#session-context.sh#session-context.sh.gone#' "$T/fa5/.claude/settings.json"; rm -f "$T/fa5/.claude/settings.json.bak"
 out=$(run_first "$T/fa5"); check "first apply, drift and no sidecar: exit 1" 1 $?
@@ -1182,7 +1182,7 @@ contains "first apply: unregistered hook without a sidecar is a FAIL" "FAIL hook
 contains "first apply: verify-harness without a sidecar is a FAIL" "FAIL verify-harness.sh" "$out"
 contains "no sidecar: the next step is regen" "no merge is waiting" "$out"
 contains "no sidecar: regen command named" "bash .claude/regen-harness.sh" "$out"
-check "no sidecar: no merge advice" 0 "$(printf '%s\n' "$out" | grep -c 'FAIL verify-harness.sh.*merge every .templatecentral-new')"
+check "no sidecar: no merge advice" 0 "$(printf '%s\n' "$out" | grep -c 'FAIL verify-harness.sh.*merge every .protostar-new')"
 # disableAllHooks, a non-executable hook, a no-op guard: never downgraded, sidecar or not
 seed "$T/fa6"; python3 - "$T/fa6/.claude/settings.json" <<'PY'
 import json, sys

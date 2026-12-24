@@ -1,4 +1,4 @@
-<!-- templateCentral: vite-react@6.0.0 -->
+<!-- protostar: vite-react@6.0.0 -->
 # AGENTS.md — __TC_PROJECT_TITLE__
 
 ## Stack
